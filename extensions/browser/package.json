@@ -47,7 +47,6 @@
     "@swc/core": "^1.15.46",
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
-    "@types/node": "^22.20.4",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "jest": "^30.2.0",

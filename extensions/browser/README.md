@@ -37,8 +37,8 @@ can be committed.
 
 One codebase, three exo build modes: `development` (default for `exo dev`),
 `staging`, `production`. Pick one with `--mode`; `exo.config.ts` is a
-`defineConfig(({ mode }) => ...)` function, and the bundle reads `mode` and
-`env` from `@exo/cli/env`. See exo's `modes` doc.
+`defineConfig(({ mode, env, publicEnv }) => ...)` function, and the bundle
+reads `mode` and `env` from `@exo/cli/env`. See exo's `modes` doc.
 
 | | development | staging | production |
 |---|---|---|---|
@@ -55,8 +55,10 @@ gecko ids and output dirs let the three builds install side by side; dev and
 staging show a badge in the popup and options page.
 
 Setting values. `EXO_PUBLIC_CTXT_SERVER_URL` reaches the bundle (exo only
-exposes `EXO_PUBLIC_*`, so it is public by design); `CTXT_GECKO_ID` is read
-only by `exo.config.ts` for the manifest. Precedence, lowest to highest:
+exposes `EXO_PUBLIC_*`, so it is public by design; the config reads it from
+`publicEnv`); `CTXT_GECKO_ID` is read only by `exo.config.ts`, from `env`, for
+the manifest. exo layers the files, so there is no custom loader. Precedence,
+lowest to highest:
 `.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`, process env. Only
 `.env.development` is committed. Put staging and production values in
 `.env.staging.local` / `.env.production.local` (gitignored) or in CI env;
@@ -78,8 +80,8 @@ requested at runtime when the user saves). Production does not: it declares no
 optional hosts, the options page cannot change the server URL, and a saved URL
 other than the build's origin is ignored. To use another server, build with a
 different `EXO_PUBLIC_CTXT_SERVER_URL` (or use a staging build). The runtime
-`permissions.host(...)` call lives in a `mode !== 'production'` branch that
-exo folds away, so it is absent from the production bundle and needs no
+`permissions.host(...)` call lives in a component rendered only when
+`mode !== 'production'`; exo folds that branch and skips the helper, so it is absent from the production bundle and needs no
 declaration there. Firefox patterns carry no port, so there the grant covers
 every port on the host.
 
