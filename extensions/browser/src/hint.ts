@@ -14,13 +14,18 @@ export interface ParsedHint {
 
 /**
  * Same rules as the CLI: split on commas and whitespace; `#x` is hint `x`;
- * a valid `@a.b` is a mention; anything else is a plain hint.
+ * a valid `@a.b` is a mention; anything else is a plain hint. Extension:
+ * a leading backslash escapes the `@` (`\\@foo` is the literal hint `@foo`,
+ * never a mention, no warning). The server stores hints verbatim and only
+ * reads mentions from the `mentions` field, so no encoding is needed.
  */
 export function parseHint(text: string): ParsedHint {
   const out: ParsedHint = { hints: [], mentions: [], invalid: [] };
   for (const token of text.split(/[\s,]+/)) {
     if (!token) continue;
-    if (token.startsWith('#')) {
+    if (token.startsWith('\\@')) {
+      out.hints.push(token.slice(1));
+    } else if (token.startsWith('#')) {
       const tag = token.slice(1);
       if (tag) out.hints.push(tag);
     } else if (token.startsWith('@')) {
