@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Client } from '../../api/client';
-import { slugToMention, type ActiveToken } from '../../hint';
+import { normalizeQuery, rank, slugToMention, type ActiveToken } from '../../hint';
 
-export const DEBOUNCE_MS = 200;
+export const DEBOUNCE_MS = 150;
+const CACHE_MAX = 50;
+const LIMIT = 8;
 
 /** Suggested replacement for the active token, e.g. `@project.foo` or `#bar`. */
 export interface Suggestion {
@@ -10,12 +12,39 @@ export interface Suggestion {
   detail?: string;
 }
 
+async function fetchRanked(
+  client: Client,
+  sigil: '@' | '#',
+  query: string,
+  signal: AbortSignal,
+): Promise<Suggestion[]> {
+  const q = normalizeQuery(sigil, query);
+  if (sigil === '@') {
+    const es = await client.entities(query, LIMIT, signal);
+    return rank(
+      es.map((e) => ({ text: slugToMention(e.slug).slice(1), title: e.title })),
+      q,
+    ).map((r) => ({ value: `@${r.text}`, detail: r.title }));
+  }
+  const ts = await client.tags(query, LIMIT, signal);
+  return rank(
+    // a label with whitespace/commas cannot be typed as one `#token`
+    ts.filter((t) => !/[\s,]/.test(t.label)).map((t) => ({ text: t.label, count: t.count })),
+    q,
+  ).map((r) => ({ value: `#${r.text}`, detail: r.count ? String(r.count) : undefined }));
+}
+
 /**
- * Debounced suggestions for the active `@` / `#` token. Stale responses are
- * aborted; failures yield an empty list.
+ * Debounced (150ms) suggestions for the active `@` / `#` token, ranked
+ * prefix-first. Stale requests are aborted and recent results are cached per
+ * sigil+prefix; failures yield an empty list.
  */
 export function useSuggestions(client: Client | null, token: ActiveToken | null): Suggestion[] {
   const [items, setItems] = useState<Suggestion[]>([]);
+  const cache = useRef<{ client: Client | null; map: Map<string, Suggestion[]> }>({
+    client: null,
+    map: new Map(),
+  });
   const sigil = token?.sigil;
   const query = token?.query;
 
@@ -24,19 +53,24 @@ export function useSuggestions(client: Client | null, token: ActiveToken | null)
       setItems([]);
       return;
     }
+    if (cache.current.client !== client) cache.current = { client, map: new Map() };
+    const { map } = cache.current;
+    const key = `${sigil}${query}`;
+    const hit = map.get(key);
+    if (hit) {
+      map.delete(key); // refresh recency
+      map.set(key, hit);
+      setItems(hit);
+      return;
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      const run =
-        sigil === '@'
-          ? client.entities(query, 8, ctrl.signal).then((es) =>
-              es.map((e) => ({ value: slugToMention(e.slug), detail: e.title })),
-            )
-          : client
-              .tags(query, 8, ctrl.signal)
-              .then((ts) => ts.map((t) => ({ value: `#${t}` })));
-      run
+      fetchRanked(client, sigil, query, ctrl.signal)
         .then((r) => {
-          if (!ctrl.signal.aborted) setItems(r);
+          if (ctrl.signal.aborted) return;
+          map.set(key, r);
+          if (map.size > CACHE_MAX) map.delete(map.keys().next().value as string);
+          setItems(r);
         })
         .catch(() => {
           if (!ctrl.signal.aborted) setItems([]);

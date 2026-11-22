@@ -75,13 +75,13 @@ export function createClient({ serverUrl, apiToken }: ClientConfig) {
      * Tag suggestions. The endpoint may not exist on older servers: any
      * failure degrades to "no suggestions".
      */
-    async tags(prefix: string, limit = 8, signal?: AbortSignal): Promise<string[]> {
+    async tags(prefix: string, limit = 8, signal?: AbortSignal): Promise<TagSummary[]> {
       try {
         const body = await request<{ data?: Array<TagSummary | string> }>(
           `/api/v1/tags?prefix=${encodeURIComponent(prefix)}&limit=${limit}`,
           { signal },
         );
-        return (body.data ?? []).map((t) => (typeof t === 'string' ? t : t.label));
+        return (body.data ?? []).map((t) => (typeof t === 'string' ? { label: t } : t));
       } catch {
         return [];
       }

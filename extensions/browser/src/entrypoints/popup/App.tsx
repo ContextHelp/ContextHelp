@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
 import { createClient, describeError } from '../../api/client';
 import { buildAnalyzeRequest } from '../../capture';
-import { parseHint } from '../../hint';
 import { activePage, type Page } from '../../page';
 import { effectiveServer } from '../../env/definitions';
 import { apiToken, BUILD, defaultProfile, serverUrl } from '../../settings';
@@ -22,6 +21,7 @@ export function App() {
   const [profile] = usePersisted(defaultProfile);
   const [page, setPage] = useState<Page | null>(null);
   const [hint, setHint] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   // One key per popup session: a retry after a lost response is idempotent.
@@ -38,12 +38,12 @@ export function App() {
         : createClient({ serverUrl: effectiveServer(url, BUILD), apiToken: token || undefined }),
     [url, token],
   );
-  const parsed = useMemo(() => parseHint(hint), [hint]);
 
   const canSend = !!client && !!page?.captureUrl && status.kind !== 'sending';
 
   async function submit() {
     if (!client || !page?.captureUrl) return;
+    setSubmitted(true);
     setStatus({ kind: 'sending' });
     try {
       const res = await client.analyze(
@@ -93,12 +93,15 @@ export function App() {
           void submit();
         }}
       >
-        <HintField value={hint} onChange={setHint} client={client} />
-        {parsed.invalid.length > 0 && (
-          <p className="warn">
-            Not a valid mention (sent as a plain hint): {parsed.invalid.join(', ')}. Prefix with <code>\</code> to send a literal @.
-          </p>
-        )}
+        <HintField
+          value={hint}
+          onChange={(v) => {
+            setHint(v);
+            setSubmitted(false);
+          }}
+          client={client}
+          forceValidate={submitted}
+        />
         <div className="field">
           <label htmlFor="note">Note (optional)</label>
           <textarea id="note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />

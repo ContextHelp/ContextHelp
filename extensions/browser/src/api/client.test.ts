@@ -52,7 +52,7 @@ describe('client', () => {
   });
   it('tags() reads {label,count} rows', async () => {
     mockFetch(ok({ data: [{ label: 'x', count: 2 }] }));
-    await expect(createClient({ serverUrl: 'http://h' }).tags('')).resolves.toEqual(['x']);
+    await expect(createClient({ serverUrl: 'http://h' }).tags('')).resolves.toEqual([{ label: 'x', count: 2 }]);
   });
   it('entities() reads data rows', async () => {
     const f = mockFetch(ok({ data: [{ slug: 'a.b' }] }));
