@@ -1,31 +1,30 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
-import { useGranted } from '@exo/adapter-react/permissions';
-import { permissions } from '@exo/permissions';
 import { serverPattern } from '../../origin';
-import { apiToken, defaultProfile, serverUrl } from '../../settings';
-
-/** Whether the browser currently lets the extension reach the server origin. */
-function AccessState({ pattern }: { pattern: string }) {
-  const handle = useMemo(() => permissions.host(pattern), [pattern]);
-  const granted = useGranted(handle);
-  return <>{granted ? 'Access to this server is allowed.' : 'Access is requested when you save.'}</>;
-}
+import { AccessState, ensureAccess } from '../../env/access.generated';
+import { isAllowedServer } from '../../env/definitions';
+import { apiToken, BUILD, defaultProfile, instanceName, serverUrl } from '../../settings';
 
 export function Options() {
+  const [savedName, setSavedName] = usePersisted(instanceName);
   const [savedUrl, setSavedUrl] = usePersisted(serverUrl);
   const [savedToken, setSavedToken] = usePersisted(apiToken);
   const [savedProfile, setSavedProfile] = usePersisted(defaultProfile);
 
+  const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [profile, setProfile] = useState('');
   const [message, setMessage] = useState('');
-  const hydrated = savedUrl !== undefined && savedToken !== undefined && savedProfile !== undefined;
+  const hydrated =
+    savedName !== undefined &&
+    savedUrl !== undefined && savedToken !== undefined && savedProfile !== undefined;
 
   useEffect(() => {
     if (!hydrated) return;
-    setUrl(savedUrl);
+    setName(savedName);
+    // A saved URL this build no longer allows shows as the default.
+    setUrl(isAllowedServer(savedUrl, BUILD) ? savedUrl : BUILD.serverUrl);
     setToken(savedToken);
     setProfile(savedProfile);
     // Seed the form once, when storage has hydrated.
@@ -42,9 +41,14 @@ export function Options() {
       setMessage('Enter a valid http or https server URL.');
       return;
     }
+    if (!isAllowedServer(url, BUILD)) {
+      setMessage(`This build only talks to ${BUILD.serverUrl}.`);
+      return;
+    }
     // Request first, directly in the click handler: an earlier await can
     // lose the user gesture the browser requires.
-    const allowed = await permissions.host(pattern).ensure({ reason: 'Send captures to your ctxt server' });
+    const allowed = await ensureAccess(pattern);
+    await setSavedName(name.trim() || BUILD.badge || 'default');
     await setSavedUrl(url.trim());
     await setSavedToken(token);
     await setSavedProfile(profile.trim());
@@ -57,14 +61,35 @@ export function Options() {
 
   return (
     <main className="wide">
-      <h1>ctxt options</h1>
+      <h1>
+        ctxt options{BUILD.badge && <span className="badge"> {BUILD.badge}</span>}
+      </h1>
       <form onSubmit={(e) => void save(e)}>
         <div className="field">
+          <label htmlFor="instanceName">Instance name</label>
+          <input id="instanceName" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="field">
           <label htmlFor="serverUrl">Server URL</label>
-          <input id="serverUrl" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input
+            id="serverUrl"
+            type="url"
+            required
+            value={url}
+            readOnly={!BUILD.customServer}
+            onChange={(e) => setUrl(e.target.value)}
+          />
           <small>
             {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
+            {BUILD.customServer
+              ? ` Default for this build: ${BUILD.serverUrl}. Another server asks for browser access when you save.`
+              : ' This build only talks to its own server.'}
           </small>
+          {BUILD.customServer && url !== BUILD.serverUrl && (
+            <button type="button" onClick={() => setUrl(BUILD.serverUrl)}>
+              Use default server
+            </button>
+          )}
         </div>
         <div className="field">
           <label htmlFor="apiToken">API token</label>
