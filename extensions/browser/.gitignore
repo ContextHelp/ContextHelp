@@ -4,5 +4,7 @@ dist/
 *.zip
 test-results/
 playwright-report/
-src/env/build.generated.ts
-src/env/access.generated.ts
+# Only the development defaults are committed; staging/production values
+# live in .env.<mode>.local or CI env.
+.env*
+!.env.development
