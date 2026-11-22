@@ -1,0 +1,6 @@
+node_modules/
+.exo/
+dist/
+*.zip
+test-results/
+playwright-report/

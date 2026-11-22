@@ -1,0 +1,21 @@
+{
+  "name": "Browser Extension",
+  "slug": "browser-extension",
+  "description": "ContextHelp browser extension (Chrome, Firefox): capture the current page into your knowledge base with hints, mentions and tags.",
+  "category": "extensions",
+  "author": {
+    "name": "Jadb",
+    "github": "jadb"
+  },
+  "version": "0.1.0",
+  "requires": {
+    "ctxt": true,
+    "dpkms": true,
+    "tools": ["Chrome 116+", "Node.js 22+", "pnpm"]
+  },
+  "provides": {
+    "commands": ["capture"]
+  },
+  "tags": ["browser", "chrome", "firefox", "capture", "ui"],
+  "difficulty": "intermediate"
+}
