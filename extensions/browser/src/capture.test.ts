@@ -24,4 +24,9 @@ describe('buildAnalyzeRequest', () => {
       note: 'n',
     });
   });
+  it('sends an escaped @ as a literal hint, never a mention', () => {
+    const r = buildAnalyzeRequest({ ...base, hint: '\\@acme.corp jo@acme.com' }, 'k');
+    expect(r.hints).toEqual(['@acme.corp', 'jo@acme.com']);
+    expect(r.mentions).toBeUndefined();
+  });
 });
