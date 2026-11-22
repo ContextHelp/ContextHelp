@@ -90,7 +90,7 @@ export function App() {
         <HintField value={hint} onChange={setHint} client={client} />
         {parsed.invalid.length > 0 && (
           <p className="warn">
-            Not a valid mention (sent as plain text): {parsed.invalid.join(', ')}
+            Not a valid mention (sent as a plain hint): {parsed.invalid.join(', ')}. Prefix with <code>\</code> to send a literal @.
           </p>
         )}
         <div className="field">

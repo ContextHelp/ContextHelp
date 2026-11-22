@@ -67,6 +67,12 @@ Open the extension options:
 
 Separate with commas or spaces. `#x` is hint `x`; `@a.b` is a mention
 (`^@[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$`); anything else is a plain hint.
+A malformed `@token` (e.g. `@Foo`) is sent as a plain hint with a warning.
+Text with an inner `@` (`jo@acme.com`) is a plain hint, no warning.
+To send a literal `@` hint, escape it: `\@foo` is the hint `@foo`, never a
+mention, no warning (autocomplete does not trigger after `\@`). The server
+stores hints verbatim and takes mentions only from the `mentions` field, so no
+encoding is needed.
 Type `@` or `#` for suggestions (arrow keys, Enter or Tab to pick, Esc to
 dismiss).
 

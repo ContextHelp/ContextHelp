@@ -30,6 +30,35 @@ describe('parseHint', () => {
   });
 });
 
+describe('literal @ (escape and non-mention forms)', () => {
+  it('\\@foo is the literal hint @foo: no mention, no warning', () => {
+    expect(parseHint('\\@foo')).toEqual({ hints: ['@foo'], mentions: [], invalid: [] });
+  });
+  it('\\@a.b is a literal hint, never a mention', () => {
+    expect(parseHint('\\@acme.corp')).toEqual({ hints: ['@acme.corp'], mentions: [], invalid: [] });
+  });
+  it('disambiguates mention, literal and invalid in one input', () => {
+    expect(parseHint('@a.b \\@a.b @nodot x')).toEqual({
+      hints: ['@a.b', '@nodot', 'x'],
+      mentions: ['@a.b'],
+      invalid: ['@nodot'],
+    });
+  });
+  it('an email is a plain hint without a warning', () => {
+    expect(parseHint('jo@acme.com')).toEqual({ hints: ['jo@acme.com'], mentions: [], invalid: [] });
+  });
+  it('#@foo is the literal hint @foo (tag suggestion form)', () => {
+    expect(parseHint('#@foo')).toEqual({ hints: ['@foo'], mentions: [], invalid: [] });
+  });
+  it('only a leading backslash escapes', () => {
+    expect(parseHint('a\\@b.c')).toEqual({ hints: ['a\\@b.c'], mentions: [], invalid: [] });
+  });
+  it('autocomplete does not trigger after \\@', () => {
+    expect(activeToken('\\@fo', 4)).toBeNull();
+    expect(activeToken('x \\@', 4)).toBeNull();
+  });
+});
+
 describe('activeToken', () => {
   it('finds @ and # tokens at the caret', () => {
     expect(activeToken('see @pro', 8)).toEqual({ sigil: '@', query: 'pro', start: 4, end: 8 });

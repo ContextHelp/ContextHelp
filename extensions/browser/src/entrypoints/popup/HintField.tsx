@@ -86,6 +86,7 @@ export function HintField({ value, onChange, client }: Props) {
         onKeyUp={(e) => sync(e.currentTarget)}
         onClick={(e) => sync(e.currentTarget)}
       />
+      <small>@ns.name mentions an entity; #tag or a word is a hint; \@text sends a literal @.</small>
       <ul id={listId} role="listbox" aria-label="Suggestions" hidden={!open}>
         {items.map((s, i) => (
           <li
