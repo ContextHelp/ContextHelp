@@ -1,0 +1,12 @@
+# Standalone workspace root: this directory is its own pnpm project, not part
+# of the repo-level toolchain.
+packages: []
+# `pnpm run/exec` would otherwise re-run a plain (registry) install when the
+# local-link install has no lockfile.
+verifyDepsBeforeRun: false
+allowBuilds:
+  # Prebuilt native binding arrives via the platform optional dependency.
+  '@swc/core': false
+  # File-watcher native addon: dev-server convenience only, not needed.
+  '@parcel/watcher': false
+  esbuild: true
