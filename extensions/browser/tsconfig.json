@@ -5,11 +5,13 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node", "jest"],
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "exo.config.ts"]
+  "include": ["src", "scripts/gen-env.ts", "exo.config.ts"]
 }
