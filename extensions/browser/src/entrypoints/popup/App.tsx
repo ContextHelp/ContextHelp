@@ -4,7 +4,8 @@ import { createClient, describeError } from '../../api/client';
 import { buildAnalyzeRequest } from '../../capture';
 import { parseHint } from '../../hint';
 import { activePage, type Page } from '../../page';
-import { apiToken, defaultProfile, serverUrl } from '../../settings';
+import { effectiveServer } from '../../env/definitions';
+import { apiToken, BUILD, defaultProfile, serverUrl } from '../../settings';
 import { HintField } from './HintField';
 
 declare const chrome: { runtime: { openOptionsPage(): Promise<void> } };
@@ -31,7 +32,10 @@ export function App() {
   }, []);
 
   const client = useMemo(
-    () => (url ? createClient({ serverUrl: url, apiToken: token || undefined }) : null),
+    () =>
+      url === undefined
+        ? null
+        : createClient({ serverUrl: effectiveServer(url, BUILD), apiToken: token || undefined }),
     [url, token],
   );
   const parsed = useMemo(() => parseHint(hint), [hint]);
@@ -68,7 +72,9 @@ export function App() {
 
   return (
     <main>
-      <h1>ctxt</h1>
+      <h1>
+        ctxt{BUILD.badge && <span className="badge"> {BUILD.badge}</span>}
+      </h1>
       {page === null ? (
         <p>Reading the current tab…</p>
       ) : (
