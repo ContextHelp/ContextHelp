@@ -1,4 +1,13 @@
-import { activeToken, applySuggestion, isValidMention, parseHint, slugToMention } from './hint';
+import {
+  activeToken,
+  applySuggestion,
+  committedInvalidMentions,
+  ghostRemainder,
+  isValidMention,
+  parseHint,
+  rank,
+  slugToMention,
+} from './hint';
 
 describe('isValidMention', () => {
   it.each(['@a.b', '@project.foo', '@a-b.c_d.e1'])('accepts %s', (m) => {
@@ -103,5 +112,54 @@ describe('slugToMention', () => {
     ['@project.foo', '@project.foo'],
   ])('%s -> %s', (slug, want) => {
     expect(slugToMention(slug)).toBe(want);
+  });
+});
+
+describe('committedInvalidMentions', () => {
+  const typing = (text: string, caret = text.length) =>
+    committedInvalidMentions(text, { caret, focused: true });
+  it('skips the token being typed', () => {
+    expect(typing('@Fo')).toEqual([]);
+    expect(typing('x @Fo')).toEqual([]);
+  });
+  it('reports a token once a separator follows or the caret leaves it', () => {
+    expect(typing('@Fo ')).toEqual(['@Fo']);
+    expect(typing('@Fo, x')).toEqual(['@Fo']);
+  });
+  it('reports when blurred or forced', () => {
+    expect(committedInvalidMentions('@Fo', { caret: 3, focused: false })).toEqual(['@Fo']);
+    expect(committedInvalidMentions('@Fo', { caret: 3, focused: true, force: true })).toEqual(['@Fo']);
+  });
+  it('ignores valid mentions and escapes', () => {
+    expect(typing('@a.b \\@c ')).toEqual([]);
+  });
+});
+
+describe('rank', () => {
+  it('prefix first (shortest, count, title) then substring', () => {
+    const items = [
+      { text: 'xfoo', count: 99 },
+      { text: 'foobar', count: 1 },
+      { text: 'foo', count: 1 },
+      { text: 'foob', count: 5 },
+    ];
+    expect(rank(items, 'foo').map((i) => i.text)).toEqual(['foo', 'foob', 'foobar', 'xfoo']);
+  });
+});
+
+describe('ghostRemainder', () => {
+  const tok = (text: string, caret = text.length) => activeToken(text, caret)!;
+  it('returns remaining chars for a case-exact prefix', () => {
+    expect(ghostRemainder(tok('@pro'), '@project.foo')).toBe('ject.foo');
+    expect(ghostRemainder(tok('#re'), '#research')).toBe('search');
+  });
+  it('null for case mismatch, substring, empty query, or full match', () => {
+    expect(ghostRemainder(tok('@Pro'), '@project.foo')).toBeNull();
+    expect(ghostRemainder(tok('@oj'), '@project.foo')).toBeNull();
+    expect(ghostRemainder(tok('@'), '@project.foo')).toBeNull();
+    expect(ghostRemainder(tok('#x'), '#x')).toBeNull();
+  });
+  it('treats / as . when typing a mention', () => {
+    expect(ghostRemainder(tok('@project/f'), '@project.foo')).toBe('oo');
   });
 });
