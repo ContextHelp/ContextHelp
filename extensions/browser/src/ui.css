@@ -11,6 +11,15 @@ p { margin: 0 0 8px; }
 .field { position: relative; display: grid; gap: 4px; margin-bottom: 12px; }
 input, textarea { font: inherit; padding: 6px; box-sizing: border-box; width: 100%; }
 button { font: inherit; padding: 6px 12px; cursor: pointer; }
+.ghost-wrap { position: relative; background: Field; }
+.ghost-mirror {
+  position: absolute; inset: 0; padding: 6px; box-sizing: border-box; border: 1px solid transparent;
+  font: inherit; white-space: pre; overflow: hidden; pointer-events: none;
+}
+.ghost-typed { visibility: hidden; }
+.ghost-rest { opacity: 0.45; }
+.ghost-wrap input { position: relative; background: transparent; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 ul[role='listbox'] {
   position: absolute; top: 100%; left: 0; right: 0; z-index: 1;
   margin: 2px 0 0; padding: 0; list-style: none;

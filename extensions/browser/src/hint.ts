@@ -76,3 +76,68 @@ export function applySuggestion(
 export function slugToMention(slug: string): string {
   return `@${slug.replace(/^@/, '').replace(/\//g, '.')}`;
 }
+
+/**
+ * `@tokens` that are invalid and already committed. A token is committed once
+ * a separator follows it, the field is blurred, or the caller forces it
+ * (submit). While focused, the token the caret is in or at the end of is still
+ * being typed and is skipped.
+ */
+export function committedInvalidMentions(
+  text: string,
+  opts: { caret: number; focused: boolean; force?: boolean },
+): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/[^\s,]+/g)) {
+    const tok = m[0];
+    if (!tok.startsWith('@') || tok.startsWith('\\@') || isValidMention(tok)) continue;
+    const start = m.index ?? 0;
+    const end = start + tok.length;
+    const typing = opts.focused && !opts.force && opts.caret >= start && opts.caret <= end;
+    if (!typing) out.push(tok);
+  }
+  return out;
+}
+
+/** Mention text as typed after `@`: `project/fo` is compared as `project.fo`. */
+export function normalizeQuery(sigil: '@' | '#', query: string): string {
+  return sigil === '@' ? query.replace(/\//g, '.') : query;
+}
+
+export interface RankInput {
+  /** Text after the sigil, e.g. `project.foo` or `bar`. */
+  text: string;
+  count?: number;
+  title?: string;
+}
+
+/**
+ * Exact-prefix matches first (shortest, then higher count, then title/text),
+ * then the rest (count, then title/text). Prefix test is case-insensitive.
+ */
+export function rank<T extends RankInput>(items: T[], query: string): T[] {
+  const q = query.toLowerCase();
+  const tier = (i: T) => (i.text.toLowerCase().startsWith(q) ? 0 : 1);
+  return [...items].sort((a, b) => {
+    const ta = tier(a);
+    const tb = tier(b);
+    if (ta !== tb) return ta - tb;
+    if (ta === 0 && a.text.length !== b.text.length) return a.text.length - b.text.length;
+    const ca = a.count ?? 0;
+    const cb = b.count ?? 0;
+    if (ca !== cb) return cb - ca;
+    return (a.title ?? a.text).localeCompare(b.title ?? b.text);
+  });
+}
+
+/**
+ * Remaining characters of `suggestion` (with sigil) to show as ghost text, only
+ * when the typed fragment is a case-exact prefix; otherwise null.
+ */
+export function ghostRemainder(token: ActiveToken, suggestion: string): string | null {
+  if (!token.query || suggestion[0] !== token.sigil) return null;
+  const typed = normalizeQuery(token.sigil, token.query);
+  const full = suggestion.slice(1);
+  if (full.length <= typed.length || !full.startsWith(typed)) return null;
+  return full.slice(typed.length);
+}
