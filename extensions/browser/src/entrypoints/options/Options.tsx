@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
 import { serverPattern } from '../../origin';
-import { AccessState, ensureAccess } from '../../env/access.generated';
+import { AccessState, ensureAccess } from '../../access';
 import { isAllowedServer } from '../../env/definitions';
 import { apiToken, BUILD, defaultProfile, instanceName, serverUrl } from '../../settings';
 

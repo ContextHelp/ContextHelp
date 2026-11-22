@@ -3,134 +3,114 @@
 // to erasable TypeScript and explicit `.ts` import specifiers.
 import { originMatchPattern } from '@exo/permissions';
 
-export type EnvName = 'development' | 'staging' | 'production';
+export type ModeName = 'development' | 'staging' | 'production';
 export type BrowserName = 'chrome' | 'firefox';
 
 /** Everything the running extension needs to know about its build. */
 export interface BuildInfo {
-  env: EnvName;
-  /** Name shown in the browser, e.g. `ctxt (dev)`. */
-  displayName: string;
+  mode: ModeName;
   /** Short label for in-UI badges; empty for production. */
   badge: string;
-  /** Default server for this environment. */
+  /** Default server for this mode. */
   serverUrl: string;
   /** Whether the user may point the extension at any other origin. */
   customServer: boolean;
 }
 
 /** `BuildInfo` plus what only the manifest needs. */
-export interface ResolvedEnv extends BuildInfo {
+export interface ResolvedMode extends BuildInfo {
+  /** Name shown in the browser, e.g. `ctxt (dev)`. */
+  displayName: string;
   /** Firefox `browser_specific_settings.gecko.id`. */
   geckoId: string;
 }
 
-interface EnvSpec {
+interface ModeSpec {
   displayName: string;
   badge: string;
-  /** Env var holding the server origin; `defaultServerUrl` applies when unset. */
-  serverVar: string;
-  defaultServerUrl?: string;
   /** Required http(s) scheme; development also allows plain http. */
   httpsOnly: boolean;
   customServer: boolean;
-  geckoVar: string;
   defaultGeckoId?: string;
 }
 
-// Gecko ids must stay distinct per environment so builds install side by
-// side. `.invalid` marks the development/staging defaults as placeholders;
-// the production id is never guessed (CTXT_PROD_GECKO_ID is required).
-export const ENVIRONMENTS: Record<EnvName, EnvSpec> = {
+// Gecko ids must stay distinct per mode so builds install side by side.
+// `.invalid` marks the development/staging defaults as placeholders; the
+// production id is never guessed (CTXT_GECKO_ID is required).
+export const MODES: Record<ModeName, ModeSpec> = {
   development: {
     displayName: 'ctxt (dev)',
     badge: 'dev',
-    serverVar: 'CTXT_DEV_URL',
-    defaultServerUrl: 'http://127.0.0.1:8080',
     httpsOnly: false,
     customServer: true,
-    geckoVar: 'CTXT_DEV_GECKO_ID',
     defaultGeckoId: 'ctxt-browser-dev@ctxt.invalid',
   },
   staging: {
     displayName: 'ctxt (staging)',
     badge: 'staging',
-    serverVar: 'CTXT_STAGING_URL',
     httpsOnly: true,
     customServer: true,
-    geckoVar: 'CTXT_STAGING_GECKO_ID',
     defaultGeckoId: 'ctxt-browser-staging@ctxt.invalid',
   },
   production: {
     displayName: 'ctxt',
     badge: '',
-    serverVar: 'CTXT_PROD_URL',
     httpsOnly: true,
     customServer: false,
-    geckoVar: 'CTXT_PROD_GECKO_ID',
   },
 };
+
+/** The server origin, read by the bundle too (`EXO_PUBLIC_*` reaches it). */
+export const SERVER_URL_VAR = 'EXO_PUBLIC_CTXT_SERVER_URL';
+/** Firefox add-on id; manifest-only, so a plain (non-public) variable. */
+export const GECKO_ID_VAR = 'CTXT_GECKO_ID';
 
 /** Broad optional hosts that back the "custom server" override. */
 export const CUSTOM_SERVER_HOSTS: readonly string[] = ['https://*/*', 'http://*/*'];
 
 type Vars = Record<string, string | undefined>;
 
-const ALIASES: Record<string, EnvName> = {
-  development: 'development',
-  dev: 'development',
-  staging: 'staging',
-  stage: 'staging',
-  production: 'production',
-  prod: 'production',
-};
-
-/** `CTXT_ENV` to an environment name; unset or empty means development. */
-export function parseEnvName(raw: string | undefined): EnvName {
-  const v = (raw ?? '').trim().toLowerCase();
-  if (v === '') return 'development';
-  const name = ALIASES[v];
-  if (!name) {
-    throw new Error(`CTXT_ENV=${JSON.stringify(raw)}: want development, staging or production`);
-  }
-  return name;
+/** `--mode` value to a known mode; this project ships exactly three. */
+export function parseMode(raw: string): ModeName {
+  if (raw === 'development' || raw === 'staging' || raw === 'production') return raw;
+  throw new Error(`--mode ${JSON.stringify(raw)}: want development, staging or production`);
 }
 
-function normalizeServerUrl(env: EnvName, spec: EnvSpec, raw: string): string {
+function normalizeServerUrl(mode: ModeName, spec: ModeSpec, raw: string): string {
   let u: URL;
   try {
     u = new URL(raw.trim());
   } catch {
-    throw new Error(`${spec.serverVar}=${JSON.stringify(raw)}: not an absolute URL`);
+    throw new Error(`${SERVER_URL_VAR}=${JSON.stringify(raw)}: not an absolute URL`);
   }
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && !spec.httpsOnly)) {
     throw new Error(
-      `${spec.serverVar}: ${env} builds require ${spec.httpsOnly ? 'https' : 'http or https'}, got ${u.protocol.replace(':', '')}`,
+      `${SERVER_URL_VAR}: ${mode} builds require ${spec.httpsOnly ? 'https' : 'http or https'}, got ${u.protocol.replace(':', '')}`,
     );
   }
   return raw.trim().replace(/\/+$/, '');
 }
 
 /**
- * Resolve an environment from build-time variables. Staging and production
- * have no default server: an unset variable fails the build rather than
- * shipping a guess.
+ * Resolve a mode from build-time variables. No mode has a built-in server:
+ * an unset variable fails the build rather than shipping a guess (the
+ * development default lives in the committed `.env.development`).
  */
-export function resolveEnv(env: EnvName, vars: Vars): ResolvedEnv {
-  const spec = ENVIRONMENTS[env];
-  const rawUrl = vars[spec.serverVar]?.trim() || spec.defaultServerUrl;
+export function resolveMode(mode: ModeName, vars: Vars): ResolvedMode {
+  const spec = MODES[mode];
+  const rawUrl = vars[SERVER_URL_VAR]?.trim();
   if (!rawUrl) {
-    throw new Error(`${spec.serverVar} is required for a ${env} build (the ${env} server URL)`);
+    throw new Error(`${SERVER_URL_VAR} is required for a ${mode} build (the ${mode} server URL)`);
   }
-  const geckoId = vars[spec.geckoVar]?.trim() || spec.defaultGeckoId;
+  const geckoId = vars[GECKO_ID_VAR]?.trim() || spec.defaultGeckoId;
   if (!geckoId) {
-    throw new Error(`${spec.geckoVar} is required for a ${env} build (the Firefox add-on id)`);
+    throw new Error(`${GECKO_ID_VAR} is required for a ${mode} build (the Firefox add-on id)`);
   }
   return {
-    env,
+    mode,
     displayName: spec.displayName,
     badge: spec.badge,
-    serverUrl: normalizeServerUrl(env, spec, rawUrl),
+    serverUrl: normalizeServerUrl(mode, spec, rawUrl),
     customServer: spec.customServer,
     geckoId,
   };
@@ -142,7 +122,7 @@ export function hostPattern(url: string, engine: BrowserName): string {
 }
 
 /**
- * Host access this environment declares. Required: only its own server.
+ * Host access this mode declares. Required: only its own server.
  * Optional: the broad http(s) grant that backs "custom server", only where
  * the environment allows one (match patterns cannot name an origin that is
  * unknown at build time, so a scoped override is not possible).

@@ -1,48 +1,45 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@exo/cli';
-import { hostAccess, parseEnvName, resolveEnv } from './src/env/definitions.ts';
-import { writeBuildInfo } from './src/env/generate.ts';
+import { hostAccess, parseMode, resolveMode } from './src/env/definitions.ts';
+import { loadVars } from './src/env/load.ts';
 
-// One codebase, three environments chosen at build time by CTXT_ENV
-// (development | staging | production; default development), for example
-// `CTXT_ENV=staging CTXT_STAGING_URL=https://... exo build`. exo has no
-// build-mode flag, so the environment is an env var; see the README.
-const env = resolveEnv(parseEnvName(process.env.CTXT_ENV), process.env);
+const root = path.dirname(fileURLToPath(import.meta.url));
 
-// The bundle reads its environment from a generated module, written here so
-// every exo command (build, dev, check, manifest) agrees with the manifest.
-writeBuildInfo(path.dirname(fileURLToPath(import.meta.url)), env);
+// One codebase, three modes (development | staging | production) chosen with
+// `exo build --mode <name>`; see the README. The same mode and the same
+// EXO_PUBLIC_* values reach the bundle through `@exo/cli/env`.
+export default defineConfig(({ mode }) => {
+  const m = resolveMode(parseMode(mode), loadVars(root, mode));
+  const chrome = hostAccess(m, 'chrome');
+  const firefox = hostAccess(m, 'firefox');
 
-const chrome = hostAccess(env, 'chrome');
-const firefox = hostAccess(env, 'firefox');
+  return {
+    // Distinct per mode so builds install side by side.
+    name: m.displayName,
+    description: 'Capture the current page into your ctxt knowledge base.',
+    // The popup reads the active tab it was opened on.
+    permissions: ['activeTab'],
 
-export default defineConfig({
-  // Distinct per environment so builds install side by side.
-  name: env.displayName,
-  description: 'Capture the current page into your ctxt knowledge base.',
-  // The popup reads the active tab it was opened on.
-  permissions: ['activeTab'],
-
-  justifications: {
-    tabs: 'the popup reads the title and URL of the active tab to capture it',
-  },
-
-  // Required access: this environment's own server only. Match patterns
-  // differ per browser (Firefox has no ports), hence the per-target overlays.
-  // Optional access backs the options page "custom server" override and
-  // exists only in environments that allow one.
-  ...(chrome.optional.length > 0 ? { optionalHostPermissions: chrome.optional } : {}),
-
-  // Build both browsers with one `exo build` (`exo build firefox` builds one).
-  browsers: ['chrome', 'firefox'],
-  targets: {
-    chrome: { hostPermissions: chrome.required },
-    firefox: {
-      hostPermissions: firefox.required,
-      // Distinct add-on id per environment (raw overlay; no typed gecko id
-      // config in exo yet).
-      manifest: { browser_specific_settings: { gecko: { id: env.geckoId } } },
+    justifications: {
+      tabs: 'the popup reads the title and URL of the active tab to capture it',
     },
-  },
+
+    // Required access: this mode's own server only. Match patterns differ per
+    // browser (Firefox has no ports), hence the per-target overlays. Optional
+    // access backs the options page "custom server" override and exists only
+    // in modes that allow one.
+    ...(chrome.optional.length > 0 ? { optionalHostPermissions: chrome.optional } : {}),
+
+    // Build both browsers with one `exo build` (`exo build firefox` builds one).
+    browsers: ['chrome', 'firefox'],
+    targets: {
+      chrome: { hostPermissions: chrome.required },
+      firefox: {
+        hostPermissions: firefox.required,
+        // Distinct add-on id per mode.
+        extensionId: m.geckoId,
+      },
+    },
+  };
 });

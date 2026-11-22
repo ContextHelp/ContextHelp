@@ -33,60 +33,68 @@ Rebuild the Exo packages after pulling Exo changes.
 Once `@exo/*` 0.1.0 is published, a plain `pnpm install` works and a lockfile
 can be committed.
 
-## Environments
+## Modes
 
-One codebase, three environments, chosen at build time with `CTXT_ENV`
-(`development` by default, `staging`, `production`). exo has no build-mode
-flag, so the scripts set the variable; every exo command (`build`, `dev`,
-`check`, `manifest`, `zip`) reads it from `exo.config.ts`, which also
-generates `src/env/*.generated.ts` (not committed) for the bundle.
+One codebase, three exo build modes: `development` (default for `exo dev`),
+`staging`, `production`. Pick one with `--mode`; `exo.config.ts` is a
+`defineConfig(({ mode }) => ...)` function, and the bundle reads `mode` and
+`env` from `@exo/cli/env`. See exo's `modes` doc.
 
 | | development | staging | production |
 |---|---|---|---|
 | Name | `ctxt (dev)` | `ctxt (staging)` | `ctxt` |
-| Server | `CTXT_DEV_URL`, default `http://127.0.0.1:8080` | `CTXT_STAGING_URL` (required, https) | `CTXT_PROD_URL` (required, https) |
+| Server origin | `EXO_PUBLIC_CTXT_SERVER_URL`, committed in `.env.development` (`http://127.0.0.1:8080`) | `EXO_PUBLIC_CTXT_SERVER_URL` (required, https) | `EXO_PUBLIC_CTXT_SERVER_URL` (required, https) |
 | Required hosts | that server only | that server only | that server only |
 | Optional hosts | any `http://*/*`, `https://*/*` | any `http://*/*`, `https://*/*` | none |
 | Custom server in options | yes | yes | no (read-only URL) |
-| Firefox gecko id | `CTXT_DEV_GECKO_ID`, default `ctxt-browser-dev@ctxt.invalid` | `CTXT_STAGING_GECKO_ID`, default `ctxt-browser-staging@ctxt.invalid` | `CTXT_PROD_GECKO_ID` (required) |
+| Firefox gecko id | `CTXT_GECKO_ID`, default `ctxt-browser-dev@ctxt.invalid` | `CTXT_GECKO_ID`, default `ctxt-browser-staging@ctxt.invalid` | `CTXT_GECKO_ID` (required) |
+| Output dir | `.exo/dist-<browser>-mv3-development` | `.exo/dist-<browser>-mv3-staging` | `.exo/dist-<browser>-mv3` |
 
-A missing required variable fails the build. Distinct names and gecko ids let
-the three builds install side by side; dev and staging show a badge in the
-popup and options page.
+A missing required variable fails the build and `exo check`. Distinct names,
+gecko ids and output dirs let the three builds install side by side; dev and
+staging show a badge in the popup and options page.
+
+Setting values. `EXO_PUBLIC_CTXT_SERVER_URL` reaches the bundle (exo only
+exposes `EXO_PUBLIC_*`, so it is public by design); `CTXT_GECKO_ID` is read
+only by `exo.config.ts` for the manifest. Precedence, lowest to highest:
+`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`, process env. Only
+`.env.development` is committed. Put staging and production values in
+`.env.staging.local` / `.env.production.local` (gitignored) or in CI env;
+never commit them.
 
 ```sh
 pnpm build:dev        # also :chrome / :firefox
-CTXT_STAGING_URL=https://ctxt-staging.example.com pnpm build:staging
-CTXT_PROD_URL=https://ctxt.example.com CTXT_PROD_GECKO_ID=ctxt@example.com pnpm build:prod
-pnpm check:dev | check:staging | check:prod   # exo check --strict, same variables
+EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt-staging.example.com pnpm build:staging
+EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.com CTXT_GECKO_ID=ctxt@example.com pnpm build:prod
+pnpm check:dev | check:staging | check:prod   # exo check --strict --mode <mode>
 pnpm zip:dev | zip:staging | zip:prod
 ```
 
-Permission model: the manifest asks for the environment's own server origin
-only. A match pattern cannot name an origin that is unknown at build time, so
-a user-chosen server needs the broad optional `http(s)://*/*` hosts; that is
-the trade-off. Development and staging accept it (LAN and tunnel servers,
+Permission model: the manifest asks for the mode's own server origin only. A
+match pattern cannot name an origin that is unknown at build time, so a
+user-chosen server needs the broad optional `http(s)://*/*` hosts; that is the
+trade-off. Development and staging accept it (LAN and tunnel servers,
 requested at runtime when the user saves). Production does not: it declares no
 optional hosts, the options page cannot change the server URL, and a saved URL
-other than the build's origin is ignored. To use another server, build with
-`CTXT_PROD_URL` (or use a staging build). Firefox patterns carry no port, so
-there the grant covers every port on the host.
+other than the build's origin is ignored. To use another server, build with a
+different `EXO_PUBLIC_CTXT_SERVER_URL` (or use a staging build). The runtime
+`permissions.host(...)` call lives in a `mode !== 'production'` branch that
+exo folds away, so it is absent from the production bundle and needs no
+declaration there. Firefox patterns carry no port, so there the grant covers
+every port on the host.
 
 The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
-`token`): it is pre-filled with the environment's default instance, and the
+`token`): it is pre-filled with the mode's default instance, and the
 URL (where allowed) and token can be overridden.
-
-The Firefox gecko id is a raw manifest overlay (`targets.firefox.manifest`);
-exo has no typed config for it yet.
 
 ## Develop
 
 ```sh
-pnpm dev                 # exo dev (development environment)
+pnpm dev                 # exo dev (development mode)
 pnpm test                # unit tests
 pnpm typecheck
 pnpm check               # exo check --strict (development)
-pnpm build               # development, chrome + firefox -> .exo/dist-*-mv3/
+pnpm build               # development, chrome + firefox -> .exo/dist-*-mv3-development/
 pnpm test:e2e            # popup render smoke (needs Playwright Chromium)
 ```
 
@@ -94,16 +102,16 @@ pnpm test:e2e            # popup render smoke (needs Playwright Chromium)
 
 1. `pnpm build:dev` (or `build:staging` / `build:prod`)
 2. Chrome: `chrome://extensions`, enable Developer mode, Load unpacked,
-   select `.exo/dist-chrome-mv3/`.
+   select `.exo/dist-chrome-mv3-<mode>/` (`dist-chrome-mv3` for production).
    Firefox: `about:debugging`, This Firefox, Load Temporary Add-on, select
-   `.exo/dist-firefox-mv3/manifest.json`.
+   `.exo/dist-firefox-mv3-<mode>/manifest.json`.
 
 ## Configure
 
 Open the extension options:
 
 - Instance name: label only.
-- Server URL: the environment default (see Environments). Where a custom
+- Server URL: the mode default (see Modes). Where a custom
   server is allowed, Save asks the browser for access to that origin.
 - API token: sent as `Authorization: Bearer <token>`. Stored unencrypted in
   the browser profile.
@@ -133,4 +141,4 @@ dismiss).
 - Firefox: match patterns ignore ports, so granting a server grants every port
   on that host. Host-access parity is untested.
 - Firefox gecko ids for development and staging are `.invalid` placeholders;
-  set `CTXT_*_GECKO_ID` for real signing.
+  set `CTXT_GECKO_ID` for real signing.
