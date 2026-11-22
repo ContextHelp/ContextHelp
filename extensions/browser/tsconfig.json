@@ -6,7 +6,7 @@
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["node", "jest"],
+    "types": ["jest"],
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "experimentalDecorators": true,

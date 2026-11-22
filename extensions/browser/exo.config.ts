@@ -1,16 +1,22 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@exo/cli';
-import { hostAccess, parseMode, resolveMode } from './src/env/definitions.ts';
-import { loadVars } from './src/env/load.ts';
-
-const root = path.dirname(fileURLToPath(import.meta.url));
+import {
+  GECKO_ID_VAR,
+  SERVER_URL_VAR,
+  hostAccess,
+  parseMode,
+  resolveMode,
+} from './src/env/definitions.ts';
 
 // One codebase, three modes (development | staging | production) chosen with
 // `exo build --mode <name>`; see the README. The same mode and the same
-// EXO_PUBLIC_* values reach the bundle through `@exo/cli/env`.
-export default defineConfig(({ mode }) => {
-  const m = resolveMode(parseMode(mode), loadVars(root, mode));
+// EXO_PUBLIC_* values reach the bundle through `@exo/cli/env`. `publicEnv`
+// (the EXO_PUBLIC_* subset) is what the bundle sees; `env` is the full
+// layered set and stays in the config (the Firefox add-on id).
+export default defineConfig(({ mode, env, publicEnv }) => {
+  const m = resolveMode(parseMode(mode), {
+    [SERVER_URL_VAR]: publicEnv.EXO_PUBLIC_CTXT_SERVER_URL,
+    [GECKO_ID_VAR]: env[GECKO_ID_VAR],
+  });
   const chrome = hostAccess(m, 'chrome');
   const firefox = hostAccess(m, 'firefox');
 
