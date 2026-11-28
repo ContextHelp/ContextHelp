@@ -372,8 +372,9 @@ A job is enqueued only when some group is not deferred. Deferred groups are
 not touched and write no record. They are logged once per pipeline with the
 reason, listed in the end-of-run summary, and shown by `ctxt upgrade status`
 (pipeline, objects, reason) from the `/healthz` upgrade envelope, also when
-nothing runs and the daemon is idle. The skips of the latest run are shown
-there by reason. A group becomes eligible by itself when the registry, the
+nothing runs and the daemon is idle. The skips held for the current targets,
+from any run, are shown there by reason; they are read from the store, so a
+restart keeps them. A group becomes eligible by itself when the registry, the
 recorded entries or the configuration change.
 
 - Objects received by federation are not re-derived here: they arrive without

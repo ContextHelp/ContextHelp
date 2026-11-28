@@ -164,6 +164,36 @@ func (s *ObjectStore) RecordRederiveSkip(ctx context.Context, k storage.Rederive
 	return nil
 }
 
+// CountRederiveSkips implements storage.RederiveStore.
+func (s *ObjectStore) CountRederiveSkips(ctx context.Context, targets []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(targets) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(targets))
+	for i, t := range targets {
+		args[i] = t
+	}
+	rows, err := s.db.QueryContext(ctx,
+		skipCountQuery("?"+strings.Repeat(", ?", len(targets)-1)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("count rederive skips: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var reason string
+		var n int
+		if err := rows.Scan(&reason, &n); err != nil {
+			return nil, fmt.Errorf("count rederive skips: %w", err)
+		}
+		out[reason] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("count rederive skips: %w", err)
+	}
+	return out, nil
+}
+
 // goneOr is storage.ErrNotFound when err is a foreign key miss (the object
 // of a counter or a skip was deleted), else err itself.
 func goneOr(err error) error {
@@ -210,5 +240,15 @@ func pruneQuery(table, where string) string {
 	b.WriteString("DELETE FROM ")
 	b.WriteString(table)
 	b.WriteString(where)
+	return b.String()
+}
+
+// skipCountQuery joins the fixed parts of the skip count statement: in
+// holds only placeholders, never a value.
+func skipCountQuery(in string) string {
+	var b strings.Builder
+	b.WriteString("SELECT reason, COUNT(*) FROM rederive_skips WHERE target_sig IN (")
+	b.WriteString(in)
+	b.WriteString(") GROUP BY reason")
 	return b.String()
 }

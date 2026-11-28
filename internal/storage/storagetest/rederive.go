@@ -51,6 +51,7 @@ func RederiveStoreConformance(t *testing.T, drv storage.StorageDriver, pdb Proje
 	t.Run("a skip for a current signature hides the row from groups and pages", c.skipHidesRow)
 	t.Run("a skip for another target does not hide the row", c.skipOtherTarget)
 	t.Run("a skip is replaced by one for the same object and target", c.skipReplaced)
+	t.Run("skips are counted by reason for the given targets", c.skipCounts)
 	t.Run("a group is stamped whole", c.groupStampedWhole)
 	t.Run("stamping a group leaves discarded rows alone", c.stampLeavesDiscarded)
 	t.Run("rows for a target that is no longer current are pruned", c.pruneDeadTargets)
@@ -279,6 +280,33 @@ func (c *rederiveCase) skipReplaced(t *testing.T) {
 	got := pdb.RederiveSkips(t, "alpha#new")
 	if len(got) != 1 || got[0].ObjectID != "rd-b" || got[0].Reason != storage.SkipProviderFailed || got[0].Detail != "d" {
 		t.Fatalf("skips = %+v", got)
+	}
+}
+
+// skips are counted by reason for the given targets only.
+func (c *rederiveCase) skipCounts(t *testing.T) {
+	c.skip(t, "rd-e", "alpha#new", storage.SkipRefused)
+	count := func(targets ...string) string {
+		got, err := c.rs.CountRederiveSkips(c.ctx, targets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(got)
+	}
+	if got := count("alpha#new", "beta#new"); got != "map["+storage.SkipProviderFailed+":1 "+storage.SkipRefused+":1]" {
+		t.Fatalf("current targets: %s", got)
+	}
+	if got := count("alpha#older"); got != "map["+storage.SkipRefused+":1]" {
+		t.Fatalf("other target: %s", got)
+	}
+	if got := count("alpha#new", "alpha#older"); got != "map["+storage.SkipProviderFailed+":1 "+storage.SkipRefused+":2]" {
+		t.Fatalf("both targets: %s", got)
+	}
+	if got := count(); got != "map[]" {
+		t.Fatalf("no target: %s", got)
+	}
+	if got := count("alpha#nowhere"); got != "map[]" {
+		t.Fatalf("unknown target: %s", got)
 	}
 }
 

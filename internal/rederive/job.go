@@ -262,6 +262,7 @@ func (j *Job) Run(ctx context.Context, jobID string) (res Result, err error) {
 		// Shown even when nothing runs: a run that defers everything
 		// starts no status, and an empty list clears the last one.
 		_ = x.Progress.SetDeferred(x.res.Deferred)
+		x.publishSkips(ctx)
 	}
 	for _, d := range x.res.Deferred {
 		slog.Warn("rederive: pipeline deferred; its objects stay as stored",

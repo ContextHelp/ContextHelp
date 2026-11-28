@@ -429,3 +429,45 @@ func TestSchedule_KeepsRowsOfAnUnbuiltPipelineKnownByAVersionedName(t *testing.T
 		t.Fatal("the skip of a pipeline known by a versioned name was pruned")
 	}
 }
+
+// Start shows the skips the store holds for the current targets, whatever
+// run left them: the counts do not depend on memory.
+func TestSchedule_SkipCountsComeFromTheStore(t *testing.T) {
+	f := newFixture(t)
+	f.add("o1", "alpha@v1", alphaOld)
+	ctx := context.Background()
+	for target, reason := range map[string]string{alphaNew: storage.SkipRefused, "alpha#dead": storage.SkipFailed} {
+		if err := f.store.RecordRederiveSkip(ctx, storage.RederiveSkip{ObjectID: "o1", TargetSig: target, Reason: reason}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog := &fakeProgress{}
+	f.job.Progress = prog
+	if _, err := f.job.Schedule(ctx, jobs.NewQueue(f.drv.Jobs())); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(prog.skipped); got != "map["+storage.SkipRefused+":1]" {
+		t.Fatalf("skipped = %s", got)
+	}
+}
+
+// A run shows every skip held for its target, the earlier runs' too, not
+// only the ones it made.
+func TestRun_SkipCountsIncludeEarlierRuns(t *testing.T) {
+	f := newFixture(t)
+	f.add("o1", "alpha@v1", alphaOld)
+	f.svc.result = func(string, service.ReanalyzeOptions) error { return fmt.Errorf("x: %w", upgrade.ErrCannotReanalyze) }
+	if _, err := f.run(); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.result = nil
+	f.add("o2", "alpha@v1", alphaOld)
+	prog := &fakeProgress{}
+	f.job.Progress = prog
+	if _, err := f.run(); err != nil {
+		t.Fatal(err)
+	}
+	if prog.skipped[storage.SkipRefused] != 1 {
+		t.Fatalf("skipped = %v: the earlier run's skip is missing", prog.skipped)
+	}
+}
