@@ -24,7 +24,7 @@ func NewOllamaLLMProvider(endpoint, model string) *OllamaLLMProvider {
 	if endpoint == "" {
 		endpoint = defaultOllamaEndpoint
 	}
-	return &OllamaLLMProvider{kitCaller{scheme: "ollama", model: model, baseURL: endpoint}}
+	return &OllamaLLMProvider{kitCaller{scheme: backendOllama, model: model, baseURL: endpoint}}
 }
 
 // WithHTTPClient returns a copy that sends requests through c.

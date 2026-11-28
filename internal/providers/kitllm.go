@@ -90,7 +90,7 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	rt := &noRetryTransport{base: k.baseTransport(), ollama: k.scheme == "ollama"}
+	rt := &noRetryTransport{base: k.baseTransport(), ollama: k.scheme == backendOllama}
 	p, err := kitllm.Resolve(k.uri(), kitllm.Hermetic(), kitllm.WithTransport(rt))
 	if err != nil {
 		return Reply{}, &callFailure{msg: fmt.Sprintf("%s llm: %v", k.scheme, err), err: err}
@@ -106,14 +106,14 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 	})
 	if err != nil {
 		msg := fmt.Sprintf("%s request: %v", k.scheme, err)
-		if ex := rt.errorExcerpt(); ex != "" && k.scheme == "ollama" {
+		if ex := rt.errorExcerpt(); ex != "" && k.scheme == backendOllama {
 			// kit's Ollama adapter names the status but drops the body.
 			msg += ": " + ex
 		}
 		return Reply{}, &callFailure{msg: msg, err: err}
 	}
 	finish := resp.FinishReason
-	if k.scheme == "ollama" {
+	if k.scheme == backendOllama {
 		// kit's Ollama adapter reports every reply as "stop"; the
 		// server's done_reason says whether it hit the token limit.
 		finish = rt.ollamaDoneReason()
