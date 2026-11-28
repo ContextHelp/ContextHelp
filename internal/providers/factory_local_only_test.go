@@ -124,7 +124,7 @@ func newFakeOllama(t *testing.T, installed ...string) *fakeOllama {
 		o.mu.Lock()
 		o.models = append(o.models, req.Model)
 		o.mu.Unlock()
-		_, _ = w.Write([]byte(`{"response":"a cat. Labels: cat","done":true}`))
+		_, _ = w.Write([]byte(`{"response":"a cat. Labels: cat","message":{"role":"assistant","content":"a cat. Labels: cat"},"done":true}`))
 	}))
 	t.Cleanup(o.srv.Close)
 	return o

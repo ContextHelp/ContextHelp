@@ -1,0 +1,9 @@
+xrr: "1"
+adapter: http
+fingerprint: 6d26e928
+recorded_at: "2026-11-28T16:29:51Z"
+payload:
+    status: 200
+    headers:
+        Content-Type: application/json; charset=utf-8
+    body: '{"model":"gemma4:e4b","created_at":"2026-11-28T16:29:51.112512Z","message":{"role":"assistant","content":"pong"},"done":true,"done_reason":"stop","total_duration":15318394250,"load_duration":13503759041,"prompt_eval_count":23,"prompt_eval_cached_count":0,"prompt_eval_duration":1666907749,"eval_count":1,"eval_duration":125575208}'

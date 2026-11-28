@@ -6,6 +6,8 @@ import (
 	"sort"
 	"sync"
 
+	kitllm "hop.top/kit/go/ai/llm"
+
 	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
 )
 
@@ -21,6 +23,43 @@ type CallRecorder struct {
 	calls map[string]int
 	// fetched are the hosts a fetch completed against.
 	fetched map[string]bool
+	// usage is the token usage of each completed LLM call, in order.
+	usage []CallUsage
+}
+
+// CallUsage is the token usage one completed LLM call reported, with the
+// scheme and model that answered it.
+type CallUsage struct {
+	Scheme string
+	Model  string
+	Usage  kitllm.Usage
+}
+
+// Cost is the call's cost at the model's catalog price. ok is false when
+// the catalog has no price for the model; a local backend is free.
+func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
+	price, ok := kitllm.PriceOf(ctx, u.Scheme, u.Model)
+	if !ok {
+		return 0, false
+	}
+	return u.Usage.Cost(price), true
+}
+
+// ReportUsage records on ctx's recorder the usage of a completed LLM call;
+// with no recorder it does nothing.
+func ReportUsage(ctx context.Context, scheme, model string, u kitllm.Usage) {
+	if r, ok := ctx.Value(callRecorderKey{}).(*CallRecorder); ok {
+		r.mu.Lock()
+		r.usage = append(r.usage, CallUsage{Scheme: scheme, Model: model, Usage: u})
+		r.mu.Unlock()
+	}
+}
+
+// Usage is the usage of the completed LLM calls recorded so far, in call order.
+func (r *CallRecorder) Usage() []CallUsage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]CallUsage(nil), r.usage...)
 }
 
 type callRecorderKey struct{}

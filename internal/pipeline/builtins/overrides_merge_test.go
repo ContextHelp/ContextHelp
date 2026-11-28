@@ -36,7 +36,7 @@ func TestPipelineProviderOverrideInheritsUnsetFields(t *testing.T) {
 		mu.Lock()
 		models = append(models, req.Model)
 		mu.Unlock()
-		_, _ = w.Write([]byte(`{"response":"alpha, beta","done":true}`))
+		_, _ = w.Write([]byte(`{"response":"alpha, beta","message":{"role":"assistant","content":"alpha, beta"},"done":true}`))
 	}))
 	t.Cleanup(srv.Close)
 

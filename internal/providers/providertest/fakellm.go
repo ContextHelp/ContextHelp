@@ -21,9 +21,15 @@ type fakeLLMTransport struct{}
 func (fakeLLMTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(r.Body)
 	var req struct {
-		Prompt string `json:"prompt"`
+		Prompt   string `json:"prompt"`
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
 	_ = json.Unmarshal(body, &req)
+	if n := len(req.Messages); n > 0 {
+		req.Prompt = req.Messages[n-1].Content
+	}
 	reply := "{}"
 	switch {
 	case strings.Contains(req.Prompt, "one-sentence summary of the following text"):
@@ -35,7 +41,7 @@ func (fakeLLMTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	case strings.Contains(req.Prompt, "knowledge extraction assistant"):
 		reply = `{"summary":"Fixed summary.","topics":["fixedtopic"],"decisions":["Use SQLite"],"open_questions":[],"artifacts":[]}`
 	}
-	b, _ := json.Marshal(map[string]any{"response": reply})
+	b, _ := json.Marshal(map[string]any{"response": reply, "message": map[string]any{"role": "assistant", "content": reply}, "done": true})
 	return &http.Response{
 		StatusCode: 200, Status: "200 OK", Body: io.NopCloser(bytes.NewReader(b)),
 		Header: http.Header{"Content-Type": []string{"application/json"}}, Request: r,

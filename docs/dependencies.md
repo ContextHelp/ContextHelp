@@ -1192,6 +1192,34 @@ All listed dependencies use permissive licenses:
 
 ---
 
+## LLM Provider SDKs
+
+The LLM providers call OpenAI, Anthropic and Ollama through the
+`hop.top/kit/go/ai/llm` adapters. The OpenAI and Anthropic adapters build on
+the vendors' own Go SDKs, which enter the build as indirect modules at the
+versions kit resolves.
+
+| Module | Version | Released | License | Maintainer |
+|--------|---------|----------|---------|------------|
+| `github.com/openai/openai-go` | v1.12.0 | 2025-07-30 | Apache-2.0 | OpenAI (official SDK) |
+| `github.com/anthropics/anthropic-sdk-go` | v1.84.0 | 2026-10-20 | MIT | Anthropic (official SDK) |
+
+`rsx analyze` (policy balanced): openai-go passes at 7.3/10, anthropic-sdk-go
+passes at 6.1/10. Both repositories are maintained (maintenance 10.0). The
+`govulncheck` run over the module reports no vulnerabilities. Both releases
+are older than 14 days.
+
+Transitive modules the SDKs add to the build, all released more than 14 days
+ago and licensed MIT or Apache-2.0: `github.com/cespare/xxhash/v2` v2.3.0,
+`github.com/go-logr/logr` v1.4.4, `github.com/go-logr/stdr` v1.2.2,
+`github.com/standard-webhooks/standard-webhooks/libraries` v0.0.1,
+`github.com/tidwall/gjson` v1.20.0, `github.com/tidwall/match` v1.2.0,
+`github.com/tidwall/pretty` v1.2.2, `github.com/tidwall/sjson` v1.2.5,
+`go.opentelemetry.io/auto/sdk` v1.2.1 and `go.opentelemetry.io/otel`
+(with `log`, `metric` and `trace`) v1.47.0.
+
+---
+
 ## Upgrade Strategy
 
 ### Semantic Versioning

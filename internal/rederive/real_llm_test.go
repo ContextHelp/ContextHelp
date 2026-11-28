@@ -30,10 +30,10 @@ func TestReal_ModelAnswering503SkipsNothing(t *testing.T) {
 		res, err := e.run()
 		require.NoError(t, err)
 		require.Len(t, res.Stopped, 1, "run %d: %+v", run, res)
-		// A failed call (HTTP 503), not a reply nobody could use: this is
+		// A failed call (503), not a reply nobody could use: this is
 		// what fails if the client takes a 503 for a blank reply.
 		require.Equal(t, "llm", res.Stopped[0].Kind, "run %d", run)
-		require.Contains(t, res.Stopped[0].Cause, "HTTP 503", "run %d", run)
+		require.Contains(t, res.Stopped[0].Cause, "503", "run %d", run)
 		require.NotContains(t, res.Stopped[0].Cause, "unusable reply", "run %d", run)
 		require.Zero(t, res.SkippedTotal(), "run %d: %+v", run, res)
 		require.Empty(t, e.skips(sig))
