@@ -126,7 +126,10 @@ type RederiveStore interface {
 	// RecordRederiveSkip stores a skip, replacing one for the same object
 	// and target.
 	RecordRederiveSkip(ctx context.Context, skip RederiveSkip) error
-	// CountRederiveSkips counts the skips for the given targets by reason.
-	// With no target it returns an empty map.
+	// CountRederiveSkips counts, by reason, the skips for the given targets
+	// that still hide a row: the object is not discarded and its signature
+	// is neither empty nor the target (a skipped object made current or
+	// discarded since is not counted). With no target it returns an empty
+	// map.
 	CountRederiveSkips(ctx context.Context, targets []string) (map[string]int, error)
 }

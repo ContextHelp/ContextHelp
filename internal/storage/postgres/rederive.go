@@ -250,11 +250,14 @@ func pruneQuery(table, where string) string {
 }
 
 // skipCountQuery joins the fixed parts of the skip count statement: in
-// holds only placeholders, never a value.
+// holds only placeholders, never a value. A skip counts while it hides a
+// row the job would otherwise pick up: a kept object, still stale for the
+// target (not stamped or re-derived since).
 func skipCountQuery(in string) string {
 	var b strings.Builder
-	b.WriteString("SELECT reason, COUNT(*) FROM rederive_skips WHERE target_sig IN (")
+	b.WriteString("SELECT k.reason, COUNT(*) FROM rederive_skips k JOIN objects o ON o.id = k.object_id")
+	b.WriteString(" WHERE k.target_sig IN (")
 	b.WriteString(in)
-	b.WriteString(") GROUP BY reason")
+	b.WriteString(") AND o.status <> 'discarded' AND o.derivation_sig <> '' AND o.derivation_sig <> k.target_sig GROUP BY k.reason")
 	return b.String()
 }
