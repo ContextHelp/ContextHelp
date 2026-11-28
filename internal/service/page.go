@@ -52,7 +52,7 @@ func (s *Service) PageUpsert(
 	}
 
 	if existing != nil {
-		return s.updateEntityPage(ctx, existing, entitySlug, sourceObjectID)
+		return s.updateEntityPage(ctx, existing, sourceObjectID)
 	}
 	return s.createEntityPage(ctx, entitySlug, sourceObjectID)
 }
@@ -151,7 +151,7 @@ func (s *Service) createEntityPage(
 func (s *Service) updateEntityPage(
 	ctx context.Context,
 	page *storage.KnowledgeObject,
-	entitySlug, sourceObjectID string,
+	sourceObjectID string,
 ) (*PageUpsertResult, error) {
 	meta, _ := ExtractPageMeta(page)
 
