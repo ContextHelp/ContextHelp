@@ -29,17 +29,16 @@ func longProse() string {
 }
 
 // repoState is what a re-derive of a repository must leave the same as a
-// fresh ingest: the text, the pending list, the count, and the dependency
+// fresh ingest: the text, the count, and the dependency
 // artifact nodes (IDs with the object's own id taken out).
 type repoState struct {
 	Raw   string
-	Items any
 	Deps  any
 	Nodes []string
 }
 
 func repoStateOf(o *storage.KnowledgeObject) repoState {
-	st := repoState{Raw: o.RawContent, Items: o.Metadata["items_to_enqueue"], Deps: o.Metadata["deps_enqueued"]}
+	st := repoState{Raw: o.RawContent, Deps: o.Metadata["deps_enqueued"]}
 	if o.Graph != nil {
 		for _, n := range o.Graph.Nodes {
 			if n.NodeType == storage.NodeTypeArtifact {
@@ -92,6 +91,7 @@ func TestReal_RepoReDerivesWithTheFetch(t *testing.T) {
 			want := repoStateOf(fresh.get(fresh.ingest("url.github.repo", repoURL, "").ID))
 			got := repoStateOf(e.get(obj.ID))
 			require.Equal(t, want, got)
+			require.NotContains(t, e.get(obj.ID).Metadata, "items_to_enqueue", "a re-derive stored the work list")
 			require.Contains(t, got.Raw, strings.TrimSpace(strings.SplitN(tc.second, "\n", 2)[0][:10]))
 
 			// A second reanalysis changes nothing.
@@ -108,8 +108,10 @@ func TestReal_RepoReDerivesWithTheFetch(t *testing.T) {
 func TestReal_RepoManifestREADMEProducesDependencies(t *testing.T) {
 	e := newRealEnv(t)
 	e.gh.set(manifestV1)
-	st := repoStateOf(e.get(e.ingest("url.github.repo", repoURL, "").ID))
+	obj := e.get(e.ingest("url.github.repo", repoURL, "").ID)
+	st := repoStateOf(obj)
 	require.EqualValues(t, 2, st.Deps)
+	require.NotContains(t, obj.Metadata, "items_to_enqueue", "the stored row keeps the work list")
 	require.Len(t, st.Nodes, 2, "%+v", st)
 }
 

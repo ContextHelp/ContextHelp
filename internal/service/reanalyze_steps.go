@@ -70,9 +70,9 @@ var freshSourceSteps = map[string]bool{
 //
 // dependency_enricher is not one: the object it runs on has content of its
 // own (a repository, a page). It only records the dependencies it finds as
-// artifact nodes and in the pending list under metadata items_to_enqueue,
-// which a reanalysis rewrites as ingest wrote it. Nothing is enqueued: the
-// ingest worker alone consumes that list, from a fresh draft.
+// artifact nodes and stages them under metadata items_to_enqueue. Nothing
+// is enqueued, and the list is not stored: the ingest worker alone consumes
+// it, from a fresh draft, and a reanalysis drops it as ingest does.
 var containerSteps = map[string]bool{
 	"item_enqueuer":     true,
 	"batch_enqueuer":    true,

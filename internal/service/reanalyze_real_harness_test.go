@@ -164,6 +164,8 @@ func (e *realEnv) ingest(t *testing.T, pipelineName, source, payload string) *st
 	require.NoError(t, err)
 	now := time.Now().UTC().Truncate(time.Second)
 	draft.CreatedAt, draft.UpdatedAt = now, now
+	// As the worker stores it: the staged work list is not part of the row.
+	_, draft.Metadata = storageutil.TakeStagedItems(draft.Metadata)
 	require.NoError(t, e.driver.Objects().Create(ownerCtx(), draft))
 	require.NoError(t, e.svc.PersistMentionEdges(ownerCtx(), draft))
 	return draft
@@ -188,6 +190,7 @@ func (e *realEnv) ingestJob(t *testing.T, pipelineName, source, payload string, 
 	require.NoError(t, err, "first ingest of %s", pipelineName)
 	now := time.Now().UTC().Truncate(time.Second)
 	draft.CreatedAt, draft.UpdatedAt = now, now
+	_, draft.Metadata = storageutil.TakeStagedItems(draft.Metadata)
 	require.NoError(t, e.driver.Objects().Create(ownerCtx(), draft))
 	require.NoError(t, e.svc.PersistMentionEdges(ownerCtx(), draft))
 	return draft

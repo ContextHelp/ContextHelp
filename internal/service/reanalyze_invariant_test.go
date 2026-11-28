@@ -14,6 +14,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
 
@@ -134,11 +135,14 @@ func TestReanalyzeInvariant_Unchanged(t *testing.T) {
 				// The enricher has something to record, so the comparison
 				// below is not vacuous.
 				require.EqualValues(t, 3, before.Metadata["deps_enqueued"], "%v", before.Metadata)
+				require.NotContains(t, before.Metadata, storageutil.MetadataItemsToEnqueueKey, "ingest stored the work list")
 			}
 
 			_, _, err = e.svc.ReanalyzeObject(ownerCtx(), id)
 			require.NoError(t, err, "a pipeline classified unchanged must re-derive")
-			invAssertUnchanged(t, before, e.get(t, id))
+			after := e.get(t, id)
+			invAssertUnchanged(t, before, after)
+			assert.NotContains(t, after.Metadata, storageutil.MetadataItemsToEnqueueKey, "a reanalysis stored the work list")
 			_, jobsAfter, err := e.driver.Jobs().List(ownerCtx(), storage.JobFilter{Limit: 1})
 			require.NoError(t, err)
 			assert.Equal(t, jobsBefore, jobsAfter, "a reanalysis enqueued a job")
