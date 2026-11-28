@@ -652,7 +652,7 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 		selectorStr = "where:" + whereExpr
 	}
 
-	svc, cleanup, err := newService(cmd)
+	svc, cleanup, err := newPipelineService(cmd)
 	if err != nil {
 		return fmt.Errorf("upgrade run: %w", err)
 	}

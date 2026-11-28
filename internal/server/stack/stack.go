@@ -254,6 +254,25 @@ func ResolveInboundAuth(c *config.Config, publicFlag bool) (string, error) {
 	return folded.Server.EffectiveAccess(), nil
 }
 
+// RegistryWithOverrides builds the pipeline registry the daemon runs:
+// cfg.Pipelines applied over opts, with the steps installed in driver
+// (ADR-058) available to insert_steps. A process that re-runs pipelines
+// against stored objects builds its registry here too, so it runs the
+// same steps and judges the same pipelines runnable as the daemon.
+// opts.Factory is built from cfg.Providers when unset, so per-pipeline
+// provider overrides resolve on a read-only open as well.
+func RegistryWithOverrides(ctx context.Context, driver storage.StorageDriver, opts builtins.BuildOpts, cfg *config.Config, runners steps.Runners) (pipeline.Registry, error) {
+	if opts.Factory == nil {
+		opts.Factory = providers.NewFactory(cfg.Providers, nil)
+	}
+	catalog, err := steps.LoadCatalog(ctx, driver, runners)
+	if err != nil {
+		return nil, err
+	}
+	opts.External = catalog
+	return builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg.Providers, cfg.Pipelines)
+}
+
 // EmbeddingBuildOpts wires the embedding write path into the pipeline
 // registry: the populate set from the driver's model registry, each
 // model's provider through r, and the driver's per-model vector index.
@@ -469,17 +488,11 @@ func Build(in Inputs) (*Stack, error) {
 	// shares nothing and does neither.
 	buildOpts.Access = access
 	buildOpts.ClassRules = builtins.ClassRulesFromConfig(cfg.Sharing)
-	// Installed steps pipelines.overrides may insert (ADR-058).
 	runners := steps.DefaultRunners()
 	if in.StepRunners != nil {
 		runners = *in.StepRunners
 	}
-	catalog, err := steps.LoadCatalog(context.Background(), in.Driver, runners)
-	if err != nil {
-		return nil, err
-	}
-	buildOpts.External = catalog
-	s.Pipelines, err = builtins.ConfiguredRegistryWithPipelineOverrides(buildOpts, cfg.Providers, cfg.Pipelines)
+	s.Pipelines, err = RegistryWithOverrides(context.Background(), in.Driver, buildOpts, cfg, runners)
 	if err != nil {
 		return nil, err
 	}
