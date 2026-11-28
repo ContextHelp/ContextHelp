@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 )
 
@@ -89,8 +88,7 @@ func (p *AnthropicProvider) Analyze(ctx context.Context, imageData []byte, conte
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("anthropic vision: HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("anthropic vision: HTTP %d: %s", resp.StatusCode, BodyExcerpt(resp.Body))
 	}
 
 	var result struct {
