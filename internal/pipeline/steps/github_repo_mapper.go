@@ -48,7 +48,8 @@ func NewGitHubRepoMapper() *GitHubRepoMapper {
 			Requires: []string{"Metadata"},
 			Produces: []string{"Type", "Subtype", "RawContent", "ContentType", "Source", "Metadata", "Tags"},
 			// 2: stores a distilled README.
-			Version: 2,
+			// 3: the README distills further: lists and quotes emptied by removed images keep their text, empty table rows, leftover rules and contents links to dropped sections go, chords read "Ctrl+J", HTML-derived text keeps no stray backslash.
+			Version: 3,
 		}),
 	}
 }
