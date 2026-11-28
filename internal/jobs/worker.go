@@ -610,6 +610,11 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 
 	draft.ReinforcementCount = 1
 
+	// The staged item list is the worker's to consume, not part of the
+	// stored object: take it off the draft before the row is written.
+	var staged []map[string]any
+	staged, draft.Metadata = storageutil.TakeStagedItems(draft.Metadata)
+
 	ingestCtx, ingestEv := p.announceIngested(ctx, draft, durationMs)
 	if err := p.store.Objects().Create(ingestCtx, draft); err != nil {
 		// Unique constraint race: another worker inserted the same hash
@@ -654,7 +659,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	// Fan out per-item jobs if the pipeline staged items for enqueueing.
 	// An item that could not be enqueued fails the container job: it
 	// must not complete with items silently missing.
-	if err := p.fanOutItems(ctx, draft); err != nil {
+	if err := p.fanOutItems(ctx, staged); err != nil {
 		p.markFailed(ctx, job.ID, err.Error(), draft.ID)
 		return
 	}
@@ -983,20 +988,12 @@ func (p *WorkerPool) markFailed(ctx context.Context, jobID, reason string, objec
 	p.emitFailed(ctx, jobID, reason, objectID...)
 }
 
-// fanOutItems enqueues per-item jobs from Metadata["items_to_enqueue"].
+// fanOutItems enqueues one per-item job for each staged item.
 // An item that cannot be enqueued is not dropped: the rest are still
 // enqueued, and the error says how many were lost so the caller fails
 // the job instead of completing it.
-func (p *WorkerPool) fanOutItems(ctx context.Context, draft *storage.KnowledgeObject) error {
-	if draft.Metadata == nil {
-		return nil
-	}
-	rawItems, ok := draft.Metadata["items_to_enqueue"]
-	if !ok {
-		return nil
-	}
-	items, ok := rawItems.([]map[string]any)
-	if !ok || len(items) == 0 {
+func (p *WorkerPool) fanOutItems(ctx context.Context, items []map[string]any) error {
+	if len(items) == 0 {
 		return nil
 	}
 	var failed int

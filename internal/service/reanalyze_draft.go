@@ -32,7 +32,7 @@ const (
 // reanalyzeDerivedMetadata are the metadata keys the content storage
 // derives from where the content is kept, not from the content: a
 // reanalysis starts without them so the write decides them afresh.
-var reanalyzeDerivedMetadata = []string{"blob_key", psteps.MetaTextTruncated, MetaContentTruncated}
+var reanalyzeDerivedMetadata = []string{"blob_key", psteps.MetaTextTruncated, MetaContentTruncated, storageutil.MetadataItemsToEnqueueKey}
 
 // stepTagSources are the Source values pipeline steps give the tags they
 // emit: tagger ("auto", "llm"), ocr_extractor, github_repo_mapper and
@@ -162,6 +162,9 @@ func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.K
 	if pipeline.ContentBytes(draft) == stored.RawContent {
 		draft.Type, draft.Subtype, draft.ContentType = stored.Type, stored.Subtype, stored.ContentType
 	}
+	// A step that stages items (dependency_enricher) leaves the work list
+	// on the draft: ingest never stores it, so neither does a reanalysis.
+	_, draft.Metadata = storageutil.TakeStagedItems(draft.Metadata)
 	draft.Metadata = storageutil.RestoreProtectedMetadata(draft.Metadata, stored.Metadata)
 	storageutil.Submission{Hints: keptTags(stored.Tags), Mentions: keptMentions(stored)}.Apply(draft)
 
