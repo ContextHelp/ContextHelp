@@ -217,6 +217,7 @@ Retry rules:
 
 - transient errors → retry
 - permanent errors → fail immediately
+- a handler or step panic → permanent failure, not retried; the job error names the handler or pipeline, the panic value and stack stay in the log
 - retry exhaustion → `failed`
 
 ### Manual retry:

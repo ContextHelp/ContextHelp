@@ -84,6 +84,12 @@ func (q *Queue) Requeue(ctx context.Context, id, claim string) error {
 	return q.store.Requeue(ctx, id, claim)
 }
 
+// FailClaimed fails the job only while it runs under claim; storage.ErrClaimLost
+// when it no longer does.
+func (q *Queue) FailClaimed(ctx context.Context, id, claim, errMsg string) error {
+	return q.store.FailClaimed(ctx, id, claim, errMsg)
+}
+
 func (q *Queue) Get(ctx context.Context, id string) (*storage.Job, error) {
 	return q.store.Get(ctx, id)
 }

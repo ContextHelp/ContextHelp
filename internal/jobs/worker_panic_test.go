@@ -6,8 +6,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	kitbus "hop.top/kit/go/runtime/bus"
+
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 type panicStep struct{ pipeline.BaseContract }
@@ -37,8 +41,8 @@ func TestTask_PanicFailsJobAndKeepsWorkerAlive(t *testing.T) {
 	if got.RetryCount != 0 || panics.Load() != 1 {
 		t.Errorf("retries %d, runs %d; a panic must fail the job without a retry", got.RetryCount, panics.Load())
 	}
-	if !strings.Contains(got.Error, "panicked") || !strings.Contains(got.Error, "handler blew up") {
-		t.Errorf("job error %q does not say the handler panicked", got.Error)
+	if !strings.Contains(got.Error, "panicked") || !strings.Contains(got.Error, testTaskType) || strings.Contains(got.Error, "handler blew up") {
+		t.Errorf("job error %q must name the handler and not carry the panic value", got.Error)
 	}
 
 	// The single worker survived: it still takes the next job.
@@ -74,7 +78,7 @@ func TestProcess_StepPanicFailsJobAndKeepsWorkerAlive(t *testing.T) {
 	defer stop()
 
 	got := waitStatus(t, e.q, bad.ID, storage.JobFailed)
-	if got.RetryCount != 0 || !strings.Contains(got.Error, "step blew up") {
+	if got.RetryCount != 0 || strings.Contains(got.Error, "step blew up") || !strings.Contains(got.Error, "panicked") {
 		t.Errorf("job: retries %d, error %q", got.RetryCount, got.Error)
 	}
 
@@ -84,4 +88,62 @@ func TestProcess_StepPanicFailsJobAndKeepsWorkerAlive(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitStatus(t, e.q, good.ID, storage.JobCompleted)
+}
+
+// panicOnBus is a recording bus whose publish of one topic panics, as a
+// misbehaving subscriber would.
+type panicOnBus struct {
+	recordingBus
+	topic string
+}
+
+func (b *panicOnBus) Publish(ctx context.Context, e kitbus.Event) error {
+	if string(e.Topic) == b.topic {
+		panic("subscriber blew up")
+	}
+	return b.recordingBus.Publish(ctx, e)
+}
+
+// A panic after the job is settled (fan-out, event subscriber) only logs:
+// the job stays completed with its result and no job.failed is emitted.
+func TestProcess_PanicAfterSettlementKeepsJobCompleted(t *testing.T) {
+	cases := map[string]func(p *WorkerPool, b *panicOnBus){
+		"fan-out": func(p *WorkerPool, _ *panicOnBus) {
+			p.SetFanOut(func(context.Context, string) error { panic("fan-out blew up") })
+		},
+		"subscriber": func(_ *WorkerPool, b *panicOnBus) { b.topic = string(TopicJobCompleted) },
+	}
+	for name, arm := range cases {
+		t.Run(name, func(t *testing.T) {
+			driver := storageutil.NewTestDriver(t)
+			q := NewQueue(driver.Jobs())
+			bus := &panicOnBus{}
+			pool := NewWorkerPool(q, builtins.Registry(), driver, 1, bus, defaultTestJobsCfg())
+			arm(pool, bus)
+			first := makeJob("job-post-1")
+			first.Payload = "a note about quokkas that settles before the panic"
+			if err := q.Enqueue(context.Background(), first); err != nil {
+				t.Fatal(err)
+			}
+			stop := startPool(pool)
+			defer stop()
+
+			got := waitStatus(t, q, first.ID, storage.JobCompleted)
+			if got.ResultID == "" {
+				t.Error("completed job lost its result")
+			}
+			second := makeJob("job-post-2")
+			second.Payload = "another note about numbats, run by the surviving worker"
+			if err := q.Enqueue(context.Background(), second); err != nil {
+				t.Fatal(err)
+			}
+			waitStatus(t, q, second.ID, storage.JobCompleted)
+			if got, _ := q.Get(context.Background(), first.ID); got.Status != storage.JobCompleted {
+				t.Errorf("first job is %s after the second ran", got.Status)
+			}
+			if bus.has(string(TopicJobFailed)) {
+				t.Error("job.failed emitted for a completed job")
+			}
+		})
+	}
 }

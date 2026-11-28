@@ -296,6 +296,21 @@ func (s *JobStore) Fail(ctx context.Context, id string, errMsg string) error {
 	return nil
 }
 
+// FailClaimed fails the job only while it runs under claim.
+func (s *JobStore) FailClaimed(ctx context.Context, id, claim, errMsg string) error {
+	now := time.Now().Format(time.RFC3339)
+	result, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'running' AND claim_token = ?",
+		errMsg, now, id, claim)
+	if err != nil {
+		return fmt.Errorf("fail claimed job: %w", err)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("job %s: %w", id, storage.ErrClaimLost)
+	}
+	return nil
+}
+
 func (s *JobStore) Retry(ctx context.Context, id string) error {
 	now := time.Now().Format(time.RFC3339)
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET

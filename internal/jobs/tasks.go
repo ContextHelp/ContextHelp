@@ -185,17 +185,19 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 func callHandler(ctx context.Context, job *storage.Job, h TaskHandler) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			result, err = "", panicFailure(job, r)
+			result, err = "", panicFailure(job, r, "handler panicked: "+job.Type)
 		}
 	}()
 	return h(ctx, job)
 }
 
 // panicFailure logs a recovered panic with its stack and returns the
-// permanent error that fails the job.
-func panicFailure(job *storage.Job, r any) error {
+// permanent error that fails the job. The error is what the jobs API shows,
+// so it names what panicked and never carries the panic value: that stays
+// in the log.
+func panicFailure(job *storage.Job, r any, what string) error {
 	slog.Error("jobs: job panicked; job failed", "job", job.ID, "type", job.Type, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
-	return pipeline.Permanent(fmt.Errorf("jobs: %s panicked: %v", job.Type, r))
+	return pipeline.Permanent(errors.New(what))
 }
 
 // watchTask renews the job's lease every leaseTTL/3 and cancels ctx with

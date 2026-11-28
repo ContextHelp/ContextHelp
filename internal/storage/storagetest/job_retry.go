@@ -22,6 +22,7 @@ func JobRetryConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("retry requeues failed until retries are used up", h.retryFailedUntilSpent)
 	t.Run("requeue only under the held claim", h.requeueUnderClaim)
 	t.Run("requeue out of retries", h.requeueSpent)
+	t.Run("fail only under the held claim", h.failUnderClaim)
 }
 
 // jobRetryHarness holds the store and the small helpers the subtests share.
@@ -132,4 +133,30 @@ func (h *jobRetryHarness) requeueSpent(*testing.T) {
 	h.mk("jr-spent", 0)
 	held := h.acquire("jr-spent")
 	h.wantRequeue("jr-spent", held.Claim, "exhausted", storage.ErrJobNotRetryable)
+}
+
+func (h *jobRetryHarness) failUnderClaim(*testing.T) {
+	ctx := context.Background()
+	h.mk("jr-failclaim", 3)
+	held := h.acquire("jr-failclaim")
+	if err := h.jobs.FailClaimed(ctx, "jr-failclaim", "someone-else", "boom"); !errors.Is(err, storage.ErrClaimLost) {
+		h.t.Errorf("foreign claim: %v, want ErrClaimLost", err)
+	}
+	if got := h.status("jr-failclaim"); got != storage.JobRunning {
+		h.t.Errorf("foreign fail moved job to %q", got)
+	}
+	h.must(h.jobs.Complete(ctx, "jr-failclaim", "res"))
+	// A settled job is not rewritten, even under the claim it ran with.
+	if err := h.jobs.FailClaimed(ctx, "jr-failclaim", held.Claim, "boom"); !errors.Is(err, storage.ErrClaimLost) {
+		h.t.Errorf("completed job: %v, want ErrClaimLost", err)
+	}
+	if got := h.status("jr-failclaim"); got != storage.JobCompleted {
+		h.t.Errorf("completed job rewritten to %q", got)
+	}
+	h.mk("jr-failheld", 3)
+	held = h.acquire("jr-failheld")
+	h.must(h.jobs.FailClaimed(ctx, "jr-failheld", held.Claim, "boom"))
+	if got := h.status("jr-failheld"); got != storage.JobFailed {
+		h.t.Errorf("job is %q, want failed", got)
+	}
 }
