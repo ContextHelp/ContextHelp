@@ -68,7 +68,7 @@ func stepNamesOf(t *testing.T, reg pipeline.Registry, name string) []string {
 	return out
 }
 
-// refusedFor reports whether re-analysing a stored object of pipeline
+// refusedFor reports whether re-analyzing a stored object of pipeline
 // name through reg is refused as not re-derivable.
 func refusedFor(t *testing.T, driver storage.StorageDriver, reg pipeline.Registry, c *config.Config, id string) bool {
 	t.Helper()
@@ -270,7 +270,7 @@ func TestUpgradeRunRegistry_OpensSecretsOnce(t *testing.T) {
 	}
 }
 
-// `upgrade run` re-analyses with the pipelines the config describes: a
+// `upgrade run` re-analyzes with the pipelines the config describes: a
 // text.long whose generative steps the config skips is re-derived, as the
 // daemon does, not refused for the stub llm it no longer uses.
 func TestUpgradeRunRegistry_RunHonoursSkipSteps(t *testing.T) {
