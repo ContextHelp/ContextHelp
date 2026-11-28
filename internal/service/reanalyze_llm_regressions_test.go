@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -101,6 +102,31 @@ func TestReanalyzeRegressions_UnusableReplyFailsTheObject(t *testing.T) {
 			assert.Equal(t, headBefore, headAfter)
 		})
 	}
+}
+
+// The first unusable reply fails the object: the reanalysis asks the
+// model nothing more, neither for the remaining sections nor for the
+// steps after it.
+func TestReanalyzeRegressions_NoCallAfterTheFirstUnusableReply(t *testing.T) {
+	e := newRealEnv(t)
+	first := e.ingest(t, "text.long", "test", llmDoc)
+	require.GreaterOrEqual(t, len(first.Sections), 2, "fixture: more than one section to summarize")
+
+	e.llm.answer(promptSummary, "")
+	since := len(e.llm.received(0))
+	_, _, err := e.svc.ReanalyzeObject(ownerCtx(), first.ID)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "sectioner")
+	got := e.llm.received(since)
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[len(got)-1], promptSummary, "a call was made after the unusable reply")
+	var summaries int
+	for _, p := range got {
+		if strings.Contains(p, promptSummary) {
+			summaries++
+		}
+	}
+	assert.Equal(t, 1, summaries, "the next section was summarized after the unusable reply")
 }
 
 // A well-formed reply that holds nothing is a valid run: the stale values

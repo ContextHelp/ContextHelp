@@ -39,7 +39,8 @@ type fakeLLM struct {
 	failing []string
 	// openai answers in the OpenAI chat completions shape, each reply
 	// using fakeUsage tokens, in place of Ollama's.
-	openai bool
+	openai  bool
+	prompts []string // every prompt received, in order
 }
 
 // fakeUsage is the token usage of each reply in the OpenAI shape.
@@ -68,6 +69,13 @@ func (f *fakeLLM) answer(substr, reply string) {
 	f.mu.Unlock()
 }
 
+// received is the prompts received since the given count.
+func (f *fakeLLM) received(since int) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.prompts[since:])
+}
+
 func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(r.Body)
 	var req struct {
@@ -82,6 +90,7 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	f.mu.Lock()
 	f.calls++
+	f.prompts = append(f.prompts, req.Prompt)
 	mode, replies, openai := f.mode, slices.Clone(f.replies), f.openai
 	failing := slices.ContainsFunc(f.failing, func(s string) bool { return strings.Contains(req.Prompt, s) })
 	f.mu.Unlock()
