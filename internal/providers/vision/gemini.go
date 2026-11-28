@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
 // GeminiProvider analyzes images using the Google Gemini API.
@@ -85,7 +87,7 @@ func (p *GeminiProvider) Analyze(ctx context.Context, imageData []byte, contentT
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("gemini vision: HTTP %d: %s", resp.StatusCode, BodyExcerpt(resp.Body))
+		return nil, fmt.Errorf("gemini vision: HTTP %d: %s", resp.StatusCode, errtext.Excerpt(resp.Body))
 	}
 
 	var result struct {
@@ -104,7 +106,7 @@ func (p *GeminiProvider) Analyze(ctx context.Context, imageData []byte, contentT
 		return nil, fmt.Errorf("gemini vision: decode response: %w", err)
 	}
 	if result.Error != nil {
-		return nil, fmt.Errorf("gemini vision: %s", result.Error.Message)
+		return nil, fmt.Errorf("gemini vision: %s", errtext.Text(result.Error.Message))
 	}
 	if len(result.Candidates) == 0 || len(result.Candidates[0].Content.Parts) == 0 {
 		return nil, fmt.Errorf("gemini vision: no content returned")

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
 // AnthropicProvider analyzes images using the Anthropic Messages API.
@@ -88,7 +90,7 @@ func (p *AnthropicProvider) Analyze(ctx context.Context, imageData []byte, conte
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("anthropic vision: HTTP %d: %s", resp.StatusCode, BodyExcerpt(resp.Body))
+		return nil, fmt.Errorf("anthropic vision: HTTP %d: %s", resp.StatusCode, errtext.Excerpt(resp.Body))
 	}
 
 	var result struct {
@@ -103,7 +105,7 @@ func (p *AnthropicProvider) Analyze(ctx context.Context, imageData []byte, conte
 		return nil, fmt.Errorf("anthropic vision: decode response: %w", err)
 	}
 	if result.Error != nil {
-		return nil, fmt.Errorf("anthropic vision: %s", result.Error.Message)
+		return nil, fmt.Errorf("anthropic vision: %s", errtext.Text(result.Error.Message))
 	}
 	if len(result.Content) == 0 {
 		return nil, fmt.Errorf("anthropic vision: no content returned")

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
 // OllamaProvider uses Ollama's API with a multimodal model (set by providers.vision.model).
@@ -86,7 +88,7 @@ func (p *OllamaProvider) Analyze(ctx context.Context, imageData []byte, contentT
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ollama vision: HTTP %d: %s", resp.StatusCode, BodyExcerpt(resp.Body))
+		return nil, fmt.Errorf("ollama vision: HTTP %d: %s", resp.StatusCode, errtext.Excerpt(resp.Body))
 	}
 
 	var ollamaResp ollamaGenerateResponse

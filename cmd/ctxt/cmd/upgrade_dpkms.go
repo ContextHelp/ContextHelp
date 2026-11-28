@@ -330,8 +330,8 @@ func renderUpgradeStatus(w io.Writer, up *upgradeEnvelope) {
 }
 
 // renderRederiveLeftovers prints what the automatic re-derive left as
-// stored: the deferred pipelines (with the reason) and the latest run's
-// skips by reason, in a stable order.
+// stored: the deferred pipelines (with the reason) and the skips held for
+// the current targets by reason, in a stable order.
 func renderRederiveLeftovers(w io.Writer, up *upgradeEnvelope) {
 	if len(up.Deferred) > 0 {
 		fmt.Fprintln(w, "  Deferred (work would not stay on this machine):")

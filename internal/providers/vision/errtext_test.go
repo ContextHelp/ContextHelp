@@ -45,3 +45,28 @@ func TestAnalyze_ErrorTextIsBounded(t *testing.T) {
 		})
 	}
 }
+
+// An error message inside a 200 response is bounded the same way.
+func TestAnalyze_ErrorMessageInBodyIsBounded(t *testing.T) {
+	body := `{"error":{"message":"` + strings.Repeat("y", 5000) + `TAIL-MARKER"}}`
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})}
+	providers := map[string]vision.Provider{
+		"openai":     vision.NewOpenAIProvider("k", "m").WithHTTPClient(client),
+		"openrouter": vision.NewOpenRouterProvider("k", "m").WithHTTPClient(client),
+		"anthropic":  vision.NewAnthropicProvider("k", "m").WithHTTPClient(client),
+		"gemini":     vision.NewGeminiProvider("k", "m").WithHTTPClient(client),
+	}
+	for name, p := range providers {
+		t.Run(name, func(t *testing.T) {
+			_, err := p.Analyze(context.Background(), []byte("img"), "image/png")
+			if err == nil {
+				t.Fatal("an error message must fail")
+			}
+			if text := err.Error(); len(text) > 300 || strings.Contains(text, "TAIL-MARKER") {
+				t.Errorf("error text not bounded: %d bytes", len(text))
+			}
+		})
+	}
+}
