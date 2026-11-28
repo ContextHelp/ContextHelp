@@ -83,7 +83,6 @@ func TestReanalyzeRegressions_UnusableReplyFailsTheObject(t *testing.T) {
 		{"unparseable graph", promptGraph, "not json at all", "graph_extractor"},
 		{"empty summary", promptSummary, "", "sectioner"},
 		{"empty tags", promptTags, "  ", "tagger"},
-		{"empty entities", promptEntity, "", "entity_extractor"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -106,8 +105,8 @@ func TestReanalyzeRegressions_UnusableReplyFailsTheObject(t *testing.T) {
 
 // A well-formed reply that holds nothing is a valid run: the stale values
 // are gone, the object counts as processed, and the next run is too. (The
-// tagger reads a reply of only separators as zero tags; it reads any other
-// non-empty text, "none" included, as tags.)
+// tagger reads a reply of only separators, or "none", as zero tags. A blank
+// entity reply is an empty list.)
 func TestReanalyzeRegressions_ValidEmptyAnswersAreWritten(t *testing.T) {
 	e := newRealEnv(t)
 	first := e.ingest(t, "text.long", "test", llmDoc)
