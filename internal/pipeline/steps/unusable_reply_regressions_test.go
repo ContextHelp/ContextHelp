@@ -36,7 +36,7 @@ func TestUnusableReplyRegressions_ReportedOnlyToARecorder(t *testing.T) {
 	}{
 		{"sectioner", func(l providers.LLMProvider) pipeline.PipelineStep { return NewSectionerWithLLM(l) }, []string{"", "  \n"}, []string{"None."}},
 		{"tagger", func(l providers.LLMProvider) pipeline.PipelineStep { return NewTaggerWithLLM(l) }, []string{"", " \t"}, []string{",", " , "}},
-		{"entity_extractor", func(l providers.LLMProvider) pipeline.PipelineStep { return NewEntityExtractorWithLLM(l) }, []string{"", "\n"}, []string{"none", "@@@"}},
+		{"entity_extractor", func(l providers.LLMProvider) pipeline.PipelineStep { return NewEntityExtractorWithLLM(l) }, nil, []string{"", "\n", "none", "@@@"}},
 		{"graph_extractor", func(l providers.LLMProvider) pipeline.PipelineStep { return NewGraphExtractorWithLLM(l) }, []string{"", "not json at all", `{"summary":`}, []string{`{"summary":"s","topics":[],"decisions":[]}`}},
 		{"structured_metadata", func(l providers.LLMProvider) pipeline.PipelineStep { return NewStructuredMetadataExtractorWithLLM(l) }, []string{"", "not json at all"}, nil},
 	}
