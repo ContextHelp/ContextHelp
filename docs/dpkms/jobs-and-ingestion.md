@@ -305,6 +305,9 @@ content and updates the same object.
   - A graph stored before stamping (no `stamped` mark) goes through the
     earlier rule once: step-kind nodes are dropped and rebuilt, and the run
     marks the graph.
+  - A `produced_by` set by an import or an owner update is honoured as
+    written. A node or edge an importer or adapter stamps with the name of
+    a step in the pipeline is dropped at the next reanalysis.
 - If an LLM or vision call fails, an embedding call of a model that was
   built fails, or a reply is unusable (empty, or not the JSON a step
   requires), the object fails and nothing is written. This is the same for
