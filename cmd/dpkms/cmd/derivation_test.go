@@ -120,10 +120,10 @@ func derivationRegistry(t *testing.T, model string) pipeline.Registry {
 	return reg
 }
 
-// After the baseline, nothing is stale against the current signatures:
-// not even rows of a pipeline left out for a missing provider. Switching
-// the llm model then makes exactly the rows of pipelines with an llm step
-// stale.
+// After the baseline, only the rows of pipelines that run a raised step
+// version are stale against the current signatures: not the rows of a
+// pipeline left out for a missing provider. Switching the llm model then
+// makes exactly the rows of pipelines with an llm step stale.
 func TestDerivationBaseline_ModelChangeMakesLLMPipelineRowsStale(t *testing.T) {
 	ctx := context.Background()
 	d, err := sqlite.New(filepath.Join(t.TempDir(), "d.db"), storageutil.NewTestBlobStore(t))
@@ -158,9 +158,13 @@ func TestDerivationBaseline_ModelChangeMakesLLMPipelineRowsStale(t *testing.T) {
 		t.Fatal("precondition: audio.transcribe is available")
 	}
 
-	n, err := store.CountStaleDerivations(ctx, pipeline.CurrentSignatures(before))
-	if err != nil || n != 0 {
-		t.Fatalf("stale after the baseline = %d, %v; want 0 (unavailable pipeline included)", n, err)
+	// The baseline is the signature before any step version was raised, so a
+	// pipeline that runs a raised step is stale against it by that, and only
+	// by that: text.short does, the unavailable pipeline and the others do
+	// not show up.
+	bumped, err := store.ListStaleDerivations(ctx, pipeline.CurrentSignatures(before), "", 100)
+	if want := []string{"short-1", "short-2"}; err != nil || !slices.Equal(bumped, want) {
+		t.Fatalf("stale after the baseline = %v, %v; want %v (the raised step versions only)", bumped, err, want)
 	}
 	after := derivationRegistry(t, "m2")
 	ids, err := store.ListStaleDerivations(ctx, pipeline.CurrentSignatures(after), "", 100)

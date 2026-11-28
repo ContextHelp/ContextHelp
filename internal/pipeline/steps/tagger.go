@@ -39,6 +39,9 @@ func NewTagger() *Tagger {
 			Requires:  []string{"RawContent"},
 			Produces:  []string{"Tags", "Graph"},
 			Resources: []string{pipeline.ResourceLLM},
+			// 2: model tags drop reasoning text and answers such as
+			// "none", "N/A" or "[]", and a reply of sentences makes none.
+			Version: 2,
 		}),
 		maxTags: 10,
 	}
@@ -201,12 +204,24 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 		for _, tag := range tags {
 			existing[strings.ToLower(tag.Label)] = true
 		}
+		resp = stripThink(resp)
 		if strings.TrimSpace(resp) == "" {
 			providers.ReportUnusableReply(ctx, "tagger", "empty tag list")
 		}
-		for _, part := range strings.Split(resp, ",") {
+		parts := strings.Split(resp, ",")
+		for _, part := range parts {
+			if isProse(part) {
+				// A sentence in place of a list: none of the reply is a tag.
+				providers.ReportUnusableReply(ctx, "tagger", "not a tag list")
+				return tags
+			}
+		}
+		for _, part := range parts {
 			label := strings.ToLower(strings.TrimSpace(part))
-			if label != "" && !existing[label] {
+			if isNoAnswer(label) {
+				continue
+			}
+			if !existing[label] {
 				tags = append(tags, storage.Tag{
 					Label:  label,
 					Weight: 0.5,
@@ -230,4 +245,12 @@ func tokenize(text string) []string {
 		words = append(words, strings.ToLower(w))
 	}
 	return words
+}
+
+// maxTagWords is the longest label taken as a tag: a longer piece of a
+// reply is a sentence the model wrote instead of a list.
+const maxTagWords = 4
+
+func isProse(label string) bool {
+	return len(strings.Fields(label)) > maxTagWords || strings.ContainsAny(label, "\n")
 }

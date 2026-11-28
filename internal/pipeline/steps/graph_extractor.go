@@ -52,6 +52,9 @@ func NewGraphExtractor() *GraphExtractor {
 			Produces:     []string{"Graph"},
 			Resources:    []string{pipeline.ResourceLLM},
 			Capabilities: []string{"llm"},
+			// 2: a reasoning block ahead of the JSON no longer defeats
+			// parsing, so a reply that failed before now yields nodes.
+			Version: 2,
 		}),
 	}
 }
@@ -64,10 +67,10 @@ func NewGraphExtractorWithLLM(llm providers.LLMProvider) *GraphExtractor {
 }
 
 // trimToJSONObject strips what an LLM wraps around a JSON object
-// (markdown code fences, prose): everything before the first '{' and
+// (reasoning blocks, markdown code fences, prose): everything before the first '{' and
 // after the last '}'.
 func trimToJSONObject(raw string) string {
-	cleaned := strings.TrimSpace(raw)
+	cleaned := strings.TrimSpace(stripThink(raw))
 	if idx := strings.Index(cleaned, "{"); idx > 0 {
 		cleaned = cleaned[idx:]
 	}
