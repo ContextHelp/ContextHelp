@@ -121,7 +121,7 @@ func (t *Tagger) Run(ctx context.Context, draft *storage.KnowledgeObject) (*stor
 	}
 
 	// If an LLM is available and content is substantial, augment with LLM-derived tags.
-	if t.llm != nil && len(draft.RawContent) >= 100 {
+	if canGenerate(t.llm) && len(draft.RawContent) >= 100 {
 		tags = t.addLLMTags(ctx, draft.RawContent, tags)
 	}
 

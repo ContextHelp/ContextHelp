@@ -23,6 +23,16 @@ func llmUses(p providers.LLMProvider) []pipeline.ProviderUse {
 	return []pipeline.ProviderUse{u}
 }
 
+// canGenerate reports whether p can produce real output: set, and not the
+// stub, whose canned reply must never reach stored data.
+func canGenerate(p providers.LLMProvider) bool {
+	if p == nil {
+		return false
+	}
+	_, stub := p.(*providers.StubLLMProvider)
+	return !stub
+}
+
 // visionUses is llmUses for a vision provider.
 func visionUses(p vision.Provider) []pipeline.ProviderUse {
 	u := pipeline.ProviderUse{Resource: pipeline.ResourceVision}
