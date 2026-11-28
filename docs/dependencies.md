@@ -1213,8 +1213,8 @@ Transitive modules the SDKs add to the build, all released more than 14 days
 ago and licensed MIT or Apache-2.0: `github.com/cespare/xxhash/v2` v2.3.0,
 `github.com/go-logr/logr` v1.4.4, `github.com/go-logr/stdr` v1.2.2,
 `github.com/standard-webhooks/standard-webhooks/libraries` v0.0.1,
-`github.com/tidwall/gjson` v1.20.0, `github.com/tidwall/match` v1.2.0,
-`github.com/tidwall/pretty` v1.2.2, `github.com/tidwall/sjson` v1.2.5,
+`github.com/tidwall/gjson` v1.20.2, `github.com/tidwall/match` v1.2.0,
+`github.com/tidwall/pretty` v1.3.0, `github.com/tidwall/sjson` v1.2.5,
 `go.opentelemetry.io/auto/sdk` v1.2.1 and `go.opentelemetry.io/otel`
 (with `log`, `metric` and `trace`) v1.47.0.
 
