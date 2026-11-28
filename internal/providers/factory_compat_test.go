@@ -1,0 +1,72 @@
+package providers
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"hop.top/kit/go/storage/secret/memory"
+)
+
+// A named openai-compatible backend needs a usable endpoint and a model,
+// never a key; the hosted openai backend still refuses to start without
+// its key.
+func TestValidate_OpenAICompatible(t *testing.T) {
+	noKeys(t)
+	compat := func(endpoint, model string) config.ProvidersConfig {
+		return config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: endpoint, Model: model}}
+	}
+	if err := NewFactory(compat("http://127.0.0.1:8080/v1", "mlx-community/m"), memory.New()).Validate(); err != nil {
+		t.Errorf("endpoint and model, no key: %v", err)
+	}
+	for _, tc := range []struct{ endpoint, model, field string }{
+		{"", "m", "providers.llm.endpoint"},
+		{"127.0.0.1:8080", "m", "providers.llm.endpoint"},
+		{"ftp://host/v1", "m", "providers.llm.endpoint"},
+		{"http://127.0.0.1:8080/v1", "", "providers.llm.model"},
+	} {
+		err := NewFactory(compat(tc.endpoint, tc.model), memory.New()).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Errorf("endpoint %q model %q: Validate() = %v, want %s", tc.endpoint, tc.model, err, tc.field)
+		}
+	}
+	hosted := config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: backendOpenAI, Endpoint: "http://127.0.0.1:8080/v1"}}
+	if err := NewFactory(hosted, memory.New()).Validate(); err == nil || !strings.Contains(err.Error(), keyOpenAI) {
+		t.Errorf("hosted openai with no key: Validate() = %v", err)
+	}
+}
+
+// The factory builds the compatible provider at the configured endpoint
+// and model, and the OpenAI key never reaches that server, even when set.
+func TestFactoryOpenAICompatibleSendsNoKey(t *testing.T) {
+	var path, auth, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b := new(strings.Builder)
+		_, _ = io.Copy(b, r.Body)
+		path, auth, body = r.URL.Path, r.Header.Get("Authorization"), b.String()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"local"},"finish_reason":"stop"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	store := memory.New()
+	if err := store.Set(context.Background(), keyOpenAI, []byte("sk-secret")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(keyOpenAI, "sk-env-secret")
+	cfg := config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: srv.URL + "/v1", Model: "mlx-community/m"}}
+	llm := NewFactory(cfg, store).LLM()
+	if llm.Name() != backendOpenAICompatible || EndpointOf(llm) != srv.URL+"/v1" || modelOf(llm) != "mlx-community/m" {
+		t.Fatalf("provider %s at %q model %q", llm.Name(), EndpointOf(llm), modelOf(llm))
+	}
+	out, err := llm.Generate(context.Background(), "p")
+	if err != nil || out != "local" {
+		t.Fatalf("out %q, err %v", out, err)
+	}
+	if path != "/v1/chat/completions" || auth != "" || !strings.Contains(body, `"mlx-community/m"`) {
+		t.Errorf("path %q, authorization %q, body %s", path, auth, body)
+	}
+}

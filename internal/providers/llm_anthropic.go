@@ -2,7 +2,7 @@ package providers
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net/http"
 )
 
@@ -36,8 +36,14 @@ func (p *AnthropicLLMProvider) Name() string { return backendAnthropic }
 func (p *AnthropicLLMProvider) Model() string { return p.model }
 
 func (p *AnthropicLLMProvider) Generate(ctx context.Context, prompt string) (string, error) {
+	r, err := p.Reply(ctx, prompt)
+	return r.Text, err
+}
+
+// Reply answers prompt with the whole reply (see Replier).
+func (p *AnthropicLLMProvider) Reply(ctx context.Context, prompt string) (Reply, error) {
 	if p.apiKey == "" {
-		return "", fmt.Errorf("ANTHROPIC_API_KEY not set in the secrets store or environment")
+		return Reply{}, errors.New("ANTHROPIC_API_KEY not set in the secrets store or environment")
 	}
 	return p.complete(ctx, prompt)
 }

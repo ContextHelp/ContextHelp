@@ -8,6 +8,26 @@ type LLMProvider interface {
 	Name() string
 }
 
+// Replier is an LLMProvider that also reports the whole reply: why the
+// model stopped (a reply cut at the token limit is Truncated) and the
+// tokens it used.
+type Replier interface {
+	Reply(ctx context.Context, prompt string) (Reply, error)
+}
+
+// GenerateReply answers prompt through p with the whole reply when p
+// reports one, else with the text alone and no finish reason.
+func GenerateReply(ctx context.Context, p LLMProvider, prompt string) (Reply, error) {
+	if r, ok := p.(Replier); ok {
+		return r.Reply(ctx, prompt)
+	}
+	text, err := p.Generate(ctx, prompt)
+	if err != nil {
+		return Reply{}, err
+	}
+	return Reply{Text: text}, nil
+}
+
 // NewStubLLMProvider returns a stub that returns a canned response.
 func NewStubLLMProvider() LLMProvider { return &stubLLMProvider{} }
 

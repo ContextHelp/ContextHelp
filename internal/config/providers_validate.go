@@ -27,7 +27,7 @@ var ProviderBackends = map[string][]string{
 	"transcription": {BackendAuto, "whisper-cli", BackendStub},
 	"vision":        {BackendAuto, "ollama", "openai", "anthropic", "gemini", "openrouter", BackendStub},
 	"diarization":   {BackendAuto, "pyannote", BackendStub},
-	"llm":           {BackendAuto, "ollama", "openai", "anthropic", BackendStub},
+	"llm":           {BackendAuto, "ollama", "openai", "openai-compatible", "anthropic", BackendStub},
 	"summarization": {BackendAuto, "ollama", "openai", "anthropic", BackendStub},
 }
 

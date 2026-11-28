@@ -148,11 +148,12 @@ type LocalityReport struct {
 
 // backendIsLocal reports whether a backend name runs on a machine the
 // operator controls: ollama (and "auto", which only resolves to local
-// Ollama). It says nothing about where that backend is: see useLocality.
-// Any other name is hosted.
+// Ollama), and openai-compatible (the operator's own server). It says
+// nothing about where that backend is: see useLocality. Any other name is
+// hosted.
 func backendIsLocal(backend string) bool {
 	switch strings.ToLower(backend) {
-	case "ollama", "ollama-embed", "auto":
+	case "ollama", "ollama-embed", "auto", "openai-compatible":
 		return true
 	}
 	return false

@@ -45,6 +45,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/dnaeon/go-vcr.v4 v4.0.8
 	gopkg.in/yaml.v3 v3.0.1
+	hop.top/aim v0.1.0-alpha.6
 	hop.top/c12n v0.1.0-alpha.1
 	hop.top/cite v0.1.1
 	hop.top/kit v0.5.0-beta.17
@@ -170,7 +171,6 @@ require (
 	golang.org/x/oauth2 v0.38.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261026165753-2ffab32bce7e // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261019180522-ce908d29299b // indirect
-	hop.top/aim v0.1.0-alpha.6 // indirect
 )
 
 // hop.top/* are self-owned sibling repos.

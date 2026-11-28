@@ -35,7 +35,15 @@ type fakeLLM struct {
 	mode    string       // "ok", "few" (one tag) or "fail"
 	replies []fixedReply // prompts containing a substring get its reply
 	calls   int
+	// failing are substrings of prompts whose calls fail.
+	failing []string
+	// openai answers in the OpenAI chat completions shape, each reply
+	// using fakeUsage tokens, in place of Ollama's.
+	openai bool
 }
+
+// fakeUsage is the token usage of each reply in the OpenAI shape.
+const fakePromptTokens, fakeCompletionTokens = 1000, 100
 
 func (f *fakeLLM) setMode(m string) {
 	f.mu.Lock()
@@ -44,6 +52,13 @@ func (f *fakeLLM) setMode(m string) {
 }
 
 type fixedReply struct{ substr, reply string }
+
+// failOn makes calls whose prompt contains substr fail, the others answer.
+func (f *fakeLLM) failOn(substr string) {
+	f.mu.Lock()
+	f.failing = append(f.failing, substr)
+	f.mu.Unlock()
+}
 
 // answer makes the LLM reply reply, without failing, to prompts containing
 // substr: an answer the step may or may not be able to use, not an outage.
@@ -67,15 +82,19 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	f.mu.Lock()
 	f.calls++
-	mode, replies := f.mode, slices.Clone(f.replies)
+	mode, replies, openai := f.mode, slices.Clone(f.replies), f.openai
+	failing := slices.ContainsFunc(f.failing, func(s string) bool { return strings.Contains(req.Prompt, s) })
 	f.mu.Unlock()
+	if failing {
+		return failedReply(r), nil
+	}
 	var out map[string]any
 	switch {
 	case slices.ContainsFunc(replies, func(r fixedReply) bool { return strings.Contains(req.Prompt, r.substr) }):
 		i := slices.IndexFunc(replies, func(r fixedReply) bool { return strings.Contains(req.Prompt, r.substr) })
 		out = reply(replies[i].reply)
 	case mode == "fail":
-		return &http.Response{StatusCode: 500, Status: "500 Internal Server Error", Request: r, Body: io.NopCloser(strings.NewReader(`{"error":"model unavailable"}`)), Header: http.Header{"Content-Type": []string{"application/json"}}}, nil
+		return failedReply(r), nil
 	case strings.Contains(req.Prompt, "one-sentence summary of the following text"):
 		out = reply("A fixed section summary.")
 	case strings.Contains(req.Prompt, "concise tags"):
@@ -90,6 +109,12 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 		out = reply(`{"summary":"Fixed summary.","topics":["fixedtopic"],"decisions":["Use SQLite"],"open_questions":[],"artifacts":[]}`)
 	default:
 		out = reply("{}")
+	}
+	if openai {
+		out = map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": out["response"]}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": fakePromptTokens, "completion_tokens": fakeCompletionTokens, "total_tokens": fakePromptTokens + fakeCompletionTokens},
+		}
 	}
 	b, _ := json.Marshal(out)
 	return &http.Response{
@@ -114,7 +139,14 @@ type realEnv struct {
 
 func newRealEnv(t *testing.T) *realEnv {
 	t.Helper()
-	e := &realEnv{llm: &fakeLLM{mode: "ok"}, hits: new(atomic.Int32), ocr: &recordingOCR{}}
+	return newRealEnvWith(t, config.ProviderBackendConfig{Backend: "ollama", Model: "fake-model", Endpoint: "http://llm.invalid:11434"})
+}
+
+// newRealEnvWith is newRealEnv with the LLM role configured as llm; a
+// hosted openai backend gets replies in its shape.
+func newRealEnvWith(t *testing.T, llm config.ProviderBackendConfig) *realEnv {
+	t.Helper()
+	e := &realEnv{llm: &fakeLLM{mode: "ok", openai: llm.Backend == "openai"}, hits: new(atomic.Int32), ocr: &recordingOCR{}}
 	e.page.Store("<html><body><p>default page</p></body></html>")
 	e.contentType.Store("text/html; charset=utf-8")
 	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -128,7 +160,7 @@ func newRealEnv(t *testing.T) *realEnv {
 	cfg := config.ProvidersConfig{
 		Video: stub, Document: config.ProviderBackendConfig{Backend: "golib"}, OCR: stub, Transcription: stub,
 		Vision: stub, Diarization: stub, Frames: stub, Summarization: stub,
-		LLM: config.ProviderBackendConfig{Backend: "ollama", Model: "fake-model", Endpoint: "http://llm.invalid:11434"},
+		LLM: llm,
 	}
 	refuse := func(name string) (string, error) { return "", &providers.ToolNotInstalledError{Tool: name} }
 	f := providers.NewFactory(cfg, nil).
@@ -204,6 +236,11 @@ func (e *realEnv) ingestJob(t *testing.T, pipelineName, source, payload string, 
 	require.NoError(t, e.driver.Objects().Create(ownerCtx(), draft))
 	require.NoError(t, e.svc.PersistMentionEdges(ownerCtx(), draft))
 	return draft
+}
+
+// failedReply is a model that is down.
+func failedReply(r *http.Request) *http.Response {
+	return &http.Response{StatusCode: 500, Status: "500 Internal Server Error", Request: r, Body: io.NopCloser(strings.NewReader(`{"error":"model unavailable"}`)), Header: http.Header{"Content-Type": []string{"application/json"}}}
 }
 
 // reply is a model answer in both wire shapes: the generate endpoint's

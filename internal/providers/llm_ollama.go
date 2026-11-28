@@ -45,8 +45,16 @@ func (p *OllamaLLMProvider) Model() string { return p.model }
 // Generate answers prompt. Any non-2xx answer is an error, never an empty
 // reply: a 503, a 401 or a proxy's page carries no reply.
 func (p *OllamaLLMProvider) Generate(ctx context.Context, prompt string) (string, error) {
+	r, err := p.Reply(ctx, prompt)
+	return r.Text, err
+}
+
+// Reply answers prompt with the whole reply (see Replier): its
+// FinishReason is the server's done_reason, "length" for a reply cut at
+// the token limit.
+func (p *OllamaLLMProvider) Reply(ctx context.Context, prompt string) (Reply, error) {
 	if p.model == "" {
-		return "", fmt.Errorf("ollama llm: %w (set providers.llm.model)", ErrModelNotConfigured)
+		return Reply{}, fmt.Errorf("ollama llm: %w (set providers.llm.model)", ErrModelNotConfigured)
 	}
 	return p.complete(ctx, prompt)
 }

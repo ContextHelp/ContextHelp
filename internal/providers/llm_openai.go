@@ -2,12 +2,14 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 )
 
 // OpenAILLMProvider generates text using the OpenAI chat completions API,
-// or any server that speaks it (see WithBaseURL).
+// or a server of the operator's that speaks it (see
+// NewOpenAICompatibleLLMProvider).
 type OpenAILLMProvider struct {
 	kitCaller
 }
@@ -21,6 +23,15 @@ func NewOpenAILLMProvider(apiKey, model string) *OpenAILLMProvider {
 	return &OpenAILLMProvider{kitCaller{scheme: "openai", model: model, apiKey: apiKey}}
 }
 
+// NewOpenAICompatibleLLMProvider creates a provider that calls the
+// OpenAI-compatible server at baseURL, the API root as the server serves
+// it (mlx_lm.server: http://127.0.0.1:8080/v1), for model. It sends no
+// key: OPENAI_API_KEY is OpenAI's and never leaves for another server.
+// An empty model makes Generate fail with ErrModelNotConfigured.
+func NewOpenAICompatibleLLMProvider(baseURL, model string) *OpenAILLMProvider {
+	return &OpenAILLMProvider{kitCaller{scheme: "openai", model: model, baseURL: baseURL}}
+}
+
 // WithHTTPClient returns a copy of the provider using the given HTTP client.
 // Used in tests to inject a VCR-backed client.
 func (p *OpenAILLMProvider) WithHTTPClient(c *http.Client) *OpenAILLMProvider {
@@ -29,19 +40,16 @@ func (p *OpenAILLMProvider) WithHTTPClient(c *http.Client) *OpenAILLMProvider {
 	return &cp
 }
 
-// WithBaseURL returns a copy that calls an OpenAI-compatible server at
-// baseURL, the API root as the server serves it (for example
-// http://host:8080/v1), in place of api.openai.com. Such a server may take
-// no key.
-func (p *OpenAILLMProvider) WithBaseURL(baseURL string) *OpenAILLMProvider {
-	cp := *p
-	cp.baseURL = baseURL
-	return &cp
+// Name is the backend: openai, or openai-compatible for a server of the
+// operator's.
+func (p *OpenAILLMProvider) Name() string {
+	if p.baseURL != "" {
+		return backendOpenAICompatible
+	}
+	return backendOpenAI
 }
 
-func (p *OpenAILLMProvider) Name() string { return backendOpenAI }
-
-// Endpoint is the URL of an overridden server; "" for api.openai.com,
+// Endpoint is the URL of a compatible server; "" for api.openai.com,
 // which has a fixed host (see EndpointOf).
 func (p *OpenAILLMProvider) Endpoint() string { return p.baseURL }
 
@@ -49,8 +57,17 @@ func (p *OpenAILLMProvider) Endpoint() string { return p.baseURL }
 func (p *OpenAILLMProvider) Model() string { return p.model }
 
 func (p *OpenAILLMProvider) Generate(ctx context.Context, prompt string) (string, error) {
-	if p.apiKey == "" && p.baseURL == "" {
-		return "", fmt.Errorf("OPENAI_API_KEY not set in the secrets store or environment")
+	r, err := p.Reply(ctx, prompt)
+	return r.Text, err
+}
+
+// Reply answers prompt with the whole reply (see Replier).
+func (p *OpenAILLMProvider) Reply(ctx context.Context, prompt string) (Reply, error) {
+	switch {
+	case p.baseURL != "" && p.model == "":
+		return Reply{}, fmt.Errorf("openai-compatible llm: %w (set providers.llm.model)", ErrModelNotConfigured)
+	case p.baseURL == "" && p.apiKey == "":
+		return Reply{}, errors.New("OPENAI_API_KEY not set in the secrets store or environment")
 	}
 	return p.complete(ctx, prompt)
 }

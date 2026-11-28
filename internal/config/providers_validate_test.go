@@ -119,6 +119,16 @@ func TestProviderBackendConfig_OverlayBackendChangeDropsInherited(t *testing.T) 
 		got := base.Overlay(ProviderBackendConfig{Backend: "auto"})
 		assert.Equal(t, ProviderBackendConfig{Backend: "auto"}, got)
 	})
+	t.Run("ollama to openai-compatible", func(t *testing.T) {
+		base := ProviderBackendConfig{Backend: "ollama", Model: "llama3", Endpoint: "http://localhost:11434"}
+		got := base.Overlay(ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1"})
+		assert.Equal(t, ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1"}, got)
+	})
+	t.Run("openai-compatible to ollama", func(t *testing.T) {
+		base := ProviderBackendConfig{Backend: "openai-compatible", Model: "mlx-community/m", Endpoint: "http://127.0.0.1:8080/v1"}
+		got := base.Overlay(ProviderBackendConfig{Backend: "ollama", Model: "llama3.2"})
+		assert.Equal(t, ProviderBackendConfig{Backend: "ollama", Model: "llama3.2"}, got)
+	})
 	t.Run("same backend inherits", func(t *testing.T) {
 		base := ProviderBackendConfig{Backend: "anthropic", Model: "m"}
 		got := base.Overlay(ProviderBackendConfig{Backend: "anthropic"})

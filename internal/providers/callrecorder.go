@@ -32,12 +32,18 @@ type CallRecorder struct {
 type CallUsage struct {
 	Scheme string
 	Model  string
-	Usage  kitllm.Usage
+	// Local is set when the call went to a server on this machine or its
+	// private network in place of the scheme's hosted API: it is free.
+	Local bool
+	Usage kitllm.Usage
 }
 
-// Cost is the call's cost at the model's catalog price. ok is false when
-// the catalog has no price for the model; a local backend is free.
+// Cost is the call's cost in USD at the model's catalog price. ok is false
+// when the catalog has no price for the model; a local backend is free.
 func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
+	if u.Local {
+		return 0, true
+	}
 	price, ok := kitllm.PriceOf(ctx, u.Scheme, u.Model)
 	if !ok {
 		return 0, false
@@ -47,10 +53,10 @@ func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
 
 // ReportUsage records on ctx's recorder the usage of a completed LLM call;
 // with no recorder it does nothing.
-func ReportUsage(ctx context.Context, scheme, model string, u kitllm.Usage) {
+func ReportUsage(ctx context.Context, u CallUsage) {
 	if r, ok := ctx.Value(callRecorderKey{}).(*CallRecorder); ok {
 		r.mu.Lock()
-		r.usage = append(r.usage, CallUsage{Scheme: scheme, Model: model, Usage: u})
+		r.usage = append(r.usage, u)
 		r.mu.Unlock()
 	}
 }
@@ -60,6 +66,21 @@ func (r *CallRecorder) Usage() []CallUsage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]CallUsage(nil), r.usage...)
+}
+
+// Cost is the cost in USD of the completed LLM calls recorded so far, at
+// catalog prices. unpriced lists the calls whose model the catalog has no
+// price for: their cost is not in usd.
+func (r *CallRecorder) Cost(ctx context.Context) (usd float64, unpriced []CallUsage) {
+	for _, u := range r.Usage() {
+		c, ok := u.Cost(ctx)
+		if !ok {
+			unpriced = append(unpriced, u)
+			continue
+		}
+		usd += c
+	}
+	return usd, unpriced
 }
 
 type callRecorderKey struct{}
@@ -176,6 +197,16 @@ func (r recordingLLM) Unwrap() LLMProvider { return r.LLMProvider }
 
 func (r recordingLLM) Generate(ctx context.Context, prompt string) (string, error) {
 	out, err := r.LLMProvider.Generate(ctx, prompt)
+	ReportCallFailure(ctx, "llm "+r.Name(), err)
+	if err == nil {
+		ReportCallSuccess(ctx, "llm")
+	}
+	return out, err
+}
+
+// Reply is Generate with the whole reply, recorded the same way.
+func (r recordingLLM) Reply(ctx context.Context, prompt string) (Reply, error) {
+	out, err := GenerateReply(ctx, r.LLMProvider, prompt)
 	ReportCallFailure(ctx, "llm "+r.Name(), err)
 	if err == nil {
 		ReportCallSuccess(ctx, "llm")

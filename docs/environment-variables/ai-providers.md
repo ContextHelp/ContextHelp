@@ -79,9 +79,9 @@ with `-c`:
 ```yaml
 providers:
   llm:
-    backend: auto                    # auto (= local ollama) | anthropic | openai | ollama | stub
+    backend: auto                    # auto (= local ollama) | anthropic | openai | openai-compatible | ollama | stub
     model: llama3                    # local default; a hosted backend left on it uses its own default
-    endpoint: http://localhost:11434 # Ollama URL
+    endpoint: http://localhost:11434 # Ollama URL, or the openai-compatible server's API root
   vision:
     backend: auto                    # auto (= local ollama) | ollama | openai | anthropic | gemini | openrouter | stub
     model: qwen2.5vl:7b
@@ -98,6 +98,22 @@ has no model default beyond config: an empty `model` is a configuration error
 
 ```bash
 dpkms serve -c providers.llm.backend=ollama -c providers.llm.model=mistral
+```
+
+`openai-compatible` calls a server of your own that speaks the OpenAI chat
+completions API, such as `mlx_lm.server`, llama.cpp's server or vLLM.
+`endpoint` is its API root and `model` is the server's name for the model;
+both are required, and the model is sent as written. No key is sent:
+`OPENAI_API_KEY` goes only to OpenAI. The backend counts as local, and its
+calls as free, when the endpoint is loopback or a private address; any other
+host counts as hosted.
+
+```yaml
+providers:
+  llm:
+    backend: openai-compatible
+    endpoint: http://127.0.0.1:8080/v1   # mlx_lm.server --port 8080
+    model: mlx-community/Qwen3-4B-Instruct-2507-4bit
 ```
 
 ### Frames

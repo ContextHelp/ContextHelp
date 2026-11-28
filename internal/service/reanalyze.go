@@ -36,10 +36,10 @@ import (
 // Returns:
 //   - newPipelineVersion: the versioned name that was stamped, e.g.
 //     "text.short@v1". Always returned with a "@vN" suffix per ADR-070 §2.
-//   - llmCostUSD: the LLM cost incurred during this re-analysis. Pipelines
-//     that don't call LLMs return 0.0. Projection-only re-ingests always return 0.0; the
-//     hook is in place so a future LLM-driven re-ingest can wire its
-//     usage tracker through without a worker API change.
+//   - llmCostUSD: the cost in USD of the LLM calls this re-analysis made,
+//     at catalog prices, returned whether or not it then failed: the calls
+//     were made. A local model is free; a hosted model the catalog has no
+//     price for counts nothing and is logged.
 //   - err: any pipeline / storage failure.
 //
 // Errors:
@@ -97,22 +97,18 @@ func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts Reana
 	var done reanalysisDone
 	draft, done, err = runReanalysisSteps(ctx, id, pipe, draft)
 	if err != nil {
-		return "", 0, err
+		return "", done.costUSD, err
 	}
 	reattachHeldEdges(draft.Graph, held)
 	if opts.Accept != nil {
 		if err := opts.Accept(obj, draft); err != nil {
-			return "", 0, fmt.Errorf("reanalyze: %q: %w: %w", id, upgrade.ErrRefreshRejected, err)
+			return "", done.costUSD, fmt.Errorf("reanalyze: %q: %w: %w", id, upgrade.ErrRefreshRejected, err)
 		}
 	}
 	if err := s.completeReanalysis(ctx, id, obj, draft, versionedName, opts, done); err != nil {
-		return "", 0, err
+		return "", done.costUSD, err
 	}
-
-	// LLM cost: re-ingests are projection-only so always 0.0. The
-	// non-zero return path is reserved for a follow-up that wires the
-	// per-step cost meter through the pipeline.Run call.
-	return versionedName, 0.0, nil
+	return versionedName, done.costUSD, nil
 }
 
 // loadForReanalysis loads the object to reanalyse. One that does not exist
@@ -297,11 +293,12 @@ func runReanalysisSteps(ctx context.Context, id string, pipe *pipeline.Pipeline,
 	runCtx, calls := providers.WithCallRecorder(ctx)
 	preContent, preText := pipeline.ContentBytes(draft), draft.TextContent
 	draft, err := pipeline.RunSteps(runCtx, pipe, draft)
+	spent := reanalysisDone{costUSD: callsCost(ctx, id, calls)}
 	if err != nil {
-		return nil, reanalysisDone{}, fmt.Errorf("reanalyze: %w", err)
+		return nil, spent, fmt.Errorf("reanalyze: %w", err)
 	}
 	if err := calls.Err(); err != nil {
-		return nil, reanalysisDone{}, fmt.Errorf("reanalyze: %q: %w, nothing written: %w", id, upgrade.ErrProviderFailed, err)
+		return nil, spent, fmt.Errorf("reanalyze: %q: %w, nothing written: %w", id, upgrade.ErrProviderFailed, err)
 	}
 	// Text derived before a step changed the content is not the new
 	// content's. Then the text follows the final content as storage defaults
@@ -312,12 +309,26 @@ func runReanalysisSteps(ctx context.Context, id string, pipe *pipeline.Pipeline,
 	if !blobref.NeedsBlob(pipeline.ContentBytes(draft)) {
 		draft.TextContent = projection.BodyText(draft)
 	}
-	return draft, reanalysisDone{calls: calls.Calls(), fetched: calls.Fetched()}, nil
+	return draft, reanalysisDone{calls: calls.Calls(), fetched: calls.Fetched(), costUSD: spent.costUSD}, nil
 }
 
-// reanalysisDone is what a successful run of the steps made: the provider
-// calls it completed, by kind, and the hosts it fetched from.
+// callsCost is the cost of the LLM calls on calls, at catalog prices. A
+// hosted model with no catalog price counts nothing; each such call is
+// logged, so a budget that let it through is not silently wrong.
+func callsCost(ctx context.Context, id string, calls *providers.CallRecorder) float64 {
+	usd, unpriced := calls.Cost(ctx)
+	for _, u := range unpriced {
+		slog.Warn("reanalyze: no catalog price for model, call not counted against the budget",
+			"object", id, "scheme", u.Scheme, "model", u.Model, "tokens", u.Usage.TotalTokens)
+	}
+	return usd
+}
+
+// reanalysisDone is what a run of the steps made: the provider calls it
+// completed, by kind, the hosts it fetched from, and what its LLM calls
+// cost in USD (set even when the run failed).
 type reanalysisDone struct {
 	calls   map[string]int
 	fetched []string
+	costUSD float64
 }
