@@ -17,6 +17,7 @@ var directStoreCommands = [][]string{
 	{"audit", "list"},
 	{"remind", "list"},
 	{"resurface"},
+	{"upgrade", "run", "--filter", "pipeline=text.long@v1"},
 }
 
 // selectors choose the instance by each of the three routes.
