@@ -29,7 +29,7 @@ func NewBatchEnqueuer() *BatchEnqueuer {
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Binary:   true,
 			Requires: []string{"Metadata"},
-			Produces: []string{"Sections", "Metadata"},
+			Produces: []string{"Sections", "Metadata", "Graph"},
 		}),
 	}
 }

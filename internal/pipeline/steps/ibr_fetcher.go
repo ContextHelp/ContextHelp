@@ -47,7 +47,7 @@ func NewIBRFetcher(client *browser.Client, opts ...IBRFetcherOption) *IBRFetcher
 	f := &IBRFetcher{
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Requires:     []string{"Source"},
-			Produces:     []string{"RawContent", "Metadata"},
+			Produces:     []string{"RawContent", "ContentType", "Metadata"},
 			Resources:    []string{pipeline.ResourceNetwork},
 			Capabilities: []string{"browser"},
 		}),

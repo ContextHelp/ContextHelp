@@ -23,7 +23,7 @@ func NewItemEnqueuer() *ItemEnqueuer {
 	return &ItemEnqueuer{
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Requires: []string{"Metadata"},
-			Produces: []string{"Sections", "Metadata"},
+			Produces: []string{"Sections", "Metadata", "Graph"},
 		}),
 	}
 }

@@ -66,7 +66,7 @@ func TestOCRExtractorContract(t *testing.T) {
 	s := NewOCRExtractor()
 	c := s.Contract()
 	assertRequires(t, "ocr_extractor", c, []string{"RawContent", "ContentType"})
-	assertProduces(t, "ocr_extractor", c, []string{"RawContent", "Sections", "Metadata", "Graph"})
+	assertProduces(t, "ocr_extractor", c, []string{"RawContent", "Sections", "Metadata", "Tags", "Graph"})
 	assertCapabilities(t, "ocr_extractor", c, []string{"ocr"})
 }
 
@@ -98,7 +98,7 @@ func TestTimestampAlignerContract(t *testing.T) {
 	s := NewTimestampAligner()
 	c := s.Contract()
 	assertRequires(t, "timestamp_aligner", c, []string{"Metadata"})
-	assertProduces(t, "timestamp_aligner", c, []string{"Sections", "Graph"})
+	assertProduces(t, "timestamp_aligner", c, []string{"Sections", "Metadata", "Graph"})
 	assertCapabilities(t, "timestamp_aligner", c, nil)
 }
 

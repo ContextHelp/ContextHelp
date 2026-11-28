@@ -41,7 +41,7 @@ func NewEmailEnqueuer(opts ...EmailEnqueuerOption) *EmailEnqueuer {
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Binary:   true,
 			Requires: []string{"Metadata"},
-			Produces: []string{"Sections", "Metadata"},
+			Produces: []string{"Sections", "Metadata", "Graph"},
 		}),
 		defaultPipeline: "text.long",
 	}

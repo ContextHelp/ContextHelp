@@ -64,7 +64,7 @@ func fieldSnapshot(o *storage.KnowledgeObject) map[string]string {
 	v := reflect.ValueOf(o).Elem()
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
-		if !f.IsExported() {
+		if !f.IsExported() || transientFields[f.Name] {
 			continue
 		}
 		b, err := json.Marshal(v.Field(i).Interface())
@@ -119,50 +119,37 @@ func builtinStepNames() map[string]bool {
 	return names
 }
 
-// notExercised names the built-in steps the fixtures cannot run, each with
-// the reason. Their Produces are not checked here.
+// notExercised names the built-in steps no scenario runs, each with the
+// reason. Their Produces are not checked here.
 var notExercised = map[string]string{
-	"ocr_extractor":          "reads image bytes through an OCR provider",
-	"vision_analyzer":        "reads image bytes through a vision provider",
-	"pdf_extractor":          "reads a PDF file at the source path",
-	"office_extractor":       "reads an office file at the source path",
-	"audio_extractor":        "extracts audio from a media file with a video provider",
-	"audio_transcriber":      "needs an audio file and a transcription provider",
-	"speaker_diarizer":       "needs transcript segments and a diarization provider",
-	"frame_sampler":          "needs a media file and a frame provider",
-	"frame_ocr":              "needs sampled frame files and an OCR provider",
-	"timestamp_aligner":      "needs transcript segments from audio_transcriber",
-	"url_fetcher":            "fetches from the network",
-	"feed_fetcher":           "fetches from the network",
-	"ibr_fetcher":            "needs a browser client",
-	"dropbox_fetcher":        "fetches from the network",
-	"slack_parser":           "parses a Slack export, not text",
-	"discord_parser":         "parses a Discord export, not text",
-	"twitter_archive_parser": "parses a Twitter archive, not text",
-	"jsonl_parser":           "parses JSON lines records, not text",
-	"email_parser":           "parses a raw email message, not text",
-	"feed_parser":            "parses a fetched RSS or Atom body",
-	"github_repo_fetcher":    "calls the GitHub API",
-	"github_repo_mapper":     "maps a snapshot github_repo_fetcher left on the draft",
-	"externalize_content":    "needs a blob store",
-	"filereader":             "reads the file at the source path",
-	"item_enqueuer":          "stages items for a queue",
-	"batch_enqueuer":         "stages items for a queue",
-	"email_enqueuer":         "stages items for a queue",
-	"dropbox_enqueuer":       "stages items for a queue",
-	"item_deduplicator":      "needs the store of known items",
+	"slack_parser":           "parses a Slack export directory; writes only Metadata",
+	"discord_parser":         "parses a Discord export file; writes only Metadata",
+	"twitter_archive_parser": "parses a Twitter archive; writes only Metadata",
 }
+
+// transientFields are draft fields that are write buffers, never stored
+// and never cleared by a reanalysis, so no Produces names them.
+var transientFields = map[string]bool{"BlobContent": true}
 
 // Every built-in step declares in Produces each draft field it changes,
 // graph nodes and edges included ("Graph"): a reanalysis clears what a
 // step produces, keyed on its declaration. A step is either exercised
 // (it runs without panic and its writes are compared) or named in
-// notExercised with the reason; a step in neither fails.
+// notExercised with the reason; a step in neither fails. A step with
+// scenarios runs each one and fails when one does not run.
 func TestBuiltinStepsDeclareWhatTheyWrite(t *testing.T) {
 	for name := range builtinStepNames() {
 		if reason, skip := notExercised[name]; skip {
 			if reason == "" {
 				t.Errorf("step %s is in notExercised without a reason", name)
+			}
+			continue
+		}
+		if scs := contractScenarios(t, name); scs != nil {
+			for i, sc := range scs {
+				if !runAndCompare(t, name, sc.step, sc.draft) {
+					t.Errorf("step %s scenario %d did not run", name, i)
+				}
 			}
 			continue
 		}
