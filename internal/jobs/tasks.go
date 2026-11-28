@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -148,7 +149,7 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 	defer stopWatch()
 
 	start := time.Now()
-	result, err := h(ctx, job)
+	result, err := callHandler(ctx, job, h)
 
 	switch cause := context.Cause(ctx); {
 	case err == nil:
@@ -176,6 +177,25 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 	default:
 		p.retryOrFail(settle, job.ID, claim.get(), err.Error())
 	}
+}
+
+// callHandler runs h. A panic must not take the daemon down, nor leave the
+// job leased to be claimed and to panic again at the next start: it ends
+// the job as failed, without a retry.
+func callHandler(ctx context.Context, job *storage.Job, h TaskHandler) (result string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			result, err = "", panicFailure(job, r)
+		}
+	}()
+	return h(ctx, job)
+}
+
+// panicFailure logs a recovered panic with its stack and returns the
+// permanent error that fails the job.
+func panicFailure(job *storage.Job, r any) error {
+	slog.Error("jobs: job panicked; job failed", "job", job.ID, "type", job.Type, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+	return pipeline.Permanent(fmt.Errorf("jobs: %s panicked: %v", job.Type, r))
 }
 
 // watchTask renews the job's lease every leaseTTL/3 and cancels ctx with
