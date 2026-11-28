@@ -2,9 +2,12 @@ package providers
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -12,6 +15,7 @@ import (
 func answer(t *testing.T, status int, body string) *http.Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}))
@@ -48,7 +52,7 @@ func TestLLMClientsAnswerStatus(t *testing.T) {
 			func(c *http.Client) func(context.Context, string) (string, error) {
 				return NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(c).Generate
 			},
-			`{"response":"hello"}`, `{"response":""}`, `{"message":"service unavailable"}`},
+			`{"message":{"role":"assistant","content":"hello"},"done":true}`, `{"message":{"role":"assistant","content":""},"done":true}`, `{"message":"service unavailable"}`},
 		{"openai",
 			func(c *http.Client) func(context.Context, string) (string, error) {
 				return NewOpenAILLMProvider("k", "m").WithHTTPClient(c).Generate
@@ -58,7 +62,7 @@ func TestLLMClientsAnswerStatus(t *testing.T) {
 			func(c *http.Client) func(context.Context, string) (string, error) {
 				return NewAnthropicLLMProvider("k", "m").WithHTTPClient(c).Generate
 			},
-			`{"content":[{"text":"hello"}]}`, `{"content":[{"text":""}]}`, `{"message":"service unavailable"}`},
+			`{"content":[{"type":"text","text":"hello"}]}`, `{"content":[{"type":"text","text":""}]}`, `{"message":"service unavailable"}`},
 	}
 	for _, c := range clients {
 		t.Run(c.name, func(t *testing.T) {
@@ -83,7 +87,185 @@ func TestLLMClientsAnswerStatus(t *testing.T) {
 func TestOllamaLLMErrorNamesTheStatusAndBoundsTheBody(t *testing.T) {
 	long := strings.Repeat("x", 5000)
 	_, err := NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 503, long)).Generate(context.Background(), "p")
-	if err == nil || !strings.Contains(err.Error(), "HTTP 503") || len(err.Error()) > 300 {
+	if err == nil || !strings.Contains(err.Error(), "503") || len(err.Error()) > 300 {
 		t.Fatalf("err = %v (%d bytes)", err, len(err.Error()))
+	}
+}
+
+// hostedCases are the hosted clients with a normal 200 body.
+func hostedCases() map[string]struct {
+	gen func(c *http.Client) func(context.Context, string) (string, error)
+	ok  string
+} {
+	return map[string]struct {
+		gen func(c *http.Client) func(context.Context, string) (string, error)
+		ok  string
+	}{
+		"openai": {func(c *http.Client) func(context.Context, string) (string, error) {
+			return NewOpenAILLMProvider("k", "m").WithHTTPClient(c).Generate
+		}, `{"choices":[{"message":{"content":"hello"}}]}`},
+		"anthropic": {func(c *http.Client) func(context.Context, string) (string, error) {
+			return NewAnthropicLLMProvider("k", "m").WithHTTPClient(c).Generate
+		}, `{"content":[{"type":"text","text":"hello"}]}`},
+	}
+}
+
+// counting wraps c's transport and counts the requests that reach it.
+func counting(c *http.Client, n *atomic.Int32) *http.Client {
+	base := c.Transport
+	return &http.Client{Transport: rtFn(func(r *http.Request) (*http.Response, error) {
+		n.Add(1)
+		return base.RoundTrip(r)
+	})}
+}
+
+type rtFn func(*http.Request) (*http.Response, error)
+
+func (f rtFn) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The SDKs retry a 5xx or 429 by default; a job counts its own attempts, so
+// one failed call is one request.
+func TestHostedLLMDoesNotRetry(t *testing.T) {
+	for name, c := range hostedCases() {
+		t.Run(name, func(t *testing.T) {
+			for _, status := range []int{503, 429, 500} {
+				var n atomic.Int32
+				_, err := c.gen(counting(answer(t, status, `{}`), &n))(context.Background(), "p")
+				if err == nil || n.Load() != 1 {
+					t.Errorf("status %d: err %v after %d requests, want an error after one", status, err, n.Load())
+				}
+			}
+		})
+	}
+}
+
+// A transport error is not retried against the network either.
+func TestHostedLLMTransportErrorIsOneAttempt(t *testing.T) {
+	for name, c := range hostedCases() {
+		t.Run(name, func(t *testing.T) {
+			var n atomic.Int32
+			down := &http.Client{Transport: rtFn(func(*http.Request) (*http.Response, error) {
+				n.Add(1)
+				return nil, errDown
+			})}
+			if _, err := c.gen(down)(context.Background(), "p"); err == nil || n.Load() != 1 {
+				t.Errorf("err %v after %d requests, want an error after one", err, n.Load())
+			}
+		})
+	}
+}
+
+var errDown = &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+
+// A hosted backend with no key refuses before any request.
+func TestHostedLLMEmptyKeyRefuses(t *testing.T) {
+	var n atomic.Int32
+	c := counting(answer(t, 200, `{}`), &n)
+	for name, p := range map[string]LLMProvider{
+		"openai":    NewOpenAILLMProvider("", "m").WithHTTPClient(c),
+		"anthropic": NewAnthropicLLMProvider("", "m").WithHTTPClient(c),
+	} {
+		_, err := p.Generate(context.Background(), "p")
+		if err == nil || !strings.Contains(err.Error(), "API_KEY not set") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if n.Load() != 0 {
+		t.Errorf("%d requests were sent without a key", n.Load())
+	}
+}
+
+// Ollama with no model is the not-configured error, before any request.
+func TestOllamaLLMNoModelIsNotConfigured(t *testing.T) {
+	_, err := NewOllamaLLMProvider("http://ollama.invalid", "").Generate(context.Background(), "p")
+	if !errors.Is(err, ErrModelNotConfigured) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The local backend reports the endpoint it calls; a hosted one has a fixed
+// host and reports none, unless it was pointed at a compatible server.
+func TestLLMEndpointAccessors(t *testing.T) {
+	if got := EndpointOf(NewOllamaLLMProvider("http://10.0.0.5:11434", "m")); got != "http://10.0.0.5:11434" {
+		t.Errorf("ollama endpoint = %q", got)
+	}
+	if got := EndpointOf(NewOllamaLLMProvider("", "m")); got != defaultOllamaEndpoint {
+		t.Errorf("default ollama endpoint = %q", got)
+	}
+	if got := EndpointOf(NewOpenAILLMProvider("k", "m")); got != "" {
+		t.Errorf("hosted openai endpoint = %q, want none", got)
+	}
+	if got := EndpointOf(NewAnthropicLLMProvider("k", "m")); got != "" {
+		t.Errorf("hosted anthropic endpoint = %q, want none", got)
+	}
+	if got := EndpointOf(NewOpenAILLMProvider("", "m").WithBaseURL("http://127.0.0.1:8080/v1")); got != "http://127.0.0.1:8080/v1" {
+		t.Errorf("compatible endpoint = %q", got)
+	}
+}
+
+// An OpenAI-compatible server is called at its base URL, with no key.
+func TestOpenAICompatibleBaseURL(t *testing.T) {
+	var path, auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, auth = r.URL.Path, r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"local"}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	p := NewOpenAILLMProvider("", "mlx-model").WithBaseURL(srv.URL + "/v1")
+	out, err := p.Generate(context.Background(), "p")
+	if err != nil || out != "local" {
+		t.Fatalf("out %q, err %v", out, err)
+	}
+	if path != "/v1/chat/completions" || auth != "" {
+		t.Errorf("path %q, authorization %q", path, auth)
+	}
+}
+
+// A completed call reports its usage to the context's recorder, and a failed
+// one does not.
+func TestLLMCallReportsUsage(t *testing.T) {
+	ctx, rec := WithCallRecorder(context.Background())
+	ok := NewOpenAILLMProvider("k", "gpt-x").WithHTTPClient(answer(t, 200,
+		`{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`))
+	if _, err := ok.Generate(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	bad := NewOpenAILLMProvider("k", "gpt-x").WithHTTPClient(answer(t, 500, `{}`))
+	if _, err := bad.Generate(ctx, "p"); err == nil {
+		t.Fatal("500 must fail")
+	}
+	got := rec.Usage()
+	if len(got) != 1 || got[0].Scheme != "openai" || got[0].Model != "gpt-x" ||
+		got[0].Usage.PromptTokens != 11 || got[0].Usage.CompletionTokens != 7 {
+		t.Fatalf("usage = %+v", got)
+	}
+	ollama := NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 200,
+		`{"message":{"content":"hi"},"done":true,"prompt_eval_count":5,"eval_count":3}`))
+	if _, err := ollama.Generate(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	u := rec.Usage()[1]
+	if u.Scheme != "ollama" || u.Usage.TotalTokens != 8 {
+		t.Fatalf("ollama usage = %+v", u)
+	}
+	if cost, known := u.Cost(ctx); !known || cost != 0 {
+		t.Errorf("local cost = %v, %v; want free", cost, known)
+	}
+	if _, err := NewOpenAILLMProvider("k", "m").WithHTTPClient(answer(t, 200, `{"choices":[{"message":{"content":"x"}}]}`)).Generate(context.Background(), "p"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A call carries a deadline: a hung backend fails the call.
+func TestLLMCallHasDeadline(t *testing.T) {
+	var deadline bool
+	c := &http.Client{Transport: rtFn(func(r *http.Request) (*http.Response, error) {
+		_, deadline = r.Context().Deadline()
+		return nil, errDown
+	})}
+	_, _ = NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(c).Generate(context.Background(), "p")
+	if !deadline {
+		t.Error("request context has no deadline")
 	}
 }

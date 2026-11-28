@@ -9,7 +9,7 @@ import (
 // with no recorder reporting does nothing.
 func TestCallRecorderCountsCompletedCallsByKind(t *testing.T) {
 	ctx, calls := WithCallRecorder(context.Background())
-	ok := recordLLM(NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 200, `{"response":"hi"}`)))
+	ok := recordLLM(NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 200, `{"message":{"content":"hi"},"done":true}`)))
 	bad := recordLLM(NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 503, `{}`)))
 	if _, err := ok.Generate(ctx, "p"); err != nil {
 		t.Fatal(err)

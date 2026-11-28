@@ -308,7 +308,7 @@ func TestContractLLM(t *testing.T) {
 	cases := []contracttest.Case[providers.LLMProvider]{
 		{Name: "stub", Stub: true, New: func(testing.TB) providers.LLMProvider { return providers.NewStubLLMProvider() }},
 		{Name: "ollama", New: func(testing.TB) providers.LLMProvider {
-			return providers.NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(cannedClient(`{"response":"hello"}`))
+			return providers.NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(cannedClient(`{"message":{"content":"hello"},"done":true}`))
 		}},
 		{Name: "openai", New: func(testing.TB) providers.LLMProvider {
 			return providers.NewOpenAILLMProvider("key", "m").WithHTTPClient(cannedClient(`{"choices":[{"message":{"content":"hello"}}]}`))

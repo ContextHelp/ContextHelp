@@ -1,21 +1,16 @@
 package providers
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 
-	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
 )
 
-// OllamaLLMProvider generates text using the Ollama /api/generate endpoint.
+// OllamaLLMProvider generates text using the Ollama chat endpoint.
 type OllamaLLMProvider struct {
-	endpoint string
-	model    string
-	client   *http.Client
+	kitCaller
 }
 
 // ErrModelNotConfigured reports a local backend with no model to run.
@@ -29,7 +24,7 @@ func NewOllamaLLMProvider(endpoint, model string) *OllamaLLMProvider {
 	if endpoint == "" {
 		endpoint = defaultOllamaEndpoint
 	}
-	return &OllamaLLMProvider{endpoint: endpoint, model: model, client: &http.Client{}}
+	return &OllamaLLMProvider{kitCaller{scheme: "ollama", model: model, baseURL: endpoint}}
 }
 
 // WithHTTPClient returns a copy that sends requests through c.
@@ -42,48 +37,16 @@ func (p *OllamaLLMProvider) WithHTTPClient(c *http.Client) *OllamaLLMProvider {
 func (p *OllamaLLMProvider) Name() string { return backendOllama }
 
 // Endpoint is the URL the provider calls.
-func (p *OllamaLLMProvider) Endpoint() string { return p.endpoint }
+func (p *OllamaLLMProvider) Endpoint() string { return p.baseURL }
 
 // Model is the model the provider calls; provenance on derived text records it.
 func (p *OllamaLLMProvider) Model() string { return p.model }
 
+// Generate answers prompt. Any non-2xx answer is an error, never an empty
+// reply: a 503, a 401 or a proxy's page carries no reply.
 func (p *OllamaLLMProvider) Generate(ctx context.Context, prompt string) (string, error) {
 	if p.model == "" {
 		return "", fmt.Errorf("ollama llm: %w (set providers.llm.model)", ErrModelNotConfigured)
 	}
-	reqBody := map[string]interface{}{
-		"model":  p.model,
-		"prompt": prompt,
-		"stream": false,
-	}
-	data, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", fmt.Errorf("ollama llm: marshal request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint+"/api/generate", bytes.NewReader(data))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("ollama generate: %w", err)
-	}
-	defer resp.Body.Close()
-	// A non-2xx answer is a failed call, not a blank reply: a 503, a 401 or
-	// a proxy's page decodes to an empty Response with no error field.
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", fmt.Errorf("ollama generate: HTTP %d: %s", resp.StatusCode, errtext.Excerpt(resp.Body))
-	}
-	var result struct {
-		Response string `json:"response"`
-		Error    string `json:"error"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("decode response: %w", err)
-	}
-	if result.Error != "" {
-		return "", fmt.Errorf("ollama error: %s", errtext.Text(result.Error))
-	}
-	return result.Response, nil
+	return p.complete(ctx, prompt)
 }

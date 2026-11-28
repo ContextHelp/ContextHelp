@@ -157,7 +157,7 @@ func TestExecCassette_MissIsLoud(t *testing.T) {
 
 func TestOllamaLLMCassette_Generate(t *testing.T) {
 	client, calls := providertest.OllamaClient(t, "testdata/cassettes/ollama-chat")
-	p := providers.NewOllamaLLMProvider("http://127.0.0.1:11434", "qwen3:4b-instruct-2507-q4_K_M").WithHTTPClient(client)
+	p := providers.NewOllamaLLMProvider("http://127.0.0.1:11434", "gemma4:e4b").WithHTTPClient(client)
 
 	out, err := p.Generate(context.Background(), "Reply with the single word: pong")
 	if err != nil {
@@ -177,7 +177,7 @@ func TestFactoryOllamaLLM_UsesInjectedClient(t *testing.T) {
 	cfg := config.ProvidersConfig{}
 	cfg.LLM.Backend = "ollama"
 	cfg.LLM.Endpoint = "http://127.0.0.1:11434"
-	cfg.LLM.Model = "qwen3:4b-instruct-2507-q4_K_M"
+	cfg.LLM.Model = "gemma4:e4b"
 
 	llm := providers.NewFactory(cfg, nil).WithHTTPClient(client).LLM()
 	out, err := llm.Generate(context.Background(), "Reply with the single word: pong")

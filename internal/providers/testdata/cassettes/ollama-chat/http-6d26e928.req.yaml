@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 6d26e928
+recorded_at: "2026-11-28T16:29:51Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/chat
+    body: '{"model":"gemma4:e4b","messages":[{"role":"user","content":"Reply with the single word: pong"}],"stream":false}'

@@ -56,9 +56,15 @@ func (f *fakeLLM) answer(substr, reply string) {
 func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(r.Body)
 	var req struct {
-		Prompt string `json:"prompt"`
+		Prompt   string `json:"prompt"`
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
 	_ = json.Unmarshal(body, &req)
+	if n := len(req.Messages); n > 0 {
+		req.Prompt = req.Messages[n-1].Content
+	}
 	f.mu.Lock()
 	f.calls++
 	mode, replies := f.mode, slices.Clone(f.replies)
@@ -67,23 +73,23 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch {
 	case slices.ContainsFunc(replies, func(r fixedReply) bool { return strings.Contains(req.Prompt, r.substr) }):
 		i := slices.IndexFunc(replies, func(r fixedReply) bool { return strings.Contains(req.Prompt, r.substr) })
-		out = map[string]any{"response": replies[i].reply}
+		out = reply(replies[i].reply)
 	case mode == "fail":
-		out = map[string]any{"error": "model unavailable"}
+		return &http.Response{StatusCode: 500, Status: "500 Internal Server Error", Request: r, Body: io.NopCloser(strings.NewReader(`{"error":"model unavailable"}`)), Header: http.Header{"Content-Type": []string{"application/json"}}}, nil
 	case strings.Contains(req.Prompt, "one-sentence summary of the following text"):
-		out = map[string]any{"response": "A fixed section summary."}
+		out = reply("A fixed section summary.")
 	case strings.Contains(req.Prompt, "concise tags"):
 		if mode == "few" {
-			out = map[string]any{"response": "llmtagone"}
+			out = reply("llmtagone")
 		} else {
-			out = map[string]any{"response": "llmtagone, llmtagtwo"}
+			out = reply("llmtagone, llmtagtwo")
 		}
 	case strings.Contains(req.Prompt, "Identify named entities"):
-		out = map[string]any{"response": "@person.ada"}
+		out = reply("@person.ada")
 	case strings.Contains(req.Prompt, "knowledge extraction assistant"):
-		out = map[string]any{"response": `{"summary":"Fixed summary.","topics":["fixedtopic"],"decisions":["Use SQLite"],"open_questions":[],"artifacts":[]}`}
+		out = reply(`{"summary":"Fixed summary.","topics":["fixedtopic"],"decisions":["Use SQLite"],"open_questions":[],"artifacts":[]}`)
 	default:
-		out = map[string]any{"response": "{}"}
+		out = reply("{}")
 	}
 	b, _ := json.Marshal(out)
 	return &http.Response{
@@ -198,4 +204,10 @@ func (e *realEnv) ingestJob(t *testing.T, pipelineName, source, payload string, 
 	require.NoError(t, e.driver.Objects().Create(ownerCtx(), draft))
 	require.NoError(t, e.svc.PersistMentionEdges(ownerCtx(), draft))
 	return draft
+}
+
+// reply is a model answer in both wire shapes: the generate endpoint's
+// response field and the chat endpoint's message.
+func reply(text string) map[string]any {
+	return map[string]any{"response": text, "message": map[string]any{"role": "assistant", "content": text}, "done": true}
 }

@@ -59,9 +59,15 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	var req struct {
-		Prompt string `json:"prompt"`
+		Prompt   string `json:"prompt"`
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
 	_ = json.Unmarshal(body, &req)
+	if n := len(req.Messages); n > 0 {
+		req.Prompt = req.Messages[n-1].Content
+	}
 	resp := "{}"
 	switch {
 	case f.empty.Load():
@@ -71,7 +77,7 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	case strings.Contains(req.Prompt, "one-sentence summary"):
 		resp = "A fixed summary."
 	}
-	b, _ := json.Marshal(map[string]any{"response": resp})
+	b, _ := json.Marshal(map[string]any{"response": resp, "message": map[string]any{"role": "assistant", "content": resp}, "done": true})
 	return &http.Response{
 		StatusCode: 200, Status: "200 OK", Body: io.NopCloser(bytes.NewReader(b)),
 		Header: http.Header{"Content-Type": []string{"application/json"}}, Request: r,
