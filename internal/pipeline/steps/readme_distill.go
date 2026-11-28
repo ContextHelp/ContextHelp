@@ -28,6 +28,9 @@ var (
 	// an image in, never across code spans.
 	readmeImageRe = regexp.MustCompile(`\[\s*(?:` + readmeImg + `\s*)+\](?:` + readmeDest + `|` + readmeRef + `)|` + readmeImg + `|!(` + readmeAlt + `)`)
 	readmeBrRe    = regexp.MustCompile(`(?i)^<br\s*/?>$`)
+	// a closing and an opening <kbd> tag that touch
+	readmeKbdEndRe   = regexp.MustCompile(`(?i)^</kbd\s*>$`)
+	readmeKbdStartRe = regexp.MustCompile(`(?i)^<kbd[\s>]`)
 )
 
 // distillREADME reduces a README to the text that describes the project:
@@ -103,7 +106,7 @@ func stripREADMEInline(src string) string {
 		return ast.WalkContinue, nil
 	})
 	var edits []textEdit
-	pulled := map[ast.Node]bool{}
+	pulled := pullMap{}
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -126,7 +129,9 @@ func rawHTMLEdits(v *ast.RawHTML, b []byte) []textEdit {
 	for i := 0; i < v.Segments.Len(); i++ {
 		seg := v.Segments.At(i)
 		repl, stop := "", seg.Stop
-		if readmeBrRe.Match(seg.Value(b)) {
+		if readmeKbdEndRe.Match(seg.Value(b)) && readmeKbdStartRe.Match(b[seg.Stop:min(seg.Stop+6, len(b))]) {
+			repl = "+" // two keys of a chord
+		} else if readmeBrRe.Match(seg.Value(b)) {
 			repl = "\n"
 			if inHeading(v) || inTableRow(b, seg.Start) {
 				repl = " "
@@ -166,7 +171,7 @@ func inTableRow(b []byte, off int) bool {
 
 // imageEdits deletes the images and badges in a leaf block, outside code
 // spans. When that empties a list item, the item's marker goes with it.
-func imageEdits(n ast.Node, b []byte, defined map[string]bool, pulled map[ast.Node]bool) []textEdit {
+func imageEdits(n ast.Node, b []byte, defined map[string]bool, pulled pullMap) []textEdit {
 	hasImage, spans := imageBlockInfo(n, b)
 	lines := n.Lines()
 	if !hasImage || lines.Len() == 0 {

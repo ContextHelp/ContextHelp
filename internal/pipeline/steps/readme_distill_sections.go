@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -54,7 +55,15 @@ func restructureREADME(src, repoName string) string {
 	deleted := make([]bool, len(sc.lines))
 	sc.dropNoise(deleted, repoName)
 	isDef := settleRefDefs(sc.defs, sc.lines, sc.protected, deleted)
-	sc.dropEmpty(deleted, isDef)
+	// each drop can leave work for the others: a section emptied by a
+	// dropped rule or contents item, a rule left by a dropped section
+	for n := -1; n != countTrue(deleted); {
+		n = countTrue(deleted)
+		sc.dropTOCItems(deleted)
+		sc.dropEmptyTables(deleted)
+		sc.dropEmpty(deleted, isDef)
+		sc.dropRules(deleted)
+	}
 	return emitREADMELines(sc.lines, sc.protected, deleted)
 }
 
@@ -66,11 +75,12 @@ type readmeScan struct {
 	heads     []readmeHeading
 	ends      []int // ends[i]: first heading after i at the same or a higher level
 	defs      []readmeRefDef
+	under     map[int]bool // setext underline lines
 }
 
 func scanREADME(src string) *readmeScan {
 	b := []byte(src)
-	sc := &readmeScan{lines: strings.Split(src, "\n")}
+	sc := &readmeScan{lines: strings.Split(src, "\n"), under: map[int]bool{}}
 	sc.starts = make([]int, len(sc.lines))
 	for i, off := 0, 0; i < len(sc.lines); i++ {
 		sc.starts[i] = off
@@ -149,16 +159,21 @@ func (sc *readmeScan) markFence(v *ast.FencedCodeBlock) {
 	markLines(sc.protected, first-1, last+1)
 }
 
-// addHeading records a top-level heading.
+// addHeading records a top-level heading, and notes the underline of every
+// setext heading.
 func (sc *readmeScan) addHeading(v *ast.Heading, doc ast.Node, b []byte) {
 	l := v.Lines()
-	if v.Parent() != doc || l.Len() == 0 {
+	if l.Len() == 0 {
 		return
 	}
 	li := sc.lineOf(l.At(0).Start)
 	end := li + 1
 	if !readmeATXLikeRe.MatchString(sc.lines[li]) {
 		end = li + l.Len() + 1 // setext: text lines and underline
+		sc.under[end-1] = true
+	}
+	if v.Parent() != doc {
+		return
 	}
 	sc.heads = append(sc.heads, readmeHeading{v.Level, li, end, headingText(v, b)})
 }
@@ -209,6 +224,16 @@ func (sc *readmeScan) hasOwnContent(h readmeHeading, bound int, deleted, isDef [
 	return false
 }
 
+func countTrue(flags []bool) int {
+	n := 0
+	for _, f := range flags {
+		if f {
+			n++
+		}
+	}
+	return n
+}
+
 func anyTrue(flags []bool) bool {
 	for _, f := range flags {
 		if f {
@@ -224,8 +249,10 @@ func anyTrue(flags []bool) bool {
 func emitREADMELines(lines []string, protected, deleted []bool) string {
 	var out []string
 	pendingBlank := false
+	gap := false // a line went since the last one kept
 	for i, ln := range lines {
 		if deleted[i] {
+			gap = true
 			continue
 		}
 		if !protected[i] {
@@ -234,12 +261,15 @@ func emitREADMELines(lines []string, protected, deleted []bool) string {
 				continue
 			}
 		}
-		if pendingBlank && len(out) > 0 {
+		switch {
+		case pendingBlank && len(out) > 0:
 			out = append(out, "")
-		} else if !protected[i] && bareMarkerRe.MatchString(ln) && len(out) > 0 && out[len(out)-1] != "" {
-			out = append(out, "")
+		case gap && !protected[i] && readmeSetextLikeRe.MatchString(ln) && len(out) > 0 && out[len(out)-1] != "":
+			out = append(out, "") // the lines between went: "---" must not turn the text above into a heading
+		case !protected[i] && bareMarkerRe.MatchString(ln) && len(out) > 0 && out[len(out)-1] != "":
+			out = append(out, quoteOnly(ln))
 		}
-		pendingBlank = false
+		pendingBlank, gap = false, false
 		out = append(out, ln)
 	}
 	if len(out) == 0 {
@@ -298,4 +328,148 @@ func headingText(h *ast.Heading, b []byte) string {
 		return ast.WalkContinue, nil
 	})
 	return sb.String()
+}
+
+var quoteLeadRe = regexp.MustCompile(`^(?:[ \t]*>[ \t]?)*`)
+
+// quoteOnly is the blockquote markers of a line, without its content: the
+// blank line that keeps a quote going.
+func quoteOnly(ln string) string {
+	return strings.TrimRight(quoteLeadRe.FindString(ln), " \t")
+}
+
+var (
+	readmeRuleRe    = regexp.MustCompile(`^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$`)
+	readmeTableSep  = regexp.MustCompile(`^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$`)
+	readmeEmptyRow  = regexp.MustCompile(`^[ \t]*\|(?:[ \t]*\|)+[ \t]*$`)
+	listItemRe      = regexp.MustCompile(`^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]`)
+	readmeTOCItemRe = regexp.MustCompile(`^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[^\[\]]*\]\(#([^()\s]+)\)[ \t]*$`)
+)
+
+// githubSlug is the anchor GitHub gives a heading.
+func githubSlug(title string) string {
+	var sb strings.Builder
+	for _, r := range strings.ToLower(title) {
+		switch {
+		case r == ' ':
+			sb.WriteByte('-')
+		case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r):
+			sb.WriteRune(r)
+		}
+	}
+	return sb.String()
+}
+
+// live reports whether line i is kept text outside code and not blank.
+func (sc *readmeScan) live(i int, deleted []bool) bool {
+	return !deleted[i] && (sc.protected[i] || strings.TrimSpace(sc.lines[i]) != "")
+}
+
+// dropTOCItems deletes list items that are nothing but a link to the
+// heading of a section already deleted.
+func (sc *readmeScan) dropTOCItems(deleted []bool) {
+	gone := map[string]bool{}
+	for _, h := range sc.heads {
+		if deleted[h.start] {
+			gone[githubSlug(h.title)] = true
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	for i, ln := range sc.lines {
+		if m := readmeTOCItemRe.FindStringSubmatch(ln); m != nil && !deleted[i] && !sc.protected[i] && gone[strings.ToLower(m[1])] && sc.itemEnds(i, deleted) {
+			deleted[i] = true
+		}
+	}
+}
+
+// itemEnds reports whether the line after the list item on line i cannot
+// continue it as a lazy paragraph line: blank, another item, deeper
+// indented, or a block that interrupts a paragraph.
+func (sc *readmeScan) itemEnds(i int, deleted []bool) bool {
+	j := i + 1
+	for j < len(sc.lines) && deleted[j] {
+		j++
+	}
+	if j >= len(sc.lines) {
+		return true
+	}
+	ln := sc.lines[j]
+	indent := len(ln) - len(strings.TrimLeft(ln, " \t"))
+	own := len(sc.lines[i]) - len(strings.TrimLeft(sc.lines[i], " \t"))
+	switch {
+	case sc.protected[j], strings.TrimSpace(ln) == "", indent > own:
+		return true
+	}
+	return bareMarkerRe.MatchString(ln) || listItemRe.MatchString(ln) || readmeATXLikeRe.MatchString(ln) ||
+		readmeFenceLikeRe.MatchString(ln) || readmeRuleRe.MatchString(ln) || strings.HasPrefix(strings.TrimLeft(ln, " "), ">")
+}
+
+// dropEmptyTables deletes the body rows of a pipe table whose cells are all
+// empty (images and badges went), and the whole table when its header is
+// empty too and no row is left.
+func (sc *readmeScan) dropEmptyTables(deleted []bool) {
+	for i := 0; i+1 < len(sc.lines); i++ {
+		if !sc.tableStart(i, deleted) {
+			continue
+		}
+		last := i + 1
+		var rows []int
+		for j := i + 2; j < len(sc.lines) && sc.live(j, deleted) && !sc.protected[j] && strings.Contains(sc.lines[j], "|"); j++ {
+			last = j
+			rows = append(rows, j)
+		}
+		kept := 0
+		for _, j := range rows {
+			if readmeEmptyRow.MatchString(sc.lines[j]) {
+				deleted[j] = true
+			} else {
+				kept++
+			}
+		}
+		if kept == 0 && readmeEmptyRow.MatchString(sc.lines[i]) {
+			markLines(deleted, i, i+2)
+		}
+		i = last
+	}
+}
+
+func (sc *readmeScan) tableStart(i int, deleted []bool) bool {
+	return !deleted[i] && !deleted[i+1] && !sc.protected[i] && !sc.protected[i+1] &&
+		strings.HasPrefix(strings.TrimLeft(sc.lines[i], " \t"), "|") &&
+		strings.Contains(sc.lines[i+1], "-") && strings.Contains(sc.lines[i+1], "|") &&
+		readmeTableSep.MatchString(sc.lines[i+1])
+}
+
+// dropRules deletes thematic breaks that lead nothing: at the start or the
+// end of the document, or right after another one, once dropped sections
+// are gone.
+func (sc *readmeScan) dropRules(deleted []bool) {
+	isRule := func(i int) bool {
+		return !sc.protected[i] && !sc.under[i] && readmeRuleRe.MatchString(sc.lines[i])
+	}
+	for changed := true; changed; {
+		changed = false
+		prev := -1
+		for i := range sc.lines {
+			if !sc.live(i, deleted) {
+				continue
+			}
+			if isRule(i) && (prev < 0 || isRule(prev) || sc.nextLive(i, deleted) < 0) {
+				deleted[i], changed = true, true
+				continue
+			}
+			prev = i
+		}
+	}
+}
+
+func (sc *readmeScan) nextLive(i int, deleted []bool) int {
+	for j := i + 1; j < len(sc.lines); j++ {
+		if sc.live(j, deleted) {
+			return j
+		}
+	}
+	return -1
 }
