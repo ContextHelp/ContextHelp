@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -364,5 +366,64 @@ func TestDeleteTaggedLabelWithSpaces(t *testing.T) {
 	}
 	if got := storedIDs(t, db); len(got) != 4 {
 		t.Errorf("stored = %v, want all four untouched", got)
+	}
+}
+
+// deleteToken is the typed confirmation kit derives from the command path.
+func deleteToken() string {
+	h := sha256.Sum256([]byte("ctxt delete"))
+	return hex.EncodeToString(h[:6])
+}
+
+// withTokenFlag registers --confirm-token on delete, as kit's gate does in a
+// real run. These in-process runs bypass the gate, so the flag is absent.
+func withTokenFlag(t *testing.T) {
+	t.Helper()
+	if deleteCmd.Flags().Lookup("confirm-token") == nil {
+		deleteCmd.Flags().String("confirm-token", "", "typed confirmation")
+	}
+}
+
+// TestDeleteDeclinedPromptFailsNonZero: with no token and no --confirm, an
+// unanswered prompt deletes nothing and exits non-zero.
+func TestDeleteDeclinedPromptFailsNonZero(t *testing.T) {
+	db := setupTestDB(t)
+	seedDeleteCorpus(t, db)
+	out, err := db.exec("delete", "--id", "o-t1")
+	if err == nil {
+		t.Fatalf("declined delete exited 0:\n%s", out)
+	}
+	if got := exitOf(err); got != output.ExitConsentRefused {
+		t.Errorf("exit = %d, want %d", got, output.ExitConsentRefused)
+	}
+	if len(storedIDs(t, db)) != 4 {
+		t.Errorf("declined delete removed objects: %v", storedIDs(t, db))
+	}
+}
+
+// TestDeleteTokenIsTheConfirmation: a valid --confirm-token authorizes the
+// delete with no y/N prompt, even with stdin closed.
+func TestDeleteTokenIsTheConfirmation(t *testing.T) {
+	cases := map[string][]string{
+		"id":     {"--id", "o-t1"},
+		"tagged": {"--tagged", "tmp"},
+		"source": {"--source-key", "no-such-source"},
+	}
+	for name, sel := range cases {
+		t.Run(name, func(t *testing.T) {
+			withTokenFlag(t)
+			db := setupTestDB(t)
+			seedDeleteCorpus(t, db)
+			out, err := db.exec(append([]string{"delete", "--confirm-token=" + deleteToken()}, sel...)...)
+			if err != nil {
+				t.Fatalf("delete: %v\n%s", err, out)
+			}
+			if strings.Contains(out, "cancelled") || strings.Contains(out, "(y/N)") {
+				t.Errorf("prompted despite a valid token: %q", out)
+			}
+			if name != "source" && len(storedIDs(t, db)) == 4 {
+				t.Errorf("nothing deleted: %q", out)
+			}
+		})
 	}
 }
