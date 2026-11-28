@@ -70,6 +70,8 @@ func TestUpgradeStatusJSONReturnsEnvelope(t *testing.T) {
 	// shared command has no context unless set here. Background never
 	// cancels, so a later test inheriting it is harmless.
 	cmd.SetContext(context.Background())
+	// --server is a persistent flag of the root: merge it into this command.
+	_ = cmd.InheritedFlags()
 	require.NoError(t, cmd.Flags().Set("server", srv.URL))
 	t.Cleanup(func() { _ = cmd.Flags().Set("server", "") })
 
@@ -101,6 +103,8 @@ func TestUpgradeStatusIdleHumanReadable(t *testing.T) {
 	// shared command has no context unless set here. Background never
 	// cancels, so a later test inheriting it is harmless.
 	cmd.SetContext(context.Background())
+	// --server is a persistent flag of the root: merge it into this command.
+	_ = cmd.InheritedFlags()
 	require.NoError(t, cmd.Flags().Set("server", srv.URL))
 	t.Cleanup(func() { _ = cmd.Flags().Set("server", "") })
 
@@ -133,6 +137,8 @@ func TestUpgradeStatusInProgressHumanReadable(t *testing.T) {
 	// shared command has no context unless set here. Background never
 	// cancels, so a later test inheriting it is harmless.
 	cmd.SetContext(context.Background())
+	// --server is a persistent flag of the root: merge it into this command.
+	_ = cmd.InheritedFlags()
 	require.NoError(t, cmd.Flags().Set("server", srv.URL))
 	t.Cleanup(func() { _ = cmd.Flags().Set("server", "") })
 
@@ -170,6 +176,8 @@ func TestUpgradeStatusFailedExitsNonZero(t *testing.T) {
 	// shared command has no context unless set here. Background never
 	// cancels, so a later test inheriting it is harmless.
 	cmd.SetContext(context.Background())
+	// --server is a persistent flag of the root: merge it into this command.
+	_ = cmd.InheritedFlags()
 	require.NoError(t, cmd.Flags().Set("server", srv.URL))
 	t.Cleanup(func() { _ = cmd.Flags().Set("server", "") })
 
