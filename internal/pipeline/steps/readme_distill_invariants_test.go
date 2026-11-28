@@ -182,6 +182,13 @@ func words(s string) []string {
 
 // invViolations reports the invariants distillREADME breaks for in -> out.
 func invViolations(in, out string) []string {
+	// the distiller replaces marker runes in its input, so they count as U+FFFD
+	in = strings.Map(func(r rune) rune {
+		if isReadmeMarker(r) {
+			return '\ufffd'
+		}
+		return r
+	}, in)
 	is, os := readInv(in), readInv(out)
 	var bad []string
 	bad = append(bad, headingViolations(in, out, is, os)...)
@@ -302,6 +309,7 @@ type invContainer struct {
 func TestDistillREADME_Invariants(t *testing.T) {
 	leads := map[string]string{
 		"none": "", "para": "Intro text\n", "para-blank": "Intro text\n\n", "heading": "## Lead\n",
+		"forged": "\ue0001 Forged \ufffd title\n\nx\ue001y\ue002z\n\n",
 	}
 	conts := []invContainer{
 		{name: "dash", first: "- ", cont: "  ", sibling: "- sib"},
@@ -309,21 +317,35 @@ func TestDistillREADME_Invariants(t *testing.T) {
 		{name: "plus", first: "+ ", cont: "  ", sibling: "+ sib"},
 		{name: "ol1", first: "1. ", cont: "   ", sibling: "2. sib"},
 		{name: "ol10", first: "10. ", cont: "    ", sibling: "11. sib", orderedN: true},
+		{name: "paren", first: "1) ", cont: "   ", sibling: "2) sib"},
+		{name: "dash-tab", first: "-\t", cont: "\t", sibling: "-\tsib"},
+		{name: "quote-dash", first: "> - ", cont: ">   ", sibling: "> - sib"},
+		{name: "quote-ol", first: "> 1. ", cont: ">    ", sibling: "> 2. sib"},
+		{name: "quote-quote-dash", first: "> > - ", cont: "> >   ", sibling: "> > - sib"},
 		{name: "quote", first: "> ", cont: "> "},
 		{name: "nested", pre: "- a\n", first: "  - ", cont: "    ", sibling: "  - sib"},
 	}
 	firsts := map[string][]string{
 		"image": {"![x](y)"}, "badge": {"[![b](i)](l)"}, "img": {"<img src=a>"},
 		"comment": {"<!-- c -->"}, "div": {"<div>x</div>"},
-		"details": {"<details>", "<summary>S</summary>", "", "body", "", "</details>"},
-		"p":       {"<p>", "hello", "</p>"},
+		"details":  {"<details>", "<summary>S</summary>", "", "body", "", "</details>"},
+		"p":        {"<p>", "hello", "</p>"},
+		"marker-p": {"<p>", "mark \ue000 a\ue001b \ufffd text", "</p>"},
 	}
-	conns := []string{"none", "para", "nested", "fenced", "indented", "sibling", "section"}
+	conns := []string{"none", "para", "nested", "nested-blank", "fenced", "fenced-space", "indented", "double", "double-html", "break", "break-last", "double-break", "double-break-text", "sibling", "section"}
 	kLines := map[string][]string{
-		"para":     {"", "more text"},
-		"nested":   {"- nested item"},
-		"fenced":   {"", "```go", "x := 1", "```"},
-		"indented": {"", "    code line"},
+		"para":              {"", "more text"},
+		"nested":            {"- nested item"},
+		"nested-blank":      {"", "- nested item"},
+		"fenced":            {"", "```go", "x := 1", "```"},
+		"fenced-space":      {"", "```", "x := 1  ", "\ty := 2\t", "```"},
+		"indented":          {"", "    code line"},
+		"double":            {"", "![c](d)", "", "tail text"},
+		"double-html":       {"", "<img src=b>", "", "tail text"},
+		"break":             {"", "---", "", "tail text"},
+		"break-last":        {"", "---"},
+		"double-break":      {"", "![c](d)", "", "---"},
+		"double-break-text": {"", "![c](d)", "", "---", "", "tail text"},
 	}
 
 	run, skipped, failed := 0, 0, 0
@@ -367,7 +389,11 @@ func TestDistillREADME_Invariants(t *testing.T) {
 					}
 					run++
 					out := distillREADME(in, "")
-					if bad := invViolations(in, out); len(bad) > 0 {
+					bad := invViolations(in, out)
+					if again := distillREADME(out, ""); again != out {
+						bad = append(bad, fmt.Sprintf("not idempotent: distilling again gives %q", again))
+					}
+					if len(bad) > 0 {
 						failed++
 						if failed <= 25 {
 							t.Errorf("lead=%s container=%s first=%s next=%s\n in:  %q\n out: %q\n %s", ln, c.name, fn, kn, in, out, strings.Join(bad, "\n "))

@@ -30,7 +30,7 @@ var (
 // before the block stays when the block still yields text, which then
 // follows the marker on the same line. It goes, with the line, when the
 // block yields none; an empty replacement never takes the line's newline.
-func htmlBlockEdits(v *ast.HTMLBlock, b []byte, pulled map[ast.Node]bool) []textEdit {
+func htmlBlockEdits(v *ast.HTMLBlock, b []byte, pulled pullMap) []textEdit {
 	start, stop, raw := htmlBlockRange(v, b)
 	if start < 0 {
 		return nil
@@ -40,7 +40,7 @@ func htmlBlockEdits(v *ast.HTMLBlock, b []byte, pulled map[ast.Node]bool) []text
 		return nil // keep the block as written
 	}
 	if body != "" {
-		return []textEdit{htmlTextEdit(body, b, start, stop, pulled[v])}
+		return []textEdit{htmlTextEdit(body, b, start, stop, pulled.has(v))}
 	}
 	return emptyHTMLBlockEdits(v, b, start, stop, pulled)
 }
@@ -83,8 +83,13 @@ func htmlTextEdit(body string, b []byte, start, stop int, pulled bool) textEdit 
 	if !isList && !isQuote && !indented {
 		return textEdit{start, stop, "\n" + body + "\n\n"}
 	}
-	cont := strings.Repeat(" ", len(prefix))
-	if isQuote {
+	cont := strings.Map(func(r rune) rune {
+		if r == '>' {
+			return r
+		}
+		return ' '
+	}, string(prefix)) // list text keeps its quote markers, the rest is indentation
+	if isQuote && !isList {
 		cont = string(prefix)
 	}
 	rows := strings.Split(body, "\n")
@@ -105,7 +110,7 @@ func htmlTextEdit(body string, b []byte, start, stop int, pulled bool) textEdit 
 
 // emptyHTMLBlockEdits removes a block that yields no text, with a bare
 // marker before it; the newline of its line stays.
-func emptyHTMLBlockEdits(v *ast.HTMLBlock, b []byte, start, stop int, pulled map[ast.Node]bool) []textEdit {
+func emptyHTMLBlockEdits(v *ast.HTMLBlock, b []byte, start, stop int, pulled pullMap) []textEdit {
 	from, removed := start, false
 	if ls, ok := markerLineStart(v, b, start); ok {
 		from, removed = ls, true
@@ -130,6 +135,7 @@ func htmlBlockText(raw string) (string, bool) {
 		return "", false
 	}
 	headingsToMarkdown(doc)
+	joinKbd(doc)
 	pres := preToSlots(doc)
 	lines := strings.Split(cleanDocument(doc), "\n")
 	out := make([]string, 0, len(lines))
@@ -138,7 +144,7 @@ func htmlBlockText(raw string) (string, bool) {
 		case strings.HasPrefix(ln, readmeHeadingMark):
 			level, title, _ := strings.Cut(strings.TrimPrefix(ln, readmeHeadingMark), " ")
 			n, _ := strconv.Atoi(level)
-			out = append(out, strings.Repeat("#", n)+" "+escapeTagOpen(title))
+			out = append(out, strings.Repeat("#", n)+" "+escapeText(title))
 		case readmePreSlotRe.MatchString(ln):
 			m := readmePreSlotRe.FindStringSubmatch(ln)
 			if i, _ := strconv.Atoi(m[1]); i < len(pres) && pres[i] != "" {
@@ -176,7 +182,71 @@ func escapeLiteralLine(ln string) string {
 	case readmeSetextLikeRe.MatchString(ln), readmeFenceLikeRe.MatchString(ln):
 		ln = `\` + strings.TrimLeft(ln, " ")
 	}
-	return escapeTagOpen(ln)
+	return escapeText(ln)
+}
+
+// escapeText escapes the "<" that could open a tag and the "&" that could
+// open an entity, outside code spans: inside a span both are literal, and a
+// backslash would show.
+func escapeText(s string) string {
+	var sb strings.Builder
+	for len(s) > 0 {
+		lo := strings.IndexByte(s, '`')
+		if lo < 0 {
+			sb.WriteString(escapeAmp(escapeTagOpen(s)))
+			break
+		}
+		n := 0
+		for lo+n < len(s) && s[lo+n] == '`' {
+			n++
+		}
+		end := closingRun(s[lo+n:], n)
+		if end < 0 {
+			sb.WriteString(escapeAmp(escapeTagOpen(s[:lo+n])))
+			s = s[lo+n:]
+			continue
+		}
+		sb.WriteString(escapeAmp(escapeTagOpen(s[:lo])))
+		sb.WriteString(s[lo : lo+n+end+n])
+		s = s[lo+n+end+n:]
+	}
+	return sb.String()
+}
+
+// closingRun is the offset in s of the first run of exactly n backticks, or -1.
+func closingRun(s string, n int) int {
+	for i := 0; i < len(s); {
+		if s[i] != '`' {
+			i++
+			continue
+		}
+		j := i
+		for j < len(s) && s[j] == '`' {
+			j++
+		}
+		if j-i == n {
+			return i
+		}
+		i = j
+	}
+	return -1
+}
+
+var readmeEntityRe = regexp.MustCompile(`&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});`)
+
+// escapeAmp keeps a decoded entity such as "&lt;" literal.
+func escapeAmp(s string) string {
+	var sb strings.Builder
+	pos := 0
+	for _, m := range readmeEntityRe.FindAllStringIndex(s, -1) {
+		sb.WriteString(s[pos:m[0]])
+		if !escaped([]byte(s), m[0]) {
+			sb.WriteByte('\\')
+		}
+		pos = m[0]
+	}
+	sb.WriteString(s[pos:])
+	return sb.String()
 }
 
 func escapeTagOpen(s string) string {
@@ -265,6 +335,27 @@ func headingsToMarkdown(doc *html.Node) {
 		h.DataAtom, h.Data = atom.P, "p"
 		if title != "" {
 			h.AppendChild(&html.Node{Type: html.TextNode, Data: readmeHeadingMark + strconv.Itoa(level) + " " + title})
+		}
+	}
+}
+
+// joinKbd puts a "+" between <kbd> elements that touch, so a chord reads
+// as "Ctrl+J" and not "CtrlJ".
+func joinKbd(doc *html.Node) {
+	var keys []*html.Node
+	var find func(n *html.Node)
+	find = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.DataAtom == atom.Kbd {
+			keys = append(keys, n)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			find(c)
+		}
+	}
+	find(doc)
+	for _, k := range keys {
+		if nx := k.NextSibling; nx != nil && nx.Type == html.ElementNode && nx.DataAtom == atom.Kbd {
+			k.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: "+"}, nx)
 		}
 	}
 }
