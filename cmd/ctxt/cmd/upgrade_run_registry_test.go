@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -244,6 +245,29 @@ pipelines:
 	resetUpgradeRunFlags()
 	_, err = db.exec("upgrade", "run", "--filter", "pipeline=text.long@v0")
 	require.Error(t, err)
+}
+
+// One registry build opens the secrets backend once: a backend that
+// cannot open is reported once, on either open.
+func TestUpgradeRunRegistry_OpensSecretsOnce(t *testing.T) {
+	db := setupTestDB(t)
+	stub := config.ProviderBackendConfig{Backend: config.BackendStub}
+	c := &config.Config{
+		Providers: config.ProvidersConfig{LLM: stub, Vision: stub},
+		Secrets:   config.SecretsConfig{Backend: "no-such-backend"},
+		Pipelines: config.PipelinesConfig{Overrides: map[string]config.PipelineOverride{
+			pipeline.TextLong: {Providers: map[string]config.ProviderBackendConfig{"llm": stub}},
+		}},
+	}
+	prev := cfg
+	cfg = c
+	t.Cleanup(func() { cfg = prev })
+	for _, readOnly := range []bool{true, false} {
+		var warn strings.Builder
+		_, err := pipelineRegistry(context.Background(), db.Driver, &warn, readOnly, true)
+		require.NoError(t, err)
+		assert.Equal(t, 1, strings.Count(warn.String(), "secrets backend unavailable"), "readOnly=%v: %s", readOnly, warn.String())
+	}
 }
 
 // `upgrade run` re-analyses with the pipelines the config describes: a

@@ -609,8 +609,9 @@ func upgradeServiceDB(svc *service.Service) (*sql.DB, error) {
 //     `pipeline=<value>` and refuses bare values without a `@vN` suffix.
 //     --where compiles to `where:<predicate>` and runs through SQLite's
 //     EXPLAIN QUERY PLAN to validate before iteration starts.
-//  2. Open the in-process service (same `newService()` used by every
-//     other ctxt command — no daemon round-trip needed for SQLite).
+//  2. Open the in-process service through `newPipelineService()`: its
+//     registry is the daemon's, with the per-pipeline overrides and
+//     installed steps (no daemon round-trip needed for SQLite).
 //  3. Wire upgrade.Manager to the same shadow-state file dpkms uses so
 //     the banner middleware and `ctxt upgrade status` see live progress
 //     across processes.
