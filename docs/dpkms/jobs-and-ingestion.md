@@ -313,9 +313,9 @@ content and updates the same object.
   be built is skipped, as at ingest, and a failed masked vector falls back
   to the raw one.
 - `dependency_enricher` runs in a re-analysis. It rewrites the dependency
-  artifact nodes and `metadata.items_to_enqueue` / `deps_enqueued` from the
-  text, as ingest wrote them. Nothing is enqueued: only the ingest worker
-  consumes that list. `url.github.repo` (needs the fetch) re-derives only with
+  artifact nodes and `deps_enqueued` from the text, as ingest wrote them.
+  The pending item list (`items_to_enqueue`) is removed, as at ingest:
+  nothing is enqueued, and only the ingest worker consumes that list. `url.github.repo` (needs the fetch) re-derives only with
   the fetch allowed, which is what the automatic re-derive does; the stored
   README is replaced by the mapper's distilled one. `url.github.starred`
   re-derives from stored content.
