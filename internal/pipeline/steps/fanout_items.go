@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 // itemsToEnqueueKey is the metadata key the worker reads once a container
 // object is stored: it enqueues one job per entry, taking the entry's
 // "content" as payload, "source" as source and "pipeline" as pipeline.
-const itemsToEnqueueKey = "items_to_enqueue"
+const itemsToEnqueueKey = storageutil.MetadataItemsToEnqueueKey
 
 // Item pipelines a fan-out hands its items to: text is embedded as is, a
 // bare URL is fetched first.

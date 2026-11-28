@@ -225,7 +225,9 @@ func (e *realEnv) ingest(pipelineName, source, payload string) *storage.Knowledg
 	now := time.Now().UTC().Truncate(time.Second)
 	draft.CreatedAt, draft.UpdatedAt = now, now
 	// As the worker stores it: the staged work list is not part of the row.
-	_, draft.Metadata = storageutil.TakeStagedItems(draft.Metadata)
+	_, md, err := storageutil.TakeStagedItems(draft.Metadata)
+	require.NoError(e.t, err)
+	draft.Metadata = md
 	require.NoError(e.t, e.driver.Objects().Create(ctxSystem(), draft))
 	return draft
 }

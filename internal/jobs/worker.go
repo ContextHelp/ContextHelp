@@ -595,6 +595,16 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		return
 	}
 
+	// The staged item list is the worker's to consume, not part of the
+	// stored object: take it off the draft before the row is checked and
+	// written, so an item the row no longer stores cannot refuse it.
+	staged, md, err := storageutil.TakeStagedItems(draft.Metadata)
+	if err != nil {
+		p.markFailed(ctx, job.ID, fmt.Sprintf("fan-out: %s", err), draft.ID)
+		return
+	}
+	draft.Metadata = md
+
 	if p.refuseNonText(ctx, job, draft, writeCreate) {
 		return
 	}
@@ -609,11 +619,6 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	}
 
 	draft.ReinforcementCount = 1
-
-	// The staged item list is the worker's to consume, not part of the
-	// stored object: take it off the draft before the row is written.
-	var staged []map[string]any
-	staged, draft.Metadata = storageutil.TakeStagedItems(draft.Metadata)
 
 	ingestCtx, ingestEv := p.announceIngested(ctx, draft, durationMs)
 	if err := p.store.Objects().Create(ingestCtx, draft); err != nil {

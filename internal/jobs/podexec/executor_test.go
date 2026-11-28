@@ -334,3 +334,31 @@ func TestExecutorMissingBinaryAndHourlyBudget(t *testing.T) {
 		t.Fatalf("want hourly pod ceiling error, got %v", err)
 	}
 }
+
+// A draft that came back from a pod holds the staged item list as JSON
+// decodes it; the worker still takes every item off it.
+func TestDecodeDraftResultKeepsStagedItemsTakeable(t *testing.T) {
+	raw, err := json.Marshal(jobs.DraftJobResult{Draft: &storage.KnowledgeObject{
+		Metadata: map[string]any{
+			storageutil.MetadataItemsToEnqueueKey: []map[string]any{{"content": "a"}, {"content": "b"}},
+			"deps_enqueued":                       2,
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := decodeDraftResult("pod-1", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, rest, err := storageutil.TakeStagedItems(d.Metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[1]["content"] != "b" {
+		t.Fatalf("items: %v", items)
+	}
+	if _, ok := rest[storageutil.MetadataItemsToEnqueueKey]; ok || rest["deps_enqueued"] == nil {
+		t.Fatalf("rest: %v", rest)
+	}
+}
