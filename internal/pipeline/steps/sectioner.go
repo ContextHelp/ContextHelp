@@ -98,30 +98,7 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 	// If an LLM is available and the content is substantial, generate a summary
 	// for each section that lacks one.
 	if canGenerate(s.llm) && len(draft.RawContent) >= 200 {
-		for i, sec := range sections {
-			body := sec.Content
-			if len(body) < 50 {
-				continue
-			}
-			if len(body) > 1000 {
-				body = body[:1000]
-			}
-			prompt := "Write a one-sentence summary of the following text. Return only the summary, no explanation.\n\nText:\n" + body
-			if reply, err := s.llm.Generate(ctx, prompt); err == nil {
-				summary := strings.TrimSpace(stripThink(reply))
-				if summary == "" {
-					providers.ReportUnusableReply(ctx, "sectioner", "empty summary")
-				}
-				if isNoAnswer(summary) {
-					continue
-				}
-				if sections[i].Metadata == nil {
-					sections[i].Metadata = make(map[string]any)
-				}
-				sections[i].Metadata["summary"] = summary
-			}
-			// On failure, leave Summary empty and continue.
-		}
+		s.summarize(ctx, sections)
 	}
 
 	draft.Sections = sections
@@ -154,4 +131,35 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 	}
 
 	return draft, nil
+}
+
+// summarize asks the LLM for a one-sentence summary of each section long
+// enough to have one. A reply of only reasoning, or one that says there is
+// nothing ("None."), stores no summary.
+func (s *Sectioner) summarize(ctx context.Context, sections []storage.Section) {
+	for i, sec := range sections {
+		body := sec.Content
+		if len(body) < 50 {
+			continue
+		}
+		if len(body) > 1000 {
+			body = body[:1000]
+		}
+		prompt := "Write a one-sentence summary of the following text. Return only the summary, no explanation.\n\nText:\n" + body
+		reply, err := s.llm.Generate(ctx, prompt)
+		if err != nil {
+			continue // on failure, leave Summary empty and continue
+		}
+		summary := strings.TrimSpace(stripThink(reply))
+		if summary == "" {
+			providers.ReportUnusableReply(ctx, "sectioner", "empty summary")
+		}
+		if isNoAnswer(summary) {
+			continue
+		}
+		if sections[i].Metadata == nil {
+			sections[i].Metadata = make(map[string]any)
+		}
+		sections[i].Metadata["summary"] = summary
+	}
 }
