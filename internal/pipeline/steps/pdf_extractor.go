@@ -30,7 +30,7 @@ func NewPDFExtractor(opts ...PDFExtractorOption) *PDFExtractor {
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Binary:       true,
 			Requires:     []string{},
-			Produces:     []string{"RawContent", "Sections", "Graph"},
+			Produces:     []string{"RawContent", "Sections", "Metadata", "Graph"},
 			Capabilities: []string{"document"},
 		}),
 		provider: providers.NewStubDocumentProvider(),
