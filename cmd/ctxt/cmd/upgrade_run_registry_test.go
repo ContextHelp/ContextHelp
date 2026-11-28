@@ -216,18 +216,34 @@ func resetUpgradeRunFlags() {
 	_ = upgradeRunCmd.Flags().Set("dry-run", "false")
 }
 
-// A read-only open (--dry-run) has no provider factory of its own; an
-// override that names providers still builds.
-func TestUpgradeRunRegistry_ReadOnlyOpenBuildsProviderOverride(t *testing.T) {
+// --dry-run only counts the objects the selector matches: it builds no
+// provider factory, so it neither validates nor probes media providers and
+// a broken providers config, global or per pipeline, cannot fail it.
+func TestUpgradeRun_DryRunIgnoresProviderConfig(t *testing.T) {
+	resetUpgradeRunFlags()
 	db := setupTestDB(t)
-	c := &config.Config{Pipelines: config.PipelinesConfig{Overrides: map[string]config.PipelineOverride{
-		pipeline.TextLong: {Providers: map[string]config.ProviderBackendConfig{"llm": {Backend: config.BackendStub}}},
-	}}}
-	prev := cfg
-	cfg = c
-	t.Cleanup(func() { cfg = prev })
-	_, err := pipelineRegistry(context.Background(), db.Driver, io.Discard, true, true)
-	require.NoError(t, err)
+	// whisper-cli with no model cannot run; "no-such-backend" is invalid.
+	appendConfig(t, db, `providers:
+  transcription:
+    backend: whisper-cli
+pipelines:
+  overrides:
+    text.long:
+      providers:
+        llm:
+          backend: no-such-backend
+`)
+	seedReingestObject(t, db, "dry-1", "text.long@v0")
+
+	out, err := db.exec("upgrade", "run", "--filter", "pipeline=text.long@v0", "--dry-run")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "matches 1 objects", out)
+
+	// The same config fails a real run's registry build: what dry-run
+	// skipped is real validation, not a config that happens to pass.
+	resetUpgradeRunFlags()
+	_, err = db.exec("upgrade", "run", "--filter", "pipeline=text.long@v0")
+	require.Error(t, err)
 }
 
 // `upgrade run` re-analyses with the pipelines the config describes: a

@@ -305,11 +305,11 @@ func RegistryBuildOpts(in RegistryInputs) builtins.BuildOpts {
 // (ADR-058) available to insert_steps. A process that re-runs pipelines
 // against stored objects builds its registry here too, so it runs the
 // same steps and judges the same pipelines runnable as the daemon.
-// opts.Factory is built from cfg.Providers when unset, so per-pipeline
-// provider overrides resolve on a read-only open as well.
+// opts.Factory is required (RegistryBuildOpts builds it): per-pipeline
+// provider overrides derive from it, over its secrets store.
 func RegistryWithOverrides(ctx context.Context, driver storage.StorageDriver, opts builtins.BuildOpts, cfg *config.Config, runners steps.Runners) (pipeline.Registry, error) {
 	if opts.Factory == nil {
-		opts.Factory = providers.NewFactory(cfg.Providers, nil)
+		return nil, fmt.Errorf("stack: pipeline registry with overrides needs a provider factory")
 	}
 	catalog, err := steps.LoadCatalog(ctx, driver, runners)
 	if err != nil {

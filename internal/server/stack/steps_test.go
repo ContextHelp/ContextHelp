@@ -9,6 +9,7 @@ import (
 	kitbus "hop.top/kit/go/runtime/bus"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -67,5 +68,17 @@ func TestBuildResolvesInstalledStep(t *testing.T) {
 	}
 	if len(names) < 3 || names[1] != "pii-mask" || names[2] != "tagger" {
 		t.Errorf("steps %v: want pii-mask right before tagger", names)
+	}
+}
+
+// RegistryWithOverrides needs the caller's provider factory: building one
+// of its own would drop the caller's secrets store, so it refuses instead.
+func TestRegistryWithOverridesRequiresFactory(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	cfg := stubProviders(&config.Config{})
+	opts := RegistryBuildOpts(RegistryInputs{Driver: driver, Config: cfg})
+	opts.Factory = nil
+	if _, err := RegistryWithOverrides(context.Background(), driver, opts, cfg, steps.DefaultRunners()); err == nil {
+		t.Fatal("RegistryWithOverrides: want error for a nil provider factory")
 	}
 }
