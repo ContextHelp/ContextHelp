@@ -131,6 +131,14 @@ const (
 	confirmAuto = "auto"
 )
 
+// errDeleteDeclined is the refusal for a prompt answered with anything but y:
+// nothing was deleted, and a script must see that as a failure.
+func errDeleteDeclined() error {
+	e := output.ConsentRefusedError("deletion cancelled; nothing was deleted")
+	e.SuggestedFix = "re-run with --confirm-token=<sha> to confirm without a prompt"
+	return e
+}
+
 func errNoDeleteSelector() error {
 	e := output.UsageError("no filter specified")
 	e.SuggestedFix = "select objects with --id, --tagged, --mention, --type, or --all"
@@ -446,7 +454,10 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	// local prompt below is skipped whenever the operator passed
 	// --confirm=yes or --confirm=auto (kit's "go" signals).
 	confirm := strings.ToLower(strings.TrimSpace(inheritedFlag(cmd, "confirm")))
-	skipConfirmation := confirm == confirmYes || confirm == confirmAuto
+	// A token that got past kit's gate matches the command's own, so it is
+	// the confirmation: no y/N prompt on top of it.
+	skipConfirmation := confirm == confirmYes || confirm == confirmAuto ||
+		inheritedFlag(cmd, "confirm-token") != ""
 
 	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
 	if err != nil {
@@ -457,8 +468,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 
 	if sel.sourceKey != "" {
 		if !skipConfirmation && !confirmDelete(w, fmt.Sprintf("Erase objects with source_key %s? (y/N): ", sel.sourceKey)) {
-			fmt.Fprintln(w, "Deletion cancelled.")
-			return nil
+			return errDeleteDeclined()
 		}
 		res, err := client.DeleteBySource(ctx, sel.sourceKey, sel.tombstone)
 		if err != nil {
@@ -470,8 +480,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 
 	if sel.id != "" {
 		if !skipConfirmation && !confirmDelete(w, fmt.Sprintf("Delete object %s? (y/N): ", sel.id)) {
-			fmt.Fprintln(w, "Deletion cancelled.")
-			return nil
+			return errDeleteDeclined()
 		}
 		if err := client.DeleteObject(ctx, sel.id); err != nil {
 			return err
@@ -490,8 +499,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Fprintf(w, "Found %d objects to delete.\n", total)
 	if !skipConfirmation && !confirmDelete(w, "Proceed? (y/N): ") {
-		fmt.Fprintln(w, "Deletion cancelled.")
-		return nil
+		return errDeleteDeclined()
 	}
 
 	deleted, failed := 0, 0
