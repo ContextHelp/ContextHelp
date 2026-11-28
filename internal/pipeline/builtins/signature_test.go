@@ -32,7 +32,7 @@ func TestSignature_UnchangedByCapabilityPruning(t *testing.T) {
 	if up.Signature == "" || up.Signature != down.Signature {
 		t.Errorf("signature with provider up %q, down %q; want equal and non-empty", up.Signature, down.Signature)
 	}
-	if want := pipeline.SignatureOf("sigtest", []pipeline.StepRef{{Name: "graph_extractor", Version: 1}, {Name: "tagger", Version: 1}}, "llm=ollama/m1"); up.Signature != want {
+	if want := pipeline.SignatureOf("sigtest", []pipeline.StepRef{{Name: "graph_extractor", Version: 2}, {Name: "tagger", Version: 2}}, "llm=ollama/m1"); up.Signature != want {
 		t.Errorf("signature %q, want the one over the configured steps %q", up.Signature, want)
 	}
 	if up.BaselineSignature == "" || up.BaselineSignature != down.BaselineSignature {
@@ -47,8 +47,12 @@ func TestSignature_UnchangedByCapabilityPruning(t *testing.T) {
 // this table in the same commit. A step whose output did not change must not
 // be bumped.
 var bumpedSteps = map[string]int{
-	"github_repo_mapper": 3,
-	"html_cleaner":       2,
+	"github_repo_mapper":  3,
+	"graph_extractor":     2,
+	"html_cleaner":        2,
+	"sectioner":           2,
+	"structured_metadata": 2,
+	"tagger":              2,
 }
 
 func TestSignature_StepVersionsArePinned(t *testing.T) {

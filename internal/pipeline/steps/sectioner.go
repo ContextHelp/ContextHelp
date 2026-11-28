@@ -22,6 +22,9 @@ func NewSectioner() *Sectioner {
 			Requires:  []string{"RawContent"},
 			Produces:  []string{"Sections", "Graph"},
 			Resources: []string{pipeline.ResourceLLM},
+			// 2: a section summary drops reasoning text and answers such
+			// as "None."; none is stored then.
+			Version: 2,
 		}),
 	}
 }
@@ -104,14 +107,18 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 				body = body[:1000]
 			}
 			prompt := "Write a one-sentence summary of the following text. Return only the summary, no explanation.\n\nText:\n" + body
-			if summary, err := s.llm.Generate(ctx, prompt); err == nil {
+			if reply, err := s.llm.Generate(ctx, prompt); err == nil {
+				summary := strings.TrimSpace(stripThink(reply))
+				if summary == "" {
+					providers.ReportUnusableReply(ctx, "sectioner", "empty summary")
+				}
+				if isNoAnswer(summary) {
+					continue
+				}
 				if sections[i].Metadata == nil {
 					sections[i].Metadata = make(map[string]any)
 				}
-				sections[i].Metadata["summary"] = strings.TrimSpace(summary)
-				if strings.TrimSpace(summary) == "" {
-					providers.ReportUnusableReply(ctx, "sectioner", "empty summary")
-				}
+				sections[i].Metadata["summary"] = summary
 			}
 			// On failure, leave Summary empty and continue.
 		}

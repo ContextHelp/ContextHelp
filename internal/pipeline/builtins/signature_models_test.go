@@ -135,7 +135,11 @@ func TestSignature_ConfiguredStringsAreSignedLiterally(t *testing.T) {
 	}
 	var refs []pipeline.StepRef
 	for _, n := range signedNames(mustSpecs(t, "text.short")) {
-		refs = append(refs, pipeline.StepRef{Name: n, Version: 1})
+		step, ok := zeroStep(n)
+		if !ok {
+			t.Fatalf("step %q is not built in", n)
+		}
+		refs = append(refs, pipeline.StepRef{Name: n, Version: pipeline.StepVersion(step)})
 	}
 	if want := pipeline.SignatureOf("text.short", refs, "llm=auto/"); p.Signature != want {
 		t.Errorf("signature %q, want the one over the steps and llm=auto/ (%q)", p.Signature, want)
@@ -195,8 +199,8 @@ func TestSignature_UnavailableBaselineEqualsAvailableSignature(t *testing.T) {
 			if _, err := down.Get(name); err == nil {
 				t.Fatalf("precondition: %s built without ocr", name)
 			}
-			if got := pipeline.Baselines(down)[name]; got != p.Signature {
-				t.Errorf("unavailable baseline %q, available signature %q", got, p.Signature)
+			if got := pipeline.Baselines(down)[name]; got != p.BaselineSignature {
+				t.Errorf("unavailable baseline %q, available baseline %q", got, p.BaselineSignature)
 			}
 		})
 	}

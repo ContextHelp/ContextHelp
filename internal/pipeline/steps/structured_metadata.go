@@ -88,6 +88,9 @@ func NewStructuredMetadataExtractor() *StructuredMetadataExtractor {
 			Produces:     []string{"Metadata"},
 			Resources:    []string{pipeline.ResourceLLM},
 			Capabilities: []string{"llm"},
+			// 2: a reasoning block ahead of the JSON no longer defeats
+			// parsing, so a reply that failed before now yields metadata.
+			Version: 2,
 		}),
 	}
 }
@@ -175,16 +178,8 @@ func (s *StructuredMetadataExtractor) Run(
 
 // parseStructuredMetadata parses and validates LLM JSON response.
 func parseStructuredMetadata(raw string) (*StructuredMetadata, error) {
-	cleaned := strings.TrimSpace(raw)
-	if idx := strings.Index(cleaned, "{"); idx > 0 {
-		cleaned = cleaned[idx:]
-	}
-	if end := strings.LastIndex(cleaned, "}"); end >= 0 && end < len(cleaned)-1 {
-		cleaned = cleaned[:end+1]
-	}
-
 	var meta StructuredMetadata
-	if err := json.Unmarshal([]byte(cleaned), &meta); err != nil {
+	if err := json.Unmarshal([]byte(trimToJSONObject(raw)), &meta); err != nil {
 		return nil, err
 	}
 
