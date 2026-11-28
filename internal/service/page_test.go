@@ -1,12 +1,14 @@
 package service
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -155,4 +157,123 @@ func TestPageUpsert_SourceNotFound(t *testing.T) {
 	_, err := svc.PageUpsert(ctx, "broken.ref", "nonexistent-src")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "get source")
+}
+
+// seedEntityPages stores n entity pages with distinct creation times, the
+// first of them the oldest, and returns the slug of the oldest.
+func seedEntityPages(t *testing.T, svc *Service, n int) string {
+	t.Helper()
+	ctx := ownerCtx()
+	base := time.Now().UTC().Add(-time.Duration(n) * time.Minute).Truncate(time.Second)
+	first := ""
+	for i := 0; i < n; i++ {
+		slug := fmt.Sprintf("ctxt://entity/bulk/e%04d", i)
+		if i == 0 {
+			first = slug
+		}
+		ts := base.Add(time.Duration(i) * time.Minute)
+		require.NoError(t, svc.store.Objects().Create(ctx, &storage.KnowledgeObject{
+			ID:         fmt.Sprintf("bulk-page-%04d", i),
+			Type:       EntityPageType,
+			RawContent: "page " + slug,
+			Source:     "entity_page:" + slug,
+			Status:     "active",
+			Metadata: map[string]any{"entity_page": toMap(EntityPageMeta{
+				EntitySlug: slug, SourceIDs: []string{}, RevisionCount: 1,
+			})},
+			CreatedAt: ts,
+			UpdatedAt: ts,
+		}))
+	}
+	return first
+}
+
+// A page past the first 500 by creation time is found by its slug, so an
+// upsert updates it instead of creating a duplicate.
+func TestEntityPageLookupBeyondListCap(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	oldest := seedEntityPages(t, svc, 505)
+	seedSourceObject(t, svc, "src-cap", "late source")
+
+	page, err := svc.GetEntityPage(ctx, oldest)
+	require.NoError(t, err)
+	require.NotNil(t, page)
+	assert.Equal(t, "bulk-page-0000", page.ID)
+
+	res, err := svc.PageUpsert(ctx, oldest, "src-cap")
+	require.NoError(t, err)
+	assert.False(t, res.Created)
+	assert.Equal(t, "bulk-page-0000", res.PageID)
+
+	refreshed, err := svc.RefreshEntityPage(ctx, oldest)
+	require.NoError(t, err)
+	assert.Equal(t, "bulk-page-0000", refreshed.ID)
+}
+
+// A page stored under its ctxt://entity URI is addressed by the URI, the
+// namespace/name path or the dotted mention form.
+func TestEntityPageLookupSlugForms(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedSourceObject(t, svc, "src-forms", "about ai")
+	res, err := svc.PageUpsert(ctx, "ctxt://entity/concept/ai", "src-forms")
+	require.NoError(t, err)
+
+	for _, slug := range []string{"ctxt://entity/concept/ai", "concept/ai", "concept.ai", "@concept.ai"} {
+		page, err := svc.GetEntityPage(ctx, slug)
+		require.NoError(t, err, slug)
+		require.NotNil(t, page, slug)
+		assert.Equal(t, res.PageID, page.ID, slug)
+
+		refreshed, err := svc.RefreshEntityPage(ctx, slug)
+		require.NoError(t, err, slug)
+		assert.Equal(t, res.PageID, refreshed.ID, slug)
+	}
+
+	page, err := svc.GetEntityPage(ctx, "concept/other")
+	require.NoError(t, err)
+	assert.Nil(t, page)
+}
+
+// Deleting a source object retracts it from the pages it contributed to:
+// the page keeps its other sources, and a page left with none is deleted.
+func TestDeleteObjectRetractsFromEntityPages(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	slug := "ctxt://entity/concept/ai"
+	solo := "ctxt://entity/concept/solo"
+
+	for _, id := range []string{"src-keep", "src-gone"} {
+		seedSourceObject(t, svc, id, "snippet of "+id)
+		require.NoError(t, svc.store.Objects().Update(ctx, withMentions(t, svc, id, slug, solo)))
+	}
+	_, err := svc.PageUpsert(ctx, slug, "src-keep")
+	require.NoError(t, err)
+	_, err = svc.PageUpsert(ctx, slug, "src-gone")
+	require.NoError(t, err)
+	_, err = svc.PageUpsert(ctx, solo, "src-gone")
+	require.NoError(t, err)
+
+	require.NoError(t, svc.DeleteObject(ctx, "src-gone"))
+
+	page, err := svc.GetEntityPage(ctx, slug)
+	require.NoError(t, err)
+	require.NotNil(t, page)
+	meta, _ := ExtractPageMeta(page)
+	assert.Equal(t, []string{"src-keep"}, meta.SourceIDs)
+	assert.Contains(t, page.RawContent, "snippet of src-keep")
+	assert.NotContains(t, page.RawContent, "snippet of src-gone")
+
+	orphan, err := svc.GetEntityPage(ctx, solo)
+	require.NoError(t, err)
+	assert.Nil(t, orphan)
+}
+
+func withMentions(t *testing.T, svc *Service, id string, slugs ...string) *storage.KnowledgeObject {
+	t.Helper()
+	obj, err := svc.store.Objects().Get(ownerCtx(), id)
+	require.NoError(t, err)
+	obj.Mentions = mentions.ParseSlice(slugs)
+	return obj
 }

@@ -352,6 +352,10 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 		conditions = append(conditions, "source_key = ?")
 		args = append(args, filter.SourceKey)
 	}
+	if filter.Source != "" {
+		conditions = append(conditions, "source = ?")
+		args = append(args, filter.Source)
+	}
 	// created_at holds RFC 3339 text in whatever offset the writer used
 	// (the daemon stamps its local zone), so the bounds compare as
 	// instants: datetime() normalizes both sides to UTC. A plain text

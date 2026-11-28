@@ -766,6 +766,10 @@ func (s *Service) UpdateObject(ctx context.Context, obj *storage.KnowledgeObject
 // content is externalized to (see blob.DeleteObject). A blob that could
 // not be deleted is logged as an orphan; the object is gone either way.
 func (s *Service) DeleteObject(ctx context.Context, id string) error {
+	pages, err := s.pagesFedBy(ctx, id)
+	if err != nil {
+		return err
+	}
 	dctx, ev := s.announce(ctx, events.TopicObjectDeleted, "service.objects", id, events.ObjectDeletedPayload{ObjectID: id})
 	orphans, err := blob.DeleteObject(dctx, s.Store(ctx), id)
 	if err != nil {
@@ -773,6 +777,9 @@ func (s *Service) DeleteObject(ctx context.Context, id string) error {
 	}
 	logOrphans("delete object", id, orphans)
 	s.publish(ctx, ev)
+	if _, _, err := s.scrubEntityPagesForErasure(ctx, s.Store(ctx), pages, map[string]bool{id: true}); err != nil {
+		return fmt.Errorf("delete object %s: retract from entity pages: %w", id, err)
+	}
 	return nil
 }
 

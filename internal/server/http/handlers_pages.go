@@ -3,6 +3,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 
@@ -39,11 +40,26 @@ func ListPages(svc *service.Service) http.HandlerFunc {
 	}
 }
 
+// pageSlug is the {slug} of the request, percent-decoded: the router hands
+// over the raw path segment, and a ctxt://entity slug arrives escaped.
+func pageSlug(w http.ResponseWriter, r *http.Request) (string, bool) {
+	slug, err := url.PathUnescape(chi.URLParam(r, "slug"))
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, CodeInvalidParam, "slug is not valid percent-encoding")
+		return "", false
+	}
+	return slug, true
+}
+
 // GetPage handles GET /api/v1/pages/{slug}: the entity page of one
 // entity slug.
 func GetPage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page, err := svc.GetEntityPage(r.Context(), chi.URLParam(r, "slug"))
+		slug, ok := pageSlug(w, r)
+		if !ok {
+			return
+		}
+		page, err := svc.GetEntityPage(r.Context(), slug)
 		if err != nil {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
@@ -60,7 +76,11 @@ func GetPage(svc *service.Service) http.HandlerFunc {
 // page from its current sources, store it and return it.
 func RefreshPage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page, err := svc.RefreshEntityPage(r.Context(), chi.URLParam(r, "slug"))
+		slug, ok := pageSlug(w, r)
+		if !ok {
+			return
+		}
+		page, err := svc.RefreshEntityPage(r.Context(), slug)
 		if errors.Is(err, storage.ErrNotFound) {
 			WriteError(w, http.StatusNotFound, CodeNotFound, "entity page not found")
 			return

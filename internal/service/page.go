@@ -3,12 +3,14 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -54,22 +56,42 @@ func (s *Service) PageUpsert(
 	return s.createEntityPage(ctx, entitySlug, sourceObjectID)
 }
 
-// findEntityPage locates an existing entity_page by scanning objects
-// with Type == "entity_page" and matching entity_slug in Metadata.
+// pageSourcePrefix prefixes the entity slug in the Source of an entity page.
+const pageSourcePrefix = "entity_page:"
+
+// findEntityPage locates the entity_page of entitySlug. The slug as given
+// matches first; a miss reads it as a mention (concept/ai, concept.ai,
+// @concept.ai or a ctxt://entity/ URI) and matches the canonical URI.
 func (s *Service) findEntityPage(
 	ctx context.Context, entitySlug string,
 ) (*storage.KnowledgeObject, error) {
+	page, err := s.pageBySlug(ctx, entitySlug)
+	if err != nil || page != nil {
+		return page, err
+	}
+	u, ok := mentions.Parse(entitySlug)
+	if !ok || storage.MentionTarget(u) == entitySlug {
+		return nil, nil
+	}
+	return s.pageBySlug(ctx, storage.MentionTarget(u))
+}
+
+// pageBySlug is the exact lookup of the entity_page whose entity_slug is
+// slug, by its source, never a bounded scan of all pages.
+func (s *Service) pageBySlug(
+	ctx context.Context, slug string,
+) (*storage.KnowledgeObject, error) {
 	objs, _, err := s.Store(ctx).Objects().List(ctx, storage.ObjectFilter{
 		Type:   EntityPageType,
-		Limit:  500,
-		Status: "all",
+		Source: pageSourcePrefix + slug,
+		Status: storage.ObjectStatusAll,
+		Limit:  10,
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, obj := range objs {
-		meta, ok := ExtractPageMeta(obj)
-		if ok && meta.EntitySlug == entitySlug {
+		if meta, ok := ExtractPageMeta(obj); ok && meta.EntitySlug == slug {
 			return obj, nil
 		}
 	}
@@ -106,7 +128,7 @@ func (s *Service) createEntityPage(
 		ID:         uuid.New().String(),
 		Type:       EntityPageType,
 		RawContent: content,
-		Source:     "entity_page:" + entitySlug,
+		Source:     pageSourcePrefix + entitySlug,
 		Status:     "active",
 		Metadata:   map[string]any{"entity_page": toMap(meta)},
 		Tags:       []storage.Tag{{Label: "entity_page"}, {Label: entitySlug}},
@@ -214,7 +236,7 @@ func (s *Service) RefreshEntityPage(
 
 	meta, _ := ExtractPageMeta(page)
 	snippets := s.collectSourceSnippets(ctx, meta.SourceIDs)
-	page.RawContent = compilePageContent(entitySlug, snippets)
+	page.RawContent = compilePageContent(meta.EntitySlug, snippets)
 	page.UpdatedAt = time.Now().Truncate(time.Second)
 
 	if err := s.Store(ctx).Objects().Update(ctx, page); err != nil {
@@ -281,4 +303,32 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// pagesFedBy returns the entity pages that list object id as a source. The
+// pages of the entities the object mentions are the only candidates; an
+// object that is gone, or mentions nothing, feeds none.
+func (s *Service) pagesFedBy(ctx context.Context, id string) ([]*storage.KnowledgeObject, error) {
+	obj, err := s.Store(ctx).Objects().Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("delete object %s: %w", id, err)
+	}
+	erased := map[string]bool{id: true}
+	var pages []*storage.KnowledgeObject
+	for _, u := range obj.Mentions {
+		page, err := s.pageBySlug(ctx, storage.MentionTarget(u))
+		if err != nil {
+			return nil, fmt.Errorf("delete object %s: find entity page: %w", id, err)
+		}
+		if page == nil {
+			continue
+		}
+		if meta, ok := ExtractPageMeta(page); ok && pageReferencesAny(meta, erased) {
+			pages = append(pages, page)
+		}
+	}
+	return pages, nil
 }
