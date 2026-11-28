@@ -188,6 +188,9 @@ func activeInstanceName() string {
 // dbPathForInstance resolves a DB path from an instance name or port string.
 // Scans live pidfiles; returns an error if no matching instance is found.
 func dbPathForInstance(nameOrPort string) (string, error) {
+	if err := refuseRemoteEndpoint(nameOrPort); err != nil {
+		return "", err
+	}
 	runDir, err := config.RunDirPath(dataDir())
 	if err != nil {
 		return "", fmt.Errorf("instance routing: run dir: %w", err)
@@ -211,6 +214,26 @@ func dbPathForInstance(nameOrPort string) (string, error) {
 	e := output.PrerequisiteError(fmt.Sprintf("no running dpkms instance named %q", nameOrPort))
 	e.SuggestedFix = "run `dpkms ps` to list running instances, or start one with `dpkms serve`"
 	return "", e
+}
+
+// refuseRemoteEndpoint rejects a selector naming a server.urls entry for a
+// command that opens the store directly. The entry is a remote endpoint
+// with no store on this machine, so no local process answers to its name;
+// the invocation is wrong for the command, not the environment, hence a
+// usage error (exit 2) rather than the local-instance PREREQUISITE.
+func refuseRemoteEndpoint(name string) error {
+	if cfg == nil {
+		return nil
+	}
+	for _, e := range cfg.Server.URLs {
+		if e.Name == name {
+			err := output.UsageError(fmt.Sprintf(
+				"endpoint %q (%s) is remote: this command needs direct store access on the host that runs it", name, e.URL))
+			err.SuggestedFix = "run it on that host, or drop --instance / `ctxt instance use` to use the local store"
+			return err
+		}
+	}
+	return nil
 }
 
 // registryBuildOpts is the direct-store pipeline registry's wiring, as
