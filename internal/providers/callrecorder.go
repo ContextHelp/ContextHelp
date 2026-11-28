@@ -132,6 +132,9 @@ func recordLLM(p LLMProvider) LLMProvider {
 
 type recordingLLM struct{ LLMProvider }
 
+// Unwrap is the provider the recorder wraps.
+func (r recordingLLM) Unwrap() LLMProvider { return r.LLMProvider }
+
 func (r recordingLLM) Generate(ctx context.Context, prompt string) (string, error) {
 	out, err := r.LLMProvider.Generate(ctx, prompt)
 	ReportCallFailure(ctx, "llm "+r.Name(), err)

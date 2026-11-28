@@ -17,7 +17,7 @@ func llmUses(p providers.LLMProvider) []pipeline.ProviderUse {
 	if p == nil {
 		return []pipeline.ProviderUse{u}
 	}
-	_, u.Stub = p.(*providers.StubLLMProvider)
+	u.Stub = providers.IsStub(p)
 	u.Backend, u.Endpoint = p.Name(), providers.EndpointOf(p)
 	u.Usable = !u.Stub && !providers.IsFailed(p)
 	return []pipeline.ProviderUse{u}
@@ -26,11 +26,7 @@ func llmUses(p providers.LLMProvider) []pipeline.ProviderUse {
 // canGenerate reports whether p can produce real output: set, and not the
 // stub, whose canned reply must never reach stored data.
 func canGenerate(p providers.LLMProvider) bool {
-	if p == nil {
-		return false
-	}
-	_, stub := p.(*providers.StubLLMProvider)
-	return !stub
+	return p != nil && !providers.IsStub(p)
 }
 
 // visionUses is llmUses for a vision provider.

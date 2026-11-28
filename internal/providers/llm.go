@@ -14,6 +14,22 @@ func NewStubLLMProvider() LLMProvider { return &stubLLMProvider{} }
 // StubLLMProvider is an exported alias so capability checks can type-assert against it.
 type StubLLMProvider = stubLLMProvider
 
+// IsStub reports whether p is the stub LLM provider, looking through
+// wrappers that expose the provider they wrap with Unwrap.
+func IsStub(p LLMProvider) bool {
+	for p != nil {
+		if _, ok := p.(*StubLLMProvider); ok {
+			return true
+		}
+		w, ok := p.(interface{ Unwrap() LLMProvider })
+		if !ok {
+			return false
+		}
+		p = w.Unwrap()
+	}
+	return false
+}
+
 type stubLLMProvider struct{}
 
 func (s *stubLLMProvider) Name() string { return backendStub }

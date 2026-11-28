@@ -86,7 +86,7 @@ func capabilitiesFromResolved(r *providers.Resolved) pipeline.CapabilitySet {
 	return caps
 }
 
-func isStubLLM(p providers.LLMProvider) bool { _, ok := p.(*providers.StubLLMProvider); return ok }
+func isStubLLM(p providers.LLMProvider) bool { return providers.IsStub(p) }
 func isStubOCR(p providers.OCRProvider) bool { _, ok := p.(*providers.StubOCRProvider); return ok }
 func isStubVision(p vision.Provider) bool    { _, ok := p.(*vision.StubProvider); return ok }
 func isStubTranscription(p providers.TranscriptionProvider) bool {
