@@ -189,7 +189,7 @@ func (p *WorkerPool) workerLoop(acquireCtx, jobCtx context.Context) error {
 			}
 			// Use jobCtx so in-flight work is not cancelled immediately on
 			// shutdown — serve.go cancels jobCtx after drain timeout.
-			p.process(jobCtx, job)
+			p.processGuarded(jobCtx, job)
 		}
 	}
 }
@@ -519,6 +519,18 @@ func jobContent(job *storage.Job) (string, error) {
 		return "", fmt.Errorf("job payload is not valid base64: %w", err)
 	}
 	return string(b), nil
+}
+
+// processGuarded runs process; a panic in a step or the store fails the job
+// instead of killing the daemon with the job left running.
+func (p *WorkerPool) processGuarded(ctx context.Context, job *storage.Job) {
+	defer func() {
+		if r := recover(); r != nil {
+			err := panicFailure(job, r)
+			p.markFailed(context.WithoutCancel(ctx), job.ID, err.Error())
+		}
+	}()
+	p.process(ctx, job)
 }
 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
