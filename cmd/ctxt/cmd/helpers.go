@@ -29,8 +29,10 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/secrets"
+	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -117,6 +119,36 @@ func openStore(cmd *cobra.Command, readOnly bool) (*directopen.Handle, error) {
 // warn. Long-running commands (tui, ingest --every) open the write path
 // per operation so they never hold the lock between operations.
 func openService(cmd *cobra.Command, readOnly bool, warn io.Writer) (*service.Service, func(), error) {
+	return openServiceWith(cmd, readOnly, warn, false)
+}
+
+// newPipelineService is newService for a command that re-runs pipelines
+// on stored objects: its registry carries the per-pipeline overrides and
+// installed steps the daemon's does (pipelineRegistry).
+func newPipelineService(cmd *cobra.Command) (*service.Service, func(), error) {
+	return openServiceWith(cmd, readOnlyFor(cmd), os.Stderr, true)
+}
+
+// pipelineRegistry builds the registry cmd's service runs. Without
+// overrides it is the plain one: no per-pipeline config, no installed
+// steps, which is all a command that only looks pipelines up needs. With
+// them it is the daemon's (stack.RegistryWithOverrides) over the same
+// wiring, with a provider factory even on a read-only open, so a
+// per-pipeline provider override resolves there too.
+func pipelineRegistry(ctx context.Context, driver storage.StorageDriver, warn io.Writer, readOnly, overrides bool) (pipeline.Registry, error) {
+	opts := registryBuildOptsTo(driver, warn, readOnly)
+	if !overrides || cfg == nil {
+		return builtins.ConfiguredRegistryWithOpts(opts)
+	}
+	if opts.Factory == nil {
+		opts.Factory = providerFactoryWith(secretStore(warn))
+	}
+	return stack.RegistryWithOverrides(ctx, driver, opts, cfg, steps.DefaultRunners())
+}
+
+// openServiceWith is openService; overrides builds the registry through
+// pipelineRegistry with the per-pipeline overrides.
+func openServiceWith(cmd *cobra.Command, readOnly bool, warn io.Writer, overrides bool) (*service.Service, func(), error) {
 	h, err := openStore(cmd, readOnly)
 	if err != nil {
 		return nil, nil, err
@@ -125,7 +157,7 @@ func openService(cmd *cobra.Command, readOnly bool, warn io.Writer) (*service.Se
 	driver := h.Driver
 
 	queue := jobs.NewQueue(driver.Jobs())
-	pipes, err := builtins.ConfiguredRegistryWithOpts(registryBuildOptsTo(driver, warn, readOnly))
+	pipes, err := pipelineRegistry(ctx, driver, warn, readOnly, overrides)
 	if err != nil {
 		if cerr := h.Close(context.Background()); cerr != nil {
 			fmt.Fprintf(warn, "Warning: failed to close storage: %v\n", cerr)
