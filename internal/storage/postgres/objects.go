@@ -266,6 +266,11 @@ func objectListConditionsPG(filter storage.ObjectFilter, start int, scope *stora
 		args = append(args, filter.SourceKey)
 		idx++
 	}
+	if filter.Source != "" {
+		conditions = append(conditions, fmt.Sprintf("source = $%d", idx))
+		args = append(args, filter.Source)
+		idx++
+	}
 	cc, ca := createdConditionsPG(filter, &idx)
 	conditions = append(conditions, cc...)
 	args = append(args, ca...)

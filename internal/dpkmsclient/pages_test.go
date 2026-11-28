@@ -29,7 +29,7 @@ func pageFixture(t *testing.T) storage.StorageDriver {
 			Metadata: map[string]any{"enrichment.structured_metadata": map[string]any{"topics": []any{"go"}}},
 		},
 		{
-			ID: "p-alice", Type: "entity_page", Status: "active", RawContent: "stale",
+			ID: "p-alice", Type: "entity_page", Status: "active", RawContent: "stale", Source: "entity_page:person.alice",
 			Metadata: map[string]any{"entity_page": map[string]any{
 				"entity_slug": "person.alice", "source_ids": []any{"s-1"}, "revision_count": 1,
 				"revision_log": []any{map[string]any{"date": now.Format(time.RFC3339), "source_id": "s-1", "delta": "initial page creation"}},

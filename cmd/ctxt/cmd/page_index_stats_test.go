@@ -31,7 +31,7 @@ func seedPagesIndexStats(t *testing.T, db *testDB) {
 		{ID: "s-1", Type: "note", Status: "active", RawContent: "Alice ships Go", Summaries: []string{"Alice ships Go"}, Metadata: topics("go")},
 		{ID: "s-2", Type: "article", Status: "inbox", RawContent: "Ops handbook", Summaries: []string{"Ops handbook"}, Metadata: topics("go", "ops")},
 		{
-			ID: "p-alice-0001", Type: "entity_page", Status: "active", RawContent: "stale alice",
+			ID: "p-alice-0001", Type: "entity_page", Status: "active", RawContent: "stale alice", Source: "entity_page:person.alice",
 			Metadata: map[string]any{"entity_page": map[string]any{
 				"entity_slug": "person.alice", "source_ids": []any{"s-1", "s-2"}, "revision_count": 2, "revision_log": []any{},
 			}},

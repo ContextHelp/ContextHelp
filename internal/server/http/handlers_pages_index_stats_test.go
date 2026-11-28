@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,7 @@ func RunPagesIndexStatsSuite(t *testing.T, newDriver func(*testing.T) storage.St
 	t.Run("StatsRejectsBadParams", func(t *testing.T) { testStatsRejectsBadParams(t, fresh(t)) })
 	t.Run("PagesRead", func(t *testing.T) { testPagesRead(t, fresh(t)) })
 	t.Run("PagesRefresh", func(t *testing.T) { testPagesRefresh(t, fresh(t)) })
+	t.Run("PagesURISlug", func(t *testing.T) { testPagesURISlug(t, newDriver) })
 	t.Run("TopicIndex", func(t *testing.T) { testTopicIndex(t, fresh(t)) })
 	t.Run("Roles", func(t *testing.T) { testPagesIndexStatsRoles(t, fresh(t)) })
 }
@@ -389,5 +391,31 @@ func testPagesIndexStatsRoles(t *testing.T, srv *dpkmstest.Server) {
 		for _, role := range []string{dpkmstest.RoleWriter, dpkmstest.RoleReader} {
 			notShared(http.MethodGet, p, role)
 		}
+	}
+}
+
+// A page whose slug is a ctxt://entity URI is read and refreshed through
+// the escaped slug the client sends, as that URI or in its short forms.
+func testPagesURISlug(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	driver := newDriver(t)
+	srv := dpkmstest.Start(t, driver, dpkmstest.WithKeys())
+	now := time.Now().UTC().Truncate(time.Second)
+	slug := "ctxt://entity/concept/ai"
+	for _, o := range []*storage.KnowledgeObject{
+		{ID: "ai-src", Type: "note", Status: "active", RawContent: "AI note", Summaries: []string{"AI note"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "ai-page", Type: "entity_page", Status: "active", RawContent: "stale", Source: "entity_page:" + slug, CreatedAt: now, UpdatedAt: now,
+			Metadata: map[string]any{"entity_page": map[string]any{
+				"entity_slug": slug, "source_ids": []any{"ai-src"}, "revision_count": 1, "revision_log": []any{},
+			}}},
+	} {
+		require.NoError(t, driver.Objects().Create(ownerCtx(), o))
+	}
+	for _, s := range []string{slug, "concept/ai", "concept.ai"} {
+		p := "/api/v1/pages/" + url.PathEscape(s)
+		var got pageBody
+		require.Equal(t, http.StatusOK, getJSON(t, srv, http.MethodGet, p, dpkmstest.RoleAdmin, &got), s)
+		assert.Equal(t, "ai-page", got.ID, s)
+		require.Equal(t, http.StatusOK, getJSON(t, srv, http.MethodPost, p+"/refresh", dpkmstest.RoleAdmin, &got), s)
+		assert.Contains(t, got.RawContent, "AI note", s)
 	}
 }
