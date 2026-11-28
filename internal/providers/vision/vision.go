@@ -6,6 +6,7 @@ package vision
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -72,4 +73,15 @@ func clientOr(c *http.Client) *http.Client {
 		return http.DefaultClient
 	}
 	return c
+}
+
+// maxExcerpt bounds how much of an error body is kept in an error message.
+const maxExcerpt = 200
+
+// BodyExcerpt is the start of an error body on one line, at most
+// maxExcerpt bytes: enough to tell "model not found" from a proxy page,
+// not enough to echo content.
+func BodyExcerpt(r io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(r, maxExcerpt))
+	return strings.Join(strings.Fields(strings.ToValidUTF8(string(b), "")), " ")
 }

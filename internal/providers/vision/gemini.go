@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 )
 
@@ -86,8 +85,7 @@ func (p *GeminiProvider) Analyze(ctx context.Context, imageData []byte, contentT
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("gemini vision: HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("gemini vision: HTTP %d: %s", resp.StatusCode, BodyExcerpt(resp.Body))
 	}
 
 	var result struct {

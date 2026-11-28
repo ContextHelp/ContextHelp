@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 )
 
@@ -80,8 +79,7 @@ func (api chatCompletionsAPI) analyze(ctx context.Context, client *http.Client, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("%s: HTTP %d: %s", api.label, resp.StatusCode, string(body))
+		return nil, fmt.Errorf("%s: HTTP %d: %s", api.label, resp.StatusCode, BodyExcerpt(resp.Body))
 	}
 
 	var result struct {
