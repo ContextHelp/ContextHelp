@@ -149,3 +149,14 @@ func TestUnusableReply_ACallFailureWinsOverIt(t *testing.T) {
 		t.Fatalf("outcome = %+v", out)
 	}
 }
+
+// A call skipped after an unusable reply may fail a later step with the
+// sentinel alone, with no provider-failure wrapper around it: it is still
+// the unusable reply of the object, not an unclassified failure.
+func TestUnusableReply_SkippedCallClassifiesAsUnusable(t *testing.T) {
+	err := fmt.Errorf("reanalyze: step summarizer: %w", providers.ErrSkippedAfterUnusableReply)
+	out := classify(err)
+	if out.reason != storage.SkipUnusableReply || !out.unusable {
+		t.Fatalf("outcome = %+v, want an unusable reply", out)
+	}
+}
