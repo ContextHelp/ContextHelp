@@ -686,6 +686,9 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// The run reads and rewrites every matching object whoever owns it,
+	// as the daemon's re-derive does; a context with no viewer is refused.
+	ctx = asOwner(ctx)
 
 	out := cmd.OutOrStdout()
 	if dryRun {

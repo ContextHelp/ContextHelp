@@ -172,23 +172,8 @@ pipelines:
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 	seedReingestObject(t, db, "skip-1", "text.long@v0")
-	// The service itself, as an owner: what is under test is the registry
-	// it re-analyses with.
-	prev := upgradeReanalyzer
-	upgradeReanalyzer = func(svc *service.Service) interface {
-		ReanalyzeObject(ctx context.Context, id string) (string, float64, error)
-	} {
-		return ownerReanalyzer{svc}
-	}
-	t.Cleanup(func() { upgradeReanalyzer = prev })
 
 	out, err := db.exec("upgrade", "run", "--filter", "pipeline=text.long@v0")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "1 processed, 0 failed, 0 skipped", out)
-}
-
-type ownerReanalyzer struct{ svc *service.Service }
-
-func (o ownerReanalyzer) ReanalyzeObject(ctx context.Context, id string) (string, float64, error) {
-	return o.svc.ReanalyzeObject(asOwner(ctx), id)
 }
