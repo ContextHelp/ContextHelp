@@ -260,7 +260,7 @@ func (m *Manager) SetStopped(st []Stopped) error {
 	return m.persistIfRunningLocked()
 }
 
-// SetSkipped records, by reason, the objects the latest automatic run left
+// SetSkipped records, by reason, the objects the automatic re-derive left
 // as stored. Like SetDeferred it holds in any state; an empty map clears it.
 func (m *Manager) SetSkipped(c map[string]int) error {
 	m.mu.Lock()

@@ -15,6 +15,7 @@ import (
 	"hop.top/kit/go/runtime/bus"
 
 	"github.com/ideacrafterslabs/ctxt/internal/events"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
@@ -164,12 +165,27 @@ func (x *run) storeSkip(ctx context.Context, k storage.RederiveSkip) error {
 	return nil
 }
 
+// publishSkips shows the skips the store holds for the current targets,
+// by reason: the earlier runs' as well as this one's, and still there after
+// a restart. A failed read leaves what was shown.
+func (j *Job) publishSkips(ctx context.Context) {
+	if j.Progress == nil {
+		return
+	}
+	counts, err := j.Store.CountRederiveSkips(context.WithoutCancel(ctx), pipeline.CurrentSignatures(j.Registry))
+	if err != nil {
+		slog.Warn("rederive: skip counts not read", "err", err)
+		return
+	}
+	_ = j.Progress.SetSkipped(counts)
+}
+
 // finish ends a run that handled every object: summary, status, event.
 func (x *run) finish(ctx context.Context) {
 	x.settleStrikes(ctx)
 	if x.Progress != nil && x.res.Total > 0 {
 		_ = x.Progress.CompleteRun(x.summary())
-		_ = x.Progress.SetSkipped(x.res.Skipped)
+		x.publishSkips(ctx)
 		_ = x.Progress.SetStopped(x.res.Stopped)
 	}
 	x.owns = false
@@ -200,7 +216,7 @@ func (x *run) stop(ctx context.Context, cause error) (Result, error) {
 			_ = x.Progress.Fail(fmt.Errorf("re-derive to %s stopped after %d of %d objects: %w",
 				x.res.Target, x.res.Done(), x.res.Total, cause))
 		}
-		_ = x.Progress.SetSkipped(x.res.Skipped)
+		x.publishSkips(ctx)
 		_ = x.Progress.SetStopped(x.res.Stopped)
 	}
 	x.log("rederive: run interrupted", "cause", cause.Error())

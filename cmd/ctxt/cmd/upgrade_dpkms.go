@@ -67,7 +67,7 @@ type upgradeEnvelope struct {
 	LastError  string  `json:"last_error,omitempty"`
 	// Deferred and Skipped are what the automatic re-derive left as
 	// stored: pipelines whose work would not stay on this machine, and
-	// counts by reason of the latest run's skips.
+	// counts by reason of the skips held for the current targets.
 	Deferred []upgradeDeferred `json:"deferred,omitempty"`
 	Skipped  map[string]int    `json:"skipped,omitempty"`
 	// Stopped are the groups the latest re-derive stopped on the way.
@@ -355,7 +355,7 @@ func renderRederiveLeftovers(w io.Writer, up *upgradeEnvelope) {
 			reasons = append(reasons, r)
 		}
 		sort.Strings(reasons)
-		fmt.Fprintln(w, "  Skipped by the latest run:")
+		fmt.Fprintln(w, "  Skipped:")
 		for _, r := range reasons {
 			fmt.Fprintf(w, "    %s: %d\n", r, up.Skipped[r])
 		}

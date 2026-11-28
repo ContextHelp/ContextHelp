@@ -103,7 +103,7 @@ type UpgradeSnapshot struct {
 	LastError  string  `json:"last_error,omitempty"`
 	// Deferred lists the pipelines an automatic re-derive left alone.
 	Deferred []upgrade.Deferred `json:"deferred,omitempty"`
-	// Skipped counts, by reason, what the latest re-derive left as stored.
+	// Skipped counts, by reason, what the re-derive holds as stored for the current targets.
 	Skipped map[string]int `json:"skipped,omitempty"`
 	// Stopped lists the groups the latest re-derive stopped on the way.
 	Stopped []upgrade.Stopped `json:"stopped,omitempty"`

@@ -57,6 +57,7 @@ func (j *Job) Schedule(ctx context.Context, q *jobs.Queue) (job *storage.Job, er
 	}
 	if j.Progress != nil {
 		_ = j.Progress.SetDeferred(deferredOf(groups))
+		j.publishSkips(ctx)
 	}
 	if runnable == 0 {
 		return nil, nil
