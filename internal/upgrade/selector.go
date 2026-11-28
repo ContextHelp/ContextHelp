@@ -222,6 +222,40 @@ func (s *Selector) CountMatching(ctx context.Context, db *sql.DB) (int, error) {
 	return n, nil
 }
 
+// MatchingPipelines returns the distinct pipeline stamps (family@vN) of
+// the objects matching the selector, sorted.
+func (s *Selector) MatchingPipelines(ctx context.Context, db *sql.DB) ([]string, error) {
+	if s == nil {
+		return nil, errors.New("upgrade selector: nil")
+	}
+	query := "SELECT DISTINCT pipeline FROM objects"
+	if s.sql != "" {
+		// #nosec G202 -- s.sql is the constant "pipeline = ?" or a
+		// predicate that passed validateIdentifiers (see IterateMatching).
+		query += " WHERE " + s.sql
+	}
+	query += " ORDER BY pipeline"
+	rows, err := db.QueryContext(ctx, query, s.args...)
+	if err != nil {
+		return nil, fmt.Errorf("upgrade selector: pipelines: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p sql.NullString
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("upgrade selector: pipelines: %w", err)
+		}
+		if p.Valid && p.String != "" {
+			out = append(out, p.String)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("upgrade selector: pipelines: %w", err)
+	}
+	return out, nil
+}
+
 // IterateMatching streams object IDs matching the selector, ordered by
 // (created_at ASC, id ASC) — deterministic across runs so a Tick'd progress
 // counter is meaningful (the same object is always at position N).

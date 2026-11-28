@@ -254,6 +254,52 @@ func ResolveInboundAuth(c *config.Config, publicFlag bool) (string, error) {
 	return folded.Server.EffectiveAccess(), nil
 }
 
+// RegistryInputs is what one process brings to its pipeline registry:
+// everything else the registry's wiring derives from Config.
+type RegistryInputs struct {
+	Driver storage.StorageDriver
+	Config *config.Config
+	// Embeddings resolves each model's embedding provider.
+	Embeddings *embeddings.Resolver
+	// Secrets is the opened secrets backend; nil reads keys and tokens
+	// from the environment.
+	Secrets secret.Store
+	// Browser is the browser automation client; nil leaves the browser
+	// capability (url.authenticated, url.interactive) unavailable.
+	Browser *browser.Client
+	// Access is the effective access class (config.Access*).
+	Access string
+	// Warnings receives non-fatal wiring warnings. nil discards them.
+	Warnings io.Writer
+}
+
+// RegistryBuildOpts is the pipeline registry's wiring, the one assembly
+// the daemon (Build) and the CLI's direct-store commands share: the
+// embedding write path, the provider factory over in.Secrets, the
+// driver's blob store and threshold, the browser client, the fetch
+// guard, the GitHub client and the sharing class rules.
+func RegistryBuildOpts(in RegistryInputs) builtins.BuildOpts {
+	cfg := in.Config
+	opts := EmbeddingBuildOpts(in.Driver, in.Embeddings, cfg.Duplicates, in.Warnings)
+	opts.Factory = providers.NewFactory(cfg.Providers, in.Secrets)
+	opts.BlobStore = in.Driver.Blobs()
+	opts.BlobThreshold = cfg.Storage.Blob.Threshold
+	opts.BrowserClient = in.Browser
+	opts.FetchGuard = config.FetchGuard(cfg)
+	var tokens github.SecretGetter
+	if in.Secrets != nil {
+		tokens = secrets.Getter(in.Secrets)
+	}
+	opts.GitHub = github.NewClientFromConfig(cfg.GitHub, tokens)
+	// ADR-080 §3, §7: on protected and public instances every pipeline
+	// runs content_classes with the configured class rules and the
+	// embedding step writes the masked variant; a private instance
+	// shares nothing and does neither.
+	opts.Access = in.Access
+	opts.ClassRules = builtins.ClassRulesFromConfig(cfg.Sharing)
+	return opts
+}
+
 // RegistryWithOverrides builds the pipeline registry the daemon runs:
 // cfg.Pipelines applied over opts, with the steps installed in driver
 // (ADR-058) available to insert_steps. A process that re-runs pipelines
@@ -474,20 +520,16 @@ func Build(in Inputs) (*Stack, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init secrets: %w", err)
 	}
-	buildOpts := EmbeddingBuildOpts(in.Driver, resolver, cfg.Duplicates, in.Warnings)
-	buildOpts.Factory = providers.NewFactory(cfg.Providers, secretsStore)
+	buildOpts := RegistryBuildOpts(RegistryInputs{
+		Driver:     in.Driver,
+		Config:     cfg,
+		Embeddings: resolver,
+		Secrets:    secretsStore,
+		Browser:    in.Browser,
+		Access:     access,
+		Warnings:   in.Warnings,
+	})
 	s.Providers = buildOpts.Factory
-	buildOpts.BlobStore = in.Driver.Blobs()
-	buildOpts.BlobThreshold = cfg.Storage.Blob.Threshold
-	buildOpts.BrowserClient = in.Browser
-	buildOpts.FetchGuard = config.FetchGuard(cfg)
-	buildOpts.GitHub = github.NewClientFromConfig(cfg.GitHub, secrets.Getter(secretsStore))
-	// ADR-080 §3, §7: on protected and public instances every pipeline
-	// runs content_classes with the configured class rules and the
-	// embedding step writes the masked variant; a private instance
-	// shares nothing and does neither.
-	buildOpts.Access = access
-	buildOpts.ClassRules = builtins.ClassRulesFromConfig(cfg.Sharing)
 	runners := steps.DefaultRunners()
 	if in.StepRunners != nil {
 		runners = *in.StepRunners

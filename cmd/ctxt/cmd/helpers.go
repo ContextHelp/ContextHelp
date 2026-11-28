@@ -310,19 +310,26 @@ func registryBuildOpts(driver storage.StorageDriver) builtins.BuildOpts {
 // registryBuildOptsTo is registryBuildOpts with its warning sent to warn.
 // A read-only open builds no provider factory: a read command runs no
 // pipeline, so it neither probes media providers nor fails on their config.
+// The wiring is the daemon's (stack.RegistryBuildOpts) over this
+// process's inputs: the CLI's embedding resolver and secrets backend, and
+// no browser client, which only the daemon runs (browser.enabled starts
+// it with dpkms serve).
 func registryBuildOptsTo(driver storage.StorageDriver, warn io.Writer, readOnly bool) builtins.BuildOpts {
-	opts := embeddingBuildOptsTo(driver, warn)
-	opts.BlobStore = driver.Blobs()
-	if cfg != nil {
-		opts.BlobThreshold = cfg.Storage.Blob.Threshold
-		opts.Access = cfg.Server.EffectiveAccess()
-		opts.ClassRules = builtins.ClassRulesFromConfig(cfg.Sharing)
+	c := cfg
+	if c == nil {
+		c = &config.Config{}
 	}
-	opts.FetchGuard = config.FetchGuard(cfg)
-	store := secretStore(warn)
-	opts.GitHub = githubClientWith(store)
-	if !readOnly {
-		opts.Factory = providerFactoryWith(store)
+	opts := stack.RegistryBuildOpts(stack.RegistryInputs{
+		Driver:     driver,
+		Config:     c,
+		Embeddings: newEmbeddingResolver(),
+		Secrets:    secretStore(warn),
+		Access:     c.Server.EffectiveAccess(),
+		Warnings:   warn,
+	})
+	// No config, no factory: no media provider runs.
+	if readOnly || cfg == nil {
+		opts.Factory = nil
 	}
 	return opts
 }
