@@ -198,7 +198,7 @@ func TestRun_DoneNeverExceedsTotal(t *testing.T) {
 	f.svc.onCall = func(string) {
 		if !added {
 			added = true
-			f.add("o3", "alpha@v1", alphaOld)
+			f.add("o3", "alpha", alphaOld)
 		}
 	}
 	prog := &fakeProgress{}
@@ -431,20 +431,35 @@ func TestSchedule_KeepsRowsOfAnUnbuiltPipelineKnownByAVersionedName(t *testing.T
 }
 
 // Start shows the skips the store holds for the current targets, whatever
-// run left them: the counts do not depend on memory.
+// run left them: the counts do not depend on memory. A skip for a target
+// that is kept (a baseline signature) but not current is not shown, and one
+// whose object was made current no longer is.
 func TestSchedule_SkipCountsComeFromTheStore(t *testing.T) {
 	f := newFixture(t)
 	f.add("o1", "alpha@v1", alphaOld)
+	f.add("o2", "alpha@v1", "alpha#0000000000000009")
+	f.add("o3", "alpha", alphaOld)
 	ctx := context.Background()
-	for target, reason := range map[string]string{alphaNew: storage.SkipRefused, "alpha#dead": storage.SkipFailed} {
-		if err := f.store.RecordRederiveSkip(ctx, storage.RederiveSkip{ObjectID: "o1", TargetSig: target, Reason: reason}); err != nil {
+	for _, k := range []storage.RederiveSkip{
+		{ObjectID: "o1", TargetSig: alphaNew, Reason: storage.SkipRefused},
+		{ObjectID: "o2", TargetSig: alphaOld, Reason: storage.SkipFailed},
+		{ObjectID: "o3", TargetSig: alphaNew, Reason: storage.SkipFetchFailed},
+	} {
+		if err := f.store.RecordRederiveSkip(ctx, k); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// o3 is re-derived by hand: current, so its skip hides nothing.
+	if _, err := f.store.StampGroup(ctx, "alpha", alphaOld, alphaNew); err != nil {
+		t.Fatal(err)
 	}
 	prog := &fakeProgress{}
 	f.job.Progress = prog
 	if _, err := f.job.Schedule(ctx, jobs.NewQueue(f.drv.Jobs())); err != nil {
 		t.Fatal(err)
+	}
+	if len(skipRows(t, f.drv, alphaOld)) != 1 {
+		t.Fatal("the skip of a kept target was pruned: the test would not tell filtering from pruning")
 	}
 	if got := fmt.Sprint(prog.skipped); got != "map["+storage.SkipRefused+":1]" {
 		t.Fatalf("skipped = %s", got)

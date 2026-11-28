@@ -285,7 +285,6 @@ func (c *rederiveCase) skipReplaced(t *testing.T) {
 
 // skips are counted by reason for the given targets only.
 func (c *rederiveCase) skipCounts(t *testing.T) {
-	c.skip(t, "rd-e", "alpha#new", storage.SkipRefused)
 	count := func(targets ...string) string {
 		got, err := c.rs.CountRederiveSkips(c.ctx, targets)
 		if err != nil {
@@ -293,13 +292,13 @@ func (c *rederiveCase) skipCounts(t *testing.T) {
 		}
 		return fmt.Sprint(got)
 	}
-	if got := count("alpha#new", "beta#new"); got != "map["+storage.SkipProviderFailed+":1 "+storage.SkipRefused+":1]" {
+	if got := count("alpha#new", "beta#new"); got != "map["+storage.SkipProviderFailed+":1]" {
 		t.Fatalf("current targets: %s", got)
 	}
 	if got := count("alpha#older"); got != "map["+storage.SkipRefused+":1]" {
 		t.Fatalf("other target: %s", got)
 	}
-	if got := count("alpha#new", "alpha#older"); got != "map["+storage.SkipProviderFailed+":1 "+storage.SkipRefused+":2]" {
+	if got := count("alpha#new", "alpha#older"); got != "map["+storage.SkipProviderFailed+":1 "+storage.SkipRefused+":1]" {
 		t.Fatalf("both targets: %s", got)
 	}
 	if got := count(); got != "map[]" {
@@ -307,6 +306,44 @@ func (c *rederiveCase) skipCounts(t *testing.T) {
 	}
 	if got := count("alpha#nowhere"); got != "map[]" {
 		t.Fatalf("unknown target: %s", got)
+	}
+	c.skipCountsOnlyHiddenRows(t, count)
+}
+
+// a skip counts only while it hides a stale, kept row: one whose object
+// became current (stamped) or was discarded is not counted.
+func (c *rederiveCase) skipCountsOnlyHiddenRows(t *testing.T, count func(...string) string) {
+	ctx := c.ctx
+	rows := []struct{ id, pipeline, sig, status string }{
+		{"rd-cnt-stale", "cnt", "cnt#old", ""},
+		{"rd-cnt-current", "cntcur", "cntcur#old", ""},
+		{"rd-cnt-discarded", "cnt", "cnt#old", "discarded"},
+	}
+	for _, r := range rows {
+		obj := ProjectionFixture(r.id, "count "+r.id)
+		obj.Pipeline, obj.DerivationSig = r.pipeline, r.sig
+		if r.status != "" {
+			obj.Status = r.status
+		}
+		if err := c.drv.Objects().Create(ctx, obj); err != nil {
+			t.Fatalf("Create %s: %v", r.id, err)
+		}
+		c.skip(t, r.id, "cnt#new", storage.SkipRefused)
+	}
+	t.Cleanup(func() {
+		for _, r := range rows {
+			_ = c.drv.Objects().Delete(ctx, r.id)
+		}
+	})
+	if got := count("cnt#new"); got != "map["+storage.SkipRefused+":2]" {
+		t.Fatalf("before stamping: %s", got) // stale and the current one, still old
+	}
+	// The object is made current: its skip no longer hides anything.
+	if n, err := c.rs.StampGroup(ctx, "cntcur", "cntcur#old", "cnt#new"); err != nil || n != 1 {
+		t.Fatalf("stamped %d, %v", n, err)
+	}
+	if got := count("cnt#new"); got != "map["+storage.SkipRefused+":1]" {
+		t.Fatalf("after stamping: %s", got)
 	}
 }
 
