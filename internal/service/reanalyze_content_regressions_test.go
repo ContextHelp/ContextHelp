@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,6 +94,43 @@ func TestReanalyzeRegressions_ForeignDuplicateMarkerSurvives(t *testing.T) {
 	assert.Equal(t, "other-object", got.Metadata["duplicate_of"], "the dedup step's marker was deleted")
 	assert.Equal(t, "similar", got.Metadata["duplicate_kind"])
 	assert.InDelta(t, 0.97, got.Metadata["duplicate_similarity"], 1e-9)
+}
+
+// The dedup step's near-duplicate marker judged the content captured at
+// ingest. A refresh that replaces that content drops the marker (dedup is
+// not run again to renew it); a refresh that brings the same content back
+// keeps it.
+func TestReanalyzeRegressions_RefreshDropsStaleNearDuplicateMarker(t *testing.T) {
+	for _, c := range []struct {
+		name, stored string
+		kept         bool
+	}{
+		{"content replaced", "stored snapshot", false},
+		{"same content", "LIVE PAGE NOW", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			driver := storageutil.NewTestDriver(t)
+			fetch := networkStep{pipeline.NewBaseContract(pipeline.StepContract{Produces: []string{"RawContent"}}), "url_fetcher", "", new(atomic.Int32)}
+			svc := regrServiceSteps(t, driver, append([]pipeline.PipelineStep{fetch}, regrPipe(new(int), identity, "Tags")...))
+			seeded := regrSeed(t, driver, "nd-1", c.stored)
+			seeded.Metadata["duplicate_of"] = "other-object"
+			seeded.Metadata["duplicate_kind"] = "similar"
+			seeded.Metadata["duplicate_similarity"] = 0.97
+			require.NoError(t, driver.Objects().Update(ownerCtx(), seeded))
+
+			_, _, err := svc.ReanalyzeObjectWith(ownerCtx(), "nd-1", ReanalyzeOptions{AllowNetwork: true})
+			require.NoError(t, err)
+			got := regrGet(t, driver, "nd-1")
+			require.Equal(t, "LIVE PAGE NOW", got.RawContent)
+			for _, k := range []string{"duplicate_of", "duplicate_kind", "duplicate_similarity"} {
+				if c.kept {
+					assert.Contains(t, got.Metadata, k, "the marker of unchanged content was dropped")
+				} else {
+					assert.NotContains(t, got.Metadata, k, "a near-duplicate marker of replaced content survived")
+				}
+			}
+		})
+	}
 }
 
 // sneakyStep rewrites the content without declaring it.

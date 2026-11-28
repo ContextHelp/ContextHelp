@@ -21,8 +21,9 @@ import (
 // metaDuplicateOf names the object a re-derived object's new content
 // hash collides with.
 const (
-	metaDuplicateOf   = "duplicate_of"
-	metaDuplicateKind = "duplicate_kind"
+	metaDuplicateOf         = "duplicate_of"
+	metaDuplicateKind       = "duplicate_kind"
+	metaDuplicateSimilarity = "duplicate_similarity"
 	// duplicateKindHash marks a duplicate_of this package wrote: the
 	// object's re-derived content hash is another object's. The dedup step
 	// writes its own kind, which a reanalysis leaves alone.
@@ -159,8 +160,17 @@ func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.K
 	// Detectors set type, subtype and content type from the content or the
 	// source name; a person may have edited them. They change only with the
 	// content.
-	if pipeline.ContentBytes(draft) == stored.RawContent {
+	sameContent := pipeline.ContentBytes(draft) == stored.RawContent
+	if sameContent {
 		draft.Type, draft.Subtype, draft.ContentType = stored.Type, stored.Subtype, stored.ContentType
+	}
+	// The dedup step judged the content captured at ingest and is not run
+	// again: once that content is replaced (a refresh), its near-duplicate
+	// marker no longer describes the object.
+	if !sameContent && draft.Metadata[metaDuplicateKind] == string(DuplicateSimilar) {
+		delete(draft.Metadata, metaDuplicateOf)
+		delete(draft.Metadata, metaDuplicateKind)
+		delete(draft.Metadata, metaDuplicateSimilarity)
 	}
 	// A step that stages items (dependency_enricher) leaves the work list
 	// on the draft: ingest never stores it, so neither does a reanalysis.
