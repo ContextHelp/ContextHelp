@@ -10,11 +10,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	kitbus "hop.top/kit/go/runtime/bus"
 
+	"github.com/ideacrafterslabs/ctxt/internal/browser"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
-	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
@@ -37,16 +38,22 @@ func installMarkerStep(t *testing.T, driver storage.StorageDriver) {
 	require.NoError(t, err)
 }
 
-// daemonRegistry is the registry dpkms serve builds for c: the same
-// wiring stack.New gives it, over the same builder.
-func daemonRegistry(t *testing.T, driver storage.StorageDriver, c *config.Config) pipeline.Registry {
+// daemonRegistry is the registry dpkms serve runs for c: the one
+// stack.Build assembles, with b as the browser client serve starts
+// (nil: browser.enabled unset).
+func daemonRegistry(t *testing.T, driver storage.StorageDriver, c *config.Config, b *browser.Client) pipeline.Registry {
 	t.Helper()
-	opts := stack.EmbeddingBuildOpts(driver, newEmbeddingResolver(), c.Duplicates, io.Discard)
-	opts.Factory = providers.NewFactory(c.Providers, nil)
-	opts.BlobStore = driver.Blobs()
-	reg, err := stack.RegistryWithOverrides(context.Background(), driver, opts, c, steps.DefaultRunners())
+	st, err := stack.Build(stack.Inputs{
+		Config:     c,
+		Driver:     driver,
+		PolicyBus:  kitbus.New(),
+		Embeddings: newEmbeddingResolver(),
+		Browser:    b,
+		Warnings:   io.Discard,
+	})
 	require.NoError(t, err)
-	return reg
+	t.Cleanup(st.Close)
+	return st.Pipelines
 }
 
 func stepNamesOf(t *testing.T, reg pipeline.Registry, name string) []string {
@@ -109,7 +116,7 @@ func TestUpgradeRunRegistry_MatchesDaemon(t *testing.T) {
 			t.Cleanup(func() { cfg = prev })
 			seedReingestObject(t, db, "obj", sh.pipeline+"@v0")
 
-			want := daemonRegistry(t, db.Driver, c)
+			want := daemonRegistry(t, db.Driver, c, nil)
 			got, err := pipelineRegistry(context.Background(), db.Driver, io.Discard, false, true)
 			require.NoError(t, err)
 			plain, err := pipelineRegistry(context.Background(), db.Driver, io.Discard, false, false)
@@ -130,6 +137,83 @@ func TestUpgradeRunRegistry_MatchesDaemon(t *testing.T) {
 			assert.NotEqual(t, wantRec.Sig, wp.Sig, "plain registry matched; the shape overrides nothing")
 		})
 	}
+}
+
+// The daemon's registry carries the browser client serve starts: with it
+// the browser pipelines are runnable there. The CLI starts no browser, so
+// they are not runnable here, which is why upgrade run refuses them up
+// front (TestUpgradeRun_RefusesBrowserPipelines).
+func TestUpgradeRunRegistry_BrowserIsDaemonOnly(t *testing.T) {
+	db := setupTestDB(t)
+	stub := config.ProviderBackendConfig{Backend: config.BackendStub}
+	c := &config.Config{
+		Providers: config.ProvidersConfig{LLM: stub, Vision: stub},
+		Browser:   config.BrowserConfig{Enabled: true},
+	}
+	prev := cfg
+	cfg = c
+	t.Cleanup(func() { cfg = prev })
+
+	daemon := daemonRegistry(t, db.Driver, c, browser.NewClient("http://127.0.0.1:1", ""))
+	cli, err := pipelineRegistry(context.Background(), db.Driver, io.Discard, false, true)
+	require.NoError(t, err)
+	for _, name := range []string{"url.authenticated", "url.interactive"} {
+		_, err := daemon.Get(name)
+		assert.NoError(t, err, "daemon with a browser client: %s not runnable", name)
+		_, err = cli.Get(name)
+		assert.Error(t, err, "CLI has no browser client: %s runnable", name)
+		reason, ok := pipeline.UnavailableReason(cli, name)
+		assert.True(t, ok, name)
+		assert.Contains(t, reason, "browser", name)
+	}
+}
+
+// With browser.enabled, the daemon re-derives the browser pipelines and
+// ctxt cannot: upgrade run refuses a selector matching them before it
+// touches anything, dry-run included, naming the daemon-only capability.
+// Without the browser the daemon cannot either, and nothing is refused
+// up front.
+func TestUpgradeRun_RefusesBrowserPipelines(t *testing.T) {
+	cases := map[string][]string{
+		"filter":         {"upgrade", "run", "--filter", "pipeline=url.authenticated@v0"},
+		"filter dry-run": {"upgrade", "run", "--filter", "pipeline=url.authenticated@v0", "--dry-run"},
+		"where":          {"upgrade", "run", "--where", "pipeline LIKE 'url.%'"},
+	}
+	for name, args := range cases {
+		t.Run(name, func(t *testing.T) {
+			resetUpgradeRunFlags()
+			db := setupTestDB(t)
+			appendConfig(t, db, "browser:\n  enabled: true\n")
+			seedReingestObject(t, db, "auth-1", "url.authenticated@v0")
+			seedReingestObject(t, db, "short-1", "text.short@v0")
+
+			out, err := db.exec(args...)
+			require.Error(t, err, out)
+			assert.Contains(t, err.Error(), "url.authenticated")
+			assert.Contains(t, err.Error(), "daemon-only")
+			obj, gerr := db.Driver.Objects().Get(context.Background(), "short-1")
+			require.NoError(t, gerr)
+			assert.Equal(t, "text.short@v0", obj.Pipeline, "refused run re-derived an object")
+		})
+	}
+	t.Run("browser disabled", func(t *testing.T) {
+		resetUpgradeRunFlags()
+		db := setupTestDB(t)
+		seedReingestObject(t, db, "auth-1", "url.authenticated@v0")
+		out, err := db.exec("upgrade", "run", "--filter", "pipeline=url.authenticated@v0", "--dry-run")
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "matches 1 objects", out)
+	})
+}
+
+// resetUpgradeRunFlags clears the flags a previous in-process run of
+// upgrade run left set.
+func resetUpgradeRunFlags() {
+	for _, f := range []string{"filter", "where", "i-understand-the-cost"} {
+		_ = upgradeRunCmd.Flags().Set(f, "")
+	}
+	_ = upgradeRunCmd.Flags().Set("all", "false")
+	_ = upgradeRunCmd.Flags().Set("dry-run", "false")
 }
 
 // A read-only open (--dry-run) has no provider factory of its own; an

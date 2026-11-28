@@ -34,13 +34,16 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/sqlite"
@@ -163,7 +166,10 @@ skipped and a failed object is recorded; the run goes on. It prints how many
 objects were processed, failed and skipped (JSON: selector, processed,
 failed, skipped) and exits non-zero when any object failed. A run that stops
 early (cancelled, over budget) prints the counts it reached; in JSON the
-document has stopped=true and the error. --all is reserved
+document has stopped=true and the error. With browser.enabled, a selector
+matching objects of a pipeline that needs the browser (url.authenticated,
+url.interactive) is refused before anything runs: only the daemon starts
+the browser, so only the daemon re-derives them. --all is reserved
 for a future reingest_all worker (ADR-070 §1) and currently refuses with
 a pointer to the relevant ADR section.`,
 	RunE: runUpgradeRun,
@@ -610,6 +616,41 @@ func upgradeServiceDB(svc *service.Service) (*sql.DB, error) {
 //     across processes.
 //  4. Worker.Run blocks until done, ctx-cancelled, or budget exceeded.
 //
+// refuseDaemonOnlyPipelines refuses, before anything runs, a selector
+// matching objects of a pipeline that needs the browser while
+// browser.enabled is set: the daemon starts the browser and re-derives
+// those, this process has none and would refuse every one of them as
+// unavailable. With the browser disabled the daemon lacks it too, and
+// both refuse those objects alike.
+func refuseDaemonOnlyPipelines(ctx context.Context, db *sql.DB, sel *upgrade.Selector) error {
+	if cfg == nil || !cfg.Browser.Enabled {
+		return nil
+	}
+	stamps, err := sel.MatchingPipelines(ctx, db)
+	if err != nil {
+		return fmt.Errorf("upgrade run: %w", err)
+	}
+	defs := builtins.Defs()
+	var families []string
+	for _, stamp := range stamps {
+		family, _, ok := pipeline.ParseVersionedName(stamp)
+		if !ok {
+			family = stamp
+		}
+		if slices.Contains(defs[family].Providers, "browser") && !slices.Contains(families, family) {
+			families = append(families, family)
+		}
+	}
+	if len(families) == 0 {
+		return nil
+	}
+	e := output.UsageError(fmt.Sprintf(
+		"upgrade run: selector %q matches %s objects, which need the browser: a daemon-only capability, so ctxt cannot re-derive them",
+		sel.Raw(), strings.Join(families, ", ")))
+	e.SuggestedFix = "let the daemon re-derive them (dpkms serve with browser.enabled), or narrow the selector to other pipelines"
+	return e
+}
+
 // upgradeReanalyzer is what `upgrade run` re-analyzes objects with: the
 // service. Tests substitute a wrapper.
 var upgradeReanalyzer = func(svc *service.Service) interface {
@@ -689,6 +730,10 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 	// The run reads and rewrites every matching object whoever owns it,
 	// as the daemon's re-derive does; a context with no viewer is refused.
 	ctx = asOwner(ctx)
+
+	if err := refuseDaemonOnlyPipelines(ctx, db, sel); err != nil {
+		return err
+	}
 
 	out := cmd.OutOrStdout()
 	if dryRun {
