@@ -200,8 +200,24 @@ type recordingLLM struct{ LLMProvider }
 // Unwrap is the provider the recorder wraps.
 func (r recordingLLM) Unwrap() LLMProvider { return r.LLMProvider }
 
+// ErrSkippedAfterUnusableReply is what a recorded LLM returns, without
+// calling the model, once an unusable reply is on the context's recorder:
+// the run fails for that object anyway, so further calls only cost time.
+// Like the reply that caused it, it is about the object, not an outage.
+var ErrSkippedAfterUnusableReply = errors.New("llm call skipped: an earlier reply was unusable")
+
 func (r recordingLLM) Generate(ctx context.Context, prompt string) (string, error) {
+	if unusableReported(ctx) {
+		return "", ErrSkippedAfterUnusableReply
+	}
 	out, err := r.LLMProvider.Generate(ctx, prompt)
+	var unusable *UnusableReplyError
+	if errors.As(err, &unusable) {
+		// The provider answered, but the reply cannot be used (cut off at
+		// its output limit): the object's problem, not a failed call.
+		ReportUnusableReply(ctx, unusable.Step, unusable.Why)
+		return out, err
+	}
 	ReportCallFailure(ctx, "llm "+r.Name(), err)
 	if err == nil {
 		ReportCallSuccess(ctx, "llm")
@@ -285,4 +301,21 @@ func ReportUnusableReply(ctx context.Context, step, why string) {
 	if r, ok := ctx.Value(callRecorderKey{}).(*CallRecorder); ok {
 		r.add(&UnusableReplyError{Step: step, Why: why, Provider: "llm"})
 	}
+}
+
+// unusableReported reports whether ctx's recorder holds an unusable reply.
+func unusableReported(ctx context.Context) bool {
+	r, ok := ctx.Value(callRecorderKey{}).(*CallRecorder)
+	if !ok {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, err := range r.errs {
+		var u *UnusableReplyError
+		if errors.As(err, &u) {
+			return true
+		}
+	}
+	return false
 }

@@ -287,6 +287,11 @@ func classify(err error) outcome {
 		return outcome{reason: storage.SkipRefreshRejected, proof: proofFetched, outage: ErrFetchOutage, kind: "refresh rejected"}
 	case errors.Is(err, upgrade.ErrCannotReanalyze):
 		return outcome{permanent: true, reason: storage.SkipRefused}
+	case errors.Is(err, providers.ErrSkippedAfterUnusableReply) && !errors.Is(err, upgrade.ErrProviderFailed):
+		// A step failed on a call that was not made, because an earlier
+		// reply of the run was unusable: the same fact, the same proof.
+		return outcome{reason: storage.SkipUnusableReply, unusable: true, proof: "provider:llm",
+			outage: ErrProviderOutage, kind: "llm unusable reply"}
 	case errors.Is(err, upgrade.ErrProviderFailed):
 		var unusable *providers.UnusableReplyError
 		if !errors.As(err, &callErr) && errors.As(err, &unusable) {
