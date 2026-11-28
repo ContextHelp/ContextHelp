@@ -131,74 +131,113 @@ var notExercised = map[string]string{
 // and never cleared by a reanalysis, so no Produces names them.
 var transientFields = map[string]bool{"BlobContent": true}
 
+// writesNothingHere names the steps that run here but change no draft
+// field on any scenario, each with the reason: a scenario that writes
+// nothing compares nothing. A step that starts writing, or one that is
+// not a step, fails as a stale entry.
+var writesNothingHere = map[string]string{
+	"noop": "changes nothing by design",
+}
+
 // Every built-in step declares in Produces each draft field it changes,
 // graph nodes and edges included ("Graph"): a reanalysis clears what a
 // step produces, keyed on its declaration. A step is either exercised
-// (it runs without panic and its writes are compared) or named in
-// notExercised with the reason; a step in neither fails. A step with
-// scenarios runs each one and fails when one does not run.
+// (it runs without panic, changes at least one field, and its writes are
+// compared) or named in notExercised or writesNothingHere with the
+// reason; a step in none fails. A step with scenarios runs each one and
+// fails when one does not run.
 func TestBuiltinStepsDeclareWhatTheyWrite(t *testing.T) {
-	for name := range builtinStepNames() {
+	names := builtinStepNames()
+	for name := range names {
 		if reason, skip := notExercised[name]; skip {
 			if reason == "" {
 				t.Errorf("step %s is in notExercised without a reason", name)
 			}
 			continue
 		}
-		if scs := contractScenarios(t, name); scs != nil {
-			for i, sc := range scs {
-				if !runAndCompare(t, name, sc.step, sc.draft) {
-					t.Errorf("step %s scenario %d did not run", name, i)
-				}
-			}
+		ran, wrote := exerciseStep(t, name)
+		if !ran {
 			continue
 		}
-		st, ok := contractStep(t, name)
-		if !ok {
-			t.Errorf("step %s cannot be built here: exercise it or add it to notExercised with the reason", name)
-			continue
-		}
-		exercised := false
-		for _, draft := range []*storage.KnowledgeObject{contractDraft(), contractCodeDraft()} {
-			if runAndCompare(t, name, st, draft) {
-				exercised = true
-			}
-		}
-		if !exercised {
-			t.Errorf("step %s did not run on any fixture: exercise it or add it to notExercised with the reason", name)
+		reason, quiet := writesNothingHere[name]
+		switch {
+		case quiet && reason == "":
+			t.Errorf("step %s is in writesNothingHere without a reason", name)
+		case quiet && wrote:
+			t.Errorf("step %s is in writesNothingHere but changes a field: remove the entry", name)
+		case !quiet && !wrote:
+			t.Errorf("step %s changed no field on any scenario: give it one that writes or add it to writesNothingHere with the reason", name)
 		}
 	}
-	for name := range notExercised {
-		if !builtinStepNames()[name] {
-			t.Errorf("notExercised names %s, which is no built-in step", name)
+	for _, list := range []map[string]string{notExercised, writesNothingHere} {
+		for name := range list {
+			if !names[name] {
+				t.Errorf("%s is listed as a skipped step but is no built-in step", name)
+			}
 		}
 	}
 }
 
+// exerciseStep runs name on its scenarios, or on the generic fixtures,
+// and reports whether it ran and whether any run changed a field.
+func exerciseStep(t *testing.T, name string) (ran, wrote bool) {
+	t.Helper()
+	if scs := contractScenarios(t, name); scs != nil {
+		ran = true
+		for i, sc := range scs {
+			r, w := runAndCompare(t, name, sc.step, sc.draft)
+			if !r {
+				t.Errorf("step %s scenario %d did not run", name, i)
+			}
+			wrote = wrote || w
+		}
+		return ran, wrote
+	}
+	st, ok := contractStep(t, name)
+	if !ok {
+		t.Errorf("step %s cannot be built here: exercise it or add it to notExercised with the reason", name)
+		return false, false
+	}
+	for _, draft := range []*storage.KnowledgeObject{contractDraft(), contractCodeDraft()} {
+		r, w := runAndCompare(t, name, st, draft)
+		ran = ran || r
+		wrote = wrote || w
+	}
+	if !ran {
+		t.Errorf("step %s did not run on any fixture: exercise it or add it to notExercised with the reason", name)
+	}
+	return ran, wrote
+}
+
 // runAndCompare runs st on draft and reports whether it ran (no error, no
-// panic), failing the test on a panic or an undeclared write.
-func runAndCompare(t *testing.T, name string, st pipeline.PipelineStep, draft *storage.KnowledgeObject) (ran bool) {
+// panic) and whether it changed a field, failing the test on a panic or
+// an undeclared write.
+func runAndCompare(t *testing.T, name string, st pipeline.PipelineStep, draft *storage.KnowledgeObject) (ran, wrote bool) {
 	t.Helper()
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	before := fieldSnapshot(draft)
 	defer func() {
 		if r := recover(); r != nil {
 			t.Errorf("step %s panicked: %v", name, r)
-			ran = false
+			ran, wrote = false, false
 		}
 	}()
 	out, err := st.Run(ctx, draft)
 	scratch.Cleanup(out)
 	if err != nil || out == nil {
-		return false
+		return false, false
 	}
 	after := fieldSnapshot(out)
 	for field, b := range before {
-		if after[field] != b && !declares(st.Contract().Produces, field) {
+		if after[field] == b {
+			continue
+		}
+		wrote = true
+		if !declares(st.Contract().Produces, field) {
 			t.Errorf("step %s changes %s but its Produces %v does not declare it", name, field, st.Contract().Produces)
 		}
 	}
-	return true
+	return true, wrote
 }
 
 func contractCodeDraft() *storage.KnowledgeObject {
