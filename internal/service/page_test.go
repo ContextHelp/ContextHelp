@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -276,4 +278,102 @@ func withMentions(t *testing.T, svc *Service, id string, slugs ...string) *stora
 	require.NoError(t, err)
 	obj.Mentions = mentions.ParseSlice(slugs)
 	return obj
+}
+
+// failingUpdates is a driver whose Objects().Update fails for the listed ids.
+type failingUpdates struct {
+	storage.StorageDriver
+	fail map[string]bool
+}
+
+func (d failingUpdates) Objects() storage.ObjectStore {
+	return failingUpdateObjects{ObjectStore: d.StorageDriver.Objects(), fail: d.fail}
+}
+
+type failingUpdateObjects struct {
+	storage.ObjectStore
+	fail map[string]bool
+}
+
+func (o failingUpdateObjects) Update(ctx context.Context, obj *storage.KnowledgeObject) error {
+	if o.fail[obj.ID] {
+		return errors.New("update refused")
+	}
+	return o.ObjectStore.Update(ctx, obj)
+}
+
+func seedFedPages(t *testing.T, svc *Service, slugs ...string) {
+	t.Helper()
+	ctx := ownerCtx()
+	for _, id := range []string{"src-keep", "src-gone"} {
+		seedSourceObject(t, svc, id, "snippet of "+id)
+		require.NoError(t, svc.store.Objects().Update(ctx, withMentions(t, svc, id, slugs...)))
+	}
+	for _, slug := range slugs {
+		for _, id := range []string{"src-keep", "src-gone"} {
+			_, err := svc.PageUpsert(ctx, slug, id)
+			require.NoError(t, err)
+		}
+	}
+}
+
+// A hold on a page the object fed refuses the delete: nothing is deleted
+// and the page keeps its sources.
+func TestDeleteObjectRefusedByPageHold(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	slug := "ctxt://entity/concept/held"
+	seedFedPages(t, svc, slug)
+	page, err := svc.GetEntityPage(ctx, slug)
+	require.NoError(t, err)
+	require.NoError(t, svc.store.Holds().Place(ctx, &storage.ObjectHold{
+		ObjectID: page.ID, HoldID: "hold-1", Source: "bos", Reason: "audit", PlacedBy: "bos", PlacedAt: time.Now(),
+	}))
+
+	err = svc.DeleteObject(ctx, "src-gone")
+	require.ErrorIs(t, err, storage.ErrObjectHeld)
+
+	_, err = svc.store.Objects().Get(ctx, "src-gone")
+	require.NoError(t, err, "source must survive a refused delete")
+	page, err = svc.GetEntityPage(ctx, slug)
+	require.NoError(t, err)
+	meta, _ := ExtractPageMeta(page)
+	assert.Equal(t, []string{"src-keep", "src-gone"}, meta.SourceIDs)
+}
+
+// A page that cannot be rewritten does not fail the delete or stop the
+// pages after it.
+func TestDeleteObjectRetractsPastFailingPage(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	first, second := "ctxt://entity/concept/a", "ctxt://entity/concept/b"
+	seedFedPages(t, svc, first, second)
+	p1, err := svc.GetEntityPage(ctx, first)
+	require.NoError(t, err)
+	svc.store = failingUpdates{StorageDriver: svc.store, fail: map[string]bool{p1.ID: true}}
+
+	require.NoError(t, svc.DeleteObject(ctx, "src-gone"))
+
+	_, err = svc.store.Objects().Get(ctx, "src-gone")
+	require.ErrorIs(t, err, storage.ErrNotFound)
+	p2, err := svc.GetEntityPage(ctx, second)
+	require.NoError(t, err)
+	meta, _ := ExtractPageMeta(p2)
+	assert.Equal(t, []string{"src-keep"}, meta.SourceIDs)
+}
+
+// Refreshing and upserting through a short form heads the page with the
+// stored slug.
+func TestUpsertThroughShortFormKeepsStoredSlug(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedSourceObject(t, svc, "src-a", "a")
+	seedSourceObject(t, svc, "src-b", "b")
+	_, err := svc.PageUpsert(ctx, "ctxt://entity/concept/ai", "src-a")
+	require.NoError(t, err)
+	_, err = svc.PageUpsert(ctx, "concept.ai", "src-b")
+	require.NoError(t, err)
+	page, err := svc.GetEntityPage(ctx, "concept.ai")
+	require.NoError(t, err)
+	assert.Contains(t, page.RawContent, "# Entity: ctxt://entity/concept/ai")
 }

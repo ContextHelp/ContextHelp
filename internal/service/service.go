@@ -765,22 +765,34 @@ func (s *Service) UpdateObject(ctx context.Context, obj *storage.KnowledgeObject
 // DeleteObject deletes a knowledge object, its edges and the blob its
 // content is externalized to (see blob.DeleteObject). A blob that could
 // not be deleted is logged as an orphan; the object is gone either way.
+// The entity pages it fed drop it as a source (see DeleteObjectOrphans).
 func (s *Service) DeleteObject(ctx context.Context, id string) error {
+	orphans, err := s.DeleteObjectOrphans(ctx, id)
+	logOrphans("delete object", id, orphans)
+	return err
+}
+
+// DeleteObjectOrphans is DeleteObject returning the orphan blobs instead
+// of logging them. A hold on the object or on an entity page it fed
+// refuses the delete before anything is deleted. Once the object is gone,
+// a page that cannot be rewritten is logged and the other pages are still
+// retracted: the delete itself has succeeded.
+func (s *Service) DeleteObjectOrphans(ctx context.Context, id string) ([]blob.Orphan, error) {
 	pages, err := s.pagesFedBy(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if err := checkClosureHolds(ctx, s.Store(ctx).Holds(), nil, pages); err != nil {
+		return nil, err
 	}
 	dctx, ev := s.announce(ctx, events.TopicObjectDeleted, "service.objects", id, events.ObjectDeletedPayload{ObjectID: id})
 	orphans, err := blob.DeleteObject(dctx, s.Store(ctx), id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	logOrphans("delete object", id, orphans)
 	s.publish(ctx, ev)
-	if _, _, err := s.scrubEntityPagesForErasure(ctx, s.Store(ctx), pages, map[string]bool{id: true}); err != nil {
-		return fmt.Errorf("delete object %s: retract from entity pages: %w", id, err)
-	}
-	return nil
+	s.retractFromPages(ctx, id, pages)
+	return orphans, nil
 }
 
 // SearchObjects executes an RSQL query and returns matching objects.

@@ -11,6 +11,10 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/sqlite"
@@ -512,10 +516,13 @@ func runPrune(cmd *cobra.Command, args []string) error {
 	// row, then the blob its content is externalized to. A blob that
 	// can't be deleted is left as an orphan and listed, never a row
 	// whose ref names no blob.
+	// The service retracts each object from the entity pages it fed.
+	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), pipeline.DefaultRegistry(), search.NewEngine(driver), "", nil)
+	sctx := asSystem(ctx)
 	deleted := 0
 	var orphans []blob.Orphan
 	for _, obj := range objects {
-		left, err := blob.DeleteObject(ctx, driver, obj.ID)
+		left, err := svc.DeleteObjectOrphans(sctx, obj.ID)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  warning: delete %s: %v\n", obj.ID, err)
 			continue
