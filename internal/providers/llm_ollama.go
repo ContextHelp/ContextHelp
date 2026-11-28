@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
 )
 
@@ -72,7 +73,7 @@ func (p *OllamaLLMProvider) Generate(ctx context.Context, prompt string) (string
 	// A non-2xx answer is a failed call, not a blank reply: a 503, a 401 or
 	// a proxy's page decodes to an empty Response with no error field.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", fmt.Errorf("ollama generate: HTTP %d: %s", resp.StatusCode, vision.BodyExcerpt(resp.Body))
+		return "", fmt.Errorf("ollama generate: HTTP %d: %s", resp.StatusCode, errtext.Excerpt(resp.Body))
 	}
 	var result struct {
 		Response string `json:"response"`
@@ -82,7 +83,7 @@ func (p *OllamaLLMProvider) Generate(ctx context.Context, prompt string) (string
 		return "", fmt.Errorf("decode response: %w", err)
 	}
 	if result.Error != "" {
-		return "", fmt.Errorf("ollama error: %s", result.Error)
+		return "", fmt.Errorf("ollama error: %s", errtext.Text(result.Error))
 	}
 	return result.Response, nil
 }

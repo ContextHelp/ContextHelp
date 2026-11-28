@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
 // chatCompletionsAPI is an OpenAI-compatible chat completions endpoint
@@ -79,7 +81,7 @@ func (api chatCompletionsAPI) analyze(ctx context.Context, client *http.Client, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: HTTP %d: %s", api.label, resp.StatusCode, BodyExcerpt(resp.Body))
+		return nil, fmt.Errorf("%s: HTTP %d: %s", api.label, resp.StatusCode, errtext.Excerpt(resp.Body))
 	}
 
 	var result struct {
@@ -96,7 +98,7 @@ func (api chatCompletionsAPI) analyze(ctx context.Context, client *http.Client, 
 		return nil, fmt.Errorf("%s: decode response: %w", api.label, err)
 	}
 	if result.Error != nil {
-		return nil, fmt.Errorf("%s: %s", api.label, result.Error.Message)
+		return nil, fmt.Errorf("%s: %s", api.label, errtext.Text(result.Error.Message))
 	}
 	if len(result.Choices) == 0 {
 		return nil, fmt.Errorf("%s: no choices returned", api.label)
