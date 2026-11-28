@@ -25,7 +25,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
-	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/secrets"
@@ -130,18 +129,16 @@ func newPipelineService(cmd *cobra.Command) (*service.Service, func(), error) {
 }
 
 // pipelineRegistry builds the registry cmd's service runs. Without
-// overrides it is the plain one: no per-pipeline config, no installed
-// steps, which is all a command that only looks pipelines up needs. With
-// them it is the daemon's (stack.RegistryWithOverrides) over the same
-// wiring, with a provider factory even on a read-only open, so a
-// per-pipeline provider override resolves there too.
+// overrides, or on a read-only open, it is the plain one: no per-pipeline
+// config, no installed steps and, read-only, no provider factory, which
+// is all a command that only looks pipelines up needs (upgrade run
+// --dry-run only counts matching objects). With overrides on a write
+// open it is the daemon's (stack.RegistryWithOverrides) over the same
+// wiring.
 func pipelineRegistry(ctx context.Context, driver storage.StorageDriver, warn io.Writer, readOnly, overrides bool) (pipeline.Registry, error) {
 	opts := registryBuildOptsTo(driver, warn, readOnly)
-	if !overrides || cfg == nil {
+	if !overrides || readOnly || cfg == nil {
 		return builtins.ConfiguredRegistryWithOpts(opts)
-	}
-	if opts.Factory == nil {
-		opts.Factory = providerFactoryWith(secretStore(warn))
 	}
 	return stack.RegistryWithOverrides(ctx, driver, opts, cfg, steps.DefaultRunners())
 }
@@ -347,15 +344,6 @@ func secretStore(warn io.Writer) secret.Store {
 		return nil
 	}
 	return store
-}
-
-// providerFactoryWith builds the configured provider factory over store.
-// No config, no factory: no media provider runs.
-func providerFactoryWith(store secret.Store) *providers.Factory {
-	if cfg == nil {
-		return nil
-	}
-	return providers.NewFactory(cfg.Providers, store)
 }
 
 // githubClient builds the GitHub REST client from github.* config, its
