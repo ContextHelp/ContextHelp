@@ -43,7 +43,11 @@ func ListPages(svc *service.Service) http.HandlerFunc {
 // pageSlug is the {slug} of the request, percent-decoded: the router hands
 // over the raw path segment, and a ctxt://entity slug arrives escaped.
 func pageSlug(w http.ResponseWriter, r *http.Request) (string, bool) {
-	slug, err := url.PathUnescape(chi.URLParam(r, "slug"))
+	slug := chi.URLParam(r, "slug")
+	if r.URL.RawPath == "" {
+		return slug, true
+	}
+	slug, err := url.PathUnescape(slug)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, CodeInvalidParam, "slug is not valid percent-encoding")
 		return "", false

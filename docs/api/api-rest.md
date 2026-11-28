@@ -506,7 +506,7 @@ Errors, with nothing written:
 
 ### `DELETE /objects/{id}`
 
-Deletes the object and its edges. Answers 204 with no body. Scope: `delete:objects`, which only `admin` tokens hold: a `writer` gets 403 `INSUFFICIENT_SCOPE`. An unknown ID is a 404 `NOT_FOUND`. REST only; gRPC has no equivalent method.
+Deletes the object and its edges. The entity pages it fed drop it as a source: a page keeps its other sources and is recompiled, and a page left with none is deleted. A hold on the object or on a page it fed refuses the delete with 409 `hold_in_force` before anything is deleted. A page that cannot be rewritten after the delete is logged and does not fail the call. Answers 204 with no body. Scope: `delete:objects`, which only `admin` tokens hold: a `writer` gets 403 `INSUFFICIENT_SCOPE`. An unknown ID is a 404 `NOT_FOUND`. REST only; gRPC has no equivalent method.
 
 To delete by filter, list the IDs with `GET /objects` and delete each one; `ctxt delete` does this.
 
@@ -1044,7 +1044,7 @@ Items are knowledge objects, as `GET /objects/{id}` returns them; `metadata.enti
 
 ### `GET /pages/{slug}` and `POST /pages/{slug}/refresh`
 
-Both return the page object. A slug without a page is a 404 `NOT_FOUND`. Refresh takes no body; it recompiles `raw_content` from the page's `source_ids` and leaves the revision log as it is.
+Both return the page object. A slug without a page is a 404 `NOT_FOUND`. The slug is the page's stored `entity_slug`, or a short form of it: `ctxt://entity/concept/ai` is also addressed as `concept/ai`, `concept.ai` or `.ai`. A slug containing `/` or `:` is percent-encoded as one path segment (`ctxt:%2F%2Fentity%2Fconcept%2Fai`) and decoded once. Refresh takes no body; it recompiles `raw_content` from the page's `source_ids` and leaves the revision log as it is.
 
 ### `GET /topic-index` and `GET /topic-index/{topic}`
 

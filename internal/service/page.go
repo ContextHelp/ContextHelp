@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -184,7 +185,7 @@ func (s *Service) updateEntityPage(
 
 	// Collect all source snippets for recompilation.
 	snippets := s.collectSourceSnippets(ctx, meta.SourceIDs)
-	page.RawContent = compilePageContent(entitySlug, snippets)
+	page.RawContent = compilePageContent(meta.EntitySlug, snippets)
 	page.Metadata["entity_page"] = toMap(meta)
 	page.UpdatedAt = now
 
@@ -303,6 +304,17 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// retractFromPages drops the deleted object id as a source of each page. A
+// page that fails is logged and the others are still processed.
+func (s *Service) retractFromPages(ctx context.Context, id string, pages []*storage.KnowledgeObject) {
+	erased := map[string]bool{id: true}
+	for _, page := range pages {
+		if _, _, err := s.scrubEntityPagesForErasure(ctx, s.Store(ctx), []*storage.KnowledgeObject{page}, erased); err != nil {
+			slog.Warn("delete object: retract from entity page failed", "object", id, "page", page.ID, "err", err)
+		}
+	}
 }
 
 // pagesFedBy returns the entity pages that list object id as a source. The

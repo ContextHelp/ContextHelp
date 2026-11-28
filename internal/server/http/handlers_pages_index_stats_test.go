@@ -46,6 +46,7 @@ func RunPagesIndexStatsSuite(t *testing.T, newDriver func(*testing.T) storage.St
 	t.Run("PagesRead", func(t *testing.T) { testPagesRead(t, fresh(t)) })
 	t.Run("PagesRefresh", func(t *testing.T) { testPagesRefresh(t, fresh(t)) })
 	t.Run("PagesURISlug", func(t *testing.T) { testPagesURISlug(t, newDriver) })
+	t.Run("PagesPercentSlug", func(t *testing.T) { testPagesPercentSlug(t, newDriver) })
 	t.Run("TopicIndex", func(t *testing.T) { testTopicIndex(t, fresh(t)) })
 	t.Run("Roles", func(t *testing.T) { testPagesIndexStatsRoles(t, fresh(t)) })
 }
@@ -417,5 +418,26 @@ func testPagesURISlug(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.Equal(t, "ai-page", got.ID, s)
 		require.Equal(t, http.StatusOK, getJSON(t, srv, http.MethodPost, p+"/refresh", dpkmstest.RoleAdmin, &got), s)
 		assert.Contains(t, got.RawContent, "AI note", s)
+	}
+}
+
+// A slug holding a literal percent sign is decoded once: the router hands
+// over the decoded path when nothing in it needs the raw form.
+func testPagesPercentSlug(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	driver := newDriver(t)
+	srv := dpkmstest.Start(t, driver, dpkmstest.WithKeys())
+	now := time.Now().UTC().Truncate(time.Second)
+	for i, slug := range []string{"50%", "pct%41"} {
+		require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: "pct-" + string(rune('a'+i)), Type: "entity_page", Status: "active", RawContent: "stale",
+			Source: "entity_page:" + slug, CreatedAt: now, UpdatedAt: now,
+			Metadata: map[string]any{"entity_page": map[string]any{
+				"entity_slug": slug, "source_ids": []any{}, "revision_count": 1, "revision_log": []any{},
+			}},
+		}))
+		var got pageBody
+		p := "/api/v1/pages/" + url.PathEscape(slug)
+		require.Equal(t, http.StatusOK, getJSON(t, srv, http.MethodGet, p, dpkmstest.RoleAdmin, &got), slug)
+		assert.Equal(t, "pct-"+string(rune('a'+i)), got.ID, slug)
 	}
 }
