@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -188,9 +190,6 @@ func activeInstanceName() string {
 // dbPathForInstance resolves a DB path from an instance name or port string.
 // Scans live pidfiles; returns an error if no matching instance is found.
 func dbPathForInstance(nameOrPort string) (string, error) {
-	if err := refuseRemoteEndpoint(nameOrPort); err != nil {
-		return "", err
-	}
 	runDir, err := config.RunDirPath(dataDir())
 	if err != nil {
 		return "", fmt.Errorf("instance routing: run dir: %w", err)
@@ -204,6 +203,9 @@ func dbPathForInstance(nameOrPort string) (string, error) {
 			return info.DBPath, nil
 		}
 	}
+	if path, err := localEntryDB(nameOrPort, infos); path != "" || err != nil {
+		return path, err
+	}
 	// A declared dependency ctxt could not reach: the instance is named
 	// and routable, nothing is listening. kit's PREREQUISITE (exit 70)
 	// is the class — the invocation was correct and ctxt's own logic
@@ -216,24 +218,53 @@ func dbPathForInstance(nameOrPort string) (string, error) {
 	return "", e
 }
 
-// refuseRemoteEndpoint rejects a selector naming a server.urls entry for a
-// command that opens the store directly. The entry is a remote endpoint
-// with no store on this machine, so no local process answers to its name;
-// the invocation is wrong for the command, not the environment, hence a
-// usage error (exit 2) rather than the local-instance PREREQUISITE.
-func refuseRemoteEndpoint(name string) error {
+// localEntryDB resolves a server.urls entry name for a command that opens
+// the store directly. An entry at a loopback URL whose port a running
+// local instance serves is that instance: its database. Any other entry
+// is a remote endpoint with no store on this machine, refused with a
+// usage error (exit 2): the invocation is wrong for the command, not the
+// environment, so it is not the local-instance PREREQUISITE. A name that
+// is no entry returns "" and nil.
+func localEntryDB(name string, infos []pidfile.Info) (string, error) {
 	if cfg == nil {
-		return nil
+		return "", nil
 	}
 	for _, e := range cfg.Server.URLs {
-		if e.Name == name {
-			err := output.UsageError(fmt.Sprintf(
-				"endpoint %q (%s) is remote: this command needs direct store access on the host that runs it", name, e.URL))
-			err.SuggestedFix = "run it on that host, or drop --instance / `ctxt instance use` to use the local store"
-			return err
+		if e.Name != name {
+			continue
 		}
+		if port := loopbackPort(e.URL); port != 0 {
+			for _, info := range infos {
+				if info.Port == port {
+					return info.DBPath, nil
+				}
+			}
+		}
+		err := output.UsageError(fmt.Sprintf(
+			"endpoint %q (%s) is remote: this command needs direct store access on the host that runs it", name, e.URL))
+		err.SuggestedFix = "run it on that host, or select the local store: `ctxt instance use -`, " +
+			"unset CTXT_INSTANCE, drop --instance"
+		return "", err
 	}
-	return nil
+	return "", nil
+}
+
+// loopbackPort returns the port of a loopback http(s) URL, or 0.
+func loopbackPort(raw string) int {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 0
+	}
+	switch u.Hostname() {
+	case "127.0.0.1", "localhost", "::1":
+	default:
+		return 0
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return 0
+	}
+	return port
 }
 
 // registryBuildOpts is the direct-store pipeline registry's wiring, as

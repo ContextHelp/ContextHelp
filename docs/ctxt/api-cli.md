@@ -781,8 +781,10 @@ not answer, ctxt exits 70 and never tries another one.
 
 Commands that still open the database directly (`stats`, `find`, `show`
 and the rest) resolve `--instance` only to a running local instance's
-database; a remote name fails with "no running dpkms instance" until they
-move onto the API.
+database. A `server.urls` name that is a remote endpoint (not a loopback
+URL whose port a running local instance serves) is refused with a usage
+error (exit 2) naming the endpoint: these commands need direct store
+access on the host that runs them, until they move onto the API.
 
 Those direct opens go through the same gates as dpkms's own
 ([Direct database access](../manual/operations/direct-access.md)): a

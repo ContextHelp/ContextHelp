@@ -43,9 +43,12 @@ func executeCommand(args ...string) (string, error) {
 	// the last --output/--format value across tests otherwise. Use the helper
 	// that resets only the keys we manage, leaving "config" alone so that
 	// the --config flag parsed for each call still reaches initConfig.
-	for _, k := range []string{"format", "output", "output.format", "verbose", "quiet", "no-color", "no-hints", "profile", "profile.default", "offline", "offline.enabled", "instance"} {
+	for _, k := range []string{"format", "output", "output.format", "verbose", "quiet", "no-color", "no-hints", "profile", "profile.default", "offline", "offline.enabled"} {
 		viper.Set(k, "")
 	}
+	// An override of "" would outrank the --instance flag and CTXT_INSTANCE
+	// the run binds; a nil override falls through to them.
+	viper.Set("instance", nil)
 
 	// Capture os.Stdout — drain concurrently to avoid pipe-buffer deadlock
 	// when commands emit large output (e.g. bash completion scripts).
