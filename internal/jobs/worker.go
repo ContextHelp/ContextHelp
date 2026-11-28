@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -526,11 +527,24 @@ func jobContent(job *storage.Job) (string, error) {
 func (p *WorkerPool) processGuarded(ctx context.Context, job *storage.Job) {
 	defer func() {
 		if r := recover(); r != nil {
-			err := panicFailure(job, r)
-			p.markFailed(context.WithoutCancel(ctx), job.ID, err.Error())
+			err := panicFailure(job, r, "pipeline panicked: "+job.Pipeline)
+			p.failPanicked(context.WithoutCancel(ctx), job, err.Error())
 		}
 	}()
 	p.process(ctx, job)
+}
+
+// failPanicked fails a job whose run panicked, but only while it still runs
+// under this worker's claim: a job settled before the panic keeps its state.
+func (p *WorkerPool) failPanicked(ctx context.Context, job *storage.Job, reason string) {
+	switch err := p.queue.FailClaimed(ctx, job.ID, job.Claim, reason); {
+	case err == nil:
+		p.logPanic("job.failed event", job.ID, func() { p.emitFailed(ctx, job.ID, reason) })
+	case errors.Is(err, storage.ErrClaimLost):
+		slog.Warn("jobs: panicked job already settled or no longer held; left as is", "job", job.ID)
+	default:
+		slog.Warn("jobs: mark panicked job failed", "job", job.ID, "err", err)
+	}
 }
 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
@@ -648,9 +662,11 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 
 	// Post-ingest fan-out enrichment (bidirectional edges, audit log).
 	if p.fanOut != nil && !strings.HasSuffix(job.Type, ":nofanout") {
-		if err := p.fanOut(ctx, draft.ID); err != nil {
-			slog.Warn("jobs: fan-out enrichment failed", "object", draft.ID, "err", err)
-		}
+		p.logPanic("fan-out enrichment", job.ID, func() {
+			if err := p.fanOut(ctx, draft.ID); err != nil {
+				slog.Warn("jobs: fan-out enrichment failed", "object", draft.ID, "err", err)
+			}
+		})
 	}
 }
 
@@ -944,7 +960,18 @@ func (p *WorkerPool) markCompleted(ctx context.Context, jobID, resultID string, 
 	if err := p.queue.Complete(ctx, jobID, resultID); err != nil {
 		slog.Warn("jobs: mark completed", "job", jobID, "err", err)
 	}
-	p.emitCompleted(ctx, jobID, durationMs)
+	p.logPanic("job.completed event", jobID, func() { p.emitCompleted(ctx, jobID, durationMs) })
+}
+
+// logPanic runs fn, which follows the job's settlement: a panic in it is
+// logged with its stack and goes no further, so it cannot unsettle the job.
+func (p *WorkerPool) logPanic(what, jobID string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("jobs: panic after the job settled; ignored", "job", jobID, "step", what, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		}
+	}()
+	fn()
 }
 
 // markFailed settles jobID as failed with reason and publishes job.failed,

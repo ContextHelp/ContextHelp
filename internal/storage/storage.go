@@ -382,6 +382,10 @@ type JobStore interface {
 	// under another claim (or settled) is ErrClaimLost; no retries left is
 	// ErrJobNotRetryable.
 	Requeue(ctx context.Context, id, claim string) error
+	// FailClaimed fails job id only while it is running under claim: a job
+	// settled, cancelled or claimed by another worker is ErrClaimLost and
+	// left as it is.
+	FailClaimed(ctx context.Context, id, claim, errMsg string) error
 	Cancel(ctx context.Context, id string) error
 	// RecoverStale requeues running jobs that are no longer being run:
 	// a leased job once its lease has expired, an unleased job once its
