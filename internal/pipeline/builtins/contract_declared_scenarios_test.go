@@ -111,7 +111,10 @@ func contractScenarios(t *testing.T, name string) []contractScenario {
 	if s := mediaScenarios(name); s != nil {
 		return s
 	}
-	if s := derivedScenarios(name); s != nil {
+	if s := derivedScenarios(t, name); s != nil {
+		return s
+	}
+	if s := storeScenarios(t, name); s != nil {
 		return s
 	}
 	return fetchScenarios(t, name)
@@ -150,11 +153,15 @@ func mediaScenarios(name string) []contractScenario {
 	return nil
 }
 
-func derivedScenarios(name string) []contractScenario {
+func derivedScenarios(t *testing.T, name string) []contractScenario {
 	switch name {
 	case "timestamp_aligner":
 		withNodes := metaDraft(map[string]any{"_raw_segments": scenarioSegments})
-		withNodes, _ = mustRun(steps.NewAudioTranscriber(), withNodes)
+		transcribed, err := mustRun(steps.NewAudioTranscriber(), withNodes)
+		if err != nil {
+			t.Fatalf("audio_transcriber fixture: %v", err)
+		}
+		withNodes = transcribed
 		withNodes.Metadata["_raw_segments"] = scenarioSegments
 		return scenarios1(steps.NewTimestampAligner(),
 			metaDraft(map[string]any{"_raw_segments": scenarioSegments, "transcription_provider": "fake"}), withNodes)

@@ -18,7 +18,7 @@ func NewSpeakerDiarizer(enabled bool, opts ...func(*SpeakerDiarizer)) *SpeakerDi
 	s := &SpeakerDiarizer{
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Requires:     []string{"RawContent", "Metadata"},
-			Produces:     []string{"Metadata", "Sections"},
+			Produces:     []string{"Metadata"},
 			Capabilities: []string{"diarization"},
 		}),
 		provider: providers.NewStubDiarizationProvider(),

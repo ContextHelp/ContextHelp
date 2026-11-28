@@ -90,7 +90,7 @@ func TestSpeakerDiarizerContract(t *testing.T) {
 	s := NewSpeakerDiarizer(false)
 	c := s.Contract()
 	assertRequires(t, "speaker_diarizer", c, []string{"RawContent", "Metadata"})
-	assertProduces(t, "speaker_diarizer", c, []string{"Metadata", "Sections"})
+	assertProduces(t, "speaker_diarizer", c, []string{"Metadata"})
 	assertCapabilities(t, "speaker_diarizer", c, []string{"diarization"})
 }
 
