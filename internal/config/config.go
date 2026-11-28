@@ -1383,16 +1383,22 @@ type ProviderBackendConfig struct {
 // way round.
 var hostedBackends = []string{"openai", "anthropic", "gemini", "openrouter"}
 
+// ownServerBackends call a server of the operator's that is not Ollama:
+// an Ollama model name or endpoint means nothing to it either.
+var ownServerBackends = []string{"openai-compatible"}
+
 // Overlay returns b with every non-empty field of o applied: a
 // per-pipeline override changes only what it sets and inherits the rest.
 // Exception: an override that moves the role across the hosted/local
-// line, or to a different hosted backend, drops the base's model,
-// endpoint, language and num_ctx, so they are not sent to a backend they
-// were not written for. Backend-independent settings (prompt template,
+// line, to a different hosted backend, or to or from openai-compatible,
+// drops the base's model, endpoint, language and num_ctx, so they are not
+// sent to a backend they were not written for. Backend-independent settings (prompt template,
 // frame selection) are still inherited.
 func (b ProviderBackendConfig) Overlay(o ProviderBackendConfig) ProviderBackendConfig {
-	if o.Backend != "" && o.Backend != b.Backend &&
-		(slices.Contains(hostedBackends, o.Backend) || slices.Contains(hostedBackends, b.Backend)) {
+	crosses := func(backend string) bool {
+		return slices.Contains(hostedBackends, backend) || slices.Contains(ownServerBackends, backend)
+	}
+	if o.Backend != "" && o.Backend != b.Backend && (crosses(o.Backend) || crosses(b.Backend)) {
 		b.Model, b.Endpoint, b.Language, b.NumCtx = "", "", "", 0
 	}
 	if o.Backend != "" {

@@ -24,6 +24,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
+	kitllm "hop.top/kit/go/ai/llm"
 	"hop.top/kit/go/storage/secret"
 	"hop.top/kit/go/storage/secret/env"
 )
@@ -58,16 +59,20 @@ type autoVisionResult struct {
 // Backend names: the values a providers.<kind>.backend key selects, and
 // what each provider's Name reports.
 const (
-	backendStub       = "stub"
-	backendAuto       = "auto" // local-only resolution; "" means the same
-	backendOllama     = "ollama"
-	backendOpenAI     = "openai"
-	backendAnthropic  = "anthropic"
-	backendGemini     = "gemini"
-	backendOpenRouter = "openrouter"
-	backendFFmpeg     = "ffmpeg"
-	backendTesseract  = "tesseract"
-	backendWhisper    = "whisper-cli"
+	backendStub   = "stub"
+	backendAuto   = "auto" // local-only resolution; "" means the same
+	backendOllama = "ollama"
+	backendOpenAI = "openai"
+	// backendOpenAICompatible is a server of the operator's that speaks
+	// the OpenAI chat completions API (mlx_lm.server, llama.cpp, vLLM) at
+	// providers.<role>.endpoint.
+	backendOpenAICompatible = "openai-compatible"
+	backendAnthropic        = "anthropic"
+	backendGemini           = "gemini"
+	backendOpenRouter       = "openrouter"
+	backendFFmpeg           = "ffmpeg"
+	backendTesseract        = "tesseract"
+	backendWhisper          = "whisper-cli"
 )
 
 // defaultOllamaEndpoint is where a local Ollama listens unless configured.
@@ -207,11 +212,20 @@ var hostedKeys = map[string]string{
 }
 
 // namedBackendError reports why a role's named backend cannot run for want
-// of config: an ollama backend with no model to run, or a hosted backend
-// with no API key.
+// of config: an ollama backend with no model to run, an openai-compatible
+// one with no usable endpoint or no model, or a hosted backend with no API
+// key.
 func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig) error {
 	if c.Backend == backendOllama && c.Model == "" && slices.Contains([]string{"vision", "llm", "summarization"}, role) {
 		return config.ValidationError{Field: "providers." + role + ".model", Message: "backend ollama needs a model: set providers." + role + ".model"}
+	}
+	if c.Backend == backendOpenAICompatible {
+		if _, err := kitllm.EndpointLocality(c.Endpoint); err != nil {
+			return config.ValidationError{Field: "providers." + role + ".endpoint", Message: "backend openai-compatible needs the server's http(s) API root: set providers." + role + ".endpoint (for example http://127.0.0.1:8080/v1)"}
+		}
+		if c.Model == "" {
+			return config.ValidationError{Field: "providers." + role + ".model", Message: "backend openai-compatible needs a model: set providers." + role + ".model"}
+		}
 	}
 	if key, hosted := hostedKeys[c.Backend]; hosted && f.apiKey(key) == "" {
 		return config.ValidationError{Field: "providers." + role + ".backend", Message: fmt.Sprintf("backend %q needs %s: set it in the secrets store or the environment", c.Backend, key)}
@@ -459,6 +473,8 @@ func (f *Factory) llmBackend() LLMProvider {
 		return f.openAILLM(f.apiKey(keyOpenAI))
 	case backendAnthropic:
 		return f.anthropicLLM(f.apiKey(keyAnthropic))
+	case backendOpenAICompatible:
+		return f.openAICompatibleLLM()
 	case backendOllama:
 		return f.ollamaLLM()
 	case backendStub:
@@ -470,6 +486,16 @@ func (f *Factory) llmBackend() LLMProvider {
 
 func (f *Factory) ollamaLLM() LLMProvider {
 	p := NewOllamaLLMProvider(f.localEndpoint(f.cfg.LLM), f.cfg.LLM.Model)
+	if f.httpClient != nil {
+		p = p.WithHTTPClient(f.httpClient)
+	}
+	return p
+}
+
+// openAICompatibleLLM calls the operator's OpenAI-compatible server with
+// the configured model as is: it is the server's name for it.
+func (f *Factory) openAICompatibleLLM() LLMProvider {
+	p := NewOpenAICompatibleLLMProvider(f.cfg.LLM.Endpoint, f.cfg.LLM.Model)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}

@@ -62,9 +62,27 @@ func (k kitCaller) uri() string {
 	return u
 }
 
-// complete sends prompt as one user message and returns the reply text. A
+// Reply is one completed LLM call: the text, why the model stopped, and
+// the tokens it used.
+type Reply struct {
+	Text string
+	// FinishReason is why the model stopped, as the backend says it:
+	// Ollama's done_reason, OpenAI's finish_reason, Anthropic's
+	// stop_reason. "" when the backend did not say.
+	FinishReason string
+	Usage        kitllm.Usage
+}
+
+// Truncated reports whether the model stopped at its token limit, so the
+// text is cut short: Ollama and OpenAI say "length", Anthropic
+// "max_tokens".
+func (r Reply) Truncated() bool {
+	return r.FinishReason == "length" || r.FinishReason == "max_tokens"
+}
+
+// complete sends prompt as one user message and returns the reply. A
 // completed call's usage goes to the context's recorder.
-func (k kitCaller) complete(ctx context.Context, prompt string) (string, error) {
+func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 	timeout := llmCallTimeout
 	if k.client != nil && k.client.Timeout > 0 && k.client.Timeout < timeout {
 		timeout = k.client.Timeout
@@ -72,15 +90,15 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (string, error) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	rt := &noRetryTransport{base: k.baseTransport(), errorField: k.scheme == "ollama"}
+	rt := &noRetryTransport{base: k.baseTransport(), ollama: k.scheme == "ollama"}
 	p, err := kitllm.Resolve(k.uri(), kitllm.Hermetic(), kitllm.WithTransport(rt))
 	if err != nil {
-		return "", &callFailure{msg: fmt.Sprintf("%s llm: %v", k.scheme, err), err: err}
+		return Reply{}, &callFailure{msg: fmt.Sprintf("%s llm: %v", k.scheme, err), err: err}
 	}
 	defer func() { _ = p.Close() }()
 	c, ok := p.(kitllm.Completer)
 	if !ok {
-		return "", fmt.Errorf("%s llm: adapter cannot complete", k.scheme)
+		return Reply{}, fmt.Errorf("%s llm: adapter cannot complete", k.scheme)
 	}
 	resp, err := c.Complete(ctx, kitllm.Request{
 		Messages:  []kitllm.Message{{Role: "user", Content: prompt}},
@@ -92,10 +110,26 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (string, error) 
 			// kit's Ollama adapter names the status but drops the body.
 			msg += ": " + ex
 		}
-		return "", &callFailure{msg: msg, err: err}
+		return Reply{}, &callFailure{msg: msg, err: err}
 	}
-	ReportUsage(ctx, k.scheme, k.model, resp.Usage)
-	return resp.Content, nil
+	finish := resp.FinishReason
+	if k.scheme == "ollama" {
+		// kit's Ollama adapter reports every reply as "stop"; the
+		// server's done_reason says whether it hit the token limit.
+		finish = rt.ollamaDoneReason()
+	}
+	ReportUsage(ctx, CallUsage{Scheme: k.scheme, Model: k.model, Local: k.localEndpoint(), Usage: resp.Usage})
+	return Reply{Text: resp.Content, FinishReason: finish, Usage: resp.Usage}, nil
+}
+
+// localEndpoint reports whether the caller was pointed at a server on
+// this machine or its private network, which charges nothing per token.
+func (k kitCaller) localEndpoint() bool {
+	if k.baseURL == "" {
+		return false
+	}
+	loc, err := kitllm.EndpointLocality(k.baseURL)
+	return err == nil && (loc == kitllm.LocalityLoopback || loc == kitllm.LocalityPrivate)
 }
 
 func (k kitCaller) baseTransport() http.RoundTripper {
@@ -133,15 +167,25 @@ func defaultLLMTransport() http.RoundTripper {
 // attempt at once, without touching the network.
 type noRetryTransport struct {
 	base http.RoundTripper
-	// errorField makes a 2xx answer that carries an "error" field a failed
-	// call: Ollama reports a failure that way, kit's adapter would read
-	// it as an empty reply.
-	errorField bool
+	// ollama reads each 2xx answer as Ollama's: one that carries an
+	// "error" field is a failed call (kit's adapter would read it as an
+	// empty reply), and its done_reason is kept (kit's adapter drops it).
+	ollama bool
 
 	mu     sync.Mutex
 	failed error
 	// excerpt is the start of the first non-2xx answer's body.
 	excerpt string
+	// doneReason is the done_reason of the last 2xx Ollama answer.
+	doneReason string
+}
+
+// ollamaDoneReason is the done_reason of the last 2xx Ollama answer; ""
+// when it had none.
+func (t *noRetryTransport) ollamaDoneReason() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.doneReason
 }
 
 // errorExcerpt is the start of the first non-2xx answer's body, on one
@@ -168,8 +212,8 @@ func (t *noRetryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		t.keepExcerpt(res)
-	} else if t.errorField {
-		if err := t.checkErrorField(res); err != nil {
+	} else if t.ollama {
+		if err := t.readOllamaReply(res); err != nil {
 			t.mu.Lock()
 			t.failed = err
 			t.mu.Unlock()
@@ -198,9 +242,10 @@ func (t *noRetryTransport) keepExcerpt(res *http.Response) {
 // maxReplyBytes bounds the reply read to look for an error field.
 const maxReplyBytes = 64 << 20
 
-// checkErrorField fails a 2xx answer whose JSON has a non-empty "error"
-// field, and puts the body back otherwise.
-func (t *noRetryTransport) checkErrorField(res *http.Response) error {
+// readOllamaReply fails a 2xx answer whose JSON has a non-empty "error"
+// field; otherwise it keeps the answer's done_reason and puts the body
+// back.
+func (t *noRetryTransport) readOllamaReply(res *http.Response) error {
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxReplyBytes))
 	_ = res.Body.Close()
 	if err != nil {
@@ -208,11 +253,15 @@ func (t *noRetryTransport) checkErrorField(res *http.Response) error {
 	}
 	res.Body = io.NopCloser(bytes.NewReader(body))
 	var probe struct {
-		Error string `json:"error"`
+		Error      string `json:"error"`
+		DoneReason string `json:"done_reason"`
 	}
 	if json.Unmarshal(body, &probe) == nil && probe.Error != "" {
 		return fmt.Errorf("ollama error: %s", errtext.Text(probe.Error))
 	}
+	t.mu.Lock()
+	t.doneReason = probe.DoneReason
+	t.mu.Unlock()
 	return nil
 }
 

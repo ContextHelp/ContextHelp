@@ -169,7 +169,10 @@ early (cancelled, over budget) prints the counts it reached; in JSON the
 document has stopped=true and the error. With browser.enabled, a selector
 matching objects of a pipeline that needs the browser (url.authenticated,
 url.interactive) is refused before anything runs: only the daemon starts
-the browser, so only the daemon re-derives them. --all is reserved
+the browser, so only the daemon re-derives them. --budget charges each
+call the tokens it used at the model catalog's price (the cached catalog,
+never fetched); a local model is free, and a hosted model the catalog does
+not price is logged and not counted. --all is reserved
 for a future reingest_all worker (ADR-070 §1) and currently refuses with
 a pointer to the relevant ADR section.`,
 	RunE: runUpgradeRun,

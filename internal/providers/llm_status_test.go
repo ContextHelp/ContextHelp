@@ -198,12 +198,13 @@ func TestLLMEndpointAccessors(t *testing.T) {
 	if got := EndpointOf(NewAnthropicLLMProvider("k", "m")); got != "" {
 		t.Errorf("hosted anthropic endpoint = %q, want none", got)
 	}
-	if got := EndpointOf(NewOpenAILLMProvider("", "m").WithBaseURL("http://127.0.0.1:8080/v1")); got != "http://127.0.0.1:8080/v1" {
+	if got := EndpointOf(NewOpenAICompatibleLLMProvider("http://127.0.0.1:8080/v1", "m")); got != "http://127.0.0.1:8080/v1" {
 		t.Errorf("compatible endpoint = %q", got)
 	}
 }
 
-// An OpenAI-compatible server is called at its base URL, with no key.
+// An OpenAI-compatible server is called at its base URL, with no key, and
+// names itself openai-compatible.
 func TestOpenAICompatibleBaseURL(t *testing.T) {
 	var path, auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +213,10 @@ func TestOpenAICompatibleBaseURL(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"local"}}]}`))
 	}))
 	t.Cleanup(srv.Close)
-	p := NewOpenAILLMProvider("", "mlx-model").WithBaseURL(srv.URL + "/v1")
+	p := NewOpenAICompatibleLLMProvider(srv.URL+"/v1", "mlx-model")
+	if p.Name() != backendOpenAICompatible {
+		t.Errorf("name = %q", p.Name())
+	}
 	out, err := p.Generate(context.Background(), "p")
 	if err != nil || out != "local" {
 		t.Fatalf("out %q, err %v", out, err)
