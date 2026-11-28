@@ -63,7 +63,8 @@ func TestCallRecorderCostAtCatalogPrices(t *testing.T) {
 		}
 	}
 	usd, unpriced := rec.Cost(ctx)
-	// openai: 1000*2/1e6 + 500*8/1e6 = 0.006; anthropic: 2000*3/1e6 + 100*15/1e6 = 0.0075
+	// openai: 1000 prompt at 2 plus 500 completion at 8 per million is 0.006;
+	// anthropic: 2000 at 3 plus 100 at 15 per million is 0.0075.
 	if math.Abs(usd-0.0135) > 1e-12 {
 		t.Errorf("cost = %v, want 0.0135", usd)
 	}
