@@ -124,7 +124,7 @@ func (s *StructuredMetadataExtractor) Run(
 		draft.Metadata = make(map[string]any)
 	}
 
-	if s.llm == nil {
+	if !canGenerate(s.llm) {
 		draft.Metadata["metadata_status"] = enrichPending
 		return draft, nil
 	}

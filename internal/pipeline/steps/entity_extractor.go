@@ -82,7 +82,7 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 
 	// 2. LLM augmentation: ask the LLM to identify implicit entity references
 	//    and return them in @namespace.slug format.
-	if e.llm != nil && len(draft.RawContent) >= 50 {
+	if canGenerate(e.llm) && len(draft.RawContent) >= 50 {
 		content := draft.RawContent
 		if len(content) > 2000 {
 			content = content[:2000]

@@ -85,7 +85,7 @@ func (g *GraphExtractor) ProviderUses(context.Context) []pipeline.ProviderUse { 
 // Run performs the single LLM extraction pass and writes nodes/edges into ko.Graph.
 // No-ops when: LLM is nil, or RawContent is empty.
 func (g *GraphExtractor) Run(ctx context.Context, ko *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
-	if g.llm == nil {
+	if !canGenerate(g.llm) {
 		return ko, nil
 	}
 	content := ko.RawContent

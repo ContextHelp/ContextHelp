@@ -94,7 +94,7 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 
 	// If an LLM is available and the content is substantial, generate a summary
 	// for each section that lacks one.
-	if s.llm != nil && len(draft.RawContent) >= 200 {
+	if canGenerate(s.llm) && len(draft.RawContent) >= 200 {
 		for i, sec := range sections {
 			body := sec.Content
 			if len(body) < 50 {
