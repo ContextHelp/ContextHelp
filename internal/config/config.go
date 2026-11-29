@@ -1304,6 +1304,10 @@ const (
 	DefaultVisionModel = "qwen2.5vl:7b"
 )
 
+// defaultOllamaEndpoint is the built-in endpoint of the LLM and vision
+// roles: a local Ollama.
+const defaultOllamaEndpoint = "http://localhost:11434"
+
 // ProvidersConfig controls backend selection for each provider type.
 // "auto" means local: a local backend, or unavailable. Hosted backends
 // (openai, anthropic, gemini, openrouter) run only when named.
@@ -1376,6 +1380,34 @@ type ProviderBackendConfig struct {
 	// NumCtx is the context window, in tokens, a summarization backend
 	// asks Ollama for; 0 leaves it to the model.
 	NumCtx int `mapstructure:"num_ctx,omitempty" yaml:"num_ctx,omitempty"`
+
+	// defaulted records which of Model and Endpoint hold a built-in
+	// default no layer set; filled by WithLLMDefaults.
+	defaulted struct{ model, endpoint bool }
+}
+
+// ModelDefaulted reports whether Model is the built-in default
+// (DefaultLLMModel) because no config file, env var, -c override or
+// per-pipeline override set it.
+func (b ProviderBackendConfig) ModelDefaulted() bool { return b.defaulted.model }
+
+// EndpointDefaulted reports whether Endpoint is the built-in default
+// (Ollama's URL) because no config file, env var, -c override or
+// per-pipeline override set it.
+func (b ProviderBackendConfig) EndpointDefaulted() bool { return b.defaulted.endpoint }
+
+// WithLLMDefaults returns b with an empty Model and Endpoint given the
+// built-in local Ollama defaults, marked as defaults. Load applies it to
+// providers.llm once every layer has merged, so a backend that is not
+// Ollama can tell the operator's values from Ollama's defaults.
+func (b ProviderBackendConfig) WithLLMDefaults() ProviderBackendConfig {
+	if b.Model == "" {
+		b.Model, b.defaulted.model = DefaultLLMModel, true
+	}
+	if b.Endpoint == "" {
+		b.Endpoint, b.defaulted.endpoint = defaultOllamaEndpoint, true
+	}
+	return b
 }
 
 // hostedBackends are the backends that send data to a hosted API. Their
@@ -1400,15 +1432,16 @@ func (b ProviderBackendConfig) Overlay(o ProviderBackendConfig) ProviderBackendC
 	}
 	if o.Backend != "" && o.Backend != b.Backend && (crosses(o.Backend) || crosses(b.Backend)) {
 		b.Model, b.Endpoint, b.Language, b.NumCtx = "", "", "", 0
+		b.defaulted.model, b.defaulted.endpoint = false, false
 	}
 	if o.Backend != "" {
 		b.Backend = o.Backend
 	}
 	if o.Model != "" {
-		b.Model = o.Model
+		b.Model, b.defaulted.model = o.Model, false
 	}
 	if o.Endpoint != "" {
-		b.Endpoint = o.Endpoint
+		b.Endpoint, b.defaulted.endpoint = o.Endpoint, false
 	}
 	if o.Language != "" {
 		b.Language = o.Language
@@ -1516,6 +1549,9 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 		return nil, fmt.Errorf("failed to load config: %w", err)
 	}
 	cfg.Server.resolveListenPorts()
+	// The LLM model and endpoint carry no viper default for the same
+	// reason: filled in only now, they stay marked as defaults.
+	cfg.Providers.LLM = cfg.Providers.LLM.WithLLMDefaults()
 	if err := cfg.Storage.resolveDataPaths(); err != nil {
 		return nil, err
 	}
@@ -1719,14 +1755,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("providers.ocr.backend", "auto")
 	v.SetDefault("providers.transcription.backend", "auto")
 	v.SetDefault("providers.vision.backend", "auto")
-	v.SetDefault("providers.vision.endpoint", "http://localhost:11434")
+	v.SetDefault("providers.vision.endpoint", defaultOllamaEndpoint)
 	v.SetDefault("providers.vision.model", DefaultVisionModel)
 	v.SetDefault("providers.diarization.backend", "auto")
 	v.SetDefault("providers.frames.backend", "auto")
 	v.SetDefault("providers.summarization.backend", "auto")
 	v.SetDefault("providers.llm.backend", "auto")
-	v.SetDefault("providers.llm.endpoint", "http://localhost:11434")
-	v.SetDefault("providers.llm.model", DefaultLLMModel)
+	// providers.llm.model and endpoint default after the merge, in
+	// LoadWithOverrides (ProviderBackendConfig.WithLLMDefaults).
 
 	// Jobs defaults (reproduce current hardcoded values)
 	v.SetDefault("sharing.audit.retention", DefaultAuditRetention)
@@ -1864,6 +1900,10 @@ func bindEnvVars(v *viper.Viper) {
 	for _, b := range envBindings {
 		_ = v.BindEnv(b.Key, b.Env)
 	}
+	// AutomaticEnv reads only keys viper knows; these two lost their
+	// viper default (see WithLLMDefaults) and keep their env vars here.
+	_ = v.BindEnv("providers.llm.model")
+	_ = v.BindEnv("providers.llm.endpoint")
 }
 
 // envBindings is the registry of (dotted_key, env_var) pairs honored by

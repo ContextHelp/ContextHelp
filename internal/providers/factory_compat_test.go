@@ -40,6 +40,38 @@ func TestValidate_OpenAICompatible(t *testing.T) {
 	}
 }
 
+// The built-in endpoint and model are Ollama's: an openai-compatible
+// backend left on either refuses to start rather than call Ollama's port.
+// The same values, set by the operator, are theirs to choose.
+func TestValidate_OpenAICompatibleRefusesBuiltinDefaults(t *testing.T) {
+	noKeys(t)
+	validate := func(c config.ProviderBackendConfig) error {
+		return NewFactory(config.ProvidersConfig{LLM: c}, memory.New()).Validate()
+	}
+	for _, tc := range []struct {
+		name  string
+		cfg   config.ProviderBackendConfig
+		field string
+	}{
+		{"neither set", config.ProviderBackendConfig{Backend: backendOpenAICompatible}.WithLLMDefaults(), "providers.llm.endpoint"},
+		{"model only", config.ProviderBackendConfig{Backend: backendOpenAICompatible, Model: "mlx-community/m"}.WithLLMDefaults(), "providers.llm.endpoint"},
+		{"endpoint only", config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: "http://127.0.0.1:8080/v1"}.WithLLMDefaults(), "providers.llm.model"},
+	} {
+		err := validate(tc.cfg)
+		if err == nil || !strings.Contains(err.Error(), tc.field) || !strings.Contains(err.Error(), "its own") {
+			t.Errorf("%s: Validate() = %v, want a %s error naming its own server", tc.name, err, tc.field)
+		}
+	}
+	set := config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: "http://localhost:11434", Model: config.DefaultLLMModel}.WithLLMDefaults()
+	if err := validate(set); err != nil {
+		t.Errorf("default values set by the operator: %v", err)
+	}
+	ollama := config.ProviderBackendConfig{Backend: backendOllama}.WithLLMDefaults()
+	if err := validate(ollama); err != nil {
+		t.Errorf("ollama on the built-in defaults: %v", err)
+	}
+}
+
 // The factory builds the compatible provider at the configured endpoint
 // and model, and the OpenAI key never reaches that server, even when set.
 func TestFactoryOpenAICompatibleSendsNoKey(t *testing.T) {
