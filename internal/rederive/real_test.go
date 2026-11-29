@@ -46,6 +46,9 @@ type fakeLLM struct {
 	// with an empty reply.
 	status atomic.Int32
 	empty  atomic.Bool
+	// cutOff, when not empty, answers prompts containing it with a reply
+	// the server cut off at its output limit (done_reason "length").
+	cutOff atomic.Value // string
 }
 
 func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -68,8 +71,11 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	if n := len(req.Messages); n > 0 {
 		req.Prompt = req.Messages[n-1].Content
 	}
-	resp := "{}"
+	resp, doneReason := "{}", "stop"
+	cut, _ := f.cutOff.Load().(string)
 	switch {
+	case cut != "" && strings.Contains(req.Prompt, cut):
+		resp, doneReason = "A summary that stops in the mid", "length"
 	case f.empty.Load():
 		resp = ""
 	case strings.Contains(req.Prompt, "concise tags"):
@@ -77,7 +83,7 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	case strings.Contains(req.Prompt, "one-sentence summary"):
 		resp = "A fixed summary."
 	}
-	b, _ := json.Marshal(map[string]any{"response": resp, "message": map[string]any{"role": "assistant", "content": resp}, "done": true})
+	b, _ := json.Marshal(map[string]any{"response": resp, "message": map[string]any{"role": "assistant", "content": resp}, "done": true, "done_reason": doneReason})
 	return &http.Response{
 		StatusCode: 200, Status: "200 OK", Body: io.NopCloser(bytes.NewReader(b)),
 		Header: http.Header{"Content-Type": []string{"application/json"}}, Request: r,
