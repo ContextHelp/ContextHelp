@@ -102,3 +102,35 @@ func TestReplyStrict_TaggerNoTagsSentenceIsNoAnswer(t *testing.T) {
 		})
 	}
 }
+
+func mentionStrings(o *storage.KnowledgeObject) []string {
+	var out []string
+	for _, u := range o.Mentions {
+		out = append(out, u.String())
+	}
+	return out
+}
+
+// The entity list is read after the reasoning block, and only whole
+// @namespace.slug tokens are mentions.
+func TestReplyStrict_EntityExtractorReadsOnlyTheAnswer(t *testing.T) {
+	cases := []struct{ reply, want string }{
+		{"<think>it names Bo, so @person.bo</think>@person.bo", "ctxt://entity/person/bo"},
+		{"<think>maybe @org.acme</think>", ""},
+		{"@person.bo, so @org.acme", "ctxt://entity/person/bo"},
+		{"@person.bo\n@org.acme", "ctxt://entity/person/bo|ctxt://entity/org/acme"},
+		{"@person.bo, \n\n@org.acme\n", "ctxt://entity/person/bo|ctxt://entity/org/acme"},
+		{"person.bo, @Bad.Case, @x", "ctxt://entity/person/bo"},
+	}
+	for _, c := range cases {
+		t.Run(c.reply, func(t *testing.T) {
+			out, err := runRecorded(t, NewEntityExtractorWithLLM(replyLLM{c.reply}))
+			if err != nil {
+				t.Fatalf("reported %v", err)
+			}
+			if got := strings.Join(mentionStrings(out), "|"); got != c.want {
+				t.Errorf("mentions = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

@@ -47,6 +47,7 @@ func TestSignature_UnchangedByCapabilityPruning(t *testing.T) {
 // this table in the same commit. A step whose output did not change must not
 // be bumped.
 var bumpedSteps = map[string]int{
+	"entity_extractor":    2,
 	"github_repo_mapper":  3,
 	"graph_extractor":     2,
 	"html_cleaner":        2,

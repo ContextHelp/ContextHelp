@@ -17,6 +17,10 @@ import (
 // The leading (?:^|[\s(]) ensures we don't match email addresses (user@host).
 var mentionRe = regexp.MustCompile(`(?:^|[\s(,;])@([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+)`)
 
+// mentionTokenRe is one whole @namespace.slug item of a model's list
+// (the @ may be missing).
+var mentionTokenRe = regexp.MustCompile(`^@?([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+)$`)
+
 // EntityExtractor extracts @namespace.slug mentions from content.
 // It first scans for literal @mentions in the text (heuristic), then
 // optionally uses an LLM to surface implicit entity references.
@@ -31,6 +35,9 @@ func NewEntityExtractor() *EntityExtractor {
 			Requires:  []string{"RawContent"},
 			Produces:  []string{"Mentions", "Graph"},
 			Resources: []string{pipeline.ResourceLLM},
+			// 2: model mentions drop reasoning text, and an item that is
+			// not one whole @namespace.slug token is no mention.
+			Version: 2,
 		}),
 	}
 }
@@ -95,10 +102,15 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 			// A blank reply is a valid empty list: a strict model answers
 			// that way when it finds no entity. A reply cut off before it
 			// said anything is the provider's to detect.
-			for _, raw := range strings.Split(resp, ",") {
-				token := strings.TrimSpace(raw)
-				token = strings.TrimPrefix(token, "@")
-				if mentionRe.MatchString(" @"+token) && !seen[token] {
+			// Only the answer after any reasoning block counts, and only an
+			// item that is one whole @namespace.slug token is a mention.
+			items := strings.FieldsFunc(stripThink(resp), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
+			for _, raw := range items {
+				m := mentionTokenRe.FindStringSubmatch(strings.TrimSpace(raw))
+				if m == nil {
+					continue
+				}
+				if token := m[1]; !seen[token] {
 					seen[token] = true
 					slugs = append(slugs, token)
 				}
