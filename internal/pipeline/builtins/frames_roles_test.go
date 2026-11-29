@@ -128,3 +128,34 @@ func TestSummarizationOverrideIsValidated(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "prompt_template")
 }
+
+// An llm override that switches to openai-compatible keeps none of the
+// base's Ollama endpoint or model, built in or not: it must name its own,
+// or the build fails naming the pipeline and the missing key.
+func TestOpenAICompatibleOverrideNeedsItsOwnEndpoint(t *testing.T) {
+	cfg := mediaCfg(t)
+	cfg.LLM = config.ProviderBackendConfig{Backend: "auto"}.WithLLMDefaults()
+	opts := builtins.BuildOpts{Factory: providers.NewFactory(cfg, nil)}
+	build := func(llm config.ProviderBackendConfig) error {
+		_, err := builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg, config.PipelinesConfig{
+			Overrides: map[string]config.PipelineOverride{
+				"text.short": {Providers: map[string]config.ProviderBackendConfig{"llm": llm}},
+			},
+		})
+		return err
+	}
+	for _, tc := range []struct {
+		llm   config.ProviderBackendConfig
+		field string
+	}{
+		{config.ProviderBackendConfig{Backend: "openai-compatible"}, "providers.llm.endpoint"},
+		{config.ProviderBackendConfig{Backend: "openai-compatible", Model: "mlx-community/m"}, "providers.llm.endpoint"},
+		{config.ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1"}, "providers.llm.model"},
+	} {
+		err := build(tc.llm)
+		require.Error(t, err, "%+v", tc.llm)
+		assert.Contains(t, err.Error(), "text.short")
+		assert.Contains(t, err.Error(), tc.field)
+	}
+	require.NoError(t, build(config.ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1", Model: "mlx-community/m"}))
+}

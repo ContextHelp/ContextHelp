@@ -220,6 +220,14 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 		return config.ValidationError{Field: "providers." + role + ".model", Message: "backend ollama needs a model: set providers." + role + ".model"}
 	}
 	if c.Backend == backendOpenAICompatible {
+		// The built-in endpoint and model are Ollama's: left on them, the
+		// backend would call Ollama's port with an Ollama model name.
+		if c.EndpointDefaulted() {
+			return config.ValidationError{Field: "providers." + role + ".endpoint", Message: "backend openai-compatible needs its own server's endpoint, not the built-in Ollama default: set providers." + role + ".endpoint (for example http://127.0.0.1:8080/v1)"}
+		}
+		if c.ModelDefaulted() {
+			return config.ValidationError{Field: "providers." + role + ".model", Message: "backend openai-compatible needs its own server's model name, not the built-in Ollama default " + config.DefaultLLMModel + ": set providers." + role + ".model"}
+		}
 		if _, err := kitllm.EndpointLocality(c.Endpoint); err != nil {
 			return config.ValidationError{Field: "providers." + role + ".endpoint", Message: "backend openai-compatible needs the server's http(s) API root: set providers." + role + ".endpoint (for example http://127.0.0.1:8080/v1)"}
 		}

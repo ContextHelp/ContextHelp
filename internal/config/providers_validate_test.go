@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func providerErrs(c *Config) []ValidationError {
@@ -136,6 +137,38 @@ func TestProviderBackendConfig_OverlayBackendChangeDropsInherited(t *testing.T) 
 	})
 }
 
+// An override inherits the base's built-in defaults only along with the
+// values themselves: a value the override sets, or a backend change that
+// drops the base's, is no longer a default.
+func TestProviderBackendConfig_OverlayTracksDefaults(t *testing.T) {
+	base := ProviderBackendConfig{Backend: "auto"}.WithLLMDefaults()
+	require.True(t, base.ModelDefaulted())
+	require.True(t, base.EndpointDefaulted())
+
+	t.Run("same side inherits the defaults", func(t *testing.T) {
+		got := base.Overlay(ProviderBackendConfig{Backend: "ollama"})
+		assert.True(t, got.ModelDefaulted())
+		assert.True(t, got.EndpointDefaulted())
+	})
+	t.Run("a value the override sets is not a default", func(t *testing.T) {
+		got := base.Overlay(ProviderBackendConfig{Model: "llama3", Endpoint: "http://localhost:11434"})
+		assert.False(t, got.ModelDefaulted())
+		assert.False(t, got.EndpointDefaulted())
+	})
+	t.Run("a backend change drops them", func(t *testing.T) {
+		got := base.Overlay(ProviderBackendConfig{Backend: "openai-compatible"})
+		assert.Equal(t, ProviderBackendConfig{Backend: "openai-compatible"}, got)
+		assert.False(t, got.ModelDefaulted())
+		assert.False(t, got.EndpointDefaulted())
+	})
+	t.Run("openai-compatible base inherits its default model", func(t *testing.T) {
+		b := ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1"}.WithLLMDefaults()
+		got := b.Overlay(ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:9090/v1"})
+		assert.True(t, got.ModelDefaulted())
+		assert.False(t, got.EndpointDefaulted())
+	})
+}
+
 // setProbe fills field i of v with a non-zero value that differs between
 // the "override-" and "base-" prefixes, and reports whether it knew the
 // field's kind. A kind it does not know fails the test, so a field of a
@@ -143,6 +176,9 @@ func TestProviderBackendConfig_OverlayBackendChangeDropsInherited(t *testing.T) 
 func setProbe(t *testing.T, v reflect.Value, i int, prefix string) bool {
 	t.Helper()
 	f, sf := v.Field(i), v.Type().Field(i)
+	if !sf.IsExported() {
+		return true // bookkeeping, not a config key
+	}
 	switch {
 	case f.Kind() == reflect.String:
 		f.SetString(prefix + sf.Name)
@@ -187,6 +223,9 @@ func TestProviderBackendConfig_OverlayCoversEveryField(t *testing.T) {
 	})
 	t.Run("each field alone", func(t *testing.T) {
 		for i := 0; i < typ.NumField(); i++ {
+			if !typ.Field(i).IsExported() {
+				continue
+			}
 			name := typ.Field(i).Name
 			single := reflect.New(typ).Elem()
 			single.Field(i).Set(over.Field(i))

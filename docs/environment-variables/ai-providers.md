@@ -103,7 +103,11 @@ dpkms serve -c providers.llm.backend=ollama -c providers.llm.model=mistral
 `openai-compatible` calls a server of your own that speaks the OpenAI chat
 completions API, such as `mlx_lm.server`, llama.cpp's server or vLLM.
 `endpoint` is its API root and `model` is the server's name for the model;
-both are required, and the model is sent as written. No key is sent:
+both are required, and the model is sent as written. The built-in
+`endpoint` and `model` are Ollama's, so they do not count: startup fails
+naming `providers.llm.endpoint` (or `providers.llm.model`) until the config
+file, `-c` or the pipeline override that selects `openai-compatible` sets
+it, even to the same value. No key is sent:
 `OPENAI_API_KEY` goes only to OpenAI. The backend counts as local, and its
 calls as free, when the endpoint is loopback or a private address; any other
 host counts as hosted.
