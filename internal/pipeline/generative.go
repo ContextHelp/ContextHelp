@@ -2,12 +2,12 @@ package pipeline
 
 import (
 	"context"
-	"net/url"
 	"slices"
 	"strings"
 
-	"golang.org/x/net/http/httpproxy"
 	kitllm "hop.top/kit/go/ai/llm"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 )
 
 // ProviderUse is one provider a step calls, as the step was built.
@@ -164,31 +164,13 @@ func backendIsLocal(backend string) bool {
 // llm.EndpointLocality judges by the host alone: hostnames (Docker and LAN
 // names included) are always hosted, because no DNS lookup is made. A
 // private endpoint that the environment's proxy settings would send
-// through a proxy is hosted. A hosted backend, a remote or unparsable
+// through a proxy is hosted (netloc.Local, which call cost shares). A hosted backend, a remote or unparsable
 // endpoint, and an empty one (nothing to judge) are hosted.
 func useLocality(u ProviderUse) Locality {
-	if !backendIsLocal(u.Backend) || u.Endpoint == "" {
-		return LocalityHosted
-	}
-	loc, err := kitllm.EndpointLocality(u.Endpoint)
-	switch {
-	case err != nil || (loc != kitllm.LocalityLoopback && loc != kitllm.LocalityPrivate):
-		return LocalityHosted
-	case loc == kitllm.LocalityPrivate && viaProxy(u.Endpoint):
+	if !backendIsLocal(u.Backend) || !netloc.Local(u.Endpoint) {
 		return LocalityHosted
 	}
 	return LocalityLocal
-}
-
-// viaProxy reports whether a request to rawURL would go through a proxy
-// under the standard environment settings (loopback never does).
-func viaProxy(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return true
-	}
-	p, err := httpproxy.FromEnvironment().ProxyFunc()(u)
-	return err != nil || p != nil
 }
 
 var localityRank = map[Locality]int{LocalityNone: 0, LocalityLocal: 1, LocalityHosted: 2, LocalityUnknown: 3, LocalityUnavailable: 4}

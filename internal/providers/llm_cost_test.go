@@ -86,3 +86,62 @@ func TestCallUsageLocalIsFree(t *testing.T) {
 		t.Errorf("local call cost = %v, %v", c, ok)
 	}
 }
+
+// An openai-compatible call is recorded under openai-compatible, never
+// openai: a remote gateway serving an OpenAI-named model is not billed at
+// OpenAI's price, it is unpriced. Its locality agrees with gating's: a
+// private endpoint the proxy settings send through a proxy is not free.
+func TestOpenAICompatibleCallCost(t *testing.T) {
+	providertest.UseCatalog(t, providertest.Price{Scheme: "openai", Model: "gpt-priced", Input: 2, Output: 8})
+	body := `{"choices":[{"message":{"content":"d"}}],"usage":{"prompt_tokens":1000,"completion_tokens":500,"total_tokens":1500}}`
+	for _, tc := range []struct {
+		name, endpoint, proxy string
+		local, priced         bool
+	}{
+		{"loopback", "http://127.0.0.1:8080/v1", "", true, true},
+		{"loopback with proxy set", "http://127.0.0.1:8080/v1", "http://proxy.example:3128", true, true},
+		{"private", "http://192.168.1.20:8080/v1", "", true, true},
+		{"private through proxy", "http://192.168.1.20:8080/v1", "http://proxy.example:3128", false, false},
+		{"remote gateway", "https://llm.example.net/v1", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"} {
+				t.Setenv(k, "")
+			}
+			if tc.proxy != "" {
+				t.Setenv("HTTP_PROXY", tc.proxy)
+				t.Setenv("HTTPS_PROXY", tc.proxy)
+			}
+			ctx, rec := providers.WithCallRecorder(context.Background())
+			p := providers.NewOpenAICompatibleLLMProvider(tc.endpoint, "gpt-priced").WithHTTPClient(client(t, body))
+			if _, err := p.Generate(ctx, "p"); err != nil {
+				t.Fatal(err)
+			}
+			u := rec.Usage()
+			if len(u) != 1 || u[0].Scheme != "openai-compatible" || u[0].Local != tc.local {
+				t.Fatalf("usage = %+v, want scheme openai-compatible, local %v", u, tc.local)
+			}
+			usd, unpriced := rec.Cost(ctx)
+			if tc.priced && (usd != 0 || len(unpriced) != 0) {
+				t.Errorf("local call: cost %v, unpriced %+v; want free", usd, unpriced)
+			}
+			if !tc.priced && (usd != 0 || len(unpriced) != 1) {
+				t.Errorf("remote compatible call: cost %v, unpriced %+v; want unpriced, not OpenAI's price", usd, unpriced)
+			}
+		})
+	}
+}
+
+// A remote openai-compatible call is unpriced whatever the catalog holds:
+// no catalog entry speaks for an operator's own gateway.
+func TestCallUsageRemoteCompatibleIsUnpriced(t *testing.T) {
+	providertest.UseCatalog(t, providertest.Price{Scheme: "openai-compatible", Model: "gpt-priced", Input: 2, Output: 8})
+	u := providers.CallUsage{Scheme: "openai-compatible", Model: "gpt-priced"}
+	if c, ok := u.Cost(context.Background()); ok {
+		t.Errorf("remote compatible call priced at %v", c)
+	}
+	u.Local = true
+	if c, ok := u.Cost(context.Background()); !ok || c != 0 {
+		t.Errorf("local compatible call cost = %v, %v; want free", c, ok)
+	}
+}

@@ -21,6 +21,7 @@ import (
 	_ "hop.top/kit/go/ai/llm/openai"
 
 	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 )
 
 const (
@@ -160,18 +161,26 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 		// server's done_reason says whether it hit the token limit.
 		finish = rt.ollamaDoneReason()
 	}
-	ReportUsage(ctx, CallUsage{Scheme: k.scheme, Model: k.model, Local: k.localEndpoint(), Usage: resp.Usage})
+	ReportUsage(ctx, CallUsage{Scheme: k.backend(), Model: k.model, Local: k.localEndpoint(), Usage: resp.Usage})
 	return Reply{Text: resp.Content, FinishReason: finish, Usage: resp.Usage}, nil
 }
 
 // localEndpoint reports whether the caller was pointed at a server on
-// this machine or its private network, which charges nothing per token.
+// this machine or its private network, which charges nothing per token;
+// it agrees with pipeline gating (netloc.Local): a private server reached
+// through a proxy is not local.
 func (k kitCaller) localEndpoint() bool {
-	if k.baseURL == "" {
-		return false
+	return netloc.Local(k.baseURL)
+}
+
+// backend is the backend name usage is recorded under: openai-compatible
+// for the OpenAI scheme pointed at a server of the operator's, so its
+// calls are never priced as OpenAI's.
+func (k kitCaller) backend() string {
+	if k.scheme == backendOpenAI && k.baseURL != "" {
+		return backendOpenAICompatible
 	}
-	loc, err := kitllm.EndpointLocality(k.baseURL)
-	return err == nil && (loc == kitllm.LocalityLoopback || loc == kitllm.LocalityPrivate)
+	return k.scheme
 }
 
 func (k kitCaller) baseTransport() http.RoundTripper {

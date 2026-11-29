@@ -44,6 +44,11 @@ func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
 	if u.Local {
 		return 0, true
 	}
+	if u.Scheme == backendOpenAICompatible {
+		// A server of the operator's off this machine and network: the
+		// catalog does not know what it charges, whatever the model name.
+		return 0, false
+	}
 	price, ok := kitllm.PriceOf(ctx, u.Scheme, u.Model)
 	if !ok {
 		return 0, false
