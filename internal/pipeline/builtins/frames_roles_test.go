@@ -159,3 +159,25 @@ func TestOpenAICompatibleOverrideNeedsItsOwnEndpoint(t *testing.T) {
 	}
 	require.NoError(t, build(config.ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1", Model: "mlx-community/m"}))
 }
+
+// A per-pipeline llm override naming openai with its own endpoint is
+// refused like the base config: the endpoint would be ignored.
+func TestHostedLLMOverrideRefusesEndpoint(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "k")
+	cfg := mediaCfg(t)
+	cfg.LLM = config.ProviderBackendConfig{Backend: "auto"}.WithLLMDefaults()
+	opts := builtins.BuildOpts{Factory: providers.NewFactory(cfg, nil)}
+	build := func(llm config.ProviderBackendConfig) error {
+		_, err := builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg, config.PipelinesConfig{
+			Overrides: map[string]config.PipelineOverride{
+				"text.short": {Providers: map[string]config.ProviderBackendConfig{"llm": llm}},
+			},
+		})
+		return err
+	}
+	err := build(config.ProviderBackendConfig{Backend: "openai", Endpoint: "http://127.0.0.1:8080/v1"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "text.short")
+	assert.Contains(t, err.Error(), "providers.llm.endpoint")
+	require.NoError(t, build(config.ProviderBackendConfig{Backend: "openai"}))
+}

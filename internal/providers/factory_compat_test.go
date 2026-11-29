@@ -102,3 +102,28 @@ func TestFactoryOpenAICompatibleSendsNoKey(t *testing.T) {
 		t.Errorf("path %q, authorization %q, body %s", path, auth, body)
 	}
 }
+
+// The hosted openai and anthropic backends call their fixed API host: an
+// endpoint the operator set for them would be silently ignored, so it is
+// refused at startup, pointing to openai-compatible. The built-in default
+// endpoint is not the operator's and passes.
+func TestValidate_HostedLLMRefusesEndpoint(t *testing.T) {
+	noKeys(t)
+	t.Setenv(keyOpenAI, "k")
+	t.Setenv(keyAnthropic, "k")
+	validate := func(c config.ProviderBackendConfig) error {
+		return NewFactory(config.ProvidersConfig{LLM: c}, memory.New()).Validate()
+	}
+	for _, b := range []string{backendOpenAI, backendAnthropic} {
+		err := validate(config.ProviderBackendConfig{Backend: b, Model: "m", Endpoint: "http://127.0.0.1:8080/v1"})
+		if err == nil || !strings.Contains(err.Error(), "providers.llm.endpoint") || !strings.Contains(err.Error(), backendOpenAICompatible) {
+			t.Errorf("%s with an endpoint: Validate() = %v, want a refusal naming providers.llm.endpoint and openai-compatible", b, err)
+		}
+		if err := validate(config.ProviderBackendConfig{Backend: b}.WithLLMDefaults()); err != nil {
+			t.Errorf("%s on the built-in endpoint: Validate() = %v", b, err)
+		}
+		if err := validate(config.ProviderBackendConfig{Backend: b, Model: "m"}); err != nil {
+			t.Errorf("%s with no endpoint: Validate() = %v", b, err)
+		}
+	}
+}
