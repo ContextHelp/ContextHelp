@@ -186,7 +186,7 @@ func (f *Factory) Validate() error {
 		{"transcription", f.cfg.Transcription, func() any { return f.Transcription() }},
 		{"diarization", f.cfg.Diarization, func() any { return f.Diarization() }},
 		{"vision", f.cfg.Vision, nil},
-		{"llm", f.cfg.LLM, nil},
+		{roleLLM, f.cfg.LLM, nil},
 		{"summarization", f.cfg.Summarization, nil},
 	} {
 		b := r.cfg.Backend
@@ -220,7 +220,7 @@ var hostedKeys = map[string]string{
 // one with no usable endpoint or no model, or a hosted backend with no API
 // key.
 func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig) error {
-	if c.Backend == backendOllama && c.Model == "" && slices.Contains([]string{"vision", "llm", "summarization"}, role) {
+	if c.Backend == backendOllama && c.Model == "" && slices.Contains([]string{"vision", roleLLM, "summarization"}, role) {
 		return config.ValidationError{Field: "providers." + role + ".model", Message: "backend ollama needs a model: set providers." + role + ".model"}
 	}
 	if c.Backend == backendOpenAICompatible {
@@ -245,12 +245,15 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 	return nil
 }
 
+// roleLLM is the llm provider role's config key.
+const roleLLM = "llm"
+
 // hostedEndpointError refuses an llm endpoint the operator set for the
 // hosted openai or anthropic backend: they call their fixed API host, so
 // the endpoint would be ignored. The built-in default (EndpointDefaulted)
 // is not the operator's and passes.
 func hostedEndpointError(role string, c config.ProviderBackendConfig) error {
-	if role != "llm" || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
+	if role != roleLLM || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
 		return nil
 	}
 	return config.ValidationError{Field: "providers.llm.endpoint", Message: fmt.Sprintf("backend %s calls its own API host and ignores providers.llm.endpoint: remove it, or use backend %s for a server of your own", c.Backend, backendOpenAICompatible)}
@@ -265,9 +268,9 @@ func (f *Factory) uriValueErrors() []error {
 	for _, r := range []struct {
 		role string
 		cfg  config.ProviderBackendConfig
-	}{{"llm", f.cfg.LLM}, {"summarization", f.cfg.Summarization}} {
+	}{{roleLLM, f.cfg.LLM}, {"summarization", f.cfg.Summarization}} {
 		b := r.cfg.Backend
-		if r.role == "llm" && (b == "" || b == backendAuto) {
+		if r.role == roleLLM && (b == "" || b == backendAuto) {
 			b = backendOllama // the LLM role's auto runs local Ollama
 		}
 		var kit bool
@@ -275,7 +278,7 @@ func (f *Factory) uriValueErrors() []error {
 		case backendOpenAI, backendAnthropic:
 			kit = true
 		case backendOllama, backendOpenAICompatible:
-			kit = r.role == "llm" // summarization's Ollama has its own client
+			kit = r.role == roleLLM // summarization's Ollama has its own client
 		}
 		if !kit {
 			continue
@@ -700,12 +703,12 @@ func (f *Factory) localEndpoint(c config.ProviderBackendConfig) string {
 	return defaultOllamaEndpoint
 }
 
-// hostedModel is the model a hosted backend is asked for: the configured
-// one, unless it is the built-in local default (a local model name means
-// nothing to a hosted API), in which case "" selects the backend's own
-// default.
-func hostedModel(model, localDefault string) string {
-	if model == localDefault {
+// hostedVisionModel is the model a hosted vision backend is asked for:
+// the configured one, unless it is the built-in local default (a local
+// model name means nothing to a hosted API), in which case "" selects the
+// backend's own default.
+func hostedVisionModel(model string) string {
+	if model == config.DefaultVisionModel {
 		return ""
 	}
 	return model
@@ -804,7 +807,7 @@ func (f *Factory) newOllamaVision() vision.Provider {
 }
 
 func (f *Factory) openAIVision(key string) vision.Provider {
-	p := vision.NewOpenAIProvider(key, hostedModel(f.cfg.Vision.Model, config.DefaultVisionModel))
+	p := vision.NewOpenAIProvider(key, hostedVisionModel(f.cfg.Vision.Model))
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -812,7 +815,7 @@ func (f *Factory) openAIVision(key string) vision.Provider {
 }
 
 func (f *Factory) anthropicVision(key string) vision.Provider {
-	p := vision.NewAnthropicProvider(key, hostedModel(f.cfg.Vision.Model, config.DefaultVisionModel))
+	p := vision.NewAnthropicProvider(key, hostedVisionModel(f.cfg.Vision.Model))
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -820,7 +823,7 @@ func (f *Factory) anthropicVision(key string) vision.Provider {
 }
 
 func (f *Factory) geminiVision(key string) vision.Provider {
-	p := vision.NewGeminiProvider(key, hostedModel(f.cfg.Vision.Model, config.DefaultVisionModel))
+	p := vision.NewGeminiProvider(key, hostedVisionModel(f.cfg.Vision.Model))
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -828,7 +831,7 @@ func (f *Factory) geminiVision(key string) vision.Provider {
 }
 
 func (f *Factory) openRouterVision(key string) vision.Provider {
-	p := vision.NewOpenRouterProvider(key, hostedModel(f.cfg.Vision.Model, config.DefaultVisionModel))
+	p := vision.NewOpenRouterProvider(key, hostedVisionModel(f.cfg.Vision.Model))
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
