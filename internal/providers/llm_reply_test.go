@@ -50,7 +50,8 @@ func ollamaReply(c *http.Client) func(context.Context, string) (Reply, error) {
 }
 
 // The factory's provider, recorder wrapper included, reports the whole
-// reply through GenerateReply; a provider with none gives the text alone.
+// reply through GenerateReply, a cut-off one with its unusable-reply
+// error; a provider with none gives the text alone.
 func TestGenerateReplyThroughFactoryWrapper(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -60,11 +61,12 @@ func TestGenerateReplyThroughFactoryWrapper(t *testing.T) {
 	p := recordLLM(NewOllamaLLMProvider(srv.URL, "m"))
 	ctx, rec := WithCallRecorder(context.Background())
 	r, err := GenerateReply(ctx, p, "p")
-	if err != nil || !r.Truncated() || r.Text != "cut" || r.Usage.TotalTokens != 5 {
+	var unusable *UnusableReplyError
+	if !errors.As(err, &unusable) || !r.Truncated() || r.Text != "cut" || r.Usage.TotalTokens != 5 {
 		t.Fatalf("reply %+v, err %v", r, err)
 	}
-	if rec.Calls()["llm"] != 1 {
-		t.Errorf("calls = %v, want one llm call recorded", rec.Calls())
+	if rec.Calls()["llm"] != 0 || len(rec.Usage()) != 1 {
+		t.Errorf("calls = %v, usage %v; want no completed call, its tokens recorded", rec.Calls(), rec.Usage())
 	}
 	r, err = GenerateReply(context.Background(), NewStubLLMProvider(), "p")
 	if err != nil || r.Text == "" || r.FinishReason != "" {
