@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -43,8 +44,20 @@ type kitCaller struct {
 	client    *http.Client
 }
 
-// uri is the kit provider URI for the caller's scheme, model, key and base URL.
-func (k kitCaller) uri() string {
+// uri is the kit provider URI for the caller's scheme, model, key and base
+// URL. kit splits the URI on its first "?" and on each "&" and decodes
+// nothing, so a value that would change that split is refused (see
+// URIValueError): a model must not smuggle in a base_url.
+func (k kitCaller) uri() (string, error) {
+	if err := URIValueError("model", k.model, true); err != nil {
+		return "", err
+	}
+	if err := URIValueError("base URL", k.baseURL, false); err != nil {
+		return "", err
+	}
+	if err := URIValueError("API key", k.apiKey, false); err != nil {
+		return "", err
+	}
 	var parts []string
 	if k.apiKey != "" {
 		parts = append(parts, "api_key="+k.apiKey)
@@ -56,7 +69,29 @@ func (k kitCaller) uri() string {
 	if len(parts) > 0 {
 		u += "?" + strings.Join(parts, "&")
 	}
-	return u
+	return u, nil
+}
+
+// uriBreakers are the characters that end a value inside a kit provider
+// URI: the query start, the parameter separator, a fragment.
+const uriBreakers = "?&#"
+
+// URIValueError reports why value, the named part of an LLM provider URI,
+// cannot go into one: it holds "?", "&" or "#", or, for a model, its first
+// path segment reads as host:port (kit would take it for the server). It
+// never quotes value, which may be a key. nil when value is safe.
+func URIValueError(what, value string, model bool) error {
+	if i := strings.IndexAny(value, uriBreakers); i >= 0 {
+		return fmt.Errorf("%s holds %q, which would change the provider URI kit parses", what, value[i])
+	}
+	if model {
+		if seg, _, ok := strings.Cut(value, "/"); ok && seg != "" {
+			if _, port, err := net.SplitHostPort(seg); err == nil && port != "" {
+				return fmt.Errorf("%s starts with host:port %q, which the provider URI would read as the server", what, seg)
+			}
+		}
+	}
+	return nil
 }
 
 // Reply is one completed LLM call: the text, why the model stopped, and
@@ -87,8 +122,12 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	uri, err := k.uri()
+	if err != nil {
+		return Reply{}, fmt.Errorf("%s llm: %w", k.scheme, err)
+	}
 	rt := &noRetryTransport{base: k.baseTransport(), ollama: k.scheme == backendOllama}
-	p, err := kitllm.Resolve(k.uri(), kitllm.Hermetic(), kitllm.WithTransport(rt))
+	p, err := kitllm.Resolve(uri, kitllm.Hermetic(), kitllm.WithTransport(rt))
 	if err != nil {
 		return Reply{}, &callFailure{msg: fmt.Sprintf("%s llm: %v", k.scheme, err), err: err}
 	}

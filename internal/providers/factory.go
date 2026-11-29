@@ -202,6 +202,7 @@ func (f *Factory) Validate() error {
 			errs = append(errs, err)
 		}
 	}
+	errs = append(errs, f.uriValueErrors()...)
 	return errors.Join(errs...)
 }
 
@@ -239,6 +240,46 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 		return config.ValidationError{Field: "providers." + role + ".backend", Message: fmt.Sprintf("backend %q needs %s: set it in the secrets store or the environment", c.Backend, key)}
 	}
 	return nil
+}
+
+// uriValueErrors reports each llm and summarization value that would
+// change the kit provider URI its backend is called through (see
+// URIValueError): the model, the endpoint and the hosted API key. The
+// key's value is never quoted.
+func (f *Factory) uriValueErrors() []error {
+	var errs []error
+	for _, r := range []struct {
+		role string
+		cfg  config.ProviderBackendConfig
+	}{{"llm", f.cfg.LLM}, {"summarization", f.cfg.Summarization}} {
+		b := r.cfg.Backend
+		if r.role == "llm" && (b == "" || b == backendAuto) {
+			b = backendOllama // the LLM role's auto runs local Ollama
+		}
+		var kit bool
+		switch b {
+		case backendOpenAI, backendAnthropic:
+			kit = true
+		case backendOllama, backendOpenAICompatible:
+			kit = r.role == "llm" // summarization's Ollama has its own client
+		}
+		if !kit {
+			continue
+		}
+		field := "providers." + r.role
+		if err := URIValueError(field+".model", r.cfg.Model, true); err != nil {
+			errs = append(errs, config.ValidationError{Field: field + ".model", Message: err.Error()})
+		}
+		if b == backendOllama || b == backendOpenAICompatible {
+			if err := URIValueError(field+".endpoint", r.cfg.Endpoint, false); err != nil {
+				errs = append(errs, config.ValidationError{Field: field + ".endpoint", Message: err.Error()})
+			}
+		}
+		if key, hosted := hostedKeys[b]; hosted && URIValueError(key, f.apiKey(key), false) != nil {
+			errs = append(errs, config.ValidationError{Field: field + ".backend", Message: key + " holds a character (?, & or #) that would change the provider URI: check the key"})
+		}
+	}
+	return errs
 }
 
 // missingTool returns the first tool of names that is not installed.
