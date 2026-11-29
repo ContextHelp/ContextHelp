@@ -333,8 +333,8 @@ func TestHostedBackendIgnoresBuiltInLocalModel(t *testing.T) {
 	a := &fakeAPI{srv: srv}
 
 	cfg := config.ProvidersConfig{}
-	cfg.LLM.Backend = "openai"
-	cfg.LLM.Model = config.DefaultLLMModel
+	// Load fills the LLM default and marks it (WithLLMDefaults).
+	cfg.LLM = config.ProviderBackendConfig{Backend: "openai"}.WithLLMDefaults()
 	cfg.Vision.Backend = "openai"
 	cfg.Vision.Model = config.DefaultVisionModel
 	f := keyFactory(t, a, "llm", "openai", map[string]string{keyOpenAI: storeKey}, nil).WithConfig(cfg)
@@ -372,6 +372,29 @@ func TestHostedBackendKeepsExplicitModel(t *testing.T) {
 	_, err := f.LLM().Generate(context.Background(), "hi")
 	require.NoError(t, err)
 	assert.Equal(t, "gpt-4.1", got)
+}
+
+// An LLM model the operator set is theirs, even when it is spelled like the
+// built-in local default: only a defaulted model gives way to the hosted
+// backend's own.
+func TestHostedLLMKeepsExplicitDefaultSpelledModel(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  config.ProviderBackendConfig
+		want string
+	}{
+		{"openai explicit", config.ProviderBackendConfig{Backend: backendOpenAI, Model: config.DefaultLLMModel}, config.DefaultLLMModel},
+		{"openai defaulted", config.ProviderBackendConfig{Backend: backendOpenAI}.WithLLMDefaults(), "gpt-4o-mini"},
+		{"anthropic explicit", config.ProviderBackendConfig{Backend: backendAnthropic, Model: config.DefaultLLMModel}, config.DefaultLLMModel},
+		{"anthropic defaulted", config.ProviderBackendConfig{Backend: backendAnthropic}.WithLLMDefaults(), "claude-haiku-4-5-20251001"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewFactory(config.ProvidersConfig{LLM: tc.cfg}, memory.New()).LLM()
+			if got := modelOf(p.(interface{ Unwrap() LLMProvider }).Unwrap()); got != tc.want {
+				t.Errorf("model = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestSameOllamaModelTagAfterLastSlash(t *testing.T) {
