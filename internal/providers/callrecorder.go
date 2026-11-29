@@ -206,28 +206,38 @@ func (r recordingLLM) Unwrap() LLMProvider { return r.LLMProvider }
 // Like the reply that caused it, it is about the object, not an outage.
 var ErrSkippedAfterUnusableReply = errors.New("llm call skipped: an earlier reply was unusable")
 
+// Generate answers prompt with the reply's text; a cut-off reply has none
+// (see Reply).
 func (r recordingLLM) Generate(ctx context.Context, prompt string) (string, error) {
-	if unusableReported(ctx) {
-		return "", ErrSkippedAfterUnusableReply
-	}
-	out, err := r.LLMProvider.Generate(ctx, prompt)
+	out, err := r.Reply(ctx, prompt)
 	var unusable *UnusableReplyError
 	if errors.As(err, &unusable) {
-		// The provider answered, but the reply cannot be used (cut off at
-		// its output limit): the object's problem, not a failed call.
+		return "", err
+	}
+	return out.Text, err
+}
+
+// Reply answers prompt with the whole reply and records the call. A reply
+// the model cut off at its output limit (Truncated, whatever the backend
+// calls it) is an unusable reply, returned with an UnusableReplyError: the
+// provider answered, so it is the object's problem, not a failed call.
+func (r recordingLLM) Reply(ctx context.Context, prompt string) (Reply, error) {
+	if unusableReported(ctx) {
+		return Reply{}, ErrSkippedAfterUnusableReply
+	}
+	out, err := GenerateReply(ctx, r.LLMProvider, prompt)
+	if err == nil && out.Truncated() {
+		err = &UnusableReplyError{
+			Step:     "llm " + r.Name(),
+			Why:      "reply cut off at the output limit (finish reason " + out.FinishReason + ")",
+			Provider: "llm",
+		}
+	}
+	var unusable *UnusableReplyError
+	if errors.As(err, &unusable) {
 		ReportUnusableReply(ctx, unusable.Step, unusable.Why)
 		return out, err
 	}
-	ReportCallFailure(ctx, "llm "+r.Name(), err)
-	if err == nil {
-		ReportCallSuccess(ctx, "llm")
-	}
-	return out, err
-}
-
-// Reply is Generate with the whole reply, recorded the same way.
-func (r recordingLLM) Reply(ctx context.Context, prompt string) (Reply, error) {
-	out, err := GenerateReply(ctx, r.LLMProvider, prompt)
 	ReportCallFailure(ctx, "llm "+r.Name(), err)
 	if err == nil {
 		ReportCallSuccess(ctx, "llm")
