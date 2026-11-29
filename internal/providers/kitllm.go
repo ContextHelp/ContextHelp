@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -126,7 +127,7 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 	if err != nil {
 		return Reply{}, fmt.Errorf("%s llm: %w", k.scheme, err)
 	}
-	rt := &noRetryTransport{base: k.baseTransport(), ollama: k.scheme == backendOllama}
+	rt := &noRetryTransport{base: k.baseTransport(), scheme: k.scheme}
 	p, err := kitllm.Resolve(uri, kitllm.Hermetic(), kitllm.WithTransport(rt))
 	if err != nil {
 		return Reply{}, &callFailure{msg: fmt.Sprintf("%s llm: %v", k.scheme, err), err: err}
@@ -147,6 +148,11 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 			msg += ": " + ex
 		}
 		return Reply{}, &callFailure{msg: msg, err: err}
+	}
+	if err := rt.replyError(); err != nil {
+		// kit reads a 2xx with no reply, or with an error object, as an
+		// empty reply; the backend said it has none.
+		return Reply{}, &callFailure{msg: fmt.Sprintf("%s request: %v", k.scheme, err), err: err}
 	}
 	finish := resp.FinishReason
 	if k.scheme == backendOllama {
@@ -198,10 +204,12 @@ func (processTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // attempt at once, without touching the network.
 type noRetryTransport struct {
 	base http.RoundTripper
-	// ollama reads each 2xx answer as Ollama's: one that carries an
-	// "error" field is a failed call (kit's adapter would read it as an
-	// empty reply), and its done_reason is kept (kit's adapter drops it).
-	ollama bool
+	// scheme is the kit scheme whose 2xx answers are read. Ollama's: one
+	// that carries an "error" field is a failed call (kit's adapter would
+	// read it as an empty reply), and its done_reason is kept (kit's
+	// adapter drops it). OpenAI's and Anthropic's: one with an error
+	// object, or with no choices / no content, is kept as replyErr.
+	scheme string
 
 	mu     sync.Mutex
 	failed error
@@ -209,6 +217,17 @@ type noRetryTransport struct {
 	excerpt string
 	// doneReason is the done_reason of the last 2xx Ollama answer.
 	doneReason string
+	// replyErr is why the last 2xx OpenAI or Anthropic answer holds no
+	// reply; nil when it holds one.
+	replyErr error
+}
+
+// replyError is why the last 2xx hosted answer held no reply; nil when it
+// held one.
+func (t *noRetryTransport) replyError() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.replyErr
 }
 
 // ollamaDoneReason is the done_reason of the last 2xx Ollama answer; ""
@@ -243,8 +262,8 @@ func (t *noRetryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		t.keepExcerpt(res)
-	} else if t.ollama {
-		if err := t.readOllamaReply(res); err != nil {
+	} else {
+		if err := t.readReply(res); err != nil {
 			t.mu.Lock()
 			t.failed = err
 			t.mu.Unlock()
@@ -273,25 +292,55 @@ func (t *noRetryTransport) keepExcerpt(res *http.Response) {
 // maxReplyBytes bounds the reply read to look for an error field.
 const maxReplyBytes = 64 << 20
 
-// readOllamaReply fails a 2xx answer whose JSON has a non-empty "error"
-// field; otherwise it keeps the answer's done_reason and puts the body
-// back.
-func (t *noRetryTransport) readOllamaReply(res *http.Response) error {
+// readReply reads a 2xx answer and puts the body back. An Ollama answer
+// whose JSON has a non-empty "error" field fails the call; otherwise its
+// done_reason is kept. An OpenAI or Anthropic answer with an error object,
+// or with no choices (OpenAI) or no content blocks (Anthropic), is kept as
+// replyErr. A body that is not JSON is left to the adapter.
+func (t *noRetryTransport) readReply(res *http.Response) error {
+	if t.scheme != backendOllama && t.scheme != backendOpenAI && t.scheme != backendAnthropic {
+		return nil
+	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxReplyBytes))
 	_ = res.Body.Close()
 	if err != nil {
 		return err
 	}
 	res.Body = io.NopCloser(bytes.NewReader(body))
-	var probe struct {
-		Error      string `json:"error"`
-		DoneReason string `json:"done_reason"`
+	if t.scheme == backendOllama {
+		var probe struct {
+			Error      string `json:"error"`
+			DoneReason string `json:"done_reason"`
+		}
+		if json.Unmarshal(body, &probe) == nil && probe.Error != "" {
+			return fmt.Errorf("ollama error: %s", errtext.Text(probe.Error))
+		}
+		t.mu.Lock()
+		t.doneReason = probe.DoneReason
+		t.mu.Unlock()
+		return nil
 	}
-	if json.Unmarshal(body, &probe) == nil && probe.Error != "" {
-		return fmt.Errorf("ollama error: %s", errtext.Text(probe.Error))
+	var probe struct {
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Choices []json.RawMessage `json:"choices"`
+		Content []json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(body, &probe) != nil {
+		return nil
+	}
+	var why error
+	switch {
+	case probe.Error != nil:
+		why = fmt.Errorf("%s error: %s", t.scheme, errtext.Text(probe.Error.Message))
+	case t.scheme == backendOpenAI && len(probe.Choices) == 0:
+		why = errors.New("no choices returned")
+	case t.scheme == backendAnthropic && len(probe.Content) == 0:
+		why = errors.New("no content returned")
 	}
 	t.mu.Lock()
-	t.doneReason = probe.DoneReason
+	t.replyErr = why
 	t.mu.Unlock()
 	return nil
 }

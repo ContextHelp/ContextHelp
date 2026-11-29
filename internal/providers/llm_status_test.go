@@ -273,3 +273,42 @@ func TestLLMCallHasDeadline(t *testing.T) {
 		t.Error("request context has no deadline")
 	}
 }
+
+// A 2xx answer that carries no reply at all (OpenAI's choices or
+// Anthropic's content missing or empty) or that carries an error object is
+// a failed call, never an empty reply. A well-formed empty text stays a
+// reply (TestLLMClientsAnswerStatus); Ollama's 2xx error field fails too.
+func TestLLMReplyWithoutChoicesOrWithErrorFails(t *testing.T) {
+	openai := func(c *http.Client) LLMProvider { return NewOpenAILLMProvider("k", "m").WithHTTPClient(c) }
+	compat := func(c *http.Client) LLMProvider {
+		return NewOpenAICompatibleLLMProvider("http://127.0.0.1:8080/v1", "m").WithHTTPClient(c)
+	}
+	anthropic := func(c *http.Client) LLMProvider { return NewAnthropicLLMProvider("k", "m").WithHTTPClient(c) }
+	ollama := func(c *http.Client) LLMProvider {
+		return NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(c)
+	}
+	for _, tc := range []struct {
+		name string
+		p    func(*http.Client) LLMProvider
+		body string
+		want string
+	}{
+		{"openai no choices", openai, `{"choices":[]}`, "no choices"},
+		{"openai choices missing", openai, `{"id":"x"}`, "no choices"},
+		{"openai error object", openai, `{"error":{"message":"overloaded","type":"server_error"}}`, "overloaded"},
+		{"openai error beside choices", openai, `{"choices":[{"message":{"content":"x"}}],"error":{"message":"bad"}}`, "bad"},
+		{"compatible no choices", compat, `{"choices":[]}`, "no choices"},
+		{"compatible error object", compat, `{"error":{"message":"model not loaded"}}`, "model not loaded"},
+		{"anthropic no content", anthropic, `{"content":[]}`, "no content"},
+		{"anthropic content missing", anthropic, `{"id":"x","type":"message"}`, "no content"},
+		{"anthropic error object", anthropic, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "Overloaded"},
+		{"ollama error field", ollama, `{"error":"model not found"}`, "model not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := tc.p(answer(t, 200, tc.body)).Generate(context.Background(), "p")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Generate = %q, %v; want an error naming %q", out, err, tc.want)
+			}
+		})
+	}
+}
