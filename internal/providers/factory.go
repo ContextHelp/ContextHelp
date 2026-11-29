@@ -554,7 +554,7 @@ func (f *Factory) openAICompatibleLLM() LLMProvider {
 // --- Hosted LLMs ---
 
 func (f *Factory) openAILLM(key string) LLMProvider {
-	p := NewOpenAILLMProvider(key, hostedModel(f.cfg.LLM.Model, config.DefaultLLMModel))
+	p := NewOpenAILLMProvider(key, hostedLLMModel(f.cfg.LLM))
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -562,7 +562,7 @@ func (f *Factory) openAILLM(key string) LLMProvider {
 }
 
 func (f *Factory) anthropicLLM(key string) LLMProvider {
-	p := NewAnthropicLLMProvider(key, hostedModel(f.cfg.LLM.Model, config.DefaultLLMModel))
+	p := NewAnthropicLLMProvider(key, hostedLLMModel(f.cfg.LLM))
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -695,6 +695,17 @@ func hostedModel(model, localDefault string) string {
 		return ""
 	}
 	return model
+}
+
+// hostedLLMModel is the model a hosted LLM backend is asked for: the
+// configured one, unless it is the built-in local default no layer set
+// (ModelDefaulted), in which case "" selects the backend's own default. A
+// model the operator set is kept, whatever its spelling.
+func hostedLLMModel(c config.ProviderBackendConfig) string {
+	if c.ModelDefaulted() {
+		return ""
+	}
+	return c.Model
 }
 
 // visionProbeTimeout bounds the local vision probe.
