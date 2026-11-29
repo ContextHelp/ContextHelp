@@ -201,6 +201,9 @@ func (f *Factory) Validate() error {
 		if err := f.namedBackendError(r.role, r.cfg); err != nil {
 			errs = append(errs, err)
 		}
+		if err := hostedEndpointError(r.role, r.cfg); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	errs = append(errs, f.uriValueErrors()...)
 	return errors.Join(errs...)
@@ -240,6 +243,17 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 		return config.ValidationError{Field: "providers." + role + ".backend", Message: fmt.Sprintf("backend %q needs %s: set it in the secrets store or the environment", c.Backend, key)}
 	}
 	return nil
+}
+
+// hostedEndpointError refuses an llm endpoint the operator set for the
+// hosted openai or anthropic backend: they call their fixed API host, so
+// the endpoint would be ignored. The built-in default (EndpointDefaulted)
+// is not the operator's and passes.
+func hostedEndpointError(role string, c config.ProviderBackendConfig) error {
+	if role != "llm" || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
+		return nil
+	}
+	return config.ValidationError{Field: "providers.llm.endpoint", Message: fmt.Sprintf("backend %s calls its own API host and ignores providers.llm.endpoint: remove it, or use backend %s for a server of your own", c.Backend, backendOpenAICompatible)}
 }
 
 // uriValueErrors reports each llm and summarization value that would

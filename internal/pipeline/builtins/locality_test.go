@@ -89,7 +89,7 @@ func TestLocality_FollowsTheEndpoint(t *testing.T) {
 }
 
 // An openai-compatible server is the operator's: judged by its endpoint
-// as Ollama is. Hosted openai, pointed anywhere, stays hosted.
+// as Ollama is. Hosted openai stays hosted.
 func TestLocality_OpenAICompatibleFollowsTheEndpoint(t *testing.T) {
 	clearProxyEnv(t)
 	fakeKeys(t)
@@ -101,13 +101,18 @@ func TestLocality_OpenAICompatibleFollowsTheEndpoint(t *testing.T) {
 		{"openai-compatible", "http://192.168.1.20:8080/v1", pipeline.LocalityLocal},
 		{"openai-compatible", "https://llm.example.net/v1", pipeline.LocalityHosted},
 		{"openai-compatible", "http://100.64.0.7:8080/v1", pipeline.LocalityHosted},
-		{"openai", "http://127.0.0.1:8080/v1", pipeline.LocalityHosted},
 	}
 	for _, c := range cases {
 		cfg := config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: c.backend, Model: "m", Endpoint: c.endpoint}}
 		if rep := localityOf(t, testRegistry(t, cfg, BuildOpts{}, nil), "text.long"); rep.Locality != c.want {
 			t.Errorf("%s at %s: locality %q, want %q (%+v)", c.backend, c.endpoint, rep.Locality, c.want, rep.Uses)
 		}
+	}
+	// Hosted openai refuses an endpoint of the operator's; left on the
+	// built-in loopback default it still calls its API host.
+	cfg := config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "openai", Model: "m"}.WithLLMDefaults()}
+	if rep := localityOf(t, testRegistry(t, cfg, BuildOpts{}, nil), "text.long"); rep.Locality != pipeline.LocalityHosted {
+		t.Errorf("openai on the built-in endpoint: locality %q, want hosted (%+v)", rep.Locality, rep.Uses)
 	}
 }
 
