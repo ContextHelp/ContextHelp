@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -26,8 +25,6 @@ const (
 	// llmCallTimeout bounds one completion: a local model may take minutes
 	// to answer, a hung server must not hold a job forever.
 	llmCallTimeout = 10 * time.Minute
-	// llmDialTimeout bounds connecting to the backend.
-	llmDialTimeout = 10 * time.Second
 	// maxErrText bounds a whole provider error message: the call's
 	// prefix plus the cause, itself bounded by errtext.
 	maxErrText = 300
@@ -136,28 +133,23 @@ func (k kitCaller) baseTransport() http.RoundTripper {
 	if k.client != nil && k.client.Transport != nil {
 		return k.client.Transport
 	}
-	return defaultLLMTransport()
+	return processTransport{}
 }
 
-var (
-	llmTransportOnce sync.Once
-	llmTransport     *http.Transport
-)
+// processTransport sends through the process's transport as it is at
+// request time: http.DefaultClient's, else http.DefaultTransport. The
+// binaries wrap http.DefaultTransport (proxy settings, the --offline
+// guard), so a call with no injected client goes through those wrappers.
+// It sets no dial or header bound of its own: owning one would mean
+// replacing that transport; the call's context deadline bounds a hung
+// backend instead.
+type processTransport struct{}
 
-// defaultLLMTransport is the shared transport of calls with no injected
-// client: a bounded dial, and a response-header wait as long as the call.
-func defaultLLMTransport() http.RoundTripper {
-	llmTransportOnce.Do(func() {
-		t, ok := http.DefaultTransport.(*http.Transport)
-		if ok {
-			llmTransport = t.Clone()
-		} else {
-			llmTransport = &http.Transport{}
-		}
-		llmTransport.DialContext = (&net.Dialer{Timeout: llmDialTimeout}).DialContext
-		llmTransport.ResponseHeaderTimeout = llmCallTimeout
-	})
-	return llmTransport
+func (processTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if rt := http.DefaultClient.Transport; rt != nil {
+		return rt.RoundTrip(r)
+	}
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // noRetryTransport turns off the SDKs' built-in retries: a job counts its
