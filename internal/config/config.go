@@ -1396,6 +1396,18 @@ func (b ProviderBackendConfig) ModelDefaulted() bool { return b.defaulted.model 
 // per-pipeline override set it.
 func (b ProviderBackendConfig) EndpointDefaulted() bool { return b.defaulted.endpoint }
 
+// withoutDefaults returns b with a defaulted Model and Endpoint cleared and
+// unmarked: what a layer set, without what WithLLMDefaults filled in.
+func (b ProviderBackendConfig) withoutDefaults() ProviderBackendConfig {
+	if b.defaulted.model {
+		b.Model, b.defaulted.model = "", false
+	}
+	if b.defaulted.endpoint {
+		b.Endpoint, b.defaulted.endpoint = "", false
+	}
+	return b
+}
+
 // WithLLMDefaults returns b with an empty Model and Endpoint given the
 // built-in local Ollama defaults, marked as defaults. Load applies it to
 // providers.llm once every layer has merged, so a backend that is not
