@@ -336,9 +336,10 @@ func (t *noRetryTransport) readReply(res *http.Response) error {
 		Choices []json.RawMessage `json:"choices"`
 		Content []json.RawMessage `json:"content"`
 	}
-	if json.Unmarshal(body, &probe) != nil {
-		return nil
+	if !json.Valid(body) {
+		return nil // not JSON: left to the adapter
 	}
+	_ = json.Unmarshal(body, &probe) // a field of another shape reads as absent
 	var why error
 	switch {
 	case probe.Error != nil:
