@@ -2,6 +2,7 @@ package steps
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -204,21 +205,28 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 		for _, tag := range tags {
 			existing[strings.ToLower(tag.Label)] = true
 		}
-		resp = stripThink(resp)
-		if strings.TrimSpace(resp) == "" {
+		resp = strings.TrimSpace(stripThink(resp))
+		if resp == "" {
 			providers.ReportUnusableReply(ctx, "tagger", "empty tag list")
 		}
-		parts := strings.Split(resp, ",")
-		for _, part := range parts {
-			if isProse(part) {
+		resp = strings.TrimSpace(tagsLabel.ReplaceAllString(resp, ""))
+		if isNoAnswer(resp) {
+			// "none", "No tags found.": a valid answer with no tag.
+			return tags
+		}
+		// Items are comma-separated, one per line, or both.
+		parts := strings.FieldsFunc(resp, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
+		for i, part := range parts {
+			parts[i] = strings.TrimSpace(part)
+			if isProse(parts[i]) {
 				// A sentence in place of a list: none of the reply is a tag.
 				providers.ReportUnusableReply(ctx, "tagger", "not a tag list")
 				return tags
 			}
 		}
 		for _, part := range parts {
-			label := strings.ToLower(strings.TrimSpace(part))
-			if isNoAnswer(label) {
+			label := strings.ToLower(part)
+			if isNoAnswerItem(label) {
 				continue
 			}
 			if !existing[label] {
@@ -251,6 +259,11 @@ func tokenize(text string) []string {
 // reply is a sentence the model wrote instead of a list.
 const maxTagWords = 4
 
+// tagsLabel is a "Tags:" heading a model may put before its list.
+var tagsLabel = regexp.MustCompile(`(?i)^tags\s*:`)
+
+// isProse reports whether label, one trimmed item of a reply, is a
+// sentence rather than a tag.
 func isProse(label string) bool {
-	return len(strings.Fields(label)) > maxTagWords || strings.ContainsAny(label, "\n")
+	return len(strings.Fields(label)) > maxTagWords
 }
