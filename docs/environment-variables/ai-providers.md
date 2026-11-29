@@ -80,7 +80,7 @@ with `-c`:
 providers:
   llm:
     backend: auto                    # auto (= local ollama) | anthropic | openai | openai-compatible | ollama | stub
-    model: llama3                    # local default; a hosted backend left on it uses its own default
+    model: llama3                    # local default; a hosted backend left on the built-in default uses its own
     endpoint: http://localhost:11434 # Ollama URL, or the openai-compatible server's API root
   vision:
     backend: auto                    # auto (= local ollama) | ollama | openai | anthropic | gemini | openrouter | stub
@@ -111,6 +111,17 @@ it, even to the same value. No key is sent:
 `OPENAI_API_KEY` goes only to OpenAI. The backend counts as local, and its
 calls as free, when the endpoint is loopback or a private address; any other
 host counts as hosted.
+A private address reached through a proxy (`HTTP_PROXY`/`HTTPS_PROXY`,
+not excluded by `NO_PROXY`) counts as hosted, and a remote server's calls
+are unpriced (logged, not counted against a budget) whatever the model is
+called.
+
+The hosted `openai` and `anthropic` backends call their own API host: an
+`endpoint` set for them would be ignored, so startup refuses it, naming
+`providers.llm.endpoint`. Use `openai-compatible` for a server of your own.
+LLM backends do not follow redirects: a 3xx answer fails the call.
+A `model`, `endpoint` or key holding `?`, `&` or `#`, or a `model` that
+starts with `host:port/`, is refused at startup.
 
 ```yaml
 providers:

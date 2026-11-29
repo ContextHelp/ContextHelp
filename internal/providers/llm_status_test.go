@@ -312,3 +312,36 @@ func TestLLMReplyWithoutChoicesOrWithErrorFails(t *testing.T) {
 		})
 	}
 }
+
+// A redirect is not followed: the 3xx fails the call, and the key never
+// moves to the host the server names.
+func TestLLMDoesNotFollowRedirects(t *testing.T) {
+	var followed atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		followed.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"moved"}}],"content":[{"type":"text","text":"moved"}],"message":{"content":"moved"},"done":true}`))
+	}))
+	t.Cleanup(target.Close)
+	redirecting := func(t *testing.T) *http.Client {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+		}))
+		t.Cleanup(srv.Close)
+		return &http.Client{Transport: rewrite{to: srv.URL}}
+	}
+	for name, mk := range map[string]func(*http.Client) LLMProvider{
+		"openai":    func(c *http.Client) LLMProvider { return NewOpenAILLMProvider("k", "m").WithHTTPClient(c) },
+		"anthropic": func(c *http.Client) LLMProvider { return NewAnthropicLLMProvider("k", "m").WithHTTPClient(c) },
+		"ollama": func(c *http.Client) LLMProvider {
+			return NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(c)
+		},
+	} {
+		if out, err := mk(redirecting(t)).Generate(context.Background(), "p"); err == nil {
+			t.Errorf("%s: 307 answered %q, want an error", name, out)
+		}
+	}
+	if followed.Load() != 0 {
+		t.Errorf("%d redirects followed", followed.Load())
+	}
+}
