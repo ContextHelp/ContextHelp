@@ -97,21 +97,26 @@ func TestReanalyzeRegressions_ForeignDuplicateMarkerSurvives(t *testing.T) {
 }
 
 // The dedup step's near-duplicate marker judged the content captured at
-// ingest. A refresh that replaces that content, in a pipeline with no
-// dedup step to measure it again, drops the marker; a refresh that brings
-// the same content back keeps it.
-func TestReanalyzeRegressions_RefreshDropsStaleNearDuplicateMarker(t *testing.T) {
+// ingest. A refresh in a pipeline with no dedup step has nothing to
+// measure the new content with: the marker stays as it was, whether the
+// content changed or not. Only the object it names being gone drops it.
+func TestReanalyzeRegressions_RefreshWithoutDedupKeepsNearDuplicateMarker(t *testing.T) {
 	for _, c := range []struct {
 		name, stored string
+		target       bool
 		kept         bool
 	}{
-		{"content replaced", "stored snapshot", false},
-		{"same content", "LIVE PAGE NOW", true},
+		{"content replaced", "stored snapshot", true, true},
+		{"same content", "LIVE PAGE NOW", true, true},
+		{"content replaced, target gone", "stored snapshot", false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			driver := storageutil.NewTestDriver(t)
 			fetch := networkStep{pipeline.NewBaseContract(pipeline.StepContract{Produces: []string{"RawContent"}}), "url_fetcher", "", new(atomic.Int32)}
 			svc := regrServiceSteps(t, driver, append([]pipeline.PipelineStep{fetch}, regrPipe(new(int), identity, "Tags")...))
+			if c.target {
+				regrSeed(t, driver, "other-object", "the other object's text")
+			}
 			seeded := regrSeed(t, driver, "nd-1", c.stored)
 			seeded.Metadata["duplicate_of"] = "other-object"
 			seeded.Metadata["duplicate_kind"] = "similar"
@@ -122,13 +127,15 @@ func TestReanalyzeRegressions_RefreshDropsStaleNearDuplicateMarker(t *testing.T)
 			require.NoError(t, err)
 			got := regrGet(t, driver, "nd-1")
 			require.Equal(t, "LIVE PAGE NOW", got.RawContent)
-			for _, k := range []string{"duplicate_of", "duplicate_kind", "duplicate_similarity"} {
-				if c.kept {
-					assert.Contains(t, got.Metadata, k, "the marker of unchanged content was dropped")
-				} else {
-					assert.NotContains(t, got.Metadata, k, "a near-duplicate marker of replaced content survived")
+			if !c.kept {
+				for _, k := range []string{"duplicate_of", "duplicate_kind", "duplicate_similarity"} {
+					assert.NotContains(t, got.Metadata, k, "a marker naming a deleted object survived")
 				}
+				return
 			}
+			assert.Equal(t, "other-object", got.Metadata["duplicate_of"], "an unmeasurable marker was dropped")
+			assert.Equal(t, "similar", got.Metadata["duplicate_kind"])
+			assert.InDelta(t, 0.97, got.Metadata["duplicate_similarity"], 1e-9, "an unmeasured similarity changed")
 		})
 	}
 }

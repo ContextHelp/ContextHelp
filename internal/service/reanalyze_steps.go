@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	psteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
@@ -106,7 +107,7 @@ var ingestDecisionSteps = map[string]bool{
 // nearDuplicateCheck measures again a near-duplicate marker on a
 // re-derived draft (steps.DedupStep.Recheck).
 type nearDuplicateCheck interface {
-	Recheck(ctx context.Context, draft *storage.KnowledgeObject, targetID string) (score float64, still bool, err error)
+	Recheck(ctx context.Context, draft *storage.KnowledgeObject, targetID string) (float64, psteps.RecheckVerdict, error)
 }
 
 // nearDuplicateCheckOf is pipe's dedup step, or nil when it has none.
