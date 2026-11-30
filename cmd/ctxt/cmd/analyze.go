@@ -298,7 +298,7 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	// A raw submission (or a duplicate the policy drops) settles on an
 	// object without a job: there is no job to report or wait for.
 	if res.JobID == "" {
-		fmt.Printf("Object ID: %s\n", res.ObjectID)
+		printSettledObject(res.ObjectID, rawMode)
 		return nil
 	}
 	jobID := res.JobID
@@ -322,6 +322,16 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	// can't be located within a short window — that 404 is the canonical
 	// "silently dropped" signal.
 	return waitForJob(ctx, client, jobID)
+}
+
+// printSettledObject reports an object a submission settled on without a
+// job. A raw object is not in a plain `ctxt list` (active objects only):
+// the hint names the listing that shows it.
+func printSettledObject(id string, raw bool) {
+	fmt.Printf("Object ID: %s\n", id)
+	if raw {
+		fmt.Println("Raw objects are listed with: ctxt list --status raw")
+	}
 }
 
 // waitForJob polls GET /api/v1/jobs/{id} on the instance that accepted the
