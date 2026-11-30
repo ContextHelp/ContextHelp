@@ -1,0 +1,674 @@
+[
+ {
+  "id": "sf01",
+  "lang": "fr",
+  "text": "Quel château abritait la cour et le gouvernement des rois de France, à l'ouest de Paris ?",
+  "kind": "same",
+  "relevant": [
+   "fr03"
+  ]
+ },
+ {
+  "id": "sf02",
+  "lang": "fr",
+  "text": "Quel écrivain a publié À la recherche du temps perdu ?",
+  "kind": "same",
+  "relevant": [
+   "fr09"
+  ]
+ },
+ {
+  "id": "sf03",
+  "lang": "fr",
+  "text": "Qui est le plus célèbre auteur de comédies de la langue française au XVIIe siècle ?",
+  "kind": "same",
+  "relevant": [
+   "fr10"
+  ]
+ },
+ {
+  "id": "sf04",
+  "lang": "fr",
+  "text": "Quelle chanteuse surnommée la Môme est née à Paris en 1915 ?",
+  "kind": "same",
+  "relevant": [
+   "fr12"
+  ]
+ },
+ {
+  "id": "sf05",
+  "lang": "fr",
+  "text": "Quelle physicienne polonaise naturalisée française a étudié la radioactivité ?",
+  "kind": "same",
+  "relevant": [
+   "fr13"
+  ]
+ },
+ {
+  "id": "sf06",
+  "lang": "fr",
+  "text": "Quel scientifique a mis au point la vaccination contre la rage et la pasteurisation ?",
+  "kind": "same",
+  "relevant": [
+   "fr14"
+  ]
+ },
+ {
+  "id": "sf07",
+  "lang": "fr",
+  "text": "Quel mathématicien et philosophe français est l'auteur des Pensées ?",
+  "kind": "same",
+  "relevant": [
+   "fr15"
+  ]
+ },
+ {
+  "id": "sf08",
+  "lang": "fr",
+  "text": "Quel fromage au lait cru de Normandie est protégé par une appellation d'origine contrôlée ?",
+  "kind": "same",
+  "relevant": [
+   "fr17"
+  ]
+ },
+ {
+  "id": "sf09",
+  "lang": "fr",
+  "text": "Quelle course cycliste par étapes a lieu chaque été en France depuis 1903 ?",
+  "kind": "same",
+  "relevant": [
+   "fr21"
+  ]
+ },
+ {
+  "id": "sf10",
+  "lang": "fr",
+  "text": "Quelle ville se trouve au confluent du Rhône et de la Saône ?",
+  "kind": "same",
+  "relevant": [
+   "fr24"
+  ]
+ },
+ {
+  "id": "sf11",
+  "lang": "fr",
+  "text": "Quel canal relie Toulouse à la Méditerranée ?",
+  "kind": "same",
+  "relevant": [
+   "fr35"
+  ]
+ },
+ {
+  "id": "sf12",
+  "lang": "fr",
+  "text": "Quel est le plus long fleuve s'écoulant entièrement en France ?",
+  "kind": "same",
+  "relevant": [
+   "fr36"
+  ]
+ },
+ {
+  "id": "sf13",
+  "lang": "fr",
+  "text": "Quel sommet est le point culminant des Alpes et de l'Europe occidentale ?",
+  "kind": "same",
+  "relevant": [
+   "fr38"
+  ]
+ },
+ {
+  "id": "sf14",
+  "lang": "fr",
+  "text": "Quel mouvement pictural né dans les années 1860 représente les effets de la lumière ?",
+  "kind": "same",
+  "relevant": [
+   "fr41"
+  ]
+ },
+ {
+  "id": "sf15",
+  "lang": "fr",
+  "text": "Quelle institution tient à jour le dictionnaire de référence de la langue française ?",
+  "kind": "same",
+  "relevant": [
+   "fr49"
+  ]
+ },
+ {
+  "id": "se01",
+  "lang": "en",
+  "text": "Who wrote six novels that comment on the English landed gentry?",
+  "kind": "same",
+  "relevant": [
+   "en24"
+  ]
+ },
+ {
+  "id": "se02",
+  "lang": "en",
+  "text": "Which English naturalist proposed that species descend from common ancestors through natural selection?",
+  "kind": "same",
+  "relevant": [
+   "en05"
+  ]
+ },
+ {
+  "id": "se03",
+  "lang": "en",
+  "text": "Who is regarded as the father of theoretical computer science and formalised the concept of algorithm?",
+  "kind": "same",
+  "relevant": [
+   "en06"
+  ]
+ },
+ {
+  "id": "se04",
+  "lang": "en",
+  "text": "Which prehistoric stone circle stands on Salisbury Plain?",
+  "kind": "same",
+  "relevant": [
+   "en08"
+  ]
+ },
+ {
+  "id": "se05",
+  "lang": "en",
+  "text": "Which royal charter was sealed by King John at Runnymede in 1215?",
+  "kind": "same",
+  "relevant": [
+   "en10"
+  ]
+ },
+ {
+  "id": "se06",
+  "lang": "en",
+  "text": "When did the United Kingdom leave the European Union?",
+  "kind": "same",
+  "relevant": [
+   "en12"
+  ]
+ },
+ {
+  "id": "se07",
+  "lang": "en",
+  "text": "Which annual tennis tournament is held in south-west London?",
+  "kind": "same",
+  "relevant": [
+   "en17"
+  ]
+ },
+ {
+  "id": "se08",
+  "lang": "en",
+  "text": "Which central bank was established in 1694 to act as the government's banker?",
+  "kind": "same",
+  "relevant": [
+   "en23"
+  ]
+ },
+ {
+  "id": "se09",
+  "lang": "en",
+  "text": "Which English king had six marriages and broke with the Catholic Church?",
+  "kind": "same",
+  "relevant": [
+   "en28"
+  ]
+ },
+ {
+  "id": "se10",
+  "lang": "en",
+  "text": "Which 1066 battle began the Norman conquest of England?",
+  "kind": "same",
+  "relevant": [
+   "en29"
+  ]
+ },
+ {
+  "id": "se11",
+  "lang": "en",
+  "text": "Which supersonic airliner was developed jointly by Britain and France?",
+  "kind": "same",
+  "relevant": [
+   "en32"
+  ]
+ },
+ {
+  "id": "se12",
+  "lang": "en",
+  "text": "How do plants and algae convert light energy into chemical energy?",
+  "kind": "same",
+  "relevant": [
+   "en34"
+  ]
+ },
+ {
+  "id": "se13",
+  "lang": "en",
+  "text": "Which Scottish loch is known for claimed monster sightings?",
+  "kind": "same",
+  "relevant": [
+   "en20"
+  ]
+ },
+ {
+  "id": "se14",
+  "lang": "en",
+  "text": "Which Roman frontier defended the province of Britannia under an emperor in the second century?",
+  "kind": "same",
+  "relevant": [
+   "en09"
+  ]
+ },
+ {
+  "id": "se15",
+  "lang": "en",
+  "text": "Which university is the oldest in the English-speaking world?",
+  "kind": "same",
+  "relevant": [
+   "en15"
+  ]
+ },
+ {
+  "id": "cx01",
+  "lang": "fr",
+  "text": "Qui a fondé la mécanique classique et formulé la loi de la gravitation universelle ?",
+  "kind": "cross",
+  "relevant": [
+   "en04"
+  ]
+ },
+ {
+  "id": "cx02",
+  "lang": "fr",
+  "text": "Quelle muraille romaine traversait le nord de l'Angleterre ?",
+  "kind": "cross",
+  "relevant": [
+   "en09"
+  ]
+ },
+ {
+  "id": "cx03",
+  "lang": "fr",
+  "text": "Quel cercle de pierres préhistorique se trouve en Angleterre, dans le Wiltshire ?",
+  "kind": "cross",
+  "relevant": [
+   "en08"
+  ]
+ },
+ {
+  "id": "cx04",
+  "lang": "fr",
+  "text": "Quelle charte de 1215 a limité le pouvoir du roi d'Angleterre ?",
+  "kind": "cross",
+  "relevant": [
+   "en10"
+  ]
+ },
+ {
+  "id": "cx05",
+  "lang": "fr",
+  "text": "Quand le Royaume-Uni a-t-il quitté l'Union européenne ?",
+  "kind": "cross",
+  "relevant": [
+   "en12"
+  ]
+ },
+ {
+  "id": "cx06",
+  "lang": "fr",
+  "text": "Quel avion de ligne supersonique a été construit conjointement par la France et le Royaume-Uni ?",
+  "kind": "cross",
+  "relevant": [
+   "en32"
+  ]
+ },
+ {
+  "id": "cx07",
+  "lang": "fr",
+  "text": "Quel système de santé publique couvre les quatre nations du Royaume-Uni ?",
+  "kind": "cross",
+  "relevant": [
+   "en13"
+  ]
+ },
+ {
+  "id": "cx08",
+  "lang": "fr",
+  "text": "Quel est le réseau de métro de Londres ?",
+  "kind": "cross",
+  "relevant": [
+   "en14"
+  ]
+ },
+ {
+  "id": "cx09",
+  "lang": "fr",
+  "text": "Quelle région de l'espace a une gravité si forte que même la lumière ne peut s'en échapper ?",
+  "kind": "cross",
+  "relevant": [
+   "en37"
+  ]
+ },
+ {
+  "id": "cx10",
+  "lang": "fr",
+  "text": "Quel processus permet aux plantes de transformer la lumière du soleil en énergie chimique ?",
+  "kind": "cross",
+  "relevant": [
+   "en34"
+  ]
+ },
+ {
+  "id": "cx11",
+  "lang": "fr",
+  "text": "Qui a inventé le Web et le premier navigateur ?",
+  "kind": "cross",
+  "relevant": [
+   "en42",
+   "en44"
+  ]
+ },
+ {
+  "id": "cx12",
+  "lang": "fr",
+  "text": "Quelle technique d'édition du génome vient d'un système de défense des bactéries ?",
+  "kind": "cross",
+  "relevant": [
+   "en36"
+  ]
+ },
+ {
+  "id": "cx13",
+  "lang": "fr",
+  "text": "Quelle est la plus grande barrière de corail du monde ?",
+  "kind": "cross",
+  "relevant": [
+   "en39"
+  ]
+ },
+ {
+  "id": "cx14",
+  "lang": "fr",
+  "text": "Quelle mission a posé les premiers hommes sur la Lune en 1969 ?",
+  "kind": "cross",
+  "relevant": [
+   "en41"
+  ]
+ },
+ {
+  "id": "cx15",
+  "lang": "fr",
+  "text": "Quelle université anglaise est la plus ancienne du monde anglophone ?",
+  "kind": "cross",
+  "relevant": [
+   "en15"
+  ]
+ },
+ {
+  "id": "xc01",
+  "lang": "en",
+  "text": "Which wrought-iron lattice tower stands on the Champ de Mars in Paris?",
+  "kind": "cross",
+  "relevant": [
+   "fr01"
+  ]
+ },
+ {
+  "id": "xc02",
+  "lang": "en",
+  "text": "Which medieval abbey stands on a rocky island in a tidal bay in Normandy?",
+  "kind": "cross",
+  "relevant": [
+   "fr04"
+  ]
+ },
+ {
+  "id": "xc03",
+  "lang": "en",
+  "text": "Which general led the Free French and founded the Fifth Republic?",
+  "kind": "cross",
+  "relevant": [
+   "fr07"
+  ]
+ },
+ {
+  "id": "xc04",
+  "lang": "en",
+  "text": "Which emperor of the French was born in Ajaccio in Corsica?",
+  "kind": "cross",
+  "relevant": [
+   "fr06"
+  ]
+ },
+ {
+  "id": "xc05",
+  "lang": "en",
+  "text": "Which novelist wrote Les Misérables and The Hunchback of Notre-Dame?",
+  "kind": "cross",
+  "relevant": [
+   "fr08"
+  ]
+ },
+ {
+  "id": "xc06",
+  "lang": "en",
+  "text": "Which French chemist developed pasteurisation and the rabies vaccine?",
+  "kind": "cross",
+  "relevant": [
+   "fr14"
+  ]
+ },
+ {
+  "id": "xc07",
+  "lang": "en",
+  "text": "Which French king was known as the Sun King?",
+  "kind": "cross",
+  "relevant": [
+   "fr46"
+  ]
+ },
+ {
+  "id": "xc08",
+  "lang": "en",
+  "text": "Which young woman led armies and was burned at the stake in Rouen in 1431?",
+  "kind": "cross",
+  "relevant": [
+   "fr45"
+  ]
+ },
+ {
+  "id": "xc09",
+  "lang": "en",
+  "text": "Which Gallic chief of the Arverni fought Julius Caesar?",
+  "kind": "cross",
+  "relevant": [
+   "fr44"
+  ]
+ },
+ {
+  "id": "xc10",
+  "lang": "en",
+  "text": "Which French state-owned company runs the national railways?",
+  "kind": "cross",
+  "relevant": [
+   "fr31"
+  ]
+ },
+ {
+  "id": "xc11",
+  "lang": "en",
+  "text": "Which wine region is centred on the department of Gironde?",
+  "kind": "cross",
+  "relevant": [
+   "fr19"
+  ]
+ },
+ {
+  "id": "xc12",
+  "lang": "en",
+  "text": "Which painter founded Impressionism and painted water lilies at Giverny?",
+  "kind": "cross",
+  "relevant": [
+   "fr42"
+  ]
+ },
+ {
+  "id": "xc13",
+  "lang": "en",
+  "text": "Which Languedoc dish is a slow-cooked stew of white beans and meat?",
+  "kind": "cross",
+  "relevant": [
+   "fr47"
+  ]
+ },
+ {
+  "id": "xc14",
+  "lang": "en",
+  "text": "Which French system covers health insurance and social protection?",
+  "kind": "cross",
+  "relevant": [
+   "fr28"
+  ]
+ },
+ {
+  "id": "xc15",
+  "lang": "en",
+  "text": "Which Corsican-born ruler wrote the civil code that bears his name?",
+  "kind": "cross",
+  "relevant": [
+   "fr06",
+   "fr29"
+  ]
+ },
+ {
+  "id": "ex01",
+  "lang": "fr",
+  "text": "Colombey-les-Deux-Églises",
+  "kind": "exact",
+  "relevant": [
+   "fr07"
+  ],
+  "term": "Colombey-les-Deux-Églises"
+ },
+ {
+  "id": "ex02",
+  "lang": "fr",
+  "text": "Skłodowska",
+  "kind": "exact",
+  "relevant": [
+   "fr13"
+  ],
+  "term": "Skłodowska"
+ },
+ {
+  "id": "ex03",
+  "lang": "fr",
+  "text": "Arvernes",
+  "kind": "exact",
+  "relevant": [
+   "fr44"
+  ],
+  "term": "Arvernes"
+ },
+ {
+  "id": "ex04",
+  "lang": "fr",
+  "text": "Poquelin",
+  "kind": "exact",
+  "relevant": [
+   "fr10"
+  ],
+  "term": "Poquelin"
+ },
+ {
+  "id": "ex05",
+  "lang": "fr",
+  "text": "Villeblevin",
+  "kind": "exact",
+  "relevant": [
+   "fr11"
+  ],
+  "term": "Villeblevin"
+ },
+ {
+  "id": "ex06",
+  "lang": "fr",
+  "text": "Marnes-la-Coquette",
+  "kind": "exact",
+  "relevant": [
+   "fr14"
+  ],
+  "term": "Marnes-la-Coquette"
+ },
+ {
+  "id": "ex07",
+  "lang": "fr",
+  "text": "Gerbier-de-Jonc",
+  "kind": "exact",
+  "relevant": [
+   "fr36"
+  ],
+  "term": "Gerbier-de-Jonc"
+ },
+ {
+  "id": "ex08",
+  "lang": "fr",
+  "text": "Blagnac",
+  "kind": "exact",
+  "relevant": [
+   "fr33"
+  ],
+  "term": "Blagnac"
+ },
+ {
+  "id": "ex09",
+  "lang": "fr",
+  "text": "Domrémy",
+  "kind": "exact",
+  "relevant": [
+   "fr45"
+  ],
+  "term": "Domrémy"
+ },
+ {
+  "id": "ex10",
+  "lang": "fr",
+  "text": "Champ-de-Mars",
+  "kind": "exact",
+  "relevant": [
+   "fr01"
+  ],
+  "term": "Champ-de-Mars"
+ },
+ {
+  "id": "ex11",
+  "lang": "fr",
+  "text": "cassole",
+  "kind": "exact",
+  "relevant": [
+   "fr47"
+  ],
+  "term": "cassole"
+ },
+ {
+  "id": "ex12",
+  "lang": "fr",
+  "text": "Vercingetorix",
+  "kind": "exact",
+  "relevant": [
+   "fr44"
+  ],
+  "term": "Vercingetorix"
+ },
+ {
+  "id": "ex13",
+  "lang": "fr",
+  "text": "Colombey les Deux Eglises",
+  "kind": "exact",
+  "relevant": [
+   "fr07"
+  ],
+  "term": "Colombey les Deux Eglises"
+ }
+]
