@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/ideacrafterslabs/ctxt/internal/audit"
@@ -10,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/proximity"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -123,6 +125,47 @@ func (s *DedupStep) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 	}
 
 	return draft, nil
+}
+
+// Recheck measures again, on a re-derived draft, the near-duplicate
+// marker naming targetID: the draft's vector under the default model
+// against the target's stored chunks, scored as Run scores a hit (1 -
+// cosine distance to the closest raw chunk). still reports whether that
+// score reaches the threshold. It is false, with no error, when nothing
+// can be measured: dedup off, no default model, no vector for it on the
+// draft, or none stored for the target.
+func (s *DedupStep) Recheck(ctx context.Context, draft *storage.KnowledgeObject, targetID string) (score float64, still bool, err error) {
+	if !s.cfg.CheckSimilar || s.models == nil || s.store == nil {
+		return 0, false, nil
+	}
+	def, err := s.models.Default(ctx)
+	if errors.Is(err, registry.ErrNoDefaultModel) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("dedup: read default embedding model: %w", err)
+	}
+	query := defaultModelVector(draft.Vectors, def.ModelID)
+	if query == nil {
+		return 0, false, nil
+	}
+	chunks, err := s.store.Get(ctx, targetID, def.ModelID)
+	if err != nil {
+		return 0, false, fmt.Errorf("dedup: read vectors of %q: %w", targetID, err)
+	}
+	measured := false
+	for _, c := range chunks {
+		if c.EffectiveVariant() != storage.EmbeddingVariantRaw {
+			continue // Run searches raw rows only
+		}
+		if sim := proximity.CosineSimilarity(query, c.Vector); !measured || sim > score {
+			score, measured = sim, true
+		}
+	}
+	if !measured {
+		return 0, false, nil
+	}
+	return score, score >= s.cfg.SimilarityThreshold, nil
 }
 
 // record appends d to the audit log. A failed write is logged, never

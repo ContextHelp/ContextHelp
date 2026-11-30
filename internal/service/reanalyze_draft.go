@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -156,7 +157,7 @@ func mentionText(m uri.URI) string {
 // replace, and the content hash. A hash another object of the profile
 // already holds is not taken: the draft takes no hash (the unique index
 // skips an empty one) and records the other object, so both objects stay.
-func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.KnowledgeObject) error {
+func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.KnowledgeObject, recheck nearDuplicateCheck) error {
 	// Detectors set type, subtype and content type from the content or the
 	// source name; a person may have edited them. They change only with the
 	// content.
@@ -165,12 +166,12 @@ func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.K
 		draft.Type, draft.Subtype, draft.ContentType = stored.Type, stored.Subtype, stored.ContentType
 	}
 	// The dedup step judged the content captured at ingest and is not run
-	// again: once that content is replaced (a refresh), its near-duplicate
-	// marker no longer describes the object.
+	// again: once that content changed, its near-duplicate marker is
+	// measured again against the object it names.
 	if !sameContent && draft.Metadata[metaDuplicateKind] == string(DuplicateSimilar) {
-		delete(draft.Metadata, metaDuplicateOf)
-		delete(draft.Metadata, metaDuplicateKind)
-		delete(draft.Metadata, metaDuplicateSimilarity)
+		if err := s.recheckNearDuplicate(ctx, draft, recheck); err != nil {
+			return fmt.Errorf("reanalyze: %w", err)
+		}
 	}
 	// A step that stages items (dependency_enricher) leaves the work list
 	// on the draft: ingest never stores it, so neither does a reanalysis.
@@ -197,6 +198,38 @@ func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.K
 		return nil
 	}
 	draft.ContentHash = hash
+	return nil
+}
+
+// recheckNearDuplicate keeps draft's near-duplicate marker, at the new
+// similarity, only while the re-derived content still is a near-duplicate
+// of the object it names, by the measure and threshold of the dedup step
+// (check). Below the threshold, with the object gone, or with nothing to
+// measure (no dedup step, no vector), the marker is dropped.
+func (s *Service) recheckNearDuplicate(ctx context.Context, draft *storage.KnowledgeObject, check nearDuplicateCheck) error {
+	target, _ := draft.Metadata[metaDuplicateOf].(string)
+	keep := false
+	if check != nil && target != "" {
+		other, err := s.Store(ctx).Objects().Get(ctx, target)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return fmt.Errorf("load near-duplicate %q: %w", target, err)
+		}
+		if err == nil && other != nil {
+			score, still, err := check.Recheck(ctx, draft, target)
+			if err != nil {
+				return err
+			}
+			if still {
+				draft.Metadata[metaDuplicateSimilarity] = score
+				keep = true
+			}
+		}
+	}
+	if !keep {
+		delete(draft.Metadata, metaDuplicateOf)
+		delete(draft.Metadata, metaDuplicateKind)
+		delete(draft.Metadata, metaDuplicateSimilarity)
+	}
 	return nil
 }
 

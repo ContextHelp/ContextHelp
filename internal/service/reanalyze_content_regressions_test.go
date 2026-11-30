@@ -97,9 +97,9 @@ func TestReanalyzeRegressions_ForeignDuplicateMarkerSurvives(t *testing.T) {
 }
 
 // The dedup step's near-duplicate marker judged the content captured at
-// ingest. A refresh that replaces that content drops the marker (dedup is
-// not run again to renew it); a refresh that brings the same content back
-// keeps it.
+// ingest. A refresh that replaces that content, in a pipeline with no
+// dedup step to measure it again, drops the marker; a refresh that brings
+// the same content back keeps it.
 func TestReanalyzeRegressions_RefreshDropsStaleNearDuplicateMarker(t *testing.T) {
 	for _, c := range []struct {
 		name, stored string
