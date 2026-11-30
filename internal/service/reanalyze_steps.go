@@ -103,6 +103,22 @@ var ingestDecisionSteps = map[string]bool{
 	"dedup": true,
 }
 
+// nearDuplicateCheck measures again a near-duplicate marker on a
+// re-derived draft (steps.DedupStep.Recheck).
+type nearDuplicateCheck interface {
+	Recheck(ctx context.Context, draft *storage.KnowledgeObject, targetID string) (score float64, still bool, err error)
+}
+
+// nearDuplicateCheckOf is pipe's dedup step, or nil when it has none.
+func nearDuplicateCheckOf(pipe *pipeline.Pipeline) nearDuplicateCheck {
+	for _, st := range pipe.Steps {
+		if c, ok := st.(nearDuplicateCheck); ok && st.Name() == "dedup" {
+			return c
+		}
+	}
+	return nil
+}
+
 // refuseSourceReading refuses obj when a step of pipe that reads the
 // source would run on it. The two document extractors act only on their
 // own subtype, which a format detector in the pipeline sets again from the

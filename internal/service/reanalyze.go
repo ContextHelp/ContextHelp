@@ -67,7 +67,7 @@ func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts Reana
 	if err != nil {
 		return "", 0, err
 	}
-	pipe, versionedName, err := s.reanalyzePipeline(id, obj, opts.AllowNetwork)
+	pipe, versionedName, recheck, err := s.reanalyzePipeline(id, obj, opts.AllowNetwork)
 	if err != nil {
 		return "", 0, err
 	}
@@ -105,7 +105,7 @@ func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts Reana
 			return "", done.costUSD, fmt.Errorf("reanalyze: %q: %w: %w", id, upgrade.ErrRefreshRejected, err)
 		}
 	}
-	if err := s.completeReanalysis(ctx, id, obj, draft, versionedName, opts, done); err != nil {
+	if err := s.completeReanalysis(ctx, id, obj, draft, versionedName, recheck, opts, done); err != nil {
 		return "", done.costUSD, err
 	}
 	return versionedName, done.costUSD, nil
@@ -129,8 +129,8 @@ func (s *Service) loadForReanalysis(ctx context.Context, id string) (*storage.Kn
 
 // completeReanalysis writes what the steps produced: the object, the
 // vectors, and the callbacks that tell the caller what the run made.
-func (s *Service) completeReanalysis(ctx context.Context, id string, obj, draft *storage.KnowledgeObject, versionedName string, opts ReanalyzeOptions, done reanalysisDone) error {
-	if err := s.finishReanalysis(ctx, obj, draft); err != nil {
+func (s *Service) completeReanalysis(ctx context.Context, id string, obj, draft *storage.KnowledgeObject, versionedName string, recheck nearDuplicateCheck, opts ReanalyzeOptions, done reanalysisDone) error {
+	if err := s.finishReanalysis(ctx, obj, draft, recheck); err != nil {
 		return fmt.Errorf("reanalyze: %q: %w", id, err)
 	}
 	draft.Pipeline = versionedName
@@ -213,13 +213,24 @@ func (s *Service) reanalyzeSource(ctx context.Context, id string, obj *storage.K
 
 // reanalyzePipeline picks the registry's current pipeline for obj's family
 // and the versioned name to stamp on the re-analysed object.
-func (s *Service) reanalyzePipeline(id string, obj *storage.KnowledgeObject, allowNetwork bool) (*pipeline.Pipeline, string, error) {
+// The near-duplicate check is the registered pipeline's dedup step, which
+// the run itself leaves out (nil when the pipeline has none).
+func (s *Service) reanalyzePipeline(id string, obj *storage.KnowledgeObject, allowNetwork bool) (*pipeline.Pipeline, string, nearDuplicateCheck, error) {
 	// Resolve the family from the stored stamp (never empty: refuseReanalyze).
 	family := obj.Pipeline
 	if parsed, _, ok := pipeline.ParseVersionedName(obj.Pipeline); ok && parsed != "" {
 		family = parsed
 	}
-	return s.runnablePipeline(fmt.Sprintf("object %q", id), family, allowNetwork)
+	subject := fmt.Sprintf("object %q", id)
+	reg, versionedName, err := s.registeredPipeline(subject, family)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	pipe, err := storedContentPipeline(reg, subject, allowNetwork)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return pipe, versionedName, nearDuplicateCheckOf(reg), nil
 }
 
 // runnablePipeline is the pipeline a reanalysis of family runs: the
@@ -227,7 +238,20 @@ func (s *Service) reanalyzePipeline(id string, obj *storage.KnowledgeObject, all
 // none, with allowNetwork). The classification of a reanalysis uses it
 // too, so the two cannot drift.
 func (s *Service) runnablePipeline(subject, family string, allowNetwork bool) (*pipeline.Pipeline, string, error) {
+	pipe, versionedName, err := s.registeredPipeline(subject, family)
+	if err != nil {
+		return nil, "", err
+	}
+	pipe, err = storedContentPipeline(pipe, subject, allowNetwork)
+	if err != nil {
+		return nil, "", err
+	}
+	return pipe, versionedName, nil
+}
 
+// registeredPipeline is the registry's current pipeline of family, with
+// every step it was built with.
+func (s *Service) registeredPipeline(subject, family string) (*pipeline.Pipeline, string, error) {
 	// Pick the registry's currently-installed version for this family.
 	// CurrentVersionForFamily returns the highest @vN registered. Fall
 	// back to v0 when nothing matches (e.g. a custom pipeline with a bare
@@ -251,10 +275,6 @@ func (s *Service) runnablePipeline(subject, family string, allowNetwork bool) (*
 		if err != nil {
 			return nil, "", fmt.Errorf("reanalyze: lookup pipeline %q: %w", versionedName, err)
 		}
-	}
-	pipe, err = storedContentPipeline(pipe, subject, allowNetwork)
-	if err != nil {
-		return nil, "", err
 	}
 	return pipe, versionedName, nil
 }
