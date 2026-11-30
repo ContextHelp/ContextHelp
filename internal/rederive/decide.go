@@ -42,6 +42,9 @@ type group struct {
 	fetchStep string
 	// reason says why a group is deferred.
 	reason string
+	// steps are the changed steps (and models) the group's objects need
+	// re-derived through.
+	steps []string
 }
 
 func (g *group) deferred(reason string) *group {
@@ -112,6 +115,7 @@ func (j *Job) decide(ctx context.Context, sg storage.StaleGroup) *group {
 		g.kind = kindStamp
 		return g
 	}
+	g.steps = changedSteps(diff)
 	required := j.runNames(rec.Pipeline, diff.Required())
 	use := stored
 	if errStored != nil || (stored.Locality != pipeline.LocalityUnavailable && !subset(required, stored.Steps)) {
@@ -124,7 +128,7 @@ func (j *Job) decide(ctx context.Context, sg storage.StaleGroup) *group {
 			return g.deferred(fmt.Sprintf("step %s is not run by the pipeline in any mode (left out or pruned)", missing))
 		}
 	}
-	if !use.Locality.Automatic() {
+	if !j.mayRun(use.Locality) {
 		return g.deferred(deferReason(use))
 	}
 	return g
@@ -208,4 +212,21 @@ func deferReason(plan service.ReanalysisPlan) string {
 		reason += "; " + strings.Join(uses, ", ")
 	}
 	return reason
+}
+
+// mayRun reports whether work with this locality runs without being
+// asked: it stays on this machine, or it goes to a hosted model and the
+// run has a budget to charge it to.
+func (j *Job) mayRun(l pipeline.Locality) bool {
+	return l.Automatic() || (j.Budget > 0 && l == pipeline.LocalityHosted)
+}
+
+// changedSteps names what a group is re-derived for: the added and
+// re-versioned steps, and the models that changed ("model:llm").
+func changedSteps(d pipeline.EntryDiff) []string {
+	out := d.Required()
+	for _, m := range d.Models {
+		out = append(out, "model:"+m)
+	}
+	return out
 }

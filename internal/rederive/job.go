@@ -113,7 +113,18 @@ type Job struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// Enabled is upgrade.rederive.enabled: off, nothing is scheduled,
 	// and a job already pending or requeued does nothing.
-	Enabled  bool
+	Enabled bool
+	// Text is the document text of an object, which its language is
+	// detected from. Needed by Languages and Plan.
+	Text func(ctx context.Context, id string) (string, error)
+	// Languages, when set, limits a run to the objects whose detected
+	// language code is listed (UnknownLanguage names the undetected). The
+	// others stay as stored, unrecorded, for a later run.
+	Languages []string
+	// Budget is a ceiling in USD on the model cost of a run. Set, it also
+	// lets a group whose models are hosted run (charged, and stopped at
+	// the ceiling); unset, such a group is deferred as ever.
+	Budget   float64
 	Batch    int
 	BusyPoll time.Duration
 	// Scope returns ctx as the system principal the service reads and
@@ -142,6 +153,10 @@ type Result struct {
 	// start. Whether it also earns a strike towards a skip is decided when
 	// the run ends (see settleStrikes).
 	Transient int `json:"transient"`
+	// Filtered counts the stale objects the language filter left as stored.
+	Filtered int `json:"filtered,omitempty"`
+	// CostUSD is the model cost of the run.
+	CostUSD float64 `json:"cost_usd,omitempty"`
 	// Gone counts the objects deleted since they were listed: nothing is
 	// recorded for them and the run goes on.
 	Gone int `json:"gone"`
@@ -167,7 +182,9 @@ func (r Result) SkippedTotal() int {
 }
 
 // Done is the number of objects the run handled.
-func (r Result) Done() int { return r.Processed + r.Stamped + r.SkippedTotal() + r.Transient + r.Gone }
+func (r Result) Done() int {
+	return r.Processed + r.Stamped + r.SkippedTotal() + r.Transient + r.Gone + r.Filtered
+}
 
 // failureReasons are the skip reasons that mean an error, not a refusal.
 var failureReasons = []string{storage.SkipFetchFailed, storage.SkipProviderFailed, storage.SkipUnusableReply, storage.SkipFailed}
@@ -235,6 +252,12 @@ func (j *Job) Run(ctx context.Context, jobID string) (res Result, err error) {
 	}
 	if j.Scope != nil {
 		ctx = j.Scope(ctx)
+	}
+	if len(j.Languages) > 0 && j.Text == nil {
+		return Result{}, errors.New("rederive: a language filter needs a text source")
+	}
+	if j.Budget > 0 {
+		ctx = upgrade.WithRunPricing(ctx, true)
 	}
 	x := &run{Job: j, jobID: jobID, start: time.Now(), failures: map[string]failure{}, proved: map[string]bool{}}
 	// A panic frees the upgrade status this run holds, if it holds it:
