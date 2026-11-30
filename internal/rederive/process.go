@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -157,6 +158,21 @@ func (x *run) tick() error {
 
 // one re-derives a single object and settles its outcome.
 func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
+	if len(x.Languages) > 0 {
+		lang, err := x.languageOf(ctx, o.ID)
+		if errors.Is(err, upgrade.ErrObjectGone) {
+			x.res.Gone++
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read text of %s: %w", o.ID, err)
+		}
+		if !slices.Contains(x.Languages, lang) {
+			// Not asked for: stays as stored, with no record, for a later run.
+			x.res.Filtered++
+			return nil
+		}
+	}
 	// A pause between two re-derives.
 	if x.started && x.Pause > 0 {
 		if err := x.wait(ctx, x.Pause); err != nil {
@@ -173,7 +189,8 @@ func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
 	var fetched []string
 	opts.Calls = func(c map[string]int) { calls = c }
 	opts.Fetched = func(h []string) { fetched = h }
-	_, _, err := x.Svc.ReanalyzeObjectWith(ctx, o.ID, opts)
+	_, cost, err := x.Svc.ReanalyzeObjectWith(ctx, o.ID, opts)
+	x.res.CostUSD += cost
 	if err == nil {
 		// A shutdown that arrives now must not undo a finished re-derive:
 		// the stamp is one short write.
@@ -202,7 +219,14 @@ func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
 				x.proved["provider:"+kind] = true
 			}
 		}
+		if x.Budget > 0 && x.res.CostUSD > x.Budget {
+			return fmt.Errorf("%w: %.4f USD spent of %.4f", upgrade.ErrBudgetExceeded, x.res.CostUSD, x.Budget)
+		}
 		return nil
+	}
+	if x.Budget > 0 && errors.Is(err, upgrade.ErrUnpricedModel) {
+		// The budget cannot charge what this object cost: stop, leaving it stale.
+		return err
 	}
 	if ctx.Err() != nil {
 		// Cut off, not failed: the object is still stale.

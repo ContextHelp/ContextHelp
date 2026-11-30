@@ -25,9 +25,9 @@ type runPricing struct {
 
 type runPricingKey struct{}
 
-// withRunPricing returns ctx carrying a run's pricing; budgeted refuses
+// WithRunPricing returns ctx carrying a run's pricing; budgeted refuses
 // unpriced calls.
-func withRunPricing(ctx context.Context, budgeted bool) context.Context {
+func WithRunPricing(ctx context.Context, budgeted bool) context.Context {
 	return context.WithValue(ctx, runPricingKey{}, &runPricing{budgeted: budgeted, warned: map[string]bool{}})
 }
 

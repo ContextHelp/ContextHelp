@@ -179,7 +179,7 @@ func (w *Worker) Run(ctx context.Context, sel *Selector, opts WorkerOpts) error 
 
 	// A budgeted run refuses a call it cannot charge; any run warns once
 	// per model it cannot price.
-	ctx = withRunPricing(ctx, opts.BudgetUSD > 0)
+	ctx = WithRunPricing(ctx, opts.BudgetUSD > 0)
 	run := &reingestRun{w: w, sel: sel, total: total}
 	w.ran = true
 	defer func() { w.last = run.summary() }()

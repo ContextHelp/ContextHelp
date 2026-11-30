@@ -54,6 +54,8 @@ type fakeSvc struct {
 	fetchedFor func(id string) []string
 	// onCall runs inside each re-derive, before it returns.
 	onCall func(id string)
+	// cost is what each successful re-derive reports it cost, in USD.
+	cost float64
 }
 
 type fakeCall struct {
@@ -110,7 +112,7 @@ func (f *fakeSvc) ReanalyzeObjectWith(_ context.Context, id string, opts service
 		}
 		opts.Fetched(hosts)
 	}
-	return "alpha@v1", 0, nil
+	return "alpha@v1", f.cost, nil
 }
 
 func (f *fakeSvc) called() []string {
