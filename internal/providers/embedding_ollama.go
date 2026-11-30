@@ -12,7 +12,10 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	kitllm "hop.top/kit/go/ai/llm"
+
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 )
 
 // ollamaSpecialTokenReserve is the part of the context kept free for the
@@ -156,7 +159,8 @@ func (p *OllamaEmbeddingProvider) Embed(ctx context.Context, text string) ([]flo
 		return nil, fmt.Errorf("ollama embed encode: %w", err)
 	}
 	var result struct {
-		Embeddings [][]float64 `json:"embeddings"`
+		Embeddings      [][]float64 `json:"embeddings"`
+		PromptEvalCount *int        `json:"prompt_eval_count"`
 	}
 	if err := p.post(ctx, "/api/embed", data, &result); err != nil {
 		return nil, fmt.Errorf("ollama embed (model %s): %w", p.model, err)
@@ -164,6 +168,13 @@ func (p *OllamaEmbeddingProvider) Embed(ctx context.Context, text string) ([]flo
 	if len(result.Embeddings) != 1 {
 		return nil, fmt.Errorf("ollama embed (model %s): got %d embeddings for one input", p.model, len(result.Embeddings))
 	}
+	u := CallUsage{Role: "embedding", Scheme: backendOllama, Model: p.model, Local: netloc.Local(p.endpoint)}
+	if result.PromptEvalCount != nil {
+		u.Usage = kitllm.Usage{PromptTokens: *result.PromptEvalCount, TotalTokens: *result.PromptEvalCount}
+	} else {
+		u.Unmetered = true
+	}
+	ReportUsage(ctx, u)
 	out := make([]float32, len(result.Embeddings[0]))
 	for i, v := range result.Embeddings[0] {
 		out[i] = float32(v)

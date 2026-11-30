@@ -8,6 +8,16 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+
+	kitllm "hop.top/kit/go/ai/llm"
+)
+
+// The models a hosted backend is asked for when config names none.
+const (
+	DefaultOpenAIModel     = "gpt-4o"
+	DefaultAnthropicModel  = "claude-3-5-sonnet-20241022"
+	DefaultGeminiModel     = "gemini-2.0-flash"
+	DefaultOpenRouterModel = "google/gemini-2.0-flash-lite"
 )
 
 // ErrModelNotConfigured reports a local backend with no model to run.
@@ -18,6 +28,9 @@ type Result struct {
 	Description string   // Scene description
 	Labels      []string // Detected labels/objects
 	Confidence  float64
+	// Usage is the tokens the call used, as the backend reported them
+	// (image tokens count as input); nil when the reply carried none.
+	Usage *kitllm.Usage
 }
 
 // Provider analyzes image content beyond OCR.

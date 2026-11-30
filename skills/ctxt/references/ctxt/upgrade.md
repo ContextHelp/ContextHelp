@@ -27,7 +27,7 @@ ctxt upgrade status [--watch] [--interval <sec>]
 | `--filter <expr>` | `run` | `""` | Narrow affected objects (e.g. `pipeline=text.short@v0`) |
 | `--where <sql>` | `run` | `""` | SQL WHERE escape hatch |
 | `--rate-limit <n>` | `run` | `0` | Max re-ingests/sec (`0` = unbounded) |
-| `--budget <usd>` | `run` | `0` | Cumulative LLM cost ceiling in USD (`0` = unbounded) |
+| `--budget <usd>` | `run` | `0` | Cumulative model cost ceiling in USD: llm, vision, summarization, embedding calls (`0` = unbounded); refuses calls no price is known for |
 | `--all` | `run` | `false` | Execute bucket-3 full-corpus re-ingest |
 | `--i-understand-the-cost <sha>` | `run` | `""` | Consent SHA from release notes (**required** with `--all`) |
 | `--watch` / `--interval <sec>` | `status` | `false` / `2` | Poll until idle |

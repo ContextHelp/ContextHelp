@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 
+	kitllm "hop.top/kit/go/ai/llm"
+
 	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
@@ -48,8 +50,10 @@ type ollamaGenerateRequest struct {
 
 // ollamaGenerateResponse is the response from /api/generate.
 type ollamaGenerateResponse struct {
-	Response string `json:"response"`
-	Done     bool   `json:"done"`
+	Response        string `json:"response"`
+	Done            bool   `json:"done"`
+	PromptEvalCount *int   `json:"prompt_eval_count"`
+	EvalCount       int    `json:"eval_count"`
 }
 
 func (p *OllamaProvider) Analyze(ctx context.Context, imageData []byte, contentType string) (*Result, error) {
@@ -98,9 +102,13 @@ func (p *OllamaProvider) Analyze(ctx context.Context, imageData []byte, contentT
 
 	description, labels := parseResponse(ollamaResp.Response)
 
-	return &Result{
+	out := &Result{
 		Description: description,
 		Labels:      labels,
 		Confidence:  0.85,
-	}, nil
+	}
+	if n := ollamaResp.PromptEvalCount; n != nil {
+		out.Usage = &kitllm.Usage{PromptTokens: *n, CompletionTokens: ollamaResp.EvalCount, TotalTokens: *n + ollamaResp.EvalCount}
+	}
+	return out, nil
 }

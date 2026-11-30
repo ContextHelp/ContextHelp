@@ -77,6 +77,7 @@ func TestReanalyzeBudgetedUnpricedCallStopsRun(t *testing.T) {
 	w, err := workerRun(t, e, before.Pipeline, upgrade.WorkerOpts{BudgetUSD: 1})
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, upgrade.ErrUnpricedModel), "err = %v", err)
+	assert.Contains(t, err.Error(), "llm openai/gpt-unpriced", "named as the up-front refusal names it")
 	assert.Greater(t, e.llmCalls(), calls, "fixture: the model was called")
 	sum, _ := w.LastRun()
 	assert.Equal(t, 1, sum.Failed)
@@ -106,6 +107,6 @@ func TestReanalyzeUnbudgetedUnpricedWarnsOncePerRun(t *testing.T) {
 	require.NoError(t, err)
 	sum, _ := w.LastRun()
 	require.Equal(t, 2, sum.Processed, "fixture: two objects re-analyzed")
-	assert.Equal(t, 1, strings.Count(buf.String(), "no catalog price"), "log: %s", buf.String())
-	assert.Contains(t, buf.String(), "openai/gpt-unpriced")
+	assert.Equal(t, 1, strings.Count(buf.String(), "no price known for model calls"), "log: %s", buf.String())
+	assert.Contains(t, buf.String(), "llm openai/gpt-unpriced")
 }

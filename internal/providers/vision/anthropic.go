@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 
+	kitllm "hop.top/kit/go/ai/llm"
+
 	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
@@ -22,7 +24,7 @@ type AnthropicProvider struct {
 // apiKey. An empty apiKey makes every request fail; the caller resolves the key.
 func NewAnthropicProvider(apiKey, model string) *AnthropicProvider {
 	if model == "" {
-		model = "claude-3-5-sonnet-20241022"
+		model = DefaultAnthropicModel
 	}
 	return &AnthropicProvider{
 		apiKey: apiKey,
@@ -100,6 +102,12 @@ func (p *AnthropicProvider) Analyze(ctx context.Context, imageData []byte, conte
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
+		Usage *struct {
+			InputTokens              int `json:"input_tokens"`
+			OutputTokens             int `json:"output_tokens"`
+			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("anthropic vision: decode response: %w", err)
@@ -112,9 +120,17 @@ func (p *AnthropicProvider) Analyze(ctx context.Context, imageData []byte, conte
 	}
 
 	description, labels := parseResponse(result.Content[0].Text)
-	return &Result{
+	out := &Result{
 		Description: description,
 		Labels:      labels,
 		Confidence:  0.90,
-	}, nil
+	}
+	if u := result.Usage; u != nil {
+		out.Usage = &kitllm.Usage{
+			PromptTokens: u.InputTokens, CompletionTokens: u.OutputTokens,
+			CacheReadTokens: u.CacheReadInputTokens, CacheCreationTokens: u.CacheCreationInputTokens,
+			TotalTokens: u.InputTokens + u.OutputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens,
+		}
+	}
+	return out, nil
 }

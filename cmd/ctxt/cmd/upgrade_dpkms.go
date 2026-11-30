@@ -157,7 +157,7 @@ Flags:
   --filter K=V                 narrow the affected object set (e.g. pipeline=text.short@v0)
   --where PRED                 SQL WHERE escape hatch (e.g. graph_json IS NULL AND ...)
   --rate-limit N               cap re-ingests per second (default unbounded)
-  --budget USD                 cap cumulative LLM cost; abort if exceeded (refuses unpriced hosted models)
+  --budget USD                 cap cumulative model cost (llm, vision, summarization, embedding); abort if exceeded (refuses unpriced models and installed steps)
   --all                        opt in to a full-corpus re-ingest (not yet implemented)
   --i-understand-the-cost SHA  required with --all; SHA must match the release-notes value
 
@@ -170,10 +170,13 @@ document has stopped=true and the error. With browser.enabled, a selector
 matching objects of a pipeline that needs the browser (url.authenticated,
 url.interactive) is refused before anything runs: only the daemon starts
 the browser, so only the daemon re-derives them. --budget charges each
-LLM call the tokens it used at the model catalog's price; a local model is
-free. With --budget, where each selected pipeline's LLM calls go is read
-from config (providers.llm and the pipeline overrides; nothing is built or
-probed); when one is a hosted model the catalog is fetched first if
+model call (llm, vision, summarization, embedding) the tokens it used at
+the model catalog's price, a vision call's image tokens as input; a local
+model is free. With --budget, where each selected pipeline's calls go is
+read from config (providers.llm, providers.vision,
+providers.summarization and the pipeline overrides; for embedding, each
+populating embedding model's registry entry under config and env; nothing
+is built or probed); when one is a hosted model the catalog is fetched first if
 missing or stale, the dry run too (written to the XDG cache). --offline
 fetches nothing; a catalog left missing or stale (offline, or a failed
 fetch) is warned about and the cached one used. A hosted model a fresh
@@ -181,9 +184,13 @@ catalog does not list makes one forced fetch, in case it is newer than
 the cache. A run whose selected objects would call a model no price is
 known for (a hosted model the catalog does not list, an openai-compatible
 or Ollama server off this network) is refused before anything runs,
-naming each model and pipeline with its steps, the dry run too: exit 70
-when the catalog could not be fetched, 2 otherwise. A call that still
-turns out unpriced stops the run at that object. Without --budget such a
+naming each role, model and pipeline with its steps, the dry run too: exit
+70 when the catalog could not be fetched, 2 otherwise. A selection whose
+pipelines run an installed step (dpkms pipeline step install, inserted by
+insert_steps) is refused under --budget the same way, exit 2, naming the
+step and pipeline: it runs out of process and its cost cannot be known;
+drop --budget to run it. A call that still turns out unpriced (a hosted
+reply with no usage among them) stops the run at that object. Without --budget such a
 model is logged once per run and its calls are not counted. --all is reserved
 for a future reingest_all worker (ADR-070 §1) and currently refuses with
 a pointer to the relevant ADR section.`,
@@ -208,7 +215,7 @@ func init() {
 	upgradeRunCmd.Flags().String("filter", "", "narrow affected objects (e.g. pipeline=text.short@v0)")
 	upgradeRunCmd.Flags().String("where", "", "SQL WHERE escape hatch (compiles to where:<predicate>)")
 	upgradeRunCmd.Flags().Int("rate-limit", 0, "max re-ingests per second (0 = unbounded)")
-	upgradeRunCmd.Flags().Float64("budget", 0, "cumulative LLM cost ceiling in USD (0 = unbounded)")
+	upgradeRunCmd.Flags().Float64("budget", 0, "cumulative model cost ceiling in USD: llm, vision, summarization, embedding calls (0 = unbounded)")
 	upgradeRunCmd.Flags().Bool("all", false, "execute a bucket-3 full-corpus re-ingest")
 	upgradeRunCmd.Flags().String("i-understand-the-cost", "", "consent SHA from release notes (required with --all)")
 

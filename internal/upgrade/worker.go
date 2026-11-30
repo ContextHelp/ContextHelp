@@ -43,10 +43,11 @@ type reanalyzer interface {
 	ReanalyzeObject(ctx context.Context, id string) (string, float64, error)
 }
 
-// ErrBudgetExceeded signals that the cumulative LLM cost has surpassed
+// ErrBudgetExceeded signals that the cumulative cost of model calls (llm,
+// vision, summarization, embedding) has surpassed
 // WorkerOpts.BudgetUSD. The manager state goes to "failed" with this as
 // the LastError.
-var ErrBudgetExceeded = errors.New("upgrade run: LLM budget exceeded")
+var ErrBudgetExceeded = errors.New("upgrade run: budget exceeded")
 
 // ErrCannotReanalyze marks an object that cannot be re-run: its content
 // or original blob is lost, or it has nothing to run on. The worker
@@ -109,8 +110,9 @@ type WorkerOpts struct {
 	// bucket — good enough for operator-scale runs (worst case: <1000
 	// objects/sec).
 	RateLimit int
-	// BudgetUSD: cumulative LLM cost ceiling. The worker tracks the sum
-	// of llmCostUSD returned from ReanalyzeObject; when it exceeds this
+	// BudgetUSD: cumulative cost ceiling for model calls of every role
+	// (llm, vision, summarization, embedding). The worker tracks the sum
+	// of costUSD returned from ReanalyzeObject; when it exceeds this
 	// value the run aborts with ErrBudgetExceeded. 0 = unbounded.
 	BudgetUSD float64
 }
@@ -121,7 +123,9 @@ type WorkerOpts struct {
 //   - completed: state → idle (shadow file removed).
 //   - cancelled: state → failed with reason "context cancelled".
 //   - budget exceeded: state → failed with ErrBudgetExceeded as LastError.
-//   - with a budget, an object whose LLM calls have no catalog price:
+//   - with a budget, an object that made a model call no price is known
+//     for (no catalog price, an operator's own server off this network,
+//     or a hosted reply without usage):
 //     state → failed with an error wrapping ErrUnpricedModel; the object
 //     is counted failed and left as stored.
 //   - any other error: state → failed with the underlying error.

@@ -8,11 +8,14 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"hop.top/kit/go/console/output"
 	"hop.top/kit/go/core/netpolicy"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
+	embregistry "github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
@@ -20,25 +23,37 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
 
-// budgetLLM is one step's LLM calls in a reanalysis: where they go.
-type budgetLLM struct {
-	Pipeline, Step string
-	providers.LLMTarget
+// budgetCall is one step's calls of one provider role in a reanalysis:
+// where they go.
+type budgetCall struct {
+	Pipeline, Step, Role string
+	providers.Target
 }
 
-// budgetLLMs lists, for each pipeline family in families (bare or
-// versioned), the steps a reanalysis on stored content runs that call the
-// LLM role and where those calls go, resolved from c alone: providers.llm
-// with each pipeline's override, as the registry build resolves them. No
-// provider is built or probed, so a dry run can ask and a broken provider
-// config does not change the answer. A family that is not a built-in or
-// is not re-run on stored content is left out (each of its objects is
-// refused as it runs), and so is the stub, which makes no call.
-func budgetLLMs(c *config.Config, families []string) []budgetLLM {
+// installedStep is an installed step a reanalysis would run: it runs out
+// of process and reports no provider, so its cost cannot be known.
+type installedStep struct{ Pipeline, Step string }
+
+// budgetCalls lists, for each pipeline family in families (bare or
+// versioned), the steps a reanalysis on stored content runs that call a
+// provider role (llm, vision, summarization, embedding) and where those
+// calls go, resolved from c alone: providers.<role> with each pipeline's
+// override, as the registry build resolves them. The embedding role is
+// not per pipeline: each embedding step calls every target embedding
+// returns, asked once and only when a step that runs embeds (its error is
+// budgetCalls'). No provider is built or probed, so a dry run can ask and
+// a broken provider config does not change the answer. installed are the
+// installed steps among the ones it runs. A family that is not a built-in
+// or is not re-run on stored content is left out (each of its objects is
+// refused as it runs), and so is a stub, which makes no call.
+func budgetCalls(c *config.Config, families []string, embedding func() ([]providers.Target, error)) (calls []budgetCall, installed []installedStep, err error) {
 	if c == nil {
 		c = &config.Config{}
 	}
-	var out []budgetLLM
+	var (
+		embTargets  []providers.Target
+		embResolved bool
+	)
 	var seen []string
 	for _, name := range families {
 		family := name
@@ -49,7 +64,7 @@ func budgetLLMs(c *config.Config, families []string) []budgetLLM {
 			continue
 		}
 		seen = append(seen, family)
-		use, ok := builtins.PipelineLLM(family, c.Providers, c.Pipelines, c.Duplicates, c.Server.EffectiveAccess())
+		use, ok := builtins.PipelineProviders(family, c.Providers, c.Pipelines, c.Duplicates, c.Server.EffectiveAccess())
 		if !ok {
 			continue
 		}
@@ -59,24 +74,85 @@ func budgetLLMs(c *config.Config, families []string) []budgetLLM {
 		if !ok {
 			continue
 		}
-		target := providers.ResolveLLM(use.Config)
-		if target.IsStub() {
-			continue
+		for _, step := range run {
+			if slices.Contains(use.Installed, step) {
+				installed = append(installed, installedStep{Pipeline: family, Step: step})
+			}
+		}
+		for _, r := range use.Roles {
+			target := resolveRole(r)
+			if target.IsStub() {
+				continue
+			}
+			for _, step := range run {
+				if slices.Contains(r.Steps, step) {
+					calls = append(calls, budgetCall{Pipeline: family, Step: step, Role: r.Role, Target: target})
+				}
+			}
 		}
 		for _, step := range run {
-			if slices.Contains(use.LLMSteps, step) {
-				out = append(out, budgetLLM{Pipeline: family, Step: step, LLMTarget: target})
+			if !slices.Contains(use.EmbeddingSteps, step) {
+				continue
+			}
+			if !embResolved {
+				if embTargets, err = embedding(); err != nil {
+					return nil, nil, err
+				}
+				embResolved = true
+			}
+			for _, target := range embTargets {
+				calls = append(calls, budgetCall{Pipeline: family, Step: step, Role: "embedding", Target: target})
 			}
 		}
 	}
-	return out
+	return calls, installed, nil
+}
+
+// resolveRole is where the calls of role r go, from its config alone.
+func resolveRole(r builtins.RoleUse) providers.Target {
+	switch r.Role {
+	case builtins.RoleVision:
+		return providers.ResolveVision(r.Config)
+	case builtins.RoleSummarization:
+		return providers.ResolveSummarization(r.Config)
+	}
+	return providers.ResolveLLM(r.Config)
+}
+
+// embeddingTargets are where the embedding step's calls go: each embedding
+// model it populates (the registry's populate set), resolved as the step
+// resolves it (config, -c and env over the model's registry entry). No
+// provider is built. A model whose provider cannot be resolved, or that
+// resolves to the stub, makes no call and is left out.
+func embeddingTargets(ctx context.Context, db *sql.DB) ([]providers.Target, error) {
+	store := embregistry.New(db)
+	models, err := store.Populating(ctx, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("embedding models: %w", err)
+	}
+	r := newEmbeddingResolver()
+	r.Registry = store
+	var out []providers.Target
+	for _, m := range models {
+		res, err := r.Resolve(ctx, embeddings.Request{ModelID: m.ModelID})
+		if err != nil {
+			continue
+		}
+		if t := providers.EmbeddingTarget(res.Backend, res.Model, res.Endpoint); !t.IsStub() && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // refuseUnpricedModels refuses, before anything runs, a budgeted run whose
-// selected objects' pipelines would call an LLM the budget cannot charge:
-// a hosted model the catalog has no price for, or an operator's own
-// server (openai-compatible, Ollama) off this machine and network. Where
-// the calls go is read from config (budgetLLMs).
+// selected objects' pipelines would make a call the budget cannot charge:
+// an installed step (out of process, its calls unknown), or a call of the
+// llm, vision, summarization or embedding role to a hosted model the
+// catalog has no price for, or to an operator's own server
+// (openai-compatible, Ollama) off this machine and network. Where the
+// calls go is read from config and, when a selected step embeds, the
+// embedding registry (budgetCalls).
 //
 // Only when one of them is hosted is the model catalog refreshed, once,
 // when missing or stale; a selection that stays local fetches nothing.
@@ -94,30 +170,54 @@ func refuseUnpricedModels(ctx context.Context, warn io.Writer, db *sql.DB, sel *
 	if err != nil {
 		return fmt.Errorf("upgrade run: %w", err)
 	}
-	llms := budgetLLMs(cfg, stamps)
-	needsCatalog := func(u budgetLLM) bool { return u.NeedsCatalogPrice() }
-	if !slices.ContainsFunc(llms, needsCatalog) {
-		return unpricedRefusal(unpricedLLMs(ctx, llms), nil)
+	calls, installed, err := budgetCalls(cfg, stamps, func() ([]providers.Target, error) { return embeddingTargets(ctx, db) })
+	if err != nil {
+		return fmt.Errorf("upgrade run: %w", err)
+	}
+	if len(installed) > 0 {
+		return installedRefusal(installed)
+	}
+	needsCatalog := func(u budgetCall) bool { return u.NeedsCatalogPrice() }
+	if !slices.ContainsFunc(calls, needsCatalog) {
+		return unpricedRefusal(unpricedCalls(ctx, calls), nil)
 	}
 	fetched, catalogErr := providers.RefreshCatalog(ctx, false)
 	if catalogErr != nil {
 		fmt.Fprintf(warn, "Warning: upgrade run --budget: %v; checking prices against the cached catalog\n", catalogErr)
 	}
-	unpriced := unpricedLLMs(ctx, llms)
+	unpriced := unpricedCalls(ctx, calls)
 	if catalogErr == nil && !fetched && slices.ContainsFunc(unpriced, needsCatalog) {
 		// The cache was fresh, so nothing was fetched: the model may be
 		// newer than it. Fetch once, whatever the cache's age.
 		if _, catalogErr = providers.RefreshCatalog(ctx, true); catalogErr == nil {
-			unpriced = unpricedLLMs(ctx, llms)
+			unpriced = unpricedCalls(ctx, calls)
 		}
 	}
 	return unpricedRefusal(unpriced, catalogErr)
 }
 
-// unpricedLLMs are the calls of llms no price is known for.
-func unpricedLLMs(ctx context.Context, llms []budgetLLM) []budgetLLM {
-	var out []budgetLLM
-	for _, u := range llms {
+// installedRefusal is the refusal of a budgeted run whose pipelines run
+// installed steps: they run out of process and report no provider, so
+// what they cost cannot be known.
+func installedRefusal(installed []installedStep) error {
+	parts := make([]string, len(installed))
+	for i, s := range installed {
+		parts[i] = fmt.Sprintf("%s (pipeline %s)", s.Step, s.Pipeline)
+	}
+	label := "installed step"
+	if len(installed) > 1 {
+		label = "installed steps"
+	}
+	e := output.UsageError(fmt.Sprintf("upgrade run: --budget cannot charge %s %s: installed steps run out of process and report no cost",
+		label, strings.Join(parts, ", ")))
+	e.SuggestedFix = "drop --budget to run them uncharged, or remove them from these pipelines' insert_steps"
+	return e
+}
+
+// unpricedCalls are the ones of calls no price is known for.
+func unpricedCalls(ctx context.Context, calls []budgetCall) []budgetCall {
+	var out []budgetCall
+	for _, u := range calls {
 		if !u.Priced(ctx) {
 			out = append(out, u)
 		}
@@ -129,37 +229,34 @@ func unpricedLLMs(ctx context.Context, llms []budgetLLM) []budgetLLM {
 // the budget cannot charge, nil when there are none. catalogErr is why the
 // catalog could not be brought up to date, nil when it was: when every
 // unpriced call is a hosted model, it is the cause.
-func unpricedRefusal(unpriced []budgetLLM, catalogErr error) error {
+func unpricedRefusal(unpriced []budgetCall, catalogErr error) error {
 	if len(unpriced) == 0 {
 		return nil
 	}
 	msg := "upgrade run: --budget cannot charge calls to " + describeUnpriced(unpriced) + ": no price is known for them"
-	if catalogErr != nil && !slices.ContainsFunc(unpriced, func(u budgetLLM) bool { return !u.NeedsCatalogPrice() }) {
+	if catalogErr != nil && !slices.ContainsFunc(unpriced, func(u budgetCall) bool { return !u.NeedsCatalogPrice() }) {
 		e := output.PrerequisiteError(fmt.Sprintf("%s (%v)", msg, catalogErr))
 		if errors.Is(catalogErr, netpolicy.ErrOffline) {
 			e.SuggestedFix = "run again without --offline so the model catalog can be fetched, or drop --budget"
 		} else {
-			e.SuggestedFix = "run again once the model catalog can be fetched, drop --budget, or configure a local LLM backend for these pipelines"
+			e.SuggestedFix = "run again once the model catalog can be fetched, drop --budget, or configure a local backend for these roles"
 		}
 		return e
 	}
 	e := output.UsageError(msg)
-	e.SuggestedFix = "configure a model the catalog prices (these are not in it, or are servers off this network) or a local LLM backend for these pipelines, or drop --budget"
+	e.SuggestedFix = "configure a model the catalog prices (these are not in it, or are servers off this network) or a local backend for these roles, or drop --budget"
 	return e
 }
 
-// describeUnpriced names each backend/model and pipeline once, with the
-// steps that call it: "openai/gpt-x (pipeline text.long, steps a, b)".
-func describeUnpriced(unpriced []budgetLLM) string {
+// describeUnpriced names each role, backend/model and pipeline once, with
+// the steps that call it: "llm openai/gpt-x (pipeline text.long, steps a,
+// b)".
+func describeUnpriced(unpriced []budgetCall) string {
 	type group struct{ what, pipeline string }
 	var order []group
 	steps := map[group][]string{}
 	for _, u := range unpriced {
-		what := u.Backend + "/" + u.Model
-		if u.Model == "" {
-			what = u.Backend
-		}
-		g := group{what, u.Pipeline}
+		g := group{providers.CallName(u.Role, u.Backend, u.Model), u.Pipeline}
 		if _, ok := steps[g]; !ok {
 			order = append(order, g)
 		}

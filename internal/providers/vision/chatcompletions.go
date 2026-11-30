@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 
+	kitllm "hop.top/kit/go/ai/llm"
+
 	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
@@ -93,6 +95,11 @@ func (api chatCompletionsAPI) analyze(ctx context.Context, client *http.Client, 
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
+		Usage *struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+			TotalTokens      int `json:"total_tokens"`
+		} `json:"usage"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("%s: decode response: %w", api.label, err)
@@ -105,9 +112,13 @@ func (api chatCompletionsAPI) analyze(ctx context.Context, client *http.Client, 
 	}
 
 	description, labels := parseResponse(result.Choices[0].Message.Content)
-	return &Result{
+	out := &Result{
 		Description: description,
 		Labels:      labels,
 		Confidence:  0.90,
-	}, nil
+	}
+	if u := result.Usage; u != nil {
+		out.Usage = &kitllm.Usage{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, TotalTokens: u.TotalTokens}
+	}
+	return out, nil
 }

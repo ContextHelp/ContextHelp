@@ -168,6 +168,12 @@ func NewLLMSummarizer(llm LLMProvider, prompt SummaryPrompt) *LLMSummarizer {
 
 func (s *LLMSummarizer) Name() string { return s.llm.Name() }
 
+// Model is the model the wrapped LLM calls.
+func (s *LLMSummarizer) Model() string { return s.model }
+
+// Endpoint is the wrapped LLM's endpoint (see EndpointOf).
+func (s *LLMSummarizer) Endpoint() string { return EndpointOf(s.llm) }
+
 func (s *LLMSummarizer) Summarize(ctx context.Context, req SummarizeRequest) (*SummaryResult, error) {
 	prompt, err := s.prompt.Render(req)
 	if err != nil {
@@ -176,7 +182,7 @@ func (s *LLMSummarizer) Summarize(ctx context.Context, req SummarizeRequest) (*S
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	out, err := s.llm.Generate(ctx, prompt)
+	out, err := s.llm.Generate(withUsageRole(ctx, "summarization"), prompt)
 	if err != nil {
 		return nil, fmt.Errorf("summarization (%s): %w", s.llm.Name(), err)
 	}

@@ -19,7 +19,7 @@ func (f *unpricedReanalyzer) ReanalyzeObject(ctx context.Context, _ string) (str
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
-	warn, err := UnpricedCalls(ctx, []string{"openai/gpt-unpriced"})
+	warn, err := UnpricedCalls(ctx, []string{"llm openai/gpt-unpriced"})
 	if err != nil {
 		return "", 0.01, err
 	}

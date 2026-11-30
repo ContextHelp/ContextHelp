@@ -9,7 +9,7 @@ type OpenRouterProvider struct{ chatProvider }
 // apiKey. An empty apiKey makes every request fail; the caller resolves the key.
 func NewOpenRouterProvider(apiKey, model string) *OpenRouterProvider {
 	if model == "" {
-		model = "google/gemini-2.0-flash-lite"
+		model = DefaultOpenRouterModel
 	}
 	return &OpenRouterProvider{chatProvider{
 		api: chatCompletionsAPI{

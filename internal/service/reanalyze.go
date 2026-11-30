@@ -36,11 +36,13 @@ import (
 // Returns:
 //   - newPipelineVersion: the versioned name that was stamped, e.g.
 //     "text.short@v1". Always returned with a "@vN" suffix per ADR-070 §2.
-//   - llmCostUSD: the cost in USD of the LLM calls this re-analysis made,
-//     at catalog prices, returned whether or not it then failed: the calls
-//     were made. A local model is free; a hosted model the catalog has no
-//     price for counts nothing and is logged, and in a budgeted upgrade
-//     run fails the reanalysis (upgrade.ErrUnpricedModel), nothing written.
+//   - costUSD: the cost in USD of the model calls this re-analysis made
+//     (llm, vision, summarization, embedding), at catalog prices, returned
+//     whether or not it then failed: the calls were made. A local model is
+//     free; a call no price is known for (no catalog price, an operator's
+//     own server off this network, a hosted reply without usage) counts
+//     nothing and is logged, and in a budgeted upgrade run fails the
+//     reanalysis (upgrade.ErrUnpricedModel), nothing written.
 //   - err: any pipeline / storage failure.
 //
 // Errors:
@@ -48,7 +50,7 @@ import (
 //   - the registry has no pipeline that resolves to the object's family;
 //   - the pipeline run itself fails;
 //   - the object is encrypted or held (upgrade.ErrCannotReanalyze): nothing is written.
-func (s *Service) ReanalyzeObject(ctx context.Context, id string) (newPipelineVersion string, llmCostUSD float64, err error) {
+func (s *Service) ReanalyzeObject(ctx context.Context, id string) (newPipelineVersion string, costUSD float64, err error) {
 	return s.ReanalyzeObjectWith(ctx, id, ReanalyzeOptions{})
 }
 
@@ -56,7 +58,7 @@ func (s *Service) ReanalyzeObject(ctx context.Context, id string) (newPipelineVe
 // steps that fetch from the network are not run: the object is re-derived
 // from its stored content. A pipeline that cannot run without a fetch is
 // refused with upgrade.ErrCannotReanalyze before anything is written.
-func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts ReanalyzeOptions) (newPipelineVersion string, llmCostUSD float64, err error) {
+func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts ReanalyzeOptions) (newPipelineVersion string, costUSD float64, err error) {
 	obj, err := s.loadForReanalysis(ctx, id)
 	if err != nil {
 		return "", 0, err
@@ -338,17 +340,18 @@ func runReanalysisSteps(ctx context.Context, id string, pipe *pipeline.Pipeline,
 	return draft, reanalysisDone{calls: calls.Calls(), fetched: calls.Fetched(), costUSD: spent.costUSD}, nil
 }
 
-// callsCost is the cost of the LLM calls on calls, at catalog prices. A
-// call no price covers (a hosted model the catalog does not price) counts
-// nothing: in a budgeted upgrade run that is an error wrapping
-// upgrade.ErrUnpricedModel, else each such model is logged, once per run
-// (see upgrade.UnpricedCalls), so a budget that let it through is not
-// silently wrong.
+// callsCost is the cost of the model calls on calls (llm, vision,
+// summarization, embedding), at catalog prices. A call no price covers (a
+// hosted model the catalog does not price, a server of the operator's off
+// this network, a hosted reply with no usage) counts nothing: in a
+// budgeted upgrade run that is an error wrapping upgrade.ErrUnpricedModel,
+// else each such model is logged, once per run (see upgrade.UnpricedCalls),
+// so a budget that let it through is not silently wrong.
 func callsCost(ctx context.Context, id string, calls *providers.CallRecorder) (float64, error) {
 	usd, unpriced := calls.Cost(ctx)
 	var models []string
 	for _, u := range unpriced {
-		if m := u.Scheme + "/" + u.Model; !slices.Contains(models, m) {
+		if m := u.Name(); !slices.Contains(models, m) {
 			models = append(models, m)
 		}
 	}
@@ -357,15 +360,16 @@ func callsCost(ctx context.Context, id string, calls *providers.CallRecorder) (f
 		return usd, err
 	}
 	for _, m := range warn {
-		slog.Warn("reanalyze: no catalog price for model, its calls not counted against a budget",
+		slog.Warn("reanalyze: no price known for model calls, not counted against a budget",
 			"object", id, "model", m)
 	}
 	return usd, nil
 }
 
 // reanalysisDone is what a run of the steps made: the provider calls it
-// completed, by kind, the hosts it fetched from, and what its LLM calls
-// cost in USD (set even when the run failed).
+// completed, by kind, the hosts it fetched from, and what its model calls
+// (llm, vision, summarization, embedding) cost in USD (set even when the
+// run failed).
 type reanalysisDone struct {
 	calls   map[string]int
 	fetched []string

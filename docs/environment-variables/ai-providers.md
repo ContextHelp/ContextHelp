@@ -109,17 +109,29 @@ naming `providers.llm.endpoint` (or `providers.llm.model`) until the config
 file, `-c` or the pipeline override that selects `openai-compatible` sets
 it, even to the same value. No key is sent:
 `OPENAI_API_KEY` goes only to OpenAI. The backend counts as local, and its
-calls as free, when the endpoint is loopback or a private address; any other
-host counts as hosted.
+calls as free, when the endpoint's host is `localhost`, a loopback IP
+address or a private IP address, written as an address; any other host
+counts as hosted. A host given by name counts as hosted even when it
+resolves to a private address (`http://nas.lan:11434`): write the IP
+address to have it count as local. The name is not looked up.
 A private address reached through a proxy (`HTTP_PROXY`/`HTTPS_PROXY`,
 not excluded by `NO_PROXY`) counts as hosted, and a remote server's calls
 (`openai-compatible` or `ollama`) are unpriced whatever the model is called.
 
-`ctxt upgrade run --budget USD` charges each LLM call the tokens it used at
-the model catalog's price (the aim catalog cached under the XDG cache dir);
-local calls are free. With `--budget`, where each selected pipeline's LLM
-calls go is read from config (`providers.llm` and the pipeline overrides;
-no provider is built or probed, `--dry-run` included). When one of them is
+`ctxt upgrade run --budget USD` charges each model call the tokens it used
+at the model catalog's price (the aim catalog cached under the XDG cache
+dir): the `llm`, `vision`, `summarization` and `embedding` roles alike, a
+vision call's image tokens as input tokens (`gemini` is priced under the
+catalog's `google` provider). Local calls are free. A hosted reply that
+reports no token usage is unpriced. With `--budget`, where each selected
+pipeline's calls go is read from config (`providers.llm`,
+`providers.vision`, `providers.summarization` and the pipeline overrides;
+for the embedding step, each populating embedding model's registry entry
+with config, `-c` and env over it; no provider is built or probed,
+`--dry-run` included). A `vision` role on `auto` is read as the Ollama
+model it names at its configured `endpoint` (the built-in one is local);
+with an `endpoint` off this machine and network that is a remote Ollama
+server, unpriced. When one of them is
 a hosted model, the catalog is fetched once, before the run, if it is
 missing or stale; `--dry-run` fetches too, and writes the cache. A
 selection that stays local fetches nothing. `--offline` fetches nothing:
@@ -130,14 +142,26 @@ fetched once more, forced, in case the model is newer than the cache.
 
 A run whose selected objects' pipelines would call an unpriced model (a
 hosted model the catalog does not list, a remote `openai-compatible` or
-`ollama` server) is refused before anything runs, `--dry-run` included,
-naming each model and pipeline with the steps that call it. When the
+`ollama` server, in any role) is refused before anything runs, `--dry-run` included,
+naming each role, model and pipeline with the steps that call it. When the
 catalog could not be fetched (`--offline`, or the fetch failed) the
 refusal exits 70 (`PREREQUISITE`): run again once it can be. Otherwise it
 exits 2 (`USAGE`): use a model the catalog prices, a local backend, or
+drop `--budget`. This covers the embedding step: an embedding model on a
+remote Ollama server (its registry entry's endpoint, or the one config,
+`-c` or `CTXT_EMBEDDING_ENDPOINT` set over it, off this machine and
+network) makes `--budget` refuse every selection whose pipelines embed.
+Point it at a local endpoint (an SSH tunnel on loopback, see below), or
 drop `--budget`. A call that still turns out unpriced stops the run at
 that object, which is left as stored. Without `--budget` an unpriced model
 is logged once per run and its calls are not counted.
+
+An installed step (`dpkms pipeline step install`, inserted with
+`insert_steps`) runs out of process and reports no provider, so what it
+costs cannot be known: a `--budget` run whose selected pipelines would run
+one is refused before anything runs, `--dry-run` included, exit 2
+(`USAGE`), naming the step and pipeline. Drop `--budget` to run it.
+Without `--budget` nothing changes.
 
 The hosted `openai` and `anthropic` backends call their own API host: an
 `endpoint` set for them would be ignored, so startup refuses it, naming
