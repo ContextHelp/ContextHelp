@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -42,7 +43,8 @@ func NewTagger() *Tagger {
 			Resources: []string{pipeline.ResourceLLM},
 			// 2: model tags drop reasoning text and answers such as
 			// "none", "N/A" or "[]", and a reply of sentences makes none.
-			Version: 2,
+			// 3: model tags are written in the content's language.
+			Version: 3,
 		}),
 		maxTags: 10,
 	}
@@ -199,7 +201,11 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 	if len(content) > 1000 {
 		content = content[:1000]
 	}
-	prompt := "Extract 3-7 concise tags for this content. Return only a comma-separated list, no explanation.\n\nContent:\n" + content
+	prompt := "Extract 3-7 concise tags for this content. Return only a comma-separated list, no explanation."
+	if instruction := doclang.Instruction(doclang.Detect(content), "tags"); instruction != "" {
+		prompt += " " + instruction
+	}
+	prompt += "\n\nContent:\n" + content
 	if resp, err := t.llm.Generate(ctx, prompt); err == nil {
 		existing := make(map[string]bool)
 		for _, tag := range tags {

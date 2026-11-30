@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -21,11 +22,22 @@ in a single JSON response with these fields:
 - open_questions: []string — open questions raised but not answered (0–10 items)
 - artifacts: []string — referenced artifacts, files, tools, or products (0–10 items)
 
-Return ONLY valid JSON. Example:
+Return ONLY valid JSON, keys in English. Example:
 {"summary":"...","topics":["go","testing"],"decisions":["Use SQLite"],"open_questions":["Which auth?"],"artifacts":["go.mod","Makefile"]}
 
-Content:
+%sContent:
 `
+
+// graphExtractorPromptFor returns the prompt for content, with the
+// instruction to write the free text in the content's language when it is
+// detected.
+func graphExtractorPromptFor(content string) string {
+	instruction := doclang.Instruction(doclang.Detect(content), "summary, topics, decisions and open questions")
+	if instruction != "" {
+		instruction += "\n\n"
+	}
+	return fmt.Sprintf(graphExtractorPrompt, instruction)
+}
 
 // graphExtractResponse is the expected JSON structure from the LLM.
 type graphExtractResponse struct {
@@ -54,7 +66,9 @@ func NewGraphExtractor() *GraphExtractor {
 			Capabilities: []string{"llm"},
 			// 2: a reasoning block ahead of the JSON no longer defeats
 			// parsing, so a reply that failed before now yields nodes.
-			Version: 2,
+			// 3: summary, topics, decisions and questions are written in the
+			// content's language.
+			Version: 3,
 		}),
 	}
 }
@@ -100,7 +114,7 @@ func (g *GraphExtractor) Run(ctx context.Context, ko *storage.KnowledgeObject) (
 		content = content[:4000]
 	}
 
-	raw, err := g.llm.Generate(ctx, graphExtractorPrompt+content)
+	raw, err := g.llm.Generate(ctx, graphExtractorPromptFor(content)+content)
 	if err != nil {
 		// Graph extraction is an enrichment pass over an already-valid
 		// object. An unavailable or failing LLM must not fail ingestion,

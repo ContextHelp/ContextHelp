@@ -263,8 +263,17 @@ Ollama's default context window is small and truncates a long transcript
 from the front; set `num_ctx` to fit the transcripts you summarize. The
 built-in prompts put their instructions after the text for the same reason.
 
+The summary is written in the document's language. The prompt detects the
+language of the text (English, French, Spanish, German, Italian or
+Portuguese) and asks for "the summary in French, the language of the text".
+A text in another language, or too short to tell, gets no language
+instruction. `.Language` holds that language, so a custom template sees it
+too. The graph extraction and tagging steps do the same for their
+summaries, topics and tags.
+
 `prompt_template` is a Go `text/template` with `.Text`, `.Medium`
-(`meeting`, `video`, `audio` or empty) and `.Language`. It must place the
+(`meeting`, `video`, `audio` or empty) and `.Language` (the detected
+language, empty when none). It must place the
 text with a plain `{{.Text}}` outside any `if`, `range` or `with`, and it
 is run for every medium and language. `dpkms config validate` and `ctxt config
 validate` reject a template that fails either check. A bad template that

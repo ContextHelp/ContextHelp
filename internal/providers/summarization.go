@@ -9,6 +9,7 @@ import (
 	"text/template"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 )
 
 // Media kinds a summary is written for; they pick the built-in prompt.
@@ -26,7 +27,9 @@ type SummarizeRequest struct {
 	Medium string
 	// Text is the transcript or document text.
 	Text string
-	// Language is a hint for the summary's language; empty means the text's.
+	// Language is a hint for the summary's language. Empty means the
+	// text's own: the prompt names the language detected in Text, and
+	// carries no language instruction when none is detected.
 	Language string
 }
 
@@ -137,8 +140,14 @@ func (p SummaryPrompt) Render(req SummarizeRequest) (string, error) {
 			t = builtinSummaryTemplates[MediumGeneric]
 		}
 	}
+	lang := req.Language
+	if lang == "" {
+		if d := doclang.Detect(req.Text); d.Known() {
+			lang = d.Name + ", the language of the text"
+		}
+	}
 	var b bytes.Buffer
-	if err := t.Execute(&b, config.SummaryTemplateData{Text: req.Text, Medium: req.Medium, Language: req.Language}); err != nil {
+	if err := t.Execute(&b, config.SummaryTemplateData{Text: req.Text, Medium: req.Medium, Language: lang}); err != nil {
 		return "", err
 	}
 	return b.String(), nil

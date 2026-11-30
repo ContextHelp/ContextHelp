@@ -2,9 +2,11 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -235,4 +237,62 @@ func TestFactoryFrames(t *testing.T) {
 		t.Errorf("stub: %q", got)
 	}
 	// auto depends on the host's tools: see TestFrames_AutoResolvesByTool.
+}
+
+const (
+	frDoc = `La Révolution française est une période de bouleversements sociaux et politiques dans l'histoire de France, qui commence en 1789. Les États généraux sont convoqués pour répondre à la crise financière, mais les députés du tiers état se déclarent Assemblée nationale.`
+	enDoc = `The French Revolution was a period of political and societal change in France that began with the Estates General of 1789. Many of its ideas are considered fundamental principles of liberal democracy.`
+)
+
+func TestSummaryPromptAsksForTheDocumentLanguage(t *testing.T) {
+	p, _ := NewSummaryPrompt("")
+	for _, medium := range []string{MediumGeneric, MediumAudio, MediumVideo, MediumMeeting} {
+		fr, err := p.Render(SummarizeRequest{Medium: medium, Text: frDoc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(fr, "Write the summary in French") {
+			t.Errorf("%q: French text, prompt lacks the French instruction:\n%s", medium, fr)
+		}
+		en, _ := p.Render(SummarizeRequest{Medium: medium, Text: enDoc})
+		if !strings.Contains(en, "Write the summary in English") || strings.Contains(en, "in French") {
+			t.Errorf("%q: English text, wrong instruction:\n%s", medium, en)
+		}
+	}
+}
+
+func TestSummaryPromptLanguageHintWins(t *testing.T) {
+	p, _ := NewSummaryPrompt("")
+	out, _ := p.Render(SummarizeRequest{Text: frDoc, Language: "German"})
+	if !strings.Contains(out, "Write the summary in German") || strings.Contains(out, "in French") {
+		t.Errorf("hint must win over detection:\n%s", out)
+	}
+}
+
+func TestSummaryPromptUndetectableTextGetsNoLanguage(t *testing.T) {
+	p, _ := NewSummaryPrompt("")
+	out, _ := p.Render(SummarizeRequest{Text: "BODY"})
+	if strings.Contains(out, "Write the summary in") {
+		t.Errorf("no detection, no instruction:\n%s", out)
+	}
+}
+
+func TestOllamaSummarizerSendsDocumentLanguage(t *testing.T) {
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Content string } `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = body.Messages[0].Content
+		_, _ = w.Write([]byte(`{"message":{"content":"ok"}}`))
+	}))
+	defer srv.Close()
+	s := NewOllamaSummarizer(srv.URL, "m", SummaryPrompt{})
+	if _, err := s.Summarize(context.Background(), SummarizeRequest{Text: frDoc}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sent, "Write the summary in French") {
+		t.Errorf("request to the model lacks the French instruction:\n%s", sent)
+	}
 }
