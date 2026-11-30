@@ -14,6 +14,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
 )
@@ -51,6 +52,11 @@ func runWorkerUntilDone(t *testing.T, ts *testServerBundle, jobID string) *stora
 		MaxRetries:   3,
 		MaxHops:      5,
 	})
+	// As dpkms serve wires it, as the system: a keyed re-submission with a
+	// new body replaces it in place.
+	pool.SetReplaceBody(ts.svc.ReplaceBodyHook(func(ctx context.Context) context.Context {
+		return sharing.WithViewer(ctx, sharing.Unrestricted)
+	}))
 	go func() {
 		for {
 			got, _ := ts.svc.Queue.Get(ctx, jobID)

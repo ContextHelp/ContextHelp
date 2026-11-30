@@ -49,7 +49,9 @@ import (
 //   - the object does not exist or has empty RawContent (cannot re-run);
 //   - the registry has no pipeline that resolves to the object's family;
 //   - the pipeline run itself fails;
-//   - the object is encrypted or held (upgrade.ErrCannotReanalyze): nothing is written.
+//   - the object is encrypted or held (upgrade.ErrCannotReanalyze): nothing is written;
+//   - the object was written since it was loaded (storage.ErrObjectChanged,
+//     retryable): nothing is written, the newer write stands.
 func (s *Service) ReanalyzeObject(ctx context.Context, id string) (newPipelineVersion string, costUSD float64, err error) {
 	return s.ReanalyzeObjectWith(ctx, id, ReanalyzeOptions{})
 }
@@ -63,6 +65,15 @@ func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts Reana
 	if err != nil {
 		return "", 0, err
 	}
+	return s.reanalyzeLoaded(ctx, obj, opts)
+}
+
+// reanalyzeLoaded is ReanalyzeObjectWith on obj, an object already loaded:
+// the stored one, or the stored one with a replaced body (ReplaceBody). The
+// steps run on obj's content and the result is written over obj's row.
+// costUSD and the unpriced-call handling are ReanalyzeObject's.
+func (s *Service) reanalyzeLoaded(ctx context.Context, obj *storage.KnowledgeObject, opts ReanalyzeOptions) (newPipelineVersion string, costUSD float64, err error) {
+	id := obj.ID
 	if err := s.refuseReanalyze(ctx, obj); err != nil {
 		return "", 0, err
 	}
@@ -77,8 +88,10 @@ func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts Reana
 	if err := refuseSourceReading(pipe, obj); err != nil {
 		return "", 0, err
 	}
-	if err := refuseMissingGenerative(ctx, pipe, id); err != nil {
-		return "", 0, err
+	if opts.replaced == nil {
+		if err := refuseMissingGenerative(ctx, pipe, id); err != nil {
+			return "", 0, err
+		}
 	}
 
 	// The draft is a full copy of the stored object; only the fields a
@@ -133,12 +146,14 @@ func (s *Service) loadForReanalysis(ctx context.Context, id string) (*storage.Kn
 // completeReanalysis writes what the steps produced: the object, the
 // vectors, and the callbacks that tell the caller what the run made.
 func (s *Service) completeReanalysis(ctx context.Context, id string, obj, draft *storage.KnowledgeObject, versionedName string, recheck nearDuplicateCheck, opts ReanalyzeOptions, done reanalysisDone) error {
-	if err := s.finishReanalysis(ctx, obj, draft, recheck); err != nil {
+	if err := s.finishReanalysis(ctx, obj, draft, recheck, opts.replaced); err != nil {
 		return fmt.Errorf("reanalyze: %q: %w", id, err)
 	}
 	draft.Pipeline = versionedName
 	draft.UpdatedAt = time.Now().UTC()
-	if err := s.persistReanalysis(ctx, draft); err != nil {
+	// The write lands only on the row as it was loaded (obj.ChangeSeq):
+	// a write since (a replaced body, another run) is not undone.
+	if err := s.persistReanalysis(ctx, draft, obj.ChangeSeq, opts); err != nil {
 		return fmt.Errorf("reanalyze: persist %q: %w", id, err)
 	}
 	// Replace the object's vectors for every model the embedding step

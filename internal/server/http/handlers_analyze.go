@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
 
 // analyzeRequestBody is the request body bounded by the instance's analyze
@@ -55,6 +57,16 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 				return
 			}
 			if errors.Is(err, service.ErrPipelineArchived) {
+				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
+				return
+			}
+			// a raw re-submission whose body the stored object refuses
+			// (held, encrypted, a captured original).
+			if errors.Is(err, storage.ErrObjectHeld) {
+				WriteError(w, http.StatusConflict, "OBJECT_HELD", err.Error())
+				return
+			}
+			if errors.Is(err, upgrade.ErrCannotReanalyze) {
 				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 				return
 			}

@@ -88,6 +88,9 @@ func (m *mockObjectStore) GetBySourceKey(ctx context.Context, key, profileID str
 func (m *mockObjectStore) List(ctx context.Context, filter ObjectFilter) ([]*KnowledgeObject, int, error) {
 	return nil, 0, nil
 }
+func (m *mockObjectStore) UpdateUnchanged(ctx context.Context, obj *KnowledgeObject, _ int64) error {
+	return nil
+}
 func (m *mockObjectStore) Update(ctx context.Context, obj *KnowledgeObject) error { return nil }
 func (m *mockObjectStore) Delete(ctx context.Context, id string) error            { return nil }
 func (m *mockObjectStore) CountBlobRefs(_ context.Context, _ string) (int, error) { return 0, nil }

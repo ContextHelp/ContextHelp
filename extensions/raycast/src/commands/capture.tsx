@@ -105,7 +105,7 @@ export default function CaptureCommand(props: LaunchProps<{ launchContext: Launc
       await showToast({
         style: Toast.Style.Success,
         title: "Captured",
-        message: `Job ${res.job_id} queued`,
+        message: res.job_id ? `Job ${res.job_id} queued` : `Object ${res.object_id}`,
       });
     } catch (e: unknown) {
       if (e instanceof ServerOfflineError) {

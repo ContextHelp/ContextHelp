@@ -58,6 +58,9 @@ func (m *memObjectStore) List(_ context.Context, _ storage.ObjectFilter) ([]*sto
 	return nil, 0, nil
 }
 
+func (m *memObjectStore) UpdateUnchanged(ctx context.Context, obj *storage.KnowledgeObject, _ int64) error {
+	return m.Update(ctx, obj)
+}
 func (m *memObjectStore) Update(_ context.Context, _ *storage.KnowledgeObject) error {
 	return nil
 }

@@ -95,6 +95,9 @@ func (m *mockObjectStore2) List(_ context.Context, f storage.ObjectFilter) ([]*s
 	}
 	return out, len(out), nil
 }
+func (m *mockObjectStore2) UpdateUnchanged(_ context.Context, _ *storage.KnowledgeObject, _ int64) error {
+	return nil
+}
 func (m *mockObjectStore2) Update(_ context.Context, _ *storage.KnowledgeObject) error { return nil }
 func (m *mockObjectStore2) Delete(_ context.Context, _ string) error                   { return nil }
 func (m *mockObjectStore2) CountBlobRefs(_ context.Context, _ string) (int, error)     { return 0, nil }

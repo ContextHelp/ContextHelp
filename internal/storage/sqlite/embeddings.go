@@ -649,6 +649,18 @@ func (s *EmbeddingStore) ListMissing(ctx context.Context, modelID, afterObjectID
 	return ids, nil
 }
 
+// DeleteObject deletes objectID's rows under every model; the delete
+// triggers clear their index entries.
+func (s *EmbeddingStore) DeleteObject(ctx context.Context, objectID string) error {
+	if objectID == "" {
+		return errors.New("sqlite embeddings delete: empty object id")
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM embeddings WHERE object_id = ?`, objectID); err != nil {
+		return fmt.Errorf("sqlite embeddings delete %s: %w", objectID, err)
+	}
+	return nil
+}
+
 // PurgeModel drops the model's triggers and vec0 table, then deletes its
 // rows and signature, in one transaction. The model ID is not validated:
 // the index identifiers are hash-derived and the deletes are parameterized,

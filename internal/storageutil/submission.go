@@ -2,6 +2,7 @@ package storageutil
 
 import (
 	"reflect"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	uri "hop.top/cite/scheme"
@@ -14,8 +15,9 @@ const MetadataDataKey = "data"
 
 // Submission is what a re-submission of an already-stored source carries
 // to the object it matches: the caller's note, structured data, hints and
-// mentions. It never carries content: a re-submission updates what the
-// caller said about the source, not the stored text or its hash.
+// mentions. Content is not part of it: a re-submission under a stored
+// source key whose content differs is a BodyReplacement, which carries a
+// Submission beside the new content.
 type Submission struct {
 	Note     string
 	Data     map[string]any
@@ -83,3 +85,48 @@ func unionMentions(have, add []uri.URI) ([]uri.URI, bool) {
 	}
 	return out, grew
 }
+
+// BodyReplacement is a re-submission under a stored source key that
+// carries a body: the new content, the caller's submission, and how the
+// replaced body is derived.
+type BodyReplacement struct {
+	// Content is the new body, decoded.
+	Content string
+	// Raw replaces the body without analysis: the derived output is
+	// cleared. Otherwise Pipeline names the pipeline the new body is
+	// derived with ("" keeps the stored one).
+	Raw      bool
+	Pipeline string
+	// Submission is applied as on any re-submission.
+	Submission Submission
+	// Ambient is the submission's ambient-capture context, landed on the
+	// object as on a capture (ApplyAmbient); nil changes nothing.
+	Ambient *storage.AmbientContext
+	// NoFanOut skips the post-write fan-out enrichment (--no-fanout).
+	NoFanOut bool
+	// Encrypt reports that the submission asked for per-capture
+	// encryption, which a replaced body does not take: it is refused.
+	Encrypt bool
+	// ExpiresAt, when set, replaces the stored expiry with ExpiryScope.
+	ExpiresAt   *time.Time
+	ExpiryScope string
+}
+
+// ReplaceOutcome is what a BodyReplacement did to the stored object.
+type ReplaceOutcome int
+
+const (
+	// BodyKept: the body was not replaced. The content is the stored
+	// body, or the stored body is encrypted and is never replaced; the
+	// caller applies the submission (note, data, hints, mentions) as on
+	// any re-submission.
+	BodyKept ReplaceOutcome = iota
+	// BodyReplaced: the new content replaced the body and the object was
+	// derived from it (or, Raw, stored as a raw capture of it).
+	BodyReplaced
+	// NotABody: the pipeline fetches its content, stages the items of a
+	// container, or reads the source file: the submitted content is not
+	// the object's body. Nothing was written; the caller runs the
+	// pipeline as for any keyed re-submission.
+	NotABody
+)

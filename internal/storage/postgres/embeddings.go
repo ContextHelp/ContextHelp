@@ -656,6 +656,18 @@ func (s *EmbeddingStore) ListMissing(ctx context.Context, modelID, afterObjectID
 	return ids, nil
 }
 
+// DeleteObject deletes objectID's rows under every model; the ANN
+// indexes are built over the rows and follow them.
+func (s *EmbeddingStore) DeleteObject(ctx context.Context, objectID string) error {
+	if objectID == "" {
+		return errors.New("postgres embeddings delete: empty object id")
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM embeddings WHERE object_id = $1`, objectID); err != nil {
+		return fmt.Errorf("postgres embeddings delete %s: %w", objectID, err)
+	}
+	return nil
+}
+
 // PurgeModel drops the model's index and dimension CHECK, then deletes its
 // rows and signature, in one transaction. The model ID is not validated:
 // the identifiers are hash-derived and the deletes are parameterized, so a

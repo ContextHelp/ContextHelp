@@ -38,6 +38,17 @@ type ReanalyzeOptions struct {
 	// accepted): a source that answered. A caller that must tell a source
 	// that is gone from a network that reaches nothing reads it there.
 	Fetched func(hosts []string)
+	// replaced, when set, marks a run on a replaced body (ReplaceBody):
+	// it is the stored object as loaded, with the body being replaced,
+	// and the object run on is a copy holding the new body with every
+	// derived field already cleared (replacedBodyDraft). The old derived
+	// output describes the old body, so there is nothing a missing
+	// generative provider would destroy: the new body is derived as an
+	// ingest of it would be, with the steps the registry can run, and
+	// the object's vectors are deleted before the write.
+	replaced *storage.KnowledgeObject
+	// noFanOut skips the post-write fan-out (a --no-fanout submission).
+	noFanOut bool
 }
 
 // networkSteps are the steps that fetch their content from outside the

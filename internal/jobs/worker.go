@@ -93,6 +93,7 @@ type WorkerPool struct {
 	maxHops        int
 	maxRetries     int
 	fanOut         FanOutFunc
+	replaceBody    ReplaceBodyFunc
 	executor       PipelineExecutor       // optional Stage 1 pipeline executor (nil = in-process)
 	handlers       map[string]TaskHandler // task job type -> handler (tasks.go)
 	inflight       sync.Map               // task job ID -> *taskClaim, running in this pool
@@ -122,6 +123,19 @@ func NewWorkerPool(queue *Queue, pipelines pipeline.Registry, store storage.Stor
 
 // SetFanOut installs a post-ingest fan-out callback.
 func (p *WorkerPool) SetFanOut(fn FanOutFunc) { p.fanOut = fn }
+
+// ReplaceBodyFunc replaces the body of the stored object id with the
+// body a re-submission under its source key carries, re-deriving it, and
+// reports what it did (storageutil.ReplaceOutcome): NotABody when the
+// job's pipeline does not derive the object from the submitted content.
+// A refusal is a *pipeline.PermanentError. service.Service.ReplaceBodyHook
+// is the implementation.
+type ReplaceBodyFunc func(ctx context.Context, id string, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error)
+
+// SetReplaceBody installs the body replacement of keyed re-submissions.
+// Without one, a re-submission under a stored source key runs its
+// pipeline and updates only the note, data, hints and mentions.
+func (p *WorkerPool) SetReplaceBody(fn ReplaceBodyFunc) { p.replaceBody = fn }
 
 // staleScratchAge is how old a scratch dir must be before start-up
 // removes it; a live run finishes long before.
@@ -550,10 +564,7 @@ func (p *WorkerPool) failPanicked(ctx context.Context, job *storage.Job, reason 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	start := time.Now()
 
-	// A job queued before its pipeline was archived must not run it:
-	// archived pipelines are retained but disabled.
-	if p.pipelineArchived(ctx, job.Pipeline) {
-		p.markFailed(ctx, job.ID, fmt.Sprintf("pipeline %q is archived", job.Pipeline))
+	if p.settledBeforePipeline(ctx, job, start) {
 		return
 	}
 
@@ -794,10 +805,88 @@ func (p *WorkerPool) updateBySourceKey(ctx context.Context, job *storage.Job, dr
 	return true
 }
 
+// settledBeforePipeline settles job when it must not reach its pipeline,
+// and reports whether it did.
+func (p *WorkerPool) settledBeforePipeline(ctx context.Context, job *storage.Job, start time.Time) bool {
+	// A job queued before its pipeline was archived must not run it:
+	// archived pipelines are retained but disabled.
+	if p.pipelineArchived(ctx, job.Pipeline) {
+		p.markFailed(ctx, job.ID, fmt.Sprintf("pipeline %q is archived", job.Pipeline))
+		return true
+	}
+	// A re-submission that carries its body under a stored source key is
+	// settled on the stored object before any pipeline runs.
+	return p.settleKeyedBody(ctx, job, start)
+}
+
+// settleKeyedBody settles job, an ingest re-submission under a stored
+// source key whose content is not binary, on the stored object, and
+// reports whether it did. replaceBody decides from the pipeline: one that
+// derives the object from the content it is given replaces a body that
+// differs and re-derives the object from it, and the same body (or an
+// encrypted one, never replaced) takes updateStored; no pipeline runs for
+// the job either way. A pipeline that fetches its content (a URL, a
+// feed, whatever the job type said), stages a container's items (an
+// export, a mailbox, a batch) or reads the source file is no body
+// replacement: it does nothing, the pipeline runs and updateBySourceKey
+// settles the job, as without a replaceBody.
+func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, start time.Time) bool {
+	if p.replaceBody == nil || job.UserSourceKey == "" || !isIngest(job.Type) {
+		return false
+	}
+	content, err := jobContent(job)
+	if err != nil || blobref.NeedsBlob(content) {
+		return false
+	}
+	stored, err := p.store.Objects().GetBySourceKey(ctx, job.UserSourceKey, job.UserProfile)
+	if err != nil {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+		return true
+	}
+	if stored == nil {
+		return false
+	}
+	if p.refuseNonText(ctx, job, nil, writeSourceKeyUpdate) {
+		return true
+	}
+	out, err := p.replaceBody(ctx, stored.ID, storageutil.BodyReplacement{
+		Content:     content,
+		Pipeline:    job.Pipeline,
+		Encrypt:     job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != "",
+		Submission:  submission(job),
+		Ambient:     job.UserAmbient,
+		NoFanOut:    strings.HasSuffix(job.Type, ":nofanout"),
+		ExpiresAt:   job.UserExpiresAt,
+		ExpiryScope: job.UserExpiryScope,
+	})
+	var perm *pipeline.PermanentError
+	switch {
+	case errors.As(err, &perm):
+		p.markFailed(ctx, job.ID, err.Error(), stored.ID)
+	case err != nil:
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("replace body: %s", err), stored.ID)
+	case out == storageutil.NotABody:
+		return false
+	case out == storageutil.BodyReplaced:
+		p.markCompleted(ctx, job.ID, stored.ID, time.Since(start).Milliseconds())
+	default:
+		p.updateStored(ctx, job, stored, time.Since(start).Milliseconds())
+	}
+	return true
+}
+
+// isIngest reports whether jobType names an ingest job.
+func isIngest(jobType string) bool {
+	kind, _, ok := strings.Cut(jobType, ":")
+	return ok && kind == "ingest"
+}
+
 // updateStored settles job as an update of stored, the object its source
 // key names: the caller's note, data, hints and mentions are applied, the
-// object is reinforced, and the job answers with its ID. The stored
-// content, its hash and the pipeline's own output are left as they are.
+// object is reinforced, and the job answers with its ID. The body is not
+// touched: a re-submission whose body differs is settleKeyedBody's (a
+// locator or binary re-submission keeps the stored body and the
+// pipeline's output).
 func (p *WorkerPool) updateStored(ctx context.Context, job *storage.Job, stored *storage.KnowledgeObject, durationMs int64) {
 	fields := submission(job).Apply(stored)
 	now := time.Now()

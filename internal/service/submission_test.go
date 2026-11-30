@@ -165,7 +165,7 @@ func TestAnalyzeRawPersistsDataAndUpsertsBySourceKey(t *testing.T) {
 	assert.Equal(t, "n2", obj.InboxNote)
 	assert.Equal(t, map[string]any{"v": "2"}, obj.Metadata["data"])
 	assert.Len(t, obj.Tags, 2)
-	assert.Equal(t, "raw body", obj.RawContent)
+	assert.Equal(t, "raw body v2", obj.RawContent, "a raw re-submission under the key replaces the body")
 	_, total, err := svc.store.Objects().List(ctx, storage.ObjectFilter{Status: storage.ObjectStatusAll})
 	require.NoError(t, err)
 	assert.Equal(t, 1, total)

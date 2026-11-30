@@ -33,6 +33,11 @@ var ErrCapabilityMissing = errors.New("storage capability missing")
 // the driver and unequal between drivers.
 var ErrNotFound = errors.New("not found")
 
+// ErrObjectChanged is returned by ObjectStore.UpdateUnchanged when the
+// object was written since the caller read it: its change_seq moved.
+// Nothing is written; the caller reads the object again and retries.
+var ErrObjectChanged = errors.New("object changed since it was read")
+
 // ErrJobNotRetryable is returned by JobStore.Retry and Requeue for a job
 // that exists but cannot be retried: it is not failed (Retry), or its
 // retries are used up.
@@ -229,6 +234,13 @@ type ObjectStore interface {
 	// objects its viewer may see.
 	TagCounts(ctx context.Context, q TagQuery) ([]TagCount, error)
 	Update(ctx context.Context, obj *KnowledgeObject) error
+	// UpdateUnchanged is Update, only while the stored row's ChangeSeq is
+	// still changeSeq (the value read with the object the caller built
+	// obj from): a write that landed in between fails it with
+	// ErrObjectChanged and nothing is written. A missing object wraps
+	// ErrNotFound. It keeps a writer that read the object before another
+	// write from writing that older state back over it.
+	UpdateUnchanged(ctx context.Context, obj *KnowledgeObject, changeSeq int64) error
 	// TransitionStatus moves object id from status from to status to and
 	// sets updated_at to at, in one conditional write: nothing changes
 	// unless the object is in from when the write lands, so two callers
