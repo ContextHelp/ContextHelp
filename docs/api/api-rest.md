@@ -242,12 +242,22 @@ Notes:
 
 #### Response
 
+`202 Accepted`. A submission the worker runs answers its job:
+
 ```json
-{
-  "jobId": "job_123",
-  "status": "pending"
-}
+{ "job_id": "job_123" }
 ```
+
+A submission settled without a job answers the object instead, and no
+`job_id`: a raw submission (`"raw": true`, stored or updated before the
+answer) and a duplicate that `duplicates.policy: drop` resolves to the
+stored object.
+
+```json
+{ "object_id": "4f1c…" }
+```
+
+Poll `GET /jobs/{job_id}` only for a `job_id`.
 
 ---
 

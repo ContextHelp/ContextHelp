@@ -55,13 +55,15 @@ func TestUS0404_ExactDuplicateBlocked(t *testing.T) {
 	}
 	require.NoError(t, env.driver.Objects().Create(t.Context(), obj))
 
-	// POST same content — should be silently dropped and return existing ID.
+	// POST same content — dropped: no job, the answer is the existing
+	// object's ID as object_id.
 	status, result := postAnalyzeWithOpts(t, env.URL, map[string]any{
 		"content": content,
 		"type":    "text",
 	})
 	assert.Equal(t, gohttp.StatusAccepted, status)
-	assert.Equal(t, "us0404-existing-1", result["job_id"])
+	assert.Equal(t, "us0404-existing-1", result["object_id"])
+	assert.Empty(t, result["job_id"], "a dropped duplicate enqueues no job to poll")
 }
 
 // TestUS0404_SourceKeyBlocked verifies that a submission under a stored

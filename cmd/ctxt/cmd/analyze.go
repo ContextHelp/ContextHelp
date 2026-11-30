@@ -53,7 +53,12 @@ Examples:
   ctxt analyze
 
   # Wait for job completion
-  ctxt analyze --wait`,
+  ctxt analyze --wait
+
+It prints the Job ID of the enqueued job. A --raw submission is stored
+(or, under a known --source-key, updated) before the command returns and
+prints its Object ID instead; there is no job, so --wait returns at once.
+A duplicate dropped by duplicates.policy also prints the stored object's ID.`,
 	RunE: RunAnalyze,
 }
 
@@ -285,11 +290,18 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	// One request to the resolved instance. Its failure is final: exit 70
 	// when nothing answered, 5 for a rejected token, 2 for a request the
 	// instance refused (a 422 names the unrouted type or pipeline).
-	jobID, err := client.Analyze(ctx, req)
+	res, err := client.AnalyzeSubmission(ctx, req)
 	if err != nil {
 		return err
 	}
 
+	// A raw submission (or a duplicate the policy drops) settles on an
+	// object without a job: there is no job to report or wait for.
+	if res.JobID == "" {
+		fmt.Printf("Object ID: %s\n", res.ObjectID)
+		return nil
+	}
+	jobID := res.JobID
 	fmt.Printf("Job ID: %s\n", jobID)
 
 	// Resolve --wait flag (present on both analyzeCmd and rootCmd).
@@ -299,7 +311,7 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	} else {
 		wait = viper.GetBool("analyze.wait")
 	}
-	if !wait || jobID == "" {
+	if !wait {
 		return nil
 	}
 

@@ -40,7 +40,7 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 			req.Type = "text"
 		}
 
-		jobID, err := svc.Analyze(r.Context(), req)
+		res, err := svc.AnalyzeSubmission(r.Context(), req)
 		if err != nil {
 			if errors.Is(err, service.ErrInvalidContentEncoding) {
 				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
@@ -67,8 +67,9 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		WriteJSON(w, http.StatusAccepted, map[string]string{
-			"job_id": jobID,
-		})
+		// job_id names an enqueued job, object_id an object the
+		// submission settled on without one (raw store, dropped
+		// duplicate): a caller polls only a job.
+		WriteJSON(w, http.StatusAccepted, res)
 	}
 }

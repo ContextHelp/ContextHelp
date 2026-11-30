@@ -218,10 +218,10 @@ func TestDeleteObject_FTSSearchStaysHealthy(t *testing.T) {
 	var analyzed map[string]string
 	json.NewDecoder(resp.Body).Decode(&analyzed)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted || analyzed["job_id"] == "" {
+	if resp.StatusCode != http.StatusAccepted || analyzed["object_id"] == "" {
 		t.Fatalf("analyze: status %d, body %v", resp.StatusCode, analyzed)
 	}
-	objID := analyzed["job_id"] // raw path returns the object ID
+	objID := analyzed["object_id"] // the raw path stores the object, no job
 	// A raw object is not a search hit; the repro needs one a search
 	// reaches, so activate it first.
 	if err := ts.svc.Store(ownerCtx()).Objects().TransitionStatus(ownerCtx(), objID, "raw", "active", time.Now()); err != nil {

@@ -155,13 +155,13 @@ ctxt analyze <content> <options>
 | `--lang <code>` | Input language override |
 | `--translate none` | Skip translations |
 | `--raw` | Disable AI; store raw knowledge object |
-| `--wait` | Block until job completes |
+| `--wait` | Block until the job completes; a `--raw` submission is stored before the command returns |
 | `--output <json|yaml|id>` | Output format |
 
 ### Notes
 
-- Returns a **Job ID**.
-- With `--wait`, returns the resulting **Knowledge Object ID**.
+- Prints the **Job ID** of the enqueued job; `--wait` blocks until it completes or fails.
+- A submission settled without a job prints `Object ID: <id>` instead: `--raw` (the object is stored, or updated, before the command returns) and a duplicate that `duplicates.policy: drop` resolves to the stored object. `--wait` has nothing to wait for then and returns at once.
 - Content goes only to the one instance ctxt resolves (see [Resolution order](#resolution-order)). Nothing is queued on this machine and no other instance is tried.
 - Exit status: `70` nothing answered at the instance, `5` the instance rejected the token (not retried; a `reader` token lacks `write:objects`), `2` the instance refused the request (a `422` names the unrouted type or pipeline), `6` a server error.
 

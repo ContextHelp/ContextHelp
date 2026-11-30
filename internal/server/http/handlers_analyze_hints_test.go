@@ -18,8 +18,8 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
 )
 
-// postAnalyze posts a JSON body to /api/v1/analyze and returns the job_id
-// (object ID on the raw path).
+// postAnalyze posts a JSON body to /api/v1/analyze and returns the job_id,
+// or the object_id of a submission settled without a job (the raw path).
 func postAnalyze(t *testing.T, ts *testServerBundle, body map[string]any) string {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -30,6 +30,11 @@ func postAnalyze(t *testing.T, ts *testServerBundle, body map[string]any) string
 	require.Equal(t, http.StatusAccepted, resp.StatusCode)
 	var result map[string]string
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	if raw, _ := body["raw"].(bool); raw {
+		require.Empty(t, result["job_id"], "a raw submission enqueues no job")
+		require.NotEmpty(t, result["object_id"])
+		return result["object_id"]
+	}
 	require.NotEmpty(t, result["job_id"])
 	return result["job_id"]
 }
