@@ -162,6 +162,7 @@ ctxt embeddings migrate --to <model_id> [--rate-limit N/s] [--batch N] [--dry-ru
 - While a job for the model is queued or running, another `migrate` reports it and queues nothing. A model that is complete queues nothing.
 - dpkms applies its own runtime overrides to the job. To run it against a remote Ollama, start dpkms with `CTXT_EMBEDDING_ENDPOINT=http://127.0.0.1:11555`.
 - There is no cost cap (`--budget-usd`) and no pause. To stop a run, cancel the job; to continue, run `migrate` again.
+- `ctxt upgrade run --budget` charges the embedding step's calls too. An embedding model on a remote Ollama server is unpriced, so `--budget` refuses any selection whose pipelines embed with it. A host given by name counts as remote even when it resolves to a private address; only `localhost`, loopback and private IP addresses count as local. See [AI providers](../../environment-variables/ai-providers.md).
 
 #### Follow a migration
 

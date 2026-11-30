@@ -161,7 +161,11 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 		// server's done_reason says whether it hit the token limit.
 		finish = rt.ollamaDoneReason()
 	}
-	ReportUsage(ctx, CallUsage{Scheme: k.backend(), Model: k.model, Local: k.localEndpoint(), Usage: resp.Usage})
+	u := CallUsage{Scheme: k.backend(), Model: k.model, Local: k.localEndpoint(), Usage: resp.Usage}
+	// kit's Usage is a value: a reply without usage reads as zero tokens.
+	// Off this machine and network that is a cost not known, not $0.
+	u.Unmetered = !u.Local && resp.Usage == (kitllm.Usage{})
+	ReportUsage(ctx, u)
 	return Reply{Text: resp.Content, FinishReason: finish, Usage: resp.Usage}, nil
 }
 

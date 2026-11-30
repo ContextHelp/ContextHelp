@@ -697,10 +697,7 @@ func (f *Factory) mustWhisper() TranscriptionProvider {
 // localEndpoint is the Ollama endpoint a role's config names, or the
 // local default.
 func (f *Factory) localEndpoint(c config.ProviderBackendConfig) string {
-	if c.Endpoint != "" {
-		return c.Endpoint
-	}
-	return defaultOllamaEndpoint
+	return localEndpointOf(c)
 }
 
 // hostedVisionModel is the model a hosted vision backend is asked for:

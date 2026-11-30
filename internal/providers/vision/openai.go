@@ -9,7 +9,7 @@ type OpenAIProvider struct{ chatProvider }
 // apiKey. An empty apiKey makes every request fail; the caller resolves the key.
 func NewOpenAIProvider(apiKey, model string) *OpenAIProvider {
 	if model == "" {
-		model = "gpt-4o"
+		model = DefaultOpenAIModel
 	}
 	return &OpenAIProvider{chatProvider{
 		api: chatCompletionsAPI{

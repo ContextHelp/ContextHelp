@@ -8,10 +8,12 @@ import (
 	"sync"
 )
 
-// ErrUnpricedModel marks a reanalysis in a budgeted run that called an LLM
-// the budget cannot charge (a hosted model the catalog has no price for).
+// ErrUnpricedModel marks a reanalysis in a budgeted run that made a model
+// call (llm, vision, summarization or embedding) the budget cannot charge:
+// a hosted model the catalog has no price for, an operator's own server
+// off this machine and network, or a hosted reply that reported no usage.
 // The object is left as stored and the run stops: its cost is not known.
-var ErrUnpricedModel = errors.New("LLM call has no catalog price, so the budget cannot charge it")
+var ErrUnpricedModel = errors.New("model call has no known price, so the budget cannot charge it")
 
 // runPricing is how a run treats calls a budget cannot charge: a budgeted
 // run refuses them, any run warns once per model.
@@ -30,7 +32,8 @@ func withRunPricing(ctx context.Context, budgeted bool) context.Context {
 }
 
 // UnpricedCalls is what a reanalysis does with the calls it made to models
-// (named "backend/model") that no price covers. In a budgeted run it is an
+// (named "role backend/model", see providers.CallUsage.Name) that no price
+// covers. In a budgeted run it is an
 // error wrapping ErrUnpricedModel naming them. Otherwise warn is the ones
 // not yet warned about in this run, to be logged once; outside a run,
 // every one of them.

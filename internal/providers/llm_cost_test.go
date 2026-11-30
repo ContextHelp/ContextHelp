@@ -176,3 +176,28 @@ func TestOllamaCallCost(t *testing.T) {
 		})
 	}
 }
+
+// A hosted llm reply that reports no usage is not $0: kit reads it as zero
+// tokens, so the call is listed unpriced (unmetered). A local server's reply
+// without usage stays free.
+func TestLLMCallWithoutUsageIsUnmetered(t *testing.T) {
+	providertest.UseCatalog(t, providertest.Price{Scheme: "openai", Model: "gpt-priced", Input: 2, Output: 8})
+	ctx, rec := providers.WithCallRecorder(context.Background())
+	hosted := providers.NewOpenAILLMProvider("k", "gpt-priced").WithHTTPClient(client(t, `{"choices":[{"message":{"content":"a"}}]}`))
+	if _, err := hosted.Generate(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	usd, unpriced := rec.Cost(ctx)
+	if usd != 0 || len(unpriced) != 1 || !unpriced[0].Unmetered || unpriced[0].Name() != "llm openai/gpt-priced" {
+		t.Errorf("hosted: cost %v, unpriced %+v; want one unmetered llm call", usd, unpriced)
+	}
+
+	ctx, rec = providers.WithCallRecorder(context.Background())
+	local := providers.NewOpenAICompatibleLLMProvider(serve(t, `{"choices":[{"message":{"content":"b"}}]}`)+"/v1", "m")
+	if _, err := local.Generate(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	if usd, unpriced := rec.Cost(ctx); usd != 0 || len(unpriced) != 0 {
+		t.Errorf("local: cost %v, unpriced %+v; want free", usd, unpriced)
+	}
+}

@@ -82,7 +82,7 @@ func TestUpgradeRunBudget_UnpricedHostedRefused(t *testing.T) {
 
 	_, err := db.exec("upgrade", "run", "--filter", "pipeline=text.short@v0", "--budget", "1")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "openai/gpt-unpriced (pipeline text.short, step")
+	assert.Contains(t, err.Error(), "llm openai/gpt-unpriced (pipeline text.short, step")
 	assert.Equal(t, output.ExitUsage, ExitCodeFor(err), "the config causes it: %v", err)
 	assert.Zero(t, fake.calls.Load(), "nothing may run")
 }
@@ -282,17 +282,19 @@ func TestUpgradeRunBudget_OverrideBackendOnly(t *testing.T) {
 	}
 }
 
-// The refusal names each model and pipeline once, its steps listed after.
+// The refusal names each role, model and pipeline once, its steps listed
+// after.
 func TestDescribeUnpricedGroups(t *testing.T) {
-	x := providers.LLMTarget{Backend: "openai", Model: "gpt-x"}
-	got := describeUnpriced([]budgetLLM{
-		{Pipeline: "text.long", Step: "a", LLMTarget: x},
-		{Pipeline: "text.long", Step: "b", LLMTarget: x},
-		{Pipeline: "text.short", Step: "a", LLMTarget: x},
-		{Pipeline: "text.long", Step: "c", LLMTarget: providers.LLMTarget{Backend: "openai-compatible"}},
+	x := providers.Target{Backend: "openai", Model: "gpt-x"}
+	got := describeUnpriced([]budgetCall{
+		{Pipeline: "text.long", Step: "a", Role: "llm", Target: x},
+		{Pipeline: "text.long", Step: "b", Role: "llm", Target: x},
+		{Pipeline: "text.short", Step: "a", Role: "llm", Target: x},
+		{Pipeline: "image.analysis", Step: "vision_analyzer", Role: "vision", Target: x},
+		{Pipeline: "text.long", Step: "c", Role: "llm", Target: providers.Target{Backend: "openai-compatible"}},
 	})
-	assert.Equal(t, "openai/gpt-x (pipeline text.long, steps a, b); openai/gpt-x (pipeline text.short, step a); "+
-		"openai-compatible (pipeline text.long, step c)", got)
+	assert.Equal(t, "llm openai/gpt-x (pipeline text.long, steps a, b); llm openai/gpt-x (pipeline text.short, step a); "+
+		"vision openai/gpt-x (pipeline image.analysis, step vision_analyzer); llm openai-compatible (pipeline text.long, step c)", got)
 }
 
 // With --budget a missing catalog is fetched once, and the model it

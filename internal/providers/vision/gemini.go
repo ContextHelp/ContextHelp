@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 
+	kitllm "hop.top/kit/go/ai/llm"
+
 	"github.com/ideacrafterslabs/ctxt/internal/providers/errtext"
 )
 
@@ -22,7 +24,7 @@ type GeminiProvider struct {
 // apiKey. An empty apiKey makes every request fail; the caller resolves the key.
 func NewGeminiProvider(apiKey, model string) *GeminiProvider {
 	if model == "" {
-		model = "gemini-2.0-flash"
+		model = DefaultGeminiModel
 	}
 	return &GeminiProvider{
 		apiKey: apiKey,
@@ -101,6 +103,12 @@ func (p *GeminiProvider) Analyze(ctx context.Context, imageData []byte, contentT
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
+		UsageMetadata *struct {
+			PromptTokenCount     int `json:"promptTokenCount"`
+			CandidatesTokenCount int `json:"candidatesTokenCount"`
+			ThoughtsTokenCount   int `json:"thoughtsTokenCount"`
+			TotalTokenCount      int `json:"totalTokenCount"`
+		} `json:"usageMetadata"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("gemini vision: decode response: %w", err)
@@ -113,9 +121,17 @@ func (p *GeminiProvider) Analyze(ctx context.Context, imageData []byte, contentT
 	}
 
 	description, labels := parseResponse(result.Candidates[0].Content.Parts[0].Text)
-	return &Result{
+	out := &Result{
 		Description: description,
 		Labels:      labels,
 		Confidence:  0.90,
-	}, nil
+	}
+	if u := result.UsageMetadata; u != nil {
+		// Thinking tokens are billed as output.
+		out.Usage = &kitllm.Usage{
+			PromptTokens: u.PromptTokenCount, CompletionTokens: u.CandidatesTokenCount + u.ThoughtsTokenCount,
+			TotalTokens: u.TotalTokenCount,
+		}
+	}
+	return out, nil
 }

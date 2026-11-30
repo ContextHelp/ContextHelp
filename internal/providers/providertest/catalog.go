@@ -8,10 +8,12 @@ import (
 	kitllm "hop.top/kit/go/ai/llm"
 )
 
-// Price is one model's catalog rate per million tokens.
+// Price is one model's catalog rate per million tokens; CacheRead and
+// CacheWrite are its prompt-cache rates (0: none).
 type Price struct {
-	Scheme, Model string
-	Input, Output float64
+	Scheme, Model         string
+	Input, Output         float64
+	CacheRead, CacheWrite float64
 }
 
 // UseCatalog makes the model catalog that prices LLM calls hold exactly
@@ -27,7 +29,7 @@ func UseCatalog(t testing.TB, prices ...Price) {
 			pr = &aim.Provider{ID: p.Scheme, Name: p.Scheme, Models: map[string]*aim.Model{}}
 			byScheme[p.Scheme] = pr
 		}
-		pr.Models[p.Model] = &aim.Model{ID: p.Model, Cost: &aim.Cost{Input: p.Input, Output: p.Output}}
+		pr.Models[p.Model] = &aim.Model{ID: p.Model, Cost: &aim.Cost{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite}}
 	}
 	reg := aim.NewRegistry(
 		aim.WithSource(catalogSource(byScheme)),

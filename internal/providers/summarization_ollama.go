@@ -8,6 +8,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	kitllm "hop.top/kit/go/ai/llm"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 )
 
 // OllamaSummarizer summarizes with a local Ollama chat model through
@@ -48,6 +52,12 @@ func (s *OllamaSummarizer) WithHTTPClient(c *http.Client) *OllamaSummarizer {
 
 func (s *OllamaSummarizer) Name() string { return backendOllama }
 
+// Model is the model the summarizer asks for.
+func (s *OllamaSummarizer) Model() string { return s.model }
+
+// Endpoint is the Ollama server the summarizer calls.
+func (s *OllamaSummarizer) Endpoint() string { return s.endpoint }
+
 func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) (*SummaryResult, error) {
 	prompt, err := s.prompt.Render(req)
 	if err != nil {
@@ -86,7 +96,9 @@ func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) 
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
-		Error string `json:"error"`
+		Error           string `json:"error"`
+		PromptEvalCount *int   `json:"prompt_eval_count"`
+		EvalCount       int    `json:"eval_count"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("ollama summarization: status %d: decode response: %w", resp.StatusCode, err)
@@ -101,5 +113,12 @@ func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) 
 	if text == "" {
 		return nil, fmt.Errorf("ollama summarization: empty summary")
 	}
+	u := CallUsage{Role: "summarization", Scheme: backendOllama, Model: s.model, Local: netloc.Local(s.endpoint)}
+	if out.PromptEvalCount != nil {
+		u.Usage = kitllm.Usage{PromptTokens: *out.PromptEvalCount, CompletionTokens: out.EvalCount, TotalTokens: *out.PromptEvalCount + out.EvalCount}
+	} else {
+		u.Unmetered = true
+	}
+	ReportUsage(ctx, u)
 	return &SummaryResult{Text: text, Provider: backendOllama, Model: s.model}, nil
 }

@@ -67,7 +67,7 @@ func useServedCatalog(t *testing.T, ttlZero bool) *servedCatalog {
 func TestRefreshCatalogFillsMissingCache(t *testing.T) {
 	c := useServedCatalog(t, false)
 	ctx := context.Background()
-	gptX := providers.LLMTarget{Backend: "openai", Model: "gpt-x"}
+	gptX := providers.Target{Backend: "openai", Model: "gpt-x"}
 	if gptX.Priced(ctx) {
 		t.Fatal("fixture: no catalog cached yet, nothing priced")
 	}
@@ -187,15 +187,15 @@ func TestLLMTargetPriced(t *testing.T) {
 	providertest.UseCatalog(t, providertest.Price{Scheme: "openai", Model: "gpt-x", Input: 1, Output: 1})
 	ctx := context.Background()
 	for _, tc := range []struct {
-		t    providers.LLMTarget
+		t    providers.Target
 		want bool
 	}{
-		{providers.LLMTarget{Backend: "openai", Model: "gpt-x"}, true},
-		{providers.LLMTarget{Backend: "openai", Model: "gpt-y"}, false},
-		{providers.LLMTarget{Backend: "ollama", Model: "m", Endpoint: "http://127.0.0.1:11434"}, true},
-		{providers.LLMTarget{Backend: "ollama", Model: "m", Endpoint: "https://ollama.example.com"}, false},
-		{providers.LLMTarget{Backend: "openai-compatible", Model: "m", Endpoint: "http://127.0.0.1:8080/v1"}, true},
-		{providers.LLMTarget{Backend: "openai-compatible", Model: "m", Endpoint: "https://llm.example.com/v1"}, false},
+		{providers.Target{Backend: "openai", Model: "gpt-x"}, true},
+		{providers.Target{Backend: "openai", Model: "gpt-y"}, false},
+		{providers.Target{Backend: "ollama", Model: "m", Endpoint: "http://127.0.0.1:11434"}, true},
+		{providers.Target{Backend: "ollama", Model: "m", Endpoint: "https://ollama.example.com"}, false},
+		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "http://127.0.0.1:8080/v1"}, true},
+		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "https://llm.example.com/v1"}, false},
 	} {
 		if got := tc.t.Priced(ctx); got != tc.want {
 			t.Errorf("%+v: Priced = %v, want %v", tc.t, got, tc.want)

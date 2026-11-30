@@ -8,6 +8,7 @@ import (
 
 	kitllm "hop.top/kit/go/ai/llm"
 
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
 )
 
@@ -23,28 +24,60 @@ type CallRecorder struct {
 	calls map[string]int
 	// fetched are the hosts a fetch completed against.
 	fetched map[string]bool
-	// usage is the token usage of each completed LLM call, in order.
+	// usage is the token usage of each completed model call (llm,
+	// vision, summarization, embedding), in order.
 	usage []CallUsage
 }
 
-// CallUsage is the token usage one completed LLM call reported, with the
-// scheme and model that answered it.
+// CallUsage is the token usage one completed model call reported, with the
+// role that made it and the scheme and model that answered it.
 type CallUsage struct {
+	// Role is the provider role that made the call: vision, embedding or
+	// summarization; "" for the llm role (and an LLM a summarizer calls).
+	Role   string
 	Scheme string
 	Model  string
 	// Local is set when the call went to a server on this machine or its
 	// private network in place of the scheme's hosted API: it is free.
 	Local bool
-	Usage kitllm.Usage
+	// Unmetered is set when the reply reported no token usage: off this
+	// machine and network, its cost is not known.
+	Unmetered bool
+	Usage     kitllm.Usage
+}
+
+// Name is the call's role, backend and model as a message names them (see
+// CallName): "llm openai/gpt-x", "vision gemini/gemini-x".
+func (u CallUsage) Name() string {
+	role := u.Role
+	if role == "" {
+		role = "llm"
+	}
+	return CallName(role, u.Scheme, u.Model)
+}
+
+// CallName is how a message names the calls of a provider role to a
+// backend and model, the same up front and mid-run: "role backend/model",
+// or "role backend" when no model is named.
+func CallName(role, backend, model string) string {
+	if model == "" {
+		return role + " " + backend
+	}
+	return role + " " + backend + "/" + model
 }
 
 // Cost is the call's cost in USD at the model's catalog price. ok is false
-// when no price is known: the catalog has none for the model, or the call
-// went to an operator's own server (openai-compatible or Ollama) off this
-// machine and network. A local backend is free.
+// when no price is known: the catalog has none for the model, the reply
+// reported no usage, or the call went to an operator's own server
+// (openai-compatible or Ollama) off this machine and network. A local
+// backend is free. Every role is priced alike: a vision call's image
+// tokens are input tokens at the model's input rate.
 func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
 	if u.Local {
 		return 0, true
+	}
+	if u.Unmetered {
+		return 0, false
 	}
 	if u.Scheme == backendOpenAICompatible || u.Scheme == backendOllama {
 		// A server of the operator's off this machine and network: the
@@ -59,9 +92,12 @@ func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
 	return u.Usage.Cost(price), true
 }
 
-// ReportUsage records on ctx's recorder the usage of a completed LLM call;
-// with no recorder it does nothing.
+// ReportUsage records on ctx's recorder the usage of a completed model
+// call; with no recorder it does nothing.
 func ReportUsage(ctx context.Context, u CallUsage) {
+	if role, ok := ctx.Value(usageRoleKey{}).(string); ok && u.Role == "" {
+		u.Role = role
+	}
 	if r, ok := ctx.Value(callRecorderKey{}).(*CallRecorder); ok {
 		r.mu.Lock()
 		r.usage = append(r.usage, u)
@@ -69,16 +105,16 @@ func ReportUsage(ctx context.Context, u CallUsage) {
 	}
 }
 
-// Usage is the usage of the completed LLM calls recorded so far, in call order.
+// Usage is the usage of the completed model calls recorded so far, in call order.
 func (r *CallRecorder) Usage() []CallUsage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]CallUsage(nil), r.usage...)
 }
 
-// Cost is the cost in USD of the completed LLM calls recorded so far, at
-// catalog prices. unpriced lists the calls whose model the catalog has no
-// price for: their cost is not in usd.
+// Cost is the cost in USD of the completed model calls recorded so far, at
+// catalog prices. unpriced lists the calls no price is known for (see
+// CallUsage.Cost): their cost is not in usd.
 func (r *CallRecorder) Cost(ctx context.Context) (usd float64, unpriced []CallUsage) {
 	for _, u := range r.Usage() {
 		c, ok := u.Cost(ctx)
@@ -92,6 +128,14 @@ func (r *CallRecorder) Cost(ctx context.Context) (usd float64, unpriced []CallUs
 }
 
 type callRecorderKey struct{}
+
+type usageRoleKey struct{}
+
+// withUsageRole returns ctx under which an LLM call's usage is recorded as
+// made by role: a summarizer's calls to a hosted LLM are summarization's.
+func withUsageRole(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, usageRoleKey{}, role)
+}
 
 // WithCallRecorder returns ctx carrying a new recorder, and the recorder.
 func WithCallRecorder(ctx context.Context) (context.Context, *CallRecorder) {
@@ -264,13 +308,29 @@ func recordVision(p vision.Provider) vision.Provider {
 
 type recordingVision struct{ vision.Provider }
 
+// Analyze analyzes the image and records the call: a failure, or the
+// success and the tokens it used (see visionUsage).
 func (r recordingVision) Analyze(ctx context.Context, img []byte, contentType string) (*vision.Result, error) {
 	out, err := r.Provider.Analyze(ctx, img, contentType)
 	ReportCallFailure(ctx, "vision "+r.Name(), err)
 	if err == nil {
 		ReportCallSuccess(ctx, "vision")
+		ReportUsage(ctx, r.usage(out))
 	}
 	return out, err
+}
+
+// usage is what a completed call of r used: the backend (the provider's
+// name), model and locality of r, and the tokens out reports. A reply that
+// reports none is Unmetered.
+func (r recordingVision) usage(out *vision.Result) CallUsage {
+	u := CallUsage{Role: "vision", Scheme: r.Name(), Model: r.Model(), Local: netloc.Local(r.Endpoint())}
+	if out != nil && out.Usage != nil {
+		u.Usage = *out.Usage
+	} else {
+		u.Unmetered = true
+	}
+	return u
 }
 
 func (r recordingVision) Model() string { return modelOf(r.Provider) }
