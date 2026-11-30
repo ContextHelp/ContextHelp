@@ -76,3 +76,30 @@ func TestPromptsStayPlainWhenLanguageIsUnknown(t *testing.T) {
 		t.Errorf("unknown language must add no instruction: %s", llm.prompts[0])
 	}
 }
+
+func TestSectionerSummaryPromptCarriesDocumentLanguage(t *testing.T) {
+	for _, c := range []struct{ name, doc, want string }{
+		{"french", frDocument, "in French, the language of the text"},
+		{"english", enDocument, "in English, the language of the text"},
+	} {
+		llm := &promptLLM{reply: "un résumé"}
+		ko := &storage.KnowledgeObject{ID: "o", RawContent: c.doc}
+		if _, err := NewSectionerWithLLM(llm).Run(context.Background(), ko); err != nil {
+			t.Fatal(err)
+		}
+		if len(llm.prompts) != 1 || !strings.Contains(llm.prompts[0], c.want) {
+			t.Errorf("%s: prompt lacks %q: %v", c.name, c.want, llm.prompts)
+		}
+	}
+}
+
+func TestSectionerPromptStaysPlainWhenLanguageIsUnknown(t *testing.T) {
+	llm := &promptLLM{reply: "a summary"}
+	ko := &storage.KnowledgeObject{ID: "o", RawContent: strings.Repeat("xq7 zk9 ", 40)}
+	if _, err := NewSectionerWithLLM(llm).Run(context.Background(), ko); err != nil {
+		t.Fatal(err)
+	}
+	if len(llm.prompts) == 0 || strings.Contains(llm.prompts[0], "the language of the text") {
+		t.Errorf("unknown language must add no instruction: %v", llm.prompts)
+	}
+}

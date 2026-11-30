@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/representation"
@@ -24,7 +25,8 @@ func NewSectioner() *Sectioner {
 			Resources: []string{pipeline.ResourceLLM},
 			// 2: a section summary drops reasoning text and answers such
 			// as "None."; none is stored then.
-			Version: 2,
+			// 3: a section summary is written in the document's language.
+			Version: 3,
 		}),
 	}
 }
@@ -98,7 +100,7 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 	// If an LLM is available and the content is substantial, generate a summary
 	// for each section that lacks one.
 	if canGenerate(s.llm) && len(draft.RawContent) >= 200 {
-		s.summarize(ctx, sections)
+		s.summarize(ctx, sections, doclang.Instruction(doclang.Detect(draft.RawContent), "summary"))
 	}
 
 	draft.Sections = sections
@@ -136,7 +138,7 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 // summarize asks the LLM for a one-sentence summary of each section long
 // enough to have one. A reply of only reasoning, or one that says there is
 // nothing ("None."), stores no summary.
-func (s *Sectioner) summarize(ctx context.Context, sections []storage.Section) {
+func (s *Sectioner) summarize(ctx context.Context, sections []storage.Section, instruction string) {
 	for i, sec := range sections {
 		body := sec.Content
 		if len(body) < 50 {
@@ -145,7 +147,11 @@ func (s *Sectioner) summarize(ctx context.Context, sections []storage.Section) {
 		if len(body) > 1000 {
 			body = body[:1000]
 		}
-		prompt := "Write a one-sentence summary of the following text. Return only the summary, no explanation.\n\nText:\n" + body
+		prompt := "Write a one-sentence summary of the following text. Return only the summary, no explanation."
+		if instruction != "" {
+			prompt += " " + instruction
+		}
+		prompt += "\n\nText:\n" + body
 		reply, err := s.llm.Generate(ctx, prompt)
 		if err != nil {
 			continue // on failure, leave Summary empty and continue
