@@ -344,15 +344,18 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		return postInboxCapture(ctx, client, content, source, contentType, hints, mentions, expiresAt, expiryScope, encryptFlag || encryptScope != "", encryptScope, cmd)
 	}
 
-	var result struct {
-		JobID string `json:"job_id"`
-	}
+	var result dpkmsclient.AnalyzeResult
 	if err := client.Post(ctx, "/api/v1/analyze", reqBody, &result); err != nil {
 		return err
 	}
+	// A raw capture is stored before the answer: no job to report or poll.
+	if result.JobID == "" {
+		fmt.Printf("Object ID: %s\n", result.ObjectID)
+		return nil
+	}
 	fmt.Printf("Job ID: %s\n", result.JobID)
 
-	if wait && result.JobID != "" {
+	if wait {
 		return waitForCaptureJob(ctx, client, result.JobID)
 	}
 	return nil

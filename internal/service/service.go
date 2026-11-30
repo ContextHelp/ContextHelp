@@ -340,22 +340,51 @@ func (s *Service) pipelineNotFoundError(op, contentType, pipelineName string) er
 		op, ErrPipelineNotFound, contentType, pipelineName)
 }
 
-// Analyze enqueues a content analysis job and returns the job ID.
-// When req.Raw is true, skips AI enrichment and stores the object immediately
-// with Status "raw"; returns the object ID (not a job ID).
-//
-// When the resolved pipeline does not exist in the registry, Analyze
-// returns an error wrapping ErrPipelineNotFound rather than enqueueing a
-// job that the worker would silently fail to dispatch. The raw path is
-// exempt because it bypasses the pipeline entirely and persists the
-// object directly.
+// AnalyzeResult is what an analyze submission settled as: a job the
+// worker runs, or an object stored or kept without one.
+type AnalyzeResult struct {
+	// JobID is the enqueued job; "" when the submission enqueued none.
+	JobID string `json:"job_id,omitempty"`
+	// ObjectID is the object the submission settled on without a job: the
+	// raw path's stored or updated object, or the existing object a
+	// dropped duplicate resolved to. "" when a job was enqueued.
+	ObjectID string `json:"object_id,omitempty"`
+}
+
+// ID is the job ID, or the object ID when no job was enqueued.
+func (r AnalyzeResult) ID() string {
+	if r.JobID != "" {
+		return r.JobID
+	}
+	return r.ObjectID
+}
+
+// Analyze is AnalyzeSubmission's ID: the job ID, or the object ID when
+// the submission settled without a job (see AnalyzeResult.ID). A caller
+// that must tell the two apart, to poll the job, uses AnalyzeSubmission.
 func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, error) {
+	res, err := s.AnalyzeSubmission(ctx, req)
+	return res.ID(), err
+}
+
+// AnalyzeSubmission enqueues a content analysis job and returns its ID.
+// When req.Raw is true, skips AI enrichment and stores the object
+// immediately with Status "raw": no job exists, the result carries the
+// object ID. A duplicate the policy drops likewise resolves to the
+// existing object's ID without a job.
+//
+// When the resolved pipeline does not exist in the registry, it returns
+// an error wrapping ErrPipelineNotFound rather than enqueueing a job that
+// the worker would silently fail to dispatch. The raw path is exempt
+// because it bypasses the pipeline entirely and persists the object
+// directly.
+func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
 	if err := validateSubmission(req); err != nil {
-		return "", fmt.Errorf("analyze: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
 	req, err := decodeContent(req)
 	if err != nil {
-		return "", fmt.Errorf("analyze: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
 	now := time.Now().Truncate(time.Second)
 
@@ -372,21 +401,25 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 
 	// Raw mode: bypass pipeline entirely; persist as-is.
 	if req.Raw {
-		return s.analyzeRaw(ctx, req, detectedType, jobSource, now)
+		id, err := s.analyzeRaw(ctx, req, detectedType, jobSource, now)
+		if err != nil {
+			return AnalyzeResult{}, err
+		}
+		return AnalyzeResult{ObjectID: id}, nil
 	}
 
 	// A replayed submission (same client-generated idempotency key) must
 	// resolve to the job the first attempt enqueued — a response lost in
 	// transit after the enqueue would otherwise duplicate the payload.
 	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
-		return "", fmt.Errorf("analyze: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
-		return jobID, nil
+		return AnalyzeResult{JobID: jobID}, nil
 	}
 
 	pipelineName, err := s.resolveAnalyzePipeline(ctx, req, jobSource)
 	if err != nil {
-		return "", err
+		return AnalyzeResult{}, err
 	}
 
 	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
@@ -394,15 +427,15 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 	// of what is stored, never a duplicate to drop: the worker applies it.
 	if !req.Force && !req.updatesStored() {
 		if existingID, drop, err := s.analyzeDuplicate(ctx, req, jobSource); err != nil {
-			return "", err
+			return AnalyzeResult{}, err
 		} else if drop {
-			return existingID, nil
+			return AnalyzeResult{ObjectID: existingID}, nil
 		}
 	}
 
 	wantEncrypt, encryptScope, err := s.resolveAnalyzeEncryption(req)
 	if err != nil {
-		return "", err
+		return AnalyzeResult{}, err
 	}
 
 	payload, encoding := jobs.Payload(req.Content)
@@ -441,12 +474,12 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 		// unique index on the key rejected this row, so the surviving job
 		// is the answer.
 		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); lerr == nil && hit {
-			return jobID, nil
+			return AnalyzeResult{JobID: jobID}, nil
 		}
-		return "", err
+		return AnalyzeResult{}, err
 	}
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicJobEnqueued, "service.analyze", job))
-	return job.ID, nil
+	return AnalyzeResult{JobID: job.ID}, nil
 }
 
 func (s *Service) resolveAnalyzePipeline(ctx context.Context, req AnalyzeRequest, jobSource string) (string, error) {

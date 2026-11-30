@@ -116,3 +116,38 @@ func TestAnalyzeIdempotencyKeyReplay(t *testing.T) {
 		t.Errorf("replay job_id = %q, want the original %q", id2, id1)
 	}
 }
+
+// TestAnalyzeRawAnswersObjectID: a raw submission stores its object and
+// enqueues no job, so the answer names the object as object_id and
+// carries no job_id a caller would poll and never find.
+func TestAnalyzeRawAnswersObjectID(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	body, _ := json.Marshal(map[string]any{
+		"content": "raw text", "type": "text", "raw": true, "source_key": "k-raw",
+	})
+	resp, err := http.Post(ts.URL+"/api/v1/analyze", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	var result map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result["job_id"] != "" {
+		t.Errorf("raw submission answered job_id %q; no job exists", result["job_id"])
+	}
+	if result["object_id"] == "" {
+		t.Errorf("raw submission answered no object_id: %v", result)
+	}
+	jr, err := http.Get(ts.URL + "/api/v1/objects/" + result["object_id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	jr.Body.Close()
+	if jr.StatusCode != http.StatusOK {
+		t.Errorf("GET object %s: %d", result["object_id"], jr.StatusCode)
+	}
+}
