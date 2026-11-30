@@ -7,6 +7,7 @@
 //	for id := range sel.IterateMatching(ctx, db):
 //	    cost, err := svc.ReanalyzeObject(ctx, id)
 //	    if err: record the object as failed, go on (cancel ends the run)
+//	    if budgeted and a call had no price: mgr.Fail(ErrUnpricedModel); return
 //	    if running cost > BudgetUSD: mgr.Fail(ErrBudgetExceeded); return
 //	    mgr.Tick(done)
 //	    publish progress event every total/100 objects
@@ -120,6 +121,9 @@ type WorkerOpts struct {
 //   - completed: state → idle (shadow file removed).
 //   - cancelled: state → failed with reason "context cancelled".
 //   - budget exceeded: state → failed with ErrBudgetExceeded as LastError.
+//   - with a budget, an object whose LLM calls have no catalog price:
+//     state → failed with an error wrapping ErrUnpricedModel; the object
+//     is counted failed and left as stored.
 //   - any other error: state → failed with the underlying error.
 //
 // Returns a non-nil error in every failure case so the caller sees the
@@ -169,6 +173,9 @@ func (w *Worker) Run(ctx context.Context, sel *Selector, opts WorkerOpts) error 
 		progressEvery = 1
 	}
 
+	// A budgeted run refuses a call it cannot charge; any run warns once
+	// per model it cannot price.
+	ctx = withRunPricing(ctx, opts.BudgetUSD > 0)
 	run := &reingestRun{w: w, sel: sel, total: total}
 	w.ran = true
 	defer func() { w.last = run.summary() }()
@@ -289,7 +296,8 @@ const maxRecordedFailures = 100
 
 // step reanalyzes one object, charges its cost against the budget and
 // reports progress. An object that fails is recorded and counted, not fatal.
-// A non-nil error ends the run (cancel, budget, progress write); the manager and the
+// A non-nil error ends the run (cancel, budget, a call the budget cannot
+// charge, progress write); the manager and the
 // failure event already record it.
 func (r *reingestRun) step(ctx context.Context, id string, opts WorkerOpts, progressEvery int) error {
 	_, cost, err := r.w.svc.ReanalyzeObject(ctx, id)
@@ -315,6 +323,11 @@ func (r *reingestRun) step(ctx context.Context, id string, opts WorkerOpts, prog
 	r.costUSD += cost
 	r.done++
 
+	if errors.Is(err, ErrUnpricedModel) {
+		// The budget cannot charge what the object cost: stop, as over budget.
+		r.fail(ctx, err, failureReason(err))
+		return err
+	}
 	if opts.BudgetUSD > 0 && r.costUSD > opts.BudgetUSD {
 		r.fail(ctx, ErrBudgetExceeded, ErrBudgetExceeded.Error())
 		return ErrBudgetExceeded

@@ -91,7 +91,7 @@ List commands (`list`, `feed list`, `entity list`, `registry list`, `audit list`
 
 ### Offline mode
 
-`--offline` refuses every request ctxt would send to a non-loopback host, including the ones an in-process command makes (`registry sync`, `registry search`, `upgrade check`, the `import` sources that call an outside API). Such a command fails with `network disabled by --offline` and exits 70 (`PREREQUISITE`). A dpkms instance on loopback stays reachable; a remote one is refused like any other host.
+`--offline` refuses every request ctxt would send to a non-loopback host, including the ones an in-process command makes (`registry sync`, `registry search`, `upgrade check`, the `import` sources that call an outside API). Such a command fails with `network disabled by --offline` and exits 70 (`PREREQUISITE`). `upgrade run --budget` with a hosted model fetches no model catalog: a fresh cached one is used without a warning, a missing or stale one is warned about, and a run it leaves unpriced is refused with exit 70. A dpkms instance on loopback stays reachable; a remote one is refused like any other host.
 
 ### Next-step hints
 

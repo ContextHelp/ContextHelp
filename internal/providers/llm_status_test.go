@@ -244,7 +244,7 @@ func TestLLMCallReportsUsage(t *testing.T) {
 		got[0].Usage.PromptTokens != 11 || got[0].Usage.CompletionTokens != 7 {
 		t.Fatalf("usage = %+v", got)
 	}
-	ollama := NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 200,
+	ollama := NewOllamaLLMProvider("http://127.0.0.1:11434", "m").WithHTTPClient(answer(t, 200,
 		`{"message":{"content":"hi"},"done":true,"prompt_eval_count":5,"eval_count":3}`))
 	if _, err := ollama.Generate(ctx, "p"); err != nil {
 		t.Fatal(err)

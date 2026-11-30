@@ -157,7 +157,7 @@ Flags:
   --filter K=V                 narrow the affected object set (e.g. pipeline=text.short@v0)
   --where PRED                 SQL WHERE escape hatch (e.g. graph_json IS NULL AND ...)
   --rate-limit N               cap re-ingests per second (default unbounded)
-  --budget USD                 cap cumulative LLM cost; abort if exceeded
+  --budget USD                 cap cumulative LLM cost; abort if exceeded (refuses unpriced hosted models)
   --all                        opt in to a full-corpus re-ingest (not yet implemented)
   --i-understand-the-cost SHA  required with --all; SHA must match the release-notes value
 
@@ -170,9 +170,21 @@ document has stopped=true and the error. With browser.enabled, a selector
 matching objects of a pipeline that needs the browser (url.authenticated,
 url.interactive) is refused before anything runs: only the daemon starts
 the browser, so only the daemon re-derives them. --budget charges each
-call the tokens it used at the model catalog's price (the cached catalog,
-never fetched); a local model is free, and a hosted model the catalog does
-not price is logged and not counted. --all is reserved
+LLM call the tokens it used at the model catalog's price; a local model is
+free. With --budget, where each selected pipeline's LLM calls go is read
+from config (providers.llm and the pipeline overrides; nothing is built or
+probed); when one is a hosted model the catalog is fetched first if
+missing or stale, the dry run too (written to the XDG cache). --offline
+fetches nothing; a catalog left missing or stale (offline, or a failed
+fetch) is warned about and the cached one used. A hosted model a fresh
+catalog does not list makes one forced fetch, in case it is newer than
+the cache. A run whose selected objects would call a model no price is
+known for (a hosted model the catalog does not list, an openai-compatible
+or Ollama server off this network) is refused before anything runs,
+naming each model and pipeline with its steps, the dry run too: exit 70
+when the catalog could not be fetched, 2 otherwise. A call that still
+turns out unpriced stops the run at that object. Without --budget such a
+model is logged once per run and its calls are not counted. --all is reserved
 for a future reingest_all worker (ADR-070 §1) and currently refuses with
 a pointer to the relevant ADR section.`,
 	RunE: runUpgradeRun,
@@ -697,6 +709,10 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 		selectorStr = "where:" + whereExpr
 	}
 
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	svc, cleanup, err := newPipelineService(cmd)
 	if err != nil {
 		return fmt.Errorf("upgrade run: %w", err)
@@ -727,16 +743,17 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 
 	worker := upgrade.NewWorker(db, upgradeReanalyzer(svc), mgr, svc.Bus)
 
-	ctx := cmd.Context()
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	// The run reads and rewrites every matching object whoever owns it,
 	// as the daemon's re-derive does; a context with no viewer is refused.
 	ctx = asOwner(ctx)
 
 	if err := refuseDaemonOnlyPipelines(ctx, db, sel); err != nil {
 		return err
+	}
+	if budget > 0 {
+		if err := refuseUnpricedModels(ctx, cmd.ErrOrStderr(), db, sel); err != nil {
+			return err
+		}
 	}
 
 	out := cmd.OutOrStdout()

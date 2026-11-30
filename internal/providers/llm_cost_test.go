@@ -145,3 +145,34 @@ func TestCallUsageRemoteCompatibleIsUnpriced(t *testing.T) {
 		t.Errorf("local compatible call cost = %v, %v; want free", c, ok)
 	}
 }
+
+// An Ollama server off this machine and network is the operator's own:
+// unpriced, though kit prices the ollama scheme at $0 on any host. One on
+// this machine stays free.
+func TestOllamaCallCost(t *testing.T) {
+	providertest.UseCatalog(t)
+	body := `{"message":{"content":"hi"},"done":true,"prompt_eval_count":5,"eval_count":3}`
+	for _, tc := range []struct {
+		endpoint string
+		priced   bool
+	}{
+		{"http://127.0.0.1:11434", true},
+		{"http://localhost:11434", true},
+		{"https://ollama.example.com", false},
+	} {
+		t.Run(tc.endpoint, func(t *testing.T) {
+			for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"} {
+				t.Setenv(k, "")
+			}
+			ctx, rec := providers.WithCallRecorder(context.Background())
+			p := providers.NewOllamaLLMProvider(tc.endpoint, "m").WithHTTPClient(client(t, body))
+			if _, err := p.Generate(ctx, "p"); err != nil {
+				t.Fatal(err)
+			}
+			usd, unpriced := rec.Cost(ctx)
+			if usd != 0 || (len(unpriced) == 0) != tc.priced {
+				t.Errorf("cost %v, unpriced %+v; want priced %v", usd, unpriced, tc.priced)
+			}
+		})
+	}
+}

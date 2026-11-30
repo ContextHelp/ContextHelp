@@ -39,7 +39,8 @@ import (
 //   - llmCostUSD: the cost in USD of the LLM calls this re-analysis made,
 //     at catalog prices, returned whether or not it then failed: the calls
 //     were made. A local model is free; a hosted model the catalog has no
-//     price for counts nothing and is logged.
+//     price for counts nothing and is logged, and in a budgeted upgrade
+//     run fails the reanalysis (upgrade.ErrUnpricedModel), nothing written.
 //   - err: any pipeline / storage failure.
 //
 // Errors:
@@ -313,7 +314,12 @@ func runReanalysisSteps(ctx context.Context, id string, pipe *pipeline.Pipeline,
 	runCtx, calls := providers.WithCallRecorder(ctx)
 	preContent, preText := pipeline.ContentBytes(draft), draft.TextContent
 	draft, err := pipeline.RunSteps(runCtx, pipe, draft)
-	spent := reanalysisDone{costUSD: callsCost(ctx, id, calls)}
+	usd, unpricedErr := callsCost(ctx, id, calls)
+	spent := reanalysisDone{costUSD: usd}
+	if unpricedErr != nil {
+		// A budgeted run cannot charge these calls: the run stops here.
+		return nil, spent, fmt.Errorf("reanalyze: %q: %w, nothing written", id, unpricedErr)
+	}
 	if err != nil {
 		return nil, spent, fmt.Errorf("reanalyze: %w", err)
 	}
@@ -333,15 +339,28 @@ func runReanalysisSteps(ctx context.Context, id string, pipe *pipeline.Pipeline,
 }
 
 // callsCost is the cost of the LLM calls on calls, at catalog prices. A
-// hosted model with no catalog price counts nothing; each such call is
-// logged, so a budget that let it through is not silently wrong.
-func callsCost(ctx context.Context, id string, calls *providers.CallRecorder) float64 {
+// call no price covers (a hosted model the catalog does not price) counts
+// nothing: in a budgeted upgrade run that is an error wrapping
+// upgrade.ErrUnpricedModel, else each such model is logged, once per run
+// (see upgrade.UnpricedCalls), so a budget that let it through is not
+// silently wrong.
+func callsCost(ctx context.Context, id string, calls *providers.CallRecorder) (float64, error) {
 	usd, unpriced := calls.Cost(ctx)
+	var models []string
 	for _, u := range unpriced {
-		slog.Warn("reanalyze: no catalog price for model, call not counted against the budget",
-			"object", id, "scheme", u.Scheme, "model", u.Model, "tokens", u.Usage.TotalTokens)
+		if m := u.Scheme + "/" + u.Model; !slices.Contains(models, m) {
+			models = append(models, m)
+		}
 	}
-	return usd
+	warn, err := upgrade.UnpricedCalls(ctx, models)
+	if err != nil {
+		return usd, err
+	}
+	for _, m := range warn {
+		slog.Warn("reanalyze: no catalog price for model, its calls not counted against a budget",
+			"object", id, "model", m)
+	}
+	return usd, nil
 }
 
 // reanalysisDone is what a run of the steps made: the provider calls it

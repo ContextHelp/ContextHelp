@@ -39,14 +39,17 @@ type CallUsage struct {
 }
 
 // Cost is the call's cost in USD at the model's catalog price. ok is false
-// when the catalog has no price for the model; a local backend is free.
+// when no price is known: the catalog has none for the model, or the call
+// went to an operator's own server (openai-compatible or Ollama) off this
+// machine and network. A local backend is free.
 func (u CallUsage) Cost(ctx context.Context) (cost float64, ok bool) {
 	if u.Local {
 		return 0, true
 	}
-	if u.Scheme == backendOpenAICompatible {
+	if u.Scheme == backendOpenAICompatible || u.Scheme == backendOllama {
 		// A server of the operator's off this machine and network: the
-		// catalog does not know what it charges, whatever the model name.
+		// catalog does not know what it charges, whatever the model name
+		// (kit prices the ollama scheme at $0 on any host).
 		return 0, false
 	}
 	price, ok := kitllm.PriceOf(ctx, u.Scheme, u.Model)
