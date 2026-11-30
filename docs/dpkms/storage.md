@@ -224,7 +224,19 @@ reader paths; those get no original.
   the one-hour sweep grace is left for `Sweep`, so it can outlive the delete
   by up to an hour.
 - A re-capture that is reinforced as a duplicate, or updated by source key,
-  does not replace the stored original.
+  does not replace the stored original. A text body re-submitted under the
+  source key of an object that keeps an original is refused (the job fails;
+  a raw submission answers 409): a text body cannot stand in for it.
+- A re-submission under a stored source key whose text body differs
+  replaces the body in place (same object ID): the old body's blob, when it
+  was externalized, is released like any content an update replaces, and
+  the object's embedding rows under every model are deleted
+  (`EmbeddingStore.DeleteObject`) before the new row is written. The write
+  is conditional on the row's `change_seq` (`ObjectStore.UpdateUnchanged`):
+  a reanalysis or replacement that loaded the object before another write
+  landed fails with `ErrObjectChanged` instead of writing the older state
+  back; a replacement loads the object again and retries, a re-derive run
+  leaves the object for a later pass.
 - Federation: a local (file) push copies originals into the target's blob
   store with the content blobs. A remote push has no blob channel, so it
   strips `original_blob_key` and the artifact node's `blob_key` and

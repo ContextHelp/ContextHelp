@@ -197,6 +197,15 @@ func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
 		x.res.Gone++
 		return nil
 	}
+	if errors.Is(err, storage.ErrObjectChanged) {
+		// Written since it was loaded (a body replaced by a re-submission,
+		// say): the write was refused, nothing about the object failed.
+		// No try, no strike: it stays stale if it still is and is
+		// re-derived on a later pass.
+		slog.Info("rederive: object changed under the re-derive; left for a later pass", "object", o.ID)
+		x.res.Transient++
+		return nil
+	}
 	out := classify(err)
 	// In a group that fetches, the model and every step after the fetch ran
 	// on what the network returned: no try can strike without an accepted

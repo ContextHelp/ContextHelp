@@ -294,6 +294,20 @@ func objectListConditionsPG(filter storage.ObjectFilter, start int, scope *stora
 }
 
 func (s *ObjectStore) Update(ctx context.Context, obj *storage.KnowledgeObject) error {
+	return s.update(ctx, obj, nil)
+}
+
+// UpdateUnchanged implements storage.ObjectStore: Update, refused with
+// storage.ErrObjectChanged once the row's change_seq is not changeSeq.
+func (s *ObjectStore) UpdateUnchanged(ctx context.Context, obj *storage.KnowledgeObject, changeSeq int64) error {
+	return s.update(ctx, obj, &changeSeq)
+}
+
+// update writes obj over its row; with changeSeq, only while the row's
+// change_seq is still *changeSeq. The check locks the row (FOR UPDATE)
+// in the writing transaction, so no write lands between it and the
+// UPDATE.
+func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, changeSeq *int64) error {
 	f, err := marshalObjectFields(obj)
 	if err != nil {
 		return fmt.Errorf("update object: %w", err)
@@ -306,6 +320,19 @@ func (s *ObjectStore) Update(ctx context.Context, obj *storage.KnowledgeObject) 
 
 	if err := assertNotHeldTx(ctx, tx, obj.ID); err != nil {
 		return err
+	}
+	if changeSeq != nil {
+		var seq int64
+		err := tx.QueryRowContext(ctx, `SELECT change_seq FROM objects WHERE id = $1 FOR UPDATE`, obj.ID).Scan(&seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("update object %s: %w", obj.ID, storage.ErrNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("update object %s: read change_seq: %w", obj.ID, err)
+		}
+		if seq != *changeSeq {
+			return fmt.Errorf("update object %s: %w", obj.ID, storage.ErrObjectChanged)
+		}
 	}
 
 	// The stored mark is read, under a row lock, in the transaction that

@@ -382,6 +382,19 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 }
 
 func (s *ObjectStore) Update(ctx context.Context, obj *storage.KnowledgeObject) error {
+	return s.update(ctx, obj, nil)
+}
+
+// UpdateUnchanged implements storage.ObjectStore: Update, refused with
+// storage.ErrObjectChanged once the row's change_seq is not changeSeq.
+func (s *ObjectStore) UpdateUnchanged(ctx context.Context, obj *storage.KnowledgeObject, changeSeq int64) error {
+	return s.update(ctx, obj, &changeSeq)
+}
+
+// update writes obj over its row; with changeSeq, only while the row's
+// change_seq is still *changeSeq. The check reads the row in the
+// writing transaction, under SQLite's single write lock.
+func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, changeSeq *int64) error {
 	f, err := marshalObjectFields(obj)
 	if err != nil {
 		return fmt.Errorf("update object: %w", err)
@@ -394,6 +407,19 @@ func (s *ObjectStore) Update(ctx context.Context, obj *storage.KnowledgeObject) 
 
 	if err := assertNotHeldTx(ctx, tx, obj.ID); err != nil {
 		return err
+	}
+	if changeSeq != nil {
+		var seq int64
+		err := tx.QueryRowContext(ctx, `SELECT change_seq FROM objects WHERE id = ?`, obj.ID).Scan(&seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("update object %s: %w", obj.ID, storage.ErrNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("update object %s: read change_seq: %w", obj.ID, err)
+		}
+		if seq != *changeSeq {
+			return fmt.Errorf("update object %s: %w", obj.ID, storage.ErrObjectChanged)
+		}
 	}
 
 	// The stored mark is read in the transaction that writes the graph.

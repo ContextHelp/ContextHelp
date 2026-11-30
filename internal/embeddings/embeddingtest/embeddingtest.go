@@ -178,6 +178,16 @@ func (s *MemStore) ListMissing(_ context.Context, modelID, afterObjectID string,
 	return out, nil
 }
 
+// DeleteObject drops objectID's rows under every model.
+func (s *MemStore) DeleteObject(_ context.Context, objectID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rows := range s.rows {
+		delete(rows, objectID)
+	}
+	return nil
+}
+
 // PurgeModel drops the model's rows and index.
 func (s *MemStore) PurgeModel(_ context.Context, modelID string) error {
 	s.mu.Lock()

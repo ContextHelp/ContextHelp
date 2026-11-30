@@ -58,7 +58,21 @@ Examples:
 It prints the Job ID of the enqueued job. A --raw submission is stored
 (or, under a known --source-key, updated) before the command returns and
 prints its Object ID instead; there is no job, so --wait returns at once.
-A duplicate dropped by duplicates.policy also prints the stored object's ID.`,
+A duplicate dropped by duplicates.policy also prints the stored object's ID.
+
+Re-submitting under a stored --source-key updates that object. When the
+pipeline derives the object from the text it is given and the text
+differs from the stored body, the body is replaced in place (same object
+ID): everything derived from the old body is cleared (summaries,
+sections, step tags and mentions, step graph, step metadata, embeddings)
+and the new body is derived by the steps this instance can run (none
+that needs a missing LLM; embeddings wait for the backfill without an
+embedding provider). The same content again only applies --note, --data,
+--hint and --mention. With --raw the new body is stored as a raw capture
+(status raw), the derived output cleared. A URL or feed (whatever
+--type), a container export, a binary capture and an encrypted object
+keep the stored body; a held object, one with a captured original, and a
+differing body over an encrypted object are refused.`,
 	RunE: RunAnalyze,
 }
 
@@ -90,7 +104,7 @@ func init() {
 	analyzeCmd.Flags().Bool("raw", false, "disable AI; store raw knowledge object")
 	analyzeCmd.Flags().Bool("no-fanout", false, "skip post-ingest fan-out enrichment")
 	analyzeCmd.Flags().Bool("no-dedup", false, "skip duplicate detection")
-	analyzeCmd.Flags().String("source-key", "", "stable source identity (youtube:<id>, Slack ts, ...); a repeat updates the stored object's note and data")
+	analyzeCmd.Flags().String("source-key", "", "stable source identity (youtube:<id>, Slack ts, ...); a repeat updates the stored object; a changed text body replaces it in place")
 	analyzeCmd.Flags().String("note", "", "free-form text stored with the object, e.g. a transcript (@file reads a file, @@ starts a literal @)")
 	analyzeCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	analyzeCmd.Flags().Bool("wait", false, "block until job completes")
@@ -107,7 +121,7 @@ func init() {
 	rootCmd.Flags().Bool("raw", false, "disable AI; store raw knowledge object")
 	rootCmd.Flags().Bool("no-fanout", false, "skip post-ingest fan-out enrichment")
 	rootCmd.Flags().Bool("no-dedup", false, "skip duplicate detection")
-	rootCmd.Flags().String("source-key", "", "stable source identity (youtube:<id>, Slack ts, ...); a repeat updates the stored object's note and data")
+	rootCmd.Flags().String("source-key", "", "stable source identity (youtube:<id>, Slack ts, ...); a repeat updates the stored object; a changed text body replaces it in place")
 	rootCmd.Flags().String("note", "", "free-form text stored with the object, e.g. a transcript (@file reads a file, @@ starts a literal @)")
 	rootCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	rootCmd.Flags().Bool("wait", false, "block until job completes")

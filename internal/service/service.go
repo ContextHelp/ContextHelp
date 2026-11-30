@@ -574,15 +574,33 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 }
 
 // updateRawBySourceKey applies a raw submission to the object its source
-// key names: the note, data, hints and mentions, as the worker applies
-// them to a pipeline submission. The stored content stays.
+// key names. Content that differs from the stored content replaces the
+// body without analysis (ReplaceBody, Raw). Otherwise the note, data,
+// hints and mentions are applied, as the worker applies them to a
+// pipeline submission.
 func (s *Service) updateRawBySourceKey(ctx context.Context, stored *storage.KnowledgeObject, req AnalyzeRequest) (string, error) {
-	fields := storageutil.Submission{
+	sub := storageutil.Submission{
 		Note:     req.Note,
 		Data:     req.Data,
 		Hints:    userHintsToTags(req.Hints),
 		Mentions: mentions.ParseSlice(req.Mentions),
-	}.Apply(stored)
+	}
+	out, err := s.ReplaceBody(ctx, stored.ID, storageutil.BodyReplacement{
+		Content:     req.Content,
+		Raw:         true,
+		Encrypt:     req.Encrypt || strings.TrimSpace(req.EncryptScope) != "",
+		Submission:  sub,
+		Ambient:     req.ambientContext(),
+		ExpiresAt:   req.ExpiresAt,
+		ExpiryScope: req.ExpiryScope,
+	})
+	if err != nil {
+		return "", fmt.Errorf("analyze raw: %w", err)
+	}
+	if out == storageutil.BodyReplaced {
+		return stored.ID, nil
+	}
+	fields := sub.Apply(stored)
 	if req.ExpiresAt != nil {
 		stored.ExpiresAt = utcTimePtr(req.ExpiresAt)
 		stored.ExpiryScope = strings.TrimSpace(req.ExpiryScope)

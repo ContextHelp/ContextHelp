@@ -199,6 +199,16 @@ func (m *MemEmbeddingStore) ListMissing(ctx context.Context, modelID, afterObjec
 	return out, nil
 }
 
+// DeleteObject drops objectID's rows under every model.
+func (m *MemEmbeddingStore) DeleteObject(_ context.Context, objectID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, rows := range m.rows {
+		delete(rows, objectID)
+	}
+	return nil
+}
+
 // PurgeModel drops the model's rows and index.
 func (m *MemEmbeddingStore) PurgeModel(_ context.Context, modelID string) error {
 	m.mu.Lock()

@@ -81,8 +81,11 @@ export interface AnalyzeRequest {
   source?: string;
 }
 
+// job_id names an enqueued job; object_id an object the submission
+// settled on without one (a raw store, a dropped duplicate). One is set.
 export interface AnalyzeResponse {
-  job_id: string;
+  job_id?: string;
+  object_id?: string;
 }
 
 export interface ListObjectsResponse {

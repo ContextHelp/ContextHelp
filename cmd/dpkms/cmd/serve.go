@@ -424,6 +424,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 	handleReprocess(pool, st)
 
+	// A re-submission under a stored source key that carries a new body
+	// replaces it in place and re-derives the object. The worker has no
+	// viewer of its own: the service runs as the system.
+	pool.SetReplaceBody(svc.ReplaceBodyHook(asSystem))
+
 	// 10a. Wire fan-out enrichment (bidirectional edges + audit log).
 	if cfg.FanOut.Enabled {
 		pool.SetFanOut(func(ctx context.Context, objectID string) error {

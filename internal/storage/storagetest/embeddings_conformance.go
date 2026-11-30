@@ -70,6 +70,7 @@ func EmbeddingStoreConformance(t *testing.T, drv EmbeddingConformanceDriver) {
 	run("CascadeOnObjectDelete", testCascadeOnObjectDelete)
 	run("SignatureDriftRebuilds", testSignatureDriftRebuilds)
 	run("PurgeModel", testPurgeModel)
+	run("DeleteObject", testDeleteObject)
 	run("ListMissingPaging", testListMissingPaging)
 }
 
@@ -497,6 +498,46 @@ func testPurgeModel(h *embHarness) {
 	}
 	if hits := h.search(a.ModelID, oneHot(4, 0), 5); len(hits) != 0 {
 		h.t.Errorf("re-indexed purged model returned %+v", hits)
+	}
+}
+
+// testDeleteObject: DeleteObject removes one object's rows under every
+// model, with their index entries, and leaves every other object's.
+func testDeleteObject(h *embHarness) {
+	a := h.model("conf-delobj-a@1", 4)
+	b := h.model("conf-delobj-b@1", 4)
+	h.object("delobj-1")
+	h.object("delobj-2")
+	h.put("delobj-1", ov(a.ModelID, 0, 1, 0, 0, 0), ov(b.ModelID, 0, 0, 1, 0, 0))
+	h.put("delobj-2", ov(a.ModelID, 0, 0.9, 0.1, 0, 0))
+
+	if err := h.store.DeleteObject(h.ctx, "delobj-1"); err != nil {
+		h.t.Fatalf("DeleteObject: %v", err)
+	}
+	for _, m := range []string{a.ModelID, b.ModelID} {
+		if got := h.get("delobj-1", m); len(got) != 0 {
+			h.t.Errorf("DeleteObject kept rows under %s: %+v", m, got)
+		}
+	}
+	if got := hitIDs(h.search(a.ModelID, oneHot(4, 0), 5)); len(got) != 1 || got[0] != "delobj-2" {
+		h.t.Errorf("index after DeleteObject: %v, want only delobj-2", got)
+	}
+	if got := hitIDs(h.search(b.ModelID, oneHot(4, 1), 5)); len(got) != 0 {
+		h.t.Errorf("index of the other model kept the deleted object: %v", got)
+	}
+	missing, err := h.store.ListMissing(h.ctx, a.ModelID, "delobj-", 0)
+	if err != nil {
+		h.t.Fatalf("ListMissing: %v", err)
+	}
+	found := false
+	for _, id := range missing {
+		found = found || id == "delobj-1"
+	}
+	if !found {
+		h.t.Errorf("ListMissing(%s) = %v: the deleted object must be backfilled", a.ModelID, missing)
+	}
+	if err := h.store.DeleteObject(h.ctx, "delobj-1"); err != nil {
+		h.t.Errorf("DeleteObject of an object with no rows: %v", err)
 	}
 }
 

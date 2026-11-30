@@ -175,8 +175,10 @@ func TestProcessJobSourceKeyUpdatesInPlace(t *testing.T) {
 	if obj.ReinforcementCount != 2 {
 		t.Errorf("reinforcement_count: %d, want 2", obj.ReinforcementCount)
 	}
+	// This pool has no body replacement (SetReplaceBody): the stored
+	// content stays. settleKeyedBody's tests cover the replacement.
 	if obj.RawContent != first.Payload {
-		t.Errorf("stored content must not change on update: %q", obj.RawContent)
+		t.Errorf("stored content must not change without a body replacement: %q", obj.RawContent)
 	}
 }
 

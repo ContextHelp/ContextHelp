@@ -114,3 +114,31 @@ func TestAttempts_ProviderDownWithFewObjectsRecordsNoSkip(t *testing.T) {
 		t.Fatalf("next start = %+v, %v", res, err)
 	}
 }
+
+// An object written while it was re-derived (a body replaced by a keyed
+// re-submission) refuses the stale write: no try, no strike, no skip, and
+// no outage streak, even when every object of the run is changed under
+// it. It stays stale for a later pass.
+func TestAttempts_ObjectChangedUnderTheRederiveIsNoTry(t *testing.T) {
+	f := newFixture(t)
+	addN(f, 6)
+	f.svc.result = func(id string, _ service.ReanalyzeOptions) error {
+		return fmt.Errorf("reanalyze: persist %q: update object %s: %w", id, id, storage.ErrObjectChanged)
+	}
+	res, err := f.run()
+	if err != nil || res.Interrupted || len(res.Stopped) != 0 {
+		t.Fatalf("run = %+v, %v: changed objects must not stop the run", res, err)
+	}
+	if res.Transient != 6 || res.Processed != 0 || res.SkippedTotal() != 0 {
+		t.Fatalf("result = %+v: want 6 left for a later pass", res)
+	}
+	for i := range 6 {
+		id := fmt.Sprintf("o%d", i)
+		if a := attemptsOf(t, f, id); a != 0 {
+			t.Errorf("%s attempts = %d, want no try", id, a)
+		}
+	}
+	if len(f.skips(alphaNew)) != 0 {
+		t.Errorf("skips = %v", f.skips(alphaNew))
+	}
+}

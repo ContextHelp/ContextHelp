@@ -71,6 +71,10 @@ func (v restrictedObjects) Update(ctx context.Context, obj *KnowledgeObject) err
 	return v.inner.Update(ctx, obj)
 }
 
+func (v restrictedObjects) UpdateUnchanged(ctx context.Context, obj *KnowledgeObject, changeSeq int64) error {
+	return v.inner.UpdateUnchanged(ctx, obj, changeSeq)
+}
+
 func (v restrictedObjects) TransitionStatus(ctx context.Context, id string, from string, to string, at time.Time) error {
 	return v.inner.TransitionStatus(ctx, id, from, to, at)
 }
@@ -292,6 +296,10 @@ func (v restrictedEmbeddings) EnsureIndex(ctx context.Context, spec EmbeddingMod
 
 func (v restrictedEmbeddings) Put(ctx context.Context, objectID string, vectors []ObjectVector) error {
 	return v.inner.Put(ctx, objectID, vectors)
+}
+
+func (v restrictedEmbeddings) DeleteObject(ctx context.Context, objectID string) error {
+	return v.inner.DeleteObject(ctx, objectID)
 }
 
 func (v restrictedEmbeddings) Get(_ context.Context, _ string, _ string) ([]ObjectVector, error) {

@@ -52,6 +52,9 @@ func (s *stubObjectStore) List(_ context.Context, filter storage.ObjectFilter) (
 	return out, len(out), nil
 }
 
+func (s *stubObjectStore) UpdateUnchanged(_ context.Context, _ *storage.KnowledgeObject, _ int64) error {
+	return nil
+}
 func (s *stubObjectStore) Update(_ context.Context, _ *storage.KnowledgeObject) error { return nil }
 func (s *stubObjectStore) Delete(_ context.Context, _ string) error                   { return nil }
 func (s *stubObjectStore) CountBlobRefs(_ context.Context, _ string) (int, error)     { return 0, nil }

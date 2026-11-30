@@ -44,6 +44,9 @@ func (m *testStore) List(_ context.Context, _ storage.ObjectFilter) ([]*storage.
 	return nil, 0, nil
 }
 
+func (m *testStore) UpdateUnchanged(_ context.Context, _ *storage.KnowledgeObject, _ int64) error {
+	return nil
+}
 func (m *testStore) Update(_ context.Context, _ *storage.KnowledgeObject) error { return nil }
 func (m *testStore) Delete(_ context.Context, _ string) error                   { return nil }
 

@@ -22,6 +22,18 @@ import (
 // deleted by a concurrent delete and could not be put back from
 // obj.BlobContent (see Ensure), the row updated then.
 func UpdateObject(ctx context.Context, drv storage.StorageDriver, obj *storage.KnowledgeObject) (orphans []Orphan, err error) {
+	return updateObject(ctx, drv, obj, nil)
+}
+
+// UpdateObjectUnchanged is UpdateObject through
+// storage.ObjectStore.UpdateUnchanged: the row is written only while its
+// change_seq is still changeSeq, else storage.ErrObjectChanged and
+// nothing changes.
+func UpdateObjectUnchanged(ctx context.Context, drv storage.StorageDriver, obj *storage.KnowledgeObject, changeSeq int64) (orphans []Orphan, err error) {
+	return updateObject(ctx, drv, obj, &changeSeq)
+}
+
+func updateObject(ctx context.Context, drv storage.StorageDriver, obj *storage.KnowledgeObject, changeSeq *int64) (orphans []Orphan, err error) {
 	if holds := drv.Holds(); holds != nil {
 		held, herr := holds.IsHeld(ctx, obj.ID)
 		if herr != nil && !errors.Is(herr, storage.ErrRestrictedViewer) {
@@ -35,7 +47,12 @@ func UpdateObject(ctx context.Context, drv storage.StorageDriver, obj *storage.K
 	if err != nil {
 		return nil, fmt.Errorf("update object %s: %w", obj.ID, err)
 	}
-	if err := drv.Objects().Update(ctx, obj); err != nil {
+	if changeSeq != nil {
+		err = drv.Objects().UpdateUnchanged(ctx, obj, *changeSeq)
+	} else {
+		err = drv.Objects().Update(ctx, obj)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := Ensure(ctx, drv.Blobs(), obj); err != nil {

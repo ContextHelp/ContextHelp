@@ -104,6 +104,11 @@ type EmbeddingStore interface {
 	// (cosine distance is undefined for them).
 	Put(ctx context.Context, objectID string, vectors []ObjectVector) error
 
+	// DeleteObject deletes objectID's rows under every model, with their
+	// index entries: the vectors of a body the object no longer holds.
+	// An object with no rows is not an error.
+	DeleteObject(ctx context.Context, objectID string) error
+
 	// Get returns objectID's stored chunks under modelID, ordered by
 	// chunk index. No rows is an empty result, not an error.
 	Get(ctx context.Context, objectID, modelID string) ([]ObjectVector, error)
