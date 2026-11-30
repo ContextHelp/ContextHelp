@@ -32,6 +32,7 @@ const (
 	KindSame   = "same"  // query language == document language
 	KindCross  = "cross" // query language != document language
 	KindExact  = "exact" // French name or term that must match literally
+	KindHard   = "hard"  // cross-language question on a fact deep in the document
 	LangFR     = "fr"
 	LangEN     = "en"
 	maxDocRune = 3000

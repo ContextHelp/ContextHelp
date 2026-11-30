@@ -670,5 +670,149 @@
    "fr07"
   ],
   "term": "Colombey les Deux Eglises"
+ },
+ {
+  "id": "hd01",
+  "lang": "fr",
+  "text": "Quelle police de caractères Edward Johnston a-t-il dessinée en 1916 pour un réseau de transport ?",
+  "kind": "hard",
+  "relevant": [
+   "en14"
+  ]
+ },
+ {
+  "id": "hd02",
+  "lang": "fr",
+  "text": "Quel médecin et naturaliste a légué sa collection de curiosités au roi George II ?",
+  "kind": "hard",
+  "relevant": [
+   "en11"
+  ]
+ },
+ {
+  "id": "hd03",
+  "lang": "fr",
+  "text": "Combien de clubs ont déjà remporté le championnat anglais de football depuis 1992 ?",
+  "kind": "hard",
+  "relevant": [
+   "en18"
+  ]
+ },
+ {
+  "id": "hd04",
+  "lang": "fr",
+  "text": "Quel chancelier de l'Échiquier a ramené la livre sterling à l'étalon-or en 1925 ?",
+  "kind": "hard",
+  "relevant": [
+   "en26"
+  ]
+ },
+ {
+  "id": "hd05",
+  "lang": "fr",
+  "text": "D'où vient le nom de la forêt tropicale d'Amérique du Sud, selon la légende de guerrières de la mythologie grecque ?",
+  "kind": "hard",
+  "relevant": [
+   "en40"
+  ]
+ },
+ {
+  "id": "hd06",
+  "lang": "fr",
+  "text": "Quelle est la portée de la travée principale du pont suspendu qui franchit l'entrée de la baie de San Francisco ?",
+  "kind": "hard",
+  "relevant": [
+   "en46"
+  ]
+ },
+ {
+  "id": "hd07",
+  "lang": "fr",
+  "text": "Quelles pièces de la dernière période d'un dramaturge anglais sont des tragicomédies, comme La Tempête ?",
+  "kind": "hard",
+  "relevant": [
+   "en03"
+  ]
+ },
+ {
+  "id": "hd08",
+  "lang": "fr",
+  "text": "Quelle récession a suivi les premières innovations de filature mécanisée à la fin des années 1830 ?",
+  "kind": "hard",
+  "relevant": [
+   "en01"
+  ]
+ },
+ {
+  "id": "hd09",
+  "lang": "en",
+  "text": "Which race has twenty-one stages over twenty-three days and about 3,500 kilometres?",
+  "kind": "hard",
+  "relevant": [
+   "fr21"
+  ]
+ },
+ {
+  "id": "hd10",
+  "lang": "en",
+  "text": "Which order of 430 A320neo jets from Indigo Partners set a record in 2017?",
+  "kind": "hard",
+  "relevant": [
+   "fr33"
+  ]
+ },
+ {
+  "id": "hd11",
+  "lang": "en",
+  "text": "Which city is nicknamed the pink city for its terracotta brick and the city of violets?",
+  "kind": "hard",
+  "relevant": [
+   "fr27"
+  ]
+ },
+ {
+  "id": "hd12",
+  "lang": "en",
+  "text": "Which metro system is connected to five RER lines and fifteen tramway lines?",
+  "kind": "hard",
+  "relevant": [
+   "fr50"
+  ]
+ },
+ {
+  "id": "hd13",
+  "lang": "en",
+  "text": "Which author rejected the existentialist label and left the Algerian Communist Party after two years?",
+  "kind": "hard",
+  "relevant": [
+   "fr11"
+  ]
+ },
+ {
+  "id": "hd14",
+  "lang": "en",
+  "text": "Which palace is first mentioned in a 1038 charter of the abbey of Saint-Père de Chartres?",
+  "kind": "hard",
+  "relevant": [
+   "fr03"
+  ]
+ },
+ {
+  "id": "hd15",
+  "lang": "en",
+  "text": "Which novelist's work reflects on time and affective memory, with jealousy and love as themes?",
+  "kind": "hard",
+  "relevant": [
+   "fr09"
+  ]
+ },
+ {
+  "id": "hd16",
+  "lang": "en",
+  "text": "Which revolution's wars spread its ideas and abolished the society of orders, after its factions were eliminated one after another?",
+  "kind": "hard",
+  "relevant": [
+   "fr05"
+  ]
  }
 ]

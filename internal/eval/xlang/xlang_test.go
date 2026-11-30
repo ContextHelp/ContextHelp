@@ -177,3 +177,25 @@ func TestFixturesShape(t *testing.T) {
 		t.Fatalf("lock has %d entries for %d docs; rerun fetch -lock", len(lock), len(docs))
 	}
 }
+
+func TestNumbersSkipOrdinalsAndUnitExponents(t *testing.T) {
+	got := Numbers("la 3e semaine, le 1er mai 1789, un bassin de 117 000 km2, CO2 et 2nd")
+	want := []string{"1789", "117000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Numbers = %v, want %v", got, want)
+	}
+}
+
+func TestNamesSkipRomanNumeralsAndMatchHyphens(t *testing.T) {
+	orig := "Il vit au XVIIe siècle avec Napoléon Ier près du Champ-de-Mars."
+	got := Names(orig)
+	for _, w := range got {
+		if w == "xviie" || w == "ier" {
+			t.Errorf("Roman numeral %q counted as a name: %v", w, got)
+		}
+	}
+	r := CheckEntities(orig, "He lived in the 17th century with Napoleon I near the Champ de Mars.")
+	if contains(r.LostNames, "champ-de-mars") || contains(r.LostNames, "champ de mars") {
+		t.Errorf("hyphen vs space must match: %v", r.LostNames)
+	}
+}
