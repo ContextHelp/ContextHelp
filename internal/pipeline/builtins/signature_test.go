@@ -51,7 +51,7 @@ var bumpedSteps = map[string]int{
 	"github_repo_mapper":  3,
 	"graph_extractor":     3,
 	"html_cleaner":        2,
-	"sectioner":           2,
+	"sectioner":           3,
 	"structured_metadata": 2,
 	"tagger":              3,
 }
