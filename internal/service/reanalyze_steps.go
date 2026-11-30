@@ -163,37 +163,58 @@ func fetchesFromNetwork(step pipeline.PipelineStep) bool { return networkSteps[s
 // ErrCannotReanalyze when a step left in needs what a skipped fetch
 // provides. With allow the pipeline is returned as it is.
 func storedContentPipeline(pipe *pipeline.Pipeline, subject string, allow bool) (*pipeline.Pipeline, error) {
-	for _, st := range pipe.Steps {
-		if containerSteps[st.Name()] {
-			return nil, fmt.Errorf("reanalyze: %w: %s: step %s stages items, not content",
-				upgrade.ErrCannotReanalyze, subject, st.Name())
-		}
+	names := make([]string, len(pipe.Steps))
+	for i, st := range pipe.Steps {
+		names[i] = st.Name()
+	}
+	keep, err := storedContentStepIndices(names, allow)
+	if err != nil {
+		return nil, fmt.Errorf("reanalyze: %w: %s: %w", upgrade.ErrCannotReanalyze, subject, err)
 	}
 	out := *pipe
 	out.Steps = nil
+	for _, i := range keep {
+		out.Steps = append(out.Steps, pipe.Steps[i])
+	}
+	return &out, nil
+}
+
+// storedContentStepIndices is, of the steps named steps (in pipeline
+// order), the indices of the ones a reanalysis on stored content runs:
+// the ingest decisions are dropped, and without allow so are the fetches
+// and the fresh-source steps. The error says why the pipeline is not run
+// on stored content at all: a step stages a container's items, or needs
+// what a skipped fetch provides. The rules read step names alone, so the
+// reanalysis and the pre-run budget check (StoredContentSteps) share them.
+func storedContentStepIndices(steps []string, allow bool) ([]int, error) {
+	for _, name := range steps {
+		if containerSteps[name] {
+			return nil, fmt.Errorf("step %s stages items, not content", name)
+		}
+	}
+	var keep []int
 	skipped := ""
-	for _, st := range pipe.Steps {
-		if ingestDecisionSteps[st.Name()] {
+	for i, name := range steps {
+		if ingestDecisionSteps[name] {
 			continue
 		}
 		if allow {
-			out.Steps = append(out.Steps, st)
+			keep = append(keep, i)
 			continue
 		}
-		if fetchesFromNetwork(st) {
-			skipped = st.Name()
+		if networkSteps[name] {
+			skipped = name
 			continue
 		}
-		if freshSourceSteps[st.Name()] {
+		if freshSourceSteps[name] {
 			continue
 		}
-		if skipped != "" && fetchDependentSteps[st.Name()] {
-			return nil, fmt.Errorf("reanalyze: %w: %s: step %s needs the output of %s, which is not run on stored content",
-				upgrade.ErrCannotReanalyze, subject, st.Name(), skipped)
+		if skipped != "" && fetchDependentSteps[name] {
+			return nil, fmt.Errorf("step %s needs the output of %s, which is not run on stored content", name, skipped)
 		}
-		out.Steps = append(out.Steps, st)
+		keep = append(keep, i)
 	}
-	return &out, nil
+	return keep, nil
 }
 
 // producedFields is the set of object fields the steps of pipe declare

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/providers/providertest"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
@@ -60,6 +61,7 @@ func TestUpgradeRunRegressions_FailedObjectCountsAndExit(t *testing.T) {
 
 // An over-budget run prints the counts it reached and exits non-zero.
 func TestUpgradeRunRegressions_BudgetStopPrintsCounts(t *testing.T) {
+	providertest.UseCatalog(t) // --budget refreshes the catalog: keep it local
 	for _, f := range []string{"filter", "where", "i-understand-the-cost"} {
 		_ = upgradeRunCmd.Flags().Set(f, "")
 	}
@@ -96,6 +98,7 @@ func (costly) ReanalyzeObject(context.Context, string) (string, float64, error) 
 // In structured output the stopped summary is part of the document, not
 // a text line before it.
 func TestUpgradeRunRegressions_StoppedSummaryIsJSON(t *testing.T) {
+	providertest.UseCatalog(t) // --budget refreshes the catalog: keep it local
 	for _, f := range []string{"filter", "where", "i-understand-the-cost"} {
 		_ = upgradeRunCmd.Flags().Set(f, "")
 	}

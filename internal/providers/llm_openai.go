@@ -18,7 +18,7 @@ type OpenAILLMProvider struct {
 // An empty apiKey makes every request fail; the caller resolves the key.
 func NewOpenAILLMProvider(apiKey, model string) *OpenAILLMProvider {
 	if model == "" {
-		model = "gpt-4o-mini"
+		model = defaultOpenAILLMModel
 	}
 	return &OpenAILLMProvider{kitCaller{scheme: "openai", model: model, apiKey: apiKey}}
 }

@@ -113,8 +113,31 @@ calls as free, when the endpoint is loopback or a private address; any other
 host counts as hosted.
 A private address reached through a proxy (`HTTP_PROXY`/`HTTPS_PROXY`,
 not excluded by `NO_PROXY`) counts as hosted, and a remote server's calls
-are unpriced (logged, not counted against a budget) whatever the model is
-called.
+(`openai-compatible` or `ollama`) are unpriced whatever the model is called.
+
+`ctxt upgrade run --budget USD` charges each LLM call the tokens it used at
+the model catalog's price (the aim catalog cached under the XDG cache dir);
+local calls are free. With `--budget`, where each selected pipeline's LLM
+calls go is read from config (`providers.llm` and the pipeline overrides;
+no provider is built or probed, `--dry-run` included). When one of them is
+a hosted model, the catalog is fetched once, before the run, if it is
+missing or stale; `--dry-run` fetches too, and writes the cache. A
+selection that stays local fetches nothing. `--offline` fetches nothing:
+a fresh cache is used as it is, without a warning; a missing or stale one
+is warned about, as is a failed fetch, and the check runs on what is
+cached. When a hosted model is not in a fresh cache, the catalog is
+fetched once more, forced, in case the model is newer than the cache.
+
+A run whose selected objects' pipelines would call an unpriced model (a
+hosted model the catalog does not list, a remote `openai-compatible` or
+`ollama` server) is refused before anything runs, `--dry-run` included,
+naming each model and pipeline with the steps that call it. When the
+catalog could not be fetched (`--offline`, or the fetch failed) the
+refusal exits 70 (`PREREQUISITE`): run again once it can be. Otherwise it
+exits 2 (`USAGE`): use a model the catalog prices, a local backend, or
+drop `--budget`. A call that still turns out unpriced stops the run at
+that object, which is left as stored. Without `--budget` an unpriced model
+is logged once per run and its calls are not counted.
 
 The hosted `openai` and `anthropic` backends call their own API host: an
 `endpoint` set for them would be ignored, so startup refuses it, naming

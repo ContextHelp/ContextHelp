@@ -18,7 +18,7 @@ type AnthropicLLMProvider struct {
 // An empty apiKey makes every request fail; the caller resolves the key.
 func NewAnthropicLLMProvider(apiKey, model string) *AnthropicLLMProvider {
 	if model == "" {
-		model = "claude-haiku-4-5-20251001"
+		model = defaultAnthropicLLMModel
 	}
 	return &AnthropicLLMProvider{kitCaller{scheme: "anthropic", model: model, apiKey: apiKey, maxTokens: anthropicMaxTokens}}
 }
