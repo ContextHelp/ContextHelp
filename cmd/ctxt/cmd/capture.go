@@ -350,7 +350,7 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 	}
 	// A raw capture is stored before the answer: no job to report or poll.
 	if result.JobID == "" {
-		fmt.Printf("Object ID: %s\n", result.ObjectID)
+		printSettledObject(result.ObjectID, rawMode)
 		return nil
 	}
 	fmt.Printf("Job ID: %s\n", result.JobID)

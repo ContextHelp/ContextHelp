@@ -53,6 +53,9 @@ func TestAnalyzeRawWaitReportsStoredObject(t *testing.T) {
 			if !strings.Contains(out, "Object ID: "+obj.ID) {
 				t.Errorf("output does not name the stored object %s: %q", obj.ID, out)
 			}
+			if !strings.Contains(out, rawListHint) {
+				t.Errorf("output lacks the raw list hint: %q", out)
+			}
 		})
 	}
 }
@@ -75,4 +78,11 @@ func TestCaptureRawWaitReportsStoredObject(t *testing.T) {
 	if !strings.Contains(out, "Object ID: "+objs[0].ID) || strings.Contains(out, "Job ID:") {
 		t.Errorf("output %q, want the stored object %s and no job", out, objs[0].ID)
 	}
+	if !strings.Contains(out, rawListHint) {
+		t.Errorf("output lacks the raw list hint: %q", out)
+	}
 }
+
+// The hint names the listing that shows raw objects, which a plain
+// `ctxt list` (active only) does not.
+const rawListHint = "ctxt list --status raw"
