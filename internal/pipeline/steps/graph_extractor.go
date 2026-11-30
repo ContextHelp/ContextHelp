@@ -70,7 +70,7 @@ func NewGraphExtractorWithLLM(llm providers.LLMProvider) *GraphExtractor {
 // (reasoning blocks, markdown code fences, prose): everything before the first '{' and
 // after the last '}'.
 func trimToJSONObject(raw string) string {
-	cleaned := strings.TrimSpace(stripThink(raw))
+	cleaned := strings.TrimSpace(stripThinkJSON(raw))
 	if idx := strings.Index(cleaned, "{"); idx > 0 {
 		cleaned = cleaned[idx:]
 	}

@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -60,6 +61,72 @@ func TestReplyStrict_LiteralThinkInJSONValue(t *testing.T) {
 			t.Errorf("metadata_status = %v, want complete", out.Metadata["metadata_status"])
 		}
 	})
+}
+
+// For a JSON reply a leftover "</think>" ends the reasoning only ahead of
+// the first "{": after it, the tag is text inside the JSON.
+func TestStripThinkJSON(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"close before the object", "reasoning</think>{\"a\":1}", `{"a":1}`},
+		{"several closes before the object", "a</think>b</think>{\"a\":1}", `{"a":1}`},
+		{"close inside a value", `{"summary":"closing </think> tags"}`, `{"summary":"closing </think> tags"}`},
+		{"close before and inside", `r</think>{"s":"x </think> y"}`, `{"s":"x </think> y"}`},
+		{"closed block", "<think>a {b}</think>{\"a\":1}", `{"a":1}`},
+		{"unclosed at start", "<think>still thinking {", ""},
+		{"no object", "reasoning</think>answer", "answer"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := strings.TrimSpace(stripThinkJSON(c.in)); got != c.want {
+				t.Errorf("stripThinkJSON(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
+	}
+}
+
+// A JSON reply after a leftover "</think>" parses, and so does one whose
+// value holds a literal "</think>", which stays in the value.
+func TestReplyStrict_LeftoverThinkCloseInJSON(t *testing.T) {
+	summaryOf := func(o *storage.KnowledgeObject) []string {
+		var out []string
+		for _, n := range o.Graph.Nodes {
+			if n.NodeType == storage.NodeTypeSummary {
+				out = append(out, n.Label)
+			}
+		}
+		return out
+	}
+	for _, c := range []struct{ name, reply, summary string }{
+		{"close before the object", `reasoning</think>{"summary":"ledger notes","topics":["ledger"]}`, "ledger notes"},
+		{"close inside a value", `{"summary":"closing </think> tags","topics":["ledger"]}`, "closing </think> tags"},
+	} {
+		t.Run("graph_extractor/"+c.name, func(t *testing.T) {
+			out, err := runRecorded(t, NewGraphExtractorWithLLM(replyLLM{c.reply}))
+			if err != nil {
+				t.Fatalf("reported %v, want a usable reply", err)
+			}
+			if got := summaryOf(out); len(got) != 1 || got[0] != c.summary {
+				t.Errorf("summary nodes = %q, want %q", got, c.summary)
+			}
+		})
+	}
+	for _, c := range []struct{ name, reply, topic string }{
+		{"close before the object", `reasoning</think>{"type":"decision","topics":["ledger"],"source_type":"note","confidence":0.8}`, "ledger"},
+		{"close inside a value", `{"type":"decision","topics":["closing </think> tags"],"source_type":"note","confidence":0.8}`, "closing </think> tags"},
+	} {
+		t.Run("structured_metadata/"+c.name, func(t *testing.T) {
+			out, err := runRecorded(t, NewStructuredMetadataExtractorWithLLM(replyLLM{c.reply}))
+			if err != nil {
+				t.Fatalf("reported %v, want a usable reply", err)
+			}
+			if out.Metadata["metadata_status"] != enrichComplete {
+				t.Errorf("metadata_status = %v, want complete", out.Metadata["metadata_status"])
+			}
+			if got := fmt.Sprintf("%+v", out.Metadata["enrichment.structured_metadata"]); !strings.Contains(got, c.topic) {
+				t.Errorf("metadata = %s, want topic %q", got, c.topic)
+			}
+		})
+	}
 }
 
 // A list the model wrote one item per line, or with a trailing newline,
