@@ -264,7 +264,7 @@ from the front; set `num_ctx` to fit the transcripts you summarize. The
 built-in prompts put their instructions after the text for the same reason.
 
 The summary is written in the document's language. The prompt detects the
-language of the text (English, French, Spanish, German, Italian or
+language of the text (English, French, Spanish, German, Italian, Arabic or
 Portuguese) and asks for "the summary in French, the language of the text".
 A text in another language, or too short to tell, gets no language
 instruction. `.Language` holds that language, so a custom template sees it

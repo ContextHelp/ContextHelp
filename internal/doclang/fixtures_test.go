@@ -15,4 +15,9 @@ convulsionó Francia y que, por la extensión de sus ideas, tuvo gran repercusi�
 	DE = `Die Französische Revolution war eine Zeit des politischen und gesellschaftlichen Umbruchs in
 Frankreich, die mit den Generalständen von 1789 begann und mit dem Konsulat endete. Viele ihrer Ideen
 gelten als Grundsätze der liberalen Demokratie.`
+	AR = `الثورة الفرنسية هي فترة من الاضطرابات الاجتماعية والسياسية في فرنسا، بدأت في عام 1789 وانتهت في عام 1799.
+وقد دعا الملك إلى اجتماع مجلس الطبقات العامة من أجل حل الأزمة المالية، ثم أعلن نواب الطبقة الثالثة أنفسهم جمعية وطنية.
+وكان لهذه الثورة أثر كبير على أوروبا، إذ انتشرت أفكارها في الدول المجاورة التي تأثرت بها بعد ذلك.`
+	// ARVocalised is Arabic with short-vowel marks (harakat), as in religious or teaching texts.
+	ARVocalised = `كَانَتْ هَذِهِ الثَّوْرَةُ فِي فَرَنْسَا، وَقَدْ بَدَأَتْ فِي عَامِ 1789 مِنْ أَجْلِ الإِصْلَاحِ، ثُمَّ انْتَشَرَتْ أَفْكَارُهَا إِلَى الدُّوَلِ الَّتِي كَانَتْ عَلَى حُدُودِهَا.`
 )

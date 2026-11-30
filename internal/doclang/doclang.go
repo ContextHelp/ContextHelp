@@ -4,7 +4,8 @@
 // Detection counts function words (articles, prepositions, pronouns,
 // auxiliaries) per language over the head of the text. It is
 // deterministic, dependency-free and meant for prose of a few sentences or
-// more; it names the languages below and reports "unknown" for anything
+// more; it names the languages below (English, French, Spanish, German,
+// Italian, Arabic, Portuguese) and reports "unknown" for anything
 // else, short input, or a near tie.
 package doclang
 
@@ -56,6 +57,7 @@ var profiles = []profile{
 	newProfile("es", "Spanish", "el los las del una es son en para que por con no se su sus como más pero fue ha han este esta estos estas también entre sobre muy hay está"),
 	newProfile("de", "German", "der die das und ist sind nicht ein eine einer mit von zu für auf dem den des im auch werden wird wurde sich als bei nach über oder aber wie noch nur"),
 	newProfile("it", "Italian", "il lo gli le di del della dei delle che è sono per con non una nel nella sono come più anche ma questo questa essere stato hanno cui"),
+	newProfile("ar", "Arabic", "في من على إلى عن أن إن هذا هذه ذلك تلك التي الذي الذين كان كانت مع ما لا لم لن هو هي قد ثم أو كل بين عند بعد حتى منذ غير أي"),
 	newProfile("pt", "Portuguese", "o os as do da dos das em um uma é são para que com não se por mais como mas foi tem têm este esta também entre sobre muito está"),
 }
 
@@ -66,7 +68,8 @@ func Detect(text string) Language {
 		text = text[:sampleBytes]
 	}
 	tokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && r != '\''
+		// Combining marks (Arabic harakat) stay inside the word.
+		return !unicode.IsLetter(r) && !unicode.IsMark(r) && r != '\''
 	})
 	scores := make([]int, len(profiles))
 	for _, tok := range tokens {
@@ -75,6 +78,7 @@ func Detect(text string) Language {
 			tok = tok[i+1:]
 		}
 		tok = strings.Trim(tok, "'")
+		tok = stripMarks(tok)
 		for i, p := range profiles {
 			if _, ok := p.words[tok]; ok {
 				scores[i]++
@@ -97,6 +101,20 @@ func Detect(text string) Language {
 		return Unknown
 	}
 	return profiles[best].lang
+}
+
+// stripMarks drops combining marks so vocalized Arabic ("فِي") matches its
+// plain form ("في"). Latin accents are precomposed in normal text and kept.
+func stripMarks(tok string) string {
+	if !strings.ContainsFunc(tok, unicode.IsMark) {
+		return tok
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsMark(r) {
+			return -1
+		}
+		return r
+	}, tok)
 }
 
 // Instruction is the sentence that makes a model answer in the document's
