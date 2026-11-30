@@ -253,13 +253,16 @@ func run(c config) error {
 	}
 
 	groupOf := func(q xlang.Query) string {
-		if q.Kind == xlang.KindExact {
+		switch q.Kind {
+		case xlang.KindExact:
 			return "exact"
+		case xlang.KindHard:
+			return "hard"
 		}
 		return q.Lang + ">" + lang[q.Relevant[0]]
 	}
-	groupNames := []string{"fr>fr", "en>en", "fr>en", "en>fr", "exact"}
-	type acc struct{ n, r5, r10, mrr float64 }
+	groupNames := []string{"fr>fr", "en>en", "fr>en", "en>fr", "exact", "hard"}
+	type acc struct{ n, r1, r5, r10, mrr float64 }
 	tab := map[string]map[string]*acc{}
 	for _, s := range sysOrder {
 		tab[s] = map[string]*acc{}
@@ -281,6 +284,7 @@ func run(c config) error {
 			for _, k := range gs {
 				a := tab[s][k]
 				a.n++
+				a.r1 += xlang.RecallAt(ranked, pq.q.Relevant, 1)
 				a.r5 += xlang.RecallAt(ranked, pq.q.Relevant, 5)
 				a.r10 += xlang.RecallAt(ranked, pq.q.Relevant, 10)
 				a.mrr += xlang.ReciprocalRank(ranked, pq.q.Relevant)
@@ -291,7 +295,7 @@ func run(c config) error {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# xlang results (translation model %s, embedder %s, %d docs, %d queries)\n\n", c.model, c.embed, len(docs), len(qs))
 	cols := append(append([]string{}, groupNames...), "cross", "same", "all")
-	fmt.Fprintf(&sb, "recall@5 / recall@10 / MRR, percent\n\n| system |")
+	fmt.Fprintf(&sb, "recall@1 / recall@5 / recall@10 / MRR, percent\n\n| system |")
 	for _, g := range cols {
 		fmt.Fprintf(&sb, " %s (n=%d) |", g, int(tab[sysOrder[0]][g].n))
 	}
@@ -304,7 +308,7 @@ func run(c config) error {
 				fmt.Fprint(&sb, " - |")
 				continue
 			}
-			fmt.Fprintf(&sb, " %.0f / %.0f / %.0f |", 100*a.r5/a.n, 100*a.r10/a.n, 100*a.mrr/a.n)
+			fmt.Fprintf(&sb, " %.0f / %.0f / %.0f / %.0f |", 100*a.r1/a.n, 100*a.r5/a.n, 100*a.r10/a.n, 100*a.mrr/a.n)
 		}
 		fmt.Fprintln(&sb)
 	}

@@ -52,12 +52,27 @@ type EntityReport struct {
 	LostNames            []string
 }
 
+// ordinalRe matches an ordinal suffix right after a number: 3e, 1er,
+// 2ème, 3ᵉ, 1st, 2nd, 3rd, 4th. Such numbers are written out in English
+// ("third week"), so they are not counted.
+var ordinalRe = regexp.MustCompile(`^(?:er|re|ère|e|è|ème|ᵉ|ʳᵉ|ᵉʳ|st|nd|rd|th)(?:[^\p{L}]|$)`)
+
 // Numbers returns the distinct canonical number tokens of s (digits only).
+// Numbers glued to a letter (km2, CO2, H2O) and ordinals are skipped:
+// units take exponent signs and ordinals become words in translation.
 func Numbers(s string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, m := range numberRe.FindAllString(s, -1) {
-		c := digitsOnly(m)
+	for _, loc := range numberRe.FindAllStringIndex(s, -1) {
+		if loc[0] > 0 {
+			if r, _ := utf8.DecodeLastRuneInString(s[:loc[0]]); unicode.IsLetter(r) {
+				continue
+			}
+		}
+		if ordinalRe.MatchString(s[loc[1]:]) {
+			continue
+		}
+		c := digitsOnly(s[loc[0]:loc[1]])
 		if c != "" && !seen[c] {
 			seen[c] = true
 			out = append(out, c)
@@ -95,7 +110,7 @@ func Names(s string) []string {
 		if utf8.RuneCountInString(w) < 3 || !startsUpper(w) || sentenceInitial(s, l[0]) {
 			continue
 		}
-		if allDigits(w) {
+		if allDigits(w) || isRoman(w) {
 			continue
 		}
 		f := Fold(w)
@@ -112,6 +127,13 @@ func startsUpper(w string) bool {
 	r, _ := utf8.DecodeRuneInString(w)
 	return unicode.IsUpper(r)
 }
+
+var romanRe = regexp.MustCompile(`^[IVXLCDM]+(?:er|e|ème|è)?$`)
+
+// isRoman reports whether w is a Roman numeral with an optional ordinal
+// suffix (XVIIe, Ier, XIV): centuries and regnal numbers, which
+// translation renders as digits or words.
+func isRoman(w string) bool { return romanRe.MatchString(w) }
 
 func allDigits(w string) bool {
 	for _, r := range w {
@@ -166,6 +188,7 @@ func CheckEntities(orig, translated string) EntityReport {
 	}
 	for _, n := range Names(orig) {
 		r.Names++
+		n = strings.ReplaceAll(n, "-", " ")
 		if strings.Contains(tWords, " "+n+" ") {
 			continue
 		}
@@ -181,7 +204,7 @@ func CheckEntities(orig, translated string) EntityReport {
 func foldedWords(s string) []string {
 	var out []string
 	for _, w := range wordRe.FindAllString(s, -1) {
-		f := strings.Trim(Fold(w), "-'’")
+		f := strings.ReplaceAll(strings.Trim(Fold(w), "-'’"), "-", " ")
 		out = append(out, f)
 		if parts := strings.FieldsFunc(f, func(r rune) bool { return r == '-' || r == '\'' || r == '’' }); len(parts) > 1 {
 			out = append(out, parts...)
