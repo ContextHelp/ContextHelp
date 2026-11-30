@@ -1,0 +1,1002 @@
+[
+ {
+  "id": "fr01",
+  "lang": "fr",
+  "title": "Tour Eiffel",
+  "url": "https://fr.wikipedia.org/wiki/Tour_Eiffel",
+  "revid": 241075004,
+  "chars": 2239,
+  "sha256": "201f1d6cb49c228a512b50d4ccdc211132f8fb564190d20aefbecefe917c0476",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr02",
+  "lang": "fr",
+  "title": "Musée du Louvre",
+  "url": "https://fr.wikipedia.org/wiki/Mus%C3%A9e_du_Louvre",
+  "revid": 241576236,
+  "chars": 2709,
+  "sha256": "c1d1fff97eb0b941f2e87937c8b9a2869261ddfa5fd62d63a8b5eeaaa9769fe1",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr03",
+  "lang": "fr",
+  "title": "Château de Versailles",
+  "url": "https://fr.wikipedia.org/wiki/Ch%C3%A2teau_de_Versailles",
+  "revid": 241727404,
+  "chars": 2703,
+  "sha256": "574114f342344fec6114857f37412aa391b45ebe4eafcacf05f3327c69ab421c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr04",
+  "lang": "fr",
+  "title": "Mont-Saint-Michel",
+  "url": "https://fr.wikipedia.org/wiki/Le_Mont-Saint-Michel",
+  "revid": 241073661,
+  "chars": 2340,
+  "sha256": "99be9baf8d8fba35485b44989dcfc5f695c1e97fd5f68a1b64e7c7d5d2460504",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr05",
+  "lang": "fr",
+  "title": "Révolution française",
+  "url": "https://fr.wikipedia.org/wiki/R%C3%A9volution_fran%C3%A7aise",
+  "revid": 240610460,
+  "chars": 2722,
+  "sha256": "794cd1f01464a9d123a9c5a1a52f1d6454ca7c22d1d6e945377d80f77857f06d",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr06",
+  "lang": "fr",
+  "title": "Napoléon Ier",
+  "url": "https://fr.wikipedia.org/wiki/Napol%C3%A9on_Ier",
+  "revid": 241474978,
+  "chars": 2485,
+  "sha256": "b5c4e19e2f943c07c472ba58a7ebbce6d26c5753d4494808f196c0941977d676",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr07",
+  "lang": "fr",
+  "title": "Charles de Gaulle",
+  "url": "https://fr.wikipedia.org/wiki/Charles_de_Gaulle",
+  "revid": 241671189,
+  "chars": 2466,
+  "sha256": "cf35f6df5159cf8e2ff705cb6d7213d959ff773e5f05339e9c308db513d66ea7",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr08",
+  "lang": "fr",
+  "title": "Victor Hugo",
+  "url": "https://fr.wikipedia.org/wiki/Victor_Hugo",
+  "revid": 241723213,
+  "chars": 2853,
+  "sha256": "c87834f3b2309d550a146463f2569c1e4cb1c29abe9cc1d2061411dc5256ba0a",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr09",
+  "lang": "fr",
+  "title": "Marcel Proust",
+  "url": "https://fr.wikipedia.org/wiki/Marcel_Proust",
+  "revid": 240981804,
+  "chars": 2800,
+  "sha256": "6cb6ad7770e1d8b85bafbab4a11d4d62a12c3c38fd300bb80544daf92fd90e0f",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr10",
+  "lang": "fr",
+  "title": "Molière",
+  "url": "https://fr.wikipedia.org/wiki/Moli%C3%A8re",
+  "revid": 239980391,
+  "chars": 2704,
+  "sha256": "f91dc7b74199d862fae0c78e1484a0237ef611fce5198581462a51acc271a6cc",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr11",
+  "lang": "fr",
+  "title": "Albert Camus",
+  "url": "https://fr.wikipedia.org/wiki/Albert_Camus",
+  "revid": 241767791,
+  "chars": 2827,
+  "sha256": "8c3a48153625e6737fbf3a6bd39a235924370f018c7ca905c533d332e9115d98",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr12",
+  "lang": "fr",
+  "title": "Édith Piaf",
+  "url": "https://fr.wikipedia.org/wiki/%C3%89dith_Piaf",
+  "revid": 240834920,
+  "chars": 2216,
+  "sha256": "f828ca13b2bdf80af4e7578be8ff70207fcd2658f798e00e52256b06b238187b",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr13",
+  "lang": "fr",
+  "title": "Marie Curie",
+  "url": "https://fr.wikipedia.org/wiki/Marie_Curie",
+  "revid": 241671129,
+  "chars": 2636,
+  "sha256": "20b44332428cb9cc6e70a3227f91e99ccff8f223a3273233d8f2243df19e6ec6",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr14",
+  "lang": "fr",
+  "title": "Louis Pasteur",
+  "url": "https://fr.wikipedia.org/wiki/Louis_Pasteur",
+  "revid": 241783246,
+  "chars": 2664,
+  "sha256": "ee6665facbf59e62d7a229a9f69b84f08c45a9f693fc04261d7503cd7a826d56",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr15",
+  "lang": "fr",
+  "title": "Blaise Pascal",
+  "url": "https://fr.wikipedia.org/wiki/Blaise_Pascal",
+  "revid": 241638593,
+  "chars": 2839,
+  "sha256": "c9484e55bc6484fdd5c3c37c1d8e9bfcbdb3dbd7576de966a2ad35fb5b4b8b0c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr16",
+  "lang": "fr",
+  "title": "René Descartes",
+  "url": "https://fr.wikipedia.org/wiki/Ren%C3%A9_Descartes",
+  "revid": 241816362,
+  "chars": 2668,
+  "sha256": "fc33954442f90401d85c0ca2d177e1fa8c6685e8d1ebfc753590e874b1a09e90",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr17",
+  "lang": "fr",
+  "title": "Camembert de Normandie",
+  "url": "https://fr.wikipedia.org/wiki/Camembert_de_Normandie",
+  "revid": 240232602,
+  "chars": 2911,
+  "sha256": "e8aa5c4b7fde5cdfc9daa4c2f50b51106f4a84b72a7a14e38879dd153baa8aa0",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr18",
+  "lang": "fr",
+  "title": "Choucroute",
+  "url": "https://fr.wikipedia.org/wiki/Choucroute",
+  "revid": 241493913,
+  "chars": 2720,
+  "sha256": "15fe6e7d14a8002f99f4fc6800264f4ab8264c4b645a65b2571e43227a531dbc",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr19",
+  "lang": "fr",
+  "title": "Vignoble de Bordeaux",
+  "url": "https://fr.wikipedia.org/wiki/Vignoble_de_Bordeaux",
+  "revid": 241742542,
+  "chars": 2792,
+  "sha256": "72599e6ce3a695619ebb3942e1b5d3a72d90ee1127b65b451542c1bcfbc8dd37",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr20",
+  "lang": "fr",
+  "title": "Champagne (vin)",
+  "url": "https://fr.wikipedia.org/wiki/Champagne_%28AOC%29",
+  "revid": 241047318,
+  "chars": 2733,
+  "sha256": "d31721c36b8fe612aa9bcd8fd993cf8a409a45044509ac2f71c7935c79f52a1e",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr21",
+  "lang": "fr",
+  "title": "Tour de France",
+  "url": "https://fr.wikipedia.org/wiki/Tour_de_France",
+  "revid": 241597706,
+  "chars": 2940,
+  "sha256": "6e3c8df6b18eb73c433a38a53c458bc4255f35b9ffdfe95ccd795311850e5d14",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr22",
+  "lang": "fr",
+  "title": "Zinédine Zidane",
+  "url": "https://fr.wikipedia.org/wiki/Zin%C3%A9dine_Zidane",
+  "revid": 241662337,
+  "chars": 2900,
+  "sha256": "d92f56149bef238a0a6b5f976356b8e5266c6f6c2e8e87bf6aa8e51d213d61c7",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr23",
+  "lang": "fr",
+  "title": "Provence",
+  "url": "https://fr.wikipedia.org/wiki/Provence",
+  "revid": 241222547,
+  "chars": 2879,
+  "sha256": "d844f0c07522bc16fb13c4506251cc288a4fb303609e7046453baeaaf5b66d68",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr24",
+  "lang": "fr",
+  "title": "Lyon",
+  "url": "https://fr.wikipedia.org/wiki/Lyon",
+  "revid": 241768439,
+  "chars": 2042,
+  "sha256": "a973d4f9e56535563d9db64d8ea1f49b57d5fac4b5d66f6d3b2cb873582ccb45",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr25",
+  "lang": "fr",
+  "title": "Marseille",
+  "url": "https://fr.wikipedia.org/wiki/Marseille",
+  "revid": 241620847,
+  "chars": 2858,
+  "sha256": "c09d567f867d5bcea05e4e168f20054182f75caffc8fb8c82e70ba759e1ebf15",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr26",
+  "lang": "fr",
+  "title": "Strasbourg",
+  "url": "https://fr.wikipedia.org/wiki/Strasbourg",
+  "revid": 241816126,
+  "chars": 1924,
+  "sha256": "5a0264869f617edc528aa529544e65f0b4be74cdee6e5b6f8f7c50a87e4a6cef",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr27",
+  "lang": "fr",
+  "title": "Toulouse",
+  "url": "https://fr.wikipedia.org/wiki/Toulouse",
+  "revid": 241805931,
+  "chars": 2998,
+  "sha256": "f43c3ca828d7ba8d857337fee88f4cce318244bb59dbff04e479fb97f7ef3d36",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr28",
+  "lang": "fr",
+  "title": "Sécurité sociale en France",
+  "url": "https://fr.wikipedia.org/wiki/S%C3%A9curit%C3%A9_sociale_%28France%29",
+  "revid": 241450914,
+  "chars": 2762,
+  "sha256": "4907c72c787db9e57f08a57f1e3bf1ad2c2c9e5cef9208bfc87cf4af81e77a02",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr29",
+  "lang": "fr",
+  "title": "Code civil (France)",
+  "url": "https://fr.wikipedia.org/wiki/Code_civil_%28France%29",
+  "revid": 241381180,
+  "chars": 2965,
+  "sha256": "8880ced8973c4af366317c2ef16ed27d3380a9ef849dd18a005db41e2456a462",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr30",
+  "lang": "fr",
+  "title": "Conseil constitutionnel (France)",
+  "url": "https://fr.wikipedia.org/wiki/Conseil_constitutionnel_%28France%29",
+  "revid": 241701547,
+  "chars": 2549,
+  "sha256": "122f9d6ebcb923659a5429ff965fadccc846a230fe11c424b330fd788af3d2f2",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr31",
+  "lang": "fr",
+  "title": "SNCF",
+  "url": "https://fr.wikipedia.org/wiki/Soci%C3%A9t%C3%A9_nationale_des_chemins_de_fer_fran%C3%A7ais",
+  "revid": 241503992,
+  "chars": 2084,
+  "sha256": "0d3935a1b67a80293dc40da55611bd3e5a8ffb795e755ff860d81c33af9643c0",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr32",
+  "lang": "fr",
+  "title": "Train à grande vitesse",
+  "url": "https://fr.wikipedia.org/wiki/Train_%C3%A0_grande_vitesse",
+  "revid": 241094541,
+  "chars": 2217,
+  "sha256": "130bdd888cc89e64982f4e40a8130022313abe44f45aded1ca0eb44fa519e8dd",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr33",
+  "lang": "fr",
+  "title": "Airbus",
+  "url": "https://fr.wikipedia.org/wiki/Airbus_Commercial_Aircraft",
+  "revid": 241213012,
+  "chars": 2271,
+  "sha256": "c1726fcd16ee508fe39981c307687f4eabc020398042e7e185f3f1c15adbf41a",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr34",
+  "lang": "fr",
+  "title": "Renault",
+  "url": "https://fr.wikipedia.org/wiki/Renault_Group",
+  "revid": 241601007,
+  "chars": 2899,
+  "sha256": "19d3a1e7f26ed8d7d30161062b0ac39b1c34769159de8f124fd415a546d993aa",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr35",
+  "lang": "fr",
+  "title": "Canal du Midi",
+  "url": "https://fr.wikipedia.org/wiki/Canal_du_Midi",
+  "revid": 241046418,
+  "chars": 2888,
+  "sha256": "706b26fbb57b2e4fdbf6fd134389d4b02951b02a5e931de70792294c38d10ebf",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr36",
+  "lang": "fr",
+  "title": "Loire (fleuve)",
+  "url": "https://fr.wikipedia.org/wiki/Loire",
+  "revid": 241810830,
+  "chars": 2571,
+  "sha256": "e93e046cc7974bfa6b8ad5c848d1562d48f5ecc1a723a90eb730432b560dbd0c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr37",
+  "lang": "fr",
+  "title": "Alpes",
+  "url": "https://fr.wikipedia.org/wiki/Alpes",
+  "revid": 240365720,
+  "chars": 2934,
+  "sha256": "dd750864927538cb480b4ba59fa33fcbe6f7cbd28b4f332d959e7efe0cc0a6b8",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr38",
+  "lang": "fr",
+  "title": "Mont Blanc",
+  "url": "https://fr.wikipedia.org/wiki/Mont_Blanc",
+  "revid": 241439083,
+  "chars": 2412,
+  "sha256": "b920327a6a0fa76efed31671f5671ccf21bdc4ae5bb9ba4407616d0f78ca8bdd",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr39",
+  "lang": "fr",
+  "title": "Corse",
+  "url": "https://fr.wikipedia.org/wiki/Corse",
+  "revid": 241522858,
+  "chars": 2877,
+  "sha256": "8e4d4c1d8c1b1a365b43707ce795a89844ef590b1af7ce2d1d3174818d8bde54",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr40",
+  "lang": "fr",
+  "title": "Bretagne",
+  "url": "https://fr.wikipedia.org/wiki/Bretagne",
+  "revid": 241754019,
+  "chars": 2021,
+  "sha256": "fc7f4c2a869d64ce53c855b2c600c864656555eee82ac4ad6b58572bdc3bded9",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr41",
+  "lang": "fr",
+  "title": "Impressionnisme",
+  "url": "https://fr.wikipedia.org/wiki/Impressionnisme",
+  "revid": 241654149,
+  "chars": 2604,
+  "sha256": "f8b1f222bb0adb15189016795c7a4fd3575e7c7c6c3a42aca07edd8cf3abe8b7",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr42",
+  "lang": "fr",
+  "title": "Claude Monet",
+  "url": "https://fr.wikipedia.org/wiki/Claude_Monet",
+  "revid": 241727501,
+  "chars": 2695,
+  "sha256": "dfba2eb042187a3bdc91dd2493d0f8f280975f3263acfac30c63c28543149a0e",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr43",
+  "lang": "fr",
+  "title": "Cathédrale Notre-Dame de Paris",
+  "url": "https://fr.wikipedia.org/wiki/Cath%C3%A9drale_Notre-Dame_de_Paris",
+  "revid": 241452085,
+  "chars": 2546,
+  "sha256": "1357561790e3bd2def9b04e8906bec9274449d548838790c484ecfd395a5192d",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr44",
+  "lang": "fr",
+  "title": "Vercingétorix",
+  "url": "https://fr.wikipedia.org/wiki/Vercing%C3%A9torix",
+  "revid": 241276704,
+  "chars": 2325,
+  "sha256": "32a150884c0824481310c0f5adfa71bf63bdd3b2869eead5f99385cbb2371e5e",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr45",
+  "lang": "fr",
+  "title": "Jeanne d'Arc",
+  "url": "https://fr.wikipedia.org/wiki/Jeanne_d%27Arc",
+  "revid": 241742983,
+  "chars": 2961,
+  "sha256": "9980bcdd13efa6ca67b3777a13beb31cab3dc0e2d445697d132646dab06684e6",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr46",
+  "lang": "fr",
+  "title": "Louis XIV",
+  "url": "https://fr.wikipedia.org/wiki/Louis_XIV",
+  "revid": 241690906,
+  "chars": 2868,
+  "sha256": "dc3eb41bcfce5809fcf6018969be74e63e555db13dc958623bd913a7d0a0a9ff",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr47",
+  "lang": "fr",
+  "title": "Cassoulet",
+  "url": "https://fr.wikipedia.org/wiki/Cassoulet",
+  "revid": 241807534,
+  "chars": 2584,
+  "sha256": "860e41f75bf69ef13655720e483c6a0b3d77018e12b51bd59586984c13d36137",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr48",
+  "lang": "fr",
+  "title": "Ratatouille",
+  "url": "https://fr.wikipedia.org/wiki/Ratatouille",
+  "revid": 239049886,
+  "chars": 2615,
+  "sha256": "c2492817ccc7d1b4942d9cabe3ba2d31dea3c411c796d5eaa98a96ba885a5474",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr49",
+  "lang": "fr",
+  "title": "Académie française",
+  "url": "https://fr.wikipedia.org/wiki/Acad%C3%A9mie_fran%C3%A7aise",
+  "revid": 241727508,
+  "chars": 2377,
+  "sha256": "e9a80107e7b53ed70d7814650367b03484d55493c09775d69e24b2160378c311",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "fr50",
+  "lang": "fr",
+  "title": "Métro de Paris",
+  "url": "https://fr.wikipedia.org/wiki/M%C3%A9tro_de_Paris",
+  "revid": 241732011,
+  "chars": 2542,
+  "sha256": "3b6dafbc6dae76faf4d40462b7c54fc7884e14a29262b0b53a3ff27adeae7952",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en01",
+  "lang": "en",
+  "title": "Industrial Revolution",
+  "url": "https://en.wikipedia.org/wiki/Industrial_Revolution",
+  "revid": 1388854522,
+  "chars": 2967,
+  "sha256": "ae6b5faa0aa4561920db43d0f5f2c8d3648bef7b7dda75d0d02bc62cb5b55214",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en02",
+  "lang": "en",
+  "title": "River Thames",
+  "url": "https://en.wikipedia.org/wiki/River_Thames",
+  "revid": 1387364483,
+  "chars": 2911,
+  "sha256": "2b9a2534b4858ce09620caabf702718ddf5661c2dff572f6de36b823268e531f",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en03",
+  "lang": "en",
+  "title": "William Shakespeare",
+  "url": "https://en.wikipedia.org/wiki/William_Shakespeare",
+  "revid": 1386718645,
+  "chars": 2597,
+  "sha256": "4e60d7f9437ffd4c9b5b158b4a59262bf5974f25e4fd8e9d6a3be260776ac72f",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en04",
+  "lang": "en",
+  "title": "Isaac Newton",
+  "url": "https://en.wikipedia.org/wiki/Isaac_Newton",
+  "revid": 1388350651,
+  "chars": 2200,
+  "sha256": "5dce4cde2d6d8e59042eae3833c51a6ca40f7f63922f2eff602b190ebe99a20b",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en05",
+  "lang": "en",
+  "title": "Charles Darwin",
+  "url": "https://en.wikipedia.org/wiki/Charles_Darwin",
+  "revid": 1387926088,
+  "chars": 2704,
+  "sha256": "5fcd9cf1685f3697ebab0e0ae2211a28c7574a8b175fffae040106dddaa50b63",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en06",
+  "lang": "en",
+  "title": "Alan Turing",
+  "url": "https://en.wikipedia.org/wiki/Alan_Turing",
+  "revid": 1388908966,
+  "chars": 2591,
+  "sha256": "855856982d46650ebc25cd9a601da9257d18beb1c86abf791741fbf23f40150d",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en07",
+  "lang": "en",
+  "title": "Ada Lovelace",
+  "url": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+  "revid": 1386418140,
+  "chars": 2431,
+  "sha256": "9aafb50a46a3bc2bfc76ed93a3285cca98e2dc994da304f4549e056cbcfcf6e9",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en08",
+  "lang": "en",
+  "title": "Stonehenge",
+  "url": "https://en.wikipedia.org/wiki/Stonehenge",
+  "revid": 1387222378,
+  "chars": 2765,
+  "sha256": "b6cb8fb28bbe04c1f85ab700213dd4f891dc331fb1803a8c7891384235941550",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en09",
+  "lang": "en",
+  "title": "Hadrian's Wall",
+  "url": "https://en.wikipedia.org/wiki/Hadrian%27s_Wall",
+  "revid": 1386273015,
+  "chars": 2602,
+  "sha256": "1602aafae7b41d7ec39dbb1f6dd950c390aaef940d5af71f8b1d00438649e53b",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en10",
+  "lang": "en",
+  "title": "Magna Carta",
+  "url": "https://en.wikipedia.org/wiki/Magna_Carta",
+  "revid": 1387642245,
+  "chars": 2971,
+  "sha256": "50ebfe4880400ef55b6f1267dfd6dd7971e9235418ebb3b2daa03dc97ac00cf1",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en11",
+  "lang": "en",
+  "title": "British Museum",
+  "url": "https://en.wikipedia.org/wiki/British_Museum",
+  "revid": 1388121814,
+  "chars": 2761,
+  "sha256": "4c49a2108c0f45a7917673bd1b0fdc1c94e8046f50f72faea00780defc7283ae",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en12",
+  "lang": "en",
+  "title": "Brexit",
+  "url": "https://en.wikipedia.org/wiki/Brexit",
+  "revid": 1388845226,
+  "chars": 2788,
+  "sha256": "3b517dfe2c18334d87b6f019a699692728a8609ac127d97ef3f81a47b9f5d473",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en13",
+  "lang": "en",
+  "title": "National Health Service",
+  "url": "https://en.wikipedia.org/wiki/National_Health_Service",
+  "revid": 1388800503,
+  "chars": 2756,
+  "sha256": "12967932e7b2d49bf64fe0bc532d4354d002ea5a0515701e83d08b1390cd7bdb",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en14",
+  "lang": "en",
+  "title": "London Underground",
+  "url": "https://en.wikipedia.org/wiki/London_Underground",
+  "revid": 1388530991,
+  "chars": 2674,
+  "sha256": "e31485481d52e08a11800a47e25760bc6b94a7489e20c9ecfbb9efdcd1918bcf",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en15",
+  "lang": "en",
+  "title": "University of Oxford",
+  "url": "https://en.wikipedia.org/wiki/University_of_Oxford",
+  "revid": 1386653072,
+  "chars": 2863,
+  "sha256": "f22086ed71373ecd851fd5f826cf339a6889a0667da53ef6e81ff0b6782ba566",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en16",
+  "lang": "en",
+  "title": "University of Cambridge",
+  "url": "https://en.wikipedia.org/wiki/University_of_Cambridge",
+  "revid": 1386696063,
+  "chars": 2388,
+  "sha256": "81943a3f0e40625f83b12ea56fa461f251dacf2a4518134af0ee0675e3e4ea7c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en17",
+  "lang": "en",
+  "title": "Wimbledon Championships",
+  "url": "https://en.wikipedia.org/wiki/Wimbledon_Championships",
+  "revid": 1386567521,
+  "chars": 2674,
+  "sha256": "cc35cfb38b69f0af7e3da7136da9f4cf7783d3d3d58cb0f3dfe89f66d0e2d33b",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en18",
+  "lang": "en",
+  "title": "Premier League",
+  "url": "https://en.wikipedia.org/wiki/Premier_League",
+  "revid": 1388033137,
+  "chars": 2802,
+  "sha256": "d3386354d1e6766a74380f661fb487d53ca23f46db5b0df1d34517e82a4a26f3",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en19",
+  "lang": "en",
+  "title": "Scottish Highlands",
+  "url": "https://en.wikipedia.org/wiki/Scottish_Highlands",
+  "revid": 1388713539,
+  "chars": 2454,
+  "sha256": "b742c526327869a3c70f086f6521d8f71c30522a9715666f95ca753d9bfdd42e",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en20",
+  "lang": "en",
+  "title": "Loch Ness",
+  "url": "https://en.wikipedia.org/wiki/Loch_Ness",
+  "revid": 1388122729,
+  "chars": 2595,
+  "sha256": "8f4449ba69b96861e7ae33b24d918c9b51a78daf8eee98ff9c51adafc78de554",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en21",
+  "lang": "en",
+  "title": "Fish and chips",
+  "url": "https://en.wikipedia.org/wiki/Fish_and_chips",
+  "revid": 1387656503,
+  "chars": 2879,
+  "sha256": "cce0fb54b4428dcaf5e0aad866f17a902af358fecf3c5f59c5c18eeda55a45ff",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en22",
+  "lang": "en",
+  "title": "Cricket",
+  "url": "https://en.wikipedia.org/wiki/Cricket",
+  "revid": 1388182023,
+  "chars": 2999,
+  "sha256": "edef6c9aacd0ec205eb5a95e42fdab177dd67201f1f67f5cc0ea24cc267915f5",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en23",
+  "lang": "en",
+  "title": "Bank of England",
+  "url": "https://en.wikipedia.org/wiki/Bank_of_England",
+  "revid": 1388871065,
+  "chars": 2935,
+  "sha256": "9e0d7b1c27bfe844a8c26b7554d8704fd0751fcda69130cefea91272fba05f45",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en24",
+  "lang": "en",
+  "title": "Jane Austen",
+  "url": "https://en.wikipedia.org/wiki/Jane_Austen",
+  "revid": 1387188484,
+  "chars": 2414,
+  "sha256": "08d36185c3134c88dc84bf510b452cb5340a5de7e91b2f65a7e7e07069f64a2d",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en25",
+  "lang": "en",
+  "title": "Charles Dickens",
+  "url": "https://en.wikipedia.org/wiki/Charles_Dickens",
+  "revid": 1388515107,
+  "chars": 2249,
+  "sha256": "2a2fca3c614fed4c1fd9a2e68286bb83672b843d96f51caa98a9e03826ae7f26",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en26",
+  "lang": "en",
+  "title": "Winston Churchill",
+  "url": "https://en.wikipedia.org/wiki/Winston_Churchill",
+  "revid": 1388859857,
+  "chars": 1966,
+  "sha256": "792c40516c7e091c70e2d36e81949212cddb6c13c1bb3485058afed3d217a5cf",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en27",
+  "lang": "en",
+  "title": "Elizabeth II",
+  "url": "https://en.wikipedia.org/wiki/Elizabeth_II",
+  "revid": 1388525522,
+  "chars": 2543,
+  "sha256": "8f82cd617deae508db7e7cc3fb6886411305633fc8101b30b775eb2152acaee1",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en28",
+  "lang": "en",
+  "title": "Henry VIII",
+  "url": "https://en.wikipedia.org/wiki/Henry_VIII",
+  "revid": 1387501940,
+  "chars": 1995,
+  "sha256": "f96fc3226fa6f2743e93eca8d8bfbaf6666a09b3a317a08fe9aba092628f3e36",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en29",
+  "lang": "en",
+  "title": "Battle of Hastings",
+  "url": "https://en.wikipedia.org/wiki/Battle_of_Hastings",
+  "revid": 1388108376,
+  "chars": 2613,
+  "sha256": "90fa50c3a600390a3c8842b2761edde55bbe4feecde15dd120dd512be3e9776a",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en30",
+  "lang": "en",
+  "title": "Roman Britain",
+  "url": "https://en.wikipedia.org/wiki/Roman_Britain",
+  "revid": 1388856993,
+  "chars": 2029,
+  "sha256": "2c1298ae8c3c33156579f8b0f345beac07d2f93a55690e32ee4157de0620c8c7",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en31",
+  "lang": "en",
+  "title": "Rolls-Royce Holdings",
+  "url": "https://en.wikipedia.org/wiki/Rolls-Royce_Holdings",
+  "revid": 1387943758,
+  "chars": 2989,
+  "sha256": "f6037d0498af7e496deeb71abbf8c4d172fe25ed0a27b61e8f88416ee239281c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en32",
+  "lang": "en",
+  "title": "Concorde",
+  "url": "https://en.wikipedia.org/wiki/Concorde",
+  "revid": 1387691781,
+  "chars": 2410,
+  "sha256": "2d0c96508bb5bb625102aa6e1717fd788c1fea87ac6b3fbaf276e723c485941e",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en33",
+  "lang": "en",
+  "title": "Heathrow Airport",
+  "url": "https://en.wikipedia.org/wiki/Heathrow_Airport",
+  "revid": 1387911879,
+  "chars": 2833,
+  "sha256": "5f4f13e2a5e1f27f6d173ce37f5ef47fd31e454a42dc39cc1b0ee00358f0d15c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en34",
+  "lang": "en",
+  "title": "Photosynthesis",
+  "url": "https://en.wikipedia.org/wiki/Photosynthesis",
+  "revid": 1385696147,
+  "chars": 2728,
+  "sha256": "a09d5f06d81bfb0a60a6ae76d6b5701e51559116b6bf0e9f02b625642a7105de",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en35",
+  "lang": "en",
+  "title": "Mitochondrion",
+  "url": "https://en.wikipedia.org/wiki/Mitochondria",
+  "revid": 1388486330,
+  "chars": 2818,
+  "sha256": "3c114136adb6d911f79ef74c3cf3f121a419cd6af3d788cd6575ce7bdbaaf6da",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en36",
+  "lang": "en",
+  "title": "CRISPR",
+  "url": "https://en.wikipedia.org/wiki/CRISPR",
+  "revid": 1388675858,
+  "chars": 2580,
+  "sha256": "8069ab359f6d0b8c0a41468d2ebef057a8f5c1e448a64d54a99bbb26d76e6069",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en37",
+  "lang": "en",
+  "title": "Black hole",
+  "url": "https://en.wikipedia.org/wiki/Black_hole",
+  "revid": 1388698856,
+  "chars": 2938,
+  "sha256": "b8374954289238a7abdee06f3d95b8eb5b3122a89ec34521683010fbd759277a",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en38",
+  "lang": "en",
+  "title": "Plate tectonics",
+  "url": "https://en.wikipedia.org/wiki/Plate_tectonics",
+  "revid": 1387207751,
+  "chars": 2840,
+  "sha256": "89c5b286a03960208c9e289e3774b14c03bfb67c17c683df9fd70bc2fbbfc6dc",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en39",
+  "lang": "en",
+  "title": "Great Barrier Reef",
+  "url": "https://en.wikipedia.org/wiki/Great_Barrier_Reef",
+  "revid": 1387887823,
+  "chars": 2210,
+  "sha256": "2a5a93a274def7cb0d2cc2533a1d7e6349411f4f22bb20ee1b42b5aaa797ba4f",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en40",
+  "lang": "en",
+  "title": "Amazon rainforest",
+  "url": "https://en.wikipedia.org/wiki/Amazon_rainforest",
+  "revid": 1388082685,
+  "chars": 2940,
+  "sha256": "e5961d674ed7c2a1c265eef84ce7cc645fa945cbed8a573c0657669fd1c4155d",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en41",
+  "lang": "en",
+  "title": "Apollo 11",
+  "url": "https://en.wikipedia.org/wiki/Apollo_11",
+  "revid": 1388242439,
+  "chars": 2463,
+  "sha256": "2eefcafcf7ffdbd3b7c6c3c8a0d1025aecc4856f97a67644f3423d60f00e46aa",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en42",
+  "lang": "en",
+  "title": "World Wide Web",
+  "url": "https://en.wikipedia.org/wiki/World_Wide_Web",
+  "revid": 1388884677,
+  "chars": 2916,
+  "sha256": "92e30dc56b5f8c8bb2f6eeb81ae6d821c15dd3c54c903cb03dfdd9fc987fe873",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en43",
+  "lang": "en",
+  "title": "Blockchain",
+  "url": "https://en.wikipedia.org/wiki/Blockchain",
+  "revid": 1387714124,
+  "chars": 2895,
+  "sha256": "ad292b3d0f10d1aa13b435333e20284261896091f838777ad8f7940346650e2e",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en44",
+  "lang": "en",
+  "title": "Tim Berners-Lee",
+  "url": "https://en.wikipedia.org/wiki/Tim_Berners-Lee",
+  "revid": 1386185404,
+  "chars": 2854,
+  "sha256": "869e3e4c16841907ec6f2de39cbe32565a66db5ea05d2eb7dbf6d450b9ca1c98",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en45",
+  "lang": "en",
+  "title": "Albert Einstein",
+  "url": "https://en.wikipedia.org/wiki/Albert_Einstein",
+  "revid": 1388909450,
+  "chars": 2136,
+  "sha256": "b5f435519b2df38c4a96fd648a076f893affe56463e7923f98de07b7f726ca76",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en46",
+  "lang": "en",
+  "title": "Golden Gate Bridge",
+  "url": "https://en.wikipedia.org/wiki/Golden_Gate_Bridge",
+  "revid": 1388729231,
+  "chars": 2982,
+  "sha256": "740d18d97290b05c15dd935123e226404d95194c507917140dbe50362d2c41cd",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en47",
+  "lang": "en",
+  "title": "Statue of Liberty",
+  "url": "https://en.wikipedia.org/wiki/Statue_of_Liberty",
+  "revid": 1387962281,
+  "chars": 2700,
+  "sha256": "0a8ab7ad3e554703b861913489c85577d991b26d0fa074eb958766524329562c",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en48",
+  "lang": "en",
+  "title": "American Revolution",
+  "url": "https://en.wikipedia.org/wiki/American_Revolution",
+  "revid": 1388563181,
+  "chars": 2972,
+  "sha256": "bd45e457dc1adc4a251bcbf9ec2ef35827c2ae567e800e708e4ee2db1be00a4d",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en49",
+  "lang": "en",
+  "title": "Leonardo da Vinci",
+  "url": "https://en.wikipedia.org/wiki/Leonardo_da_Vinci",
+  "revid": 1388748075,
+  "chars": 2205,
+  "sha256": "2a653739e10032ee7b1263319aba7bae2a27795de467f08d3a9f27b9f8aab624",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "en50",
+  "lang": "en",
+  "title": "Mount Everest",
+  "url": "https://en.wikipedia.org/wiki/Mount_Everest",
+  "revid": 1388034684,
+  "chars": 2931,
+  "sha256": "a12b5255787da43ea1e9923497518ca0cdca43308078ff307aced6c1144e9340",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ }
+]
