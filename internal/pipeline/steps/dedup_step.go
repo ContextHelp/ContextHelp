@@ -127,32 +127,47 @@ func (s *DedupStep) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 	return draft, nil
 }
 
+// RecheckVerdict is what Recheck found for a near-duplicate marker.
+type RecheckVerdict int
+
+const (
+	// RecheckUnmeasured: nothing could be measured (dedup off, no default
+	// model, no vector for it on the draft, none stored for the target).
+	// The score is meaningless; the marker stands as it was.
+	RecheckUnmeasured RecheckVerdict = iota
+	// RecheckSimilar: the measured score reaches the threshold.
+	RecheckSimilar
+	// RecheckBelow: the measured score is below the threshold.
+	RecheckBelow
+)
+
 // Recheck measures again, on a re-derived draft, the near-duplicate
 // marker naming targetID: the draft's vector under the default model
 // against the target's stored chunks, scored as Run scores a hit (1 -
-// cosine distance to the closest raw chunk). still reports whether that
-// score reaches the threshold. It is false, with no error, when nothing
-// can be measured: dedup off, no default model, no vector for it on the
-// draft, or none stored for the target.
-func (s *DedupStep) Recheck(ctx context.Context, draft *storage.KnowledgeObject, targetID string) (score float64, still bool, err error) {
+// cosine distance to the closest raw chunk). The verdict tells a score
+// at or above the threshold (RecheckSimilar) from one below it
+// (RecheckBelow) and from nothing measured (RecheckUnmeasured, score 0,
+// no error). Store read errors are returned.
+func (s *DedupStep) Recheck(ctx context.Context, draft *storage.KnowledgeObject, targetID string) (float64, RecheckVerdict, error) {
 	if !s.cfg.CheckSimilar || s.models == nil || s.store == nil {
-		return 0, false, nil
+		return 0, RecheckUnmeasured, nil
 	}
 	def, err := s.models.Default(ctx)
 	if errors.Is(err, registry.ErrNoDefaultModel) {
-		return 0, false, nil
+		return 0, RecheckUnmeasured, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("dedup: read default embedding model: %w", err)
+		return 0, RecheckUnmeasured, fmt.Errorf("dedup: read default embedding model: %w", err)
 	}
 	query := defaultModelVector(draft.Vectors, def.ModelID)
 	if query == nil {
-		return 0, false, nil
+		return 0, RecheckUnmeasured, nil
 	}
 	chunks, err := s.store.Get(ctx, targetID, def.ModelID)
 	if err != nil {
-		return 0, false, fmt.Errorf("dedup: read vectors of %q: %w", targetID, err)
+		return 0, RecheckUnmeasured, fmt.Errorf("dedup: read vectors of %q: %w", targetID, err)
 	}
+	var score float64
 	measured := false
 	for _, c := range chunks {
 		if c.EffectiveVariant() != storage.EmbeddingVariantRaw {
@@ -163,9 +178,12 @@ func (s *DedupStep) Recheck(ctx context.Context, draft *storage.KnowledgeObject,
 		}
 	}
 	if !measured {
-		return 0, false, nil
+		return 0, RecheckUnmeasured, nil
 	}
-	return score, score >= s.cfg.SimilarityThreshold, nil
+	if score < s.cfg.SimilarityThreshold {
+		return score, RecheckBelow, nil
+	}
+	return score, RecheckSimilar, nil
 }
 
 // record appends d to the audit log. A failed write is logged, never

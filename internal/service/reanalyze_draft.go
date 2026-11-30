@@ -201,36 +201,49 @@ func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.K
 	return nil
 }
 
-// recheckNearDuplicate keeps draft's near-duplicate marker, at the new
-// similarity, only while the re-derived content still is a near-duplicate
-// of the object it names, by the measure and threshold of the dedup step
-// (check). Below the threshold, with the object gone, or with nothing to
-// measure (no dedup step, no vector), the marker is dropped.
+// recheckNearDuplicate measures draft's near-duplicate marker again, by
+// the measure and threshold of the dedup step (check). Still similar, the
+// marker takes the new similarity; below the threshold, or with the object
+// it names gone, it is dropped. With nothing to measure (no dedup step,
+// similarity check off, no default model, no vector on either side) the
+// marker stays as it was.
 func (s *Service) recheckNearDuplicate(ctx context.Context, draft *storage.KnowledgeObject, check nearDuplicateCheck) error {
 	target, _ := draft.Metadata[metaDuplicateOf].(string)
-	keep := false
-	if check != nil && target != "" {
-		other, err := s.Store(ctx).Objects().Get(ctx, target)
-		if err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return fmt.Errorf("load near-duplicate %q: %w", target, err)
-		}
-		if err == nil && other != nil {
-			score, still, err := check.Recheck(ctx, draft, target)
-			if err != nil {
-				return err
-			}
-			if still {
-				draft.Metadata[metaDuplicateSimilarity] = score
-				keep = true
-			}
-		}
+	if target == "" {
+		dropNearDuplicate(draft)
+		return nil
 	}
-	if !keep {
-		delete(draft.Metadata, metaDuplicateOf)
-		delete(draft.Metadata, metaDuplicateKind)
-		delete(draft.Metadata, metaDuplicateSimilarity)
+	other, err := s.Store(ctx).Objects().Get(ctx, target)
+	if errors.Is(err, storage.ErrNotFound) || (err == nil && other == nil) {
+		dropNearDuplicate(draft)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load near-duplicate %q: %w", target, err)
+	}
+	if check == nil {
+		return nil
+	}
+	score, verdict, err := check.Recheck(ctx, draft, target)
+	if err != nil {
+		return err
+	}
+	switch verdict {
+	case psteps.RecheckSimilar:
+		draft.Metadata[metaDuplicateSimilarity] = score
+	case psteps.RecheckBelow:
+		dropNearDuplicate(draft)
+	case psteps.RecheckUnmeasured:
+		// Kept unchanged.
 	}
 	return nil
+}
+
+// dropNearDuplicate removes draft's near-duplicate marker.
+func dropNearDuplicate(draft *storage.KnowledgeObject) {
+	delete(draft.Metadata, metaDuplicateOf)
+	delete(draft.Metadata, metaDuplicateKind)
+	delete(draft.Metadata, metaDuplicateSimilarity)
 }
 
 // persistReanalysis writes the re-derived object through the same path

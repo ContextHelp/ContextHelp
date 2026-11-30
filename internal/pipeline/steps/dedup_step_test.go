@@ -217,3 +217,37 @@ func TestDedupStep_AuditErrorIsNonFatal(t *testing.T) {
 	assert.Equal(t, true, out.Metadata["suppress_output"])
 	assert.Contains(t, logs.String(), `level=WARN msg="dedup: audit append (non-fatal)" object=new err="audit log unavailable"`)
 }
+
+// Recheck tells a measured score below the threshold from nothing
+// measured: only the first may drop a near-duplicate marker.
+func TestDedupStep_RecheckVerdicts(t *testing.T) {
+	on := config.DuplicatesConfig{CheckSimilar: true, SimilarityThreshold: 0.9, Policy: "warn"}
+	off := on
+	off.CheckSimilar = false
+	noDefault := embeddingtest.Models{{ModelID: dedupDefault, Provider: "ollama", Dimension: 3}}
+	target := map[string][]storage.ObjectVector{"target": {vec(dedupDefault, 1, 0, 0)}}
+	for _, c := range []struct {
+		name    string
+		models  embeddingtest.Models
+		cfg     config.DuplicatesConfig
+		stored  map[string][]storage.ObjectVector
+		draft   []storage.ObjectVector
+		verdict RecheckVerdict
+		score   float64
+	}{
+		{"similar", dedupModels, on, target, []storage.ObjectVector{vec(dedupDefault, 1, 0.1, 0)}, RecheckSimilar, 0.995037},
+		{"below threshold", dedupModels, on, target, []storage.ObjectVector{vec(dedupDefault, 0, 1, 0)}, RecheckBelow, 0},
+		{"check off", dedupModels, off, target, []storage.ObjectVector{vec(dedupDefault, 1, 0.1, 0)}, RecheckUnmeasured, 0},
+		{"no default model", noDefault, on, target, []storage.ObjectVector{vec(dedupDefault, 1, 0.1, 0)}, RecheckUnmeasured, 0},
+		{"no draft vector", dedupModels, on, target, nil, RecheckUnmeasured, 0},
+		{"no target vector", dedupModels, on, nil, []storage.ObjectVector{vec(dedupDefault, 1, 0.1, 0)}, RecheckUnmeasured, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			step := NewDedupStep(c.models, dedupStore(t, c.stored), nil, c.cfg)
+			score, verdict, err := step.Recheck(context.Background(), dedupDraft("draft", c.draft...), "target")
+			require.NoError(t, err)
+			assert.Equal(t, c.verdict, verdict)
+			assert.InDelta(t, c.score, score, 1e-5)
+		})
+	}
+}

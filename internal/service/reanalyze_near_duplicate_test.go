@@ -33,18 +33,41 @@ func (s ndEmbed) Run(_ context.Context, d *storage.KnowledgeObject) (*storage.Kn
 	return d, nil
 }
 
+// ndSetup varies what the dedup step can measure on a reanalysis.
+type ndSetup struct {
+	vec           []float32 // re-derived chunk-0 vector under the default model; nil: none
+	checkOff      bool      // CheckSimilar off
+	noDefault     bool      // no default embedding model
+	noTargetIndex bool      // the target has no stored vector
+}
+
 // ndService runs fetch (content replaced), embedding (vec) and the real
 // dedup step over an index holding the target's vector (1, 0, 0).
 func ndService(t *testing.T, driver storage.StorageDriver, vec []float32) *Service {
 	t.Helper()
+	return ndServiceWith(t, driver, ndSetup{vec: vec})
+}
+
+func ndServiceWith(t *testing.T, driver storage.StorageDriver, su ndSetup) *Service {
+	t.Helper()
 	ctx := context.Background()
 	idx := embeddingtest.NewMemStore()
 	require.NoError(t, idx.EnsureIndex(ctx, storage.EmbeddingModelSpec{ModelID: ndModel, Provider: "ollama", Dimension: 3}))
-	require.NoError(t, idx.Put(ctx, "other-object", []storage.ObjectVector{{ModelID: ndModel, Vector: []float32{1, 0, 0}}}))
-	cfg := config.DuplicatesConfig{CheckSimilar: true, SimilarityThreshold: 0.9, Policy: "warn"}
+	if !su.noTargetIndex {
+		require.NoError(t, idx.Put(ctx, "other-object", []storage.ObjectVector{{ModelID: ndModel, Vector: []float32{1, 0, 0}}}))
+	}
+	cfg := config.DuplicatesConfig{CheckSimilar: !su.checkOff, SimilarityThreshold: 0.9, Policy: "warn"}
+	models := ndModels
+	if su.noDefault {
+		models = embeddingtest.Models{{ModelID: ndModel, Provider: "ollama", Dimension: 3}}
+	}
 	fetch := networkStep{pipeline.NewBaseContract(pipeline.StepContract{Produces: []string{"RawContent"}}), "url_fetcher", "", new(atomic.Int32)}
-	embed := ndEmbed{pipeline.NewBaseContract(pipeline.StepContract{Produces: []string{"Vectors"}}), vec}
-	return regrServiceSteps(t, driver, []pipeline.PipelineStep{fetch, embed, psteps.NewDedupStep(ndModels, idx, nil, cfg)})
+	steps := []pipeline.PipelineStep{fetch}
+	if su.vec != nil {
+		steps = append(steps, ndEmbed{pipeline.NewBaseContract(pipeline.StepContract{Produces: []string{"Vectors"}}), su.vec})
+	}
+	steps = append(steps, psteps.NewDedupStep(models, idx, nil, cfg))
+	return regrServiceSteps(t, driver, steps)
 }
 
 func ndSeed(t *testing.T, driver storage.StorageDriver, kind string) {
@@ -110,4 +133,36 @@ func TestReanalyzeNearDuplicate_HashMarkerNotReMeasured(t *testing.T) {
 	got := regrGet(t, driver, "nd-1")
 	assert.NotEqual(t, "similar", got.Metadata["duplicate_kind"], "a hash marker became a similarity marker")
 	assert.NotContains(t, got.Metadata, "duplicate_of", "a hash marker of content no other object holds survived")
+}
+
+// A marker the re-derived content gives no way to measure stays as it
+// was, similarity included: dedup off, no default model, no fresh vector
+// on the draft, no stored vector for the target. Only a measured score
+// below the threshold, or the target gone, drops it.
+func TestReanalyzeNearDuplicate_UnmeasurableKeepsMarker(t *testing.T) {
+	still := []float32{1, 0.1, 0}
+	for _, c := range []struct {
+		name string
+		su   ndSetup
+	}{
+		{"similarity check off", ndSetup{vec: still, checkOff: true}},
+		{"no default model", ndSetup{vec: still, noDefault: true}},
+		{"no fresh vector on the draft", ndSetup{}},
+		{"target has no stored vector", ndSetup{vec: still, noTargetIndex: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			driver := storageutil.NewTestDriver(t)
+			svc := ndServiceWith(t, driver, c.su)
+			regrSeed(t, driver, "other-object", "the other object's text")
+			ndSeed(t, driver, "similar")
+
+			_, _, err := svc.ReanalyzeObjectWith(ownerCtx(), "nd-1", ReanalyzeOptions{AllowNetwork: true})
+			require.NoError(t, err)
+			got := regrGet(t, driver, "nd-1")
+			require.Equal(t, "LIVE PAGE NOW", got.RawContent)
+			assert.Equal(t, "other-object", got.Metadata["duplicate_of"], "an unmeasurable marker was dropped")
+			assert.Equal(t, "similar", got.Metadata["duplicate_kind"])
+			assert.InDelta(t, 0.97, got.Metadata["duplicate_similarity"], 1e-9, "an unmeasured similarity changed")
+		})
+	}
 }
