@@ -87,6 +87,29 @@ func TestReplyStrict_TaggerReadsListsWithNewlines(t *testing.T) {
 	}
 }
 
+// A list written as bullets or numbered items is a list of tags without
+// its markers; a hyphen or plus that is part of a tag stays.
+func TestReplyStrict_TaggerStripsListMarkers(t *testing.T) {
+	cases := []struct{ name, reply, want string }{
+		{"dash bullets", "- sqlite\n- field work", "sqlite|field work"},
+		{"other bullets", "* sqlite\n• wildlife\n+ c++", "sqlite|wildlife|c++"},
+		{"numbered", "1. sqlite\n2) field work\n10. wildlife", "sqlite|field work|wildlife"},
+		{"mixed", "Tags:\n- sqlite, field-work\n2. c++\n• wildlife", "sqlite|field-work|c++|wildlife"},
+		{"hyphenated tags kept", "field-work, c++, -x, 1.5", "field-work|c++|-x|1.5"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := runRecorded(t, NewTaggerWithLLM(replyLLM{c.reply}))
+			if err != nil {
+				t.Fatalf("reported %v, want a usable reply", err)
+			}
+			if got := strings.Join(llmTags(out), "|"); got != c.want {
+				t.Errorf("tags = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // A reply that says in words there is no tag is no tag, and a valid
 // answer: not reported.
 func TestReplyStrict_TaggerNoTagsSentenceIsNoAnswer(t *testing.T) {

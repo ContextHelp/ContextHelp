@@ -217,7 +217,7 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 		// Items are comma-separated, one per line, or both.
 		parts := strings.FieldsFunc(resp, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
 		for i, part := range parts {
-			parts[i] = strings.TrimSpace(part)
+			parts[i] = listMarker.ReplaceAllString(strings.TrimSpace(part), "")
 			if isProse(parts[i]) {
 				// A sentence in place of a list: none of the reply is a tag.
 				providers.ReportUnusableReply(ctx, "tagger", "not a tag list")
@@ -261,6 +261,11 @@ const maxTagWords = 4
 
 // tagsLabel is a "Tags:" heading a model may put before its list.
 var tagsLabel = regexp.MustCompile(`(?i)^tags\s*:`)
+
+// listMarker is the bullet ("-", "*", "•", "+") or number ("1.", "1)")
+// a model may put before an item of its list, with the space after it: a
+// hyphen or plus inside a tag ("field-work", "c++", "-x") is not one.
+var listMarker = regexp.MustCompile(`^(?:[-*•+]|\d+[.)])\s+`)
 
 // isProse reports whether label, one trimmed item of a reply, is a
 // sentence rather than a tag.
