@@ -13,6 +13,9 @@ func TestDetect(t *testing.T) {
 		{"english", EN, "en"},
 		{"spanish", ES, "es"},
 		{"german", DE, "de"},
+		{"arabic", AR, "ar"},
+		{"arabic with short vowels", ARVocalised, "ar"},
+		{"arabic with latin terms", "تم نشر Kubernetes على الخادم، وهذا يعني أن الفريق يمكنه الآن استخدام pipeline من أجل الاختبارات في هذه المرحلة.", "ar"},
 		{"french with english terms", "Le déploiement de Kubernetes sur le cluster est terminé, et les équipes peuvent maintenant utiliser le pipeline pour les tests.", "fr"},
 		{"empty", "", ""},
 		{"too short", "Bonjour", ""},
@@ -34,6 +37,9 @@ func TestDetectReadsTheHead(t *testing.T) {
 
 func TestInstruction(t *testing.T) {
 	if got := Instruction(Detect(FR), "summary"); got != "Write the summary in French, the language of the text." {
+		t.Errorf("Instruction = %q", got)
+	}
+	if got := Instruction(Detect(AR), "summary"); got != "Write the summary in Arabic, the language of the text." {
 		t.Errorf("Instruction = %q", got)
 	}
 	if got := Instruction(Unknown, "summary"); got != "" {
