@@ -74,7 +74,7 @@ and cut it between `quote_start` and `quote_end` (characters, not bytes).
 
 | Change | ADR-070 bucket | What happens |
 |---|---|---|
-| `claim_index` table (SQLite migration 072, Postgres 53) | `reindex_auto` | Created at the first start; filled from the claim nodes the stored graphs already hold (none at first). A stale or missing signature (`index_signatures`, id `claim_index`) rebuilds it at the next start |
+| `claim_index` table (SQLite migration 073, Postgres 54) | `reindex_auto` | Created at the first start; filled from the claim nodes the stored graphs already hold (none at first). A stale or missing signature (`index_signatures`, id `claim_index`) rebuilds it at the next start |
 | `claim_extractor` (new step, version 1) in `text.short` and `text.long` | `reingest_selective` | Objects analysed before have no claims. The daemon re-derives them from stored content when the pipeline calls only local models; a hosted provider is deferred and shown by `ctxt upgrade status`. `ctxt upgrade rederive --dry-run` counts them by step and language |
 
 Re-deriving an object removes its claim nodes and makes them again; the
