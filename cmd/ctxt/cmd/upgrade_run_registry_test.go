@@ -82,7 +82,7 @@ func refusedFor(t *testing.T, driver storage.StorageDriver, reg pipeline.Registr
 // shape of per-pipeline override.
 func TestUpgradeRunRegistry_MatchesDaemon(t *testing.T) {
 	stub := config.ProviderBackendConfig{Backend: config.BackendStub}
-	generative := []string{"sectioner", "tagger", "entity_extractor", "entity_resolver", "graph_extractor", "structured_metadata", "c12n_classify"}
+	generative := []string{"sectioner", "tagger", "entity_extractor", "entity_resolver", "claim_extractor", "graph_extractor", "structured_metadata", "c12n_classify"}
 	shapes := map[string]struct {
 		pipeline  string
 		overrides map[string]config.PipelineOverride
@@ -291,7 +291,7 @@ func TestUpgradeRunRegistry_RunHonoursSkipSteps(t *testing.T) {
 pipelines:
   overrides:
     text.long:
-      skip_steps: [sectioner, tagger, entity_extractor, entity_resolver, graph_extractor, structured_metadata, c12n_classify]
+      skip_steps: [sectioner, tagger, entity_extractor, entity_resolver, claim_extractor, graph_extractor, structured_metadata, c12n_classify]
 `)
 	require.NoError(t, err)
 	require.NoError(t, f.Close())

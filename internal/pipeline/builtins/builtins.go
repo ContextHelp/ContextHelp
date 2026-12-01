@@ -105,6 +105,8 @@ var stepConstructors = map[string]func() pipeline.PipelineStep{
 	"alternative_detector": func() pipeline.PipelineStep { return steps.NewAlternativeDetector() },
 	// Dependency enrichment step.
 	"dependency_enricher": func() pipeline.PipelineStep { return steps.NewDependencyEnricher() },
+	// Claim extractor: no-op without LLM; provider-aware constructor below.
+	"claim_extractor": func() pipeline.PipelineStep { return steps.NewClaimExtractor() },
 	// Graph extractor: no-op without LLM; provider-aware constructor below.
 	"graph_extractor": func() pipeline.PipelineStep { return steps.NewGraphExtractor() },
 	// Structured metadata: no-op without LLM; provider-aware constructor below.
@@ -293,6 +295,9 @@ var providerStepConstructors = map[string]func(*providers.Resolved) pipeline.Pip
 	},
 	"entity_extractor": func(f *providers.Resolved) pipeline.PipelineStep {
 		return steps.NewEntityExtractorWithLLM(f.LLM)
+	},
+	"claim_extractor": func(f *providers.Resolved) pipeline.PipelineStep {
+		return steps.NewClaimExtractorWithLLM(f.LLM)
 	},
 	"graph_extractor": func(f *providers.Resolved) pipeline.PipelineStep {
 		return steps.NewGraphExtractorWithLLM(f.LLM)

@@ -223,5 +223,5 @@ func TestReanalyzeCapability_PrunedStepAfterSkipStepsIsRefused(t *testing.T) {
 // that have no LLM: text.long without its generative steps, since a
 // reanalysis of a pipeline that needs an LLM is refused.
 func noGenerativeRegistry(t *testing.T, opts builtins.BuildOpts) pipeline.Registry {
-	return stubLLMRegistry(t, opts, []string{"sectioner", "tagger", "entity_extractor", "entity_resolver", "graph_extractor", "structured_metadata", "c12n_classify"})
+	return stubLLMRegistry(t, opts, []string{"sectioner", "tagger", "entity_extractor", "entity_resolver", "claim_extractor", "graph_extractor", "structured_metadata", "c12n_classify"})
 }

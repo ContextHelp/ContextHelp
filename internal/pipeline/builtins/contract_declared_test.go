@@ -22,6 +22,8 @@ func (contractLLM) Generate(_ context.Context, prompt string) (string, error) {
 	switch {
 	case strings.Contains(prompt, "knowledge extraction assistant"):
 		return `{"summary":"S.","topics":["topic"],"decisions":["Use SQLite"],"open_questions":["Why?"],"artifacts":["pkg"]}`, nil
+	case strings.Contains(prompt, "Extract the factual claims"):
+		return `[{"proposition":"The text mentions storage.","quote":"Some text with a ` + "`code`" + ` mention and more words about storage, storage and tests.","kind":"fact"}]`, nil
 	case strings.Contains(prompt, "Identify named entities"):
 		return "@person.ada", nil
 	case strings.Contains(prompt, "concise tags"):
@@ -53,6 +55,8 @@ func contractStep(t *testing.T, name string) (pipeline.PipelineStep, bool) {
 		return steps.NewEntityExtractorWithLLM(llm), true
 	case "graph_extractor":
 		return steps.NewGraphExtractorWithLLM(llm), true
+	case "claim_extractor":
+		return steps.NewClaimExtractorWithLLM(llm), true
 	}
 	st, err := resolveStep(name, BuildOpts{})
 	return st, err == nil

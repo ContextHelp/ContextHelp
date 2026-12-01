@@ -78,6 +78,10 @@ All pipelines incorporate two semantic phases:
 - Unresolved mentions become **local entities** owned by the user
 - The names the mentions were written in become **labels** of their entities (`entity_labels`: language, label, match key, the object that carried it). Two entities of one namespace that carry a label with the same match key (case, accents and punctuation folded) are merged, unless the homonym guard holds them back: the younger becomes a redirect to the older (`merged_into`), keeping its row, slug and edges. Names that differ across languages are matched by the semantic merge (`ctxt entity merge --auto --semantic`). See [entity labels and merge](../operations/runbooks/entity-labels-and-merge.md)
 
+### Claim Extraction
+
+`text.short` and `text.long` also run `claim_extractor` right after entity resolution. With a model it reads the whole text in windows of about 3000 characters (at most 8 windows and 40 claims per object) and keeps each statement together with the verbatim passage that states it, the passage's offsets in the text, its language, kind and date. A statement whose passage is not in the text is dropped; the offsets are found by code. Without a model the step does nothing. The result is `claim` graph nodes; see [Claim nodes](schema-object.md#claim-nodes) and `ctxt claim list`.
+
 ### Mention Rules
 
 - Mentions do **not** affect tag generation
@@ -109,6 +113,7 @@ Processes short-form content such as notes, fragments, or prompts.
 - GenerateShortSummary
 - MentionExtraction
 - MentionResolution
+- ClaimExtraction (with a model)
 - TagGeneration (light heuristic, independent of mentions)
 - ApplyWeights
 
@@ -116,6 +121,7 @@ Processes short-form content such as notes, fragments, or prompts.
 
 - concise summary
 - lightweight tags
+- quoted claims (with a model)
 - mentions resolved to entities
 - local-entity stubs
 
@@ -146,6 +152,7 @@ Processes long-form documents such as articles, transcripts, and multi-paragraph
 - TopicExtraction
 - MentionExtraction
 - MentionResolution
+- ClaimExtraction (with a model)
 - TagGeneration
 - Weighting + Polarity
 - DecisionExtraction (optional)
@@ -155,6 +162,7 @@ Processes long-form documents such as articles, transcripts, and multi-paragraph
 - hierarchical summaries
 - semantic topic graph
 - full mention list
+- quoted claims with their offsets (with a model)
 - resolved entities
 - backlinks into the knowledge graph
 

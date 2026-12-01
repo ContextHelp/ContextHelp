@@ -237,7 +237,7 @@ func TestLocality_PerPipelineOverrideAndNone(t *testing.T) {
 	if rep := localityOf(t, reg, "text.short"); rep.Locality != pipeline.LocalityLocal {
 		t.Errorf("text.short: %q, want local (%v)", rep.Locality, rep.Uses)
 	}
-	o["text.short"] = config.PipelineOverride{SkipSteps: []string{"tagger", "entity_extractor", "entity_resolver", "structured_metadata", "c12n_classify"}}
+	o["text.short"] = config.PipelineOverride{SkipSteps: []string{"tagger", "entity_extractor", "entity_resolver", "claim_extractor", "structured_metadata", "c12n_classify"}}
 	reg = testRegistry(t, cfg, BuildOpts{}, o)
 	if rep := localityOf(t, reg, "text.short"); rep.Locality != pipeline.LocalityNone || len(rep.Uses) != 0 {
 		t.Errorf("text.short without provider steps: %q %v, want none", rep.Locality, rep.Uses)

@@ -106,12 +106,27 @@ nodes and edges. Persisted in `objects.graph_json`. See ADR-063.
 }
 ```
 
-Node types: `section`, `tag`, `entity_mention`, `decision`, `task`, `summary`, `code_block`
+Node types: `section`, `tag`, `entity_mention`, `decision`, `task`, `summary`, `code_block`, `claim`
 
 Edge types (intra-object only): `contains`, `references`, `resolves_to`, `derives_from`
 
 Stable node ID format: `<objectID>/<nodeType>/<ordinal>` (0-indexed per type)
 Node URI scheme: `ctxt:node/<objectID>/<nodeType>/<ordinal>`
+
+### Claim nodes
+
+A `claim` node (`claim_extractor` step, ADR-087 section 3) is one atomic statement of the object with the passage that states it. `label` is the statement in the language of the passage; `content` is the verbatim quote, copied from `raw_content`. A claim whose quote is not in the text is a paraphrase and is never stored. Each carries a `references` edge to the entity nodes it is about (`ctxt://entity/<slug>`), only to entities the object already mentions.
+
+| Metadata key | Meaning |
+|---|---|
+| `quote_start`, `quote_end` | Character (not byte) offsets of the quote in `raw_content`, end exclusive; found by code, never taken from the model. `raw_content` between them equals `content` |
+| `lang` | Language of the passage (an ISO 639-1 code, `und` when none is known) |
+| `kind` | `fact`, `event`, `decision`, `open_question` or `commitment` |
+| `as_of`, `as_of_basis` | The date the statement holds (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`) and where it came from: `explicit` (written in the passage), `object` (the object's own date) or `capture` (when it was captured). Absent when none is known |
+| `stable_key` | Hash of the normalised quote; names the statement across re-derivations |
+| `confidence` | The extractor's own, informational; absent when it gave none |
+
+The step reads the whole text in windows of about 3000 characters, up to 8 windows and 40 claims per object. When a cap cut it short the object's `metadata.claims_truncated` is `true` and `metadata.claims_capped_by` is `windows` or `claims`. `claim_index` (a derived table: claim ID, object, entity, language, date, quote hash; no claim text) lets claims be found across objects; `ctxt claim list` reads them through the object, so a claim is visible only with it.
 
 ### Representation nodes (media text)
 
@@ -455,6 +470,7 @@ Tracks registry versions, taxonomy sources, weights, and provenance.
 
 Auxiliary metadata from pipelines and steps.
 
+- `claims_truncated`, `claims_capped_by` (`claim_extractor` step): present and `true` / `windows` or `claims` when a cap (8 windows, 40 claims) left part of the text without claims.
 - `doc_language` (`doc_language` step): the detected language of the text, an ISO 639-1 code (`en`, `fr`, `es`, `de`, `it`, `ar`, `pt`); absent when the text is short, mixed or in another language. `language` names a programming language (`language_detector`), not this.
 
 ---

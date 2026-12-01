@@ -91,7 +91,7 @@ func TestInsertStepsPlacement(t *testing.T) {
 	// differ from the names config uses for some built-ins.
 	assert.Equal(t, []string{
 		"pii-mask", "noop", "typedetect", "tagger", "doc_language", "entity_extractor", "text_cleaner",
-		"entity_resolver", "structured_metadata", "c12n_classify", "embedding_generator",
+		"entity_resolver", "claim_extractor", "structured_metadata", "c12n_classify", "embedding_generator",
 	}, stepNames(pipe))
 	require.Len(t, ext.built, 1, "only the installed step is built by the external resolver")
 	assert.Equal(t, "text.short", pipe.PipelineName)
