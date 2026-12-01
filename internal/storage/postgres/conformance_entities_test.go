@@ -35,3 +35,10 @@ func TestConformance_EntityNamespaces(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.EntityNamespaceConformance(t, drv)
 }
+
+// TestConformance_EntityLabels runs the cross-driver label and merge
+// contract against a fresh Postgres database.
+func TestConformance_EntityLabels(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.EntityLabelConformance(t, drv)
+}

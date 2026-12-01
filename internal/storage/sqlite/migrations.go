@@ -376,6 +376,12 @@ var migrations = []migration{
 	// Migration 070: derivation_signatures (entries behind each
 	// signature) and rederive_skips (objects the re-derive job skipped).
 	{Version: 70, fn: migrate070Rederive},
+	// Migration 071: entity_labels (per-language names of an entity, the
+	// match key indexed) and the merge columns of entities (merged_into
+	// and the rest); labels the stored entities from their title,
+	// aliases and slug. Columns, indexes and a new table only; a replay
+	// is a no-op. ADR-070 bucket reindex_auto: derived from stored data.
+	{Version: 71, fn: migrate071EntityLabels},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

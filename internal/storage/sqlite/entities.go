@@ -5,11 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/rowscan"
 )
+
+// entityColumns is the column list every entity read selects, in the
+// order scanEntity and scanEntityFromRows read it.
+const entityColumns = `slug, title, description, namespace, aliases, metadata,
+		content_status, version_hash, registry_url,
+		created_at, updated_at, merged_into, merge_method`
 
 type EntityStore struct {
 	db *sql.DB
@@ -58,7 +65,7 @@ func (s *EntityStore) Upsert(ctx context.Context, entity *storage.Entity) error 
 	if err != nil {
 		return fmt.Errorf("upsert entity: %w", err)
 	}
-	return nil
+	return labelEntityRecord(ctx, s.db, entity.Slug, entity.Title, entity.Aliases)
 }
 
 // UpsertThin stores an index-only stub. Does NOT overwrite a 'full' record so that
@@ -87,7 +94,7 @@ func (s *EntityStore) UpsertThin(ctx context.Context, entity *storage.Entity) er
 	if err != nil {
 		return fmt.Errorf("upsert thin entity: %w", err)
 	}
-	return nil
+	return labelEntityRecord(ctx, s.db, entity.Slug, entity.Title, entity.Aliases)
 }
 
 // SetContentStatus updates a single entity's content_status column.
@@ -108,21 +115,20 @@ func (s *EntityStore) Get(ctx context.Context, slug string) (*storage.Entity, er
 	}
 	clause, sargs := entityScope(s.scope)
 	// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
-	row := s.db.QueryRowContext(ctx, `SELECT
-		slug, title, description, namespace, aliases, metadata,
-		content_status, version_hash, registry_url,
-		created_at, updated_at
+	row := s.db.QueryRowContext(ctx, `SELECT `+entityColumns+`
 	FROM entities WHERE slug = ?`+clause, append([]any{slug}, sargs...)...)
-	return scanEntity(row)
+	e, err := scanEntity(row)
+	if err == nil {
+		s.hideAliases(ctx, e)
+	}
+	return e, err
 }
 
 func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]*storage.Entity, error) {
 	if s.noEntities() {
 		return []*storage.Entity{}, nil
 	}
-	query := `SELECT slug, title, description, namespace, aliases, metadata,
-		content_status, version_hash, registry_url,
-		created_at, updated_at FROM entities WHERE 1=1`
+	query := `SELECT ` + entityColumns + ` FROM entities WHERE 1=1`
 	var args []any
 	if clause, sargs := entityScope(s.scope); clause != "" {
 		// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
@@ -143,6 +149,9 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 		}
 		query += " AND namespace IN (SELECT value FROM json_each(?))"
 		args = append(args, string(set))
+	}
+	if filter.CanonicalOnly {
+		query += " AND merged_into = ''"
 	}
 	if filter.ContentStatus != "" {
 		query += " AND content_status = ?"
@@ -170,7 +179,14 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 	}
 	defer rows.Close()
 
-	return rowscan.All(rows, scanEntityFromRows)
+	out, err := rowscan.All(rows, scanEntityFromRows)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range out {
+		s.hideAliases(ctx, e)
+	}
+	return out, nil
 }
 
 // Namespaces returns each distinct namespace of the stored entities
@@ -203,26 +219,44 @@ func (s *EntityStore) Resolve(ctx context.Context, mention string) (*storage.Ent
 	clause, sargs := entityScope(s.scope)
 	// First try exact slug match.
 	// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
-	row := s.db.QueryRowContext(ctx, `SELECT
-		slug, title, description, namespace, aliases, metadata,
-		content_status, version_hash, registry_url,
-		created_at, updated_at
+	row := s.db.QueryRowContext(ctx, `SELECT `+entityColumns+`
 	FROM entities WHERE slug = ?`+clause, append([]any{mention}, sargs...)...)
 	entity, err := scanEntity(row)
 	if err == nil {
-		return entity, nil
+		return s.canonical(ctx, s.shown(ctx, entity)), nil
 	}
 
 	// Try alias match.
 	// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
-	row = s.db.QueryRowContext(ctx, `SELECT
-		slug, title, description, namespace, aliases, metadata,
-		content_status, version_hash, registry_url,
-		created_at, updated_at
+	row = s.db.QueryRowContext(ctx, `SELECT `+entityColumns+`
 	FROM entities WHERE EXISTS (
 		SELECT 1 FROM json_each(aliases) WHERE json_each.value = ?
-	)`+clause, append([]any{mention}, sargs...)...)
-	return scanEntity(row)
+	)`+clause+` ORDER BY merged_into <> '', slug LIMIT 1`, append([]any{mention}, sargs...)...)
+	if entity, err = scanEntity(row); err == nil && s.aliasShown(ctx, entity, mention) {
+		return s.canonical(ctx, entity), nil
+	}
+
+	// Last, the match key of a label, in any language (ADR-087 section 2).
+	e, lerr := s.resolveLabel(ctx, mention)
+	if lerr != nil {
+		return nil, lerr
+	}
+	return s.canonical(ctx, e), nil
+}
+
+// aliasShown applies the scope to an entity matched by an alias: the
+// alias must survive hideAliases, so a name only a hidden label carries
+// resolves nothing.
+func (s *EntityStore) aliasShown(ctx context.Context, e *storage.Entity, alias string) bool {
+	s.hideAliases(ctx, e)
+	return s.scope == nil || slices.Contains(e.Aliases, alias)
+}
+
+// shown applies the scope to an entity read: aliases only hidden
+// labels carry are dropped.
+func (s *EntityStore) shown(ctx context.Context, e *storage.Entity) *storage.Entity {
+	s.hideAliases(ctx, e)
+	return e
 }
 
 func scanEntity(row *sql.Row) (*storage.Entity, error) {
@@ -234,7 +268,7 @@ func scanEntity(row *sql.Row) (*storage.Entity, error) {
 		&e.Slug, &e.Title, &e.Description, &e.Namespace,
 		&aliasesJSON, &metadataJSON,
 		&contentStatus, &e.VersionHash, &e.RegistryURL,
-		&createdAt, &updatedAt,
+		&createdAt, &updatedAt, &e.MergedInto, &e.MergeMethod,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -264,7 +298,7 @@ func scanEntityFromRows(rows *sql.Rows) (*storage.Entity, error) {
 		&e.Slug, &e.Title, &e.Description, &e.Namespace,
 		&aliasesJSON, &metadataJSON,
 		&contentStatus, &e.VersionHash, &e.RegistryURL,
-		&createdAt, &updatedAt,
+		&createdAt, &updatedAt, &e.MergedInto, &e.MergeMethod,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan entity row: %w", err)

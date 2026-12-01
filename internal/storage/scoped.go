@@ -413,7 +413,7 @@ var scopedReads = map[string][]string{
 	"Blobs":      {"Get", "Exists", "List", "URL"},
 	"Edges":      {"ListFrom", "ListTo", "CountMentionsTo", "RelatedObjectIDs"},
 	"Embeddings": {"Search"},
-	"Entities":   {"Get", "List", "Namespaces", "Resolve"},
+	"Entities":   {"Get", "List", "Namespaces", "Resolve", "Labels", "ListLabels"},
 	"Objects":    {"Get", "GetByContentHash", "GetBySourceKey", "List", "CountByType", "TagCounts", "ListBySQL", "MatchBySQL", "VectorSearch", "FTSSearch", "FTSSearchNodeAware", "VectorSearchNodeAware"},
 	"Proximity":  {"GetNeighbors", "GetNeighborsAbove", "Get"},
 }

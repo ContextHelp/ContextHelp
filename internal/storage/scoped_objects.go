@@ -207,6 +207,36 @@ func (v restrictedEntities) Resolve(ctx context.Context, mention string) (*Entit
 	return v.scoped.Resolve(ctx, mention)
 }
 
+func (v restrictedEntities) AddLabels(ctx context.Context, labels []EntityLabel) (int, error) {
+	return v.inner.AddLabels(ctx, labels)
+}
+
+func (v restrictedEntities) Labels(ctx context.Context, slug string) ([]EntityLabel, error) {
+	if v.scoped == nil {
+		return nil, refuseRead("Entities", "Labels", v.refuse)
+	}
+	return v.scoped.Labels(ctx, slug)
+}
+
+func (v restrictedEntities) ListLabels(ctx context.Context, filter LabelFilter) ([]EntityLabel, error) {
+	if v.scoped == nil {
+		return nil, refuseRead("Entities", "ListLabels", v.refuse)
+	}
+	return v.scoped.ListLabels(ctx, filter)
+}
+
+func (v restrictedEntities) BackfillLabels(ctx context.Context) (int, error) {
+	return v.inner.BackfillLabels(ctx)
+}
+
+func (v restrictedEntities) Merge(ctx context.Context, loser, winner string, method MergeMethod) error {
+	return v.inner.Merge(ctx, loser, winner, method)
+}
+
+func (v restrictedEntities) Unmerge(ctx context.Context, slug string) error {
+	return v.inner.Unmerge(ctx, slug)
+}
+
 // restrictedEdges is the EdgeStore of a restricted viewer: reads answer
 // through the driver's scoped store (an edge is visible when every
 // object it touches is), every write reaches the driver.

@@ -464,3 +464,12 @@ func (m *mockObjectStore) CountByType(_ context.Context) (map[string]int, error)
 func (m *mockObjectStore) TagCounts(_ context.Context, _ TagQuery) ([]TagCount, error) {
 	return nil, nil
 }
+
+func (m *mockEntityStore) AddLabels(context.Context, []EntityLabel) (int, error) { return 0, nil }
+func (m *mockEntityStore) Labels(context.Context, string) ([]EntityLabel, error) { return nil, nil }
+func (m *mockEntityStore) ListLabels(context.Context, LabelFilter) ([]EntityLabel, error) {
+	return nil, nil
+}
+func (m *mockEntityStore) BackfillLabels(context.Context) (int, error)              { return 0, nil }
+func (m *mockEntityStore) Merge(context.Context, string, string, MergeMethod) error { return nil }
+func (m *mockEntityStore) Unmerge(context.Context, string) error                    { return nil }

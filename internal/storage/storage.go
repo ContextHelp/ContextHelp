@@ -320,7 +320,38 @@ type EntityStore interface {
 	// Namespaces returns each distinct namespace of the stored entities
 	// once, ascending, the empty namespace included.
 	Namespaces(ctx context.Context) ([]string, error)
+	// Resolve returns the entity a mention names: by exact slug, else by
+	// exact alias, else by the match key of one label (ADR-087 section
+	// 2), in any language. A merged entity answers with the entity it
+	// is merged into. A key two entities carry is ambiguous: not found.
 	Resolve(ctx context.Context, mention string) (*Entity, error)
+
+	// AddLabels stores labels, each once: a label already stored for
+	// the same owner, language, match key and source object is kept
+	// as it is. Returns how many it stored. A label whose owner has no
+	// row is an error.
+	AddLabels(ctx context.Context, labels []EntityLabel) (int, error)
+	// Labels returns the labels the canonical entity slug shows: its
+	// own and those of the entities merged into it, kind then language
+	// then match key. A scoped store keeps the labels whose source
+	// object the viewer sees. ErrNotFound for an unknown or hidden slug.
+	Labels(ctx context.Context, slug string) ([]EntityLabel, error)
+	// ListLabels returns the labels of every entity the filter selects,
+	// each with its canonical entity and namespace.
+	ListLabels(ctx context.Context, filter LabelFilter) ([]EntityLabel, error)
+	// BackfillLabels fills labels from the title, the aliases and the
+	// slug of every entity that has none from them; deterministic, no
+	// model, safe to repeat. Returns how many labels it stored.
+	BackfillLabels(ctx context.Context) (int, error)
+	// Merge makes loser a redirect to winner (see CheckMerge for the
+	// refusals): the loser's row, slug and edges stay, its labels show
+	// on the winner, the winner's aliases take the loser's names.
+	Merge(ctx context.Context, loser, winner string, method MergeMethod) error
+	// Unmerge clears the redirect of slug: its labels leave the
+	// winner, the winner's aliases drop the names only slug carried,
+	// and what had been merged into it through the compression is
+	// merged into it again. ErrNotMerged when slug is not merged.
+	Unmerge(ctx context.Context, slug string) error
 }
 
 // EdgeStore persists and retrieves edges between nodes (ADR-049).

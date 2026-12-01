@@ -29,3 +29,9 @@ func TestConformance_PendingEntities(t *testing.T) {
 func TestConformance_EntityNamespaces(t *testing.T) {
 	storagetest.EntityNamespaceConformance(t, newTestDriver(t))
 }
+
+// TestConformance_EntityLabels runs the cross-driver label and merge
+// contract against a fresh SQLite database.
+func TestConformance_EntityLabels(t *testing.T) {
+	storagetest.EntityLabelConformance(t, newTestDriver(t))
+}

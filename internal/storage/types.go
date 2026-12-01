@@ -224,8 +224,15 @@ type Entity struct {
 	ContentStatus ContentStatus  `json:"content_status,omitempty"`
 	VersionHash   string         `json:"version_hash,omitempty"`
 	RegistryURL   string         `json:"registry_url,omitempty"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	// MergedInto is the slug of the entity this one redirects to (a
+	// cross-language merge, ADR-087 section 2); empty for a canonical
+	// entity. The row, its slug and every edge naming it stay; readers
+	// canonicalise through the pointer. Upsert never writes it.
+	MergedInto string `json:"merged_into,omitempty"`
+	// MergeMethod says how the merge was decided (MergeMethod).
+	MergeMethod string    `json:"merge_method,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // EdgeEndpointEntity is the Edge.FromType / Edge.ToType value for an
@@ -345,6 +352,9 @@ type EntityFilter struct {
 	// alias contains it, ignoring ASCII case. LIKE metacharacters in it
 	// match literally. Applied before Limit and Offset.
 	Query string
+	// CanonicalOnly drops the entities merged into another: the rows a
+	// redirect left behind.
+	CanonicalOnly bool
 	// Namespaces, when non-empty, keeps only entities whose namespace is
 	// one of these. Applied before Limit and Offset, so a page is filled
 	// from the restricted set. Empty means no restriction: a caller that

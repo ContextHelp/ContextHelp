@@ -202,6 +202,10 @@ func EntityQueryConformance(t *testing.T, drv storage.StorageDriver) {
 		{"ui.cart", "ui.cart"},
 		{"Basket", "ui.cart"},
 		{"trolley", "ui.cart"},
+		// A name matches by its folded key (ADR-087 section 2): case and
+		// accents do not tell two spellings apart.
+		{"basket", "ui.cart"},
+		{"TROLLEY ", "ui.cart"},
 	}
 	for _, r := range resolves {
 		t.Run("resolve/"+r.mention, func(t *testing.T) {
@@ -214,9 +218,9 @@ func EntityQueryConformance(t *testing.T, drv storage.StorageDriver) {
 			}
 		})
 	}
-	// Resolve is exact: a substring, a different case, or a mention that
-	// needs quoting in any encoding names nothing.
-	for _, mention := range []string{"cart", "basket", "no.such", `quo"te`, "back\\slash", "ctl\x7f", "tab\tbed", ""} {
+	// A substring, or a mention that needs quoting in any encoding, names
+	// nothing.
+	for _, mention := range []string{"cart", "no.such", `quo"te`, "back\\slash", "ctl\x7f", "tab\tbed", ""} {
 		t.Run("resolve miss/"+mention, func(t *testing.T) {
 			got, err := es.Resolve(ctx, mention)
 			if !errors.Is(err, storage.ErrNotFound) {

@@ -666,6 +666,10 @@ var pgMigrations = []pgMigration{
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_rederive_skips_target ON rederive_skips(target_sig)`,
 	}},
+	// Migration 52 (mirrors SQLite 071): entity_labels and the merge
+	// columns of entities; labels the stored entities. ADR-070 bucket
+	// reindex_auto: derived from stored data, no model.
+	{Version: 52, Name: "entity labels and merge columns", fn: migrateEntityLabels},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

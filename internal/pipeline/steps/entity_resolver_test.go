@@ -433,3 +433,18 @@ func TestEntityResolverRecordsProvenance(t *testing.T) {
 		}
 	}
 }
+
+func (s *stubEntityStore) AddLabels(context.Context, []storage.EntityLabel) (int, error) {
+	return 0, nil
+}
+func (s *stubEntityStore) Labels(context.Context, string) ([]storage.EntityLabel, error) {
+	return nil, nil
+}
+func (s *stubEntityStore) ListLabels(context.Context, storage.LabelFilter) ([]storage.EntityLabel, error) {
+	return nil, nil
+}
+func (s *stubEntityStore) BackfillLabels(context.Context) (int, error) { return 0, nil }
+func (s *stubEntityStore) Merge(context.Context, string, string, storage.MergeMethod) error {
+	return nil
+}
+func (s *stubEntityStore) Unmerge(context.Context, string) error { return nil }
