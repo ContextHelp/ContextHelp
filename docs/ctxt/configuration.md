@@ -370,6 +370,30 @@ supported code, so they are deterministic and tested.
 
 ---
 
+# Entity merge
+
+```yaml
+knowledge:
+  entities:
+    merge:
+      auto_threshold: 0.90     # cosine at or above which a vector match may merge (with a signal and a verdict)
+      review_threshold: 0.80   # cosine at or above which a pair is a candidate
+      jaro_winkler: 0.92       # key similarity at or above which two names are a lexical candidate
+      batch: 8                 # pairs per model call (1 to 16)
+```
+
+These tune `ctxt entity merge --auto --semantic`, which finds entities named
+differently in different languages (Allemagne, Germany) and merges them when
+a corroboration signal and a local model agree. They are starting values;
+`0` or an unset key means the default. `review_threshold` must not exceed
+`auto_threshold`; a value outside 0..1 or a `batch` outside 1..16 is a
+validation error. A lexical match (a shared name, the same consonant
+skeleton, a Jaro-Winkler score at `jaro_winkler`) needs no cosine, but
+still needs a signal and the verdict. See [entity labels and
+merge](../operations/runbooks/entity-labels-and-merge.md).
+
+---
+
 # Validation Tools
 
 ```bash
@@ -379,7 +403,7 @@ ctxt config validate           # every validation error, unknown-key warnings, s
 ctxt config doctor             # schema, secrets, permissions, deprecated keys
 ```
 
-`ctxt config validate` checks `language`, `i18n.languages`, ports, `server.access` and auth roles and
+`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, ports, `server.access` and auth roles and
 tokens, quotas, `storage.blob`, `duplicates`, `federations`, `embeddings`,
 `secrets.backend`, registry auth, and rejects `${VAR}` values; it exits 1
 on any error. `ctxt config` commands read `ctxt.yaml`; point `CTXT_CONFIG`

@@ -44,12 +44,88 @@ to run).
 
 The namespace is a hard gate: `org/orange` (the company) and
 `concept/orange` (the fruit) never join, however alike their names.
-A join by key is not a judgement that two things are the same: two
-different things of one namespace that share a name (a Paris in France
-and a Paris in Texas, both `concept`) are joined too. Check
-`ctxt entity candidates` after a bulk import, and `unmerge` what is wrong.
-Candidates from similar names in different languages (Allemagne,
-Germany), and a model's check, are not part of this.
+
+A join by key is not a judgement that two things are the same, so the
+join has a homonym guard. Two entities of one namespace that share a key
+are held back, not joined, when what else is known says they are two
+things that share a name:
+
+- each carries external identifiers (`metadata.same_as`, the registry
+  URL) and they share none;
+- one is named with a disambiguating qualifier (a label written `Paris,
+  Texas` or `Mercury (planet)`) and the other is not, or both are and the
+  qualifiers differ.
+
+A held pair is not lost: the semantic merge (below) picks it up, asks the
+model about it and either merges it, leaves it in the review queue or
+rules it out.
+
+## Names that differ: the semantic merge
+
+Allemagne and Germany, Londres and London, Mohamed and Muhammad do not
+share a key. The semantic merge finds such pairs, checks them and merges
+the ones that pass every gate. A model can confirm a pair the stages
+found; it never invents one.
+
+| Stage | Rule |
+|---|---|
+| Candidates | Two canonical entities of one namespace (never across namespaces) whose names look alike: a shared key the homonym guard held back; the same consonant skeleton word for word (`mohamed`, `muhammad`); a Jaro-Winkler score of the two keys at or above `jaro_winkler` (0.92); or the cosine of the label vectors at or above `review_threshold` (0.80). A pair an operator ruled out (`distinct_from`) is never proposed |
+| Label vectors | Each label is embedded as `<label> (<namespace>): <first sentence of an object that carries it>`, so Mercure the god, the planet and the element embed apart. The default embedding model embeds them; the vectors are kept per model and are rebuilt from stored data |
+| Corroboration | Independent signals, each counted once: a third entity named beside both; a shared external ID; a shared date or number in the passages that carry the names; an object of one session or thread that carries both |
+| Verdict | The pairs that could merge go to the local language model, up to `batch` (8) pairs per call, with both names, their languages and two short passages each. It answers `same`, `different` or `unsure` |
+| Decision | Merge only when: (cosine at or above `auto_threshold` (0.90) OR a name match) AND at least one corroboration signal AND the verdict is `same`. Two signals when the namespace is `person` and the two were named in no language in common. `different` rules the pair out for good. Anything else waits in the review queue |
+
+The thresholds are starting values (`knowledge.entities.merge`, see
+[configuration](../../ctxt/configuration.md)). They are measured on the
+fixtures in `internal/entitymerge/testdata/entity_pairs.json` (18 pairs
+that are the same thing in French and English, 14 hard negatives: two
+places named Paris, a French Géorgie that is a US state, Mercure the god
+and Mercury the planet, two painters, two boxers) with
+`snowflake-arctic-embed2` and `qwen3:4b-instruct-2507-q4_K_M` through a
+local Ollama (`CTXT_EVAL_OLLAMA=<endpoint> go test -run Live -v
+./internal/entitymerge`):
+
+| Measure | Result |
+|---|---|
+| Cosine of the true pairs | 0.66 to 0.91, median 0.89 |
+| Cosine of the hard negatives | 0.29 to 0.76, median 0.51 |
+| Auto 0.90, review 0.80 (the defaults) | 11 merges, all right (precision 1.00), recall 0.61 |
+| Auto 0.85, review 0.75 | 13 merges, all right, recall 0.72 |
+| Auto 0.80, review 0.75 | 14 merges, all right, recall 0.78 |
+
+The cosine only gates: no pair merged on it alone, and the model's
+verdict, the corroboration signal and the namespace never let a hard
+negative through at any of these settings. The recall left is the model
+and the rules: a 4B model called Vienna and Vienne different (a verdict
+`different` closes the pair; an operator overrules it with `ctxt entity
+merge`), a cross-language person with one signal waits for a second, and a
+pair with no signal waits. Lower `auto_threshold` toward 0.85 for more
+recall; the defaults favour precision. The shipped values are pinned after
+the consolidation corpus run.
+
+```bash
+ctxt entity merge --auto --semantic --dry-run   # the plan: no model is called, nothing is written
+ctxt entity merge --auto --semantic --yes       # merge, rule out, queue
+ctxt entity candidates --status pending         # the review queue, with scores, signals and reasons
+ctxt entity merge concept/londres concept/london --yes     # your decision: merge
+ctxt entity distinct concept/georgie concept/georgia --yes  # your decision: different things
+```
+
+`--dry-run` embeds nothing and asks no model: it counts the label
+descriptions that have no cached vector and the model calls the run would
+make, and lists the pairs the name matches and the cached vectors give.
+A run reports the pairs it merged, queued and ruled out.
+
+The models are the instance's own and must be local: the default
+embedding model and the LLM provider, each at a loopback or private
+address. A hosted model is never asked; the pairs that need it stay
+pending and the report says why (`ctxt entity merge --auto --semantic`
+prints the notes). With no embedding model only name matches are found,
+with no language model nothing merges.
+
+A merge made this way is recorded with the method `semantic`. It is
+reversible like every merge: `ctxt entity unmerge <loser> --yes` undoes it
+and rules the pair out.
 
 ## Inspect
 
@@ -57,6 +133,7 @@ Germany), and a model's check, are not part of this.
 ctxt entity labels concept/germany          # every name, per language
 ctxt entity candidates                      # pairs the keys call for
 ctxt entity candidates --namespace concept --format json
+ctxt entity candidates --status pending     # the semantic merge's review queue
 ```
 
 `labels` lists a joined entity's labels too; the Owner column names the row
@@ -75,6 +152,8 @@ ctxt entity unmerge concept/allemagne --yes
 
 `merge <a> <b>` makes `<a>` a redirect to `<b>`; the commands need the
 `admin:entities` scope (the `admin` role). They apply only with `--yes`.
+`ctxt entity distinct <a> <b> --yes` records two entities as different
+things: the pair leaves the review queue and no merge proposes it again.
 Exit codes: 2 without `--yes`, 3 an unknown entity, 4 a refused merge
 (another namespace, `<b>` itself joined, `<a>` already joined) or an
 entity that is not joined, 5 a token without the scope.
@@ -97,12 +176,30 @@ read the pairs, then apply them with `--yes`.
 
 ## Limits
 
+- On 65 French and English Wikipedia excerpts, `entity_extractor` version 3
+  with a 4B local model named the subjects (`org/the-louvre` and
+  `org/musee-du-louvre`, `org/la-cathedrale-notre-dame-de-paris`,
+  `product/la-tour-eiffel`), where version 2 gave slugs keyed by the
+  document's language. It still files one thing under different
+  namespaces from one document to the next (Paris is `org/paris` in one,
+  `concept/paris` in another; the Seine is an `org` and a `concept`), and
+  the namespace is a hard gate, so those pairs never merge; four excerpts
+  came back with no entity. Merge quality is bounded by that.
 - Labels and joins follow the names the model wrote; a model that
   returns a name in a language other than the passage's gives a label in
   the passage's language.
-- Equal keys only. Names that differ beyond case, accents and punctuation
-  (Allemagne and Germany, Londres and London) do not join by themselves;
-  join them with `ctxt entity merge`, or give the entity the second name as
-  an alias (the alias is labelled and the next mention of it joins).
+- A mention joins an entity on equal keys only, at ingest. Names that differ
+  beyond case, accents and punctuation (Allemagne and Germany) join when
+  the semantic merge runs, or by hand with `ctxt entity merge`.
+- The semantic merge is run by the operator (`ctxt entity merge --auto
+  --semantic`); the daemon does not schedule it. It compares every pair of
+  canonical entities of a namespace, so on a very large namespace run it
+  per `--namespace` and expect the first run to embed every label.
+- A label description is embedded with the first sentence of one object
+  that carries the name; an encrypted object gives none.
+- The homonym guard reads labels and external IDs. Two entities that
+  share a bare name and carry neither qualifier nor external ID are
+  joined at ingest as before; the model's verdict cannot reach a pair
+  that was already joined: `unmerge` it.
 - A label of an object that is deleted stays until the entity is deleted;
   readers who cannot read the object never see it.

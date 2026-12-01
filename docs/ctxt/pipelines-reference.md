@@ -76,7 +76,7 @@ All pipelines incorporate two semantic phases:
   - remote registries
   - user-defined local concepts
 - Unresolved mentions become **local entities** owned by the user
-- The names the mentions were written in become **labels** of their entities (`entity_labels`: language, label, match key, the object that carried it). Two entities of one namespace that carry a label with the same match key (case, accents and punctuation folded) are merged: the younger becomes a redirect to the older (`merged_into`), keeping its row, slug and edges. See [entity labels and merge](../operations/runbooks/entity-labels-and-merge.md)
+- The names the mentions were written in become **labels** of their entities (`entity_labels`: language, label, match key, the object that carried it). Two entities of one namespace that carry a label with the same match key (case, accents and punctuation folded) are merged, unless the homonym guard holds them back: the younger becomes a redirect to the older (`merged_into`), keeping its row, slug and edges. Names that differ across languages are matched by the semantic merge (`ctxt entity merge --auto --semantic`). See [entity labels and merge](../operations/runbooks/entity-labels-and-merge.md)
 
 ### Mention Rules
 

@@ -158,6 +158,7 @@ Core endpoints:
 - `GET /entities/{slug}/labels`
 - `GET /entities/merge-candidates`
 - `POST /entities/merge-auto`
+- `POST /entities/distinct`
 - `POST /entities/{slug}/merge`
 - `POST /entities/{slug}/unmerge`
 - `GET /entities/registry-pending`
@@ -1005,12 +1006,14 @@ Returns `{"data": [...]}`: the labels the entity shows, kind then language then 
 
 ### Merging entities
 
-An entity merged into another stays: its row, its slug and every edge that names it do not change. It becomes a redirect (`merged_into` on the entity object, with `merge_method`: `exact` when the labels are equal as written, `fold` when only their folded keys are, `manual`). `GET /entities/resolve` and the label match answer with the entity a redirect points to. Both entities must be in one namespace, the winner must not itself be merged, and the loser not already merged; a refused merge is a 409 `MERGE_REFUSED`, an unknown entity a 404. Every route needs `admin:entities`, which only `admin` holds.
+An entity merged into another stays: its row, its slug and every edge that names it do not change. It becomes a redirect (`merged_into` on the entity object, with `merge_method`: `exact` when the labels are equal as written, `fold` when only their folded keys are, `semantic` when the semantic stages decided it, `manual`). `GET /entities/resolve` and the label match answer with the entity a redirect points to. Both entities must be in one namespace, the winner must not itself be merged, and the loser not already merged; a refused merge is a 409 `MERGE_REFUSED`, an unknown entity a 404. Every route needs `admin:entities`, which only `admin` holds.
 
 | Route | Does |
 |---|---|
 | `GET /entities/merge-candidates?namespace=` | Lists `{"data": [...]}`: each pair of entities of one namespace that carry a label with the same match key, with the older as `winner`, the `method`, the shared `norm` and the two labels. Writes nothing |
-| `POST /entities/merge-auto` `{"namespace": "", "dry_run": false}` | Merges every pair that list holds, or with `dry_run` lists them: `{"data": [...], "dry_run": bool}`; each item says `merged`, `skipped` or `refused` |
+| `GET /entities/merge-candidates?status=pending\|merged\|distinct\|all&namespace=` | Lists the review queue of the semantic merge: `{"data": [...]}`, each pair with `loser`, `winner`, the two labels, `method` (`key`, `skeleton`, `similar`, `vector`), `cosine`, `similarity`, `signals`, `cross_language`, `verdict` (`same`, `different`, `unsure`, empty when no model was asked), `status` and `reason`. A pending pair of which one entity has since been merged elsewhere is left out. Another `status` is a 400 |
+| `POST /entities/merge-auto` `{"namespace": "", "dry_run": false, "semantic": false}` | Merges every pair that list holds, or with `dry_run` lists them: `{"data": [...], "dry_run": bool}`; each item says `merged`, `skipped` or `refused`. With `semantic` it then runs the semantic stages and adds `"semantic"`: `{"entities", "pairs", "embeddings", "model_calls", "candidates": [...], "merged", "pending", "distinct", "notes": [...]}`. A dry run embeds nothing and calls no model; `embeddings` and `model_calls` are what a run would need. Without a local embedding model only name matches are found; without a local language model nothing merges and every pair stays pending (`notes` say why) |
+| `POST /entities/distinct` `{"a": "<slug>", "b": "<slug>", "dry_run": false}` | Records the two entities as different things (`metadata.distinct_from` on both) and closes their queue entry as `distinct`; no merge proposes the pair again. 400 without both slugs, 404 for an unknown entity |
 | `POST /entities/{slug}/merge` `{"into": "<slug>", "dry_run": false}` | Merges `{slug}` into `into` (method `manual`); with `dry_run` checks the rules and writes nothing: `{"loser", "winner", "method", "merged", "dry_run"}` |
 | `POST /entities/{slug}/unmerge` `{"dry_run": false}` | Clears the redirect: `{"loser", "winner", "unmerged", "dry_run"}`. The pair is remembered as split (`metadata.distinct_from` on both), so the automatic merge never joins it again. 409 `NOT_MERGED` for an entity that is not merged |
 
