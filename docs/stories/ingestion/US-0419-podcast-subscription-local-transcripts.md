@@ -19,7 +19,7 @@ As a knowledge worker, I want to subscribe to a podcast (an RSS feed with audio 
 
 Podcasts and YouTube shows are long, spoken, and unsearchable until transcribed. US-0007 already turns feeds into ingestion jobs and US-0004 turns audio into time-coded text; this story joins them for shows. No notebook engine is configured: nothing leaves the machine, and the local `transcription` role does the work.
 
-For RSS, the enclosure is downloaded, kept in the blob store, and transcribed locally; the transcript is stored as a text representation whose segments carry `start_ms` and `end_ms`, and the object gets sections from it. For YouTube, media is never downloaded; the video's captions are fetched instead (publisher-uploaded captions preferred over automatic ones) and become the transcript, with cue times as `start_ms` and `end_ms`. A video with no captions arrives as an object with its metadata and an explicit "no transcript" state, never skipped.
+For RSS, the enclosure is downloaded, kept in the blob store, and transcribed locally; the transcript is stored as a text representation whose segments carry `start_ms` and `end_ms`, and the object gets sections from it. For YouTube, media is never downloaded; the video's captions are fetched instead and become the transcript, with cue times as `start_ms` and `end_ms`. A publisher-uploaded track is preferred over an automatic one; the language is the show's or feed's language when set, else the video's original language; an auto-translated track is never used. Parsing the caption file is the subtitle-sidecar import ADR-076 describes, which is planned and not yet on the development branch; this story depends on it for YouTube. A video with no captions arrives as an object with its metadata and an explicit "no transcript" state, never skipped and never sent to an engine unless the show's `transcript` setting permits it (US-0420).
 
 Identity must be stable: a YouTube episode is `youtube:<id>` with the id's case preserved, an RSS episode is `rss:` plus a digest of feed URL and item guid. A video seen through both the feed and a channel listing is one object.
 
@@ -32,12 +32,13 @@ Identity must be stable: a YouTube episode is `youtube:<id>` with the id's case 
 - [ ] A new RSS episode is downloaded once, its audio is kept in the blob store, and an object exists with transcript sections after the job completes
 - [ ] Transcript segments carry `start_ms` and `end_ms`, and a segment-offset table maps each character offset of the stored transcript string to a segment time
 - [ ] The RSS `<language>` of the feed is stored on the show and passed to the local transcription role as its language hint
-- [ ] A new YouTube episode with captions creates an object with title, video id and URL and a transcript built from the captions, with `origin: captions` and segments carrying `start_ms` and `end_ms`; publisher-uploaded captions are used when both they and automatic captions exist; no audio or video file is downloaded
-- [ ] A new YouTube episode with no captions creates an object with title, video id and URL, and a visible state "no transcript: no captions, needs a notebook engine"; it is listed, not skipped, and carries no time-coded sections
+- [ ] A new YouTube episode with captions creates an object with title, video id and URL and a transcript built from the captions, with `origin: sidecar` and segments carrying `start_ms` and `end_ms`; no audio or video file is downloaded
+- [ ] Caption track choice: a publisher-uploaded track is used when both it and an automatic one exist; the show's or feed's language is used when set, else the video's original language; an auto-translated track is never used
+- [ ] A new YouTube episode with no captions creates an object with title, video id and URL, and the visible state "no transcript" with the reason `no captions`; it is listed, not skipped, carries no time-coded sections, and no engine is called
 - [ ] Episode identity: the RSS key is `rss:` plus the first 32 hex characters of SHA-256 over feed URL, a newline, and the item guid; the YouTube key is `youtube:<id>` with case preserved, for items found through the feed and through a listing alike
 - [ ] An episode already known by key is not downloaded, transcribed, or enqueued a second time on a later sync; the show gains a membership row pointing at the existing object
 - [ ] A listing that carries no upload dates leaves `published` empty; it is never derived from list order
-- [ ] If no local transcription backend is available, the episode is reported failed with the reason "no local transcription backend"; the job stays visible, and no other service is used instead
+- [ ] If no local transcription backend is available, the episode is reported as a configuration error with the reason "no local transcription backend"; the job stays visible, and no other service is used instead
 - [ ] With no notebook engine configured, a test double standing in for every engine records zero calls during subscribe, sync and transcription
 - [ ] Removing the subscription keeps its episode objects searchable
 
@@ -76,7 +77,7 @@ One planned test per criterion, in order, named `TestUS0419_...` under the E2E T
 
 - [US-0004: Audio Transcription and Indexing](./US-0004-audio-transcription-and-indexing.md) -- local transcription and segment timing
 - [US-0007: Feed Ingestion and Sync](./US-0007-feed-ingestion-and-sync.md) -- subscription, polling, deduplication
-- [US-0420: Notebook Engine for Episodes](./US-0420-notebook-engine-episodes.md) -- the same show with an engine configured
+- [US-0420: Add Episodes to a Notebook Engine and Pull Back Transcript and Guide](./US-0420-notebook-engine-episodes.md) -- the same show with an engine configured
 
 ---
 
