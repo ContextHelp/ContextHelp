@@ -34,18 +34,23 @@ const maxLabelLen = 512
 
 // MergeMethod says how a merge was decided: exact (the labels are equal
 // as written), fold (equal once case, accents and punctuation are
-// folded), manual (an operator chose it).
+// folded), semantic (similar names, corroborated and confirmed by a
+// model), manual (an operator chose it).
 type MergeMethod string
 
 const (
-	MergeExact  MergeMethod = "exact"
-	MergeFold   MergeMethod = "fold"
-	MergeManual MergeMethod = "manual"
+	MergeExact MergeMethod = "exact"
+	MergeFold  MergeMethod = "fold"
+	// MergeSemantic is a merge of similar names in any language that the
+	// semantic stages decided: a vector or lexical match, a corroboration
+	// signal and a model's verdict "same".
+	MergeSemantic MergeMethod = "semantic"
+	MergeManual   MergeMethod = "manual"
 )
 
 // Valid reports whether m is a method a merge may record.
 func (m MergeMethod) Valid() bool {
-	return m == MergeExact || m == MergeFold || m == MergeManual
+	return m == MergeExact || m == MergeFold || m == MergeSemantic || m == MergeManual
 }
 
 // Sentinels the merge returns beside ErrNotFound. Each wraps

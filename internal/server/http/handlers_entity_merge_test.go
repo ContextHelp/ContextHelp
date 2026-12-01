@@ -33,6 +33,9 @@ func TestEntityMergeRoutesAdminOnly(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/entities/merge-candidates", nil},
 		{http.MethodPost, "/api/v1/entities/merge-auto", map[string]any{"dry_run": true}},
+		{http.MethodPost, "/api/v1/entities/merge-auto", map[string]any{"dry_run": true, "semantic": true}},
+		{http.MethodGet, "/api/v1/entities/merge-candidates?status=pending", nil},
+		{http.MethodPost, "/api/v1/entities/distinct", map[string]any{"a": "a/b", "b": "a/c"}},
 		{http.MethodPost, "/api/v1/entities/" + url.PathEscape("a/b") + "/merge", map[string]any{"into": "a/c"}},
 		{http.MethodPost, "/api/v1/entities/" + url.PathEscape("a/b") + "/unmerge", map[string]any{}},
 	}
@@ -76,6 +79,7 @@ func mergeFixture(t *testing.T) (*httptest.Server, *service.Service) {
 	}
 	r.Get("/entities/merge-candidates", owner(EntityMergeCandidates(svc)))
 	r.Post("/entities/merge-auto", owner(AutoMergeEntities(svc)))
+	r.Post("/entities/distinct", owner(DistinctEntities(svc)))
 	r.Get("/entities/{slug}/labels", owner(EntityLabels(svc, nil)))
 	r.Post("/entities/{slug}/merge", owner(MergeEntity(svc)))
 	r.Post("/entities/{slug}/unmerge", owner(UnmergeEntity(svc)))
@@ -139,4 +143,41 @@ func TestEntityMergeRoutesFlow(t *testing.T) {
 	code, out = call(t, http.MethodPost, ts.URL+"/entities/merge-auto", `{"dry_run":true}`)
 	require.Equal(t, http.StatusOK, code)
 	assert.Empty(t, out["data"])
+}
+
+func TestEntityMergeReviewRoutes(t *testing.T) {
+	ts, _ := mergeFixture(t)
+	slug := url.PathEscape
+
+	code, out := call(t, http.MethodGet, ts.URL+"/entities/merge-candidates?status=pending", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, out["data"], "nothing is queued before a semantic pass")
+	code, out = call(t, http.MethodGet, ts.URL+"/entities/merge-candidates?status=bogus", "")
+	assert.Equal(t, http.StatusBadRequest, code, out)
+	code, _ = call(t, http.MethodGet, ts.URL+"/entities/merge-candidates?status=all&namespace=concept", "")
+	assert.Equal(t, http.StatusOK, code)
+
+	// The semantic pass answers its report; a dry run with no models says why it found nothing to ask.
+	code, out = call(t, http.MethodPost, ts.URL+"/entities/merge-auto", `{"dry_run":true,"semantic":true}`)
+	require.Equal(t, http.StatusOK, code, out)
+	sem, ok := out["semantic"].(map[string]any)
+	require.True(t, ok, "the report is part of the answer: %v", out)
+	assert.Equal(t, true, sem["dry_run"])
+	assert.NotEmpty(t, sem["notes"])
+	code, out = call(t, http.MethodPost, ts.URL+"/entities/merge-auto", `{"dry_run":true}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.NotContains(t, out, "semantic", "the deterministic answer is unchanged")
+
+	// Split a pair: 400 without both slugs, 404 for an unknown entity.
+	code, _ = call(t, http.MethodPost, ts.URL+"/entities/distinct", `{"a":"concept/germany"}`)
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, _ = call(t, http.MethodPost, ts.URL+"/entities/distinct", `{"a":"concept/germany","b":"concept/nothing"}`)
+	assert.Equal(t, http.StatusNotFound, code)
+	code, out = call(t, http.MethodPost, ts.URL+"/entities/distinct", `{"a":"concept/germany","b":"concept/allemagne"}`)
+	require.Equal(t, http.StatusOK, code, out)
+	assert.Equal(t, true, out["distinct"])
+	code, out = call(t, http.MethodGet, ts.URL+"/entities/merge-candidates", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, out["data"], "a split pair is not proposed again")
+	_ = slug
 }

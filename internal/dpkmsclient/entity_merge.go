@@ -75,3 +75,44 @@ func (c *Client) AutoMergeEntities(ctx context.Context, namespace string, dryRun
 	}
 	return out.Data, nil
 }
+
+// EntityMergeQueue lists the review queue of the semantic merge, from
+// GET /api/v1/entities/merge-candidates?status=. status is pending,
+// merged, distinct or all; namespace "" means every namespace.
+func (c *Client) EntityMergeQueue(ctx context.Context, namespace, status string) ([]storage.MergeCandidate, error) {
+	v := url.Values{"status": {status}}
+	if namespace != "" {
+		v.Set("namespace", namespace)
+	}
+	var out struct {
+		Data []storage.MergeCandidate `json:"data"`
+	}
+	if err := c.Get(ctx, "/api/v1/entities/merge-candidates", v, &out); err != nil {
+		return nil, err
+	}
+	return out.Data, nil
+}
+
+// AutoMergeEntitiesSemantic runs the deterministic merge and then the
+// semantic stages over namespace ("" for every namespace), from
+// POST /api/v1/entities/merge-auto with semantic set. With dryRun it
+// plans both and calls no model.
+func (c *Client) AutoMergeEntitiesSemantic(ctx context.Context, namespace string, dryRun bool) ([]entitymerge.Outcome, *entitymerge.Report, error) {
+	var out struct {
+		Data     []entitymerge.Outcome `json:"data"`
+		Semantic entitymerge.Report    `json:"semantic"`
+	}
+	body := map[string]any{"namespace": namespace, "dry_run": dryRun, "semantic": true}
+	if err := c.Post(ctx, "/api/v1/entities/merge-auto", body, &out); err != nil {
+		return nil, nil, err
+	}
+	return out.Data, &out.Semantic, nil
+}
+
+// DistinctEntities records that a and b are different entities, from
+// POST /api/v1/entities/distinct: the pair leaves the review queue and
+// is not proposed again. With dryRun the server only checks that both
+// entities exist.
+func (c *Client) DistinctEntities(ctx context.Context, a, b string, dryRun bool) error {
+	return c.Post(ctx, "/api/v1/entities/distinct", map[string]any{"a": a, "b": b, "dry_run": dryRun}, nil)
+}

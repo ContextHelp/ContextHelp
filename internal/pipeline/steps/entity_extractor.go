@@ -308,34 +308,11 @@ func surfaceLanguage(content, name, ns, docLang string) string {
 	if ns == "person" {
 		return storage.LabelLangMultilingual
 	}
-	if d := doclang.Detect(passageOf(content, name)); d.Known() {
+	if d := doclang.Detect(entitylabel.Passage(content, name)); d.Known() {
 		return d.Code
 	}
 	if docLang != "" {
 		return docLang
 	}
 	return storage.LabelLangUndetermined
-}
-
-// passageWindow bounds the text around a name that is scanned for its
-// language.
-const passageWindow = 300
-
-// passageOf is the sentence of content that holds the first occurrence
-// of name, bounded to passageWindow bytes each side; "" when name does
-// not occur.
-func passageOf(content, name string) string {
-	i := strings.Index(content, name)
-	if i < 0 {
-		return ""
-	}
-	start := max(0, i-passageWindow)
-	if cut := strings.LastIndexAny(content[start:i], ".!?\n"); cut >= 0 {
-		start += cut + 1
-	}
-	end := min(len(content), i+len(name)+passageWindow)
-	if cut := strings.IndexAny(content[i+len(name):end], ".!?\n"); cut >= 0 {
-		end = i + len(name) + cut + 1
-	}
-	return content[start:end]
 }

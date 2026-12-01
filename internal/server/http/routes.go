@@ -112,6 +112,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// Static, so they win over /entities/{slug}.
 		{Method: get, Pattern: "/entities/merge-candidates", Scope: authn.ScopeAdminEntities, Handler: EntityMergeCandidates(svc)},
 		{Method: post, Pattern: "/entities/merge-auto", Scope: authn.ScopeAdminEntities, Handler: AutoMergeEntities(svc)},
+		{Method: post, Pattern: "/entities/distinct", Scope: authn.ScopeAdminEntities, Handler: DistinctEntities(svc)},
 		{Method: get, Pattern: "/entities/{slug}/labels", Scope: authn.ScopeReadObjects, Handler: EntityLabels(svc, rc.Entitlements)},
 		{Method: post, Pattern: "/entities/{slug}/merge", Scope: authn.ScopeAdminEntities, Handler: MergeEntity(svc)},
 		{Method: post, Pattern: "/entities/{slug}/unmerge", Scope: authn.ScopeAdminEntities, Handler: UnmergeEntity(svc)},

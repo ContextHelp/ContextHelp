@@ -45,6 +45,9 @@ type MergeTx interface {
 	SetAliases(ctx context.Context, slug string, aliases []string) error
 	// SetMetadata replaces the metadata of slug.
 	SetMetadata(ctx context.Context, slug string, md map[string]any) error
+	// SetCandidateStatus closes the review-queue row of the pair {a, b}
+	// in status; no row is no error.
+	SetCandidateStatus(ctx context.Context, a, b string, status CandidateStatus) error
 }
 
 // MetaDistinctFrom is the key of Entity.Metadata that lists the slugs an
@@ -116,10 +119,12 @@ func MergeEntities(ctx context.Context, tx MergeTx, loser, winner string, method
 		return err
 	}
 	aliases := AliasesAfterMerge(w, ln.All()...)
-	if slices.Equal(aliases, w.Aliases) {
-		return nil
+	if !slices.Equal(aliases, w.Aliases) {
+		if err := tx.SetAliases(ctx, winner, aliases); err != nil {
+			return err
+		}
 	}
-	return tx.SetAliases(ctx, winner, aliases)
+	return tx.SetCandidateStatus(ctx, loser, winner, CandidateMerged)
 }
 
 // UnmergeEntity clears the redirect of slug: the entities that had been
@@ -158,6 +163,9 @@ func UnmergeEntity(ctx context.Context, tx MergeTx, slug string) error {
 		if err := markDistinct(ctx, tx, pair[0], pair[1]); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
+	}
+	if err := tx.SetCandidateStatus(ctx, slug, winner, CandidateDistinct); err != nil {
+		return err
 	}
 	w, err := tx.Entity(ctx, winner)
 	if errors.Is(err, ErrNotFound) {

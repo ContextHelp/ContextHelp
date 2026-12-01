@@ -270,3 +270,52 @@ func TestAttachMentionLabelsIgnoresMentionsWithoutASurfaceForm(t *testing.T) {
 		t.Errorf("result = %+v, %v; a literal mention has no surface form", res, err)
 	}
 }
+
+func TestCandidatesHoldBackHomonymsOfOneNamespace(t *testing.T) {
+	ctx := context.Background()
+	es := newStore(t)
+	// Paris in France, and a registry entity for Paris in Tennessee that
+	// carries the bare name as an alias: one key, two places.
+	put(t, es, "place/paris", "Paris", nil, 0)
+	put(t, es, "place/paris-tn", "Paris, Tennessee", []string{"Paris"}, 1)
+	// Two qualified entities that share the bare name differ by qualifier.
+	put(t, es, "place/mercury-planet", "Mercury (planet)", []string{"Mercury"}, 2)
+	put(t, es, "place/mercury-element", "Mercury (element)", []string{"Mercury"}, 3)
+	// External identifiers that share nothing.
+	put(t, es, "org/acme-a", "Acme", nil, 4)
+	put(t, es, "org/acme-b", "Acme", nil, 5)
+	for slug, id := range map[string]string{"org/acme-a": "https://id.example/1", "org/acme-b": "https://id.example/2"} {
+		e, _ := es.Get(ctx, slug)
+		e.Metadata = map[string]any{entitymerge.MetaSameAs: id}
+		if err := es.Upsert(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Same qualifier on both: one place under two spellings still joins.
+	put(t, es, "place/paris-tx-a", "Paris (Texas)", []string{"Paris"}, 6)
+	put(t, es, "place/paris-tx-b", "Paris, Texas", []string{"Paris"}, 7)
+
+	got, err := entitymerge.Candidates(ctx, es, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"place/paris-tx-b>place/paris-tx-a:exact"}
+	if !slices.Equal(pairs(got), want) {
+		t.Errorf("candidates = %v, want only the pair that agrees on its qualifier %v", pairs(got), want)
+	}
+}
+
+func TestAttachMentionLabelsHoldsBackAHomonym(t *testing.T) {
+	ctx := context.Background()
+	es := newStore(t)
+	put(t, es, "place/paris", "Paris", nil, 0)
+	put(t, es, "place/paris-texas", "Paris, Texas", nil, 1)
+	obj := objectWithMentions("doc-en", [3]string{"place/paris-texas", "Paris", "en"})
+	res, err := entitymerge.AttachMentionLabels(ctx, es, obj, t0)
+	if err != nil || res.Labels != 1 || res.Merged != 0 {
+		t.Errorf("result = %+v, %v; the bare Paris label must not join France and Texas", res, err)
+	}
+	if e, _ := es.Get(ctx, "place/paris-texas"); e.MergedInto != "" {
+		t.Errorf("Paris, Texas merged into %q", e.MergedInto)
+	}
+}

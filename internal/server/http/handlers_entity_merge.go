@@ -21,6 +21,8 @@ func writeMergeError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusConflict, "MERGE_REFUSED", err.Error())
 	case errors.Is(err, storage.ErrNotMerged):
 		WriteError(w, http.StatusConflict, "NOT_MERGED", err.Error())
+	case errors.Is(err, service.ErrInvalidMergeStatus):
+		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 	default:
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 	}
@@ -62,10 +64,24 @@ func EntityLabels(svc *service.Service, gate *registry.InboundGate) http.Handler
 }
 
 // EntityMergeCandidates lists the merges the exact and folded label keys
-// call for, optionally in one namespace. Nothing is written.
-// GET /api/v1/entities/merge-candidates?namespace=
+// call for, optionally in one namespace. With status (pending, merged,
+// distinct or all) it lists the review queue of the semantic merge
+// instead. Nothing is written.
+// GET /api/v1/entities/merge-candidates?namespace=&status=
 func EntityMergeCandidates(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if status := r.URL.Query().Get("status"); status != "" {
+			if status == "all" {
+				status = ""
+			}
+			queue, err := svc.EntityMergeQueue(r.Context(), r.URL.Query().Get("namespace"), status)
+			if err != nil {
+				writeMergeError(w, err)
+				return
+			}
+			WriteJSON(w, http.StatusOK, map[string]any{"data": queue})
+			return
+		}
 		cands, err := svc.EntityMergeCandidates(r.Context(), r.URL.Query().Get("namespace"))
 		if err != nil {
 			writeMergeError(w, err)
@@ -112,6 +128,8 @@ func MergeEntity(svc *service.Service) http.HandlerFunc {
 type dryRunRequest struct {
 	Namespace string `json:"namespace"`
 	DryRun    bool   `json:"dry_run"`
+	// Semantic also runs the semantic stages (merge-auto only).
+	Semantic bool `json:"semantic"`
 }
 
 // UnmergeEntity clears the redirect of the entity {slug}.
@@ -137,8 +155,11 @@ func UnmergeEntity(svc *service.Service) http.HandlerFunc {
 }
 
 // AutoMergeEntities runs the deterministic merge over a namespace (all
-// when empty). With dry_run it lists what would merge.
-// POST /api/v1/entities/merge-auto  {"namespace": "", "dry_run": false}
+// when empty). With dry_run it lists what would merge. With semantic it
+// then runs the semantic stages (name and vector candidates,
+// corroboration, a model's verdict) and answers their report beside the
+// deterministic outcomes; a dry run calls no model.
+// POST /api/v1/entities/merge-auto  {"namespace": "", "dry_run": false, "semantic": false}
 func AutoMergeEntities(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req dryRunRequest
@@ -151,6 +172,40 @@ func AutoMergeEntities(svc *service.Service) http.HandlerFunc {
 			writeMergeError(w, err)
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": out, "dry_run": req.DryRun})
+		resp := map[string]any{"data": out, "dry_run": req.DryRun}
+		if req.Semantic {
+			rep, err := svc.SemanticMergeEntities(r.Context(), req.Namespace, req.DryRun)
+			if err != nil {
+				writeMergeError(w, err)
+				return
+			}
+			resp["semantic"] = rep
+		}
+		WriteJSON(w, http.StatusOK, resp)
+	}
+}
+
+// distinctRequest is the body of a split: the two entities.
+type distinctRequest struct {
+	A      string `json:"a"`
+	B      string `json:"b"`
+	DryRun bool   `json:"dry_run"`
+}
+
+// DistinctEntities records that two entities are different: the pair is
+// closed in the review queue and never proposed again.
+// POST /api/v1/entities/distinct  {"a": "<slug>", "b": "<slug>"}
+func DistinctEntities(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req distinctRequest
+		if err := decodeOptionalBody(r, &req); err != nil || req.A == "" || req.B == "" {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "a and b are required")
+			return
+		}
+		if err := svc.DistinctEntities(r.Context(), req.A, req.B, req.DryRun); err != nil {
+			writeMergeError(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"a": req.A, "b": req.B, "distinct": !req.DryRun, "dry_run": req.DryRun})
 	}
 }

@@ -42,3 +42,10 @@ func TestConformance_EntityLabels(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.EntityLabelConformance(t, drv)
 }
+
+// TestConformance_EntityReview runs the cross-driver review-queue and label-vector
+// contract against a fresh Postgres database.
+func TestConformance_EntityReview(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.EntityReviewConformance(t, drv)
+}

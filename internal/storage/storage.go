@@ -352,6 +352,29 @@ type EntityStore interface {
 	// and what had been merged into it through the compression is
 	// merged into it again. ErrNotMerged when slug is not merged.
 	Unmerge(ctx context.Context, slug string) error
+
+	// UpsertMergeCandidates stores the pairs the semantic stages
+	// proposed. A pair already stored keeps its row: while it is
+	// pending its evidence and state are refreshed, once merged or
+	// distinct it is left as decided.
+	UpsertMergeCandidates(ctx context.Context, cands []MergeCandidate) error
+	// ListMergeCandidates returns the stored candidates the filter
+	// selects, ordered by namespace and pair. Unscoped: the queue is an
+	// owner's tool.
+	ListMergeCandidates(ctx context.Context, filter MergeCandidateFilter) ([]MergeCandidate, error)
+	// Distinct records that a and b are different entities
+	// (distinct_from on both) and closes their candidate as distinct.
+	// ErrNotFound when either has no row.
+	Distinct(ctx context.Context, a, b string) error
+	// PutLabelVectors stores label vectors; a vector already stored for
+	// the same key and model is kept as it is.
+	PutLabelVectors(ctx context.Context, vecs []LabelVector) error
+	// LabelVectors returns the vectors stored under model for keys,
+	// keyed by LabelVector.Key; a key with none is absent.
+	LabelVectors(ctx context.Context, model string, keys []string) (map[string]LabelVector, error)
+	// DeleteLabelVectors drops every vector of model and returns how
+	// many it dropped.
+	DeleteLabelVectors(ctx context.Context, model string) (int, error)
 }
 
 // EdgeStore persists and retrieves edges between nodes (ADR-049).

@@ -499,3 +499,15 @@ func (s *stubEntityStore) Merge(context.Context, string, string, storage.MergeMe
 	return nil
 }
 func (s *stubEntityStore) Unmerge(context.Context, string) error { return nil }
+func (s *stubEntityStore) UpsertMergeCandidates(context.Context, []storage.MergeCandidate) error {
+	return nil
+}
+func (s *stubEntityStore) ListMergeCandidates(context.Context, storage.MergeCandidateFilter) ([]storage.MergeCandidate, error) {
+	return nil, nil
+}
+func (s *stubEntityStore) Distinct(context.Context, string, string) error               { return nil }
+func (s *stubEntityStore) PutLabelVectors(context.Context, []storage.LabelVector) error { return nil }
+func (s *stubEntityStore) LabelVectors(context.Context, string, []string) (map[string]storage.LabelVector, error) {
+	return nil, nil
+}
+func (s *stubEntityStore) DeleteLabelVectors(context.Context, string) (int, error) { return 0, nil }

@@ -95,10 +95,15 @@ func candidatesOf(labels []storage.EntityLabel, info map[string]*storage.Entity)
 		byKey[key{l.Namespace, l.Norm}] = append(byKey[key{l.Namespace, l.Norm}], l)
 		usable = append(usable, l)
 	}
+	own := map[string][]storage.EntityLabel{}
+	for _, l := range labels {
+		own[l.Canonical] = append(own[l.Canonical], l)
+	}
 	uf := newUnionFind()
 	for k, ls := range byKey {
 		for _, l := range ls[1:] {
-			if l.Canonical != ls[0].Canonical && !split(info[ls[0].Canonical], info[l.Canonical]) {
+			a, b := info[ls[0].Canonical], info[l.Canonical]
+			if l.Canonical != ls[0].Canonical && !split(a, b) && Homonym(a, b, own[a.Slug], own[b.Slug], k.norm) == "" {
 				uf.union(k.ns+"\x00"+ls[0].Canonical, k.ns+"\x00"+l.Canonical)
 			}
 		}
@@ -336,6 +341,25 @@ func forLabels(ctx context.Context, es storage.EntityStore, labels []storage.Ent
 			}
 		}
 		found = append(found, ls...)
+	}
+	// The homonym guard reads every label of the entities involved, not
+	// only those that share a key.
+	have := map[string]bool{}
+	for _, l := range found {
+		have[l.ID] = true
+	}
+	for slug := range info {
+		all, err := es.Labels(ctx, slug)
+		if err != nil {
+			continue
+		}
+		for _, l := range all {
+			if !have[l.ID] {
+				have[l.ID] = true
+				l.Namespace = info[slug].Namespace
+				found = append(found, l)
+			}
+		}
 	}
 	return candidatesOf(found, info), nil
 }

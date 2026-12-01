@@ -107,6 +107,7 @@ var routeAccessTable = map[string]routeAccess{
 	"GET /entities/{slug}/labels":             needs(storage.CapabilityEntities, sharing.ShapeNone),
 	"GET /entities/merge-candidates":          routeOwnerOnly,
 	"POST /entities/merge-auto":               routeOwnerOnly,
+	"POST /entities/distinct":                 routeOwnerOnly,
 	"POST /entities/{slug}/merge":             routeOwnerOnly,
 	"POST /entities/{slug}/unmerge":           routeOwnerOnly,
 	"POST /entities/registry-sync":            routeOwnerOnly,

@@ -237,6 +237,33 @@ func (v restrictedEntities) Unmerge(ctx context.Context, slug string) error {
 	return v.inner.Unmerge(ctx, slug)
 }
 
+// The review queue and the label vectors are the owner's: the HTTP
+// routes that reach them need admin:entities.
+
+func (v restrictedEntities) UpsertMergeCandidates(ctx context.Context, cands []MergeCandidate) error {
+	return v.inner.UpsertMergeCandidates(ctx, cands)
+}
+
+func (v restrictedEntities) ListMergeCandidates(ctx context.Context, f MergeCandidateFilter) ([]MergeCandidate, error) {
+	return v.inner.ListMergeCandidates(ctx, f)
+}
+
+func (v restrictedEntities) Distinct(ctx context.Context, a, b string) error {
+	return v.inner.Distinct(ctx, a, b)
+}
+
+func (v restrictedEntities) PutLabelVectors(ctx context.Context, vecs []LabelVector) error {
+	return v.inner.PutLabelVectors(ctx, vecs)
+}
+
+func (v restrictedEntities) LabelVectors(ctx context.Context, model string, keys []string) (map[string]LabelVector, error) {
+	return v.inner.LabelVectors(ctx, model, keys)
+}
+
+func (v restrictedEntities) DeleteLabelVectors(ctx context.Context, model string) (int, error) {
+	return v.inner.DeleteLabelVectors(ctx, model)
+}
+
 // restrictedEdges is the EdgeStore of a restricted viewer: reads answer
 // through the driver's scoped store (an edge is visible when every
 // object it touches is), every write reaches the driver.

@@ -670,6 +670,9 @@ var pgMigrations = []pgMigration{
 	// columns of entities; labels the stored entities. ADR-070 bucket
 	// reindex_auto: derived from stored data, no model.
 	{Version: 52, Name: "entity labels and merge columns", fn: migrateEntityLabels},
+	// Migration 53 (mirrors SQLite 072): the review queue of the semantic
+	// merge and the label vector cache. New tables only.
+	{Version: 53, Name: "entity merge review queue and label vectors", fn: migrateEntityReview},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

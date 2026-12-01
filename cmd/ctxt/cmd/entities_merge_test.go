@@ -193,3 +193,77 @@ func TestEntityMergeNeedsTheAdminRole(t *testing.T) {
 		t.Fatal("a writer merged an entity")
 	}
 }
+
+func TestEntitySemanticMergeAndReviewCommands(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	seedMergeEntities(t, db)
+	now := time.Now().Truncate(time.Second)
+	for _, e := range []*storage.Entity{
+		{Slug: "person/mohamed-ali", Title: "Mohamed Ali", Namespace: "person", CreatedAt: now.Add(-time.Hour)},
+		{Slug: "person/muhammad-ali", Title: "Muhammad Ali", Namespace: "person", CreatedAt: now},
+	} {
+		e.UpdatedAt = e.CreatedAt
+		if err := db.Driver.Entities().Upsert(context.Background(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.useRole(t, dpkmstest.RoleAdmin)
+
+	if _, err := db.exec("entity", "merge", "concept/allemagne", "concept/germany", "--semantic", "--yes"); err == nil || ExitCodeFor(err) != output.ExitUsage {
+		t.Errorf("--semantic without --auto: %v (exit %d), want usage", err, ExitCodeFor(err))
+	}
+	// A plan: no model is called, nothing is written, the report says why nothing could be asked.
+	out, err := db.exec("entity", "merge", "--auto", "--semantic", "--dry-run")
+	if err != nil || !strings.Contains(out, "Semantic stages") || !strings.Contains(out, "note:") || !strings.Contains(out, "person/mohamed-ali") && !strings.Contains(out, "person/muhammad-ali") {
+		t.Fatalf("merge --auto --semantic --dry-run: %v\n%s", err, out)
+	}
+	if mergedInto(t, db, "concept/allemagne") != "" {
+		t.Fatal("the dry run merged")
+	}
+	// A run without a language model merges only what the names alone decide (the exact pair) and queues the rest.
+	if out, err = db.exec("entity", "merge", "--auto", "--semantic", "--yes", "--format", "json"); err != nil {
+		t.Fatalf("merge --auto --semantic: %v\n%s", err, out)
+	}
+	if mergedInto(t, db, "concept/allemagne") != "concept/germany" {
+		t.Error("the deterministic stage did not run first")
+	}
+	if mergedInto(t, db, "person/muhammad-ali") != "" || mergedInto(t, db, "person/mohamed-ali") != "" {
+		t.Error("a transliteration pair merged without a model's verdict")
+	}
+	out, err = db.exec("entity", "candidates", "--status", "pending", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queue []storage.MergeCandidate
+	if err := json.Unmarshal([]byte(out), &queue); err != nil || len(queue) != 1 || queue[0].Method != "skeleton" || queue[0].Reason == "" {
+		t.Fatalf("queue = %+v (%v), want the Mohamed/Muhammad pair pending with a reason\n%s", queue, err, out)
+	}
+	if out, err = db.exec("entity", "candidates", "--status", "pending"); err != nil || !strings.Contains(out, "Review queue") {
+		t.Errorf("table: %v\n%s", err, out)
+	}
+	if _, err := db.exec("entity", "candidates", "--status", "bogus"); err == nil {
+		t.Error("an unknown status was accepted")
+	}
+
+	// Rule the pair out.
+	if _, err := db.exec("entity", "distinct", "person/mohamed-ali", "person/muhammad-ali"); err == nil || ExitCodeFor(err) != output.ExitUsage {
+		t.Errorf("distinct without --yes: %v (exit %d), want usage", err, ExitCodeFor(err))
+	}
+	if _, err := db.exec("entity", "distinct", "person/mohamed-ali", "person/nobody", "--yes"); err == nil || ExitCodeFor(err) != output.ExitNotFound {
+		t.Errorf("distinct, unknown: %v (exit %d), want not found", err, ExitCodeFor(err))
+	}
+	if out, err = db.exec("entity", "distinct", "person/mohamed-ali", "person/muhammad-ali", "--dry-run"); err != nil || !strings.Contains(out, "would record") {
+		t.Errorf("distinct --dry-run: %v\n%s", err, out)
+	}
+	if out, err = db.exec("entity", "distinct", "person/mohamed-ali", "person/muhammad-ali", "--yes"); err != nil || !strings.Contains(out, "distinct") {
+		t.Fatalf("distinct --yes: %v\n%s", err, out)
+	}
+	out, _ = db.exec("entity", "candidates", "--status", "pending", "--format", "json")
+	if err := json.Unmarshal([]byte(out), &queue); err != nil || len(queue) != 0 {
+		t.Errorf("pending after distinct = %+v", queue)
+	}
+	out, _ = db.exec("entity", "candidates", "--status", "distinct", "--format", "json")
+	if err := json.Unmarshal([]byte(out), &queue); err != nil || len(queue) != 1 {
+		t.Errorf("distinct queue = %+v (%v)", queue, err)
+	}
+}

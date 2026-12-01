@@ -1,0 +1,952 @@
+[
+ {
+  "id": "germany",
+  "same": true,
+  "a": {
+   "slug": "place/germany",
+   "title": "Germany",
+   "lang": "en",
+   "context": "Germany is a country in central Europe whose capital is Berlin and which reunified in 1990.",
+   "co": [
+    "place/berlin",
+    "place/france"
+   ],
+   "figures": [
+    "1990"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/allemagne",
+   "title": "Allemagne",
+   "lang": "fr",
+   "context": "L'Allemagne est un pays d'Europe centrale dont la capitale est Berlin, réunifié en 1990.",
+   "co": [
+    "place/berlin"
+   ],
+   "figures": [
+    "1990"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "london",
+  "same": true,
+  "a": {
+   "slug": "place/london",
+   "title": "London",
+   "lang": "en",
+   "context": "London is the capital of the United Kingdom and sits on the River Thames.",
+   "co": [
+    "place/thames",
+    "place/united-kingdom"
+   ],
+   "figures": [
+    "1666"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/londres",
+   "title": "Londres",
+   "lang": "fr",
+   "context": "Londres est la capitale du Royaume-Uni, traversée par la Tamise ; le grand incendie y eut lieu en 1666.",
+   "co": [
+    "place/thames"
+   ],
+   "figures": [
+    "1666"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "montreal-univ",
+  "same": true,
+  "a": {
+   "slug": "org/university-of-montreal",
+   "title": "University of Montreal",
+   "lang": "en",
+   "context": "The University of Montreal is a French-language research university founded in 1878.",
+   "co": [
+    "place/quebec"
+   ],
+   "figures": [
+    "1878"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "org/universite-de-montreal",
+   "title": "Université de Montréal",
+   "lang": "fr",
+   "context": "L'Université de Montréal est une université francophone de recherche fondée en 1878 au Québec.",
+   "co": [
+    "place/quebec"
+   ],
+   "figures": [
+    "1878"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "moscow",
+  "same": true,
+  "a": {
+   "slug": "place/moscow",
+   "title": "Moscow",
+   "lang": "en",
+   "context": "Moscow is the capital of Russia and lies on the Moskva River.",
+   "co": [
+    "place/russia"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/moscou",
+   "title": "Moscou",
+   "lang": "fr",
+   "context": "Moscou est la capitale de la Russie, bâtie sur les rives de la Moskova.",
+   "co": [
+    "place/russia"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "switzerland",
+  "same": true,
+  "a": {
+   "slug": "place/switzerland",
+   "title": "Switzerland",
+   "lang": "en",
+   "context": "Switzerland is a landlocked country in the Alps with four national languages.",
+   "co": [
+    "place/alps",
+    "place/bern"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/suisse",
+   "title": "Suisse",
+   "lang": "fr",
+   "context": "La Suisse est un pays enclavé des Alpes qui compte quatre langues nationales, avec Berne pour capitale.",
+   "co": [
+    "place/alps",
+    "place/bern"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "spain",
+  "same": true,
+  "a": {
+   "slug": "place/spain",
+   "title": "Spain",
+   "lang": "en",
+   "context": "Spain is a country on the Iberian Peninsula whose capital is Madrid.",
+   "co": [
+    "place/madrid"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/espagne",
+   "title": "Espagne",
+   "lang": "fr",
+   "context": "L'Espagne est un pays de la péninsule Ibérique dont la capitale est Madrid.",
+   "co": [
+    "place/madrid"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "united-nations",
+  "same": true,
+  "a": {
+   "slug": "org/united-nations",
+   "title": "United Nations",
+   "lang": "en",
+   "context": "The United Nations was founded in 1945 and has its headquarters in New York.",
+   "co": [
+    "place/new-york"
+   ],
+   "figures": [
+    "1945"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "org/organisation-des-nations-unies",
+   "title": "Organisation des Nations unies",
+   "lang": "fr",
+   "context": "L'Organisation des Nations unies a été fondée en 1945 et son siège est à New York.",
+   "co": [
+    "place/new-york"
+   ],
+   "figures": [
+    "1945"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "european-union",
+  "same": true,
+  "a": {
+   "slug": "org/european-union",
+   "title": "European Union",
+   "lang": "en",
+   "context": "The European Union is a political and economic union of member states, created by the Maastricht Treaty in 1992.",
+   "co": [
+    "place/brussels"
+   ],
+   "figures": [
+    "1992"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "org/union-europeenne",
+   "title": "Union européenne",
+   "lang": "fr",
+   "context": "L'Union européenne est une union politique et économique d'États membres, instituée par le traité de Maastricht en 1992.",
+   "co": [
+    "place/bruxelles"
+   ],
+   "figures": [
+    "1992"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "vienna",
+  "same": true,
+  "a": {
+   "slug": "place/vienna",
+   "title": "Vienna",
+   "lang": "en",
+   "context": "Vienna is the capital of Austria and stands on the Danube.",
+   "co": [
+    "place/austria",
+    "place/danube"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/vienne-autriche",
+   "title": "Vienne",
+   "lang": "fr",
+   "context": "Vienne est la capitale de l'Autriche, située sur le Danube.",
+   "co": [
+    "place/austria",
+    "place/danube"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "st-petersburg",
+  "same": true,
+  "a": {
+   "slug": "place/saint-petersburg",
+   "title": "Saint Petersburg",
+   "lang": "en",
+   "context": "Saint Petersburg was founded by Peter the Great in 1703 on the Neva.",
+   "co": [
+    "place/russia"
+   ],
+   "figures": [
+    "1703"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/saint-petersbourg",
+   "title": "Saint-Pétersbourg",
+   "lang": "fr",
+   "context": "Saint-Pétersbourg fut fondée par Pierre le Grand en 1703 sur la Neva.",
+   "co": [
+    "place/russia"
+   ],
+   "figures": [
+    "1703"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "da-vinci",
+  "same": true,
+  "a": {
+   "slug": "person/leonardo-da-vinci",
+   "title": "Leonardo da Vinci",
+   "lang": "en",
+   "context": "Leonardo da Vinci painted the Mona Lisa and the Last Supper in the Renaissance.",
+   "co": [
+    "work/mona-lisa",
+    "place/florence"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/leonard-de-vinci",
+   "title": "Léonard de Vinci",
+   "lang": "fr",
+   "context": "Léonard de Vinci a peint la Joconde et la Cène à la Renaissance.",
+   "co": [
+    "work/mona-lisa",
+    "place/florence"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "columbus",
+  "same": true,
+  "a": {
+   "slug": "person/christopher-columbus",
+   "title": "Christopher Columbus",
+   "lang": "en",
+   "context": "Christopher Columbus reached the Americas in 1492 sailing for Spain.",
+   "co": [
+    "place/spain"
+   ],
+   "figures": [
+    "1492"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/christophe-colomb",
+   "title": "Christophe Colomb",
+   "lang": "fr",
+   "context": "Christophe Colomb atteignit les Amériques en 1492 au service de l'Espagne.",
+   "co": [
+    "place/spain"
+   ],
+   "figures": [
+    "1492"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "who",
+  "same": true,
+  "a": {
+   "slug": "org/world-health-organization",
+   "title": "World Health Organization",
+   "lang": "en",
+   "context": "The World Health Organization is a United Nations agency based in Geneva.",
+   "co": [
+    "place/geneva"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "org/organisation-mondiale-de-la-sante",
+   "title": "Organisation mondiale de la santé",
+   "lang": "fr",
+   "context": "L'Organisation mondiale de la santé est une agence des Nations unies dont le siège est à Genève.",
+   "co": [
+    "place/geneve"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "venice",
+  "same": true,
+  "a": {
+   "slug": "place/venice",
+   "title": "Venice",
+   "lang": "en",
+   "context": "Venice is a city in northern Italy built on a lagoon and known for its canals.",
+   "co": [
+    "place/italy"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/venise",
+   "title": "Venise",
+   "lang": "fr",
+   "context": "Venise est une ville du nord de l'Italie bâtie sur une lagune et connue pour ses canaux.",
+   "co": [
+    "place/italy"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "geneva",
+  "same": true,
+  "a": {
+   "slug": "place/geneva",
+   "title": "Geneva",
+   "lang": "en",
+   "context": "Geneva is a Swiss city on Lake Geneva that hosts many international organisations.",
+   "co": [
+    "place/switzerland"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/geneve",
+   "title": "Genève",
+   "lang": "fr",
+   "context": "Genève est une ville suisse au bord du lac Léman qui accueille de nombreuses organisations internationales.",
+   "co": [
+    "place/switzerland"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "muhammad-ali-boxer",
+  "same": true,
+  "a": {
+   "slug": "person/muhammad-ali",
+   "title": "Muhammad Ali",
+   "lang": "en",
+   "context": "Muhammad Ali won the heavyweight boxing title in 1964 and was born in Louisville.",
+   "co": [
+    "place/louisville"
+   ],
+   "figures": [
+    "1964"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/mohamed-ali",
+   "title": "Mohamed Ali",
+   "lang": "fr",
+   "context": "Mohamed Ali, né à Louisville, devint champion du monde des poids lourds de boxe en 1964.",
+   "co": [
+    "place/louisville"
+   ],
+   "figures": [
+    "1964"
+   ],
+   "threads": []
+  },
+  "note": "transliteration; both signals present"
+ },
+ {
+  "id": "yusuf-islam",
+  "same": true,
+  "a": {
+   "slug": "person/yusuf-islam",
+   "title": "Yusuf Islam",
+   "lang": "en",
+   "context": "Yusuf Islam is a British singer-songwriter who recorded folk albums in the 1970s under the name Cat Stevens.",
+   "co": [
+    "person/cat-stevens"
+   ],
+   "figures": [
+    "1970"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/youssef-islam",
+   "title": "Youssef Islam",
+   "lang": "fr",
+   "context": "Youssef Islam est un auteur-compositeur britannique, connu dans les années 1970 sous le nom de Cat Stevens.",
+   "co": [
+    "person/cat-stevens"
+   ],
+   "figures": [
+    "1970"
+   ],
+   "threads": []
+  },
+  "note": "transliteration"
+ },
+ {
+  "id": "belgium",
+  "same": true,
+  "a": {
+   "slug": "place/belgium",
+   "title": "Belgium",
+   "lang": "en",
+   "context": "Belgium is a country in Western Europe whose capital is Brussels.",
+   "co": [
+    "place/brussels"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/belgique",
+   "title": "Belgique",
+   "lang": "fr",
+   "context": "La Belgique est un pays d'Europe occidentale dont la capitale est Bruxelles.",
+   "co": [
+    "place/brussels"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "paris-france-texas",
+  "same": false,
+  "a": {
+   "slug": "place/paris",
+   "title": "Paris",
+   "lang": "fr",
+   "context": "Paris est la capitale de la France et compte plus de deux millions d'habitants.",
+   "co": [
+    "place/france"
+   ],
+   "figures": [
+    "1789"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/paris-texas",
+   "title": "Paris, Texas",
+   "lang": "en",
+   "context": "Paris, Texas is a city in Lamar County in the United States, known for a replica of the Eiffel Tower.",
+   "co": [
+    "place/texas"
+   ],
+   "figures": [
+    "1789"
+   ],
+   "threads": []
+  },
+  "note": "homonym of one namespace"
+ },
+ {
+  "id": "georgia-country-state",
+  "same": false,
+  "a": {
+   "slug": "place/georgie",
+   "title": "Géorgie",
+   "lang": "fr",
+   "context": "La Géorgie est un État du sud-est des États-Unis dont la capitale est Atlanta.",
+   "co": [
+    "place/atlanta"
+   ],
+   "figures": [
+    "1788"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/georgia",
+   "title": "Georgia",
+   "lang": "en",
+   "context": "Georgia is a country in the Caucasus between Europe and Asia whose capital is Tbilisi.",
+   "co": [
+    "place/tbilisi"
+   ],
+   "figures": [
+    "1788"
+   ],
+   "threads": []
+  },
+  "note": "false friend: French Georgie is the US state"
+ },
+ {
+  "id": "mercury-planet-god",
+  "same": false,
+  "a": {
+   "slug": "place/mercury",
+   "title": "Mercury",
+   "lang": "en",
+   "context": "Mercury is the smallest planet of the Solar System and the closest to the Sun.",
+   "co": [
+    "place/sun"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/mercure",
+   "title": "Mercure",
+   "lang": "fr",
+   "context": "Mercure est le dieu romain du commerce et le messager des autres dieux.",
+   "co": [
+    "place/rome"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": "false friend"
+ },
+ {
+  "id": "jordan-river-country",
+  "same": false,
+  "a": {
+   "slug": "place/jordan-river",
+   "title": "Jordan River",
+   "lang": "en",
+   "context": "The Jordan River flows south from Mount Hermon to the Dead Sea.",
+   "co": [
+    "place/dead-sea"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/jordanie",
+   "title": "Jordanie",
+   "lang": "fr",
+   "context": "La Jordanie est un royaume du Proche-Orient dont la capitale est Amman.",
+   "co": [
+    "place/amman"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "turkey-bird-country",
+  "same": false,
+  "a": {
+   "slug": "place/turkey-bird",
+   "title": "Turkey",
+   "lang": "en",
+   "context": "A turkey is a large bird native to North America and often eaten at Thanksgiving.",
+   "co": [
+    "place/north-america"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/turquie",
+   "title": "Turquie",
+   "lang": "fr",
+   "context": "La Turquie est un pays à cheval sur l'Europe et l'Asie dont la capitale est Ankara.",
+   "co": [
+    "place/ankara"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "martin-painters",
+  "same": false,
+  "a": {
+   "slug": "person/john-martin",
+   "title": "John Martin",
+   "lang": "en",
+   "context": "John Martin was an English Romantic painter of apocalyptic scenes who died in 1854.",
+   "co": [
+    "place/england"
+   ],
+   "figures": [
+    "1854"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/jean-martin",
+   "title": "Jean Martin",
+   "lang": "fr",
+   "context": "Jean Martin est un acteur français né en 1922 qui joua dans le cinéma et au théâtre.",
+   "co": [
+    "place/france"
+   ],
+   "figures": [
+    "1922"
+   ],
+   "threads": []
+  },
+  "note": "different people, similar names"
+ },
+ {
+  "id": "muhammad-ali-pasha",
+  "same": false,
+  "a": {
+   "slug": "person/muhammad-ali",
+   "title": "Muhammad Ali",
+   "lang": "en",
+   "context": "Muhammad Ali won the heavyweight boxing title in 1964 and was born in Louisville.",
+   "co": [
+    "place/louisville"
+   ],
+   "figures": [
+    "1964"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/mehemet-ali",
+   "title": "Méhémet Ali",
+   "lang": "fr",
+   "context": "Méhémet Ali fut le vice-roi d'Égypte au début du XIXe siècle et fonda une dynastie qui régna jusqu'en 1952.",
+   "co": [
+    "place/egypt"
+   ],
+   "figures": [
+    "1952"
+   ],
+   "threads": []
+  },
+  "note": "same transliteration family, different people"
+ },
+ {
+  "id": "jordan-basketball-prof",
+  "same": false,
+  "a": {
+   "slug": "person/michael-jordan",
+   "title": "Michael Jordan",
+   "lang": "en",
+   "context": "Michael Jordan is a basketball player who won six NBA championships with the Chicago Bulls.",
+   "co": [
+    "org/chicago-bulls"
+   ],
+   "figures": [
+    "1993"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "person/michael-i-jordan",
+   "title": "Michael I. Jordan",
+   "lang": "en",
+   "context": "Michael I. Jordan is a professor of machine learning at the University of California, Berkeley.",
+   "co": [
+    "org/uc-berkeley"
+   ],
+   "figures": [
+    "1993"
+   ],
+   "threads": []
+  },
+  "note": "same language, different people"
+ },
+ {
+  "id": "washington-state-dc",
+  "same": false,
+  "a": {
+   "slug": "place/washington-state",
+   "title": "Washington (state)",
+   "lang": "en",
+   "context": "Washington is a state in the Pacific Northwest of the United States whose capital is Olympia.",
+   "co": [
+    "place/olympia"
+   ],
+   "figures": [
+    "1889"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/washington-dc",
+   "title": "Washington, D.C.",
+   "lang": "fr",
+   "context": "Washington, D.C. est la capitale fédérale des États-Unis, située sur le Potomac.",
+   "co": [
+    "place/potomac"
+   ],
+   "figures": [
+    "1889"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "cambridge-uk-ma",
+  "same": false,
+  "a": {
+   "slug": "place/cambridge-uk",
+   "title": "Cambridge",
+   "lang": "en",
+   "context": "Cambridge is an English university city on the River Cam northeast of London.",
+   "co": [
+    "place/england"
+   ],
+   "figures": [
+    "1209"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/cambridge-massachusetts",
+   "title": "Cambridge (Massachusetts)",
+   "lang": "fr",
+   "context": "Cambridge est une ville du Massachusetts qui abrite l'université Harvard et le MIT.",
+   "co": [
+    "place/massachusetts"
+   ],
+   "figures": [
+    "1209"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "victoria-queen-lake",
+  "same": false,
+  "a": {
+   "slug": "person/victoria-queen",
+   "title": "Queen Victoria",
+   "lang": "en",
+   "context": "Queen Victoria reigned over the United Kingdom from 1837 to 1901.",
+   "co": [
+    "place/united-kingdom"
+   ],
+   "figures": [
+    "1901"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/lac-victoria",
+   "title": "Lac Victoria",
+   "lang": "fr",
+   "context": "Le lac Victoria est le plus grand lac d'Afrique, partagé entre l'Ouganda, la Tanzanie et le Kenya.",
+   "co": [
+    "place/africa"
+   ],
+   "figures": [
+    "1901"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "alexandria-egypt-virginia",
+  "same": false,
+  "a": {
+   "slug": "place/alexandria-egypt",
+   "title": "Alexandria",
+   "lang": "en",
+   "context": "Alexandria is a Mediterranean port city in Egypt founded by Alexander the Great.",
+   "co": [
+    "place/egypt"
+   ],
+   "figures": [
+    "331"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/alexandria-virginia",
+   "title": "Alexandria (Virginie)",
+   "lang": "fr",
+   "context": "Alexandria est une ville de Virginie, en banlieue de Washington, sur le Potomac.",
+   "co": [
+    "place/virginia"
+   ],
+   "figures": [
+    "331"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "saint-denis",
+  "same": false,
+  "a": {
+   "slug": "place/saint-denis-france",
+   "title": "Saint-Denis",
+   "lang": "fr",
+   "context": "Saint-Denis est une commune du nord de Paris qui abrite la basilique royale et le Stade de France.",
+   "co": [
+    "place/paris"
+   ],
+   "figures": [
+    "1998"
+   ],
+   "threads": []
+  },
+  "b": {
+   "slug": "place/saint-denis-reunion",
+   "title": "Saint-Denis (La Réunion)",
+   "lang": "en",
+   "context": "Saint-Denis is the capital of the French overseas island of Réunion in the Indian Ocean.",
+   "co": [
+    "place/reunion"
+   ],
+   "figures": [
+    "1998"
+   ],
+   "threads": []
+  },
+  "note": ""
+ },
+ {
+  "id": "lyon-lyons",
+  "same": false,
+  "a": {
+   "slug": "place/lyon",
+   "title": "Lyon",
+   "lang": "fr",
+   "context": "Lyon est une grande ville du sud-est de la France au confluent du Rhône et de la Saône.",
+   "co": [
+    "place/france"
+   ],
+   "figures": [],
+   "threads": []
+  },
+  "b": {
+   "slug": "org/lyons-tea",
+   "title": "J. Lyons and Co",
+   "lang": "en",
+   "context": "J. Lyons and Co was a British restaurant, food manufacturing and hotel conglomerate founded in 1887.",
+   "co": [
+    "place/england"
+   ],
+   "figures": [
+    "1887"
+   ],
+   "threads": []
+  },
+  "note": "cross-namespace: must never be a candidate"
+ }
+]

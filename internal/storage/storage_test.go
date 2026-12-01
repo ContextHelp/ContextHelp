@@ -470,6 +470,16 @@ func (m *mockEntityStore) Labels(context.Context, string) ([]EntityLabel, error)
 func (m *mockEntityStore) ListLabels(context.Context, LabelFilter) ([]EntityLabel, error) {
 	return nil, nil
 }
-func (m *mockEntityStore) BackfillLabels(context.Context) (int, error)              { return 0, nil }
-func (m *mockEntityStore) Merge(context.Context, string, string, MergeMethod) error { return nil }
-func (m *mockEntityStore) Unmerge(context.Context, string) error                    { return nil }
+func (m *mockEntityStore) BackfillLabels(context.Context) (int, error)                   { return 0, nil }
+func (m *mockEntityStore) Merge(context.Context, string, string, MergeMethod) error      { return nil }
+func (m *mockEntityStore) Unmerge(context.Context, string) error                         { return nil }
+func (m *mockEntityStore) UpsertMergeCandidates(context.Context, []MergeCandidate) error { return nil }
+func (m *mockEntityStore) ListMergeCandidates(context.Context, MergeCandidateFilter) ([]MergeCandidate, error) {
+	return nil, nil
+}
+func (m *mockEntityStore) Distinct(context.Context, string, string) error       { return nil }
+func (m *mockEntityStore) PutLabelVectors(context.Context, []LabelVector) error { return nil }
+func (m *mockEntityStore) LabelVectors(context.Context, string, []string) (map[string]LabelVector, error) {
+	return nil, nil
+}
+func (m *mockEntityStore) DeleteLabelVectors(context.Context, string) (int, error) { return 0, nil }

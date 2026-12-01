@@ -573,6 +573,7 @@ func Build(in Inputs) (*Stack, error) {
 		return nil, err
 	}
 	svcOpts := buildServiceOptions(in, pol, secretsStore, s.Authority)
+	svcOpts = append(svcOpts, service.WithEntityModels(newEntityModels(in.Driver, resolver, s.Providers)))
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)

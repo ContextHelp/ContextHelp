@@ -382,6 +382,10 @@ var migrations = []migration{
 	// aliases and slug. Columns, indexes and a new table only; a replay
 	// is a no-op. ADR-070 bucket reindex_auto: derived from stored data.
 	{Version: 71, fn: migrate071EntityLabels},
+	// Migration 072: entity_merge_candidates (the review queue of the
+	// semantic merge) and entity_label_vectors (label embeddings per
+	// model). New tables only; both rebuild from stored data.
+	{Version: 72, fn: migrate072EntityReview},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

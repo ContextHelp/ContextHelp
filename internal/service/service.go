@@ -101,6 +101,10 @@ type Service struct {
 	// encryption (whole content or natural-language scope).
 	keyProvider    keys.Provider
 	encryptLocator keys.SpanLocator
+
+	// entityModels supplies the models of the semantic entity merge
+	// (WithEntityModels); nil leaves the pass to name matches.
+	entityModels EntityModels
 }
 
 func utcTimePtr(t *time.Time) *time.Time {

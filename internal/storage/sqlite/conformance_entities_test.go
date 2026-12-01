@@ -35,3 +35,9 @@ func TestConformance_EntityNamespaces(t *testing.T) {
 func TestConformance_EntityLabels(t *testing.T) {
 	storagetest.EntityLabelConformance(t, newTestDriver(t))
 }
+
+// TestConformance_EntityReview runs the cross-driver review-queue and label-vector
+// contract against a fresh SQLite database.
+func TestConformance_EntityReview(t *testing.T) {
+	storagetest.EntityReviewConformance(t, newTestDriver(t))
+}

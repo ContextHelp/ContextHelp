@@ -2,12 +2,15 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	kitcli "hop.top/kit/go/console/cli"
 	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/ideacrafterslabs/ctxt/internal/entitymerge"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -39,9 +42,39 @@ same match key (case, accents and punctuation folded), each with the
 entity that would win (the oldest) and whether the two labels are equal
 as written (exact) or only once folded (fold). Entities in different
 namespaces are never paired. Nothing is written; 'ctxt entity merge --auto'
-applies the list.`,
+applies the list.
+
+With --status the command lists the review queue of the semantic merge
+instead: pairs whose names look alike in another language or spelling
+(a shared name the homonym guard held back, the same consonant skeleton,
+a close spelling, or label vectors at or above the review threshold),
+each with its cosine, its corroboration signals, the model's verdict and
+why it is not merged yet. A pending pair waits for a verdict, a second
+signal or your decision: merge it with 'ctxt entity merge <a> <b>' or
+rule it out with 'ctxt entity distinct <a> <b>'. Statuses: pending,
+merged, distinct, all.`,
 	Args: cobra.NoArgs,
 	RunE: runEntitiesCandidates,
+}
+
+var entitiesDistinctCmd = &cobra.Command{
+	Use:   "distinct <a> <b>",
+	Short: "Rule out a merge: the two entities are different things",
+	Long: `Record that entities <a> and <b> are different things that share or
+resemble a name. The pair leaves the review queue as distinct and neither
+the deterministic merge nor the semantic one proposes it again. Nothing is
+merged or changed on either entity but a distinct_from note.
+
+  --dry-run   say what would be recorded; nothing is written
+  --yes       apply (required, unless --dry-run)
+
+Exit codes:
+  0   recorded (or planned with --dry-run)
+  2   usage error (--yes missing)
+  3   an entity does not exist
+  5   the token lacks admin:entities`,
+	Args: cobra.ExactArgs(2),
+	RunE: runEntitiesDistinct,
 }
 
 var entitiesMergeCmd = &cobra.Command{
@@ -56,6 +89,18 @@ merged, and <a> must not be merged already.
 
 With --auto, no arguments: merge every pair the label keys call for (see
 'ctxt entity candidates'), optionally in one --namespace.
+
+With --auto --semantic the semantic stages run after that: pairs whose
+names look alike across languages are found by name and by label vectors
+(knowledge.entities.merge thresholds), counted for corroboration (a
+shared co-mentioned entity, a shared external ID, shared dates or
+numbers, a shared thread), and put to the local language model in batches.
+A pair merges only when its score is high enough (or its names match), a
+corroboration signal exists (two for people named in different
+languages) and the model answers "same". "Different" closes the pair; any
+other pair waits in the review queue ('ctxt entity candidates --status
+pending'). Without a local model nothing merges and every pair waits.
+--dry-run plans the run and calls no model.
 
   --dry-run   say what would merge; nothing is written
   --yes       apply (required, unless --dry-run)
@@ -93,9 +138,12 @@ Exit codes:
 }
 
 func init() {
-	entitiesCmd.AddCommand(entitiesLabelsCmd, entitiesCandidatesCmd, entitiesMergeCmd, entitiesUnmergeCmd)
+	entitiesCmd.AddCommand(entitiesLabelsCmd, entitiesCandidatesCmd, entitiesMergeCmd, entitiesUnmergeCmd, entitiesDistinctCmd)
 
 	entitiesCandidatesCmd.Flags().String("namespace", "", "only entities of this namespace")
+	entitiesCandidatesCmd.Flags().String("status", "", "list the semantic review queue instead: pending, merged, distinct or all")
+	entitiesMergeCmd.Flags().Bool("semantic", false, "with --auto, also run the semantic stages (name and vector candidates, corroboration, a local model's verdict)")
+	entitiesDistinctCmd.Flags().Bool("yes", false, "apply (required unless --dry-run)")
 	entitiesMergeCmd.Flags().Bool("yes", false, "apply the merge (required unless --dry-run)")
 	entitiesMergeCmd.Flags().Bool("auto", false, "merge every pair the label keys call for")
 	entitiesMergeCmd.Flags().String("namespace", "", "with --auto, only entities of this namespace")
@@ -105,6 +153,8 @@ func init() {
 	cliconv.WithSideEffect(entitiesCandidatesCmd, cliconv.SideEffectRead)
 	cliconv.WithSideEffect(entitiesMergeCmd, cliconv.SideEffectWrite)
 	cliconv.WithSideEffect(entitiesUnmergeCmd, cliconv.SideEffectWrite)
+	cliconv.WithSideEffect(entitiesDistinctCmd, cliconv.SideEffectWrite)
+	cliconv.WithIdempotency(entitiesDistinctCmd, cliconv.IdempotencyYes)
 	cliconv.WithIdempotency(entitiesLabelsCmd, cliconv.IdempotencyYes)
 	cliconv.WithIdempotency(entitiesCandidatesCmd, cliconv.IdempotencyYes)
 	cliconv.WithIdempotency(entitiesMergeCmd, cliconv.IdempotencyConditional)
@@ -122,6 +172,8 @@ func init() {
 		{Title: "Preview a merge", Command: "ctxt entity merge concept/allemagne concept/germany --dry-run"},
 		{Title: "Merge the French placeholder into the entity", Command: "ctxt entity merge concept/allemagne concept/germany --yes"},
 		{Title: "Merge every pair the label keys call for", Command: "ctxt entity merge --auto --yes"},
+		{Title: "Plan the semantic stages (no model is called)", Command: "ctxt entity merge --auto --semantic --dry-run"},
+		{Title: "Run the semantic stages", Command: "ctxt entity merge --auto --semantic --yes"},
 	})
 	cliconv.WithNextSteps(entitiesMergeCmd, []cliconv.NextStep{
 		{Suggest: "ctxt entity labels <winner>", Reason: "see the labels now shown on the winner"},
@@ -136,7 +188,24 @@ func init() {
 	})
 	cliconv.WithNextSteps(entitiesCandidatesCmd, []cliconv.NextStep{
 		{Suggest: "ctxt entity merge --auto --dry-run", Reason: "plan the merges before applying them"},
+		{Suggest: "ctxt entity candidates --status pending", Reason: "pairs the semantic merge left for review"},
 	})
+	cliconv.WithExamples(entitiesDistinctCmd, []cliconv.Example{
+		{Title: "Preview", Command: "ctxt entity distinct place/paris place/paris-texas --dry-run"},
+		{Title: "Rule a pair out for good", Command: "ctxt entity distinct place/paris place/paris-texas --yes"},
+	})
+	cliconv.WithExamples(entitiesCandidatesCmd, []cliconv.Example{
+		{Title: "Pairs waiting for a decision", Command: "ctxt entity candidates --status pending"},
+		{Title: "Everything the semantic merge decided", Command: "ctxt entity candidates --status all --format json"},
+	})
+}
+
+// entitySemanticTimeout bounds one semantic merge request.
+const entitySemanticTimeout = 30 * time.Minute
+
+func semanticFlag(cmd *cobra.Command) bool {
+	v, _ := cmd.Flags().GetBool("semantic")
+	return v
 }
 
 // requireYes refuses a mutation without --yes, unless it is a dry run.
@@ -176,9 +245,13 @@ func runEntitiesLabels(cmd *cobra.Command, args []string) error {
 
 func runEntitiesCandidates(cmd *cobra.Command, _ []string) error {
 	ns, _ := cmd.Flags().GetString("namespace")
+	status, _ := cmd.Flags().GetString("status")
 	client, err := newEntityClient(cmd)
 	if err != nil {
 		return err
+	}
+	if status != "" {
+		return runEntitiesQueue(cmd, client, ns, status)
 	}
 	cands, err := client.EntityMergeCandidates(cmd.Context(), ns)
 	if err != nil {
@@ -199,12 +272,69 @@ func runEntitiesCandidates(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// runEntitiesQueue prints the review queue of the semantic merge.
+func runEntitiesQueue(cmd *cobra.Command, client *dpkmsclient.Client, ns, status string) error {
+	queue, err := client.EntityMergeQueue(cmd.Context(), ns, status)
+	if err != nil {
+		return fmt.Errorf("entity candidates: %w", err)
+	}
+	if queue == nil {
+		queue = []storage.MergeCandidate{}
+	}
+	if isJSONOutput() {
+		return outputJSON(cmd.OutOrStdout(), queue)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Review queue, %s (%d)\n\n", status, len(queue))
+	printTable(cmd.OutOrStdout(), queueHeader, queueRows(queue))
+	return nil
+}
+
+var queueHeader = []string{"Loser", "Winner", "Method", "Cosine", "Signals", "Verdict", "Status", "Reason"}
+
+func queueRows(queue []storage.MergeCandidate) [][]string {
+	rows := make([][]string, 0, len(queue))
+	for _, c := range queue {
+		cos := "-"
+		if c.Cosine > 0 {
+			cos = fmt.Sprintf("%.2f", c.Cosine)
+		}
+		rows = append(rows, []string{c.Loser, c.Winner, c.Method, cos, strings.Join(c.Signals, ","), c.Verdict, string(c.Status), c.Reason})
+	}
+	return rows
+}
+
+func runEntitiesDistinct(cmd *cobra.Command, args []string) error {
+	dryRun := kitcli.IsDryRun(cmd)
+	if err := requireYes(cmd, "entity distinct"); err != nil {
+		return err
+	}
+	client, err := newEntityClient(cmd)
+	if err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	if err := client.DistinctEntities(cmd.Context(), args[0], args[1], dryRun); err != nil {
+		return fmt.Errorf("entity distinct: %w", err)
+	}
+	if isJSONOutput() {
+		return outputJSON(out, map[string]any{"a": args[0], "b": args[1], "distinct": !dryRun, "dry_run": dryRun})
+	}
+	if dryRun {
+		fmt.Fprintf(out, "would record %s and %s as distinct (no changes made; add --yes without --dry-run to apply)\n", args[0], args[1])
+		return nil
+	}
+	fmt.Fprintf(out, "recorded %s and %s as distinct\n", args[0], args[1])
+	return nil
+}
+
 func runEntitiesMerge(cmd *cobra.Command, args []string) error {
 	auto, _ := cmd.Flags().GetBool("auto")
 	dryRun := kitcli.IsDryRun(cmd)
 	switch {
 	case auto && len(args) != 0:
 		return output.UsageError("entity merge: --auto takes no entity arguments")
+	case !auto && semanticFlag(cmd):
+		return output.UsageError("entity merge: --semantic goes with --auto")
 	case !auto && len(args) != 2:
 		e := output.UsageError("entity merge: want <a> <b>, or --auto")
 		e.SuggestedFix = "ctxt entity merge <loser> <winner> --yes"
@@ -214,12 +344,20 @@ func runEntitiesMerge(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	client, err := newEntityClient(cmd)
+	if semanticFlag(cmd) {
+		// The semantic pass embeds labels and asks a model in batches:
+		// minutes on a large namespace, not the default 30 seconds.
+		client, err = newDpkmsClient(cmd, entitySemanticTimeout)
+	}
 	if err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
 	if auto {
 		ns, _ := cmd.Flags().GetString("namespace")
+		if semanticFlag(cmd) {
+			return runEntitiesMergeSemantic(cmd, client, ns, dryRun)
+		}
 		results, err := client.AutoMergeEntities(cmd.Context(), ns, dryRun)
 		if err != nil {
 			return fmt.Errorf("entity merge: %w", err)
@@ -245,6 +383,39 @@ func runEntitiesMerge(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	fmt.Fprintf(out, "merged %s into %s\n", res.Loser, res.Winner)
+	return nil
+}
+
+// runEntitiesMergeSemantic runs the deterministic merge and the semantic
+// stages and prints what each did.
+func runEntitiesMergeSemantic(cmd *cobra.Command, client *dpkmsclient.Client, ns string, dryRun bool) error {
+	results, rep, err := client.AutoMergeEntitiesSemantic(cmd.Context(), ns, dryRun)
+	if err != nil {
+		return fmt.Errorf("entity merge: %w", err)
+	}
+	if results == nil {
+		results = []entitymerge.Outcome{}
+	}
+	out := cmd.OutOrStdout()
+	if isJSONOutput() {
+		return outputJSON(out, map[string]any{"deterministic": results, "semantic": rep})
+	}
+	renderMergeOutcomes(cmd, results, dryRun)
+	fmt.Fprintf(out, "\nSemantic stages: %d entities, %d candidate pairs; merged %d, pending %d, distinct %d\n",
+		rep.Entities, rep.Pairs, rep.Merged, rep.Pending, rep.Distinct)
+	if dryRun {
+		fmt.Fprintf(out, "A run would embed %d label descriptions and make %d model calls.\n", rep.Embeddings, rep.ModelCalls)
+	}
+	for _, n := range rep.Notes {
+		fmt.Fprintf(out, "note: %s\n", n)
+	}
+	if len(rep.Candidates) > 0 {
+		fmt.Fprintln(out)
+		printTable(out, queueHeader, queueRows(rep.Candidates))
+	}
+	if dryRun {
+		fmt.Fprintln(out, "(no changes made; add --yes without --dry-run to apply)")
+	}
 	return nil
 }
 

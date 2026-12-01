@@ -151,6 +151,9 @@ type Config struct {
 
 	// Daemon configures where launched daemons (ctxd, dpkms) run.
 	Daemon DaemonConfig `mapstructure:"daemon" yaml:"daemon"`
+
+	// Knowledge configures the consolidated knowledge layer (ADR-087).
+	Knowledge KnowledgeConfig `mapstructure:"knowledge" yaml:"knowledge"`
 }
 
 // GitHub client defaults.
@@ -1976,6 +1979,11 @@ func setDefaults(v *viper.Viper) {
 	// Upgrade defaults
 	v.SetDefault("upgrade.rederive.enabled", true)
 	v.SetDefault("upgrade.rederive.pause", 2*time.Second)
+	// Knowledge layer defaults (ADR-087 section 2).
+	v.SetDefault("knowledge.entities.merge.auto_threshold", DefaultEntityMergeAutoThreshold)
+	v.SetDefault("knowledge.entities.merge.review_threshold", DefaultEntityMergeReviewThreshold)
+	v.SetDefault("knowledge.entities.merge.jaro_winkler", DefaultEntityMergeJaroWinkler)
+	v.SetDefault("knowledge.entities.merge.batch", DefaultEntityMergeBatch)
 
 	// Resurfacing defaults
 	v.SetDefault("resurfacing.enabled", true)
