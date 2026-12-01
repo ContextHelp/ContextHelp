@@ -158,8 +158,9 @@ notes), judged by hand. A call of 8 pairs took 6 to 8 seconds; an object
 with 17 candidate pairs took 3 calls and about 20 seconds; an object with
 no candidate costs nothing.
 
-- Typed right or acceptably (a `duplicates` read as `complements` counts):
-  15 of 27 at the default `min_cosine` of 0.5, 8 of 10 at 0.75.
+- Typed right or acceptably (a `duplicates` read as `complements` counts,
+  and so does a real update reported as a conflict): 17 of 27 at the
+  default `min_cosine` of 0.5, 8 of 10 at 0.75.
 - The model over-calls `contradicts` for two statements about different
   aspects of one subject (a cost and a length): 10 of the 12 `contradicts`
   at 0.5 were wrong, and the figure flag does not help when the figures
