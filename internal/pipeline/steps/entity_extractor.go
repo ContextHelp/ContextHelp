@@ -45,7 +45,12 @@ func NewEntityExtractor() *EntityExtractor {
 			// the code derives the slug, and the entity_mention node
 			// records the surface form and the language of its passage
 			// (ADR-087 section 2).
-			Version: 3,
+			// 4: eight namespaces (place, event and work join); the
+			// namespace follows the type the model gave for the known
+			// confusions, dates and amounts are no entity, and one
+			// malformed item no longer drops the whole list (ADR-087
+			// section 2, namespace stability).
+			Version: 4,
 		}),
 	}
 }
@@ -166,10 +171,12 @@ func (e *EntityExtractor) modelEntities(ctx context.Context, draft *storage.Know
 	if len(content) > 2000 {
 		content = content[:2000]
 	}
-	prompt := "Identify named entities (people, projects, products, organizations, concepts) in " +
-		"this content. Return only a JSON array, no explanation. Each item is an object " +
-		`{"ns": one of person, project, product, org, concept, "name": the entity's name exactly as written ` +
-		`in the content, "type": a short common noun for what it is}. Return [] when there is none.` + "\n\n" +
+	prompt := "Identify named entities in this content. Return only a JSON array, no explanation. " +
+		`Each item is an object {"ns": one of the namespaces below, "name": the entity's name exactly as written ` +
+		`in the content, "type": one short common noun in English for what it is, such as city, river, company, war}.` + "\n" +
+		"Namespaces:\n" + namespaceGuide + "\n" +
+		"Give a thing the one namespace it belongs to, whatever the text does with it. " +
+		"Skip dates, years, centuries, amounts and generic nouns. Return [] when there is none.\n\n" +
 		"Content:\n" + content
 	resp, err := e.llm.Generate(ctx, prompt)
 	if err != nil {
@@ -204,9 +211,6 @@ const (
 	MetaEntityLabelLang = storage.MentionMetaLabelLang
 	MetaEntityType      = storage.MentionMetaType
 )
-
-// entityNamespaces are the namespaces the model may name an entity in.
-var entityNamespaces = []string{"person", "project", "product", "org", "concept"}
 
 // maxEntityNameLen bounds a name as written: a longer string is a
 // sentence, not a name.
@@ -257,37 +261,52 @@ func readEntityReply(reply string) []entityItem {
 	return out
 }
 
-// readStructuredItems reads a JSON array of entity items from body; ok is
-// false when body holds none.
+// readStructuredItems reads the JSON items of body; ok is false when body
+// holds none. A list that does not parse whole is read item by item, so
+// one malformed item costs only itself.
 func readStructuredItems(body string) ([]entityItem, bool) {
 	start, end := strings.Index(body, "["), strings.LastIndex(body, "]")
 	if start < 0 || end < start {
 		return nil, false
 	}
-	var raw []struct {
-		NS   string `json:"ns"`
-		Name string `json:"name"`
-		Type string `json:"type"`
-	}
+	var raw []rawEntityItem
 	if err := json.Unmarshal([]byte(body[start:end+1]), &raw); err != nil {
-		return nil, false
+		raw = raw[:0]
+		for _, obj := range flatObjectRe.FindAllString(body[start:end+1], -1) {
+			var r rawEntityItem
+			if json.Unmarshal([]byte(obj), &r) == nil {
+				raw = append(raw, r)
+			}
+		}
+		if len(raw) == 0 {
+			return nil, false
+		}
 	}
 	var out []entityItem
 	for _, r := range raw {
-		ns := strings.ToLower(strings.TrimSpace(r.NS))
-		name := strings.TrimSpace(r.Name)
-		if !slices.Contains(entityNamespaces, ns) || name == "" || len([]rune(name)) > maxEntityNameLen ||
-			strings.ContainsFunc(name, unicode.IsControl) {
+		name, typ := strings.TrimSpace(r.Name), strings.TrimSpace(r.Type)
+		ns, ok := canonicalNamespace(strings.ToLower(strings.TrimSpace(r.NS)), typ)
+		if !ok || name == "" || len([]rune(name)) > maxEntityNameLen || strings.ContainsFunc(name, unicode.IsControl) || isNoise(name, typ) {
 			continue
 		}
 		slug := entitylabel.Slug(ns, name)
 		if slug == "" {
 			continue
 		}
-		out = append(out, entityItem{ns: ns, slug: slug, name: name, typ: strings.TrimSpace(r.Type)})
+		out = append(out, entityItem{ns: ns, slug: slug, name: name, typ: typ})
 	}
 	return out, true
 }
+
+// rawEntityItem is one item as the model wrote it.
+type rawEntityItem struct {
+	NS   string `json:"ns"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// flatObjectRe is one JSON object with no nested object, an item of the list.
+var flatObjectRe = regexp.MustCompile(`\{[^{}]*\}`)
 
 // documentLanguage is the language of the document: the stored
 // metadata.doc_language, else the one detected over its text, else "".

@@ -44,8 +44,8 @@ func TestEntityExtractorV3RecordsSurfaceFormAndPassageLanguage(t *testing.T) {
 	cases := []struct {
 		name, content, reply, mention, label, lang string
 	}{
-		{"french passage", frAllemagne, `[{"ns":"concept","name":"Allemagne","type":"country"}]`, "ctxt://entity/concept/allemagne", "Allemagne", "fr"},
-		{"english passage", enGermany, `[{"ns":"concept","name":"Germany","type":"country"}]`, "ctxt://entity/concept/germany", "Germany", "en"},
+		{"french passage", frAllemagne, `[{"ns":"place","name":"Allemagne","type":"country"}]`, "ctxt://entity/place/allemagne", "Allemagne", "fr"},
+		{"english passage", enGermany, `[{"ns":"place","name":"Germany","type":"country"}]`, "ctxt://entity/place/germany", "Germany", "en"},
 		{"accents folded in the slug, written form kept", frAllemagne + " L'École Polytechnique en parle.", `[{"ns":"org","name":"École Polytechnique"}]`, "ctxt://entity/org/ecole-polytechnique", "École Polytechnique", "fr"},
 		{"a person's name is language-neutral", enGermany + " Mohamed Ali spoke.", `[{"ns":"person","name":"Mohamed Ali"}]`, "ctxt://entity/person/mohamed-ali", "Mohamed Ali", "mul"},
 	}
@@ -137,9 +137,9 @@ func TestEntityExtractorV3PromptAsksForStructuredItems(t *testing.T) {
 	}
 }
 
-func TestEntityExtractorIsVersion3(t *testing.T) {
-	if v := NewEntityExtractor().Contract().Version; v != 3 {
-		t.Errorf("version = %d, want 3: the structured reply and the labels change its output", v)
+func TestEntityExtractorIsVersion4(t *testing.T) {
+	if v := NewEntityExtractor().Contract().Version; v != 4 {
+		t.Errorf("version = %d, want 4: the namespace taxonomy changes its output", v)
 	}
 }
 
