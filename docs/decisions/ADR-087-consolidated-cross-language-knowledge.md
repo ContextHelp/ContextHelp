@@ -246,13 +246,24 @@ Not built on `retrieval.Workflow`: its category/item/resource tiers do not map t
 
 | Gap measured | Addition |
 |---|---|
-| A writer drops facts: a fat topic's brief covered 6 of 13 expected items | After the sections, "Other passages" prints the quotes of the statements the writer was given and did not state (the topic's first, figures first; 6 for an answer, 80 for the structures that summarize, none for `conflicts`): the quote and its credit, no model words |
+| A writer drops facts: a fat topic's brief covered 6 of 13 expected items | After the sections, "Other passages" printed the quotes (placed in the document instead since P4c, below) of the statements the writer was given and did not state (the topic's first, figures first; 6 for an answer, 80 for the structures that summarize, none for `conflicts`): the quote and its credit, no model words |
 | The claim linker finds few contradictions on a small model (0.56 of the expected ones) | `conflicts` also asks the writer for places where numbered statements disagree; they print as conflicts with both sides quoted, beside the stored threads. A side the writer did not restate prints its quotes only |
 | A claim quotes a clause ("completed in 2004"); a clause alone does not say what it is about | `Evidence.Context` is the sentence of the object that holds the quote, verbatim, with its offsets; the document prints the sentence |
 | A model cites by the wrong number: a true quote under a sentence it does not support | An id is dropped when its figures disagree with the sentence that cites it, or when, in the output language, it shares no content word with it; a statement left with no id is dropped |
 | The bare language code printed after a quote ("(en)") reads as a Spanish function word to the detector, and the language line failed on short answers | Source lines name the language in the output language: "(French, 2024)" |
 
-The comparison prints statements by aspect, each led by its entity, not as a table: a cell has no room for the quote that credits it. The writer reads the statements about the question first and the best 40 for an `answer`; the others read up to 60 per call and go by groups beyond that. A panic in a group call is that group's failure.
+The comparison prints statements by aspect, not as a table: a cell has no room for the quote that credits it (P4c lists every subject under every aspect). The writer reads the statements about the question first and the best 40 for an `answer`; the others read up to 60 per call and go by groups beyond that. A panic in a group call is that group's failure.
+
+**Addendum: composition by form (P4c).** The first measurement of the writer scored the structure fit at 0.18: the rules chose the right structure, and the document did not read as one. The judge was checked first (13 handwritten controls, 26 of 26 as expected with both judges: credits and quotes are not penalised, a form that flags no relation still scores 5) and the rubric stayed. Four things changed, none of the decision above:
+
+| Gap measured | Change |
+|---|---|
+| An appendix of 80 passages bought recall and read as a document list | The passages the writer left out are placed where they belong: under the aspect they share a figure or a word with, at their date in a chronology, else under "also in the sources"; 2 for an answer, up to 60 for a brief |
+| A brief grouped by entity, a comparison alternated its subjects, a timeline ran out of order and ended undated | Each structure has its form as data: an answer is the answer then its evidence; a brief is aspects the writer names; a timeline is strict chronology with the date read by code from the passages; a comparison lists every subject under every aspect, then what differs; the sections are bounded and what a bound leaves out is counted (`trimmed`) |
+| "What changed" was a timeline | An eighth structure, `changes`: the earlier value, then the current one, with date, source and quote |
+| The claim links cover 2 of the 58 expected relations (prefilter cosine 0.75), so a document smoothed what it held both sides of | Every structure but `conflicts` and `changes` asks the writer, in a call of its own, which of the best 40 statements disagree or replace one another, and keeps an answer when two cited statements each hold a figure the other lacks; threads between statements with no figure to differ are not shown |
+
+The model still writes only statements and ids. Code adds the dates, the subject of a comparison, the removal of pointers to numbered statements, the repeats and the statements about something else, and every quote and credit.
 
 ### 6. Storage, versioning, rederive, surfaces
 

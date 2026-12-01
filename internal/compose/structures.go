@@ -171,25 +171,25 @@ var specs = map[string]Spec{
 			{ID: "answer", Heading: "Answer", Purpose: "one or two complete sentences of 15 to 30 words that answer the question directly, naming the subject and giving the figures; when sources give different values, state both", Max: 2, Order: OrderRelevance},
 			{ID: "support", Heading: "Support", Purpose: "up to two more sentences of 15 to 30 words: the facts of the sources that back the answer or qualify it (other values, dates, scope)", Max: 2, Order: OrderRelevance},
 		},
-		Feed: 60, Fold: 0, Quotes: 2, ThreadBlock: true, CitedThreadsOnly: true, Relations: true, OnTopic: true,
+		Feed: 60, Fold: 2, Quotes: 3, ThreadBlock: true, CitedThreadsOnly: true, Relations: true, OnTopic: true,
 	},
 	Brief: {
 		Name: Brief, Intent: "an overview of a topic: a lead, then sections by aspect, no fact twice",
 		Sections: []SectionSpec{
 			{ID: "lead", Heading: "Overview", Purpose: "one or two sentences that say what the topic is and what matters most", Max: 2, Order: OrderRelevance},
-			{ID: "facets", Purpose: "the facts of this aspect of the topic, one statement each", Order: OrderRelevance, Free: true, Labels: 6, PerLabel: 3},
+			{ID: "facets", Purpose: "the facts of this aspect of the topic, one statement each", Order: OrderRelevance, Free: true, Labels: 10, PerLabel: 6},
 		},
-		Feed: 45, Fat: true, Fold: 10, Quotes: 1, ThreadBlock: true, Relations: true, OnTopic: true,
+		Feed: 45, Fat: true, Fold: 60, Quotes: 3, ThreadBlock: true, Relations: true, OnTopic: true,
 	},
 	Timeline: {
 		Name: Timeline, Intent: "how the topic evolved: dated entries from oldest to newest; where a value changed, what it was and what it became",
-		Sections: []SectionSpec{{ID: "entries", Heading: "Timeline", Purpose: "one entry per event or change, with its date in the statement; where a value changed, say what it was and what it became", Order: OrderDate, Cap: 24}},
-		Feed:     45, Fat: true, Fold: 8, Quotes: 1, ThreadBlock: true, Relations: true, OnTopic: true,
+		Sections: []SectionSpec{{ID: "entries", Heading: "Timeline", Purpose: "one entry per event or change, with its date in the statement; where a value changed, say what it was and what it became", Order: OrderDate, Cap: 50}},
+		Feed:     45, Fat: true, Fold: 50, Quotes: 3, ThreadBlock: true, Relations: true, OnTopic: true,
 	},
 	Changes: {
 		Name: Changes, Intent: "what changed: each changed fact with its earlier value, its new value, and when and from which source the new one comes",
 		Sections: []SectionSpec{{ID: "changes", Heading: "Changes", Purpose: "one statement per change: what changed, the earlier value, the new value and when; cite the numbers of the earlier and of the new statement; leave out facts that did not change", Order: OrderDate}},
-		Feed:     45, Fat: true, Quotes: 3, ThreadBlock: true, OnTopic: true, KeepChanges: true,
+		Feed:     45, Fat: true, Quotes: 3, ThreadBlock: true, Relations: true, OnTopic: true, KeepChanges: true,
 	},
 	Comparison: {
 		Name: Comparison, Intent: "two or more subjects side by side, aspect by aspect, then what differs",
@@ -197,7 +197,7 @@ var specs = map[string]Spec{
 			{ID: "aspects", Heading: "Comparison", Purpose: "a statement about one subject on this aspect", Order: OrderRelevance, Free: true, Align: true, Labels: 6},
 			{ID: "differs", Heading: "Differs", Purpose: "one sentence of 20 to 40 words that names each subject with its own value for the aspect and says how they differ, or that they agree; cite the numbers of the statements it compares", Order: OrderRelevance},
 		},
-		Feed: 45, Fold: 6, Quotes: 2, Write: 20, ThreadBlock: true, Relations: true, OnTopic: true,
+		Feed: 45, Fold: 20, Quotes: 3, Write: 24, ThreadBlock: true, Relations: true, OnTopic: true,
 	},
 	FAQ: {
 		Name: FAQ, Intent: "the recurring questions and their answers",

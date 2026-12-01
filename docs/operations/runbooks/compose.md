@@ -168,11 +168,14 @@ needs it.
 
 ## Measured
 
-[Composition eval](../../analysis/2026-12-01-compose-eval.md): 4-billion-parameter
-local writer, 40 requests under each of `en` and `fr`. Recall 0.86 (consolidate
-0.90), precision 0.81, language 0.95, statements credited 0.93, items quoted and
-attributed 0.85, fat topics 0.96; contradictions surfaced 0.57 and updates 0.78
-(under the 0.80 bar, as consolidate's from the same links); structure fit by the
-judge 0.18 (bar 0.80), which the larger local writer does not change. Mean 26 s
-a request (fact lookup 2 to 12 s, fat brief 30 to 70 s); the 27-billion-parameter
-writer takes 3 to 17 minutes.
+[Composition by form](../../analysis/2026-12-01-compose-structure.md) and the
+[first measurement](../../analysis/2026-12-01-compose-eval.md): 4-billion-parameter
+local writer, 40 requests under each of `en` and `fr`. The form of each
+structure took the structure fit from 0.18 to 0.63 on the last judged run
+(fact 0.75, overview 0.62, timeline 1.00, comparison 0.67, changed 0.33,
+open 0.25); recall is 0.84 (en) and 0.80 (fr), updates surfaced 0.83 and 0.77,
+contradictions surfaced 0.67 and 0.63, items quoted and attributed 0.79 and 0.75.
+The claim links cover 2 of the 58 expected relations (the prefilter admits 12
+of 40 pairs); the writer's relation pass is what surfaces the rest. The judge
+is a free tier of 1,000 requests a day for the account: a run of 80 responses
+by two judges uses 160.

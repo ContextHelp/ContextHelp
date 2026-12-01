@@ -173,3 +173,38 @@ func (m marker) startsWith(tokens []string) bool {
 	}
 	return true
 }
+
+// changeWords are the words a change is told with, per language, folded: a
+// statement that holds one states a value that moved. Whole words, matched on
+// the folded text; a trailing "*" is any ending.
+var changeWords = map[string][]string{
+	"en": {"changed", "change", "changes", "moves", "moved", "rises", "rose", "raised", "increased", "decreased", "became", "previously", "formerly", "no longer", "replaced", "updated", "revised", "postponed", "delayed", "newer", "latest"},
+	"fr": {"change", "changee", "passe", "passee", "releve", "relevee", "repousse", "repoussee", "devenu", "devient", "desormais", "auparavant", "anciennement", "remplace", "remplacee", "mis a jour", "revise", "retarde", "augmente", "diminue", "plus recent"},
+	"es": {"cambio", "cambiado", "paso", "ahora", "antes", "anteriormente", "reemplazado", "actualizado", "revisado", "aplazado", "aumento"},
+	"de": {"geandert", "wurde", "jetzt", "fruher", "bisher", "ersetzt", "aktualisiert", "verschoben", "erhoht"},
+	"it": {"cambiato", "ora", "prima", "precedentemente", "sostituito", "aggiornato", "rinviato", "aumentato"},
+	"pt": {"mudou", "mudado", "agora", "antes", "anteriormente", "substituido", "atualizado", "adiado", "aumentou"},
+	"ar": {"تغير", "أصبح", "الآن", "سابقا", "استبدل", "حدث", "تأجل"},
+}
+
+// saysChange reports whether a text holds a word of a change in any
+// supported language.
+func saysChange(text string) bool {
+	tokens := strings.Fields(entitylabel.Norm(text))
+	for code := range changeWords {
+		for _, m := range compiledChange[code] {
+			if m.matches(tokens) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var compiledChange = func() map[string][]marker {
+	out := map[string][]marker{}
+	for code, ws := range changeWords {
+		out[code] = compileMarkers(ws)
+	}
+	return out
+}()

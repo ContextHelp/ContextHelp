@@ -84,6 +84,7 @@ type renderer struct {
 	subjects []string
 	// subjectTokens are the words that name one subject and no other, by
 	// subject; objectSubject is the subject each object is about.
+	topic         map[string]bool
 	subjectTokens map[string]map[string]bool
 	objectSubject map[string]string
 	// lang is the output language.
@@ -115,6 +116,7 @@ func newRenderer(spec Spec, fs doclang.FixedStrings, lang string, set *consolida
 		r.subjects = subjectSlugs(set)
 		r.indexSubjects()
 	}
+	r.indexTopic()
 	return r
 }
 

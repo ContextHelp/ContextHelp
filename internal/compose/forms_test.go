@@ -183,14 +183,22 @@ func TestRun_RelationsTheWriterFindsPrintUnderTheConflictsHeading(t *testing.T) 
 // A brief is for reading: more aspects, or more statements under one, than
 // its bounds allow are left out, and the result says how many.
 func TestRun_TheBoundsOfASectionAreCountedNotSilent(t *testing.T) {
-	set := bigSet(1, 30)
-	topics := []string{"harbor", "granite", "pilgrims", "ramparts", "abbey", "tides", "bridge", "causeway", "gardens", "cloister", "refectory", "crypt", "spire", "village", "markets", "ferries", "quarry", "lighthouse", "orchards", "salt", "cattle", "ships", "walls", "chapel", "sands"}
+	saved := specs[Brief]
+	defer func() { specs[Brief] = saved }()
+	narrow := saved
+	narrow.Sections = append([]SectionSpec(nil), saved.Sections...)
+	narrow.Sections[1].Labels, narrow.Sections[1].PerLabel = 3, 2
+	specs[Brief] = narrow
+	facets := narrow.Sections[1]
+	aspects, per := facets.Labels+2, facets.PerLabel+1
+	set := bigSet(1, aspects*per)
 	var rows [][3]any
-	for i := 1; i <= 24; i++ {
-		rows = append(rows, [3]any{fmt.Sprintf("Aspect %d", (i-1)/3+1), fmt.Sprintf("Fact %d of entity 0 concerns the %s.", i-1, topics[i]), []int{i}})
+	for a := 0; a < aspects; a++ {
+		for k := 0; k < per; k++ {
+			i := a*per + k
+			rows = append(rows, [3]any{fmt.Sprintf("Aspect %d", a+1), fmt.Sprintf("Fact %d of entity 0 concerns the %s.", i, wordFor(i)), []int{i + 1}})
+		}
 	}
-	// A fourth statement under the first aspect.
-	rows = append(rows, [3]any{"Aspect 1", "Fact 24 of entity 0 concerns the sands.", []int{25}})
 	gen := &fakeGen{fn: func(p string, _ int) (string, error) {
 		if strings.Contains(p, "Write the lead") {
 			return jsonReply([3]any{"lead", "The entity has many facts.", []int{1, 2}}), nil
@@ -200,10 +208,20 @@ func TestRun_TheBoundsOfASectionAreCountedNotSilent(t *testing.T) {
 	res, err := Run(context.Background(), gen, input(Brief, set, "en"))
 	require.NoError(t, err)
 	sub := regexp.MustCompile(`(?m)^## Aspect \d+$`).FindAllString(res.Text, -1)
-	assert.Len(t, sub, 6, "at most six aspects")
-	assert.NotContains(t, res.Text, "concerns the sands.", "at most three statements an aspect")
-	assert.Positive(t, res.Trimmed)
+	assert.Len(t, sub, facets.Labels, "no more aspects than the bound")
+	assert.Equal(t, aspects*per-facets.Labels*facets.PerLabel, res.Trimmed, "what the bounds left out is counted")
 	assert.Contains(t, res.Warnings, WarnTrimmed)
+	for _, sec := range strings.Split(res.Text, "\n## ")[1:] {
+		if strings.HasPrefix(sec, "Aspect") {
+			assert.LessOrEqual(t, strings.Count(sec, "concerns the"), facets.PerLabel, "no more statements under an aspect than the bound")
+		}
+	}
+}
+
+// wordFor is a distinct word for each n, so that no two statements read alike.
+func wordFor(n int) string {
+	letters := "bcdfghjklmnpqrstvwxz"
+	return string(letters[n%len(letters)]) + string(letters[(n/len(letters))%len(letters)]) + "ound" + string(letters[(n*7)%len(letters)]) + "ation"
 }
 
 // A document is about what the question names: written statements whose

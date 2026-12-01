@@ -1,0 +1,9 @@
+xrr: "1"
+adapter: http
+fingerprint: 2a9d6c63
+recorded_at: "2026-12-01T14:11:17Z"
+payload:
+    status: 200
+    headers:
+        Content-Type: application/json; charset=utf-8
+    body: '{"model":"qwen3:4b-instruct-2507-q4_K_M","created_at":"2026-12-01T14:11:17.366483Z","message":{"role":"assistant","content":"[\n  {\n    \"section\": \"lead\",\n    \"statement\": \"La Tour Eiffel est une structure emblématique de Paris, connue pour sa hauteur et son importance touristique. Sa hauteur, son année de construction et son nombre de visiteurs par an sont les éléments clés qui définissent son impact.\",\n    \"ids\": [1, 2, 3]\n  },\n  {\n    \"section\": \"maintenance\",\n    \"statement\": \"La Tour Eiffel est repeinte tous les sept ans pour préserver son état et sa structure.\",\n    \"ids\": [4]\n  }\n]"},"done":true,"done_reason":"stop","total_duration":1481628125,"load_duration":1467917,"prompt_eval_count":383,"prompt_eval_cached_count":111,"prompt_eval_duration":218680000,"eval_count":132,"eval_duration":1244190000}'

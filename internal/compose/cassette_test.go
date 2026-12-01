@@ -57,7 +57,7 @@ func TestWriterReplaysFromACassette(t *testing.T) {
 		Query: set.Query, Language: "fr", Selection: compose.Selection{Structure: compose.Brief, Basis: compose.BasisExplicit}, Set: set,
 	})
 	require.NoError(t, err)
-	assert.LessOrEqual(t, len(calls.URLs()), 2, "one call, one retry at most")
+	assert.LessOrEqual(t, len(calls.URLs()), 4, "the brief, its lead, the relations: one retry at most")
 	require.NotEmpty(t, res.Statements, "the model wrote at least one statement")
 
 	stored := map[string]bool{}

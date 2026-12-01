@@ -326,13 +326,14 @@ func TestRun_FreeFormSectionsKeepTheWritersLabels(t *testing.T) {
 func TestRun_ConflictsStructureIsTheThreadsTheWritersDisagreementsAndOpenQuestions(t *testing.T) {
 	set := towerSet()
 	set.Statements = append(set.Statements, stmt("s_q", "Who paid for the repainting is not known.", "en", "", nil,
-		ev("o4", "o4/claim/0", "Nobody records who paid for the repainting.", "en", "", 0)))
-	set.Statements[len(set.Statements)-1].Kind = "open_question"
+		ev("o4", "o4/claim/0", "Nobody records who paid for the repainting.", "en", "", 0)),
+		stmt("s_r", "The tower opened in 1890.", "en", "1890", []string{"work/tower"}, ev("o5", "o5/claim/0", "The tower opened in 1890, says a later guide.", "en", "1890", 0)))
+	set.Statements[len(set.Statements)-2].Kind = "open_question"
 	gen := &fakeGen{fn: func(p string, _ int) (string, error) {
 		// Thread members and open questions come first, the other facts after.
 		assert.Less(t, strings.Index(p, "324 meters"), strings.Index(p, "repainted every seven years"))
 		return jsonReply(
-			[3]any{"disagree", "The tower opened in 1889 and is repainted every seven years.", []int{4, 5}},
+			[3]any{"disagree", "The tower opened in 1889 or in 1890.", []int{4, 6}},
 			[3]any{"open", "Who paid for the repainting is unknown.", []int{3}}), nil
 	}}
 	res, err := Run(context.Background(), gen, input(Conflicts, set, "en"))
@@ -341,7 +342,7 @@ func TestRun_ConflictsStructureIsTheThreadsTheWritersDisagreementsAndOpenQuestio
 	assert.Equal(t, 1, strings.Count(res.Text, "## "+fs.Conflicts), "one conflicts heading for the threads and the writer's disagreements")
 	assert.Less(t, strings.Index(res.Text, "## "+fs.Conflicts), strings.Index(res.Text, "## "+fs.OpenQuestions), "the conflicts come first")
 	assert.Contains(t, res.Text, "> The tower is 324 meters tall.")
-	assert.Contains(t, res.Text, "The tower opened in 1889 and is repainted every seven years. "+fs.ConflictMarker)
+	assert.Contains(t, res.Text, "The tower opened in 1889 or in 1890. "+fs.ConflictMarker)
 	assert.Contains(t, res.Text, "> The tower opened to the public in 1889.")
 	assert.Contains(t, res.Text, "> Nobody records who paid")
 }
@@ -615,11 +616,11 @@ func TestRun_FoldedPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
 		assert.Equal(t, e.QuoteEnd-e.QuoteStart, len([]rune(strings.TrimSuffix(e.Quote, "…"))))
 	}
 
-	// An answer folds none, and a brief folds ten at most; the conflicts structure none.
+	// An answer folds two, a brief what the writer left, up to sixty; the conflicts structure none.
 	big := bigSet(1, 20)
 	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"answer", "A fact.", []int{1}})}}, input(Answer, big, "en"))
 	require.NoError(t, err)
-	assert.Empty(t, res.Further)
+	assert.Len(t, res.Further, 2)
 	res, err = Run(context.Background(), &fakeGen{fn: func(p string, _ int) (string, error) {
 		if strings.Contains(p, "Write the lead") {
 			return jsonReply([3]any{"lead", "A lead.", []int{1}}), nil
@@ -627,7 +628,7 @@ func TestRun_FoldedPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
 		return jsonReply([3]any{"facts", "Fact 0 of entity 0.", []int{1}}), nil
 	}}, input(Brief, big, "en"))
 	require.NoError(t, err)
-	assert.Len(t, res.Further, 10)
+	assert.Len(t, res.Further, 19)
 	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"open", "x", []int{1}})}}, input(Conflicts, noThreads(towerSet()), "en"))
 	require.NoError(t, err)
 	assert.Empty(t, res.Further)

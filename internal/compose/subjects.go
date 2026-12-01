@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ideacrafterslabs/ctxt/internal/consolidate"
 	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/entitylabel"
 )
@@ -134,4 +135,53 @@ func (r *renderer) resolveSubject(w Written) string {
 		}
 	}
 	return pick(objs)
+}
+
+// topicTokens are the distinctive words of the entities the question names:
+// the labels they print under, and their slugs, which carry the name the
+// other language gives them ("la-tour-eiffel").
+func (r *renderer) indexTopic() {
+	r.topic = map[string]bool{}
+	for _, e := range r.set.Entities {
+		if !e.Linked {
+			continue
+		}
+		for t := range nameTokens(e.Label) {
+			r.topic[t] = true
+		}
+		for t := range slugTokens(e.Slug) {
+			r.topic[t] = true
+		}
+	}
+}
+
+// slugTokens are the distinctive words of an entity slug, its namespace
+// left out.
+func slugTokens(slug string) map[string]bool {
+	if _, name, ok := strings.Cut(slug, "/"); ok {
+		slug = name
+	}
+	return nameTokens(strings.NewReplacer("-", " ", "_", " ", ".", " ").Replace(slug))
+}
+
+// about reports whether a statement is about the question: its source
+// mentions an entity the question names and, when it says what it is about,
+// one of its entities is one the question names, in either language. A
+// statement of a document on the Games that mentions the tower is about the
+// Games.
+func (r *renderer) about(s consolidate.Statement) bool {
+	if !s.OnTopic {
+		return false
+	}
+	if len(s.Entities) == 0 || len(r.topic) == 0 {
+		return true
+	}
+	for _, e := range s.Entities {
+		for t := range slugTokens(e) {
+			if r.topic[t] {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -161,13 +161,20 @@ func (r *renderer) render(statements []Statement, folds []fold, unavailable []st
 	for _, l := range layouts[:len(r.spec.Sections)] {
 		r.printSection(&b, l, folds, changesHeading)
 	}
+	rel := layouts[len(r.spec.Sections):]
+	if sel.Structure == Changes && len(rel) == 2 {
+		// The updates the writer found are changes: they follow the others
+		// under the same heading, before the conflicts.
+		r.printSection(&b, rel[1], folds, false)
+		rel = rel[:1]
+	}
 	for _, label := range unavailable {
 		fmt.Fprintf(&b, "### %s\n\n%s\n\n", oneLine(label), r.fs.Unavailable)
 	}
 	if sel.Structure != Conflicts && r.spec.ThreadBlock {
 		r.threadBlocks(&b, side)
 	}
-	for _, l := range layouts[len(r.spec.Sections):] {
+	for _, l := range rel {
 		r.printSection(&b, l, folds, false)
 	}
 	r.alsoIn(&b, folds)

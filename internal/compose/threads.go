@@ -31,6 +31,12 @@ func (r *renderer) pickThreads(statements []Statement) []consolidate.Thread {
 	}
 	var out []consolidate.Thread
 	for _, th := range r.set.Threads {
+		if !figureDiffer(th.Statements, r.byID) {
+			// A link the model made between statements with no figure to
+			// differ is, on a small model, more often a duplicate or a
+			// complement read as a conflict than a conflict.
+			continue
+		}
 		keep := r.spec.Name == Conflicts
 		for _, id := range th.Statements {
 			if cited[id] || (!r.spec.CitedThreadsOnly && r.byID[id].OnTopic) {
@@ -231,7 +237,7 @@ func (r *renderer) fold(pool []consolidate.Statement, written []Statement, limit
 		if len(out) >= limit {
 			break
 		}
-		if r.spec.OnTopic && on >= minOnTopic && !c.s.OnTopic {
+		if r.spec.OnTopic && on >= minOnTopic && !r.about(c.s) {
 			continue
 		}
 		f := fold{ev: c.ev, text: r.ownWords(c.s)}
@@ -245,7 +251,7 @@ func (r *renderer) fold(pool []consolidate.Statement, written []Statement, limit
 			}
 			f.when, f.whenOK = d.String(), true
 		} else {
-			f.section = placeIn(facets, c.s, c.ev)
+			f.section = placeIn(facets, r.withoutTopic(contentWords(r.ownWords(c.s))), c.s.Text+" "+c.ev.Quote)
 		}
 		out = append(out, f)
 	}
@@ -256,7 +262,7 @@ func (r *renderer) fold(pool []consolidate.Statement, written []Statement, limit
 func (r *renderer) onTopicCount() int {
 	n := 0
 	for _, s := range r.set.Statements {
-		if s.OnTopic {
+		if r.about(s) {
 			n++
 		}
 	}
@@ -341,11 +347,21 @@ func (r *renderer) facets(written []Statement) []facet {
 		for d := range digitRuns(st.Text) {
 			f.figures[d] = true
 		}
-		for w := range contentWords(st.Text) {
+		for w := range r.withoutTopic(contentWords(st.Text)) {
 			f.words[w] = true
 		}
 	}
 	return out
+}
+
+// withoutTopic drops the words that name what the question is about.
+func (r *renderer) withoutTopic(words map[string]bool) map[string]bool {
+	for w := range words {
+		if r.topic[w] {
+			delete(words, w)
+		}
+	}
+	return words
 }
 
 func isFixedSection(spec Spec, id string) bool {
@@ -359,13 +375,11 @@ func isFixedSection(spec Spec, id string) bool {
 
 // placeIn names the label a passage belongs under: the facet with the most
 // figures and words in common (a figure counts twice), "" when none shares
-// any.
-func placeIn(fs []facet, s consolidate.Statement, ev consolidate.Evidence) string {
-	figs := digitRuns(s.Text + " " + ev.Quote)
-	words := map[string]bool{}
-	if s.TextMain != "" {
-		words = contentWords(s.TextMain)
-	}
+// any. words are those of the statement in the output language when there is
+// one, without the words of the topic itself (every passage holds them);
+// figures is the text its figures are read from.
+func placeIn(fs []facet, words map[string]bool, figures string) string {
+	figs := digitRuns(figures)
 	best, bestScore := "", 0
 	for _, f := range fs {
 		score := 0
@@ -433,15 +447,13 @@ const minOnTopic = 3
 // change. The lead, the differences and the relations cite statements
 // written already and stay. Each is counted as trimmed.
 func (r *renderer) relevant(sts []Statement) []Statement {
-	on := 0
-	for _, s := range r.set.Statements {
-		if s.OnTopic {
-			on++
-		}
-	}
+	on := r.onTopicCount()
 	out := make([]Statement, 0, len(sts))
 	for _, st := range sts {
 		switch {
+		case r.spec.Name == Conflicts && st.Section == sectionDisagree && !figureDiffer(st.IDs, r.byID):
+			r.trimmed++
+			continue
 		case st.Section == sectionLead || st.Section == sectionDiffers || st.Section == sectionDisagree || st.Section == sectionUpdates:
 		case r.spec.OnTopic && on >= minOnTopic && !r.aboutTopic(st):
 			r.trimmed++
@@ -459,7 +471,7 @@ func (r *renderer) relevant(sts []Statement) []Statement {
 // question.
 func (r *renderer) aboutTopic(st Statement) bool {
 	for _, id := range st.IDs {
-		if r.byID[id].OnTopic {
+		if r.about(r.byID[id]) {
 			return true
 		}
 	}
@@ -467,14 +479,28 @@ func (r *renderer) aboutTopic(st Statement) bool {
 }
 
 // statesChange reports whether a statement states a change: it cites a
-// member of a thread, or two statements whose figures differ.
+// member of a thread, or two statements whose figures differ, or it says so
+// in one of the words a change is told with.
 func (r *renderer) statesChange(st Statement) bool {
 	for _, id := range st.IDs {
 		if _, ok := r.inThread[id]; ok {
 			return true
 		}
 	}
-	return figureDiffer(st.IDs, r.byID)
+	if figureDiffer(st.IDs, r.byID) || saysChange(st.Text) {
+		return true
+	}
+	for _, id := range st.IDs {
+		if saysChange(r.byID[id].Text) {
+			return true
+		}
+		for _, e := range r.byID[id].Evidence {
+			if saysChange(e.Quote) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // jaccard is the share of the words two sets have in common.
