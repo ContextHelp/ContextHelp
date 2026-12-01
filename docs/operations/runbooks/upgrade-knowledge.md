@@ -36,9 +36,12 @@ start of the new binary.
   extracted; without an embedding model the claim linker and the
   semantic merge find less (name matches only).
 - Room for a copy of the data directory.
-- Time: a 3,000-character document takes 10 to 20 seconds on a 4-billion
-  parameter local model for the whole pipeline (claims and entities
-  included). Plan `N` objects as roughly `N x 15 s`, plus the links.
+- Time, measured on ten French and English documents of about 3,000
+  characters with a 4-billion-parameter local model: about a minute per
+  document through `ctxt upgrade rederive` (one at a time: extraction,
+  claim links, a merge pass per run), about 30 seconds through the
+  daemon with two workers. Plan `N` documents as `N` minutes through the
+  command, and run it by language so the first results come early.
 
 ## 1. Copy
 
