@@ -242,6 +242,18 @@ Not built on `retrieval.Workflow`: its category/item/resource tiers do not map t
 | Objects with content classes (`KnowledgeObject.Classes`, `types.go:66-69`) | Their passages are never sent to a hosted provider; a restricted viewer who sees an object only masked (ADR-080 §7) gets none of its claims |
 | `knowledge.compose.local_only: true` | Forces local; otherwise exit 70 with the reason |
 
+**Addendum: composition as built (P4b).** Measured on the 63-document corpus with a 4-billion-parameter local writer, the structure rules and the code-rendered credits held, and five additions closed the gaps the measurement showed. None changes the decision above.
+
+| Gap measured | Addition |
+|---|---|
+| A writer drops facts: a fat topic's brief covered 6 of 13 expected items | After the sections, "Other passages" prints the quotes of the statements the writer was given and did not state (the topic's first, figures first; 6 for an answer, 80 for the structures that summarize, none for `conflicts`): the quote and its credit, no model words |
+| The claim linker finds few contradictions on a small model (0.56 of the expected ones) | `conflicts` also asks the writer for places where numbered statements disagree; they print as conflicts with both sides quoted, beside the stored threads. A side the writer did not restate prints its quotes only |
+| A claim quotes a clause ("completed in 2004"); a clause alone does not say what it is about | `Evidence.Context` is the sentence of the object that holds the quote, verbatim, with its offsets; the document prints the sentence |
+| A model cites by the wrong number: a true quote under a sentence it does not support | An id is dropped when its figures disagree with the sentence that cites it, or when, in the output language, it shares no content word with it; a statement left with no id is dropped |
+| The bare language code printed after a quote ("(en)") reads as a Spanish function word to the detector, and the language line failed on short answers | Source lines name the language in the output language: "(French, 2024)" |
+
+The comparison prints statements by aspect, each led by its entity, not as a table: a cell has no room for the quote that credits it. The writer reads the statements about the question first and the best 40 for an `answer`; the others read up to 60 per call and go by groups beyond that. A panic in a group call is that group's failure.
+
 ### 6. Storage, versioning, rederive, surfaces
 
 **Buckets (ADR-070).**

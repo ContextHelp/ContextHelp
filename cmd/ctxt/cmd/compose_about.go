@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -14,6 +15,11 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 )
+
+// composeTimeout bounds a compose request: dpkms caps a request at 10 model
+// calls of 3 minutes each, and a local model writing a fat topic takes
+// minutes, so the default 30 seconds of a read would cut it off.
+const composeTimeout = 35 * time.Minute
 
 // runComposeAbout asks dpkms to write a question or topic as a structured
 // document and prints it: markdown by default, the whole result with
@@ -58,7 +64,7 @@ func runComposeAbout(cmd *cobra.Command, args []string, about string) error {
 		return err
 	}
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
-	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout*6)
+	client, err := newDpkmsClient(cmd, composeTimeout)
 	if err != nil {
 		return err
 	}

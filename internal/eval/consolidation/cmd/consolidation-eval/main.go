@@ -46,6 +46,7 @@ type config struct {
 	ingestOnly    bool
 	skipIngest    bool
 	only          string
+	askTimeout    time.Duration
 
 	// score
 	judgeEndpoint string
@@ -92,6 +93,7 @@ func main() {
 	fs.StringVar(&c.instanceCfg, "instance-config", "", "dpkms serve -c override with {lang}, e.g. key={lang}; asks each instance language on its own restart. Empty: no such setting exists, runs are scored against both instance languages")
 	fs.BoolVar(&c.ingestOnly, "ingest-only", false, "run: ingest and stop")
 	fs.BoolVar(&c.skipIngest, "skip-ingest", false, "run: reuse the scratch instance data of this label")
+	fs.DurationVar(&c.askTimeout, "ask-timeout", 5*time.Minute, "run: longest one request may take (a slower writer model needs more)")
 	fs.StringVar(&c.only, "only", "", "run: comma list of request ids to ask")
 
 	fs.StringVar(&c.judgeEndpoint, "judge-endpoint", "", "OpenAI-compatible API root of the judge")

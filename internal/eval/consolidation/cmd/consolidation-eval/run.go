@@ -446,7 +446,7 @@ func ask(ctx context.Context, c config, env []string, server string, fx *cons.Fi
 	args := s.args(c, r, fx, server, instance)
 	rec := record{Request: r.ID, Surface: s.name, Instance: instance, Command: "ctxt " + strings.Join(args, " ")}
 	rec.Response.Surface = s.name
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	cctx, cancel := context.WithTimeout(ctx, c.askTimeout)
 	defer cancel()
 	t0 := time.Now()
 	out, err := runCtxt(cctx, c, env, args...)
