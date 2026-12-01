@@ -47,12 +47,10 @@ is set, and passages of classed objects are never sent to one. --tagged,
 --since and --until narrow the search that seeds the set; --format json
 prints the whole result, with each statement's evidence and offsets.
 
-Without --about, compositions are rendered locally from knowledge objects
-read from the dpkms instance ctxt resolves (--server, --instance,
-CTXT_INSTANCE, ctxt instance use, then config):
-
-the 100 most recently created objects the filters select (objects
-matching more of the listed tags come first).
+Without --about, compositions are rendered locally from the 100 most
+recently created objects the filters select (objects matching more of the
+listed tags come first), read from the dpkms instance ctxt resolves
+(--server, --instance, CTXT_INSTANCE, ctxt instance use, then config).
 
 --tagged takes a comma list, a repeated flag, or both; any listed tag
 matches. A leading + requires a tag (+a,+b,+c needs all three; +a,b,+c

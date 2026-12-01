@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: ctxt.compose.about-consolidated-with-credits
+title: Write a question's answer in the instance language, every source quoted
+binary: ctxt
+intent: |
+  A reader asks what the knowledge base says about a topic that several
+  documents in two languages cover, and wants it written in the language of
+  their instance with each statement credited to its original passage,
+  quoted as it was written. They first look at the plan and what it would
+  cost without any model being called, then ask for the document, then for
+  the same topic as a timeline in another language, and read the result as
+  data to check the quotes against the sources.
+steps:
+  - id: plan
+    intent: See which structure would be written, from how many statements, with which model and at what cost, before anything is sent to a model.
+    invoke: ["ctxt", "compose", "--about", "How tall is the Eiffel Tower?", "--dry-run"]
+    capture: [exit_code, stdout, stderr]
+  - id: write
+    intent: Write the answer with its sources, structure chosen from the question.
+    invoke: ["ctxt", "compose", "--about", "How tall is the Eiffel Tower?"]
+    capture: [exit_code, stdout, stderr]
+  - id: timeline_fr
+    intent: Ask for the same topic as a timeline written in French.
+    invoke: ["ctxt", "compose", "timeline", "--about", "Eiffel Tower height", "--language", "fr"]
+    capture: [exit_code, stdout, stderr]
+  - id: as_data
+    intent: Read the document and its evidence, offsets and warnings as data.
+    invoke: ["ctxt", "compose", "--about", "How tall is the Eiffel Tower?", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
