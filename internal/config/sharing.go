@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // SharingConfig is the `sharing:` section (ADR-080).
@@ -114,6 +115,12 @@ func (c SharingConfig) Validate() []ValidationError {
 		}
 		if !r.hasMatcher() {
 			errs = append(errs, ValidationError{Field: field, Message: "set at least one of type, subtype, source, pipeline, tag, profile, structured_type"})
+		}
+		if r.Tag != "" {
+			// Read as a typed tag: leading # dropped, one tag only.
+			if _, err := taglabel.ParseOne(r.Tag); err != nil {
+				errs = append(errs, ValidationError{Field: field + ".tag", Message: err.Error()})
+			}
 		}
 	}
 	return errs

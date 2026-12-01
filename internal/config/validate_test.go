@@ -18,6 +18,20 @@ func TestValidate(t *testing.T) {
 		wantField string
 	}{
 		{
+			name: "class rule tag naming no tag",
+			mutate: func(c *Config) {
+				c.Sharing.Classes.Rules = []ClassRuleConfig{{Class: "confidential", Tag: "#"}}
+			},
+			wantField: "sharing.classes.rules[0].tag",
+		},
+		{
+			name: "class rule tag naming two tags",
+			mutate: func(c *Config) {
+				c.Sharing.Classes.Rules = []ClassRuleConfig{{Class: "confidential", Tag: "client data"}}
+			},
+			wantField: "sharing.classes.rules[0].tag",
+		},
+		{
 			name:      "unknown tag joiner",
 			mutate:    func(c *Config) { c.Tags.Joiner = "dash" },
 			wantField: "tags.joiner",
