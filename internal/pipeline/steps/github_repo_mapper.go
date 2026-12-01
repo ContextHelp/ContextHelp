@@ -9,6 +9,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/github"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // Type and subtype of an object mapped from a GitHub repository, and the
@@ -145,10 +146,10 @@ func repoTags(s *github.RepoSnapshot) []storage.Tag {
 func mergeTags(have, add []storage.Tag) []storage.Tag {
 	seen := make(map[string]struct{}, len(have)+len(add))
 	for _, t := range have {
-		seen[strings.ToLower(t.Label)] = struct{}{}
+		seen[taglabel.Key(t.Label)] = struct{}{}
 	}
 	for _, t := range add {
-		k := strings.ToLower(t.Label)
+		k := taglabel.Key(t.Label)
 		if _, ok := seen[k]; ok {
 			continue
 		}
