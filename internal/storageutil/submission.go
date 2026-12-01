@@ -29,7 +29,7 @@ type Submission struct {
 // the names storage.ObjectUpdatedPayload.Fields uses. A non-empty note
 // replaces the stored one and non-empty data replaces metadata["data"];
 // hints and mentions are added to the stored ones (a stored tag wins on
-// a shared label, labels compared by taglabel.Key: case-insensitively). Empty parts leave the stored value alone.
+// a shared label, labels compared by taglabel.MatchKey: case-insensitively). Empty parts leave the stored value alone.
 func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 	var fields []string
 	if s.Note != "" && s.Note != obj.InboxNote {

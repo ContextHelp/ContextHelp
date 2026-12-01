@@ -99,3 +99,21 @@ func TestPatchTagsKeepStoredSpellingIgnoringCase(t *testing.T) {
 		{Label: "fresh", Source: "manual"},
 	}, got.Tags)
 }
+
+// Under the default joiners (both), an edited tag written with a joiner
+// keeps a stored tag spelled with spaces, and the reverse.
+func TestPatchTagsJoinerMatchesStored(t *testing.T) {
+	svc := newTestService(t)
+	seedTaggedObject(t, svc, "obj-join", []storage.Tag{
+		{Label: "machine learning", Weight: 0.5, Source: "llm"},
+		{Label: "Snake_Case", Weight: 1, Source: "user"},
+	})
+	in := []string{"Machine-Learning snake-case fresh"}
+	got, err := svc.PatchObject(ownerCtx(), "obj-join", ObjectPatch{Tags: &in})
+	require.NoError(t, err)
+	assert.Equal(t, []storage.Tag{
+		{Label: "machine learning", Weight: 0.5, Source: "llm"},
+		{Label: "Snake_Case", Weight: 1, Source: "user"},
+		{Label: "fresh", Source: "manual"},
+	}, got.Tags)
+}

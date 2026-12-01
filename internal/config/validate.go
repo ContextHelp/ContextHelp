@@ -44,6 +44,9 @@ func Validate(c *Config) []ValidationError {
 		errs = append(errs, ValidationError{Field: "server.url", Message: "no longer supported: use server.urls"})
 	}
 	errs = append(errs, validateServerPorts(&c.Server)...)
+	if _, err := c.Tags.Joiners(); err != nil {
+		errs = append(errs, ValidationError{Field: "tags.joiner", Message: err.Error()})
+	}
 	errs = append(errs, validateBlob(c.Storage.Blob, "storage.blob")...)
 	errs = append(errs, c.Storage.ValidateEncryption()...)
 	errs = append(errs, validateAccess(c)...)

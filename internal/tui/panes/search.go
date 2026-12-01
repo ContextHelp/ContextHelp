@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/ideacrafterslabs/ctxt/internal/tui/types"
 )
 
@@ -54,7 +55,7 @@ func (r resultItem) Description() string {
 		if i >= 3 {
 			break
 		}
-		parts = append(parts, "#"+tag.Label)
+		parts = append(parts, "#"+taglabel.Typed(tag.Label))
 	}
 	if len(parts) == 0 {
 		return r.obj.Pipeline

@@ -26,3 +26,8 @@ func TestConformance_TagSpellingReinforce(t *testing.T) {
 func TestConformance_TagSpellingLimits(t *testing.T) {
 	storagetest.TagSpellingLimitsConformance(t, newTestDriver(t))
 }
+
+// TestConformance_TagJoiner: an enabled joiner equals a space.
+func TestConformance_TagJoiner(t *testing.T) {
+	storagetest.TagJoinerConformance(t, newTestDriver(t))
+}

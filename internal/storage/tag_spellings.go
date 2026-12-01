@@ -14,7 +14,7 @@ import (
 // Tag labels keep the case a user typed, so one tag may be stored under
 // several spellings (Design on one object, design on another). Drivers
 // match labels exactly in SQL; these helpers, shared by every driver,
-// turn a case-insensitive request (taglabel.Key) into the exact stored
+// turn a case-insensitive request (taglabel.MatchKey) into the exact stored
 // spellings and fold per-spelling counts into one row per tag.
 
 // TagLabelLookup lists the distinct tag labels stored on the objects one
@@ -38,7 +38,7 @@ func TagVisibility(scope *Scope, filter ObjectFilter) string {
 }
 
 // tagSpellingCache holds, per visibility, every stored label grouped by
-// taglabel.Key, for one request.
+// taglabel.MatchKey, for one request.
 type tagSpellingCache struct {
 	mu      sync.Mutex
 	byVis   map[string]map[string][]string
@@ -70,13 +70,13 @@ func TagSpellingLookups(ctx context.Context, key string) (int, []string) {
 	defer c.mu.Unlock()
 	var out []string
 	for _, byKey := range c.byVis {
-		out = append(out, byKey[taglabel.Key(key)]...)
+		out = append(out, byKey[taglabel.MatchKey(key)]...)
 	}
 	return c.lookups, out
 }
 
 // ResolveTagFilter is filter with each requested tag resolved to the
-// stored labels equal to it under taglabel.Key (tagfilter.Filter's
+// stored labels equal to it under taglabel.MatchKey (tagfilter.Filter's
 // Spellings), looked up with lookup under visibility: once per request
 // when ctx carries WithTagSpellingCache, else once per call. It runs only
 // when filter selects by tag. A tag no visible label matches selects
@@ -120,7 +120,7 @@ func tagSpellings(ctx context.Context, visibility string, lookup TagLabelLookup)
 type TagDistinctCounter func(ctx context.Context, groups map[string]int) (map[int]int, error)
 
 // FoldTagCounts folds per-spelling counts into one row per tag (labels
-// equal under taglabel.Key), then applies q. rows must come in the order
+// equal under taglabel.MatchKey), then applies q. rows must come in the order
 // of each spelling's earliest-created object. A tag stored under one
 // spelling keeps its count; a tag under several is counted once per
 // object across them by distinct (one query for every such tag). A row
@@ -137,7 +137,7 @@ func FoldTagCounts(ctx context.Context, rows []TagCount, q TagQuery, distinct Ta
 	var order []string
 	byKey := make(map[string]*folded, len(rows))
 	for _, r := range rows {
-		k := taglabel.Key(r.Label)
+		k := taglabel.MatchKey(r.Label)
 		m, ok := byKey[k]
 		if !ok {
 			byKey[k] = &folded{label: r.Label, best: r.Count, total: r.Count, spellings: []string{r.Label}}
@@ -149,7 +149,7 @@ func FoldTagCounts(ctx context.Context, rows []TagCount, q TagQuery, distinct Ta
 			m.label, m.best = r.Label, r.Count
 		}
 	}
-	prefix := taglabel.Key(q.Prefix)
+	prefix := taglabel.MatchPrefix(q.Prefix)
 	var keep []string
 	groups := map[string]int{}
 	for _, k := range order {

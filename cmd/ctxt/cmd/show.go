@@ -10,6 +10,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"hop.top/kit/go/console/markdown"
@@ -106,7 +107,8 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if len(idxProj.Tags) > 0 {
 		var labels []string
 		for _, t := range idxProj.Tags {
-			labels = append(labels, t.Label)
+			// Typed form: what --hint, --tags and --tagged take back.
+			labels = append(labels, taglabel.Typed(t.Label))
 		}
 		fmt.Printf("Tags:      %s\n", strings.Join(labels, ", "))
 	}

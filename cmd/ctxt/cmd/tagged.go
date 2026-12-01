@@ -15,7 +15,7 @@ import (
 const (
 	taggedFlagUsage = `select by tag: comma list and/or repeated flag; plain tags are optional, one must match; ` +
 		`a leading + requires a tag (+a,+b all; +a,b,+c needs a and c, b only ranks); ` +
-		`results matching more of the listed tags rank first; a tag may hold spaces (quote it); case does not matter and a leading # is dropped`
+		`results matching more of the listed tags rank first; a multi-word tag takes a joiner (machine-learning) or quotes; case does not matter, an enabled joiner (tags.joiner) equals a space, and a leading # is dropped`
 	sinceFlagUsage = "created at or after: " + dateFlagForms
 	untilFlagUsage = "created before (a date takes its whole day): " + dateFlagForms
 	// mentionedFlagUsage is the usage of --mentioned-since / --mentioned-until.

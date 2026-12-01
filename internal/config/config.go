@@ -19,6 +19,7 @@ import (
 	"hop.top/kit/go/core/xdg"
 
 	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/ideacrafterslabs/ctxt/internal/urlfilter"
 )
 
@@ -119,6 +120,9 @@ type Config struct {
 
 	// Capture configures browser capture (open tabs, history).
 	Capture CaptureConfig `mapstructure:"capture" yaml:"capture"`
+
+	// Tags configures how tags are matched and shown.
+	Tags TagsConfig `mapstructure:"tags" yaml:"tags"`
 
 	// Fetch governs which addresses a fetch of a captured URL may reach.
 	Fetch FetchConfig `mapstructure:"fetch" yaml:"fetch"`
@@ -263,6 +267,19 @@ func FetchGuard(cfg *Config) *safefetch.Guard {
 	}
 	return safefetch.New(safefetch.Options{Policy: p})
 }
+
+// TagsConfig configures how tags are matched and shown.
+type TagsConfig struct {
+	// Joiner names the characters that join the words of one multi-word
+	// tag: hyphen (or "-"), underscore (or "_"), or both (or "-_", the
+	// default). Tags match with an enabled joiner equal to a space, and
+	// show in typed form with each space as the joiner (the hyphen under
+	// both). See taglabel.ParseJoiners.
+	Joiner string `mapstructure:"joiner" yaml:"joiner,omitempty"`
+}
+
+// Joiners is the enabled joiners (taglabel.ParseJoiners).
+func (c TagsConfig) Joiners() (string, error) { return taglabel.ParseJoiners(c.Joiner) }
 
 // CaptureConfig configures browser capture.
 type CaptureConfig struct {
@@ -1754,6 +1771,13 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 	if _, err := cfg.Fetch.Policy(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	// tags.joiner holds for the whole process: every tag comparison and
+	// typed rendering reads it.
+	j, err := cfg.Tags.Joiners()
+	if err != nil {
+		return nil, fmt.Errorf("config: tags.joiner: %w", err)
+	}
+	taglabel.SetJoiners(j)
 
 	return &cfg, nil
 }

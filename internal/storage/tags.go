@@ -12,18 +12,18 @@ import (
 const MetaTagsDropped = "tags_dropped"
 
 // MergeTags is existing with each tag of add appended unless a tag equal
-// to it under taglabel.Key is already there: the first-stored spelling,
+// to it under taglabel.MatchKey is already there: the first-stored spelling,
 // source and weight win. existing is kept as stored, even two spellings
 // older data may hold.
 func MergeTags(existing, add []Tag) []Tag {
 	seen := make(map[string]bool, len(existing)+len(add))
 	out := make([]Tag, 0, len(existing)+len(add))
 	for _, t := range existing {
-		seen[taglabel.Key(t.Label)] = true
+		seen[taglabel.MatchKey(t.Label)] = true
 		out = append(out, t)
 	}
 	for _, t := range add {
-		if k := taglabel.Key(t.Label); !seen[k] {
+		if k := taglabel.MatchKey(t.Label); !seen[k] {
 			seen[k] = true
 			out = append(out, t)
 		}

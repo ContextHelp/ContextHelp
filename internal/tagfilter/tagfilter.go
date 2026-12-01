@@ -10,7 +10,7 @@
 // leading "+" marks a tag required. With any "+" tag, every "+" tag must
 // match and the plain tags only rank; with none, one plain tag must match.
 // Only commas separate tags: a label may hold spaces and, past the first
-// character, "+". Matching ignores case (taglabel.Key): "design" selects
+// character, "+". Matching ignores case and reads an enabled joiner as a space (taglabel.MatchKey): "design" selects
 // objects tagged Design or design, and "Design,design" is one tag. A
 // leading "-" is reserved for exclusion and refused.
 //
@@ -31,7 +31,7 @@ import (
 type Tag struct {
 	Label    string
 	Required bool // a leading "+": the object must carry it
-	// Spellings are the stored labels equal to Label under taglabel.Key,
+	// Spellings are the stored labels equal to Label under taglabel.MatchKey,
 	// set by Resolve. Stores that match labels exactly (SQL IN) match
 	// these; empty after Resolve means no object carries the tag.
 	Spellings []string
@@ -66,7 +66,7 @@ func Parse(vals []string) (Filter, error) {
 		return Filter{}, nil
 	}
 	var f Filter
-	at := map[string]int{} // taglabel.Key -> index in f.Tags
+	at := map[string]int{} // taglabel.MatchKey -> index in f.Tags
 	for _, v := range vals {
 		// Commas only: a label may hold spaces ("machine learning").
 		for _, seg := range strings.Split(v, ",") {
@@ -90,7 +90,7 @@ func Parse(vals []string) (Filter, error) {
 			if err := taglabel.Check(label); err != nil {
 				return Filter{}, bad("%s", err.Error())
 			}
-			k := taglabel.Key(label)
+			k := taglabel.MatchKey(label)
 			if i, ok := at[k]; ok {
 				// A repeat keeps the first position; required wins.
 				f.Tags[i].Required = f.Tags[i].Required || required
@@ -145,14 +145,14 @@ func (f Filter) Match(labels []string) bool {
 	return slices.ContainsFunc(f.Tags, func(t Tag) bool { return carries(labels, t.Label) })
 }
 
-// carries reports a label among labels equal to l under taglabel.Key.
+// carries reports a label among labels equal to l under taglabel.MatchKey.
 func carries(labels []string, l string) bool {
-	k := taglabel.Key(l)
-	return slices.ContainsFunc(labels, func(x string) bool { return taglabel.Key(x) == k })
+	k := taglabel.MatchKey(l)
+	return slices.ContainsFunc(labels, func(x string) bool { return taglabel.MatchKey(x) == k })
 }
 
 // Resolve is f with each tag's Spellings set to the labels of stored
-// equal to it under taglabel.Key, in stored order, each once. A tag no
+// equal to it under taglabel.MatchKey, in stored order, each once. A tag no
 // stored label matches gets none and selects nothing.
 func (f Filter) Resolve(stored []string) Filter { return f.ResolveKeys(GroupByKey(stored)) }
 
@@ -160,13 +160,13 @@ func (f Filter) Resolve(stored []string) Filter { return f.ResolveKeys(GroupByKe
 func (f Filter) ResolveKeys(byKey map[string][]string) Filter {
 	out := Filter{Tags: make([]Tag, len(f.Tags))}
 	for i, t := range f.Tags {
-		t.Spellings = slices.Clone(byKey[taglabel.Key(t.Label)])
+		t.Spellings = slices.Clone(byKey[taglabel.MatchKey(t.Label)])
 		out.Tags[i] = t
 	}
 	return out
 }
 
-// GroupByKey groups labels by taglabel.Key, in order, each label once;
+// GroupByKey groups labels by taglabel.MatchKey, in order, each label once;
 // empty labels are skipped.
 func GroupByKey(labels []string) map[string][]string {
 	byKey := make(map[string][]string)
@@ -176,7 +176,7 @@ func GroupByKey(labels []string) map[string][]string {
 			continue
 		}
 		seen[l] = true
-		k := taglabel.Key(l)
+		k := taglabel.MatchKey(l)
 		byKey[k] = append(byKey[k], l)
 	}
 	return byKey

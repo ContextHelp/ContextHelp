@@ -18,6 +18,11 @@ func TestValidate(t *testing.T) {
 		wantField string
 	}{
 		{
+			name:      "unknown tag joiner",
+			mutate:    func(c *Config) { c.Tags.Joiner = "dash" },
+			wantField: "tags.joiner",
+		},
+		{
 			name:      "invalid storage type",
 			mutate:    func(c *Config) { c.Storage.Type = "badtype" },
 			wantField: "storage.type",
@@ -621,4 +626,14 @@ func TestValidateFederationPull(t *testing.T) {
 			assert.Contains(t, fields, tc.wantField)
 		})
 	}
+}
+
+func TestTagsJoinerValues(t *testing.T) {
+	for v, want := range map[string]string{"": "-_", "both": "-_", "-_": "-_", "hyphen": "-", "-": "-", "underscore": "_", "_": "_"} {
+		got, err := TagsConfig{Joiner: v}.Joiners()
+		require.NoError(t, err, v)
+		assert.Equal(t, want, got, v)
+	}
+	_, err := TagsConfig{Joiner: "space"}.Joiners()
+	require.ErrorContains(t, err, "want hyphen, underscore, both, -, _ or -_")
 }

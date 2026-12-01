@@ -139,3 +139,116 @@ func TestLimitsAreInclusive(t *testing.T) {
 		t.Errorf("ordinary tags: %v", err)
 	}
 }
+
+// withJoiners runs t under the tags.joiner value v.
+func withJoiners(t *testing.T, v string) {
+	t.Helper()
+	j, err := ParseJoiners(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := SetJoiners(j)
+	t.Cleanup(func() { SetJoiners(prev) })
+}
+
+func TestJoinerSettings(t *testing.T) {
+	type row struct {
+		value              string
+		hyphen, underscore bool   // which joiners equal a space
+		typed              string // how "machine learning" renders typed
+	}
+	for _, r := range []row{
+		{"hyphen", true, false, "machine-learning"},
+		{"-", true, false, "machine-learning"},
+		{"underscore", false, true, "machine_learning"},
+		{"_", false, true, "machine_learning"},
+		{"both", true, true, "machine-learning"},
+		{"-_", true, true, "machine-learning"},
+		{"", true, true, "machine-learning"}, // the default, both
+	} {
+		t.Run("joiner="+r.value, func(t *testing.T) {
+			withJoiners(t, r.value)
+			checkJoinerRow(t, r.hyphen, r.underscore, r.typed)
+		})
+	}
+}
+
+func checkJoinerRow(t *testing.T, hyphen, underscore bool, typed string) {
+	t.Helper()
+	same := func(a, b string) bool { return MatchKey(a) == MatchKey(b) }
+	if got := same("Machine-Learning", "machine learning"); got != hyphen {
+		t.Errorf("hyphen form matches spaced form: %v, want %v", got, hyphen)
+	}
+	if got := same("machine learning", "Machine-Learning"); got != hyphen {
+		t.Errorf("spaced form matches hyphen form: %v, want %v", got, hyphen)
+	}
+	if got := same("MACHINE_learning", "machine learning"); got != underscore {
+		t.Errorf("underscore form matches spaced form: %v, want %v", got, underscore)
+	}
+	if got := same("machine-learning", "machine_learning"); got != (hyphen && underscore) {
+		t.Errorf("hyphen and underscore forms match: %v", got)
+	}
+	// A disabled joiner is an ordinary character.
+	if !underscore && MatchKey("snake_case") != "snake_case" {
+		t.Errorf("disabled underscore: MatchKey(snake_case) = %q", MatchKey("snake_case"))
+	}
+	if !hyphen && MatchKey("x-ray") != "x-ray" {
+		t.Errorf("disabled hyphen: MatchKey(x-ray) = %q", MatchKey("x-ray"))
+	}
+	// Runs and edges make no empty word and no edge space.
+	edges := "--machine--learning--"
+	if underscore && !hyphen {
+		edges = "__machine__learning__"
+	}
+	if got := MatchKey(edges); got != "machine learning" {
+		t.Errorf("MatchKey(%q) = %q, want machine learning", edges, got)
+	}
+	// A tag that is only joiners has no words.
+	only := "-_-"
+	want := ""
+	if !hyphen || !underscore {
+		want = map[bool]string{true: "_", false: "- -"}[hyphen]
+	}
+	if got := MatchKey(only); got != want {
+		t.Errorf("MatchKey(%q) = %q, want %q", only, got, want)
+	}
+	if got := Typed("machine learning"); got != typed {
+		t.Errorf("Typed = %q, want %q", got, typed)
+	}
+	// The six required forms still give inspiration and design.
+	for _, in := range []string{"inspiration,design", "#inspiration #design", "inspiration design", "#inspiration,#design", "inspiration #design", "#inspiration,design"} {
+		if got, err := Parse([]string{in}); err != nil || !slices.Equal(got, []string{"inspiration", "design"}) {
+			t.Errorf("Parse(%q) = %q, %v", in, got, err)
+		}
+	}
+}
+
+// Under both, a tag typed with an underscore shows with the hyphen: the
+// typed spelling is not remembered.
+func TestTypedBothUsesHyphen(t *testing.T) {
+	withJoiners(t, "both")
+	if got := Typed("snake case"); got != "snake-case" {
+		t.Errorf("Typed = %q, want snake-case", got)
+	}
+	if got := Typed("design"); got != "design" {
+		t.Errorf("one word: %q", got)
+	}
+}
+
+func TestParseJoinersRefusesOthers(t *testing.T) {
+	for _, v := range []string{"dash", "space", "--", "_-", "HYPHEN"} {
+		if _, err := ParseJoiners(v); err == nil || !strings.Contains(err.Error(), "want hyphen, underscore, both, -, _ or -_") {
+			t.Errorf("ParseJoiners(%q): %v", v, err)
+		}
+	}
+}
+
+func TestMatchPrefix(t *testing.T) {
+	withJoiners(t, "both")
+	if got := MatchPrefix("Machine-"); got != "machine " {
+		t.Errorf("MatchPrefix(Machine-) = %q", got)
+	}
+	if got := MatchPrefix("mach"); got != "mach" {
+		t.Errorf("MatchPrefix(mach) = %q", got)
+	}
+}

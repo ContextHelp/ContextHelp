@@ -9,6 +9,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // seedSpellings creates one active note per row, an hour apart in row
@@ -246,5 +247,69 @@ func TagSpellingLimitsConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 	if !reflect.DeepEqual(spellings, []string{"design"}) {
 		t.Errorf("spellings of design seen from p1 = %q, want only p1's [design]", spellings)
+	}
+}
+
+// TagJoinerConformance pins that an enabled joiner equals a space where
+// tags are matched and counted: under both, --tagged machine_learning
+// finds a tag a model stored as "machine learning" and an older
+// "Machine-Learning", and the tag listing shows them as one; under
+// hyphen, the underscore is an ordinary character. Nothing stored is
+// rewritten.
+func TagJoinerConformance(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	id := seedSpellings(t, drv, "joinword", [][]string{
+		{"machine learning"}, // a: as a model writes it
+		{"Machine-Learning"}, // b: older, typed
+		{"machine_learning"}, // c
+		{"snake_case"},       // d
+	})
+	list := func(spec string) []string {
+		f, err := tagfilter.Parse([]string{spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := drv.Objects().List(ctx, storage.ObjectFilter{Tags: f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(got))
+		for _, o := range got {
+			ids = append(ids, o.ID)
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		joiner, spec string
+		want         []string
+	}{
+		{"both", "machine_learning", []string{id[2], id[1], id[0]}},
+		{"both", "Machine-Learning", []string{id[2], id[1], id[0]}},
+		{"both", "machine learning", []string{id[2], id[1], id[0]}},
+		{"hyphen", "machine-learning", []string{id[1], id[0]}},
+		{"hyphen", "machine_learning", []string{id[2]}},
+		{"underscore", "machine_learning", []string{id[2], id[0]}},
+		{"underscore", "snake case", []string{id[3]}},
+		{"hyphen", "snake case", nil},
+	} {
+		j, _ := taglabel.ParseJoiners(c.joiner)
+		prev := taglabel.SetJoiners(j)
+		got := list(c.spec)
+		taglabel.SetJoiners(prev)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("joiner %s, --tagged %q = %v, want %v", c.joiner, c.spec, got, c.want)
+		}
+	}
+	counts, err := drv.Objects().TagCounts(ctx, storage.TagQuery{Prefix: "machine-"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(counts) != 1 || counts[0].Count != 3 {
+		t.Errorf("TagCounts(machine-) under both = %v, want one entry counting 3", counts)
+	}
+	got, err := drv.Objects().Get(ctx, id[1])
+	if err != nil || got.Tags[0].Label != "Machine-Learning" {
+		t.Errorf("stored tag rewritten: %+v, %v", got, err)
 	}
 }
