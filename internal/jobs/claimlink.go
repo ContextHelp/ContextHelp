@@ -111,7 +111,7 @@ func (l *ClaimLinker) Handle(ctx context.Context, job *storage.Job) (string, err
 }
 
 // recordTruncation sets link_truncated on the object when a bound cut the
-// run and clears it when a run finishes whole. It writes only a change.
+// run and clears it, setting claims_linked, when a run finishes whole. It writes only a change.
 func (l *ClaimLinker) recordTruncation(ctx context.Context, id string, res claimlink.Result) error {
 	obj, err := l.Objects.GetObject(ctx, id)
 	if errors.Is(err, storage.ErrNotFound) {
@@ -122,7 +122,8 @@ func (l *ClaimLinker) recordTruncation(ctx context.Context, id string, res claim
 	}
 	had, _ := obj.Metadata[storage.MetaLinkTruncated].(bool)
 	left, _ := obj.Metadata[storage.MetaLinkPairsLeft].(float64)
-	if had == res.Truncated && (!res.Truncated || int(left) == res.PairsLeft) {
+	linked, _ := obj.Metadata[storage.MetaClaimsLinked].(bool)
+	if had == res.Truncated && linked == !res.Truncated && (!res.Truncated || int(left) == res.PairsLeft) {
 		return nil
 	}
 	if obj.Metadata == nil {
@@ -131,7 +132,9 @@ func (l *ClaimLinker) recordTruncation(ctx context.Context, id string, res claim
 	if res.Truncated {
 		obj.Metadata[storage.MetaLinkTruncated] = true
 		obj.Metadata[storage.MetaLinkPairsLeft] = res.PairsLeft
+		delete(obj.Metadata, storage.MetaClaimsLinked)
 	} else {
+		obj.Metadata[storage.MetaClaimsLinked] = true
 		delete(obj.Metadata, storage.MetaLinkTruncated)
 		delete(obj.Metadata, storage.MetaLinkPairsLeft)
 	}

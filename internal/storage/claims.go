@@ -76,6 +76,11 @@ const (
 	// object) left candidate pairs of the object's claims unjudged.
 	// MetaLinkPairsLeft is how many pairs the cut left.
 	MetaLinkTruncated = "link_truncated"
+	// MetaClaimsLinked is true when a whole claim-link run (no bound cut
+	// it) has judged the object's claims against every candidate there was
+	// when it ran. Pairs with a later object are judged by that object's
+	// run, so a set whose objects all carry it has had every pair judged.
+	MetaClaimsLinked  = "claims_linked"
 	MetaLinkPairsLeft = "link_pairs_left"
 )
 

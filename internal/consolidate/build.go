@@ -14,7 +14,7 @@ import (
 // it has judged every pair of the object's claims. Link coverage is full
 // only when every object of a set carries it; until the linker writes it
 // the set reports partial or none.
-const MetaClaimsLinked = "claims_linked"
+const MetaClaimsLinked = storage.MetaClaimsLinked
 
 // metaLinkTruncated is the object metadata key the claim linker sets when
 // a bound cut its pairs.

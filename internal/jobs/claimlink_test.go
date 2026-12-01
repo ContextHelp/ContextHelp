@@ -165,6 +165,9 @@ func TestClaimLinkJobLinksAndRecordsTruncation(t *testing.T) {
 	if obj.Metadata[storage.MetaLinkTruncated] != true || obj.Metadata[storage.MetaLinkPairsLeft] != float64(1) {
 		t.Errorf("link_truncated not recorded: %v", obj.Metadata)
 	}
+	if _, linked := obj.Metadata[storage.MetaClaimsLinked]; linked {
+		t.Errorf("a cut run must not mark the object claims_linked: %v", obj.Metadata)
+	}
 	// The next run resumes: the third pair is judged, the cut is cleared.
 	l.Config = func() config.ClaimLinkConfig { return config.ClaimLinkConfig{} }
 	res, err = l.Handle(ctx, linkJob("new"))
@@ -174,6 +177,9 @@ func TestClaimLinkJobLinksAndRecordsTruncation(t *testing.T) {
 	obj, _ = drv.Objects().Get(ctx, "new")
 	if _, still := obj.Metadata[storage.MetaLinkTruncated]; still {
 		t.Errorf("link_truncated must clear once the object is fully linked: %v", obj.Metadata)
+	}
+	if obj.Metadata[storage.MetaClaimsLinked] != true {
+		t.Errorf("a whole run must mark the object claims_linked: %v", obj.Metadata)
 	}
 	if llm.calls != 2 {
 		t.Errorf("%d model calls over two runs, want 2", llm.calls)
