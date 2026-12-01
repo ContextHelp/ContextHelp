@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // Runner executes an adapter and persists results.
@@ -135,8 +136,11 @@ func (r *Runner) upsert(
 	}
 
 	now := time.Now().Truncate(time.Second)
-	tags := make([]storage.Tag, 0, len(obj.Tags))
-	for _, t := range obj.Tags {
+	// One tag per taglabel.Key, first spelling kept, as everywhere tags
+	// are stored.
+	labels := taglabel.Dedupe(obj.Tags)
+	tags := make([]storage.Tag, 0, len(labels))
+	for _, t := range labels {
 		tags = append(tags, storage.Tag{Label: t})
 	}
 
@@ -156,6 +160,7 @@ func (r *Runner) upsert(
 		UpdatedAt:   now,
 		Graph:       graphFor(id, obj.Graph),
 	}
+	storage.DropInvalidTags(ko)
 	if r.classify != nil {
 		ko.Classes = storage.NormalizeClasses(r.classify(ko))
 	}

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
@@ -83,9 +84,13 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		fields = append(fields, editField{"summary", v})
 	}
 	if v := flag("tags"); v != "" {
-		tags := taglabel.Parse([]string{v})
-		if tags == nil {
-			tags = []string{}
+		tags, err := taglabel.Parse([]string{v})
+		if err != nil {
+			return output.UsageError("--tags: " + err.Error())
+		}
+		if len(tags) == 0 {
+			// "#" or "+" names no tag: refuse rather than clear every tag.
+			return output.UsageError(fmt.Sprintf("--tags %s names no tag; to keep the tags, leave --tags out", strconv.QuoteToASCII(v)))
 		}
 		patch.Tags = &tags
 		fields = append(fields, editField{"tags", v})

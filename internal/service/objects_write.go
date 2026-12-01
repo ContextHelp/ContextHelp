@@ -56,6 +56,10 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	if err != nil {
 		return nil, err
 	}
+	labels, err := parsePatchTags(p.Tags)
+	if err != nil {
+		return nil, err
+	}
 
 	// The stored row, refs and all: the patch touches no content.
 	obj, err := s.Store(ctx).Objects().Get(ctx, id)
@@ -79,7 +83,7 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		}
 	}
 	if p.Tags != nil {
-		obj.Tags = patchTags(obj.Tags, *p.Tags)
+		obj.Tags = patchTags(obj.Tags, labels)
 	}
 	if p.Mentions != nil {
 		obj.Mentions = ms
@@ -99,8 +103,26 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	return obj, nil
 }
 
-// patchTags replaces stored with labels, which resolve by the tag rule
-// (taglabel.Parse). A label matching a stored one case-insensitively
+// parsePatchTags resolves a patch's tags by the tag rule (taglabel.Parse).
+// A refused tag fails the patch; so does a list that is not empty but
+// names no tag (["#"], ["+"]), which would otherwise clear every tag. An
+// empty list ([]) is the one way to clear them.
+func parsePatchTags(tags *[]string) ([]string, error) {
+	if tags == nil {
+		return nil, nil
+	}
+	labels, err := taglabel.Parse(*tags)
+	if err != nil {
+		return nil, fmt.Errorf("%w: tags: %w", ErrInvalidPatch, err)
+	}
+	if len(labels) == 0 && len(*tags) > 0 {
+		return nil, fmt.Errorf("%w: tags name no tag; send [] to clear every tag", ErrInvalidPatch)
+	}
+	return labels, nil
+}
+
+// patchTags replaces stored with labels, already resolved by the tag rule
+// (parsePatchTags). A label matching a stored one case-insensitively
 // (taglabel.Key) keeps the stored tag, its spelling, source and weight; a
 // new label is marked manual.
 func patchTags(stored []storage.Tag, labels []string) []storage.Tag {
@@ -110,7 +132,6 @@ func patchTags(stored []storage.Tag, labels []string) []storage.Tag {
 			existing[taglabel.Key(t.Label)] = t
 		}
 	}
-	labels = taglabel.Parse(labels)
 	tags := make([]storage.Tag, 0, len(labels))
 	for _, label := range labels {
 		if kept, ok := existing[taglabel.Key(label)]; ok {

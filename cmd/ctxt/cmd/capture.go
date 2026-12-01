@@ -294,7 +294,10 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 	noFanout, _ := cmd.Flags().GetBool("no-fanout")
 	noDedup, _ := cmd.Flags().GetBool("no-dedup")
 	sourceKey, _ := cmd.Flags().GetString("source-key")
-	hints := parseHintList(listFlag(cmd, "hint", ""))
+	hints, err := parseHintList(listFlag(cmd, "hint", ""))
+	if err != nil {
+		return err
+	}
 	mentions, err := parseMentionList(listFlag(cmd, "mention", ""))
 	if err != nil {
 		return err

@@ -277,7 +277,10 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	// server as a JSON array. service.Analyze pre-populates draft.Tags
 	// with Source:"user"; the auto-tagger merges with these rather
 	// than overwriting.
-	userHints := parseHintList(listFlag(cmd, "hint", ""))
+	userHints, err := parseHintList(listFlag(cmd, "hint", ""))
+	if err != nil {
+		return err
+	}
 
 	// --llm-timeout bounds each model call of this job; the server
 	// applies the same 1s-2h range.

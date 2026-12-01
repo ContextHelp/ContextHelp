@@ -134,6 +134,9 @@ func (r *Reprocessor) Handle(ctx context.Context, job *storage.Job) (string, err
 		out.Graph.Stamped = false
 	}
 	out.UpdatedAt = time.Now().UTC().Truncate(time.Second)
+	// The step's tags enter storage here: one the rule refuses is dropped
+	// and recorded, as on ingest.
+	storage.DropInvalidTags(out)
 	if err := r.Objects.UpdateObject(ctx, out); err != nil {
 		return "", fmt.Errorf("reprocess %s: update object: %w", p.ObjectID, err)
 	}

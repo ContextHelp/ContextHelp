@@ -16,13 +16,20 @@ const (
 	mentionFlagUsage = "mentions to attach as @namespace.slug; repeatable, comma- or space-separated (e.g. --mention @client.acme,@project.foo)"
 )
 
-// splitListTokens splits every value on commas and whitespace, dropping
-// empties. Repeats, commas and spaces mix freely.
 // parseHintList resolves --hint values by the tag rule the server
 // applies too (taglabel.Parse); the rule is idempotent, so the server
-// re-applying it to what the CLI sends changes nothing.
-func parseHintList(vals []string) []string { return taglabel.Parse(vals) }
+// re-applying it to what the CLI sends changes nothing. A refused tag
+// fails the command before anything is sent, with the server's message.
+func parseHintList(vals []string) ([]string, error) {
+	tags, err := taglabel.Parse(vals)
+	if err != nil {
+		return nil, output.UsageError("--hint: " + err.Error())
+	}
+	return tags, nil
+}
 
+// splitListTokens splits every value on commas and whitespace, dropping
+// empties. Repeats, commas and spaces mix freely.
 func splitListTokens(vals []string) []string {
 	out := make([]string, 0, len(vals))
 	for _, v := range vals {

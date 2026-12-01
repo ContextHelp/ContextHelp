@@ -69,6 +69,11 @@ func TestPatchTagsFollowSharedRule(t *testing.T) {
 			seedTaggedObject(t, svc, "obj-rule", []storage.Tag{{Label: "old", Source: "auto"}})
 			in := []string{tc.In}
 			got, err := svc.PatchObject(ownerCtx(), "obj-rule", ObjectPatch{Tags: &in})
+			if tc.Want == nil {
+				// Not empty, yet no tag: refused, never "clear every tag".
+				require.ErrorIs(t, err, ErrInvalidPatch)
+				return
+			}
 			require.NoError(t, err)
 			if labels := tagLabelsOf(got.Tags); !slices.Equal(labels, tc.Want) {
 				t.Errorf("tags [%q] stored %q, want %q", tc.In, labels, tc.Want)

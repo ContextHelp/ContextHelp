@@ -294,6 +294,9 @@ func dropNearDuplicate(draft *storage.KnowledgeObject) {
 // The row is the result: what follows (mention edges, fan-out) is logged
 // when it fails and never undoes or hides the write.
 func (s *Service) persistReanalysis(ctx context.Context, draft *storage.KnowledgeObject, changeSeq int64, opts ReanalyzeOptions) error {
+	// The steps' tags enter storage here: a tag the rule refuses is
+	// dropped and recorded, as on ingest.
+	storage.DropInvalidTags(draft)
 	row, err := s.storable(ctx, draft)
 	if err != nil {
 		return err
