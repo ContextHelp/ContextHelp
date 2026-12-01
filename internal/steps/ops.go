@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // stepOp is one additive operation in a step's output (ADR-058,
@@ -62,9 +63,11 @@ func ApplyStepOps(in *storage.KnowledgeObject, raw json.RawMessage) (*storage.Kn
 	return &out, nil
 }
 
-// tagKey is how tags compare: trimmed, case-insensitive (the tagger's
-// dedup).
-func tagKey(label string) string { return strings.ToLower(strings.TrimSpace(label)) }
+// tagKey is how tags compare: the shared tag key (taglabel.MatchKey),
+// case aside and an enabled joiner equal to a space, so an add of a
+// stored tag's other spelling keeps the stored one and a remove of any
+// spelling removes it.
+func tagKey(label string) string { return taglabel.MatchKey(label) }
 
 func opAddTags(o *storage.KnowledgeObject, value json.RawMessage) error {
 	var items []json.RawMessage
