@@ -27,6 +27,9 @@
 #    model: nomic-embed-text
 #    endpoint: http://localhost:11434
 
+# dpkms.yaml: the instance main language (en fr es de it ar pt).
+#language: en
+
 # ctxt.yaml: the default focus profile.
 #profile:
 #  default: personal

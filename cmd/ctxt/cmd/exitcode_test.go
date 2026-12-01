@@ -49,7 +49,7 @@ func TestExitCodeFor_Classes(t *testing.T) {
 		{name: "registry 401", err: fmt.Errorf("sync registry: %w", registry.ErrRegistryAuth{RegistryName: "r", StatusCode: 401}), want: 5},
 		{name: "registry 403 with token", err: fmt.Errorf("sync registry: %w", registry.ErrRegistryAuth{RegistryName: "r", StatusCode: 403, Configured: true, TokenSent: true}), want: 5},
 		{name: "offline refusal", err: fmt.Errorf("sync registry: %w", netpolicy.ErrOffline), want: 70},
-		{name: "unsupported language", err: fmt.Errorf("config: i18n.main_language: %w", &doclang.UnsupportedLanguageError{Code: "xx"}), want: 2},
+		{name: "unsupported language", err: fmt.Errorf("config: language: %w", &doclang.UnsupportedLanguageError{Code: "xx"}), want: 2},
 		{name: "entitlement required", err: fmt.Errorf("sync registry: %w", registry.ErrEntitlementRequired{RegistryName: "r", Namespace: "n"}), want: 5},
 	}
 

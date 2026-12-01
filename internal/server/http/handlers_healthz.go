@@ -5,7 +5,7 @@
 //	{
 //	  "health": "healthy" | "degraded" | "failed" | "upgrading",
 //	  "version": "...",
-//	  "main_language": "en" (the instance's i18n.main_language; omitted when unknown),
+//	  "main_language": "en" (the instance's language; omitted when unknown),
 //	  "uptime_seconds": <number>,
 //	  "checks": {
 //	    "process":   "ok",
@@ -80,7 +80,7 @@ type HealthzEnvelope struct {
 	UptimeSeconds int64            `json:"uptime_seconds"`
 	Checks        HealthChecks     `json:"checks"`
 	Upgrade       *UpgradeSnapshot `json:"upgrade,omitempty"` // ADR-070 §5.
-	// MainLanguage is the instance's i18n.main_language (ISO 639-1):
+	// MainLanguage is the instance's language (ISO 639-1):
 	// the language its answers and briefs are written in. Omitted when
 	// the serve command supplies none.
 	MainLanguage string `json:"main_language,omitempty"`
@@ -180,7 +180,7 @@ type WatcherCheck struct {
 // upgrade state). Any field may be nil; the handler degrades gracefully.
 type HealthzProbes struct {
 	Version string
-	// MainLanguage is the instance's resolved i18n.main_language,
+	// MainLanguage is the instance's resolved language,
 	// reported in the envelope so clients know the answer language.
 	MainLanguage string
 	Started      time.Time

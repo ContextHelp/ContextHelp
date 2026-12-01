@@ -309,7 +309,7 @@ func TestLoad_CaptureURLFilterOtherKeysKeepPrecedence(t *testing.T) {
 server:
   port: 1111
 i18n:
-  preferred_languages: [en, fr]
+  languages: [de, ar]
 capture:
   url_filter:
     deny: ["*://crm.example.net/*"]
@@ -317,17 +317,17 @@ capture:
 server:
   port: 2222
 i18n:
-  preferred_languages: [de]
+  languages: [it]
 `, `server.port=3333`)
 	assert.Equal(t, 3333, cfg.Server.Port)
-	assert.Equal(t, []string{"de"}, cfg.I18n.PreferredLanguages)
+	assert.Equal(t, []string{"it"}, cfg.I18n.Languages)
 	assert.Equal(t, []string{"*://crm.example.net/*"}, cfg.Capture.URLFilter.Deny)
 
 	cfg = layeredLoad(t, `
 i18n:
-  preferred_languages: [en, fr]
-`, "", `i18n.preferred_languages=[it]`)
-	assert.Equal(t, []string{"it"}, cfg.I18n.PreferredLanguages)
+  languages: [de, ar]
+`, "", `i18n.languages=[pt]`)
+	assert.Equal(t, []string{"pt"}, cfg.I18n.Languages)
 }
 
 // A -c key=value list override adds to the file layers' deny list.

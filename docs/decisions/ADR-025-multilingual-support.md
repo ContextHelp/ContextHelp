@@ -399,4 +399,4 @@ ctxt list --tag architecture  # Slug is language-neutral
 
 ## Clarification (2026-11-30)
 
-The `translations` map and the `i18n.*` translation settings described above are not built. Answers in the instance language are translated at answer time and nothing translated is stored; see [ADR-087](ADR-087-consolidated-cross-language-knowledge.md).
+The `translations` map and the `i18n.*` translation settings described above are not built, and the stored-translation design is superseded by [ADR-087](ADR-087-consolidated-cross-language-knowledge.md): answers in the instance language are translated at answer time and nothing translated is stored (see [the retrieval analysis](../analysis/2026-11-30-xlang-pivot-retrieval.md)). The instance language is the top-level `language` key; the `i18n` block now holds `languages`, `translate` and `tags` (the last two reserved).

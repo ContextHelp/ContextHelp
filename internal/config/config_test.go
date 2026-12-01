@@ -44,11 +44,11 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Server.Public {
 		t.Error("expected server.public=false")
 	}
-	if cfg.I18n.Enabled {
-		t.Error("expected i18n.enabled=false")
+	if cfg.Language != "en" {
+		t.Errorf("expected language=en, got %q", cfg.Language)
 	}
-	if cfg.I18n.AutoTranslate {
-		t.Error("expected i18n.auto_translate=false")
+	if cfg.I18n.Translate {
+		t.Error("expected i18n.translate=false")
 	}
 }
 
@@ -165,13 +165,13 @@ func TestLoadWithI18n(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 
-	content := []byte(`i18n:
-  enabled: true
-  preferred_languages:
+	content := []byte(`language: fr
+i18n:
+  languages:
     - en
-    - fr
-  auto_translate: true
-  translate_tags: true
+    - ar
+  translate: true
+  tags: true
 `)
 	if err := os.WriteFile(cfgPath, content, 0644); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -182,17 +182,17 @@ func TestLoadWithI18n(t *testing.T) {
 		t.Fatalf("Load should succeed: %v", err)
 	}
 
-	if !cfg.I18n.Enabled {
-		t.Error("expected i18n.enabled=true")
+	if cfg.Language != "fr" {
+		t.Errorf("expected language=fr, got %q", cfg.Language)
 	}
-	if !cfg.I18n.AutoTranslate {
-		t.Error("expected i18n.auto_translate=true")
+	if !cfg.I18n.Translate {
+		t.Error("expected i18n.translate=true")
 	}
-	if !cfg.I18n.TranslateTags {
-		t.Error("expected i18n.translate_tags=true")
+	if !cfg.I18n.Tags {
+		t.Error("expected i18n.tags=true")
 	}
-	if len(cfg.I18n.PreferredLanguages) != 2 {
-		t.Errorf("expected 2 languages, got %d", len(cfg.I18n.PreferredLanguages))
+	if len(cfg.I18n.Languages) != 2 {
+		t.Errorf("expected 2 languages, got %d", len(cfg.I18n.Languages))
 	}
 }
 

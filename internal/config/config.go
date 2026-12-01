@@ -54,7 +54,13 @@ type Config struct {
 	// RegistriesGlobal holds registry-wide settings that apply to all registries.
 	RegistriesGlobal RegistriesGlobalConfig `mapstructure:"registries_global" yaml:"registries_global"`
 
-	// I18n configuration
+	// Language is the instance's main language: ISO 639-1, one of
+	// doclang.Codes(), default "en". Answers, briefs and consolidation
+	// are written in it; a request's language overrides it. Ingest
+	// derivations keep following the document's own language.
+	Language string `mapstructure:"language" yaml:"language"`
+
+	// I18n lists the other languages the instance handles.
 	I18n I18nConfig `mapstructure:"i18n" yaml:"i18n"`
 
 	// Providers configuration
@@ -1289,33 +1295,110 @@ func (r RegistryConfig) EffectiveTrustLevel() RegistryTrustLevel {
 	}
 }
 
-// I18nConfig represents i18n configuration
+// I18nConfig is the optional multi-language block. The instance's own
+// main language is the top-level Config.Language; this block lists the
+// other languages the instance handles.
 type I18nConfig struct {
-	Enabled            bool     `mapstructure:"enabled" yaml:"enabled"`
-	PreferredLanguages []string `mapstructure:"preferred_languages" yaml:"preferred_languages"`
-	AutoTranslate      bool     `mapstructure:"auto_translate" yaml:"auto_translate"`
-	TranslateTags      bool     `mapstructure:"translate_tags" yaml:"translate_tags"`
-	// MainLanguage is the instance's output language: ISO 639-1, one of
-	// doclang.Codes(), default "en". Answers, briefs and consolidation
-	// are written in it; a request's language overrides it. Ingest
-	// derivations keep following the document's own language.
-	MainLanguage string `mapstructure:"main_language" yaml:"main_language"`
+	// Languages are the other languages the instance handles: ISO 639-1
+	// codes from doclang.Codes(), default empty. Config.Language is
+	// the main language and must not be listed here; a code listed
+	// twice is rejected too.
+	Languages []string `mapstructure:"languages" yaml:"languages"`
+	// Translate is a reserved switch: no code reads it yet.
+	Translate bool `mapstructure:"translate" yaml:"translate"`
+	// Tags is a reserved switch: no code reads it yet.
+	Tags bool `mapstructure:"tags" yaml:"tags"`
+
+	// Removed keys. They stay only so Load and Validate can detect
+	// them and fail with the replacement named: kit ignores unknown
+	// keys, so dropping them silently would leave the instance in the
+	// default language. Pointers tell "set to false" from "unset".
+	MainLanguage       string   `mapstructure:"main_language" yaml:"main_language,omitempty"`
+	Enabled            *bool    `mapstructure:"enabled" yaml:"enabled,omitempty"`
+	PreferredLanguages []string `mapstructure:"preferred_languages" yaml:"preferred_languages,omitempty"`
+	AutoTranslate      *bool    `mapstructure:"auto_translate" yaml:"auto_translate,omitempty"`
+	TranslateTags      *bool    `mapstructure:"translate_tags" yaml:"translate_tags,omitempty"`
 }
 
-// Validate rejects a MainLanguage outside doclang.Codes(). The error
-// wraps a *doclang.UnsupportedLanguageError, which the CLI maps to exit 2.
-func (c I18nConfig) Validate() error {
-	if _, err := doclang.Check(c.MainLanguage); err != nil {
-		return fmt.Errorf("i18n.main_language: %w", err)
+// removedKeys lists the removed i18n keys that are set, each with the
+// message naming its replacement.
+func (c I18nConfig) removedKeys() []ValidationError {
+	var out []ValidationError
+	add := func(key, use string) {
+		out = append(out, ValidationError{Field: "i18n." + key, Message: "no longer supported: " + use})
+	}
+	if c.MainLanguage != "" {
+		add("main_language", "use the top-level language")
+	}
+	if c.Enabled != nil {
+		add("enabled", "drop it; set i18n.languages to handle other languages")
+	}
+	if c.PreferredLanguages != nil {
+		add("preferred_languages", "use i18n.languages")
+	}
+	if c.AutoTranslate != nil {
+		add("auto_translate", "use i18n.translate")
+	}
+	if c.TranslateTags != nil {
+		add("translate_tags", "use i18n.tags")
+	}
+	return out
+}
+
+// validate checks the removed keys and the languages list against the
+// instance's main language. Errors are field-tagged.
+func (c I18nConfig) validate(main string) []ValidationError {
+	errs := c.removedKeys()
+	mainCode, _ := doclang.Check(main)
+	if mainCode == "" {
+		mainCode = doclang.DefaultMainLanguage
+	}
+	seen := map[string]bool{}
+	for i, l := range c.Languages {
+		field := fmt.Sprintf("i18n.languages[%d]", i)
+		code, err := doclang.Check(l)
+		switch {
+		case err != nil:
+			errs = append(errs, ValidationError{Field: field, Message: err.Error()})
+		case code == "":
+			errs = append(errs, ValidationError{Field: field, Message: "empty language code"})
+		case code == mainCode:
+			errs = append(errs, ValidationError{Field: field, Message: fmt.Sprintf("%q is the main language: list only the other languages", code)})
+		case seen[code]:
+			errs = append(errs, ValidationError{Field: field, Message: fmt.Sprintf("duplicate language %q", code)})
+		default:
+			seen[code] = true
+		}
+	}
+	return errs
+}
+
+// validateLanguages is the load-time check: the first problem fails the
+// load. A bad code stays a typed *doclang.UnsupportedLanguageError
+// (the CLI maps it to exit 2).
+func (c *Config) validateLanguages() error {
+	if _, err := doclang.Check(c.Language); err != nil {
+		return fmt.Errorf("config: language: %w", err)
+	}
+	if errs := c.I18n.removedKeys(); len(errs) > 0 {
+		return fmt.Errorf("config: %s %s", errs[0].Field, errs[0].Message)
+	}
+	for i, l := range c.I18n.Languages {
+		if _, err := doclang.Check(l); err != nil {
+			return fmt.Errorf("config: i18n.languages[%d]: %w", i, err)
+		}
+	}
+	if errs := c.I18n.validate(c.Language); len(errs) > 0 {
+		return fmt.Errorf("config: %s: %s", errs[0].Field, errs[0].Message)
 	}
 	return nil
 }
 
 // ResolveLanguage returns the output language for one request: the
-// request's over i18n.main_language over "en". An unsupported request
-// or configured value is an error listing the supported codes.
-func (c I18nConfig) ResolveLanguage(request string) (string, error) {
-	return doclang.Resolve(request, c.MainLanguage)
+// request's over the instance language over "en". An unsupported
+// request or configured value is an error listing the supported codes.
+func (c *Config) ResolveLanguage(request string) (string, error) {
+	return doclang.Resolve(request, c.Language)
 }
 
 // Built-in local Ollama models for the LLM and vision roles. They are
@@ -1621,10 +1704,11 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 		return nil, fmt.Errorf("config: %w", err)
 	}
 
-	// An unsupported main language cannot be verified on output; fail
-	// here with the supported codes rather than on first use.
-	if err := cfg.I18n.Validate(); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+	// An unsupported language cannot be verified on output, and a
+	// removed i18n key would be ignored; fail here rather than on
+	// first use.
+	if err := cfg.validateLanguages(); err != nil {
+		return nil, err
 	}
 
 	return &cfg, nil
@@ -1782,11 +1866,10 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("profile.default", "")
 
 	// I18n defaults
-	v.SetDefault("i18n.enabled", false)
-	v.SetDefault("i18n.preferred_languages", []string{"en"})
-	v.SetDefault("i18n.auto_translate", false)
-	v.SetDefault("i18n.translate_tags", false)
-	v.SetDefault("i18n.main_language", doclang.DefaultMainLanguage)
+	v.SetDefault("language", doclang.DefaultMainLanguage)
+	v.SetDefault("i18n.languages", []string{})
+	v.SetDefault("i18n.translate", false)
+	v.SetDefault("i18n.tags", false)
 
 	// Provider defaults. "auto" resolves to a local backend or to
 	// unavailable (a stub); it never selects a hosted backend. A hosted
@@ -1979,7 +2062,7 @@ var envBindings = []struct{ Key, Env string }{
 	{"browser.enabled", "CTXT_BROWSER_ENABLED"},
 	{"browser.binary", "CTXT_BROWSER_BINARY"},
 	{"browser.port", "CTXT_BROWSER_PORT"},
-	{"i18n.main_language", "CTXT_I18N_MAIN_LANGUAGE"},
+	{"language", "CTXT_LANGUAGE"},
 }
 
 // applyEnvOverrides re-applies env-bound values on top of cfg after kit's

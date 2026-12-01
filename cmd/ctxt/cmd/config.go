@@ -306,19 +306,19 @@ func runConfigShow(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Println()
 	}
+	fmt.Printf("  language: %s\n", languageOrDefault(cfg.Language))
+	fmt.Println()
 	fmt.Println("  i18n:")
-	fmt.Printf("    main_language: %s\n", mainLanguageOrDefault(cfg.I18n.MainLanguage))
-	if cfg.I18n.Enabled {
-		fmt.Printf("    enabled:    true\n")
-		fmt.Printf("    languages:  %v\n", cfg.I18n.PreferredLanguages)
-	}
+	fmt.Printf("    languages:  %v\n", cfg.I18n.Languages)
+	fmt.Printf("    translate:  %t (reserved: no effect yet)\n", cfg.I18n.Translate)
+	fmt.Printf("    tags:       %t (reserved: no effect yet)\n", cfg.I18n.Tags)
 
 	return nil
 }
 
-// mainLanguageOrDefault shows the language an unset i18n.main_language
-// resolves to, so `config show` never prints an empty value.
-func mainLanguageOrDefault(code string) string {
+// languageOrDefault shows the language an unset language resolves to,
+// so `config show` never prints an empty value.
+func languageOrDefault(code string) string {
 	if code == "" {
 		return doclang.DefaultMainLanguage
 	}

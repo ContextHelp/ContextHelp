@@ -255,7 +255,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 
 	// The instance main language reaches clients through /healthz.
-	mainLanguage, err := cfg.I18n.ResolveLanguage("")
+	mainLanguage, err := cfg.ResolveLanguage("")
 	if err != nil {
 		return err
 	}

@@ -58,7 +58,7 @@ strictly and validates it, so the templates hold only real keys.
 
 Declared but not read by any command: `retrieval`,
 `conventions`, `inbox`, `audit`, and the `i18n` keys other than
-`main_language` (printed by `ctxt config show`, used nowhere else). Setting
+`languages` (printed by `ctxt config show`, used nowhere else). Setting
 them has no effect.
 
 ---
@@ -324,23 +324,26 @@ jobs:
 
 ---
 
-# Instance main language
+# Instance language
 
 ```yaml
+language: fr             # en (default) | fr | es | de | it | ar | pt
 i18n:
-  main_language: fr      # en (default) | fr | es | de | it | ar | pt
+  languages: [en, ar]    # the other languages the instance handles (default empty)
+  translate: false       # reserved: no effect yet
+  tags: false            # reserved: no effect yet
 ```
 
-`i18n.main_language` is the language the instance writes in: answers,
+`language` is the instance's main language, the one it writes in: answers,
 briefs and consolidated knowledge, and the fixed headings and markers around
-them (Sources, Conflicts, `[conflict]`, "not checked"). It is an ISO 639-1
-code from the languages `doclang` can detect (`en fr es de it ar pt`), so
-the output language can be checked. Any other value is a usage error (exit
-2) that lists the supported codes; `ctxt config validate` reports it too.
-Case and surrounding spaces are ignored.
+them (Sources, Conflicts, `[conflict]`, "not checked"). Every instance has
+one. It is an ISO 639-1 code from the languages `doclang` can detect (`en fr
+es de it ar pt`), so the output language can be checked. Any other value is
+a usage error (exit 2) that lists the supported codes; `ctxt config
+validate` reports it too. Case and surrounding spaces are ignored.
 
-- Set it in any config layer, with `CTXT_I18N_MAIN_LANGUAGE`, or per run
-  with `-c i18n.main_language=fr`. The usual precedence applies.
+- Set it in any config layer, with `CTXT_LANGUAGE`, or per run with
+  `-c language=fr`. The usual precedence applies.
 - A request's own language (`--language`, an MCP argument) beats the
   setting; the setting beats `en`.
 - The writer runs where `dpkms` runs, so the dpkms instance's value is the
@@ -349,7 +352,18 @@ Case and surrounding spaces are ignored.
 - Ingest does not use it: summaries, tags and graph extraction keep
   following each document's own language. Embeddings, search, stored claims
   and quotes, `find` result lists and entity slugs do not use it either.
-- It is separate from `i18n.preferred_languages`, which stays unused.
+
+`i18n` is the optional multi-language block. `i18n.languages` lists the
+other languages the instance handles, as the same codes. The main
+`language` must not be listed there and a code may appear once: either is a
+validation error (a load error, exit 2 for an unsupported code). Nothing
+reads the list yet. `i18n.translate` and `i18n.tags` are reserved switches
+with no effect yet. `ctxt config show` always prints `language` and the
+`i18n` block.
+
+The removed keys `i18n.main_language`, `i18n.enabled`,
+`i18n.preferred_languages`, `i18n.auto_translate` and `i18n.translate_tags`
+fail config load with a message naming the replacement.
 
 The fixed strings live in a bundled table in `internal/doclang`, one row per
 supported code, so they are deterministic and tested.
@@ -365,7 +379,7 @@ ctxt config validate           # every validation error, unknown-key warnings, s
 ctxt config doctor             # schema, secrets, permissions, deprecated keys
 ```
 
-`ctxt config validate` checks `i18n.main_language`, ports, `server.access` and auth roles and
+`ctxt config validate` checks `language`, `i18n.languages`, ports, `server.access` and auth roles and
 tokens, quotas, `storage.blob`, `duplicates`, `federations`, `embeddings`,
 `secrets.backend`, registry auth, and rejects `${VAR}` values; it exits 1
 on any error. `ctxt config` commands read `ctxt.yaml`; point `CTXT_CONFIG`

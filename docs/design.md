@@ -686,7 +686,7 @@ are not implemented.
 - `CH_STORAGE_TYPE=postgres`
 - `OPENAI_API_KEY=<key>` (provider keys use their own names)
 
-Language preferences have no env var: set `i18n.preferred_languages`.
+The instance language is `CTXT_LANGUAGE` (config key `language`); the other languages it handles have no env var: set `i18n.languages`.
 Full list: [environment-variables/README.md](environment-variables/README.md).
 
 ---
@@ -721,6 +721,8 @@ Possible to translate:
 - title
 
 ## User Preferences
+
+> The stored-translation design below is superseded by [ADR-087](decisions/ADR-087-consolidated-cross-language-knowledge.md): answers are translated at answer time and nothing translated is stored (see [the retrieval analysis](analysis/2026-11-30-xlang-pivot-retrieval.md)). The instance's main language is the top-level `language` key and `i18n.languages` lists the other languages it handles; `i18n.translate` and `i18n.tags` are reserved; the `i18n` keys in the examples below do not exist. See [Instance language](ctxt/configuration.md#instance-language).
 
 Example:
 

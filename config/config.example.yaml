@@ -444,6 +444,16 @@
 #  dir: /srv/contexthelp/backups
 #  encrypt_by_default: false
 
+# Instance main language (dpkms: the language answers and briefs are
+# written in). One of en fr es de it ar pt; request overrides beat it.
+#language: en
+# Optional multi-language block: the other languages the instance handles
+# (the main language is not listed). translate and tags are reserved.
+#i18n:
+#  languages: [ar]
+#  translate: false
+#  tags: false
+
 # ctxt:// link handler (ctxt): cli | tui.
 #uri:
 #  handler: cli

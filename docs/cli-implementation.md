@@ -88,12 +88,11 @@ registries:
   - name: uxpatterns
     url: https://uxpatterns.example.com
 
+language: en
 i18n:
-  enabled: false
-  preferred_languages:
-    - en
-  auto_translate: false
-  translate_tags: false
+  languages: []
+  translate: false
+  tags: false
 ```
 
 ### Environment Variables

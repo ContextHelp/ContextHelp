@@ -235,7 +235,8 @@ registry/<name>` (value on stdin); see
 | `backup` | `ctxt config backup`: `dir`, `encrypt_by_default` |
 | `privacy` | `telemetry` (`CH_DISABLE_TELEMETRY` forces it off) |
 | `uri` | `ctxt://` link `handler`: `cli` or `tui` |
-| `i18n` | `main_language` (the instance output language, default `en`; see [Instance main language](ctxt/configuration.md#instance-main-language)), and the unused `enabled`, `preferred_languages`, `auto_translate`, `translate_tags`. All shown by `ctxt config show` |
+| `language` | the instance main language and output language, default `en`; see [Instance language](ctxt/configuration.md#instance-language) |
+| `i18n` | `languages` (the other languages the instance handles, default empty), and the reserved `translate`, `tags` switches (no effect yet). All shown by `ctxt config show` |
 | `steps` | External pipeline steps directory (`path`) |
 
 Defaults for each key are in `setDefaults` in `internal/config/config.go`;

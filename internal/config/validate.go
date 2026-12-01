@@ -66,9 +66,10 @@ func Validate(c *Config) []ValidationError {
 			errs = append(errs, ve)
 		}
 	}
-	if _, err := doclang.Check(c.I18n.MainLanguage); err != nil {
-		errs = append(errs, ValidationError{Field: "i18n.main_language", Message: err.Error()})
+	if _, err := doclang.Check(c.Language); err != nil {
+		errs = append(errs, ValidationError{Field: "language", Message: err.Error()})
 	}
+	errs = append(errs, c.I18n.validate(c.Language)...)
 	errs = append(errs, validateRegistryAuth(c)...)
 	errs = append(errs, c.Sharing.Validate()...)
 	errs = append(errs, c.Approvals.Validate()...)
