@@ -3,6 +3,7 @@ package storagetest
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -297,7 +298,7 @@ func TagJoinerConformance(t *testing.T, drv storage.StorageDriver) {
 		prev := taglabel.SetJoiners(j)
 		got := list(c.spec)
 		taglabel.SetJoiners(prev)
-		if !reflect.DeepEqual(got, c.want) {
+		if !slices.Equal(got, c.want) {
 			t.Errorf("joiner %s, --tagged %q = %v, want %v", c.joiner, c.spec, got, c.want)
 		}
 	}
