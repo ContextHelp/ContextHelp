@@ -213,7 +213,7 @@ var specs = map[string]Spec{
 		Name: Conflicts, Intent: "open questions and contradictions: every thread of disagreement with both sides, every open question",
 		Sections: []SectionSpec{
 			{ID: "disagree", Heading: headingConflicts, Purpose: "a place where numbered statements give different values or opposite claims about the same thing: state each value and list the numbers of both sides; never say which one is right", Order: OrderRelevance},
-			{ID: "open", Heading: "OpenQuestions", Purpose: "one statement per open question that no source settles", Order: OrderRelevance},
+			{ID: "open", Heading: "OpenQuestions", Purpose: "one statement per open question that no source settles", Order: OrderRelevance, Cap: 10},
 		},
 		Prefer: []string{"open_question"}, Feed: 45, Fat: true, Quotes: 3,
 	},

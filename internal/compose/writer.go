@@ -149,6 +149,10 @@ var (
 	parenNumber  = regexp.MustCompile(`\s*\(\s*\d{1,3}(?:\s*(?:,|and|et|&)\s*\d{1,3})*\s*\)`)
 )
 
+// danglingEnd matches the conjunction a pointer left at the end of a sentence
+// once it was taken out: "..., as" and "..., as.".
+var danglingEnd = regexp.MustCompile(`(?i)[,;]?\s+(?:as|and|while|but|with|since|because)\s*([.]?)$`)
+
 // cleanStatement takes the pointers to numbered statements out of a
 // written statement: the writer is told not to write them and sometimes
 // does.
@@ -159,7 +163,12 @@ func cleanStatement(s string) string {
 	s = parenNumber.ReplaceAllString(s, "")
 	s = bareNumber.ReplaceAllString(s, "")
 	s = strings.Join(strings.Fields(s), " ")
-	return strings.TrimSpace(strings.TrimRight(s, " ,;"))
+	s = strings.TrimSpace(strings.TrimRight(s, " ,;"))
+	if danglingEnd.MatchString(s) {
+		s = danglingEnd.ReplaceAllString(s, "$1")
+		s = strings.TrimSpace(strings.TrimRight(s, " ,;"))
+	}
+	return s
 }
 
 // itemLine renders one numbered statement: its number, language and date,

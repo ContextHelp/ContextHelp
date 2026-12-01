@@ -96,10 +96,12 @@ it), 41 have both sides in the knowledge set and 2 are in one thread:
 The linker's own pairs, asked directly (`consolidation-eval linkprobe`, the
 sentence of each expected side as a claim, 40 distinct relations):
 
-| Model | Pairs the prefilter (cosine 0.75) admits | Judged a conflict or an update | Typed as expected | Time for 40 pairs |
+| Model | Pairs the prefilter (cosine 0.75) admits | The 27 updates and contradictions stored as a link | Typed as expected | Time for 40 pairs |
 |---|---|---|---|---|
-| `qwen3:4b-instruct-2507-q4_K_M` | 12 of 40 (updates 3 of 16, contradicts 5 of 11) | 23 | 15 (updates 1 of 16, contradicts 8 of 11) | 53 s |
-| `qwen3.8:27b-q4_K_M` | see below | | | |
+| `qwen3:4b-instruct-2507-q4_K_M` | 12 of 40 (updates 3 of 16, contradicts 5 of 11) | 17 | 9 (updates 1 of 16, contradicts 8 of 11) | 53 s |
+| `qwen3.8:27b-q4_K_M` | the same 12 (the embedding is the same) | 16 | 8 (updates 3 of 16, contradicts 5 of 11) | 13 min 12 s |
+
+The two models give the same verdict on 20 of the 40 pairs.
 
 An update is typed `contradicts` when no claim carries its date (`order_unknown`),
 which is why the updates are rarely typed as updates here. The prefilter is the
@@ -121,7 +123,7 @@ items.
 
 ## Where it stands
 
-English, deterministic lines of the last run (judge not available):
+Deterministic lines of the last full run, 3 quotes a statement (the judge was not available: its daily quota was used up). Open questions are bounded at 10 since; a bound of 6 cost the open intent 0.13 of recall, so 10 is a guess the judge has not seen:
 
 | Line | Bar | English | French |
 |---|---|---|---|
