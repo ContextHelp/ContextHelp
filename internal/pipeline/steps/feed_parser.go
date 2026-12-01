@@ -139,6 +139,7 @@ type rssChannel struct {
 	Title    string `xml:"title"`
 	Language string `xml:"language"`
 	Author   string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd author"`
+	AuthorU  string `xml:"http://www.itunes.com/DTDs/Podcast-1.0.dtd author"`
 	// Images matches <image><url/></image> and <itunes:image href/> alike;
 	// encoding/xml rejects a path tag beside a namespaced tag of the same name.
 	Images []rssImage `xml:"image"`
@@ -146,8 +147,9 @@ type rssChannel struct {
 }
 
 type rssImage struct {
-	URL  string `xml:"url"`
-	Href string `xml:"href,attr"`
+	XMLName xml.Name
+	URL     string `xml:"url"`
+	Href    string `xml:"href,attr"`
 }
 
 type rssEnclosure struct {
@@ -163,7 +165,7 @@ type rssItem struct {
 	Description string `xml:"description"`
 	PubDate     string `xml:"pubDate"`
 
-	Enclosure rssEnclosure `xml:"enclosure"`
+	Enclosures []rssEnclosure `xml:"enclosure"`
 	podcastItem
 }
 
@@ -185,26 +187,45 @@ func parseRSS(content string) (string, []map[string]any, map[string]any, error) 
 			"content":   item.Description,
 			"published": item.PubDate,
 		}
-		addEnclosure(m, item.Enclosure.URL, item.Enclosure.Type, item.Enclosure.Length)
+		for _, e := range item.Enclosures {
+			if strings.TrimSpace(e.URL) != "" {
+				addEnclosure(m, e.URL, e.Type, e.Length)
+				break
+			}
+		}
 		addPodcastFields(m, item.podcastItem)
 		items = append(items, m)
 	}
 	meta := map[string]any{}
 	ch := root.Channel
-	setIfNotEmpty(meta, "feed_author", ch.Author)
+	setIfNotEmpty(meta, "feed_author", firstNonEmpty(ch.Author, ch.AuthorU))
 	setIfNotEmpty(meta, "feed_language", ch.Language)
-	img := ""
-	for _, im := range ch.Images {
-		if v := strings.TrimSpace(im.Href); v != "" {
-			img = v
-			break
-		}
-		if img == "" {
-			img = strings.TrimSpace(im.URL)
+	setIfNotEmpty(meta, "feed_image", rssFeedImage(ch.Images))
+	return ch.Title, items, meta, nil
+}
+
+// rssFeedImage picks the feed image. Precedence: itunes:image href, then
+// the RSS <image><url>, then the href of any other namespaced image
+// (googleplay:image, podcast:image, ...).
+func rssFeedImage(images []rssImage) string {
+	var std, other string
+	for _, im := range images {
+		switch im.XMLName.Space {
+		case nsITunes, nsITunesU:
+			if v := strings.TrimSpace(im.Href); v != "" {
+				return v
+			}
+		case "":
+			if std == "" {
+				std = strings.TrimSpace(im.URL)
+			}
+		default:
+			if other == "" {
+				other = strings.TrimSpace(im.Href)
+			}
 		}
 	}
-	setIfNotEmpty(meta, "feed_image", img)
-	return ch.Title, items, meta, nil
+	return firstNonEmpty(std, other)
 }
 
 // --- Atom 1.0 ---
@@ -214,11 +235,12 @@ type atomFeed struct {
 	Title   string   `xml:"title"`
 	Lang    string   `xml:"http://www.w3.org/XML/1998/namespace lang,attr"`
 	// Authors matches <author><name/></author> and <itunes:author>text</itunes:author>.
-	Authors   []atomAuthor `xml:"author"`
-	ITunesImg itunesImage  `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
-	Logo      string       `xml:"logo"`
-	Icon      string       `xml:"icon"`
-	Entries   []atomEntry  `xml:"entry"`
+	Authors    []atomAuthor `xml:"author"`
+	ITunesImg  itunesImage  `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
+	ITunesImgU itunesImage  `xml:"http://www.itunes.com/DTDs/Podcast-1.0.dtd image"`
+	Logo       string       `xml:"logo"`
+	Icon       string       `xml:"icon"`
+	Entries    []atomEntry  `xml:"entry"`
 }
 
 type atomEntry struct {
@@ -297,14 +319,8 @@ func parseAtom(content string) (string, []map[string]any, map[string]any, error)
 	}
 	setIfNotEmpty(meta, "feed_author", author)
 	setIfNotEmpty(meta, "feed_language", feed.Lang)
-	img := strings.TrimSpace(feed.ITunesImg.Href)
-	if img == "" {
-		img = feed.Logo
-	}
-	if strings.TrimSpace(img) == "" {
-		img = feed.Icon
-	}
-	setIfNotEmpty(meta, "feed_image", img)
+	// Image precedence: itunes:image, logo, icon.
+	setIfNotEmpty(meta, "feed_image", firstNonEmpty(feed.ITunesImg.Href, feed.ITunesImgU.Href, feed.Logo, feed.Icon))
 	return feed.Title, items, meta, nil
 }
 
