@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 var stopWords = map[string]bool{
@@ -176,7 +177,7 @@ func mergeUserTags(userTags, autoTags []storage.Tag) []storage.Tag {
 	seen := make(map[string]struct{}, len(userTags)+len(autoTags))
 	out := make([]storage.Tag, 0, len(userTags)+len(autoTags))
 	for _, t := range userTags {
-		key := strings.ToLower(t.Label)
+		key := taglabel.Key(t.Label)
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -184,7 +185,7 @@ func mergeUserTags(userTags, autoTags []storage.Tag) []storage.Tag {
 		out = append(out, t)
 	}
 	for _, t := range autoTags {
-		key := strings.ToLower(t.Label)
+		key := taglabel.Key(t.Label)
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -209,7 +210,7 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 	if resp, err := t.llm.Generate(ctx, prompt); err == nil {
 		existing := make(map[string]bool)
 		for _, tag := range tags {
-			existing[strings.ToLower(tag.Label)] = true
+			existing[taglabel.Key(tag.Label)] = true
 		}
 		resp = strings.TrimSpace(providers.StripThink(resp))
 		if resp == "" {
@@ -235,13 +236,13 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 			if isNoAnswerItem(label) {
 				continue
 			}
-			if !existing[label] {
+			if !existing[taglabel.Key(part)] {
 				tags = append(tags, storage.Tag{
 					Label:  label,
 					Weight: 0.5,
 					Source: "llm",
 				})
-				existing[label] = true
+				existing[taglabel.Key(part)] = true
 			}
 		}
 	}
