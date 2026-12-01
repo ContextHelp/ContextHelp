@@ -18,10 +18,15 @@ const (
 	flagLanguage    = "language"
 	flagCursor      = "cursor"
 	flagTranslate   = "translate"
+	flagPages       = "pages"
 )
 
 // consolidateRefineFlags only mean something alongside --consolidate.
-var consolidateRefineFlags = []string{flagLanguage, flagCursor, flagTranslate}
+var consolidateRefineFlags = []string{flagLanguage, flagCursor, flagTranslate, flagPages}
+
+// defaultConsolidatePages is how many pages of a knowledge set the command
+// reads by default: 5 pages of up to 60 statements.
+const defaultConsolidatePages = 5
 
 // consolidateConflictFlags select a result shape or search mode the
 // knowledge set cannot carry.
@@ -34,6 +39,7 @@ func registerFindConsolidateFlags(cmd *cobra.Command) {
 		"in every language, duplicates merged, conflicts kept whole, each with its verbatim quote")
 	f.String(flagLanguage, "", "output language of entity labels and fixed words ("+supportedLanguages()+"; default: the instance's; with --consolidate)")
 	f.String(flagCursor, "", "continue an earlier consolidated set with its next value (with --consolidate)")
+	f.Int(flagPages, defaultConsolidatePages, "how many pages of the set to read, following next; 1 reads one (with --consolidate)")
 	f.Bool(flagTranslate, false, "ask for each statement in the output language; says so when no writer is available (with --consolidate)")
 }
 
@@ -98,10 +104,28 @@ func runFindConsolidate(cmd *cobra.Command, query string) error {
 	if cmd.Flags().Changed("limit") {
 		req.Limit = viper.GetInt("find.limit")
 	}
-	res, err := client.Consolidate(cmd.Context(), req)
-	if err != nil {
-		return err
+	pages, _ := cmd.Flags().GetInt(flagPages)
+	if pages < 1 {
+		return output.UsageError("find: --pages must be at least 1")
 	}
+	var got []*consolidate.KnowledgeSet
+	var res *dpkmsclient.ConsolidateResponse
+	for len(got) < pages {
+		page, err := client.Consolidate(cmd.Context(), req)
+		if err != nil {
+			return err
+		}
+		if res == nil {
+			res = page
+		}
+		got = append(got, &page.KnowledgeSet)
+		if page.Next == "" {
+			break
+		}
+		req.Cursor = page.Next
+	}
+	merged := consolidate.Merge(got)
+	res.KnowledgeSet = *merged
 	printFindNotice(cmd, res.Semantic)
 	if res.Translation != nil && res.Translation.Status != consolidate.TranslationOK {
 		fmt.Fprintf(cmd.ErrOrStderr(), "notice: %s\n", res.Translation.Notice)

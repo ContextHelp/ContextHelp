@@ -71,6 +71,7 @@ func Build(ctx context.Context, d Deps, in Input) (*KnowledgeSet, error) {
 	stmts := buildStatements(c, links, terms, in.Language, passageMembers)
 	memberOf := map[string]*stmt{}
 	for _, s := range stmts {
+		s.onTopic = c.aboutLinked[primaryObject(s)]
 		for _, m := range s.members {
 			memberOf[m.id] = s
 		}
@@ -145,11 +146,14 @@ func (c *collector) passageMembers(terms termSet) ([]member, int, error) {
 				}
 			}
 		}
-		need, figures := c.minHits(), false
+		need, figures, room := c.minHits(), false, maxPassagesPerObject
 		if c.aboutLinked[o.ID] || !c.d.Entitled {
 			need, figures = 1, c.aboutLinked[o.ID]
 		}
-		ps := passages(o, terms, covered, need, figures, maxPassagesPerObject)
+		if c.aboutLinked[o.ID] {
+			room = maxPassagesOnTopic
+		}
+		ps := passages(o, terms, covered, need, figures, room)
 		if len(ps) == 0 {
 			continue
 		}
@@ -218,7 +222,7 @@ func fillPage(units []*unit, lim Limits) (taken, left []*unit, overflow int, why
 			note(TruncStatements)
 			continue
 		}
-		if !isThread && perObject[primaryObject(u.stmts[0])] >= lim.PerObject {
+		if !isThread && !u.stmts[0].onTopic && perObject[primaryObject(u.stmts[0])] >= lim.PerObject {
 			left = append(left, u)
 			note(TruncPerObject)
 			continue

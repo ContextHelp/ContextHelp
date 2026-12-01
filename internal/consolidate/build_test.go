@@ -3,6 +3,7 @@ package consolidate_test
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -298,14 +299,15 @@ func boolInt(b bool) int {
 
 func TestBuild_PerObjectBound(t *testing.T) {
 	w := newWorld(t)
-	w.entity(eiffel, "place", map[string]string{"en": "Eiffel Tower"})
+	w.fill(10)
 	var cs []claimSpec
 	for i := 0; i < 7; i++ {
-		cs = append(cs, claimSpec{"Eiffel Tower statement " + string(rune('a'+i)) + " is here.", "en", "", []string{eiffel}})
+		// The query names no entity: the object is on topic only through
+		// the words it shares, so the per-object bound applies.
+		cs = append(cs, claimSpec{"Remarkable statement " + string(rune('a'+i)) + " is here.", "en", "", nil})
 	}
 	a := w.object("oa", nil, cs...)
-	linked, _ := consolidate.LinkQuery(w.ctx, w.drv.Entities(), "Eiffel Tower", 5)
-	in := consolidate.Input{Query: "Eiffel Tower", Language: "en", Linked: linked, Seed: []consolidate.SeedObject{{Object: a, Score: 1}}}
+	in := consolidate.Input{Query: "remarkable statement", Language: "en", Seed: []consolidate.SeedObject{{Object: a, Score: 1}}}
 	set, err := consolidate.Build(w.ctx, w.deps(), in)
 	require.NoError(t, err)
 	assert.Len(t, set.Statements, 5, "five per object on a page")
@@ -316,6 +318,24 @@ func TestBuild_PerObjectBound(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, next.Statements, 2)
 	assert.Empty(t, next.Next)
+}
+
+// An object the query is about (it mentions the entity the query names)
+// is not cut to the per-object bound: the request is about it.
+func TestBuild_OnTopicObjectIsNotCutByPerObjectBound(t *testing.T) {
+	w := newWorld(t)
+	w.entity(eiffel, "place", map[string]string{"en": "Eiffel Tower"})
+	w.fill(10)
+	var cs []claimSpec
+	for i := 0; i < 7; i++ {
+		cs = append(cs, claimSpec{"Eiffel Tower statement " + string(rune('a'+i)) + " is here.", "en", "", []string{eiffel}})
+	}
+	a := w.object("oa", nil, cs...)
+	linked, _ := consolidate.LinkQuery(w.ctx, w.drv.Entities(), "Eiffel Tower", 5)
+	set, err := consolidate.Build(w.ctx, w.deps(), consolidate.Input{Query: "Eiffel Tower", Language: "en", Linked: linked, Seed: []consolidate.SeedObject{{Object: a, Score: 1}}})
+	require.NoError(t, err)
+	assert.Len(t, set.Statements, 7)
+	assert.Empty(t, set.Next)
 }
 
 func TestBuild_EvidenceBoundCountsTheRest(t *testing.T) {
@@ -439,4 +459,51 @@ func TestBuild_JudgedMarkerAloneIsPartialCoverage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, consolidate.LinkCoveragePartial, set.Coverage.LinkCoverage)
 	assert.Len(t, set.Statements, 2)
+}
+
+// A claim that quotes a clause of a sentence does not stand for the
+// sentence: its other figures are still said by a passage.
+func TestBuild_PartialClaimDoesNotHideTheSentence(t *testing.T) {
+	w := newWorld(t)
+	w.entity(eiffel, "place", map[string]string{"en": "Eiffel Tower"})
+	w.fill(10)
+	full := "The Eiffel Tower began in 1887 under Gustave Eiffel and was completed in 1889 after two years."
+	o := w.plain("oa", full+"\nIt stands in Paris.", eiffel)
+	// A claim on the first clause only.
+	clause := "The Eiffel Tower began in 1887 under Gustave Eiffel"
+	o.Graph = &storage.ObjectGraph{Stamped: true, Nodes: []storage.GraphNode{{
+		ID: storage.NewNodeID("oa", storage.NodeTypeClaim, 0), NodeType: storage.NodeTypeClaim, Label: clause, Content: clause,
+		Metadata: map[string]any{storage.ClaimMetaQuoteStart: 0, storage.ClaimMetaQuoteEnd: len([]rune(clause)), storage.ClaimMetaLang: "en", storage.ClaimMetaStableKey: "k"},
+	}}}
+	require.NoError(t, w.drv.Objects().Update(w.ctx, o))
+	o, err := w.drv.Objects().Get(w.ctx, "oa")
+	require.NoError(t, err)
+	linked, _ := consolidate.LinkQuery(w.ctx, w.drv.Entities(), "Eiffel Tower", 5)
+	set, err := consolidate.Build(w.ctx, w.deps(), consolidate.Input{Query: "Eiffel Tower", Language: "en", Linked: linked, Seed: []consolidate.SeedObject{{Object: o, Score: 1}}})
+	require.NoError(t, err)
+	var quotes []string
+	for _, s := range set.Statements {
+		quotes = append(quotes, s.Evidence[0].Quote)
+	}
+	assert.Contains(t, quotes, full, "the whole sentence is quoted, with both dates")
+}
+
+// A two-line note that names an entity once is about it; a long text that
+// names it once is not.
+func TestBuild_ShortNoteNamingTheEntityIsOnTopic(t *testing.T) {
+	w := newWorld(t)
+	w.entity(eiffel, "place", map[string]string{"en": "Eiffel Tower"})
+	w.fill(10)
+	short := w.plain("note", "Site memo. Eiffel Tower repainting finished on 3 May 2021 at last.")
+	long := w.plain("essay", "Paris holds many landmarks. "+strings.Repeat("The city has museums, bridges and gardens along the river. ", 40)+"Once, the Eiffel Tower was repainted in 1999 for the millennium.")
+	linked, _ := consolidate.LinkQuery(w.ctx, w.drv.Entities(), "Eiffel Tower repainting", 5)
+	set, err := consolidate.Build(w.ctx, w.deps(), consolidate.Input{Query: "Eiffel Tower repainting", Language: "en", Linked: linked,
+		Seed: []consolidate.SeedObject{{Object: short, Score: 1}, {Object: long, Score: 0.9}}})
+	require.NoError(t, err)
+	byObject := map[string]int{}
+	for _, s := range set.Statements {
+		byObject[s.Evidence[0].ObjectID]++
+	}
+	assert.Positive(t, byObject["note"])
+	assert.Positive(t, byObject["essay"], "the sentence that holds the query's words still enters")
 }

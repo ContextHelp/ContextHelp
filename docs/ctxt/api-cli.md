@@ -354,6 +354,7 @@ ctxt find <query> <options>
 | `--consolidate` | The consolidated knowledge set instead of a result list (see below) |
 | `--language <code>` | With `--consolidate`: output language of entity labels and fixed words (`en fr es de it ar pt`); default the instance's `language` |
 | `--cursor <next>` | With `--consolidate`: continue an earlier set with its `next` value |
+| `--pages <n>` | With `--consolidate`: pages of the set to read, following `next` (default 5, up to 300 statements); 1 reads one |
 | `--translate` | With `--consolidate`: ask for each statement in the output language; says so when no writer is available |
 | `--server <url>` | dpkms instance to search; overrides `--instance` and config |
 | `--format json\|yaml` | Structured output |

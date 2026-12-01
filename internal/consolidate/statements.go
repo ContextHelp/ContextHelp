@@ -55,6 +55,9 @@ type stmt struct {
 	members []member
 	objects map[string]bool
 	about   float64
+	// onTopic is true when the statement's first source is an object the
+	// query is about: the per-object bound does not cut such an object.
+	onTopic bool
 }
 
 // unit is what the page bounds select: a statement, or a whole thread.

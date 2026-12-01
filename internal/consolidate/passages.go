@@ -14,6 +14,10 @@ import (
 // contributes.
 const maxPassagesPerObject = 3
 
+// maxPassagesOnTopic bounds the passages of an object the query is about:
+// the figures and dates of a document on the topic are its facts.
+const maxPassagesOnTopic = 80
+
 // maxPassageRunes cuts a long sentence at the limit; the offsets then
 // name the cut text, so the quote stays verbatim.
 const maxPassageRunes = 400
@@ -120,9 +124,20 @@ func passages(o *storage.KnowledgeObject, terms termSet, covered [][2]int, need 
 	return out
 }
 
+// coveredShare is how much of a sentence one quote already in the set must
+// span for the sentence to add nothing: a claim that quotes a clause of a
+// sentence leaves the rest of its facts unsaid, and clauses quoted apart
+// do not put a sentence's figures together.
+const coveredShare = 0.9
+
+// overlapsRange reports whether one of the ranges spans most of [start, end).
 func overlapsRange(ranges [][2]int, start, end int) bool {
+	if end <= start {
+		return true
+	}
 	for _, r := range ranges {
-		if start < r[1] && r[0] < end {
+		lo, hi := max(start, r[0]), min(end, r[1])
+		if hi > lo && float64(hi-lo) >= coveredShare*float64(end-start) {
 			return true
 		}
 	}

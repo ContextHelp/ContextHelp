@@ -179,3 +179,38 @@ func writeThread(b *strings.Builder, th Thread, byID map[string]Statement, fs do
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// Merge joins the consecutive pages of one query into one set: the
+// statements and threads of every page in order, the entities, facets and
+// totals of the first, the cursor of the last. A set no page was cut from
+// the end of is not truncated by the page bound.
+func Merge(pages []*KnowledgeSet) *KnowledgeSet {
+	if len(pages) == 0 {
+		return nil
+	}
+	out := *pages[0]
+	out.Statements = append([]Statement(nil), pages[0].Statements...)
+	out.Threads = append([]Thread(nil), pages[0].Threads...)
+	cov := pages[0].Coverage
+	for _, p := range pages[1:] {
+		out.Statements = append(out.Statements, p.Statements...)
+		out.Threads = append(out.Threads, p.Threads...)
+		cov.Returned += p.Coverage.Returned
+		cov.ThreadOverflow += p.Coverage.ThreadOverflow
+		cov.TruncatedBy = dedupe(append(append([]string(nil), cov.TruncatedBy...), p.Coverage.TruncatedBy...))
+	}
+	out.Next = pages[len(pages)-1].Next
+	cov.Truncated = out.Next != "" || len(cov.TruncatedBy) > 0
+	if out.Next == "" {
+		kept := cov.TruncatedBy[:0:0]
+		for _, r := range cov.TruncatedBy {
+			if r != TruncStatements && r != TruncPerObject {
+				kept = append(kept, r)
+			}
+		}
+		cov.TruncatedBy = kept
+		cov.Truncated = len(kept) > 0
+	}
+	out.Coverage = cov
+	return &out
+}

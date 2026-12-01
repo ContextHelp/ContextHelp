@@ -184,15 +184,17 @@ func (c *collector) buildEntities() error {
 		}
 		return rs[i].slug < rs[j].slug
 	})
-	dfs := c.seedTokenFrequency()
 	for i, r := range rs {
 		if len(c.ents) >= c.lim.Entities+len(c.hubSkipped) {
 			break
 		}
 		e := &setEntity{slug: r.slug, members: members[r.slug], weight: 0.6}
 		if i < maxNamedCandidates && c.d.Entities != nil {
-			if labels, err := c.d.Entities.Labels(c.ctx, r.slug); err == nil && c.namedBy(labels, dfs) {
-				e.named, e.weight, e.labels = true, 0.9, labels
+			if labels, err := c.d.Entities.Labels(c.ctx, r.slug); err == nil && c.namedBy(labels) {
+				e.labels = labels
+				if c.seedSaysAbout(e) {
+					e.named, e.weight = true, 0.9
+				}
 			}
 		}
 		if err := add(e); err != nil {
@@ -583,36 +585,12 @@ func linkOf(e *storage.Edge) (link, bool) {
 // being named by the query: each costs a read of its labels.
 const maxNamedCandidates = 30
 
-// namedShare is the share of a label's words the query must hold, and
-// distinctiveShare the largest share of the seed objects a word of the
-// query may appear in to say what the query is about.
-const (
-	namedShare       = 0.5
-	distinctiveShare = 0.3
-)
-
-// seedTokenFrequency counts, per folded word, the seed objects whose text
-// holds it.
-func (c *collector) seedTokenFrequency() map[string]int {
-	df := map[string]int{}
-	for _, s := range c.in.Seed {
-		seen := map[string]bool{}
-		for _, w := range strings.Fields(entitylabel.Norm(objectText(s.Object))) {
-			if !seen[w] {
-				seen[w] = true
-				df[w]++
-			}
-		}
-	}
-	return df
-}
+// namedShare is the share of a label's words the query must hold.
+const namedShare = 0.5
 
 // namedBy reports whether a label of the entity is the query's: at least
-// half of its content words are words of the query, and one of those is
-// distinctive of the seed (it is in few of its objects), so "visitors"
-// alone does not name an entity but "Louvre" does.
-func (c *collector) namedBy(labels []storage.EntityLabel, df map[string]int) bool {
-	n := max(len(c.in.Seed), 5)
+// half of its content words are words of the query.
+func (c *collector) namedBy(labels []storage.EntityLabel) bool {
 	for _, l := range labels {
 		if l.Kind == storage.LabelKindFormer {
 			continue
@@ -623,28 +601,52 @@ func (c *collector) namedBy(labels []storage.EntityLabel, df map[string]int) boo
 				words = append(words, entitylabel.Norm(w))
 			}
 		}
-		matched, distinctive := 0, false
+		matched := 0
 		for _, w := range words {
-			if _, ok := c.qterms[w]; !ok {
-				continue
-			}
-			matched++
-			if float64(df[w]) <= distinctiveShare*float64(n) {
-				distinctive = true
+			if _, ok := c.qterms[w]; ok {
+				matched++
 			}
 		}
-		if distinctive && len(words) > 0 && float64(matched)/float64(len(words)) >= namedShare {
+		if len(words) > 0 && float64(matched)/float64(len(words)) >= namedShare {
 			return true
 		}
 	}
 	return false
 }
 
+// seedSaysAbout reports whether a seed object says enough about the
+// entity (aboutClaims, aboutMentions): an entity whose name the query
+// shares is the query's only when the documents the search found are about
+// it, so a common word that names a concept does not make one.
+func (c *collector) seedSaysAbout(e *setEntity) bool {
+	names := labelNorms(e.labels)
+	for _, s := range c.in.Seed {
+		if c.saysEnoughAbout(s.Object, e, names) {
+			return true
+		}
+	}
+	return false
+}
+
+// aboutClaims and aboutMentions are how much of an object makes it about
+// an entity: that many claims about it, or its name that many times in
+// the text. An object that mentions the entity once, in passing, is not.
+const (
+	aboutClaims   = 2
+	aboutMentions = 3
+)
+
 // markAbout marks the objects that are about an entity the query names:
-// those with a claim about it and those that mention it.
+// among those with a claim about it and those that mention it, the ones
+// that say enough about it (aboutClaims, aboutMentions).
 func (c *collector) markAbout(e *setEntity, withClaims []*storage.KnowledgeObject) error {
+	seen := map[string]bool{}
+	var ids []string
 	for _, o := range withClaims {
-		c.aboutLinked[o.ID] = true
+		if !seen[o.ID] {
+			seen[o.ID] = true
+			ids = append(ids, o.ID)
+		}
 	}
 	for _, m := range e.members {
 		edges, err := c.d.Edges.ListTo(c.ctx, storage.EdgeEndpointEntity, entityURIPrefix+m)
@@ -652,12 +654,73 @@ func (c *collector) markAbout(e *setEntity, withClaims []*storage.KnowledgeObjec
 			return fmt.Errorf("consolidate: objects mentioning %s: %w", m, err)
 		}
 		for _, ed := range edges {
-			if ed.EdgeType == storage.EdgeTypeMentions {
-				c.aboutLinked[ed.FromID] = true
+			if ed.EdgeType == storage.EdgeTypeMentions && !seen[ed.FromID] && len(ids) < maxPassageObjects*2 {
+				seen[ed.FromID] = true
+				ids = append(ids, ed.FromID)
 			}
 		}
 	}
+	names := labelNorms(e.labels)
+	for _, id := range ids {
+		o, err := c.getObject(id)
+		if err != nil {
+			return err
+		}
+		if o != nil && c.saysEnoughAbout(o, e, names) {
+			c.aboutLinked[id] = true
+		}
+	}
 	return nil
+}
+
+// labelNorms are the match keys of the labels of an entity still in use.
+func labelNorms(labels []storage.EntityLabel) []string {
+	var out []string
+	for _, l := range labels {
+		if l.Kind != storage.LabelKindFormer && l.Norm != "" {
+			out = append(out, l.Norm)
+		}
+	}
+	return out
+}
+
+// saysEnoughAbout reports whether o has aboutClaims claims about e or
+// carries a name of it aboutMentions times.
+func (c *collector) saysEnoughAbout(o *storage.KnowledgeObject, e *setEntity, names []string) bool {
+	n := 0
+	for _, cl := range o.Claims() {
+		for _, m := range e.members {
+			if containsStr(cl.Entities, m) {
+				n++
+				break
+			}
+		}
+	}
+	if n >= aboutClaims {
+		return true
+	}
+	text := " " + entitylabel.Norm(objectText(o)) + " "
+	for _, name := range names {
+		if mentionsEnough(strings.Count(text, " "+name+" "), len(name), len(text)) {
+			return true
+		}
+	}
+	return false
+}
+
+// minDensity is the share of a text a name must fill, with its repeats, to
+// make a short note about what it names: a two-line site memo that says
+// "Aulnes footbridge" once is about it, a long article that says it once
+// is not.
+const minDensity = 0.01
+
+// mentionsEnough reports whether a name written count times, nameLen
+// bytes long, makes a text of textLen bytes about it.
+func mentionsEnough(count, nameLen, textLen int) bool {
+	if count >= aboutMentions {
+		return true
+	}
+	return count > 0 && textLen > 0 && float64(count*nameLen)/float64(textLen) >= minDensity
 }
 
 // markStrongSeed marks the seed objects both legs of the search returned
@@ -686,36 +749,39 @@ func (c *collector) markStrongSeed() {
 			}
 		}
 	}
-	df := c.seedTokenFrequency()
-	n := max(len(c.in.Seed), 5)
 	for _, s := range c.in.Seed {
-		if !s.BothLegs {
+		// With entities named, an object either leg returned is about the
+		// query when its text holds their names; with none, both legs must
+		// agree.
+		if len(anchors) == 0 && !s.BothLegs {
 			continue
 		}
-		if len(anchors) == 0 || c.holdsAnchor(s.Object, anchors, df, n) {
+		if len(anchors) == 0 || c.holdsAnchor(s.Object, anchors) {
 			c.aboutLinked[s.Object.ID] = true
 		}
 	}
 }
 
-// holdsAnchor reports whether the text of o holds a label of a named
-// entity: at least half of its words, one of them distinctive of the seed.
-func (c *collector) holdsAnchor(o *storage.KnowledgeObject, anchors [][]string, df map[string]int, n int) bool {
-	have := map[string]bool{}
-	for _, w := range strings.Fields(entitylabel.Norm(objectText(o))) {
-		have[w] = true
+// holdsAnchor reports whether the text of o is about a named entity under
+// one of its labels, in any language: at least half of the label's words
+// are in the text and they occur aboutMentions times in all, so a passing
+// mention does not make an object about it.
+func (c *collector) holdsAnchor(o *storage.KnowledgeObject, anchors [][]string) bool {
+	count := map[string]int{}
+	text := entitylabel.Norm(objectText(o))
+	for _, w := range strings.Fields(text) {
+		count[w]++
 	}
 	for _, words := range anchors {
-		matched, distinctive := 0, false
+		matched, occurrences, size := 0, 0, 0
 		for _, w := range words {
-			if have[w] {
+			if count[w] > 0 {
 				matched++
-				if float64(df[w]) <= distinctiveShare*float64(n) {
-					distinctive = true
-				}
+				occurrences += count[w]
+				size += len(w) * count[w]
 			}
 		}
-		if distinctive && float64(matched)/float64(len(words)) >= namedShare {
+		if float64(matched)/float64(len(words)) >= namedShare && (occurrences >= aboutMentions || (occurrences > 0 && float64(size)/float64(len(text)+1) >= minDensity)) {
 			return true
 		}
 	}

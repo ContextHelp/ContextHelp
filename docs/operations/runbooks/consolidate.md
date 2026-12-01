@@ -48,8 +48,11 @@ objects only (`basis: objects_only`).
 5. **Rank and bound.** A statement scores on its object's seed score, how
    many of the query's and the entities' words it holds, the weight of its
    entity, and the number of independent objects. A page holds 60 statements,
-   3 evidence entries each, 5 statements of one object. What does not fit is
-   on the next page (`next`).
+   3 evidence entries each, 5 statements of one object that the query is not
+   about (an object that mentions an entity the query names, or both search legs
+   returned and holds its label, is on topic and is not cut by that bound). What
+   does not fit is on the next page (`next`); the CLI follows `next` for 5 pages
+   by default (`--pages`).
 
 ## Reading the coverage
 

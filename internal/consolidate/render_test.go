@@ -26,3 +26,18 @@ func TestRender_QuotesAndFixedWordsInTheOutputLanguage(t *testing.T) {
 		assert.True(t, strings.HasPrefix(out, "tour eiffel\n"))
 	}
 }
+
+func TestMerge_JoinsPagesAndKeepsTheLastCursor(t *testing.T) {
+	a := &consolidate.KnowledgeSet{Query: "q", Statements: []consolidate.Statement{{ID: "s1"}}, Next: "p1",
+		Coverage: consolidate.Coverage{Returned: 1, Truncated: true, TruncatedBy: []string{consolidate.TruncPerObject}}}
+	b := &consolidate.KnowledgeSet{Query: "q", Statements: []consolidate.Statement{{ID: "s2"}}, Coverage: consolidate.Coverage{Returned: 1}}
+	m := consolidate.Merge([]*consolidate.KnowledgeSet{a, b})
+	require.Len(t, m.Statements, 2)
+	assert.Equal(t, 2, m.Coverage.Returned)
+	assert.Empty(t, m.Next)
+	assert.False(t, m.Coverage.Truncated, "every page was read: the page bounds cut nothing")
+	cut := consolidate.Merge([]*consolidate.KnowledgeSet{a})
+	assert.Equal(t, "p1", cut.Next)
+	assert.True(t, cut.Coverage.Truncated)
+	assert.Nil(t, consolidate.Merge(nil))
+}

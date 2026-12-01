@@ -67,6 +67,7 @@ If `[query]` is omitted, `find` falls back to clipboard text.
 | `--consolidate` | Return the knowledge set: statements from every related object in every language, duplicates merged, conflicts kept together, each with its verbatim quote and object. No language model runs |
 | `--language <code>` | Output language of entity labels and fixed words (`en fr es de it ar pt`); default the instance's |
 | `--cursor <next>` | Continue an earlier set with its `next` value |
+| `--pages <n>` | Pages of the set to read, following `next` (default 5 of up to 60 statements; 1 = one page) |
 | `--translate` | Ask for statements in the output language; reports when no writer is available |
 
 ## Agent Recipes
