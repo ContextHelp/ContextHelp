@@ -139,6 +139,7 @@ Core endpoints:
 - `GET /aliases/{alias}`
 - `DELETE /aliases/{alias}`
 - `POST /find`
+- `POST /consolidate`
 - `GET /search/graph`
 - `POST /inbox`
 - `GET /inbox`
@@ -737,6 +738,81 @@ dpkms embeds the query itself, with the default embedding model's provider as co
 With `fallback_to_fts` on (the default), a semantic leg that can't run, for example because the embedding provider is down, doesn't fail the search. Vector and hybrid modes answer full-text only and report the reason in `diagnostics.semantic`.
 
 The MCP `search` tool runs this search for agents; see [MCP agents](../manual/workflows/mcp-agents.md).
+
+### `POST /consolidate`
+
+The knowledge set of a topic or question: the statements every related object makes, in every language, duplicates merged, conflicts kept whole, each statement with the verbatim passages that state it (ADR-087 section 4). Scope: `read:objects`. REST only. It runs no model but the query embedding, writes nothing, and reads only what the caller's viewer sees: a hidden object's claims, an entity label only a hidden object carried, and a link with a hidden end never appear.
+
+How the set is built:
+
+1. The seed is the hybrid search's top 20 objects. Its full-text leg reads the question's content words (the function and question words of its language removed, as `doclang` profiles list them), matches any of them ranked by bm25, and adds every language's labels of the entities the question names, so a French question reaches an English document by name. `POST /find` is unchanged.
+2. The question is linked to at most 5 entities by matching its word n-grams to entity labels in any language, longest name first. The set expands at most 8 entities: those, then the ones the seed objects mention, by seed frequency and rarity. An entity mentioned by more than 20% of the objects (and at least 5) is a hub and is not expanded.
+3. Each entity's claims come from `claim_index` in every language, with the claims linked to them by `duplicates`, `complements`, `supersedes` and `contradicts` (one hop), capped at 400 candidates. A conflict partner joins even over the cap.
+4. Claims that are linked as duplicates, or quote the same text, become one statement with one evidence entry per source. Statements linked by `supersedes` or `contradicts` form a thread. A thread is never split by a bound: it is returned whole on one page.
+5. Objects with no claims (not yet re-derived, a pipeline without the step, or a claim layer cut by an extraction cap) supply passages of their text instead, and the set says so.
+
+#### Request
+
+```json
+{
+  "query": "Quand la tour Eiffel a-t-elle été terminée ?",
+  "language": "fr",
+  "filter": {"tagged": "paris", "since": "2020-01-01"},
+  "search": {"rrf_k": 60},
+  "limit": 60,
+  "cursor": "p1",
+  "translate": false
+}
+```
+
+- `query` is required. `language` (`en fr es de it ar pt`) is the output language of entity labels and fixed words; it defaults to the instance's `language`, then `en`. Statements stay in the language of their passage. `filter` and `search` are `POST /find`'s and shape the seed search; `min_score` is not applied to the seed.
+- `limit` is the statements of one page (default `knowledge.consolidate.max_statements`, 60; at most 500). `cursor` continues an earlier answer with its `next` value.
+- `translate: true` asks for each statement in the output language. No writer ships with this build, so nothing is translated and `translation` says so; the request is never silently ignored.
+- An unknown field gets 400.
+
+#### Response
+
+```json
+{
+  "query": "Quand la tour Eiffel a-t-elle été terminée ?",
+  "language": "fr",
+  "entities": [{"slug": "place/eiffel-tower", "label": "Tour Eiffel", "linked": true, "objects": 4}],
+  "statements": [{
+    "id": "s_1e59d57e76b1",
+    "text": "La tour Eiffel a été achevée en 1889.",
+    "lang": "fr", "kind": "fact", "as_of": "1889",
+    "entities": ["place/eiffel-tower"],
+    "evidence": [
+      {"object_id": "o_fr", "claim_id": "o_fr/claim/0", "quote": "La tour Eiffel a été achevée en 1889.", "quote_start": 0, "quote_end": 37, "lang": "fr", "as_of": "1889", "title": "Tour Eiffel"},
+      {"object_id": "o_en", "claim_id": "o_en/claim/0", "quote": "The Eiffel Tower was completed in 1889.", "quote_start": 0, "quote_end": 39, "lang": "en", "as_of": "1889"}
+    ],
+    "basis": "claims", "score": 0.81
+  }],
+  "threads": [{"id": "t_9c1e", "kind": "conflict", "statements": ["s_a", "s_b"], "links": [{"from": "s_a", "to": "s_b", "type": "contradicts"}], "dates": ["2019", "2020"]}],
+  "facets": {"entities": {"place/eiffel-tower": 3}, "languages": {"fr": 2, "en": 2}, "years": {"1889": 1}},
+  "coverage": {"basis": "claims", "objects": 2, "claims": 4, "statements": 3, "languages": {"fr": 2, "en": 2}, "returned": 3,
+               "truncated": false, "link_coverage": "partial", "claims_truncated_objects": 0, "objects_only": 0, "seed": 2},
+  "next": "p1",
+  "semantic": {"status": "ok", "model_id": "arctic"}
+}
+```
+
+- `statements` are ranked, best first; a thread's statements stay together. A statement's `evidence` holds at most 3 entries (`knowledge.consolidate.max_evidence`), `more_evidence` counts the rest. A `quote` is verbatim, in the language it was written in, at `quote_start`..`quote_end` (characters) of the object's text; a passage of an object without claims has `basis: "objects_only"` and no `claim_id`.
+- A thread of kind `update` lists the current statement first (`role: current`, the others `superseded`); a `conflict` thread lists both sides by date. The system never says which side is true.
+- `coverage` never cuts silently: `truncated` is true with `truncated_by` naming the bounds that cut (`candidates`, `statements`, `per_object` (5 statements of one object per page), `evidence`); `thread_overflow` counts statements a page carries beyond its bound only to keep a thread whole. `basis` is `claims`, `objects_only` (a viewer without the entities capability, or no claims stored) or `mixed`. `link_coverage` is `none` when no claim link touches the set, `partial` when links exist but not every object's claims are marked as fully linked, `full` when they are. `hub_skipped` lists entities not expanded. `claims_truncated_objects` counts objects whose claim layer an extraction cap cut.
+- `semantic` reports the seed search's vector leg as `diagnostics.semantic` does for `POST /find`; with a leg that cannot run the seed is full-text only.
+- `facets` count the whole set, before the page bounds.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | The body isn't valid JSON, has an unknown field, lacks `query`, names an unsupported `language`, has a bad filter or knob, or a `cursor` this endpoint did not issue |
+| 401 | `UNAUTHORIZED` | The token is missing or invalid (protected and public instances) |
+| 403 | `INSUFFICIENT_SCOPE` | The token lacks `read:objects` |
+| 422 | `SEMANTIC_UNAVAILABLE` | The request sets `search.fallback_to_fts: false` and the semantic leg can't run |
+
+`ctxt find "<q>" --consolidate` and the MCP `consolidate` tool run this endpoint; see [MCP agents](../manual/workflows/mcp-agents.md).
 
 ### `GET /search/graph`
 

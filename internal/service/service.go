@@ -2310,6 +2310,20 @@ func (s *Service) HybridSearchExplainFilteredWithTrace(ctx context.Context, quer
 // hybridSearch is the shared hybrid pipeline. withTrace adds per-candidate
 // bookkeeping; without it the pipeline does no trace work.
 func (s *Service) hybridSearch(ctx context.Context, query string, filter storage.ObjectFilter, sem retrieval.SemanticSource, cfg config.SearchConfig, withTrace bool) (*HybridSearchResult, error) {
+	return s.hybridSearchWith(ctx, query, filter, sem, cfg, withTrace, ftsPlan{})
+}
+
+// ftsPlan overrides the full-text leg of a hybrid search: the query it
+// runs and whether any one token may match. The zero plan is the leg find
+// runs: the query expanded with object aliases, every token required.
+type ftsPlan struct {
+	query string
+	any   bool
+	set   bool
+}
+
+// hybridSearchWith is hybridSearch with the full-text leg planned by plan.
+func (s *Service) hybridSearchWith(ctx context.Context, query string, filter storage.ObjectFilter, sem retrieval.SemanticSource, cfg config.SearchConfig, withTrace bool, plan ftsPlan) (*HybridSearchResult, error) {
 	k := cfg.RRF.K
 	if k <= 0 {
 		k = 60
@@ -2324,9 +2338,13 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	// query. The expanded text stays raw here: each driver applies its own
 	// dialect's FTS quoting at the boundary (search.SanitizeFTSQueryFor),
 	// covering user input and alias-injected punctuation alike.
-	ftsQuery, err := search.ExpandQuery(ctx, query, newStorageAliasResolver(s.Store(ctx).Aliases(), ""))
-	if err != nil {
-		return nil, fmt.Errorf("hybrid search: %w", err)
+	ftsQuery := plan.query
+	if !plan.set {
+		var err error
+		ftsQuery, err = search.ExpandQuery(ctx, query, newStorageAliasResolver(s.Store(ctx).Aliases(), ""))
+		if err != nil {
+			return nil, fmt.Errorf("hybrid search: %w", err)
+		}
 	}
 
 	// Build per-leg filters: inherit metadata facets but override pool size.
@@ -2335,6 +2353,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	// drops a relevant hit for carrying fewer tags.
 	ftsFilter := filter
 	ftsFilter.Limit = ftsPool
+	ftsFilter.FTSAny = plan.any
 
 	type legResult struct {
 		results []*storage.KnowledgeObject

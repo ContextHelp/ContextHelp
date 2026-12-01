@@ -136,3 +136,21 @@ func truncateRunes(s string, n int) string {
 	r := []rune(s)
 	return string(r[:n]) + "…"
 }
+
+// mcpConsolidateHandler runs the MCP consolidate tool through
+// service.Consolidate, the engine behind POST /api/v1/consolidate.
+func mcpConsolidateHandler(svc *service.Service, sem retrieval.SemanticSource) func(context.Context, mcp.ConsolidateRequest) (any, error) {
+	return func(ctx context.Context, req mcp.ConsolidateRequest) (any, error) {
+		res, err := svc.Consolidate(ctx, service.ConsolidateRequest{
+			Query: req.Query, Language: req.Language, Limit: req.Limit, Cursor: req.Cursor,
+			Filter: service.FindFilter{Tagged: req.Tagged, Since: req.Since, Until: req.Until},
+		}, sem)
+		if errors.Is(err, service.ErrInvalidConsolidate) || errors.Is(err, service.ErrInvalidFind) {
+			return nil, mcp.InvalidParams(err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return res, nil
+	}
+}

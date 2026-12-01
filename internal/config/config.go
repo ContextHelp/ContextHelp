@@ -1992,6 +1992,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("knowledge.claims.link.pool", DefaultClaimLinkPool)
 	v.SetDefault("knowledge.claims.link.min_cosine", DefaultClaimLinkMinCosine)
 	v.SetDefault("knowledge.claims.link.call_timeout", DefaultClaimLinkCallTimeout)
+	v.SetDefault("knowledge.consolidate.seed", DefaultConsolidateSeed)
+	v.SetDefault("knowledge.consolidate.max_query_entities", DefaultConsolidateQueryEntity)
+	v.SetDefault("knowledge.consolidate.max_entities", DefaultConsolidateEntities)
+	v.SetDefault("knowledge.consolidate.hub_fraction", DefaultConsolidateHubFraction)
+	v.SetDefault("knowledge.consolidate.max_candidates", DefaultConsolidateCandidates)
+	v.SetDefault("knowledge.consolidate.max_statements", DefaultConsolidateStatements)
+	v.SetDefault("knowledge.consolidate.max_evidence", DefaultConsolidateEvidence)
+	v.SetDefault("knowledge.consolidate.max_per_object", DefaultConsolidatePerObject)
 
 	// Resurfacing defaults
 	v.SetDefault("resurfacing.enabled", true)

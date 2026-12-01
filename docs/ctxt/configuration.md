@@ -416,6 +416,28 @@ These tune the job that links claims across objects and languages
 default. A bound that cuts an object short is recorded on it as
 `link_truncated`. The job uses only local models; `call_timeout` is the
 bound on a call because Ollama ignores a reply-token cap.
+# Consolidated retrieval
+
+```yaml
+knowledge:
+  consolidate:
+    seed: 20                # objects of the hybrid search that seed a knowledge set
+    max_query_entities: 5   # entities the query may link to
+    max_entities: 8         # entities a set expands
+    hub_fraction: 0.20      # share of objects above which an entity is a hub, never expanded
+    max_candidates: 400     # claims a set starts from
+    max_statements: 60      # statements per page
+    max_evidence: 3         # evidence entries per statement (the rest are counted)
+    max_per_object: 5       # statements of one object per page
+```
+
+These bound what `ctxt find --consolidate`, `POST /api/v1/consolidate` and the
+MCP `consolidate` tool return. They are starting values; `0` or an unset key
+means the default, a negative count, a `hub_fraction` outside 0..1 or a
+`max_statements` above 500 is a validation error. A bound never cuts
+silently: the answer's `coverage` names what was cut. An entity is a hub only
+when at least 5 objects mention it. The output language of a request is the
+top-level `language`, or the request's own.
 
 ---
 
@@ -428,7 +450,7 @@ ctxt config validate           # every validation error, unknown-key warnings, s
 ctxt config doctor             # schema, secrets, permissions, deprecated keys
 ```
 
-`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, `knowledge.claims.link`, ports, `server.access` and auth roles and
+`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, `knowledge.claims.link`, `knowledge.consolidate`, ports, `server.access` and auth roles and
 tokens, quotas, `storage.blob`, `duplicates`, `federations`, `embeddings`,
 `secrets.backend`, registry auth, and rejects `${VAR}` values; it exits 1
 on any error. `ctxt config` commands read `ctxt.yaml`; point `CTXT_CONFIG`

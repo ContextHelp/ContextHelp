@@ -10,6 +10,8 @@ import (
 type KnowledgeConfig struct {
 	Entities KnowledgeEntitiesConfig `mapstructure:"entities" yaml:"entities"`
 	Claims   KnowledgeClaimsConfig   `mapstructure:"claims" yaml:"claims"`
+	// Consolidate bounds consolidated retrieval (knowledge.consolidate.*).
+	Consolidate KnowledgeConsolidateConfig `mapstructure:"consolidate" yaml:"consolidate"`
 }
 
 // KnowledgeClaimsConfig holds the claim settings of the knowledge layer.

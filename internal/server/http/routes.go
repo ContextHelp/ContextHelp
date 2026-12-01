@@ -99,6 +99,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// Search
 		{Method: get, Pattern: "/search", Scope: authn.ScopeReadObjects, Handler: Search(svc)},
 		{Method: post, Pattern: "/find", Scope: authn.ScopeReadObjects, Handler: Find(svc, rc.Semantic)},
+		{Method: post, Pattern: "/consolidate", Scope: authn.ScopeReadObjects, Handler: Consolidate(svc, rc.Semantic)},
 		{Method: get, Pattern: "/search/graph", Scope: authn.ScopeReadObjects,
 			Handler: SearchGraph(svc, rc.Semantic, GateEntityVisibility(rc.Entitlements))},
 

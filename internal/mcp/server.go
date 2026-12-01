@@ -9,7 +9,7 @@
 // (~150 LoC of JSON-RPC + tool dispatch) is appropriate vs. depending on
 // an evolving upstream Go SDK whose streamable-HTTP support is in flux.
 //
-// Phase A scope (this file): scaffold + 2 tools (schema, search).
+// Phase A scope (this file): scaffold + 3 tools (schema, search, consolidate).
 // Phase A extension: list, get, entity, recent, compose.
 // Phase C: sessions, session.
 // Phase D: ctxd-side server (internal/ambient/mcp/).
@@ -63,6 +63,11 @@ type ToolContext struct {
 	// InvalidParams reports it as a caller error (-32602).
 	SearchHandler func(ctx context.Context, req SearchRequest) (*SearchResult, error)
 
+	// ConsolidateHandler runs the consolidate tool's validated request and
+	// returns the JSON-encodable knowledge set. An error wrapped with
+	// InvalidParams is a caller error (-32602).
+	ConsolidateHandler func(ctx context.Context, req ConsolidateRequest) (any, error)
+
 	// SchemaHandler returns the storage taxonomy. Static-ish; cached at
 	// startup but the handler is supplied so test doubles can inject.
 	SchemaHandler func(ctx context.Context) (map[string]any, error)
@@ -76,11 +81,12 @@ type Server struct {
 }
 
 // New constructs a Server with the supplied ToolContext and the default
-// tool set (schema, search). Additional tools can be added via Register.
+// tool set (schema, search, consolidate). Additional tools can be added via Register.
 func New(tc ToolContext) *Server {
 	s := &Server{tc: tc, tools: make(map[string]Tool)}
 	s.Register(&SchemaTool{tc: &s.tc})
 	s.Register(&SearchTool{tc: &s.tc})
+	s.Register(&ConsolidateTool{tc: &s.tc})
 	return s
 }
 

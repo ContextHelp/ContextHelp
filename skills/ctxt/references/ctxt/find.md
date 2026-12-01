@@ -60,6 +60,15 @@ If `[query]` is omitted, `find` falls back to clipboard text.
 | `--graph-similar` / `--graph-similar-threshold <f>` | Include similarity edges above threshold |
 | `--no-browser` / `--graph-idle-timeout <dur>` | Viewer server controls when opening graph |
 
+### Consolidated knowledge (`--consolidate`)
+
+| Flag | Purpose |
+|---|---|
+| `--consolidate` | Return the knowledge set: statements from every related object in every language, duplicates merged, conflicts kept together, each with its verbatim quote and object. No language model runs |
+| `--language <code>` | Output language of entity labels and fixed words (`en fr es de it ar pt`); default the instance's |
+| `--cursor <next>` | Continue an earlier set with its `next` value |
+| `--translate` | Ask for statements in the output language; reports when no writer is available |
+
 ## Agent Recipes
 
 ```bash
@@ -69,12 +78,17 @@ ctxt find "authentication patterns" --profile engineer --tagged +auth,security -
 # Vector-only search with score breakdown
 ctxt find "rate limiting strategies" --semantic --explain --format json
 
+# What do we know about a topic, across languages, with quotes and conflicts
+ctxt find "Quand la tour Eiffel a-t-elle été terminée ?" --consolidate --format json
+# coverage.truncated + next: ask again with --cursor <next>; threads hold both sides of a conflict
+
 # Keyword search filtered by creation window and metadata facet
 ctxt find "checkout" --fts --since 30d --meta-type decision --topic payments --format json
 ```
 
 ## Gotchas & Next Steps
 
+- `--consolidate` reads `coverage`: `basis: objects_only` means no claims were available (viewer without the entities capability, or objects not yet re-derived), `link_coverage: none|partial` means duplicate and conflict links may be missing. Combine it only with filters; mode, `--explain`, `--facets` and `--graph` exit 2.
 - `--since`/`--until` filter creation time; use `--mentioned-since`/`--mentioned-until` for dates mentioned inside content.
 - For deterministic agent loops, prefer `ctxt list` first and fall back to `ctxt find` ([../workflows/agent-memory.md](../workflows/agent-memory.md)).
 - Next: resolve body + provenance ([resolve.md](resolve.md)), inspect ([show.md](show.md)), or synthesize ([compose.md](compose.md)).

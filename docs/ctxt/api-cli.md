@@ -351,6 +351,10 @@ ctxt find <query> <options>
 | `--explain` | Per-result score breakdown (hybrid only) |
 | `--facets` | Metadata type counts over the filtered objects |
 | `--graph` | The search trace as a graph (see `ctxt find --help`) |
+| `--consolidate` | The consolidated knowledge set instead of a result list (see below) |
+| `--language <code>` | With `--consolidate`: output language of entity labels and fixed words (`en fr es de it ar pt`); default the instance's `language` |
+| `--cursor <next>` | With `--consolidate`: continue an earlier set with its `next` value |
+| `--translate` | With `--consolidate`: ask for each statement in the output language; says so when no writer is available |
 | `--server <url>` | dpkms instance to search; overrides `--instance` and config |
 | `--format json\|yaml` | Structured output |
 
@@ -359,6 +363,7 @@ ctxt find <query> <options>
 - **Query embedding** runs on the dpkms host, with its default embedding model and provider settings. The `--embedding-*` flags apply to `--graph` only; without it they exit 2.
 - **Exit codes.** Unreachable 70, 401/403 5, a bad filter date or a semantic leg that cannot run with `search.fallback_to_fts: false` 2, a dpkms error 6.
 - **`ctxt://search/<query>`** runs the same search.
+- **`--consolidate`** sends `POST /api/v1/consolidate` (see [the endpoint](../api/api-rest.md#post-consolidate)) and prints the statements every related object makes, in every language: grouped by entity, duplicates merged, each with its verbatim quote, its object and language, and conflicting or superseded statements together under the conflict heading of the output language. `--format json` prints the whole set. A first line states the coverage: statements, objects and languages, `claims`, `objects_only` or `mixed`, link coverage (`none`, `partial`, `full`), and what a bound cut, with the `next` value to continue. `--limit` sets the statements of a page (default `knowledge.consolidate.max_statements`). The question's content words (function and question words of its language dropped) and every language's labels of the entities it names drive the full-text leg of the seed search; no language model runs. It cannot be combined with `--fts`, `--semantic`, `--hybrid`, `--explain`, `--facets` or `--graph` (exit 2), and `--language`, `--cursor` and `--translate` need it (exit 2). An unsupported `--language` exits 2.
 
 ---
 

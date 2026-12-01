@@ -315,6 +315,7 @@ var uiSessionRouteSet = []string{
 	"POST /api/v1/jobs/{id}/retry",
 	"GET /api/v1/search",
 	"POST /api/v1/find",
+	"POST /api/v1/consolidate",
 	"GET /api/v1/search/graph",
 	"GET /api/v1/entities",
 	"GET /api/v1/entities/{slug}",

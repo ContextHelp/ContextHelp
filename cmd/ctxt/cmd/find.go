@@ -102,7 +102,13 @@ Examples:
   ctxt find "deployment" --graph -o deployment.gexf
 
   # Smaller graph with similarity edges
-  ctxt find "deployment" --graph --graph-max-nodes 50 --graph-similar --format json`,
+  ctxt find "deployment" --graph --graph-max-nodes 50 --graph-similar --format json
+
+  # The consolidated knowledge on a topic, across languages: duplicate
+  # statements merged, conflicts kept together, each with its verbatim
+  # quote (no model runs except the query embedding)
+  ctxt find "Quand la tour Eiffel a-t-elle été terminée ?" --consolidate
+  ctxt find "Eiffel Tower height" --consolidate --language fr --format json`,
 	RunE: runFind,
 }
 
@@ -154,6 +160,7 @@ func init() {
 	}
 
 	registerFindGraphFlags(findCmd)
+	registerFindConsolidateFlags(findCmd)
 
 	viper.BindPFlag("find.limit", findCmd.Flags().Lookup("limit"))
 	viper.BindPFlag("find.semantic", findCmd.Flags().Lookup("semantic"))
@@ -196,6 +203,12 @@ func runFind(cmd *cobra.Command, args []string) error {
 	}
 	if source == cli.SourceClipboard {
 		fmt.Fprintf(os.Stderr, "Searching clipboard content: %q\n", query)
+	}
+
+	if consolidated, err := findConsolidateEnabled(cmd); err != nil {
+		return err
+	} else if consolidated {
+		return runFindConsolidate(cmd, query)
 	}
 
 	ctx := cmd.Context()

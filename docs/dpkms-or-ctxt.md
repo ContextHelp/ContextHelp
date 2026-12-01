@@ -11,7 +11,7 @@ dpkms owns everything that has to be durable, shared or authoritative:
 - **Pipelines**: the built-in pipelines and steps are compiled into dpkms; detectors pick one per input; `dpkms pipeline create|archive|remove` and `pipelines.overrides` change them. Workers (`dpkms serve --workers`) run them.
 - **AI providers**: LLM, vision, transcription, OCR, embeddings are called from dpkms workers, configured in `dpkms.yaml` (`providers.*`) with keys from `dpkms secret` or env.
 - **Search**: FTS, vector and hybrid search, RSQL queries, the search graph.
-- **API and access control**: REST, gRPC, SSE, MCP (`/api/v1/mcp/`, tools `search` and `schema`), static-token auth with roles and scopes, policy rules.
+- **API and access control**: REST, gRPC, SSE, MCP (`/api/v1/mcp/`, tools `search`, `consolidate` and `schema`), static-token auth with roles and scopes, policy rules.
 - **Registries and federation**: registry sync, step registries, push-only federation to peers.
 - **Operations**: `serve`, `ps`, `shutdown`, `backup`, `restore`, `housekeeping`, `upgrade`, `healthcheck`, `secret`, `key`.
 
