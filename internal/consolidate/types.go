@@ -41,6 +41,10 @@ const (
 	LinkContradictedBy = "contradicted-by"
 )
 
+// edgeJudged is the marker edge of the claim linker: a pair it judged
+// unrelated. It records that the linker looked, and links nothing.
+const edgeJudged = "judged"
+
 // EdgeEndpointClaim is the from/to type of a claim link's ends.
 const EdgeEndpointClaim = "claim"
 

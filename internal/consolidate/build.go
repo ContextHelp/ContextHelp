@@ -18,7 +18,7 @@ const MetaClaimsLinked = "claims_linked"
 
 // metaLinkTruncated is the object metadata key the claim linker sets when
 // a bound cut its pairs.
-const metaLinkTruncated = "link_truncated"
+const metaLinkTruncated = storage.MetaLinkTruncated
 
 // ErrInvalidCursor is a cursor that is not one this builder issued.
 var ErrInvalidCursor = fmt.Errorf("invalid cursor")
@@ -414,10 +414,10 @@ func dedupe(s []string) []string {
 }
 
 // linkCoverage says how far claim links reach the set: none when no link
-// touches its claims, full when every object with claims carries the
+// and no verdict marker of the linker touches its claims, full when every object with claims carries the
 // linker's completion mark and none was cut, otherwise partial.
 func (c *collector) linkCoverage(objects map[string]bool, links []link) string {
-	if len(links) == 0 {
+	if len(links) == 0 && !c.sawJudged {
 		return LinkCoverageNone
 	}
 	for id := range objects {

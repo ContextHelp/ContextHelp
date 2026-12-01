@@ -60,7 +60,10 @@ type collector struct {
 	objs   map[string]*storage.KnowledgeObject
 	hidden map[string]bool
 
-	truncated  []string
+	truncated []string
+	// sawJudged is true when a verdict marker of the claim linker touched
+	// a candidate: the linker ran over it, whatever it found.
+	sawJudged  bool
 	hubSkipped []string
 }
 
@@ -498,6 +501,10 @@ func (c *collector) followLinks() ([]link, error) {
 				return nil, fmt.Errorf("consolidate: links of %s: %w", id, err)
 			}
 			for _, e := range edges {
+				if e.EdgeType == edgeJudged {
+					c.sawJudged = true
+					continue
+				}
 				l, ok := linkOf(e)
 				if !ok || e.FromType != EdgeEndpointClaim || e.ToType != EdgeEndpointClaim {
 					continue

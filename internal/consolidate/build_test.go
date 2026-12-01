@@ -425,3 +425,18 @@ func TestBuild_JudgedMarkerIsNotALink(t *testing.T) {
 	assert.Len(t, set.Threads, 1, "only the contradiction forms a thread")
 	assert.Len(t, set.Statements, 3)
 }
+
+// Only a verdict marker, no link: the linker ran and found nothing, so
+// coverage is partial, not none.
+func TestBuild_JudgedMarkerAloneIsPartialCoverage(t *testing.T) {
+	w := newWorld(t)
+	w.entity(eiffel, "place", map[string]string{"en": "Eiffel Tower"})
+	a := w.object("oa", nil, claimSpec{enDone, "en", "1889", []string{eiffel}})
+	w.object("ob", nil, claimSpec{frTall, "fr", "1889", []string{eiffel}})
+	w.link("judged", claimID("oa", 0), claimID("ob", 0))
+	linked, _ := consolidate.LinkQuery(w.ctx, w.drv.Entities(), "Eiffel Tower", 5)
+	set, err := consolidate.Build(w.ctx, w.deps(), consolidate.Input{Query: "Eiffel Tower", Language: "en", Linked: linked, Seed: []consolidate.SeedObject{{Object: a, Score: 1}}})
+	require.NoError(t, err)
+	assert.Equal(t, consolidate.LinkCoveragePartial, set.Coverage.LinkCoverage)
+	assert.Len(t, set.Statements, 2)
+}

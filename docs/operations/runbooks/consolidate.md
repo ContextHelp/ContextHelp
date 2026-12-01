@@ -94,3 +94,21 @@ go build -tags fts5 -o /tmp/ceval ./internal/eval/consolidation/cmd/consolidatio
 documents takes about 40 minutes on a 4-billion-parameter local model). The
 language, credit and structure lines belong to the writer (compose), not to
 this surface.
+
+## Measured (consolidation eval, 63 documents, 40 requests, local 4B model)
+
+Same instance, same requests, deterministic lines only (`-no-judge`):
+
+| surface | item recall | recall en / fr | document precision |
+|---|---|---|---|
+| `find` | 0.99 | 0.99 / 0.99 | 0.48 |
+| `compose` | 0.35 | 0.40 / 0.38 | 0.94 |
+| `find --consolidate` (page 1, defaults) | 0.49 | 0.45 / 0.48 | 0.75 |
+| same, after `ctxt entity merge --auto --semantic` (28 merges) | 0.53 | 0.52 / 0.52 | 0.71 |
+| same, `max_per_object: 10` | 0.63 | 0.65 / 0.60 | 0.71 |
+
+The surface returns page 1 only (60 statements, 5 per object). The 5-per-object
+bound is what holds recall down on fat topics; raising it trades precision.
+The instance had no claim links when measured, so the contradiction and update
+lines (0.04, 0.30) say nothing about the linker. Language, credit and
+structure lines belong to compose.
