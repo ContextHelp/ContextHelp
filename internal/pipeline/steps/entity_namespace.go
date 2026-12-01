@@ -56,6 +56,10 @@ var typeNamespace = typeTable(map[string][]string{
 		"museum", "musee", "corporation", "club", "association", "committee", "comite", "ministry", "ministere", "government",
 		"gouvernement", "school", "ecole", "academy", "academie"},
 	"person": {"person", "personne"},
+	// A type that names the namespace itself settles a model that wrote
+	// another one (an engine or a rocket filed under work).
+	"product": {"product", "produit", "rocket", "launcher", "lanceur", "fusee", "vehicle", "engine", "moteur"},
+	"project": {"project", "projet"},
 })
 
 func typeTable(groups map[string][]string) map[string]string {
