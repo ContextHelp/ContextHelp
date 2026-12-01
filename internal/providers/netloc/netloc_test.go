@@ -86,7 +86,7 @@ func TestLocalDeclaredHostViaProxy(t *testing.T) {
 }
 
 func TestValidateHost(t *testing.T) {
-	for _, ok := range []string{"ollama", "gpu.lan", "GPU.LAN.", ".lan", ".home.arpa", "my_box", "ollama-1"} {
+	for _, ok := range []string{"ollama", "gpu.lan", "GPU.LAN.", ".lan", ".home.arpa", "my_box", "ollama-1", "home.arpa", "internal", ".internal", "local", ".local", "localhost", "svc.cluster.local", "host1", "1host"} {
 		if err := ValidateHost(ok); err != nil {
 			t.Errorf("ValidateHost(%q) = %v, want nil", ok, err)
 		}
@@ -108,6 +108,18 @@ func TestValidateHost(t *testing.T) {
 		"..lan":               "empty label",
 		"gpu..lan":            "empty label",
 		"user@ollama":         "not a host name character",
+		".com":                "public suffix",
+		"com":                 "public suffix",
+		"COM.":                "public suffix",
+		".io":                 "public suffix",
+		".ai":                 "public suffix",
+		".co.uk":              "public suffix",
+		".arpa":               "public suffix",
+		".dev":                "public suffix",
+		"10.1":                "all digits",
+		".8":                  "all digits",
+		"gpu.10":              "all digits",
+		"1234":                "all digits",
 	} {
 		err := ValidateHost(bad)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -116,9 +128,9 @@ func TestValidateHost(t *testing.T) {
 	}
 }
 
-// An entry that is not valid (config load refuses it) matches nothing.
-func TestMatchSkipsInvalidEntries(t *testing.T) {
-	if (Hosts{"*.lan", "ollama:11434"}).Match("ollama") || (Hosts{"*.lan"}).Match("gpu.lan") {
-		t.Error("an invalid entry matched")
+// Blank entries match nothing (config load refuses them).
+func TestMatchSkipsBlankEntries(t *testing.T) {
+	if (Hosts{"", ".", "  "}).Match("ollama") || (Hosts{""}).Match("") {
+		t.Error("a blank entry matched")
 	}
 }

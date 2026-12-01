@@ -124,6 +124,15 @@ A private address reached through a proxy (`HTTP_PROXY`/`HTTPS_PROXY`,
 not excluded by `NO_PROXY`) counts as hosted, and a remote server's calls
 (`openai-compatible` or `ollama`) are unpriced whatever the model is called.
 
+Listing a host is a trust declaration, not a check: the name is trusted,
+never resolved, so a listed name that points off your network still counts
+local. Content then goes there with no further prompt: pipelines gated to
+local providers run on it, the automatic upgrade re-derivation (the daemon
+re-running pipelines after an upgrade) sends content to it unasked, and its
+calls are free under `ctxt upgrade run --budget`, so the budget does not
+bound what is spent there. Hosted backends (`openai`, `anthropic`, `gemini`,
+`openrouter`) are never made local by this list. List only hosts you run.
+
 `providers.local_hosts` lists host names you declare local: a docker
 compose service (`http://ollama:11434`), a LAN name (`gpu.lan`). An
 endpoint on one of them counts as a private address does, everywhere
@@ -137,7 +146,11 @@ the name resolves to is not checked. Like a private address, a listed host
 that a proxy would carry the request to (not excluded by `NO_PROXY`)
 counts as hosted. IP addresses (loopback and private ones are local
 already), URLs, ports and wildcards (`*.lan`) are refused at startup,
-naming the entry. No env var; set it in the config file or with `-c`:
+naming the entry, as are a name ending in digits (`10.1`, which resolvers
+read as an IP address) and a public suffix (`.com`, `.io`, `co.uk`), which
+would declare every host under it local. Private-use names (`.lan`,
+`.internal`, `.local`, `home.arpa`) are fine. No env var; set it in the
+config file or with `-c`:
 
 ```yaml
 providers:

@@ -227,7 +227,7 @@ func TestTargetPricedDeclaredLocalHosts(t *testing.T) {
 		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "http://gpu.lan:8080/v1"}, nil, false, false},
 		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "http://gpu.lan:8080/v1"}, hosts, true, false},
 		{providers.Target{Backend: "openai", Model: "gpt-y", Endpoint: "http://gpu.lan:8080/v1"}, nil, false, true},
-		{providers.Target{Backend: "openai", Model: "gpt-y", Endpoint: "http://gpu.lan:8080/v1"}, hosts, true, false},
+		{providers.Target{Backend: "openai", Model: "gpt-y", Endpoint: "http://gpu.lan:8080/v1"}, hosts, false, true},
 	} {
 		if got := tc.t.Priced(ctx, tc.hosts); got != tc.priced {
 			t.Errorf("%+v, local_hosts %v: Priced = %v, want %v", tc.t, tc.hosts, got, tc.priced)
