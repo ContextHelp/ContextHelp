@@ -6,6 +6,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
 )
@@ -56,7 +57,7 @@ func init() {
 
 	editCmd.Flags().String("title", "", "replace the summaries with this title")
 	editCmd.Flags().String("summary", "", "replace the first summary")
-	editCmd.Flags().String("tags", "", "replace tags (comma-separated)")
+	editCmd.Flags().String("tags", "", "replace tags; separated by commas or spaces, a leading # is optional, case is kept, and a tag differing only in case from a stored one keeps the stored spelling")
 	editCmd.Flags().StringArray("mention", nil, "replace mentions with @namespace.slug; repeatable, comma- or space-separated (e.g. --mention @client.acme,@project.foo)")
 	editCmd.Flags().String("subtype", "", "update subtype")
 }
@@ -82,7 +83,10 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		fields = append(fields, editField{"summary", v})
 	}
 	if v := flag("tags"); v != "" {
-		tags := strings.Split(v, ",")
+		tags := taglabel.Parse([]string{v})
+		if tags == nil {
+			tags = []string{}
+		}
 		patch.Tags = &tags
 		fields = append(fields, editField{"tags", v})
 	}

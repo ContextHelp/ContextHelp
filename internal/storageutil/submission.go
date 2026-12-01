@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	uri "hop.top/cite/scheme"
 )
 
@@ -29,7 +30,7 @@ type Submission struct {
 // the names storage.ObjectUpdatedPayload.Fields uses. A non-empty note
 // replaces the stored one and non-empty data replaces metadata["data"];
 // hints and mentions are added to the stored ones (a stored tag wins on
-// a shared label). Empty parts leave the stored value alone.
+// a shared label, labels compared by taglabel.Key: case-insensitively). Empty parts leave the stored value alone.
 func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 	var fields []string
 	if s.Note != "" && s.Note != obj.InboxNote {
@@ -57,12 +58,12 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 func unionTags(have, add []storage.Tag) ([]storage.Tag, bool) {
 	seen := make(map[string]bool, len(have))
 	for _, t := range have {
-		seen[t.Label] = true
+		seen[taglabel.Key(t.Label)] = true
 	}
 	out, grew := have, false
 	for _, t := range add {
-		if !seen[t.Label] {
-			seen[t.Label] = true
+		if k := taglabel.Key(t.Label); !seen[k] {
+			seen[k] = true
 			out = append(out[:len(out):len(out)], t)
 			grew = true
 		}

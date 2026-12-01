@@ -8,34 +8,27 @@ import (
 	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 const (
-	hintFlagUsage    = "tag hints for the captured object; repeatable, comma- or space-separated, leading # optional (e.g. --hint ux,research or --hint \"#ui #inspiration\")"
+	hintFlagUsage    = "tag hints for the captured object; repeatable; tags are separated by commas or spaces, a leading # is optional, case is kept, and a tag differing only in case from an earlier one is not added (e.g. --hint ux,research or --hint \"#ui #inspiration\")"
 	mentionFlagUsage = "mentions to attach as @namespace.slug; repeatable, comma- or space-separated (e.g. --mention @client.acme,@project.foo)"
 )
 
 // splitListTokens splits every value on commas and whitespace, dropping
 // empties. Repeats, commas and spaces mix freely.
+// parseHintList resolves --hint values by the tag rule the server
+// applies too (taglabel.Parse); the rule is idempotent, so the server
+// re-applying it to what the CLI sends changes nothing.
+func parseHintList(vals []string) []string { return taglabel.Parse(vals) }
+
 func splitListTokens(vals []string) []string {
 	out := make([]string, 0, len(vals))
 	for _, v := range vals {
 		out = append(out, strings.FieldsFunc(v, func(r rune) bool {
 			return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
 		})...)
-	}
-	return out
-}
-
-// parseHintList normalises --hint values: split on commas and
-// whitespace, strip one leading '#', drop empties.
-func parseHintList(vals []string) []string {
-	var out []string
-	for _, t := range splitListTokens(vals) {
-		t = strings.TrimSpace(strings.TrimLeft(t, "#"))
-		if t != "" {
-			out = append(out, t)
-		}
 	}
 	return out
 }

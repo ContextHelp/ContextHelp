@@ -11,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	uri "hop.top/cite/scheme"
 )
 
@@ -98,22 +99,21 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	return obj, nil
 }
 
-// patchTags replaces stored with labels. A label already stored keeps its
-// source and weight; a new label is marked manual; labels are trimmed and
-// empty ones dropped.
+// patchTags replaces stored with labels, which resolve by the tag rule
+// (taglabel.Parse). A label matching a stored one case-insensitively
+// (taglabel.Key) keeps the stored tag, its spelling, source and weight; a
+// new label is marked manual.
 func patchTags(stored []storage.Tag, labels []string) []storage.Tag {
 	existing := make(map[string]storage.Tag, len(stored))
 	for _, t := range stored {
-		if _, ok := existing[t.Label]; !ok {
-			existing[t.Label] = t
+		if _, ok := existing[taglabel.Key(t.Label)]; !ok {
+			existing[taglabel.Key(t.Label)] = t
 		}
 	}
+	labels = taglabel.Parse(labels)
 	tags := make([]storage.Tag, 0, len(labels))
 	for _, label := range labels {
-		if label = strings.TrimSpace(label); label == "" {
-			continue
-		}
-		if kept, ok := existing[label]; ok {
+		if kept, ok := existing[taglabel.Key(label)]; ok {
 			tags = append(tags, kept)
 			continue
 		}

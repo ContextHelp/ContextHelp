@@ -94,9 +94,9 @@ export default function CaptureCommand(props: LaunchProps<{ launchContext: Launc
       content: values.content,
       type: values.type === "auto" ? undefined : values.type,
       pipeline: values.pipeline || undefined,
-      hints: values.hints
-        ? values.hints.split(",").map((h) => h.trim()).filter(Boolean)
-        : undefined,
+      // Sent as typed: the server splits tags (commas or spaces, leading #
+      // optional) by the same rule as every other entry point.
+      hints: values.hints.trim() ? [values.hints] : undefined,
       source: values.source || undefined,
     };
 
@@ -150,7 +150,7 @@ export default function CaptureCommand(props: LaunchProps<{ launchContext: Launc
       <Form.TextField
         id="hints"
         title="Hints"
-        placeholder="Comma-separated hints (optional)"
+        placeholder="Tags separated by commas or spaces, # optional (optional)"
       />
       <Form.TextField
         id="source"
