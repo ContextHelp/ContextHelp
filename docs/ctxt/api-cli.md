@@ -869,7 +869,14 @@ ctxt entity list
 ctxt entity show <slug>
 ctxt entity search "<query>"
 ctxt entity backlinks <slug>
+ctxt entity labels <slug>
+ctxt entity candidates [--namespace <ns>]
+ctxt entity merge <a> <b> [--dry-run] [--yes]
+ctxt entity merge --auto [--namespace <ns>] [--dry-run] [--yes]
+ctxt entity unmerge <slug> [--dry-run] [--yes]
 ```
+
+`labels` prints every name an entity goes by, per language, with its kind, the row that owns it and the object that carried it (`read:objects`; an unknown slug exits 3). `candidates` lists the pairs of entities of one namespace that carry a label with the same match key, the older as winner; it writes nothing. `merge <a> <b>` makes `<a>` a redirect to `<b>` (row, slug and edges stay; labels show on `<b>`); `--auto` merges every pair `candidates` lists. `unmerge <slug>` undoes it and remembers the pair as split. Merge and unmerge need `admin:entities` (the `admin` role), apply only with `--yes` (`--dry-run` previews; without either the command exits 2), and exit 4 when the rules refuse the merge (another namespace, an entity already merged) or the entity is not merged. See [entity labels and merge](../operations/runbooks/entity-labels-and-merge.md).
 
 ---
 

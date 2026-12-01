@@ -455,6 +455,8 @@ Tracks registry versions, taxonomy sources, weights, and provenance.
 
 Auxiliary metadata from pipelines and steps.
 
+- `doc_language` (`doc_language` step): the detected language of the text, an ISO 639-1 code (`en`, `fr`, `es`, `de`, `it`, `ar`, `pt`); absent when the text is short, mixed or in another language. `language` names a programming language (`language_detector`), not this.
+
 ---
 
 ## Debug

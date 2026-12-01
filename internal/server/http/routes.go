@@ -109,6 +109,12 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// is "resolve" resolves through ?mention=resolve.
 		{Method: get, Pattern: "/entities/resolve", Scope: authn.ScopeReadObjects, Handler: ResolveEntity(svc, rc.Entitlements)},
 		{Method: get, Pattern: "/entities/{slug}", Scope: authn.ScopeReadObjects, Handler: GetEntity(svc, rc.Entitlements)},
+		// Static, so they win over /entities/{slug}.
+		{Method: get, Pattern: "/entities/merge-candidates", Scope: authn.ScopeAdminEntities, Handler: EntityMergeCandidates(svc)},
+		{Method: post, Pattern: "/entities/merge-auto", Scope: authn.ScopeAdminEntities, Handler: AutoMergeEntities(svc)},
+		{Method: get, Pattern: "/entities/{slug}/labels", Scope: authn.ScopeReadObjects, Handler: EntityLabels(svc, rc.Entitlements)},
+		{Method: post, Pattern: "/entities/{slug}/merge", Scope: authn.ScopeAdminEntities, Handler: MergeEntity(svc)},
+		{Method: post, Pattern: "/entities/{slug}/unmerge", Scope: authn.ScopeAdminEntities, Handler: UnmergeEntity(svc)},
 		{Method: get, Pattern: "/entities/{slug}/backlinks", Scope: authn.ScopeReadObjects, Handler: EntityBacklinks(svc, rc.Entitlements)},
 		// Thin sync: promote a thin entity to full on demand.
 		{Method: post, Pattern: "/entities/{slug}/pull", Scope: authn.ScopeWriteObjects, Handler: PullEntity(svc, rc.Entitlements)},

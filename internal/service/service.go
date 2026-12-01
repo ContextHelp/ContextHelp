@@ -27,6 +27,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/composition"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/entitymerge"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/expiry"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
@@ -647,6 +648,11 @@ func (s *Service) writeUserMentionEdges(ctx context.Context, obj *storage.Knowle
 	edges := storage.MentionEdges(obj, obj.Mentions, false, now)
 	if _, err := s.Store(ctx).Edges().CreateMissing(ctx, edges); err != nil {
 		return fmt.Errorf("create user-mention edges: %w", err)
+	}
+	// Surface forms become labels, exact names merge (ADR-087 section 2).
+	// Derived data: a failure is logged, never fails the write.
+	if _, err := entitymerge.AttachMentionLabels(ctx, s.Store(ctx).Entities(), obj, now); err != nil {
+		slog.Warn("service: entity labels not recorded", "object", obj.ID, "err", err)
 	}
 	return nil
 }

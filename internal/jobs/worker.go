@@ -26,6 +26,7 @@ import (
 	uri "hop.top/cite/scheme"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/entitymerge"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
@@ -657,6 +658,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		p.markFailed(ctx, job.ID, fmt.Sprintf("edge write: mentions: %s", err), draft.ID)
 		return
 	}
+	p.recordEntityLabels(ctx, draft)
 
 	durationMs = time.Since(start).Milliseconds()
 	p.publishAfter(ctx, ingestEv)
@@ -677,6 +679,16 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 				slog.Warn("jobs: fan-out enrichment failed", "object", draft.ID, "err", err)
 			}
 		})
+	}
+}
+
+// recordEntityLabels turns the surface forms the mentions of draft were
+// written in into labels of their entities, and merges the entities that
+// now share a name (ADR-087 section 2). Derived data: a failure is
+// logged, never fails the ingest.
+func (p *WorkerPool) recordEntityLabels(ctx context.Context, draft *storage.KnowledgeObject) {
+	if _, err := entitymerge.AttachMentionLabels(ctx, p.store.Entities(), draft, time.Now().UTC()); err != nil {
+		slog.Warn("jobs: entity labels not recorded", "object", draft.ID, "err", err)
 	}
 }
 

@@ -102,6 +102,12 @@ const (
 	// server-side watches, which read the server's filesystem.
 	ScopeAdminWatches Scope = "admin:watches"
 
+	// ScopeAdminEntities merges entities into one another, undoes a
+	// merge and lists the merges the label keys call for (ADR-087
+	// section 2): a merge redirects an entity, so only the admin
+	// role holds it.
+	ScopeAdminEntities Scope = "admin:entities"
+
 	// ScopeAdminAudit reads the audit log.
 	ScopeAdminAudit Scope = "admin:audit"
 	// ScopeAdminPrincipals manages principals, their identities, keys
@@ -152,6 +158,7 @@ var AllScopes = []Scope{
 	ScopeWriteSelf,
 	ScopeReadPipelines, ScopeAdminPipelines, ScopeAdminSteps,
 	ScopeReadWatches, ScopeAdminWatches,
+	ScopeAdminEntities,
 	ScopeAdminAudit, ScopeAdminPrincipals, ScopeAdminShares,
 	ScopeReadUI, ScopeSignoutUI,
 	ScopeRequestSteward, ScopeApproveSteward, ScopeApproveShares,

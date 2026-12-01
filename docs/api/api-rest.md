@@ -155,6 +155,11 @@ Core endpoints:
 - `GET /entities/resolve`
 - `GET /entities/{slug}`
 - `GET /entities/{slug}/backlinks`
+- `GET /entities/{slug}/labels`
+- `GET /entities/merge-candidates`
+- `POST /entities/merge-auto`
+- `POST /entities/{slug}/merge`
+- `POST /entities/{slug}/unmerge`
 - `GET /entities/registry-pending`
 - `POST /entities/registry-pending/approve`
 - `POST /entities/registry-pending/reject`
@@ -975,7 +980,7 @@ No match returns `{"data": []}`.
 
 ### `GET /entities/resolve?mention=`
 
-Returns the entity a mention names: the entity whose slug equals `mention`, else the one carrying `mention` as an alias. Both comparisons are exact, and a leading `@` is part of the mention. The read is metered as an `entity_resolve`, like `GET /entities/{slug}`. The body is the entity object that `GET /entities/{slug}` returns.
+Returns the entity a mention names: the entity whose slug equals `mention`, else the one carrying `mention` as an alias, else the one whose label has the same match key (case, accents and punctuation folded, in any language) when exactly one does. The slug and alias comparisons are exact, and a leading `@` is part of the mention. A merged entity answers with the entity it is merged into. The read is metered as an `entity_resolve`, like `GET /entities/{slug}`. The body is the entity object that `GET /entities/{slug}` returns.
 
 The static path takes precedence over `/entities/{slug}`, so an entity whose slug is `resolve` is read with `?mention=resolve`.
 
@@ -988,11 +993,26 @@ The static path takes precedence over `/entities/{slug}`, so an entity whose slu
 
 ### `GET /entities/{slug}`
 
-Returns one entity by exact slug, with its aliases, description and provenance (`content_status`, `version_hash`, `registry_url`). Metered as an `entity_resolve`. An unknown slug is a 404 `NOT_FOUND`.
+Returns one entity by exact slug, with its aliases, description, provenance (`content_status`, `version_hash`, `registry_url`) and, for an entity merged into another, the redirect (`merged_into`, `merge_method`). Metered as an `entity_resolve`. An unknown slug is a 404 `NOT_FOUND`.
 
 ### `GET /entities/{slug}/backlinks`
 
 Lists the objects that mention the entity: `{"data": [...objects]}`. The gate check is unmetered. An unknown slug returns `{"data": []}` to an ungated caller and a 404 to a gated one.
+
+### `GET /entities/{slug}/labels`
+
+Returns `{"data": [...]}`: the labels the entity shows, kind then language then match key. They are its own and those of the entities merged into it (`entity_slug` is the row that owns a label, `canonical` the entity it shows on). A label carries `lang` (an ISO 639-1 code, `und` when unknown, `mul` for a name that is the same in every language), `label` as written, `norm` (the match key: NFKC, case, accents and punctuation folded, whitespace collapsed), `kind` (`pref`, `alt`, `former`) and `source_object_id` (the object whose text carried it; empty for a label of the entity record itself). A restricted viewer sees a label only when it sees its source object. Gated and metered as `GET /entities/{slug}`; needs `read:objects`.
+
+### Merging entities
+
+An entity merged into another stays: its row, its slug and every edge that names it do not change. It becomes a redirect (`merged_into` on the entity object, with `merge_method`: `exact` when the labels are equal as written, `fold` when only their folded keys are, `manual`). `GET /entities/resolve` and the label match answer with the entity a redirect points to. Both entities must be in one namespace, the winner must not itself be merged, and the loser not already merged; a refused merge is a 409 `MERGE_REFUSED`, an unknown entity a 404. Every route needs `admin:entities`, which only `admin` holds.
+
+| Route | Does |
+|---|---|
+| `GET /entities/merge-candidates?namespace=` | Lists `{"data": [...]}`: each pair of entities of one namespace that carry a label with the same match key, with the older as `winner`, the `method`, the shared `norm` and the two labels. Writes nothing |
+| `POST /entities/merge-auto` `{"namespace": "", "dry_run": false}` | Merges every pair that list holds, or with `dry_run` lists them: `{"data": [...], "dry_run": bool}`; each item says `merged`, `skipped` or `refused` |
+| `POST /entities/{slug}/merge` `{"into": "<slug>", "dry_run": false}` | Merges `{slug}` into `into` (method `manual`); with `dry_run` checks the rules and writes nothing: `{"loser", "winner", "method", "merged", "dry_run"}` |
+| `POST /entities/{slug}/unmerge` `{"dry_run": false}` | Clears the redirect: `{"loser", "winner", "unmerged", "dry_run"}`. The pair is remembered as split (`metadata.distinct_from` on both), so the automatic merge never joins it again. 409 `NOT_MERGED` for an entity that is not merged |
 
 ### Registry approval queue
 

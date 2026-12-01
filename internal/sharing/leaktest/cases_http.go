@@ -100,6 +100,8 @@ func httpCases() []Case {
 		getAt("/entities/resolve", "/entities/resolve?mention="+none),
 		getAt("/entities/{slug}", "/entities/"+seededEntity),
 		getAt("/entities/{slug}/backlinks", "/entities/"+seededEntity+"/backlinks"),
+		getAt("/entities/{slug}/labels", "/entities/"+seededEntity+"/labels"),
+		get("/entities/merge-candidates"),
 		get("/entities/registry-pending"),
 
 		get("/pages"),

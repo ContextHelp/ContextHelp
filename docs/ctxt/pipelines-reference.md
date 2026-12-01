@@ -66,6 +66,8 @@ All pipelines incorporate two semantic phases:
 - Scans content for `@identifier` syntax
 - Parses mention tokens according to the Mentions Spec (`mentions.md`)
 - Produces raw mention slugs
+- With a model (`entity_extractor` v3), also reads named entities as `{ns, name as written, type}` items: the step derives each slug (`<ns>/<name folded and dashed>`) and records the name as written, with the language of its passage, on the mention's `entity_mention` graph node. An older reply of whole `@namespace.slug` tokens still reads and records no name
+- `doc_language` runs just before it and stores the document's language in `metadata.doc_language` (a [doclang](../../internal/doclang/doclang.go) code, absent when the language is unknown, short or mixed). It is not `metadata.language`, which names a programming language
 
 ### Mention Resolution
 
@@ -74,6 +76,7 @@ All pipelines incorporate two semantic phases:
   - remote registries
   - user-defined local concepts
 - Unresolved mentions become **local entities** owned by the user
+- The names the mentions were written in become **labels** of their entities (`entity_labels`: language, label, match key, the object that carried it). Two entities of one namespace that carry a label with the same match key (case, accents and punctuation folded) are merged: the younger becomes a redirect to the older (`merged_into`), keeping its row, slug and edges. See [entity labels and merge](../operations/runbooks/entity-labels-and-merge.md)
 
 ### Mention Rules
 
@@ -216,6 +219,7 @@ Processes a GitHub repository URL through the GitHub REST API (no HTML scrape).
 - github_repo_mapper
 - sectioner
 - tagger
+- doc_language
 - entity_extractor
 - entity_resolver
 - dependency_enricher
@@ -259,6 +263,7 @@ Processes GitHub user or organization profile pages.
 - textcleaner
 - sectioner
 - tagger
+- doc_language
 - entity_extractor
 - entity_resolver
 - embedding
@@ -289,6 +294,7 @@ Processes items from a GitHub starred repository list.
 - textcleaner
 - sectioner
 - tagger
+- doc_language
 - entity_extractor
 - entity_resolver
 - dependency_enricher

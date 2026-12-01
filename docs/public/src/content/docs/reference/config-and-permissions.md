@@ -125,6 +125,7 @@ A token needs at least one known role; an unknown or missing role fails `ctxt co
 | `admin:pipelines` | admin | `POST /pipelines`, `pipelines/{name}/archive`, `pipelines/{name}/unarchive`; `DELETE /pipelines/{name}` |
 | `admin:steps` | admin | `POST /steps/install`; `DELETE /steps/{name}` |
 | `admin:watches` | admin | `POST /watches`, `watches/{id}/pause`, `watches/{id}/resume`; `PATCH` and `DELETE /watches/{id}` |
+| `admin:entities` | admin | `POST /entities/{slug}/merge`, `entities/{slug}/unmerge`, `entities/merge-auto`; `GET /entities/merge-candidates` (`ctxt entity merge`, `unmerge`, `candidates`) |
 | `admin:audit` | admin | `GET /audit-log` |
 | `read:ui` | reader, writer, admin; never a browser session | `POST /ui/login-codes` (`ctxt ui open`) |
 | `signout:ui` | browser sessions only | `DELETE /ui/session` |
