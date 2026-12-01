@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -122,49 +123,50 @@ func mustTags(t *testing.T, s string) tagfilter.Filter {
 }
 
 // TestTagConditionsPG pins the tag predicates and the match-count order:
-// any mode is one IN test, all mode one test per required tag, the count
-// of selected tags carried orders; every label is a bound placeholder.
+// any mode is one test, all mode one test per required tag, the count of
+// selected tags carried orders; each test binds its spellings as one
+// text[] placeholder, whatever their number.
 func TestTagConditionsPG(t *testing.T) {
 	idx := 3
 	conds, args := tagConditionsPG(mustTags(t, "+a,b,+c"), &idx)
 	if len(conds) != 2 || len(args) != 2 || idx != 5 {
 		t.Fatalf("all mode: conds %q args %v idx %d; want 2 tests, 2 args, idx 5", conds, args, idx)
 	}
-	if !strings.Contains(conds[0], "IN ($3)") || !strings.Contains(conds[1], "IN ($4)") {
+	if !strings.Contains(conds[0], "= ANY($3::text[])") || !strings.Contains(conds[1], "= ANY($4::text[])") {
 		t.Errorf("all mode placeholders: %q", conds)
 	}
 	idx = 1
 	conds, args = tagConditionsPG(mustTags(t, "a,b"), &idx)
-	if len(conds) != 1 || len(args) != 2 || !strings.Contains(conds[0], "IN ($1, $2)") {
+	if len(conds) != 1 || len(args) != 1 || !strings.Contains(conds[0], "= ANY($1::text[])") {
 		t.Errorf("any mode: conds %q args %v", conds, args)
 	}
 	idx = 3
 	match, margs := tagMatchPG(mustTags(t, "a,b"), &idx)
-	if len(margs) != 2 || !strings.Contains(match, "WHEN t->>'label' IN ($3) THEN 0 WHEN t->>'label' IN ($4) THEN 1") || idx != 5 {
+	if len(margs) != 2 || !strings.Contains(match, "WHEN t->>'label' = ANY($3::text[]) THEN 0 WHEN t->>'label' = ANY($4::text[]) THEN 1") || idx != 5 {
 		t.Errorf("match count counts every selected tag: %q %v idx %d", match, margs, idx)
-	}
-	match, margs = tagMatchPG(mustTags(t, "a,b"), &idx)
-	if len(margs) != 2 || match == "" {
-		t.Errorf("any mode with two tags ranks: %q %v", match, margs)
 	}
 	for _, spec := range []string{"a", "+a,+b"} {
 		if m, a := tagMatchPG(mustTags(t, spec), &idx); m != "" || a != nil {
 			t.Errorf("%q cannot reorder, so it must not rank: %q %v", spec, m, a)
 		}
 	}
-	// Every spelling of a tag binds; the count is per tag, not per spelling.
+	// Many spellings still bind one argument per tag.
+	many := make([]string, 70000)
+	for i := range many {
+		many[i] = fmt.Sprintf("design%d", i)
+	}
 	f, _ := tagfilter.Parse([]string{"design,ux"})
-	f = f.Resolve([]string{"Design", "design", "ux"})
+	f.Tags[0].Spellings, f.Tags[1].Spellings = many, []string{"ux"}
 	idx = 1
 	conds, args = tagConditionsPG(f, &idx)
-	if len(conds) != 1 || len(args) != 3 || !strings.Contains(conds[0], "IN ($1, $2, $3)") {
-		t.Errorf("spellings: conds %q args %v", conds, args)
+	if len(conds) != 1 || len(args) != 1 {
+		t.Errorf("spellings: conds %q, %d args; want one test, one arg", conds, len(args))
 	}
 	idx = 1
-	if match, margs := tagMatchPG(f, &idx); len(margs) != 3 || !strings.Contains(match, "COUNT(DISTINCT CASE WHEN t->>'label' IN ($1, $2) THEN 0 WHEN t->>'label' IN ($3) THEN 1 END)") {
-		t.Errorf("match per tag: %q %v", match, margs)
+	if match, margs := tagMatchPG(f, &idx); len(margs) != 2 || !strings.Contains(match, "THEN 0") || !strings.Contains(match, "THEN 1") {
+		t.Errorf("match per tag: %q, %d args", match, len(margs))
 	}
-	// A tag no stored label matches selects nothing, binding nothing.
+	// A tag no visible label matches selects nothing, binding nothing.
 	idx = 1
 	f, _ = tagfilter.Parse([]string{"+nope,+ux"})
 	conds, args = tagConditionsPG(f.Resolve([]string{"ux"}), &idx)

@@ -16,3 +16,13 @@ func TestConformance_TagFilter(t *testing.T) {
 func TestConformance_TagSpellingFilter(t *testing.T) {
 	storagetest.TagSpellingFilterConformance(t, newTestDriver(t))
 }
+
+// TestConformance_TagSpellingReinforce: a duplicate adds no second spelling.
+func TestConformance_TagSpellingReinforce(t *testing.T) {
+	storagetest.TagSpellingReinforceConformance(t, newTestDriver(t))
+}
+
+// TestConformance_TagSpellingLimits: spelling lookups bounded and scoped.
+func TestConformance_TagSpellingLimits(t *testing.T) {
+	storagetest.TagSpellingLimitsConformance(t, newTestDriver(t))
+}

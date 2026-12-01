@@ -232,7 +232,7 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 
 func (s *ObjectStore) List(ctx context.Context, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
 	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	filter, rerr := s.resolveTags(ctx, filter)
 	if rerr != nil {
 		return nil, 0, rerr
 	}
@@ -692,7 +692,7 @@ func (s *ObjectStore) Reinforce(ctx context.Context, hash string, mergeData *sto
 	}
 	obj.Mentions = mentions.ParseSlice(mentionStrs)
 
-	merged := mergeTags(obj.Tags, mergeData.Tags)
+	merged := storage.MergeTags(obj.Tags, mergeData.Tags)
 	mergedTagsJSON, _ := json.Marshal(merged)
 
 	mergedMentionStrs := mergeStrings(mentionsToStrings(obj.Mentions), mentionsToStrings(mergeData.Mentions))
@@ -729,22 +729,6 @@ func (s *ObjectStore) Reinforce(ctx context.Context, hash string, mergeData *sto
 	return obj.ID, nil
 }
 
-func mergeTags(existing, new []storage.Tag) []storage.Tag {
-	seen := make(map[string]bool)
-	result := make([]storage.Tag, 0, len(existing)+len(new))
-
-	for _, t := range existing {
-		seen[t.Label] = true
-		result = append(result, t)
-	}
-	for _, t := range new {
-		if !seen[t.Label] {
-			result = append(result, t)
-		}
-	}
-	return result
-}
-
 func mergeStrings(existing, new []string) []string {
 	seen := make(map[string]bool)
 	result := make([]string, 0, len(existing)+len(new))
@@ -771,7 +755,7 @@ func mentionsToStrings(uris []uri.URI) []string {
 
 func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
 	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	filter, rerr := s.resolveTags(ctx, filter)
 	if rerr != nil {
 		return nil, 0, rerr
 	}
@@ -1252,7 +1236,7 @@ func isZeroVector(v []float32) bool {
 // ORDER BY score (ascending) gives best matches first.
 func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
 	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	filter, rerr := s.resolveTags(ctx, filter)
 	if rerr != nil {
 		return nil, rerr
 	}
@@ -1648,16 +1632,17 @@ func tagLabels(obj *storage.KnowledgeObject) []string {
 }
 
 // tagConditionsSQLite is the WHERE predicates selecting f over col, the
-// JSON tags column: with no required tag one IN test over every tag's
+// JSON tags column: with no required tag one test over every tag's
 // spellings, otherwise one test per required tag. f must be resolved
-// (storage.ResolveTagFilter): labels match the stored spellings exactly,
-// and a tag with none selects nothing. Labels are bound.
+// (ObjectStore.resolveTags): labels match the stored spellings exactly,
+// and a tag with none selects nothing. Each test binds its spellings as
+// one JSON array, so their number never meets SQLite's variable limit.
 func tagConditionsSQLite(f tagfilter.Filter, col string) ([]string, []any) {
-	has := func(labels []string) string {
+	has := func(labels []string) (string, []any) {
 		if len(labels) == 0 {
-			return "0"
+			return "0", nil
 		}
-		return "EXISTS (SELECT 1 FROM json_each(" + col + ") WHERE json_each.value->>'label' IN (" + placeholdersSQLite(len(labels)) + "))"
+		return "EXISTS (SELECT 1 FROM json_each(" + col + ") WHERE json_each.value->>'label' IN (SELECT value FROM json_each(?)))", []any{jsonLabels(labels)}
 	}
 	if f.IsZero() {
 		return nil, nil
@@ -1667,8 +1652,8 @@ func tagConditionsSQLite(f tagfilter.Filter, col string) ([]string, []any) {
 		var args []any
 		for _, t := range f.Tags {
 			if t.Required {
-				conds = append(conds, has(t.Spellings))
-				args = append(args, stringArgs(t.Spellings)...)
+				c, a := has(t.Spellings)
+				conds, args = append(conds, c), append(args, a...)
 			}
 		}
 		return conds, args
@@ -1677,13 +1662,15 @@ func tagConditionsSQLite(f tagfilter.Filter, col string) ([]string, []any) {
 	for _, t := range f.Tags {
 		labels = append(labels, t.Spellings...)
 	}
-	return []string{has(labels)}, stringArgs(labels)
+	c, a := has(labels)
+	return []string{c}, a
 }
 
 // tagMatchSQLite is the expression counting how many of f's selected
 // tags the row over col carries (any spelling of a tag counts it once),
-// with its bound labels; empty when the count cannot reorder results
-// (f.Ranks is false). f must be resolved, as for tagConditionsSQLite.
+// with its bound arguments, one JSON array per tag; empty when the count
+// cannot reorder results (f.Ranks is false). f must be resolved, as for
+// tagConditionsSQLite.
 func tagMatchSQLite(f tagfilter.Filter, col string) (string, []any) {
 	if !f.Ranks() {
 		return "", nil
@@ -1694,13 +1681,19 @@ func tagMatchSQLite(f tagfilter.Filter, col string) (string, []any) {
 		if len(t.Spellings) == 0 {
 			continue
 		}
-		whens = append(whens, fmt.Sprintf("WHEN json_each.value->>'label' IN (%s) THEN %d", placeholdersSQLite(len(t.Spellings)), i))
-		args = append(args, stringArgs(t.Spellings)...)
+		whens = append(whens, fmt.Sprintf("WHEN json_each.value->>'label' IN (SELECT value FROM json_each(?)) THEN %d", i))
+		args = append(args, jsonLabels(t.Spellings))
 	}
 	if len(whens) == 0 {
 		return "(SELECT 0)", nil // a bare 0 would name a result column
 	}
 	return "(SELECT COUNT(DISTINCT CASE " + strings.Join(whens, " ") + " END) FROM json_each(" + col + "))", args
+}
+
+// jsonLabels is labels as one JSON array argument.
+func jsonLabels(labels []string) string {
+	b, _ := json.Marshal(labels)
+	return string(b)
 }
 
 // listOrderSQLite is List's ORDER BY: tags matched first when the count

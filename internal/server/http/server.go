@@ -159,6 +159,7 @@ func NewRouterWithConfig(svc *service.Service, rc RouterConfig) chi.Router {
 	r := chi.NewRouter()
 
 	r.Use(RequestID)
+	r.Use(TagSpellingCache)
 	r.Use(Recoverer)
 	if rc.Hosts != nil {
 		r.Use(rc.Hosts.Middleware)

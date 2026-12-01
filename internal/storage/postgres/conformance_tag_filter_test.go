@@ -20,3 +20,15 @@ func TestConformance_TagSpellingFilter(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.TagSpellingFilterConformance(t, drv)
 }
+
+// TestConformance_TagSpellingReinforce: a duplicate adds no second spelling.
+func TestConformance_TagSpellingReinforce(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.TagSpellingReinforceConformance(t, drv)
+}
+
+// TestConformance_TagSpellingLimits: spelling lookups bounded and scoped.
+func TestConformance_TagSpellingLimits(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.TagSpellingLimitsConformance(t, drv)
+}
