@@ -100,18 +100,21 @@ this surface.
 
 ## Measured (consolidation eval, 63 documents, 40 requests, local 4B model)
 
-Same instance, same requests, deterministic lines only (`-no-judge`):
+Fresh instance with the current pipeline (entity_extractor v4, claim_extractor,
+claim_link jobs run at ingest, then `ctxt entity merge --auto --semantic --yes`:
+25 merges). Deterministic lines only (`-no-judge`). `find --consolidate` reads
+up to 5 pages of 60 statements (`--pages`); no request reached the budget (most
+statements returned: 214).
 
-| surface | item recall | recall en / fr | document precision |
-|---|---|---|---|
-| `find` | 0.99 | 0.99 / 0.99 | 0.48 |
-| `compose` | 0.35 | 0.40 / 0.38 | 0.94 |
-| `find --consolidate` (page 1, defaults) | 0.49 | 0.45 / 0.48 | 0.75 |
-| same, after `ctxt entity merge --auto --semantic` (28 merges) | 0.53 | 0.52 / 0.52 | 0.71 |
-| same, `max_per_object: 10` | 0.63 | 0.65 / 0.60 | 0.71 |
+| surface | item recall | en / fr | document precision | contradictions | updates |
+|---|---|---|---|---|---|
+| `find` | 0.98 | 1.00 / 0.94 | 0.48 | 0.00 | 0.00 |
+| `compose` | 0.36 | 0.41 / 0.38 | 0.94 | 0.00 | 0.00 |
+| `find --consolidate` | 0.91 | 0.91 / 0.86 | 0.73 | 0.56 | 0.67 |
+| same, instance without the entity merge | 0.87 | 0.91 / 0.78 | 0.72 | 0.56 | 0.60 |
 
-The surface returns page 1 only (60 statements, 5 per object). The 5-per-object
-bound is what holds recall down on fat topics; raising it trades precision.
-The instance had no claim links when measured, so the contradiction and update
-lines (0.04, 0.30) say nothing about the linker. Language, credit and
-structure lines belong to compose.
+Per intent (recall / precision): fact 0.92 / 0.66, overview 0.95 / 0.81,
+timeline 0.75 / 0.75, comparison 0.93 / 0.66, changed 0.88 / 0.65, open 1.00 /
+0.85. Link coverage was `full` for 29 of 40 requests and `none` for 11 (no link
+or marker touched the set). Language, credit and structure lines belong to
+compose.
