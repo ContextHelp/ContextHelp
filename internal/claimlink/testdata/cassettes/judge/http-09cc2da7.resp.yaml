@@ -1,0 +1,9 @@
+xrr: "1"
+adapter: http
+fingerprint: 09cc2da7
+recorded_at: "2026-12-01T06:29:48Z"
+payload:
+    status: 200
+    headers:
+        Content-Type: application/json; charset=utf-8
+    body: '{"model":"qwen3:4b-instruct-2507-q4_K_M","created_at":"2026-12-01T06:29:47.264672Z","message":{"role":"assistant","content":"[\n  {\n    \"pair\": 1,\n    \"relation\": \"duplicates\",\n    \"confidence\": 0.99,\n    \"reason\": \"Both state that the Eiffel Tower opened to the public in 1889.\"\n  },\n  {\n    \"pair\": 2,\n    \"relation\": \"complements\",\n    \"confidence\": 0.95,\n    \"reason\": \"A states the material of the Eiffel Tower; B states its historical significance as the tallest structure, which is a different aspect.\"\n  },\n  {\n    \"pair\": 3,\n    \"relation\": \"supersedes\",\n    \"confidence\": 0.9,\n    \"reason\": \"Both state annual visitor numbers, but B''s figure is from a newer date and provides a different value, updating A''s data.\"\n  },\n  {\n    \"pair\": 4,\n    \"relation\": \"contradicts\",\n    \"confidence\": 0.98,\n    \"reason\": \"Both state the height of the Eiffel Tower, but A says 330 meters and B says 324 meters, which are incompatible values for the same measurement.\"\n  },\n  {\n    \"pair\": 5,\n    \"relation\": \"complements\",\n    \"confidence\": 0.97,\n    \"reason\": \"Both state the purpose of the Eiffel Tower, with A mentioning the 1889 World''s Fair and B mentioning it as an entrance arch, which are consistent in meaning.\"\n  },\n  {\n    \"pair\": 6,\n    \"relation\": \"unrelated\",\n    \"confidence\": 0.99,\n    \"reason\": \"A speaks to the painting cycle of the Eiffel Tower; B speaks to an Olympic event in Paris, which is a different subject.\"\n  }\n]"},"done":true,"done_reason":"stop","total_duration":8947499584,"load_duration":427084,"prompt_eval_count":669,"prompt_eval_cached_count":3,"prompt_eval_duration":839013000,"eval_count":383,"eval_duration":4293778000}'

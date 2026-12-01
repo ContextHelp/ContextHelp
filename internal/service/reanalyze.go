@@ -111,6 +111,7 @@ func (s *Service) ReanalyzeObjectWith(ctx context.Context, id string, opts Reana
 	if err := s.completeReanalysis(ctx, id, obj, draft, versionedName, recheck, opts, done); err != nil {
 		return "", done.costUSD, err
 	}
+	s.queueClaimLink(ctx, id)
 	return versionedName, done.costUSD, nil
 }
 

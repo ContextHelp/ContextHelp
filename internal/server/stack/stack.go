@@ -132,6 +132,8 @@ type Stack struct {
 	// Providers builds the configured providers (LLM, OCR, ...) the
 	// pipelines use; task jobs that run steps outside a pipeline use it too.
 	Providers *providers.Factory
+	// ClaimLinkModels supplies the local models of the claim-link job.
+	ClaimLinkModels jobs.ClaimLinkModels
 	// Bus is the in-process event bus the service publishes on.
 	Bus     kitbus.Bus
 	Service *service.Service
@@ -573,7 +575,9 @@ func Build(in Inputs) (*Stack, error) {
 		return nil, err
 	}
 	svcOpts := buildServiceOptions(in, pol, secretsStore, s.Authority)
-	svcOpts = append(svcOpts, service.WithEntityModels(newEntityModels(in.Driver, resolver, s.Providers)))
+	models := newEntityModels(in.Driver, resolver, s.Providers)
+	s.ClaimLinkModels = models
+	svcOpts = append(svcOpts, service.WithEntityModels(models), service.WithClaimLinkJobs())
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)

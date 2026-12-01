@@ -671,6 +671,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		return
 	}
 	p.markCompleted(ctx, job.ID, draft.ID, durationMs)
+	p.enqueueClaimLink(ctx, draft)
 
 	// Post-ingest fan-out enrichment (bidirectional edges, audit log).
 	if p.fanOut != nil && !strings.HasSuffix(job.Type, ":nofanout") {

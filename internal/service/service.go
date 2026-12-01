@@ -105,6 +105,9 @@ type Service struct {
 	// entityModels supplies the models of the semantic entity merge
 	// (WithEntityModels); nil leaves the pass to name matches.
 	entityModels EntityModels
+	// claimLinkJobs is set when a worker pool runs claim-link jobs: a
+	// re-derived object with claims then queues one.
+	claimLinkJobs bool
 }
 
 func utcTimePtr(t *time.Time) *time.Time {

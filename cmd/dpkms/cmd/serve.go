@@ -442,6 +442,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		recordDerivationSignatures(context.Background(), driver, pipes)
 	}
 	handleReprocess(pool, st)
+	handleClaimLink(pool, st, driver, cfg)
 
 	// 10a. Wire fan-out enrichment (bidirectional edges + audit log).
 	if cfg.FanOut.Enabled {
