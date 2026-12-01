@@ -143,30 +143,19 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 		MaxTokens: k.maxTokens,
 	})
 	if err != nil {
-		msg := fmt.Sprintf("%s request: %v", k.scheme, err)
-		if ex := rt.errorExcerpt(); ex != "" && k.scheme == backendOllama {
-			// kit's Ollama adapter names the status but drops the body.
-			msg += ": " + ex
-		}
-		return Reply{}, &callFailure{msg: msg, err: err}
+		return Reply{}, &callFailure{msg: fmt.Sprintf("%s request: %v", k.scheme, err), err: err}
 	}
 	if err := rt.replyError(); err != nil {
 		// kit reads a 2xx with no reply, or with an error object, as an
 		// empty reply; the backend said it has none.
 		return Reply{}, &callFailure{msg: fmt.Sprintf("%s request: %v", k.scheme, err), err: err}
 	}
-	finish := resp.FinishReason
-	if k.scheme == backendOllama {
-		// kit's Ollama adapter reports every reply as "stop"; the
-		// server's done_reason says whether it hit the token limit.
-		finish = rt.ollamaDoneReason()
-	}
 	u := CallUsage{Scheme: k.backend(), Model: k.model, Local: k.localEndpoint(), Usage: resp.Usage}
 	// kit's Usage is a value: a reply without usage reads as zero tokens.
 	// Off this machine and network that is a cost not known, not $0.
 	u.Unmetered = !u.Local && resp.Usage == (kitllm.Usage{})
 	ReportUsage(ctx, u)
-	return Reply{Text: resp.Content, FinishReason: finish, Usage: resp.Usage}, nil
+	return Reply{Text: resp.Content, FinishReason: resp.FinishReason, Usage: resp.Usage}, nil
 }
 
 // localEndpoint reports whether the caller was pointed at a server on
@@ -219,17 +208,12 @@ type noRetryTransport struct {
 	base http.RoundTripper
 	// scheme is the kit scheme whose 2xx answers are read. Ollama's: one
 	// that carries an "error" field is a failed call (kit's adapter would
-	// read it as an empty reply), and its done_reason is kept (kit's
-	// adapter drops it). OpenAI's and Anthropic's: one with an error
-	// object, or with no choices / no content, is kept as replyErr.
+	// read it as an empty reply). OpenAI's and Anthropic's: one with an
+	// error object, or with no choices / no content, is kept as replyErr.
 	scheme string
 
 	mu     sync.Mutex
 	failed error
-	// excerpt is the start of the first non-2xx answer's body.
-	excerpt string
-	// doneReason is the done_reason of the last 2xx Ollama answer.
-	doneReason string
 	// replyErr is why the last 2xx OpenAI or Anthropic answer holds no
 	// reply; nil when it holds one.
 	replyErr error
@@ -241,22 +225,6 @@ func (t *noRetryTransport) replyError() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.replyErr
-}
-
-// ollamaDoneReason is the done_reason of the last 2xx Ollama answer; ""
-// when it had none.
-func (t *noRetryTransport) ollamaDoneReason() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.doneReason
-}
-
-// errorExcerpt is the start of the first non-2xx answer's body, on one
-// line; "" when every answer was 2xx.
-func (t *noRetryTransport) errorExcerpt() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.excerpt
 }
 
 func (t *noRetryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -273,9 +241,7 @@ func (t *noRetryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		t.mu.Unlock()
 		return nil, err
 	}
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		t.keepExcerpt(res)
-	} else {
+	if res.StatusCode >= 200 && res.StatusCode <= 299 {
 		if err := t.readReply(res); err != nil {
 			t.mu.Lock()
 			t.failed = err
@@ -290,26 +256,14 @@ func (t *noRetryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
-// keepExcerpt reads the start of res's body into the transport and puts it
-// back, so the adapter still reads the whole body.
-func (t *noRetryTransport) keepExcerpt(res *http.Response) {
-	head, _ := io.ReadAll(io.LimitReader(res.Body, errtext.Max))
-	res.Body = &replayBody{Reader: io.MultiReader(bytes.NewReader(head), res.Body), Closer: res.Body}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.excerpt == "" {
-		t.excerpt = errtext.Text(string(head))
-	}
-}
-
 // maxReplyBytes bounds the reply read to look for an error field.
 const maxReplyBytes = 64 << 20
 
 // readReply reads a 2xx answer and puts the body back. An Ollama answer
-// whose JSON has a non-empty "error" field fails the call; otherwise its
-// done_reason is kept. An OpenAI or Anthropic answer with an error object,
-// or with no choices (OpenAI) or no content blocks (Anthropic), is kept as
-// replyErr. A body that is not JSON is left to the adapter.
+// whose JSON has a non-empty "error" field fails the call. An OpenAI or
+// Anthropic answer with an error object, or with no choices (OpenAI) or no
+// content blocks (Anthropic), is kept as replyErr. A body that is not JSON
+// is left to the adapter.
 func (t *noRetryTransport) readReply(res *http.Response) error {
 	if t.scheme != backendOllama && t.scheme != backendOpenAI && t.scheme != backendAnthropic {
 		return nil
@@ -322,15 +276,11 @@ func (t *noRetryTransport) readReply(res *http.Response) error {
 	res.Body = io.NopCloser(bytes.NewReader(body))
 	if t.scheme == backendOllama {
 		var probe struct {
-			Error      string `json:"error"`
-			DoneReason string `json:"done_reason"`
+			Error string `json:"error"`
 		}
 		if json.Unmarshal(body, &probe) == nil && probe.Error != "" {
 			return fmt.Errorf("ollama error: %s", errtext.Text(probe.Error))
 		}
-		t.mu.Lock()
-		t.doneReason = probe.DoneReason
-		t.mu.Unlock()
 		return nil
 	}
 	var probe struct {
@@ -357,11 +307,6 @@ func (t *noRetryTransport) readReply(res *http.Response) error {
 	t.replyErr = why
 	t.mu.Unlock()
 	return nil
-}
-
-type replayBody struct {
-	io.Reader
-	io.Closer
 }
 
 // callFailure is a failed call's error with its text bounded; the cause
