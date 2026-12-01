@@ -17,7 +17,7 @@ As a knowledge worker, I want to turn a goal into a protocol in which every reco
 
 ## Context
 
-A protocol is a goal plus recommendations drawn from stored answers (US-0421). A recommendation without a verified source is opinion, so a recommendation must carry at least one resolved citation that is not stale; the write is refused otherwise. A recommendation whose citations have all gone stale is flagged `needs_review`, not hidden.
+A protocol is a goal plus recommendations. The caller, a person or a program, supplies each recommendation's text and names the answer statements (US-0421) whose citations it carries; `coach` copies those citations onto the recommendation and composes nothing itself. A recommendation without a returned, verified source is opinion, so a recommendation must carry at least one resolved citation that is not stale; the write is refused otherwise. A recommendation whose citations have all gone stale is flagged `needs_review`, not hidden.
 
 An experiment tests one or more recommendations: a hypothesis, success criteria, a timeframe, a status, and an append-only log of check-ins. Nothing schedules a reminder or computes a review interval; a check-in exists when a person or a program writes one. Protocols, experiments and answers are a closed derived set: never embedded as knowledge, absent from default search, and no pipeline runs on them (ADR-088).
 
@@ -27,10 +27,11 @@ The agent flow is skill-driven: a skill calls the CLI, reads JSON, and writes ch
 
 ## Acceptance Criteria
 
-- [ ] `ctxt coach protocol create --goal "<goal>" --from <answer-id>...` creates a protocol that stores the goal and links to the answers it was drawn from
-- [ ] Every recommendation in the stored protocol has at least one citation to an episode, and `protocol show` lists the cited episode and passage or pointer state for each
-- [ ] A recommendation with no citation, or with only unresolved citations, is refused at write time, and the protocol is not stored in a partial state
+- [ ] `ctxt coach protocol create --goal "<goal>" --recommendation "<text>" --cites <answer-id>:<statement>...` creates a protocol that stores the goal and the recommendation, and links to the answers named
+- [ ] Every recommendation in the stored protocol carries the citations copied from the answer statements it named, and `protocol show` lists the cited episode and the passage or pointer state of each
+- [ ] A recommendation whose named statements carry no citation, or only unresolved ones, is refused at write time, and the protocol is not stored in a partial state
 - [ ] A recommendation whose citations have all gone stale is flagged `needs_review` on read, and remains listed
+- [ ] A recommendation that rests only on item-level pointer citations, if stored, carries the flag `pointer_only` when shown; one with a passage citation does not
 - [ ] `ctxt coach experiment create --protocol <id> --tests <recommendation-id>...` creates an experiment that references the protocol and names the recommendations it tests
 - [ ] An experiment stores hypothesis, success criteria, `starts_on`, `ends_on`, and a `status` limited to `planned`, `running`, `done`, `abandoned`; any other status is rejected
 - [ ] `ctxt coach checkin <experiment-id> --note "<text>"` appends a check-in with its date; the dated check-ins list in order
@@ -53,7 +54,7 @@ Governed by ADR-088 (notebook engine provider): `coach` shapes, derived types, a
 ### CLI surface
 
 ```
-ctxt coach protocol create --goal "sleep better" --from <answer-id>
+ctxt coach protocol create --goal "sleep better" --recommendation "<text>" --cites <answer-id>:<statement>
 ctxt coach protocol show <protocol-id> --output json
 ctxt coach experiment create --protocol <id> --tests <rec-id> --starts-on 2026-12-08 --ends-on 2027-01-05
 ctxt coach checkin <experiment-id> --note "week 1: ..."
@@ -89,6 +90,7 @@ One planned test per criterion, in order, named `TestUS0422_...` under the E2E T
 - planned: `test/integration/us0422_coach_test.go::TestUS0422_EveryRecommendationCitesEpisode`
 - planned: `test/integration/us0422_coach_test.go::TestUS0422_UncitedRecommendationRefusedNoPartialProtocol`
 - planned: `test/integration/us0422_coach_test.go::TestUS0422_AllStaleFlaggedNeedsReview`
+- planned: `test/integration/us0422_coach_test.go::TestUS0422_PointerOnlyRecommendationFlagged`
 - planned: `test/integration/us0422_coach_test.go::TestUS0422_ExperimentReferencesProtocolAndRecommendations`
 - planned: `test/integration/us0422_coach_test.go::TestUS0422_ExperimentFieldsAndStatusVocabulary`
 - planned: `test/integration/us0422_coach_test.go::TestUS0422_CheckinAppendsWithDate`

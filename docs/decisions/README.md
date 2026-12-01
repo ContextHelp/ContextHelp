@@ -576,6 +576,12 @@ Amends ADR-070 §1. At start the daemon re-derives stale objects of pipelines th
 - **Rule for authors.** A step version is bumped only when its output for the same input changes, with a release-notes row.
 - **Hold back.** `upgrade.rederive.enabled: false`.
 
+### **ADR-088 – The `notebook` Provider Role: Notebook Engines Behind One Interface (Proposed)**
+Adds a provider role, `notebook`, with drivers `notebooklm` (hosted), `open-notebook` (self-hosted) and `surfsense` (conditional), and the `coach` feature built on it. ctxt stays the system of record; whatever an engine returns is stored as text representations with provenance.
+- **Egress.** A hosted engine needs a consent grant, receives public material only, and is refused while the daemon is offline. Private material goes only to a self-hosted engine, only as text.
+- **Transcripts.** RSS audio is transcribed locally and added to the engine as text; a YouTube video's transcript comes from its captions, with an engine only when the collection's setting permits.
+- **Storage and lifecycle.** Answers are `answer` objects with `cites` links, outside knowledge retrieval; notebooks belong to collections; engine copies are deleted by a sweep that forgets nothing the engine has not confirmed.
+
 ---
 
 ## Purpose of This Directory
