@@ -205,6 +205,10 @@ type Statement struct {
 	MoreEvidence int        `json:"more_evidence,omitempty"`
 	// Basis is claims or objects_only: what the statement rests on.
 	Basis string `json:"basis"`
+	// OnTopic is true when the statement's first source is an object the
+	// query is about: one that mentions an entity the query names. A
+	// writer that must choose reads these first.
+	OnTopic bool `json:"on_topic,omitempty"`
 	// Thread is the thread the statement belongs to, when it is in one.
 	Thread string `json:"thread,omitempty"`
 	// Role is current or superseded inside an update thread.
@@ -300,6 +304,9 @@ type Translation struct {
 
 // Translation statuses.
 const (
-	TranslationOK          = "ok"
+	TranslationOK = "ok"
+	// TranslationPartial: some statements are translated and the notice
+	// says which are not and why.
+	TranslationPartial     = "partial"
 	TranslationUnavailable = "unavailable"
 )

@@ -72,6 +72,7 @@ func Build(ctx context.Context, d Deps, in Input) (*KnowledgeSet, error) {
 	memberOf := map[string]*stmt{}
 	for _, s := range stmts {
 		s.onTopic = c.aboutLinked[primaryObject(s)]
+		s.OnTopic = s.onTopic
 		for _, m := range s.members {
 			memberOf[m.id] = s
 		}
