@@ -35,6 +35,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
 
@@ -49,20 +50,17 @@ func parseUserMentions(raw []string) []uri.URI {
 }
 
 // parseUserHints converts caller-asserted hint strings into the
-// Tag form draft.Tags expects, with Source:"user". Blank / whitespace-only
-// hints are silently dropped — `--hint ""` shouldn't kill the job.
-// The auto-tagger (pipeline/steps/tagger.go) merges with these rather
-// than overwriting, preserving operator intent.
+// Tag form draft.Tags expects, with Source:"user". Each string resolves
+// by the tag rule (taglabel.Parse); blank ones are dropped — `--hint ""`
+// shouldn't kill the job. The auto-tagger (pipeline/steps/tagger.go)
+// merges with these rather than overwriting, preserving operator intent.
 func parseUserHints(raw []string) []storage.Tag {
-	if len(raw) == 0 {
+	labels := taglabel.Parse(raw)
+	if len(labels) == 0 {
 		return nil
 	}
-	out := make([]storage.Tag, 0, len(raw))
-	for _, h := range raw {
-		label := strings.TrimSpace(h)
-		if label == "" {
-			continue
-		}
+	out := make([]storage.Tag, 0, len(labels))
+	for _, label := range labels {
 		out = append(out, storage.Tag{
 			Label:  label,
 			Source: "user",

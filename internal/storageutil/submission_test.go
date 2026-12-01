@@ -69,3 +69,29 @@ func TestSubmissionApplyNoChangeReportsNothing(t *testing.T) {
 
 	assert.Empty(t, sub.Apply(obj))
 }
+
+// A hint that matches a stored tag except for case adds nothing; the
+// stored spelling stays.
+func TestSubmissionApplyUnionIgnoresCase(t *testing.T) {
+	obj := &storage.KnowledgeObject{
+		Tags: []storage.Tag{{Label: "Design", Source: "user", Weight: 1}, {Label: "Écriture", Source: "auto"}},
+	}
+	sub := Submission{Hints: []storage.Tag{
+		{Label: "design", Source: "user", Weight: 1},
+		{Label: "écriture", Source: "user", Weight: 1},
+		{Label: "UX", Source: "user", Weight: 1},
+		{Label: "ux", Source: "user", Weight: 1},
+	}}
+
+	fields := sub.Apply(obj)
+
+	labels := make([]string, len(obj.Tags))
+	for i, tg := range obj.Tags {
+		labels[i] = tg.Label
+	}
+	assert.Equal(t, []string{"Design", "Écriture", "UX"}, labels)
+	assert.Equal(t, []string{"tags"}, fields)
+
+	assert.Empty(t, Submission{Hints: []storage.Tag{{Label: "DESIGN", Source: "user"}}}.Apply(obj),
+		"a case-only variant of a stored tag changes nothing")
+}

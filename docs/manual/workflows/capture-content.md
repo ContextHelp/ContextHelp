@@ -57,7 +57,7 @@ ctxt show <object-id>        # inspect the result once the job is done
 
 | Flag | Effect |
 |---|---|
-| `--hint <text>` | add a hint; repeatable |
+| `--hint <text>` | add tags; repeatable; separate tags with commas or spaces, `#` optional; case is kept, and a tag differing only in case from one already there is not added |
 | `--mention @entity.slug` | tie the capture to an entity; repeatable |
 | `--note <text>` | audit note recorded with the capture |
 | `--profile <name>` | file the capture under a focus profile |

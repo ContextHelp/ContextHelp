@@ -46,6 +46,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
 
@@ -640,18 +641,16 @@ func (s *Service) analyzeDuplicate(ctx context.Context, req AnalyzeRequest, jobS
 
 // userHintsToTags converts caller-asserted hint strings to the
 // Tag form KnowledgeObject.Tags expects, with Source:"user" so the
-// auto-tagger merge step can identify and preserve them. Empty / blank
-// hints are dropped — `--hint ""` shouldn't store a blank Tag.
+// auto-tagger merge step can identify and preserve them. Each string
+// resolves by the tag rule (taglabel.Parse): one element may hold
+// several tags, and blank ones store nothing.
 func userHintsToTags(hints []string) []storage.Tag {
-	if len(hints) == 0 {
+	labels := taglabel.Parse(hints)
+	if len(labels) == 0 {
 		return nil
 	}
-	out := make([]storage.Tag, 0, len(hints))
-	for _, h := range hints {
-		label := strings.TrimSpace(h)
-		if label == "" {
-			continue
-		}
+	out := make([]storage.Tag, 0, len(labels))
+	for _, label := range labels {
 		out = append(out, storage.Tag{
 			Label:  label,
 			Source: "user",

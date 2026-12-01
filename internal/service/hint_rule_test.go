@@ -1,0 +1,96 @@
+package service
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel/taglabeltest"
+)
+
+func tagLabelsOf(tags []storage.Tag) []string {
+	var out []string
+	for _, t := range tags {
+		out = append(out, t.Label)
+	}
+	return out
+}
+
+// The REST hints array: one element holding several tags resolves by the
+// shared rule, on the raw path as on the pipeline path's job.
+func TestAnalyzeHintsElementFollowsSharedRule(t *testing.T) {
+	for _, tc := range taglabeltest.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			svc := newTestService(t)
+			ctx := ownerCtx()
+			id, err := svc.Analyze(ctx, AnalyzeRequest{
+				Content: "raw " + tc.Name, Type: "text", Raw: true, Hints: []string{tc.In},
+			})
+			require.NoError(t, err)
+			obj, err := svc.store.Objects().Get(ctx, id)
+			require.NoError(t, err)
+			if got := tagLabelsOf(obj.Tags); !slices.Equal(got, tc.Want) {
+				t.Errorf("hints [%q] stored %q, want %q", tc.In, got, tc.Want)
+			}
+			for _, tag := range obj.Tags {
+				assert.Equal(t, "user", tag.Source)
+			}
+		})
+	}
+}
+
+// Re-submitting a source with a hint that differs from a stored tag only
+// by case adds nothing: the stored spelling stays.
+func TestResubmitHintMatchesStoredTagIgnoringCase(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	submit := func(hints ...string) string {
+		id, err := svc.Analyze(ctx, AnalyzeRequest{
+			Content: "raw body", Type: "text", Raw: true, SourceKey: "k:case", Hints: hints,
+		})
+		require.NoError(t, err)
+		return id
+	}
+	id := submit("Design", "Écriture")
+	require.Equal(t, id, submit("design #DESIGN écriture"))
+	obj, err := svc.store.Objects().Get(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Design", "Écriture"}, tagLabelsOf(obj.Tags))
+}
+
+// edit --tags: the patch's tags resolve by the shared rule.
+func TestPatchTagsFollowSharedRule(t *testing.T) {
+	for _, tc := range taglabeltest.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			svc := newTestService(t)
+			seedTaggedObject(t, svc, "obj-rule", []storage.Tag{{Label: "old", Source: "auto"}})
+			in := []string{tc.In}
+			got, err := svc.PatchObject(ownerCtx(), "obj-rule", ObjectPatch{Tags: &in})
+			require.NoError(t, err)
+			if labels := tagLabelsOf(got.Tags); !slices.Equal(labels, tc.Want) {
+				t.Errorf("tags [%q] stored %q, want %q", tc.In, labels, tc.Want)
+			}
+		})
+	}
+}
+
+// A patched label that matches a stored one except for case keeps the
+// stored tag, spelling and provenance alike.
+func TestPatchTagsKeepStoredSpellingIgnoringCase(t *testing.T) {
+	svc := newTestService(t)
+	seedTaggedObject(t, svc, "obj-case", []storage.Tag{
+		{Label: "Design", Weight: 1, Source: "user"},
+		{Label: "écriture", Weight: 0.5, Source: "auto"},
+	})
+	in := []string{"design,ÉCRITURE", "fresh"}
+	got, err := svc.PatchObject(ownerCtx(), "obj-case", ObjectPatch{Tags: &in})
+	require.NoError(t, err)
+	assert.Equal(t, []storage.Tag{
+		{Label: "Design", Weight: 1, Source: "user"},
+		{Label: "écriture", Weight: 0.5, Source: "auto"},
+		{Label: "fresh", Source: "manual"},
+	}, got.Tags)
+}
