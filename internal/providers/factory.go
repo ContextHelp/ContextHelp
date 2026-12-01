@@ -389,13 +389,13 @@ func (f *Factory) Summarization() SummarizationProvider {
 	case backendStub:
 		return NewStubSummarizationProvider()
 	case backendOpenAI:
-		llm := NewOpenAILLMProvider(f.apiKey(keyOpenAI), c.Model)
+		llm := NewOpenAILLMProvider(f.apiKey(keyOpenAI), c.Model).WithTimeout(c.Timeout)
 		if f.httpClient != nil {
 			llm = llm.WithHTTPClient(f.httpClient)
 		}
 		return NewLLMSummarizer(llm, prompt)
 	case backendAnthropic:
-		llm := NewAnthropicLLMProvider(f.apiKey(keyAnthropic), c.Model)
+		llm := NewAnthropicLLMProvider(f.apiKey(keyAnthropic), c.Model).WithTimeout(c.Timeout)
 		if f.httpClient != nil {
 			llm = llm.WithHTTPClient(f.httpClient)
 		}
@@ -403,7 +403,7 @@ func (f *Factory) Summarization() SummarizationProvider {
 	case backendOpenAICompatible:
 		return NewLLMSummarizer(f.openAICompatible("summarization", c), prompt)
 	case "", backendAuto, backendOllama: // local only
-		s := NewOllamaSummarizer(c.Endpoint, c.Model, prompt).WithNumCtx(c.NumCtx).WithLocalHosts(f.cfg.LocalHosts)
+		s := NewOllamaSummarizer(c.Endpoint, c.Model, prompt).WithNumCtx(c.NumCtx).WithLocalHosts(f.cfg.LocalHosts).WithTimeout(c.Timeout)
 		if f.httpClient != nil {
 			s = s.WithHTTPClient(f.httpClient)
 		}
@@ -466,7 +466,9 @@ func (f *Factory) Transcription() TranscriptionProvider {
 
 // Vision returns the best available vision.Provider. A failed call is
 // reported to the context's CallRecorder (see WithCallRecorder).
-func (f *Factory) Vision() vision.Provider { return recordVision(f.visionBackend(), f.cfg.LocalHosts) }
+func (f *Factory) Vision() vision.Provider {
+	return recordVision(f.visionBackend(), f.cfg.LocalHosts, f.cfg.Vision.Timeout)
+}
 
 func (f *Factory) visionBackend() vision.Provider {
 	switch f.cfg.Vision.Backend {
@@ -535,7 +537,7 @@ func (f *Factory) llmBackend() LLMProvider {
 }
 
 func (f *Factory) ollamaLLM() LLMProvider {
-	p := NewOllamaLLMProvider(f.localEndpoint(f.cfg.LLM), f.cfg.LLM.Model).WithLocalHosts(f.cfg.LocalHosts)
+	p := NewOllamaLLMProvider(f.localEndpoint(f.cfg.LLM), f.cfg.LLM.Model).WithLocalHosts(f.cfg.LocalHosts).WithTimeout(f.cfg.LLM.Timeout)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -551,7 +553,7 @@ func (f *Factory) openAICompatibleLLM() LLMProvider { return f.openAICompatible(
 // summarization) configured as c: c's endpoint and model, and the key
 // c.APIKeyEnv names, none when that is unset.
 func (f *Factory) openAICompatible(role string, c config.ProviderBackendConfig) *OpenAILLMProvider {
-	p := NewOpenAICompatibleLLMProvider(c.Endpoint, c.Model).WithRole(role).WithLocalHosts(f.cfg.LocalHosts)
+	p := NewOpenAICompatibleLLMProvider(c.Endpoint, c.Model).WithRole(role).WithLocalHosts(f.cfg.LocalHosts).WithTimeout(c.Timeout)
 	if name := c.APIKeyEnv; name != "" {
 		p = p.WithAPIKey(f.apiKey(name))
 	}
@@ -564,7 +566,7 @@ func (f *Factory) openAICompatible(role string, c config.ProviderBackendConfig) 
 // --- Hosted LLMs ---
 
 func (f *Factory) openAILLM(key string) LLMProvider {
-	p := NewOpenAILLMProvider(key, hostedLLMModel(f.cfg.LLM))
+	p := NewOpenAILLMProvider(key, hostedLLMModel(f.cfg.LLM)).WithTimeout(f.cfg.LLM.Timeout)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -572,7 +574,7 @@ func (f *Factory) openAILLM(key string) LLMProvider {
 }
 
 func (f *Factory) anthropicLLM(key string) LLMProvider {
-	p := NewAnthropicLLMProvider(key, hostedLLMModel(f.cfg.LLM))
+	p := NewAnthropicLLMProvider(key, hostedLLMModel(f.cfg.LLM)).WithTimeout(f.cfg.LLM.Timeout)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}

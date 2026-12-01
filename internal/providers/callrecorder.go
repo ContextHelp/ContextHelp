@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"sync"
+	"time"
 
 	kitllm "hop.top/kit/go/ai/llm"
 
@@ -301,22 +302,29 @@ func (r recordingLLM) Endpoint() string { return EndpointOf(r.LLMProvider) }
 // recordVision is recordLLM for a vision provider. hosts are the host
 // names the operator declares local (providers.local_hosts), for the
 // call's locality.
-func recordVision(p vision.Provider, hosts netloc.Hosts) vision.Provider {
+func recordVision(p vision.Provider, hosts netloc.Hosts, timeout time.Duration) vision.Provider {
 	if _, ok := p.(*vision.StubProvider); ok {
 		return p
 	}
-	return recordingVision{p, hosts}
+	return recordingVision{Provider: p, localHosts: hosts, timeout: timeout}
 }
 
+// recordingVision records each call of the provider it wraps and bounds
+// it: timeout is providers.vision.timeout (0: llmCallTimeout), and a
+// run's WithCallTimeout wins over it.
 type recordingVision struct {
 	vision.Provider
 	localHosts netloc.Hosts
+	timeout    time.Duration
 }
 
 // Analyze analyzes the image and records the call: a failure, or the
 // success and the tokens it used (see visionUsage).
 func (r recordingVision) Analyze(ctx context.Context, img []byte, contentType string) (*vision.Result, error) {
-	out, err := r.Provider.Analyze(ctx, img, contentType)
+	callCtx, cancel, explain := callDeadline(ctx, callTimeout(ctx, r.timeout))
+	out, err := r.Provider.Analyze(callCtx, img, contentType)
+	cancel()
+	err = explain(err)
 	ReportCallFailure(ctx, "vision "+r.Name(), err)
 	if err == nil {
 		ReportCallSuccess(ctx, "vision")

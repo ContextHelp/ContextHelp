@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // OpenAILLMProvider generates text using the OpenAI chat completions API,
@@ -50,6 +51,15 @@ func (p *OpenAILLMProvider) WithRole(role string) *OpenAILLMProvider {
 func (p *OpenAILLMProvider) WithAPIKey(key string) *OpenAILLMProvider {
 	cp := *p
 	cp.apiKey = key
+	return &cp
+}
+
+// WithTimeout returns a copy whose calls are each bounded by d
+// (providers.<role>.timeout); d <= 0 keeps the default. A run's
+// WithCallTimeout wins over it.
+func (p *OpenAILLMProvider) WithTimeout(d time.Duration) *OpenAILLMProvider {
+	cp := *p
+	cp.timeout = d
 	return &cp
 }
 

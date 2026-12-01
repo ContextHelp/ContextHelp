@@ -215,12 +215,17 @@
 #    model: llama3
 #    # openai-compatible only: NAME of the secret holding the server's key.
 #    api_key_env: ""
+#    # Deadline of each call (llm, vision, summarization): 1s to 2h. Size it:
+#    # output tokens (thinking included) / observed tokens/s, plus headroom.
+#    # ctxt upgrade run --llm-timeout wins over it.
+#    timeout: 10m
 # auto | ollama | openai | anthropic | gemini | openrouter | stub. auto is
 # Ollama when it answers (with model), else unavailable.
 #  vision:
 #    backend: auto
 #    endpoint: http://localhost:11434
 #    model: qwen2.5vl:7b
+#    timeout: 10m
 # auto | golib | pdftotext | stub
 #  document:
 #    backend: auto
@@ -255,6 +260,7 @@
 #    num_ctx: 0
 #    # openai-compatible only: NAME of the secret holding the server's key.
 #    api_key_env: ""
+#    timeout: 10m
 # auto | pyannote | stub
 #  diarization:
 #    backend: auto
