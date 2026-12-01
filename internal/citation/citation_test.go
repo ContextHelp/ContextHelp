@@ -318,3 +318,18 @@ func TestCompositionContext_Objects(t *testing.T) {
 	ctx := citation.NewCompositionContext(objs)
 	assert.Len(t, ctx.Objects, 1)
 }
+
+func TestMarker(t *testing.T) {
+	assert.Equal(t, "[ref:o-abc123]", citation.Marker("o-abc123", ""))
+	assert.Equal(t, "[ref:o-abc123#o-abc123/claim/2]", citation.Marker("o-abc123", "o-abc123/claim/2"))
+}
+
+func TestParseCitations_ClaimNodeAnchor(t *testing.T) {
+	content := "Height is 330 m " + citation.Marker("o-abc123", "o-abc123/claim/2") + " and " + citation.Marker("o-def456", "")
+	got := citation.ParseCitations(content)
+	require.Len(t, got, 2)
+	assert.Equal(t, []string{"o-abc123"}, got[0].IDs)
+	assert.Equal(t, "o-abc123/claim/2", got[0].Anchor)
+	assert.Equal(t, []string{"o-def456"}, got[1].IDs)
+	assert.Empty(t, got[1].Anchor)
+}

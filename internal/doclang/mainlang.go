@@ -81,6 +81,16 @@ type FixedStrings struct {
 	Earlier        string // label: what the current state replaced
 	Decisions      string // heading: decisions with rationale
 	OpenQuestions  string // heading: open questions
+	Answer         string // heading: the answer to a factual question
+	Overview       string // heading: the lead of a brief
+	Comparison     string // heading: side-by-side comparison
+	FAQ            string // heading: questions and answers
+	Updates        string // heading: statements a newer one replaced
+	UpdateMarker   string // inline marker on a statement a newer one replaced
+	Disagree       string // line over the sides of a contradiction
+	NotCheckedFor  string // line: claims no link covers, with a %d count
+	Unavailable    string // body of a section the writer could not produce
+	NoConflicts    string // line: no conflict between the sources was found
 }
 
 // FixedStringsFor returns the fixed strings for a supported code.
@@ -95,41 +105,82 @@ var fixedStrings = map[string]FixedStrings{
 		NotChecked: "not checked", ConflictMarker: "[conflict]",
 		Timeline: "Timeline", Current: "Current", Earlier: "Earlier",
 		Decisions: "Decisions", OpenQuestions: "Open questions",
+		Answer: "Answer", Overview: "Overview", Comparison: "Comparison", FAQ: "FAQ",
+		Updates: "Updates", UpdateMarker: "[updated]", Disagree: "Sources disagree",
+		NotCheckedFor: "not checked for conflicts: %d claims", Unavailable: "section unavailable",
+		NoConflicts: "No conflict between the sources was found",
 	},
 	"fr": {
 		KeyFacts: "Points clés", Conflicts: "Contradictions", Sources: "Sources",
 		NotChecked: "non vérifié", ConflictMarker: "[contradiction]",
 		Timeline: "Chronologie", Current: "Actuel", Earlier: "Auparavant",
 		Decisions: "Décisions", OpenQuestions: "Questions ouvertes",
+		Answer: "Réponse", Overview: "Vue d'ensemble", Comparison: "Comparaison", FAQ: "Questions fréquentes",
+		Updates: "Mises à jour", UpdateMarker: "[mis à jour]", Disagree: "Les sources se contredisent",
+		NotCheckedFor: "non vérifié pour les contradictions : %d affirmations", Unavailable: "section indisponible",
+		NoConflicts: "Aucune contradiction entre les sources n'a été trouvée",
 	},
 	"es": {
 		KeyFacts: "Puntos clave", Conflicts: "Contradicciones", Sources: "Fuentes",
 		NotChecked: "no verificado", ConflictMarker: "[contradicción]",
 		Timeline: "Cronología", Current: "Actual", Earlier: "Anteriormente",
 		Decisions: "Decisiones", OpenQuestions: "Preguntas abiertas", //nolint:misspell // Spanish
+		Answer: "Respuesta", Overview: "Resumen", Comparison: "Comparación", FAQ: "Preguntas frecuentes",
+		Updates: "Actualizaciones", UpdateMarker: "[actualizado]", Disagree: "Las fuentes no coinciden",
+		NotCheckedFor: "no verificado para contradicciones: %d afirmaciones", Unavailable: "sección no disponible",
+		NoConflicts: "No se encontró ninguna contradicción entre las fuentes",
 	},
 	"de": {
 		KeyFacts: "Kernpunkte", Conflicts: "Widersprüche", Sources: "Quellen",
 		NotChecked: "nicht geprüft", ConflictMarker: "[Widerspruch]",
 		Timeline: "Zeitverlauf", Current: "Aktuell", Earlier: "Zuvor",
 		Decisions: "Entscheidungen", OpenQuestions: "Offene Fragen",
+		Answer: "Antwort", Overview: "Überblick", Comparison: "Vergleich", FAQ: "Häufige Fragen",
+		Updates: "Aktualisierungen", UpdateMarker: "[aktualisiert]", Disagree: "Die Quellen widersprechen sich",
+		NotCheckedFor: "nicht auf Widersprüche geprüft: %d Aussagen", Unavailable: "Abschnitt nicht verfügbar",
+		NoConflicts: "Zwischen den Quellen wurde kein Widerspruch gefunden",
 	},
 	"it": {
 		KeyFacts: "Punti chiave", Conflicts: "Contraddizioni", Sources: "Fonti",
 		NotChecked: "non verificato", ConflictMarker: "[contraddizione]", //nolint:misspell // Italian
 		Timeline: "Cronologia", Current: "Attuale", Earlier: "In precedenza",
 		Decisions: "Decisioni", OpenQuestions: "Questioni aperte",
+		Answer: "Risposta", Overview: "Panoramica", Comparison: "Confronto", FAQ: "Domande frequenti",
+		Updates: "Aggiornamenti", UpdateMarker: "[aggiornato]", Disagree: "Le fonti non concordano",
+		NotCheckedFor: "non verificato per contraddizioni: %d affermazioni", Unavailable: "sezione non disponibile", //nolint:misspell // Italian
+		NoConflicts: "Non è stata trovata alcuna contraddizione tra le fonti",
 	},
 	"ar": {
 		KeyFacts: "النقاط الرئيسية", Conflicts: "التناقضات", Sources: "المصادر",
 		NotChecked: "لم يُتحقق منه", ConflictMarker: "[تناقض]",
 		Timeline: "التسلسل الزمني", Current: "الحالي", Earlier: "سابقًا",
 		Decisions: "القرارات", OpenQuestions: "أسئلة مفتوحة",
+		Answer: "الإجابة", Overview: "نظرة عامة", Comparison: "مقارنة", FAQ: "الأسئلة الشائعة",
+		Updates: "التحديثات", UpdateMarker: "[محدّث]", Disagree: "المصادر غير متفقة",
+		NotCheckedFor: "لم يُتحقق من التناقضات: %d ادعاءات", Unavailable: "القسم غير متاح",
+		NoConflicts: "لم يُعثر على أي تناقض بين المصادر",
 	},
 	"pt": {
 		KeyFacts: "Pontos principais", Conflicts: "Contradições", Sources: "Fontes",
 		NotChecked: "não verificado", ConflictMarker: "[contradição]",
 		Timeline: "Cronologia", Current: "Atual", Earlier: "Anteriormente",
 		Decisions: "Decisões", OpenQuestions: "Questões em aberto",
+		Answer: "Resposta", Overview: "Visão geral", Comparison: "Comparação", FAQ: "Perguntas frequentes",
+		Updates: "Atualizações", UpdateMarker: "[atualizado]", Disagree: "As fontes discordam",
+		NotCheckedFor: "não verificado quanto a contradições: %d afirmações", Unavailable: "seção indisponível",
+		NoConflicts: "Nenhuma contradição entre as fontes foi encontrada",
 	},
+}
+
+// NameOf is the English name of a supported language code ("French" for
+// "fr"), or the code itself when it is not supported. Prompts name the
+// output language with it.
+func NameOf(code string) string {
+	n := Normalize(code)
+	for _, p := range profiles {
+		if p.lang.Code == n {
+			return p.lang.Name
+		}
+	}
+	return code
 }

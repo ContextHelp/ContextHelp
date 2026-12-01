@@ -38,7 +38,19 @@ func NewCompositionContext(objects []*storage.KnowledgeObject) *CompositionConte
 
 // citationRe matches [ref:...] markers.
 // The capture group captures everything between "ref:" and the closing "]".
-var citationRe = regexp.MustCompile(`\[ref:([a-zA-Z0-9,\-#]+)\]`)
+//
+// An anchor may name a node of the object (a claim node ID is
+// "<objectID>/claim/<n>"), so "/" and "_" are allowed after the "#".
+var citationRe = regexp.MustCompile(`\[ref:([a-zA-Z0-9,\-]+(?:#[a-zA-Z0-9\-_/]+)?)\]`)
+
+// Marker formats the citation of an object, or of one node of it when
+// anchor is not empty: [ref:<objectID>] or [ref:<objectID>#<anchor>].
+func Marker(objectID, anchor string) string {
+	if anchor == "" {
+		return "[ref:" + objectID + "]"
+	}
+	return "[ref:" + objectID + "#" + anchor + "]"
+}
 
 // ParseCitations scans content for [ref:ID], [ref:ID1,ID2], and [ref:ID#anchor]
 // markers and returns a Citation for each one found.

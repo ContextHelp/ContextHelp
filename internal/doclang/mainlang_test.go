@@ -86,3 +86,20 @@ func TestFixedStrings_ConflictMarkerIsBracketed(t *testing.T) {
 	assert.Equal(t, "Sources", en.Sources)
 	assert.Equal(t, "not checked", en.NotChecked)
 }
+
+func TestFixedStrings_ComposeMarkersAndCounts(t *testing.T) {
+	for _, code := range Codes() {
+		fs, _ := FixedStringsFor(code)
+		assert.Regexp(t, `^\[[^\]]+\]$`, fs.UpdateMarker, code)
+		assert.Contains(t, fs.NotCheckedFor, "%d", code)
+	}
+}
+
+func TestNameOf(t *testing.T) {
+	assert.Equal(t, "French", NameOf("fr"))
+	assert.Equal(t, "English", NameOf(" EN "))
+	assert.Equal(t, "xx", NameOf("xx"))
+	for _, code := range Codes() {
+		assert.NotEqual(t, code, NameOf(code), code)
+	}
+}
