@@ -17,6 +17,7 @@ func newEmbeddingResolver() *embeddings.Resolver {
 	r := &embeddings.Resolver{}
 	if cfg != nil {
 		r.Config = cfg.Providers.Embedding
+		r.LocalHosts = cfg.Providers.LocalHosts
 	}
 	// A -c parse error already failed the run in initConfig.
 	if _, overrides, err := root.ConfigArgs(); err == nil {

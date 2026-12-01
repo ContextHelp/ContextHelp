@@ -31,12 +31,12 @@ func fakeKeys(t *testing.T) {
 }
 
 func classify(p *pipeline.Pipeline) pipeline.LocalityReport {
-	return pipeline.ClassifyPipeline(context.Background(), p, steps.IsBuiltin)
+	return pipeline.ClassifyPipeline(context.Background(), p, steps.IsBuiltin, nil)
 }
 
 func localityOf(t *testing.T, reg pipeline.Registry, name string) pipeline.LocalityReport {
 	t.Helper()
-	rep, err := pipeline.ProviderLocality(context.Background(), reg, name, steps.IsBuiltin)
+	rep, err := pipeline.ProviderLocality(context.Background(), reg, name, steps.IsBuiltin, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +166,70 @@ func TestLocality_PrivateEndpointBehindProxyIsHosted(t *testing.T) {
 	}
 }
 
+// A host given by name is hosted unless providers.local_hosts declares it
+// local: exact (case and trailing dot ignored) or under a leading-dot
+// suffix. llm, vision and embedding alike.
+func TestLocality_DeclaredLocalHosts(t *testing.T) {
+	clearProxyEnv(t)
+	hosts := []string{"Ollama", ".lan"}
+	classifyWith := func(p *pipeline.Pipeline, hosts []string) pipeline.Locality {
+		return pipeline.ClassifyPipeline(context.Background(), p, steps.IsBuiltin, hosts).Locality
+	}
+	cases := []struct {
+		endpoint string
+		hosts    []string
+		want     pipeline.Locality
+	}{
+		{"http://ollama:11434", nil, pipeline.LocalityHosted},
+		{"http://ollama:11434", hosts, pipeline.LocalityLocal},
+		{"http://OLLAMA.:11434", hosts, pipeline.LocalityLocal},
+		{"http://gpu.lan:11434", hosts, pipeline.LocalityLocal},
+		{"http://lan:11434", hosts, pipeline.LocalityHosted},
+		{"http://ollama2:11434", hosts, pipeline.LocalityHosted},
+		{"https://gpu.example.net:11434", hosts, pipeline.LocalityHosted},
+	}
+	for _, c := range cases {
+		cfg := config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "ollama", Model: "m", Endpoint: c.endpoint}, LocalHosts: c.hosts}
+		p, err := testRegistry(t, cfg, BuildOpts{}, nil).Get("text.long")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := classifyWith(p, c.hosts); got != c.want {
+			t.Errorf("llm at %s, local_hosts %v: %q, want %q", c.endpoint, c.hosts, got, c.want)
+		}
+		if got := classifyWith(visionPipeline(t, "ollama", c.endpoint), c.hosts); got != c.want {
+			t.Errorf("vision at %s, local_hosts %v: %q, want %q", c.endpoint, c.hosts, got, c.want)
+		}
+		emb := embeddingPipeline(t, `{"backend":"ollama","model":"m","endpoint":"`+c.endpoint+`"}`)
+		if got := classifyWith(emb, c.hosts); got != c.want {
+			t.Errorf("embedding at %s, local_hosts %v: %q, want %q", c.endpoint, c.hosts, got, c.want)
+		}
+	}
+	// A hosted backend stays hosted whatever its endpoint's host.
+	fakeKeys(t)
+	if got := classifyWith(visionPipeline(t, "openai", ""), []string{"api.openai.com"}); got != pipeline.LocalityHosted {
+		t.Errorf("hosted openai with its host declared: %q, want hosted", got)
+	}
+}
+
+// A declared local host follows the private-address proxy rule: sent
+// through a proxy it is hosted, excluded by NO_PROXY it is local.
+func TestLocality_DeclaredLocalHostBehindProxy(t *testing.T) {
+	clearProxyEnv(t)
+	hosts := []string{"ollama"}
+	t.Setenv("HTTP_PROXY", "http://proxy.example.net:3128")
+	t.Setenv("http_proxy", "http://proxy.example.net:3128")
+	p := visionPipeline(t, "ollama", "http://ollama:11434")
+	if rep := pipeline.ClassifyPipeline(context.Background(), p, steps.IsBuiltin, hosts); rep.Locality != pipeline.LocalityHosted {
+		t.Errorf("declared host behind proxy: %q, want hosted", rep.Locality)
+	}
+	t.Setenv("NO_PROXY", "ollama")
+	t.Setenv("no_proxy", "ollama")
+	if rep := pipeline.ClassifyPipeline(context.Background(), p, steps.IsBuiltin, hosts); rep.Locality != pipeline.LocalityLocal {
+		t.Errorf("declared host excluded by NO_PROXY: %q, want local", rep.Locality)
+	}
+}
+
 func embeddingPipeline(t *testing.T, models ...string) *pipeline.Pipeline {
 	t.Helper()
 	var ms embeddingtest.Models
@@ -242,7 +306,7 @@ func TestLocality_PerPipelineOverrideAndNone(t *testing.T) {
 	if rep := localityOf(t, reg, "text.short"); rep.Locality != pipeline.LocalityNone || len(rep.Uses) != 0 {
 		t.Errorf("text.short without provider steps: %q %v, want none", rep.Locality, rep.Uses)
 	}
-	if _, err := pipeline.ProviderLocality(context.Background(), reg, "no.such.pipeline", steps.IsBuiltin); err == nil {
+	if _, err := pipeline.ProviderLocality(context.Background(), reg, "no.such.pipeline", steps.IsBuiltin, nil); err == nil {
 		t.Error("unknown pipeline: no error")
 	}
 }
@@ -301,7 +365,7 @@ func TestLocality_NonBuiltinStepIsUnknown(t *testing.T) {
 	}
 	// even under a built-in name's wrapper-free twin: a name is not enough
 	// without the predicate
-	if rep := pipeline.ClassifyPipeline(context.Background(), &pipeline.Pipeline{Steps: []pipeline.PipelineStep{st}}, nil); rep.Locality != pipeline.LocalityUnknown {
+	if rep := pipeline.ClassifyPipeline(context.Background(), &pipeline.Pipeline{Steps: []pipeline.PipelineStep{st}}, nil, nil); rep.Locality != pipeline.LocalityUnknown {
 		t.Errorf("no predicate: %q, want unknown", rep.Locality)
 	}
 }

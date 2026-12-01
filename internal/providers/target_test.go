@@ -46,7 +46,7 @@ func TestLLMTargetNeedsCatalogPrice(t *testing.T) {
 		"auto": false, "ollama": false, "ollama default ep": false, "compatible": false,
 	}
 	for name, want := range cases {
-		if got := ResolveLLM(llmConfigs[name]).NeedsCatalogPrice(); got != want {
+		if got := ResolveLLM(llmConfigs[name]).NeedsCatalogPrice(nil); got != want {
 			t.Errorf("%s: NeedsCatalogPrice = %v, want %v", name, got, want)
 		}
 	}
@@ -129,7 +129,7 @@ func TestVisionTargetNeedsCatalogPrice(t *testing.T) {
 		"openai": true, "anthropic": true, "gemini": true, "openrouter": true,
 		"ollama": false, "auto found": false, "stub": false,
 	} {
-		if got := ResolveVision(visionConfigs("http://127.0.0.1:11434")[name]).NeedsCatalogPrice(); got != want {
+		if got := ResolveVision(visionConfigs("http://127.0.0.1:11434")[name]).NeedsCatalogPrice(nil); got != want {
 			t.Errorf("%s: NeedsCatalogPrice = %v, want %v", name, got, want)
 		}
 	}

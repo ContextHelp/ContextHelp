@@ -161,13 +161,15 @@ func backendIsLocal(backend string) bool {
 
 // useLocality classifies one usable provider use. A local backend is local
 // when its endpoint is loopback or on the private network, as
-// llm.EndpointLocality judges by the host alone: hostnames (Docker and LAN
-// names included) are always hosted, because no DNS lookup is made. A
-// private endpoint that the environment's proxy settings would send
-// through a proxy is hosted (netloc.Local, which call cost shares). A hosted backend, a remote or unparsable
-// endpoint, and an empty one (nothing to judge) are hosted.
-func useLocality(u ProviderUse) Locality {
-	if !backendIsLocal(u.Backend) || !netloc.Local(u.Endpoint) {
+// llm.EndpointLocality judges by the host alone, or its host is one of
+// hosts (providers.local_hosts): any other host name (Docker and LAN names
+// included) is hosted, because no DNS lookup is made. A private or declared
+// endpoint that the environment's proxy settings would send through a proxy
+// is hosted (netloc.Local, which call cost shares). A hosted backend, a
+// remote or unparsable endpoint, and an empty one (nothing to judge) are
+// hosted.
+func useLocality(u ProviderUse, hosts netloc.Hosts) Locality {
+	if !backendIsLocal(u.Backend) || !netloc.Local(u.Endpoint, hosts) {
 		return LocalityHosted
 	}
 	return LocalityLocal
@@ -177,13 +179,14 @@ var localityRank = map[Locality]int{LocalityNone: 0, LocalityLocal: 1, LocalityH
 
 // ClassifyPipeline classifies p by the steps it holds, worst first:
 // unavailable, unknown, hosted, local, none. known says whether a step is
-// a built-in: any other step is unknown, marker or not.
+// a built-in: any other step is unknown, marker or not. hosts are the host
+// names the operator declares local (providers.local_hosts).
 //
 // The embedding step is judged as it runs: a model whose provider cannot
 // be built is skipped by the step and listed here as unusable, without
 // making the pipeline unavailable; with no usable model the step embeds
 // nothing and adds no locality.
-func ClassifyPipeline(ctx context.Context, p *Pipeline, known func(PipelineStep) bool) LocalityReport {
+func ClassifyPipeline(ctx context.Context, p *Pipeline, known func(PipelineStep) bool, hosts netloc.Hosts) LocalityReport {
 	rep := LocalityReport{Locality: LocalityNone}
 	note := func(l Locality) {
 		if localityRank[l] > localityRank[rep.Locality] {
@@ -197,12 +200,12 @@ func ClassifyPipeline(ctx context.Context, p *Pipeline, known func(PipelineStep)
 		}
 	}
 	for _, st := range p.Steps {
-		classifyStep(ctx, st, known, &rep, note)
+		classifyStep(ctx, st, known, hosts, &rep, note)
 	}
 	return rep
 }
 
-func classifyStep(ctx context.Context, st PipelineStep, known func(PipelineStep) bool, rep *LocalityReport, note func(Locality)) {
+func classifyStep(ctx context.Context, st PipelineStep, known func(PipelineStep) bool, hosts netloc.Hosts, rep *LocalityReport, note func(Locality)) {
 	opaque := func() {
 		rep.Uses = append(rep.Uses, StepUse{Step: st.Name(), Opaque: true})
 		note(LocalityUnknown)
@@ -224,7 +227,7 @@ func classifyStep(ctx context.Context, st PipelineStep, known func(PipelineStep)
 			rep.Uses = append(rep.Uses, StepUse{Step: st.Name(), ProviderUse: shown})
 			switch {
 			case u.Usable:
-				note(useLocality(u))
+				note(useLocality(u, hosts))
 			case u.Resource != ResourceEmbedding:
 				note(LocalityUnavailable)
 			}
@@ -246,7 +249,7 @@ func classifyStep(ctx context.Context, st PipelineStep, known func(PipelineStep)
 // (bare or versioned), as built. A pipeline left out of the registry for
 // a missing provider is LocalityUnavailable with its reason; a name that
 // is not registered at all is an error.
-func ProviderLocality(ctx context.Context, r Registry, name string, known func(PipelineStep) bool) (LocalityReport, error) {
+func ProviderLocality(ctx context.Context, r Registry, name string, known func(PipelineStep) bool, hosts netloc.Hosts) (LocalityReport, error) {
 	p, err := r.Get(name)
 	if err != nil {
 		if rep, ok := UnavailableReport(r, name); ok {
@@ -254,7 +257,7 @@ func ProviderLocality(ctx context.Context, r Registry, name string, known func(P
 		}
 		return LocalityReport{}, err
 	}
-	return ClassifyPipeline(ctx, p, known), nil
+	return ClassifyPipeline(ctx, p, known, hosts), nil
 }
 
 // UnavailableReport is the report of a pipeline name the registry knows

@@ -46,6 +46,9 @@ type OllamaEmbeddingProvider struct {
 	model     string
 	dimension int
 	client    *http.Client
+	// localHosts are the host names the operator declares local
+	// (providers.local_hosts).
+	localHosts netloc.Hosts
 
 	mu         sync.Mutex
 	contextLen int // fixed by option or discovered; 0 until known
@@ -61,6 +64,12 @@ func WithOllamaEmbeddingHTTPClient(c *http.Client) OllamaEmbeddingOption {
 			p.client = c
 		}
 	}
+}
+
+// WithOllamaEmbeddingLocalHosts counts an endpoint on one of hosts
+// (providers.local_hosts) as local when the provider prices a call.
+func WithOllamaEmbeddingLocalHosts(hosts []string) OllamaEmbeddingOption {
+	return func(p *OllamaEmbeddingProvider) { p.localHosts = hosts }
 }
 
 // WithOllamaEmbeddingDimension records the expected vector dimension
@@ -168,7 +177,7 @@ func (p *OllamaEmbeddingProvider) Embed(ctx context.Context, text string) ([]flo
 	if len(result.Embeddings) != 1 {
 		return nil, fmt.Errorf("ollama embed (model %s): got %d embeddings for one input", p.model, len(result.Embeddings))
 	}
-	u := CallUsage{Role: "embedding", Scheme: backendOllama, Model: p.model, Local: netloc.Local(p.endpoint)}
+	u := CallUsage{Role: "embedding", Scheme: backendOllama, Model: p.model, Local: netloc.Local(p.endpoint, p.localHosts)}
 	if result.PromptEvalCount != nil {
 		u.Usage = kitllm.Usage{PromptTokens: *result.PromptEvalCount, TotalTokens: *result.PromptEvalCount}
 	} else {

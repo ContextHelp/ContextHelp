@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 )
 
 // ValidationError is a single field-level validation failure.
@@ -539,6 +541,17 @@ func (c *Config) validateAllowedHosts() error {
 	for i, entry := range c.Server.AllowedHosts {
 		if _, _, err := ParseAllowedHost(entry); err != nil {
 			return fmt.Errorf("config: server.allowed_hosts[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// validateLocalHosts checks every providers.local_hosts entry is a host
+// name or a leading-dot suffix (netloc.ValidateHost).
+func (p ProvidersConfig) validateLocalHosts() error {
+	for i, entry := range p.LocalHosts {
+		if err := netloc.ValidateHost(entry); err != nil {
+			return fmt.Errorf("config: providers.local_hosts[%d]: %w", i, err)
 		}
 	}
 	return nil

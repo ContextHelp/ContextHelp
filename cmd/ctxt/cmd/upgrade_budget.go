@@ -19,6 +19,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
+	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
@@ -183,23 +184,33 @@ func refuseUnpricedStamps(ctx context.Context, warn io.Writer, db *sql.DB, stamp
 	if len(installed) > 0 {
 		return installedRefusal(installed)
 	}
-	needsCatalog := func(u budgetCall) bool { return u.NeedsCatalogPrice() }
+	hosts := localHosts(cfg)
+	needsCatalog := func(u budgetCall) bool { return u.NeedsCatalogPrice(hosts) }
 	if !slices.ContainsFunc(calls, needsCatalog) {
-		return unpricedRefusal(unpricedCalls(ctx, calls), nil)
+		return unpricedRefusal(unpricedCalls(ctx, calls, hosts), nil, hosts)
 	}
 	fetched, catalogErr := providers.RefreshCatalog(ctx, false)
 	if catalogErr != nil {
 		fmt.Fprintf(warn, "Warning: upgrade run --budget: %v; checking prices against the cached catalog\n", catalogErr)
 	}
-	unpriced := unpricedCalls(ctx, calls)
+	unpriced := unpricedCalls(ctx, calls, hosts)
 	if catalogErr == nil && !fetched && slices.ContainsFunc(unpriced, needsCatalog) {
 		// The cache was fresh, so nothing was fetched: the model may be
 		// newer than it. Fetch once, whatever the cache's age.
 		if _, catalogErr = providers.RefreshCatalog(ctx, true); catalogErr == nil {
-			unpriced = unpricedCalls(ctx, calls)
+			unpriced = unpricedCalls(ctx, calls, hosts)
 		}
 	}
-	return unpricedRefusal(unpriced, catalogErr)
+	return unpricedRefusal(unpriced, catalogErr, hosts)
+}
+
+// localHosts are the host names c declares local (providers.local_hosts);
+// none when there is no config.
+func localHosts(c *config.Config) netloc.Hosts {
+	if c == nil {
+		return nil
+	}
+	return c.Providers.LocalHosts
 }
 
 // installedRefusal is the refusal of a budgeted run whose pipelines run
@@ -220,11 +231,12 @@ func installedRefusal(installed []installedStep) error {
 	return e
 }
 
-// unpricedCalls are the ones of calls no price is known for.
-func unpricedCalls(ctx context.Context, calls []budgetCall) []budgetCall {
+// unpricedCalls are the ones of calls no price is known for, with hosts
+// counted local.
+func unpricedCalls(ctx context.Context, calls []budgetCall, hosts netloc.Hosts) []budgetCall {
 	var out []budgetCall
 	for _, u := range calls {
-		if !u.Priced(ctx) {
+		if !u.Priced(ctx, hosts) {
 			out = append(out, u)
 		}
 	}
@@ -234,13 +246,13 @@ func unpricedCalls(ctx context.Context, calls []budgetCall) []budgetCall {
 // unpricedRefusal is the refusal of a budgeted run whose calls unpriced
 // the budget cannot charge, nil when there are none. catalogErr is why the
 // catalog could not be brought up to date, nil when it was: when every
-// unpriced call is a hosted model, it is the cause.
-func unpricedRefusal(unpriced []budgetCall, catalogErr error) error {
+// unpriced call is a hosted model, it is the cause. hosts count local.
+func unpricedRefusal(unpriced []budgetCall, catalogErr error, hosts netloc.Hosts) error {
 	if len(unpriced) == 0 {
 		return nil
 	}
 	msg := "upgrade run: --budget cannot charge calls to " + describeUnpriced(unpriced) + ": no price is known for them"
-	if catalogErr != nil && !slices.ContainsFunc(unpriced, func(u budgetCall) bool { return !u.NeedsCatalogPrice() }) {
+	if catalogErr != nil && !slices.ContainsFunc(unpriced, func(u budgetCall) bool { return !u.NeedsCatalogPrice(hosts) }) {
 		e := output.PrerequisiteError(fmt.Sprintf("%s (%v)", msg, catalogErr))
 		if errors.Is(catalogErr, netpolicy.ErrOffline) {
 			e.SuggestedFix = "run again without --offline so the model catalog can be fetched, or drop --budget"

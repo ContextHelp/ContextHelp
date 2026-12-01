@@ -25,7 +25,7 @@ func TestInstalledStepMakesLocalityUnknown(t *testing.T) {
 		if err := reg.Register("p", &pipeline.Pipeline{PipelineName: "p", Steps: []pipeline.PipelineStep{st}}); err != nil {
 			t.Fatal(err)
 		}
-		rep, err := pipeline.ProviderLocality(context.Background(), reg, "p", psteps.IsBuiltin)
+		rep, err := pipeline.ProviderLocality(context.Background(), reg, "p", psteps.IsBuiltin, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

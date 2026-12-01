@@ -117,11 +117,38 @@ before it is sent. The backend counts as local, and its
 calls as free, when the endpoint's host is `localhost`, a loopback IP
 address or a private IP address, written as an address; any other host
 counts as hosted. A host given by name counts as hosted even when it
-resolves to a private address (`http://nas.lan:11434`): write the IP
-address to have it count as local. The name is not looked up.
+resolves to a private address (`http://nas.lan:11434`), unless
+`providers.local_hosts` lists it (below), or write the IP address. The
+name is not looked up.
 A private address reached through a proxy (`HTTP_PROXY`/`HTTPS_PROXY`,
 not excluded by `NO_PROXY`) counts as hosted, and a remote server's calls
 (`openai-compatible` or `ollama`) are unpriced whatever the model is called.
+
+`providers.local_hosts` lists host names you declare local: a docker
+compose service (`http://ollama:11434`), a LAN name (`gpu.lan`). An
+endpoint on one of them counts as a private address does, everywhere
+locality is decided: pipeline gating (generative steps, local-only
+rules), call cost (free) and `ctxt upgrade run --budget` (no catalog
+price needed, not refused), for every role and the embedding step. An
+entry matches the host exactly, case-insensitively and ignoring a trailing
+dot; an entry with a leading dot matches every name under it (`.lan`
+matches `gpu.lan`, not `lan`). No other wildcard, and no DNS lookup: what
+the name resolves to is not checked. Like a private address, a listed host
+that a proxy would carry the request to (not excluded by `NO_PROXY`)
+counts as hosted. IP addresses (loopback and private ones are local
+already), URLs, ports and wildcards (`*.lan`) are refused at startup,
+naming the entry. No env var; set it in the config file or with `-c`:
+
+```yaml
+providers:
+  local_hosts:
+    - ollama   # docker compose service
+    - .lan     # every *.lan name
+```
+
+```bash
+dpkms serve -c 'providers.local_hosts=[ollama, .lan]'
+```
 
 `ctxt upgrade run --budget USD` charges each model call the tokens it used
 at the model catalog's price (the aim catalog cached under the XDG cache
@@ -156,8 +183,9 @@ drop `--budget`. This covers the embedding step: an embedding model on a
 remote Ollama server (its registry entry's endpoint, or the one config,
 `-c` or `CTXT_EMBEDDING_ENDPOINT` set over it, off this machine and
 network) makes `--budget` refuse every selection whose pipelines embed.
-Point it at a local endpoint (an SSH tunnel on loopback, see below), or
-drop `--budget`. A call that still turns out unpriced stops the run at
+Point it at a local endpoint (an SSH tunnel on loopback, see below), list
+its host in `providers.local_hosts` when it is on your network, or drop
+`--budget`. A call that still turns out unpriced stops the run at
 that object, which is left as stored. Without `--budget` an unpriced model
 is logged once per run and its calls are not counted.
 

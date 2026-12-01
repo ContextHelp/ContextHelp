@@ -1322,6 +1322,13 @@ type ProvidersConfig struct {
 	Summarization ProviderBackendConfig   `mapstructure:"summarization" yaml:"summarization"`
 	LLM           ProviderBackendConfig   `mapstructure:"llm" yaml:"llm"`
 	Embedding     EmbeddingProviderConfig `mapstructure:"embedding" yaml:"embedding"`
+	// LocalHosts are host names the operator declares local: an endpoint
+	// on one of them counts as on this network, like a private address,
+	// for gating, call cost and --budget. An entry is a host name
+	// ("ollama", "gpu.lan", case-insensitive, trailing dot ignored) or a
+	// leading-dot suffix (".lan" matches "gpu.lan", not "lan"); names are
+	// never looked up. IPs, URLs, ports and wildcards are refused at load.
+	LocalHosts []string `mapstructure:"local_hosts" yaml:"local_hosts,omitempty"`
 }
 
 // EmbeddingProviderConfig is the config-file layer of the embedding
@@ -1600,6 +1607,11 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 		return nil, err
 	}
 	if err := cfg.validateAllowedHosts(); err != nil {
+		return nil, err
+	}
+	// A malformed providers.local_hosts entry would leave the host it
+	// meant counted as hosted, and --budget refusing it; fail here.
+	if err := cfg.Providers.validateLocalHosts(); err != nil {
 		return nil, err
 	}
 	// A malformed fetch allowlist entry would silently fall back to

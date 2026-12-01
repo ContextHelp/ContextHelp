@@ -23,6 +23,9 @@ type OllamaSummarizer struct {
 	prompt   SummaryPrompt
 	numCtx   int
 	client   *http.Client
+	// localHosts are the host names the operator declares local
+	// (providers.local_hosts).
+	localHosts netloc.Hosts
 }
 
 // NewOllamaSummarizer creates the summarizer. An empty endpoint means the
@@ -40,6 +43,14 @@ func NewOllamaSummarizer(endpoint, model string, prompt SummaryPrompt) *OllamaSu
 func (s *OllamaSummarizer) WithNumCtx(n int) *OllamaSummarizer {
 	cp := *s
 	cp.numCtx = n
+	return &cp
+}
+
+// WithLocalHosts returns a copy that counts an endpoint on one of hosts
+// (providers.local_hosts) as local when it prices a call.
+func (s *OllamaSummarizer) WithLocalHosts(hosts []string) *OllamaSummarizer {
+	cp := *s
+	cp.localHosts = hosts
 	return &cp
 }
 
@@ -113,7 +124,7 @@ func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) 
 	if text == "" {
 		return nil, fmt.Errorf("ollama summarization: empty summary")
 	}
-	u := CallUsage{Role: "summarization", Scheme: backendOllama, Model: s.model, Local: netloc.Local(s.endpoint)}
+	u := CallUsage{Role: "summarization", Scheme: backendOllama, Model: s.model, Local: netloc.Local(s.endpoint, s.localHosts)}
 	if out.PromptEvalCount != nil {
 		u.Usage = kitllm.Usage{PromptTokens: *out.PromptEvalCount, CompletionTokens: out.EvalCount, TotalTokens: *out.PromptEvalCount + out.EvalCount}
 	} else {

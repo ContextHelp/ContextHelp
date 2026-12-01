@@ -366,5 +366,6 @@ func hermeticEmbeddings(cfg *config.Config, client *http.Client) *embeddings.Res
 		Config:     cfg.Providers.Embedding,
 		LookupEnv:  func(k string) (string, bool) { v, ok := env[k]; return v, ok },
 		HTTPClient: client,
+		LocalHosts: cfg.Providers.LocalHosts,
 	}
 }

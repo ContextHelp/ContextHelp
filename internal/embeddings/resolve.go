@@ -103,6 +103,9 @@ type Resolver struct {
 	Registry ModelLookup
 	// HTTPClient, when set, is used by providers that make HTTP calls.
 	HTTPClient *http.Client
+	// LocalHosts are the host names the operator declares local
+	// (providers.local_hosts): a provider's call to one is priced as local.
+	LocalHosts []string
 	// Flags is the flag layer the ProviderResolver adapter applies
 	// (NewProviderResolver). Resolve takes it from Request.Overrides.
 	Flags Overrides
@@ -121,6 +124,7 @@ type Resolved struct {
 	sources    map[Field]Layer
 	fixed      map[Field]bool
 	httpClient *http.Client
+	localHosts []string
 }
 
 // Explanation is one resolved setting and the layer that supplied it.
@@ -178,7 +182,7 @@ func (r *Resolver) resolve(o Overrides, m *registry.Model) (Resolved, error) {
 		return Resolved{}, err
 	}
 
-	out := Resolved{sources: map[Field]Layer{}, fixed: map[Field]bool{}, httpClient: r.HTTPClient}
+	out := Resolved{sources: map[Field]Layer{}, fixed: map[Field]bool{}, httpClient: r.HTTPClient, localHosts: r.LocalHosts}
 	if m != nil {
 		out.ModelID = m.ModelID
 	}
@@ -470,6 +474,7 @@ func (r Resolved) Provider() (providers.EmbeddingProvider, error) {
 			r.Endpoint, r.Model,
 			providers.WithOllamaEmbeddingHTTPClient(r.httpClient),
 			providers.WithOllamaEmbeddingDimension(r.Dimension),
+			providers.WithOllamaEmbeddingLocalHosts(r.localHosts),
 		), nil
 	case BackendStub:
 		return providers.NewStubEmbeddingProvider(), nil

@@ -231,6 +231,62 @@ func TestBudgetResolveRoleSummarization(t *testing.T) {
 	hosted := config.ProviderBackendConfig{Backend: "openai", Model: "gpt-s"}
 	got := resolveRole(builtins.RoleUse{Role: builtins.RoleSummarization, Config: hosted})
 	assert.Equal(t, providers.ResolveSummarization(hosted), got)
-	assert.True(t, got.NeedsCatalogPrice())
+	assert.True(t, got.NeedsCatalogPrice(nil))
 	assert.True(t, resolveRole(builtins.RoleUse{Role: builtins.RoleSummarization, Config: config.ProviderBackendConfig{Backend: "stub"}}).IsStub())
+}
+
+// A server on a named host (a docker compose service, a LAN name) is off
+// this network to --budget unless providers.local_hosts declares it local:
+// listed, its calls are free and the run goes ahead; not listed, refused.
+// The llm role and the embedding step alike.
+func TestUpgradeRunBudget_DeclaredLocalHosts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		llmEndpoint, embEndpoint, hosts string
+		refused                         string
+	}{
+		"llm not listed":       {"http://ollama:11434", "http://127.0.0.1:11434", "", "llm ollama/m (pipeline text.short"},
+		"llm listed":           {"http://ollama:11434", "http://127.0.0.1:11434", "  local_hosts: [ollama]\n", ""},
+		"llm suffix":           {"http://gpu.lan:11434", "http://127.0.0.1:11434", "  local_hosts: [.lan]\n", ""},
+		"embedding not listed": {"http://127.0.0.1:11434", "http://ollama:11434", "", "embedding ollama/nomic-embed-text (pipeline text.short, step embedding)"},
+		"embedding listed":     {"http://127.0.0.1:11434", "http://ollama:11434", "  local_hosts: [OLLAMA.]\n", ""},
+		"embedding other host": {"http://127.0.0.1:11434", "http://ollama:11434", "  local_hosts: [ollama2]\n", "embedding ollama/nomic-embed-text"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
+				t.Setenv(k, "")
+			}
+			providertest.UseCatalog(t)
+			db, fake := budgetRunDB(t, "    backend: ollama\n    model: m\n    endpoint: "+tc.llmEndpoint+"\n"+tc.hosts)
+			registerEmbeddingModel(t, db, tc.embEndpoint)
+
+			out, err := db.exec("upgrade", "run", "--filter", "pipeline=text.short@v0", "--budget", "1")
+			if tc.refused == "" {
+				require.NoError(t, err, "out: %s", out)
+				assert.EqualValues(t, 2, fake.calls.Load())
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.refused)
+			assert.Equal(t, output.ExitUsage, ExitCodeFor(err))
+			assert.Zero(t, fake.calls.Load())
+		})
+	}
+}
+
+// A declared local host a proxy would carry the calls to is off this
+// network again: refused, as a private address through a proxy is.
+func TestUpgradeRunBudget_DeclaredLocalHostBehindProxyRefused(t *testing.T) {
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("HTTP_PROXY", "http://proxy.example.net:3128")
+	t.Setenv("http_proxy", "http://proxy.example.net:3128")
+	providertest.UseCatalog(t)
+	db, fake := budgetRunDB(t, "    backend: ollama\n    model: m\n    endpoint: http://ollama:11434\n  local_hosts: [ollama]\n")
+	registerEmbeddingModel(t, db, "http://127.0.0.1:11434")
+
+	_, err := db.exec("upgrade", "run", "--filter", "pipeline=text.short@v0", "--budget", "1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "llm ollama/m (pipeline text.short")
+	assert.Zero(t, fake.calls.Load())
 }
