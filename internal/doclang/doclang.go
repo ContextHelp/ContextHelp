@@ -126,3 +126,12 @@ func Instruction(l Language, noun string) string {
 	}
 	return "Write the " + noun + " in " + l.Name + ", the language of the text."
 }
+
+// Codes lists the ISO 639-1 codes Detect can answer with.
+func Codes() []string {
+	out := make([]string, len(profiles))
+	for i, p := range profiles {
+		out[i] = p.lang.Code
+	}
+	return out
+}

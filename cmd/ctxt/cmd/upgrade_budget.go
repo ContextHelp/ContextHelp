@@ -170,6 +170,12 @@ func refuseUnpricedModels(ctx context.Context, warn io.Writer, db *sql.DB, sel *
 	if err != nil {
 		return fmt.Errorf("upgrade run: %w", err)
 	}
+	return refuseUnpricedStamps(ctx, warn, db, stamps)
+}
+
+// refuseUnpricedStamps is refuseUnpricedModels for the objects of the
+// stored pipeline stamps.
+func refuseUnpricedStamps(ctx context.Context, warn io.Writer, db *sql.DB, stamps []string) error {
 	calls, installed, err := budgetCalls(cfg, stamps, func() ([]providers.Target, error) { return embeddingTargets(ctx, db) })
 	if err != nil {
 		return fmt.Errorf("upgrade run: %w", err)

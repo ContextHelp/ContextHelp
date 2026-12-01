@@ -1,6 +1,7 @@
 package doclang
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,5 +45,13 @@ func TestInstruction(t *testing.T) {
 	}
 	if got := Instruction(Unknown, "summary"); got != "" {
 		t.Errorf("unknown language must give no instruction, got %q", got)
+	}
+}
+
+func TestCodesAreWhatDetectAnswers(t *testing.T) {
+	for _, want := range []string{"en", "fr", "es", "de", "it", "pt", "ar"} {
+		if !slices.Contains(Codes(), want) {
+			t.Errorf("Codes() lacks %q: %v", want, Codes())
+		}
 	}
 }
