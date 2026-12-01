@@ -116,6 +116,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/entities/{slug}/labels", Scope: authn.ScopeReadObjects, Handler: EntityLabels(svc, rc.Entitlements)},
 		{Method: post, Pattern: "/entities/{slug}/merge", Scope: authn.ScopeAdminEntities, Handler: MergeEntity(svc)},
 		{Method: post, Pattern: "/entities/{slug}/unmerge", Scope: authn.ScopeAdminEntities, Handler: UnmergeEntity(svc)},
+		// Claims: quoted statements of an object, visible with it.
+		{Method: get, Pattern: "/claims", Scope: authn.ScopeReadObjects, Handler: ListClaims(svc)},
+		{Method: get, Pattern: "/claims/{object}/{n}", Scope: authn.ScopeReadObjects, Handler: GetClaim(svc)},
 		{Method: get, Pattern: "/entities/{slug}/backlinks", Scope: authn.ScopeReadObjects, Handler: EntityBacklinks(svc, rc.Entitlements)},
 		// Thin sync: promote a thin entity to full on demand.
 		{Method: post, Pattern: "/entities/{slug}/pull", Scope: authn.ScopeWriteObjects, Handler: PullEntity(svc, rc.Entitlements)},

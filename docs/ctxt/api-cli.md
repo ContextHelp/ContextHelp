@@ -70,6 +70,7 @@ go build -o dpkms cmd/dpkms/main.go
 | `ctxt edit` | Modify knowledge object metadata |
 | `ctxt reprocess` | Re-run an enrichment step on an object, as a dpkms job |
 | `ctxt link` | Create, list and delete typed links between objects |
+| `ctxt claim` | List and show the quoted claims extracted from objects |
 | `ctxt profile` | Manage focus profiles |
 | `ctxt compose` | Generate compositions (briefs, plans) |
 | `ctxt stats` | Live at-a-glance system summary |
@@ -476,6 +477,21 @@ ctxt link delete <source_id> <target_id> --confirm-token=<sha>
 - **create** (`POST /api/v1/edges`) needs `write:objects`. An unknown type exits 2, an unknown object 3.
 - **list** (`GET /api/v1/objects/{id}/edges`) needs `read:objects`. Without `--follow` it prints every edge in and out of the object, with its context. `--follow N` walks N hops (at most 3) and prints each object once. An unknown object exits 3.
 - **delete** (`DELETE /api/v1/edges`) removes every link between the two objects, both directions. It needs `delete:edges`, which only the `admin` role holds: a `writer` token exits 5 and deletes nothing.
+
+---
+
+## `ctxt claim`
+
+The statements an object makes, each kept with the verbatim passage that states it (ADR-087). Claims are extracted when an object is analysed (the `claim_extractor` step of `text.short` and `text.long`, with a model configured) and are read from the dpkms instance; a claim is visible only with its object.
+
+```bash
+ctxt claim list [--object <id>] [--entity <slug>] [--lang <code>] [--kind <kind>] [--limit <n>]
+ctxt claim show <object_id>/claim/<n>
+```
+
+- **list** (`GET /api/v1/claims`) needs `read:objects`. Each row is a claim: its ID, language, kind, date, the entities it is about and the quote. `--entity` takes a slug, an `@namespace.slug` mention or a `ctxt://entity/` URI; `--lang` is the language of the passage, not of the instance; `--kind` is `fact`, `event`, `decision`, `open_question` or `commitment` (anything else exits 2); `--limit` defaults to 50 (at most 500). An unknown `--object` exits 3. A viewer without the entities capability sees no entity on a claim and an `--entity` filter selects nothing.
+- **show** (`GET /api/v1/claims/{object}/{n}`) prints the proposition, the quote with its start and end offsets (characters) in the object's text, the language, the kind, the date it holds and where the date came from (`explicit`, `object` or `capture`), and the entities. `source_verified` is `true` when the quote is the text at those offsets; it is absent when the caller is not shown the object's text. A missing claim, or one whose object is hidden, exits 3; an argument that is not `<object>/claim/<n>` exits 2.
+- Objects analysed before the step existed, or without a model, have no claims until they are re-derived (`ctxt upgrade rederive`). See [claims](../operations/runbooks/claims.md).
 
 ---
 

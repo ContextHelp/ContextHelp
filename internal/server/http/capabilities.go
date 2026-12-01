@@ -84,9 +84,11 @@ var routeAccessTable = map[string]routeAccess{
 	"DELETE /holds/{hold_id}":      routeNone,
 	"POST /objects/{id}/reprocess": routeNone,
 
-	"POST /edges":             routeNone,
-	"GET /objects/{id}/edges": routeObjects,
-	"DELETE /edges":           routeNone,
+	"POST /edges":              routeNone,
+	"GET /objects/{id}/edges":  routeObjects,
+	"GET /claims":              routeObjects,
+	"GET /claims/{object}/{n}": routeObjects,
+	"DELETE /edges":            routeNone,
 
 	"POST /analyze": routeNone,
 

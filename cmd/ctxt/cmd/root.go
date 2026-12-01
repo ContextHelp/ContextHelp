@@ -222,8 +222,8 @@ var commandGroups = map[string]string{
 
 	// KNOWLEDGE — read & navigate the graph
 	"find": "knowledge", "list": "knowledge", "show": "knowledge",
-	"link": "knowledge",
-	"log":  "knowledge", "stats": "knowledge",
+	"link": "knowledge", "claim": "knowledge",
+	"log": "knowledge", "stats": "knowledge",
 
 	// COMPOSE — synthesize knowledge into outputs
 	"compose": "compose", "export": "compose", "page": "compose",

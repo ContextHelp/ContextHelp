@@ -156,6 +156,8 @@ Core endpoints:
 - `GET /entities/{slug}`
 - `GET /entities/{slug}/backlinks`
 - `GET /entities/{slug}/labels`
+- `GET /claims`
+- `GET /claims/{object}/{n}`
 - `GET /entities/merge-candidates`
 - `POST /entities/merge-auto`
 - `POST /entities/distinct`
@@ -1003,6 +1005,16 @@ Lists the objects that mention the entity: `{"data": [...objects]}`. The gate ch
 ### `GET /entities/{slug}/labels`
 
 Returns `{"data": [...]}`: the labels the entity shows, kind then language then match key. They are its own and those of the entities merged into it (`entity_slug` is the row that owns a label, `canonical` the entity it shows on). A label carries `lang` (an ISO 639-1 code, `und` when unknown, `mul` for a name that is the same in every language), `label` as written, `norm` (the match key: NFKC, case, accents and punctuation folded, whitespace collapsed), `kind` (`pref`, `alt`, `former`) and `source_object_id` (the object whose text carried it; empty for a label of the entity record itself). A restricted viewer sees a label only when it sees its source object. Gated and metered as `GET /entities/{slug}`; needs `read:objects`.
+
+### Claims
+
+A claim is one statement an object makes, with the verbatim passage that states it (`claim` graph node, ADR-087). Both routes need `read:objects`; a claim is read from the graph of its object through the caller's view, so it is visible only with the object and only as the object is rendered for that caller (a caller who is not shown the object's text is shown no claim).
+
+`GET /claims?object=&entity=&lang=&kind=&limit=` returns `{"data": [...claims]}` for the objects the caller sees, most recent first. `object` narrows to one object (an unknown or hidden one is a 404), `entity` to claims about an entity (a slug, an `@namespace.slug` mention or a `ctxt://entity/` URI; a caller without the entities capability gets none), `lang` to the language of the passage, `kind` to `fact`, `event`, `decision`, `open_question` or `commitment`. `limit` is 1 to 500 (default 50). An unknown parameter or a bad `kind` is a 400 `INVALID_PARAM`.
+
+`GET /claims/{object}/{n}` returns one claim, or 404.
+
+A claim carries `claim_id` (`<object>/claim/<n>`), `object_id`, `proposition` (in the language of the passage), `quote` (verbatim from the object's text), `quote_start` and `quote_end` (character offsets, end exclusive), `lang`, `kind`, `as_of` and `as_of_basis` (`explicit`, `object`, `capture`) when a date is known, `stable_key`, `confidence` when the extractor gave one, `entities` (slugs), and `source_verified` when the caller is shown the object's text: whether the quote is the text at its offsets.
 
 ### Merging entities
 
