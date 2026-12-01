@@ -110,13 +110,15 @@ func TestListBySQLQueries_BindsEveryArg(t *testing.T) {
 	}
 }
 
+// mustTags parses s and resolves each tag to its own label as the one
+// stored spelling, as List does before building SQL.
 func mustTags(t *testing.T, s string) tagfilter.Filter {
 	t.Helper()
 	f, err := tagfilter.Parse([]string{s})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f
+	return f.Resolve(f.Labels())
 }
 
 // TestTagConditionsPG pins the tag predicates and the match-count order:
@@ -138,7 +140,7 @@ func TestTagConditionsPG(t *testing.T) {
 	}
 	idx = 3
 	match, margs := tagMatchPG(mustTags(t, "a,b"), &idx)
-	if len(margs) != 2 || !strings.Contains(match, "IN ($3, $4)") || idx != 5 {
+	if len(margs) != 2 || !strings.Contains(match, "WHEN t->>'label' IN ($3) THEN 0 WHEN t->>'label' IN ($4) THEN 1") || idx != 5 {
 		t.Errorf("match count counts every selected tag: %q %v idx %d", match, margs, idx)
 	}
 	match, margs = tagMatchPG(mustTags(t, "a,b"), &idx)
@@ -149,6 +151,25 @@ func TestTagConditionsPG(t *testing.T) {
 		if m, a := tagMatchPG(mustTags(t, spec), &idx); m != "" || a != nil {
 			t.Errorf("%q cannot reorder, so it must not rank: %q %v", spec, m, a)
 		}
+	}
+	// Every spelling of a tag binds; the count is per tag, not per spelling.
+	f, _ := tagfilter.Parse([]string{"design,ux"})
+	f = f.Resolve([]string{"Design", "design", "ux"})
+	idx = 1
+	conds, args = tagConditionsPG(f, &idx)
+	if len(conds) != 1 || len(args) != 3 || !strings.Contains(conds[0], "IN ($1, $2, $3)") {
+		t.Errorf("spellings: conds %q args %v", conds, args)
+	}
+	idx = 1
+	if match, margs := tagMatchPG(f, &idx); len(margs) != 3 || !strings.Contains(match, "COUNT(DISTINCT CASE WHEN t->>'label' IN ($1, $2) THEN 0 WHEN t->>'label' IN ($3) THEN 1 END)") {
+		t.Errorf("match per tag: %q %v", match, margs)
+	}
+	// A tag no stored label matches selects nothing, binding nothing.
+	idx = 1
+	f, _ = tagfilter.Parse([]string{"+nope,+ux"})
+	conds, args = tagConditionsPG(f.Resolve([]string{"ux"}), &idx)
+	if len(conds) != 2 || conds[0] != "FALSE" || len(args) != 1 {
+		t.Errorf("unknown required tag: conds %q args %v", conds, args)
 	}
 }
 

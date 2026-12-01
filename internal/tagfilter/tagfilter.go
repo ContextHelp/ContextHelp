@@ -10,8 +10,9 @@
 // leading "+" marks a tag required. With any "+" tag, every "+" tag must
 // match and the plain tags only rank; with none, one plain tag must match.
 // Only commas separate tags: a label may hold spaces and, past the first
-// character, "+", and matching is case-sensitive. A leading "-" is
-// reserved for exclusion and refused.
+// character, "+". Matching ignores case (taglabel.Key): "design" selects
+// objects tagged Design or design, and "Design,design" is one tag. A
+// leading "-" is reserved for exclusion and refused.
 //
 // Ranking counts every selected tag an object carries, required or plain
 // alike: results matching more of the listed tags rank first.
@@ -22,12 +23,18 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // Tag is one label of a Filter.
 type Tag struct {
 	Label    string
 	Required bool // a leading "+": the object must carry it
+	// Spellings are the stored labels equal to Label under taglabel.Key,
+	// set by Resolve. Stores that match labels exactly (SQL IN) match
+	// these; empty after Resolve means no object carries the tag.
+	Spellings []string
 }
 
 // Filter selects objects by tag label. The zero Filter selects all.
@@ -79,12 +86,12 @@ func Parse(vals []string) (Filter, error) {
 // wins over plain.
 func (f *Filter) add(label string, required bool) {
 	for i := range f.Tags {
-		if f.Tags[i].Label == label {
+		if taglabel.Key(f.Tags[i].Label) == taglabel.Key(label) {
 			f.Tags[i].Required = f.Tags[i].Required || required
 			return
 		}
 	}
-	f.Tags = append(f.Tags, Tag{label, required})
+	f.Tags = append(f.Tags, Tag{Label: label, Required: required})
 }
 
 // IsZero reports a filter that selects everything.
@@ -120,13 +127,41 @@ func (f Filter) Match(labels []string) bool {
 	}
 	if f.HasRequired() {
 		for _, l := range f.Required() {
-			if !slices.Contains(labels, l) {
+			if !carries(labels, l) {
 				return false
 			}
 		}
 		return true
 	}
-	return slices.ContainsFunc(f.Tags, func(t Tag) bool { return slices.Contains(labels, t.Label) })
+	return slices.ContainsFunc(f.Tags, func(t Tag) bool { return carries(labels, t.Label) })
+}
+
+// carries reports a label among labels equal to l under taglabel.Key.
+func carries(labels []string, l string) bool {
+	k := taglabel.Key(l)
+	return slices.ContainsFunc(labels, func(x string) bool { return taglabel.Key(x) == k })
+}
+
+// Resolve is f with each tag's Spellings set to the labels of stored
+// equal to it under taglabel.Key, in stored order, each once. A tag no
+// stored label matches gets none and selects nothing.
+func (f Filter) Resolve(stored []string) Filter {
+	byKey := make(map[string][]string)
+	seen := make(map[string]bool, len(stored))
+	for _, l := range stored {
+		if l == "" || seen[l] {
+			continue
+		}
+		seen[l] = true
+		k := taglabel.Key(l)
+		byKey[k] = append(byKey[k], l)
+	}
+	out := Filter{Tags: make([]Tag, len(f.Tags))}
+	for i, t := range f.Tags {
+		t.Spellings = slices.Clone(byKey[taglabel.Key(t.Label)])
+		out.Tags[i] = t
+	}
+	return out
 }
 
 // Matched counts the selected tags labels carry, required and plain alike.
@@ -135,7 +170,7 @@ func (f Filter) Match(labels []string) bool {
 func (f Filter) Matched(labels []string) int {
 	n := 0
 	for _, t := range f.Tags {
-		if slices.Contains(labels, t.Label) {
+		if carries(labels, t.Label) {
 			n++
 		}
 	}

@@ -399,7 +399,7 @@ Every parameter is optional and takes exactly one non-empty value. An unknown, r
 | Parameter | Matches |
 |---|---|
 | `type`, `subtype` | the object's type or subtype |
-| `tagged` | objects by tag: `a,b` any of the labels; a leading `+` marks a label required (`+a,+b` all; `+a,b,+c` a and c required, b only ranks); with no `+` label one plain label must match. Every listed label an object carries counts one in the ranking, more first. The parameter may repeat; values join in order. Only commas separate labels, so a label may hold spaces (`machine learning` is `machine%20learning`); labels are case-sensitive. `+` is read raw from the query string, not as a space: `tagged=+a,b` and `tagged=%2Ba,b` both mean a required, and a `+` past a label's first character is literal. An unknown label matches nothing; an empty label, a bare `+`, or a leading `-` (reserved for exclusion) is 400 |
+| `tagged` | objects by tag: `a,b` any of the labels; a leading `+` marks a label required (`+a,+b` all; `+a,b,+c` a and c required, b only ranks); with no `+` label one plain label must match. Every listed label an object carries counts one in the ranking, more first. The parameter may repeat; values join in order. Only commas separate labels, so a label may hold spaces (`machine learning` is `machine%20learning`). Labels match regardless of case: `design` selects objects tagged `Design`, `design` or `DESIGN`, `écriture` selects `Écriture`, and `design,DESIGN` is one label. `+` is read raw from the query string, not as a space: `tagged=+a,b` and `tagged=%2Ba,b` both mean a required, and a `+` past a label's first character is literal. An unknown label matches nothing; an empty label, a bare `+`, or a leading `-` (reserved for exclusion) is 400 |
 | `mention` | objects mentioning the entity, as `@ns.slug` or `ctxt://entity/...` |
 | `pipeline` | the pipeline that produced the object |
 | `status` | `active` (the default), `inbox`, `discarded`, `raw`, or `all` for every status |
@@ -462,10 +462,10 @@ Lists the tag labels in use with the number of objects carrying each, for tag au
 
 | Parameter | Values | Default |
 |---|---|---|
-| `prefix` | keep labels starting with it, ignoring ASCII case; omit for every label | none |
+| `prefix` | keep labels starting with it, ignoring case; omit for every label | none |
 | `limit` | 1 to 100 | 20 |
 
-Ordered by count, highest first, then by label (byte order). An empty `prefix`, a `limit` outside 1 to 100, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it. Labels are matched and returned as stored, so `Go` and `go` are two entries.
+Ordered by count, highest first, then by label (byte order). An empty `prefix`, a `limit` outside 1 to 100, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it. Labels differing only in case are one entry: it shows the spelling most objects carry (a tie goes to the spelling stored first), and its count adds up the counts of every spelling, so an object that carries both `Go` and `go` counts twice.
 
 ```json
 {"data": [{"label": "api", "count": 2}, {"label": "ux", "count": 2}, {"label": "design", "count": 1}]}
