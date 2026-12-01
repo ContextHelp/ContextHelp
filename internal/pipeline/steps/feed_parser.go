@@ -43,6 +43,7 @@ func (s *FeedParser) Run(_ context.Context, draft *storage.KnowledgeObject) (*st
 	var feedFormat string
 	var feedTitle string
 	var items []map[string]any
+	var extra map[string]any
 
 	switch {
 	case strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, "jsonfeed.org"):
@@ -55,26 +56,31 @@ func (s *FeedParser) Run(_ context.Context, draft *storage.KnowledgeObject) (*st
 		items = parsed
 	case strings.Contains(trimmed, "<rss"):
 		feedFormat = "rss2.0"
-		title, parsed, err := parseRSS(trimmed)
+		title, parsed, meta, err := parseRSS(trimmed)
 		if err != nil {
 			return nil, fmt.Errorf("feed_parser: parse RSS: %w", err)
 		}
 		feedTitle = title
 		items = parsed
+		extra = meta
 	case strings.Contains(trimmed, "<feed"):
 		feedFormat = "atom1.0"
-		title, parsed, err := parseAtom(trimmed)
+		title, parsed, meta, err := parseAtom(trimmed)
 		if err != nil {
 			return nil, fmt.Errorf("feed_parser: parse Atom: %w", err)
 		}
 		feedTitle = title
 		items = parsed
+		extra = meta
 	default:
 		return nil, fmt.Errorf("feed_parser: unrecognized feed format")
 	}
 
 	draft.Metadata["feed_format"] = feedFormat
 	draft.Metadata["feed_title"] = feedTitle
+	for k, v := range extra {
+		draft.Metadata[k] = v
+	}
 	draft.Metadata["feed_items"] = items
 
 	// Emit canonical graph nodes when ID is set.
@@ -130,8 +136,24 @@ type rssRoot struct {
 }
 
 type rssChannel struct {
-	Title string    `xml:"title"`
-	Items []rssItem `xml:"item"`
+	Title    string `xml:"title"`
+	Language string `xml:"language"`
+	Author   string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd author"`
+	// Images matches <image><url/></image> and <itunes:image href/> alike;
+	// encoding/xml rejects a path tag beside a namespaced tag of the same name.
+	Images []rssImage `xml:"image"`
+	Items  []rssItem  `xml:"item"`
+}
+
+type rssImage struct {
+	URL  string `xml:"url"`
+	Href string `xml:"href,attr"`
+}
+
+type rssEnclosure struct {
+	URL    string `xml:"url,attr"`
+	Type   string `xml:"type,attr"`
+	Length string `xml:"length,attr"`
 }
 
 type rssItem struct {
@@ -140,12 +162,15 @@ type rssItem struct {
 	Link        string `xml:"link"`
 	Description string `xml:"description"`
 	PubDate     string `xml:"pubDate"`
+
+	Enclosure rssEnclosure `xml:"enclosure"`
+	podcastItem
 }
 
-func parseRSS(content string) (string, []map[string]any, error) {
+func parseRSS(content string) (string, []map[string]any, map[string]any, error) {
 	var root rssRoot
 	if err := xml.Unmarshal([]byte(content), &root); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	items := make([]map[string]any, 0, len(root.Channel.Items))
 	for _, item := range root.Channel.Items {
@@ -153,23 +178,47 @@ func parseRSS(content string) (string, []map[string]any, error) {
 		if guid == "" {
 			guid = item.Link
 		}
-		items = append(items, map[string]any{
+		m := map[string]any{
 			"guid":      guid,
 			"title":     item.Title,
 			"link":      item.Link,
 			"content":   item.Description,
 			"published": item.PubDate,
-		})
+		}
+		addEnclosure(m, item.Enclosure.URL, item.Enclosure.Type, item.Enclosure.Length)
+		addPodcastFields(m, item.podcastItem)
+		items = append(items, m)
 	}
-	return root.Channel.Title, items, nil
+	meta := map[string]any{}
+	ch := root.Channel
+	setIfNotEmpty(meta, "feed_author", ch.Author)
+	setIfNotEmpty(meta, "feed_language", ch.Language)
+	img := ""
+	for _, im := range ch.Images {
+		if v := strings.TrimSpace(im.Href); v != "" {
+			img = v
+			break
+		}
+		if img == "" {
+			img = strings.TrimSpace(im.URL)
+		}
+	}
+	setIfNotEmpty(meta, "feed_image", img)
+	return ch.Title, items, meta, nil
 }
 
 // --- Atom 1.0 ---
 
 type atomFeed struct {
-	XMLName xml.Name    `xml:"feed"`
-	Title   string      `xml:"title"`
-	Entries []atomEntry `xml:"entry"`
+	XMLName xml.Name `xml:"feed"`
+	Title   string   `xml:"title"`
+	Lang    string   `xml:"http://www.w3.org/XML/1998/namespace lang,attr"`
+	// Authors matches <author><name/></author> and <itunes:author>text</itunes:author>.
+	Authors   []atomAuthor `xml:"author"`
+	ITunesImg itunesImage  `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
+	Logo      string       `xml:"logo"`
+	Icon      string       `xml:"icon"`
+	Entries   []atomEntry  `xml:"entry"`
 }
 
 type atomEntry struct {
@@ -180,17 +229,27 @@ type atomEntry struct {
 	Content   string     `xml:"content"`
 	Published string     `xml:"published"`
 	Updated   string     `xml:"updated"`
+
+	podcastItem
+}
+
+type atomAuthor struct {
+	Name string `xml:"name"`
+	Text string `xml:",chardata"`
 }
 
 type atomLink struct {
 	Href string `xml:"href,attr"`
 	Rel  string `xml:"rel,attr"`
+	Type string `xml:"type,attr"`
+	// Length is the enclosure size in bytes.
+	Length string `xml:"length,attr"`
 }
 
-func parseAtom(content string) (string, []map[string]any, error) {
+func parseAtom(content string) (string, []map[string]any, map[string]any, error) {
 	var feed atomFeed
 	if err := xml.Unmarshal([]byte(content), &feed); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	items := make([]map[string]any, 0, len(feed.Entries))
 	for _, entry := range feed.Entries {
@@ -209,15 +268,44 @@ func parseAtom(content string) (string, []map[string]any, error) {
 		if published == "" {
 			published = entry.Updated
 		}
-		items = append(items, map[string]any{
+		m := map[string]any{
 			"guid":      entry.ID,
 			"title":     entry.Title,
 			"link":      link,
 			"content":   body,
 			"published": published,
-		})
+		}
+		for _, l := range entry.Links {
+			if l.Rel == "enclosure" && strings.TrimSpace(l.Href) != "" {
+				addEnclosure(m, l.Href, l.Type, l.Length)
+				break
+			}
+		}
+		addPodcastFields(m, entry.podcastItem)
+		items = append(items, m)
 	}
-	return feed.Title, items, nil
+	meta := map[string]any{}
+	author := ""
+	for _, a := range feed.Authors {
+		if v := strings.TrimSpace(a.Name); v != "" {
+			author = v
+			break
+		}
+		if author == "" {
+			author = strings.TrimSpace(a.Text)
+		}
+	}
+	setIfNotEmpty(meta, "feed_author", author)
+	setIfNotEmpty(meta, "feed_language", feed.Lang)
+	img := strings.TrimSpace(feed.ITunesImg.Href)
+	if img == "" {
+		img = feed.Logo
+	}
+	if strings.TrimSpace(img) == "" {
+		img = feed.Icon
+	}
+	setIfNotEmpty(meta, "feed_image", img)
+	return feed.Title, items, meta, nil
 }
 
 // --- JSON Feed 1.1 ---
