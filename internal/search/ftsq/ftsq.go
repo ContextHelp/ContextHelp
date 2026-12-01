@@ -80,3 +80,33 @@ func ForSQLite(q string) string {
 func ForPostgres(q string) string {
 	return strings.Join(Tokenize(q), " ")
 }
+
+// ForSQLiteAny is ForSQLite with OR in place of the implicit AND: a
+// document matches when it holds any one token, and bm25 ranks it by
+// how many and how rare they are. It is for queries written as
+// sentences, where requiring every word matches nothing. Every token is
+// still a quoted phrase, so operator words in the input stay text.
+func ForSQLiteAny(q string) string {
+	tokens := Tokenize(q)
+	if len(tokens) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(tokens))
+	for _, t := range tokens {
+		parts = append(parts, `"`+strings.ReplaceAll(t, `"`, `""`)+`"`)
+	}
+	return strings.Join(parts, " OR ")
+}
+
+// ForPostgresAny is ForPostgres with websearch's "or" between tokens.
+// A token spelled "or" is dropped: websearch reads it as the operator.
+func ForPostgresAny(q string) string {
+	var parts []string
+	for _, t := range Tokenize(q) {
+		if strings.EqualFold(t, "or") {
+			continue
+		}
+		parts = append(parts, t)
+	}
+	return strings.Join(parts, " or ")
+}

@@ -811,7 +811,11 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 	// is reduced to bare AND'd terms for websearch_to_tsquery (raw
 	// hyphenated input would parse as a strict <-> phrase — semantic drift
 	// from the SQLite leg). Input with no usable tokens matches nothing.
-	query = ftsq.ForPostgres(query)
+	if filter.FTSAny {
+		query = ftsq.ForPostgresAny(query)
+	} else {
+		query = ftsq.ForPostgres(query)
+	}
 	if query == "" {
 		return nil, nil
 	}
