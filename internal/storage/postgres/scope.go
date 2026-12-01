@@ -129,10 +129,12 @@ func edgeScope(sc *storage.Scope, idx *int) (string, []any) {
 	vis, args := visibleObjects(*sc, idx)
 	end := func(typ, id string) string {
 		object := "(" + typ + " = 'object' AND " + id + " IN " + vis + ")"
+		// A claim node (<objectID>/claim/<n>) is visible with its object.
+		claim := "(" + typ + " = 'claim' AND " + claimObjectExpr(id) + " IN " + vis + ")"
 		if !sc.Entities {
-			return object
+			return "(" + object + " OR " + claim + ")"
 		}
-		return "(" + typ + " = 'entity' OR " + object + ")"
+		return "(" + typ + " = 'entity' OR " + object + " OR " + claim + ")"
 	}
 	return " AND " + end("from_type", "from_id") + " AND " + end("to_type", "to_id"), args
 }

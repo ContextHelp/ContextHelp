@@ -324,6 +324,19 @@ func (v restrictedEdges) CreateMissing(ctx context.Context, edges []*Edge) (int,
 	return v.inner.CreateMissing(ctx, edges)
 }
 
+// ClaimEdges lists the claim edges of object objectID whose both ends the
+// viewer may see; a store that cannot list them has none.
+func (v restrictedEdges) ClaimEdges(ctx context.Context, objectID string) ([]*Edge, error) {
+	if v.scoped == nil {
+		return nil, refuseRead("Edges", "ClaimEdges", v.refuse)
+	}
+	ce, ok := v.scoped.(ClaimEdgeStore)
+	if !ok {
+		return nil, nil
+	}
+	return ce.ClaimEdges(ctx, objectID)
+}
+
 func (v restrictedEdges) DeleteMatching(ctx context.Context, matches []EdgeMatch) (int, error) {
 	return v.inner.DeleteMatching(ctx, matches)
 }

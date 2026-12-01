@@ -94,15 +94,18 @@ func andObjectIn(col string, sc *storage.Scope) (string, []any) {
 }
 
 // edgeEndVisible is the predicate keeping an edge whose end (typ, id)
-// is visible: an object end names a visible object; an entity end is
-// visible when the scope admits entities; any other end is hidden.
+// is visible: an object end names a visible object; a claim end names a
+// claim of a visible object; an entity end is visible when the scope
+// admits entities; any other end is hidden.
 func edgeEndVisible(typ, id string, sc storage.Scope) (string, []any) {
 	vis, args := visibleObjects(sc)
 	object := "(" + typ + " = 'object' AND " + id + " IN " + vis + ")"
+	// A claim node (<objectID>/claim/<n>) is visible with its object.
+	claim := "(" + typ + " = 'claim' AND " + claimObjectExpr(id) + " IN " + vis + ")"
 	if !sc.Entities {
-		return object, args
+		return "(" + object + " OR " + claim + ")", append(args, args...)
 	}
-	return "(" + typ + " = 'entity' OR " + object + ")", args
+	return "(" + typ + " = 'entity' OR " + object + " OR " + claim + ")", append(args, args...)
 }
 
 // edgeScope is the clause keeping the edges whose both ends are

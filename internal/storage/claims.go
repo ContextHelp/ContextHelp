@@ -69,6 +69,16 @@ const (
 	MetaClaimsCappedBy = "claims_capped_by"
 )
 
+// Keys of KnowledgeObject.Metadata the claim linker writes (ADR-087
+// section 3).
+const (
+	// MetaLinkTruncated is true when a bound (pairs or model calls per
+	// object) left candidate pairs of the object's claims unjudged.
+	// MetaLinkPairsLeft is how many pairs the cut left.
+	MetaLinkTruncated = "link_truncated"
+	MetaLinkPairsLeft = "link_pairs_left"
+)
+
 // The caps a truncated claim layer names.
 const (
 	ClaimCapWindows = "windows"

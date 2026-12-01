@@ -256,8 +256,10 @@ func (s *EdgeStore) DeleteByObject(ctx context.Context, objectID string) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx,
-		"DELETE FROM edges WHERE (from_type = 'object' AND from_id = ?) OR (to_type = 'object' AND to_id = ?)",
-		objectID, objectID)
+		`DELETE FROM edges WHERE (from_type = 'object' AND from_id = ?) OR (to_type = 'object' AND to_id = ?)
+			OR (from_type = 'claim' AND substr(from_id, 1, instr(from_id, '/') - 1) = ?)
+			OR (to_type = 'claim' AND substr(to_id, 1, instr(to_id, '/') - 1) = ?)`,
+		objectID, objectID, objectID, objectID)
 	if err != nil {
 		return fmt.Errorf("delete edges by object: %w", err)
 	}
@@ -391,4 +393,28 @@ func scanEdges(rows *sql.Rows) ([]*storage.Edge, error) {
 		e.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 		return &e, nil
 	})
+}
+
+// claimObjectExpr is the SQL expression of the object ID a claim node ID
+// (<objectID>/claim/<n>) belongs to: the text before its first slash.
+func claimObjectExpr(col string) string {
+	return "substr(" + col + ", 1, instr(" + col + ", '/') - 1)"
+}
+
+var _ storage.ClaimEdgeStore = (*EdgeStore)(nil)
+
+// ClaimEdges implements storage.ClaimEdgeStore.
+func (s *EdgeStore) ClaimEdges(ctx context.Context, objectID string) ([]*storage.Edge, error) {
+	clause, sargs := edgeScope(s.scope)
+	// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
+	rows, err := s.db.QueryContext(ctx, `SELECT
+		id, from_type, from_id, to_type, to_id, edge_type, weight, metadata, created_at
+	FROM edges WHERE ((from_type = 'claim' AND `+claimObjectExpr("from_id")+` = ?)
+		OR (to_type = 'claim' AND `+claimObjectExpr("to_id")+` = ?))`+clause,
+		append([]any{objectID, objectID}, sargs...)...)
+	if err != nil {
+		return nil, fmt.Errorf("list claim edges: %w", err)
+	}
+	defer rows.Close()
+	return scanEdges(rows)
 }

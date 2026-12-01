@@ -99,14 +99,19 @@ func (d renderDriver) releaseEntity(ctx context.Context, slug string) {
 	_, _ = d.Entities().Get(ctx, slug)
 }
 
-// releaseEndpoint releases an edge end: an entity by URI, else an
-// object.
+// releaseEndpoint releases an edge end: an entity by URI, a claim by the
+// object that holds it, else an object.
 func (d renderDriver) releaseEndpoint(ctx context.Context, typ, id string) {
-	if typ == storage.EdgeEndpointEntity {
+	switch typ {
+	case storage.EdgeEndpointEntity:
 		d.releaseEntity(ctx, id)
-		return
+	case storage.NodeTypeClaim:
+		if ref, err := storage.ParseNodeID(id); err == nil {
+			d.releaseObject(ctx, ref.ObjectID)
+		}
+	default:
+		d.releaseObject(ctx, id)
 	}
-	d.releaseObject(ctx, id)
 }
 
 // renderOne renders one object under its coverage and records it.
@@ -397,6 +402,18 @@ func (s ledgerEdges) ListFrom(ctx context.Context, fromType, fromID string) ([]*
 
 func (s ledgerEdges) ListTo(ctx context.Context, toType, toID string) ([]*storage.Edge, error) {
 	edges, err := s.EdgeStore.ListTo(ctx, toType, toID)
+	s.record(ctx, edges)
+	return edges, err
+}
+
+// ClaimEdges lists the claim edges of an object the viewer may see,
+// recording each as ListFrom does.
+func (s ledgerEdges) ClaimEdges(ctx context.Context, objectID string) ([]*storage.Edge, error) {
+	ce, ok := s.EdgeStore.(storage.ClaimEdgeStore)
+	if !ok {
+		return nil, nil
+	}
+	edges, err := ce.ClaimEdges(ctx, objectID)
 	s.record(ctx, edges)
 	return edges, err
 }
