@@ -33,11 +33,13 @@ const replaceBodyAttempts = 3
 //     reads the source file. The submitted content is a locator or a
 //     container export, not the object's body: the caller runs the
 //     pipeline as before.
-//   - BodyKept, nothing written: the content is the stored body, or the
-//     stored object is encrypted. An encrypted body is never replaced:
-//     the caller applies the note, data, hints and mentions only. A body
-//     that decrypts and differs is refused (below); one that cannot be
-//     decrypted cannot be told apart and is kept.
+//   - BodyKept: the content is the stored body, or the stored object is
+//     encrypted. An encrypted body is never replaced. A body that decrypts
+//     and differs is refused (below); one that cannot be decrypted cannot
+//     be told apart and is kept. The submission (note, data, hints,
+//     mentions, expiry) is applied and the object reinforced here, on the
+//     row as just loaded and only while it is unchanged, so a write that
+//     landed since is never undone by a stale snapshot of the caller's.
 //   - BodyReplaced: the object keeps its ID and the new content replaces
 //     its body (raw_content and text_content). Everything derived from
 //     the old body is cleared first, whatever pipeline derived it:
@@ -97,10 +99,10 @@ func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.
 		if s.encryptedBodyDiffers(ctx, &cur, r.Content) {
 			return storageutil.BodyKept, fmt.Errorf("replace body: %w: object %q is encrypted and its body is never replaced", upgrade.ErrCannotReanalyze, id)
 		}
-		return storageutil.BodyKept, nil
+		return s.keepBody(ctx, stored, r)
 	}
 	if cur.RawContent == r.Content {
-		return storageutil.BodyKept, nil
+		return s.keepBody(ctx, stored, r)
 	}
 	if r.Encrypt {
 		return storageutil.BodyKept, fmt.Errorf("replace body: %w: object %q: per-capture encryption is not applied to a replaced body", upgrade.ErrCannotReanalyze, id)
@@ -126,16 +128,84 @@ func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.
 	if next.Status == "raw" {
 		next.Status = storage.ObjectStatusActive
 	}
-	versioned, _, err := s.reanalyzeLoaded(ctx, next, ReanalyzeOptions{replaced: &cur, noFanOut: r.NoFanOut})
+	var ran reanalysisRan
+	versioned, _, err := s.reanalyzeLoaded(ctx, next, ReanalyzeOptions{replaced: &cur, noFanOut: r.NoFanOut, ran: &ran})
 	if err != nil {
 		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
 	}
-	// The current pipeline just derived the object: it carries that
-	// pipeline's signature, so the re-derive job does not run it again.
-	if rec, ok := pipeline.CurrentRecord(s.Pipes, versioned); ok {
-		s.stampDerivation(ctx, id, rec.Sig)
+	// The object carries the signature of what just derived it: the
+	// current pipeline's, so the re-derive job does not run it again, less
+	// the steps that could not run (no LLM, say), so it runs those once
+	// they can.
+	if sig, ok := s.derivedSignature(ctx, versioned, ran); ok {
+		s.stampDerivation(ctx, id, sig)
 	}
 	return storageutil.BodyReplaced, nil
+}
+
+// keepBody applies r's submission to stored, the object as just loaded
+// whose body is kept, reinforces it, and writes it only while its row is
+// unchanged (storage.ErrObjectChanged otherwise: ReplaceBody loads again).
+func (s *Service) keepBody(ctx context.Context, stored *storage.KnowledgeObject, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
+	fields := r.Submission.Apply(stored)
+	if r.ExpiresAt != nil {
+		stored.ExpiresAt = utcTimePtr(r.ExpiresAt)
+		stored.ExpiryScope = strings.TrimSpace(r.ExpiryScope)
+		fields = append(fields, "expires_at")
+	}
+	now := time.Now().UTC()
+	stored.ReinforcementCount++
+	stored.LastReinforcedAt = &now
+	stored.UpdatedAt = now
+	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.analyze", stored.ID, events.ObjectUpdatedPayload{
+		ObjectID: stored.ID,
+		Type:     stored.Type,
+		Fields:   fields,
+	})
+	if err := s.Store(uctx).Objects().UpdateUnchanged(uctx, stored, stored.ChangeSeq); err != nil {
+		return storageutil.BodyKept, fmt.Errorf("replace body: update by source key: %w", err)
+	}
+	if err := s.writeUserMentionEdges(ctx, stored); err != nil {
+		return storageutil.BodyKept, fmt.Errorf("replace body: user mentions: %w", err)
+	}
+	s.publish(ctx, ev)
+	return storageutil.BodyKept, nil
+}
+
+// derivedSignature is the derivation signature of an object the pipeline
+// versioned just derived (ran says how). It is the pipeline's current
+// signature when every step ran. When a generative step could not (left
+// out for a missing LLM or vision provider, or on a stub or unusable
+// one), it is the signature of the entries that did run, recorded so the
+// re-derive job reads the steps that did not as added and runs them once
+// the provider is there. ok is false when the pipeline has no signature.
+func (s *Service) derivedSignature(ctx context.Context, versioned string, ran reanalysisRan) (string, bool) {
+	rec, ok := pipeline.CurrentRecord(s.Pipes, versioned)
+	if !ok {
+		return "", false
+	}
+	if len(ran.gaps) == 0 || len(rec.Entries) == 0 {
+		return rec.Sig, true
+	}
+	var entries []string
+	for _, e := range rec.Entries {
+		if !ran.gapEntry(e) {
+			entries = append(entries, e)
+		}
+	}
+	if len(entries) == len(rec.Entries) {
+		return rec.Sig, true
+	}
+	sig := pipeline.SignatureOfEntries(rec.Pipeline, entries)
+	rs, ok := s.store.Objects().(storage.RederiveStore)
+	if !ok {
+		return "", false
+	}
+	if err := rs.UpsertDerivationSignature(context.WithoutCancel(ctx), sig, rec.Pipeline, entries); err != nil {
+		slog.Warn("replace body: partial derivation signature not recorded", "pipeline", versioned, "err", err)
+		return "", false
+	}
+	return sig, true
 }
 
 // stampDerivation sets object id's derivation signature to sig, alone, as
@@ -155,7 +225,8 @@ func (s *Service) stampDerivation(ctx context.Context, id, sig string) {
 // derivesBody reports whether the pipeline named name derives an object
 // from the content it is given: none of its steps fetches the content
 // from the network, stages a container's items, or reads the source
-// file. A name the registry does not know does not: the job's pipeline
+// file. A name the registry does not know (nor its family, for a
+// versioned name) does not: the job's pipeline
 // run reports it as before. An empty name does (the reanalysis refuses
 // an object no pipeline derived).
 func (s *Service) derivesBody(name string) bool {
@@ -167,7 +238,16 @@ func (s *Service) derivesBody(name string) bool {
 	}
 	pipe, err := s.Pipes.Get(name)
 	if err != nil {
-		return false
+		// A stored versioned name ("family@vN") the registry no longer
+		// holds: its family's current pipeline, as the reanalysis resolves
+		// it.
+		family, _, ok := pipeline.ParseVersionedName(name)
+		if !ok || family == "" || family == name {
+			return false
+		}
+		if pipe, err = s.Pipes.Get(family); err != nil {
+			return false
+		}
 	}
 	for _, st := range pipe.Steps {
 		n := st.Name()
@@ -303,8 +383,8 @@ func (s *Service) refuseReplaceBody(ctx context.Context, obj *storage.KnowledgeO
 // of its body, as a fresh raw capture stores it: status raw, no pipeline,
 // no near-duplicate marker (no dedup judged the body), the submission
 // applied, the content hash recomputed (a hash another object holds is
-// recorded, not taken), and the object's vectors deleted: a raw capture
-// has none until the embedding backfill computes them. The write lands
+// recorded, not taken), and the object's vectors deleted after the write: a raw capture
+// has none until they are computed (`ctxt embeddings migrate`, a manual run). The write lands
 // only on cur's row as loaded (storage.ErrObjectChanged otherwise).
 func (s *Service) replaceRawBody(ctx context.Context, cur, next *storage.KnowledgeObject, sub storageutil.Submission) error {
 	next.Pipeline = ""
@@ -322,9 +402,6 @@ func (s *Service) replaceRawBody(ctx context.Context, cur, next *storage.Knowled
 	if err != nil {
 		return fmt.Errorf("replace body: %w", err)
 	}
-	if err := s.deleteVectors(ctx, next.ID); err != nil {
-		return fmt.Errorf("replace body: %w", err)
-	}
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.analyze", next.ID, events.ObjectUpdatedPayload{
 		ObjectID: next.ID,
 		Type:     next.Type,
@@ -335,6 +412,9 @@ func (s *Service) replaceRawBody(ctx context.Context, cur, next *storage.Knowled
 		return fmt.Errorf("replace body: %w", err)
 	}
 	logOrphans("replace body", next.ID, orphans)
+	// After the write, never before: a write that did not land (the row
+	// changed, a hold) must leave the object its vectors.
+	s.dropStaleVectors(ctx, next.ID)
 	if err := s.dropStaleMentionEdges(ctx, next); err != nil {
 		return fmt.Errorf("replace body: %w", err)
 	}
@@ -371,17 +451,18 @@ func rawReplacedFields(cur, next *storage.KnowledgeObject, sub []string) []strin
 	return out
 }
 
-// deleteVectors deletes object id's vectors under every model: they embed
-// a body the object no longer holds.
-func (s *Service) deleteVectors(ctx context.Context, id string) error {
+// dropStaleVectors deletes object id's vectors under every model: they
+// embed a body the object no longer holds. It runs after the body's write
+// landed, so a failure is logged: the write is the result and a retry
+// finds the body kept.
+func (s *Service) dropStaleVectors(ctx context.Context, id string) {
 	emb := s.Store(ctx).Embeddings()
 	if emb == nil {
-		return nil
+		return
 	}
 	if err := emb.DeleteObject(ctx, id); err != nil {
-		return fmt.Errorf("delete vectors of %q: %w", id, err)
+		slog.Warn("replace body: vectors of the old body not deleted", "object", id, "err", err)
 	}
-	return nil
 }
 
 // ReplaceBodyHook is ReplaceBody for the worker (jobs.WorkerPool.

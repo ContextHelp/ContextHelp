@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	psteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
@@ -45,10 +46,46 @@ type ReanalyzeOptions struct {
 	// output describes the old body, so there is nothing a missing
 	// generative provider would destroy: the new body is derived as an
 	// ingest of it would be, with the steps the registry can run, and
-	// the object's vectors are deleted before the write.
+	// the object's vectors are deleted after the write.
 	replaced *storage.KnowledgeObject
 	// noFanOut skips the post-write fan-out (a --no-fanout submission).
 	noFanOut bool
+	// ran, when set with replaced, receives what the run could not do
+	// (the generative steps it lacked a provider for).
+	ran *reanalysisRan
+}
+
+// reanalysisRan says what a run on a replaced body could not run.
+type reanalysisRan struct {
+	gaps []generativeGap
+}
+
+// gapEntry reports whether signature entry e (a step "name@version" or a
+// model "resource=backend/model") belongs to a step or resource a gap
+// names.
+func (r reanalysisRan) gapEntry(e string) bool {
+	for _, g := range r.gaps {
+		if res, _, ok := strings.Cut(e, "="); ok && !strings.Contains(res, "@") {
+			if res == g.resource {
+				return true
+			}
+			continue
+		}
+		name := e
+		if i := strings.LastIndex(e, "@"); i >= 0 {
+			name = e[:i]
+		}
+		if name == g.step {
+			return true
+		}
+	}
+	return false
+}
+
+// generativeGap is a step of a pipeline that needs a generative resource
+// (llm, vision) the build cannot give it, and why.
+type generativeGap struct {
+	resource, step, why string
 }
 
 // networkSteps are the steps that fetch their content from outside the
@@ -248,20 +285,29 @@ func producedFields(pipe *pipeline.Pipeline) map[string]bool {
 // without a generative step is unaffected, and so is one whose user
 // skip_steps removed the step. The embedding step is not judged here.
 func refuseMissingGenerative(ctx context.Context, pipe *pipeline.Pipeline, id string) error {
-	refuse := func(resource, step, why string) error {
-		return fmt.Errorf("reanalyze: %w: object %q: %s provider %s for step %s",
-			upgrade.ErrCannotReanalyze, id, resource, why, step)
+	gaps := missingGenerative(ctx, pipe)
+	if len(gaps) == 0 {
+		return nil
 	}
+	g := gaps[0]
+	return fmt.Errorf("reanalyze: %w: object %q: %s provider %s for step %s",
+		upgrade.ErrCannotReanalyze, id, g.resource, g.why, g.step)
+}
+
+// missingGenerative lists the steps of pipe that lack the generative
+// resource they need, in the order refuseMissingGenerative judges them.
+func missingGenerative(ctx context.Context, pipe *pipeline.Pipeline) []generativeGap {
+	var gaps []generativeGap
 	for _, p := range pipe.Pruned {
 		if res := p.Generative(); res != "" {
-			return refuse(res, p.Name, "not available")
+			gaps = append(gaps, generativeGap{res, p.Name, "not available"})
 		}
 	}
 	for _, st := range pipe.Steps {
 		ps, ok := pipeline.AsProviderStep(st)
 		if !ok {
 			if res := pipeline.GenerativeResourceOf(st.Contract()); res != "" {
-				return refuse(res, st.Name(), "not available")
+				gaps = append(gaps, generativeGap{res, st.Name(), "not available"})
 			}
 			continue
 		}
@@ -271,11 +317,11 @@ func refuseMissingGenerative(ctx context.Context, pipe *pipeline.Pipeline, id st
 			}
 			switch {
 			case u.Stub:
-				return refuse(u.Resource, st.Name(), "is the stub backend")
+				gaps = append(gaps, generativeGap{u.Resource, st.Name(), "is the stub backend"})
 			case !u.Usable:
-				return refuse(u.Resource, st.Name(), "not available")
+				gaps = append(gaps, generativeGap{u.Resource, st.Name(), "not available"})
 			}
 		}
 	}
-	return nil
+	return gaps
 }

@@ -31,6 +31,7 @@ import (
 	"hop.top/kit/go/runtime/bus"
 
 	"github.com/ideacrafterslabs/ctxt/internal/events"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // reanalyzer is the subset of *service.Service.ReanalyzeObject the worker
@@ -307,6 +308,14 @@ func (r *reingestRun) step(ctx context.Context, id string, opts WorkerOpts, prog
 	_, cost, err := r.w.svc.ReanalyzeObject(ctx, id)
 	if errors.Is(err, ErrCannotReanalyze) {
 		slog.Warn("upgrade run: skipping object", "object", id, "reason", err)
+		r.skipped++
+		err = nil
+	}
+	if errors.Is(err, storage.ErrObjectChanged) {
+		// Written since it was loaded (a body replaced by a re-submission):
+		// the write was refused, nothing about the object failed. Not
+		// counted as failed; a later run reaches it.
+		slog.Info("upgrade run: object changed under the reingest; left for a later run", "object", id)
 		r.skipped++
 		err = nil
 	}

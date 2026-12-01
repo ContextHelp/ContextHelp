@@ -201,18 +201,34 @@ func (s *Service) finishReanalysis(ctx context.Context, stored, draft *storage.K
 // assignContentHash gives draft hash, unless another object of the profile
 // already holds it: then draft takes no hash (the unique index skips an
 // empty one) and records the other object, so both objects stay.
+//
+// The hash is read unscoped: the unique index sees every object, so a
+// restricted writer must not take a hash a hidden object holds. The other
+// object is recorded only when the viewer can see it.
 func (s *Service) assignContentHash(ctx context.Context, draft *storage.KnowledgeObject, hash string) error {
-	other, err := s.Store(ctx).Objects().GetByContentHash(ctx, hash, draft.ProfileID)
+	other, err := s.store.Objects().GetByContentHash(ctx, hash, draft.ProfileID)
 	if err != nil {
 		return fmt.Errorf("check content hash: %w", err)
 	}
 	if other != nil && other.ID != draft.ID {
+		draft.ContentHash = ""
+		vis, verr := s.Store(ctx).Objects().Get(ctx, other.ID)
+		if errors.Is(verr, storage.ErrNotFound) {
+			vis, verr = nil, nil
+		}
+		if verr != nil {
+			return fmt.Errorf("check content hash: %w", verr)
+		}
+		if vis == nil {
+			delete(draft.Metadata, metaDuplicateOf)
+			delete(draft.Metadata, metaDuplicateKind)
+			return nil
+		}
 		if draft.Metadata == nil {
 			draft.Metadata = map[string]any{}
 		}
 		draft.Metadata[metaDuplicateOf] = other.ID
 		draft.Metadata[metaDuplicateKind] = duplicateKindHash
-		draft.ContentHash = ""
 		return nil
 	}
 	if draft.Metadata[metaDuplicateKind] == duplicateKindHash {
@@ -272,20 +288,15 @@ func dropNearDuplicate(draft *storage.KnowledgeObject) {
 // persistReanalysis writes the re-derived object through the same path
 // as UpdateObject, so object.updated is emitted, only over the row as it
 // was loaded: one whose change_seq moved from changeSeq fails the write
-// with storage.ErrObjectChanged, nothing written. On a replaced body
-// (opts.replaced) the object's vectors, all models, are deleted first:
-// they embed the old body, and the run's own are put after the write.
+// with storage.ErrObjectChanged, nothing written. Then, on a replaced body
+// (opts.replaced), the object's vectors, all models, are deleted (they
+// embed the old body), and the run's own are put (storeVectors).
 // The row is the result: what follows (mention edges, fan-out) is logged
 // when it fails and never undoes or hides the write.
 func (s *Service) persistReanalysis(ctx context.Context, draft *storage.KnowledgeObject, changeSeq int64, opts ReanalyzeOptions) error {
 	row, err := s.storable(ctx, draft)
 	if err != nil {
 		return err
-	}
-	if opts.replaced != nil {
-		if err := s.deleteVectors(ctx, draft.ID); err != nil {
-			return err
-		}
 	}
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", draft.ID, events.ObjectUpdatedPayload{
 		ObjectID: draft.ID,
@@ -296,6 +307,10 @@ func (s *Service) persistReanalysis(ctx context.Context, draft *storage.Knowledg
 		return err
 	}
 	logOrphans("reanalyze", draft.ID, orphans)
+	// Vectors go with the row write, before the edges and the fan-out: a
+	// write that did not land leaves the object its vectors, and the run's
+	// own are in place before a later replacement can race them.
+	s.storeVectors(ctx, draft, row, opts.replaced != nil)
 	if err := s.dropStaleMentionEdges(ctx, draft); err != nil {
 		slog.Warn("reanalyze: stale mention edges not dropped", "object", draft.ID, "err", err)
 	}
@@ -344,4 +359,38 @@ func (s *Service) dropStaleMentionEdges(ctx context.Context, obj *storage.Knowle
 		return fmt.Errorf("delete stale mention edges: %w", err)
 	}
 	return nil
+}
+
+// storeVectors is the vector step of a re-derive write that landed as
+// row: on a replaced body it deletes the object's vectors under every
+// model first (they embed the old body), then replaces the vectors of
+// each model the run produced; other models' rows stay. Vectors are
+// additive: a failure is logged, never fails the write.
+//
+// A body written since (a raw replacement, which deletes vectors and
+// writes none) is not given this run's vectors: when the stored body is
+// not row's after the put, they embed a body the object no longer holds
+// and are deleted again.
+func (s *Service) storeVectors(ctx context.Context, draft, row *storage.KnowledgeObject, replaced bool) {
+	if replaced {
+		s.dropStaleVectors(ctx, draft.ID)
+	}
+	if len(draft.Vectors) == 0 {
+		return
+	}
+	emb := s.Store(ctx).Embeddings()
+	if emb == nil {
+		return
+	}
+	if err := emb.Put(ctx, draft.ID, draft.Vectors); err != nil {
+		slog.Warn("reanalyze: embeddings not stored", "object", draft.ID, "err", err)
+		return
+	}
+	now, err := s.Store(ctx).Objects().Get(ctx, draft.ID)
+	if err != nil || now == nil || now.RawContent == row.RawContent {
+		return
+	}
+	if err := emb.DeleteObject(ctx, draft.ID); err != nil {
+		slog.Warn("reanalyze: vectors of a replaced body not deleted", "object", draft.ID, "err", err)
+	}
 }

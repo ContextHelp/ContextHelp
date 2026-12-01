@@ -188,6 +188,32 @@ func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, pro
 	return sctx, st, nil, false
 }
 
+// hiddenFromSubmitter settles job as failed, and reports true, when the
+// object id a content-hash match names is one the submitting principal
+// cannot see: a reinforce merges tags and mentions into it, replaces its
+// note and data and answers with its ID. Nothing is written. A job with
+// no restricted principal is never refused.
+func (p *WorkerPool) hiddenFromSubmitter(ctx context.Context, job *storage.Job, id string) bool {
+	if p.jobScope == nil || job.UserPrincipal == "" {
+		return false
+	}
+	sctx, st, err := p.jobScope(ctx, job)
+	if err != nil {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("resolve submitting principal: %s", err))
+		return true
+	}
+	visible, err := st.Objects().Get(sctx, id)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("content hash lookup: %s", err))
+		return true
+	}
+	if err == nil && visible != nil {
+		return false
+	}
+	p.markFailed(ctx, job.ID, "content matches an object the submitting principal cannot see: refusing to update it")
+	return true
+}
+
 // staleScratchAge is how old a scratch dir must be before start-up
 // removes it; a live run finishes long before.
 const staleScratchAge = 24 * time.Hour
@@ -653,6 +679,9 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	// content under another profile becomes its own object.
 	existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
 	if err == nil && existing != nil {
+		if p.hiddenFromSubmitter(ctx, job, existing.ID) {
+			return
+		}
 		p.reinforceExisting(ctx, job, draft, durationMs)
 		return
 	}
@@ -874,8 +903,8 @@ func (p *WorkerPool) settledBeforePipeline(ctx context.Context, job *storage.Job
 // reports whether it did. replaceBody decides from the pipeline: one that
 // derives the object from the content it is given replaces a body that
 // differs and re-derives the object from it, and the same body (or an
-// encrypted one, never replaced) takes updateStored; no pipeline runs for
-// the job either way. A pipeline that fetches its content (a URL, a
+// encrypted one, never replaced) takes the submission, applied by
+// replaceBody; no pipeline runs for the job either way. A pipeline that fetches its content (a URL, a
 // feed, whatever the job type said), stages a container's items (an
 // export, a mailbox, a batch) or reads the source file is no body
 // replacement: it does nothing, the pipeline runs and updateBySourceKey
@@ -888,7 +917,7 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 	if err != nil || blobref.NeedsBlob(content) {
 		return false
 	}
-	sctx, st, stored, settled := p.keyedLookup(ctx, job, job.UserSourceKey, job.UserProfile)
+	sctx, _, stored, settled := p.keyedLookup(ctx, job, job.UserSourceKey, job.UserProfile)
 	if settled {
 		return true
 	}
@@ -916,10 +945,11 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("replace body: %s", err), stored.ID)
 	case out == storageutil.NotABody:
 		return false
-	case out == storageutil.BodyReplaced:
-		p.markCompleted(ctx, job.ID, stored.ID, time.Since(start).Milliseconds())
 	default:
-		p.updateStored(sctx, st, job, stored, time.Since(start).Milliseconds())
+		// BodyReplaced, or BodyKept with the submission applied by
+		// replaceBody to the row it loaded: a snapshot of this worker's
+		// would undo a write that landed since.
+		p.markCompleted(ctx, job.ID, stored.ID, time.Since(start).Milliseconds())
 	}
 	return true
 }

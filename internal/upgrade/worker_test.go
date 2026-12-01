@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // fakeReanalyzer records calls to ReanalyzeObject and lets each test
@@ -264,5 +266,22 @@ func TestWorker_OtherErrorsDoNotEndTheRun(t *testing.T) {
 	}
 	if fake.CallCount() < 2 {
 		t.Errorf("run stopped after the failing object: %d calls", fake.CallCount())
+	}
+}
+
+// An object written under the reingest (a body replaced by a
+// re-submission) is not a failure: the run goes on and reports it
+// skipped, not failed.
+func TestWorker_ObjectChangedIsNotAFailure(t *testing.T) {
+	db := fixtureDB(t)
+	sel, _ := ParseSelector("pipeline=text.short@v0")
+	fake := &fakeReanalyzer{errs: []error{fmt.Errorf("reanalyze: persist x: %w", storage.ErrObjectChanged)}}
+	w := NewWorker(db, fake, NewManager(""), nil)
+	if err := w.Run(context.Background(), sel, WorkerOpts{}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	sum, ran := w.LastRun()
+	if !ran || sum.Failed != 0 || sum.Skipped != 1 {
+		t.Errorf("summary = %+v (ran %v), want 0 failed and 1 skipped", sum, ran)
 	}
 }

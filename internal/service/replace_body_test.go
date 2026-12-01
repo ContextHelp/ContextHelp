@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,8 +53,20 @@ func rbService(t *testing.T, steps []pipeline.PipelineStep, pruned ...pipeline.P
 		require.NoError(t, reg.Register(ctx, m, m.ModelID == rbModel))
 		require.NoError(t, driver.Embeddings().EnsureIndex(ctx, embeddings.SpecFor(m)))
 	}
+	// The signed entries cover the configured steps, pruned ones too, and
+	// the configured llm model when a step needing one was pruned.
+	var entries []string
+	for _, st := range steps {
+		entries = append(entries, st.Name()+"@1")
+	}
+	for _, pr := range pruned {
+		entries = append(entries, pr.Name+"@1")
+		if pr.Generative() == pipeline.ResourceLLM && !slices.Contains(entries, "llm=fixture/m") {
+			entries = append(entries, "llm=fixture/m")
+		}
+	}
 	pipes := pipeline.DefaultRegistry()
-	pipes.Upsert("regr", &pipeline.Pipeline{PipelineName: "regr", Steps: steps, Pruned: pruned, Signature: rbSig})
+	pipes.Upsert("regr", &pipeline.Pipeline{PipelineName: "regr", Steps: steps, Pruned: pruned, Signature: rbSig, Entries: entries})
 	return New(driver, jobs.NewQueue(driver.Jobs()), pipes, search.NewEngine(driver), "", nil), driver
 }
 
