@@ -1984,6 +1984,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("knowledge.entities.merge.review_threshold", DefaultEntityMergeReviewThreshold)
 	v.SetDefault("knowledge.entities.merge.jaro_winkler", DefaultEntityMergeJaroWinkler)
 	v.SetDefault("knowledge.entities.merge.batch", DefaultEntityMergeBatch)
+	v.SetDefault("knowledge.claims.link.cross_language_only", false)
+	v.SetDefault("knowledge.claims.link.max_pairs", DefaultClaimLinkMaxPairs)
+	v.SetDefault("knowledge.claims.link.max_calls", DefaultClaimLinkMaxCalls)
+	v.SetDefault("knowledge.claims.link.batch", DefaultClaimLinkBatch)
+	v.SetDefault("knowledge.claims.link.top_k", DefaultClaimLinkTopK)
+	v.SetDefault("knowledge.claims.link.pool", DefaultClaimLinkPool)
+	v.SetDefault("knowledge.claims.link.min_cosine", DefaultClaimLinkMinCosine)
+	v.SetDefault("knowledge.claims.link.call_timeout", DefaultClaimLinkCallTimeout)
 
 	// Resurfacing defaults
 	v.SetDefault("resurfacing.enabled", true)

@@ -1,11 +1,83 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // KnowledgeConfig holds the settings of the consolidated knowledge layer
 // (ADR-087).
 type KnowledgeConfig struct {
 	Entities KnowledgeEntitiesConfig `mapstructure:"entities" yaml:"entities"`
+	Claims   KnowledgeClaimsConfig   `mapstructure:"claims" yaml:"claims"`
+}
+
+// KnowledgeClaimsConfig holds the claim settings of the knowledge layer.
+type KnowledgeClaimsConfig struct {
+	Link ClaimLinkConfig `mapstructure:"link" yaml:"link"`
+}
+
+// Defaults of the claim linker (ADR-087 section 3).
+const (
+	DefaultClaimLinkMaxPairs    = 120
+	DefaultClaimLinkMaxCalls    = 12
+	DefaultClaimLinkBatch       = 8
+	DefaultClaimLinkTopK        = 8
+	DefaultClaimLinkPool        = 200
+	DefaultClaimLinkMinCosine   = 0.5
+	DefaultClaimLinkCallTimeout = 3 * time.Minute
+)
+
+// ClaimLinkConfig tunes the claim linker (knowledge.claims.link.*).
+type ClaimLinkConfig struct {
+	// CrossLanguageOnly keeps only the pairs whose two claims are in
+	// different languages. Default false: within-language and
+	// cross-language pairs take the same path.
+	CrossLanguageOnly bool `mapstructure:"cross_language_only" yaml:"cross_language_only"`
+	// MaxPairs and MaxCalls bound what one object costs: the pairs
+	// judged and the model calls made. A cut is recorded on the object
+	// as link_truncated. Defaults 120 and 12.
+	MaxPairs int `mapstructure:"max_pairs" yaml:"max_pairs"`
+	MaxCalls int `mapstructure:"max_calls" yaml:"max_calls"`
+	// Batch is how many pairs one call judges (1 to 16). Default 8.
+	Batch int `mapstructure:"batch" yaml:"batch"`
+	// TopK is how many candidates per claim are kept, by cosine, from
+	// at most Pool. Defaults 8 and 200.
+	TopK int `mapstructure:"top_k" yaml:"top_k"`
+	Pool int `mapstructure:"pool" yaml:"pool"`
+	// MinCosine drops candidate pairs whose claim vectors are less alike
+	// than this. Default 0.5.
+	MinCosine float64 `mapstructure:"min_cosine" yaml:"min_cosine"`
+	// CallTimeout bounds one model call; the model's own token cap is
+	// not honored by every provider, so the call is cut at the clock.
+	// Default 3m.
+	CallTimeout time.Duration `mapstructure:"call_timeout" yaml:"call_timeout"`
+}
+
+// Validate refuses a negative bound, a batch above 16 and a cosine
+// outside [0, 1]; 0 means the default.
+func (c ClaimLinkConfig) Validate() []ValidationError {
+	var errs []ValidationError
+	for field, v := range map[string]int{
+		"knowledge.claims.link.max_pairs": c.MaxPairs,
+		"knowledge.claims.link.max_calls": c.MaxCalls,
+		"knowledge.claims.link.top_k":     c.TopK,
+		"knowledge.claims.link.pool":      c.Pool,
+	} {
+		if v < 0 {
+			errs = append(errs, ValidationError{Field: field, Message: fmt.Sprintf("must not be negative (0 is the default); got %d", v)})
+		}
+	}
+	if c.Batch < 0 || c.Batch > 16 {
+		errs = append(errs, ValidationError{Field: "knowledge.claims.link.batch", Message: fmt.Sprintf("must be between 1 and 16 (0 is the default); got %d", c.Batch)})
+	}
+	if c.MinCosine < 0 || c.MinCosine > 1 {
+		errs = append(errs, ValidationError{Field: "knowledge.claims.link.min_cosine", Message: fmt.Sprintf("must be a number from 0 to 1 (0 is the default); got %v", c.MinCosine)})
+	}
+	if c.CallTimeout < 0 {
+		errs = append(errs, ValidationError{Field: "knowledge.claims.link.call_timeout", Message: fmt.Sprintf("must not be negative (0 is the default); got %v", c.CallTimeout)})
+	}
+	return errs
 }
 
 // KnowledgeEntitiesConfig holds the entity settings of the knowledge layer.
@@ -66,4 +138,6 @@ func (m EntityMergeConfig) Validate() []ValidationError {
 }
 
 // Validate validates the knowledge settings.
-func (k KnowledgeConfig) Validate() []ValidationError { return k.Entities.Merge.Validate() }
+func (k KnowledgeConfig) Validate() []ValidationError {
+	return append(k.Entities.Merge.Validate(), k.Claims.Link.Validate()...)
+}
