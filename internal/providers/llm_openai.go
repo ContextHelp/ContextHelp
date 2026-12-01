@@ -26,10 +26,20 @@ func NewOpenAILLMProvider(apiKey, model string) *OpenAILLMProvider {
 // NewOpenAICompatibleLLMProvider creates a provider that calls the
 // OpenAI-compatible server at baseURL, the API root as the server serves
 // it (mlx_lm.server: http://127.0.0.1:8080/v1), for model. It sends no
-// key: OPENAI_API_KEY is OpenAI's and never leaves for another server.
+// key unless WithAPIKey gives one: OPENAI_API_KEY is OpenAI's and never
+// leaves for another server (kit binds it to OpenAI's endpoint).
 // An empty model makes Generate fail with ErrModelNotConfigured.
 func NewOpenAICompatibleLLMProvider(baseURL, model string) *OpenAILLMProvider {
 	return &OpenAILLMProvider{kitCaller{scheme: "openai", model: model, baseURL: baseURL}}
+}
+
+// WithAPIKey returns a copy of the provider that sends key to its server
+// as a bearer token, for a server that wants one. An empty key sends none.
+// kit refuses a key over plain http to a host other than loopback.
+func (p *OpenAILLMProvider) WithAPIKey(key string) *OpenAILLMProvider {
+	cp := *p
+	cp.apiKey = key
+	return &cp
 }
 
 // WithHTTPClient returns a copy of the provider using the given HTTP client.

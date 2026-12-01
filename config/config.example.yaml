@@ -205,13 +205,16 @@
 # OPENAI_API_KEY) or the env var of the same name: OPENAI_API_KEY,
 # ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY.
 #providers:
-# auto | openai | anthropic | ollama | stub. auto is Ollama at endpoint,
-# whatever API keys are set. model is an Ollama model; a hosted backend left
-# on the default uses its own (gpt-4o-mini, claude-haiku-4-5-20251001).
+# auto | openai | anthropic | openai-compatible | ollama | stub. auto is
+# Ollama at endpoint, whatever API keys are set. model is an Ollama model;
+# a hosted backend left on the default uses its own (gpt-4o-mini,
+# claude-haiku-4-5-20251001).
 #  llm:
 #    backend: auto
 #    endpoint: http://localhost:11434
 #    model: llama3
+#    # openai-compatible only: NAME of the secret holding the server's key.
+#    api_key_env: ""
 # auto | ollama | openai | anthropic | gemini | openrouter | stub. auto is
 # Ollama when it answers (with model), else unavailable.
 #  vision:

@@ -107,8 +107,13 @@ both are required, and the model is sent as written. The built-in
 `endpoint` and `model` are Ollama's, so they do not count: startup fails
 naming `providers.llm.endpoint` (or `providers.llm.model`) until the config
 file, `-c` or the pipeline override that selects `openai-compatible` sets
-it, even to the same value. No key is sent:
-`OPENAI_API_KEY` goes only to OpenAI. The backend counts as local, and its
+it, even to the same value. `OPENAI_API_KEY` goes only to OpenAI, never
+to this server. A server that wants a key gets the one
+`providers.llm.api_key_env` names: the name of a secret, read from the
+secrets store and then from the environment variable of that name, never
+the key itself. Without it no key is sent. A key goes over `https`, or over
+`http` to a loopback address; a call to any other `http` server is refused
+before it is sent. The backend counts as local, and its
 calls as free, when the endpoint's host is `localhost`, a loopback IP
 address or a private IP address, written as an address; any other host
 counts as hosted. A host given by name counts as hosted even when it
@@ -167,8 +172,6 @@ The hosted `openai` and `anthropic` backends call their own API host: an
 `endpoint` set for them would be ignored, so startup refuses it, naming
 `providers.llm.endpoint`. Use `openai-compatible` for a server of your own.
 LLM backends do not follow redirects: a 3xx answer fails the call.
-A `model`, `endpoint` or key holding `?`, `&` or `#`, or a `model` that
-starts with `host:port/`, is refused at startup.
 
 ```yaml
 providers:
@@ -176,6 +179,7 @@ providers:
     backend: openai-compatible
     endpoint: http://127.0.0.1:8080/v1   # mlx_lm.server --port 8080
     model: mlx-community/Qwen3-4B-Instruct-2507-4bit
+    # api_key_env: MY_SERVER_KEY         # only for a server that wants a key
 ```
 
 ### Frames

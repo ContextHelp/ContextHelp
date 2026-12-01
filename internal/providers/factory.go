@@ -204,8 +204,10 @@ func (f *Factory) Validate() error {
 		if err := hostedEndpointError(r.role, r.cfg); err != nil {
 			errs = append(errs, err)
 		}
+		if err := apiKeyEnvError(r.role, r.cfg); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	errs = append(errs, f.uriValueErrors()...)
 	return errors.Join(errs...)
 }
 
@@ -238,11 +240,24 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 		if c.Model == "" {
 			return config.ValidationError{Field: "providers." + role + ".model", Message: "backend openai-compatible needs a model: set providers." + role + ".model"}
 		}
+		if c.APIKeyEnv != "" && f.apiKey(c.APIKeyEnv) == "" {
+			return config.ValidationError{Field: "providers." + role + ".api_key_env", Message: fmt.Sprintf("backend openai-compatible needs %s: set it in the secrets store or the environment, or drop providers.%s.api_key_env for a server that takes no key", c.APIKeyEnv, role)}
+		}
 	}
 	if key, hosted := hostedKeys[c.Backend]; hosted && f.apiKey(key) == "" {
 		return config.ValidationError{Field: "providers." + role + ".backend", Message: fmt.Sprintf("backend %q needs %s: set it in the secrets store or the environment", c.Backend, key)}
 	}
 	return nil
+}
+
+// apiKeyEnvError refuses an api_key_env on a backend that would not send
+// the key: only the llm role's openai-compatible backend reads it (the
+// hosted backends take their own provider's key, Ollama takes none).
+func apiKeyEnvError(role string, c config.ProviderBackendConfig) error {
+	if c.APIKeyEnv == "" || (role == roleLLM && c.Backend == backendOpenAICompatible) {
+		return nil
+	}
+	return config.ValidationError{Field: "providers." + role + ".api_key_env", Message: fmt.Sprintf("only backend %s of providers.llm sends an api_key_env: remove it", backendOpenAICompatible)}
 }
 
 // roleLLM is the llm provider role's config key.
@@ -257,46 +272,6 @@ func hostedEndpointError(role string, c config.ProviderBackendConfig) error {
 		return nil
 	}
 	return config.ValidationError{Field: "providers.llm.endpoint", Message: fmt.Sprintf("backend %s calls its own API host and ignores providers.llm.endpoint: remove it, or use backend %s for a server of your own", c.Backend, backendOpenAICompatible)}
-}
-
-// uriValueErrors reports each llm and summarization value that would
-// change the kit provider URI its backend is called through (see
-// URIValueError): the model, the endpoint and the hosted API key. The
-// key's value is never quoted.
-func (f *Factory) uriValueErrors() []error {
-	var errs []error
-	for _, r := range []struct {
-		role string
-		cfg  config.ProviderBackendConfig
-	}{{roleLLM, f.cfg.LLM}, {"summarization", f.cfg.Summarization}} {
-		b := r.cfg.Backend
-		if r.role == roleLLM && (b == "" || b == backendAuto) {
-			b = backendOllama // the LLM role's auto runs local Ollama
-		}
-		var kit bool
-		switch b {
-		case backendOpenAI, backendAnthropic:
-			kit = true
-		case backendOllama, backendOpenAICompatible:
-			kit = r.role == roleLLM // summarization's Ollama has its own client
-		}
-		if !kit {
-			continue
-		}
-		field := "providers." + r.role
-		if err := URIValueError(field+".model", r.cfg.Model, true); err != nil {
-			errs = append(errs, config.ValidationError{Field: field + ".model", Message: err.Error()})
-		}
-		if b == backendOllama || b == backendOpenAICompatible {
-			if err := URIValueError(field+".endpoint", r.cfg.Endpoint, false); err != nil {
-				errs = append(errs, config.ValidationError{Field: field + ".endpoint", Message: err.Error()})
-			}
-		}
-		if key, hosted := hostedKeys[b]; hosted && URIValueError(key, f.apiKey(key), false) != nil {
-			errs = append(errs, config.ValidationError{Field: field + ".backend", Message: key + " holds a character (?, & or #) that would change the provider URI: check the key"})
-		}
-	}
-	return errs
 }
 
 // missingTool returns the first tool of names that is not installed.
@@ -559,9 +534,13 @@ func (f *Factory) ollamaLLM() LLMProvider {
 }
 
 // openAICompatibleLLM calls the operator's OpenAI-compatible server with
-// the configured model as is: it is the server's name for it.
+// the configured model as is: it is the server's name for it. It sends the
+// key api_key_env names, and none when that is unset.
 func (f *Factory) openAICompatibleLLM() LLMProvider {
 	p := NewOpenAICompatibleLLMProvider(f.cfg.LLM.Endpoint, f.cfg.LLM.Model)
+	if name := f.cfg.LLM.APIKeyEnv; name != "" {
+		p = p.WithAPIKey(f.apiKey(name))
+	}
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
