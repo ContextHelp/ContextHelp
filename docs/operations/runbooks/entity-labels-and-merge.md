@@ -30,11 +30,21 @@ to run).
 
 - `doc_language` runs before `entity_extractor` and stores the document's
   language. It reads no model.
-- `entity_extractor` (version 3) asks the model for `{ns, name, type}`
+- `entity_extractor` (version 4) asks the model for `{ns, name, type}`
   items, the name exactly as written. The step derives the slug
   (`<ns>/<name folded and dashed>`) and records the name and the language
   of its passage on the mention's graph node. An older reply of whole
   `@namespace.slug` tokens still reads; it records no name.
+- The namespace is one of `person`, `org`, `place`, `event`, `work`,
+  `product`, `project`, `concept`. The prompt defines each. Then the step
+  settles the confusions a small model repeats from the type the model
+  gave, in English and French: a city, river, country or building is a
+  `place`; a war, ceremony or competition an `event`; a document, law or
+  book a `work`; a company, agency or university an `org`. The name is
+  never looked at, so a company and a fruit both called Orange keep
+  `org/orange` and `concept/orange`. A date, a year, a century or an
+  amount is no entity and is dropped. One malformed item in the model's
+  list is dropped alone; the rest of the list stands.
 - When the object is written, each recorded name becomes a label of its
   entity, and the entities of that namespace that now share a match key
   are joined: the oldest entity wins, the others redirect to it.
@@ -169,22 +179,27 @@ that rewrites the entity's metadata forgets the split.
 | Change | Bucket | What runs |
 |---|---|---|
 | `entity_labels` table, merge columns, label backfill | `reindex_auto` | At the first start: the migration labels every stored entity from its title, aliases and slug. Nothing to do |
-| `doc_language` step, `entity_extractor` version 3 | `reingest_selective` | The daemon re-derives the objects of the pipelines that run them (nothing is fetched) under the usual locality rules: a pipeline with a hosted model waits for `--budget`. `ctxt upgrade rederive --dry-run` counts them. Until an object is re-derived it has no recorded names, so only its title and aliases (labelled `und`) take part in a join |
+| `doc_language` step, `entity_extractor` versions 3 and 4 | `reingest_selective` | The daemon re-derives the objects of the pipelines that run them (nothing is fetched) under the usual locality rules: a pipeline with a hosted model waits for `--budget`. `ctxt upgrade rederive --dry-run` counts them. Until an object is re-derived it has no recorded names, so only its title and aliases (labelled `und`) take part in a join. Version 4 files places, events and works under new namespaces; the entities an older version made (`org/paris`) stay as they are and do not join the new ones (`place/paris`) |
 
 Run `ctxt entity merge --auto --dry-run` after the re-derive has finished,
 read the pairs, then apply them with `--yes`.
 
 ## Limits
 
-- On 65 French and English Wikipedia excerpts, `entity_extractor` version 3
-  with a 4B local model named the subjects (`org/the-louvre` and
-  `org/musee-du-louvre`, `org/la-cathedrale-notre-dame-de-paris`,
-  `product/la-tour-eiffel`), where version 2 gave slugs keyed by the
-  document's language. It still files one thing under different
-  namespaces from one document to the next (Paris is `org/paris` in one,
-  `concept/paris` in another; the Seine is an `org` and a `concept`), and
-  the namespace is a hard gate, so those pairs never merge; four excerpts
-  came back with no entity. Merge quality is bounded by that.
+- On 65 French and English Wikipedia excerpts and handwritten notes,
+  `entity_extractor` version 4 with a 4B local model keeps 91% of the
+  names that appear in several documents in one namespace (version 3: 75%)
+  and puts 3% of the slugs under `concept` (version 3: 41%). What is left
+  is real ambiguity or a model slip: Notre-Dame de Paris is a `place`
+  as the cathedral and a `work` as the novel; a chemical element is a
+  `concept` in one text and a `product` in another; a country is sometimes
+  an `org` when the text speaks of its government. The namespace is a hard
+  gate, so those pairs never merge; `ctxt entity merge a b` joins two
+  entities of one namespace by hand and does not cross it.
+- Entities made before version 4 stay in the namespaces they were given
+  (`org/paris`, `concept/seine`) and do not join the new ones
+  (`place/paris`). A re-derived object mentions the new entity; the old
+  entity stays as a row that no re-derived object mentions.
 - Labels and joins follow the names the model wrote; a model that
   returns a name in a language other than the passage's gives a label in
   the passage's language.

@@ -102,6 +102,31 @@ Starting thresholds, configuration keys under `knowledge.entities.merge`: `auto_
 
 **Merge is a redirect, not a rewrite.** The losing row stays with `merged_into=<winner slug>` and its labels re-homed with provenance; readers canonicalise through the pointer (one hop, compressed on write). Mention edges are not rewritten (they remain valid and ADR-049's source of truth stays append-only). Cycles and chains follow ADR-029's alias rules. Unmerge clears the pointer and restores label ownership. The reranker counts backlinks by object (`reranker.go:126`) and is unaffected; entity-level counts in consolidation canonicalise first.
 
+**Addendum: one real-world entity, one namespace (decided at extraction).** The namespace gate is only as good as the namespace the extractor picks. Measured on the 65-text consolidation corpus (`qwen3:4b-instruct-2507-q4_K_M`), v3 put the same place in `org`, `concept`, `project` or `product` from one document to the next (Paris, the Seine, France, the Eiffel Tower), so those entities never met, and `concept` held 41% of the slugs. Two fixes were weighed.
+
+| Option | Verdict |
+|---|---|
+| Merge-time reconciliation of listed namespace confusions | Rejected. The confusions that matter are `org` against `concept`, the same pair as the false friend the gate exists for (Orange the company, orange the fruit). A reconciliation list cannot allow one and refuse the other by namespace; it would need the type evidence, which is what extraction already has. It would also leave every document wrong at rest |
+| Extraction fix | Chosen. The model gets a taxonomy of eight namespaces (`person`, `org`, `place`, `event`, `work`, `product`, `project`, `concept`) with one line each, and `place`, `event` and `work` are new. After the model answers, the code settles the confusions a small model repeats from the type the model itself gave (a city, river or country is `place` whatever namespace came with it; a war or ceremony is `event`; a document or law is `work`; a company or agency is `org`), in English and French. The name is never consulted: the same name with two different types (Orange, company; orange, fruit) stays in two namespaces. Dates, years, centuries and amounts are dropped as no entity |
+
+Measured on the 65 texts with `qwen3:4b-instruct-2507-q4_K_M` (extractor alone, then ingested into a scratch instance and merged with `ctxt entity merge --auto --semantic`):
+
+| Measure | v3 | v4 |
+|---|---|---|
+| Unique slugs, extractor over 65 texts | 888 | 589 |
+| `concept` share of unique slugs | 41% | 3% |
+| Names in two or more documents that keep one namespace | 75% (73 of 97) | 91% (101 of 111) |
+| Texts with no entity | 3 | 1 (the model answered `[]` for a one-line site note) |
+| Entities in the scratch instance | 820 | 543 |
+| Gold real-world entities named in both languages (hand list, 24 present in all three runs) held by one entity after the semantic merge | 11 | 12 |
+| Of the gold entities left split, split across namespaces | 13 of 17 | 8 of 14 |
+| Semantic merge: merges, pairs left pending, model calls | 27, 190, 17 | 26, 150, 12 |
+| Semantic merges judged wrong by hand | 5 of 27 | 1 of 26 |
+
+The three texts with no entity under v3 were not the model's choice: it named entities, then a stray token broke the JSON list and the whole list was dropped. v4 reads the list item by item. The headline recall moves little because the cosine and verdict gates, not the namespace, hold most of the remaining pairs (Louvre, ESA, IOC, the Eiffel Tower in two languages); the namespace splits are about halved, and the wrong merges fall because most came from `concept` noise (`individual-liberty` into `democracy`).
+
+The gate itself is unchanged: no pair of different namespaces is ever a candidate, and the homonym guard, corroboration gate and verdict still separate two places of one name (Paris, France and Paris, Texas share `place` and are told apart by qualifier, `same_as`, context and the model). The remaining split is real ambiguity the type cannot settle (Notre-Dame de Paris the cathedral is a `place`, the novel a `work`). `entity_extractor` goes to v4, `reingest_selective` (ADR-086); entities stored under the old namespaces stay as they are and are not merged into the new ones, so a rederived corpus gains `place/paris` beside the old `org/paris`.
+
 **Migration of existing entities.** No slug or edge changes. A schema migration adds `entity_labels`; a deterministic backfill (no model) fills labels from `Title`, `Aliases` and the slug title and assigns `lang` from `doc_language` of the objects whose text contains the label literally, else `und`. Classification: `reindex_auto` (ADR-070 §1). The merge pass then runs per namespace over the entity set (E entities, not N objects) as a resumable job.
 
 ### 3. Claims
@@ -224,7 +249,7 @@ Not built on `retrieval.Workflow`: its category/item/resource tiers do not map t
 | Change | Bucket | How it runs |
 |---|---|---|
 | `entity_labels`, `claim_index` tables, label backfill | `reindex_auto` (no model; derived from stored data) | at start |
-| `entity_extractor` v3, new `claim_extractor`, new `doc_language` (no model, so the daemon always runs it) | `reingest_selective` | ADR-086: daemon re-derives on stored content when the pipeline's models are local; hosted deferred and shown by `ctxt upgrade status`; `--budget` lets hosted groups run |
+| `entity_extractor` v3 (v4: namespace taxonomy), new `claim_extractor`, new `doc_language` (no model, so the daemon always runs it) | `reingest_selective` | ADR-086: daemon re-derives on stored content when the pipeline's models are local; hosted deferred and shown by `ctxt upgrade status`; `--budget` lets hosted groups run |
 | Entity-label vectors | follow ADR-071's per-model index and migrate path | entities, not objects, so cheap |
 | `entity_merge` and `claim_link` jobs | job queue, not pipeline steps | same locality and budget gate as rederive; paced by `upgrade.rederive.pause`; resumable by cursor; shown in `ctxt upgrade status` |
 

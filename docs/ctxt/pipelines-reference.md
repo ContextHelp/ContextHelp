@@ -66,7 +66,8 @@ All pipelines incorporate two semantic phases:
 - Scans content for `@identifier` syntax
 - Parses mention tokens according to the Mentions Spec (`mentions.md`)
 - Produces raw mention slugs
-- With a model (`entity_extractor` v3), also reads named entities as `{ns, name as written, type}` items: the step derives each slug (`<ns>/<name folded and dashed>`) and records the name as written, with the language of its passage, on the mention's `entity_mention` graph node. An older reply of whole `@namespace.slug` tokens still reads and records no name
+- With a model (`entity_extractor` v4), also reads named entities as `{ns, name as written, type}` items: the step derives each slug (`<ns>/<name folded and dashed>`) and records the name as written, with the language of its passage, on the mention's `entity_mention` graph node. An older reply of whole `@namespace.slug` tokens still reads and records no name
+- The namespace is one of `person`, `org`, `place`, `event`, `work`, `product`, `project`, `concept`. The prompt defines each, and when the type the model gave says what the thing is (a city, a river, a war, a document, a company) the step puts it in that namespace, so one real-world thing is one namespace in every document. A date, a year, a century or an amount is no entity. One malformed item in the model's list costs only itself
 - `doc_language` runs just before it and stores the document's language in `metadata.doc_language` (a doclang code, absent when the language is unknown, short or mixed). It is not `metadata.language`, which names a programming language
 
 ### Mention Resolution
