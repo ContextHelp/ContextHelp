@@ -281,14 +281,160 @@ An empty `Citations` list is normal, not an error: a NotebookLM follow-up that o
 
 ---
 
-## Part 2 (pending)
+## Part 2: storage, collections, identity, lifecycle, re-derive, language, coach
 
-A second author decides these. Nothing above decides them.
+Part 2 builds on three pieces of work that are not on next. It names the branch each time.
 
-- Answer and citation storage
-- Feed settings and collections
-- Item identity
-- Lifecycle and deletion
-- Re-derive and versioning
-- Language
-- Coach shapes
+- **ADR-087** (consolidated cross-language knowledge, Proposed, on a separate unmerged branch). Terms reused: *claim*, *statement*, *evidence entry*, *knowledge set*, `compose` structure `answer`, the instance `language` setting.
+- **Claim storage**, on the local branches `feat/claim-extraction` (the `claim` node type, `Claim`, `Claim.Verify`, `ClaimIndexRows`) and `feat/claim-links` (the claim edge reads, `ClaimEdgeStore`, on top of the first).
+- **Source erasure and holds**, on the remote branch `feat/source-erasure-and-holds`.
+
+### i. Answer and citation storage
+
+On next, an object graph has node types `section`, `tag`, `entity_mention`, `decision`, `task`, `summary`, `code_block`, `open_question`, `artifact` and edges `contains`, `references`, `resolves_to`, `derives_from`. Those edges live inside one object. A citation points from an answer to another object (the episode), so under both options below it is a row of the `edges` table (ADR-049), the table claim links already use. Link types `supports` and `supported-by` already exist in `internal/graph/linktypes.go` on next.
+
+| | (i) `answer` node type plus `cites` edge | (ii) answer statements as claims with support links |
+|---|---|---|
+| New code | Node type constant, projection and chunk rules, its own statement and quote shape, a `cites` link type, its own renderer | Claim nodes and the `supported-by` link type already exist; the answer is an object that holds claims |
+| Answer shape next to ADR-087 | A second one. `compose answer` renders statements with evidence entries; (i) would need a parallel renderer and a parallel reader | The same one. A cited answer is a set of statements, each with evidence entries; one renderer, one `ref` marker |
+| Quote integrity | New code to prove a quote is where the offsets say | `Claim.Verify` already holds the invariant: quote equals the text between the offsets, offsets computed by code, never by a model |
+| Depends on | Nothing unmerged | `feat/claim-extraction` and `feat/claim-links`, not merged |
+
+**Decision: (ii).** There is one answer shape. **Decision needs owner confirmation** because it makes the storage work wait for the claim work; (i) is the fallback and would add a second answer shape.
+
+**Shape.**
+
+- An answer is a knowledge object typed `answer`. Its `RawContent` is the answer text exactly as the engine returned it. Metadata: `driver`, engine version, notebook ref, collection id, `asked_at`, `question`, `redactions` (count), the source subset, and `lang` (section n). ADR-076's `provider` is the driver name; `model` is whatever the engine reports (NotebookLM reports none).
+- Each statement is a `claim` node of the answer object, stamped `produced_by: notebook_answer`, kind `fact`. A statement is the answer span a citation applies to (NotebookLM gives answer start and end per reference), else the sentence that carries a marker, else an uncited sentence. Offsets are located by code in `RawContent`. Answer claims reference no entity, so `claim_index` holds only entity-less rows for them: `ClaimsByEntity` never returns them. ADR-087 enqueues a linking job when an object's claims change, so the claim work must also skip claims stamped `produced_by: notebook_answer` (a small change to the unmerged code, not verified to exist there). Answers are derived text and never become claim-link candidates or consolidation input.
+- A citation is an `edges` row from the claim to the cited episode object: type `supported-by` (inverse `supports`, written as claim links write theirs), `from_type: claim`, `to_type: object`. Metadata: `state`, `quote_start` and `quote_end` (character offsets into the transcript representation the citation was verified against, the coordinates ADR-087 uses), `quote_hash`, `text_hash` (hash of that representation's text), `engine_source`, `number`, `confidence`.
+- The answer object also gets a `derives_from` edge to every episode it cites at state `passage` or `item`. Erasure follows `derives_from` (section l).
+- Visibility: an edge is visible only when both ends are (ADR-087, ADR-080). An answer belongs to the profile that asked.
+
+**States** (part 1 fixed what each may claim):
+
+| State | Stored as | Meaning |
+|---|---|---|
+| `passage` | edge `state: passage` | The cited text was found verbatim, after newline normalisation, in the stored text, at recorded offsets. Rendered as a quotation cut from the stored text by code, not as the engine typed it |
+| `item` | edge `state: item` | The engine pointed at this source: no passage verified. Rendered "the engine pointed to this source", with no quote and no offsets |
+| `unresolved` | no edge; claim metadata `unresolved: [{engine_source, number}]` | The engine's id matched no source of the notebook (`SourceReliable` false), or an item pointer named a source ctxt cannot map. Shown as "uncited" |
+| `stale` | computed on read | The edge's `text_hash` differs from the hash of the episode's current representation (section m). The edge is not rewritten |
+
+`item` can be upgraded to `passage` only by a ctxt-side check against stored text; recovering a passage for an item-level engine (a vector-search match of the cited sentence, or locating a quotation) is a later extension and is not decided here.
+
+### j. Collections and feed settings
+
+A notebook belongs to a **collection**, not to a feed. A feed is one kind of collection; a hand-picked set of episodes (later talks, papers, books) is another. An episode is one knowledge object whatever collections hold it.
+
+Tables, in the store with migrations on both drivers (SQLite and PostgreSQL), so a store backup or snapshot carries them. The signed config bundle holds config files only and does not.
+
+| Table | Columns (key ones) |
+|---|---|
+| `collections` | `id`, `kind` (`feed`, `selection`; an open, validated set), `name`, `medium` (`podcast`, `youtube`, ...), `feed_id` (set for kind `feed`, unique), `settings` (JSON), `created_at`, `updated_at` |
+| `collection_items` | `collection_id`, `object_id`, `item_key` (section k), `position`, `added_at`; unique on `(collection_id, item_key)` |
+| `collection_notebooks` | `collection_id`, `driver`, `shard` (`n`), `key` (`<medium>:<collection id>:<n>`), `notebook_ref`, `created_at` |
+| `notebook_sources` | `notebook` (row of the table above), `object_id`, `engine_source`, `text_hash` (hash of what was added), `state` (part 1's `SourceState`), `reason`, `added_at` |
+
+A feed row is unchanged. `feed add` creates its collection; `settings` hangs off the collection because settings that name an engine, a notebook map and a selection are not feed attributes. Settings keys:
+
+| Key | Meaning |
+|---|---|
+| `pipeline` | pipeline override for the collection's items |
+| `engine` | `none` (opt out), `auto`, or a driver name; `auto` follows section a |
+| `audio_upload` | hosted audio upload opt-in (part 1, section f.3); default false |
+| `transcript` | `local` or `engine` (part 1, section d) |
+| `shard_limit` | optional lower source cap per notebook |
+
+**One episode in several collections.** The object is ingested once. `collection_items` links it to each collection, so a second collection costs a row, no download, no transcription and no pipeline run. Each notebook needs its own engine source, because an engine source lives inside one notebook: adding the episode to a second collection's notebook is one `AddSource` of the already stored transcript text. This is cheap because section d keeps transcription local. The source counts toward each notebook's cap.
+
+**Source cap and rollover.** Options: refuse past the cap (a long show stops being askable); evict the oldest engine source (safe, since ctxt is the system of record, but past episodes leave the engine); open a new shard. Chosen: **a new shard**. When a notebook holds `MaxSourcesPerNotebook` sources (or `shard_limit`), `EnsureNotebook` is called with key `n+1`, nothing is evicted, and new items go to the newest shard. A collection ask runs one engine ask per shard, newest first, up to three shards, then states how many older shards were not asked. Each ask stores its own answer object. Merging them is `compose`'s job (ADR-087), not this role's. **Decision needs owner confirmation:** shards (with a fan-out cap) versus eviction.
+
+**Backfill does not fill an engine.** A listing of a back catalogue adds items to a feed collection as objects. An item reaches an engine notebook only when it is new since the subscription or explicitly selected (`collection add`). A hosted notebook is never filled by a bulk listing: 861 videos against a 50-source cap would cost shards and daily quota for material nobody asked about.
+
+### k. Item identity for YouTube
+
+Measured: the official Atom feed returns the newest 15 entries only (no paging; channel id required), guid `yt:video:<id>`; a bounded `yt-dlp --flat-playlist` listing (about 0.8 s for five entries, 8 s for 861) returns bare ids and URLs and has no upload dates; feed dedup is `UNIQUE(feed_id, guid)`; a backfill that wrote the bare id or URL as guid would duplicate every video the Atom feed also returns. The lateral identity-key helper lower-cases every segment, and video ids are case-sensitive, so it must not build these keys.
+
+**Decision.**
+
+- **Feed guid is `yt:video:<id>`, id case preserved, whichever path produced the item** (Atom, flat listing, one-off add). The flat listing path emits exactly that string.
+- **The object's `source_key` is `youtube:<id>`, id case preserved.** The `objects` table has a unique index on `source_key` (non-empty) and the submit path already resolves a repeated key to the stored object. The CLI already documents `youtube:<id>` as its example. The item enqueuer sets it for YouTube items, and a one-off add of a watch, `youtu.be`, shorts or embed URL derives it from the 11-character id.
+- **Order of checks.** Before creating an object the enqueuer looks up `source_key`. If an object exists (another feed, a playlist, an earlier one-off add), the feed item row points at it and the collection links it: no second object. This is what stops the same video from duplicating across feeds, which a per-feed unique key cannot.
+- **Dates.** A flat listing carries none. `published` stays empty until an Atom entry or a per-video fetch supplies it; nothing derives it from list order. Because dedup skips a known guid, an Atom entry for a backfilled video does not fill the date by itself; a metadata update on a duplicate guid is a later enhancement. The Atom parser also drops `media:description`, which leaves item content empty; mapping it to content is required for useful show notes.
+- **Gap, proposed owner: the lateral strategies' identity-key package.** Its `normalize` lower-cases ids, which can merge two distinct video ids. This ADR does not use it and does not change it.
+
+### l. Lifecycle and deletion
+
+On next, `DeleteFeed` calls `Feeds().Delete` and removes only the `feeds` row. Hard-deleting an object goes through one function, `blob.DeleteObject`, which `DELETE /objects/{id}` and prune use; on the erasure branch erasure by source key and expiry use the same function (`DeleteObjectWithOptions` with `Immediate`). Erasure there also follows incoming `derives_from` and `discovered_by` edges to delete derived objects, refuses all-or-nothing when any object is held (`ErrObjectHeld`), and may write a tombstone.
+
+**Decision: engine cleanup hooks into that one function, not into a second erasure path.**
+
+- Before it deletes an object it moves that object's `notebook_sources` rows into a `notebook_deletions` queue (engine, notebook ref, engine source id; no content). The object is then deleted as before. Hold refusals therefore queue nothing.
+- A job on the existing outbox (ADR-007) drains the queue with `DeleteSource`. Before calling, it checks the object is gone; if the delete had failed, the row is dropped and the engine copy is left.
+- A hosted deletion that fails (offline, session dead, breaker open, rate limit) stays queued with its attempt count and error and retries when `Ready` passes. The queue length and oldest age are shown by doctor. Nothing is recorded as done until the engine confirms; `NOT_FOUND` counts as done.
+- Deleting an episode through erasure also deletes answers that cite it, because of the `derives_from` edge in section i. An ordinary delete leaves answers in place: the cited edge goes with the object, and the statement reads as uncited.
+- Removing an episode from one collection deletes only that notebook's engine source.
+- Deleting a feed deletes its collection, the collection's items and notebook map, and queues the notebooks for engine deletion. The part 1 interface gains `DeleteNotebook(ctx, nb)` for this. Episode objects stay, as they do today; removing them is a separate explicit command that uses `blob.DeleteObject`. Deleting a selection collection behaves the same.
+- Queued deletions run when the backend is configured. If the backend is later removed from config, the queue is kept and doctor reports it; ctxt does not call an engine the config no longer names.
+- An erasure tombstone is checked before an add, so an erased source is not re-sent to an engine.
+
+### m. Re-derive and versioning
+
+- **Automatic re-derive (ADR-086) never calls a hosted engine.** A pipeline with a `notebook` step is classed by the driver's `Hosted` flag: hosted defers, as an unknown or unavailable provider does, and shows in `ctxt upgrade status`. A self-hosted engine counts as local, but automatic re-derive never re-asks a question and never adds a source; it may only pull text or guide of sources already added. Refreshing a hosted collection is an explicit command.
+- **Engine text is hashed.** The text pulled from an engine, or the local transcript handed to it, is stored as a `transcript` representation (ADR-076). This ADR adds keys to its provenance table: `text_hash` (SHA-256 of the text), `engine` (driver) and `engine_version`, and gives `origin` the value `engine` for text pulled from an engine. This amends ADR-076's key table; it adds no representation kind.
+- **Changed text is a new representation.** A different hash makes a new representation node and the new one becomes current for search and chunking. The old node and the old engine text stay, flagged not current. Nothing is overwritten.
+- **Old citations go stale.** A `supported-by` edge whose `text_hash` differs from the current representation's hash reads as `stale`. The edge is untouched and the quotation shown remains the one verified at the time, labelled as from an earlier text. Re-verifying a stale quote against the new text is allowed and creates a new edge; it never upgrades the old one.
+- **Out-of-date engine copy.** A `notebook_sources.text_hash` that differs from the current representation means the engine copy is out of date. Self-hosted: replaced automatically. Hosted: reported, and replaced only by the explicit refresh.
+
+### n. Language
+
+Measured: neither engine takes a per-ask or per-source language option, and NotebookLM answered a French question about an English source in French, so an answer follows the question's language. open-notebook has only a global caption-language list that its operator sets; ctxt does not manage it.
+
+- The RSS `<language>` of a feed is stored on the collection as information. It is not passed to an engine, because none accepts it. It may be passed as a hint to the local `transcription` role, where that role takes one.
+- The question is sent as written. The effective answer language is the request's `language`, else the instance `language` of ADR-087 (ISO 639-1, default `en`, validated against `doclang.Codes()`). That setting is not on next; until it lands the effective language is the question's own.
+- After an answer arrives the driver does not retry (asks are slow and quota-limited). Each statement's `lang` is `doclang.Detect` of its text; when the answer's language differs from the effective language the answer carries `warnings: [language_mismatch]`, as `compose` does in ADR-087. Quotations keep the source language, with the original-language credit ADR-087 prints.
+
+### o. Coach shapes
+
+`coach` adds no node type, no scheduler and no spaced repetition. It stores two kinds of object, both built from pieces above.
+
+**Protocol** (an object, subtype `protocol`):
+
+| Part | Stored as |
+|---|---|
+| Goal | a `summary` node, metadata `role: goal` |
+| Recommendation | a `claim` node of kind `commitment`, `produced_by: coach`, with `supported-by` edges exactly as answer statements have |
+| Provenance | the answer object(s) it was drawn from, by `derives_from` |
+
+A recommendation must have at least one citation that is **resolved and not stale**: state `passage`, or state `item`. The write refuses a recommendation with none; on read, one whose citations have all gone stale is flagged `needs_review`, not hidden. A recommendation resting only on `item` citations is flagged `pointer_only`, because the engine's tag is a pointer, not proof (part 1). **Decision needs owner confirmation:** whether `item` counts as resolved. Requiring `passage` is stricter and would make the coach unusable on open-notebook until passage recovery exists.
+
+**Experiment** (an object, subtype `experiment`):
+
+| Part | Stored as |
+|---|---|
+| Hypothesis | an `open_question` node |
+| Protocol reference | a `references` edge in the `edges` table to the protocol object, with metadata naming the recommendation claim ids it tests |
+| Success criteria | `section` nodes with metadata `role: criterion` |
+| Timeframe | object metadata `starts_on`, `ends_on` (dates) |
+| Status | object metadata `status`: `planned`, `running`, `done`, `abandoned` |
+| Check-in log | append-only `section` nodes with metadata `role: checkin` and `at` (date); existing check-ins are never edited |
+
+The honest misfits: goal, criterion and check-in have no node type of their own and use `summary` or `section` with a `role` key; that is a convention, not a type. Check-ins are written when a person or a program writes one. Nothing schedules a reminder, and nothing recomputes a review interval.
+
+## Part 2 consequences
+
+- One answer shape serves notebook answers, consolidated answers and coach recommendations. The cost is a hard dependency: the storage work needs `feat/claim-extraction` and `feat/claim-links` merged first.
+- A second collection of the same episode costs a row and one engine add, not an ingest.
+- Back-catalogue listings never fill a hosted notebook. A long show needs several shards and several asks.
+- Deletion has one path. A hosted engine copy can outlive its object by the length of an outage; the queue and doctor make that visible.
+- Stale citations are computed, so a re-derive costs no edge rewrites, but it can leave many statements flagged until someone refreshes.
+- YouTube dates can stay empty after a backfill.
+
+## Part 2 alternatives considered
+
+- **`answer` node type and `cites` edge.** A second answer shape beside ADR-087's, and new quote-integrity code.
+- **Feed settings as columns on `feeds`.** Ties a notebook map and a selection to a feed, so a hand-picked set or a second collection of one episode has nowhere to live.
+- **Evicting the oldest engine source at the cap.** Past episodes stop being askable; reversible only by re-adding.
+- **A guid per source (`yt:video:<id>` from Atom, bare id from the listing).** Duplicates every video both return.
+- **A new erasure path for engine copies.** A second place to forget a hold check or a tombstone.
+- **Rewriting stale edges on re-derive.** Overwrites what was verified and costs a write per citation.
+- **A scheduler for check-ins.** Outside this feature and unneeded by the stored shapes.
