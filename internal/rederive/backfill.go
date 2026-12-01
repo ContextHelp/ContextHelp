@@ -31,6 +31,8 @@ type Plan struct {
 	// every step it is re-derived for.
 	ByStep   map[string]map[string]int `json:"by_step"`
 	Deferred []upgrade.Deferred        `json:"deferred,omitempty"`
+	// Pipelines are the stored stamps of the groups a run may re-derive.
+	Pipelines []string `json:"pipelines,omitempty"`
 }
 
 // languageOf is the detected language code of an object's text.
@@ -72,6 +74,9 @@ func (j *Job) Plan(ctx context.Context) (Plan, error) {
 			continue
 		case kindDefer:
 			continue
+		}
+		if !slices.Contains(p.Pipelines, g.Pipeline) {
+			p.Pipelines = append(p.Pipelines, g.Pipeline)
 		}
 		cursor := storage.RederiveCursor{}
 		for {
