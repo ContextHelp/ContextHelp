@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+      xml:lang="fr">
+  <title>Atom Show</title>
+  <author><name>Atom Host</name></author>
+  <logo>https://example.com/logo.png</logo>
+  <entry>
+    <id>urn:uuid:atom-ep-1</id>
+    <title>Atom Episode</title>
+    <link href="https://example.com/atom/ep1" rel="alternate"/>
+    <link rel="enclosure" href="https://example.com/atom/ep1.mp3" type="audio/mpeg" length="4096"/>
+    <summary>Atom summary</summary>
+    <published>2024-01-01T00:00:00Z</published>
+    <itunes:duration>42</itunes:duration>
+  </entry>
+</feed>
