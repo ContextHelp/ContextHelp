@@ -67,7 +67,7 @@ All pipelines incorporate two semantic phases:
 - Parses mention tokens according to the Mentions Spec (`mentions.md`)
 - Produces raw mention slugs
 - With a model (`entity_extractor` v3), also reads named entities as `{ns, name as written, type}` items: the step derives each slug (`<ns>/<name folded and dashed>`) and records the name as written, with the language of its passage, on the mention's `entity_mention` graph node. An older reply of whole `@namespace.slug` tokens still reads and records no name
-- `doc_language` runs just before it and stores the document's language in `metadata.doc_language` (a [doclang](../../internal/doclang/doclang.go) code, absent when the language is unknown, short or mixed). It is not `metadata.language`, which names a programming language
+- `doc_language` runs just before it and stores the document's language in `metadata.doc_language` (a doclang code, absent when the language is unknown, short or mixed). It is not `metadata.language`, which names a programming language
 
 ### Mention Resolution
 
