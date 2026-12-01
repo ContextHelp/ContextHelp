@@ -112,6 +112,9 @@ type UpgradeSnapshot struct {
 	Skipped map[string]int `json:"skipped,omitempty"`
 	// Stopped lists the groups the latest re-derive stopped on the way.
 	Stopped []upgrade.Stopped `json:"stopped,omitempty"`
+	// Knowledge is what the claim-link, entity-merge and stale-entity
+	// steps after a re-derive did.
+	Knowledge *upgrade.Knowledge `json:"knowledge,omitempty"`
 }
 
 // NewUpgradeSnapshot maps an upgrade.Manager status to the /healthz
@@ -120,10 +123,10 @@ func NewUpgradeSnapshot(st upgrade.Status) *UpgradeSnapshot {
 	if st.State == upgrade.StateIdle || st.State == "" {
 		// Idle is not reported, unless a re-derive left something to
 		// show: the health stays what it is, only the envelope appears.
-		if len(st.Deferred) == 0 && len(st.Skipped) == 0 && len(st.Stopped) == 0 {
+		if len(st.Deferred) == 0 && len(st.Skipped) == 0 && len(st.Stopped) == 0 && st.Knowledge == nil {
 			return nil
 		}
-		return &UpgradeSnapshot{State: string(upgrade.StateIdle), Deferred: st.Deferred, Skipped: st.Skipped, Stopped: st.Stopped}
+		return &UpgradeSnapshot{State: string(upgrade.StateIdle), Deferred: st.Deferred, Skipped: st.Skipped, Stopped: st.Stopped, Knowledge: st.Knowledge}
 	}
 	out := &UpgradeSnapshot{
 		State:      string(st.State),
@@ -138,6 +141,7 @@ func NewUpgradeSnapshot(st upgrade.Status) *UpgradeSnapshot {
 		Deferred:   st.Deferred,
 		Skipped:    st.Skipped,
 		Stopped:    st.Stopped,
+		Knowledge:  st.Knowledge,
 	}
 	if !st.StartedAt.IsZero() {
 		out.StartedAt = st.StartedAt.UTC().Format(time.RFC3339)

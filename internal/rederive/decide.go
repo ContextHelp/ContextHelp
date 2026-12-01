@@ -43,8 +43,9 @@ type group struct {
 	// reason says why a group is deferred.
 	reason string
 	// steps are the changed steps (and models) the group's objects need
-	// re-derived through.
+	// re-derived through; ran are all the steps the re-derive runs.
 	steps []string
+	ran   []string
 }
 
 func (g *group) deferred(reason string) *group {
@@ -131,6 +132,7 @@ func (j *Job) decide(ctx context.Context, sg storage.StaleGroup) *group {
 	if !j.mayRun(use.Locality) {
 		return g.deferred(deferReason(use))
 	}
+	g.ran = use.Steps
 	return g
 }
 

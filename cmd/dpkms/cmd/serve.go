@@ -425,7 +425,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 	handleEmbeddingsMigrate(pool, storage.System(driver), upgradeMgr, svc.Bus)
 	handleReproject(pool, storage.System(driver), upgradeMgr, svc.Bus, cfg.Storage.Blob.Threshold)
-	rederiveJob, rederiveOK := newRederiveJob(driver, svc, pipes, upgradeMgr, svc.Bus, cfg.Upgrade.Rederive)
+	rederiveJob, rederiveOK := newRederiveJob(driver, svc, pipes, queue, upgradeMgr, svc.Bus, cfg.Upgrade.Rederive, cfg.Knowledge.Claims.Link)
 	if rederiveOK {
 		handleRederive(pool, rederiveJob)
 	}

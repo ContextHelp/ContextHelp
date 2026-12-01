@@ -181,8 +181,22 @@ that rewrites the entity's metadata forgets the split.
 | `entity_labels` table, merge columns, label backfill | `reindex_auto` | At the first start: the migration labels every stored entity from its title, aliases and slug. Nothing to do |
 | `doc_language` step, `entity_extractor` versions 3 and 4 | `reingest_selective` | The daemon re-derives the objects of the pipelines that run them (nothing is fetched) under the usual locality rules: a pipeline with a hosted model waits for `--budget`. `ctxt upgrade rederive --dry-run` counts them. Until an object is re-derived it has no recorded names, so only its title and aliases (labelled `und`) take part in a join. Version 4 files places, events and works under new namespaces; the entities an older version made (`org/paris`) stay as they are and do not join the new ones (`place/paris`) |
 
-Run `ctxt entity merge --auto --dry-run` after the re-derive has finished,
-read the pairs, then apply them with `--yes`.
+`ctxt upgrade rederive --yes` runs the semantic merge pass itself, once,
+when it has finished its batch, and `ctxt upgrade status` shows its result;
+the daemon's automatic re-derive does the same. Run `ctxt entity merge
+--auto --dry-run` to see what is left, read the review queue
+(`ctxt entity candidates --status pending`), then apply or rule out
+pairs. The whole path, copy first, is in [the upgrade
+runbook](upgrade-knowledge.md).
+
+**Entities of an older version.** They are reported, not reconciled. A
+merge never crosses a namespace (that gate keeps a company and a fruit
+called Orange apart), so `org/paris` cannot join `place/paris`, and a
+re-derive does not override the gate. After a re-derive `ctxt upgrade
+rederive` lists each old entity no object mentions any more, with the
+entities of other namespaces that carry the same name, and `ctxt upgrade
+status` counts them. An entity an object you have not re-derived still
+mentions is not listed: it is not stale yet.
 
 ## Limits
 

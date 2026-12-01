@@ -130,6 +130,10 @@ type Job struct {
 	// Scope returns ctx as the system principal the service reads and
 	// writes every row as; nil leaves ctx as it is.
 	Scope func(ctx context.Context) context.Context
+	// Knowledge, when set, adds the steps that follow a re-derive: claim
+	// links, the entity merge pass, the report of stale entities, and
+	// the Plan.Links preview.
+	Knowledge *Knowledge
 }
 
 // Result summarises one run.
@@ -170,6 +174,9 @@ type Result struct {
 	// Interrupted is set when the run stopped early: the objects after
 	// the last one handled, and those of an outage, are for the next start.
 	Interrupted bool `json:"interrupted,omitempty"`
+	// Knowledge is what the claim-link, entity-merge and stale-entity
+	// steps did; absent without a Knowledge.
+	Knowledge *KnowledgeResult `json:"knowledge,omitempty"`
 }
 
 // SkippedTotal is the number of skipped objects.
@@ -259,7 +266,8 @@ func (j *Job) Run(ctx context.Context, jobID string) (res Result, err error) {
 	if j.Budget > 0 {
 		ctx = upgrade.WithRunPricing(ctx, true)
 	}
-	x := &run{Job: j, jobID: jobID, start: time.Now(), failures: map[string]failure{}, proved: map[string]bool{}}
+	x := &run{Job: j, jobID: jobID, start: time.Now(), failures: map[string]failure{}, proved: map[string]bool{},
+		handled: map[string]bool{}, dropped: map[string]bool{}}
 	// A panic frees the upgrade status this run holds, if it holds it:
 	// left in progress it would show the daemon upgrading until restart and
 	// make a re-projection wait for ever. A status held by another run is
@@ -296,16 +304,20 @@ func (j *Job) Run(ctx context.Context, jobID string) (res Result, err error) {
 			x.res.Total += g.Objects
 		}
 	}
-	if x.res.Total == 0 {
+	if x.res.Total == 0 && x.Knowledge == nil {
 		x.finish(ctx)
 		return x.res, nil
 	}
-	if err := x.begin(ctx); err != nil {
-		return x.res, err
+	if x.res.Total > 0 {
+		if err := x.begin(ctx); err != nil {
+			return x.res, err
+		}
 	}
 	if err := x.process(ctx); err != nil {
+		x.knowledgeEnd(ctx, false)
 		return x.stop(ctx, err)
 	}
+	x.knowledgeEnd(ctx, true)
 	x.finish(ctx)
 	return x.res, nil
 }
@@ -331,4 +343,11 @@ type run struct {
 	// streak counts the failures that may succeed later, in a row.
 	streak  int
 	started bool // an object was re-derived: the next one waits Pause first
+	// kn is the knowledge steps' result; handled holds the objects the
+	// run already linked or left to the queue, dropped the entities the
+	// re-derived objects stopped mentioning.
+	kn          KnowledgeResult
+	handled     map[string]bool
+	dropped     map[string]bool
+	noLinkModel bool
 }

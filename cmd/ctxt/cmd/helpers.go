@@ -155,6 +155,12 @@ func openServiceWith(cmd *cobra.Command, readOnly bool, warn io.Writer, override
 // the store read-only (storeReadOnly) and builds the registry with its
 // providers (registryReadOnly false).
 func openServiceFor(cmd *cobra.Command, storeReadOnly, registryReadOnly bool, warn io.Writer, overrides bool) (*service.Service, func(), error) {
+	return openServiceWithOpts(cmd, storeReadOnly, registryReadOnly, warn, overrides, nil)
+}
+
+// openServiceWithOpts is openServiceFor with service options built from
+// the opened driver (the models of the knowledge steps, say).
+func openServiceWithOpts(cmd *cobra.Command, storeReadOnly, registryReadOnly bool, warn io.Writer, overrides bool, extra func(storage.StorageDriver) []service.Option) (*service.Service, func(), error) {
 	readOnly := storeReadOnly
 	h, err := openStore(cmd, readOnly)
 	if err != nil {
@@ -185,8 +191,11 @@ func openServiceFor(cmd *cobra.Command, storeReadOnly, registryReadOnly bool, wa
 	}
 
 	// Registry requests carry the token `ctxt registry login` stored.
-	svc := service.NewWithOptions(driver, queue, pipes, engine, "", nil,
-		[]service.Option{service.WithRegistryTokens(registry.KeychainTokens())}, *cfg)
+	svcOpts := []service.Option{service.WithRegistryTokens(registry.KeychainTokens())}
+	if extra != nil {
+		svcOpts = append(svcOpts, extra(driver)...)
+	}
+	svc := service.NewWithOptions(driver, queue, pipes, engine, "", nil, svcOpts, *cfg)
 	cleanup := func() {
 		if err := h.Close(context.Background()); err != nil {
 			fmt.Fprintf(warn, "Warning: failed to close storage: %v\n", err)

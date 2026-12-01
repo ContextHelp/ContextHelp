@@ -49,6 +49,9 @@ type fakeLLM struct {
 	// cutOff, when not empty, answers prompts containing it with a reply
 	// the server cut off at its output limit (done_reason "length").
 	cutOff atomic.Value // string
+	// custom, when set, answers a prompt it recognises (second result true)
+	// before the fixed replies.
+	custom atomic.Value // func(prompt string) (string, bool)
 }
 
 func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -73,7 +76,15 @@ func (f *fakeLLM) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	resp, doneReason := "{}", "stop"
 	cut, _ := f.cutOff.Load().(string)
+	custom, _ := f.custom.Load().(func(string) (string, bool))
+	var own string
+	var handled bool
+	if custom != nil {
+		own, handled = custom(req.Prompt)
+	}
 	switch {
+	case handled:
+		resp = own
 	case cut != "" && strings.Contains(req.Prompt, cut):
 		resp, doneReason = "A summary that stops in the mid", "length"
 	case f.empty.Load():

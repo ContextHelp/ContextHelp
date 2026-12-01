@@ -168,6 +168,7 @@ func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
 		}
 	}
 	x.started = true
+	was := x.before(ctx, o.ID)
 	opts := service.ReanalyzeOptions{AllowNetwork: g.network}
 	if g.network {
 		opts.Accept = RefreshGuard(g.fetchStep)
@@ -180,7 +181,11 @@ func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
 	_, cost, err := x.Svc.ReanalyzeObjectWith(ctx, o.ID, opts)
 	x.res.CostUSD += cost
 	if err == nil {
-		return x.settled(ctx, o, g, calls, fetched)
+		err := x.settled(ctx, o, g, calls, fetched)
+		if ctx.Err() == nil {
+			x.afterObject(ctx, o.ID, was)
+		}
+		return err
 	}
 	if x.Budget > 0 && errors.Is(err, upgrade.ErrUnpricedModel) {
 		// The budget cannot charge what this object cost: stop, leaving it stale.

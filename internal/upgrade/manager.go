@@ -98,6 +98,50 @@ type Status struct {
 	// (five tries in a row): the rest of the run went on, their remaining
 	// objects wait for a later start.
 	Stopped []Stopped `json:"stopped,omitempty"`
+	// Knowledge is what the steps that follow a re-derive did: the claim
+	// links, the entity merge pass, the entities the re-derive left behind.
+	Knowledge *Knowledge `json:"knowledge,omitempty"`
+}
+
+// Knowledge is the state of the knowledge steps that follow a re-derive
+// (ADR-087): the claim-link jobs of the re-derived objects, the entity
+// merge pass, and the entities no document names any more.
+type Knowledge struct {
+	Links KnowledgeLinks `json:"links"`
+	// Merge is absent until a pass ran.
+	Merge *KnowledgeMerge `json:"merge,omitempty"`
+	// StaleEntities counts the entities a re-derive left with no mention
+	// (the old namespace of a name now filed under a new one). They are
+	// reported, never merged: a merge does not cross namespaces.
+	StaleEntities int `json:"stale_entities,omitempty"`
+}
+
+func (k Knowledge) empty() bool {
+	l := k.Links
+	return k.Merge == nil && k.StaleEntities == 0 && len(l.Notes) == 0 &&
+		l.Queued+l.Linked+l.Pending+l.Failed == 0
+}
+
+// KnowledgeLinks counts the claim-link jobs of a run: Queued objects
+// wait for the daemon's workers, Linked ones were linked in the run,
+// Pending are objects holding claims that are not linked yet.
+type KnowledgeLinks struct {
+	Queued  int `json:"queued,omitempty"`
+	Linked  int `json:"linked,omitempty"`
+	Pending int `json:"pending,omitempty"`
+	Failed  int `json:"failed,omitempty"`
+	// Notes say why a step did less than asked (no local model).
+	Notes []string `json:"notes,omitempty"`
+}
+
+// KnowledgeMerge is the last entity merge pass: merged pairs, the review
+// queue left, pairs ruled out and the model calls it made.
+type KnowledgeMerge struct {
+	Merged     int      `json:"merged"`
+	Pending    int      `json:"pending"`
+	Distinct   int      `json:"distinct"`
+	ModelCalls int      `json:"model_calls"`
+	Notes      []string `json:"notes,omitempty"`
 }
 
 // Stopped is one pipeline group an automatic re-derive stopped: what kept
@@ -139,6 +183,8 @@ type Manager struct {
 	deferred []Deferred
 	skipped  map[string]int
 	stopped  []Stopped
+	// knowledge outlives its run like deferred and skipped.
+	knowledge *Knowledge
 }
 
 // ErrNotRunning is returned by Tick / Complete / Fail when the manager is
@@ -272,6 +318,19 @@ func (m *Manager) SetSkipped(c map[string]int) error {
 	return m.persistIfRunningLocked()
 }
 
+// SetKnowledge records what the knowledge steps of the latest re-derive
+// did, for the status to show in any state. A zero value clears it.
+func (m *Manager) SetKnowledge(k Knowledge) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.knowledge = nil
+	if !k.empty() {
+		c := k
+		m.knowledge = &c
+	}
+	return m.persistIfRunningLocked()
+}
+
 // persistIfRunningLocked writes the shadow file only while a run is in
 // progress or failed: idle has no shadow.
 func (m *Manager) persistIfRunningLocked() error {
@@ -307,6 +366,10 @@ func (m *Manager) withRederiveLocked(st Status) Status {
 		st.Deferred = append([]Deferred(nil), m.deferred...)
 		st.Skipped = maps.Clone(m.skipped)
 		st.Stopped = append([]Stopped(nil), m.stopped...)
+		if m.knowledge != nil {
+			k := *m.knowledge
+			st.Knowledge = &k
+		}
 	}
 	return st
 }

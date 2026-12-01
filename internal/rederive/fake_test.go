@@ -250,6 +250,8 @@ type fakeProgress struct {
 	stopped  []upgrade.Stopped
 	done     *upgrade.RunSummary
 	failed   error
+	// knowledge is the last knowledge status shown.
+	knowledge *upgrade.Knowledge
 }
 
 func (p *fakeProgress) StartTarget(_ upgrade.Bucket, target string, total int) error {
@@ -324,4 +326,11 @@ func (f *fixture) useLLM() {
 // kind of failure (llm, fetch, unknown, "llm unusable reply", ...).
 func stoppedKind(res Result, kind string) bool {
 	return len(res.Stopped) == 1 && res.Stopped[0].Kind == kind
+}
+
+func (p *fakeProgress) SetKnowledge(k upgrade.Knowledge) error {
+	p.mu.Lock()
+	p.knowledge = &k
+	p.mu.Unlock()
+	return nil
 }

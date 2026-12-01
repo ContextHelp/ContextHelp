@@ -37,6 +37,8 @@ ctxt upgrade status [--watch] [--interval <sec>]
 | `--budget <usd>` / `--rate-limit <n>` | `rederive` | `0` | As for `run`; a budget also lets hosted-model groups run |
 | `--watch` / `--interval <sec>` | `status` | `false` / `2` | Poll until idle |
 
+`rederive` also runs the knowledge steps ADR-087 adds: after each object it links its claims (local models only), once per batch it runs the entity merge pass, and it reports entities the re-derive left with no mention. `--dry-run` previews them (`plan.links` in JSON); `status` shows the claim-link jobs, the merge pass and the stale-entity count. The path for a live instance (copy, dry run, by language, review queue) is `docs/operations/runbooks/upgrade-knowledge.md`.
+
 ## Agent Recipes
 
 ```bash

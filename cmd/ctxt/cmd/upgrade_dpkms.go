@@ -75,6 +75,9 @@ type upgradeEnvelope struct {
 	Skipped  map[string]int    `json:"skipped,omitempty"`
 	// Stopped are the groups the latest re-derive stopped on the way.
 	Stopped []upgradeStopped `json:"stopped,omitempty"`
+	// Knowledge is what the claim-link, entity-merge and stale-entity
+	// steps after a re-derive did.
+	Knowledge *upgrade.Knowledge `json:"knowledge,omitempty"`
 }
 
 // upgradeStopped is one pipeline group a re-derive stopped, and why.
@@ -377,6 +380,7 @@ func renderRederiveLeftovers(w io.Writer, up *upgradeEnvelope) {
 			fmt.Fprintf(w, "    %s%s: %s: %s\n", st.Pipeline, groups, st.Kind, st.Cause)
 		}
 	}
+	renderKnowledgeStatus(w, up.Knowledge)
 	if len(up.Skipped) > 0 {
 		reasons := make([]string, 0, len(up.Skipped))
 		for r := range up.Skipped {
@@ -387,6 +391,28 @@ func renderRederiveLeftovers(w io.Writer, up *upgradeEnvelope) {
 		for _, r := range reasons {
 			fmt.Fprintf(w, "    %s: %d\n", r, up.Skipped[r])
 		}
+	}
+}
+
+// renderKnowledgeStatus prints the knowledge steps that follow a re-derive:
+// the claim-link jobs, the entity merge pass and the stale entities.
+func renderKnowledgeStatus(w io.Writer, k *upgrade.Knowledge) {
+	if k == nil {
+		return
+	}
+	l := k.Links
+	fmt.Fprintf(w, "  Claim links: %d linked, %d queued for the daemon, %d pending, %d failed\n", l.Linked, l.Queued, l.Pending, l.Failed)
+	for _, n := range l.Notes {
+		fmt.Fprintf(w, "    note: %s\n", n)
+	}
+	if m := k.Merge; m != nil {
+		fmt.Fprintf(w, "  Entity merge: %d merged, %d in the review queue, %d ruled out, %d model calls\n", m.Merged, m.Pending, m.Distinct, m.ModelCalls)
+		for _, n := range m.Notes {
+			fmt.Fprintf(w, "    note: %s\n", n)
+		}
+	}
+	if k.StaleEntities > 0 {
+		fmt.Fprintf(w, "  Entities no document mentions any more: %d (old namespace; never merged across namespaces)\n", k.StaleEntities)
 	}
 }
 

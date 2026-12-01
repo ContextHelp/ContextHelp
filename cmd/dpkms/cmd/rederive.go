@@ -9,6 +9,7 @@ import (
 	kitbus "hop.top/kit/go/runtime/bus"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/entitymerge"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/rederive"
@@ -40,7 +41,7 @@ func recordDerivationSignatures(ctx context.Context, driver storage.StorageDrive
 // newRederiveJob builds the job for the daemon: the same one schedules at
 // start and handles the task. It reports false when the driver cannot hold
 // the job's tables.
-func newRederiveJob(driver storage.StorageDriver, svc *service.Service, reg pipeline.Registry, mgr *upgrade.Manager, bus kitbus.Bus, cfg config.RederiveConfig) (*rederive.Job, bool) {
+func newRederiveJob(driver storage.StorageDriver, svc *service.Service, reg pipeline.Registry, queue *jobs.Queue, mgr *upgrade.Manager, bus kitbus.Bus, cfg config.RederiveConfig, claims config.ClaimLinkConfig) (*rederive.Job, bool) {
 	store, ok := rederiveStore(driver)
 	if !ok {
 		fmt.Fprintf(os.Stderr, "warning: automatic re-derive unavailable: %T cannot hold its tables\n", driver.Objects())
@@ -51,6 +52,26 @@ func newRederiveJob(driver storage.StorageDriver, svc *service.Service, reg pipe
 		Enabled: cfg.Enabled, Pause: cfg.Pause,
 		// The service reads and writes every row, whoever owns it.
 		Scope: asSystem,
+		// The service queues a claim-link job for each re-derived object
+		// and the workers run it; the merge pass runs once at the end.
+		Knowledge: &rederive.Knowledge{
+			Objects: storage.System(driver).Objects(), Entities: storage.System(driver).Entities(),
+			Merge: func(ctx context.Context, dryRun bool) (entitymerge.Report, error) {
+				return svc.SemanticMergeEntities(ctx, "", dryRun)
+			},
+			LinkConfig: claims,
+			QueueDepth: func(ctx context.Context) (int, error) {
+				n := 0
+				for _, st := range []storage.JobStatus{storage.JobPending, storage.JobRunning} {
+					_, total, err := queue.List(ctx, storage.JobFilter{Type: jobs.ClaimLinkJobType, Status: st, Limit: 1})
+					if err != nil {
+						return 0, err
+					}
+					n += total
+				}
+				return n, nil
+			},
+		},
 	}, true
 }
 

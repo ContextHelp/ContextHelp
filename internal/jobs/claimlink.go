@@ -76,23 +76,32 @@ func (l *ClaimLinker) Handle(ctx context.Context, job *storage.Job) (string, err
 	if err := json.Unmarshal([]byte(job.Payload), &p); err != nil {
 		return "", pipeline.Permanent(fmt.Errorf("claim link: decode payload: %w", err))
 	}
-	obj, err := l.Objects.GetObject(ctx, p.ObjectID)
+	msg, _, _, err := l.LinkObject(ctx, p.ObjectID)
+	return msg, err
+}
+
+// LinkObject links the claims of one object, as the job does. linked is
+// false when nothing was linked for want of models; notes then say which.
+// An object that is gone or holds no claims has nothing to link and is
+// linked.
+func (l *ClaimLinker) LinkObject(ctx context.Context, id string) (msg string, linked bool, notes []string, err error) {
+	obj, err := l.Objects.GetObject(ctx, id)
 	if errors.Is(err, storage.ErrNotFound) {
-		return "object gone", nil
+		return "object gone", true, nil, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("claim link %s: get object: %w", p.ObjectID, err)
+		return "", false, nil, fmt.Errorf("claim link %s: get object: %w", id, err)
 	}
 	if _, err := claimlink.Reconcile(ctx, l.Driver.Edges(), obj); err != nil {
-		return "", fmt.Errorf("claim link %s: %w", p.ObjectID, err)
+		return "", false, nil, fmt.Errorf("claim link %s: %w", id, err)
 	}
 	if len(obj.Claims()) == 0 {
-		return "no claims", nil
+		return "no claims", true, nil, nil
 	}
 	emb, llm, model, notes := l.Models.ClaimLinkModels(ctx)
 	if emb == nil || llm == nil {
-		slog.Info("jobs: claim link skipped: no local models", "object", p.ObjectID, "notes", notes)
-		return fmt.Sprintf("no models: %v", notes), nil
+		slog.Info("jobs: claim link skipped: no local models", "object", id, "notes", notes)
+		return fmt.Sprintf("no models: %v", notes), false, notes, nil
 	}
 	cfg := l.Config()
 	res, err := claimlink.Link(ctx, claimlink.Deps{
@@ -102,12 +111,12 @@ func (l *ClaimLinker) Handle(ctx context.Context, job *storage.Job) (string, err
 		Batch: cfg.Batch, TopK: cfg.TopK, Pool: cfg.Pool, MinCosine: cfg.MinCosine, CallTimeout: cfg.CallTimeout,
 	}, obj)
 	if err != nil {
-		return "", fmt.Errorf("claim link %s: %w", p.ObjectID, err)
+		return "", false, nil, fmt.Errorf("claim link %s: %w", id, err)
 	}
-	if err := l.recordTruncation(ctx, p.ObjectID, res); err != nil {
-		return "", fmt.Errorf("claim link %s: %w", p.ObjectID, err)
+	if err := l.recordTruncation(ctx, id, res); err != nil {
+		return "", false, nil, fmt.Errorf("claim link %s: %w", id, err)
 	}
-	return res.Describe(), nil
+	return res.Describe(), true, nil, nil
 }
 
 // recordTruncation sets link_truncated on the object when a bound cut the

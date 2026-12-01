@@ -33,18 +33,27 @@ type Plan struct {
 	Deferred []upgrade.Deferred        `json:"deferred,omitempty"`
 	// Pipelines are the stored stamps of the groups a run may re-derive.
 	Pipelines []string `json:"pipelines,omitempty"`
+	// Links previews the knowledge steps (claim links, entity merge pass)
+	// the run adds; nil without a Knowledge.
+	Links *LinkPlan `json:"links,omitempty"`
 }
 
 // languageOf is the detected language code of an object's text.
 func (j *Job) languageOf(ctx context.Context, id string) (string, error) {
+	lang, _, err := j.textLanguage(ctx, id)
+	return lang, err
+}
+
+// textLanguage is the detected language code and the text of an object.
+func (j *Job) textLanguage(ctx context.Context, id string) (string, string, error) {
 	text, err := j.Text(ctx, id)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if d := doclang.Detect(text); d.Known() {
-		return d.Code, nil
+		return d.Code, text, nil
 	}
-	return UnknownLanguage, nil
+	return UnknownLanguage, text, nil
 }
 
 // Plan reads the stale objects without changing anything: one pass over
@@ -67,6 +76,11 @@ func (j *Job) Plan(ctx context.Context) (Plan, error) {
 		Deferred:   deferredOf(groups),
 	}
 	batch := (&run{Job: j}).batch()
+	var lp *LinkPlan
+	if j.Knowledge != nil {
+		lp = &LinkPlan{}
+		p.Links = lp
+	}
 	for _, g := range groups {
 		switch g.kind {
 		case kindStamp:
@@ -90,14 +104,24 @@ func (j *Job) Plan(ctx context.Context) (Plan, error) {
 			}
 			for _, o := range page {
 				cursor = storage.RederiveCursor{Tries: o.Tries, ID: o.ID}
-				lang, err := j.languageOf(ctx, o.ID)
+				lang, text, err := j.textLanguage(ctx, o.ID)
 				if err != nil {
 					return Plan{}, fmt.Errorf("read text of %s: %w", o.ID, err)
 				}
 				p.Stale++
 				p.ByLanguage[lang]++
-				if len(j.Languages) == 0 || slices.Contains(j.Languages, lang) {
+				selected := len(j.Languages) == 0 || slices.Contains(j.Languages, lang)
+				if selected {
 					p.Selected++
+				}
+				if lp != nil && selected {
+					if slices.Contains(g.ran, stepClaimExtractor) {
+						lp.ObjectsWithoutClaims++
+						lp.ExtractionCalls += claimWindows(text)
+					}
+					if slices.Contains(g.ran, stepEntityExtractor) {
+						lp.ExtractionCalls++
+					}
 				}
 				for _, st := range g.steps {
 					if p.ByStep[st] == nil {
@@ -108,5 +132,22 @@ func (j *Job) Plan(ctx context.Context) (Plan, error) {
 			}
 		}
 	}
+	if lp != nil {
+		if err := j.planLinks(ctx, lp, j.keepsLanguage); err != nil {
+			return Plan{}, fmt.Errorf("plan knowledge steps: %w", err)
+		}
+	}
 	return p, nil
+}
+
+// keepsLanguage reports whether the language filter keeps an object.
+func (j *Job) keepsLanguage(ctx context.Context, id string) (bool, error) {
+	if len(j.Languages) == 0 {
+		return true, nil
+	}
+	lang, err := j.languageOf(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(j.Languages, lang), nil
 }

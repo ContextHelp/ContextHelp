@@ -9,8 +9,10 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	embregistry "github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/entitymerge"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -29,6 +31,20 @@ type entityModels struct {
 // newEntityModels returns the models source of the semantic merge.
 func newEntityModels(driver storage.StorageDriver, r *embeddings.Resolver, f *providers.Factory) *entityModels {
 	return &entityModels{driver: driver, resolver: r, factory: f}
+}
+
+// KnowledgeModels are the local models of the knowledge steps: the entity
+// merge pass and the claim linker.
+type KnowledgeModels interface {
+	service.EntityModels
+	jobs.ClaimLinkModels
+}
+
+// NewKnowledgeModels builds them from the configured providers, for a
+// process that runs the steps outside the daemon (ctxt upgrade rederive).
+// The same locality rule holds: a hosted model is never supplied.
+func NewKnowledgeModels(driver storage.StorageDriver, r *embeddings.Resolver, f *providers.Factory) KnowledgeModels {
+	return newEntityModels(driver, r, f)
 }
 
 // EntityModels implements service.EntityModels.

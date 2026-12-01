@@ -178,3 +178,42 @@ func TestShadowFileCarriesStatus(t *testing.T) {
 		t.Fatalf("shadow = %+v", got)
 	}
 }
+
+func TestManager_KnowledgeShowsInAnyStateAndClears(t *testing.T) {
+	m := NewManager("")
+	if m.Snapshot().Knowledge != nil {
+		t.Fatal("a new manager shows knowledge")
+	}
+	k := Knowledge{
+		Links: KnowledgeLinks{Linked: 3, Queued: 1, Notes: []string{"no local language model"}},
+		Merge: &KnowledgeMerge{Merged: 2, Pending: 4}, StaleEntities: 5,
+	}
+	if err := m.SetKnowledge(k); err != nil {
+		t.Fatal(err)
+	}
+	got := m.Snapshot().Knowledge
+	if got == nil || got.Links.Linked != 3 || got.Merge.Merged != 2 || got.StaleEntities != 5 {
+		t.Fatalf("idle snapshot knowledge = %+v", got)
+	}
+	// The snapshot is a copy: changing it leaves the manager alone.
+	got.Links.Linked = 99
+	if m.Snapshot().Knowledge.Links.Linked != 3 {
+		t.Error("snapshot shares the manager's state")
+	}
+	// Another run's status does not carry it; a re-derive's does.
+	if err := m.StartTarget(BucketEmbeddingsMigrate, "m", 1); err != nil {
+		t.Fatal(err)
+	}
+	if m.Snapshot().Knowledge != nil {
+		t.Error("an embeddings migration shows the re-derive's knowledge")
+	}
+	if err := m.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetKnowledge(Knowledge{}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Snapshot().Knowledge != nil {
+		t.Error("an empty knowledge must clear it")
+	}
+}

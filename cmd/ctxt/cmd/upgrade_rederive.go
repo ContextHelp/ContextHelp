@@ -47,6 +47,14 @@ rewritten, and the object keeps its id and ownership.
               is refused first, as with 'upgrade run --budget'
   --rate-limit  re-derives per second (0 = unbounded)
 
+The run also does what follows a re-derive: it links the claims of each
+object it re-derived to the claims of the others (the claim_link job, run
+here with the local models; a missing or hosted model makes it do nothing
+and say why), runs the entity merge pass once when the batch is finished,
+and lists the entities the re-derive left with no mention (an old
+namespace, reported and never merged across). --dry-run previews all of
+it. Nothing here is priced: --budget only governs the pipelines' own steps.
+
 A run is resumable: a re-derived document is stamped current and leaves the
 stale set, so running the same command again does the rest. Progress shows
 in 'ctxt upgrade status'. The command opens the store directly: stop the
@@ -134,7 +142,8 @@ func runUpgradeRederive(cmd *cobra.Command, _ []string) error {
 	}
 	// The store opens read-only on a dry run; the registry always gets its
 	// providers, which the locality of each group is judged from.
-	svc, cleanup, err := openServiceFor(cmd, readOnlyFor(cmd), false, os.Stderr, true)
+	models := &rederiveModels{}
+	svc, cleanup, err := openServiceWithOpts(cmd, readOnlyFor(cmd), false, os.Stderr, true, models.serviceOptions(os.Stderr))
 	if err != nil {
 		return fmt.Errorf("upgrade rederive: %w", err)
 	}
@@ -154,6 +163,7 @@ func runUpgradeRederive(cmd *cobra.Command, _ []string) error {
 		Scope: asOwner,
 		Text:  objectText(svc),
 	}
+	job.Knowledge = models.knowledge(ctx, svc)
 	if rate > 0 {
 		job.Pause = time.Second / time.Duration(rate)
 	}
@@ -255,13 +265,60 @@ func renderRederivePlan(w io.Writer, p rederive.Plan, langs []string) {
 	for _, d := range p.Deferred {
 		fmt.Fprintf(w, "  deferred %s: %d objects (%s)\n", d.Pipeline, d.Objects, d.Reason)
 	}
+	if p.Links != nil {
+		renderLinkPlan(w, p.Links)
+	}
 	fmt.Fprintln(w, "(no changes made; add --yes without --dry-run to apply)")
+}
+
+// renderLinkPlan prints the preview of the knowledge steps.
+func renderLinkPlan(w io.Writer, l *rederive.LinkPlan) {
+	fmt.Fprintln(w, "  knowledge steps (claim links, entity merge):")
+	fmt.Fprintf(w, "    objects that gain claims: %d (up to %d model calls to extract claims and entities)\n", l.ObjectsWithoutClaims, l.ExtractionCalls)
+	fmt.Fprintf(w, "    objects holding claims not yet linked: %d\n", l.Backlog)
+	fmt.Fprintf(w, "    claim links: at most %d pairs judged in at most %d model calls\n", l.ClaimPairs, l.ClaimLinkCalls)
+	fmt.Fprintf(w, "    entities: %d, %d with no name from a document yet\n", l.Entities, l.EntitiesWithoutNames)
+	fmt.Fprintf(w, "    entity merge now: %d candidate pairs, %d labels to embed, %d model calls (planned again after the re-derive)\n",
+		l.EntityPairs, l.EntityEmbeddings, l.EntityModelCalls)
+	for _, n := range l.Notes {
+		fmt.Fprintf(w, "    note: %s\n", n)
+	}
 }
 
 func renderRederiveResult(w io.Writer, r rederive.Result) {
 	fmt.Fprintf(w, "Re-derive done: %d re-derived, %d stamped, %d left (language), %d skipped, %d failed, %d retry later, cost %.4f USD.\n",
 		r.Processed, r.Stamped, r.Filtered, r.SkippedTotal(), r.Failed, r.Transient, r.CostUSD)
+	renderKnowledgeResult(w, r.Knowledge)
 	if r.Interrupted {
 		fmt.Fprintln(w, "The run stopped early; run the same command again to resume.")
+	}
+}
+
+// renderKnowledgeResult prints what the claim-link, entity-merge and
+// stale-entity steps did.
+func renderKnowledgeResult(w io.Writer, k *rederive.KnowledgeResult) {
+	if k == nil {
+		return
+	}
+	fmt.Fprintf(w, "Claims: %d objects hold claims; %d linked now (%d from earlier runs), %d queued for the daemon, %d failed.\n",
+		k.WithClaims, k.Linked, k.Backlog, k.Queued, k.Failed)
+	if m := k.Merge; m != nil {
+		fmt.Fprintf(w, "Entity merge: %d merged, %d waiting in the review queue, %d ruled out, %d model calls.\n", m.Merged, m.Pending, m.Distinct, m.ModelCalls)
+		for _, n := range m.Notes {
+			fmt.Fprintf(w, "  note: %s\n", n)
+		}
+	}
+	for _, n := range k.Notes {
+		fmt.Fprintf(w, "  note: %s\n", n)
+	}
+	if k.StaleEntities > 0 {
+		fmt.Fprintf(w, "Entities no document mentions any more: %d (left in their old namespace, never merged across namespaces):\n", k.StaleEntities)
+		for _, s := range k.Stale {
+			if len(s.ReplacedBy) > 0 {
+				fmt.Fprintf(w, "  %s (now %s)\n", s.Slug, strings.Join(s.ReplacedBy, ", "))
+			} else {
+				fmt.Fprintf(w, "  %s\n", s.Slug)
+			}
+		}
 	}
 }

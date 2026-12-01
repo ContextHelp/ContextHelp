@@ -9,6 +9,11 @@ Originals are never touched: `raw_content` and the stored text stay as
 captured, ids and ownership stay as they are. Only the fields the steps own
 (section summaries, tags, graph nodes) are rewritten.
 
+For a release that also adds claims, entity names and the entity merge,
+follow [upgrade a live instance to the consolidated-knowledge
+release](upgrade-knowledge.md): it is this procedure plus the claim links,
+the merge pass and the review queue.
+
 ## Pick a path
 
 | Situation | Path |
@@ -45,6 +50,12 @@ Do it on a copy first, then on the instance.
        tagger: en 2, fr 3
    ```
 
+   When the stale steps include `claim_extractor` or `entity_extractor`,
+   the plan ends with a `knowledge steps` block (`links` in `--format
+   json`): objects that gain claims, the claim-link backlog, entities with
+   no name from a document, and the entity merge pass planned over the
+   entities as they are. See [the upgrade runbook](upgrade-knowledge.md).
+
    `by_language` counts the stale documents by detected language
    (`unknown`: short, mixed or unsupported text). `by_step` says which
    changed step each is re-derived for. A group deferred because its models
@@ -71,20 +82,38 @@ Do it on a copy first, then on the instance.
 | `--language fr,es` | ISO 639-1 codes (`en fr es de it pt ar`) or `unknown`; other documents are left alone |
 | `--rate-limit N` | At most N documents per second (default unbounded; the daemon's own pause is `upgrade.rederive.pause`) |
 | `--budget USD` | Ceiling on model cost. Lets a group whose models are hosted run (deferred without it), charges each call at the catalog price and stops past the ceiling. A model with no known price, or an installed step, is refused before anything runs, as with `upgrade run --budget` |
-| `--format json` | `{plan, result}` document; `result` is absent on a dry run |
+| `--format json` | `{plan, result}` document; `result` is absent on a dry run; `plan.links` and `result.knowledge` hold the knowledge steps |
 
 English documents need no re-derive for the language (the prompt already
 produced English); leave `en` out of `--language` to skip them. They remain
 stale for the daemon, which re-derives them for no change at its next start;
 set `upgrade.rederive.enabled: false` to avoid that.
 
+## After each object: claim links, merge pass, stale entities
+
+A run that re-derives an object holding claims links them to the claims of
+the other objects before it goes on (`claim_link`, the job the daemon's
+workers would run; here the command runs it, with the instance's local
+models). When the batch is finished it runs the entity merge pass once
+(`ctxt entity merge --auto --semantic`). Both use local models only: a
+model that is hosted, down or missing makes them do less and say why, and
+never fails the re-derive. A later run links what an earlier one left
+unlinked (an interruption, a missing model) and runs the merge pass when
+it finishes a batch. They use no `--budget`: nothing here is priced.
+
+The result lists the entities the re-derive left with no mention (the
+old namespace of a name now filed under another, `org/paris` beside
+`place/paris`). They are reported, never merged: the namespace gate is a
+rule of the merge. See [entity labels and merge](entity-labels-and-merge.md).
+
 ## Resume and progress
 
 A re-derived document is stamped with the current signature and leaves the
 stale set, so a rerun does exactly the rest. Ctrl-C, a provider outage, a
 budget stop and a crash all end the same way: run the command again.
-Progress and the last result show in `ctxt upgrade status` (also from
-another terminal). A document that fails a model call stays stale and
+Progress and the last result, the claim-link counts and the merge pass
+show in `ctxt upgrade status` for what the daemon runs; the command prints
+its own report when it ends. A document that fails a model call stays stale and
 counts a try; after three strikes for the same target it is skipped for
 good, and shown as a count by reason.
 

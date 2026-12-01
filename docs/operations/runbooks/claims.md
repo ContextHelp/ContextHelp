@@ -190,6 +190,12 @@ have no links until they are re-derived (the re-derive queues the job for
 each object that holds claims); an object ingested now has its job queued
 when its pipeline completes.
 
+`ctxt upgrade rederive --yes` links the claims of each object it re-derives
+in the command, with the instance's local models, and links the objects an
+earlier run left unlinked; the daemon queues one job per re-derived object.
+Either way the link counts show in `ctxt upgrade status`. The path for a
+live instance is [the upgrade runbook](upgrade-knowledge.md).
+
 Re-deriving an object removes its claim nodes and makes them again; the
 same statements get the same `stable_key`. Nothing is fetched and the
 original is never touched.
