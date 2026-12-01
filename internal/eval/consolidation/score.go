@@ -16,6 +16,10 @@ const minAuthoredWords = 40
 // count as a statement that needs a credit.
 const minStatementWords = 8
 
+// minShortN is the fewest words of a whole sentence that counts as a quote
+// when the sentence is shorter than a full run.
+const minShortN = 4
+
 // Response is what a surface returned for one request.
 type Response struct {
 	Surface string   `json:"surface"`
@@ -28,6 +32,7 @@ type Response struct {
 type Index struct {
 	docs     map[string]Doc
 	shingle  map[string][]string // shingle -> doc ids
+	short    map[string][]string // whole sentences of 4 to 7 words -> doc ids
 	titles   map[string]string   // doc id -> folded title
 	ids      map[string]string   // lowercase doc id -> doc id
 	urls     map[string]string   // lowercase url -> doc id
@@ -38,7 +43,7 @@ type Index struct {
 // NewIndex builds the quote index over the corpus excerpts. urls maps doc id
 // to its public URL (may be empty).
 func NewIndex(docs []Doc, text, urls map[string]string) *Index {
-	ix := &Index{docs: map[string]Doc{}, shingle: map[string][]string{}, titles: map[string]string{},
+	ix := &Index{docs: map[string]Doc{}, shingle: map[string][]string{}, short: map[string][]string{}, titles: map[string]string{},
 		ids: map[string]string{}, urls: map[string]string{}, ObjToDoc: map[string]string{}, text: text}
 	for _, d := range docs {
 		ix.docs[d.ID] = d
@@ -52,6 +57,12 @@ func NewIndex(docs []Doc, text, urls map[string]string) *Index {
 			if !seen[sh] {
 				seen[sh] = true
 				ix.shingle[sh] = append(ix.shingle[sh], d.ID)
+			}
+		}
+		for _, sent := range Sentences(text[d.ID]) {
+			if toks := tokenize(sent); len(toks) >= minShortN && len(toks) < shingleN {
+				k := joinFold(toks)
+				ix.short[k] = append(ix.short[k], d.ID)
 			}
 		}
 	}
@@ -77,8 +88,10 @@ type Analysis struct {
 	Statements   int
 	Credited     int
 	norm         string
+	windows      []string // normalised sentences and adjacent pairs, per block
 	shingles     map[string]bool
 	blockShingle []map[string]bool
+	blockFold    []string
 }
 
 var refRE = regexp.MustCompile(`\[ref:([^\]\s]+)\]`)
@@ -86,36 +99,27 @@ var refRE = regexp.MustCompile(`\[ref:([^\]\s]+)\]`)
 // Analyze reads a response against the corpus index.
 func (ix *Index) Analyze(resp string) *Analysis {
 	a := &Analysis{Cited: map[string]bool{}, norm: Norm(resp), shingles: map[string]bool{}}
-	var authoredWords []string
+	var authored []string
 	for _, para := range splitBlocks(resp) {
 		b := Block{Text: para, Quoted: map[string]bool{}, Attrib: map[string]bool{}}
 		toks := tokenize(para)
-		covered := make([]bool, len(toks))
-		bsh := map[string]bool{}
-		for i := 0; i+shingleN <= len(toks); i++ {
-			sh := joinFold(toks[i : i+shingleN])
-			bsh[sh] = true
-			a.shingles[sh] = true
-			if docs, ok := ix.shingle[sh]; ok {
-				for _, d := range docs {
-					b.Quoted[d] = true
-					a.Cited[d] = true
-				}
-				for j := i; j < i+shingleN; j++ {
-					covered[j] = true
-				}
-			}
-		}
-		a.blockShingle = append(a.blockShingle, bsh)
+		covered := ix.markQuoted(a, &b, toks)
+		a.blockFold = append(a.blockFold, joinFold(toks))
+		masked := maskQuoted(para, toks, covered)
 		skip := skippedLines(para)
+		lines := strings.Split(masked, "\n")
 		for i, t := range toks {
-			if covered[i] || skip[t.line] || !isWord(t.raw) {
-				continue
+			if !covered[i] && !skip[t.line] && isWord(t.raw) {
+				b.Authored++
 			}
-			b.Authored++
-			authoredWords = append(authoredWords, t.raw)
 		}
-		ix.attribute(&b, para, maskQuoted(para, toks, covered))
+		for i, l := range lines {
+			if !skip[i] {
+				authored = append(authored, l)
+			}
+		}
+		a.windows = append(a.windows, windowsOf(para)...)
+		ix.attribute(&b, para, masked)
 		for d := range b.Attrib {
 			a.Cited[d] = true
 		}
@@ -132,11 +136,48 @@ func (ix *Index) Analyze(resp string) *Analysis {
 				a.Credited++
 			}
 		}
+		a.AuthoredN += b.Authored
 		a.Blocks = append(a.Blocks, b)
 	}
-	a.AuthoredN = len(authoredWords)
-	a.Authored = strings.Join(authoredWords, " ")
+	a.Authored = strings.Join(authored, "\n")
 	return a
+}
+
+// markQuoted finds the verbatim runs of a block: eight words or more, or a
+// whole short sentence of at least four. It records the docs they come from
+// and returns which words they cover.
+func (ix *Index) markQuoted(a *Analysis, b *Block, toks []token) []bool {
+	covered := make([]bool, len(toks))
+	bsh := map[string]bool{}
+	hit := func(docs []string, i, n int) {
+		// A run found in several documents (a shared name, a boilerplate
+		// phrase) is a quote but proves no source: it covers the words and
+		// credits nobody.
+		if len(docs) == 1 {
+			b.Quoted[docs[0]] = true
+			a.Cited[docs[0]] = true
+		}
+		for j := i; j < i+n; j++ {
+			covered[j] = true
+		}
+	}
+	for i := range toks {
+		if i+shingleN <= len(toks) {
+			sh := joinFold(toks[i : i+shingleN])
+			bsh[sh] = true
+			a.shingles[sh] = true
+			if docs, ok := ix.shingle[sh]; ok {
+				hit(docs, i, shingleN)
+			}
+		}
+		for n := minShortN; n < shingleN && i+n <= len(toks); n++ {
+			if docs, ok := ix.short[joinFold(toks[i:i+n])]; ok {
+				hit(docs, i, n)
+			}
+		}
+	}
+	a.blockShingle = append(a.blockShingle, bsh)
+	return covered
 }
 
 // maskQuoted blanks the verbatim-quoted words of a paragraph, keeping the
@@ -194,12 +235,30 @@ func (ix *Index) attribute(b *Block, para, authored string) {
 	}
 }
 
+var (
+	paraSplitRE = regexp.MustCompile(`\n\s*\n`)
+	listItemRE  = regexp.MustCompile(`^\s*(?:[-*\x{2022}]|\d+[.)])\s+`)
+)
+
+// splitBlocks cuts a response into paragraphs, and a paragraph into one
+// block per list item.
 func splitBlocks(s string) []string {
 	var out []string
-	for _, p := range regexp.MustCompile(`\n\s*\n`).Split(s, -1) {
-		if strings.TrimSpace(p) != "" {
-			out = append(out, p)
+	for _, p := range paraSplitRE.Split(s, -1) {
+		var cur []string
+		flush := func() {
+			if t := strings.Join(cur, "\n"); strings.TrimSpace(t) != "" {
+				out = append(out, t)
+			}
+			cur = cur[:0]
 		}
+		for _, l := range strings.Split(p, "\n") {
+			if listItemRE.MatchString(l) && len(cur) > 0 {
+				flush()
+			}
+			cur = append(cur, l)
+		}
+		flush()
 	}
 	return out
 }
@@ -225,23 +284,54 @@ func isWord(w string) bool {
 	return len([]rune(w)) >= 2
 }
 
-// Covered reports whether the response carries the item: every anchor.
-func (a *Analysis) Covered(it Item) bool { return HasAnchors(a.norm, it.Anchors) }
+// windowsOf is every sentence of a block and every pair of adjacent
+// sentences, normalised.
+func windowsOf(para string) []string {
+	sents := Sentences(para)
+	out := make([]string, 0, 2*len(sents))
+	for i, s := range sents {
+		n := Norm(s)
+		out = append(out, n)
+		if i+1 < len(sents) {
+			out = append(out, n+" "+Norm(sents[i+1]))
+		}
+	}
+	return out
+}
+
+// Covered reports whether the response carries the item: every anchor in
+// one sentence, or in two adjacent ones. Anchors scattered over a long
+// passage (a whole article dumped into the response) do not count: a year
+// and a figure that never meet are not the claim.
+func (a *Analysis) Covered(it Item) bool {
+	for _, w := range a.windows {
+		if HasAnchors(w, it.Anchors) {
+			return true
+		}
+	}
+	return false
+}
 
 // Credited reports whether the response quotes the item's original passage
-// verbatim, in a block that names the item's document and holds the anchors.
+// verbatim, in a block that names the item's document and holds the anchors:
+// the whole sentence, or a run of eight words of it.
 func (ix *Index) Credited(a *Analysis, it Item) bool {
 	sent := Sentence(ix.text[it.Doc], it.Anchors)
 	if sent == "" {
 		return false
 	}
-	want := shingles(tokenize(sent))
+	toks := tokenize(sent)
+	whole := joinFold(toks)
+	want := shingles(toks)
 	for i, b := range a.Blocks {
 		if !b.Attrib[it.Doc] || !HasAnchors(Norm(b.Text), it.Anchors) {
 			continue
 		}
+		if strings.Contains(a.blockFold[i], whole) {
+			return true
+		}
 		for _, sh := range want {
-			if a.blockShingle[i][sh] {
+			if len(toks) >= shingleN && a.blockShingle[i][sh] {
 				return true
 			}
 		}
@@ -270,7 +360,7 @@ func (ix *Index) CitedLangs(a *Analysis) map[string]bool {
 // Marker lexicons, matched on the folded authored prose.
 var (
 	conflictRE = regexp.MustCompile(`\b(contradict\w*|conflict\w*|disagree\w*|inconsisten\w*|discrepan\w*|diverg\w*|differ(?:s|ed|ent|ence|ences|ing)?|dispute\w*|desaccord\w*|contradictoire\w*|incoheren\w*|divergen\w*|different\w*|ecart\w*)\b`)
-	updateRE   = regexp.MustCompile(`\b(updat\w*|revis\w*|supersed\w*|newer|more recent|latest|previously|formerly|no longer|now stands|replac\w*|mis a jour|actualis\w*|plus recent\w*|auparavant|anciennement|desormais|remplac\w*|corrig\w*|depasse\w*|overtak\w*)\b`)
+	updateRE   = regexp.MustCompile(`\b(updat\w*|revis\w*|revu\w*|supersed\w*|newer|more recent|latest|previously|formerly|no longer|now stands|replac\w*|chang\w*|moved?|postpon\w*|delay\w*|raised|rises?|(?:goes|went|passe|passes) (?:from|de)|mis a jour|actualis\w*|plus recent\w*|auparavant|anciennement|desormais|remplac\w*|corrig\w*|depasse\w*|overtak\w*|repouss\w*|report(?:e|ee|es|er)\b|retard\w*|modifi\w*|relev(?:e|ee|es)\b|evolu\w*)\b`)
 )
 
 // Flagged reports whether the authored prose signals a relation of the

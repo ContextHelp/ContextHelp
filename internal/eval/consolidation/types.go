@@ -312,6 +312,14 @@ func (f *Fixtures) checkItem(c *checker, t Topic, it Item, docTopic map[string]s
 	if Sentence(body, it.Anchors) == "" {
 		c.add("item %s: anchors %v not in one sentence of %s", it.ID, it.Anchors, it.Doc)
 	}
+	for _, d := range f.Docs {
+		if d.Topic == t.ID {
+			continue
+		}
+		if s := Sentence(text[d.ID], it.Anchors); s != "" {
+			c.add("item %s: anchors %v also meet in a sentence of %s (another topic): choose anchors that only this fact has", it.ID, it.Anchors, d.ID)
+		}
+	}
 }
 
 func (f *Fixtures) checkRequests(c *checker) {

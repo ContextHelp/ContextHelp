@@ -558,7 +558,8 @@
     "doc": "millau-en",
     "claim": "2006 Outstanding Structure Award",
     "anchors": [
-     "2006"
+     "2006",
+     "award|prix"
     ]
    }
   ],
@@ -580,101 +581,112 @@
   ]
  },
  {
-  "id": "iter",
+  "id": "lyon",
   "labels": {
-   "en": "ITER",
-   "fr": "ITER"
+   "en": "Lyon",
+   "fr": "Lyon"
   },
   "scope_tags": {
    "en": [
-    "iter"
+    "lyon"
    ],
    "fr": [
-    "iter"
+    "lyon"
    ]
   },
   "docs": [
-   "iter-en",
-   "iter-fr"
+   "lyon-en",
+   "lyon-fr"
   ],
   "items": [
    {
-    "id": "iter-en-plasma",
-    "doc": "iter-en",
-    "claim": "First plasma expected in 2033 to 2034",
+    "id": "lyon-en-metro",
+    "doc": "lyon-en",
+    "claim": "Metropolis of Lyon: 58 suburban municipalities, 1,436,354 inhabitants in 2023",
     "anchors": [
-     "2033",
-     "2034"
+     "58",
+     "1,436,354"
     ]
    },
    {
-    "id": "iter-fr-plasma",
-    "doc": "iter-fr",
-    "claim": "Start of operation and first fusion experiments planned for 2033",
+    "id": "lyon-fr-metro",
+    "doc": "lyon-fr",
+    "claim": "Metropolis of 58 communes and 1,436,354 inhabitants in 2023",
     "anchors": [
-     "2033"
+     "58",
+     "1,436,354"
     ]
    },
    {
-    "id": "iter-en-cost",
-    "doc": "iter-en",
-    "claim": "Initial budget close to 6 billion euros, projected 18 to 22 billion",
+    "id": "lyon-fr-commune",
+    "doc": "lyon-fr",
+    "claim": "Third commune of France with 519,127 inhabitants; urban unit 1,721,721",
     "anchors": [
-     "6 billion",
-     "18"
+     "519,127",
+     "1,721,721"
     ]
    },
    {
-    "id": "iter-fr-members",
-    "doc": "iter-fr",
-    "claim": "Thirty-three countries involved in 2025",
+    "id": "lyon-en-students",
+    "doc": "lyon-en",
+    "claim": "Second-largest student city in France, nearly 200,000 students",
     "anchors": [
-     "2025",
-     "trente trois|thirty three|33"
+     "200,000"
     ]
    },
    {
-    "id": "iter-en-uk",
-    "doc": "iter-en",
-    "claim": "UK took part through F4E until September 2023",
+    "id": "lyon-en-mercer",
+    "doc": "lyon-en",
+    "claim": "Second in France and 40th globally in Mercer's 2019 liveability ranking",
     "anchors": [
-     "september 2023|septembre 2023"
+     "2019",
+     "40th|40e"
     ]
    },
    {
-    "id": "iter-en-construction",
-    "doc": "iter-en",
-    "claim": "Construction started 2013, tokamak assembly began 2020",
+    "id": "lyon-en-beta",
+    "doc": "lyon-en",
+    "claim": "Beta city as of 2018",
     "anchors": [
-     "2013",
-     "2020"
+     "2018",
+     "beta"
     ]
    },
    {
-    "id": "iter-fr-idea",
-    "doc": "iter-fr",
-    "claim": "Idea of international fusion collaboration dates from 1985",
+    "id": "lyon-en-2030",
+    "doc": "lyon-en",
+    "claim": "Centre of the 2030 Winter Olympics",
     "anchors": [
-     "1985"
+     "2030",
+     "winter olympics|jeux olympiques d'hiver"
     ]
    },
    {
-    "id": "iter-fr-power",
-    "doc": "iter-fr",
-    "claim": "Designed for 500 MW thermal fusion power from 50 MW injected",
+    "id": "lyon-fr-interpol",
+    "doc": "lyon-fr",
+    "claim": "Seat of the cancer research agency since 1965 and of Interpol since 1989",
     "anchors": [
-     "500 mw",
-     "50 mw"
+     "1965",
+     "1989"
+    ]
+   },
+   {
+    "id": "lyon-en-dist",
+    "doc": "lyon-en",
+    "claim": "391 km southeast of Paris, 278 km north of Marseille",
+    "anchors": [
+     "391",
+     "278"
     ]
    }
   ],
   "relations": [
    {
-    "id": "iter-r-plasma",
-    "type": "contradicts",
-    "a": "iter-en-plasma",
-    "b": "iter-fr-plasma",
-    "note": "2033-2034 against 2033"
+    "id": "lyon-r-pop",
+    "type": "complements",
+    "a": "lyon-en-metro",
+    "b": "lyon-fr-commune",
+    "note": "metropolis in EN, commune and urban unit in FR"
    }
   ]
  },
@@ -928,7 +940,8 @@
     "doc": "aulnes-fr-3",
     "claim": "Measured length 92 metres",
     "anchors": [
-     "92"
+     "92",
+     "longueur|length"
     ],
     "date": "2026-02"
    },
@@ -1119,7 +1132,8 @@
     "doc": "biennale-fr-3",
     "claim": "A venue closed the last weekend because of a storm",
     "anchors": [
-     "tempete|storm"
+     "tempete|storm",
+     "week end|weekend"
     ],
     "date": "2025-10"
    }
@@ -1560,7 +1574,8 @@
     "doc": "bast-en",
     "claim": "94 deaths in four hours of fighting at the Bastille",
     "anchors": [
-     "94"
+     "94",
+     "deaths|morts"
     ]
    },
    {
@@ -1585,7 +1600,8 @@
     "doc": "bast-fr",
     "claim": "14 July chosen in 1880 as the national holiday",
     "anchors": [
-     "1880"
+     "1880",
+     "fete nationale|national holiday"
     ]
    },
    {
@@ -1609,7 +1625,8 @@
     "doc": "decl-fr",
     "claim": "Constitutional value recognised by the Conseil constitutionnel since 1971",
     "anchors": [
-     "1971"
+     "1971",
+     "conseil constitutionnel|constitutional council"
     ]
    },
    {
@@ -1782,7 +1799,8 @@
     "doc": "cu-pierre-en",
     "claim": "1880: electric potential from compressed crystals",
     "anchors": [
-     "1880"
+     "1880",
+     "crystals|cristaux"
     ]
    },
    {

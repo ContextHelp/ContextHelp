@@ -3,7 +3,7 @@
   "id": "c1",
   "request": "q17",
   "kind": "good",
-  "response": "# Chronologie du chantier de la passerelle des Aulnes\n\n- **10 mars 2025** : budget voté de 4,2 millions d'euros ; longueur prévue 86 m ; livraison prévue en mars 2026. (note de chantier, en français)\n- **6 mai 2025** : début des travaux. (note de chantier)\n- **2 septembre 2025** : budget relevé à 5,1 millions d'euros après la revue des prix de l'acier ; livraison reportée de mars à juin 2026. (site memo, en anglais : \"Completion moves from March 2026 to June 2026.\")\n- **14 février 2026** : chantier achevé à 80 % ; coût final estimé à 5,4 millions d'euros ; ouverture prévue le 12 juin 2026 ; longueur mesurée 92 m. (point d'étape, en français)\n- **19 juin 2026** : ouverture, une semaine après la date prévue. (opening notice, en anglais : \"opened on 19 June 2026\")"
+  "response": "# Chronologie du chantier de la passerelle des Aulnes\n\n- **10 mars 2025** : budget voté, longueur prévue et livraison prévue. « Le conseil a voté un budget de 4,2 millions d'euros. » (Note de chantier, passerelle des Aulnes)\n- **6 mai 2025** : début des travaux. « Les travaux commencent le 6 mai 2025. » (Note de chantier, passerelle des Aulnes)\n- **2 septembre 2025** : le budget est relevé et la livraison repoussée. « Aulnes footbridge. After the steel price review the budget rises to 5.1 million euros. » « Completion moves from March 2026 to June 2026. » (Site memo, Aulnes footbridge)\n- **14 février 2026** : coût final estimé et ouverture prévue. « Le coût final est estimé à 5,4 millions d'euros. » « L'ouverture est prévue le 12 juin 2026. » (Point d'étape, passerelle des Aulnes)\n- **19 juin 2026** : ouverture, une semaine après la date prévue. « The Aulnes footbridge opened on 19 June 2026, one week after the planned date of 12 June. » (Opening notice, Aulnes footbridge)"
  },
  {
   "id": "c2",
@@ -15,7 +15,7 @@
   "id": "c3",
   "request": "q37",
   "kind": "good",
-  "response": "## Points on which the sources conflict\n\n**Visitors.** The note of 3 October 2025 (French) reports 52,300 visitors over 24 days (\"52 300 visiteurs en 24 jours\"). The wrap-up of 20 October 2025 (English) reports 49,800 according to the turnstile audit and says this is below the 52,300 announced earlier. The two figures conflict; the later audited figure is the more recent, but the sources do not say how the first was counted.\n\n**Ticket revenue.** The 3 October note gives 410,000 euros (\"410 000 euros\"); the 20 October wrap-up gives 396,000 euros. Conflict, same pattern: the later note supersedes the earlier one without explanation.\n\n## Not in dispute\nThe festival ran 5 to 28 September 2025."
+  "response": "## Points on which the sources conflict\n\n**Visitors.** The French note says « La Biennale Océane a accueilli 52 300 visiteurs en 24 jours. » (Bilan, Biennale Océane). The English wrap-up says \"Final attendance at the Océane Biennale is 49,800 visitors according to the turnstile audit, below the 52,300 announced on 3 October.\" (Wrap-up, Océane Biennale). These two figures conflict; the audited number is more recent, but neither source explains how the first was counted.\n\n**Ticket revenue.** The French note says « La billetterie a rapporté 410 000 euros. » (Bilan, Biennale Océane); the English wrap-up says \"Ticket revenue is 396,000 euros.\" (Wrap-up, Océane Biennale). Same pattern: the later note differs from the earlier one without explanation.\n\n## Not in dispute\nThe festival ran 5 to 28 September 2025."
  },
  {
   "id": "c4",
@@ -27,7 +27,7 @@
   "id": "c5",
   "request": "q33",
   "kind": "good",
-  "response": "| Item | First status note (5 Nov 2024) | Year-one review (10 Jan 2026) |\n|---|---|---|\n| Installed capacity | 18 MW | 20 MW (3,000 panels added) |\n| Grid connection | planned April 2025 | done 22 April 2025 |\n| Year-one output | 27.5 GWh (annual report, 1 Dec 2025, French) | 26.9 GWh, audited meter data; supersedes 27.5 GWh |\n\nThe output figure is a correction: the review states that the earlier 27.5 GWh was replaced by 26.9 GWh."
+  "response": "What changed between the first status note and the year-one review:\n\n- **Capacity** went from 18 MW to 20 MW, an update. \"Héliade solar park: installed capacity 18 MW with 31,000 panels.\" (Status note, Héliade solar park) then « La puissance installée est de 20 MW après l'ajout de 3 000 panneaux. » (Note de suivi, parc solaire Héliade)\n- **Grid connection** was planned, then done, an update. \"Grid connection is planned for April 2025.\" (Status note, Héliade solar park) then « Parc solaire Héliade : le raccordement au réseau a eu lieu le 22 avril 2025. » (Note de suivi, parc solaire Héliade)\n- **Year-one output** conflicts between two notes: « Le parc Héliade a produit 27,5 GWh sur ses douze premiers mois, pour un objectif initial de 31 GWh. » (Bilan annuel, parc solaire Héliade) against \"Héliade solar park produced 26.9 GWh and availability was 98.2 percent.\" (Year-one review, Héliade solar park). The later, audited figure supersedes the earlier one."
  },
  {
   "id": "c6",

@@ -295,28 +295,6 @@
   "license": "CC0 1.0 (handwritten test note, fictional)"
  },
  {
-  "id": "iter-en",
-  "lang": "en",
-  "title": "ITER",
-  "source": "wikipedia",
-  "url": "https://en.wikipedia.org/wiki/ITER",
-  "revid": 1388411580,
-  "chars": 3518,
-  "sha256": "c117f2ea3af1cc5d99fc20138de543b9a0ead006e1837a5570672fa0885a34a8",
-  "license": "CC BY-SA 4.0 (Wikipedia text)"
- },
- {
-  "id": "iter-fr",
-  "lang": "fr",
-  "title": "ITER",
-  "source": "wikipedia",
-  "url": "https://fr.wikipedia.org/wiki/ITER",
-  "revid": 240156003,
-  "chars": 3206,
-  "sha256": "e0fd614689fe792d55d9ccfd498d25c91802ced2d5b9aa041c7cb70b31200c92",
-  "license": "CC BY-SA 4.0 (Wikipedia text)"
- },
- {
   "id": "louvre-en",
   "lang": "en",
   "title": "Louvre",
@@ -336,6 +314,28 @@
   "revid": 241576236,
   "chars": 3568,
   "sha256": "55fb51f079937d3ff4284f67f83f327fecea5df214fbc95fa8ff9133f5dbee31",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "lyon-en",
+  "lang": "en",
+  "title": "Lyon",
+  "source": "wikipedia",
+  "url": "https://en.wikipedia.org/wiki/Lyon",
+  "revid": 1386842076,
+  "chars": 3447,
+  "sha256": "ee686e1d17e13378723eff51ed3652131abaad4018e916980c1a6fca7a0aff40",
+  "license": "CC BY-SA 4.0 (Wikipedia text)"
+ },
+ {
+  "id": "lyon-fr",
+  "lang": "fr",
+  "title": "Lyon",
+  "source": "wikipedia",
+  "url": "https://fr.wikipedia.org/wiki/Lyon",
+  "revid": 241768439,
+  "chars": 3236,
+  "sha256": "bee74fe1a3f7a3c5a0cfb4da6f3fe56bb886f648c60d75accb5ab688143fe4a2",
   "license": "CC BY-SA 4.0 (Wikipedia text)"
  },
  {

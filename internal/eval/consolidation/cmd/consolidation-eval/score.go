@@ -61,7 +61,10 @@ func (jc *judgeCache) put(k string, r *cons.Rub) {
 	jc.m[k] = r
 	b, _ := json.MarshalIndent(jc.m, "", " ")
 	jc.mu.Unlock()
-	_ = os.WriteFile(jc.path, b, 0o600)
+	// Write beside, then rename: a full disk leaves the old cache intact.
+	if err := os.WriteFile(jc.path+".tmp", b, 0o600); err == nil {
+		_ = os.Rename(jc.path+".tmp", jc.path)
+	}
 }
 
 func cacheKey(model, prompt string) string {
@@ -128,6 +131,7 @@ func score(c config) error {
 		if !ok {
 			return fmt.Errorf("response for unknown request %s", rec.Request)
 		}
+		rec.Response.Surface = rec.Surface
 		s := fx.ScoreRequest(ix, r, rec.Response)
 		s.Instance = rec.Instance
 		scores[i] = s
@@ -149,21 +153,33 @@ func score(c config) error {
 		cache := loadCache(filepath.Join(c.runDir(), "judge-cache.json"))
 		ctx := context.Background()
 		var wg sync.WaitGroup
+		var scoreMu sync.Mutex
 		for _, j := range js {
-			wg.Add(1)
-			go func(j *cons.Judge) {
-				defer wg.Done()
-				for i := range recs {
-					k := cacheKey(j.Model(), prompts[i])
-					rub := cache.get(k)
-					if rub == nil || rub.Err != "" {
-						rub = j.Grade(ctx, prompts[i], cuts[i])
-						cache.put(k, rub)
-						fmt.Printf("judge %s %s/%s structure=%d flag=%s attempts=%d %s\n", shortModel(j.Model()), recs[i].Request, recs[i].Surface, rub.Structure, rub.Flag, rub.Attempts, rub.Err)
+			jobs := make(chan int)
+			for w := 0; w < c.judgeParallel; w++ {
+				wg.Add(1)
+				go func(j *cons.Judge) {
+					defer wg.Done()
+					for i := range jobs {
+						k := cacheKey(j.Model(), prompts[i])
+						rub := cache.get(k)
+						if rub == nil || rub.Err != "" {
+							rub = j.Grade(ctx, prompts[i], cuts[i])
+							cache.put(k, rub)
+							fmt.Printf("judge %s %s/%s structure=%d flag=%s attempts=%d %s\n", shortModel(j.Model()), recs[i].Request, recs[i].Surface, rub.Structure, rub.Flag, rub.Attempts, rub.Err)
+						}
+						scoreMu.Lock()
+						scores[i].Judge = setJudge(scores[i].Judge, j.Model(), rub)
+						scoreMu.Unlock()
 					}
-					scores[i].Judge = setJudge(scores[i].Judge, j.Model(), rub)
+				}(j)
+			}
+			go func() {
+				for i := range recs {
+					jobs <- i
 				}
-			}(j)
+				close(jobs)
+			}()
 		}
 		wg.Wait()
 	}

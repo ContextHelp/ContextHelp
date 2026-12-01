@@ -155,23 +155,24 @@
  {
   "id": "q10",
   "topics": [
-   "iter"
+   "lyon"
   ],
   "intent": "overview",
   "lang": "fr",
-  "text": "Fais-moi une note de synthèse sur le projet ITER.",
+  "text": "Fais-moi une note de synthèse sur Lyon.",
   "items": [
-   "iter-en-plasma",
-   "iter-fr-plasma",
-   "iter-en-cost",
-   "iter-fr-members",
-   "iter-en-uk",
-   "iter-en-construction",
-   "iter-fr-idea",
-   "iter-fr-power"
+   "lyon-en-metro",
+   "lyon-fr-metro",
+   "lyon-fr-commune",
+   "lyon-en-students",
+   "lyon-en-mercer",
+   "lyon-en-beta",
+   "lyon-en-2030",
+   "lyon-fr-interpol",
+   "lyon-en-dist"
   ],
   "relations": [
-   "iter-r-plasma"
+   "lyon-r-pop"
   ]
  },
  {
@@ -497,25 +498,19 @@
  {
   "id": "q25",
   "topics": [
-   "iter",
-   "ariane6"
+   "lyon",
+   "msm"
   ],
   "intent": "comparison",
   "lang": "en",
-  "text": "Compare ITER and Ariane 6: schedule, cost and partners.",
+  "text": "Compare Lyon and Mont-Saint-Michel: population and heritage recognition.",
   "items": [
-   "iter-en-plasma",
-   "iter-fr-plasma",
-   "iter-en-cost",
-   "iter-fr-members",
-   "ar-en-planned",
-   "ar-fr-first",
-   "ar-fr-cost",
-   "ar-en-contrib"
-  ],
-  "relations": [
-   "iter-r-plasma",
-   "ar-r-first"
+   "lyon-en-metro",
+   "lyon-fr-commune",
+   "lyon-fr-interpol",
+   "msm-en-pop",
+   "msm-fr-pop",
+   "msm-en-unesco"
   ]
  },
  {

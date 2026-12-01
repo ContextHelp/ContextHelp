@@ -80,19 +80,19 @@
   "max_chars": 3600
  },
  {
-  "id": "iter-en",
+  "id": "lyon-en",
   "lang": "en",
-  "title": "ITER",
+  "title": "Lyon",
   "source": "wikipedia",
-  "topic": "iter",
+  "topic": "lyon",
   "max_chars": 3600
  },
  {
-  "id": "iter-fr",
+  "id": "lyon-fr",
   "lang": "fr",
-  "title": "ITER",
+  "title": "Lyon",
   "source": "wikipedia",
-  "topic": "iter",
+  "topic": "lyon",
   "max_chars": 3600
  },
  {

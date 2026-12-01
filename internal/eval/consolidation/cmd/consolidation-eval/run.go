@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -90,7 +91,9 @@ func run(c config) error {
 		serverURL = sc.url
 		fmt.Printf("scratch instance %s (data under %s)\n", serverURL, sc.dir)
 		if fresh {
-			if err := ingest(ctx, c, sc, serverURL, fx); err != nil {
+			err := ingest(ctx, c, sc, fx)
+			serverURL = sc.url
+			if err != nil {
 				return err
 			}
 		}
@@ -169,11 +172,11 @@ func writeJSON(path string, v any) error {
 }
 
 // ingest stores every document through ctxt analyze, one at a time.
-func ingest(ctx context.Context, c config, sc *scratch, server string, fx *cons.Fixtures) error {
+func ingest(ctx context.Context, c config, sc *scratch, fx *cons.Fixtures) error {
 	start := time.Now()
 	for i, d := range fx.Docs {
 		t0 := time.Now()
-		if err := ingestDoc(ctx, c, sc, server, d); err != nil {
+		if err := ingestDoc(ctx, c, sc, d); err != nil {
 			return fmt.Errorf("ingest %s: %w", d.ID, err)
 		}
 		fmt.Printf("ingested %2d/%d %-16s %5.1fs\n", i+1, len(fx.Docs), d.ID, time.Since(t0).Seconds())
@@ -187,13 +190,16 @@ var (
 	tokenRE = regexp.MustCompile(`Token:\s*([0-9a-f]+)`)
 )
 
-// ingestDoc enqueues one document and polls its job. A derivation model
-// that runs away on one document would block the single worker, so a job
-// that outlives the timeout is cancelled and the document retried.
-func ingestDoc(ctx context.Context, c config, sc *scratch, server string, d cons.Doc) error {
+// ingestDoc enqueues one document and polls its job. The derivation model
+// can run away on some documents: the call is not bounded by the job
+// (cancelling the job leaves the model call running until its own ten
+// minute limit) and the single worker stays blocked. A job that outlives
+// the timeout is therefore handled by restarting the scratch daemon, which
+// drops the connection and frees the model, then retrying the document.
+func ingestDoc(ctx context.Context, c config, sc *scratch, d cons.Doc) error {
 	var last error
 	for try := 1; try <= c.ingestTries; try++ {
-		out, err := sc.run(ctx, c.ctxtBin, "analyze", "--server", server, "--file", c.textPath(d.ID),
+		out, err := sc.run(ctx, c.ctxtBin, "analyze", "--server", sc.url, "--file", c.textPath(d.ID),
 			"--source-key", "eval:"+d.ID, "--format", "json")
 		if err != nil {
 			return err
@@ -202,7 +208,7 @@ func ingestDoc(ctx context.Context, c config, sc *scratch, server string, d cons
 		if m == nil {
 			return fmt.Errorf("no job id in %q", strings.TrimSpace(out))
 		}
-		status, err := pollJob(ctx, c, sc, server, m[1])
+		status, err := pollJob(ctx, c, sc, sc.url, m[1])
 		if err == nil && status == "completed" {
 			return nil
 		}
@@ -211,7 +217,14 @@ func ingestDoc(ctx context.Context, c config, sc *scratch, server string, d cons
 			last = fmt.Errorf("%w: %w", last, err)
 		}
 		fmt.Println("  retry:", last)
-		cancelJob(ctx, c, sc, server, m[1])
+		sc.stop()
+		if err := waitModelIdle(ctx, c); err != nil {
+			return err
+		}
+		if err := sc.start(ctx, c); err != nil {
+			return err
+		}
+		cancelJob(ctx, c, sc, sc.url, m[1])
 	}
 	return last
 }
@@ -248,7 +261,10 @@ func pollJob(ctx context.Context, c config, sc *scratch, server, id string) (str
 // cancelJob cancels a job; the command prints its confirmation token on the
 // first call and runs on the second.
 func cancelJob(ctx context.Context, c config, sc *scratch, server, id string) {
-	out, _ := sc.run(ctx, c.ctxtBin, "job", "cancel", id, "--server", server)
+	out, err := sc.run(ctx, c.ctxtBin, "job", "cancel", id, "--server", server)
+	if err != nil {
+		out += err.Error()
+	}
 	if m := tokenRE.FindStringSubmatch(out); m != nil {
 		_, _ = sc.run(ctx, c.ctxtBin, "job", "cancel", id, "--server", server, "--confirm-token="+m[1])
 	}
@@ -424,4 +440,30 @@ func ask(ctx context.Context, c config, env []string, server string, fx *cons.Fi
 	}
 	rec.Text, rec.Objects = text, ids
 	return rec
+}
+
+// waitModelIdle waits until the model server answers a one-token request
+// quickly: after the daemon is killed the server still finishes ending the
+// abandoned generation, and a retry queued behind it would time out too.
+func waitModelIdle(ctx context.Context, c config) error {
+	body := fmt.Sprintf(`{"model":%q,"prompt":"ok","stream":false,"options":{"num_predict":1}}`, c.llmModel)
+	deadline := time.Now().Add(5 * time.Minute)
+	for time.Now().Before(deadline) {
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		req, _ := http.NewRequestWithContext(rctx, http.MethodPost, strings.TrimRight(c.ollama, "/")+"/api/generate", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		cancel()
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		time.Sleep(3 * time.Second)
+	}
+	return fmt.Errorf("model server %s still busy after 5 minutes", c.ollama)
 }

@@ -32,16 +32,17 @@ func controls(c config) error {
 	if err := json.Unmarshal(b, &cs); err != nil {
 		return err
 	}
+	reqs := map[string]cons.Request{}
+	for _, r := range fx.Requests {
+		reqs[r.ID] = r
+	}
+	deterministic(c, fx, cs, reqs)
 	js, err := c.judges()
 	if err != nil {
 		return err
 	}
 	if len(js) == 0 {
-		return fmt.Errorf("controls needs -judge-endpoint and -judge-model")
-	}
-	reqs := map[string]cons.Request{}
-	for _, r := range fx.Requests {
-		reqs[r.ID] = r
+		return nil
 	}
 	pass, total := 0, 0
 	for _, j := range js {
@@ -65,4 +66,27 @@ func controls(c config) error {
 		return fmt.Errorf("judge failed %d controls", total-pass)
 	}
 	return nil
+}
+
+// deterministic scores the controls with the deterministic checks, so a
+// reader sees what they say about a response known to be good or bad.
+func deterministic(c config, fx *cons.Fixtures, cs []control, reqs map[string]cons.Request) {
+	text, urls, err := loadCorpus(c, fx)
+	if err != nil {
+		fmt.Println("deterministic checks skipped:", err)
+		return
+	}
+	ix := cons.NewIndex(fx.Docs, text, urls)
+	for _, ct := range cs {
+		r := reqs[ct.Request]
+		s := fx.ScoreRequest(ix, r, cons.Response{Surface: "control", Text: ct.Response})
+		surfaced := 0
+		for _, rel := range s.Relations {
+			if rel.Surfaced {
+				surfaced++
+			}
+		}
+		fmt.Printf("deterministic %-3s %-4s recall=%.2f precision=%.2f authored=%d lang=%q statements=%d credited=%d relations=%d/%d timeline=%v\n",
+			ct.ID, ct.Kind, s.Recall, s.Precision, s.AuthoredN, s.AuthorLang, s.Statements, s.Credited, surfaced, len(s.Relations), s.Timeline)
+	}
 }

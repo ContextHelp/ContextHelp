@@ -52,6 +52,7 @@ type config struct {
 	judgeModel2   string
 	judgeKeyEnv   string
 	judgePerMin   int
+	judgeParallel int
 	noJudge       bool
 	instances     string
 }
@@ -81,7 +82,7 @@ func main() {
 	fs.StringVar(&c.llmModel, "llm-model", "qwen3:4b-instruct-2507-q4_K_M", "model the scratch instance derives knowledge with")
 	fs.StringVar(&c.embedModel, "embed-model", "snowflake-arctic-embed2", "embedding model of the scratch instance")
 	fs.IntVar(&c.ingestTries, "ingest-tries", 3, "run: attempts per document before giving up")
-	fs.DurationVar(&c.ingestTimeout, "ingest-timeout", 3*time.Minute, "run: longest a document job may take before it is cancelled and retried")
+	fs.DurationVar(&c.ingestTimeout, "ingest-timeout", 100*time.Second, "run: longest a document job may take before the scratch daemon is restarted and the document retried")
 	fs.IntVar(&c.embedDim, "embed-dim", 1024, "embedding dimension of -embed-model")
 	fs.StringVar(&c.surfaces, "surfaces", "find,compose", "built-in surfaces to ask: find, compose")
 	fs.Var(&c.custom, "surface", "extra surface as name=args, ctxt arguments with {query} {lang} {instance} {server} {tags}; repeatable")
@@ -96,6 +97,7 @@ func main() {
 	fs.StringVar(&c.judgeModel2, "judge-model2", "", "second judge model, for agreement")
 	fs.StringVar(&c.judgeKeyEnv, "judge-key-env", "", "environment variable holding the judge key")
 	fs.IntVar(&c.judgePerMin, "judge-per-min", 18, "judge calls per minute per model")
+	fs.IntVar(&c.judgeParallel, "judge-parallel", 6, "judge calls in flight per model (the per-minute ceiling still applies)")
 	fs.BoolVar(&c.noJudge, "no-judge", false, "score: deterministic checks only")
 	fs.StringVar(&c.instances, "instances", "en,fr", "score: instance languages the runs are scored against")
 	_ = fs.Parse(os.Args[2:])

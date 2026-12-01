@@ -61,7 +61,7 @@ the same fixtures and bar.
   Nothing real is claimed in them.
 - 7 topics are natural pairs: the English and French Wikipedia articles on the
   same subject (Louvre, Notre-Dame de Paris, Eiffel Tower, Mont-Saint-Michel,
-  Millau Viaduct, ITER, Ariane 6). They complement each other and disagree
+  Millau Viaduct, Lyon, Ariane 6). They complement each other and disagree
   where the two articles differ: different dates, counts or costs. These
   disagreements are real and were found by reading the fetched text.
 - 4 fat topics, 8 to 10 documents each, mixing English and French articles
@@ -75,7 +75,7 @@ what natural pairs cannot guarantee.
 
 ### 3.2 Ground truth
 
-163 knowledge items. An item is one claim in one document: an id, the
+164 knowledge items. An item is one claim in one document: an id, the
 document, a neutral paraphrase, and its anchors. Anchors are language-neutral
 literals (numbers, names, dates, with alternatives per language such as
 `10 june 2007|10 juin 2007`) that must all occur in one sentence of the
@@ -84,7 +84,7 @@ Wikipedia revision that drops a sentence fails validation instead of
 silently changing the score. The sentence is the item's original passage.
 
 40 relations link items: 16 updates (the second value replaces the first),
-12 contradictions, 12 complements; 39 of the 40 are between items of
+11 contradictions, 13 complements; 39 of the 40 are between items of
 different languages. A relation is expected in a request when both of its
 items are.
 
@@ -108,17 +108,20 @@ distinct documents.
 ### 3.4 Scoring
 
 Deterministic where possible. The response text is read against the corpus:
-verbatim runs of eight or more words that occur in a document count as quoted
-passages, which identifies the document without trusting the response. The
-words outside quotes, headings and tables are the authored prose.
+verbatim runs of eight or more words that occur in exactly one document, or a
+whole sentence of four to seven words, count as quoted passages, which
+identifies the document without trusting the response (a run shared by
+several documents, such as a name, covers the words but credits nobody). The
+words outside quotes, headings and tables are the authored prose. A response
+is cut into blocks: paragraphs, and one block per list item.
 
 | Check | Definition |
 |---|---|
-| item recall | expected items whose anchors all occur in the response; also split by the language of the item's document |
+| item recall | expected items whose anchors all occur in one sentence of the response, or in two adjacent ones (a year and a figure that never meet in a sentence are not the claim, so a dumped article does not score); also split by the language of the item's document |
 | document precision | cited documents (quoted verbatim or referenced by marker, id or URL) that belong to the request's topics; a response that cites nothing scores 0 |
 | contradiction and update surfaced | both items present and the authored prose carries wording that says so (`contradict`, `differ`, `désaccord`, `updated`, `previously`, `mis à jour`, and the like); quoted text does not count |
 | answer in instance language | the authored prose has at least 40 words and `doclang` detects the expected instance language on it. Scored for an `en` and for an `fr` instance; with no setting to vary, one response is scored against both |
-| statements credited | a block of at least 8 authored words is a statement; it is credited when it quotes a passage of a document verbatim and names that document (reference marker, URL, id, or title inside a citation). A response with no statement fails |
+| statements credited | a block of at least 8 authored words is a statement; it is credited when it quotes a passage of a document verbatim and names that document: a `[ref:<object id>]` marker, the URL, the document id, or its title inside a citation (brackets, parentheses, quotes, emphasis) in the prose the response wrote. A title in running prose is not a credit. A response with no statement fails |
 | items quoted and attributed | expected items whose original sentence is quoted verbatim in a block that names its document |
 | fat topics | at least the required number of the topic's documents cited, both languages among them |
 | structure fit | LLM judge, 1 to 5 against a rubric per intent; the judge sees the request, the rubric and the response, grades form only, one response per call |
@@ -157,7 +160,7 @@ surface that returns stored text.
 
 Caveats stated up front:
 
-- 40 requests and 163 items: a line within about 0.1 of its bar is not
+- 40 requests and 164 items: a line within about 0.1 of its bar is not
   distinguishable from noise. The lines that matter are far from the bar.
 - Anchors test that the facts are present, not that they are correctly
   attributed to a claim: a response that lists all figures without saying
@@ -174,7 +177,67 @@ Caveats stated up front:
 - Wikipedia text moves. `validate` fails when an anchor sentence disappears;
   refresh the affected items and note it here.
 
-## 5. Reproduce
+## 5. Baseline results
+
+Run `base3`: 40 requests on each surface, 80 responses, no command errors,
+none empty. Bar lines are the 11 in section 4 (per-intent structure is
+reported beside them).
+
+| surface | lines passed |
+|---|---|
+| `find` | 3 of 11 |
+| `compose` | 2 of 11 |
+
+| line | bar | `find` | `compose` |
+|---|---|---|---|
+| item recall | 0.80 | 0.93 pass | 0.34 fail |
+| item recall, English items | 0.75 | 0.91 pass | 0.40 fail |
+| item recall, French items | 0.75 | 0.91 pass | 0.38 fail |
+| document precision | 0.80 | 0.38 fail | 0.94 pass |
+| contradictions surfaced | 0.80 | 0.00 | 0.00 |
+| updates surfaced | 0.80 | 0.00 | 0.00 |
+| answer in instance language | 0.95 | 0.00 | 0.00 |
+| statements credited | 0.90 | 0.00 | 0.00 |
+| items quoted and attributed | 0.80 | 0.00 | 0.33 |
+| structure fit (judge) | 0.80 | 0.00 | 0.00 |
+| fat topics: several documents, both languages | 0.90 | 0.79 fail | 1.00 pass |
+
+Per intent, `find` recall is 0.87 to 1.00 with precision 0.26 to 0.52;
+`compose` recall is 0.24 to 0.48 with precision 0.90 to 1.00. Structure fit
+is 0.00 for every intent on both surfaces.
+
+## 6. What the numbers say
+
+- `find` is a retrieval dump: mean 27104 chars and 10.0 cited documents per
+  response. It finds the facts (recall 0.93) and buries them (precision
+  0.38). It writes nothing.
+- `compose` is narrow: mean 4056 chars and 5.9 cited documents. It cites the
+  right documents (precision 0.94) and misses most of the facts (recall
+  0.34). It writes nothing either.
+- Neither surface produces authored prose or statement blocks (zero in all
+  80 responses), so language, credit, contradiction, update and structure
+  lines are 0.00 by construction, as predicted in section 4. They do not
+  discriminate between the surfaces; they are the gap the answer surface has
+  to close.
+- The two surfaces are complementary: one has the recall, the other the
+  precision. The final rerun needs both in one response.
+
+## 7. Judge check
+
+- Controls: 6 of 6 as expected for the deterministic scorer and for both
+  judge models (main `nvidia/nemotron-3.5-super-vl:free`, second
+  `nvidia/nemotron-3-ultra-550b-a55b:free`).
+- Baseline: 80 of 80 responses graded by both; pass/fail agreement 80 of 80;
+  102 calls including retries; none ungraded. Structure scores are 1 on 75
+  of 80 main-judge grades and 2 on the other 5; the judge reads a quote dump
+  as unstructured, which matches the deterministic result.
+- The judge flag (relations flagged) is `no` or `na` throughout, consistent
+  with the lexicon scorer finding none.
+- Free-tier endpoints rate-limit: the first scoring attempts hit retries and
+  one was cut short by a full disk. The judge cache is written beside and
+  renamed, so a partial write no longer loses it.
+
+## 8. Reproduce
 
 Needs a built `ctxt` and `dpkms` (`CGO_ENABLED=1`, `-tags fts5`), an Ollama
 endpoint reachable at `-ollama` with the derivation model and the embedding
