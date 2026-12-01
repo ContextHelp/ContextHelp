@@ -245,20 +245,21 @@ func (s *EntityStore) ListLabels(ctx context.Context, filter storage.LabelFilter
 	if s.noEntities() {
 		return []storage.EntityLabel{}, nil
 	}
-	clause, args := entityScope(s.scope)
-	lclause, largs := labelScope(s.scope)
 	q := `SELECT ` + labelColumns + ` FROM entity_labels l JOIN entities ON entities.slug = l.entity_slug WHERE 1=1`
+	var args []any
 	if filter.Namespace != "" {
 		q += " AND entities.namespace = ?"
-		args = append([]any{filter.Namespace}, args...)
+		args = append(args, filter.Namespace)
 	}
 	if filter.Norm != "" {
 		q += " AND l.norm = ?"
-		args = append([]any{filter.Norm}, args...)
+		args = append(args, filter.Norm)
 	}
+	clause, sargs := entityScope(s.scope)
+	lclause, largs := labelScope(s.scope)
 	// #nosec G202 -- clauses are fixed SQL over compiled predicates; values are bound.
 	rows, err := s.db.QueryContext(ctx, q+clause+lclause+` ORDER BY entities.namespace, l.norm, l.entity_slug, l.lang, l.source_object_id`,
-		slices.Concat(args, largs)...)
+		slices.Concat(args, sargs, largs)...)
 	if err != nil {
 		return nil, fmt.Errorf("list entity labels: %w", err)
 	}
@@ -562,4 +563,9 @@ func visibleAliases(e *storage.Entity, all, seen []string) []string {
 		}
 	}
 	return kept
+}
+
+func (m *mergeTx) SetMetadata(ctx context.Context, slug string, md map[string]any) error {
+	b, _ := json.Marshal(md)
+	return m.exec(ctx, `UPDATE entities SET metadata = ?, updated_at = ? WHERE slug = ?`, string(b), now(), slug)
 }

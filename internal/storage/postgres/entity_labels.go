@@ -559,3 +559,8 @@ func visibleAliases(e *storage.Entity, all, seen []string) []string {
 	}
 	return kept
 }
+
+func (m *mergeTx) SetMetadata(ctx context.Context, slug string, md map[string]any) error {
+	b, _ := json.Marshal(md)
+	return m.exec(ctx, `UPDATE entities SET metadata = $1::jsonb, updated_at = $2 WHERE slug = $3`, string(b), time.Now().UTC(), slug)
+}

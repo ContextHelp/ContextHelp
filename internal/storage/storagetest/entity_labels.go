@@ -149,6 +149,14 @@ func labelsMatchByNorm(t *testing.T, drv storage.StorageDriver) {
 	if err != nil || len(labelStrings(byNorm)) != 1 || byNorm[0].EntitySlug != "org/orange" {
 		t.Fatalf("ListLabels(org) = %v, %v; want the one org label", labelStrings(byNorm), err)
 	}
+	// Namespace and key together: the filters apply in either order.
+	both, err := es.ListLabels(ctx, storage.LabelFilter{Namespace: "place", Norm: "allemagne"})
+	if err != nil || len(both) != 1 || both[0].EntitySlug != slugGermany {
+		t.Fatalf("ListLabels(place, allemagne) = %v, %v; want the one label of germany", labelStrings(both), err)
+	}
+	if none, _ := es.ListLabels(ctx, storage.LabelFilter{Namespace: "org", Norm: "allemagne"}); len(none) != 0 {
+		t.Errorf("ListLabels(org, allemagne) = %v, want none", labelStrings(none))
+	}
 	if _, err := es.Labels(ctx, "nowhere/nothing"); !errors.Is(err, storage.ErrNotFound) {
 		t.Errorf("Labels(unknown) err = %v, want ErrNotFound", err)
 	}
@@ -314,6 +322,13 @@ func unmergeRestores(t *testing.T, drv storage.StorageDriver) {
 		t.Errorf("a aliases after unmerge = %v, want none", a.Aliases)
 	}
 	wantResolve(t, es, "Bêta", "u/b")
+	// The split is remembered on both, so a later mention does not join them again.
+	for _, pair := range [][2]string{{"u/a", "u/b"}, {"u/b", "u/a"}} {
+		e, _ := es.Get(ctx, pair[0])
+		if !slices.Contains(storage.DistinctFrom(e), pair[1]) {
+			t.Errorf("%s distinct_from = %v, want %s", pair[0], storage.DistinctFrom(e), pair[1])
+		}
+	}
 	// And the last redirect.
 	if err := es.Unmerge(ctx, "u/c"); err != nil {
 		t.Fatal(err)

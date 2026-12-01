@@ -43,6 +43,47 @@ type MergeTx interface {
 	Names(ctx context.Context, slug string) (EntityNames, error)
 	// SetAliases replaces the aliases of slug.
 	SetAliases(ctx context.Context, slug string, aliases []string) error
+	// SetMetadata replaces the metadata of slug.
+	SetMetadata(ctx context.Context, slug string, md map[string]any) error
+}
+
+// MetaDistinctFrom is the key of Entity.Metadata that lists the slugs an
+// operator split this entity from: an unmerge records it on both
+// entities, and the deterministic merge never proposes the pair again.
+const MetaDistinctFrom = "distinct_from"
+
+// DistinctFrom returns the slugs e was split from.
+func DistinctFrom(e *Entity) []string {
+	var out []string
+	switch v := e.Metadata[MetaDistinctFrom].(type) {
+	case []string:
+		out = slices.Clone(v)
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// markDistinct records on slug that it was split from other.
+func markDistinct(ctx context.Context, tx MergeTx, slug, other string) error {
+	e, err := tx.Entity(ctx, slug)
+	if err != nil {
+		return err
+	}
+	have := DistinctFrom(e)
+	if slices.Contains(have, other) {
+		return nil
+	}
+	md := make(map[string]any, len(e.Metadata)+1)
+	for k, v := range e.Metadata {
+		md[k] = v
+	}
+	md[MetaDistinctFrom] = append(have, other)
+	return tx.SetMetadata(ctx, slug, md)
 }
 
 // MergeEntities makes loser a redirect to winner (ADR-087 section 2).
@@ -110,6 +151,13 @@ func UnmergeEntity(ctx context.Context, tx MergeTx, slug string) error {
 	}
 	if err := tx.Restore(ctx, slug, winner); err != nil {
 		return err
+	}
+	// An operator split them: the deterministic merge must not join them
+	// again at the next mention.
+	for _, pair := range [][2]string{{slug, winner}, {winner, slug}} {
+		if err := markDistinct(ctx, tx, pair[0], pair[1]); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
 	}
 	w, err := tx.Entity(ctx, winner)
 	if errors.Is(err, ErrNotFound) {
