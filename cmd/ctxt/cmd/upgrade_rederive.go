@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -102,8 +103,9 @@ func rederiveLanguages(raw string) ([]string, error) {
 
 // rederiveReport is the JSON document of a run.
 type rederiveReport struct {
-	Result rederive.Result `json:"result"`
-	Plan   rederive.Plan   `json:"plan"`
+	Plan rederive.Plan `json:"plan"`
+	// Result is absent on a dry run.
+	Result *rederive.Result `json:"result,omitempty"`
 }
 
 func runUpgradeRederive(cmd *cobra.Command, _ []string) error {
@@ -130,7 +132,9 @@ func runUpgradeRederive(cmd *cobra.Command, _ []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	svc, cleanup, err := newPipelineService(cmd)
+	// The store opens read-only on a dry run; the registry always gets its
+	// providers, which the locality of each group is judged from.
+	svc, cleanup, err := openServiceFor(cmd, readOnlyFor(cmd), false, os.Stderr, true)
 	if err != nil {
 		return fmt.Errorf("upgrade rederive: %w", err)
 	}
@@ -183,7 +187,7 @@ func runUpgradeRederive(cmd *cobra.Command, _ []string) error {
 
 	res, runErr := job.Run(ctx, "cli")
 	if isJSONOutput() {
-		if err := outputJSON(out, rederiveReport{Plan: plan, Result: res}); err != nil {
+		if err := outputJSON(out, rederiveReport{Plan: plan, Result: &res}); err != nil {
 			return err
 		}
 	} else {

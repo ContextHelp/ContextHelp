@@ -146,6 +146,16 @@ func pipelineRegistry(ctx context.Context, driver storage.StorageDriver, warn io
 // openServiceWith is openService; overrides builds the registry through
 // pipelineRegistry with the per-pipeline overrides.
 func openServiceWith(cmd *cobra.Command, readOnly bool, warn io.Writer, overrides bool) (*service.Service, func(), error) {
+	return openServiceFor(cmd, readOnly, readOnly, warn, overrides)
+}
+
+// openServiceFor is openServiceWith with the registry's wiring chosen apart
+// from the store's mode: a command that only reads the store but must judge
+// where a pipeline's provider calls go (upgrade rederive --dry-run) opens
+// the store read-only (storeReadOnly) and builds the registry with its
+// providers (registryReadOnly false).
+func openServiceFor(cmd *cobra.Command, storeReadOnly, registryReadOnly bool, warn io.Writer, overrides bool) (*service.Service, func(), error) {
+	readOnly := storeReadOnly
 	h, err := openStore(cmd, readOnly)
 	if err != nil {
 		return nil, nil, err
@@ -154,7 +164,7 @@ func openServiceWith(cmd *cobra.Command, readOnly bool, warn io.Writer, override
 	driver := h.Driver
 
 	queue := jobs.NewQueue(driver.Jobs())
-	pipes, err := pipelineRegistry(ctx, driver, warn, readOnly, overrides)
+	pipes, err := pipelineRegistry(ctx, driver, warn, registryReadOnly, overrides)
 	if err != nil {
 		if cerr := h.Close(context.Background()); cerr != nil {
 			fmt.Fprintf(warn, "Warning: failed to close storage: %v\n", cerr)
