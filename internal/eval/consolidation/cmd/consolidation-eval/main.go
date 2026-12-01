@@ -29,6 +29,7 @@ type config struct {
 
 	// run
 	label         string
+	instanceLabel string
 	ctxtBin       string
 	dpkmsBin      string
 	server        string // use an existing scratch instance instead of starting one
@@ -75,6 +76,7 @@ func main() {
 	fs.BoolVar(&c.lock, "lock", false, "fetch: rewrite corpus.lock.json")
 
 	fs.StringVar(&c.label, "label", "baseline", "run label; results go to <work>/runs/<label>")
+	fs.StringVar(&c.instanceLabel, "instance-label", "", "run: the scratch instance under <work>/instances to use (default: the run label), so several runs can ask one ingested instance")
 	fs.StringVar(&c.ctxtBin, "ctxt", "ctxt", "ctxt binary")
 	fs.StringVar(&c.dpkmsBin, "dpkms", "dpkms", "dpkms binary")
 	fs.StringVar(&c.server, "server", "", "use this already-ingested scratch instance (never a live one); skips start and ingest")
@@ -85,7 +87,7 @@ func main() {
 	fs.DurationVar(&c.ingestTimeout, "ingest-timeout", 100*time.Second, "run: longest a document job may take before the scratch daemon is restarted and the document retried")
 	fs.IntVar(&c.embedDim, "embed-dim", 1024, "embedding dimension of -embed-model")
 	fs.StringVar(&c.surfaces, "surfaces", "find,compose", "built-in surfaces to ask: find, compose")
-	fs.Var(&c.custom, "surface", "extra surface as name=args, ctxt arguments with {query} {lang} {instance} {server} {tags}; repeatable")
+	fs.Var(&c.custom, "surface", "extra surface as name=args, ctxt arguments with {query} {lang} {instance} {server} {tags} {structure}; repeatable")
 	fs.IntVar(&c.limit, "limit", 10, "find: result limit")
 	fs.StringVar(&c.instanceCfg, "instance-config", "", "dpkms serve -c override with {lang}, e.g. key={lang}; asks each instance language on its own restart. Empty: no such setting exists, runs are scored against both instance languages")
 	fs.BoolVar(&c.ingestOnly, "ingest-only", false, "run: ingest and stop")

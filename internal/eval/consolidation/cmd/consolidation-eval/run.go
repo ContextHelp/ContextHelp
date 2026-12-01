@@ -387,11 +387,31 @@ func customArgs(tmpl string) func(config, cons.Request, *cons.Fixtures, string, 
 		args := make([]string, 0, len(fields))
 		for _, f := range fields {
 			f = strings.NewReplacer("{query}", r.Text, "{lang}", r.Lang, "{instance}", instance,
-				"{server}", server, "{tags}", strings.Join(scopeTags(fx, r), ",")).Replace(f)
+				"{server}", server, "{tags}", strings.Join(scopeTags(fx, r), ","),
+				"{structure}", intentStructure(r.Intent)).Replace(f)
 			args = append(args, f)
 		}
 		return args
 	}
+}
+
+// intentStructure is the compose structure a request's intent calls for,
+// for a surface that names it ({structure}) instead of letting the rules
+// choose.
+func intentStructure(intent string) string {
+	switch intent {
+	case cons.IntentFact:
+		return "answer"
+	case cons.IntentOverview:
+		return "brief"
+	case cons.IntentTimeline, cons.IntentChanged:
+		return "timeline"
+	case cons.IntentComparison:
+		return "comparison"
+	case cons.IntentOpen:
+		return "conflicts"
+	}
+	return "brief"
 }
 
 func plain(out string) (string, []string, error) { return out, nil, nil }

@@ -75,10 +75,30 @@ func TestCustomSurfaceFillsPlaceholders(t *testing.T) {
 	}
 }
 
+func TestCustomSurfaceNamesTheStructureOfTheIntent(t *testing.T) {
+	want := map[string]string{cons.IntentFact: "answer", cons.IntentOverview: "brief", cons.IntentTimeline: "timeline",
+		cons.IntentComparison: "comparison", cons.IntentChanged: "timeline", cons.IntentOpen: "conflicts"}
+	for _, intent := range cons.Intents {
+		args := customArgs("compose {structure} --about {query}")(config{}, cons.Request{Intent: intent, Text: "q"}, &cons.Fixtures{}, "http://s", "")
+		if len(args) != 4 || args[1] != want[intent] {
+			t.Errorf("%s: args = %q, want structure %s", intent, args, want[intent])
+		}
+	}
+}
+
 func TestEntryOfMarksHandwrittenLicence(t *testing.T) {
 	hw := entryOf(storedDoc{Doc: cons.Doc{ID: "n", Source: cons.SourceHandwritten}, Text: "abc"})
 	wk := entryOf(storedDoc{Doc: cons.Doc{ID: "w", Source: cons.SourceWikipedia}, Text: "abc"})
 	if hw.License != licenseHand || wk.License != licenseWiki || hw.Chars != 3 {
 		t.Errorf("%+v %+v", hw, wk)
+	}
+}
+
+func TestInstanceNameDefaultsToTheRunLabel(t *testing.T) {
+	if got := (config{label: "a"}).instanceName(); got != "a" {
+		t.Errorf("instanceName = %q", got)
+	}
+	if got := (config{label: "a", instanceLabel: "b"}).instanceName(); got != "b" {
+		t.Errorf("instanceName = %q", got)
 	}
 }

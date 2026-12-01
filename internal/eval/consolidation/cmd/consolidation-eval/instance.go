@@ -49,8 +49,16 @@ func scratchEnv(dir string) []string {
 	)
 }
 
+// instanceName is the directory name of the run's scratch instance.
+func (c config) instanceName() string {
+	if c.instanceLabel != "" {
+		return c.instanceLabel
+	}
+	return c.label
+}
+
 func newScratch(c config) (*scratch, error) {
-	dir := filepath.Join(c.work, "instances", c.label)
+	dir := filepath.Join(c.work, "instances", c.instanceName())
 	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o750); err != nil {
 		return nil, err
 	}
