@@ -100,7 +100,8 @@ func TestReinforceChecksOnlyWhatItWrites(t *testing.T) {
 		"unwritten graph": {func(d *storage.KnowledgeObject) {
 			d.Graph = &storage.ObjectGraph{Nodes: []storage.GraphNode{{ID: "n", Label: "\xff"}}}
 		}, storage.JobCompleted},
-		"tag": {func(d *storage.KnowledgeObject) { d.Tags = []storage.Tag{{Label: "a\x00"}} }, storage.JobFailed},
+		// A step's tag the rule refuses is dropped, not the job.
+		"tag": {func(d *storage.KnowledgeObject) { d.Tags = []storage.Tag{{Label: "a\x00"}} }, storage.JobCompleted},
 	} {
 		t.Run(name, func(t *testing.T) {
 			driver := storageutil.NewTestDriver(t)
@@ -130,8 +131,38 @@ func TestReinforceChecksOnlyWhatItWrites(t *testing.T) {
 			objs, _, err := driver.Objects().List(context.Background(), storage.ObjectFilter{Limit: 10})
 			require.NoError(t, err)
 			require.Len(t, objs, 1)
+			for _, tg := range objs[0].Tags {
+				require.NotContains(t, tg.Label, "\x00")
+			}
 		})
 	}
+}
+
+// A step that produces a tag the rule refuses (taglabel.Check) stores the
+// object without that tag and records the drop in its metadata; the job
+// completes.
+func TestWorkerDropsRefusedStepTag(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	q := NewQueue(driver.Jobs())
+	step := &nonTextStep{apply: func(d *storage.KnowledgeObject) {
+		d.Tags = []storage.Tag{{Label: "kept", Source: "llm"}, {Label: "x\u202Ey", Source: "llm"}, {Label: "a\x00", Source: "llm"}}
+	}}
+	pipes := pipeline.NewRegistry()
+	pipes.Register("test.droptag", &pipeline.Pipeline{PipelineName: "test.droptag", Steps: []pipeline.PipelineStep{step}})
+	pool := NewWorkerPool(q, pipes, driver, 1, nil, defaultTestJobsCfg())
+	job := makeJob("drop-tag")
+	job.Pipeline = "test.droptag"
+	require.NoError(t, q.Enqueue(context.Background(), job))
+	got := runUntilDone(t, pool, q, "drop-tag")
+	require.Equal(t, storage.JobCompleted, got.Status, got.Error)
+	obj, err := driver.Objects().Get(context.Background(), got.ResultID)
+	require.NoError(t, err)
+	require.Equal(t, []storage.Tag{{Label: "kept", Source: "llm"}}, obj.Tags)
+	dropped, ok := obj.Metadata[storage.MetaTagsDropped].([]any)
+	require.True(t, ok, "metadata %v", obj.Metadata)
+	require.Len(t, dropped, 2)
+	require.Equal(t, "bidirectional control U+202E", dropped[0].(map[string]any)["reason"])
+	require.Equal(t, "control character U+0000", dropped[1].(map[string]any)["reason"])
 }
 
 // The caller's note and data are stored on a re-submission, so a binary

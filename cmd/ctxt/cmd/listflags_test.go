@@ -25,7 +25,7 @@ func TestParseHintList(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := parseHintList(tc.in); !slices.Equal(got, tc.want) {
+			if got, err := parseHintList(tc.in); err != nil || !slices.Equal(got, tc.want) {
 				t.Errorf("parseHintList(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})

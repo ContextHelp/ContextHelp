@@ -11,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/contentenc"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // Size limits on what a capture carries beside its content. A transcript
@@ -53,8 +54,12 @@ func decodeContent(req AnalyzeRequest) (AnalyzeRequest, error) {
 	return req, nil
 }
 
-// validateSubmission checks the note, data, metadata and ambient id limits.
+// validateSubmission checks the note, data, metadata and ambient id
+// limits, and the hints by the tag rule (taglabel.Parse).
 func validateSubmission(req AnalyzeRequest) error {
+	if err := validateHints(req.Hints); err != nil {
+		return err
+	}
 	if _, err := req.llmTimeout(); err != nil {
 		return err
 	}
@@ -132,6 +137,7 @@ func (s *Service) AnalyzeBodyLimit() int64 {
 	return srv.MaxAnalyzeBytes + analyzeBodyHeadroom
 }
 
+<<<<<<< HEAD
 // llmTimeout is the request's per-run model call bound: 0 when none was
 // sent, an ErrInvalidSubmission error when it is not a duration or is out
 // of range (the CLI and the server apply the same limits).
@@ -164,4 +170,13 @@ func (r AnalyzeRequest) llmTimeout() (time.Duration, error) {
 		return 0, fmt.Errorf("%w: llm_timeout %w", ErrInvalidSubmission, err)
 	}
 	return d, nil
+=======
+// validateHints refuses hints the tag rule refuses (taglabel.Parse): the
+// whole request fails, naming the problem and the tag's position.
+func validateHints(hints []string) error {
+	if _, err := taglabel.Parse(hints); err != nil {
+		return fmt.Errorf("%w: hints: %w", ErrInvalidSubmission, err)
+	}
+	return nil
+>>>>>>> acfbbc0c (fix(tags): refuse invisible, control and oversized tags; refuse edits naming no tag)
 }

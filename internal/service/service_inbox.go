@@ -32,6 +32,9 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if blobref.NeedsBlob(req.Content) {
 		return nil, fmt.Errorf("%w: inbox content must be text (valid UTF-8, no NUL); capture binary without the inbox", ErrInvalidSubmission)
 	}
+	if err := validateHints(req.Hints); err != nil {
+		return nil, err
+	}
 	now := time.Now().Truncate(time.Second)
 	id := uuid.New().String()
 

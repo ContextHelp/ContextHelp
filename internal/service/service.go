@@ -642,10 +642,11 @@ func (s *Service) analyzeDuplicate(ctx context.Context, req AnalyzeRequest, jobS
 // userHintsToTags converts caller-asserted hint strings to the
 // Tag form KnowledgeObject.Tags expects, with Source:"user" so the
 // auto-tagger merge step can identify and preserve them. Each string
-// resolves by the tag rule (taglabel.Parse): one element may hold
-// several tags, and blank ones store nothing.
+// resolves by the tag rule (taglabel.Split; the request was checked by
+// validateHints): one element may hold several tags, and blank ones store
+// nothing.
 func userHintsToTags(hints []string) []storage.Tag {
-	labels := taglabel.Parse(hints)
+	labels := taglabel.Split(hints)
 	if len(labels) == 0 {
 		return nil
 	}

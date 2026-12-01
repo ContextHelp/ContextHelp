@@ -51,11 +51,13 @@ func parseUserMentions(raw []string) []uri.URI {
 
 // parseUserHints converts caller-asserted hint strings into the
 // Tag form draft.Tags expects, with Source:"user". Each string resolves
-// by the tag rule (taglabel.Parse); blank ones are dropped — `--hint ""`
+// by the tag rule (taglabel.Split: the service checked them when it took
+// the request, and a tag that fails the check is dropped at the write
+// like any step's); blank ones are dropped — `--hint ""`
 // shouldn't kill the job. The auto-tagger (pipeline/steps/tagger.go)
 // merges with these rather than overwriting, preserving operator intent.
 func parseUserHints(raw []string) []storage.Tag {
-	labels := taglabel.Parse(raw)
+	labels := taglabel.Split(raw)
 	if len(labels) == 0 {
 		return nil
 	}
@@ -706,6 +708,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	}
 	draft.Metadata = md
 
+	storage.DropInvalidTags(draft)
 	if p.refuseNonText(ctx, job, draft, writeCreate) {
 		return
 	}
@@ -786,6 +789,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 // mentions are merged, and the caller's note and data replace the stored
 // ones.
 func (p *WorkerPool) reinforceExisting(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject, durationMs int64) {
+	storage.DropInvalidTags(draft)
 	if p.refuseNonText(ctx, job, draft, writeReinforce) {
 		return
 	}
