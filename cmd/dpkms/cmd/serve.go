@@ -254,10 +254,17 @@ func runServe(cmd *cobra.Command, args []string) error {
 		upgradeMgr = upgrade.NewManager("")
 	}
 
+	// The instance main language reaches clients through /healthz.
+	mainLanguage, err := cfg.I18n.ResolveLanguage("")
+	if err != nil {
+		return err
+	}
+
 	// /healthz reports the binary's compiled version + serve start time.
 	healthProbes := httpserver.HealthzProbes{
-		Version: version,
-		Started: time.Now(),
+		Version:      version,
+		MainLanguage: mainLanguage,
+		Started:      time.Now(),
 		Upgrade: func(_ context.Context) *httpserver.UpgradeSnapshot {
 			return httpserver.NewUpgradeSnapshot(upgradeMgr.Snapshot())
 		},

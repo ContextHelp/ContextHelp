@@ -10,7 +10,7 @@ Quick reference for daily capture. Scannable in 30 seconds.
 dpkms serve                          # start worker + REST/gRPC (keep running)
 dpkms serve --daemon                 # detach from terminal (background daemon)
 dpkms serve --name work              # named instance for multi-instance setups
-ctxt status                          # health of the instance ctxt resolves (GET /healthz)
+ctxt status                          # health of the instance ctxt resolves (GET /healthz), incl. its main language
 curl http://127.0.0.1:8080/health    # bare liveness probe: {"status":"ok"}
 ```
 

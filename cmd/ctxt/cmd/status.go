@@ -42,6 +42,7 @@ type statusEnvelope struct {
 	UptimeSeconds int64          `json:"uptime_seconds"`
 	Checks        statusChecks   `json:"checks"`
 	Upgrade       map[string]any `json:"upgrade,omitempty"` // upgrade-state extension; rendered raw if present.
+	MainLanguage  string         `json:"main_language,omitempty"`
 }
 
 type statusChecks struct {
@@ -207,6 +208,9 @@ func renderStatusTable(w io.Writer, env statusEnvelope, serverURL string) {
 	)
 	if env.Version != "" {
 		fmt.Fprintf(w, "version: %s\n", env.Version)
+	}
+	if env.MainLanguage != "" {
+		fmt.Fprintf(w, "main language: %s\n", env.MainLanguage)
 	}
 	fmt.Fprintln(w)
 

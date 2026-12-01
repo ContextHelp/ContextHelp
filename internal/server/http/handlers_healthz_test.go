@@ -299,3 +299,18 @@ func TestHealthzIdleEnvelopeCarriesDeferredWithoutUpgradingHealth(t *testing.T) 
 	assert.Equal(t, 2, env.Upgrade.Skipped["refused"])
 	assert.Nil(t, NewUpgradeSnapshot(upgrade.Status{State: upgrade.StateIdle}), "an idle status with nothing to show stays absent")
 }
+
+// TestHealthzReportsMainLanguage: the instance's main language is part of
+// the envelope when the serve command supplies it, and absent otherwise.
+func TestHealthzReportsMainLanguage(t *testing.T) {
+	probe := func(lang string) map[string]any {
+		rec := httptest.NewRecorder()
+		Healthz(nil, HealthzProbes{MainLanguage: lang})(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &m))
+		return m
+	}
+	assert.Equal(t, "fr", probe("fr")["main_language"])
+	_, present := probe("")["main_language"]
+	assert.False(t, present, "omitted when unset")
+}

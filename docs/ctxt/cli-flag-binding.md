@@ -122,6 +122,7 @@ config. An empty value is ignored (the lower layer stays in effect).
 | `CTXT_BROWSER_ENABLED` | `browser.enabled` | `false` |
 | `CTXT_BROWSER_BINARY` | `browser.binary` | `ibr` |
 | `CTXT_BROWSER_PORT` | `browser.port` | `0` |
+| `CTXT_I18N_MAIN_LANGUAGE` | `i18n.main_language` | `en` |
 
 `CTXT_DATA_DIR` is a directory. It is the base for runtime files
 (`<data dir>/run/`: pidfiles and the `ctxt instance use` selection) and

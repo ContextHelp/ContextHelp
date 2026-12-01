@@ -5,6 +5,7 @@
 //	{
 //	  "health": "healthy" | "degraded" | "failed" | "upgrading",
 //	  "version": "...",
+//	  "main_language": "en" (the instance's i18n.main_language; omitted when unknown),
 //	  "uptime_seconds": <number>,
 //	  "checks": {
 //	    "process":   "ok",
@@ -79,6 +80,10 @@ type HealthzEnvelope struct {
 	UptimeSeconds int64            `json:"uptime_seconds"`
 	Checks        HealthChecks     `json:"checks"`
 	Upgrade       *UpgradeSnapshot `json:"upgrade,omitempty"` // ADR-070 §5.
+	// MainLanguage is the instance's i18n.main_language (ISO 639-1):
+	// the language its answers and briefs are written in. Omitted when
+	// the serve command supplies none.
+	MainLanguage string `json:"main_language,omitempty"`
 }
 
 // UpgradeSnapshot is the read-only view of the in-flight upgrade reported
@@ -174,10 +179,13 @@ type WatcherCheck struct {
 // command knows about (version, gRPC liveness, watcher introspection,
 // upgrade state). Any field may be nil; the handler degrades gracefully.
 type HealthzProbes struct {
-	Version  string
-	Started  time.Time
-	GRPC     func(ctx context.Context) bool // returns true when gRPC is serving
-	Watchers func(ctx context.Context) []WatcherCheck
+	Version string
+	// MainLanguage is the instance's resolved i18n.main_language,
+	// reported in the envelope so clients know the answer language.
+	MainLanguage string
+	Started      time.Time
+	GRPC         func(ctx context.Context) bool // returns true when gRPC is serving
+	Watchers     func(ctx context.Context) []WatcherCheck
 	// Upgrade returns the current upgrade-state envelope or nil when no
 	// upgrade is in progress. Wired by dpkms serve to the in-process
 	// upgrade.Manager (ADR-070 §5).
@@ -264,6 +272,7 @@ func healthzBuilder(svc *service.Service, probes HealthzProbes) func(context.Con
 		env := HealthzEnvelope{
 			Health:        HealthHealthy,
 			Version:       probes.Version,
+			MainLanguage:  probes.MainLanguage,
 			UptimeSeconds: int64(time.Since(time.Unix(0, startedRef.Load())).Seconds()),
 			Checks: HealthChecks{
 				Process:  checkOK,

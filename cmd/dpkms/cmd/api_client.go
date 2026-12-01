@@ -450,6 +450,7 @@ type HealthzEnvelope struct {
 	UptimeSeconds int64          `json:"uptime_seconds"`
 	Checks        HealthzChecks  `json:"checks"`
 	Upgrade       map[string]any `json:"upgrade,omitempty"`
+	MainLanguage  string         `json:"main_language,omitempty"`
 }
 
 // HealthzChecks groups per-subsystem signals.

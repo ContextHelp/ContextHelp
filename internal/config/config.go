@@ -18,6 +18,7 @@ import (
 	kitconfig "hop.top/kit/go/core/config"
 	"hop.top/kit/go/core/xdg"
 
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 	"github.com/ideacrafterslabs/ctxt/internal/urlfilter"
 )
@@ -1294,6 +1295,27 @@ type I18nConfig struct {
 	PreferredLanguages []string `mapstructure:"preferred_languages" yaml:"preferred_languages"`
 	AutoTranslate      bool     `mapstructure:"auto_translate" yaml:"auto_translate"`
 	TranslateTags      bool     `mapstructure:"translate_tags" yaml:"translate_tags"`
+	// MainLanguage is the instance's output language: ISO 639-1, one of
+	// doclang.Codes(), default "en". Answers, briefs and consolidation
+	// are written in it; a request's language overrides it. Ingest
+	// derivations keep following the document's own language.
+	MainLanguage string `mapstructure:"main_language" yaml:"main_language"`
+}
+
+// Validate rejects a MainLanguage outside doclang.Codes(). The error
+// wraps a *doclang.UnsupportedLanguageError, which the CLI maps to exit 2.
+func (c I18nConfig) Validate() error {
+	if _, err := doclang.Check(c.MainLanguage); err != nil {
+		return fmt.Errorf("i18n.main_language: %w", err)
+	}
+	return nil
+}
+
+// ResolveLanguage returns the output language for one request: the
+// request's over i18n.main_language over "en". An unsupported request
+// or configured value is an error listing the supported codes.
+func (c I18nConfig) ResolveLanguage(request string) (string, error) {
+	return doclang.Resolve(request, c.MainLanguage)
 }
 
 // Built-in local Ollama models for the LLM and vision roles. They are
@@ -1599,6 +1621,12 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 		return nil, fmt.Errorf("config: %w", err)
 	}
 
+	// An unsupported main language cannot be verified on output; fail
+	// here with the supported codes rather than on first use.
+	if err := cfg.I18n.Validate(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+
 	return &cfg, nil
 }
 
@@ -1758,6 +1786,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("i18n.preferred_languages", []string{"en"})
 	v.SetDefault("i18n.auto_translate", false)
 	v.SetDefault("i18n.translate_tags", false)
+	v.SetDefault("i18n.main_language", doclang.DefaultMainLanguage)
 
 	// Provider defaults. "auto" resolves to a local backend or to
 	// unavailable (a stub); it never selects a hosted backend. A hosted
@@ -1950,6 +1979,7 @@ var envBindings = []struct{ Key, Env string }{
 	{"browser.enabled", "CTXT_BROWSER_ENABLED"},
 	{"browser.binary", "CTXT_BROWSER_BINARY"},
 	{"browser.port", "CTXT_BROWSER_PORT"},
+	{"i18n.main_language", "CTXT_I18N_MAIN_LANGUAGE"},
 }
 
 // applyEnvOverrides re-applies env-bound values on top of cfg after kit's

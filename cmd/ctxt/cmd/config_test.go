@@ -30,6 +30,18 @@ func TestConfigShow(t *testing.T) {
 	}
 }
 
+// TestConfigShowMainLanguage: the i18n main language is always shown,
+// default en, even while i18n.enabled is false.
+func TestConfigShowMainLanguage(t *testing.T) {
+	out, err := executeCommand("config", "show")
+	if err != nil {
+		t.Fatalf("config show should succeed: %v", err)
+	}
+	if !strings.Contains(out, "i18n:") || !strings.Contains(out, "main_language: en") {
+		t.Errorf("output should show i18n main_language: en; got: %q", out)
+	}
+}
+
 func TestConfigPath(t *testing.T) {
 	out, err := executeCommand("config", "path")
 	if err != nil {

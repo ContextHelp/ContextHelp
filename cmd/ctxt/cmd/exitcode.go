@@ -11,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/accessmarker"
 	"github.com/ideacrafterslabs/ctxt/internal/dblock"
 	"github.com/ideacrafterslabs/ctxt/internal/directopen"
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/registry"
 )
 
@@ -168,6 +169,11 @@ func classifyTyped(err error) (string, bool) {
 	// classified so the envelope carries the error's own fix.
 	case errors.As(err, new(*directopen.NotReadyError)):
 		return output.CodeGeneric, true
+	}
+	// A language outside the supported set (config or --language): the
+	// invocation is wrong, retrying cannot help.
+	if errors.As(err, new(*doclang.UnsupportedLanguageError)) {
+		return output.CodeUsage, true
 	}
 	if errors.Is(err, netpolicy.ErrOffline) {
 		return output.CodePrerequisite, true

@@ -11,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/cli/configpath"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/safefs"
 	"github.com/spf13/cobra"
 	kitconfigcli "hop.top/kit/go/console/cli/config"
@@ -305,13 +306,23 @@ func runConfigShow(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Println()
 	}
+	fmt.Println("  i18n:")
+	fmt.Printf("    main_language: %s\n", mainLanguageOrDefault(cfg.I18n.MainLanguage))
 	if cfg.I18n.Enabled {
-		fmt.Println("  i18n:")
 		fmt.Printf("    enabled:    true\n")
 		fmt.Printf("    languages:  %v\n", cfg.I18n.PreferredLanguages)
 	}
 
 	return nil
+}
+
+// mainLanguageOrDefault shows the language an unset i18n.main_language
+// resolves to, so `config show` never prints an empty value.
+func mainLanguageOrDefault(code string) string {
+	if code == "" {
+		return doclang.DefaultMainLanguage
+	}
+	return code
 }
 
 // findChildCommand returns the immediate child of parent whose Name()

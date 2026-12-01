@@ -184,3 +184,13 @@ func TestStatus_UsesPrimaryConfiguredServer(t *testing.T) {
 	assert.Equal(t, []string{"Bearer tok-primary"}, primary.hits())
 	assert.Empty(t, secondary.hits())
 }
+
+func TestRenderStatusTable_ShowsMainLanguage(t *testing.T) {
+	var buf bytes.Buffer
+	renderStatusTable(&buf, statusEnvelope{Health: "healthy", MainLanguage: "fr"}, "http://x")
+	assert.Contains(t, buf.String(), "main language: fr")
+
+	buf.Reset()
+	renderStatusTable(&buf, statusEnvelope{Health: "healthy"}, "http://x")
+	assert.NotContains(t, buf.String(), "main language")
+}

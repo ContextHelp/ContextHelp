@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 )
 
 // ValidationError is a single field-level validation failure.
@@ -63,6 +65,9 @@ func Validate(c *Config) []ValidationError {
 		if errors.As(err, &ve) {
 			errs = append(errs, ve)
 		}
+	}
+	if _, err := doclang.Check(c.I18n.MainLanguage); err != nil {
+		errs = append(errs, ValidationError{Field: "i18n.main_language", Message: err.Error()})
 	}
 	errs = append(errs, validateRegistryAuth(c)...)
 	errs = append(errs, c.Sharing.Validate()...)

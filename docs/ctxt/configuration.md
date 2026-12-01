@@ -57,8 +57,9 @@ few settings people change first. A test decodes every `config/*.yaml`
 strictly and validates it, so the templates hold only real keys.
 
 Declared but not read by any command: `retrieval`,
-`conventions`, `inbox`, `audit`, and `i18n` (printed by `ctxt config show`,
-used nowhere else). Setting them has no effect.
+`conventions`, `inbox`, `audit`, and the `i18n` keys other than
+`main_language` (printed by `ctxt config show`, used nowhere else). Setting
+them has no effect.
 
 ---
 
@@ -323,6 +324,38 @@ jobs:
 
 ---
 
+# Instance main language
+
+```yaml
+i18n:
+  main_language: fr      # en (default) | fr | es | de | it | ar | pt
+```
+
+`i18n.main_language` is the language the instance writes in: answers,
+briefs and consolidated knowledge, and the fixed headings and markers around
+them (Sources, Conflicts, `[conflict]`, "not checked"). It is an ISO 639-1
+code from the languages `doclang` can detect (`en fr es de it ar pt`), so
+the output language can be checked. Any other value is a usage error (exit
+2) that lists the supported codes; `ctxt config validate` reports it too.
+Case and surrounding spaces are ignored.
+
+- Set it in any config layer, with `CTXT_I18N_MAIN_LANGUAGE`, or per run
+  with `-c i18n.main_language=fr`. The usual precedence applies.
+- A request's own language (`--language`, an MCP argument) beats the
+  setting; the setting beats `en`.
+- The writer runs where `dpkms` runs, so the dpkms instance's value is the
+  one that counts. `dpkms` reports it as `main_language` in `GET /healthz`
+  and `ctxt status` prints it; `ctxt config show` prints the local value.
+- Ingest does not use it: summaries, tags and graph extraction keep
+  following each document's own language. Embeddings, search, stored claims
+  and quotes, `find` result lists and entity slugs do not use it either.
+- It is separate from `i18n.preferred_languages`, which stays unused.
+
+The fixed strings live in a bundled table in `internal/doclang`, one row per
+supported code, so they are deterministic and tested.
+
+---
+
 # Validation Tools
 
 ```bash
@@ -332,7 +365,7 @@ ctxt config validate           # every validation error, unknown-key warnings, s
 ctxt config doctor             # schema, secrets, permissions, deprecated keys
 ```
 
-`ctxt config validate` checks ports, `server.access` and auth roles and
+`ctxt config validate` checks `i18n.main_language`, ports, `server.access` and auth roles and
 tokens, quotas, `storage.blob`, `duplicates`, `federations`, `embeddings`,
 `secrets.backend`, registry auth, and rejects `${VAR}` values; it exits 1
 on any error. `ctxt config` commands read `ctxt.yaml`; point `CTXT_CONFIG`
