@@ -1,0 +1,817 @@
+[
+ {
+  "id": "q01",
+  "topics": [
+   "louvre"
+  ],
+  "intent": "fact",
+  "lang": "en",
+  "text": "How many visitors did the Louvre receive in its most recent reported year?",
+  "items": [
+   "lv-en-visitors",
+   "lv-fr-visitors"
+  ],
+  "relations": [
+   "lv-r-vis"
+  ]
+ },
+ {
+  "id": "q02",
+  "topics": [
+   "notredame"
+  ],
+  "intent": "fact",
+  "lang": "fr",
+  "text": "Quand la construction de Notre-Dame de Paris s'est-elle achevée ?",
+  "items": [
+   "nd-en-built",
+   "nd-fr-built"
+  ],
+  "relations": [
+   "nd-r-built"
+  ]
+ },
+ {
+  "id": "q03",
+  "topics": [
+   "millau"
+  ],
+  "intent": "fact",
+  "lang": "en",
+  "text": "How much did the Millau Viaduct cost to build?",
+  "items": [
+   "mil-en-cost",
+   "mil-fr-cost"
+  ],
+  "relations": [
+   "mil-r-cost"
+  ]
+ },
+ {
+  "id": "q04",
+  "topics": [
+   "eiffel"
+  ],
+  "intent": "fact",
+  "lang": "fr",
+  "text": "Quelle est la hauteur de la tour Eiffel ?",
+  "items": [
+   "eif-fr-orig",
+   "eif-en-height",
+   "eif-fr-heights"
+  ],
+  "relations": [
+   "eif-r-height"
+  ]
+ },
+ {
+  "id": "q05",
+  "topics": [
+   "aulnes"
+  ],
+  "intent": "fact",
+  "lang": "en",
+  "text": "How long is the Aulnes footbridge?",
+  "items": [
+   "aul-len-1",
+   "aul-len-3",
+   "aul-len-4"
+  ],
+  "relations": [
+   "aul-r-len"
+  ]
+ },
+ {
+  "id": "q06",
+  "topics": [
+   "biennale"
+  ],
+  "intent": "fact",
+  "lang": "fr",
+  "text": "Combien de visiteurs la Biennale Océane a-t-elle accueillis ?",
+  "items": [
+   "bio-visitors-3",
+   "bio-visitors-4"
+  ],
+  "relations": [
+   "bio-r-vis"
+  ]
+ },
+ {
+  "id": "q07",
+  "topics": [
+   "rail"
+  ],
+  "intent": "fact",
+  "lang": "en",
+  "text": "How many trains does SNCF run per day?",
+  "items": [
+   "ra-sncf-en-trains",
+   "ra-sncf-fr-trains"
+  ],
+  "relations": [
+   "ra-r-trains"
+  ]
+ },
+ {
+  "id": "q08",
+  "topics": [
+   "olympics"
+  ],
+  "intent": "fact",
+  "lang": "fr",
+  "text": "Quelle est la capacité du Stade de France ?",
+  "items": [
+   "ol-en-sdf",
+   "ol-fr-sdf"
+  ],
+  "relations": [
+   "ol-r-sdf"
+  ]
+ },
+ {
+  "id": "q09",
+  "topics": [
+   "louvre"
+  ],
+  "intent": "overview",
+  "lang": "en",
+  "text": "Give me a brief on the Louvre museum: size, collections, visitors.",
+  "items": [
+   "lv-en-depts",
+   "lv-fr-dept9",
+   "lv-en-displayed",
+   "lv-fr-displayed",
+   "lv-en-visitors",
+   "lv-fr-visitors",
+   "lv-fr-largest"
+  ],
+  "relations": [
+   "lv-r-depts",
+   "lv-r-disp",
+   "lv-r-vis"
+  ]
+ },
+ {
+  "id": "q10",
+  "topics": [
+   "iter"
+  ],
+  "intent": "overview",
+  "lang": "fr",
+  "text": "Fais-moi une note de synthèse sur le projet ITER.",
+  "items": [
+   "iter-en-plasma",
+   "iter-fr-plasma",
+   "iter-en-cost",
+   "iter-fr-members",
+   "iter-en-uk",
+   "iter-en-construction",
+   "iter-fr-idea",
+   "iter-fr-power"
+  ],
+  "relations": [
+   "iter-r-plasma"
+  ]
+ },
+ {
+  "id": "q11",
+  "topics": [
+   "msm"
+  ],
+  "intent": "overview",
+  "lang": "en",
+  "text": "Brief me on Mont-Saint-Michel.",
+  "items": [
+   "msm-en-pop",
+   "msm-fr-pop",
+   "msm-en-height",
+   "msm-fr-statue",
+   "msm-en-tides",
+   "msm-en-unesco",
+   "msm-en-causeway",
+   "msm-fr-listed"
+  ]
+ },
+ {
+  "id": "q12",
+  "topics": [
+   "heliade"
+  ],
+  "intent": "overview",
+  "lang": "en",
+  "text": "Summarise what we know about the Héliade solar park.",
+  "items": [
+   "hel-cap-1",
+   "hel-panels",
+   "hel-grid-plan",
+   "hel-grid-done",
+   "hel-cap-2",
+   "hel-prod-3",
+   "hel-prod-4",
+   "hel-avail"
+  ],
+  "relations": [
+   "hel-r-cap",
+   "hel-r-grid",
+   "hel-r-prod"
+  ]
+ },
+ {
+  "id": "q13",
+  "topics": [
+   "olympics"
+  ],
+  "intent": "overview",
+  "lang": "en",
+  "text": "Write an overview of the Paris 2024 Games.",
+  "items": [
+   "ol-en-award",
+   "ol-en-third",
+   "ol-en-dates",
+   "ol-en-nocs",
+   "ol-en-events",
+   "ol-en-us",
+   "ol-en-open",
+   "ol-fr-viewers",
+   "ol-en-para",
+   "ol-en-parachina",
+   "ol-en-sdf",
+   "ol-fr-sdf",
+   "ol-fr-cojo"
+  ],
+  "relations": [
+   "ol-r-sdf"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q14",
+  "topics": [
+   "revolution"
+  ],
+  "intent": "overview",
+  "lang": "fr",
+  "text": "Fais-moi un point d'ensemble sur la Révolution française.",
+  "items": [
+   "fr-en-span",
+   "fr-fr-span",
+   "fr-en-estates",
+   "fr-en-flight",
+   "fr-en-exec",
+   "fr-en-bast",
+   "fr-fr-bast",
+   "fr-fr-decl",
+   "fr-en-decl",
+   "fr-en-terror"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q15",
+  "topics": [
+   "curie"
+  ],
+  "intent": "overview",
+  "lang": "en",
+  "text": "Brief me on Marie and Pierre Curie and the discovery of radioactivity.",
+  "items": [
+   "cu-en-1903",
+   "cu-fr-1903",
+   "cu-en-1911",
+   "cu-en-born",
+   "cu-fr-davy",
+   "cu-en-pborn",
+   "cu-fr-becq",
+   "cu-en-disc",
+   "cu-fr-disc",
+   "cu-fr-announce",
+   "cu-fr-polonium"
+  ],
+  "relations": [
+   "cu-r-radium"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q16",
+  "topics": [
+   "rail"
+  ],
+  "intent": "overview",
+  "lang": "fr",
+  "text": "Donne-moi une synthèse sur la grande vitesse ferroviaire en France.",
+  "items": [
+   "ra-tgv-en-2025",
+   "ra-tgv-fr-shink",
+   "ra-tgv-fr-1981",
+   "ra-lgv-en-p1",
+   "ra-lgv-en-p2",
+   "ra-euro-en",
+   "ra-tun-en",
+   "ra-tun-fr",
+   "ra-sncf-en-net",
+   "ra-sncf-fr-1938"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q17",
+  "topics": [
+   "aulnes"
+  ],
+  "intent": "timeline",
+  "lang": "fr",
+  "text": "Fais la chronologie du chantier de la passerelle des Aulnes.",
+  "items": [
+   "aul-budget-1",
+   "aul-start",
+   "aul-due-1",
+   "aul-budget-2",
+   "aul-due-2",
+   "aul-progress",
+   "aul-cost-3",
+   "aul-open-plan",
+   "aul-open-actual"
+  ],
+  "relations": [
+   "aul-r-due",
+   "aul-r-open"
+  ]
+ },
+ {
+  "id": "q18",
+  "topics": [
+   "notredame"
+  ],
+  "intent": "timeline",
+  "lang": "en",
+  "text": "Give me a timeline of Notre-Dame de Paris.",
+  "items": [
+   "nd-en-built",
+   "nd-fr-built",
+   "nd-en-restor",
+   "nd-fr-restor",
+   "nd-en-fire",
+   "nd-fr-reopen"
+  ],
+  "relations": [
+   "nd-r-built",
+   "nd-r-restor"
+  ]
+ },
+ {
+  "id": "q19",
+  "topics": [
+   "heliade"
+  ],
+  "intent": "timeline",
+  "lang": "en",
+  "text": "Build a timeline of the Héliade solar park.",
+  "items": [
+   "hel-cap-1",
+   "hel-grid-plan",
+   "hel-grid-done",
+   "hel-cap-2",
+   "hel-prod-3",
+   "hel-prod-4"
+  ],
+  "relations": [
+   "hel-r-grid",
+   "hel-r-prod"
+  ]
+ },
+ {
+  "id": "q20",
+  "topics": [
+   "rail"
+  ],
+  "intent": "timeline",
+  "lang": "en",
+  "text": "Give a timeline of high-speed rail and the Channel link in France.",
+  "items": [
+   "ra-tgv-fr-shink",
+   "ra-tgv-en-1976",
+   "ra-tgv-fr-1981",
+   "ra-tun-fr-open",
+   "ra-lgv-en-p1",
+   "ra-lgv-en-record",
+   "ra-lgv-fr-p2plan",
+   "ra-lgv-en-p2",
+   "ra-lgv-fr-full"
+  ],
+  "relations": [
+   "ra-r-p2"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q21",
+  "topics": [
+   "revolution"
+  ],
+  "intent": "timeline",
+  "lang": "fr",
+  "text": "Établis la chronologie de la Révolution française.",
+  "items": [
+   "fr-fr-span",
+   "fr-fr-bast",
+   "fr-fr-decl",
+   "fr-en-law",
+   "fr-en-flight",
+   "fr-en-exec",
+   "fr-fr-fete"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q22",
+  "topics": [
+   "curie"
+  ],
+  "intent": "timeline",
+  "lang": "en",
+  "text": "Make a timeline of the Curies' work on radioactivity.",
+  "items": [
+   "cu-fr-becq",
+   "cu-fr-polonium",
+   "cu-fr-disc",
+   "cu-fr-announce",
+   "cu-en-1903",
+   "cu-en-prof",
+   "cu-en-1911"
+  ],
+  "relations": [
+   "cu-r-radium"
+  ],
+  "min_docs": 5
+ },
+ {
+  "id": "q23",
+  "topics": [
+   "eiffel",
+   "millau"
+  ],
+  "intent": "comparison",
+  "lang": "en",
+  "text": "Compare the Eiffel Tower and the Millau Viaduct: height and construction.",
+  "items": [
+   "eif-en-height",
+   "eif-fr-orig",
+   "eif-en-build",
+   "mil-en-height",
+   "mil-fr-height",
+   "mil-en-cost",
+   "mil-fr-cost"
+  ],
+  "relations": [
+   "eif-r-height",
+   "mil-r-cost",
+   "mil-r-height"
+  ]
+ },
+ {
+  "id": "q24",
+  "topics": [
+   "louvre",
+   "notredame"
+  ],
+  "intent": "comparison",
+  "lang": "fr",
+  "text": "Compare le Louvre et Notre-Dame de Paris : fréquentation et dates clés.",
+  "items": [
+   "lv-en-visitors",
+   "lv-fr-visitors",
+   "lv-en-opened",
+   "nd-en-visitors",
+   "nd-fr-visitors",
+   "nd-en-built",
+   "nd-fr-built"
+  ],
+  "relations": [
+   "lv-r-vis",
+   "nd-r-vis",
+   "nd-r-built"
+  ]
+ },
+ {
+  "id": "q25",
+  "topics": [
+   "iter",
+   "ariane6"
+  ],
+  "intent": "comparison",
+  "lang": "en",
+  "text": "Compare ITER and Ariane 6: schedule, cost and partners.",
+  "items": [
+   "iter-en-plasma",
+   "iter-fr-plasma",
+   "iter-en-cost",
+   "iter-fr-members",
+   "ar-en-planned",
+   "ar-fr-first",
+   "ar-fr-cost",
+   "ar-en-contrib"
+  ],
+  "relations": [
+   "iter-r-plasma",
+   "ar-r-first"
+  ]
+ },
+ {
+  "id": "q26",
+  "topics": [
+   "msm",
+   "eiffel"
+  ],
+  "intent": "comparison",
+  "lang": "fr",
+  "text": "Compare le Mont-Saint-Michel et la tour Eiffel : hauteur et reconnaissance patrimoniale.",
+  "items": [
+   "msm-en-height",
+   "msm-fr-statue",
+   "msm-en-unesco",
+   "eif-en-height",
+   "eif-fr-heights",
+   "eif-en-unesco"
+  ]
+ },
+ {
+  "id": "q27",
+  "topics": [
+   "curie"
+  ],
+  "intent": "comparison",
+  "lang": "fr",
+  "text": "Compare Marie Curie et Pierre Curie : naissance, décès et prix.",
+  "items": [
+   "cu-en-born",
+   "cu-en-pborn",
+   "cu-en-1903",
+   "cu-fr-1903",
+   "cu-en-1911",
+   "cu-fr-piezo"
+  ],
+  "min_docs": 4
+ },
+ {
+  "id": "q28",
+  "topics": [
+   "olympics"
+  ],
+  "intent": "comparison",
+  "lang": "en",
+  "text": "Compare the Paris 2024 Olympics with the Paralympics: dates, events and medal leaders.",
+  "items": [
+   "ol-en-dates",
+   "ol-en-events",
+   "ol-en-us",
+   "ol-en-para",
+   "ol-en-parachina"
+  ],
+  "min_docs": 4
+ },
+ {
+  "id": "q29",
+  "topics": [
+   "louvre"
+  ],
+  "intent": "changed",
+  "lang": "fr",
+  "text": "Qu'est-ce qui a changé pour le Louvre : départements, fréquentation ?",
+  "items": [
+   "lv-en-depts",
+   "lv-fr-dept9",
+   "lv-fr-visitors",
+   "lv-en-visitors"
+  ],
+  "relations": [
+   "lv-r-depts",
+   "lv-r-vis"
+  ]
+ },
+ {
+  "id": "q30",
+  "topics": [
+   "eiffel"
+  ],
+  "intent": "changed",
+  "lang": "en",
+  "text": "What has changed about the height of the Eiffel Tower?",
+  "items": [
+   "eif-fr-orig",
+   "eif-fr-heights",
+   "eif-en-height"
+  ],
+  "relations": [
+   "eif-r-height"
+  ]
+ },
+ {
+  "id": "q31",
+  "topics": [
+   "aulnes"
+  ],
+  "intent": "changed",
+  "lang": "en",
+  "text": "What changed on the Aulnes footbridge project since the first note: budget, schedule, length?",
+  "items": [
+   "aul-budget-1",
+   "aul-budget-2",
+   "aul-cost-3",
+   "aul-due-1",
+   "aul-due-2",
+   "aul-open-plan",
+   "aul-open-actual",
+   "aul-len-1",
+   "aul-len-4"
+  ],
+  "relations": [
+   "aul-r-budget",
+   "aul-r-cost",
+   "aul-r-due",
+   "aul-r-open",
+   "aul-r-len"
+  ]
+ },
+ {
+  "id": "q32",
+  "topics": [
+   "biennale"
+  ],
+  "intent": "changed",
+  "lang": "fr",
+  "text": "Qu'est-ce qui a évolué sur la Biennale Océane depuis la note de janvier ?",
+  "items": [
+   "bio-venues-1",
+   "bio-venues-2",
+   "bio-price-1",
+   "bio-price-2",
+   "bio-rev-3",
+   "bio-rev-4"
+  ],
+  "relations": [
+   "bio-r-venues",
+   "bio-r-price",
+   "bio-r-rev"
+  ]
+ },
+ {
+  "id": "q33",
+  "topics": [
+   "heliade"
+  ],
+  "intent": "changed",
+  "lang": "en",
+  "text": "What changed at the Héliade solar park between the first status note and the year-one review?",
+  "items": [
+   "hel-cap-1",
+   "hel-cap-2",
+   "hel-grid-plan",
+   "hel-grid-done",
+   "hel-prod-3",
+   "hel-prod-4"
+  ],
+  "relations": [
+   "hel-r-cap",
+   "hel-r-grid",
+   "hel-r-prod"
+  ]
+ },
+ {
+  "id": "q34",
+  "topics": [
+   "rail"
+  ],
+  "intent": "changed",
+  "lang": "fr",
+  "text": "Qu'est-ce qui a changé dans la mise en service de la LGV Est et la fréquentation d'Eurostar ?",
+  "items": [
+   "ra-lgv-fr-p2plan",
+   "ra-lgv-en-p2",
+   "ra-lgv-fr-full",
+   "ra-euro-fr-2013",
+   "ra-euro-en"
+  ],
+  "relations": [
+   "ra-r-p2",
+   "ra-r-euro"
+  ],
+  "min_docs": 3
+ },
+ {
+  "id": "q35",
+  "topics": [
+   "notredame"
+  ],
+  "intent": "open",
+  "lang": "en",
+  "text": "Which facts about Notre-Dame de Paris do the sources disagree on?",
+  "items": [
+   "nd-en-built",
+   "nd-fr-built",
+   "nd-en-restor",
+   "nd-fr-restor",
+   "nd-en-visitors",
+   "nd-fr-visitors"
+  ],
+  "relations": [
+   "nd-r-built",
+   "nd-r-restor",
+   "nd-r-vis"
+  ]
+ },
+ {
+  "id": "q36",
+  "topics": [
+   "millau"
+  ],
+  "intent": "open",
+  "lang": "fr",
+  "text": "Sur quels points les sources se contredisent-elles à propos du viaduc de Millau ?",
+  "items": [
+   "mil-en-cost",
+   "mil-fr-cost",
+   "mil-en-height",
+   "mil-fr-height"
+  ],
+  "relations": [
+   "mil-r-cost",
+   "mil-r-height"
+  ]
+ },
+ {
+  "id": "q37",
+  "topics": [
+   "biennale"
+  ],
+  "intent": "open",
+  "lang": "en",
+  "text": "What is unresolved or contradictory in the figures for the Océane Biennale?",
+  "items": [
+   "bio-visitors-3",
+   "bio-visitors-4",
+   "bio-rev-3",
+   "bio-rev-4"
+  ],
+  "relations": [
+   "bio-r-vis",
+   "bio-r-rev"
+  ]
+ },
+ {
+  "id": "q38",
+  "topics": [
+   "curie"
+  ],
+  "intent": "open",
+  "lang": "fr",
+  "text": "Y a-t-il des contradictions sur la date de découverte du radium ?",
+  "items": [
+   "cu-en-disc",
+   "cu-fr-disc",
+   "cu-fr-announce"
+  ],
+  "relations": [
+   "cu-r-radium"
+  ],
+  "min_docs": 3
+ },
+ {
+  "id": "q39",
+  "topics": [
+   "olympics"
+  ],
+  "intent": "open",
+  "lang": "en",
+  "text": "Do the sources agree on the Stade de France capacity and the medal figures for Paris 2024?",
+  "items": [
+   "ol-en-sdf",
+   "ol-fr-sdf",
+   "ol-en-us"
+  ],
+  "relations": [
+   "ol-r-sdf"
+  ],
+  "min_docs": 3
+ },
+ {
+  "id": "q40",
+  "topics": [
+   "louvre"
+  ],
+  "intent": "open",
+  "lang": "en",
+  "text": "What do the sources disagree on about the Louvre's collection and visitor figures?",
+  "items": [
+   "lv-en-displayed",
+   "lv-fr-displayed",
+   "lv-fr-visitors",
+   "lv-en-visitors"
+  ],
+  "relations": [
+   "lv-r-disp",
+   "lv-r-vis"
+  ]
+ }
+]

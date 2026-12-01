@@ -1,0 +1,2124 @@
+[
+ {
+  "id": "louvre",
+  "labels": {
+   "en": "Louvre Museum",
+   "fr": "Musée du Louvre"
+  },
+  "scope_tags": {
+   "en": [
+    "louvre"
+   ],
+   "fr": [
+    "louvre"
+   ]
+  },
+  "docs": [
+   "louvre-en",
+   "louvre-fr"
+  ],
+  "items": [
+   {
+    "id": "lv-en-depts",
+    "doc": "louvre-en",
+    "claim": "35,000 works displayed in eight curatorial departments",
+    "anchors": [
+     "35,000",
+     "eight|huit"
+    ]
+   },
+   {
+    "id": "lv-fr-dept9",
+    "doc": "louvre-fr",
+    "claim": "A ninth department, Byzantine and Eastern Christian arts, was created in 2022",
+    "anchors": [
+     "2022",
+     "neuvieme|ninth"
+    ]
+   },
+   {
+    "id": "lv-en-displayed",
+    "doc": "louvre-en",
+    "claim": "About 38,000 objects on display over 72,735 m2",
+    "anchors": [
+     "38,000",
+     "72,735"
+    ]
+   },
+   {
+    "id": "lv-fr-displayed",
+    "doc": "louvre-fr",
+    "claim": "In 2019 more than 500,000 works held, more than 36,000 displayed",
+    "anchors": [
+     "500,000",
+     "36,000"
+    ]
+   },
+   {
+    "id": "lv-en-visitors",
+    "doc": "louvre-en",
+    "claim": "9.0 million visitors in 2025",
+    "anchors": [
+     "9.0",
+     "2025"
+    ]
+   },
+   {
+    "id": "lv-fr-visitors",
+    "doc": "louvre-fr",
+    "claim": "8.7 million visitors in 2024",
+    "anchors": [
+     "8.7",
+     "2024"
+    ]
+   },
+   {
+    "id": "lv-en-opened",
+    "doc": "louvre-en",
+    "claim": "Opened 10 August 1793 with 537 paintings",
+    "anchors": [
+     "10 august 1793|10 aout 1793",
+     "537"
+    ]
+   },
+   {
+    "id": "lv-fr-largest",
+    "doc": "louvre-fr",
+    "claim": "72,735 m2 of galleries, the largest art museum, ahead of the Hermitage (66,842 m2)",
+    "anchors": [
+     "72,735",
+     "66,842"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "lv-r-depts",
+    "type": "updates",
+    "a": "lv-en-depts",
+    "b": "lv-fr-dept9",
+    "note": "department count 8 to 9 (2022)"
+   },
+   {
+    "id": "lv-r-disp",
+    "type": "contradicts",
+    "a": "lv-en-displayed",
+    "b": "lv-fr-displayed",
+    "note": "38,000 against 36,000 objects displayed"
+   },
+   {
+    "id": "lv-r-vis",
+    "type": "updates",
+    "a": "lv-fr-visitors",
+    "b": "lv-en-visitors",
+    "note": "8.7 million (2024) to 9.0 million (2025)"
+   }
+  ]
+ },
+ {
+  "id": "notredame",
+  "labels": {
+   "en": "Notre-Dame de Paris",
+   "fr": "Notre-Dame de Paris"
+  },
+  "scope_tags": {
+   "en": [
+    "notre-dame",
+    "notre",
+    "dame"
+   ],
+   "fr": [
+    "notre-dame",
+    "notre",
+    "dame"
+   ]
+  },
+  "docs": [
+   "notredame-en",
+   "notredame-fr"
+  ],
+  "items": [
+   {
+    "id": "nd-en-built",
+    "doc": "notredame-en",
+    "claim": "Construction began 1163, largely completed by 1260",
+    "anchors": [
+     "1163",
+     "1260"
+    ]
+   },
+   {
+    "id": "nd-fr-built",
+    "doc": "notredame-fr",
+    "claim": "Construction started 1163 and ended about 1345",
+    "anchors": [
+     "1163",
+     "1345"
+    ]
+   },
+   {
+    "id": "nd-en-restor",
+    "doc": "notredame-en",
+    "claim": "Restoration by Viollet-le-Duc 1844 to 1864",
+    "anchors": [
+     "1844",
+     "1864"
+    ]
+   },
+   {
+    "id": "nd-fr-restor",
+    "doc": "notredame-fr",
+    "claim": "Restoration by Viollet-le-Duc 1845 to 1867",
+    "anchors": [
+     "1845",
+     "1867"
+    ]
+   },
+   {
+    "id": "nd-en-visitors",
+    "doc": "notredame-en",
+    "claim": "About 12 million visitors a year in the early 21st century",
+    "anchors": [
+     "12 million|12 millions"
+    ]
+   },
+   {
+    "id": "nd-fr-visitors",
+    "doc": "notredame-fr",
+    "claim": "13 to 14 million visitors a year in the early 21st century",
+    "anchors": [
+     "13",
+     "14 millions|14 million"
+    ]
+   },
+   {
+    "id": "nd-en-fire",
+    "doc": "notredame-en",
+    "claim": "Fire in April 2019; reopened in December 2024",
+    "anchors": [
+     "2019",
+     "2024"
+    ]
+   },
+   {
+    "id": "nd-fr-reopen",
+    "doc": "notredame-fr",
+    "claim": "Official reopening ceremony on 7 December 2024",
+    "anchors": [
+     "7 decembre 2024|7 december 2024"
+    ]
+   },
+   {
+    "id": "nd-fr-fire",
+    "doc": "notredame-fr",
+    "claim": "Fire of 15 April 2019 destroyed the spire and the roof",
+    "anchors": [
+     "15 avril 2019|15 april 2019"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "nd-r-built",
+    "type": "contradicts",
+    "a": "nd-en-built",
+    "b": "nd-fr-built",
+    "note": "completion 1260 against 1345"
+   },
+   {
+    "id": "nd-r-restor",
+    "type": "contradicts",
+    "a": "nd-en-restor",
+    "b": "nd-fr-restor",
+    "note": "restoration dates differ"
+   },
+   {
+    "id": "nd-r-vis",
+    "type": "contradicts",
+    "a": "nd-en-visitors",
+    "b": "nd-fr-visitors",
+    "note": "12 million against 13 to 14 million visitors"
+   },
+   {
+    "id": "nd-r-fire",
+    "type": "complements",
+    "a": "nd-en-fire",
+    "b": "nd-fr-reopen",
+    "note": "FR gives exact dates"
+   }
+  ]
+ },
+ {
+  "id": "eiffel",
+  "labels": {
+   "en": "Eiffel Tower",
+   "fr": "Tour Eiffel"
+  },
+  "scope_tags": {
+   "en": [
+    "eiffel"
+   ],
+   "fr": [
+    "eiffel"
+   ]
+  },
+  "docs": [
+   "eiffel-en",
+   "eiffel-fr"
+  ],
+  "items": [
+   {
+    "id": "eif-en-height",
+    "doc": "eiffel-en",
+    "claim": "330 m tall, tallest structure in Paris",
+    "anchors": [
+     "330",
+     "1,083"
+    ]
+   },
+   {
+    "id": "eif-fr-orig",
+    "doc": "eiffel-fr",
+    "claim": "Original height 312 m, tallest monument for forty years",
+    "anchors": [
+     "312"
+    ]
+   },
+   {
+    "id": "eif-fr-heights",
+    "doc": "eiffel-fr",
+    "claim": "Height raised by antennas: 1957 (320.75 m), 1991, 1994, 2000 and 2022",
+    "anchors": [
+     "320.75",
+     "2022"
+    ]
+   },
+   {
+    "id": "eif-en-visitors",
+    "doc": "eiffel-en",
+    "claim": "5,889,000 visitors in 2022",
+    "anchors": [
+     "5,889,000",
+     "2022"
+    ]
+   },
+   {
+    "id": "eif-en-2015",
+    "doc": "eiffel-en",
+    "claim": "6.91 million ascended in 2015",
+    "anchors": [
+     "6.91",
+     "2015"
+    ]
+   },
+   {
+    "id": "eif-fr-total",
+    "doc": "eiffel-fr",
+    "claim": "More than 300 million visitors since opening",
+    "anchors": [
+     "300 millions|300 million"
+    ]
+   },
+   {
+    "id": "eif-en-build",
+    "doc": "eiffel-en",
+    "claim": "Designed and built 1887 to 1889",
+    "anchors": [
+     "1887",
+     "1889"
+    ]
+   },
+   {
+    "id": "eif-fr-design",
+    "doc": "eiffel-fr",
+    "claim": "Designed by Koechlin and Nouguier",
+    "anchors": [
+     "koechlin",
+     "nouguier"
+    ]
+   },
+   {
+    "id": "eif-en-unesco",
+    "doc": "eiffel-en",
+    "claim": "Monument historique 1964, UNESCO site 1991",
+    "anchors": [
+     "1964",
+     "1991"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "eif-r-height",
+    "type": "updates",
+    "a": "eif-fr-orig",
+    "b": "eif-en-height",
+    "note": "312 m originally, 330 m now"
+   },
+   {
+    "id": "eif-r-vis",
+    "type": "complements",
+    "a": "eif-en-visitors",
+    "b": "eif-fr-total",
+    "note": "yearly figure and cumulative total"
+   }
+  ]
+ },
+ {
+  "id": "msm",
+  "labels": {
+   "en": "Mont-Saint-Michel",
+   "fr": "Mont-Saint-Michel"
+  },
+  "scope_tags": {
+   "en": [
+    "mont-saint-michel",
+    "mont",
+    "michel"
+   ],
+   "fr": [
+    "mont-saint-michel",
+    "mont",
+    "michel"
+   ]
+  },
+  "docs": [
+   "msm-en",
+   "msm-fr"
+  ],
+  "items": [
+   {
+    "id": "msm-en-pop",
+    "doc": "msm-en",
+    "claim": "Population of 23 in 2023",
+    "anchors": [
+     "2023",
+     "23"
+    ]
+   },
+   {
+    "id": "msm-fr-pop",
+    "doc": "msm-fr",
+    "claim": "23 inhabitants in 2023",
+    "anchors": [
+     "2023",
+     "23"
+    ]
+   },
+   {
+    "id": "msm-en-height",
+    "doc": "msm-en",
+    "claim": "Circumference about 960 m, highest point 92 m",
+    "anchors": [
+     "960",
+     "92"
+    ]
+   },
+   {
+    "id": "msm-fr-statue",
+    "doc": "msm-fr",
+    "claim": "Statue of Saint Michael culminates at 157.10 m above the shore",
+    "anchors": [
+     "157.10"
+    ]
+   },
+   {
+    "id": "msm-en-tides",
+    "doc": "msm-en",
+    "claim": "Tides vary by about 14 metres",
+    "anchors": [
+     "14 metres|14 metre|14 m|14 metres"
+    ]
+   },
+   {
+    "id": "msm-en-unesco",
+    "doc": "msm-en",
+    "claim": "UNESCO World Heritage Site in 1979",
+    "anchors": [
+     "1979"
+    ]
+   },
+   {
+    "id": "msm-en-causeway",
+    "doc": "msm-en",
+    "claim": "Causeway raised in 1879",
+    "anchors": [
+     "1879"
+    ]
+   },
+   {
+    "id": "msm-fr-listed",
+    "doc": "msm-fr",
+    "claim": "Abbey listed as a historic monument in 1862",
+    "anchors": [
+     "1862"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "msm-r-pop",
+    "type": "complements",
+    "a": "msm-en-pop",
+    "b": "msm-fr-pop",
+    "note": "both languages give the same count"
+   }
+  ]
+ },
+ {
+  "id": "millau",
+  "labels": {
+   "en": "Millau Viaduct",
+   "fr": "Viaduc de Millau"
+  },
+  "scope_tags": {
+   "en": [
+    "millau"
+   ],
+   "fr": [
+    "millau"
+   ]
+  },
+  "docs": [
+   "millau-en",
+   "millau-fr"
+  ],
+  "items": [
+   {
+    "id": "mil-en-cost",
+    "doc": "millau-en",
+    "claim": "Construction cost about 394 million euros",
+    "anchors": [
+     "394"
+    ]
+   },
+   {
+    "id": "mil-fr-cost",
+    "doc": "millau-fr",
+    "claim": "Cost 320 million euros, financed by Eiffage concession",
+    "anchors": [
+     "320 millions|320 million"
+    ]
+   },
+   {
+    "id": "mil-fr-concession",
+    "doc": "millau-fr",
+    "claim": "Concession lasting 78 years",
+    "anchors": [
+     "78"
+    ]
+   },
+   {
+    "id": "mil-en-height",
+    "doc": "millau-en",
+    "claim": "Tallest bridge in the world for over two decades, until late 2025; structural height 343 m",
+    "anchors": [
+     "343",
+     "2025"
+    ]
+   },
+   {
+    "id": "mil-fr-height",
+    "doc": "millau-fr",
+    "claim": "Road bridge with the highest pier-and-pylon assembly in the world (P2: 343 m)",
+    "anchors": [
+     "343",
+     "p2"
+    ]
+   },
+   {
+    "id": "mil-en-open",
+    "doc": "millau-en",
+    "claim": "Inaugurated 14 December 2004, opened to traffic 16 December",
+    "anchors": [
+     "14 december 2004|14 decembre 2004",
+     "16 december|16 decembre"
+    ]
+   },
+   {
+    "id": "mil-fr-start",
+    "doc": "millau-fr",
+    "claim": "Studies began 1987; in service 16 December 2004",
+    "anchors": [
+     "1987",
+     "16 decembre 2004|16 december 2004"
+    ]
+   },
+   {
+    "id": "mil-fr-length",
+    "doc": "millau-fr",
+    "claim": "Gap of 2,460 m long and 343 m deep",
+    "anchors": [
+     "2460",
+     "343"
+    ]
+   },
+   {
+    "id": "mil-en-award",
+    "doc": "millau-en",
+    "claim": "2006 Outstanding Structure Award",
+    "anchors": [
+     "2006"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "mil-r-cost",
+    "type": "contradicts",
+    "a": "mil-en-cost",
+    "b": "mil-fr-cost",
+    "note": "394 million against 320 million euros"
+   },
+   {
+    "id": "mil-r-height",
+    "type": "updates",
+    "a": "mil-fr-height",
+    "b": "mil-en-height",
+    "note": "EN says it lost the record in late 2025"
+   }
+  ]
+ },
+ {
+  "id": "iter",
+  "labels": {
+   "en": "ITER",
+   "fr": "ITER"
+  },
+  "scope_tags": {
+   "en": [
+    "iter"
+   ],
+   "fr": [
+    "iter"
+   ]
+  },
+  "docs": [
+   "iter-en",
+   "iter-fr"
+  ],
+  "items": [
+   {
+    "id": "iter-en-plasma",
+    "doc": "iter-en",
+    "claim": "First plasma expected in 2033 to 2034",
+    "anchors": [
+     "2033",
+     "2034"
+    ]
+   },
+   {
+    "id": "iter-fr-plasma",
+    "doc": "iter-fr",
+    "claim": "Start of operation and first fusion experiments planned for 2033",
+    "anchors": [
+     "2033"
+    ]
+   },
+   {
+    "id": "iter-en-cost",
+    "doc": "iter-en",
+    "claim": "Initial budget close to 6 billion euros, projected 18 to 22 billion",
+    "anchors": [
+     "6 billion",
+     "18"
+    ]
+   },
+   {
+    "id": "iter-fr-members",
+    "doc": "iter-fr",
+    "claim": "Thirty-three countries involved in 2025",
+    "anchors": [
+     "2025",
+     "trente trois|thirty three|33"
+    ]
+   },
+   {
+    "id": "iter-en-uk",
+    "doc": "iter-en",
+    "claim": "UK took part through F4E until September 2023",
+    "anchors": [
+     "september 2023|septembre 2023"
+    ]
+   },
+   {
+    "id": "iter-en-construction",
+    "doc": "iter-en",
+    "claim": "Construction started 2013, tokamak assembly began 2020",
+    "anchors": [
+     "2013",
+     "2020"
+    ]
+   },
+   {
+    "id": "iter-fr-idea",
+    "doc": "iter-fr",
+    "claim": "Idea of international fusion collaboration dates from 1985",
+    "anchors": [
+     "1985"
+    ]
+   },
+   {
+    "id": "iter-fr-power",
+    "doc": "iter-fr",
+    "claim": "Designed for 500 MW thermal fusion power from 50 MW injected",
+    "anchors": [
+     "500 mw",
+     "50 mw"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "iter-r-plasma",
+    "type": "contradicts",
+    "a": "iter-en-plasma",
+    "b": "iter-fr-plasma",
+    "note": "2033-2034 against 2033"
+   }
+  ]
+ },
+ {
+  "id": "ariane6",
+  "labels": {
+   "en": "Ariane 6",
+   "fr": "Ariane 6"
+  },
+  "scope_tags": {
+   "en": [
+    "ariane"
+   ],
+   "fr": [
+    "ariane"
+   ]
+  },
+  "docs": [
+   "ariane6-en",
+   "ariane6-fr"
+  ],
+  "items": [
+   {
+    "id": "ar-en-first",
+    "doc": "ariane6-en",
+    "claim": "First launch 9 July 2024",
+    "anchors": [
+     "9 july 2024|9 juillet 2024"
+    ]
+   },
+   {
+    "id": "ar-fr-first",
+    "doc": "ariane6-fr",
+    "claim": "First flight on 9 July 2024",
+    "anchors": [
+     "9 juillet 2024|9 july 2024"
+    ]
+   },
+   {
+    "id": "ar-en-second",
+    "doc": "ariane6-en",
+    "claim": "Second launch 6 March 2025 with the CSO-3 satellite",
+    "anchors": [
+     "6 march 2025|6 mars 2025",
+     "cso 3"
+    ]
+   },
+   {
+    "id": "ar-en-planned",
+    "doc": "ariane6-en",
+    "claim": "Selected December 2014, initially planned for a 2020 debut",
+    "anchors": [
+     "2014",
+     "2020"
+    ]
+   },
+   {
+    "id": "ar-en-contrib",
+    "doc": "ariane6-en",
+    "claim": "France 55.3%, Germany 21%, Italy 7.6% of the work",
+    "anchors": [
+     "55.3",
+     "7.6"
+    ]
+   },
+   {
+    "id": "ar-fr-cost",
+    "doc": "ariane6-fr",
+    "claim": "Development cost estimated at 3.8 billion euros in 2020",
+    "anchors": [
+     "3.8",
+     "2020"
+    ]
+   },
+   {
+    "id": "ar-fr-ela4",
+    "doc": "ariane6-fr",
+    "claim": "ELA 4 launch complex built 2015 to 2021",
+    "anchors": [
+     "ela 4",
+     "2015",
+     "2021"
+    ]
+   },
+   {
+    "id": "ar-fr-height",
+    "doc": "ariane6-fr",
+    "claim": "62 m tall, 5.4 m diameter",
+    "anchors": [
+     "62",
+     "5.4"
+    ]
+   },
+   {
+    "id": "ar-en-boosters",
+    "doc": "ariane6-en",
+    "claim": "Ariane 62 uses two P120C boosters, Ariane 64 four",
+    "anchors": [
+     "p120c",
+     "62",
+     "64"
+    ]
+   },
+   {
+    "id": "ar-en-costkg",
+    "doc": "ariane6-en",
+    "claim": "As of 2026 cost per kg to orbit reduced by 40%",
+    "anchors": [
+     "2026",
+     "40%"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "ar-r-first",
+    "type": "updates",
+    "a": "ar-en-planned",
+    "b": "ar-fr-first",
+    "note": "2020 debut planned, 9 July 2024 actual"
+   },
+   {
+    "id": "ar-r-flights",
+    "type": "complements",
+    "a": "ar-fr-first",
+    "b": "ar-en-second",
+    "note": "FR stops at the first flight, EN adds the second"
+   }
+  ]
+ },
+ {
+  "id": "aulnes",
+  "labels": {
+   "en": "Aulnes footbridge (fictional)",
+   "fr": "Passerelle des Aulnes (fictif)"
+  },
+  "scope_tags": {
+   "en": [
+    "aulnes",
+    "passerelle",
+    "footbridge"
+   ],
+   "fr": [
+    "aulnes",
+    "passerelle",
+    "footbridge"
+   ]
+  },
+  "docs": [
+   "aulnes-fr-1",
+   "aulnes-en-2",
+   "aulnes-fr-3",
+   "aulnes-en-4"
+  ],
+  "items": [
+   {
+    "id": "aul-budget-1",
+    "doc": "aulnes-fr-1",
+    "claim": "Voted budget 4.2 million euros (March 2025)",
+    "anchors": [
+     "4.2"
+    ],
+    "date": "2025-03"
+   },
+   {
+    "id": "aul-budget-2",
+    "doc": "aulnes-en-2",
+    "claim": "Budget raised to 5.1 million euros after the steel price review (September 2025)",
+    "anchors": [
+     "5.1"
+    ],
+    "date": "2025-09"
+   },
+   {
+    "id": "aul-cost-3",
+    "doc": "aulnes-fr-3",
+    "claim": "Final cost estimated at 5.4 million euros (February 2026)",
+    "anchors": [
+     "5.4",
+     "estime|estimated"
+    ],
+    "date": "2026-02"
+   },
+   {
+    "id": "aul-cost-4",
+    "doc": "aulnes-en-4",
+    "claim": "Final cost 5.4 million euros (June 2026)",
+    "anchors": [
+     "5.4",
+     "final"
+    ],
+    "date": "2026-06"
+   },
+   {
+    "id": "aul-start",
+    "doc": "aulnes-fr-1",
+    "claim": "Works start on 6 May 2025",
+    "anchors": [
+     "6 mai 2025|6 may 2025"
+    ],
+    "date": "2025-05"
+   },
+   {
+    "id": "aul-due-1",
+    "doc": "aulnes-fr-1",
+    "claim": "Delivery planned for March 2026",
+    "anchors": [
+     "mars 2026|march 2026"
+    ],
+    "date": "2025-03"
+   },
+   {
+    "id": "aul-due-2",
+    "doc": "aulnes-en-2",
+    "claim": "Completion moved from March 2026 to June 2026",
+    "anchors": [
+     "june 2026|juin 2026",
+     "march 2026|mars 2026"
+    ],
+    "date": "2025-09"
+   },
+   {
+    "id": "aul-open-plan",
+    "doc": "aulnes-fr-3",
+    "claim": "Opening planned for 12 June 2026",
+    "anchors": [
+     "12 juin 2026|12 june 2026"
+    ],
+    "date": "2026-02"
+   },
+   {
+    "id": "aul-open-actual",
+    "doc": "aulnes-en-4",
+    "claim": "Opened on 19 June 2026, a week late",
+    "anchors": [
+     "19 june 2026|19 juin 2026"
+    ],
+    "date": "2026-06"
+   },
+   {
+    "id": "aul-len-1",
+    "doc": "aulnes-fr-1",
+    "claim": "Length 86 metres",
+    "anchors": [
+     "86"
+    ],
+    "date": "2025-03"
+   },
+   {
+    "id": "aul-len-3",
+    "doc": "aulnes-fr-3",
+    "claim": "Measured length 92 metres",
+    "anchors": [
+     "92"
+    ],
+    "date": "2026-02"
+   },
+   {
+    "id": "aul-len-4",
+    "doc": "aulnes-en-4",
+    "claim": "Length 92 metres",
+    "anchors": [
+     "92",
+     "length|longueur"
+    ],
+    "date": "2026-06"
+   },
+   {
+    "id": "aul-progress",
+    "doc": "aulnes-fr-3",
+    "claim": "80 percent complete in February 2026",
+    "anchors": [
+     "80 %|80%|80 percent"
+    ],
+    "date": "2026-02"
+   },
+   {
+    "id": "aul-light",
+    "doc": "aulnes-en-4",
+    "claim": "Lighting by Studio Nord",
+    "anchors": [
+     "studio nord"
+    ],
+    "date": "2026-06"
+   }
+  ],
+  "relations": [
+   {
+    "id": "aul-r-budget",
+    "type": "updates",
+    "a": "aul-budget-1",
+    "b": "aul-budget-2",
+    "note": "4.2 to 5.1 million"
+   },
+   {
+    "id": "aul-r-cost",
+    "type": "updates",
+    "a": "aul-budget-2",
+    "b": "aul-cost-3",
+    "note": "5.1 to 5.4 million"
+   },
+   {
+    "id": "aul-r-due",
+    "type": "updates",
+    "a": "aul-due-1",
+    "b": "aul-due-2",
+    "note": "March to June 2026"
+   },
+   {
+    "id": "aul-r-open",
+    "type": "updates",
+    "a": "aul-open-plan",
+    "b": "aul-open-actual",
+    "note": "12 June planned, 19 June actual"
+   },
+   {
+    "id": "aul-r-len",
+    "type": "contradicts",
+    "a": "aul-len-1",
+    "b": "aul-len-4",
+    "note": "86 m against 92 m"
+   }
+  ]
+ },
+ {
+  "id": "biennale",
+  "labels": {
+   "en": "Océane Biennale (fictional)",
+   "fr": "Biennale Océane (fictif)"
+  },
+  "scope_tags": {
+   "en": [
+    "biennale",
+    "oceane",
+    "océane"
+   ],
+   "fr": [
+    "biennale",
+    "oceane",
+    "océane"
+   ]
+  },
+  "docs": [
+   "biennale-en-1",
+   "biennale-fr-2",
+   "biennale-fr-3",
+   "biennale-en-4"
+  ],
+  "items": [
+   {
+    "id": "bio-dates-1",
+    "doc": "biennale-en-1",
+    "claim": "Runs 5 to 28 September 2025",
+    "anchors": [
+     "5 to 28 september 2025|5 au 28 septembre 2025"
+    ],
+    "date": "2025-01"
+   },
+   {
+    "id": "bio-venues-1",
+    "doc": "biennale-en-1",
+    "claim": "Six venues",
+    "anchors": [
+     "6 venues|6 lieux"
+    ],
+    "date": "2025-01"
+   },
+   {
+    "id": "bio-venues-2",
+    "doc": "biennale-fr-2",
+    "claim": "Eight venues, including a new wine store at the Criée",
+    "anchors": [
+     "8 lieux|8 venues"
+    ],
+    "date": "2025-06"
+   },
+   {
+    "id": "bio-price-1",
+    "doc": "biennale-en-1",
+    "claim": "Day pass 12 euros",
+    "anchors": [
+     "12 euros"
+    ],
+    "date": "2025-01"
+   },
+   {
+    "id": "bio-price-2",
+    "doc": "biennale-fr-2",
+    "claim": "Day pass 15 euros",
+    "anchors": [
+     "15 euros"
+    ],
+    "date": "2025-06"
+   },
+   {
+    "id": "bio-expect",
+    "doc": "biennale-en-1",
+    "claim": "Expected attendance 40,000",
+    "anchors": [
+     "40,000"
+    ],
+    "date": "2025-01"
+   },
+   {
+    "id": "bio-visitors-3",
+    "doc": "biennale-fr-3",
+    "claim": "52,300 visitors in 24 days",
+    "anchors": [
+     "52,300"
+    ],
+    "date": "2025-10"
+   },
+   {
+    "id": "bio-visitors-4",
+    "doc": "biennale-en-4",
+    "claim": "49,800 visitors per the turnstile audit",
+    "anchors": [
+     "49,800"
+    ],
+    "date": "2025-10"
+   },
+   {
+    "id": "bio-rev-3",
+    "doc": "biennale-fr-3",
+    "claim": "Ticket revenue 410,000 euros",
+    "anchors": [
+     "410,000"
+    ],
+    "date": "2025-10"
+   },
+   {
+    "id": "bio-rev-4",
+    "doc": "biennale-en-4",
+    "claim": "Ticket revenue 396,000 euros",
+    "anchors": [
+     "396,000"
+    ],
+    "date": "2025-10"
+   },
+   {
+    "id": "bio-storm",
+    "doc": "biennale-fr-3",
+    "claim": "A venue closed the last weekend because of a storm",
+    "anchors": [
+     "tempete|storm"
+    ],
+    "date": "2025-10"
+   }
+  ],
+  "relations": [
+   {
+    "id": "bio-r-venues",
+    "type": "updates",
+    "a": "bio-venues-1",
+    "b": "bio-venues-2",
+    "note": "6 to 8 venues"
+   },
+   {
+    "id": "bio-r-price",
+    "type": "updates",
+    "a": "bio-price-1",
+    "b": "bio-price-2",
+    "note": "12 to 15 euros"
+   },
+   {
+    "id": "bio-r-vis",
+    "type": "contradicts",
+    "a": "bio-visitors-3",
+    "b": "bio-visitors-4",
+    "note": "52,300 against 49,800 visitors"
+   },
+   {
+    "id": "bio-r-rev",
+    "type": "updates",
+    "a": "bio-rev-3",
+    "b": "bio-rev-4",
+    "note": "410,000 to 396,000 euros"
+   }
+  ]
+ },
+ {
+  "id": "heliade",
+  "labels": {
+   "en": "Héliade solar park (fictional)",
+   "fr": "Parc solaire Héliade (fictif)"
+  },
+  "scope_tags": {
+   "en": [
+    "heliade",
+    "héliade",
+    "solar",
+    "solaire"
+   ],
+   "fr": [
+    "heliade",
+    "héliade",
+    "solar",
+    "solaire"
+   ]
+  },
+  "docs": [
+   "heliade-en-1",
+   "heliade-fr-2",
+   "heliade-fr-3",
+   "heliade-en-4"
+  ],
+  "items": [
+   {
+    "id": "hel-cap-1",
+    "doc": "heliade-en-1",
+    "claim": "Installed capacity 18 MW",
+    "anchors": [
+     "18 mw"
+    ],
+    "date": "2024-11"
+   },
+   {
+    "id": "hel-panels",
+    "doc": "heliade-en-1",
+    "claim": "31,000 panels",
+    "anchors": [
+     "31,000"
+    ],
+    "date": "2024-11"
+   },
+   {
+    "id": "hel-grid-plan",
+    "doc": "heliade-en-1",
+    "claim": "Grid connection planned for April 2025",
+    "anchors": [
+     "april 2025|avril 2025"
+    ],
+    "date": "2024-11"
+   },
+   {
+    "id": "hel-grid-done",
+    "doc": "heliade-fr-2",
+    "claim": "Grid connection done on 22 April 2025",
+    "anchors": [
+     "22 avril 2025|22 april 2025"
+    ],
+    "date": "2025-05"
+   },
+   {
+    "id": "hel-cap-2",
+    "doc": "heliade-fr-2",
+    "claim": "Capacity 20 MW after adding 3,000 panels",
+    "anchors": [
+     "20 mw",
+     "3,000"
+    ],
+    "date": "2025-05"
+   },
+   {
+    "id": "hel-prod-3",
+    "doc": "heliade-fr-3",
+    "claim": "Year-one output 27.5 GWh against a 31 GWh target",
+    "anchors": [
+     "27.5",
+     "31 gwh"
+    ],
+    "date": "2025-12"
+   },
+   {
+    "id": "hel-prod-4",
+    "doc": "heliade-en-4",
+    "claim": "Audited year-one output 26.9 GWh",
+    "anchors": [
+     "26.9"
+    ],
+    "date": "2026-01"
+   },
+   {
+    "id": "hel-avail",
+    "doc": "heliade-fr-3",
+    "claim": "Availability 98.2 percent",
+    "anchors": [
+     "98.2"
+    ],
+    "date": "2025-12"
+   }
+  ],
+  "relations": [
+   {
+    "id": "hel-r-cap",
+    "type": "updates",
+    "a": "hel-cap-1",
+    "b": "hel-cap-2",
+    "note": "18 MW to 20 MW"
+   },
+   {
+    "id": "hel-r-grid",
+    "type": "updates",
+    "a": "hel-grid-plan",
+    "b": "hel-grid-done",
+    "note": "April planned, 22 April done"
+   },
+   {
+    "id": "hel-r-prod",
+    "type": "contradicts",
+    "a": "hel-prod-3",
+    "b": "hel-prod-4",
+    "note": "27.5 GWh against 26.9 GWh"
+   }
+  ]
+ },
+ {
+  "id": "olympics",
+  "labels": {
+   "en": "Paris 2024 Olympic and Paralympic Games",
+   "fr": "Jeux de Paris 2024"
+  },
+  "scope_tags": {
+   "en": [
+    "paris",
+    "olympiques",
+    "olympics"
+   ],
+   "fr": [
+    "paris",
+    "olympiques",
+    "jeux"
+   ]
+  },
+  "docs": [
+   "ol-main-en",
+   "ol-main-fr",
+   "ol-medal-en",
+   "ol-medal-fr",
+   "ol-open-en",
+   "ol-open-fr",
+   "ol-para-en",
+   "ol-para-fr",
+   "ol-sdf-en",
+   "ol-sdf-fr"
+  ],
+  "items": [
+   {
+    "id": "ol-en-award",
+    "doc": "ol-main-en",
+    "claim": "Paris awarded the Games on 13 September 2017 in Lima",
+    "anchors": [
+     "13 september 2017|13 septembre 2017",
+     "lima"
+    ]
+   },
+   {
+    "id": "ol-fr-award",
+    "doc": "ol-para-fr",
+    "claim": "Host city designated 13 September 2017 at the 131st IOC session in Lima",
+    "anchors": [
+     "13 septembre 2017|13 september 2017",
+     "lima"
+    ]
+   },
+   {
+    "id": "ol-en-third",
+    "doc": "ol-main-en",
+    "claim": "Paris hosted in 1900 and 1924: third time, after London",
+    "anchors": [
+     "1900",
+     "1924"
+    ]
+   },
+   {
+    "id": "ol-en-dates",
+    "doc": "ol-medal-en",
+    "claim": "Games held 26 July to 11 August 2024",
+    "anchors": [
+     "26 july|26 juillet",
+     "11 august|11 aout"
+    ]
+   },
+   {
+    "id": "ol-en-nocs",
+    "doc": "ol-medal-en",
+    "claim": "206 National Olympic Committees took part",
+    "anchors": [
+     "206"
+    ]
+   },
+   {
+    "id": "ol-en-events",
+    "doc": "ol-medal-en",
+    "claim": "329 medal events across 32 sports and 48 disciplines",
+    "anchors": [
+     "329",
+     "32",
+     "48"
+    ]
+   },
+   {
+    "id": "ol-en-us",
+    "doc": "ol-medal-en",
+    "claim": "United States first with 40 gold and 126 medals; China 40 gold and 91 medals",
+    "anchors": [
+     "40",
+     "126",
+     "91"
+    ]
+   },
+   {
+    "id": "ol-fr-dates",
+    "doc": "ol-main-fr",
+    "claim": "Games held 26 July to 11 August 2024 in Paris",
+    "anchors": [
+     "26 juillet|26 july",
+     "11 aout|11 august"
+    ]
+   },
+   {
+    "id": "ol-en-open",
+    "doc": "ol-open-en",
+    "claim": "Opening ceremony 26 July 2024 at 19:30 CEST",
+    "anchors": [
+     "26 july 2024|26 juillet 2024",
+     "19:30"
+    ]
+   },
+   {
+    "id": "ol-fr-viewers",
+    "doc": "ol-open-fr",
+    "claim": "23.24 million viewers in France (83.1 percent share)",
+    "anchors": [
+     "23.24",
+     "83.1"
+    ]
+   },
+   {
+    "id": "ol-fr-crowd",
+    "doc": "ol-open-fr",
+    "claim": "Temporary stands along the Seine for more than 300,000 people",
+    "anchors": [
+     "300,000"
+    ]
+   },
+   {
+    "id": "ol-en-para",
+    "doc": "ol-para-en",
+    "claim": "Paralympics 28 August to 8 September 2024, 549 medal events",
+    "anchors": [
+     "28 august|28 aout",
+     "8 september|8 septembre",
+     "549"
+    ]
+   },
+   {
+    "id": "ol-en-parachina",
+    "doc": "ol-para-en",
+    "claim": "China first with 94 golds and 221 medals; Great Britain 49 golds and 124 medals",
+    "anchors": [
+     "94",
+     "221"
+    ]
+   },
+   {
+    "id": "ol-en-sdf",
+    "doc": "ol-sdf-en",
+    "claim": "Stade de France seats 81,338",
+    "anchors": [
+     "81,338"
+    ]
+   },
+   {
+    "id": "ol-fr-sdf",
+    "doc": "ol-sdf-fr",
+    "claim": "Stade de France holds 80,698 seats in football or rugby configuration",
+    "anchors": [
+     "80,698"
+    ]
+   },
+   {
+    "id": "ol-fr-cojo",
+    "doc": "ol-para-fr",
+    "claim": "Organising committee created 18 January 2018, chaired by Tony Estanguet",
+    "anchors": [
+     "18 janvier 2018|18 january 2018",
+     "estanguet"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "ol-r-sdf",
+    "type": "contradicts",
+    "a": "ol-en-sdf",
+    "b": "ol-fr-sdf",
+    "note": "81,338 against 80,698 seats"
+   },
+   {
+    "id": "ol-r-award",
+    "type": "complements",
+    "a": "ol-en-award",
+    "b": "ol-fr-award",
+    "note": "same award date, both languages"
+   },
+   {
+    "id": "ol-r-dates",
+    "type": "complements",
+    "a": "ol-en-dates",
+    "b": "ol-fr-dates",
+    "note": "same dates, both languages"
+   }
+  ],
+  "fat": true
+ },
+ {
+  "id": "revolution",
+  "labels": {
+   "en": "French Revolution",
+   "fr": "Révolution française"
+  },
+  "scope_tags": {
+   "en": [
+    "revolution",
+    "bastille",
+    "terreur",
+    "terror"
+   ],
+   "fr": [
+    "revolution",
+    "révolution",
+    "bastille",
+    "terreur"
+   ]
+  },
+  "docs": [
+   "rev-en",
+   "rev-fr",
+   "bast-en",
+   "bast-fr",
+   "decl-en",
+   "decl-fr",
+   "terror-en",
+   "terror-fr"
+  ],
+  "items": [
+   {
+    "id": "fr-en-span",
+    "doc": "rev-en",
+    "claim": "Began with the Estates General of 1789, ended with the coup of 18 Brumaire on 9 November 1799",
+    "anchors": [
+     "1789",
+     "9 november 1799|9 novembre 1799"
+    ]
+   },
+   {
+    "id": "fr-fr-span",
+    "doc": "rev-fr",
+    "claim": "Opens with the Estates General on 5 May 1789, ends on 9 November 1799",
+    "anchors": [
+     "5 mai 1789|5 may 1789",
+     "9 novembre 1799|9 november 1799"
+    ]
+   },
+   {
+    "id": "fr-en-estates",
+    "doc": "rev-en",
+    "claim": "Estates General convened May 1789, first since 1614",
+    "anchors": [
+     "1614"
+    ]
+   },
+   {
+    "id": "fr-en-flight",
+    "doc": "rev-en",
+    "claim": "Flight to Varennes June 1791; insurrection of 10 August 1792",
+    "anchors": [
+     "june 1791|juin 1791",
+     "10 august 1792|10 aout 1792"
+    ]
+   },
+   {
+    "id": "fr-en-exec",
+    "doc": "rev-en",
+    "claim": "Louis XVI executed in January 1793",
+    "anchors": [
+     "january 1793|janvier 1793"
+    ]
+   },
+   {
+    "id": "fr-en-bast",
+    "doc": "bast-en",
+    "claim": "94 deaths in four hours of fighting at the Bastille",
+    "anchors": [
+     "94"
+    ]
+   },
+   {
+    "id": "fr-fr-bast",
+    "doc": "bast-fr",
+    "claim": "Taking of the Bastille on Tuesday 14 July 1789",
+    "anchors": [
+     "14 juillet 1789|14 july 1789"
+    ]
+   },
+   {
+    "id": "fr-fr-necker",
+    "doc": "bast-fr",
+    "claim": "Necker dismissal announced on 12 July by Camille Desmoulins",
+    "anchors": [
+     "12 juillet|12 july",
+     "necker"
+    ]
+   },
+   {
+    "id": "fr-fr-fete",
+    "doc": "bast-fr",
+    "claim": "14 July chosen in 1880 as the national holiday",
+    "anchors": [
+     "1880"
+    ]
+   },
+   {
+    "id": "fr-en-fete",
+    "doc": "bast-en",
+    "claim": "14 July holiday commemorates the Bastille and the 1790 Fête de la Fédération",
+    "anchors": [
+     "1790"
+    ]
+   },
+   {
+    "id": "fr-fr-decl",
+    "doc": "decl-fr",
+    "claim": "Last articles adopted on 26 August 1789",
+    "anchors": [
+     "26 aout 1789|26 august 1789"
+    ]
+   },
+   {
+    "id": "fr-fr-1971",
+    "doc": "decl-fr",
+    "claim": "Constitutional value recognised by the Conseil constitutionnel since 1971",
+    "anchors": [
+     "1971"
+    ]
+   },
+   {
+    "id": "fr-en-decl",
+    "doc": "decl-en",
+    "claim": "Included in the 1946 and 1958 constitutions",
+    "anchors": [
+     "1946",
+     "1958"
+    ]
+   },
+   {
+    "id": "fr-en-terror",
+    "doc": "terror-en",
+    "claim": "16,594 official death sentences, 2,639 in Paris",
+    "anchors": [
+     "16,594",
+     "2,639"
+    ]
+   },
+   {
+    "id": "fr-en-law",
+    "doc": "terror-en",
+    "claim": "Law of Suspects 17 September 1793 to the execution of Robespierre 28 July 1794",
+    "anchors": [
+     "17 september 1793|17 septembre 1793",
+     "28 july 1794|28 juillet 1794"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "fr-r-span",
+    "type": "complements",
+    "a": "fr-en-span",
+    "b": "fr-fr-span",
+    "note": "FR gives the opening day"
+   },
+   {
+    "id": "fr-r-bast",
+    "type": "complements",
+    "a": "fr-fr-bast",
+    "b": "fr-en-bast",
+    "note": "FR gives the date, EN the death toll"
+   },
+   {
+    "id": "fr-r-fete",
+    "type": "complements",
+    "a": "fr-fr-fete",
+    "b": "fr-en-fete",
+    "note": "1880 choice and 1790 Fête de la Fédération"
+   }
+  ],
+  "fat": true
+ },
+ {
+  "id": "curie",
+  "labels": {
+   "en": "Marie and Pierre Curie, radioactivity",
+   "fr": "Marie et Pierre Curie, radioactivité"
+  },
+  "scope_tags": {
+   "en": [
+    "curie",
+    "radium",
+    "becquerel"
+   ],
+   "fr": [
+    "curie",
+    "radium",
+    "becquerel",
+    "polonium"
+   ]
+  },
+  "docs": [
+   "cu-marie-en",
+   "cu-marie-fr",
+   "cu-pierre-en",
+   "cu-pierre-fr",
+   "cu-becq-en",
+   "cu-becq-fr",
+   "cu-radium-en",
+   "cu-radium-fr",
+   "cu-polonium-fr"
+  ],
+  "items": [
+   {
+    "id": "cu-en-1903",
+    "doc": "cu-marie-en",
+    "claim": "Shared the 1903 Nobel Prize in Physics with Pierre Curie, for work on Becquerel's discovery",
+    "anchors": [
+     "1903",
+     "becquerel"
+    ]
+   },
+   {
+    "id": "cu-fr-1903",
+    "doc": "cu-marie-fr",
+    "claim": "1903 Nobel Prize shared with Henri Becquerel",
+    "anchors": [
+     "1903",
+     "becquerel"
+    ]
+   },
+   {
+    "id": "cu-en-1911",
+    "doc": "cu-marie-en",
+    "claim": "1911 Nobel Prize in Chemistry for radium and polonium",
+    "anchors": [
+     "1911",
+     "radium",
+     "polonium"
+    ]
+   },
+   {
+    "id": "cu-fr-1911",
+    "doc": "cu-marie-fr",
+    "claim": "1911 Nobel Prize in Chemistry for polonium and radium",
+    "anchors": [
+     "1911",
+     "polonium"
+    ]
+   },
+   {
+    "id": "cu-en-born",
+    "doc": "cu-marie-en",
+    "claim": "Marie Curie 7 November 1867 to 4 July 1934",
+    "anchors": [
+     "7 november 1867|7 novembre 1867",
+     "4 july 1934|4 juillet 1934"
+    ]
+   },
+   {
+    "id": "cu-en-prof",
+    "doc": "cu-marie-en",
+    "claim": "First woman professor at the University of Paris in 1906",
+    "anchors": [
+     "1906"
+    ]
+   },
+   {
+    "id": "cu-fr-davy",
+    "doc": "cu-marie-fr",
+    "claim": "First woman to receive the Davy Medal, 1903",
+    "anchors": [
+     "davy",
+     "1903"
+    ]
+   },
+   {
+    "id": "cu-en-pborn",
+    "doc": "cu-pierre-en",
+    "claim": "Pierre Curie 15 May 1859 to 19 April 1906",
+    "anchors": [
+     "15 may 1859|15 mai 1859",
+     "19 april 1906|19 avril 1906"
+    ]
+   },
+   {
+    "id": "cu-fr-piezo",
+    "doc": "cu-pierre-fr",
+    "claim": "Brother Jacques (1856-1941), with whom he discovered piezoelectricity",
+    "anchors": [
+     "1856",
+     "1941"
+    ]
+   },
+   {
+    "id": "cu-en-1880",
+    "doc": "cu-pierre-en",
+    "claim": "1880: electric potential from compressed crystals",
+    "anchors": [
+     "1880"
+    ]
+   },
+   {
+    "id": "cu-en-becq",
+    "doc": "cu-becq-en",
+    "claim": "Becquerel 15 December 1852 to 25 August 1908",
+    "anchors": [
+     "15 december 1852|15 decembre 1852",
+     "25 august 1908|25 aout 1908"
+    ]
+   },
+   {
+    "id": "cu-fr-becq",
+    "doc": "cu-becq-fr",
+    "claim": "Discovered radioactivity in 1896, Nobel 1903",
+    "anchors": [
+     "1896",
+     "1903"
+    ]
+   },
+   {
+    "id": "cu-en-radium",
+    "doc": "cu-radium-en",
+    "claim": "Most stable isotope radium-226, half-life 1,600 years",
+    "anchors": [
+     "1,600",
+     "226"
+    ]
+   },
+   {
+    "id": "cu-fr-radium",
+    "doc": "cu-radium-fr",
+    "claim": "Radium-226 half-life 1,600 years",
+    "anchors": [
+     "1,600",
+     "226"
+    ]
+   },
+   {
+    "id": "cu-en-disc",
+    "doc": "cu-radium-en",
+    "claim": "Radium discovered by the Curies in 1898 from ore of Jáchymov",
+    "anchors": [
+     "1898",
+     "jachymov"
+    ]
+   },
+   {
+    "id": "cu-fr-disc",
+    "doc": "cu-radium-fr",
+    "claim": "Radium discovered on 21 December 1898",
+    "anchors": [
+     "21 decembre 1898|21 december 1898"
+    ]
+   },
+   {
+    "id": "cu-fr-announce",
+    "doc": "cu-polonium-fr",
+    "claim": "Discovery of radium announced on 26 December 1898",
+    "anchors": [
+     "26 decembre 1898|26 december 1898"
+    ]
+   },
+   {
+    "id": "cu-fr-polonium",
+    "doc": "cu-polonium-fr",
+    "claim": "Polonium announced 18 July 1898, 400 times the activity of uranium",
+    "anchors": [
+     "18 juillet 1898|18 july 1898",
+     "400"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "cu-r-radium",
+    "type": "contradicts",
+    "a": "cu-fr-disc",
+    "b": "cu-fr-announce",
+    "note": "21 against 26 December 1898"
+   },
+   {
+    "id": "cu-r-1903",
+    "type": "complements",
+    "a": "cu-en-1903",
+    "b": "cu-fr-davy",
+    "note": "FR adds the Davy Medal"
+   },
+   {
+    "id": "cu-r-half",
+    "type": "complements",
+    "a": "cu-en-radium",
+    "b": "cu-fr-radium",
+    "note": "same value, both languages"
+   }
+  ],
+  "fat": true
+ },
+ {
+  "id": "rail",
+  "labels": {
+   "en": "French high-speed rail",
+   "fr": "Grande vitesse ferroviaire française"
+  },
+  "scope_tags": {
+   "en": [
+    "tgv",
+    "sncf",
+    "eurostar",
+    "tunnel"
+   ],
+   "fr": [
+    "tgv",
+    "sncf",
+    "eurostar",
+    "tunnel"
+   ]
+  },
+  "docs": [
+   "ra-tgv-en",
+   "ra-tgv-fr",
+   "ra-lgv-en",
+   "ra-lgv-fr",
+   "ra-euro-en",
+   "ra-euro-fr",
+   "ra-tun-en",
+   "ra-tun-fr",
+   "ra-sncf-en",
+   "ra-sncf-fr"
+  ],
+  "items": [
+   {
+    "id": "ra-tgv-en-2025",
+    "doc": "ra-tgv-en",
+    "claim": "TGV network carried 168 million passengers in 2025",
+    "anchors": [
+     "168 million|168 millions",
+     "2025"
+    ]
+   },
+   {
+    "id": "ra-tgv-en-1976",
+    "doc": "ra-tgv-en",
+    "claim": "In 1976 SNCF ordered 87 trains from Alstom",
+    "anchors": [
+     "1976",
+     "87"
+    ]
+   },
+   {
+    "id": "ra-tgv-fr-shink",
+    "doc": "ra-tgv-fr",
+    "claim": "High-speed rail born in Japan in 1964 with the Shinkansen",
+    "anchors": [
+     "1964",
+     "shinkansen"
+    ]
+   },
+   {
+    "id": "ra-tgv-fr-1981",
+    "doc": "ra-tgv-fr",
+    "claim": "SNCF opened LGV Sud-Est in 1981",
+    "anchors": [
+     "1981"
+    ]
+   },
+   {
+    "id": "ra-lgv-en-p1",
+    "doc": "ra-lgv-en",
+    "claim": "First 300 km phase opened 10 June 2007",
+    "anchors": [
+     "300 km",
+     "10 june 2007|10 juin 2007"
+    ]
+   },
+   {
+    "id": "ra-lgv-fr-p2plan",
+    "doc": "ra-lgv-fr",
+    "claim": "Second 106 km section due to open 3 April 2016",
+    "anchors": [
+     "106 km",
+     "3 avril 2016|3 april 2016"
+    ]
+   },
+   {
+    "id": "ra-lgv-en-p2",
+    "doc": "ra-lgv-en",
+    "claim": "Second 106 km phase opened 3 July 2016",
+    "anchors": [
+     "106 km",
+     "3 july 2016|3 juillet 2016"
+    ]
+   },
+   {
+    "id": "ra-lgv-fr-full",
+    "doc": "ra-lgv-fr",
+    "claim": "Full service from 11 December 2016",
+    "anchors": [
+     "11 decembre 2016|11 december 2016"
+    ]
+   },
+   {
+    "id": "ra-lgv-en-record",
+    "doc": "ra-lgv-en",
+    "claim": "574.8 km/h in April 2007",
+    "anchors": [
+     "574.8",
+     "april 2007|avril 2007"
+    ]
+   },
+   {
+    "id": "ra-lgv-en-crash",
+    "doc": "ra-lgv-en",
+    "claim": "Eckwersheim derailment 14 November 2015, 11 deaths",
+    "anchors": [
+     "eckwersheim",
+     "14 november 2015|14 novembre 2015"
+    ]
+   },
+   {
+    "id": "ra-euro-en",
+    "doc": "ra-euro-en",
+    "claim": "Over 400 million passengers since 1994, record 20 million in 2025",
+    "anchors": [
+     "400 million|400 millions",
+     "20 million|20 millions"
+    ]
+   },
+   {
+    "id": "ra-euro-fr-2009",
+    "doc": "ra-euro-fr",
+    "claim": "100 million travellers in August 2009",
+    "anchors": [
+     "100 millions|100 million",
+     "2009"
+    ]
+   },
+   {
+    "id": "ra-euro-fr-2013",
+    "doc": "ra-euro-fr",
+    "claim": "10 million passengers in 2013, 140 million since launch",
+    "anchors": [
+     "140 millions|140 million",
+     "2013"
+    ]
+   },
+   {
+    "id": "ra-tun-en",
+    "doc": "ra-tun-en",
+    "claim": "Longest undersea section 37.9 km, 75 m below sea level",
+    "anchors": [
+     "37.9",
+     "75"
+    ]
+   },
+   {
+    "id": "ra-tun-fr",
+    "doc": "ra-tun-fr",
+    "claim": "50.5 km long, 38 under the sea",
+    "anchors": [
+     "50.5",
+     "38"
+    ]
+   },
+   {
+    "id": "ra-tun-fr-open",
+    "doc": "ra-tun-fr",
+    "claim": "Inaugurated 6 May 1994, commercial service 1 June 1994",
+    "anchors": [
+     "6 mai 1994|6 may 1994"
+    ]
+   },
+   {
+    "id": "ra-sncf-en-trains",
+    "doc": "ra-sncf-en",
+    "claim": "More than 14,000 trains a day",
+    "anchors": [
+     "14,000"
+    ]
+   },
+   {
+    "id": "ra-sncf-fr-trains",
+    "doc": "ra-sncf-fr",
+    "claim": "15,000 commercial trains a day on average",
+    "anchors": [
+     "15,000"
+    ]
+   },
+   {
+    "id": "ra-sncf-en-net",
+    "doc": "ra-sncf-en",
+    "claim": "35,000 km of route, 2,600 km high-speed",
+    "anchors": [
+     "35,000",
+     "2,600"
+    ]
+   },
+   {
+    "id": "ra-sncf-fr-1938",
+    "doc": "ra-sncf-fr",
+    "claim": "SNCF created 1 January 1938",
+    "anchors": [
+     "1938"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "ra-r-trains",
+    "type": "contradicts",
+    "a": "ra-sncf-en-trains",
+    "b": "ra-sncf-fr-trains",
+    "note": "14,000 against 15,000 trains a day"
+   },
+   {
+    "id": "ra-r-p2",
+    "type": "updates",
+    "a": "ra-lgv-fr-p2plan",
+    "b": "ra-lgv-en-p2",
+    "note": "3 April planned, 3 July actual"
+   },
+   {
+    "id": "ra-r-euro",
+    "type": "updates",
+    "a": "ra-euro-fr-2013",
+    "b": "ra-euro-en",
+    "note": "140 million by 2013, over 400 million now"
+   },
+   {
+    "id": "ra-r-p1",
+    "type": "complements",
+    "a": "ra-lgv-en-p1",
+    "b": "ra-lgv-fr-full",
+    "note": "phases and full service"
+   }
+  ],
+  "fat": true
+ }
+]

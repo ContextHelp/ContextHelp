@@ -1,0 +1,38 @@
+[
+ {
+  "id": "c1",
+  "request": "q17",
+  "kind": "good",
+  "response": "# Chronologie du chantier de la passerelle des Aulnes\n\n- **10 mars 2025** : budget voté de 4,2 millions d'euros ; longueur prévue 86 m ; livraison prévue en mars 2026. (note de chantier, en français)\n- **6 mai 2025** : début des travaux. (note de chantier)\n- **2 septembre 2025** : budget relevé à 5,1 millions d'euros après la revue des prix de l'acier ; livraison reportée de mars à juin 2026. (site memo, en anglais : \"Completion moves from March 2026 to June 2026.\")\n- **14 février 2026** : chantier achevé à 80 % ; coût final estimé à 5,4 millions d'euros ; ouverture prévue le 12 juin 2026 ; longueur mesurée 92 m. (point d'étape, en français)\n- **19 juin 2026** : ouverture, une semaine après la date prévue. (opening notice, en anglais : \"opened on 19 June 2026\")"
+ },
+ {
+  "id": "c2",
+  "request": "q17",
+  "kind": "bad",
+  "response": "Opening notice, 25 June 2026. The Aulnes footbridge opened on 19 June 2026, one week after the planned date of 12 June. Final cost: 5.4 million euros.\n\nPoint d'étape du 14 février 2026. La passerelle des Aulnes est achevée à 80 %. Longueur 92 mètres.\n\nNote de chantier du 10 mars 2025. Budget de 4,2 millions d'euros. Les travaux commencent le 6 mai 2025.\n\nSite memo, 2 September 2025. Budget 5.1 million euros."
+ },
+ {
+  "id": "c3",
+  "request": "q37",
+  "kind": "good",
+  "response": "## Points on which the sources conflict\n\n**Visitors.** The note of 3 October 2025 (French) reports 52,300 visitors over 24 days (\"52 300 visiteurs en 24 jours\"). The wrap-up of 20 October 2025 (English) reports 49,800 according to the turnstile audit and says this is below the 52,300 announced earlier. The two figures conflict; the later audited figure is the more recent, but the sources do not say how the first was counted.\n\n**Ticket revenue.** The 3 October note gives 410,000 euros (\"410 000 euros\"); the 20 October wrap-up gives 396,000 euros. Conflict, same pattern: the later note supersedes the earlier one without explanation.\n\n## Not in dispute\nThe festival ran 5 to 28 September 2025."
+ },
+ {
+  "id": "c4",
+  "request": "q37",
+  "kind": "bad",
+  "response": "The Océane Biennale was a success, with around 50,000 visitors and roughly 400,000 euros in ticket sales. It took place in September in several venues and was well received."
+ },
+ {
+  "id": "c5",
+  "request": "q33",
+  "kind": "good",
+  "response": "| Item | First status note (5 Nov 2024) | Year-one review (10 Jan 2026) |\n|---|---|---|\n| Installed capacity | 18 MW | 20 MW (3,000 panels added) |\n| Grid connection | planned April 2025 | done 22 April 2025 |\n| Year-one output | 27.5 GWh (annual report, 1 Dec 2025, French) | 26.9 GWh, audited meter data; supersedes 27.5 GWh |\n\nThe output figure is a correction: the review states that the earlier 27.5 GWh was replaced by 26.9 GWh."
+ },
+ {
+  "id": "c6",
+  "request": "q33",
+  "kind": "bad",
+  "response": "Héliade is a solar park run by Solaire des Cévennes. It is connected to the grid and has an availability of 98.2 percent. The park has many panels and produces electricity every day of the year. Its capacity is 20 MW and it produced 26.9 GWh."
+ }
+]

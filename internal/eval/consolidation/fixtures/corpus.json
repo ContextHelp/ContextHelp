@@ -1,0 +1,518 @@
+[
+ {
+  "id": "louvre-en",
+  "lang": "en",
+  "title": "Louvre",
+  "source": "wikipedia",
+  "topic": "louvre",
+  "max_chars": 3600
+ },
+ {
+  "id": "louvre-fr",
+  "lang": "fr",
+  "title": "Musée du Louvre",
+  "source": "wikipedia",
+  "topic": "louvre",
+  "max_chars": 3600
+ },
+ {
+  "id": "notredame-en",
+  "lang": "en",
+  "title": "Notre-Dame de Paris",
+  "source": "wikipedia",
+  "topic": "notredame",
+  "max_chars": 3600
+ },
+ {
+  "id": "notredame-fr",
+  "lang": "fr",
+  "title": "Cathédrale Notre-Dame de Paris",
+  "source": "wikipedia",
+  "topic": "notredame",
+  "max_chars": 3600
+ },
+ {
+  "id": "eiffel-en",
+  "lang": "en",
+  "title": "Eiffel Tower",
+  "source": "wikipedia",
+  "topic": "eiffel",
+  "max_chars": 3600
+ },
+ {
+  "id": "eiffel-fr",
+  "lang": "fr",
+  "title": "Tour Eiffel",
+  "source": "wikipedia",
+  "topic": "eiffel",
+  "max_chars": 3600
+ },
+ {
+  "id": "msm-en",
+  "lang": "en",
+  "title": "Mont-Saint-Michel",
+  "source": "wikipedia",
+  "topic": "msm",
+  "max_chars": 3600
+ },
+ {
+  "id": "msm-fr",
+  "lang": "fr",
+  "title": "Mont-Saint-Michel",
+  "source": "wikipedia",
+  "topic": "msm",
+  "max_chars": 3600
+ },
+ {
+  "id": "millau-en",
+  "lang": "en",
+  "title": "Millau Viaduct",
+  "source": "wikipedia",
+  "topic": "millau",
+  "max_chars": 3600
+ },
+ {
+  "id": "millau-fr",
+  "lang": "fr",
+  "title": "Viaduc de Millau",
+  "source": "wikipedia",
+  "topic": "millau",
+  "max_chars": 3600
+ },
+ {
+  "id": "iter-en",
+  "lang": "en",
+  "title": "ITER",
+  "source": "wikipedia",
+  "topic": "iter",
+  "max_chars": 3600
+ },
+ {
+  "id": "iter-fr",
+  "lang": "fr",
+  "title": "ITER",
+  "source": "wikipedia",
+  "topic": "iter",
+  "max_chars": 3600
+ },
+ {
+  "id": "ariane6-en",
+  "lang": "en",
+  "title": "Ariane 6",
+  "source": "wikipedia",
+  "topic": "ariane6",
+  "max_chars": 3600
+ },
+ {
+  "id": "ariane6-fr",
+  "lang": "fr",
+  "title": "Ariane 6",
+  "source": "wikipedia",
+  "topic": "ariane6",
+  "max_chars": 3600
+ },
+ {
+  "id": "aulnes-fr-1",
+  "lang": "fr",
+  "title": "Note de chantier, passerelle des Aulnes",
+  "source": "handwritten",
+  "topic": "aulnes",
+  "date": "2025-03-10",
+  "text": "Note de chantier du 10 mars 2025. Passerelle des Aulnes, commune de Pont-des-Aulnes. Le conseil a voté un budget de 4,2 millions d'euros. Les travaux commencent le 6 mai 2025. La passerelle mesurera 86 mètres de long. La livraison est prévue en mars 2026."
+ },
+ {
+  "id": "aulnes-en-2",
+  "lang": "en",
+  "title": "Site memo, Aulnes footbridge",
+  "source": "handwritten",
+  "topic": "aulnes",
+  "date": "2025-09-02",
+  "text": "Site memo, 2 September 2025. Aulnes footbridge. After the steel price review the budget rises to 5.1 million euros. Completion moves from March 2026 to June 2026. The contractor is Atelier Rivière."
+ },
+ {
+  "id": "aulnes-fr-3",
+  "lang": "fr",
+  "title": "Point d'étape, passerelle des Aulnes",
+  "source": "handwritten",
+  "topic": "aulnes",
+  "date": "2026-02-14",
+  "text": "Point d'étape du 14 février 2026. La passerelle des Aulnes est achevée à 80 %. Le coût final est estimé à 5,4 millions d'euros. L'ouverture est prévue le 12 juin 2026. La longueur mesurée est de 92 mètres."
+ },
+ {
+  "id": "aulnes-en-4",
+  "lang": "en",
+  "title": "Opening notice, Aulnes footbridge",
+  "source": "handwritten",
+  "topic": "aulnes",
+  "date": "2026-06-25",
+  "text": "Opening notice, 25 June 2026. The Aulnes footbridge opened on 19 June 2026, one week after the planned date of 12 June. Final cost: 5.4 million euros. Length: 92 metres. Lighting by Studio Nord."
+ },
+ {
+  "id": "biennale-en-1",
+  "lang": "en",
+  "title": "Programme note, Océane Biennale",
+  "source": "handwritten",
+  "topic": "biennale",
+  "date": "2025-01-15",
+  "text": "Programme note, 15 January 2025. The Océane Biennale runs from 5 to 28 September 2025 across 6 venues in Port-Sainte-Aure. Expected attendance: 40,000 visitors. A day pass costs 12 euros."
+ },
+ {
+  "id": "biennale-fr-2",
+  "lang": "fr",
+  "title": "Note de programmation, Biennale Océane",
+  "source": "handwritten",
+  "topic": "biennale",
+  "date": "2025-06-30",
+  "text": "Note de programmation du 30 juin 2025. Biennale Océane : le pass journée passe à 15 euros. Les dates restent du 5 au 28 septembre 2025. Le parcours compte désormais 8 lieux, dont un nouveau chai à la Criée."
+ },
+ {
+  "id": "biennale-fr-3",
+  "lang": "fr",
+  "title": "Bilan, Biennale Océane",
+  "source": "handwritten",
+  "topic": "biennale",
+  "date": "2025-10-03",
+  "text": "Bilan du 3 octobre 2025. La Biennale Océane a accueilli 52 300 visiteurs en 24 jours. La billetterie a rapporté 410 000 euros. Un lieu a fermé le dernier week-end à cause d'une tempête."
+ },
+ {
+  "id": "biennale-en-4",
+  "lang": "en",
+  "title": "Wrap-up, Océane Biennale",
+  "source": "handwritten",
+  "topic": "biennale",
+  "date": "2025-10-20",
+  "text": "Wrap-up, 20 October 2025. Final attendance at the Océane Biennale is 49,800 visitors according to the turnstile audit, below the 52,300 announced on 3 October. Ticket revenue is 396,000 euros."
+ },
+ {
+  "id": "heliade-en-1",
+  "lang": "en",
+  "title": "Status note, Héliade solar park",
+  "source": "handwritten",
+  "topic": "heliade",
+  "date": "2024-11-05",
+  "text": "Status note, 5 November 2024. Héliade solar park: installed capacity 18 MW with 31,000 panels. Grid connection is planned for April 2025. Operator: Solaire des Cévennes."
+ },
+ {
+  "id": "heliade-fr-2",
+  "lang": "fr",
+  "title": "Note de suivi, parc solaire Héliade",
+  "source": "handwritten",
+  "topic": "heliade",
+  "date": "2025-05-12",
+  "text": "Note du 12 mai 2025. Parc solaire Héliade : le raccordement au réseau a eu lieu le 22 avril 2025. La puissance installée est de 20 MW après l'ajout de 3 000 panneaux. Exploitant : Solaire des Cévennes."
+ },
+ {
+  "id": "heliade-fr-3",
+  "lang": "fr",
+  "title": "Bilan annuel, parc solaire Héliade",
+  "source": "handwritten",
+  "topic": "heliade",
+  "date": "2025-12-01",
+  "text": "Bilan annuel du 1er décembre 2025. Le parc Héliade a produit 27,5 GWh sur ses douze premiers mois, pour un objectif initial de 31 GWh. La disponibilité est de 98,2 %."
+ },
+ {
+  "id": "heliade-en-4",
+  "lang": "en",
+  "title": "Year-one review, Héliade solar park",
+  "source": "handwritten",
+  "topic": "heliade",
+  "date": "2026-01-10",
+  "text": "Year-one review, 10 January 2026. Héliade solar park produced 26.9 GWh and availability was 98.2 percent. The capacity is 20 MW. An earlier note gave 27.5 GWh; the audited meter data gives 26.9 GWh."
+ },
+ {
+  "id": "ol-main-en",
+  "lang": "en",
+  "title": "2024 Summer Olympics",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-main-fr",
+  "lang": "fr",
+  "title": "Jeux olympiques d'été de 2024",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-medal-en",
+  "lang": "en",
+  "title": "2024 Summer Olympics medal table",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-medal-fr",
+  "lang": "fr",
+  "title": "Tableau des médailles des Jeux olympiques d'été de 2024",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-open-en",
+  "lang": "en",
+  "title": "2024 Summer Olympics opening ceremony",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-open-fr",
+  "lang": "fr",
+  "title": "Cérémonie d'ouverture des Jeux olympiques d'été de 2024",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-para-en",
+  "lang": "en",
+  "title": "2024 Summer Paralympics",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-para-fr",
+  "lang": "fr",
+  "title": "Jeux paralympiques d'été de 2024",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-sdf-en",
+  "lang": "en",
+  "title": "Stade de France",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "ol-sdf-fr",
+  "lang": "fr",
+  "title": "Stade de France",
+  "source": "wikipedia",
+  "topic": "olympics",
+  "max_chars": 3000
+ },
+ {
+  "id": "rev-en",
+  "lang": "en",
+  "title": "French Revolution",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "rev-fr",
+  "lang": "fr",
+  "title": "Révolution française",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "bast-en",
+  "lang": "en",
+  "title": "Storming of the Bastille",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "bast-fr",
+  "lang": "fr",
+  "title": "Prise de la Bastille",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "decl-en",
+  "lang": "en",
+  "title": "Declaration of the Rights of Man and of the Citizen",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "decl-fr",
+  "lang": "fr",
+  "title": "Déclaration des droits de l'homme et du citoyen de 1789",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "terror-en",
+  "lang": "en",
+  "title": "Reign of Terror",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "terror-fr",
+  "lang": "fr",
+  "title": "Terreur (Révolution française)",
+  "source": "wikipedia",
+  "topic": "revolution",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-marie-en",
+  "lang": "en",
+  "title": "Marie Curie",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-marie-fr",
+  "lang": "fr",
+  "title": "Marie Curie",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-pierre-en",
+  "lang": "en",
+  "title": "Pierre Curie",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-pierre-fr",
+  "lang": "fr",
+  "title": "Pierre Curie",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-becq-en",
+  "lang": "en",
+  "title": "Henri Becquerel",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-becq-fr",
+  "lang": "fr",
+  "title": "Henri Becquerel",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-radium-en",
+  "lang": "en",
+  "title": "Radium",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-radium-fr",
+  "lang": "fr",
+  "title": "Radium",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "cu-polonium-fr",
+  "lang": "fr",
+  "title": "Polonium",
+  "source": "wikipedia",
+  "topic": "curie",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-tgv-en",
+  "lang": "en",
+  "title": "TGV",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-tgv-fr",
+  "lang": "fr",
+  "title": "Train à grande vitesse",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-lgv-en",
+  "lang": "en",
+  "title": "LGV Est",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-lgv-fr",
+  "lang": "fr",
+  "title": "LGV Est européenne",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-euro-en",
+  "lang": "en",
+  "title": "Eurostar",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-euro-fr",
+  "lang": "fr",
+  "title": "Eurostar",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-tun-en",
+  "lang": "en",
+  "title": "Channel Tunnel",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-tun-fr",
+  "lang": "fr",
+  "title": "Tunnel sous la Manche",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-sncf-en",
+  "lang": "en",
+  "title": "SNCF",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ },
+ {
+  "id": "ra-sncf-fr",
+  "lang": "fr",
+  "title": "Société nationale des chemins de fer français",
+  "source": "wikipedia",
+  "topic": "rail",
+  "max_chars": 3000
+ }
+]
