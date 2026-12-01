@@ -17,15 +17,24 @@ const (
 )
 
 // parseHintList resolves --hint values by the tag rule the server
-// applies too (taglabel.Parse); the rule is idempotent, so the server
-// re-applying it to what the CLI sends changes nothing. A refused tag
+// applies too (taglabel.Parse), so the server
+// reading what the CLI sends (typed forms) gets the same tags. A refused tag
 // fails the command before anything is sent, with the server's message.
 func parseHintList(vals []string) ([]string, error) {
 	tags, err := taglabel.Parse(vals)
 	if err != nil {
 		return nil, output.UsageError("--hint: " + err.Error())
 	}
-	return tags, nil
+	return typedForms(tags), nil
+}
+
+// typedForms is tags as the CLI sends them: each in typed form
+// (taglabel.Typed), which the server's rule reads back as the same tag.
+func typedForms(tags []string) []string {
+	for i, t := range tags {
+		tags[i] = taglabel.Typed(t)
+	}
+	return tags
 }
 
 // splitListTokens splits every value on commas and whitespace, dropping

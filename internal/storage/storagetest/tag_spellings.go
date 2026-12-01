@@ -261,10 +261,11 @@ func TagJoinerConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	ctx := context.Background()
 	id := seedSpellings(t, drv, "joinword", [][]string{
-		{"machine learning"}, // a: as a model writes it
-		{"Machine-Learning"}, // b: older, typed
-		{"machine_learning"}, // c
-		{"snake_case"},       // d
+		{"machine learning"},    // a: as a model writes it
+		{"Machine-Learning"},    // b: older, typed
+		{"machine_learning"},    // c
+		{"snake_case"},          // d
+		{"star-list:dev-tools"}, // e: prefixed, stored as written
 	})
 	list := func(spec string) []string {
 		f, err := tagfilter.Parse([]string{spec})
@@ -293,6 +294,10 @@ func TagJoinerConformance(t *testing.T, drv storage.StorageDriver) {
 		{"underscore", "machine_learning", []string{id[2], id[0]}},
 		{"underscore", "snake case", []string{id[3]}},
 		{"hyphen", "snake case", nil},
+		{"both", "star list:dev tools", []string{id[4]}},
+		{"hyphen", "Star-List:Dev-Tools", []string{id[4]}},
+		{"underscore", "STAR-LIST:dev-tools", []string{id[4]}},
+		{"underscore", "star_list:dev_tools", nil}, // the hyphen is not a joiner here
 	} {
 		j, _ := taglabel.ParseJoiners(c.joiner)
 		prev := taglabel.SetJoiners(j)
@@ -312,5 +317,9 @@ func TagJoinerConformance(t *testing.T, drv storage.StorageDriver) {
 	got, err := drv.Objects().Get(ctx, id[1])
 	if err != nil || got.Tags[0].Label != "Machine-Learning" {
 		t.Errorf("stored tag rewritten: %+v, %v", got, err)
+	}
+	counts, err = drv.Objects().TagCounts(ctx, storage.TagQuery{Prefix: "star list:"})
+	if err != nil || len(counts) != 1 || counts[0].Label != "star-list:dev-tools" || counts[0].Count != 1 {
+		t.Errorf("TagCounts(star list:) = %v, %v; want star-list:dev-tools once", counts, err)
 	}
 }

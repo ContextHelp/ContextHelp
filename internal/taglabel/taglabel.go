@@ -2,10 +2,12 @@
 // tags) and the one comparison for tag labels.
 //
 // Parse: commas and whitespace separate tags, in any mix and number;
-// leading "#" signs on a tag are dropped; empty tags, and tags made only
+// leading "#" signs on a tag are dropped; in a plain tag each enabled
+// joiner (tags.joiner) is stored as a space, while a prefixed tag
+// (Prefixed: lang:go) is kept as written; empty tags, and tags made only
 // of ASCII punctuation (a lone "+" or "&"), are dropped. A tag therefore
-// never holds a comma or a space nor starts with "#", so Parse is
-// idempotent: a client may apply it before sending and the server again.
+// never holds a comma nor starts with "#"; a client that sends each tag
+// in typed form (Typed) gets the same tags from the server's Parse.
 // Case is kept as typed. A request holding a tag Check refuses, or more
 // than MaxTags tags, fails whole: nothing is dropped or repaired.
 //
@@ -113,9 +115,16 @@ func split(vals []string) []string {
 	for _, v := range vals {
 		for _, tok := range strings.FieldsFunc(v, isSeparator) {
 			tok = strings.TrimLeft(tok, "#")
-			if !punctOnly(tok) {
-				toks = append(toks, tok)
+			if punctOnly(tok) {
+				continue
 			}
+			if !Prefixed(tok) {
+				// A plain tag: each enabled joiner is a word break.
+				if tok = joinWords(tok); tok == "" {
+					continue
+				}
+			}
+			toks = append(toks, tok)
 		}
 	}
 	return toks
@@ -265,10 +274,40 @@ func MatchPrefix(prefix string) string {
 }
 
 // Typed renders a stored tag as it can be typed back into --hint, --tags
-// or --tagged: each space becomes the first enabled joiner (the hyphen
-// when both are enabled, whatever the tag was typed with).
+// or --tagged: in a plain tag each space becomes the first enabled joiner
+// (the hyphen when both are enabled, whatever the tag was typed with); a
+// prefixed tag is shown as stored.
 func Typed(label string) string {
+	if Prefixed(label) {
+		return label
+	}
 	return strings.ReplaceAll(label, " ", Joiners()[:1])
+}
+
+// Prefixed reports a tag of the form <prefix>:<rest> (star-list:dev-tools,
+// lang:go), stored exactly as given: the prefix is a letter followed by
+// letters, digits, "-" or "_"; the rest is not empty and does not start
+// with "/". So a URL (https://x) and a time (10:30) are plain tags.
+func Prefixed(tag string) bool {
+	i := strings.IndexByte(tag, ':')
+	if i <= 0 || i == len(tag)-1 || tag[i+1] == '/' {
+		return false
+	}
+	for j, r := range tag[:i] {
+		switch {
+		case unicode.IsLetter(r):
+		case j > 0 && (unicode.IsDigit(r) || r == '-' || r == '_'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// joinWords is a plain tag with each run of enabled joiners as one space,
+// none at either end.
+func joinWords(tok string) string {
+	return strings.Join(strings.FieldsFunc(tok, isJoiner(Joiners())), " ")
 }
 
 // Key is the comparison form of a label: two labels name the same tag

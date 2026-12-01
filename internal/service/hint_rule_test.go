@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel/taglabeltest"
 )
 
@@ -116,4 +117,40 @@ func TestPatchTagsJoinerMatchesStored(t *testing.T) {
 		{Label: "Snake_Case", Weight: 1, Source: "user"},
 		{Label: "fresh", Source: "manual"},
 	}, got.Tags)
+}
+
+// Per joiner setting, through the raw analyze hints and PATCH tags: a
+// plain tag is stored with its enabled joiners as spaces; a prefixed tag
+// exactly as given.
+func TestHintJoinerStorageFormPerSetting(t *testing.T) {
+	for _, c := range []struct {
+		joiner string
+		want   []string
+	}{
+		{"hyphen", []string{"machine learning", "snake_case", "star-list:dev-tools", "lang:go"}},
+		{"-", []string{"machine learning", "snake_case", "star-list:dev-tools", "lang:go"}},
+		{"underscore", []string{"machine-learning", "snake case", "star-list:dev-tools", "lang:go"}},
+		{"_", []string{"machine-learning", "snake case", "star-list:dev-tools", "lang:go"}},
+		{"both", []string{"machine learning", "snake case", "star-list:dev-tools", "lang:go"}},
+		{"-_", []string{"machine learning", "snake case", "star-list:dev-tools", "lang:go"}},
+	} {
+		t.Run(c.joiner, func(t *testing.T) {
+			j, _ := taglabel.ParseJoiners(c.joiner)
+			prev := taglabel.SetJoiners(j)
+			t.Cleanup(func() { taglabel.SetJoiners(prev) })
+			in := "machine-learning snake_case star-list:dev-tools #lang:go"
+			svc := newTestService(t)
+			ctx := ownerCtx()
+			id, err := svc.Analyze(ctx, AnalyzeRequest{Content: "raw joiner " + c.joiner, Type: "text", Raw: true, Hints: []string{in}})
+			require.NoError(t, err)
+			obj, err := svc.store.Objects().Get(ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, tagLabelsOf(obj.Tags), "hints")
+			seedTaggedObject(t, svc, "obj-joiner", nil)
+			patch := []string{in}
+			got, err := svc.PatchObject(ctx, "obj-joiner", ObjectPatch{Tags: &patch})
+			require.NoError(t, err)
+			assert.Equal(t, c.want, tagLabelsOf(got.Tags), "PATCH tags")
+		})
+	}
 }
