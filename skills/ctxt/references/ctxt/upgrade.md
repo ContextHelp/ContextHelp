@@ -1,6 +1,6 @@
 # `ctxt upgrade`
 
-Manage `ctxt` binary self-upgrades (`check`, `install`, `notes`, `snooze`) and orchestrate `dpkms` corpus upgrade work (`plan`, `run`, `status`). Use global `--server <url>` for non-default instances.
+Manage `ctxt` binary self-upgrades (`check`, `install`, `notes`, `snooze`) and orchestrate `dpkms` corpus upgrade work (`plan`, `run`, `rederive`, `status`). Use global `--server <url>` for non-default instances.
 
 - **Use `ctxt upgrade`** for the `ctxt` binary and corpus re-ingest upgrades.
 - **Use `dpkms upgrade`** for updating the `dpkms` binary itself ([../dpkms/upgrade.md](../dpkms/upgrade.md)).
@@ -10,6 +10,7 @@ Manage `ctxt` binary self-upgrades (`check`, `install`, `notes`, `snooze`) and o
 | Subcommand | Side effect | Idempotency |
 |---|---|---|
 | `check`, `notes`, `plan`, `status` | `read` | `yes` |
+| `rederive` | `write` (derived data only; `--dry-run` reads) | `conditional` |
 | `install`, `snooze` | `write` | `yes` |
 | `run` | `write` (corpus re-ingest) | `conditional` |
 
@@ -19,6 +20,7 @@ Manage `ctxt` binary self-upgrades (`check`, `install`, `notes`, `snooze`) and o
 ctxt upgrade check | notes | install | snooze
 ctxt upgrade plan
 ctxt upgrade run [--filter <expr>] [--where <sql>] [--rate-limit <n>] [--budget <usd>] [--all --i-understand-the-cost <sha>]
+ctxt upgrade rederive [--dry-run | --yes] [--language <codes>] [--rate-limit <n>] [--budget <usd>]
 ctxt upgrade status [--watch] [--interval <sec>]
 ```
 
@@ -30,6 +32,9 @@ ctxt upgrade status [--watch] [--interval <sec>]
 | `--budget <usd>` | `run` | `0` | Cumulative model cost ceiling in USD: llm, vision, summarization, embedding calls (`0` = unbounded); refuses calls no price is known for |
 | `--all` | `run` | `false` | Execute bucket-3 full-corpus re-ingest |
 | `--i-understand-the-cost <sha>` | `run` | `""` | Consent SHA from release notes (**required** with `--all`) |
+| `--language <codes>` | `rederive` | `""` | Only documents in these languages (`fr,es`, `unknown`) |
+| `--yes` | `rederive` | `false` | Apply (required unless `--dry-run`) |
+| `--budget <usd>` / `--rate-limit <n>` | `rederive` | `0` | As for `run`; a budget also lets hosted-model groups run |
 | `--watch` / `--interval <sec>` | `status` | `false` / `2` | Poll until idle |
 
 ## Agent Recipes
@@ -37,6 +42,8 @@ ctxt upgrade status [--watch] [--interval <sec>]
 ```bash
 ctxt upgrade plan --format json
 ctxt upgrade run --filter "pipeline=text.short@v0" --rate-limit 5 --budget 2.50
+ctxt upgrade rederive --dry-run --format json
+ctxt upgrade rederive --language fr --yes
 ctxt upgrade status --format json
 ```
 
