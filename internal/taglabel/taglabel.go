@@ -9,16 +9,20 @@
 // Case is kept as typed. A request holding a tag Check refuses, or more
 // than MaxTags tags, fails whole: nothing is dropped or repaired.
 //
-// Key: labels compare case-insensitively by lower-casing
-// (strings.ToLower: "Design" = "design", "Écriture" = "écriture"), the
-// comparison the tagger steps have always used. The first spelling seen
-// wins.
+// Key lower-cases a label (strings.ToLower), the comparison the tagger
+// and repository mapper steps use. MatchKey is the comparison everywhere
+// tags are matched, merged or counted: Key, with each enabled joiner
+// (tags.joiner: hyphen, underscore or both) read as a space, so
+// "Machine-Learning" and "machine learning" are one tag. The first
+// spelling seen wins. Typed renders a stored tag in the form a user
+// types it back, each space as the first enabled joiner.
 package taglabel
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -163,18 +167,92 @@ func isInvisibleFiller(r rune) bool {
 	return false
 }
 
-// Dedupe keeps the first of labels equal under Key, in order. Nil when
+// Dedupe keeps the first of labels equal under MatchKey, in order. Nil when
 // labels is empty.
 func Dedupe(labels []string) []string {
 	var out []string
 	seen := make(map[string]bool, len(labels))
 	for _, l := range labels {
-		if k := Key(l); !seen[k] {
+		if k := MatchKey(l); !seen[k] {
 			seen[k] = true
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// DefaultJoiners are the joiners enabled when the setting is unset:
+// both, the hyphen first.
+const DefaultJoiners = "-_"
+
+var (
+	joinMu  sync.RWMutex
+	joiners = DefaultJoiners
+)
+
+// ParseJoiners reads the tags.joiner setting: hyphen or "-", underscore
+// or "_", both or "-_" (the default when empty). The result lists the
+// enabled joiners, the one Typed writes first.
+func ParseJoiners(v string) (string, error) {
+	switch strings.TrimSpace(v) {
+	case "", "both", "-_":
+		return "-_", nil
+	case "hyphen", "-":
+		return "-", nil
+	case "underscore", "_":
+		return "_", nil
+	}
+	return "", fmt.Errorf("tag joiner %s: want hyphen, underscore, both, -, _ or -_", strconv.QuoteToASCII(v))
+}
+
+// SetJoiners enables the joiners j (a ParseJoiners result) for the
+// process; config loading calls it. It returns the previous value.
+func SetJoiners(j string) string {
+	joinMu.Lock()
+	defer joinMu.Unlock()
+	prev := joiners
+	joiners = j
+	return prev
+}
+
+// Joiners is the enabled joiners, the one Typed writes first.
+func Joiners() string {
+	joinMu.RLock()
+	defer joinMu.RUnlock()
+	return joiners
+}
+
+func isJoiner(j string) func(rune) bool {
+	return func(r rune) bool { return strings.ContainsRune(j, r) }
+}
+
+// MatchKey is the form two labels are compared in wherever tags are
+// matched, merged or counted: lower-cased (Key), each enabled joiner read
+// as a space, and runs of spaces as one, none at either end. So
+// "Machine-Learning", "machine_learning" (with both joiners) and
+// "machine learning" are one tag. The tagger and repository mapper steps
+// keep Key: their output must not change.
+func MatchKey(label string) string {
+	j := Joiners()
+	return strings.Join(strings.FieldsFunc(Key(label), func(r rune) bool { return r == ' ' || isJoiner(j)(r) }), " ")
+}
+
+// MatchPrefix is MatchKey for a prefix: a trailing joiner or space stays
+// a word break, so "machine-" matches "machine learning", not
+// "machinery".
+func MatchPrefix(prefix string) string {
+	k := MatchKey(prefix)
+	if k != "" && strings.IndexFunc(prefix[len(prefix)-1:], func(r rune) bool { return r == ' ' || isJoiner(Joiners())(r) }) == 0 {
+		k += " "
+	}
+	return k
+}
+
+// Typed renders a stored tag as it can be typed back into --hint, --tags
+// or --tagged: each space becomes the first enabled joiner (the hyphen
+// when both are enabled, whatever the tag was typed with).
+func Typed(label string) string {
+	return strings.ReplaceAll(label, " ", Joiners()[:1])
 }
 
 // Key is the comparison form of a label: two labels name the same tag

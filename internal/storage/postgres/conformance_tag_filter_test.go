@@ -32,3 +32,9 @@ func TestConformance_TagSpellingLimits(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.TagSpellingLimitsConformance(t, drv)
 }
+
+// TestConformance_TagJoiner: an enabled joiner equals a space.
+func TestConformance_TagJoiner(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.TagJoinerConformance(t, drv)
+}

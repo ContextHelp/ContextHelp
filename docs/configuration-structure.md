@@ -224,6 +224,7 @@ registry/<name>` (value on stdin); see
 | `watch` | Filesystem and clipboard watchers: `dirs`, `patterns`, `debounce`, `clipboard` (`enabled`, `paths` are not read) |
 | `inbox` | Default inbox: `path`, `pipeline`, `tags`. Not read |
 | `capture` | Browser capture: `browser`, `url_filter`, `history` |
+| `tags` | `joiner`: which characters join the words of one tag, `hyphen` (`-`), `underscore` (`_`) or `both` (`-_`, the default); anything else is refused at load. See the `hints` rule in `docs/api/api-rest.md` |
 | `fetch` | Which addresses fetches of captured URLs may reach: `allow_private`, `allowed_hosts`, `allowed_cidrs` |
 | `browser` | Built-in IBR browser automation daemon |
 | `fanout` | Post-ingest fan-out enrichment |

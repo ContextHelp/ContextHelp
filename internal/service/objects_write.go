@@ -123,18 +123,18 @@ func parsePatchTags(tags *[]string) ([]string, error) {
 
 // patchTags replaces stored with labels, already resolved by the tag rule
 // (parsePatchTags). A label matching a stored one case-insensitively
-// (taglabel.Key) keeps the stored tag, its spelling, source and weight; a
+// (taglabel.MatchKey) keeps the stored tag, its spelling, source and weight; a
 // new label is marked manual.
 func patchTags(stored []storage.Tag, labels []string) []storage.Tag {
 	existing := make(map[string]storage.Tag, len(stored))
 	for _, t := range stored {
-		if _, ok := existing[taglabel.Key(t.Label)]; !ok {
-			existing[taglabel.Key(t.Label)] = t
+		if _, ok := existing[taglabel.MatchKey(t.Label)]; !ok {
+			existing[taglabel.MatchKey(t.Label)] = t
 		}
 	}
 	tags := make([]storage.Tag, 0, len(labels))
 	for _, label := range labels {
-		if kept, ok := existing[taglabel.Key(label)]; ok {
+		if kept, ok := existing[taglabel.MatchKey(label)]; ok {
 			tags = append(tags, kept)
 			continue
 		}
