@@ -124,3 +124,21 @@ func TestEditTagsNamingNoTagIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// The CLI sends each tag in typed form, so the server's rule over what it
+// sends stores the same tags: a plain multi-word tag goes out with the
+// first joiner (the hyphen under the default, both), a prefixed tag as
+// written.
+func TestHintFlagSendsTypedForm(t *testing.T) {
+	rec := newAnalyzeRecorder(t)
+	if _, err := executeCommand("analyze", "some note", "--hint", "Machine_Learning star-list:dev_tools #lang:go", "--server", rec.srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	sent := strs(rec.bodies[0]["hints"])
+	if want := []string{"Machine-Learning", "star-list:dev_tools", "lang:go"}; !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
+	}
+	if got := reparsed(sent); !slices.Equal(got, []string{"Machine Learning", "star-list:dev_tools", "lang:go"}) {
+		t.Errorf("server rule over sent = %q", got)
+	}
+}

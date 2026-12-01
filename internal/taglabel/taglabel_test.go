@@ -102,7 +102,11 @@ func TestKeyPinsStepComparison(t *testing.T) {
 func TestParseIdempotent(t *testing.T) {
 	for _, tc := range taglabeltest.Cases {
 		once, _ := Parse([]string{tc.In})
-		if twice, _ := Parse(once); !slices.Equal(twice, once) {
+		typed := make([]string, 0, len(once))
+		for _, o := range once {
+			typed = append(typed, Typed(o))
+		}
+		if twice, _ := Parse(typed); !slices.Equal(twice, once) {
 			t.Errorf("Parse(Parse(%q)) = %q, want %q", tc.In, twice, once)
 		}
 	}
@@ -250,5 +254,83 @@ func TestMatchPrefix(t *testing.T) {
 	}
 	if got := MatchPrefix("mach"); got != "mach" {
 		t.Errorf("MatchPrefix(mach) = %q", got)
+	}
+}
+
+// Per setting: a plain tag has each enabled joiner stored as one space; a
+// prefixed tag (name:rest) is stored exactly as given; typed form puts
+// the joiner back on plain tags only.
+func TestJoinerStorageForm(t *testing.T) {
+	type row struct {
+		value string
+		in    string
+		want  []string
+	}
+	rows := []row{}
+	for _, v := range []string{"hyphen", "-", "underscore", "_", "both", "-_"} {
+		h := v == "hyphen" || v == "-" || v == "both" || v == "-_"
+		u := v == "underscore" || v == "_" || v == "both" || v == "-_"
+		pick := func(conv, keep string) string {
+			if conv == "" {
+				return keep
+			}
+			return conv
+		}
+		hy := pick(map[bool]string{true: "machine learning"}[h], "machine-learning")
+		us := pick(map[bool]string{true: "snake case"}[u], "snake_case")
+		rows = append(rows,
+			row{v, "Machine-Learning", []string{map[bool]string{true: "Machine Learning", false: "Machine-Learning"}[h]}},
+			row{v, "machine-learning", []string{hy}},
+			row{v, "snake_case", []string{us}},
+			row{v, "--machine--learning--", []string{map[bool]string{true: "machine learning", false: "--machine--learning--"}[h]}},
+			row{v, "star-list:dev-tools", []string{"star-list:dev-tools"}},
+			row{v, "star-list:dev_tools", []string{"star-list:dev_tools"}},
+			row{v, "#lang:go", []string{"lang:go"}},
+			row{v, "Lang:Go-Lang", []string{"Lang:Go-Lang"}},
+			row{v, "--", nil},
+			row{v, "-_-", nil},
+		)
+	}
+	for _, r := range rows {
+		t.Run(r.value+"/"+r.in, func(t *testing.T) {
+			withJoiners(t, r.value)
+			got, err := Parse([]string{r.in})
+			if err != nil || !slices.Equal(got, r.want) {
+				t.Errorf("Parse(%q) = %q, %v; want %q", r.in, got, err, r.want)
+			}
+			// What a client sends back (Typed) parses to the same tags.
+			var typed []string
+			for _, g := range got {
+				typed = append(typed, Typed(g))
+			}
+			if again, _ := Parse(typed); !slices.Equal(again, got) {
+				t.Errorf("Parse(Typed(%q)) = %q, want %q", got, again, got)
+			}
+		})
+	}
+}
+
+func TestPrefixed(t *testing.T) {
+	for in, want := range map[string]bool{
+		"star-list:dev-tools": true, "lang:go": true, "a:b": true, "Star_List:x": true, "é-t:x": true,
+		"https://x": false, "http://my-site.io": false, "10:30": false, "1a:b": false,
+		":x": false, "x:": false, "-x:y": false, "a b:c": false, "plain": false, "a/b:c": false,
+	} {
+		if got := Prefixed(in); got != want {
+			t.Errorf("Prefixed(%q) = %v, want %v", in, got, want)
+		}
+	}
+	withJoiners(t, "both")
+	if got := Typed("star-list:dev tools"); got != "star-list:dev tools" {
+		t.Errorf("Typed of a prefixed tag = %q, want it unchanged", got)
+	}
+	if MatchKey("star list:dev tools") != MatchKey("Star-List:dev_tools") {
+		t.Error("prefixed tags must still match with joiners as spaces")
+	}
+	for _, in := range []string{"https://my-site.io", "10:30-11:00"} {
+		got, _ := Parse([]string{in})
+		if len(got) != 1 || Prefixed(got[0]) {
+			t.Errorf("Parse(%q) = %q: a URL or time is a plain tag", in, got)
+		}
 	}
 }

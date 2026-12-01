@@ -92,6 +92,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 			// "#" or "+" names no tag: refuse rather than clear every tag.
 			return output.UsageError(fmt.Sprintf("--tags %s names no tag; to keep the tags, leave --tags out", strconv.QuoteToASCII(v)))
 		}
+		tags = typedForms(tags)
 		patch.Tags = &tags
 		fields = append(fields, editField{"tags", v})
 	}
