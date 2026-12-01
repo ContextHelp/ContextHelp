@@ -302,7 +302,7 @@ Filters combine with AND.
 |------|-------------|
 | `--type <type>` | Knowledge object type |
 | `--subtype <name>` | Subtype |
-| `--tagged <tags>` | Tags: `a,b` any, `+a,+b` every tag, `+a,b` a required and b optional; more matched tags rank first; comma list and/or repeated; a label may hold spaces, case-sensitive. See [tag and date filters](../manual/workflows/tag-and-date-filters.md) |
+| `--tagged <tags>` | Tags: `a,b` any, `+a,+b` every tag, `+a,b` a required and b optional; more matched tags rank first; comma list and/or repeated; a label may hold spaces; case does not matter and a leading `#` is dropped. See [tag and date filters](../manual/workflows/tag-and-date-filters.md) |
 | `--mention <@ns.slug>` | Mention (`@ns.slug` or `ctxt://` URI) |
 | `--pipeline <name>` | Pipeline |
 | `--status <s>` | `active` (default), `inbox`, `discarded`, `raw` or `all` |

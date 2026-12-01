@@ -109,7 +109,7 @@ func (t *SearchTool) InputSchema() map[string]any {
 					"combined in order. Plain tags are optional: with no + tag one listed tag must match; " +
 					"a leading + requires a tag (\"+a,+b,+c\" needs all three; \"+a,b,+c\" needs a and c, b only ranks). Results matching " +
 					"more of the listed tags rank first, then by relevance. Tags may hold spaces, " +
-					"commas separate them, case matters. An unknown tag matches nothing.",
+					"commas separate them, case does not matter, a leading # is dropped. An unknown tag matches nothing.",
 				"oneOf": []any{
 					map[string]any{"type": "string"},
 					map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
