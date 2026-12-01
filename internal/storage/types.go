@@ -439,6 +439,16 @@ type Job struct {
 	// resulting KnowledgeObject (whole content or natural-language scope).
 	UserEncrypt      bool   `json:"user_encrypt,omitempty"`
 	UserEncryptScope string `json:"user_encrypt_scope,omitempty"`
+	// UserPrincipal is the principal that submitted the job, and
+	// UserIdentity the identity it authenticated through (empty when the
+	// method names none). The worker runs the job's source-key lookup and
+	// update under that principal's viewer, so a submission never reaches
+	// an object its principal cannot see. Empty for a job the system
+	// submitted (a watcher, the daemon) or the owner, which run
+	// unrestricted; JobPrincipalUnresolved for a restricted caller with
+	// no principal, which sees nothing.
+	UserPrincipal string `json:"user_principal,omitempty"`
+	UserIdentity  string `json:"user_identity,omitempty"`
 	// UserAmbient is the ambient-capture context the enqueue client sent
 	// (ADR-066/067): source, fingerprint, session id and free-form client
 	// metadata. The worker lands it on the draft. Stored as one JSON
@@ -922,6 +932,11 @@ type QuotaConfig struct {
 	// ResetsAt is an informational reset timestamp (e.g. billing period end).
 	ResetsAt time.Time `json:"resets_at" yaml:"resets_at"`
 }
+
+// JobPrincipalUnresolved is the Job.UserPrincipal of a job a restricted
+// caller with no resolved principal submitted: it names no principal (a
+// principal id never holds a U), so the job's viewer sees nothing.
+const JobPrincipalUnresolved = "unresolved"
 
 // OwnerPrincipal is the principal id of the instance owner (ADR-079).
 // Per-principal rows (search history, saved searches, the resurfacing

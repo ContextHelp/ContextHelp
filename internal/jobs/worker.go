@@ -94,6 +94,7 @@ type WorkerPool struct {
 	maxRetries     int
 	fanOut         FanOutFunc
 	replaceBody    ReplaceBodyFunc
+	jobScope       JobScopeFunc
 	executor       PipelineExecutor       // optional Stage 1 pipeline executor (nil = in-process)
 	handlers       map[string]TaskHandler // task job type -> handler (tasks.go)
 	inflight       sync.Map               // task job ID -> *taskClaim, running in this pool
@@ -136,6 +137,56 @@ type ReplaceBodyFunc func(ctx context.Context, id string, r storageutil.BodyRepl
 // Without one, a re-submission under a stored source key runs its
 // pipeline and updates only the note, data, hints and mentions.
 func (p *WorkerPool) SetReplaceBody(fn ReplaceBodyFunc) { p.replaceBody = fn }
+
+// JobScopeFunc binds ctx to the viewer job runs its keyed lookup and
+// update under, and returns the store as that viewer sees it: the viewer
+// of the principal that submitted the job (Job.UserPrincipal), or the
+// system for a job none did. An error is a failure to resolve the viewer.
+// service.Service.JobScope is the implementation.
+type JobScopeFunc func(ctx context.Context, job *storage.Job) (context.Context, storage.StorageDriver, error)
+
+// SetJobScope installs the job scope. Without one, keyed lookups and
+// updates run on the pool's store, with ctx as it is.
+func (p *WorkerPool) SetJobScope(fn JobScopeFunc) { p.jobScope = fn }
+
+// keyedLookup finds the object the submitting principal stored under key
+// in profile, looked up as that principal sees the store (jobScope), and
+// returns it with the scoped context and store to update it through.
+// stored is nil when there is none. When the key names an object the
+// principal cannot see, the job is failed at once and settled reports
+// true: a submission never reaches an object its principal cannot see.
+// A failed lookup settles the job as a retry or failure.
+func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, profile string) (sctx context.Context, st storage.StorageDriver, stored *storage.KnowledgeObject, settled bool) {
+	sctx, st = ctx, p.store
+	if p.jobScope != nil {
+		var err error
+		if sctx, st, err = p.jobScope(ctx, job); err != nil {
+			p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("resolve submitting principal: %s", err))
+			return ctx, nil, nil, true
+		}
+	}
+	stored, err := st.Objects().GetBySourceKey(sctx, key, profile)
+	if errors.Is(err, storage.ErrNotFound) {
+		stored, err = nil, nil
+	}
+	if err != nil {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+		return ctx, nil, nil, true
+	}
+	if stored != nil || job.UserPrincipal == "" {
+		return sctx, st, stored, false
+	}
+	hidden, err := p.store.Objects().GetBySourceKey(ctx, key, profile)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+		return ctx, nil, nil, true
+	}
+	if hidden != nil {
+		p.markFailed(ctx, job.ID, fmt.Sprintf("source key %q names an object the submitting principal cannot see: refusing to update it", key))
+		return ctx, nil, nil, true
+	}
+	return sctx, st, nil, false
+}
 
 // staleScratchAge is how old a scratch dir must be before start-up
 // removes it; a live run finishes long before.
@@ -790,9 +841,8 @@ func (p *WorkerPool) updateBySourceKey(ctx context.Context, job *storage.Job, dr
 	if key == "" {
 		return false
 	}
-	stored, err := p.store.Objects().GetBySourceKey(ctx, key, draft.ProfileID)
-	if err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+	sctx, st, stored, settled := p.keyedLookup(ctx, job, key, draft.ProfileID)
+	if settled {
 		return true
 	}
 	if stored == nil {
@@ -801,7 +851,7 @@ func (p *WorkerPool) updateBySourceKey(ctx context.Context, job *storage.Job, dr
 	if p.refuseNonText(ctx, job, draft, writeSourceKeyUpdate) {
 		return true
 	}
-	p.updateStored(ctx, job, stored, durationMs)
+	p.updateStored(sctx, st, job, stored, durationMs)
 	return true
 }
 
@@ -838,9 +888,8 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 	if err != nil || blobref.NeedsBlob(content) {
 		return false
 	}
-	stored, err := p.store.Objects().GetBySourceKey(ctx, job.UserSourceKey, job.UserProfile)
-	if err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+	sctx, st, stored, settled := p.keyedLookup(ctx, job, job.UserSourceKey, job.UserProfile)
+	if settled {
 		return true
 	}
 	if stored == nil {
@@ -849,7 +898,7 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 	if p.refuseNonText(ctx, job, nil, writeSourceKeyUpdate) {
 		return true
 	}
-	out, err := p.replaceBody(ctx, stored.ID, storageutil.BodyReplacement{
+	out, err := p.replaceBody(sctx, stored.ID, storageutil.BodyReplacement{
 		Content:     content,
 		Pipeline:    job.Pipeline,
 		Encrypt:     job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != "",
@@ -870,7 +919,7 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 	case out == storageutil.BodyReplaced:
 		p.markCompleted(ctx, job.ID, stored.ID, time.Since(start).Milliseconds())
 	default:
-		p.updateStored(ctx, job, stored, time.Since(start).Milliseconds())
+		p.updateStored(sctx, st, job, stored, time.Since(start).Milliseconds())
 	}
 	return true
 }
@@ -886,15 +935,16 @@ func isIngest(jobType string) bool {
 // object is reinforced, and the job answers with its ID. The body is not
 // touched: a re-submission whose body differs is settleKeyedBody's (a
 // locator or binary re-submission keeps the stored body and the
-// pipeline's output).
-func (p *WorkerPool) updateStored(ctx context.Context, job *storage.Job, stored *storage.KnowledgeObject, durationMs int64) {
+// pipeline's output). The row is written through st, the store as the
+// submitting principal sees it (keyedLookup).
+func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver, job *storage.Job, stored *storage.KnowledgeObject, durationMs int64) {
 	fields := submission(job).Apply(stored)
 	now := time.Now()
 	stored.ReinforcementCount++
 	stored.LastReinforcedAt = &now
 	stored.UpdatedAt = now
 	uctx, upEv := p.announceUpdated(ctx, stored, fields)
-	if err := p.store.Objects().Update(uctx, stored); err != nil {
+	if err := st.Objects().Update(uctx, stored); err != nil {
 		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("update by source key: %s", err), stored.ID)
 		return
 	}
