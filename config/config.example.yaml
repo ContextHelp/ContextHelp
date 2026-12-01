@@ -260,6 +260,13 @@
 #    backend: ollama
 #    model: nomic-embed-text
 #    endpoint: http://localhost:11434
+# Host names that count as local (this machine or its network), like a
+# private IP: free for --budget and cost, local for gating. Exact names
+# (case-insensitive, trailing dot ignored) or a leading-dot suffix (.lan
+# matches gpu.lan, not lan). Never looked up. No IPs, URLs, ports or *.
+#  local_hosts:
+#    - ollama
+#    - .lan
 
 # Per-pipeline overrides (dpkms serve). Pipeline names: dpkms pipeline list.
 #pipelines:

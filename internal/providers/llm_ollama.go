@@ -34,6 +34,14 @@ func (p *OllamaLLMProvider) WithHTTPClient(c *http.Client) *OllamaLLMProvider {
 	return &cp
 }
 
+// WithLocalHosts returns a copy that counts an endpoint on one of hosts
+// (providers.local_hosts) as local when it prices a call.
+func (p *OllamaLLMProvider) WithLocalHosts(hosts []string) *OllamaLLMProvider {
+	cp := *p
+	cp.localHosts = hosts
+	return &cp
+}
+
 func (p *OllamaLLMProvider) Name() string { return backendOllama }
 
 // Endpoint is the URL the provider calls.

@@ -23,6 +23,13 @@ import (
 // Ollama LLM (never called) and a browser client (never used).
 func localLLMService(t *testing.T) *Service {
 	t.Helper()
+	return llmService(t, "http://127.0.0.1:11434", nil)
+}
+
+// llmService is localLLMService with the Ollama LLM at endpoint and
+// providers.local_hosts set to hosts.
+func llmService(t *testing.T, endpoint string, hosts []string) *Service {
+	t.Helper()
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
 		t.Setenv(k, "")
 	}
@@ -30,7 +37,8 @@ func localLLMService(t *testing.T) *Service {
 	cfg := config.ProvidersConfig{
 		Video: stub, Document: config.ProviderBackendConfig{Backend: "golib"}, OCR: stub, Transcription: stub,
 		Vision: stub, Diarization: stub, Frames: stub, Summarization: stub,
-		LLM: config.ProviderBackendConfig{Backend: "ollama", Model: "m", Endpoint: "http://127.0.0.1:11434"},
+		LLM:        config.ProviderBackendConfig{Backend: "ollama", Model: "m", Endpoint: endpoint},
+		LocalHosts: hosts,
 	}
 	refuse := func(name string) (string, error) { return "", &providers.ToolNotInstalledError{Tool: name} }
 	f := providers.NewFactory(cfg, nil).WithContext(providers.WithToolLookup(context.Background(), refuse))
@@ -41,7 +49,19 @@ func localLLMService(t *testing.T) *Service {
 	})
 	require.NoError(t, err)
 	driver := storageutil.NewTestDriver(t)
-	return New(driver, jobs.NewQueue(driver.Jobs()), reg, search.NewEngine(driver), "", nil)
+	return New(driver, jobs.NewQueue(driver.Jobs()), reg, search.NewEngine(driver), "", nil, config.Config{Providers: cfg, Search: config.DefaultSearchConfig()})
+}
+
+// The plan judges a named host by the service's providers.local_hosts:
+// hosted when not listed, local when listed.
+func TestReanalysisLocality_DeclaredLocalHost(t *testing.T) {
+	hosted, err := llmService(t, "http://ollama:11434", nil).ReanalysisLocality(context.Background(), "text.long", ReanalyzeOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, pipeline.LocalityHosted, hosted.Locality)
+
+	local, err := llmService(t, "http://ollama:11434", []string{"ollama"}).ReanalysisLocality(context.Background(), "text.long", ReanalyzeOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, pipeline.LocalityLocal, local.Locality)
 }
 
 func uses(plan ReanalysisPlan, resource string) []string {

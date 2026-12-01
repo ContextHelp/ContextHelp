@@ -68,13 +68,13 @@ func TestRefreshCatalogFillsMissingCache(t *testing.T) {
 	c := useServedCatalog(t, false)
 	ctx := context.Background()
 	gptX := providers.Target{Backend: "openai", Model: "gpt-x"}
-	if gptX.Priced(ctx) {
+	if gptX.Priced(ctx, nil) {
 		t.Fatal("fixture: no catalog cached yet, nothing priced")
 	}
 	if fetched, err := providers.RefreshCatalog(ctx, false); err != nil || !fetched {
 		t.Fatalf("refresh: fetched %v, %v", fetched, err)
 	}
-	if !gptX.Priced(ctx) {
+	if !gptX.Priced(ctx, nil) {
 		t.Error("the refreshed catalog prices gpt-x")
 	}
 	if fetched, err := providers.RefreshCatalog(ctx, false); err != nil || fetched {
@@ -197,8 +197,48 @@ func TestLLMTargetPriced(t *testing.T) {
 		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "http://127.0.0.1:8080/v1"}, true},
 		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "https://llm.example.com/v1"}, false},
 	} {
-		if got := tc.t.Priced(ctx); got != tc.want {
+		if got := tc.t.Priced(ctx, nil); got != tc.want {
 			t.Errorf("%+v: Priced = %v, want %v", tc.t, got, tc.want)
 		}
+	}
+}
+
+// A server on a host providers.local_hosts declares local is free, so
+// priced, and needs no catalog price; not declared, it is a remote server
+// of the operator's, unpriced. A proxy that would carry the call makes it
+// remote again.
+func TestTargetPricedDeclaredLocalHosts(t *testing.T) {
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
+		t.Setenv(k, "")
+	}
+	providertest.UseCatalog(t, providertest.Price{Scheme: "openai", Model: "gpt-x", Input: 1, Output: 1})
+	ctx := context.Background()
+	hosts := []string{"ollama", ".lan"}
+	for _, tc := range []struct {
+		t        providers.Target
+		hosts    []string
+		priced   bool
+		needsCat bool
+	}{
+		{providers.Target{Backend: "ollama", Model: "m", Endpoint: "http://ollama:11434"}, nil, false, false},
+		{providers.Target{Backend: "ollama", Model: "m", Endpoint: "http://ollama:11434"}, hosts, true, false},
+		{providers.Target{Backend: "ollama", Model: "m", Endpoint: "http://GPU.lan.:11434"}, hosts, true, false},
+		{providers.Target{Backend: "ollama", Model: "m", Endpoint: "http://lan:11434"}, hosts, false, false},
+		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "http://gpu.lan:8080/v1"}, nil, false, false},
+		{providers.Target{Backend: "openai-compatible", Model: "m", Endpoint: "http://gpu.lan:8080/v1"}, hosts, true, false},
+		{providers.Target{Backend: "openai", Model: "gpt-y", Endpoint: "http://gpu.lan:8080/v1"}, nil, false, true},
+		{providers.Target{Backend: "openai", Model: "gpt-y", Endpoint: "http://gpu.lan:8080/v1"}, hosts, true, false},
+	} {
+		if got := tc.t.Priced(ctx, tc.hosts); got != tc.priced {
+			t.Errorf("%+v, local_hosts %v: Priced = %v, want %v", tc.t, tc.hosts, got, tc.priced)
+		}
+		if got := tc.t.NeedsCatalogPrice(tc.hosts); got != tc.needsCat {
+			t.Errorf("%+v, local_hosts %v: NeedsCatalogPrice = %v, want %v", tc.t, tc.hosts, got, tc.needsCat)
+		}
+	}
+	t.Setenv("HTTP_PROXY", "http://proxy.example.net:3128")
+	t.Setenv("http_proxy", "http://proxy.example.net:3128")
+	if (providers.Target{Backend: "ollama", Model: "m", Endpoint: "http://ollama:11434"}).Priced(ctx, hosts) {
+		t.Error("declared host behind a proxy priced as local")
 	}
 }

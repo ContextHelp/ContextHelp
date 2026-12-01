@@ -50,6 +50,14 @@ func (p *OpenAILLMProvider) WithHTTPClient(c *http.Client) *OpenAILLMProvider {
 	return &cp
 }
 
+// WithLocalHosts returns a copy that counts a server on one of hosts
+// (providers.local_hosts) as local when it prices a call.
+func (p *OpenAILLMProvider) WithLocalHosts(hosts []string) *OpenAILLMProvider {
+	cp := *p
+	cp.localHosts = hosts
+	return &cp
+}
+
 // Name is the backend: openai, or openai-compatible for a server of the
 // operator's.
 func (p *OpenAILLMProvider) Name() string {

@@ -40,7 +40,7 @@ func (s *Service) ReanalysisLocality(ctx context.Context, name string, opts Rean
 		return ReanalysisPlan{}, err
 	}
 	plan := ReanalysisPlan{
-		LocalityReport: pipeline.ClassifyPipeline(ctx, pipe, psteps.IsBuiltin),
+		LocalityReport: pipeline.ClassifyPipeline(ctx, pipe, psteps.IsBuiltin, s.Cfg.Providers.LocalHosts),
 		Pipeline:       versioned,
 	}
 	for _, st := range pipe.Steps {

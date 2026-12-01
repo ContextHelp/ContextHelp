@@ -497,7 +497,7 @@ func Build(in Inputs) (*Stack, error) {
 	}
 	resolver := in.Embeddings
 	if resolver == nil {
-		resolver = &embeddings.Resolver{Config: cfg.Providers.Embedding}
+		resolver = &embeddings.Resolver{Config: cfg.Providers.Embedding, LocalHosts: cfg.Providers.LocalHosts}
 	}
 	access := in.Access
 	if access == "" {

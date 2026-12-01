@@ -298,15 +298,20 @@ func (r recordingLLM) Model() string { return modelOf(r.LLMProvider) }
 // Endpoint forwards the wrapped provider's endpoint (see EndpointOf).
 func (r recordingLLM) Endpoint() string { return EndpointOf(r.LLMProvider) }
 
-// recordVision is recordLLM for a vision provider.
-func recordVision(p vision.Provider) vision.Provider {
+// recordVision is recordLLM for a vision provider. hosts are the host
+// names the operator declares local (providers.local_hosts), for the
+// call's locality.
+func recordVision(p vision.Provider, hosts netloc.Hosts) vision.Provider {
 	if _, ok := p.(*vision.StubProvider); ok {
 		return p
 	}
-	return recordingVision{p}
+	return recordingVision{p, hosts}
 }
 
-type recordingVision struct{ vision.Provider }
+type recordingVision struct {
+	vision.Provider
+	localHosts netloc.Hosts
+}
 
 // Analyze analyzes the image and records the call: a failure, or the
 // success and the tokens it used (see visionUsage).
@@ -324,7 +329,7 @@ func (r recordingVision) Analyze(ctx context.Context, img []byte, contentType st
 // name), model and locality of r, and the tokens out reports. A reply that
 // reports none is Unmetered.
 func (r recordingVision) usage(out *vision.Result) CallUsage {
-	u := CallUsage{Role: "vision", Scheme: r.Name(), Model: r.Model(), Local: netloc.Local(r.Endpoint())}
+	u := CallUsage{Role: "vision", Scheme: r.Name(), Model: r.Model(), Local: netloc.Local(r.Endpoint(), r.localHosts)}
 	if out != nil && out.Usage != nil {
 		u.Usage = *out.Usage
 	} else {

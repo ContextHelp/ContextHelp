@@ -128,21 +128,23 @@ func (t Target) IsStub() bool { return t.Backend == backendStub }
 // catalog says: a hosted backend (openai, anthropic, gemini, openrouter)
 // off this machine and network. A local server is free, and an operator's own server
 // (openai-compatible, Ollama) off the network is never priced, whatever
-// the catalog holds.
-func (t Target) NeedsCatalogPrice() bool {
+// the catalog holds. hosts are the host names the operator declares local
+// (providers.local_hosts).
+func (t Target) NeedsCatalogPrice(hosts netloc.Hosts) bool {
 	switch t.Backend {
 	case backendOpenAI, backendAnthropic, backendGemini, backendOpenRouter:
-		return !netloc.Local(t.Endpoint)
+		return !netloc.Local(t.Endpoint, hosts)
 	}
 	return false
 }
 
 // Priced reports whether a call to t would cost a known price, by the rule
 // CallUsage.Cost applies to a completed call: a server on this machine or
-// its private network is free, a hosted model needs a catalog price, and
-// an operator's own server (openai-compatible, Ollama) off the network has
-// none.
-func (t Target) Priced(ctx context.Context) bool {
-	_, ok := CallUsage{Scheme: t.Backend, Model: t.Model, Local: netloc.Local(t.Endpoint)}.Cost(ctx)
+// its private network (or on one of hosts, the providers.local_hosts the
+// operator declares local) is free, a hosted model needs a catalog price,
+// and an operator's own server (openai-compatible, Ollama) off the network
+// has none.
+func (t Target) Priced(ctx context.Context, hosts netloc.Hosts) bool {
+	_, ok := CallUsage{Scheme: t.Backend, Model: t.Model, Local: netloc.Local(t.Endpoint, hosts)}.Cost(ctx)
 	return ok
 }

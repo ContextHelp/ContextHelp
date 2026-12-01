@@ -43,6 +43,9 @@ type kitCaller struct {
 	// maxTokens, when positive, caps the reply.
 	maxTokens int
 	client    *http.Client
+	// localHosts are the host names the operator declares local
+	// (providers.local_hosts).
+	localHosts netloc.Hosts
 }
 
 // spec is the kit provider for the caller's scheme, model, key and base
@@ -112,10 +115,11 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 
 // localEndpoint reports whether the caller was pointed at a server on
 // this machine or its private network, which charges nothing per token;
-// it agrees with pipeline gating (netloc.Local): a private server reached
-// through a proxy is not local.
+// it agrees with pipeline gating (netloc.Local): a declared local host
+// counts, and a private or declared server reached through a proxy is not
+// local.
 func (k kitCaller) localEndpoint() bool {
-	return netloc.Local(k.baseURL)
+	return netloc.Local(k.baseURL, k.localHosts)
 }
 
 // backend is the backend name usage is recorded under: openai-compatible

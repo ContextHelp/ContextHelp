@@ -394,7 +394,7 @@ func (f *Factory) Summarization() SummarizationProvider {
 		}
 		return NewLLMSummarizer(llm, prompt)
 	case "", backendAuto, backendOllama: // local only
-		s := NewOllamaSummarizer(c.Endpoint, c.Model, prompt).WithNumCtx(c.NumCtx)
+		s := NewOllamaSummarizer(c.Endpoint, c.Model, prompt).WithNumCtx(c.NumCtx).WithLocalHosts(f.cfg.LocalHosts)
 		if f.httpClient != nil {
 			s = s.WithHTTPClient(f.httpClient)
 		}
@@ -457,7 +457,7 @@ func (f *Factory) Transcription() TranscriptionProvider {
 
 // Vision returns the best available vision.Provider. A failed call is
 // reported to the context's CallRecorder (see WithCallRecorder).
-func (f *Factory) Vision() vision.Provider { return recordVision(f.visionBackend()) }
+func (f *Factory) Vision() vision.Provider { return recordVision(f.visionBackend(), f.cfg.LocalHosts) }
 
 func (f *Factory) visionBackend() vision.Provider {
 	switch f.cfg.Vision.Backend {
@@ -526,7 +526,7 @@ func (f *Factory) llmBackend() LLMProvider {
 }
 
 func (f *Factory) ollamaLLM() LLMProvider {
-	p := NewOllamaLLMProvider(f.localEndpoint(f.cfg.LLM), f.cfg.LLM.Model)
+	p := NewOllamaLLMProvider(f.localEndpoint(f.cfg.LLM), f.cfg.LLM.Model).WithLocalHosts(f.cfg.LocalHosts)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
@@ -537,7 +537,7 @@ func (f *Factory) ollamaLLM() LLMProvider {
 // the configured model as is: it is the server's name for it. It sends the
 // key api_key_env names, and none when that is unset.
 func (f *Factory) openAICompatibleLLM() LLMProvider {
-	p := NewOpenAICompatibleLLMProvider(f.cfg.LLM.Endpoint, f.cfg.LLM.Model)
+	p := NewOpenAICompatibleLLMProvider(f.cfg.LLM.Endpoint, f.cfg.LLM.Model).WithLocalHosts(f.cfg.LocalHosts)
 	if name := f.cfg.LLM.APIKeyEnv; name != "" {
 		p = p.WithAPIKey(f.apiKey(name))
 	}
