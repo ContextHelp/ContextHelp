@@ -394,3 +394,9 @@ ctxt list --tag architecture  # Slug is language-neutral
 - OCR and ASR pipelines may use language-specific models (e.g., Arabic OCR, French transcription)
 - Multilingual embeddings may benefit from language hints during vectorization
 - Translation memory (reuse translations across similar content)
+
+---
+
+## Clarification (2026-11-30)
+
+The `translations` map and the `i18n.*` translation settings described above are not built. Answers in the instance language are translated at answer time and nothing translated is stored; see [ADR-087](ADR-087-consolidated-cross-language-knowledge.md).
