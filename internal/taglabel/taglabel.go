@@ -86,6 +86,22 @@ func Parse(vals []string) ([]string, error) {
 	return Dedupe(toks), nil
 }
 
+// ParseOne reads v as exactly one typed tag (Parse): leading "#"
+// dropped, refused characters refused. A value that names no tag, or
+// more than one, is an error naming which.
+func ParseOne(v string) (string, error) {
+	tags, err := Parse([]string{v})
+	switch {
+	case err != nil:
+		return "", err
+	case len(tags) == 0:
+		return "", fmt.Errorf("%s names no tag", strconv.QuoteToASCII(v))
+	case len(tags) > 1:
+		return "", fmt.Errorf("%s names %d tags; write one tag, its words joined by a joiner", strconv.QuoteToASCII(v), len(tags))
+	}
+	return tags[0], nil
+}
+
 // Split resolves user-typed tag values to tags without checking them:
 // values concatenate in order, then each splits by the package rule. A
 // tag equal under Key to an earlier one is dropped. Nil when nothing is

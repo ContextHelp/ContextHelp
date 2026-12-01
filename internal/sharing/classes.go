@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // ClassRule assigns Class to the objects every set matcher holds for
@@ -55,6 +56,11 @@ func (r ClassRule) Validate() error {
 	if r.Type == "" && r.Subtype == "" && r.Source == "" && r.Profile == "" && r.Pipeline == "" && r.Tag == "" && r.StructuredType == "" {
 		return errors.New("class rule: set at least one matcher")
 	}
+	if r.Tag != "" {
+		if _, err := taglabel.ParseOne(r.Tag); err != nil {
+			return fmt.Errorf("class rule: tag: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -95,9 +101,19 @@ func pipelineMatches(have, want string) bool {
 	return have == want || h == w
 }
 
+// hasTag reports whether obj carries the rule's tag by the shared tag
+// rule: the rule's tag read as a typed tag (leading "#" dropped), then
+// compared by taglabel.MatchKey, so case does not matter and an enabled
+// joiner equals a space. A rule tag that names no single tag (refused by
+// Validate) matches nothing.
 func hasTag(obj *storage.KnowledgeObject, label string) bool {
+	want, err := taglabel.ParseOne(label)
+	if err != nil {
+		return false
+	}
+	k := taglabel.MatchKey(want)
 	for _, t := range obj.Tags {
-		if t.Label == label {
+		if taglabel.MatchKey(t.Label) == k {
 			return true
 		}
 	}

@@ -26,6 +26,9 @@ func NewContentClasses(rules []sharing.ClassRule) *ContentClasses {
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Requires: []string{"RawContent"},
 			Produces: []string{"Classes"},
+			// 2: a rule's tag matches the object's tags by the shared tag
+			// rule (case and an enabled joiner aside), not exactly.
+			Version: 2,
 		}),
 		rules: rules,
 	}
