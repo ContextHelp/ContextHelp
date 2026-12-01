@@ -92,6 +92,20 @@ func TestOllamaLLMErrorNamesTheStatusAndBoundsTheBody(t *testing.T) {
 	}
 }
 
+// kit's Ollama adapter quotes the server's error text with the status: the
+// call's error names why the server refused it.
+func TestOllamaLLMErrorQuotesTheServersText(t *testing.T) {
+	for name, body := range map[string]string{
+		"json": `{"error":"model 'm' requires more system memory"}`,
+		"text": `model 'm' requires more system memory`,
+	} {
+		_, err := NewOllamaLLMProvider("http://ollama.invalid", "m").WithHTTPClient(answer(t, 500, body)).Generate(context.Background(), "p")
+		if err == nil || !strings.Contains(err.Error(), "requires more system memory") {
+			t.Errorf("%s: err = %v, want the server's text", name, err)
+		}
+	}
+}
+
 // hostedCases are the hosted clients with a normal 200 body.
 func hostedCases() map[string]struct {
 	gen func(c *http.Client) func(context.Context, string) (string, error)

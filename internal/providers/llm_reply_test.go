@@ -9,8 +9,8 @@ import (
 )
 
 // Each client reports why the model stopped; a reply cut at the token
-// limit is Truncated. Ollama's comes from the server's done_reason, which
-// kit's adapter drops.
+// limit is Truncated. Ollama's is the server's done_reason; kit reports "stop"
+// for a daemon too old to say.
 func TestLLMReplyFinishReasonAndTruncation(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -21,7 +21,7 @@ func TestLLMReplyFinishReasonAndTruncation(t *testing.T) {
 	}{
 		{"ollama length", ollamaReply, `{"message":{"content":"cut"},"done":true,"done_reason":"length"}`, "length", true},
 		{"ollama stop", ollamaReply, `{"message":{"content":"whole"},"done":true,"done_reason":"stop"}`, "stop", false},
-		{"ollama unsaid", ollamaReply, `{"message":{"content":"whole"},"done":true}`, "", false},
+		{"ollama unsaid", ollamaReply, `{"message":{"content":"whole"},"done":true}`, "stop", false},
 		{"openai length", func(c *http.Client) func(context.Context, string) (Reply, error) {
 			return NewOpenAILLMProvider("k", "m").WithHTTPClient(c).Reply
 		}, `{"choices":[{"message":{"content":"cut"},"finish_reason":"length"}]}`, "length", true},
