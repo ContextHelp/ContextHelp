@@ -12,7 +12,7 @@
 
 ## Contex
 
-Podcasts (RSS feeds with audio enclosures), YouTube channels and playlists, and later lectures, papers and books are long, spoken or paged material. Two things are missing: a transcript for sources ctxt cannot fetch or transcribe itself (YouTube has no ctxt path at all), and grounded question answering across many sources with citations, which ctxt search does not do. Notebook engines (Google NotebookLM, open-notebook, SurfSense) take sources into a notebook, return source text, produce a per-source guide and answer questions with citations.
+Podcasts (RSS feeds with audio enclosures), YouTube channels and playlists, and later lectures, papers and books are long, spoken or paged material. Two things are missing: a transcript for sources ctxt cannot fetch or transcribe itself (for YouTube, ctxt can fetch the publisher's captions when a video has them, and nothing otherwise), and grounded question answering across many sources with citations, which ctxt search does not do. Notebook engines (Google NotebookLM, open-notebook, SurfSense) take sources into a notebook, return source text, produce a per-source guide and answer questions with citations.
 
 The engines differ in what they promise and what they leak. Every figure below says where it comes from: *measured* (a probe run on 2026-12-01 against the named release), *vendor* (a page published by the vendor), *upstream* (the documentation or source of the open-source project, read at the named tag) or *search* (a web search result, unverified).
 
@@ -182,7 +182,7 @@ Choice: let the engine transcribe, or transcribe locally and give the engine ctx
 
 **Decision.** For RSS audio the default is `local` for both engines: ctxt transcribes through its `transcription` role, stores the transcript representation (ADR-076) and adds that text as a `text` source. A per-feed override `transcript: engine` hands the engine the audio instead. It is allowed only for an engine whose caps list `audio-blob`, only with the audio-upload grant when the engine is hosted (section f.3), and the text pulled back is stored without timestamps. If `local` is requested and no local transcription backend is available, that is a configuration error; it never falls back to the engine silently (ADR-076 section 0).
 
-YouTube is the exception: there is no ctxt path to its audio (the listing tool fetches metadata only), so the engine fetches the transcript from the URL, `transcript: engine` is the only mode, and YouTube episodes have no time-coded sections. A video the engine cannot fetch fails with the reason the engine gives (`fetch_failed` or `unknown`) and stays unprocessed.
+YouTube (owner decision, 2026-12-01): ctxt never downloads YouTube media, but it fetches a video's captions with yt-dlp (`--skip-download --write-subs --write-auto-subs`). Measured 2026-12-01 with yt-dlp 2026.11.23: a three-hour interview's English captions arrived in 5 s as WebVTT with cue times, and no media file was written. Captions are therefore the `local` transcript for YouTube: publisher-uploaded captions are preferred over automatic ones, cue times become `start_ms`/`end_ms`, the transcript is stored with `origin: captions`, and it is added to an engine as a `text` source like any other local transcript. This is also what gives a YouTube episode a transcript when no engine is configured. A video with no captions has no local transcript: with an engine configured it falls back to `transcript: engine` (the engine fetches from the URL; no time-coded sections), and without one it is stored with its metadata and an explicit no-transcript state. A video the engine cannot fetch fails with the reason the engine gives (`fetch_failed` or `unknown`) and stays unprocessed. Parsing the caption file is the subtitle-sidecar import of ADR-076, not a second parser.
 
 ### e. Authentication for the hosted engine
 
@@ -211,7 +211,7 @@ YouTube is the exception: there is no ctxt path to its audio (the listing tool f
 
 ### g. Legal note
 
-Only public-feed audio is ever uploaded to a hosted engine. The YouTube listing tool (yt-dlp) fetches metadata only; no media is downloaded. notebooklm-py drives unofficial, undocumented Google endpoints; use of them, and any consequence for the account, is the user's own risk. open-notebook and SurfSense run on infrastructure the user controls.
+Only public-feed audio is ever uploaded to a hosted engine. yt-dlp is used for two things only: listing a channel or playlist, and fetching a video's captions; YouTube media (audio or video) is never downloaded. Captions are the publisher's or YouTube's text for a public video, stored locally like any fetched public page. notebooklm-py drives unofficial, undocumented Google endpoints; use of them, and any consequence for the account, is the user's own risk. open-notebook and SurfSense run on infrastructure the user controls.
 
 ### h. Libraries built on
 
@@ -266,7 +266,7 @@ An empty `Citations` list is normal: a NotebookLM follow-up that only rephrases 
 - One interface fits three engines and the adopted media. Later media add kinds and caps, not methods.
 - Hosted use is explicit, grant-gated, public-only, and audio is per feed. A private book can use only a self-hosted engine whose models are all local, and in this version only as ctxt-extracted text.
 - ctxt needs a local transcription backend for the default transcript path. A three-hour episode costs local transcription time instead of a 93 s upload.
-- YouTube episodes have no time-coded sections.
+- A YouTube episode has time-coded sections when it has captions; one transcribed only by an engine has none.
 - Hosted work depends on a human-seeded session and an unofficial CLI. A dead session pauses hosted work and asks for one command; it never loses queued work. The CLI's profile on the daemon host is an account credential.
 - Daily caps are advisory until kit gains a persistable windowed count; subprocess offline enforcement is a driver check until kit covers it; a running daemon cannot be made offline by a client flag.
 - Citations at item granularity are shown honestly weak.
