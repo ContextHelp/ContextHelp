@@ -12,6 +12,7 @@ import (
 // rather than change the local one under that flag.
 var localOnlyCases = [][]string{
 	{"upgrade", "plan"},
+	{"upgrade", "rederive", "--dry-run"},
 	{"upgrade", "run", "--all"},
 	{"registry", "add", "r", "https://registry.example"},
 	{"registry", "delete", "r"},

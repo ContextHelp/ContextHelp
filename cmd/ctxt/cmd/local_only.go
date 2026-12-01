@@ -10,7 +10,7 @@ import (
 // instead of being ignored while the local store changes.
 func init() {
 	refuseServerFlag(
-		upgradePlanCmd, upgradeRunCmd,
+		upgradePlanCmd, upgradeRunCmd, upgradeRederiveCmd,
 		registryAddCmd, registryRemoveCmd, registrySyncCmd, registryApproveCmd, registryRejectCmd,
 		remindSetCmd, remindClearCmd,
 		resurfaceRefreshCmd, resurfaceDismissCmd,
