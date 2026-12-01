@@ -13,6 +13,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/search/ftsq"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/claimindex"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/indexsig"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/rowscan"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
@@ -102,6 +103,9 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 	}
 	if err := s.upsertObjectNodesTx(ctx, tx, obj.ID, obj.Graph); err != nil {
 		return fmt.Errorf("create object nodes: %w", err)
+	}
+	if err := claimindex.Replace(ctx, tx, indexsig.DialectSQLite, obj); err != nil {
+		return fmt.Errorf("create object claims: %w", err)
 	}
 	if err := insertObjectFTSTx(ctx, tx, obj.ID, index); err != nil {
 		return fmt.Errorf("create object fts index: %w", err)
@@ -449,6 +453,9 @@ func (s *ObjectStore) Update(ctx context.Context, obj *storage.KnowledgeObject) 
 	if err := s.upsertObjectNodesTx(ctx, tx, obj.ID, obj.Graph); err != nil {
 		return fmt.Errorf("update object nodes: %w", err)
 	}
+	if err := claimindex.Replace(ctx, tx, indexsig.DialectSQLite, obj); err != nil {
+		return fmt.Errorf("update object claims: %w", err)
+	}
 	if err := insertObjectFTSTx(ctx, tx, obj.ID, index); err != nil {
 		return fmt.Errorf("update object fts index: %w", err)
 	}
@@ -546,6 +553,7 @@ func purgeObjectSecondaryTx(ctx context.Context, tx *sql.Tx, id string) error {
 		{"DELETE FROM watch_file_records WHERE object_id = ?", []any{id}},
 		{"DELETE FROM feed_items WHERE object_id = ?", []any{id}},
 		{"DELETE FROM aliases WHERE object_id = ?", []any{id}},
+		{"DELETE FROM claim_index WHERE object_id = ?", []any{id}},
 		{"DELETE FROM jobs WHERE result_id = ? AND status IN ('pending', 'queued')", []any{id}},
 		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL WHERE result_id = ?", []any{id}},
 	}
@@ -1028,7 +1036,7 @@ func (s *ObjectStore) upsertObjectNodesTx(ctx context.Context, tx *sql.Tx,
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO object_nodes (id, object_id, node_type, ordinal, content, created_at)
 			 VALUES (?, ?, ?, ?, ?, datetime('now'))`,
-			n.ID, objectID, n.NodeType, n.Order, n.Content,
+			n.ID, objectID, n.NodeType, n.Order, storage.NodeIndexContent(n),
 		); err != nil {
 			return fmt.Errorf("insert object_node %s: %w", n.ID, err)
 		}

@@ -673,6 +673,10 @@ var pgMigrations = []pgMigration{
 	// Migration 53 (mirrors SQLite 072): the review queue of the semantic
 	// merge and the label vector cache. New tables only.
 	{Version: 53, Name: "entity merge review queue and label vectors", fn: migrateEntityReview},
+	// Migration 54 (mirrors SQLite 073): claim_index, filled from the claim
+	// nodes of the stored graphs, and its signature. ADR-070 bucket
+	// reindex_auto: derived from stored data, no model.
+	{Version: 54, Name: "claim index", fn: migrateClaimIndex},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

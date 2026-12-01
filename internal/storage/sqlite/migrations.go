@@ -386,6 +386,10 @@ var migrations = []migration{
 	// semantic merge) and entity_label_vectors (label embeddings per
 	// model). New tables only; both rebuild from stored data.
 	{Version: 72, fn: migrate072EntityReview},
+	// Migration 073: claim_index (the claims of every object by entity,
+	// language and date; no claim text), filled from the claim nodes the
+	// stored graphs hold, and its signature. ADR-070 bucket reindex_auto.
+	{Version: 73, fn: migrate073ClaimIndex},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

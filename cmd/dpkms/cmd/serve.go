@@ -395,6 +395,18 @@ func runServe(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// 6b. ADR-070 reindex_auto: claim_index is derived from the claim nodes
+	// of the stored graphs; a stale or missing signature rebuilds it now.
+	if ens, ok := driver.(interface {
+		EnsureClaimIndex(context.Context) (bool, error)
+	}); ok {
+		if rebuilt, err := ens.EnsureClaimIndex(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: claim index: %v\n", err)
+		} else if rebuilt {
+			fmt.Println("claim index: rebuilt from the stored graphs")
+		}
+	}
+
 	// On non-private instances the push route takes a peer principal's
 	// API key, never any authenticated principal's (ADR-079 §1).
 	if access != config.AccessPrivate {

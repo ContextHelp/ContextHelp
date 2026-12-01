@@ -470,3 +470,29 @@ func StampFTS(ctx context.Context, db *sql.DB, d Dialect) error {
 	}
 	return Upsert(ctx, db, d, FTSSignatureID, hash, summary)
 }
+
+// ClaimIndexSignatureID is the index_signatures key of the claim_index
+// table (ADR-087 section 3): the derived table that makes the claims of
+// every object queryable across objects.
+const ClaimIndexSignatureID = "claim_index"
+
+// ClaimIndexVersion is the version of the logic that derives claim_index
+// rows from an object's graph (storage.ClaimIndexRows). Bump it when that
+// derivation changes in a way that must rebuild existing rows (ADR-070
+// bucket reindex_auto).
+//
+// v1 = one row per claim and entity it references, one with no entity for
+// a claim about none; no claim text.
+const ClaimIndexVersion = "v1"
+
+// claimIndexColumns are the columns of claim_index, in order. They are a
+// hash input: a column that holds claim text must never be added without
+// a deliberate signature change.
+const claimIndexColumns = "claim_id,object_id,entity_slug,lang,as_of,quote_hash"
+
+// ComputeClaimIndex returns (hash, human-readable inputs summary) of the
+// claim_index derivation: its version and its columns.
+func ComputeClaimIndex() (string, string) {
+	parts := []string{"version=" + ClaimIndexVersion, "columns=" + claimIndexColumns}
+	return hashInputs(parts), strings.Join(parts, "; ")
+}
