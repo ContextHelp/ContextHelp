@@ -10,6 +10,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // ScoreInput is the data supplied to the scorer for a single object.
@@ -130,18 +131,19 @@ func tagOverlap(obj *storage.KnowledgeObject, profileTags []string) float64 {
 	return tagOverlapFromIndex(idx.Tags, profileTags)
 }
 
-// tagOverlapFromIndex matches profileTags against pre-projected storage.Tag values.
+// tagOverlapFromIndex matches profileTags against pre-projected storage.Tag
+// values by the shared tag key (taglabel.MatchKey).
 func tagOverlapFromIndex(objTags []storage.Tag, profileTags []string) float64 {
 	if len(profileTags) == 0 || len(objTags) == 0 {
 		return 0
 	}
 	tagSet := make(map[string]struct{}, len(objTags))
 	for _, t := range objTags {
-		tagSet[strings.ToLower(t.Label)] = struct{}{}
+		tagSet[taglabel.MatchKey(t.Label)] = struct{}{}
 	}
 	matches := 0
 	for _, pt := range profileTags {
-		if _, ok := tagSet[strings.ToLower(pt)]; ok {
+		if _, ok := tagSet[taglabel.MatchKey(pt)]; ok {
 			matches++
 		}
 	}
