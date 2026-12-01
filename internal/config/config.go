@@ -1352,6 +1352,11 @@ type ProviderBackendConfig struct {
 	Model string `mapstructure:"model,omitempty" yaml:"model,omitempty"`
 	// Endpoint overrides the default API endpoint (e.g. Ollama URL).
 	Endpoint string `mapstructure:"endpoint,omitempty" yaml:"endpoint,omitempty" secret:"dsn"`
+	// APIKeyEnv names the secret (the secrets store, then the environment
+	// variable of that name) holding the API key of an openai-compatible
+	// llm server that wants one. It is a name, never the key itself. Empty:
+	// no key is sent. No other backend reads it.
+	APIKeyEnv string `mapstructure:"api_key_env,omitempty" yaml:"api_key_env,omitempty" secret:"false"`
 	// Language sets a default language hint (e.g. for OCR, transcription).
 	Language string `mapstructure:"language,omitempty" yaml:"language,omitempty"`
 	// The fields below belong to one role each (prompt_template and num_ctx
@@ -1435,15 +1440,16 @@ var ownServerBackends = []string{"openai-compatible"}
 // per-pipeline override changes only what it sets and inherits the rest.
 // Exception: an override that moves the role across the hosted/local
 // line, to a different hosted backend, or to or from openai-compatible,
-// drops the base's model, endpoint, language and num_ctx, so they are not
-// sent to a backend they were not written for. Backend-independent settings (prompt template,
-// frame selection) are still inherited.
+// drops the base's model, endpoint, api_key_env, language and num_ctx, so
+// they are not sent to a backend they were not written for.
+// Backend-independent settings (prompt template, frame selection) are still
+// inherited.
 func (b ProviderBackendConfig) Overlay(o ProviderBackendConfig) ProviderBackendConfig {
 	crosses := func(backend string) bool {
 		return slices.Contains(hostedBackends, backend) || slices.Contains(ownServerBackends, backend)
 	}
 	if o.Backend != "" && o.Backend != b.Backend && (crosses(o.Backend) || crosses(b.Backend)) {
-		b.Model, b.Endpoint, b.Language, b.NumCtx = "", "", "", 0
+		b.Model, b.Endpoint, b.APIKeyEnv, b.Language, b.NumCtx = "", "", "", "", 0
 		b.defaulted.model, b.defaulted.endpoint = false, false
 	}
 	if o.Backend != "" {
@@ -1454,6 +1460,9 @@ func (b ProviderBackendConfig) Overlay(o ProviderBackendConfig) ProviderBackendC
 	}
 	if o.Endpoint != "" {
 		b.Endpoint, b.defaulted.endpoint = o.Endpoint, false
+	}
+	if o.APIKeyEnv != "" {
+		b.APIKeyEnv = o.APIKeyEnv
 	}
 	if o.Language != "" {
 		b.Language = o.Language
