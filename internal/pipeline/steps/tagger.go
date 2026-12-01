@@ -211,7 +211,7 @@ func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag)
 		for _, tag := range tags {
 			existing[strings.ToLower(tag.Label)] = true
 		}
-		resp = strings.TrimSpace(stripThink(resp))
+		resp = strings.TrimSpace(providers.StripThink(resp))
 		if resp == "" {
 			providers.ReportUnusableReply(ctx, "tagger", "empty tag list")
 		}

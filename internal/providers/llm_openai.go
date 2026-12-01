@@ -12,6 +12,9 @@ import (
 // NewOpenAICompatibleLLMProvider).
 type OpenAILLMProvider struct {
 	kitCaller
+	// role is the providers.<role> section the provider is configured in,
+	// named by its errors; "" is llm.
+	role string
 }
 
 // NewOpenAILLMProvider creates an OpenAI LLM provider that authenticates with apiKey.
@@ -20,7 +23,7 @@ func NewOpenAILLMProvider(apiKey, model string) *OpenAILLMProvider {
 	if model == "" {
 		model = defaultOpenAILLMModel
 	}
-	return &OpenAILLMProvider{kitCaller{scheme: "openai", model: model, apiKey: apiKey}}
+	return &OpenAILLMProvider{kitCaller: kitCaller{scheme: "openai", model: model, apiKey: apiKey}}
 }
 
 // NewOpenAICompatibleLLMProvider creates a provider that calls the
@@ -30,7 +33,15 @@ func NewOpenAILLMProvider(apiKey, model string) *OpenAILLMProvider {
 // leaves for another server (kit binds it to OpenAI's endpoint).
 // An empty model makes Generate fail with ErrModelNotConfigured.
 func NewOpenAICompatibleLLMProvider(baseURL, model string) *OpenAILLMProvider {
-	return &OpenAILLMProvider{kitCaller{scheme: "openai", model: model, baseURL: baseURL}}
+	return &OpenAILLMProvider{kitCaller: kitCaller{scheme: "openai", model: model, baseURL: baseURL}}
+}
+
+// WithRole returns a copy of the provider whose errors name role's config
+// section (summarization), not llm's.
+func (p *OpenAILLMProvider) WithRole(role string) *OpenAILLMProvider {
+	cp := *p
+	cp.role = role
+	return &cp
 }
 
 // WithAPIKey returns a copy of the provider that sends key to its server
@@ -83,7 +94,11 @@ func (p *OpenAILLMProvider) Generate(ctx context.Context, prompt string) (string
 func (p *OpenAILLMProvider) Reply(ctx context.Context, prompt string) (Reply, error) {
 	switch {
 	case p.baseURL != "" && p.model == "":
-		return Reply{}, fmt.Errorf("openai-compatible llm: %w (set providers.llm.model)", ErrModelNotConfigured)
+		role := p.role
+		if role == "" {
+			role = "llm"
+		}
+		return Reply{}, fmt.Errorf("openai-compatible %s: %w (set providers.%s.model)", role, ErrModelNotConfigured, role)
 	case p.baseURL == "" && p.apiKey == "":
 		return Reply{}, errors.New("OPENAI_API_KEY not set in the secrets store or environment")
 	}

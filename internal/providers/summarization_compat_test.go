@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -136,6 +137,9 @@ func TestValidate_HostedSummarizationRefusesEndpoint(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "providers.llm.endpoint") {
 			t.Errorf("%s: refusal names the llm role: %v", b, err)
 		}
+		if err := NewFactory(config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: b, Model: "m", Endpoint: "http://127.0.0.1:8080/v1"}}, memory.New()).Validate(); err == nil || !strings.Contains(err.Error(), "providers.llm.endpoint") {
+			t.Errorf("%s llm role with an endpoint: Validate() = %v, want the llm refusal naming providers.llm.endpoint", b, err)
+		}
 		if err := validate(config.ProviderBackendConfig{Backend: b, Model: "m"}); err != nil {
 			t.Errorf("%s with no endpoint: Validate() = %v", b, err)
 		}
@@ -150,5 +154,52 @@ func TestValidate_HostedSummarizationRefusesEndpoint(t *testing.T) {
 		if err := validate(c); err != nil {
 			t.Errorf("%s with its endpoint: Validate() = %v", c.Backend, err)
 		}
+	}
+}
+
+// A summarizer without a model names providers.summarization.model, and
+// the llm role still names providers.llm.model.
+func TestOpenAICompatibleModelErrorNamesTheRole(t *testing.T) {
+	noKeys(t)
+	cfg := config.ProvidersConfig{
+		LLM:           config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: "http://127.0.0.1:1/v1"},
+		Summarization: config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: "http://127.0.0.1:1/v1"},
+	}
+	f := NewFactory(cfg, memory.New())
+	_, err := f.Summarization().Summarize(context.Background(), SummarizeRequest{Text: "x"})
+	if !errors.Is(err, ErrModelNotConfigured) || !strings.Contains(err.Error(), "providers.summarization.model") || strings.Contains(err.Error(), "providers.llm.model") {
+		t.Errorf("summarization err = %v, want ErrModelNotConfigured naming providers.summarization.model", err)
+	}
+	_, err = f.LLM().Generate(context.Background(), "p")
+	if !errors.Is(err, ErrModelNotConfigured) || !strings.Contains(err.Error(), "providers.llm.model") {
+		t.Errorf("llm err = %v, want ErrModelNotConfigured naming providers.llm.model", err)
+	}
+	// Built without a role: llm.
+	_, err = NewOpenAICompatibleLLMProvider("http://127.0.0.1:1/v1", "").Generate(context.Background(), "p")
+	if err == nil || !strings.Contains(err.Error(), "providers.llm.model") {
+		t.Errorf("no role: err = %v, want providers.llm.model", err)
+	}
+}
+
+type replyLLM string
+
+func (replyLLM) Name() string { return "reply" }
+func (r replyLLM) Generate(context.Context, string) (string, error) {
+	return string(r), nil
+}
+
+// A reasoning model's <think> block is not part of the summary; a summary
+// that is only reasoning is empty.
+func TestLLMSummarizerStripsThinkBlocks(t *testing.T) {
+	p, _ := NewSummaryPrompt("")
+	summarize := func(reply string) (*SummaryResult, error) {
+		return NewLLMSummarizer(replyLLM(reply), p).Summarize(context.Background(), SummarizeRequest{Text: "some text"})
+	}
+	res, err := summarize("<think>weighing it up</think>\n  The summary.  ")
+	if err != nil || res.Text != "The summary." {
+		t.Fatalf("Summarize = %+v, %v; want the summary without the reasoning", res, err)
+	}
+	if _, err := summarize("<think>cut off while thinking"); err == nil || !strings.Contains(err.Error(), "empty summary") {
+		t.Errorf("reasoning only: err = %v, want empty summary", err)
 	}
 }
