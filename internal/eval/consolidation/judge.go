@@ -25,6 +25,7 @@ type Rub struct {
 	Flag      string `json:"flag,omitempty"`      // yes, no or na: relations flagged as such
 	Attempts  int    `json:"attempts"`            // calls made, retries included; one verdict counts once
 	Truncated bool   `json:"truncated,omitempty"` // response cut before sending
+	Reason    string `json:"reason,omitempty"`    // the judge's reasoning, before the verdict lines, for calibration
 	Err       string `json:"err,omitempty"`
 }
 
@@ -196,6 +197,7 @@ func (j *Judge) Grade(ctx context.Context, prompt string, cut bool) *Rub {
 		if err == nil {
 			if n, flag, ok := ParseVerdict(content); ok {
 				out.Structure, out.Flag = n, flag
+				out.Reason = reasonOf(content)
 				return out
 			}
 			err = errors.New("no verdict lines")
@@ -214,6 +216,26 @@ func (j *Judge) Grade(ctx context.Context, prompt string, cut bool) *Rub {
 	}
 	out.Err = last
 	return out
+}
+
+// maxReasonRunes caps the reasoning kept with a verdict.
+const maxReasonRunes = 1500
+
+// reasonOf is the judge's reasoning: its answer without the two verdict
+// lines, the tail kept when it runs long.
+func reasonOf(content string) string {
+	var keep []string
+	for _, l := range strings.Split(strings.TrimSpace(content), "\n") {
+		if structRE.MatchString(l) || flagRE.MatchString(l) {
+			continue
+		}
+		keep = append(keep, l)
+	}
+	r := []rune(strings.TrimSpace(strings.Join(keep, "\n")))
+	if len(r) > maxReasonRunes {
+		r = r[len(r)-maxReasonRunes:]
+	}
+	return string(r)
 }
 
 // call makes one request. retry says whether another attempt can help.

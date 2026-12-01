@@ -344,3 +344,14 @@ func TestPromptKeepsFormOnlyAndCutsLongResponses(t *testing.T) {
 		t.Error("claims switch the relation question on")
 	}
 }
+
+func TestReasonOfKeepsReasoningDropsVerdictLines(t *testing.T) {
+	got := reasonOf("The answer leads.\nIt then lists documents.\nStructure: 2\nRelations flagged: no\n")
+	if got != "The answer leads.\nIt then lists documents." {
+		t.Fatalf("reason = %q", got)
+	}
+	long := strings.Repeat("x", maxReasonRunes+50) + "\nStructure: 3\nRelations flagged: na"
+	if r := []rune(reasonOf(long)); len(r) != maxReasonRunes {
+		t.Fatalf("long reason has %d runes", len(r))
+	}
+}

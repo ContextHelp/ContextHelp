@@ -45,7 +45,8 @@ func ingestNamed(t *testing.T, svc *Service, id, text, reply string) string {
 	})
 }
 
-// A French and an English document that name the same country: the
+// A French and an English document that name the same country (a place,
+// whatever namespace the model wrote, since its type is "country"): the
 // labels land on the entities with the language and the source object,
 // the French placeholder redirects to the entity that already carries its
 // name, and neither slug nor edge moves (ADR-087 section 2).
@@ -53,22 +54,24 @@ func TestIngestRecordsLabelsAndMergesExactNames(t *testing.T) {
 	svc := newFanOutService(t)
 	ctx := ownerCtx()
 	require.NoError(t, svc.store.Entities().Upsert(ctx, &storage.Entity{
-		Slug: "concept/germany", Title: "Germany", Namespace: "concept", Aliases: []string{"Allemagne"},
+		Slug: "place/germany", Title: "Germany", Namespace: "place", Aliases: []string{"Allemagne"},
 		ContentStatus: storage.ContentStatusFull, CreatedAt: time.Now().Add(-time.Hour), UpdatedAt: time.Now(),
 	}))
 
+	// The French reply files the country under concept; its type settles it
+	// in place, where the entity that already carries the name lives.
 	frID := ingestNamed(t, svc, "fr", frDoc, `[{"ns":"concept","name":"Allemagne","type":"country"}]`)
-	ingestNamed(t, svc, "en", enDoc, `[{"ns":"concept","name":"Germany","type":"country"}]`)
+	ingestNamed(t, svc, "en", enDoc, `[{"ns":"place","name":"Germany","type":"country"}]`)
 
-	fr, err := svc.GetEntity(ctx, "concept/allemagne")
+	fr, err := svc.GetEntity(ctx, "place/allemagne")
 	require.NoError(t, err)
-	assert.Equal(t, "concept/germany", fr.MergedInto, "the French placeholder redirects to germany")
-	labels, err := svc.store.Entities().Labels(ctx, "concept/germany")
+	assert.Equal(t, "place/germany", fr.MergedInto, "the French placeholder redirects to germany")
+	labels, err := svc.store.Entities().Labels(ctx, "place/germany")
 	require.NoError(t, err)
 	var got []string
 	for _, l := range labels {
 		if l.SourceObjectID != "" {
-			assert.Equal(t, "concept/germany", l.Canonical)
+			assert.Equal(t, "place/germany", l.Canonical)
 			assert.NotEmpty(t, l.SourceObjectID, "a label carries its source object")
 			got = append(got, l.Lang+"|"+l.Label)
 		}
@@ -80,7 +83,7 @@ func TestIngestRecordsLabelsAndMergesExactNames(t *testing.T) {
 	require.NoError(t, err)
 	edges, err := svc.store.Edges().ListFrom(ctx, "object", frID)
 	require.NoError(t, err)
-	require.Len(t, edgesByTarget(edges, storage.EdgeTypeMentions)["ctxt://entity/concept/allemagne"], 1, "the mention edge is not rewritten")
+	require.Len(t, edgesByTarget(edges, storage.EdgeTypeMentions)["ctxt://entity/place/allemagne"], 1, "the mention edge is not rewritten")
 	assert.Equal(t, "fr", obj.Metadata[steps.MetaDocLanguage], "doc_language is stored")
 }
 
