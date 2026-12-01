@@ -58,7 +58,7 @@ func TestKnowledgeClaimLinkDefaultsFileAndValidation(t *testing.T) {
 	assert.Equal(t, 8, l.Batch)
 	assert.Equal(t, 8, l.TopK)
 	assert.Equal(t, 200, l.Pool)
-	assert.Equal(t, 0.5, l.MinCosine)
+	assert.Equal(t, 0.75, l.MinCosine)
 	assert.Empty(t, Validate(cfg))
 
 	require.NoError(t, os.WriteFile(path, []byte("knowledge:\n  claims:\n    link:\n      cross_language_only: true\n      max_calls: 4\n"), 0o644))

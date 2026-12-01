@@ -406,7 +406,7 @@ knowledge:
       batch: 8                     # pairs per call (1 to 16)
       top_k: 8                     # candidates kept per claim, by cosine
       pool: 200                    # candidates read per claim before ranking
-      min_cosine: 0.5              # prefilter: pairs less alike than this are dropped
+      min_cosine: 0.75             # prefilter: pairs less alike than this are dropped
       call_timeout: 3m             # one model call is cut off after this
 ```
 

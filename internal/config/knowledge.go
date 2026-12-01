@@ -24,7 +24,7 @@ const (
 	DefaultClaimLinkBatch       = 8
 	DefaultClaimLinkTopK        = 8
 	DefaultClaimLinkPool        = 200
-	DefaultClaimLinkMinCosine   = 0.5
+	DefaultClaimLinkMinCosine   = 0.75
 	DefaultClaimLinkCallTimeout = 3 * time.Minute
 )
 

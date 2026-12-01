@@ -160,17 +160,17 @@ no candidate costs nothing.
 
 - Typed right or acceptably (a `duplicates` read as `complements` counts,
   and so does a real update reported as a conflict): 17 of 27 at the
-  default `min_cosine` of 0.5, 8 of 10 at 0.75.
+  `min_cosine` of 0.5, 8 of 10 at 0.75 (the default).
 - The model over-calls `contradicts` for two statements about different
   aspects of one subject (a cost and a length): 10 of the 12 `contradicts`
   at 0.5 were wrong, and the figure flag does not help when the figures
   are not the same measurement. Two real updates (a length of 412, later
   430) were typed `contradicts`, not `supersedes`: a conflict is reported,
   the update is not.
-- Same-topic sentences embed at 0.5 to 0.9 with this model, so the default
-  prefilter admits unrelated pairs. Raising `knowledge.claims.link.min_cosine`
-  (0.75 in the measure above) trades recall of weak `complements` for far
-  fewer false conflicts. Read a `contradicts` as "worth a look", and check
+- Same-topic sentences embed at 0.5 to 0.9 with this model, so a 0.5
+  prefilter admits unrelated pairs. The default `knowledge.claims.link.min_cosine`
+  is 0.75: it trades recall of weak `complements` for far fewer false
+  conflicts; lower it only with a stronger link model. Read a `contradicts` as "worth a look", and check
   its two quotes with `ctxt claim show`.
 - A claim is a candidate only through an entity it references. Claims about
   a topic word (`concept/budget`) rather than the project do not meet the
