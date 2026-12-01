@@ -669,3 +669,22 @@ func TestWordsAgree(t *testing.T) {
 	assert.True(t, wordsAgree("It is.", en, "en"), "nothing to compare")
 	assert.True(t, wordsAgree("Il est là.", consolidate.Statement{Lang: "en", Text: "x"}, "en"))
 }
+
+// A panic while one group is written is that group's failure.
+func TestRun_APanicInAGroupIsThatGroupsFailure(t *testing.T) {
+	set := bigSet(3, 40)
+	gen := &fakeGen{fn: func(p string, _ int) (string, error) {
+		if strings.Contains(p, "This call covers one part only: Entity 1") {
+			panic("boom")
+		}
+		if strings.Contains(p, "Write the lead") {
+			return jsonReply([3]any{"lead", "Fact lead.", []int{1}}), nil
+		}
+		return jsonReply([3]any{"facts", "Fact of entity.", []int{1}}), nil
+	}}
+	res, err := Run(context.Background(), gen, input(Brief, set, "en"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Entity 1"}, res.Unavailable)
+	require.NotEmpty(t, res.Failures)
+	assert.Contains(t, res.Failures[0], "boom")
+}

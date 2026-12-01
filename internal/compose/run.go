@@ -532,6 +532,14 @@ func (w *writer) writeGroups(ctx context.Context, groups []group, res *Result) (
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			// A group is written on its own goroutine, where the HTTP
+			// recoverer does not reach: a panic there is that group's
+			// failure, not the daemon's.
+			defer func() {
+				if p := recover(); p != nil {
+					errs[i] = fmt.Errorf("the group failed: %v", p)
+				}
+			}()
 			results[i], errs[i] = w.call(ctx, groups[i], groupSections(w.spec), groups[i].label, false)
 		}()
 	}
