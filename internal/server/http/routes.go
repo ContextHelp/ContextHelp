@@ -118,6 +118,8 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/entities/{slug}/unmerge", Scope: authn.ScopeAdminEntities, Handler: UnmergeEntity(svc)},
 		// Claims: quoted statements of an object, visible with it.
 		{Method: get, Pattern: "/claims", Scope: authn.ScopeReadObjects, Handler: ListClaims(svc)},
+		// Static, so it wins over /claims/{object}/{n} (that has one more segment).
+		{Method: get, Pattern: "/claims/links", Scope: authn.ScopeReadObjects, Handler: ListClaimLinks(svc)},
 		{Method: get, Pattern: "/claims/{object}/{n}", Scope: authn.ScopeReadObjects, Handler: GetClaim(svc)},
 		{Method: get, Pattern: "/entities/{slug}/backlinks", Scope: authn.ScopeReadObjects, Handler: EntityBacklinks(svc, rc.Entitlements)},
 		// Thin sync: promote a thin entity to full on demand.

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/ideacrafterslabs/ctxt/internal/claimlink"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -48,4 +49,35 @@ func (c *Client) GetClaim(ctx context.Context, object string, n int) (*storage.C
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ClaimLinkQuery selects the claim links ListClaimLinks returns: those of
+// one object or of one claim.
+type ClaimLinkQuery struct {
+	Object string
+	Claim  string
+	Type   string
+	Limit  int
+}
+
+// ListClaimLinks lists the links between claims the caller may see, from
+// GET /api/v1/claims/links. An unknown or hidden object or claim is a
+// NOT_FOUND error.
+func (c *Client) ListClaimLinks(ctx context.Context, q ClaimLinkQuery) ([]claimlink.LinkView, error) {
+	v := url.Values{}
+	for k, s := range map[string]string{"object": q.Object, "claim": q.Claim, "type": q.Type} {
+		if s != "" {
+			v.Set(k, s)
+		}
+	}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	var out struct {
+		Data []claimlink.LinkView `json:"data"`
+	}
+	if err := c.Get(ctx, "/api/v1/claims/links", v, &out); err != nil {
+		return nil, err
+	}
+	return out.Data, nil
 }

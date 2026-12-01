@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
 
+	"github.com/ideacrafterslabs/ctxt/internal/claimlink"
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -63,9 +64,53 @@ Exit codes:
 	RunE: runClaimShow,
 }
 
+var claimLinksCmd = &cobra.Command{
+	Use:   "links <object-id | claim-id>",
+	Short: "List the links between claims: duplicates, complements, supersedes, contradicts",
+	Long: `List how the claims of an object (or one claim) relate to claims of other
+objects, in any language. A background job judges each pair of claims that are
+about the same entity, once, with a local model:
+
+  duplicates   the same statement, possibly translated
+  complements  each adds to the other, with no conflict
+  supersedes   the newer statement replaces the older; only when both claims
+               carry dates that order them, shown newer first
+  contradicts  they cannot both be true; order_unknown means the model saw an
+               update but the dates did not say which is newer
+
+Each link shows the two claims, the model's confidence and reason, who found
+it and when. Links appear only when you can see both objects. A link flagged
+number_mismatch joins two quotes whose figures differ.
+
+  --type    only duplicates, complements, supersedes or contradicts
+  --limit   at most this many (default 100)
+
+An object whose pairs were cut by the per-object bounds carries link_truncated
+in its metadata.
+
+Exit codes:
+  0   listed (possibly nothing)
+  2   usage error (unknown type, not an object or claim ID)
+  3   the object or claim does not exist, or is not visible to you`,
+	Args: cobra.ExactArgs(1),
+	RunE: runClaimLinks,
+}
+
 func init() {
 	rootCmd.AddCommand(claimCmd)
-	claimCmd.AddCommand(claimListCmd, claimShowCmd)
+	claimCmd.AddCommand(claimListCmd, claimShowCmd, claimLinksCmd)
+
+	claimLinksCmd.Flags().String("type", "", "only this link type: duplicates, complements, supersedes, contradicts")
+	claimLinksCmd.Flags().Int("limit", 0, "at most this many links (default 100)")
+	cliconv.WithSideEffect(claimLinksCmd, cliconv.SideEffectRead)
+	cliconv.WithIdempotency(claimLinksCmd, cliconv.IdempotencyYes)
+	cliconv.WithExamples(claimLinksCmd, []cliconv.Example{
+		{Title: "How an object's claims relate to others", Command: "ctxt claim links obj_01H"},
+		{Title: "Where one claim is contradicted", Command: "ctxt claim links obj_01H/claim/2 --type contradicts"},
+	})
+	cliconv.WithNextSteps(claimLinksCmd, []cliconv.NextStep{
+		{Suggest: "ctxt claim show <claim-id>", Reason: "read the quote behind either side of a link"},
+	})
 
 	claimListCmd.Flags().String("object", "", "only the claims of this object")
 	claimListCmd.Flags().String("entity", "", "only claims about this entity (slug, @mention or URI)")
@@ -179,4 +224,65 @@ func oneLine(s string, max int) string {
 		return s
 	}
 	return string(r[:max-1]) + "…"
+}
+
+func runClaimLinks(cmd *cobra.Command, args []string) error {
+	var q dpkmsclient.ClaimLinkQuery
+	q.Type, _ = cmd.Flags().GetString("type")
+	q.Limit, _ = cmd.Flags().GetInt("limit")
+	if q.Type != "" && !validClaimLinkType(q.Type) {
+		return output.UsageError(fmt.Sprintf("claim links: type %q, want one of duplicates, complements, supersedes, contradicts", q.Type))
+	}
+	if ref, err := storage.ParseNodeID(args[0]); err == nil {
+		if ref.NodeType != storage.NodeTypeClaim {
+			return output.UsageError(fmt.Sprintf("claim links: %q is not an object or claim ID", args[0]))
+		}
+		q.Claim = args[0]
+	} else {
+		q.Object = args[0]
+	}
+	client, err := newEntityClient(cmd)
+	if err != nil {
+		return err
+	}
+	links, err := client.ListClaimLinks(cmd.Context(), q)
+	if err != nil {
+		return fmt.Errorf("claim links: %w", err)
+	}
+	if links == nil {
+		links = []claimlink.LinkView{}
+	}
+	if isJSONOutput() {
+		return outputJSON(cmd.OutOrStdout(), links)
+	}
+	w := cmd.OutOrStdout()
+	fmt.Fprintf(w, "Claim links (%d)\n", len(links))
+	for _, l := range links {
+		flags := ""
+		if l.OrderUnknown {
+			flags += " order_unknown"
+		}
+		if l.NumberMismatch {
+			flags += " number_mismatch"
+		}
+		fmt.Fprintf(w, "\n%s%s  confidence %.2f\n", l.Type, flags, l.Confidence)
+		for _, e := range []claimlink.LinkEnd{l.From, l.To} {
+			fmt.Fprintf(w, "  %s [%s %s] %s\n", e.ClaimID, orDash(e.Lang), orDash(e.AsOf), oneLine(e.Proposition, 90))
+		}
+		if l.Reason != "" {
+			fmt.Fprintf(w, "  why: %s\n", oneLine(l.Reason, 120))
+		}
+		if l.DetectedBy != "" {
+			fmt.Fprintf(w, "  by %s (%s) %s\n", l.DetectedBy, orDash(l.Model), l.DetectedAt)
+		}
+	}
+	return nil
+}
+
+func validClaimLinkType(t string) bool {
+	switch t {
+	case "duplicates", "complements", "supersedes", "contradicts":
+		return true
+	}
+	return false
 }

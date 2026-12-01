@@ -9,6 +9,7 @@ import (
 
 	"hop.top/kit/go/console/output"
 
+	"github.com/ideacrafterslabs/ctxt/internal/claimlink"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -137,5 +138,48 @@ func TestClaimsGoWithTheirObject(t *testing.T) {
 	}
 	if _, err := db.exec("claim", "show", "objfr/claim/0"); err == nil || ExitCodeFor(err) != output.ExitNotFound {
 		t.Errorf("claim of a deleted object: %v", err)
+	}
+}
+
+func TestClaimLinksCommand(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	seedClaimObjects(t, db)
+	db.useRole(t, dpkmstest.RoleAdmin)
+	ctx := context.Background()
+	for _, e := range []*storage.Edge{
+		{ID: "cl1", FromType: "claim", FromID: "objen/claim/0", ToType: "claim", ToID: "objfr/claim/0", EdgeType: "contradicts", Weight: 0.9, CreatedAt: time.Now(),
+			Metadata: map[string]any{"reason": "the dates differ", "detected_by": "claim_linker@1", "model": "m", "order_unknown": true}},
+		{ID: "cl2", FromType: "claim", FromID: "objfr/claim/0", ToType: "claim", ToID: "objen/claim/0", EdgeType: "contradicted-by", Weight: 0.9, CreatedAt: time.Now()},
+	} {
+		if err := db.Driver.Edges().Create(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := db.exec("claim", "links", "objfr", "--format", "json")
+	if err != nil {
+		t.Fatalf("claim links: %v", err)
+	}
+	var links []claimlink.LinkView
+	if err := json.Unmarshal([]byte(out), &links); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if len(links) != 1 || links[0].Type != "contradicts" || !links[0].OrderUnknown || links[0].From.ClaimID != "objen/claim/0" || links[0].To.Lang != "fr" {
+		t.Fatalf("links = %+v", links)
+	}
+	if out, err = db.exec("claim", "links", "objen/claim/0", "--type", "contradicts"); err != nil ||
+		!strings.Contains(out, "contradicts order_unknown") || !strings.Contains(out, "why: the dates differ") {
+		t.Errorf("claim links text: %v\n%s", err, out)
+	}
+	if out, err = db.exec("claim", "links", "objen", "--type", "complements", "--format", "json"); err != nil || strings.TrimSpace(out) != "[]" {
+		t.Errorf("no complements: %v %q", err, out)
+	}
+	if _, err := db.exec("claim", "links", "objfr", "--type", "friends"); err == nil || ExitCodeFor(err) != output.ExitUsage {
+		t.Errorf("unknown type: %v (exit %d), want usage", err, ExitCodeFor(err))
+	}
+	if _, err := db.exec("claim", "links", "objfr/section/0"); err == nil || ExitCodeFor(err) != output.ExitUsage {
+		t.Errorf("not a claim ID: %v (exit %d), want usage", err, ExitCodeFor(err))
+	}
+	if _, err := db.exec("claim", "links", "nothing"); err == nil || ExitCodeFor(err) != output.ExitNotFound {
+		t.Errorf("unknown object: %v (exit %d), want not found", err, ExitCodeFor(err))
 	}
 }

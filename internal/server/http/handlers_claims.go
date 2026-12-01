@@ -89,3 +89,40 @@ func writeClaimError(w http.ResponseWriter, err error) bool {
 	}
 	return false
 }
+
+// claimLinkParams are the query parameters of GET /claims/links.
+var claimLinkParams = []string{"object", "claim", "type", "limit"}
+
+// ListClaimLinks handles GET /api/v1/claims/links: the typed links
+// between claims (duplicates, complements, supersedes, contradicts) of
+// one object or one claim, each with its two claims, confidence, reason
+// and provenance. A link is visible only when both claims' objects are.
+// It reads; links are written by the claim-link job.
+func ListClaimLinks(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if perr := checkParams(q, claimLinkParams); perr != nil {
+			writeParamError(w, perr)
+			return
+		}
+		limit, perr := intParam(q, "limit", service.DefaultClaimLinkLimit, 1, service.MaxClaimLinkLimit)
+		if perr != nil {
+			writeParamError(w, perr)
+			return
+		}
+		if q.Get("object") == "" && q.Get("claim") == "" {
+			writeParamError(w, badParam("object", "name an object or a claim"))
+			return
+		}
+		links, err := svc.ClaimLinks(r.Context(), service.ClaimLinkFilter{
+			ObjectID: q.Get("object"), ClaimID: q.Get("claim"), Type: q.Get("type"), Limit: limit,
+		})
+		if !writeClaimError(w, err) {
+			return
+		}
+		if links == nil {
+			links = []service.ClaimLinkView{}
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"data": links})
+	}
+}

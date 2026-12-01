@@ -321,6 +321,7 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/entities/{slug}/backlinks",
 	"GET /api/v1/entities/{slug}/labels",
 	"GET /api/v1/claims",
+	"GET /api/v1/claims/links",
 	"GET /api/v1/claims/{object}/{n}",
 	"GET /api/v1/entities/resolve",
 	"GET /api/v1/steps/registries",
