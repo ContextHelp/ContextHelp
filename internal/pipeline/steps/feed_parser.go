@@ -22,6 +22,9 @@ func NewFeedParser() *FeedParser {
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Requires: []string{"RawContent"},
 			Produces: []string{"Metadata", "Sections", "Graph"},
+			// 2: podcast feeds also yield enclosure and episode keys per
+			// item, and feed_author, feed_image and feed_language.
+			Version: 2,
 		}),
 	}
 }
