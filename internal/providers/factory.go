@@ -267,15 +267,17 @@ const (
 	roleSummarization = "summarization"
 )
 
-// hostedEndpointError refuses an llm endpoint the operator set for the
-// hosted openai or anthropic backend: they call their fixed API host, so
-// the endpoint would be ignored. The built-in default (EndpointDefaulted)
-// is not the operator's and passes.
+// hostedEndpointError refuses an llm or summarization endpoint the
+// operator set for the hosted openai or anthropic backend: they call their
+// fixed API host, so the endpoint would be ignored and the text and the
+// hosted key would go to the vendor. A built-in default
+// (EndpointDefaulted) is not the operator's and passes.
 func hostedEndpointError(role string, c config.ProviderBackendConfig) error {
-	if role != roleLLM || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
+	if (role != roleLLM && role != roleSummarization) || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
 		return nil
 	}
-	return config.ValidationError{Field: "providers.llm.endpoint", Message: fmt.Sprintf("backend %s calls its own API host and ignores providers.llm.endpoint: remove it, or use backend %s for a server of your own", c.Backend, backendOpenAICompatible)}
+	field := "providers." + role + ".endpoint"
+	return config.ValidationError{Field: field, Message: fmt.Sprintf("backend %s calls its own API host and ignores %s: remove it, or use backend %s for a server of your own", c.Backend, field, backendOpenAICompatible)}
 }
 
 // missingTool returns the first tool of names that is not installed.

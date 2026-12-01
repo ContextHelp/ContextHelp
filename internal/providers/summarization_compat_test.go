@@ -115,3 +115,40 @@ func TestSummarizationTargetNeedsCatalogPrice(t *testing.T) {
 		t.Error("compatible remote: Priced, want unpriced")
 	}
 }
+
+// The hosted openai and anthropic summarization backends call their fixed
+// API host: an endpoint the operator set for them would be silently
+// ignored, sending the text and the hosted key to the vendor, so startup
+// refuses it, pointing to openai-compatible. No endpoint, or one that is a
+// built-in default, passes; the llm role's refusal is unchanged.
+func TestValidate_HostedSummarizationRefusesEndpoint(t *testing.T) {
+	noKeys(t)
+	t.Setenv(keyOpenAI, "k")
+	t.Setenv(keyAnthropic, "k")
+	validate := func(c config.ProviderBackendConfig) error {
+		return NewFactory(config.ProvidersConfig{Summarization: c}, memory.New()).Validate()
+	}
+	for _, b := range []string{backendOpenAI, backendAnthropic} {
+		err := validate(config.ProviderBackendConfig{Backend: b, Model: "m", Endpoint: "http://127.0.0.1:8080/v1"})
+		if err == nil || !strings.Contains(err.Error(), "providers.summarization.endpoint") || !strings.Contains(err.Error(), backendOpenAICompatible) {
+			t.Errorf("%s with an endpoint: Validate() = %v, want a refusal naming providers.summarization.endpoint and openai-compatible", b, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "providers.llm.endpoint") {
+			t.Errorf("%s: refusal names the llm role: %v", b, err)
+		}
+		if err := validate(config.ProviderBackendConfig{Backend: b, Model: "m"}); err != nil {
+			t.Errorf("%s with no endpoint: Validate() = %v", b, err)
+		}
+		if err := validate(config.ProviderBackendConfig{Backend: b}.WithLLMDefaults()); err != nil {
+			t.Errorf("%s on a built-in default endpoint: Validate() = %v", b, err)
+		}
+	}
+	for _, c := range []config.ProviderBackendConfig{
+		{Backend: backendOllama, Model: "m", Endpoint: "http://127.0.0.1:11434"},
+		{Backend: backendOpenAICompatible, Model: "m", Endpoint: "http://127.0.0.1:8080/v1"},
+	} {
+		if err := validate(c); err != nil {
+			t.Errorf("%s with its endpoint: Validate() = %v", c.Backend, err)
+		}
+	}
+}

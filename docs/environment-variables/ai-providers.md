@@ -307,6 +307,12 @@ is refused. Locality, cost and `--budget` treat it as the `llm` role's
 `openai-compatible`: local and free on this machine or its private
 network, unpriced anywhere else. `num_ctx` is Ollama's and is not sent.
 
+The hosted `openai` and `anthropic` summarization backends call their own
+API host: an `endpoint` set for them would be ignored, sending the text and
+the hosted key to the vendor, so startup refuses it, naming
+`providers.summarization.endpoint` (and the pipeline, for a per-pipeline
+override). Use `openai-compatible` for a server of your own.
+
 ```yaml
 providers:
   summarization:
