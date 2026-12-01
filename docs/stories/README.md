@@ -252,6 +252,15 @@ These stories previously shared an ID with another story; IDs 0411+ were assigne
 | **US-0417** | [meeting-entity-schema](./knowledge-graph/US-0417-meeting-entity-schema.md) | ctxt | Knowledge Workers |
 | **US-0418** | [schema-co-evolution](./enrichment/US-0418-schema-co-evolution.md) | dpkms (self-hosted), dpkms cloud | Maintainers, Knowledge Workers |
 
+### Podcast and Notebook Stories (US-0419 to US-0422)
+
+| ID | Story | System Types | Personas |
+|----|-------|-------------|----------|
+| **US-0419** | [podcast-subscription-local-transcripts](./ingestion/US-0419-podcast-subscription-local-transcripts.md) | ctxt, dpkms (self-hosted) | Knowledge Workers |
+| **US-0420** | [notebook-engine-episodes](./ingestion/US-0420-notebook-engine-episodes.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Operations |
+| **US-0421** | [cited-answers-across-episodes](./search/US-0421-cited-answers-across-episodes.md) | ctxt, dpkms (self-hosted) | Knowledge Workers |
+| **US-0422** | [protocols-and-experiments-from-goals](./composition/US-0422-protocols-and-experiments-from-goals.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Agents/LLMs |
+
 ---
 
 ## Story Template
