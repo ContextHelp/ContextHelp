@@ -160,6 +160,37 @@ func TestOpenAICompatibleOverrideNeedsItsOwnEndpoint(t *testing.T) {
 	require.NoError(t, build(config.ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1", Model: "mlx-community/m"}))
 }
 
+// A summarization override that switches to openai-compatible keeps none
+// of the base's Ollama endpoint or model: it must name its own, or the
+// build fails naming the pipeline and the missing key.
+func TestOpenAICompatibleSummarizationOverrideNeedsItsOwnEndpoint(t *testing.T) {
+	cfg := mediaCfg(t)
+	cfg.Summarization = config.ProviderBackendConfig{Backend: "ollama", Model: "llama3", Endpoint: "http://127.0.0.1:11434"}
+	opts := builtins.BuildOpts{Factory: providers.NewFactory(cfg, nil)}
+	build := func(s config.ProviderBackendConfig) error {
+		_, err := builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg, config.PipelinesConfig{
+			Overrides: map[string]config.PipelineOverride{
+				"text.short": {Providers: map[string]config.ProviderBackendConfig{"summarization": s}},
+			},
+		})
+		return err
+	}
+	for _, tc := range []struct {
+		s     config.ProviderBackendConfig
+		field string
+	}{
+		{config.ProviderBackendConfig{Backend: "openai-compatible"}, "providers.summarization.endpoint"},
+		{config.ProviderBackendConfig{Backend: "openai-compatible", Model: "mlx-community/s"}, "providers.summarization.endpoint"},
+		{config.ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1"}, "providers.summarization.model"},
+	} {
+		err := build(tc.s)
+		require.Error(t, err, "%+v", tc.s)
+		assert.Contains(t, err.Error(), "text.short")
+		assert.Contains(t, err.Error(), tc.field)
+	}
+	require.NoError(t, build(config.ProviderBackendConfig{Backend: "openai-compatible", Endpoint: "http://127.0.0.1:8080/v1", Model: "mlx-community/s"}))
+}
+
 // A per-pipeline llm override naming openai with its own endpoint is
 // refused like the base config: the endpoint would be ignored.
 func TestHostedLLMOverrideRefusesEndpoint(t *testing.T) {

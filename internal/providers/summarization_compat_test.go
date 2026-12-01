@@ -1,0 +1,117 @@
+package providers
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"hop.top/kit/go/storage/secret/memory"
+)
+
+// The openai-compatible summarization backend calls the operator's server
+// at the configured endpoint with the configured model. It sends the key
+// providers.summarization.api_key_env names (secrets store, then env), and
+// none when that is unset; OPENAI_API_KEY never reaches that server.
+func TestFactoryOpenAICompatibleSummarizer(t *testing.T) {
+	noKeys(t)
+	const name = "CTXT_TEST_SUMMARY_KEY"
+	rec := newRecorder(t)
+	endpoint := rec.srv.URL + "/v1"
+	cfg := func(env string) config.ProvidersConfig {
+		return config.ProvidersConfig{Summarization: config.ProviderBackendConfig{Backend: backendOpenAICompatible, Endpoint: endpoint, Model: "mlx-community/s", APIKeyEnv: env}}
+	}
+	summarize := func(t *testing.T, f *Factory) {
+		t.Helper()
+		if err := f.Validate(); err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
+		s := f.Summarization()
+		if s.Name() != backendOpenAICompatible || EndpointOf(s) != endpoint || modelOf(s) != "mlx-community/s" {
+			t.Fatalf("summarizer %s at %q model %q", s.Name(), EndpointOf(s), modelOf(s))
+		}
+		res, err := s.Summarize(context.Background(), SummarizeRequest{Text: "some text"})
+		if err != nil || res.Text != "ok" || res.Provider != backendOpenAICompatible {
+			t.Fatalf("Summarize = %+v, %v", res, err)
+		}
+	}
+	t.Run("store", func(t *testing.T) {
+		store := memory.New()
+		if err := store.Set(context.Background(), name, []byte("store-key")); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(name, "env-key")
+		summarize(t, NewFactory(cfg(name), store))
+	})
+	t.Run("env", func(t *testing.T) {
+		t.Setenv(name, "env-key")
+		summarize(t, NewFactory(cfg(name), memory.New()))
+	})
+	t.Run("unset sends none", func(t *testing.T) {
+		t.Setenv(keyOpenAI, "env-openai-key")
+		store := memory.New()
+		if err := store.Set(context.Background(), keyOpenAI, []byte("store-openai-key")); err != nil {
+			t.Fatal(err)
+		}
+		summarize(t, NewFactory(cfg(""), store))
+	})
+	got := rec.got()
+	if len(got) != 3 {
+		t.Fatalf("requests = %+v, want 3", got)
+	}
+	for i, want := range []string{"Bearer store-key", "Bearer env-key", ""} {
+		if got[i].path != "/v1/chat/completions" || got[i].model != "mlx-community/s" || got[i].auth != want {
+			t.Errorf("request %d = %+v, want path /v1/chat/completions, model mlx-community/s, authorization %q", i, got[i], want)
+		}
+	}
+}
+
+// A named openai-compatible summarization backend needs a usable endpoint
+// and a model, and an api_key_env that resolves; no key at all is fine.
+func TestValidate_OpenAICompatibleSummarization(t *testing.T) {
+	noKeys(t)
+	const name = "CTXT_TEST_SUMMARY_KEY"
+	t.Setenv(name, "")
+	validate := func(c config.ProviderBackendConfig) error {
+		c.Backend = backendOpenAICompatible
+		return NewFactory(config.ProvidersConfig{Summarization: c}, memory.New()).Validate()
+	}
+	if err := validate(config.ProviderBackendConfig{Endpoint: "http://127.0.0.1:8080/v1", Model: "m"}); err != nil {
+		t.Errorf("endpoint and model, no key: %v", err)
+	}
+	for _, tc := range []struct {
+		c     config.ProviderBackendConfig
+		field string
+	}{
+		{config.ProviderBackendConfig{Model: "m"}, "providers.summarization.endpoint"},
+		{config.ProviderBackendConfig{Endpoint: "127.0.0.1:8080", Model: "m"}, "providers.summarization.endpoint"},
+		{config.ProviderBackendConfig{Endpoint: "ftp://host/v1", Model: "m"}, "providers.summarization.endpoint"},
+		{config.ProviderBackendConfig{Endpoint: "http://127.0.0.1:8080/v1"}, "providers.summarization.model"},
+		{config.ProviderBackendConfig{Endpoint: "http://127.0.0.1:8080/v1", Model: "m", APIKeyEnv: name}, "providers.summarization.api_key_env"},
+	} {
+		err := validate(tc.c)
+		if err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Errorf("%+v: Validate() = %v, want %s", tc.c, err, tc.field)
+		}
+	}
+	t.Setenv(name, "k")
+	if err := validate(config.ProviderBackendConfig{Endpoint: "http://127.0.0.1:8080/v1", Model: "m", APIKeyEnv: name}); err != nil {
+		t.Errorf("api_key_env that resolves: %v", err)
+	}
+}
+
+// An operator's openai-compatible summarization server is never priced
+// from the catalog; a hosted summarization backend is.
+func TestSummarizationTargetNeedsCatalogPrice(t *testing.T) {
+	for name, want := range map[string]bool{
+		"openai": true, "anthropic": true,
+		"auto": false, "ollama": false, "compatible": false, "compatible remote": false, "stub": false,
+	} {
+		if got := ResolveSummarization(summarizationConfigs[name]).NeedsCatalogPrice(); got != want {
+			t.Errorf("%s: NeedsCatalogPrice = %v, want %v", name, got, want)
+		}
+	}
+	if ResolveSummarization(summarizationConfigs["compatible remote"]).Priced(context.Background()) {
+		t.Error("compatible remote: Priced, want unpriced")
+	}
+}

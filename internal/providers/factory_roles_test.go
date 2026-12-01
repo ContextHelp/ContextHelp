@@ -40,7 +40,7 @@ func TestRoleBackendsIsConfigAllowlist(t *testing.T) {
 	}
 	want := map[string][]string{
 		"frames":        {"auto", "ffmpeg", "stub"},
-		"summarization": {"auto", "ollama", "openai", "anthropic", "stub"},
+		"summarization": {"auto", "ollama", "openai", "openai-compatible", "anthropic", "stub"},
 	}
 	for role, w := range want {
 		if !reflect.DeepEqual(roleBackends[role], w) {
@@ -119,7 +119,7 @@ func TestValidate_UnknownBackendWordingIsShared(t *testing.T) {
 	}
 	for _, want := range []string{
 		`providers.frames.backend: unknown backend "magic" for frames; valid values: auto, ffmpeg, stub`,
-		`providers.summarization.backend: unknown backend "gpt-sorcery" for summarization; valid values: auto, ollama, openai, anthropic, stub`,
+		`providers.summarization.backend: unknown backend "gpt-sorcery" for summarization; valid values: auto, ollama, openai, openai-compatible, anthropic, stub`,
 		`providers.video.backend: unknown backend "ffmpg" for video; valid values: auto, ffmpeg, stub`,
 	} {
 		if !strings.Contains(err.Error(), want) {

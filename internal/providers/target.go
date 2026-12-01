@@ -88,6 +88,8 @@ func ResolveSummarization(c config.ProviderBackendConfig) Target {
 		return Target{Backend: backendOpenAI, Model: orDefault(c.Model, defaultOpenAILLMModel)}
 	case backendAnthropic:
 		return Target{Backend: backendAnthropic, Model: orDefault(c.Model, defaultAnthropicLLMModel)}
+	case backendOpenAICompatible:
+		return Target{Backend: backendOpenAICompatible, Model: c.Model, Endpoint: c.Endpoint}
 	case "", backendAuto, backendOllama:
 		return Target{Backend: backendOllama, Model: c.Model, Endpoint: strings.TrimRight(localEndpointOf(c), "/")}
 	default: // stub, or unknown: no call

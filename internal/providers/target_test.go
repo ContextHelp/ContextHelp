@@ -106,6 +106,8 @@ var summarizationConfigs = map[string]config.ProviderBackendConfig{
 	"openai defaulted":  config.ProviderBackendConfig{Backend: backendOpenAI}.WithLLMDefaults(),
 	"anthropic":         {Backend: backendAnthropic, Model: "claude-s"},
 	"anthropic default": {Backend: backendAnthropic},
+	"compatible":        {Backend: backendOpenAICompatible, Model: "s", Endpoint: "http://127.0.0.1:8080/v1"},
+	"compatible remote": {Backend: backendOpenAICompatible, Model: "s", Endpoint: "https://llm.example.com/v1"},
 	"stub":              {Backend: backendStub},
 }
 

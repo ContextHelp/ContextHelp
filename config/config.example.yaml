@@ -244,14 +244,17 @@
 #    scene_threshold: 0.3
 #    max_frames: 200
 #    max_dimension: 1280
-# auto | ollama | openai | anthropic | stub. auto is Ollama at endpoint;
-# model is required for ollama. prompt_template: text/template with .Text,
-# .Medium and .Language.
+# auto | ollama | openai | anthropic | openai-compatible | stub. auto is
+# Ollama at endpoint; model is required for ollama and openai-compatible
+# (endpoint too). prompt_template: text/template with .Text, .Medium and
+# .Language.
 #  summarization:
 #    backend: auto
 #    endpoint: http://localhost:11434
 #    model: ""
 #    num_ctx: 0
+#    # openai-compatible only: NAME of the secret holding the server's key.
+#    api_key_env: ""
 # auto | pyannote | stub
 #  diarization:
 #    backend: auto

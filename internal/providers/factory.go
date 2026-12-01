@@ -187,7 +187,7 @@ func (f *Factory) Validate() error {
 		{"diarization", f.cfg.Diarization, func() any { return f.Diarization() }},
 		{"vision", f.cfg.Vision, nil},
 		{roleLLM, f.cfg.LLM, nil},
-		{"summarization", f.cfg.Summarization, nil},
+		{roleSummarization, f.cfg.Summarization, nil},
 	} {
 		b := r.cfg.Backend
 		if b == "" || b == backendAuto || b == backendStub || !slices.Contains(roleBackends[r.role], b) {
@@ -251,17 +251,21 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 }
 
 // apiKeyEnvError refuses an api_key_env on a backend that would not send
-// the key: only the llm role's openai-compatible backend reads it (the
-// hosted backends take their own provider's key, Ollama takes none).
+// the key: only the openai-compatible backend of the llm and summarization
+// roles reads it (the hosted backends take their own provider's key,
+// Ollama takes none).
 func apiKeyEnvError(role string, c config.ProviderBackendConfig) error {
-	if c.APIKeyEnv == "" || (role == roleLLM && c.Backend == backendOpenAICompatible) {
+	if c.APIKeyEnv == "" || ((role == roleLLM || role == roleSummarization) && c.Backend == backendOpenAICompatible) {
 		return nil
 	}
-	return config.ValidationError{Field: "providers." + role + ".api_key_env", Message: fmt.Sprintf("only backend %s of providers.llm sends an api_key_env: remove it", backendOpenAICompatible)}
+	return config.ValidationError{Field: "providers." + role + ".api_key_env", Message: fmt.Sprintf("only backend %s of providers.llm and providers.summarization sends an api_key_env: remove it", backendOpenAICompatible)}
 }
 
-// roleLLM is the llm provider role's config key.
-const roleLLM = "llm"
+// roleLLM and roleSummarization are provider roles' config keys.
+const (
+	roleLLM           = "llm"
+	roleSummarization = "summarization"
+)
 
 // hostedEndpointError refuses an llm endpoint the operator set for the
 // hosted openai or anthropic backend: they call their fixed API host, so
@@ -369,7 +373,8 @@ func (f *Factory) FrameOptions() FrameOptions {
 }
 
 // Summarization returns the SummarizationProvider. The local Ollama chat
-// model is the default; a hosted backend runs only when named. A bad
+// model is the default; a hosted backend, or the operator's own
+// openai-compatible server, runs only when named. A bad
 // prompt template or an unknown backend comes back as a provider whose
 // Summarize fails with it.
 func (f *Factory) Summarization() SummarizationProvider {
@@ -393,6 +398,8 @@ func (f *Factory) Summarization() SummarizationProvider {
 			llm = llm.WithHTTPClient(f.httpClient)
 		}
 		return NewLLMSummarizer(llm, prompt)
+	case backendOpenAICompatible:
+		return NewLLMSummarizer(f.openAICompatible(c), prompt)
 	case "", backendAuto, backendOllama: // local only
 		s := NewOllamaSummarizer(c.Endpoint, c.Model, prompt).WithNumCtx(c.NumCtx).WithLocalHosts(f.cfg.LocalHosts)
 		if f.httpClient != nil {
@@ -536,9 +543,14 @@ func (f *Factory) ollamaLLM() LLMProvider {
 // openAICompatibleLLM calls the operator's OpenAI-compatible server with
 // the configured model as is: it is the server's name for it. It sends the
 // key api_key_env names, and none when that is unset.
-func (f *Factory) openAICompatibleLLM() LLMProvider {
-	p := NewOpenAICompatibleLLMProvider(f.cfg.LLM.Endpoint, f.cfg.LLM.Model).WithLocalHosts(f.cfg.LocalHosts)
-	if name := f.cfg.LLM.APIKeyEnv; name != "" {
+func (f *Factory) openAICompatibleLLM() LLMProvider { return f.openAICompatible(f.cfg.LLM) }
+
+// openAICompatible is the openai-compatible client of a role configured
+// as c (llm or summarization): c's endpoint and model, and the key
+// c.APIKeyEnv names, none when that is unset.
+func (f *Factory) openAICompatible(c config.ProviderBackendConfig) *OpenAILLMProvider {
+	p := NewOpenAICompatibleLLMProvider(c.Endpoint, c.Model).WithLocalHosts(f.cfg.LocalHosts)
+	if name := c.APIKeyEnv; name != "" {
 		p = p.WithAPIKey(f.apiKey(name))
 	}
 	if f.httpClient != nil {
