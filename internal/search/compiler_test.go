@@ -199,9 +199,7 @@ func TestCompileDirectInNonSliceError(t *testing.T) {
 func TestCompileTagEq(t *testing.T) {
 	sql, args, err := Compile(mustParse(t, "tag==performance"))
 	require.NoError(t, err)
-	assert.Contains(t, sql, "EXISTS")
-	assert.Contains(t, sql, "json_each")
-	assert.Contains(t, sql, "label")
+	assert.Equal(t, "EXISTS (SELECT 1 FROM json_each(tag_keys) WHERE json_each.value = ?)", sql)
 	assert.Equal(t, []any{"performance"}, args)
 }
 
@@ -216,9 +214,7 @@ func TestCompileTagNeq(t *testing.T) {
 func TestCompileTagIn(t *testing.T) {
 	sql, args, err := Compile(mustParse(t, "tag=in=(a,b)"))
 	require.NoError(t, err)
-	assert.Contains(t, sql, "EXISTS")
-	assert.Contains(t, sql, "json_each")
-	assert.Contains(t, sql, "IN (?,?)")
+	assert.Equal(t, "EXISTS (SELECT 1 FROM json_each(tag_keys) WHERE json_each.value IN (?,?))", sql)
 	assert.Equal(t, []any{"a", "b"}, args)
 }
 
@@ -293,26 +289,21 @@ func TestCompileForPostgresOut(t *testing.T) {
 func TestCompileForPostgresTagEq(t *testing.T) {
 	sql, args, err := CompileFor(DialectPostgres, mustParse(t, "tag==performance"))
 	require.NoError(t, err)
-	assert.Contains(t, sql, "jsonb_array_elements")
-	assert.NotContains(t, sql, "json_each")
-	assert.Contains(t, sql, "$1")
+	assert.Equal(t, "tag_keys @> jsonb_build_array($1::text)", sql)
 	assert.Equal(t, []any{"performance"}, args)
 }
 
 func TestCompileForPostgresTagNeq(t *testing.T) {
 	sql, args, err := CompileFor(DialectPostgres, mustParse(t, "tag!=performance"))
 	require.NoError(t, err)
-	assert.Contains(t, sql, "NOT EXISTS")
-	assert.Contains(t, sql, "jsonb_array_elements")
-	assert.NotContains(t, sql, "json_each")
+	assert.Equal(t, "NOT tag_keys @> jsonb_build_array($1::text)", sql)
 	assert.Equal(t, []any{"performance"}, args)
 }
 
 func TestCompileForPostgresTagIn(t *testing.T) {
 	sql, args, err := CompileFor(DialectPostgres, mustParse(t, "tag=in=(a,b)"))
 	require.NoError(t, err)
-	assert.Contains(t, sql, "jsonb_array_elements")
-	assert.Contains(t, sql, "IN ($1,$2)")
+	assert.Equal(t, "EXISTS (SELECT 1 FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN ($1,$2))", sql)
 	assert.Equal(t, []any{"a", "b"}, args)
 }
 
@@ -397,3 +388,11 @@ type unknownDialectWrapper struct {
 }
 
 func (w *unknownDialectWrapper) SQLDialect() string { return "mysql" }
+
+// Tag literals are keyed in Go (taglabel.MatchKey): case aside, an
+// enabled joiner (both, by default) read as a space.
+func TestCompileTagKeysLiterals(t *testing.T) {
+	_, args, err := Compile(mustParse(t, `tag=in=(Client-Data,client_data,ÉCRITURE)`))
+	require.NoError(t, err)
+	assert.Equal(t, []any{"client data", "client data", "écriture"}, args)
+}

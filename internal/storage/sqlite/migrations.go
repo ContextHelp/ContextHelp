@@ -387,6 +387,9 @@ var migrations = []migration{
 		_, err := d.db.ExecContext(ctx, `DELETE FROM detectors WHERE kind = 'content_test'`)
 		return err
 	}},
+	// Migration 074: objects.tag_keys (tag keys the query language
+	// compares on), filled by the tag-key reconcile.
+	{Version: 74, fn: migrate074TagKeys},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,
@@ -480,6 +483,11 @@ func (d *Driver) Migrate(ctx context.Context) error {
 	// index DDL, registry dimension change, a dropped table) converges here.
 	if err := ensureEmbeddingIndexes(ctx, d); err != nil {
 		return fmt.Errorf("ensure embedding indexes: %w", err)
+	}
+	// Stored tag keys follow the active tags.joiner before any query
+	// runs: re-keyed when the stamp is absent or names another setting.
+	if _, err := indexsig.ReconcileTagKeys(ctx, d.db, indexsig.DialectSQLite); err != nil {
+		return fmt.Errorf("reconcile tag keys: %w", err)
 	}
 	return nil
 }
