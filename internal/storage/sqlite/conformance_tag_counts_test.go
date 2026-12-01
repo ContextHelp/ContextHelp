@@ -11,3 +11,8 @@ import (
 func TestConformance_TagCounts(t *testing.T) {
 	storagetest.TagCountsConformance(t, newTestDriver(t))
 }
+
+// TestConformance_TagSpellingCounts: one row per tag across spellings.
+func TestConformance_TagSpellingCounts(t *testing.T) {
+	storagetest.TagSpellingCountsConformance(t, newTestDriver(t))
+}

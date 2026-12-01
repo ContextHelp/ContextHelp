@@ -14,3 +14,9 @@ func TestConformance_TagFilter(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.TagFilterConformance(t, drv)
 }
+
+// TestConformance_TagSpellingFilter: tag selection ignores case.
+func TestConformance_TagSpellingFilter(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.TagSpellingFilterConformance(t, drv)
+}

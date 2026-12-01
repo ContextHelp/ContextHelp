@@ -20,7 +20,7 @@ func TestParse(t *testing.T) {
 		{"spaced label", []string{"machine learning"}, []string{"machine learning"}, nil},
 		{"spaced labels trimmed", []string{" machine learning , ux "}, []string{"machine learning", "ux"}, nil},
 		{"spaced required", []string{"+a,+machine learning"}, []string{"a", "machine learning"}, []string{"a", "machine learning"}},
-		{"case kept", []string{"UX,ux"}, []string{"UX", "ux"}, nil},
+		{"case-only repeat is one tag, first spelling kept", []string{"UX,ux"}, []string{"UX"}, nil},
 		{"all required", []string{"+a,+b,+c"}, []string{"a", "b", "c"}, []string{"a", "b", "c"}},
 		{"required across values", []string{"+a", "+b"}, []string{"a", "b"}, []string{"a", "b"}},
 		{"mixed required and plain", []string{"+a,b,+c"}, []string{"a", "b", "c"}, []string{"a", "c"}},
@@ -104,6 +104,9 @@ func TestMatch(t *testing.T) {
 		{"plain tag alone is not enough beside required", "+a,b", []string{"b"}, false},
 		{"unknown tag matches nothing", "nope", []string{"a"}, false},
 		{"no tags", "a", nil, false},
+		{"case ignored", "design", []string{"Design"}, true},
+		{"required case ignored", "+DESIGN,+écriture", []string{"design", "Écriture"}, true},
+		{"different letters still differ", "e", []string{"é"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,5 +177,31 @@ func TestStringRoundTrip(t *testing.T) {
 	}
 	if (Filter{}).String() != "" {
 		t.Error("zero filter String must be empty")
+	}
+}
+
+func TestMatchedIgnoresCase(t *testing.T) {
+	f, _ := Parse([]string{"design,ux"})
+	// An object holding two spellings of one tag counts it once.
+	if got := f.Matched([]string{"Design", "design", "UX"}); got != 2 {
+		t.Errorf("Matched = %d, want 2", got)
+	}
+}
+
+func TestResolve(t *testing.T) {
+	f, _ := Parse([]string{"+design,Écriture,nope"})
+	stored := []string{"ux", "Design", "écriture", "design", "Design", "DESIGNS", "ÉCRITURE"}
+	got := f.Resolve(stored)
+	want := [][]string{{"Design", "design"}, {"écriture", "ÉCRITURE"}, nil}
+	for i, tag := range got.Tags {
+		if !slices.Equal(tag.Spellings, want[i]) {
+			t.Errorf("tag %q: Spellings = %q, want %q", tag.Label, tag.Spellings, want[i])
+		}
+	}
+	if f.Tags[0].Spellings != nil {
+		t.Error("Resolve must not modify its receiver")
+	}
+	if got.String() != f.String() {
+		t.Errorf("Resolve changed the wire form: %q", got.String())
 	}
 }

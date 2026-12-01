@@ -164,6 +164,11 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 }
 
 func (s *ObjectStore) List(ctx context.Context, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, 0, rerr
+	}
 	conditions, args, idx := objectListConditionsPG(filter, 1, s.scope)
 
 	where := ""
@@ -600,6 +605,11 @@ func reindexByHashTx(ctx context.Context, tx *sql.Tx, hash, profileID string) er
 }
 
 func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, 0, rerr
+	}
 	q := listBySQLQueries(where, args, filter, s.scope)
 
 	var total int
@@ -677,6 +687,11 @@ func listBySQLQueries(where string, args []any, filter storage.ObjectFilter, sco
 // query over-fetches and keeps each object's closest chunk.
 // Metadata["score"] is 1 - cosine distance.
 func (s *ObjectStore) VectorSearch(ctx context.Context, q storage.VectorQuery, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, rerr
+	}
 	if len(q.Vector) == 0 {
 		return nil, fmt.Errorf("vector search: empty query vector")
 	}
@@ -842,6 +857,11 @@ func (s *ObjectStore) indexedDimension(ctx context.Context, modelID string) (int
 // not the contract. The score lands in Metadata["fts_score"], same key as
 // SQLite.
 func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, rerr
+	}
 	if query == "" {
 		return nil, fmt.Errorf("fts search: empty query")
 	}
@@ -1521,51 +1541,75 @@ func isZeroVector(v []float32) bool {
 }
 
 // tagConditionsPG is the WHERE predicates selecting f over the JSONB tags
-// column, numbering placeholders from *idx: with no required tag one IN test,
-// otherwise one test per required tag. Labels are bound.
+// column, numbering placeholders from *idx: with no required tag one IN
+// test over every tag's spellings, otherwise one test per required tag.
+// f must be resolved (storage.ResolveTagFilter): labels match the stored
+// spellings exactly, and a tag with none selects nothing. Labels are bound.
 func tagConditionsPG(f tagfilter.Filter, idx *int) ([]string, []any) {
 	has := func(labels []string) (string, []any) {
-		ph := make([]string, len(labels))
-		args := make([]any, len(labels))
-		for i, l := range labels {
-			ph[i] = fmt.Sprintf("$%d", *idx)
-			args[i] = l
-			*idx++
+		if len(labels) == 0 {
+			return "FALSE", nil
 		}
-		return "EXISTS (SELECT 1 FROM jsonb_array_elements(tags) AS t WHERE t->>'label' IN (" + strings.Join(ph, ", ") + "))", args
+		ph, args := placeholdersPG(labels, idx)
+		return "EXISTS (SELECT 1 FROM jsonb_array_elements(tags) AS t WHERE t->>'label' IN (" + ph + "))", args
+	}
+	if f.IsZero() {
+		return nil, nil
 	}
 	var conds []string
 	var args []any
 	if f.HasRequired() {
-		for _, l := range f.Required() {
-			c, a := has([]string{l})
-			conds, args = append(conds, c), append(args, a...)
+		for _, t := range f.Tags {
+			if t.Required {
+				c, a := has(t.Spellings)
+				conds, args = append(conds, c), append(args, a...)
+			}
 		}
 		return conds, args
 	}
-	if labels := f.Labels(); len(labels) > 0 {
-		c, a := has(labels)
-		return []string{c}, a
+	var labels []string
+	for _, t := range f.Tags {
+		labels = append(labels, t.Spellings...)
 	}
-	return nil, nil
+	c, a := has(labels)
+	return []string{c}, a
 }
 
 // tagMatchPG is the expression counting how many of f's selected tags the
-// row's tags column carries, numbering its bound labels from *idx; empty when the
-// count cannot reorder results (f.Ranks is false).
+// row's tags column carries (any spelling of a tag counts it once),
+// numbering its bound labels from *idx; empty when the count cannot
+// reorder results (f.Ranks is false). f must be resolved, as for
+// tagConditionsPG.
 func tagMatchPG(f tagfilter.Filter, idx *int) (string, []any) {
 	if !f.Ranks() {
 		return "", nil
 	}
-	opt := f.Labels()
-	ph := make([]string, len(opt))
-	args := make([]any, len(opt))
-	for i, l := range opt {
+	var whens []string
+	var args []any
+	for i, t := range f.Tags {
+		if len(t.Spellings) == 0 {
+			continue
+		}
+		ph, a := placeholdersPG(t.Spellings, idx)
+		whens = append(whens, fmt.Sprintf("WHEN t->>'label' IN (%s) THEN %d", ph, i))
+		args = append(args, a...)
+	}
+	if len(whens) == 0 {
+		return "(SELECT 0)", nil // a bare 0 would name a result column
+	}
+	return "(SELECT COUNT(DISTINCT CASE " + strings.Join(whens, " ") + " END) FROM jsonb_array_elements(tags) AS t)", args
+}
+
+// placeholdersPG binds labels from *idx, returning the "$n, ..." list.
+func placeholdersPG(labels []string, idx *int) (string, []any) {
+	ph := make([]string, len(labels))
+	args := make([]any, len(labels))
+	for i, l := range labels {
 		ph[i] = fmt.Sprintf("$%d", *idx)
 		args[i] = l
 		*idx++
 	}
-	return "(SELECT COUNT(DISTINCT t->>'label') FROM jsonb_array_elements(tags) AS t WHERE t->>'label' IN (" + strings.Join(ph, ", ") + "))", args
+	return strings.Join(ph, ", "), args
 }
 
 // listOrderPG is List's ORDER BY: tags matched first when the count can

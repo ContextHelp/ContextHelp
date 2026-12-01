@@ -70,7 +70,7 @@ func init() {
 	deleteCmd.Flags().String("id", "", "delete specific knowledge object")
 	deleteCmd.Flags().String("source-key", "", "erase all objects (and derived data) matching this source_key")
 	deleteCmd.Flags().Bool("tombstone", false, "with --source-key, record an erasure tombstone so the source_key cannot be re-ingested")
-	deleteCmd.Flags().String("tagged", "", "delete the objects carrying this one tag (a literal label: no list, no leading + or -; may hold spaces)")
+	deleteCmd.Flags().String("tagged", "", "delete the objects carrying this one tag, in any case (a literal label: no list, no leading + or -; may hold spaces)")
 	deleteCmd.Flags().String("mention", "", "delete by mention")
 	deleteCmd.Flags().String("type", "", "delete by type")
 	deleteCmd.Flags().Bool("all", false, "delete all active objects (requires confirmation)")

@@ -231,6 +231,11 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 }
 
 func (s *ObjectStore) List(ctx context.Context, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, 0, rerr
+	}
 	countSQL, pageSQL, args, pageArgs := objectListSQL(filter, s.scope)
 
 	var total int
@@ -765,6 +770,11 @@ func mentionsToStrings(uris []uri.URI) []string {
 }
 
 func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, 0, rerr
+	}
 	// List's predicates (status scope first) follow the caller's so its ?
 	// placeholders keep their positions: SQLite binds args in order.
 	conditions, condArgs := objectListConditions(filter, false, s.scope)
@@ -1241,6 +1251,11 @@ func isZeroVector(v []float32) bool {
 // ranked by bm25 relevance score. bm25() returns negative values in SQLite FTS5;
 // ORDER BY score (ascending) gives best matches first.
 func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+	// Tags match case-insensitively: resolve to the stored spellings.
+	filter, rerr := storage.ResolveTagFilter(ctx, filter, s.storedTagLabels)
+	if rerr != nil {
+		return nil, rerr
+	}
 	if query == "" {
 		return nil, fmt.Errorf("fts search: empty query")
 	}
@@ -1633,39 +1648,59 @@ func tagLabels(obj *storage.KnowledgeObject) []string {
 }
 
 // tagConditionsSQLite is the WHERE predicates selecting f over col, the
-// JSON tags column: with no required tag one IN test, otherwise one test
-// per required tag. Labels are bound.
+// JSON tags column: with no required tag one IN test over every tag's
+// spellings, otherwise one test per required tag. f must be resolved
+// (storage.ResolveTagFilter): labels match the stored spellings exactly,
+// and a tag with none selects nothing. Labels are bound.
 func tagConditionsSQLite(f tagfilter.Filter, col string) ([]string, []any) {
-	has := func(n int) string {
-		return "EXISTS (SELECT 1 FROM json_each(" + col + ") WHERE json_each.value->>'label' IN (" + placeholdersSQLite(n) + "))"
+	has := func(labels []string) string {
+		if len(labels) == 0 {
+			return "0"
+		}
+		return "EXISTS (SELECT 1 FROM json_each(" + col + ") WHERE json_each.value->>'label' IN (" + placeholdersSQLite(len(labels)) + "))"
+	}
+	if f.IsZero() {
+		return nil, nil
 	}
 	if f.HasRequired() {
-		required := f.Required()
-		conds := make([]string, 0, len(required))
-		args := make([]any, 0, len(required))
-		for _, l := range required {
-			conds = append(conds, has(1))
-			args = append(args, l)
+		var conds []string
+		var args []any
+		for _, t := range f.Tags {
+			if t.Required {
+				conds = append(conds, has(t.Spellings))
+				args = append(args, stringArgs(t.Spellings)...)
+			}
 		}
 		return conds, args
 	}
-	labels := f.Labels()
-	if len(labels) == 0 {
-		return nil, nil
+	var labels []string
+	for _, t := range f.Tags {
+		labels = append(labels, t.Spellings...)
 	}
-	return []string{has(len(labels))}, stringArgs(labels)
+	return []string{has(labels)}, stringArgs(labels)
 }
 
 // tagMatchSQLite is the expression counting how many of f's selected
-// tags the row over col carries, with its bound labels; empty when the
-// count cannot reorder results (f.Ranks is false).
+// tags the row over col carries (any spelling of a tag counts it once),
+// with its bound labels; empty when the count cannot reorder results
+// (f.Ranks is false). f must be resolved, as for tagConditionsSQLite.
 func tagMatchSQLite(f tagfilter.Filter, col string) (string, []any) {
 	if !f.Ranks() {
 		return "", nil
 	}
-	labels := f.Labels()
-	return "(SELECT COUNT(DISTINCT json_each.value->>'label') FROM json_each(" + col +
-		") WHERE json_each.value->>'label' IN (" + placeholdersSQLite(len(labels)) + "))", stringArgs(labels)
+	var whens []string
+	var args []any
+	for i, t := range f.Tags {
+		if len(t.Spellings) == 0 {
+			continue
+		}
+		whens = append(whens, fmt.Sprintf("WHEN json_each.value->>'label' IN (%s) THEN %d", placeholdersSQLite(len(t.Spellings)), i))
+		args = append(args, stringArgs(t.Spellings)...)
+	}
+	if len(whens) == 0 {
+		return "(SELECT 0)", nil // a bare 0 would name a result column
+	}
+	return "(SELECT COUNT(DISTINCT CASE " + strings.Join(whens, " ") + " END) FROM json_each(" + col + "))", args
 }
 
 // listOrderSQLite is List's ORDER BY: tags matched first when the count
