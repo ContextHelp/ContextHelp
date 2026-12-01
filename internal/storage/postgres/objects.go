@@ -77,7 +77,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, graph_json, source_key, projected_fts_body,
-		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig
+		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys
 	) VALUES (
 		$1, $2, $3, $4, $5, $6,
 		$7, $8, $9, $10, $11,
@@ -85,7 +85,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		$16, $17, $18, $19,
 		$20, $21, $22, $23, $24,
 		$25, $26, $27, $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39
+		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40
 	)`,
 		obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 		w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -93,7 +93,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
 		obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
 		f.remindAt, f.remindedAt, w.graphJSON, obj.SourceKey, w.ftsBody,
-		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig,
+		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys,
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -390,7 +390,7 @@ func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, 
 		reinforcement_count=$17, last_reinforced_at=$18,
 		updated_at=$19, fts_indexed=$20, status=$21, inbox_note=$22,
 		remind_at=$23, reminded_at=$24, graph_json=$25, projected_fts_body=$26,
-		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35
+		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37
 	WHERE id=$36`,
 		obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 		w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -399,7 +399,7 @@ func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, 
 		obj.ReinforcementCount, f.lastReinforcedAt,
 		obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
 		f.remindAt, f.remindedAt, w.graphJSON, w.ftsBody,
-		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.ID,
+		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.ID, f.tagKeys,
 	)
 	if err != nil {
 		return fmt.Errorf("update object: %w", err)
@@ -551,10 +551,11 @@ func (s *ObjectStore) Reinforce(ctx context.Context, hash string, mergeData *sto
 			reinforcement_count = reinforcement_count + 1,
 			last_reinforced_at = $1,
 			tags = $2,
+			tag_keys = $7,
 			mentions = $3,
 			updated_at = $4
 		WHERE content_hash = $5 AND profile_id = $6`,
-		now, mergedTagsJSON, mergedMentionsJSON, now, hash, mergeData.ProfileID,
+		now, mergedTagsJSON, mergedMentionsJSON, now, hash, mergeData.ProfileID, storage.TagKeysJSON(merged),
 	)
 	if err != nil {
 		return "", fmt.Errorf("reinforce: update: %w", err)
@@ -1289,7 +1290,7 @@ func unmarshalObjectFields(obj *storage.KnowledgeObject,
 }
 
 type objectFields struct {
-	metadata, summaries, sections, tags               string
+	metadata, summaries, sections, tags, tagKeys      string
 	mentions, decisions, tasks                        string
 	influences, classes                               string
 	lastReinforcedAt, remindAt, remindedAt, expiresAt sql.NullTime
@@ -1348,6 +1349,7 @@ func marshalObjectFields(obj *storage.KnowledgeObject) (objectFields, error) {
 	f.summaries = marshal("summaries", summaries)
 	f.sections = marshal("sections", sections)
 	f.tags = marshal("tags", tags)
+	f.tagKeys = storage.TagKeysJSON(tags)
 	f.mentions = marshal("mentions", mentions)
 	f.decisions = marshal("decisions", decisions)
 	f.tasks = marshal("tasks", tasks)

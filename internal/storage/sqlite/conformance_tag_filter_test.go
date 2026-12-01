@@ -31,3 +31,13 @@ func TestConformance_TagSpellingLimits(t *testing.T) {
 func TestConformance_TagJoiner(t *testing.T) {
 	storagetest.TagJoinerConformance(t, newTestDriver(t))
 }
+
+// TestConformance_TagKeyRSQL: the query language matches tags by key.
+func TestConformance_TagKeyRSQL(t *testing.T) {
+	storagetest.TagKeyRSQLConformance(t, newTestDriver(t))
+}
+
+// TestConformance_TagKeyReconcile: a joiner change re-keys stored tags.
+func TestConformance_TagKeyReconcile(t *testing.T) {
+	storagetest.TagKeyReconcileConformance(t, newTestDriver(t))
+}

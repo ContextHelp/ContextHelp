@@ -38,3 +38,15 @@ func TestConformance_TagJoiner(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.TagJoinerConformance(t, drv)
 }
+
+// TestConformance_TagKeyRSQL: the query language matches tags by key.
+func TestConformance_TagKeyRSQL(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.TagKeyRSQLConformance(t, drv)
+}
+
+// TestConformance_TagKeyReconcile: a joiner change re-keys stored tags.
+func TestConformance_TagKeyReconcile(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.TagKeyReconcileConformance(t, drv)
+}

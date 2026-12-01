@@ -682,6 +682,33 @@ var pgMigrations = []pgMigration{
 	{Version: 54, Name: "drop content_test detectors", Statements: []string{
 		`DELETE FROM detectors WHERE kind = 'content_test'`,
 	}},
+	// Migration 55 (mirrors SQLite 074): objects.tag_keys, the JSONB array
+	// of the row's tag keys (taglabel.MatchKey) the query language
+	// compares tags on, GIN-indexed for containment. Existing rows get
+	// []; the tag-key reconcile after every migration pass fills them.
+	{Version: 55, Name: "objects.tag_keys", Statements: []string{
+		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS tag_keys JSONB NOT NULL DEFAULT '[]'::jsonb`,
+		`CREATE INDEX IF NOT EXISTS idx_objects_tag_keys ON objects USING GIN (tag_keys jsonb_path_ops)`,
+		// An UPDATE that changes tag_keys and not tags keeps change_seq:
+		// the keys derive from the tags and never go on the wire, so
+		// re-keying under a new tags.joiner must not re-push every object
+		// to federation targets.
+		`CREATE OR REPLACE FUNCTION objects_stamp_change_seq() RETURNS trigger
+		 LANGUAGE plpgsql AS $$
+		 BEGIN
+			IF TG_OP = 'UPDATE' THEN
+				IF NEW.derivation_sig IS DISTINCT FROM OLD.derivation_sig THEN
+					RETURN NEW;
+				END IF;
+				IF NEW.tag_keys IS DISTINCT FROM OLD.tag_keys AND NEW.tags IS NOT DISTINCT FROM OLD.tags THEN
+					RETURN NEW;
+				END IF;
+			END IF;
+			UPDATE object_change_counter SET seq = seq + 1 WHERE id = 1 RETURNING seq INTO NEW.change_seq;
+			RETURN NEW;
+		 END
+		 $$`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the
@@ -1365,7 +1392,15 @@ func warnUnsnapshottedMigration(current, target int, empty bool) {
 }
 
 func (d *Driver) Migrate(ctx context.Context) error {
-	return d.migrateThrough(ctx, pgMigrations[len(pgMigrations)-1].Version)
+	if err := d.migrateThrough(ctx, pgMigrations[len(pgMigrations)-1].Version); err != nil {
+		return err
+	}
+	// Stored tag keys follow the active tags.joiner before any query
+	// runs: re-keyed when the stamp is absent or names another setting.
+	if _, err := indexsig.ReconcileTagKeys(ctx, d.db, indexsig.DialectPostgres); err != nil {
+		return fmt.Errorf("reconcile tag keys: %w", err)
+	}
+	return nil
 }
 
 // migrateThrough is Migrate stopping the ledger at target. Tests pass an

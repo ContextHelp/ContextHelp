@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
@@ -62,4 +63,28 @@ func DropInvalidTags(obj *KnowledgeObject) {
 		dropped = append(prev, dropped...)
 	}
 	obj.Metadata[MetaTagsDropped] = dropped
+}
+
+// TagKeys is the stored tag-key list of tags: each label's
+// taglabel.MatchKey under the active tags.joiner, once, in tag order,
+// empty keys left out. Drivers write it beside the tags, in the same
+// statement, and the query language compares tags on it.
+func TagKeys(tags []Tag) []string {
+	out := make([]string, 0, len(tags))
+	seen := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		k := taglabel.MatchKey(t.Label)
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	return out
+}
+
+// TagKeysJSON is TagKeys as the JSON array drivers store ("[]" for none).
+func TagKeysJSON(tags []Tag) string {
+	b, _ := json.Marshal(TagKeys(tags)) // a []string always marshals
+	return string(b)
 }

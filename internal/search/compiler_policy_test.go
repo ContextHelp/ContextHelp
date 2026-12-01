@@ -90,8 +90,8 @@ func TestCompilePolicyFields(t *testing.T) {
 		{
 			name:     "policy data with exclusion",
 			query:    "type==contact;tag=in=(work,client);class=out=(personal)",
-			sqlite:   "(type = ?) AND (EXISTS (SELECT 1 FROM json_each(tags) WHERE json_each.value->>'label' IN (?,?))) AND (NOT EXISTS (SELECT 1 FROM json_each(classes) WHERE json_each.value IN (?)))",
-			postgres: "(type = $1) AND (EXISTS (SELECT 1 FROM jsonb_array_elements(tags) WHERE value->>'label' IN ($2,$3))) AND (NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(classes) AS c WHERE c IN ($4)))",
+			sqlite:   "(type = ?) AND (EXISTS (SELECT 1 FROM json_each(tag_keys) WHERE json_each.value IN (?,?))) AND (NOT EXISTS (SELECT 1 FROM json_each(classes) WHERE json_each.value IN (?)))",
+			postgres: "(type = $1) AND (EXISTS (SELECT 1 FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN ($2,$3))) AND (NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(classes) AS c WHERE c IN ($4)))",
 			args:     []any{"contact", "work", "client", "personal"},
 		},
 	} {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/search/ftsq"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // Known fields that map directly to columns.
@@ -260,40 +261,49 @@ func compileMetadata(d Dialect, n ComparisonNode) (string, []any, error) {
 // compileTag emits a JSON tag existence check.
 // SQLite uses json_each; Postgres uses jsonb_array_elements.
 func compileTag(d Dialect, n ComparisonNode) (string, []any, error) {
-	jsonFunc := "json_each(tags)"
-	rowAlias := "json_each.value->>'label'"
-	if d == DialectPostgres {
-		jsonFunc = "jsonb_array_elements(tags)"
-		rowAlias = "value->>'label'"
+	// Tags compare on objects.tag_keys, the keys (taglabel.MatchKey) the
+	// store writes beside the tags under the active tags.joiner. Each
+	// literal is keyed here, in Go, under the same setting: case aside
+	// and an enabled joiner equal to a space, with no text folding in
+	// SQL. != is the negation of ==, so it excludes every spelling.
+	has := func() string {
+		if d == DialectPostgres {
+			return "tag_keys @> jsonb_build_array(?::text)"
+		}
+		return "EXISTS (SELECT 1 FROM json_each(tag_keys) WHERE json_each.value = ?)"
 	}
-
-	if n.Operator == OpIn {
+	switch n.Operator {
+	case OpIn:
 		vals, ok := n.Value.([]string)
 		if !ok {
 			return "", nil, fmt.Errorf("tag IN requires []string value")
 		}
-		placeholders := make([]string, len(vals))
+		if len(vals) == 0 {
+			return "1 = 0", nil, nil
+		}
+		ph := make([]string, len(vals))
 		args := make([]any, len(vals))
 		for i, v := range vals {
-			placeholders[i] = "?"
-			args[i] = v
+			ph[i] = "?"
+			args[i] = taglabel.MatchKey(v)
 		}
-		return fmt.Sprintf(
-			"EXISTS (SELECT 1 FROM %s WHERE %s IN (%s))",
-			jsonFunc, rowAlias, strings.Join(placeholders, ","),
-		), args, nil
+		if d == DialectPostgres {
+			return "EXISTS (SELECT 1 FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN (" + strings.Join(ph, ",") + "))", args, nil
+		}
+		return "EXISTS (SELECT 1 FROM json_each(tag_keys) WHERE json_each.value IN (" + strings.Join(ph, ",") + "))", args, nil
+	case OpEq:
+		v, ok := n.Value.(string)
+		if !ok {
+			return "", nil, fmt.Errorf("tag == requires a string value")
+		}
+		return has(), []any{taglabel.MatchKey(v)}, nil
+	case OpNeq:
+		v, ok := n.Value.(string)
+		if !ok {
+			return "", nil, fmt.Errorf("tag != requires a string value")
+		}
+		return "NOT " + has(), []any{taglabel.MatchKey(v)}, nil
 	}
-
-	if n.Operator == OpEq {
-		return fmt.Sprintf("EXISTS (SELECT 1 FROM %s WHERE %s = ?)", jsonFunc, rowAlias),
-			[]any{n.Value}, nil
-	}
-
-	if n.Operator == OpNeq {
-		return fmt.Sprintf("NOT EXISTS (SELECT 1 FROM %s WHERE %s = ?)", jsonFunc, rowAlias),
-			[]any{n.Value}, nil
-	}
-
 	return "", nil, fmt.Errorf("unsupported operator %v for tag field", n.Operator)
 }
 
