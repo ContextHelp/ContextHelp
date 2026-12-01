@@ -5,11 +5,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-)
 
-// numberRe matches integers with thousands grouping and short decimals,
-// in French ("1 889", "324,5") and English ("1,889", "324.5") notation.
-var numberRe = regexp.MustCompile(`\d+(?:[ \x{00a0}\x{202f}.,]\d{3})*(?:[.,]\d{1,2})?`)
+	"github.com/ideacrafterslabs/ctxt/internal/numnorm"
+)
 
 var wordRe = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}'’\-]*`)
 
@@ -52,44 +50,9 @@ type EntityReport struct {
 	LostNames            []string
 }
 
-// ordinalRe matches an ordinal suffix right after a number: 3e, 1er,
-// 2ème, 3ᵉ, 1st, 2nd, 3rd, 4th. Such numbers are written out in English
-// ("third week"), so they are not counted.
-var ordinalRe = regexp.MustCompile(`^(?:er|re|ère|e|è|ème|ᵉ|ʳᵉ|ᵉʳ|st|nd|rd|th)(?:[^\p{L}]|$)`)
-
-// Numbers returns the distinct canonical number tokens of s (digits only).
-// Numbers glued to a letter (km2, CO2, H2O) and ordinals are skipped:
-// units take exponent signs and ordinals become words in translation.
-func Numbers(s string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, loc := range numberRe.FindAllStringIndex(s, -1) {
-		if loc[0] > 0 {
-			if r, _ := utf8.DecodeLastRuneInString(s[:loc[0]]); unicode.IsLetter(r) {
-				continue
-			}
-		}
-		if ordinalRe.MatchString(s[loc[1]:]) {
-			continue
-		}
-		c := digitsOnly(s[loc[0]:loc[1]])
-		if c != "" && !seen[c] {
-			seen[c] = true
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-func digitsOnly(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
+// Numbers returns the distinct canonical number tokens of s (digits only);
+// see numnorm.Numbers.
+func Numbers(s string) []string { return numnorm.Numbers(s) }
 
 // Names returns the distinct folded capitalised words of s that are
 // neither sentence-initial nor seen in lower case elsewhere in s: proper
