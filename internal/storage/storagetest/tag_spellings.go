@@ -3,6 +3,7 @@ package storagetest
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,18 +96,33 @@ func TagSpellingFilterConformance(t *testing.T, drv storage.StorageDriver) {
 }
 
 // TagSpellingCountsConformance pins that TagCounts lists a tag once
-// across its spellings: the most frequent spelling shows, a tie going to
-// the spelling stored first, with the spellings' counts summed; the
-// prefix ignores case, non-ASCII included.
+// across its spellings: the spelling most objects carry shows, a tie
+// going to the spelling of the earliest-created object (to the second;
+// within one second, byte order), and the count is of distinct objects
+// across the spellings; the prefix ignores case, non-ASCII included.
 func TagSpellingCountsConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	ctx := context.Background()
 	seedSpellings(t, drv, "countword", [][]string{
-		{"design"}, {"Design"}, {"Design"}, {"design"}, // tie: design stored first
+		{"design"}, {"Design"}, {"Design"}, {"design"}, // tie: design's object created first
 		{"UX"}, {"ux"}, {"ux"}, // ux most frequent
-		{"Écriture"}, {"écriture"}, // tie: Écriture stored first
+		{"Écriture"}, {"écriture"}, // tie: Écriture's object created first
+		{"Design", "design"}, // older data: two spellings, counted once
 	})
-	all := []storage.TagCount{{Label: "design", Count: 4}, {Label: "ux", Count: 3}, {Label: "Écriture", Count: 2}}
+	// Within one second the creation order is no tie-break in either
+	// driver: zeta (created first, a fraction of a second earlier) and
+	// Zeta tie, and byte order shows Zeta.
+	at := fixtureTime().Add(30 * time.Hour)
+	for i, l := range []string{"zeta", "Zeta"} {
+		obj := searchFixtureObject("countword-z"+string(rune('0'+i)), "note", "countword")
+		obj.CreatedAt = at.Add(time.Duration(100+800*i) * time.Millisecond)
+		obj.UpdatedAt = obj.CreatedAt
+		obj.Tags = []storage.Tag{{Label: l}}
+		if err := drv.Objects().Create(ctx, obj); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+	}
+	all := []storage.TagCount{{Label: "design", Count: 5}, {Label: "ux", Count: 3}, {Label: "Zeta", Count: 2}, {Label: "Écriture", Count: 2}}
 	cases := []struct {
 		name string
 		q    storage.TagQuery
@@ -115,8 +131,9 @@ func TagSpellingCountsConformance(t *testing.T, drv storage.StorageDriver) {
 		{"all", storage.TagQuery{}, all},
 		{"limit after merging", storage.TagQuery{Limit: 2}, all[:2]},
 		{"prefix upper", storage.TagQuery{Prefix: "DES"}, all[:1]},
-		{"prefix non-ASCII upper", storage.TagQuery{Prefix: "É"}, all[2:]},
-		{"prefix non-ASCII lower", storage.TagQuery{Prefix: "écr"}, all[2:]},
+		{"prefix non-ASCII upper", storage.TagQuery{Prefix: "É"}, all[3:]},
+		{"prefix non-ASCII lower", storage.TagQuery{Prefix: "écr"}, all[3:]},
+		{"prefix, second precision tie", storage.TagQuery{Prefix: "z"}, all[2:3]},
 	}
 	for _, c := range cases {
 		got, err := drv.Objects().TagCounts(ctx, c.q)
@@ -126,5 +143,108 @@ func TagSpellingCountsConformance(t *testing.T, drv storage.StorageDriver) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: TagCounts(%+v) = %v, want %v", c.name, c.q, got, c.want)
 		}
+	}
+}
+
+// TagSpellingReinforceConformance pins that Reinforce, the merge a
+// content-hash duplicate makes, adds no second spelling of a stored tag:
+// the stored spelling, source and weight stay, a new tag is appended
+// once.
+func TagSpellingReinforceConformance(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	obj := searchFixtureObject("reinforce-spell", "note", "reinforceword")
+	obj.ContentHash = "sha256:reinforce-spell"
+	obj.Tags = []storage.Tag{{Label: "Design", Weight: 1, Source: "user"}}
+	if err := drv.Objects().Create(ctx, obj); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	id, err := drv.Objects().Reinforce(ctx, obj.ContentHash, &storage.KnowledgeObject{
+		Tags: []storage.Tag{{Label: "design", Weight: 0.5, Source: "auto"}, {Label: "UX", Source: "auto"}, {Label: "ux", Source: "auto"}},
+	})
+	if err != nil || id != obj.ID {
+		t.Fatalf("Reinforce = %q, %v; want %s", id, err, obj.ID)
+	}
+	got, err := drv.Objects().Get(ctx, obj.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	want := []storage.Tag{{Label: "Design", Weight: 1, Source: "user"}, {Label: "UX", Source: "auto"}}
+	if !reflect.DeepEqual(got.Tags, want) {
+		t.Errorf("tags after Reinforce = %+v, want %+v", got.Tags, want)
+	}
+}
+
+// TagSpellingLimitsConformance pins the cost and reach of resolving a tag
+// filter: spellings past every driver's bind-parameter limit still
+// filter and rank; the spellings come only from what the query may see
+// (another profile's labels play no part); and one request with a
+// spelling cache looks them up once, however many store calls it makes.
+func TagSpellingLimitsConformance(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	// 70000 case spellings of one 17-letter word, more than SQLite's
+	// 32766 and Postgres' 65535 bind parameters.
+	const word = "abcdefghijklmnopq"
+	many := make([]storage.Tag, 70000)
+	for i := range many {
+		b := []byte(word)
+		for j := range b {
+			if i>>j&1 == 1 {
+				b[j] -= 'a' - 'A'
+			}
+		}
+		many[i] = storage.Tag{Label: string(b)}
+	}
+	mk := func(id, profile string, tags []storage.Tag) {
+		obj := searchFixtureObject(id, "note", "limitword")
+		obj.ProfileID = profile
+		obj.Tags = tags
+		if err := drv.Objects().Create(ctx, obj); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+	mk("lim-many", "p1", many)
+	mk("lim-one", "p1", []storage.Tag{{Label: word}, {Label: "other"}})
+	mk("lim-design", "p1", []storage.Tag{{Label: "design"}})
+	mk("lim-design-p2", "p2", []storage.Tag{{Label: "DESIGN"}, {Label: "Design"}})
+
+	for _, spec := range []string{word, "+" + strings.ToUpper(word), word + ",other"} {
+		f, err := tagfilter.Parse([]string{spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, total, err := drv.Objects().List(ctx, storage.ObjectFilter{Tags: f, ProfileID: "p1"})
+		if err != nil {
+			t.Fatalf("List %q over 70000 spellings: %v", spec, err)
+		}
+		if total != 2 || len(got) != 2 {
+			t.Errorf("List %q: %d objects (total %d), want 2", spec, len(got), total)
+		}
+		if _, err := drv.Objects().FTSSearch(ctx, "limitword", storage.ObjectFilter{Tags: f, ProfileID: "p1", Limit: 10}); err != nil {
+			t.Fatalf("FTSSearch %q over 70000 spellings: %v", spec, err)
+		}
+	}
+
+	rctx := storage.WithTagSpellingCache(ctx)
+	f, _ := tagfilter.Parse([]string{"design,other"})
+	filter := storage.ObjectFilter{Tags: f, ProfileID: "p1"}
+	got, _, err := drv.Objects().List(rctx, filter)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("List design,other in p1 = %d objects, %v; want 2", len(got), err)
+	}
+	if _, err := drv.Objects().FTSSearch(rctx, "limitword", storage.ObjectFilter{Tags: f, ProfileID: "p1", Limit: 10}); err != nil {
+		t.Fatal(err)
+	}
+	f2, _ := tagfilter.Parse([]string{"+DESIGN"})
+	if _, _, err := drv.Objects().List(rctx, storage.ObjectFilter{Tags: f2, ProfileID: "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	lookups, spellings := storage.TagSpellingLookups(rctx, "design")
+	if lookups != 1 {
+		t.Errorf("one request looked spellings up %d times, want 1", lookups)
+	}
+	if !reflect.DeepEqual(spellings, []string{"design"}) {
+		t.Errorf("spellings of design seen from p1 = %q, want only p1's [design]", spellings)
 	}
 }

@@ -1,10 +1,14 @@
 package storageutil
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel/taglabeltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -94,4 +98,38 @@ func TestSubmissionApplyUnionIgnoresCase(t *testing.T) {
 
 	assert.Empty(t, Submission{Hints: []storage.Tag{{Label: "DESIGN", Source: "user"}}}.Apply(obj),
 		"a case-only variant of a stored tag changes nothing")
+}
+
+// The shared table through the re-submission union: a resubmitted hint
+// adds its tags to an object without them, and nothing to an object
+// carrying them in another case.
+func TestSubmissionApplySharedCases(t *testing.T) {
+	hints := func(in string) []storage.Tag {
+		var out []storage.Tag
+		for _, l := range taglabel.Split([]string{in}) {
+			out = append(out, storage.Tag{Label: l, Source: "user"})
+		}
+		return out
+	}
+	for _, tc := range taglabeltest.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			fresh := &storage.KnowledgeObject{}
+			Submission{Hints: hints(tc.In)}.Apply(fresh)
+			var got []string
+			for _, tg := range fresh.Tags {
+				got = append(got, tg.Label)
+			}
+			if !slices.Equal(got, tc.Want) {
+				t.Errorf("union into none = %q, want %q", got, tc.Want)
+			}
+			upper := &storage.KnowledgeObject{}
+			for _, l := range tc.Want {
+				upper.Tags = append(upper.Tags, storage.Tag{Label: strings.ToUpper(l), Source: "auto"})
+			}
+			before := slices.Clone(upper.Tags)
+			if fields := (Submission{Hints: hints(tc.In)}).Apply(upper); len(fields) != 0 || !slices.Equal(upper.Tags, before) {
+				t.Errorf("union into the upper-cased tags changed %v: %+v", fields, upper.Tags)
+			}
+		})
+	}
 }

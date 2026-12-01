@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
-	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	uri "hop.top/cite/scheme"
 )
 
@@ -56,19 +55,11 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 }
 
 func unionTags(have, add []storage.Tag) ([]storage.Tag, bool) {
-	seen := make(map[string]bool, len(have))
-	for _, t := range have {
-		seen[taglabel.Key(t.Label)] = true
+	out := storage.MergeTags(have, add)
+	if len(out) == len(have) {
+		return have, false
 	}
-	out, grew := have, false
-	for _, t := range add {
-		if k := taglabel.Key(t.Label); !seen[k] {
-			seen[k] = true
-			out = append(out[:len(out):len(out)], t)
-			grew = true
-		}
-	}
-	return out, grew
+	return out, true
 }
 
 func unionMentions(have, add []uri.URI) ([]uri.URI, bool) {

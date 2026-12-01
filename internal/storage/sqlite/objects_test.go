@@ -251,7 +251,7 @@ func TestMergeTags(t *testing.T) {
 	t.Run("basic merge", func(t *testing.T) {
 		existing := []storage.Tag{{Label: "go", Weight: 1.0}}
 		incoming := []storage.Tag{{Label: "rust", Weight: 0.8}}
-		result := mergeTags(existing, incoming)
+		result := storage.MergeTags(existing, incoming)
 		assert.Len(t, result, 2)
 		assert.Equal(t, "go", result[0].Label)
 		assert.Equal(t, "rust", result[1].Label)
@@ -260,25 +260,32 @@ func TestMergeTags(t *testing.T) {
 	t.Run("dedup by label keeps first", func(t *testing.T) {
 		existing := []storage.Tag{{Label: "go", Weight: 1.0, Source: "manual"}}
 		incoming := []storage.Tag{{Label: "go", Weight: 0.5, Source: "auto"}}
-		result := mergeTags(existing, incoming)
+		result := storage.MergeTags(existing, incoming)
 		assert.Len(t, result, 1)
 		assert.Equal(t, 1.0, result[0].Weight)
 		assert.Equal(t, "manual", result[0].Source)
 	})
 
 	t.Run("empty existing", func(t *testing.T) {
-		result := mergeTags(nil, []storage.Tag{{Label: "new"}})
+		result := storage.MergeTags(nil, []storage.Tag{{Label: "new"}})
 		assert.Len(t, result, 1)
 	})
 
 	t.Run("empty incoming", func(t *testing.T) {
-		result := mergeTags([]storage.Tag{{Label: "old"}}, nil)
+		result := storage.MergeTags([]storage.Tag{{Label: "old"}}, nil)
 		assert.Len(t, result, 1)
 	})
 
 	t.Run("both empty", func(t *testing.T) {
-		result := mergeTags(nil, nil)
+		result := storage.MergeTags(nil, nil)
 		assert.Empty(t, result)
+	})
+
+	t.Run("dedup ignores case, first stored spelling wins", func(t *testing.T) {
+		existing := []storage.Tag{{Label: "Design", Source: "user"}}
+		incoming := []storage.Tag{{Label: "design", Source: "auto"}, {Label: "UX"}, {Label: "ux"}}
+		result := storage.MergeTags(existing, incoming)
+		assert.Equal(t, []storage.Tag{{Label: "Design", Source: "user"}, {Label: "UX"}}, result)
 	})
 }
 

@@ -54,11 +54,19 @@ func One(label string) Filter { return Filter{Tags: []Tag{{Label: label}}} }
 
 // Parse reads tag list values as flags or parameters hand them over. No
 // values is the zero Filter.
+//
+// A term is an optional operator, then a tag. The operator is a "+" as
+// the term's first character, and nothing else: "+design" is design,
+// required. The tag then takes the hint rule's leading "#" (every "#" at
+// its start is dropped, taglabel.Parse), so "#Design" and "+#design" name
+// design, and "#+design" is the plain tag "+design". A tag the hint rule
+// refuses (taglabel.Check) is refused here too.
 func Parse(vals []string) (Filter, error) {
 	if len(vals) == 0 {
 		return Filter{}, nil
 	}
 	var f Filter
+	at := map[string]int{} // taglabel.Key -> index in f.Tags
 	for _, v := range vals {
 		// Commas only: a label may hold spaces ("machine learning").
 		for _, seg := range strings.Split(v, ",") {
@@ -76,22 +84,23 @@ func Parse(vals []string) (Filter, error) {
 			if strings.HasPrefix(label, "-") && required {
 				return Filter{}, bad("%q: exclusion (a leading \"-\") is not supported yet", tok)
 			}
-			f.add(label, required)
+			if label = strings.TrimSpace(strings.TrimLeft(label, "#")); label == "" {
+				return Filter{}, bad("empty tag %q: \"#\" needs a label", tok)
+			}
+			if err := taglabel.Check(label); err != nil {
+				return Filter{}, bad("%s", err.Error())
+			}
+			k := taglabel.Key(label)
+			if i, ok := at[k]; ok {
+				// A repeat keeps the first position; required wins.
+				f.Tags[i].Required = f.Tags[i].Required || required
+				continue
+			}
+			at[k] = len(f.Tags)
+			f.Tags = append(f.Tags, Tag{Label: label, Required: required})
 		}
 	}
 	return f, nil
-}
-
-// add appends a tag; a repeat keeps the first position, and required
-// wins over plain.
-func (f *Filter) add(label string, required bool) {
-	for i := range f.Tags {
-		if taglabel.Key(f.Tags[i].Label) == taglabel.Key(label) {
-			f.Tags[i].Required = f.Tags[i].Required || required
-			return
-		}
-	}
-	f.Tags = append(f.Tags, Tag{Label: label, Required: required})
 }
 
 // IsZero reports a filter that selects everything.
@@ -145,10 +154,24 @@ func carries(labels []string, l string) bool {
 // Resolve is f with each tag's Spellings set to the labels of stored
 // equal to it under taglabel.Key, in stored order, each once. A tag no
 // stored label matches gets none and selects nothing.
-func (f Filter) Resolve(stored []string) Filter {
+func (f Filter) Resolve(stored []string) Filter { return f.ResolveKeys(GroupByKey(stored)) }
+
+// ResolveKeys is Resolve over labels already grouped by GroupByKey.
+func (f Filter) ResolveKeys(byKey map[string][]string) Filter {
+	out := Filter{Tags: make([]Tag, len(f.Tags))}
+	for i, t := range f.Tags {
+		t.Spellings = slices.Clone(byKey[taglabel.Key(t.Label)])
+		out.Tags[i] = t
+	}
+	return out
+}
+
+// GroupByKey groups labels by taglabel.Key, in order, each label once;
+// empty labels are skipped.
+func GroupByKey(labels []string) map[string][]string {
 	byKey := make(map[string][]string)
-	seen := make(map[string]bool, len(stored))
-	for _, l := range stored {
+	seen := make(map[string]bool, len(labels))
+	for _, l := range labels {
 		if l == "" || seen[l] {
 			continue
 		}
@@ -156,12 +179,7 @@ func (f Filter) Resolve(stored []string) Filter {
 		k := taglabel.Key(l)
 		byKey[k] = append(byKey[k], l)
 	}
-	out := Filter{Tags: make([]Tag, len(f.Tags))}
-	for i, t := range f.Tags {
-		t.Spellings = slices.Clone(byKey[taglabel.Key(t.Label)])
-		out.Tags[i] = t
-	}
-	return out
+	return byKey
 }
 
 // Matched counts the selected tags labels carry, required and plain alike.

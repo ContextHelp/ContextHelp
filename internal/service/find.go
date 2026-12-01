@@ -176,6 +176,9 @@ type FindExplanation struct {
 // leg that cannot run with fallback_to_fts off is a
 // *SemanticUnavailableError.
 func (s *Service) Find(ctx context.Context, req FindRequest, sem retrieval.SemanticSource) (*FindResult, error) {
+	// One find reaches the store several times (list, full text, vector);
+	// its tag filter's spellings are looked up once.
+	ctx = storage.WithTagSpellingCache(ctx)
 	mode, filter, cfg, err := resolveFind(req)
 	if err != nil {
 		return nil, err

@@ -25,7 +25,7 @@ A leading `+` marks a tag **required**; a plain tag is **optional**.
 | `--tagged +a,b,+c` | `a` and `c` required; `b` optional: it never excludes, it only ranks |
 
 - With any `+` tag, every `+` tag must match and the plain tags only rank. With none, at least one plain tag must match.
-- Only commas separate tags: a label may hold spaces (`--tagged "machine learning"`), and a `+` past the first character is part of the label (`c++`). Matching ignores case: `--tagged ux` finds objects tagged `UX` or `ux`, and `--tagged écriture` finds `Écriture`.
+- Only commas separate tags: a label may hold spaces (`--tagged "machine learning"`), and a `+` past the first character is part of the label (`c++`). Matching ignores case: `--tagged ux` finds objects tagged `UX` or `ux`, and `--tagged écriture` finds `Écriture`. A leading `#` is dropped as in `--hint`: `--tagged "#Design"` finds design. Only a `+` as a tag's first character marks it required, so `+#design` is design, required, and `#+design` is the plain tag `+design`.
 - An unknown tag selects nothing (an empty result, not an error).
 - A leading `-` is reserved for excluding a tag later and is refused now (`exclusion not supported yet`).
 

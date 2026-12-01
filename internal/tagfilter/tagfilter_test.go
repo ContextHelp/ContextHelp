@@ -31,6 +31,11 @@ func TestParse(t *testing.T) {
 		{"dedupe required wins", []string{"b,+b,a"}, []string{"b", "a"}, []string{"b"}},
 		{"dedupe required first", []string{"+b,b"}, []string{"b"}, []string{"b"}},
 		{"plus space label", []string{"+ a"}, []string{"a"}, []string{"a"}},
+		{"hash dropped", []string{"#Design"}, []string{"Design"}, nil},
+		{"every hash dropped", []string{"##design"}, []string{"design"}, nil},
+		{"required then hash", []string{"+#design"}, []string{"design"}, []string{"design"}},
+		{"hash then plus is a plain tag", []string{"#+design"}, []string{"+design"}, nil},
+		{"hash form repeats plain form", []string{"design,#Design,+#DESIGN"}, []string{"design"}, []string{"design"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,6 +79,9 @@ func TestParseErrors(t *testing.T) {
 		{"exclusion in list", []string{"a,-b"}, "not supported yet"},
 		{"required exclusion", []string{"+-a"}, "not supported yet"},
 		{"exclusion across values", []string{"a", "-b"}, "not supported yet"},
+		{"lone hash", []string{"#"}, "needs a label"},
+		{"plus hash", []string{"+#"}, "needs a label"},
+		{"control character", []string{"a\x00b"}, "control character U+0000"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
