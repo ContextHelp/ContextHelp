@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -16,7 +15,9 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/consolidate"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
+	"github.com/ideacrafterslabs/ctxt/internal/providers/providertest"
 	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
+	kitllm "hop.top/kit/go/ai/llm"
 )
 
 // fakeWriter is a language model that answers from a function and records
@@ -305,4 +306,44 @@ func TestConsolidate_TranslateFailureIsPartialNotSilent(t *testing.T) {
 	assert.NotEmpty(t, res.Translation.Notice)
 }
 
-var _ = errors.New
+// A hosted model the catalog prices: the call stops when the recorded spend
+// reaches the budget, and the estimate over the budget is refused before any
+// call.
+func TestBudgetGenerator_StopsAtTheBudget(t *testing.T) {
+	providertest.UseCatalog(t, providertest.Price{Scheme: "openai", Model: "gpt-x", Input: 10, Output: 30})
+	inner := &fakeWriter{fn: citeFirst("answer")}
+	ctx, rec := providers.WithCallRecorder(context.Background())
+	g := &budgetGenerator{inner: inner, rec: rec, budget: 0.05}
+	_, err := g.Generate(ctx, "first")
+	require.NoError(t, err)
+	// 2,000 input tokens at $10 per million and 1,000 output at $30: $0.05.
+	providers.ReportUsage(ctx, providers.CallUsage{Scheme: "openai", Model: "gpt-x", Usage: kitllm.Usage{PromptTokens: 2000, CompletionTokens: 1000}})
+	_, err = g.Generate(ctx, "second")
+	require.ErrorIs(t, err, ErrComposeBudget)
+	assert.Len(t, inner.prompts, 1, "the second call was never made")
+}
+
+func TestComposeAbout_HostedEstimateOverTheBudgetIsRefusedBeforeACall(t *testing.T) {
+	providertest.UseCatalog(t, providertest.Price{Scheme: "openai", Model: "gpt-x", Input: 100000, Output: 100000})
+	w := &fakeWriter{fn: citeFirst("answer")}
+	svc, _ := composeWorld(t, ComposeModel{LLM: w, Name: "openai/gpt-x", Scheme: "openai", Model: "gpt-x"})
+
+	_, err := svc.ComposeAbout(ownerCtx(), ComposeRequest{Query: "Zorblax Station"}, retrieval.SemanticSource{})
+	require.ErrorIs(t, err, ErrComposeBudget)
+	assert.Empty(t, w.prompts, "no call was made")
+
+	dry, err := svc.ComposeAbout(ownerCtx(), ComposeRequest{Query: "Zorblax Station", DryRun: true}, retrieval.SemanticSource{})
+	require.NoError(t, err)
+	assert.Contains(t, dry.Refusal, "over budget")
+	assert.True(t, dry.CostKnown)
+	assert.Greater(t, dry.CostUSD, 0.25)
+	assert.False(t, dry.Model.Local)
+
+	// A bigger budget lets it through; an unpriced hosted model never does.
+	ok, err := svc.ComposeAbout(ownerCtx(), ComposeRequest{Query: "Zorblax Station", Structure: compose.Answer, BudgetUSD: 1e9}, retrieval.SemanticSource{})
+	require.NoError(t, err)
+	assert.NotNil(t, ok.Result)
+	svc2, _ := composeWorld(t, ComposeModel{LLM: w, Name: "openai/other", Scheme: "openai", Model: "other"})
+	_, err = svc2.ComposeAbout(ownerCtx(), ComposeRequest{Query: "Zorblax Station"}, retrieval.SemanticSource{})
+	require.ErrorIs(t, err, ErrComposeUnpriced)
+}

@@ -10,10 +10,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ideacrafterslabs/ctxt/internal/citation"
 	"github.com/ideacrafterslabs/ctxt/internal/consolidate"
 	"github.com/ideacrafterslabs/ctxt/internal/doclang"
+	"github.com/ideacrafterslabs/ctxt/internal/entitylabel"
 )
 
 // Generator is the text model the writer calls.
@@ -663,7 +666,7 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 				continue
 			}
 			id := items[n-1].stmt.ID
-			if seen[id] || !figuresAgree(cleanStatement(r.Text), items[n-1].stmt) {
+			if seen[id] || !idAgrees(cleanStatement(r.Text), items[n-1].stmt, w.lang) {
 				continue
 			}
 			seen[id] = true
@@ -679,6 +682,46 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 		return nil, dropped, errors.New("the reply holds no statement with a valid id")
 	}
 	return out, dropped, nil
+}
+
+// idAgrees reports whether a written statement and the statement it cites
+// can be about the same thing: their figures agree, and a cited statement
+// in the output language shares a word with it. A model that cites by the
+// wrong number is not told by the credits, which print true quotes under
+// a sentence they do not support.
+func idAgrees(written string, cited consolidate.Statement, lang string) bool {
+	return figuresAgree(written, cited) && wordsAgree(written, cited, lang)
+}
+
+// wordsAgree: a statement in the output language that the written one
+// restates shares a content word (four letters or more, accents folded)
+// with it, a name at least. Across languages words are not compared.
+func wordsAgree(written string, cited consolidate.Statement, lang string) bool {
+	if cited.Lang != lang {
+		return true
+	}
+	w, c := contentWords(written), contentWords(cited.Text)
+	if len(w) == 0 || len(c) == 0 {
+		return true
+	}
+	for k := range w {
+		if c[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// contentWords are the words of s of four letters or more that are not
+// function words, folded to lower case without accents.
+func contentWords(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(entitylabel.Norm(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if utf8.RuneCountInString(w) >= 4 && !doclang.IsFunctionWord(w) {
+			out[w] = true
+		}
+	}
+	return out
 }
 
 // figuresAgree is a cheap check that a written statement and the

@@ -128,7 +128,7 @@ func TestRun_QuotesAndCreditsComeFromTheSet(t *testing.T) {
 
 func TestRun_DropsStatementsWithoutValidIDs(t *testing.T) {
 	gen := &fakeGen{replies: []string{jsonReply(
-		[3]any{"answer", "Supported statement.", []int{3}},
+		[3]any{"answer", "The tower opened to the public.", []int{3}},
 		[3]any{"answer", "No ids at all.", []int{}},
 		[3]any{"answer", "Ids outside the list.", []int{99, 0, -1}},
 	)}}
@@ -279,7 +279,7 @@ func TestRun_TimelineOrdersByDateAndPrefixesIt(t *testing.T) {
 	set.Threads, set.Statements[0].Thread, set.Statements[1].Thread = nil, "", ""
 	gen := &fakeGen{replies: []string{jsonReply(
 		[3]any{"entries", "Now 330 meters.", []int{1}},
-		[3]any{"entries", "Undated upkeep.", []int{4}},
+		[3]any{"entries", "The tower is repainted regularly.", []int{4}},
 		[3]any{"entries", "Opened.", []int{3}},
 		[3]any{"entries", "Measured 324 meters.", []int{2}},
 	)}}
@@ -287,7 +287,7 @@ func TestRun_TimelineOrdersByDateAndPrefixesIt(t *testing.T) {
 	require.NoError(t, err)
 	var order []string
 	for _, l := range strings.Split(res.Text, "\n") {
-		if strings.HasPrefix(l, "- **") || strings.HasPrefix(l, "- Undated") {
+		if strings.HasPrefix(l, "- **") || strings.HasPrefix(l, "- The tower is repa") {
 			order = append(order, l[:min(len(l), 20)])
 		}
 	}
@@ -295,7 +295,7 @@ func TestRun_TimelineOrdersByDateAndPrefixesIt(t *testing.T) {
 	assert.True(t, strings.HasPrefix(order[0], "- **1889**"), order)
 	assert.True(t, strings.HasPrefix(order[1], "- **2010**"), order)
 	assert.True(t, strings.HasPrefix(order[2], "- **2022**"), order)
-	assert.True(t, strings.HasPrefix(order[3], "- Undated"), "undated last: %v", order)
+	assert.True(t, strings.HasPrefix(order[3], "- The tower is repa"), "undated last: %v", order)
 }
 
 func TestRun_AnswerSectionKeepsThreeStatements(t *testing.T) {
@@ -331,8 +331,8 @@ func TestRun_ConflictsStructureIsTheThreadsTheWritersDisagreementsAndOpenQuestio
 		// Thread members and open questions come first, the other facts after.
 		assert.Less(t, strings.Index(p, "324 meters"), strings.Index(p, "repainted every seven years"))
 		return jsonReply(
-			[3]any{"disagree", "The opening is given as 1889 and as 1890.", []int{3, 4}},
-			[3]any{"open", "Who paid for the repainting is unknown.", []int{5}}), nil
+			[3]any{"disagree", "The tower opened in 1889 and is repainted every seven years.", []int{4, 5}},
+			[3]any{"open", "Who paid for the repainting is unknown.", []int{3}}), nil
 	}}
 	res, err := Run(context.Background(), gen, input(Conflicts, set, "en"))
 	require.NoError(t, err)
@@ -340,7 +340,7 @@ func TestRun_ConflictsStructureIsTheThreadsTheWritersDisagreementsAndOpenQuestio
 	assert.Equal(t, 1, strings.Count(res.Text, "## "+fs.Conflicts), "one conflicts heading for the threads and the writer's disagreements")
 	assert.Less(t, strings.Index(res.Text, "## "+fs.Conflicts), strings.Index(res.Text, "## "+fs.OpenQuestions), "the conflicts come first")
 	assert.Contains(t, res.Text, "> The tower is 324 meters tall.")
-	assert.Contains(t, res.Text, "The opening is given as 1889 and as 1890. "+fs.ConflictMarker)
+	assert.Contains(t, res.Text, "The tower opened in 1889 and is repainted every seven years. "+fs.ConflictMarker)
 	assert.Contains(t, res.Text, "> The tower opened to the public in 1889.")
 	assert.Contains(t, res.Text, "> Nobody records who paid")
 }
@@ -585,7 +585,7 @@ func TestOnTopicFirst_ReadsTheTopicFirstAndDropsNothing(t *testing.T) {
 
 func TestRun_AStatementCitesAtMostFourStatements(t *testing.T) {
 	set := bigSet(1, 10)
-	gen := &fakeGen{replies: []string{jsonReply([3]any{"facts", "Everything at once.", []int{1, 2, 3, 4, 5, 6, 7}})}}
+	gen := &fakeGen{replies: []string{jsonReply([3]any{"facts", "Fact of the entity.", []int{1, 2, 3, 4, 5, 6, 7}})}}
 	res, err := Run(context.Background(), gen, input(Brief, set, "en"))
 	require.NoError(t, err)
 	require.Len(t, res.Statements, 1)
@@ -658,4 +658,14 @@ func TestRun_ClauseQuoteIsPrintedAsItsSentence(t *testing.T) {
 	assert.Equal(t, 5, got.QuoteStart)
 	assert.Equal(t, 71, got.QuoteEnd)
 	assert.Empty(t, got.Context)
+}
+
+func TestWordsAgree(t *testing.T) {
+	en := consolidate.Statement{Lang: "en", Text: "The Millau Viaduct is part of the A75 autoroute from Paris to Béziers."}
+	assert.False(t, wordsAgree("Mont-Saint-Michel is a UNESCO World Heritage Site.", en, "en"), "a statement about another thing")
+	assert.True(t, wordsAgree("The viaduct belongs to the A75 autoroute.", en, "en"), "a name or a content word in common")
+	assert.True(t, wordsAgree("Millau possède un viaduc.", consolidate.Statement{Lang: "fr", Text: "Le viaduc de Millau fait partie de l'A75."}, "en"),
+		"another language: not compared")
+	assert.True(t, wordsAgree("It is.", en, "en"), "nothing to compare")
+	assert.True(t, wordsAgree("Il est là.", consolidate.Statement{Lang: "en", Text: "x"}, "en"))
 }
