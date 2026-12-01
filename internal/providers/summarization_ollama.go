@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	kitllm "hop.top/kit/go/ai/llm"
 
@@ -22,7 +23,10 @@ type OllamaSummarizer struct {
 	model    string
 	prompt   SummaryPrompt
 	numCtx   int
-	client   *http.Client
+	// timeout bounds one call; 0 means llmCallTimeout. A run's
+	// WithCallTimeout wins over it.
+	timeout time.Duration
+	client  *http.Client
 	// localHosts are the host names the operator declares local
 	// (providers.local_hosts).
 	localHosts netloc.Hosts
@@ -51,6 +55,14 @@ func (s *OllamaSummarizer) WithNumCtx(n int) *OllamaSummarizer {
 func (s *OllamaSummarizer) WithLocalHosts(hosts []string) *OllamaSummarizer {
 	cp := *s
 	cp.localHosts = hosts
+	return &cp
+}
+
+// WithTimeout returns a copy whose calls are each bounded by d
+// (providers.summarization.timeout); d <= 0 keeps the default.
+func (s *OllamaSummarizer) WithTimeout(d time.Duration) *OllamaSummarizer {
+	cp := *s
+	cp.timeout = d
 	return &cp
 }
 
@@ -89,6 +101,8 @@ func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) 
 	if err != nil {
 		return nil, fmt.Errorf("ollama summarization: marshal request: %w", err)
 	}
+	ctx, cancel, explain := callDeadline(ctx, callTimeout(ctx, s.timeout))
+	defer cancel()
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"/api/chat", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -96,12 +110,12 @@ func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) 
 	hreq.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(hreq)
 	if err != nil {
-		return nil, fmt.Errorf("ollama summarization: %w", err)
+		return nil, fmt.Errorf("ollama summarization: %w", explain(err))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("ollama summarization: read response: %w", err)
+		return nil, fmt.Errorf("ollama summarization: read response: %w", explain(err))
 	}
 	var out struct {
 		Message struct {

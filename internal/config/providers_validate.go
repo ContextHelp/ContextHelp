@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Provider backend names with a meaning shared across roles.
@@ -47,6 +48,22 @@ func validateProviderBackend(field, role, backend string) []ValidationError {
 	return []ValidationError{{Field: field, Message: UnknownBackendMessage(role, backend)}}
 }
 
+// validateRoleTimeout reports a providers.<role>.timeout (or a per-pipeline
+// override of it) that cannot bound a call, or that is set on a role whose
+// calls it does not bound. 0 means unset.
+func validateRoleTimeout(field, role string, d time.Duration) []ValidationError {
+	if d == 0 {
+		return nil
+	}
+	if !slices.Contains(TimeoutRoles, role) {
+		return []ValidationError{{Field: field, Message: fmt.Sprintf("only the %s roles read a timeout: remove it", strings.Join(TimeoutRoles, ", "))}}
+	}
+	if err := ValidateLLMCallTimeout(d); err != nil {
+		return []ValidationError{{Field: field, Message: err.Error()}}
+	}
+	return nil
+}
+
 // ValidateProviders checks every providers.<role> block: the backend
 // names, and the frames and summarization settings.
 func ValidateProviders(p ProvidersConfig) []ValidationError {
@@ -60,6 +77,14 @@ func ValidateProviders(p ProvidersConfig) []ValidationError {
 	}
 	errs = append(errs, validateFramesRole(p.Frames, "providers.frames")...)
 	errs = append(errs, validateSummarizationRole(p.Summarization, "providers.summarization")...)
+	for role, bc := range map[string]ProviderBackendConfig{
+		"video": p.Video, "document": p.Document, "ocr": p.OCR,
+		"transcription": p.Transcription, "vision": p.Vision,
+		"diarization": p.Diarization, "llm": p.LLM, "frames": p.Frames,
+		"summarization": p.Summarization,
+	} {
+		errs = append(errs, validateRoleTimeout("providers."+role+".timeout", role, bc.Timeout)...)
+	}
 	slices.SortStableFunc(errs, func(a, b ValidationError) int { return strings.Compare(a.Field, b.Field) })
 	return errs
 }

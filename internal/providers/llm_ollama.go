@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
 )
@@ -25,6 +26,15 @@ func NewOllamaLLMProvider(endpoint, model string) *OllamaLLMProvider {
 		endpoint = defaultOllamaEndpoint
 	}
 	return &OllamaLLMProvider{kitCaller{scheme: backendOllama, model: model, baseURL: endpoint}}
+}
+
+// WithTimeout returns a copy whose calls are each bounded by d
+// (providers.<role>.timeout); d <= 0 keeps the default. A run's
+// WithCallTimeout wins over it.
+func (p *OllamaLLMProvider) WithTimeout(d time.Duration) *OllamaLLMProvider {
+	cp := *p
+	cp.timeout = d
+	return &cp
 }
 
 // WithHTTPClient returns a copy that sends requests through c.

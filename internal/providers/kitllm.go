@@ -23,14 +23,9 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/providers/netloc"
 )
 
-const (
-	// llmCallTimeout bounds one completion: a local model may take minutes
-	// to answer, a hung server must not hold a job forever.
-	llmCallTimeout = 10 * time.Minute
-	// maxErrText bounds a whole provider error message: the call's
-	// prefix plus the cause, itself bounded by errtext.
-	maxErrText = 300
-)
+// maxErrText bounds a whole provider error message: the call's prefix
+// plus the cause, itself bounded by errtext.
+const maxErrText = 300
 
 // kitCaller completes one prompt through a kit ai/llm adapter. The three
 // LLM providers embed it; each call resolves the adapter afresh, so a
@@ -42,7 +37,10 @@ type kitCaller struct {
 	apiKey  string
 	// maxTokens, when positive, caps the reply.
 	maxTokens int
-	client    *http.Client
+	// timeout bounds one call (providers.<role>.timeout); 0 means llmCallTimeout. A run's
+	// WithCallTimeout wins over it.
+	timeout time.Duration
+	client  *http.Client
 	// localHosts are the host names the operator declares local
 	// (providers.local_hosts).
 	localHosts netloc.Hosts
@@ -76,11 +74,11 @@ func (r Reply) Truncated() bool {
 // complete sends prompt as one user message and returns the reply. A
 // completed call's usage goes to the context's recorder.
 func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
-	timeout := llmCallTimeout
+	timeout := callTimeout(ctx, k.timeout)
 	if k.client != nil && k.client.Timeout > 0 && k.client.Timeout < timeout {
 		timeout = k.client.Timeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel, explain := callDeadline(ctx, timeout)
 	defer cancel()
 
 	rt := &noRetryTransport{base: k.baseTransport(), scheme: k.scheme}
@@ -98,6 +96,7 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 		MaxTokens: k.maxTokens,
 	})
 	if err != nil {
+		err = explain(err)
 		return Reply{}, &callFailure{msg: fmt.Sprintf("%s request: %v", k.scheme, err), err: err}
 	}
 	if err := rt.replyError(); err != nil {

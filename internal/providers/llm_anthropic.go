@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 )
 
 // anthropicMaxTokens caps an Anthropic reply: the Messages API requires a limit.
@@ -21,6 +22,15 @@ func NewAnthropicLLMProvider(apiKey, model string) *AnthropicLLMProvider {
 		model = defaultAnthropicLLMModel
 	}
 	return &AnthropicLLMProvider{kitCaller{scheme: "anthropic", model: model, apiKey: apiKey, maxTokens: anthropicMaxTokens}}
+}
+
+// WithTimeout returns a copy whose calls are each bounded by d
+// (providers.<role>.timeout); d <= 0 keeps the default. A run's
+// WithCallTimeout wins over it.
+func (p *AnthropicLLMProvider) WithTimeout(d time.Duration) *AnthropicLLMProvider {
+	cp := *p
+	cp.timeout = d
+	return &cp
 }
 
 // WithHTTPClient returns a copy of the provider that sends requests through c.

@@ -184,7 +184,7 @@ func setProbe(t *testing.T, v reflect.Value, i int, prefix string) bool {
 		f.SetString(prefix + sf.Name)
 	case f.Kind() == reflect.Float64:
 		f.SetFloat(float64(len(prefix)) + 0.5)
-	case f.Kind() == reflect.Int:
+	case f.Kind() == reflect.Int, f.Kind() == reflect.Int64: // Int64: time.Duration
 		f.SetInt(int64(len(prefix)) + 1)
 	case f.Kind() == reflect.Pointer && f.Type().Elem().Kind() == reflect.Bool:
 		b := len(prefix) == len("override-")

@@ -694,6 +694,7 @@ func (p PipelinesConfig) Validate() []ValidationError {
 		}
 		slices.Sort(roles)
 		for _, role := range roles {
+			errs = append(errs, validateRoleTimeout(base+".providers."+role+".timeout", role, o.Providers[role].Timeout)...)
 			if role == "frames" || role == "summarization" {
 				continue // checked whole below
 			}

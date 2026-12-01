@@ -44,6 +44,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/sqlite"
@@ -218,6 +219,7 @@ func init() {
 	upgradeRunCmd.Flags().Float64("budget", 0, "cumulative model cost ceiling in USD: llm, vision, summarization, embedding calls (0 = unbounded)")
 	upgradeRunCmd.Flags().Bool("all", false, "execute a bucket-3 full-corpus re-ingest")
 	upgradeRunCmd.Flags().String("i-understand-the-cost", "", "consent SHA from release notes (required with --all)")
+	addLLMTimeoutFlag(upgradeRunCmd)
 
 	cliconv.WithSideEffect(upgradeStatusCmd, cliconv.SideEffectRead)
 	cliconv.WithIdempotency(upgradeStatusCmd, cliconv.IdempotencyYes)
@@ -690,6 +692,10 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 	whereExpr, _ := cmd.Flags().GetString("where")
 	rateLimit, _ := cmd.Flags().GetInt("rate-limit")
 	budget, _ := cmd.Flags().GetFloat64("budget")
+	callTimeout, err := llmTimeout(cmd)
+	if err != nil {
+		return err
+	}
 
 	// Bucket-3 refusal. Keep the consent-guard message ahead of the
 	// out-of-scope message so operators who type `--all
@@ -753,6 +759,8 @@ func runUpgradeRun(cmd *cobra.Command, _ []string) error {
 	// The run reads and rewrites every matching object whoever owns it,
 	// as the daemon's re-derive does; a context with no viewer is refused.
 	ctx = asOwner(ctx)
+	// --llm-timeout bounds each model call of the run, over config.
+	ctx = providers.WithCallTimeout(ctx, callTimeout)
 
 	if err := refuseDaemonOnlyPipelines(ctx, db, sel); err != nil {
 		return err

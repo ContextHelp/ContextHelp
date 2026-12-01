@@ -1304,6 +1304,35 @@ const (
 	DefaultVisionModel = "qwen2.5vl:7b"
 )
 
+// Bounds of one model call (providers.<role>.timeout of the llm, vision
+// and summarization roles, and the --llm-timeout flag): the default, and
+// the range a configured value must fall in. A slow local reasoning model
+// may need more than the default; a value past the maximum is a typo or a
+// run that should be split, not a call to wait for.
+const (
+	DefaultLLMCallTimeout = 10 * time.Minute
+	MinLLMCallTimeout     = time.Second
+	MaxLLMCallTimeout     = 2 * time.Hour
+)
+
+// TimeoutRoles are the provider roles whose calls go to a model under one
+// deadline each, and so read providers.<role>.timeout.
+var TimeoutRoles = []string{"llm", "vision", "summarization"}
+
+// ValidateLLMCallTimeout reports why d cannot bound a model call: it is
+// below MinLLMCallTimeout (a bare number is nanoseconds) or past
+// MaxLLMCallTimeout. 0 is "unset" to config, not a value; callers that
+// accept unset check it first.
+func ValidateLLMCallTimeout(d time.Duration) error {
+	switch {
+	case d < MinLLMCallTimeout:
+		return fmt.Errorf("must be a duration of at least %s (for example 30m), got %s", MinLLMCallTimeout, d)
+	case d > MaxLLMCallTimeout:
+		return fmt.Errorf("must be at most %s, got %s", MaxLLMCallTimeout, d)
+	}
+	return nil
+}
+
 // defaultOllamaEndpoint is the built-in endpoint of the LLM and vision
 // roles: a local Ollama.
 const defaultOllamaEndpoint = "http://localhost:11434"
@@ -1393,6 +1422,10 @@ type ProviderBackendConfig struct {
 	// NumCtx is the context window, in tokens, a summarization backend
 	// asks Ollama for; 0 leaves it to the model.
 	NumCtx int `mapstructure:"num_ctx,omitempty" yaml:"num_ctx,omitempty"`
+	// Timeout bounds one call of the llm, vision or summarization role
+	// (TimeoutRoles), a Go duration such as 30m; 0 means
+	// DefaultLLMCallTimeout. No other role reads it.
+	Timeout time.Duration `mapstructure:"timeout,omitempty" yaml:"timeout,omitempty"`
 
 	// defaulted records which of Model and Endpoint hold a built-in
 	// default no layer set; filled by WithLLMDefaults.
@@ -1499,6 +1532,9 @@ func (b ProviderBackendConfig) Overlay(o ProviderBackendConfig) ProviderBackendC
 	}
 	if o.NumCtx != 0 {
 		b.NumCtx = o.NumCtx
+	}
+	if o.Timeout != 0 {
+		b.Timeout = o.Timeout
 	}
 	return b
 }

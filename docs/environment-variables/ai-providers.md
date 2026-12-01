@@ -61,8 +61,8 @@ different hosted backend (`ollama` to `anthropic`, `openai` to
 `anthropic`, `anthropic` to `auto`): the override then drops the base's
 `model`, `endpoint`, `language` and `num_ctx`, since values written for
 one backend mean nothing to another. Settings that do not depend on the
-backend (`prompt_template`, the frame selection keys) are still
-inherited. Set `model` in the override when the new backend needs one, for
+backend (`prompt_template`, `timeout`, the frame selection keys) are
+still inherited. Set `model` in the override when the new backend needs one, for
 example `{backend: ollama, model: llama3.2}`. The merged config is
 validated like the base: an override that leaves a pipeline's role
 unavailable fails startup.
@@ -344,6 +344,65 @@ is run for every medium and language. `dpkms config validate` and `ctxt config
 validate` reject a template that fails either check. A bad template that
 is not validated first makes every summary fail with the template error;
 nothing falls back to the built-in prompt.
+
+### Call timeout
+
+Each call to a model of the `llm`, `vision` and `summarization` roles has
+one deadline: the whole call, from connecting to the last byte of the
+reply. It is the only bound; there is no separate connect timeout. The
+default is 10 minutes. A slow local model, a reasoning model above all,
+can need more; set `timeout` on the role, a Go duration from `1s` to `2h`:
+
+```yaml
+providers:
+  llm:
+    timeout: 30m     # default 10m
+  vision:
+    timeout: 15m
+  summarization:
+    timeout: 45m
+pipelines:
+  overrides:
+    video.full:
+      providers:
+        summarization:
+          timeout: 1h  # this pipeline's long transcripts only
+```
+
+To size it, divide the most output tokens a call can produce by the rate
+your model generates at, then add headroom:
+
+```
+timeout ≈ (max output tokens, thinking tokens included) ÷ observed tokens/s × 1.5
+```
+
+Thinking tokens count: a reasoning model writes them before the answer,
+and the call is not done until the answer is. Measure the rate on your
+own machine with the model you configured: `ollama run <model> --verbose`
+prints `eval rate` (tokens/s) after each reply, and `mlx_lm.generate`
+prints `Generation: … tokens-per-sec`. Prompt processing takes time too
+(Ollama's `prompt eval rate`): for a long transcript or a large image,
+add the prompt tokens divided by that rate. For example, a model that
+thinks for up to 6000 tokens and answers in 1500, at 12 tokens/s, needs
+about 625 s; with headroom, `timeout: 16m`.
+
+A call that runs out of its deadline fails with `call timed out after
+<timeout>`, naming the setting to raise. A timeout is not a fix for a
+model that never answers: past `2h`, config validation refuses the value.
+A value with no unit (`600`) is nanoseconds and is refused; write `600s`
+or `10m`. `timeout` on any other role is refused. `dpkms config validate`
+and `ctxt config validate` check every `timeout`, overrides included.
+
+`ctxt upgrade run --llm-timeout <duration>` sets the deadline of every
+`llm`, `vision` and `summarization` call of that run, over
+`providers.<role>.timeout` and the pipeline overrides; same range.
+Precedence, highest first: `--llm-timeout`, the pipeline override's
+`timeout`, `providers.<role>.timeout`, the 10m default.
+
+The hosted `anthropic` backend's client gives a call at most 10 minutes
+whatever the timeout says; a shorter timeout applies. Embedding calls
+are not bounded by this setting. A job a pod runs is also bounded by the
+pod's maximum run time.
 
 ---
 
