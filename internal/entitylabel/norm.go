@@ -14,8 +14,14 @@ import (
 )
 
 // foldAccents drops combining marks after decomposition: Latin accents
-// and Arabic harakat alike.
-var foldAccents = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+// and Arabic harakat alike. A transform.Chain holds buffers, so one is
+// built per call: a shared one corrupts under concurrent callers (two
+// requests normalising at once) and panics.
+func foldAccents(s string) (string, error) {
+	chain := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	out, _, err := transform.String(chain, s)
+	return out, err
+}
 
 // arabicFold maps the Arabic letters a spelling varies on to one form;
 // -1 drops the rune (tatweel).
@@ -38,7 +44,7 @@ func Norm(s string) string {
 	s = cases.Fold().String(s)
 	s = strings.Map(arabicFold, s)
 	// Accents fold after case folding: the fold of "ß" is "ss", not a mark.
-	out, _, err := transform.String(foldAccents, s)
+	out, err := foldAccents(s)
 	if err == nil {
 		s = out
 	}

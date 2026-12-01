@@ -1,6 +1,9 @@
 package entitylabel
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 func TestNorm(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -54,5 +57,43 @@ func TestSlug(t *testing.T) {
 		if got := Slug(c.ns, c.name); got != c.want {
 			t.Errorf("Slug(%q,%q) = %q, want %q", c.ns, c.name, got, c.want)
 		}
+	}
+}
+
+// Norm is called by concurrent requests: the accent fold must not share
+// buffers between callers.
+func TestNorm_Concurrent(t *testing.T) {
+	inputs := []string{
+		"Établissement général des chemins de fer français, Allemagne, Œuvre",
+		"Muḥammad ibn ʿAbd Allāh — Café Crème Brûlée à la façon d'Zoë",
+		"Université de Montréal / University of Montreal",
+		"l'ouvrage a été mis en service le 16 décembre 2004",
+	}
+	want := make([]string, len(inputs))
+	for i, in := range inputs {
+		want[i] = Norm(in)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan string, 64)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for n := 0; n < 3000; n++ {
+				i := n % len(inputs)
+				if got := Norm(inputs[i]); got != want[i] {
+					select {
+					case errs <- got:
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for got := range errs {
+		t.Errorf("concurrent Norm returned %q", got)
 	}
 }
