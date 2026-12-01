@@ -60,6 +60,8 @@ func TestKnowledgeClaimLinkDefaultsFileAndValidation(t *testing.T) {
 	assert.Equal(t, 8, l.TopK)
 	assert.Equal(t, 200, l.Pool)
 	assert.Equal(t, 0.75, l.MinCosine)
+	assert.Equal(t, 0.5, l.StructureMinCosine)
+	assert.False(t, l.QuoteCosine)
 	assert.Empty(t, Validate(cfg))
 
 	require.NoError(t, os.WriteFile(path, []byte("knowledge:\n  claims:\n    link:\n      cross_language_only: true\n      max_calls: 4\n"), 0o644))
@@ -69,8 +71,8 @@ func TestKnowledgeClaimLinkDefaultsFileAndValidation(t *testing.T) {
 	assert.Equal(t, 4, cfg.Knowledge.Claims.Link.MaxCalls)
 	assert.Equal(t, 120, cfg.Knowledge.Claims.Link.MaxPairs, "an unset key keeps its default")
 
-	bad := ClaimLinkConfig{MaxPairs: -1, Batch: 17, MinCosine: 1.5}
-	assert.Len(t, bad.Validate(), 3)
+	bad := ClaimLinkConfig{MaxPairs: -1, Batch: 17, MinCosine: 1.5, StructureMinCosine: -0.1}
+	assert.Len(t, bad.Validate(), 4)
 }
 
 func TestKnowledgeCompose_DefaultsOverrideAndValidation(t *testing.T) {

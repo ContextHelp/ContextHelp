@@ -407,6 +407,8 @@ knowledge:
       top_k: 8                     # candidates kept per claim, by cosine
       pool: 200                    # candidates read per claim before ranking
       min_cosine: 0.75             # prefilter: pairs less alike than this are dropped
+      structure_min_cosine: 0.5    # pairs stating different values of one measurement are judged from this cosine up
+      quote_cosine: false          # also compare the two quotes' vectors and take the higher cosine
       call_timeout: 3m             # one model call is cut off after this
 ```
 
@@ -414,7 +416,13 @@ These tune the job that links claims across objects and languages
 (`duplicates`, `complements`, `supersedes`, `contradicts`; see
 [claims](../operations/runbooks/claims.md)). `0` or an unset key means the
 default. A bound that cuts an object short is recorded on it as
-`link_truncated`. The job uses only local models; `call_timeout` is the
+`link_truncated`. A pair under `min_cosine` is still judged when its two
+claims state different values of one measurement (a figure of the same
+kind: money, length, area, power, percent, duration; or a count of the
+same noun; dates alone do not qualify) and its cosine reaches
+`structure_min_cosine`; a value not below `min_cosine` turns this off. The
+edge records why the pair was judged in `admitted_by` (`cosine` or
+`structure:<kinds>`). The job uses only local models; `call_timeout` is the
 bound on a call because Ollama ignores a reply-token cap.
 # Consolidated retrieval
 

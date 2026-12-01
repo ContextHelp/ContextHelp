@@ -108,7 +108,8 @@ func (l *ClaimLinker) LinkObject(ctx context.Context, id string) (msg string, li
 		Source: claimlink.NewStoreSource(l.Driver), Embedder: emb, LLM: llm, Model: model,
 	}, claimlink.Config{
 		CrossLanguageOnly: cfg.CrossLanguageOnly, MaxPairs: cfg.MaxPairs, MaxCalls: cfg.MaxCalls,
-		Batch: cfg.Batch, TopK: cfg.TopK, Pool: cfg.Pool, MinCosine: cfg.MinCosine, CallTimeout: cfg.CallTimeout,
+		Batch: cfg.Batch, TopK: cfg.TopK, Pool: cfg.Pool, MinCosine: cfg.MinCosine,
+		StructureMinCosine: cfg.StructureMinCosine, QuoteCosine: cfg.QuoteCosine, CallTimeout: cfg.CallTimeout,
 	}, obj)
 	if err != nil {
 		return "", false, nil, fmt.Errorf("claim link %s: %w", id, err)

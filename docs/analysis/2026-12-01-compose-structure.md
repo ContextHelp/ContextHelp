@@ -121,6 +121,44 @@ length of the footbridge; a set built for the Louvre and Notre-Dame that holds
 only Notre-Dame), and a response flags a relation only when it carries both
 items.
 
+## Candidate admission for links (structure)
+
+The prefilter was the limiter, so a pair under `min_cosine` is now also judged
+when its two claims state different values of one measurement (`numnorm.Figures`:
+money, length, area, power, percent, duration; `numnorm.Counts`: the same noun
+counted, first five letters) and the cosine reaches `structure_min_cosine` (0.5).
+Dates are not a kind: they were measured and dropped. `consolidation-eval
+linkprobe` judges the 40 relations and 752 same-topic pairs of two documents
+that no relation covers (`qwen3:4b-instruct-2507-q4_K_M`, 1.65 s a pair):
+
+| Rule | Updates (16): candidates / link / expected | Contradicts (11): candidates / link / expected | Complements (13) | Unrelated (752): candidates / judged a conflict | Pairs (calls) |
+|---|---|---|---|---|---|
+| cosine 0.75 (before) | 3 / 2 / 0 | 5 / 2 / 2 | 4 | 20 / 4 | 32 (4) |
+| cosine 0.50 alone | 14 / 11 / 3 | 10 / 4 / 4 | 11 | 128 / 28 | 163 (21) |
+| cosine 0.75 or structure 0.50 | 11 / 8 / 3 | 8 / 4 / 4 | 4 | 40 / 10 | 63 (8) |
+
+Candidate recall for updates and contradictions goes from 8 of 27 to 19 of 27.
+Of the 10 unrelated pairs judged a conflict, 6 are real updates the fixtures do
+not list (budget 4.2 M then 5.4 M euros; a bridge of 86 then 92 m; 18 then 20 MW;
+a cost of 394 then 320 million euros; the Eiffel height; Eurostar passengers),
+4 are Olympics dates or medal counts against the Paralympics or the opening ceremony (3 admitted by cosine, 1 by structure). Counting dates as
+a kind added 9 false `contradicts` edges (award date against start date, Games
+against Paralympics) on the scratch instance. Types read `contradicts`, not
+`supersedes`, for updates because the fixture claims carry no `as_of`.
+
+### The ceiling is upstream
+
+On the scratch instance (57 objects, 346 claims) both claims of a relation exist
+for 10 of the 40 relations, and only 2 of those 10 share a canonical entity. A
+link can reach at most 2 of 40 through the real pool whatever the admission rule.
+Re-running `claim_link` over it gives the same edges with the rule off and on
+(19 or 20 complements, 11 `contradicts`, 9 duplicates, 17 calls, 62 to 94 s):
+no pair of that pool states two values of one measurement. Compose's lines are
+unchanged (deterministic, both languages pooled, no judge): contradictions 0.65,
+updates 0.80, item recall 0.82, items quoted 0.77. Raising them needs claims for
+both sides to be extracted and the entities to merge (the extraction and entity
+side), not a wider prefilter.
+
 ## Where it stands
 
 Deterministic lines of the last full run, 3 quotes a statement (the judge was not available: its daily quota was used up). Open questions are bounded at 10 since; a bound of 6 cost the open intent 0.13 of recall, so 10 is a guess the judge has not seen:

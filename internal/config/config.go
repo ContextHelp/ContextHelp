@@ -1991,6 +1991,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("knowledge.claims.link.top_k", DefaultClaimLinkTopK)
 	v.SetDefault("knowledge.claims.link.pool", DefaultClaimLinkPool)
 	v.SetDefault("knowledge.claims.link.min_cosine", DefaultClaimLinkMinCosine)
+	v.SetDefault("knowledge.claims.link.structure_min_cosine", DefaultClaimLinkStructureMinCosine)
+	v.SetDefault("knowledge.claims.link.quote_cosine", false)
 	v.SetDefault("knowledge.claims.link.call_timeout", DefaultClaimLinkCallTimeout)
 	v.SetDefault("knowledge.consolidate.seed", DefaultConsolidateSeed)
 	v.SetDefault("knowledge.consolidate.max_query_entities", DefaultConsolidateQueryEntity)

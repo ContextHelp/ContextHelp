@@ -60,6 +60,7 @@ type config struct {
 	noJudge       bool
 	instances     string
 	minCosine     float64
+	structCosine  float64
 }
 
 type multi []string
@@ -109,6 +110,7 @@ func main() {
 	fs.BoolVar(&c.noJudge, "no-judge", false, "score: deterministic checks only")
 	fs.StringVar(&c.instances, "instances", "en,fr", "score: instance languages the runs are scored against")
 	fs.Float64Var(&c.minCosine, "min-cosine", 0.75, "linkprobe: the claim linker's prefilter cosine")
+	fs.Float64Var(&c.structCosine, "structure-min-cosine", 0.5, "linkprobe: the cosine floor of a pair that states different values of one measurement")
 	_ = fs.Parse(os.Args[2:])
 	var err error
 	switch os.Args[1] {

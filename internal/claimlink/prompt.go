@@ -34,8 +34,12 @@ type Verdict struct {
 // linked, B the claim found for it.
 type Pair struct {
 	A, B storage.Claim
-	// Cosine is the similarity of the two propositions' vectors.
+	// Cosine is the similarity of the two claims' vectors.
 	Cosine float64
+	// Basis is why the pair is judged (BasisCosine or BasisStructure);
+	// Shared names the measurements it states different values of.
+	Basis  string
+	Shared []string
 }
 
 // Prompt is the request for one batch of pairs.

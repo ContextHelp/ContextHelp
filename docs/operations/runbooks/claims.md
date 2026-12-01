@@ -172,6 +172,17 @@ no candidate costs nothing.
   is 0.75: it trades recall of weak `complements` for far fewer false
   conflicts; lower it only with a stronger link model. Read a `contradicts` as "worth a look", and check
   its two quotes with `ctxt claim show`.
+- A pair under `min_cosine` is still judged when its two claims state
+  different values of one measurement (money, length, area, power, percent,
+  duration, or a count of the same noun) and its cosine reaches
+  `knowledge.claims.link.structure_min_cosine` (0.5). On 40 expected
+  FR/EN relations plus 752 unrelated same-topic pairs this found 19 of the
+  27 updates and contradictions (the cosine alone, 8) for 40 unrelated
+  pairs handed to the judge (a plain 0.5 cosine: 128). Dates are not
+  compared: the judge calls any two different dates a conflict. The edge's
+  `admitted_by` says `cosine` or `structure:<kinds>`. `quote_cosine` (off)
+  also takes the cosine of the two quotes; it added 3 complements and 1
+  duplicate and no conflicts on the scratch instance, for 3 more calls.
 - A claim is a candidate only through an entity it references. Claims about
   a topic word (`concept/budget`) rather than the project do not meet the
   claims of the other language; entity merge (same namespace only) widens

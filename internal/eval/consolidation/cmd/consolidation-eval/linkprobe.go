@@ -22,27 +22,113 @@ import (
 // linkBatch is how many pairs one judging call carries, as in the daemon.
 const linkBatch = 8
 
+// noRelation is the expected type of a pair the fixtures leave unrelated.
+const noRelation = "none"
+
+// probePair is two claims to judge: a relation the fixtures expect, or a
+// pair of the same topic in two documents that the fixtures say nothing
+// about.
+type probePair struct {
+	id, typ string // typ is the expected relation: contradicts, updates, complements; "none" for a pair the fixtures leave out
+	a, b    storage.Claim
+	cos     float64
+	mask    int // the rules that admit the pair, one bit each
+	verdict *claimlink.Verdict
+	decided string
+}
+
+// probeRule is an admission rule the probe compares: the claim linker's
+// own, under a config.
+type probeRule struct {
+	name string
+	cfg  claimlink.Config
+}
+
+// linkRules are the rules compared: the prefilter at -min-cosine, the
+// same prefilter at the structural floor (what lowering the knob alone
+// does), and the structural rule.
+func linkRules(minCosine, floor float64) []probeRule {
+	return []probeRule{
+		{fmt.Sprintf("cosine>=%.2f", minCosine), claimlink.Config{MinCosine: minCosine, StructureMinCosine: 1}},
+		{fmt.Sprintf("cosine>=%.2f", floor), claimlink.Config{MinCosine: floor, StructureMinCosine: 1}},
+		{fmt.Sprintf("cosine>=%.2f or structure>=%.2f", minCosine, floor), claimlink.Config{MinCosine: minCosine, StructureMinCosine: floor}},
+	}
+}
+
 // linkprobe asks the claim linker's judge about the relations the fixtures
-// expect, pair by pair, with the model -llm-model: the two claims are the
-// sentences of the corpus that hold each item's anchors. It reports, per
-// relation, the cosine the prefilter sees (-embed-model), the verdict, and
-// whether the verdict is a link the document can show. The daemon finds a
-// relation only when its two claims meet (a shared entity, the cosine over
-// min_cosine, the top 8 candidates) and the judge says so; this separates
-// the two.
+// expect and about same-topic pairs they do not, pair by pair, with the
+// model -llm-model: the two claims are the sentences of the corpus that
+// hold each item's anchors, and the topic stands for the entity the two
+// share. For each admission rule it reports which pairs the rule hands to
+// the judge (candidate recall), what the judge makes of them (stored as a
+// link, typed as expected), how many unrelated pairs it calls a conflict,
+// and what the judging costs. The daemon finds a relation only when its
+// two claims meet (a shared entity, the rule, the top 8 candidates) and
+// the judge says so; this separates the rule from the judge.
 func linkprobe(c config) error {
 	fx, err := cons.Load(c.fixDir())
 	if err != nil {
 		return err
 	}
-	type probe struct {
-		rel  cons.Relation
-		a, b storage.Claim
-		cos  float64
+	pairs := c.probePairs(fx)
+	ctx := context.Background()
+	if err := c.embedPairs(ctx, pairs); err != nil {
+		return err
 	}
-	var probes []probe
+	rules := linkRules(c.minCosine, c.structCosine)
+	var toJudge []*probePair
+	for i := range pairs {
+		p := &pairs[i]
+		for r, rule := range rules {
+			if _, ok := claimlink.Admit(rule.cfg, p.a, p.b, p.cos); ok {
+				p.mask |= 1 << r
+			}
+		}
+		if p.mask != 0 || p.typ != noRelation {
+			toJudge = append(toJudge, p)
+		}
+	}
+	judgeCfg := claimlink.Config{MinCosine: c.minCosine, StructureMinCosine: c.structCosine}
+	llm := providers.NewOllamaLLMProvider(c.ollama, c.llmModel)
+	start := time.Now()
+	for i := 0; i < len(toJudge); i += linkBatch {
+		end := min(i+linkBatch, len(toJudge))
+		batch := make([]claimlink.Pair, 0, end-i)
+		for _, p := range toJudge[i:end] {
+			cp, _ := claimlink.Admit(judgeCfg, p.a, p.b, p.cos)
+			cp.Cosine = p.cos
+			batch = append(batch, cp)
+		}
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+		reply, err := llm.Generate(cctx, claimlink.Prompt(batch))
+		cancel()
+		if err != nil {
+			return err
+		}
+		vs, err := claimlink.ParseVerdicts(reply, len(batch))
+		if err != nil {
+			fmt.Printf("batch %d: %v\n", i/linkBatch, err)
+			continue
+		}
+		for j, p := range toJudge[i:end] {
+			if p.verdict = vs[j]; p.verdict != nil {
+				rel, _, _, _ := claimlink.Decide(claimlink.Pair{A: p.a, B: p.b}, *p.verdict)
+				p.decided = string(rel)
+			}
+		}
+	}
+	reportProbe(c, pairs, rules, len(toJudge), time.Since(start))
+	return nil
+}
+
+// probePairs are the 40 expected relations and the same-topic pairs of
+// two documents no relation covers, in a stable order.
+func (c config) probePairs(fx *cons.Fixtures) []probePair {
+	var out []probePair
+	related := map[[2]string]bool{}
 	for _, t := range fx.Topics {
 		for _, r := range t.Relations {
+			related[[2]string{r.A, r.B}], related[[2]string{r.B, r.A}] = true, true
 			ia, ib := fx.ItemByID[r.A], fx.ItemByID[r.B]
 			ca, okA := c.claimOf(fx, ia)
 			cb, okB := c.claimOf(fx, ib)
@@ -50,83 +136,136 @@ func linkprobe(c config) error {
 				fmt.Printf("%-14s no sentence for the anchors of %s or %s\n", r.ID, r.A, r.B)
 				continue
 			}
-			probes = append(probes, probe{rel: r, a: ca, b: cb})
+			out = append(out, probePair{id: r.ID, typ: r.Type, a: ca, b: cb})
 		}
 	}
-	ctx := context.Background()
-	for i := range probes {
-		ea, err1 := c.embed(ctx, probes[i].a.Proposition)
-		eb, err2 := c.embed(ctx, probes[i].b.Proposition)
+	for _, t := range fx.Topics {
+		for i, x := range t.Items {
+			for _, y := range t.Items[i+1:] {
+				if x.Doc == y.Doc || related[[2]string{x.ID, y.ID}] {
+					continue
+				}
+				cx, okX := c.claimOf(fx, x)
+				cy, okY := c.claimOf(fx, y)
+				if okX && okY {
+					out = append(out, probePair{id: x.ID + "~" + y.ID, typ: noRelation, a: cx, b: cy})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// embedPairs sets each pair's cosine, embedding every sentence once.
+func (c config) embedPairs(ctx context.Context, pairs []probePair) error {
+	vecs := map[string][]float64{}
+	vec := func(cl storage.Claim) ([]float64, error) {
+		if v, ok := vecs[cl.ID]; ok {
+			return v, nil
+		}
+		v, err := c.embed(ctx, cl.Proposition)
+		if err != nil {
+			return nil, err
+		}
+		vecs[cl.ID] = v
+		return v, nil
+	}
+	for i := range pairs {
+		va, err1 := vec(pairs[i].a)
+		vb, err2 := vec(pairs[i].b)
 		if err := errors.Join(err1, err2); err != nil {
 			return fmt.Errorf("embed: %w", err)
 		}
-		probes[i].cos = cosine(ea, eb)
-	}
-	llm := providers.NewOllamaLLMProvider(c.ollama, c.llmModel)
-	verdicts := make([]*claimlink.Verdict, len(probes))
-	start := time.Now()
-	for i := 0; i < len(probes); i += linkBatch {
-		end := min(i+linkBatch, len(probes))
-		pairs := make([]claimlink.Pair, 0, end-i)
-		for _, p := range probes[i:end] {
-			pairs = append(pairs, claimlink.Pair{A: p.a, B: p.b, Cosine: p.cos})
-		}
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
-		reply, err := llm.Generate(cctx, claimlink.Prompt(pairs))
-		cancel()
-		if err != nil {
-			return err
-		}
-		vs, err := claimlink.ParseVerdicts(reply, len(pairs))
-		if err != nil {
-			fmt.Printf("batch %d: %v\n", i/linkBatch, err)
-			continue
-		}
-		copy(verdicts[i:end], vs)
-	}
-	elapsed := time.Since(start)
-	var admitted, judged, shown, exact int
-	byType := map[string][4]int{}
-	sort.SliceStable(probes, func(i, j int) bool { return probes[i].rel.ID < probes[j].rel.ID })
-	for i, p := range probes {
-		v := verdicts[i]
-		got, decided := "-", "-"
-		if v != nil {
-			got = string(v.Relation)
-			rel, _, _, _ := claimlink.Decide(claimlink.Pair{A: p.a, B: p.b}, *v)
-			decided = string(rel)
-		}
-		adm := p.cos >= c.minCosine
-		link := decided == string(claimlink.RelContradicts) || decided == string(claimlink.RelSupersedes)
-		want := "contradicts"
-		if p.rel.Type == cons.RelUpdates {
-			want = "supersedes"
-		}
-		ok := decided == want
-		t := byType[p.rel.Type]
-		t[0]++
-		if adm {
-			t[1]++
-		}
-		if link {
-			t[2]++
-		}
-		if ok {
-			t[3]++
-		}
-		byType[p.rel.Type] = t
-		admitted += b2i(adm)
-		judged += b2i(v != nil)
-		shown += b2i(link)
-		exact += b2i(ok)
-		fmt.Printf("%-14s %-11s cos %.2f admitted=%-5v verdict=%-11s stored=%-11s\n", p.rel.ID, p.rel.Type, p.cos, adm, got, decided)
-	}
-	fmt.Printf("\nmodel %s: %d relations, %d at or over min_cosine %.2f, %d judged, %d stored as a conflict or an update, %d as the expected type; %s for %d pairs\n",
-		c.llmModel, len(probes), admitted, c.minCosine, judged, shown, exact, elapsed.Round(time.Second), len(probes))
-	for typ, t := range byType {
-		fmt.Printf("  %-11s %d relations: %d admitted by the prefilter, %d stored as a link, %d as the expected type\n", typ, t[0], t[1], t[2], t[3])
+		pairs[i].cos = cosine(va, vb)
 	}
 	return nil
+}
+
+func isLink(d string) bool {
+	return d == string(claimlink.RelContradicts) || d == string(claimlink.RelSupersedes)
+}
+
+// reportProbe prints the expected pairs one by one, the unrelated pairs a
+// rule hands to the judge, and one table per rule.
+func reportProbe(c config, pairs []probePair, rules []probeRule, judged int, elapsed time.Duration) {
+	sort.SliceStable(pairs, func(i, j int) bool { return pairs[i].id < pairs[j].id })
+	structural := len(rules) - 1
+	for _, p := range pairs {
+		if p.typ == noRelation {
+			continue
+		}
+		fmt.Printf("%-14s %-11s cos %.2f admitted=%-3s verdict=%-11s stored=%-11s\n", p.id, p.typ, p.cos, maskName(p.mask), verdictOf(p), p.decided)
+	}
+	fmt.Println("\nunrelated pairs judged as a conflict or an update, under the structural rule:")
+	for _, p := range pairs {
+		if p.typ == noRelation && p.mask&(1<<structural) != 0 && isLink(p.decided) {
+			fmt.Printf("  %-34s cos %.2f %-10s\n    A: %s\n    B: %s\n", p.id, p.cos, p.decided, clipText(p.a.Proposition), clipText(p.b.Proposition))
+		}
+	}
+	fmt.Printf("\nmodel %s: %d pairs judged in %s (%s a pair, %.1f calls of %d)\n", c.llmModel, judged, elapsed.Round(time.Second),
+		(elapsed / time.Duration(max(judged, 1))).Round(10*time.Millisecond), math.Ceil(float64(judged)/linkBatch), linkBatch)
+	for r, rule := range rules {
+		var updTotal, updAdm, updLink, updExact, conTotal, conAdm, conLink, conExact, comTotal, comAdm int
+		var negTotal, negAdm, negFalse, negJudgedAny int
+		for _, p := range pairs {
+			adm := p.mask&(1<<r) != 0
+			switch p.typ {
+			case "updates":
+				updTotal++
+				updAdm += b2i(adm)
+				updLink += b2i(adm && isLink(p.decided))
+				updExact += b2i(adm && p.decided == string(claimlink.RelSupersedes))
+			case "contradicts":
+				conTotal++
+				conAdm += b2i(adm)
+				conLink += b2i(adm && isLink(p.decided))
+				conExact += b2i(adm && p.decided == string(claimlink.RelContradicts))
+			case "complements":
+				comTotal++
+				comAdm += b2i(adm)
+			default:
+				negTotal++
+				negAdm += b2i(adm)
+				negFalse += b2i(adm && isLink(p.decided))
+				negJudgedAny += b2i(adm && p.verdict != nil)
+			}
+		}
+		allAdm := updAdm + conAdm + comAdm + negAdm
+		fmt.Printf("\nrule %s\n", rule.name)
+		fmt.Printf("  updates     %2d: %2d candidates, %2d stored as a link, %2d typed as expected\n", updTotal, updAdm, updLink, updExact)
+		fmt.Printf("  contradicts %2d: %2d candidates, %2d stored as a link, %2d typed as expected\n", conTotal, conAdm, conLink, conExact)
+		fmt.Printf("  complements %2d: %2d candidates\n", comTotal, comAdm)
+		fmt.Printf("  unrelated   %3d: %3d candidates, %3d judged as a conflict or an update\n", negTotal, negAdm, negFalse)
+		fmt.Printf("  judged pairs %d (%.1f calls of %d, about %s)\n", allAdm, math.Ceil(float64(allAdm)/linkBatch), linkBatch,
+			(elapsed / time.Duration(max(judged, 1)) * time.Duration(allAdm)).Round(time.Second))
+	}
+}
+
+func maskName(m int) string {
+	var b strings.Builder
+	for i := 0; i < 3; i++ {
+		if m&(1<<i) != 0 {
+			fmt.Fprint(&b, i)
+		}
+	}
+	if b.Len() == 0 {
+		return "-"
+	}
+	return b.String()
+}
+
+func verdictOf(p probePair) string {
+	if p.verdict == nil {
+		return "-"
+	}
+	return string(p.verdict.Relation)
+}
+
+func clipText(s string) string {
+	if r := []rune(s); len(r) > 150 {
+		return string(r[:150]) + "..."
+	}
+	return s
 }
 
 // claimOf is the claim an item stands for: the first sentence of its

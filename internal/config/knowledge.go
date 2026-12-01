@@ -23,13 +23,16 @@ type KnowledgeClaimsConfig struct {
 
 // Defaults of the claim linker (ADR-087 section 3).
 const (
-	DefaultClaimLinkMaxPairs    = 120
-	DefaultClaimLinkMaxCalls    = 12
-	DefaultClaimLinkBatch       = 8
-	DefaultClaimLinkTopK        = 8
-	DefaultClaimLinkPool        = 200
-	DefaultClaimLinkMinCosine   = 0.75
-	DefaultClaimLinkCallTimeout = 3 * time.Minute
+	DefaultClaimLinkMaxPairs  = 120
+	DefaultClaimLinkMaxCalls  = 12
+	DefaultClaimLinkBatch     = 8
+	DefaultClaimLinkTopK      = 8
+	DefaultClaimLinkPool      = 200
+	DefaultClaimLinkMinCosine = 0.75
+	// DefaultClaimLinkStructureMinCosine is the cosine floor of a pair
+	// that states different values of one measurement.
+	DefaultClaimLinkStructureMinCosine = 0.5
+	DefaultClaimLinkCallTimeout        = 3 * time.Minute
 )
 
 // ClaimLinkConfig tunes the claim linker (knowledge.claims.link.*).
@@ -52,6 +55,16 @@ type ClaimLinkConfig struct {
 	// MinCosine drops candidate pairs whose claim vectors are less alike
 	// than this. Default 0.5.
 	MinCosine float64 `mapstructure:"min_cosine" yaml:"min_cosine"`
+	// StructureMinCosine is the cosine floor of a pair whose two claims
+	// state different values of one measurement (a figure of the same
+	// kind, a date, a count of the same noun): such a pair is judged
+	// from this cosine up even when it is under MinCosine. Not under
+	// MinCosine turns it off. Default 0.5.
+	StructureMinCosine float64 `mapstructure:"structure_min_cosine" yaml:"structure_min_cosine"`
+	// QuoteCosine also compares the two claims' quotes and takes the
+	// higher cosine, since a terse proposition drops the date or figure
+	// that makes two statements alike. Default false.
+	QuoteCosine bool `mapstructure:"quote_cosine" yaml:"quote_cosine"`
 	// CallTimeout bounds one model call; the model's own token cap is
 	// not honored by every provider, so the call is cut at the clock.
 	// Default 3m.
@@ -77,6 +90,9 @@ func (c ClaimLinkConfig) Validate() []ValidationError {
 	}
 	if c.MinCosine < 0 || c.MinCosine > 1 {
 		errs = append(errs, ValidationError{Field: "knowledge.claims.link.min_cosine", Message: fmt.Sprintf("must be a number from 0 to 1 (0 is the default); got %v", c.MinCosine)})
+	}
+	if c.StructureMinCosine < 0 || c.StructureMinCosine > 1 {
+		errs = append(errs, ValidationError{Field: "knowledge.claims.link.structure_min_cosine", Message: fmt.Sprintf("must be a number from 0 to 1 (0 is the default); got %v", c.StructureMinCosine)})
 	}
 	if c.CallTimeout < 0 {
 		errs = append(errs, ValidationError{Field: "knowledge.claims.link.call_timeout", Message: fmt.Sprintf("must not be negative (0 is the default); got %v", c.CallTimeout)})

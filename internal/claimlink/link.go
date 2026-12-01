@@ -53,6 +53,10 @@ const (
 	MetaNumberMismatch = "number_mismatch"
 	// MetaVerdict is the model's own relation word when code changed it.
 	MetaVerdict = "model_verdict"
+	// MetaAdmittedBy says why the pair was judged: "cosine" (the
+	// vectors are alike) or "structure:<kinds>" (the claims state
+	// different values of one measurement, over a lower cosine).
+	MetaAdmittedBy = "admitted_by"
 )
 
 // Embedder turns a proposition into a vector. Model names the vector
@@ -89,7 +93,16 @@ type Config struct {
 	TopK              int
 	Pool              int
 	MinCosine         float64
-	CallTimeout       time.Duration
+	// StructureMinCosine is the lowest cosine at which two claims that
+	// state different values of one measurement are judged although
+	// their cosine is under MinCosine; a value not under MinCosine turns
+	// the structural admission off. Zero is the default, 0.5.
+	StructureMinCosine float64
+	// QuoteCosine also compares the vectors of the two quotes and takes
+	// the higher cosine: a terse proposition drops the date or the
+	// figure that makes two statements alike.
+	QuoteCosine bool
+	CallTimeout time.Duration
 }
 
 func (c Config) withDefaults() Config {
@@ -105,6 +118,9 @@ func (c Config) withDefaults() Config {
 	d(&c.Pool, 200)
 	if c.MinCosine <= 0 {
 		c.MinCosine = 0.5
+	}
+	if c.StructureMinCosine <= 0 {
+		c.StructureMinCosine = 0.5
 	}
 	if c.CallTimeout <= 0 {
 		c.CallTimeout = 3 * time.Minute
@@ -191,16 +207,41 @@ func Link(ctx context.Context, deps Deps, cfg Config, obj *storage.KnowledgeObje
 // many were already judged.
 func candidatePairs(ctx context.Context, deps Deps, cfg Config, claims []storage.Claim) ([]Pair, int, error) {
 	vecs := map[string][]float32{}
-	vec := func(c storage.Claim) ([]float32, error) {
-		if v, ok := vecs[c.ID]; ok {
+	embed := func(key, text string) ([]float32, error) {
+		if v, ok := vecs[key]; ok {
 			return v, nil
 		}
-		v, err := deps.Embedder.Embed(ctx, c.Proposition)
+		v, err := deps.Embedder.Embed(ctx, text)
 		if err != nil {
-			return nil, fmt.Errorf("embed claim %s: %w", c.ID, err)
+			return nil, fmt.Errorf("embed claim %s: %w", key, err)
 		}
-		vecs[c.ID] = v
+		vecs[key] = v
 		return v, nil
+	}
+	// pairCosine is the cosine of the two propositions; with QuoteCosine,
+	// the higher of that and the cosine of the two quotes.
+	pairCosine := func(c, o storage.Claim) (float64, error) {
+		cv, err := embed(c.ID, c.Proposition)
+		if err != nil {
+			return 0, err
+		}
+		ov, err := embed(o.ID, o.Proposition)
+		if err != nil {
+			return 0, err
+		}
+		cos := cosine(cv, ov)
+		if !cfg.QuoteCosine || c.Quote == "" || o.Quote == "" {
+			return cos, nil
+		}
+		cq, err := embed(c.ID+"\x00quote", clip(c.Quote, maxQuoteRunes))
+		if err != nil {
+			return 0, err
+		}
+		oq, err := embed(o.ID+"\x00quote", clip(o.Quote, maxQuoteRunes))
+		if err != nil {
+			return 0, err
+		}
+		return max(cos, cosine(cq, oq)), nil
 	}
 	var all []Pair
 	seen := map[string]bool{}
@@ -214,10 +255,6 @@ func candidatePairs(ctx context.Context, deps Deps, cfg Config, claims []storage
 		if err != nil {
 			return nil, 0, fmt.Errorf("claim link: judged pairs of %s: %w", c.ID, err)
 		}
-		cv, err := vec(c)
-		if err != nil {
-			return nil, 0, err
-		}
 		var ranked []Pair
 		for _, o := range cands {
 			if o.ObjectID == c.ObjectID || o.ID == c.ID {
@@ -226,15 +263,17 @@ func candidatePairs(ctx context.Context, deps Deps, cfg Config, claims []storage
 			if cfg.CrossLanguageOnly && !crossLanguage(c, o) {
 				continue
 			}
-			ov, err := vec(o)
+			cos, err := pairCosine(c, o)
 			if err != nil {
 				return nil, 0, err
 			}
-			if cos := cosine(cv, ov); cos >= cfg.MinCosine {
-				ranked = append(ranked, Pair{A: c, B: o, Cosine: cos})
+			if p, ok := admit(cfg, c, o, cos); ok {
+				ranked = append(ranked, p)
 			}
 		}
-		slices.SortStableFunc(ranked, func(x, y Pair) int { return cmp.Compare(y.Cosine, x.Cosine) })
+		// pairs the vectors admit come first, then the structural ones,
+		// each most alike first: top_k keeps the surest pairs.
+		slices.SortStableFunc(ranked, byBasisThenCosine)
 		if len(ranked) > cfg.TopK {
 			ranked = ranked[:cfg.TopK]
 		}
@@ -251,8 +290,46 @@ func candidatePairs(ctx context.Context, deps Deps, cfg Config, claims []storage
 			all = append(all, p)
 		}
 	}
-	slices.SortStableFunc(all, func(x, y Pair) int { return cmp.Compare(y.Cosine, x.Cosine) })
+	slices.SortStableFunc(all, byBasisThenCosine)
 	return all, skipped, nil
+}
+
+// byBasisThenCosine orders pairs the vectors admit before the structural
+// ones, each group most alike first.
+func byBasisThenCosine(x, y Pair) int {
+	if tx, ty := x.Basis == BasisStructure, y.Basis == BasisStructure; tx != ty {
+		if tx {
+			return 1
+		}
+		return -1
+	}
+	return cmp.Compare(y.Cosine, x.Cosine)
+}
+
+// maxQuoteRunes bounds the quote text embedded for a quote cosine.
+const maxQuoteRunes = 400
+
+// Admit decides whether two claims whose vectors have the cosine cos are
+// worth judging under cfg: the cosine reaches min_cosine, or it is over
+// the structural floor and the claims state different values of one
+// measurement. The pair says which.
+func Admit(cfg Config, a, b storage.Claim, cos float64) (Pair, bool) {
+	return admit(cfg.withDefaults(), a, b, cos)
+}
+
+func admit(cfg Config, a, b storage.Claim, cos float64) (Pair, bool) {
+	p := Pair{A: a, B: b, Cosine: cos, Basis: BasisCosine}
+	if cos >= cfg.MinCosine {
+		return p, true
+	}
+	if cfg.StructureMinCosine >= cfg.MinCosine || cos < cfg.StructureMinCosine {
+		return p, false
+	}
+	if shared := SharedMeasures(a, b); len(shared) > 0 {
+		p.Basis, p.Shared = BasisStructure, shared
+		return p, true
+	}
+	return p, false
 }
 
 // crossLanguage reports whether two claims are known to be in different
@@ -433,6 +510,7 @@ func edgesFor(p Pair, v Verdict, forObject string, deps Deps, at time.Time) []*s
 		MetaObjects:    []string{from.ObjectID, to.ObjectID},
 		MetaKeys:       []string{from.StableKey, to.StableKey},
 		MetaJudgedFor:  forObject,
+		MetaAdmittedBy: admittedBy(p),
 	}
 	for k, val := range flags {
 		meta[k] = val
