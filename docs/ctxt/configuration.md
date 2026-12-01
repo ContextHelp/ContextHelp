@@ -394,6 +394,31 @@ merge](../operations/runbooks/entity-labels-and-merge.md).
 
 ---
 
+# Claim links
+
+```yaml
+knowledge:
+  claims:
+    link:
+      cross_language_only: false   # judge only pairs whose two claims are in different languages
+      max_pairs: 120               # pairs judged per object
+      max_calls: 12                # model calls per object
+      batch: 8                     # pairs per call (1 to 16)
+      top_k: 8                     # candidates kept per claim, by cosine
+      pool: 200                    # candidates read per claim before ranking
+      min_cosine: 0.5              # prefilter: pairs less alike than this are dropped
+      call_timeout: 3m             # one model call is cut off after this
+```
+
+These tune the job that links claims across objects and languages
+(`duplicates`, `complements`, `supersedes`, `contradicts`; see
+[claims](../operations/runbooks/claims.md)). `0` or an unset key means the
+default. A bound that cuts an object short is recorded on it as
+`link_truncated`. The job uses only local models; `call_timeout` is the
+bound on a call because Ollama ignores a reply-token cap.
+
+---
+
 # Validation Tools
 
 ```bash
@@ -403,7 +428,7 @@ ctxt config validate           # every validation error, unknown-key warnings, s
 ctxt config doctor             # schema, secrets, permissions, deprecated keys
 ```
 
-`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, ports, `server.access` and auth roles and
+`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, `knowledge.claims.link`, ports, `server.access` and auth roles and
 tokens, quotas, `storage.blob`, `duplicates`, `federations`, `embeddings`,
 `secrets.backend`, registry auth, and rejects `${VAR}` values; it exits 1
 on any error. `ctxt config` commands read `ctxt.yaml`; point `CTXT_CONFIG`

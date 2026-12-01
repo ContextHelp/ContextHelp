@@ -32,7 +32,7 @@ Find your objective below and open the linked command sheet (strictly 1 hop from
 | Inspect a single knowledge object | `ctxt show` | Human detail or `--raw` JSON (by ID or clipboard) | [ctxt/show.md](ctxt/show.md) |
 | Resolve an object ID or `@entity` ref to pipe-friendly body + provenance | `ctxt resolve` | One-shot agent/script resolver (`markdown` default or `--format json`) | [ctxt/resolve.md](ctxt/resolve.md) |
 | Create, list, traverse, or delete typed object links | `ctxt link` | Explicit graph edges between two object IDs | [ctxt/link.md](ctxt/link.md) |
-| List or show the quoted claims extracted from objects | `ctxt claim` | One statement with its verbatim passage and offsets (`list`, `show`) | [ctxt/claim.md](ctxt/claim.md) |
+| List or show the quoted claims extracted from objects | `ctxt claim` | One statement with its verbatim passage and offsets, and the links between claims (`list`, `show`, `links`) | [ctxt/claim.md](ctxt/claim.md) |
 | Query the knowledge changelog | `ctxt log` | Chronological history of object mutations | [ctxt/log.md](ctxt/log.md) |
 | View corpus & system counts at a glance | `ctxt stats` | Metrics overview (`--watch`); use `ctxt status` for daemon health | [ctxt/stats.md](ctxt/stats.md) |
 

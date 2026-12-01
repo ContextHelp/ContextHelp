@@ -157,6 +157,7 @@ Core endpoints:
 - `GET /entities/{slug}/backlinks`
 - `GET /entities/{slug}/labels`
 - `GET /claims`
+- `GET /claims/links`
 - `GET /claims/{object}/{n}`
 - `GET /entities/merge-candidates`
 - `POST /entities/merge-auto`
@@ -1013,6 +1014,8 @@ A claim is one statement an object makes, with the verbatim passage that states 
 `GET /claims?object=&entity=&lang=&kind=&limit=` returns `{"data": [...claims]}` for the objects the caller sees, most recent first. `object` narrows to one object (an unknown or hidden one is a 404), `entity` to claims about an entity (a slug, an `@namespace.slug` mention or a `ctxt://entity/` URI; a caller without the entities capability gets none), `lang` to the language of the passage, `kind` to `fact`, `event`, `decision`, `open_question` or `commitment`. `limit` is 1 to 500 (default 50). An unknown parameter or a bad `kind` is a 400 `INVALID_PARAM`.
 
 `GET /claims/{object}/{n}` returns one claim, or 404.
+
+`GET /claims/links?object=|claim=&type=&limit=` returns `{"data": [...links]}`: the typed links between claims (ADR-087 section 3) of one object (`object`) or one claim (`claim`, `<object>/claim/<n>`); one of the two is required (a 400 otherwise, a bad `claim` ID too). `type` keeps `duplicates`, `complements`, `supersedes` or `contradicts`; `limit` is 1 to 1000 (default 100). An unknown or hidden object or claim is a 404. A link is shown only when both claims' objects are visible to the caller and the caller is shown their text; reads write nothing and call no model. A link carries `type`, `from` and `to` (each `claim_id`, `object_id`, `lang`, `as_of`, `proposition`, `quote`), `confidence`, `reason`, `detected_by`, `model`, `detected_at`, and the flags `order_unknown` (a `contradicts` stored in place of a `supersedes` the dates could not order) and `number_mismatch`. For `supersedes`, `from` is the newer claim; `duplicates` and `complements` carry no direction. The inverse edges (`superseded-by`, `contradicted-by`) are the same link read from the other claim and are not listed twice.
 
 A claim carries `claim_id` (`<object>/claim/<n>`), `object_id`, `proposition` (in the language of the passage), `quote` (verbatim from the object's text), `quote_start` and `quote_end` (character offsets, end exclusive), `lang`, `kind`, `as_of` and `as_of_basis` (`explicit`, `object`, `capture`) when a date is known, `stable_key`, `confidence` when the extractor gave one, `entities` (slugs), and `source_verified` when the caller is shown the object's text: whether the quote is the text at its offsets.
 

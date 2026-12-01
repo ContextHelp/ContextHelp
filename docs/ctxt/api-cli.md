@@ -70,7 +70,7 @@ go build -o dpkms cmd/dpkms/main.go
 | `ctxt edit` | Modify knowledge object metadata |
 | `ctxt reprocess` | Re-run an enrichment step on an object, as a dpkms job |
 | `ctxt link` | Create, list and delete typed links between objects |
-| `ctxt claim` | List and show the quoted claims extracted from objects |
+| `ctxt claim` | List and show the quoted claims extracted from objects, and the links between them |
 | `ctxt profile` | Manage focus profiles |
 | `ctxt compose` | Generate compositions (briefs, plans) |
 | `ctxt stats` | Live at-a-glance system summary |
@@ -487,10 +487,11 @@ The statements an object makes, each kept with the verbatim passage that states 
 ```bash
 ctxt claim list [--object <id>] [--entity <slug>] [--lang <code>] [--kind <kind>] [--limit <n>]
 ctxt claim show <object_id>/claim/<n>
+ctxt claim links <object_id | claim_id> [--type <type>] [--limit <n>]
 ```
-
 - **list** (`GET /api/v1/claims`) needs `read:objects`. Each row is a claim: its ID, language, kind, date, the entities it is about and the quote. `--entity` takes a slug, an `@namespace.slug` mention or a `ctxt://entity/` URI; `--lang` is the language of the passage, not of the instance; `--kind` is `fact`, `event`, `decision`, `open_question` or `commitment` (anything else exits 2); `--limit` defaults to 50 (at most 500). An unknown `--object` exits 3. A viewer without the entities capability sees no entity on a claim and an `--entity` filter selects nothing.
 - **show** (`GET /api/v1/claims/{object}/{n}`) prints the proposition, the quote with its start and end offsets (characters) in the object's text, the language, the kind, the date it holds and where the date came from (`explicit`, `object` or `capture`), and the entities. `source_verified` is `true` when the quote is the text at those offsets; it is absent when the caller is not shown the object's text. A missing claim, or one whose object is hidden, exits 3; an argument that is not `<object>/claim/<n>` exits 2.
+- **links** (`GET /api/v1/claims/links`) needs `read:objects` and lists how the claims of an object, or one claim, relate to claims of other objects in any language: `duplicates`, `complements`, `supersedes` (the newer claim first, only when both claims' dates order them) and `contradicts` (`order_unknown` when the model saw an update the dates could not order; `number_mismatch` when the quotes state different figures). Each link shows the two claims, the confidence, the model's reason, the model and the time. `--type` keeps one type and anything else exits 2; `--limit` defaults to 100 (at most 1000); an unknown or hidden object or claim exits 3; an argument that names a node that is not a claim exits 2. A background job writes the links (a local model judges each pair once, at most 120 pairs and 12 calls per object); the command only reads.
 - Objects analysed before the step existed, or without a model, have no claims until they are re-derived (`ctxt upgrade rederive`). See [claims](../operations/runbooks/claims.md).
 
 ---
