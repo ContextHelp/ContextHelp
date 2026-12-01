@@ -246,8 +246,8 @@
 #    max_dimension: 1280
 # auto | ollama | openai | anthropic | openai-compatible | stub. auto is
 # Ollama at endpoint; model is required for ollama and openai-compatible
-# (endpoint too). prompt_template: text/template with .Text, .Medium and
-# .Language.
+# (endpoint too). openai and anthropic refuse an endpoint. prompt_template:
+# text/template with .Text, .Medium and .Language.
 #  summarization:
 #    backend: auto
 #    endpoint: http://localhost:11434

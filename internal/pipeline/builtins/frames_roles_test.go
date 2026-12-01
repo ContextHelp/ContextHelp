@@ -212,3 +212,29 @@ func TestHostedLLMOverrideRefusesEndpoint(t *testing.T) {
 	assert.Contains(t, err.Error(), "providers.llm.endpoint")
 	require.NoError(t, build(config.ProviderBackendConfig{Backend: "openai"}))
 }
+
+// A per-pipeline summarization override naming a hosted backend with its
+// own endpoint is refused like the base config, naming the pipeline; the
+// same override without an endpoint builds.
+func TestHostedSummarizationOverrideRefusesEndpoint(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "k")
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+	cfg := mediaCfg(t)
+	opts := builtins.BuildOpts{Factory: providers.NewFactory(cfg, nil)}
+	build := func(s config.ProviderBackendConfig) error {
+		_, err := builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg, config.PipelinesConfig{
+			Overrides: map[string]config.PipelineOverride{
+				"text.short": {Providers: map[string]config.ProviderBackendConfig{"summarization": s}},
+			},
+		})
+		return err
+	}
+	for _, b := range []string{"openai", "anthropic"} {
+		err := build(config.ProviderBackendConfig{Backend: b, Model: "m", Endpoint: "http://127.0.0.1:8080/v1"})
+		require.Error(t, err, b)
+		assert.Contains(t, err.Error(), "text.short")
+		assert.Contains(t, err.Error(), "providers.summarization.endpoint")
+		assert.Contains(t, err.Error(), "openai-compatible")
+		require.NoError(t, build(config.ProviderBackendConfig{Backend: b, Model: "m"}), b)
+	}
+}
