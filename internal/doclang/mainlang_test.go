@@ -103,3 +103,29 @@ func TestNameOf(t *testing.T) {
 		assert.NotEqual(t, code, NameOf(code), code)
 	}
 }
+
+func TestLanguageName_EveryLanguageInEveryLanguage(t *testing.T) {
+	for _, in := range Codes() {
+		seen := map[string]bool{}
+		for _, code := range Codes() {
+			n := LanguageName(in, code)
+			assert.NotEmpty(t, n, "%s in %s", code, in)
+			assert.False(t, seen[n], "%s: two languages named %q", in, n)
+			seen[n] = true
+		}
+	}
+	assert.Equal(t, "French", LanguageName("en", "fr"))
+	assert.Equal(t, "anglais", LanguageName("fr", "en"))
+	assert.Empty(t, LanguageName("en", "und"))
+	assert.Empty(t, LanguageName("xx", "en"))
+}
+
+// A name is never read as another language by the detector: the point of
+// printing it in place of the code.
+func TestLanguageName_IsNotAFunctionWord(t *testing.T) {
+	for _, in := range Codes() {
+		for _, code := range Codes() {
+			assert.False(t, IsFunctionWord(LanguageName(in, code)), "%s in %s", code, in)
+		}
+	}
+}

@@ -23,7 +23,7 @@ ctxt owns the user-facing workflow and anything that needs the local machine:
 
 - **Capture and enqueue**: `ctxt analyze`, `ctxt capture <url|file>`, `ctxt import ...`, `ctxt ingest`, `ctxt inbox` — all send content to dpkms (`/api/v1/analyze`, `/api/v1/capture/*`, `/api/v1/inbox`).
 - **Local capture**: clipboard and directory watchers (`ctxt watch`), browser tabs and history (`ctxt capture tabs|history`, `ctxt capture schedule install`). These read local state, filter it with `capture.url_filter`, and send it to dpkms. See [ambient.md](ambient.md).
-- **Reading and composing**: `ctxt find`, `list`, `show`, `stats`, `log`, `page`, `entity`; `ctxt compose brief|plan|summary|draft` renders compositions locally from objects read over the API.
+- **Reading and composing**: `ctxt find`, `list`, `show`, `stats`, `log`, `page`, `entity`; `ctxt compose brief|plan|summary|draft` renders compositions locally from objects read over the API; `ctxt compose <structure> --about <q>` asks dpkms (`POST /api/v1/compose`) to write a topic with the instance's language model, because dpkms is what calls an AI provider.
 - **Focus profiles** (`ctxt profile`), hints and mentions attached at capture time.
 - **Instance selection**: `ctxt instance use|list|current`, `server.urls` and the token ctxt sends.
 - **Interfaces**: `ctxt tui`, `ctxt shell`, `ctxt ui open` (signs the browser into the dpkms web UI).

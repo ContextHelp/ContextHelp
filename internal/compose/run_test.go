@@ -173,8 +173,8 @@ func TestRun_ConflictShowsBothSidesNeverResolved(t *testing.T) {
 	assert.Contains(t, res.Text, fs.ConflictMarker+" "+fs.Disagree)
 	assert.Contains(t, res.Text, "> La tour mesure 330 meters de haut.")
 	assert.Contains(t, res.Text, "> The tower is 324 meters tall.")
-	assert.Contains(t, res.Text, "  [ref:o1#o1/claim/0] Doc o1 (fr, 2022)", "source, language and date of the French side, under its quote")
-	assert.Contains(t, res.Text, "  [ref:o2#o2/claim/0] Doc o2 (en, 2010)")
+	assert.Contains(t, res.Text, "  [ref:o1#o1/claim/0] Doc o1 (French, 2022)", "source, language and date of the French side, under its quote")
+	assert.Contains(t, res.Text, "  [ref:o2#o2/claim/0] Doc o2 (English, 2010)")
 	assert.Contains(t, res.Text, "324 meters")
 	assert.Contains(t, res.Text, "330 meters")
 	for _, verdict := range []string{"is correct", "is wrong", "the right", "actually"} {
@@ -186,12 +186,14 @@ func TestRun_ConflictShowsBothSidesNeverResolved(t *testing.T) {
 
 // Without the writer's sentence for a side, the side is still printed, as
 // stored, so a model that skips one never hides it.
-func TestRun_ThreadSideTheWriterSkippedStillPrints(t *testing.T) {
+func TestRun_ThreadSideTheWriterSkippedPrintsItsQuotesOnly(t *testing.T) {
 	gen := &fakeGen{replies: []string{jsonReply([3]any{"facts", "It opened in 1889.", []int{3}})}}
 	res, err := Run(context.Background(), gen, input(Brief, towerSet(), "en"))
 	require.NoError(t, err)
 	assert.Contains(t, res.Text, "> La tour mesure 330 meters de haut.")
 	assert.Contains(t, res.Text, "> The tower is 324 meters tall.")
+	assert.NotContains(t, res.Text, "- La tour mesure 330 meters.", "the stored proposition, in another language, is not the document's words")
+	assert.Contains(t, res.Text, "- **2022** (Sources: 1)", "the side still has its date and its count")
 }
 
 func TestRun_UpdateThreadShowsCurrentAndEarlier(t *testing.T) {
@@ -571,26 +573,14 @@ func TestRun_FlatFailureWithThreadsStillShowsThem(t *testing.T) {
 	require.Error(t, err, "nothing to show without the writer")
 }
 
-func TestOnTopicFirst_DropsTheNeighboursOfAKnownTopic(t *testing.T) {
-	var sts []consolidate.Statement
-	for i := 0; i < 10; i++ {
-		sts = append(sts, consolidate.Statement{ID: fmt.Sprintf("on%d", i), OnTopic: true})
-	}
-	sts = append(sts, consolidate.Statement{ID: "far"}, consolidate.Statement{ID: "inThread", Thread: "t1"})
-	sts[0].Thread = "t1"
-	got := onTopicFirst(sts)
+func TestOnTopicFirst_ReadsTheTopicFirstAndDropsNothing(t *testing.T) {
+	sts := []consolidate.Statement{{ID: "far1"}, {ID: "on1", OnTopic: true}, {ID: "far2"}, {ID: "inThread", Thread: "t1"}, {ID: "on2", OnTopic: true, Thread: "t1"}}
 	var ids []string
-	for _, s := range got {
+	for _, s := range onTopicFirst(sts) {
 		ids = append(ids, s.ID)
 	}
-	assert.NotContains(t, ids, "far")
-	assert.Contains(t, ids, "inThread", "a thread is never split: its off-topic member stays with the on-topic one")
-	assert.Len(t, ids, 11)
-
-	// Too few on-topic statements: the query names nothing the knowledge
-	// is about, so nothing is left out.
-	few := []consolidate.Statement{{ID: "a", OnTopic: true}, {ID: "b"}, {ID: "c"}}
-	assert.Equal(t, few, onTopicFirst(few))
+	assert.Equal(t, []string{"on1", "inThread", "on2", "far1", "far2"}, ids,
+		"the topic first in the set's order, with the member of its thread; the neighbours after; none dropped")
 }
 
 func TestRun_AStatementCitesAtMostFourStatements(t *testing.T) {
@@ -610,7 +600,7 @@ func TestRun_FurtherPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
 	fs, _ := doclang.FixedStringsFor("en")
 	require.Contains(t, res.Text, "## "+fs.More)
 	_, more, _ := strings.Cut(res.Text, "## "+fs.More)
-	assert.Contains(t, more, "- > La tour mesure 330 meters de haut.\n  [ref:o1#o1/claim/0] Doc o1 (fr, 2022)")
+	assert.Contains(t, more, "- > La tour mesure 330 meters de haut.\n  [ref:o1#o1/claim/0] Doc o1 (French, 2022)")
 	assert.Contains(t, more, "- > The tower is 324 meters tall.")
 	assert.Contains(t, more, "- > It is repainted every seven years.")
 	assert.NotContains(t, more, "opened to the public", "what the writer stated is not repeated")
@@ -620,11 +610,11 @@ func TestRun_FurtherPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
 		assert.Equal(t, e.QuoteEnd-e.QuoteStart, len([]rune(strings.TrimSuffix(e.Quote, "…"))))
 	}
 
-	// An answer prints four at most; the conflicts structure none.
+	// An answer prints six at most; the conflicts structure none.
 	big := bigSet(1, 10)
 	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"answer", "A fact.", []int{1}})}}, input(Answer, big, "en"))
 	require.NoError(t, err)
-	assert.Len(t, res.Further, 4)
+	assert.Len(t, res.Further, 6)
 	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"open", "x", []int{1}})}}, input(Conflicts, noThreads(towerSet()), "en"))
 	require.NoError(t, err)
 	assert.Empty(t, res.Further)
@@ -649,4 +639,23 @@ func TestRun_AnIdWhoseFiguresDisagreeIsDropped(t *testing.T) {
 	require.Len(t, res.Statements, 1)
 	assert.Equal(t, []string{"s_c"}, res.Statements[0].IDs)
 	assert.Equal(t, 1, res.Dropped)
+}
+
+// A claim that quotes a clause is printed as the sentence that holds it:
+// verbatim, at the sentence's offsets.
+func TestRun_ClauseQuoteIsPrintedAsItsSentence(t *testing.T) {
+	e := ev("o9", "o9/claim/0", "completed in 2004", "en", "2004", 30)
+	e.Context, e.ContextStart, e.ContextEnd = "The viaduct is a cable-stayed bridge completed in 2004 near Millau.", 5, 71
+	set := &consolidate.KnowledgeSet{
+		Statements: []consolidate.Statement{stmt("s_c", "Completed in 2004.", "en", "2004", nil, e)},
+		Coverage:   consolidate.Coverage{LinkCoverage: consolidate.LinkCoverageFull},
+	}
+	gen := &fakeGen{replies: []string{jsonReply([3]any{"answer", "The viaduct was completed in 2004.", []int{1}})}}
+	res, err := Run(context.Background(), gen, input(Answer, set, "en"))
+	require.NoError(t, err)
+	assert.Contains(t, res.Text, "> The viaduct is a cable-stayed bridge completed in 2004 near Millau.")
+	got := res.Statements[0].Evidence[0]
+	assert.Equal(t, 5, got.QuoteStart)
+	assert.Equal(t, 71, got.QuoteEnd)
+	assert.Empty(t, got.Context)
 }

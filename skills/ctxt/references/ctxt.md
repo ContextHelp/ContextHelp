@@ -40,7 +40,8 @@ Find your objective below and open the linked command sheet (strictly 1 hop from
 
 | Objective | Command | When to pick this over siblings | Reference |
 |---|---|---|---|
-| Generate a brief, plan, summary, or draft with citations | `ctxt compose` | LLM synthesis (`brief\|plan\|summary\|draft`), `--tagged`, `--mention`, `--export json` | [ctxt/compose.md](ctxt/compose.md) |
+| Generate a brief, plan, summary, or draft with citations | `ctxt compose` | Local rendering (`brief\|plan\|summary\|draft`), `--tagged`, `--mention`, `--export json` | [ctxt/compose.md](ctxt/compose.md) |
+| Write a topic or question as a structured document in the instance language, each statement credited to its original passage | `ctxt compose [<structure>] --about "<q>"` | Seven structures (`answer\|brief\|timeline\|comparison\|faq\|decisions\|conflicts`), `--language`, `--budget`, `--dry-run`, exit 70 without a language model | [ctxt/compose.md](ctxt/compose.md) |
 | Export a knowledge object as JSON | `ctxt export` | Direct JSON export of one object | [ctxt/export.md](ctxt/export.md) |
 | List, view, or regenerate compiled entity wiki pages | `ctxt page` | `list`, `show`, `refresh` | [ctxt/page.md](ctxt/page.md) |
 | Schedule, list, or clear reminders on objects | `ctxt remind` | Explicit time-triggered follow-ups | [ctxt/remind.md](ctxt/remind.md) |

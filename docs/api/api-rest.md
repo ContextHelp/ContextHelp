@@ -140,6 +140,7 @@ Core endpoints:
 - `DELETE /aliases/{alias}`
 - `POST /find`
 - `POST /consolidate`
+- `POST /compose`
 - `GET /search/graph`
 - `POST /inbox`
 - `GET /inbox`
@@ -767,7 +768,7 @@ How the set is built:
 
 - `query` is required. `language` (`en fr es de it ar pt`) is the output language of entity labels and fixed words; it defaults to the instance's `language`, then `en`. Statements stay in the language of their passage. `filter` and `search` are `POST /find`'s and shape the seed search; `min_score` is not applied to the seed.
 - `limit` is the statements of one page (default `knowledge.consolidate.max_statements`, 60; at most 500). `cursor` continues an earlier answer with its `next` value.
-- `translate: true` asks for each statement in the output language. No writer ships with this build, so nothing is translated and `translation` says so; the request is never silently ignored.
+- `translate: true` asks for each statement that is not in the output language as `text_main`, written by the instance's language model under the rules of [`POST /compose`](#post-compose) (one call per 20 statements, at most `knowledge.compose.max_calls` calls). `translation` says what happened: `ok`, `partial` (some batches failed, hit the call cap or were withheld because their passages are classed and the writer is hosted) or `unavailable` (no usable model, hosted denied, budget), with a `notice`. A skipped translation is never silent; the quotes stay in the language they were written in.
 - An unknown field gets 400.
 
 #### Response
@@ -797,7 +798,7 @@ How the set is built:
 }
 ```
 
-- `statements` are ranked, best first; a thread's statements stay together. A statement's `evidence` holds at most 3 entries (`knowledge.consolidate.max_evidence`), `more_evidence` counts the rest. A `quote` is verbatim, in the language it was written in, at `quote_start`..`quote_end` (characters) of the object's text; a passage of an object without claims has `basis: "objects_only"` and no `claim_id`.
+- `statements` are ranked, best first; a thread's statements stay together. A statement's `evidence` holds at most 3 entries (`knowledge.consolidate.max_evidence`), `more_evidence` counts the rest. A `quote` is verbatim, in the language it was written in, at `quote_start`..`quote_end` (characters) of the object's text; when the claim quotes a part of a sentence, `context` is that sentence, verbatim, at `context_start`..`context_end`; a passage of an object without claims has `basis: "objects_only"` and no `claim_id`.
 - A thread of kind `update` lists the current statement first (`role: current`, the others `superseded`); a `conflict` thread lists both sides by date. The system never says which side is true.
 - `coverage` never cuts silently: `truncated` is true with `truncated_by` naming the bounds that cut (`candidates`, `statements`, `per_object` (5 statements of one object per page), `evidence`); `thread_overflow` counts statements a page carries beyond its bound only to keep a thread whole. `basis` is `claims`, `objects_only` (a viewer without the entities capability, or no claims stored) or `mixed`. `link_coverage` is `none` when no claim link touches the set, `partial` when links exist but not every object's claims are marked as fully linked, `full` when they are. `hub_skipped` lists entities not expanded. `claims_truncated_objects` counts objects whose claim layer an extraction cap cut.
 - `semantic` reports the seed search's vector leg as `diagnostics.semantic` does for `POST /find`; with a leg that cannot run the seed is full-text only.
@@ -813,6 +814,91 @@ How the set is built:
 | 422 | `SEMANTIC_UNAVAILABLE` | The request sets `search.fallback_to_fts: false` and the semantic leg can't run |
 
 `ctxt find "<q>" --consolidate` and the MCP `consolidate` tool run this endpoint; see [MCP agents](../manual/workflows/mcp-agents.md).
+
+### `POST /compose`
+
+The knowledge set of a topic or question written for a person (ADR-087 section 5): one of seven structures, in the instance's language, each statement credited to its original passage quoted verbatim in the language it was written in. Scope: `read:objects`. It writes nothing to the knowledge; it calls the instance's language model, and reads only what the caller's viewer sees.
+
+It is [`POST /consolidate`](#post-consolidate) plus a writer. The set is read through up to `knowledge.compose.pages` pages (default 5), a structure is chosen, the model writes the statements, and code attaches the credits.
+
+| Structure | Intent | Shape |
+|---|---|---|
+| `answer` | a fact lookup | one to three sentences, then sources |
+| `brief` | an overview | lead, key facts by entity, conflicts, sources |
+| `timeline` | evolution, "what changed" | dated entries oldest first (the date is the claim's `as_of`); an update chain shows the current state and what it replaced |
+| `comparison` | A against B | statements by aspect, each led by its entity |
+| `faq` | recurring questions | question, answer, sources |
+| `decisions` | what was decided and why | decision claims by date |
+| `conflicts` | open questions, contradictions | every contradiction with both sides, every open question |
+
+**Choosing the structure.** An explicit `structure` wins. Otherwise rules, no model: the question is read against the marker lists of every supported language (`conflicts`, then `comparison`, `timeline`, `decisions`, `faq`, `brief`; a French "chronologie" or "qu'est-ce qui a changé", an English "timeline" or "what changed"); then the shape of the set (two or more entities of one namespace that the question names: `comparison`; one short factual question: `answer`); else `brief`. The result's `selection` says which and why (`explicit`, `lexicon` with the marker, `set_shape`, `default`).
+
+**What the model writes and what code writes.** (The language of a source prints by name in the output language, "(French, 2024)", since a bare code such as `en` is a function word of another language.) The model receives numbered statements (their text, language and date, and the entity names in the output language) and returns `{section, statement, ids}`. Code renders the document: a statement with no valid id is dropped (and counted in `dropped`); each quote, its object, offsets, language and date come from the stored claim, never from the model, and print as `[ref:<object>#<claim>]` markers. Quotes are capped at 300 characters, cut at a sentence; the offsets follow the cut. The statements are checked with the language detector: a mismatch retries the call once, then ships with the `language_mismatch` warning. Headings and markers ("Conflicts", "not checked for conflicts: N claims") are fixed strings of the output language.
+
+**Contradictions are never resolved.** A thread prints under the conflicts heading with the conflict marker, a "sources disagree" line, and each side (date order) with its source count, language, date and quote. An update chain prints the current statement and what it replaced. A body statement that states a member of a thread carries the marker. When links do not reach every claim of the set the document says how many claims were not checked.
+
+**Fat topics.** A set that does not fit one call (more than 60 statements, or more than `knowledge.compose.input_tokens` estimated input tokens) is written by groups: statements grouped by entity (by decade for timeline and decisions), at most `max_groups` (8) group calls two at a time, then one call for the lead; threads stay whole in one group. A group whose call fails prints "section unavailable"; the request does not fail. Calls are capped at `knowledge.compose.max_calls` (10) with retries, each bounded by `call_timeout` (the cap on a reply's tokens is not honored by every provider). Statements no call had room for are counted in `not_written`.
+
+**Local and hosted models.**
+
+| Case | Rule |
+|---|---|
+| Local model (this machine or its private network) | Allowed |
+| Hosted, the owner | Allowed with a model the catalog prices and a budget (`budget_usd` of the request, else `knowledge.compose.budget_usd`, 0.25); an unpriced model is refused; the call stops when the recorded spend reaches the budget |
+| Hosted, a viewer who is not the owner | 403 `COMPOSE_HOSTED_DENIED` unless `knowledge.compose.allow_hosted_for_shared` |
+| Hosted, passages of classed objects | Never sent: those statements are left out (`withheld`), a thread with one is left out whole |
+| `knowledge.compose.local_only: true` | A hosted model is refused, 503 `COMPOSE_LOCAL_ONLY` |
+
+#### Request
+
+```json
+{
+  "query": "Quand la construction de Notre-Dame s'est-elle achevée ?",
+  "structure": "answer",
+  "language": "fr",
+  "filter": {"tagged": "paris"},
+  "search": {"rrf_k": 60},
+  "budget_usd": 0.1,
+  "dry_run": false
+}
+```
+
+`query` is required; `structure` is one of the seven (omit it to let the rules choose); `language`, `filter` and `search` are as in `POST /consolidate`. With `dry_run: true` nothing is written and no model is called: the answer holds the `plan`, the model that would write and the estimated cost, and `refusal` says why a real run would be refused. An unknown field gets 400.
+
+#### Response
+
+```json
+{
+  "query": "...", "language": "fr",
+  "selection": {"structure": "answer", "basis": "lexicon", "detail": "fr:quel"},
+  "text": "# ...\n\n## Réponse\n\n- La construction s'est achevée en 1345. [ref:o_fr#o_fr/claim/2]\n  > La construction s'acheva en 1345.\n  - Notre-Dame (fr, 1345)\n\n## Sources\n...",
+  "statements": [{"section": "answer", "text": "La construction s'est achevée en 1345.", "ids": ["s_1e59"], "date": "1345",
+                  "evidence": [{"object_id": "o_fr", "claim_id": "o_fr/claim/2", "quote": "La construction s'acheva en 1345.", "quote_start": 410, "quote_end": 443, "lang": "fr", "as_of": "1345"}]}],
+  "threads": [], "dropped": 0, "calls": 1, "warnings": [],
+  "coverage": {"basis": "claims", "link_coverage": "full", "statements": 12},
+  "plan": {"selection": {"structure": "answer", "basis": "lexicon"}, "language": "fr", "entities": ["Notre-Dame de Paris"],
+           "statements": 12, "threads": 1, "hierarchical": false, "calls": 1, "input_tokens": 1900},
+  "model": {"name": "ollama/qwen3:4b-instruct-2507-q4_K_M", "local": true},
+  "cost_usd": 0, "cost_known": true
+}
+```
+
+`text` is the document. `statements` carry the same credits as data: `evidence` quotes are the stored ones, with offsets in characters of the object's text. A claim that quotes a clause is printed as the sentence of the object that holds it (verbatim, at the sentence's offsets); `further` holds the passages printed under "Other passages" (the first evidence of statements the writer was given and did not state: the ones about the question first, figures first, 6 for an answer, 80 for the other structures, none for `conflicts`). `warnings` may hold `language_mismatch`, `statements_dropped`, `statements_not_written`, `empty_set` and `call_cap_reached`; `unavailable` lists the groups whose call failed. `coverage` is the knowledge set's (see consolidate). `cost_usd` is the recorded cost at catalog prices, 0 for a local model; `cost_known` is false when a price is not known.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | Invalid JSON, an unknown field, no `query`, an unknown `structure`, an unsupported `language`, a negative `budget_usd`, a bad filter |
+| 400 | `COMPOSE_UNPRICED` | The hosted model has no catalog price |
+| 400 | `COMPOSE_BUDGET` | The estimate is over the budget, or the spend reached it, or a call reported no usage |
+| 401 / 403 | `UNAUTHORIZED` / `INSUFFICIENT_SCOPE` | No valid token; the token lacks `read:objects` |
+| 403 | `COMPOSE_HOSTED_DENIED` | A hosted writer for a viewer who is not the owner |
+| 503 | `NO_WRITER` | No language model is configured or it is unavailable |
+| 503 | `COMPOSE_LOCAL_ONLY` | `knowledge.compose.local_only` forbids the configured hosted model |
+| 422 | `SEMANTIC_UNAVAILABLE` | `search.fallback_to_fts: false` and the semantic leg can't run |
+
+`ctxt compose <structure> --about "<q>"` and the MCP `compose` tool run this endpoint.
 
 ### `GET /search/graph`
 

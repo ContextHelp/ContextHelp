@@ -83,6 +83,7 @@ func buildStatements(cs *collector, links []link, terms termSet, lang string, pa
 	uf := newUnionFind()
 	byKey := map[string]string{}
 	members := map[string]member{}
+	sents := map[string][]sentence{}
 	for _, id := range cs.order {
 		c := cs.cands[id]
 		uf.find(id)
@@ -98,6 +99,10 @@ func buildStatements(cs *collector, links []link, terms termSet, lang string, pa
 				Lang: c.claim.Lang, AsOf: asOf, Title: objectTitle(c.obj),
 			},
 		}
+		if _, ok := sents[c.obj.ID]; !ok {
+			sents[c.obj.ID] = sentences(objectText(c.obj))
+		}
+		m.ev.Context, m.ev.ContextStart, m.ev.ContextEnd = contextOf(sents[c.obj.ID], c.claim.QuoteStart, c.claim.QuoteEnd)
 		m.score = memberScore(c.objScore, terms.hits(c.claim.Proposition+" "+c.claim.Quote), c.entityW, c.claim.Quote)
 		members[id] = m
 		if k := c.claim.StableKey; k != "" {
@@ -211,6 +216,21 @@ func makeStatement(ids []string, members map[string]member, lang string) *stmt {
 	}
 	s.ID = statementID(ids2)
 	return s
+}
+
+// contextOf is the sentence of the object that holds the quote at
+// [start, end), when it holds more than the quote and is not longer than a
+// passage; otherwise nothing.
+func contextOf(sents []sentence, start, end int) (string, int, int) {
+	for _, s := range sents {
+		if s.start <= start && end <= s.end {
+			if (s.end-s.start) <= end-start || s.end-s.start > maxPassageRunes {
+				return "", 0, 0
+			}
+			return s.text, s.start, s.end
+		}
+	}
+	return "", 0, 0
 }
 
 func round(f float64) float64 { return math.Round(f*1e4) / 1e4 }

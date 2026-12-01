@@ -79,9 +79,19 @@ reference](../../ctxt/configuration.md#consolidated-retrieval): `seed`,
 `max_statements`, `max_evidence`, `max_per_object`. A request's `limit`
 overrides `max_statements` for its page.
 
+## Translation
+
+`--translate` (`"translate": true`) adds `text_main` to each statement not in
+the output language: the instance's language model writes it, one call per 20
+statements, at most `knowledge.compose.max_calls` calls, under the same local
+and hosted rules as [compose](compose.md). `translation.status` is `ok`,
+`partial` (the notice counts what a failed batch, the call cap or a classed
+passage left out) or `unavailable` (no model, hosted denied, budget). The
+quote of a statement is never translated.
+
 ## Measuring it
 
-The consolidation eval ([baseline](../../analysis/2026-11-30-consolidation-eval-baseline.md))
+Composing on top of the set is in [compose](compose.md). The consolidation eval ([baseline](../../analysis/2026-11-30-consolidation-eval-baseline.md))
 asks the same 40 requests of any surface. For this one:
 
 ```sh

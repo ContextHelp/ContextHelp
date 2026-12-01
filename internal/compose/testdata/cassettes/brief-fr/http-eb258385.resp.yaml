@@ -1,0 +1,9 @@
+xrr: "1"
+adapter: http
+fingerprint: eb258385
+recorded_at: "2026-12-01T09:29:57Z"
+payload:
+    status: 200
+    headers:
+        Content-Type: application/json; charset=utf-8
+    body: '{"model":"qwen3:4b-instruct-2507-q4_K_M","created_at":"2026-12-01T09:29:57.630929Z","message":{"role":"assistant","content":"[\n  {\n    \"section\": \"lead\",\n    \"statement\": \"La Tour Eiffel est une structure emblématique de Paris, inaugurée en 1889 et mesurant 330 mètres de hauteur.\",\n    \"ids\": [1, 2]\n  },\n  {\n    \"section\": \"facts\",\n    \"statement\": \"La Tour Eiffel accueille environ six millions de visiteurs par an.\",\n    \"ids\": [3]\n  },\n  {\n    \"section\": \"facts\",\n    \"statement\": \"La tour est repeinte tous les sept ans.\",\n    \"ids\": [4]\n  }\n]"},"done":true,"done_reason":"stop","total_duration":2827856625,"load_duration":685709,"prompt_eval_count":427,"prompt_eval_cached_count":163,"prompt_eval_duration":295953000,"eval_count":140,"eval_duration":1362350000}'

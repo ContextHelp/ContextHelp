@@ -229,9 +229,16 @@ type Evidence struct {
 	Quote      string `json:"quote"`
 	QuoteStart int    `json:"quote_start"`
 	QuoteEnd   int    `json:"quote_end"`
-	Lang       string `json:"lang,omitempty"`
-	AsOf       string `json:"as_of,omitempty"`
-	Title      string `json:"title,omitempty"`
+	// Context is the sentence of the object's text that holds the quote,
+	// verbatim, when the claim quotes a part of it (a clause, a figure);
+	// ContextStart and ContextEnd are its offsets, in characters. A writer
+	// prints the sentence: a clause alone does not say what it is about.
+	Context      string `json:"context,omitempty"`
+	ContextStart int    `json:"context_start,omitempty"`
+	ContextEnd   int    `json:"context_end,omitempty"`
+	Lang         string `json:"lang,omitempty"`
+	AsOf         string `json:"as_of,omitempty"`
+	Title        string `json:"title,omitempty"`
 }
 
 // Thread is statements that conflict or replace one another, returned

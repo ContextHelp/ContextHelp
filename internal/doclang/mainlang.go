@@ -192,3 +192,23 @@ func NameOf(code string) string {
 	}
 	return code
 }
+
+// languageNames are the names of the supported languages in each supported
+// language: a source line reads "(French, 2024)" in an English document and
+// "(anglais, 2024)" in a French one. The bare ISO codes would read as words
+// to a detector: "en" is a Spanish function word.
+var languageNames = map[string]map[string]string{
+	"en": {"en": "English", "fr": "French", "es": "Spanish", "de": "German", "it": "Italian", "ar": "Arabic", "pt": "Portuguese"},
+	"fr": {"en": "anglais", "fr": "français", "es": "espagnol", "de": "allemand", "it": "italien", "ar": "arabe", "pt": "portugais"},
+	"es": {"en": "inglés", "fr": "francés", "es": "español", "de": "alemán", "it": "italiano", "ar": "árabe", "pt": "portugués"},
+	"de": {"en": "Englisch", "fr": "Französisch", "es": "Spanisch", "de": "Deutsch", "it": "Italienisch", "ar": "Arabisch", "pt": "Portugiesisch"}, //nolint:misspell // German
+	"it": {"en": "inglese", "fr": "francese", "es": "spagnolo", "de": "tedesco", "it": "italiano", "ar": "arabo", "pt": "portoghese"},              //nolint:misspell // Italian
+	"pt": {"en": "inglês", "fr": "francês", "es": "espanhol", "de": "alemão", "it": "italiano", "ar": "árabe", "pt": "português"},
+	"ar": {"en": "الإنجليزية", "fr": "الفرنسية", "es": "الإسبانية", "de": "الألمانية", "it": "الإيطالية", "ar": "العربية", "pt": "البرتغالية"},
+}
+
+// LanguageName is the name of the language code in the language in, or ""
+// when either is not supported.
+func LanguageName(in, code string) string {
+	return languageNames[Normalize(in)][Normalize(code)]
+}

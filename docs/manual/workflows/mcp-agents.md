@@ -14,13 +14,13 @@ dpkms serves one MCP endpoint on its HTTP listener, next to the REST API:
 | Transport | Streamable HTTP, JSON-RPC 2.0, protocol version `2025-03-26`. `POST` only; any other method answers `405`. There is no stdio transport. |
 | Server name | `ctxt-graph` |
 | Methods | `initialize`, `tools/list`, `tools/call`, `ping` |
-| Tools | `search`, `consolidate`, `schema` |
+| Tools | `search`, `consolidate`, `compose`, `schema` |
 | Scope | `read:mcp`, held by every role (`reader`, `writer`, `admin`) |
 | Writes | None. Every tool is a read; content goes in through `ctxt analyze` / `ctxt capture`. |
 
 The endpoint is always mounted when `dpkms serve` runs. There is no `mcp:` config key, no MCP-specific flag or env var, and no `ctxt mcp` command: the endpoint uses the dpkms server's own port, bind and inbound auth settings.
 
-Code: `internal/mcp/` (JSON-RPC dispatch, tools), `internal/server/http/routes.go` (mount), `internal/server/http/mcp_search.go` (search and consolidate wiring).
+Code: `internal/mcp/` (JSON-RPC dispatch, tools), `internal/server/http/routes.go` (mount), `internal/server/http/mcp_search.go` (search, consolidate and compose wiring).
 
 ## Procedure
 
@@ -57,6 +57,7 @@ Restart the client or refresh its MCP server list to pick up the tools.
 |---|---|---|---|
 | `search` | query, top_k=10 (1-100), mode=hybrid\|fts\|vector, profile?, min_score? (hybrid), tagged?, since?, until?, meta_type?, topic?, person?, source_type?, mentioned_since?, mentioned_until? | ranked results with title, snippet, score and (hybrid) score_breakdown; `executed_mode` and `diagnostics.semantic` say when semantic search could not run and full-text answered | Specific keywords (person, project, error msg, file path) or related wording. Same search as `POST /api/v1/find`. Without `profile` it searches every profile. `tagged` is a string or array in the `--tagged` grammar (`a,b` any, `+a,+b` all, `+a,b` a required, b optional, see [tag and date filters](tag-and-date-filters.md)); `since`/`until` bound the created time (RFC 3339 or `YYYY-MM-DD`); `mentioned_since`/`mentioned_until` are `YYYY-MM-DD` dates mentioned in the object |
 | `consolidate` | query, language? (`en fr es de it ar pt`), limit? (1-500, default 60), cursor?, tagged?, since?, until? | the knowledge set: statements ranked and grouped, each with its verbatim quote (`evidence`), its object, language and date; `threads` hold conflicting or superseded statements together; `coverage` says what was reached (`basis`, `link_coverage`, `truncated`, `truncated_by`); `next` continues a long set | "What do we know about X", "what changed", "where do sources disagree", across languages, instead of reading hits one by one. Same engine as `POST /api/v1/consolidate`. No language model runs; entity labels and fixed words follow `language`, quotes stay in the language they were written in. A statement with `basis: "objects_only"` is a passage of an object that has no claims. Read-only |
+| `compose` | about, structure? (`answer brief timeline comparison faq decisions conflicts`), language?, tagged?, since?, until?, dry_run? | the document: `text` (markdown, each statement credited with `[ref:object#claim]` and its verbatim quote in the language it was written in), `statements` with `evidence`, `threads`, `warnings`, `plan`, `model`, `cost_usd`; `dry_run` plans and prices without a model call | "Write me a brief on X", "what changed", "where do sources disagree" when prose is wanted rather than the raw statements of `consolidate`. Same engine as `POST /api/v1/compose`: it calls the instance's language model (seconds to minutes on a local model) under its local and hosted rules, picks the structure from the question when omitted, and never resolves a contradiction. Writes nothing to the knowledge graph |
 | `schema` | (no args) | storage taxonomy: object kinds, edge types, pipelines | Agent constructing structured queries |
 
 ### Step 4: Server-level instructions

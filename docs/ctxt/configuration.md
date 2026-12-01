@@ -441,6 +441,26 @@ top-level `language`, or the request's own.
 
 ---
 
+# Composition
+
+```yaml
+knowledge:
+  compose:
+    budget_usd: 0.25               # most a request may spend at a hosted model
+    allow_hosted_for_shared: false # a hosted writer for a viewer who is not the owner
+    local_only: false              # refuse a hosted writer outright
+    max_calls: 10                  # model calls per request, retries included (at most 50)
+    max_groups: 8                  # group calls of a fat topic; one more call writes the lead
+    parallel: 2                    # group calls at once
+    input_tokens: 6000             # estimated input tokens per call, for local models
+    pages: 5                       # pages of the knowledge set read before writing
+    call_timeout: 3m               # one model call; not every provider honors a reply-token cap
+```
+
+These govern `ctxt compose --about`, `POST /api/v1/compose`, the MCP `compose` tool and the `translate` option of consolidation, all of which write with `providers.llm`. A local model (this machine or its private network) is always allowed. A hosted model is used only for the owner (or with `allow_hosted_for_shared`), only when the model catalog has a price for it, and stops at the budget; passages of classed objects are never sent to one. `0` or an unset key means the default; a negative value, `max_calls` above 50 or a negative `budget_usd` is a validation error.
+
+---
+
 # Validation Tools
 
 ```bash
@@ -450,7 +470,7 @@ ctxt config validate           # every validation error, unknown-key warnings, s
 ctxt config doctor             # schema, secrets, permissions, deprecated keys
 ```
 
-`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, `knowledge.claims.link`, `knowledge.consolidate`, ports, `server.access` and auth roles and
+`ctxt config validate` checks `language`, `i18n.languages`, `knowledge.entities.merge`, `knowledge.claims.link`, `knowledge.consolidate`, `knowledge.compose`, ports, `server.access` and auth roles and
 tokens, quotas, `storage.blob`, `duplicates`, `federations`, `embeddings`,
 `secrets.backend`, registry auth, and rejects `${VAR}` values; it exits 1
 on any error. `ctxt config` commands read `ctxt.yaml`; point `CTXT_CONFIG`

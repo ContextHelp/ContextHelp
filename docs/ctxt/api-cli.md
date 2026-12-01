@@ -355,7 +355,7 @@ ctxt find <query> <options>
 | `--language <code>` | With `--consolidate`: output language of entity labels and fixed words (`en fr es de it ar pt`); default the instance's `language` |
 | `--cursor <next>` | With `--consolidate`: continue an earlier set with its `next` value |
 | `--pages <n>` | With `--consolidate`: pages of the set to read, following `next` (default 5, up to 300 statements); 1 reads one |
-| `--translate` | With `--consolidate`: ask for each statement in the output language; says so when no writer is available |
+| `--translate` | With `--consolidate`: write each statement that is not in the output language in it (`text_main`, by the instance's language model; says what was not translated and why) |
 | `--server <url>` | dpkms instance to search; overrides `--instance` and config |
 | `--format json\|yaml` | Structured output |
 
@@ -524,18 +524,54 @@ ctxt profile schema evolve <name>
 
 ## `ctxt compose`
 
-Generate a composition from knowledge objects. ctxt reads the 100 most recently created objects the filters select from the dpkms instance (`GET /api/v1/objects`, `read:objects`) and renders them locally.
+Two modes. With `--about`, dpkms writes a question or topic as a structured document; without it, ctxt renders a brief, plan, summary or draft locally from recent objects.
 
 ### Usage
 
 ```bash
+ctxt compose [<structure>] --about "<question or topic>" [--language <code>] [--budget <usd>] [--dry-run]
 ctxt compose <type> <options>
 ```
 
-### Types
+### With `--about`
+
+`POST /api/v1/compose` (see [the endpoint](../api/api-rest.md#post-compose)): the statements of every related object in every language, written in the instance's language by its language model, each credited to its original passage quoted verbatim in the language it was written in as `[ref:object#claim]`, sources that disagree shown with both sides and never resolved. The structure is one of `answer`, `brief`, `timeline`, `comparison`, `faq`, `decisions`, `conflicts`; with none (or `auto`) it is chosen from the question by rule, in any supported language, then from the shape of the set.
+
+| Flag | Description |
+|------|-------------|
+| `--about <text>` | The question or topic. Required for the structures above |
+| `--language <code>` | Output language (`en fr es de it ar pt`); default the instance's `language` |
+| `--budget <usd>` | Most to spend at a hosted model; default `knowledge.compose.budget_usd` (0.25) |
+| `--dry-run` | Print the plan (structure and why, entities, statements, calls, input tokens, model, estimated cost) and any refusal, without calling a model |
+| `--tagged`, `--since`, `--until` | Narrow the search that seeds the set |
+| `--format json` (or `--export json`) | The whole result: `text`, `statements` with `evidence` and offsets, `threads`, `warnings`, `plan`, `model`, `cost_usd` |
+| `--output-file <path>` | Write the document to a file |
+
+`--mention` and `--no-citations` belong to the local mode and exit 2 with `--about`; so do `--language` and `--budget` without it. Warnings and what the document does not show (statements dropped for citing nothing, statements no call had room for, sections unavailable, a language mismatch after the retry, statements withheld from a hosted model) print on stderr. Exit codes: unknown structure, unsupported language, a hosted model over budget or unpriced 2; no language model, or `local_only` with a hosted one, 70; hosted writer denied for this viewer, bad token 5; unreachable instance 70; a dpkms error 6.
+
+### Without `--about` (local)
+
+ctxt reads the 100 most recently created objects the filters select from the dpkms instance (`GET /api/v1/objects`, `read:objects`) and renders them locally. No model runs.
 
 | Type | Description |
 |------|-------------|
+| `brief` | Generate executive brief |
+| `plan` | Generate action plan |
+| `summary` | Generate summary |
+| `draft` | Generate publish-ready draft |
+
+| Flag | Description |
+|------|-------------|
+| `--mention <@slug>` | Objects that mention the entity |
+| `--tagged <tag>` | Objects carrying one tag |
+| `--since <date>` / `--until <date>` | Created on or after / on or before: `YYYY-MM-DD` or RFC 3339 |
+| `--export markdown\|json` | Output format; `json` includes structured citations |
+| `--no-citations` | No inline `[ref:ID]` markers |
+| `--output-file <path>` | Write to file |
+
+An unknown type, a malformed date or several tags exit 2; so does a structure other than `brief` without `--about`. An unreachable instance exits 70, a refused token 5.
+
+------|-------------|
 | `brief` | Generate executive brief |
 | `plan` | Generate action plan |
 | `summary` | Generate summary |

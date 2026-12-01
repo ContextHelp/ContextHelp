@@ -231,37 +231,30 @@ func pickPool(spec Spec, set *consolidate.KnowledgeSet) []consolidate.Statement 
 	return append(first, rest...)
 }
 
-// minOnTopic is the fewest on-topic statements that make the others noise:
-// below it the whole set is read, since the query may name nothing the
-// knowledge holds a claim about.
-const minOnTopic = 8
-
-// onTopicFirst keeps the statements about the question: those of objects
-// that mention an entity the query names, and the members of a thread one
-// of them belongs to. When fewer than minOnTopic qualify, nothing is
-// left out. A document about a tower then does not quote the Games the
-// tower's city hosted.
+// onTopicFirst reads the statements about the question first: those of
+// objects that mention an entity the query names, and the members of a
+// thread one of them belongs to, in the set's order, then the rest. A
+// writer that must cut reads the neighbours of the topic last, and a
+// document about a tower does not lead with the Games its city hosted;
+// nothing is dropped here, since a fact about the topic may come from an
+// object that names it no more than once.
 func onTopicFirst(sts []consolidate.Statement) []consolidate.Statement {
 	threads := map[string]bool{}
-	n := 0
 	for _, s := range sts {
-		if s.OnTopic {
-			n++
-			if s.Thread != "" {
-				threads[s.Thread] = true
-			}
+		if s.OnTopic && s.Thread != "" {
+			threads[s.Thread] = true
 		}
 	}
-	if n < minOnTopic {
-		return sts
-	}
-	out := make([]consolidate.Statement, 0, n)
+	first := make([]consolidate.Statement, 0, len(sts))
+	var rest []consolidate.Statement
 	for _, s := range sts {
 		if s.OnTopic || (s.Thread != "" && threads[s.Thread]) {
-			out = append(out, s)
+			first = append(first, s)
+		} else {
+			rest = append(rest, s)
 		}
 	}
-	return out
+	return append(first, rest...)
 }
 
 // groupKey says which group a statement belongs to: its first entity of
@@ -449,7 +442,7 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	lim := in.Limits.WithDefaults()
 	res := &Result{Query: in.Query, Language: in.Language, Selection: in.Selection, Coverage: in.Set.Coverage}
 	if len(in.Set.Statements) == 0 {
-		rd := newRenderer(spec, fs, in.Set, lim.QuoteRunes)
+		rd := newRenderer(spec, fs, in.Language, in.Set, lim.QuoteRunes)
 		res.Warnings = append(res.Warnings, WarnEmptySet)
 		res.Text = rd.render(nil, nil, nil, in.Selection, in.Query)
 		return res, nil
@@ -463,7 +456,7 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	// The document shows the threads of what the writer was given, whole.
 	set := withFedThreads(in.Set, groups)
 	res.Threads = set.Threads
-	rd := newRenderer(spec, fs, set, lim.QuoteRunes)
+	rd := newRenderer(spec, fs, in.Language, set, lim.QuoteRunes)
 	budget := &callBudget{max: lim.MaxCalls}
 	w := &writer{gen: gen, lim: lim, lang: in.Language, query: in.Query, spec: spec, glossary: glossary, budget: budget}
 
@@ -485,7 +478,7 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 		statements = append(statements, rd.attach(wr))
 	}
 	res.Statements = statements
-	res.Further = rd.further(groups, statements, spec.More)
+	res.Further = rd.further(pickPool(spec, in.Set), statements, spec.More)
 	res.Calls = int(budget.n.Load())
 	if res.Dropped > 0 {
 		res.Warnings = append(res.Warnings, WarnDropped)

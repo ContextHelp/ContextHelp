@@ -61,10 +61,13 @@ type renderer struct {
 	cited    map[string]bool
 	// conflictsHeading is true once the conflicts heading is printed.
 	conflictsHeading bool
+	// lang is the output language.
+	lang string
 }
 
-func newRenderer(spec Spec, fs doclang.FixedStrings, set *consolidate.KnowledgeSet, quoteMax int) *renderer {
+func newRenderer(spec Spec, fs doclang.FixedStrings, lang string, set *consolidate.KnowledgeSet, quoteMax int) *renderer {
 	r := &renderer{
+		lang: lang,
 		spec: spec, fs: fs, set: set, byID: map[string]consolidate.Statement{}, rank: map[string]int{},
 		inThread: map[string]consolidate.Thread{}, labels: map[string]string{}, quoteMax: quoteMax, cited: map[string]bool{},
 	}
@@ -92,6 +95,7 @@ func (r *renderer) attach(w Written) Statement {
 	st := Statement{Section: w.Section, Text: w.Text, IDs: w.IDs}
 	seen := map[string]bool{}
 	add := func(e consolidate.Evidence) {
+		e = printed(e)
 		key := fmt.Sprintf("%s|%d|%d", e.ObjectID, e.QuoteStart, e.QuoteEnd)
 		if seen[key] || len(st.Evidence) >= maxQuotesPerStatement {
 			return
@@ -130,6 +134,17 @@ func (r *renderer) dateOf(ids []string) string {
 		}
 	}
 	return best
+}
+
+// printed is the passage a quote line shows: the sentence that holds the
+// claim's quote when there is one (a clause says little alone), else the
+// quote. Either is verbatim, at the offsets it carries.
+func printed(e consolidate.Evidence) consolidate.Evidence {
+	if e.Context != "" {
+		e.Quote, e.QuoteStart, e.QuoteEnd = e.Context, e.ContextStart, e.ContextEnd
+	}
+	e.Context, e.ContextStart, e.ContextEnd = "", 0, 0
+	return e
 }
 
 // capQuote bounds a quote to max characters, cutting at a sentence end
@@ -182,16 +197,16 @@ func (r *renderer) line(b *strings.Builder, st Statement, prefix, marker string)
 			r.sources = append(r.sources, e)
 		}
 		fmt.Fprintf(b, "  > %s\n", oneLine(e.Quote))
-		fmt.Fprintf(b, "  %s %s\n", citation.Marker(e.ObjectID, e.ClaimID), sourceNote(e))
+		fmt.Fprintf(b, "  %s %s\n", citation.Marker(e.ObjectID, e.ClaimID), r.sourceNote(e))
 	}
 }
 
-// sourceNote is what follows a credit: the title, the language and the
-// date of the source.
-func sourceNote(e consolidate.Evidence) string {
+// sourceNote is what follows a credit: the title, the language (by name,
+// in the output language) and the date of the source.
+func (r *renderer) sourceNote(e consolidate.Evidence) string {
 	meta := []string{}
-	if e.Lang != "" {
-		meta = append(meta, e.Lang)
+	if name := doclang.LanguageName(r.lang, e.Lang); name != "" {
+		meta = append(meta, name)
 	}
 	if e.AsOf != "" {
 		meta = append(meta, e.AsOf)
@@ -245,10 +260,12 @@ func (r *renderer) render(statements []Statement, further []consolidate.Evidence
 }
 
 // further picks the passages to print after the sections: the first
-// evidence of each statement the writer was given and no written statement
-// states, nor a thread block shows; those with a figure first, then by
-// rank; at most limit, one per quote.
-func (r *renderer) further(groups []group, written []Statement, limit int) []consolidate.Evidence {
+// evidence of each statement of the pool no written statement states, nor
+// a thread block shows; the statements about the question first, those with
+// a figure first among them, then by rank; at most limit, one per quote.
+// The pool is every statement the structure read, the ones a call had no
+// room for included.
+func (r *renderer) further(pool []consolidate.Statement, written []Statement, limit int) []consolidate.Evidence {
 	if limit <= 0 {
 		return nil
 	}
@@ -263,28 +280,28 @@ func (r *renderer) further(groups []group, written []Statement, limit int) []con
 	}
 	type cand struct {
 		ev       consolidate.Evidence
+		onTopic  bool
 		figure   bool
 		position int
 	}
 	var cs []cand
 	seen := map[string]bool{}
-	pos := 0
-	for _, g := range groups {
-		for _, it := range g.items {
-			pos++
-			if used[it.stmt.ID] || len(it.stmt.Evidence) == 0 {
-				continue
-			}
-			e := it.stmt.Evidence[0]
-			key := e.ObjectID + "|" + strconv.Itoa(e.QuoteStart)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			cs = append(cs, cand{ev: capQuote(e, r.quoteMax), figure: strings.ContainsAny(e.Quote, "0123456789"), position: pos})
+	for pos, s := range pool {
+		if used[s.ID] || len(s.Evidence) == 0 {
+			continue
 		}
+		e := printed(s.Evidence[0])
+		key := e.ObjectID + "|" + strconv.Itoa(e.QuoteStart)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cs = append(cs, cand{ev: capQuote(e, r.quoteMax), onTopic: s.OnTopic, figure: strings.ContainsAny(e.Quote, "0123456789"), position: pos})
 	}
 	sort.SliceStable(cs, func(i, j int) bool {
+		if cs[i].onTopic != cs[j].onTopic {
+			return cs[i].onTopic
+		}
 		if cs[i].figure != cs[j].figure {
 			return cs[i].figure
 		}
@@ -312,7 +329,7 @@ func (r *renderer) furtherBlock(b *strings.Builder, further []consolidate.Eviden
 			r.cited[e.ObjectID] = true
 			r.sources = append(r.sources, e)
 		}
-		fmt.Fprintf(b, "- > %s\n  %s %s\n", oneLine(e.Quote), citation.Marker(e.ObjectID, e.ClaimID), sourceNote(e))
+		fmt.Fprintf(b, "- > %s\n  %s %s\n", oneLine(e.Quote), citation.Marker(e.ObjectID, e.ClaimID), r.sourceNote(e))
 	}
 	b.WriteString("\n")
 }
@@ -552,8 +569,7 @@ func (r *renderer) threadBlocks(b *strings.Builder, side map[string]Statement) {
 }
 
 // sideLine prints one statement of a thread: the writer's sentence when it
-// wrote one for that statement alone, else the statement as stored, in the
-// language of its passage.
+// wrote one for that statement alone, else its quotes only.
 func (r *renderer) sideLine(b *strings.Builder, id string, side map[string]Statement, prefix string) {
 	s, ok := r.byID[id]
 	if !ok {
@@ -561,7 +577,10 @@ func (r *renderer) sideLine(b *strings.Builder, id string, side map[string]State
 	}
 	st, written := side[id]
 	if !written {
-		st = r.attach(Written{Text: s.Text, IDs: []string{id}})
+		// The writer skipped this side: it prints with its quotes, which are
+		// the passage in its own language, and none of the model's words,
+		// so a side in another language is never read as the document's.
+		st = r.attach(Written{IDs: []string{id}})
 	}
 	if s.AsOf != "" {
 		if prefix == "" {
@@ -571,7 +590,7 @@ func (r *renderer) sideLine(b *strings.Builder, id string, side map[string]State
 		}
 	}
 	n := len(s.Evidence) + s.MoreEvidence
-	st.Text = fmt.Sprintf("%s (%s: %d)", oneLine(st.Text), r.fs.Sources, n)
+	st.Text = strings.TrimSpace(fmt.Sprintf("%s (%s: %d)", oneLine(st.Text), r.fs.Sources, n))
 	r.line(b, st, prefix, "")
 }
 
@@ -592,7 +611,7 @@ func (r *renderer) sourceList(b *strings.Builder) {
 	}
 	fmt.Fprintf(b, "## %s\n\n", r.fs.Sources)
 	for _, e := range r.sources {
-		fmt.Fprintf(b, "- %s %s\n", citation.Marker(e.ObjectID, ""), sourceNote(e))
+		fmt.Fprintf(b, "- %s %s\n", citation.Marker(e.ObjectID, ""), r.sourceNote(e))
 	}
 	b.WriteString("\n")
 }
