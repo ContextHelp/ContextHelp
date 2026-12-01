@@ -48,6 +48,7 @@ func TestSignature_UnchangedByCapabilityPruning(t *testing.T) {
 // be bumped.
 var bumpedSteps = map[string]int{
 	"entity_extractor":    2,
+	"feed_parser":         2,
 	"github_repo_mapper":  3,
 	"graph_extractor":     3,
 	"html_cleaner":        2,
