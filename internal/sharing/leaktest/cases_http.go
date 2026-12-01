@@ -95,6 +95,7 @@ func httpCases() []Case {
 		getAt("/search", "/search?q="+rsqlNotes),
 		post("/find", map[string]any{"query": "note", "mode": "fts"}),
 		post("/consolidate", map[string]any{"query": "note"}),
+		post("/compose", map[string]any{"query": "note", "dry_run": true}),
 		getAt("/search/graph", "/search/graph?q=note"),
 
 		get("/entities"),

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,4 +71,33 @@ func TestKnowledgeClaimLinkDefaultsFileAndValidation(t *testing.T) {
 
 	bad := ClaimLinkConfig{MaxPairs: -1, Batch: 17, MinCosine: 1.5}
 	assert.Len(t, bad.Validate(), 3)
+}
+
+func TestKnowledgeCompose_DefaultsOverrideAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ctxt.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o644))
+	cfg, err := Load("ctxt", path)
+	require.NoError(t, err)
+	c := cfg.Knowledge.Compose
+	assert.Equal(t, 0.25, c.BudgetUSD)
+	assert.False(t, c.AllowHostedForShared, "hosted is denied for non-owner viewers by default")
+	assert.False(t, c.LocalOnly)
+	assert.Equal(t, 10, c.MaxCalls)
+	assert.Equal(t, 8, c.MaxGroups)
+	assert.Equal(t, 2, c.Parallel)
+	assert.Equal(t, 6000, c.InputTokens)
+	assert.Equal(t, 5, c.Pages)
+	assert.Equal(t, 3*time.Minute, c.CallTimeout)
+	assert.Empty(t, Validate(cfg))
+
+	require.NoError(t, os.WriteFile(path, []byte("knowledge:\n  compose:\n    allow_hosted_for_shared: true\n    budget_usd: 1.5\n    max_calls: 4\n"), 0o644))
+	cfg, err = Load("ctxt", path)
+	require.NoError(t, err)
+	assert.True(t, cfg.Knowledge.Compose.AllowHostedForShared)
+	assert.Equal(t, 1.5, cfg.Knowledge.Compose.BudgetUSD)
+	assert.Equal(t, 4, cfg.Knowledge.Compose.MaxCalls)
+	assert.Equal(t, 8, cfg.Knowledge.Compose.MaxGroups, "an unset key keeps its default")
+
+	bad := KnowledgeComposeConfig{MaxCalls: 51, MaxGroups: -1, BudgetUSD: -1, CallTimeout: -time.Second}
+	assert.Len(t, bad.Validate(), 4)
 }

@@ -68,6 +68,10 @@ type Inputs struct {
 	// KeyProvider is the optional unlocked storage KEK provider for
 	// per-capture / per-watch encryption.
 	KeyProvider keys.Provider
+
+	// ServiceOptions are applied to the service last, after the stack's
+	// own: they override its defaults. For tests that stand in a model.
+	ServiceOptions []service.Option
 	// Access is the effective access class (config.Access*), as
 	// ResolveInboundAuth returns it.
 	Access string
@@ -577,7 +581,8 @@ func Build(in Inputs) (*Stack, error) {
 	svcOpts := buildServiceOptions(in, pol, secretsStore, s.Authority)
 	models := newEntityModels(in.Driver, resolver, s.Providers)
 	s.ClaimLinkModels = models
-	svcOpts = append(svcOpts, service.WithEntityModels(models), service.WithClaimLinkJobs())
+	svcOpts = append(svcOpts, service.WithEntityModels(models), service.WithComposeModels(models), service.WithClaimLinkJobs())
+	svcOpts = append(svcOpts, in.ServiceOptions...)
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)

@@ -76,6 +76,7 @@ func Validate(c *Config) []ValidationError {
 	errs = append(errs, c.Steward.Validate()...)
 	errs = append(errs, c.Knowledge.Validate()...)
 	errs = append(errs, c.Knowledge.Consolidate.Validate()...)
+	errs = append(errs, c.Knowledge.Compose.Validate()...)
 	errs = append(errs, c.Daemon.Validate()...)
 	if _, err := c.Fetch.Policy(); err != nil {
 		field, msg, _ := strings.Cut(err.Error(), ": ")

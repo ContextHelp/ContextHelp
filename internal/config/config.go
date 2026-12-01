@@ -2000,6 +2000,15 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("knowledge.consolidate.max_statements", DefaultConsolidateStatements)
 	v.SetDefault("knowledge.consolidate.max_evidence", DefaultConsolidateEvidence)
 	v.SetDefault("knowledge.consolidate.max_per_object", DefaultConsolidatePerObject)
+	v.SetDefault("knowledge.compose.budget_usd", DefaultComposeBudgetUSD)
+	v.SetDefault("knowledge.compose.allow_hosted_for_shared", false)
+	v.SetDefault("knowledge.compose.local_only", false)
+	v.SetDefault("knowledge.compose.max_calls", DefaultComposeMaxCalls)
+	v.SetDefault("knowledge.compose.max_groups", DefaultComposeMaxGroups)
+	v.SetDefault("knowledge.compose.parallel", DefaultComposeParallel)
+	v.SetDefault("knowledge.compose.input_tokens", DefaultComposeInputTokens)
+	v.SetDefault("knowledge.compose.pages", DefaultComposePages)
+	v.SetDefault("knowledge.compose.call_timeout", DefaultComposeCallTimeout)
 
 	// Resurfacing defaults
 	v.SetDefault("resurfacing.enabled", true)

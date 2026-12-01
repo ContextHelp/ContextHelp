@@ -154,3 +154,21 @@ func mcpConsolidateHandler(svc *service.Service, sem retrieval.SemanticSource) f
 		return res, nil
 	}
 }
+
+// mcpComposeHandler runs the MCP compose tool through service.ComposeAbout,
+// the engine behind POST /api/v1/compose.
+func mcpComposeHandler(svc *service.Service, sem retrieval.SemanticSource) func(context.Context, mcp.ComposeRequest) (any, error) {
+	return func(ctx context.Context, req mcp.ComposeRequest) (any, error) {
+		res, err := svc.ComposeAbout(ctx, service.ComposeRequest{
+			Query: req.About, Structure: req.Structure, Language: req.Language, DryRun: req.DryRun,
+			Filter: service.FindFilter{Tagged: req.Tagged, Since: req.Since, Until: req.Until},
+		}, sem)
+		if errors.Is(err, service.ErrInvalidCompose) || errors.Is(err, service.ErrInvalidConsolidate) || errors.Is(err, service.ErrInvalidFind) {
+			return nil, mcp.InvalidParams(err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return res, nil
+	}
+}

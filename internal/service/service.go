@@ -105,6 +105,9 @@ type Service struct {
 	// entityModels supplies the models of the semantic entity merge
 	// (WithEntityModels); nil leaves the pass to name matches.
 	entityModels EntityModels
+	// composeModels supplies the writer of compose and of translation
+	// (WithComposeModels); nil leaves both without a model.
+	composeModels ComposeModels
 	// claimLinkJobs is set when a worker pool runs claim-link jobs: a
 	// re-derived object with claims then queues one.
 	claimLinkJobs bool

@@ -102,11 +102,23 @@ func (c *Client) statusError(status int, body []byte) error {
 		re.Code, re.Message = env.Error.Code, env.Error.Message
 	}
 	code, exit := statusClass(status)
+	switch re.Code {
+	case "NO_WRITER", "COMPOSE_LOCAL_ONLY":
+		// Nothing is wrong with the request: the instance has no language
+		// model it may use for it.
+		code, exit = output.CodePrerequisite, output.ExitPrerequisite
+	}
 	e := output.WrapError(re, code, exit)
 	switch {
 	case re.Code == authn.CodeCredentialForOtherPrincipal:
 		// The key is genuine; only the owner may ask for this.
 		e.SuggestedFix = credentialForOtherFix
+	case re.Code == "NO_WRITER":
+		e.SuggestedFix = "configure the instance's language model (providers.llm), or ask 'ctxt find --consolidate' for the statements without a writer"
+	case re.Code == "COMPOSE_LOCAL_ONLY":
+		e.SuggestedFix = "point providers.llm at a local model, or unset knowledge.compose.local_only"
+	case re.Code == "COMPOSE_HOSTED_DENIED":
+		e.SuggestedFix = "ask the owner, or set knowledge.compose.allow_hosted_for_shared"
 	case code == output.CodeUnauthorized:
 		e.SuggestedFix = "check the token configured for " + c.shown +
 			" (server.token, or the token of its server.urls entry), and that it grants this operation"

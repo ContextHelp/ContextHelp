@@ -41,6 +41,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -129,6 +130,7 @@ type options struct {
 	upgrade                  *upgrade.Manager
 	authority                *bosaccess.Peer
 	authPrincipal, authScope string
+	service                  []service.Option
 }
 
 // Option configures Start.
@@ -181,6 +183,13 @@ func WithAuthority(p *bosaccess.Peer) Option {
 // routes refuse every call.
 func WithAuthorityBinding(principal, scope string) Option {
 	return func(o *options) { o.authPrincipal, o.authScope = principal, scope }
+}
+
+// WithServiceOptions applies options to the instance's service after the
+// stack's own: a test stands in a language model with
+// service.WithComposeModels.
+func WithServiceOptions(opts ...service.Option) Option {
+	return func(o *options) { o.service = append(o.service, opts...) }
 }
 
 // Unreachable returns a Server whose URL points at a closed port: no
@@ -266,6 +275,8 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		// a leak is a failure, never a quietly cleaned body.
 		StrictSharing: true,
 		Authority:     o.authority,
+
+		ServiceOptions: o.service,
 	})
 	if err != nil {
 		t.Fatalf("dpkmstest: build stack: %v", err)

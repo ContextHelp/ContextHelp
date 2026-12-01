@@ -37,9 +37,9 @@ type ConsolidateRequest struct {
 	Limit int `json:"limit,omitempty"`
 	// Cursor continues an earlier page of the same request.
 	Cursor string `json:"cursor,omitempty"`
-	// Translate asks for each statement in the output language. It needs
-	// a writer, which this build does not carry: the answer says so in
-	// translation, and nothing is translated.
+	// Translate asks for each statement in the output language (text_main),
+	// written by the instance's language model, local or, under the compose
+	// rules, hosted. translation says what was and was not translated.
 	Translate bool `json:"translate,omitempty"`
 }
 
@@ -55,7 +55,8 @@ type ConsolidateResult struct {
 // content words and every language's labels of the entities it names; the
 // set is every statement the entities' claims make, with duplicates
 // merged and conflicts kept whole. It runs no model but the query
-// embedding. Everything reads through the caller's viewer.
+// embedding, unless the request asks for a translation. Everything reads
+// through the caller's viewer.
 func (s *Service) Consolidate(ctx context.Context, req ConsolidateRequest, sem retrieval.SemanticSource) (*ConsolidateResult, error) {
 	if strings.TrimSpace(req.Query) == "" {
 		return nil, fmt.Errorf("%w: query is required", ErrInvalidConsolidate)
@@ -123,10 +124,7 @@ func (s *Service) Consolidate(ctx context.Context, req ConsolidateRequest, sem r
 		return nil, err
 	}
 	if req.Translate {
-		set.Translation = &consolidate.Translation{
-			Status: consolidate.TranslationUnavailable,
-			Notice: "statements are not translated: no writer is available to consolidate; each statement is shown in the language of its passage",
-		}
+		s.translateSet(ctx, set, lang)
 	}
 	res := &ConsolidateResult{KnowledgeSet: set}
 	if env.Diagnostics.Semantic != nil {

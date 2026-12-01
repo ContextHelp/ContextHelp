@@ -12,6 +12,8 @@ type KnowledgeConfig struct {
 	Claims   KnowledgeClaimsConfig   `mapstructure:"claims" yaml:"claims"`
 	// Consolidate bounds consolidated retrieval (knowledge.consolidate.*).
 	Consolidate KnowledgeConsolidateConfig `mapstructure:"consolidate" yaml:"consolidate"`
+	// Compose bounds and gates composition (knowledge.compose.*).
+	Compose KnowledgeComposeConfig `mapstructure:"compose" yaml:"compose"`
 }
 
 // KnowledgeClaimsConfig holds the claim settings of the knowledge layer.

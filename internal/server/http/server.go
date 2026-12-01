@@ -313,6 +313,7 @@ func mountMCP(svc *service.Service, sem retrieval.SemanticSource) http.Handler {
 	server := mcp.New(mcp.ToolContext{
 		SearchHandler:      mcpSearchHandler(svc, sem),
 		ConsolidateHandler: mcpConsolidateHandler(svc, sem),
+		ComposeHandler:     mcpComposeHandler(svc, sem),
 		SchemaHandler: func(_ context.Context) (map[string]any, error) {
 			return map[string]any{
 				"object_kinds": []string{"text", "url", "image", "audio", "video", "file", "meeting"},

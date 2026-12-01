@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
+	"github.com/ideacrafterslabs/ctxt/internal/compose"
 	"github.com/ideacrafterslabs/ctxt/internal/composition"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/spf13/cobra"
@@ -15,27 +16,65 @@ import (
 )
 
 var composeCmd = &cobra.Command{
-	Use:   "compose <type>",
+	Use:   "compose [<type>]",
 	Short: "Generate compositions from knowledge",
-	Long: `Generate compositions such as briefs, plans, summaries, or drafts.
+	Long: `Write what the knowledge says about a question or topic (--about), or
+generate a brief, plan, summary or draft from the most recent objects.
 
-Compositions are rendered locally from knowledge objects read from the
-dpkms instance ctxt resolves (--server, --instance, CTXT_INSTANCE,
-ctxt instance use, then config): the 100 most recently created objects
-the filters select (objects matching more of the listed tags come first).
+With --about, dpkms writes the topic as one of seven structures in the
+instance's language (--language overrides): the statements of every related
+object in every language, written by the instance's language model, each
+credited to its original passage quoted verbatim in the language it was
+written in ([ref:object#claim]). Sources that disagree are shown with both
+sides and never resolved. The structure is chosen from the question when
+none is named (the words of any supported language, then the shape of what
+was found; no model decides).
+
+  answer      one to three sentences, then sources (a fact lookup)
+  brief       a lead, key facts by entity, conflicts, sources
+  timeline    dated entries oldest first; the current state and what it replaced
+  comparison  subjects side by side, by aspect
+  faq         questions and their answers
+  decisions   what was decided, by date, with the rationale
+  conflicts   every contradiction with both sides, every open question
+
+--dry-run prints the plan (structure and why, entities, statements, model
+calls, estimated input tokens, model and cost) without calling a model.
+A hosted model needs a known price and stays within --budget (default
+knowledge.compose.budget_usd, 0.25); the owner's instance refuses a hosted
+writer for a shared viewer unless knowledge.compose.allow_hosted_for_shared
+is set, and passages of classed objects are never sent to one. --tagged,
+--since and --until narrow the search that seeds the set; --format json
+prints the whole result, with each statement's evidence and offsets.
+
+Without --about, compositions are rendered locally from knowledge objects
+read from the dpkms instance ctxt resolves (--server, --instance,
+CTXT_INSTANCE, ctxt instance use, then config):
+
+the 100 most recently created objects the filters select (objects
+matching more of the listed tags come first).
 
 --tagged takes a comma list, a repeated flag, or both; any listed tag
 matches. A leading + requires a tag (+a,+b,+c needs all three; +a,b,+c
 needs a and c, and b only ranks). Objects matching more of the listed
 tags come first. Quote a tag that holds spaces.
 
-Types:
+Types without --about:
   brief   - Generate executive brief
   plan    - Generate action plan
   summary - Generate summary
   draft   - Generate publish-ready draft
 
 Examples:
+  # Answer a question, with sources (structure chosen from the question)
+  ctxt compose --about "How tall is the Eiffel Tower?"
+
+  # A timeline in French, whatever the instance's language
+  ctxt compose timeline --about "Notre-Dame de Paris" --language fr
+
+  # What would it do, and what would it cost?
+  ctxt compose conflicts --about "Louvre visitor figures" --dry-run
+
   # Generate a brief with inline citations (default)
   ctxt compose brief --tagged ux
 
@@ -63,7 +102,7 @@ Examples:
 
   # Disable citations
   ctxt compose brief --tagged launch --no-citations`,
-	Args: cobra.ExactArgs(1),
+	Args: cobra.MaximumNArgs(1),
 	RunE: runCompose,
 }
 
@@ -71,6 +110,8 @@ func init() {
 	rootCmd.AddCommand(composeCmd)
 	cliconv.WithSideEffect(composeCmd, cliconv.SideEffectWrite)
 	cliconv.WithExamples(composeCmd, []cliconv.Example{
+		{Title: "Write a topic as a structured document with sources", Command: `ctxt compose brief --about "Mont-Saint-Michel"`},
+		{Title: "Plan a composition without calling a model", Command: `ctxt compose timeline --about "Notre-Dame de Paris" --dry-run`},
 		{Title: "Generate a brief from tagged knowledge", Command: "ctxt compose brief --tagged ux"},
 		{Title: "Brief of the last 30 days: a and c required, b ranks first", Command: "ctxt compose brief --tagged +a,b,+c --since 30d"},
 		{Title: "Generate a plan scoped to a mention", Command: "ctxt compose plan --mention @project.signup-redesign"},
@@ -84,6 +125,11 @@ func init() {
 	// generation is non-deterministic by default, so the same inputs may
 	// produce different outputs across runs.
 	cliconv.WithIdempotency(composeCmd, cliconv.IdempotencyNo)
+
+	// --about mode
+	composeCmd.Flags().String("about", "", "write this question or topic as a structured document (see the structures below)")
+	composeCmd.Flags().String(flagLanguage, "", "output language ("+supportedLanguages()+"; default: the instance's; with --about)")
+	composeCmd.Flags().Float64("budget", 0, "most to spend at a hosted model, in USD (0: knowledge.compose.budget_usd; with --about)")
 
 	// Filter flags
 	composeCmd.Flags().String("mention", "", "focus on one mention (@ns.slug or ctxt:// URI)")
@@ -106,11 +152,25 @@ func init() {
 }
 
 func runCompose(cmd *cobra.Command, args []string) error {
+	if about, _ := cmd.Flags().GetString("about"); about != "" || cmd.Flags().Changed("about") {
+		return runComposeAbout(cmd, args, about)
+	}
+	for _, name := range []string{flagLanguage, "budget"} {
+		if cmd.Flags().Changed(name) {
+			return output.UsageError(fmt.Sprintf("--%s has no effect without --about", name))
+		}
+	}
+	if len(args) != 1 {
+		return output.UsageError("compose needs a type (brief|plan|summary|draft), or --about <question> to write a structured document")
+	}
 	compositionType := args[0]
 
 	switch compositionType {
 	case "brief", "plan", "summary", "draft":
 	default:
+		if compose.IsStructure(compositionType) {
+			return output.UsageError(fmt.Sprintf("compose %s needs --about <question>", compositionType))
+		}
 		return output.UsageError(fmt.Sprintf("unknown composition type: %s (expected brief|plan|summary|draft)", compositionType))
 	}
 

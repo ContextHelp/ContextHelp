@@ -101,6 +101,7 @@ var routeAccessTable = map[string]routeAccess{
 	"GET /search":       needs(storage.CapabilitySearchPrefix+sharing.SearchRSQL, sharing.ShapeObjects),
 	"POST /find":        routeObjects,
 	"POST /consolidate": routeObjects,
+	"POST /compose":     routeObjects,
 	"GET /search/graph": needs(storage.CapabilitySearchPrefix+sharing.SearchGraph, sharing.ShapeMixed),
 
 	"GET /entities":                           needs(storage.CapabilityEntities, sharing.ShapeEntities),
