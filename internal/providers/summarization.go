@@ -195,7 +195,7 @@ func (s *LLMSummarizer) Summarize(ctx context.Context, req SummarizeRequest) (*S
 	if err != nil {
 		return nil, fmt.Errorf("summarization (%s): %w", s.llm.Name(), err)
 	}
-	out = strings.TrimSpace(out)
+	out = strings.TrimSpace(StripThink(out))
 	if out == "" {
 		return nil, fmt.Errorf("summarization (%s): empty summary", s.llm.Name())
 	}

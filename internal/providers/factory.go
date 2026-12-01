@@ -401,7 +401,7 @@ func (f *Factory) Summarization() SummarizationProvider {
 		}
 		return NewLLMSummarizer(llm, prompt)
 	case backendOpenAICompatible:
-		return NewLLMSummarizer(f.openAICompatible(c), prompt)
+		return NewLLMSummarizer(f.openAICompatible("summarization", c), prompt)
 	case "", backendAuto, backendOllama: // local only
 		s := NewOllamaSummarizer(c.Endpoint, c.Model, prompt).WithNumCtx(c.NumCtx).WithLocalHosts(f.cfg.LocalHosts)
 		if f.httpClient != nil {
@@ -545,13 +545,13 @@ func (f *Factory) ollamaLLM() LLMProvider {
 // openAICompatibleLLM calls the operator's OpenAI-compatible server with
 // the configured model as is: it is the server's name for it. It sends the
 // key api_key_env names, and none when that is unset.
-func (f *Factory) openAICompatibleLLM() LLMProvider { return f.openAICompatible(f.cfg.LLM) }
+func (f *Factory) openAICompatibleLLM() LLMProvider { return f.openAICompatible("llm", f.cfg.LLM) }
 
-// openAICompatible is the openai-compatible client of a role configured
-// as c (llm or summarization): c's endpoint and model, and the key
+// openAICompatible is the openai-compatible client of role (llm or
+// summarization) configured as c: c's endpoint and model, and the key
 // c.APIKeyEnv names, none when that is unset.
-func (f *Factory) openAICompatible(c config.ProviderBackendConfig) *OpenAILLMProvider {
-	p := NewOpenAICompatibleLLMProvider(c.Endpoint, c.Model).WithLocalHosts(f.cfg.LocalHosts)
+func (f *Factory) openAICompatible(role string, c config.ProviderBackendConfig) *OpenAILLMProvider {
+	p := NewOpenAICompatibleLLMProvider(c.Endpoint, c.Model).WithRole(role).WithLocalHosts(f.cfg.LocalHosts)
 	if name := c.APIKeyEnv; name != "" {
 		p = p.WithAPIKey(f.apiKey(name))
 	}

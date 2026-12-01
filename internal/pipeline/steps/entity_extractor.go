@@ -104,7 +104,7 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 			// said anything is the provider's to detect.
 			// Only the answer after any reasoning block counts, and only an
 			// item that is one whole @namespace.slug token is a mention.
-			items := strings.FieldsFunc(stripThink(resp), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
+			items := strings.FieldsFunc(providers.StripThink(resp), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
 			for _, raw := range items {
 				m := mentionTokenRe.FindStringSubmatch(strings.TrimSpace(raw))
 				if m == nil {

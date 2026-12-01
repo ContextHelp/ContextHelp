@@ -156,7 +156,7 @@ func (s *Sectioner) summarize(ctx context.Context, sections []storage.Section, i
 		if err != nil {
 			continue // on failure, leave Summary empty and continue
 		}
-		summary := strings.TrimSpace(stripThink(reply))
+		summary := strings.TrimSpace(providers.StripThink(reply))
 		if summary == "" {
 			providers.ReportUnusableReply(ctx, "sectioner", "empty summary")
 		}
