@@ -131,3 +131,14 @@ timeline, comparison, conflicts), for a surface that names it instead of letting
 the rules choose. A cloud judge sees only the public corpus and the responses;
 score `find` and `consolidate` with the judge too, since the structure line
 needs it.
+
+## Measured
+
+[Composition eval](../../analysis/2026-12-01-compose-eval.md): 4-billion-parameter
+local writer, 40 requests under each of `en` and `fr`. Recall 0.86 (consolidate
+0.90), precision 0.81, language 0.95, statements credited 0.93, items quoted and
+attributed 0.85, fat topics 0.96; contradictions surfaced 0.57 and updates 0.78
+(under the 0.80 bar, as consolidate's from the same links); structure fit by the
+judge 0.18 (bar 0.80), which the larger local writer does not change. Mean 26 s
+a request (fact lookup 2 to 12 s, fat brief 30 to 70 s); the 27-billion-parameter
+writer takes 3 to 17 minutes.

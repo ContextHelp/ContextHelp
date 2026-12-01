@@ -150,7 +150,7 @@ func run(c config) error {
 	if sc == nil {
 		return errors.New("-instance-config needs a scratch instance this run starts; drop -server")
 	}
-	for _, lang := range []string{cons.LangEN, cons.LangFR} {
+	for _, lang := range strings.Split(c.instanceLangs, ",") {
 		sc.stop()
 		if err := sc.start(ctx, c, "-c", strings.ReplaceAll(c.instanceCfg, "{lang}", lang)); err != nil {
 			return err
