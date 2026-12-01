@@ -190,6 +190,10 @@ func init() {
 		{Suggest: "ctxt entity merge --auto --dry-run", Reason: "plan the merges before applying them"},
 		{Suggest: "ctxt entity candidates --status pending", Reason: "pairs the semantic merge left for review"},
 	})
+	cliconv.WithNextSteps(entitiesDistinctCmd, []cliconv.NextStep{
+		{Suggest: "ctxt entity candidates --status distinct", Reason: "see the pairs ruled out"},
+		{Suggest: "ctxt entity merge <a> <b>", Reason: "merge them after all, if the ruling was wrong"},
+	})
 	cliconv.WithExamples(entitiesDistinctCmd, []cliconv.Example{
 		{Title: "Preview", Command: "ctxt entity distinct place/paris place/paris-texas --dry-run"},
 		{Title: "Rule a pair out for good", Command: "ctxt entity distinct place/paris place/paris-texas --yes"},
