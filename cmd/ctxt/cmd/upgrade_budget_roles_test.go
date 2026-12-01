@@ -239,8 +239,8 @@ func TestBudgetResolveRoleSummarization(t *testing.T) {
 	compat := config.ProviderBackendConfig{Backend: "openai-compatible", Model: "s", Endpoint: "https://llm.example.com/v1"}
 	got = resolveRole(builtins.RoleUse{Role: builtins.RoleSummarization, Config: compat})
 	assert.Equal(t, providers.Target{Backend: "openai-compatible", Model: "s", Endpoint: "https://llm.example.com/v1"}, got)
-	assert.False(t, got.NeedsCatalogPrice())
-	assert.False(t, got.Priced(context.Background()))
+	assert.False(t, got.NeedsCatalogPrice(nil))
+	assert.False(t, got.Priced(context.Background(), nil))
 }
 
 // A server on a named host (a docker compose service, a LAN name) is off

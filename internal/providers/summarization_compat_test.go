@@ -108,11 +108,11 @@ func TestSummarizationTargetNeedsCatalogPrice(t *testing.T) {
 		"openai": true, "anthropic": true,
 		"auto": false, "ollama": false, "compatible": false, "compatible remote": false, "stub": false,
 	} {
-		if got := ResolveSummarization(summarizationConfigs[name]).NeedsCatalogPrice(); got != want {
+		if got := ResolveSummarization(summarizationConfigs[name]).NeedsCatalogPrice(nil); got != want {
 			t.Errorf("%s: NeedsCatalogPrice = %v, want %v", name, got, want)
 		}
 	}
-	if ResolveSummarization(summarizationConfigs["compatible remote"]).Priced(context.Background()) {
+	if ResolveSummarization(summarizationConfigs["compatible remote"]).Priced(context.Background(), nil) {
 		t.Error("compatible remote: Priced, want unpriced")
 	}
 }
