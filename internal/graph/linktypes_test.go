@@ -8,7 +8,7 @@ func TestValidLinkType(t *testing.T) {
 	for _, lt := range []LinkType{
 		LinkExtends, LinkExtendedBy, LinkContradicts, LinkContradictedBy,
 		LinkSupersedes, LinkSupersededBy, LinkSupports, LinkSupportedBy,
-		LinkRelatedTo, LinkDerivedFrom, LinkDerivedTo,
+		LinkRelatedTo, LinkDerivedFrom, LinkDerivedTo, LinkDuplicates, LinkComplements,
 	} {
 		if !ValidLinkType(lt) {
 			t.Errorf("expected %q to be valid", lt)
@@ -79,6 +79,27 @@ func TestInverseSymmetry(t *testing.T) {
 		back, _ := InverseLinkType(inv)
 		if back != lt {
 			t.Errorf("inverse(inverse(%q)) = %q; want %q", lt, back, lt)
+		}
+	}
+}
+
+func TestDuplicatesAndComplementsAreSymmetric(t *testing.T) {
+	for _, lt := range []LinkType{LinkDuplicates, LinkComplements} {
+		if !IsSymmetric(lt) {
+			t.Errorf("%s should be symmetric", lt)
+		}
+		if inv, err := InverseLinkType(lt); err != nil || inv != lt {
+			t.Errorf("InverseLinkType(%s) = %q, %v; want itself", lt, inv, err)
+		}
+	}
+	got := UserLinkTypeStrings()
+	for _, want := range []string{"duplicates", "complements"} {
+		found := false
+		for _, g := range got {
+			found = found || g == want
+		}
+		if !found {
+			t.Errorf("user link types %v lack %s", got, want)
 		}
 	}
 }

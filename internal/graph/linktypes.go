@@ -18,6 +18,12 @@ const (
 	LinkRelatedTo      LinkType = "related-to"
 	LinkDerivedFrom    LinkType = "derived-from"
 	LinkDerivedTo      LinkType = "derived-to"
+	// LinkDuplicates and LinkComplements are symmetric: the claim linker
+	// (ADR-087 section 3) states them between two claims, in any order.
+	// duplicates: the same proposition stated in two places or languages;
+	// complements: one adds detail or scope to the other without conflict.
+	LinkDuplicates  LinkType = "duplicates"
+	LinkComplements LinkType = "complements"
 )
 
 // inverseMap maps each link type to its inverse.
@@ -33,6 +39,8 @@ var inverseMap = map[LinkType]LinkType{
 	LinkRelatedTo:      LinkRelatedTo, // symmetric
 	LinkDerivedFrom:    LinkDerivedTo,
 	LinkDerivedTo:      LinkDerivedFrom,
+	LinkDuplicates:     LinkDuplicates,  // symmetric
+	LinkComplements:    LinkComplements, // symmetric
 }
 
 // AllLinkTypes returns the set of valid link types for user-facing commands.
@@ -45,6 +53,8 @@ var UserLinkTypes = []LinkType{
 	LinkSupports,
 	LinkRelatedTo,
 	LinkDerivedFrom,
+	LinkDuplicates,
+	LinkComplements,
 }
 
 // ValidLinkType returns true if lt is a known link type (including inverses).
