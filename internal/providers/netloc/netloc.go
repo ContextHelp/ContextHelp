@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/http/httpproxy"
+	"golang.org/x/net/publicsuffix"
 	kitllm "hop.top/kit/go/ai/llm"
 )
 
@@ -18,8 +19,9 @@ import (
 // (providers.local_hosts): an entry matches a host of the same name,
 // case-insensitively and ignoring a trailing dot; an entry with a leading
 // dot (".lan") matches every name under it ("gpu.lan"), not the bare name
-// ("lan"). Names are never looked up. Entries are checked by ValidateHost
-// at config load; one that is not a valid entry matches nothing.
+// ("lan"). Names are never looked up. Entries are checked and normalized
+// once, by config load (ValidateHost, then NormalizeHost); Match does not
+// check them again.
 type Hosts []string
 
 // Match reports whether host (a bare host, no port) is one of h.
@@ -29,16 +31,20 @@ func (h Hosts) Match(host string) bool {
 		return false
 	}
 	for _, e := range h {
-		if ValidateHost(e) != nil {
+		e = normalize(e)
+		if e == "" || e == "." {
 			continue
 		}
-		e = normalize(e)
 		if host == e || (strings.HasPrefix(e, ".") && strings.HasSuffix(host, e)) {
 			return true
 		}
 	}
 	return false
 }
+
+// NormalizeHost is entry in the form Match compares: lower case, no
+// surrounding space, no trailing dot. Config load stores entries so.
+func NormalizeHost(entry string) string { return normalize(entry) }
 
 func normalize(s string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
@@ -48,7 +54,12 @@ func normalize(s string) string {
 // host name ("ollama", "gpu.lan") or a leading-dot suffix (".lan"). An IP
 // address is refused (loopback and private addresses are local already, a
 // public one is not made local by naming it), as are a URL, a port and any
-// wildcard or pattern.
+// wildcard or pattern. A name whose last label is all digits ("10.1",
+// ".8") is refused too: resolvers read it as an IPv4 address. So is an
+// ICANN public suffix (".com", ".io", "co.uk"), which would declare every
+// public host under it local; home.arpa (RFC 8375) is the one exception,
+// and private-use names (lan, internal, local, localhost) are no suffix of
+// that kind.
 func ValidateHost(entry string) error {
 	e := strings.TrimSuffix(strings.ToLower(entry), ".")
 	switch {
@@ -62,7 +73,8 @@ func ValidateHost(entry string) error {
 		return fmt.Errorf("invalid entry %q: a port, want a host name alone (it matches every port)", entry)
 	}
 	name := strings.TrimPrefix(e, ".")
-	for _, label := range strings.Split(name, ".") {
+	labels := strings.Split(name, ".")
+	for _, label := range labels {
 		if label == "" {
 			return fmt.Errorf("invalid entry %q: empty label, want a host name such as gpu.lan or a suffix such as .lan", entry)
 		}
@@ -71,6 +83,12 @@ func ValidateHost(entry string) error {
 				return fmt.Errorf("invalid entry %q: %q is not a host name character (no URLs, ports or wildcards; a leading dot is the only suffix form)", entry, r)
 			}
 		}
+	}
+	if last := labels[len(labels)-1]; strings.Trim(last, "0123456789") == "" {
+		return fmt.Errorf("invalid entry %q: last label %q is all digits, which resolvers read as an IP address, want a host name such as gpu.lan", entry, last)
+	}
+	if suffix, icann := publicsuffix.PublicSuffix(name); icann && suffix == name && name != "home.arpa" {
+		return fmt.Errorf("invalid entry %q: %q is a public suffix, which would count every host under it local, want a host name or a private suffix such as .lan", entry, name)
 	}
 	return nil
 }

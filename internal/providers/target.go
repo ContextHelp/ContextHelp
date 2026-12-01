@@ -131,9 +131,19 @@ func (t Target) IsStub() bool { return t.Backend == backendStub }
 // the catalog holds. hosts are the host names the operator declares local
 // (providers.local_hosts).
 func (t Target) NeedsCatalogPrice(hosts netloc.Hosts) bool {
+	if !t.hostedBackend() {
+		return false
+	}
+	// hosts never make a hosted backend local: only an operator's own
+	// server (ollama, openai-compatible) can be on a declared host.
+	return !netloc.Local(t.Endpoint, nil)
+}
+
+// hostedBackend reports whether t's backend is a hosted API.
+func (t Target) hostedBackend() bool {
 	switch t.Backend {
 	case backendOpenAI, backendAnthropic, backendGemini, backendOpenRouter:
-		return !netloc.Local(t.Endpoint, hosts)
+		return true
 	}
 	return false
 }
@@ -143,8 +153,12 @@ func (t Target) NeedsCatalogPrice(hosts netloc.Hosts) bool {
 // its private network (or on one of hosts, the providers.local_hosts the
 // operator declares local) is free, a hosted model needs a catalog price,
 // and an operator's own server (openai-compatible, Ollama) off the network
-// has none.
+// has none. hosts apply to an operator's own server only, never to a
+// hosted backend.
 func (t Target) Priced(ctx context.Context, hosts netloc.Hosts) bool {
+	if t.hostedBackend() {
+		hosts = nil
+	}
 	_, ok := CallUsage{Scheme: t.Backend, Model: t.Model, Local: netloc.Local(t.Endpoint, hosts)}.Cost(ctx)
 	return ok
 }

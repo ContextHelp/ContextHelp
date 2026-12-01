@@ -263,7 +263,10 @@
 # Host names that count as local (this machine or its network), like a
 # private IP: free for --budget and cost, local for gating. Exact names
 # (case-insensitive, trailing dot ignored) or a leading-dot suffix (.lan
-# matches gpu.lan, not lan). Never looked up. No IPs, URLs, ports or *.
+# matches gpu.lan, not lan). Trusted, never looked up or checked: content
+# is sent to a listed host unasked (automatic upgrade re-derivation) and
+# its calls do not count against --budget. No IPs, URLs, ports, *, public
+# suffixes (.com) or all-digit endings (10.1).
 #  local_hosts:
 #    - ollama
 #    - .lan

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 func TestLocalHostsLoad(t *testing.T) {
 	cfg, err := loadFromYAML(t, "providers:\n  local_hosts:\n    - ollama\n    - GPU.LAN.\n    - .lan\n")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"ollama", "GPU.LAN.", ".lan"}, cfg.Providers.LocalHosts)
+	// stored normalized: lower case, no trailing dot
+	assert.Equal(t, []string{"ollama", "gpu.lan", ".lan"}, cfg.Providers.LocalHosts)
 
 	cfg, err = loadFromYAML(t, "storage:\n  type: sqlite\n")
 	require.NoError(t, err)
@@ -45,10 +47,33 @@ func TestLocalHostsMalformedRejected(t *testing.T) {
 		"\"*.lan\"":           "not a host name character",
 		"\"\"":                "empty",
 		".":                   "empty label",
+		".com":                "public suffix",
+		"com":                 "public suffix",
+		"\"co.uk\"":           "public suffix",
+		"10.1":                "all digits",
+		".8":                  "all digits",
 	} {
 		_, err := loadFromYAML(t, "providers:\n  local_hosts:\n    - ollama\n    - "+entry+"\n")
 		require.Error(t, err, entry)
 		assert.Contains(t, err.Error(), "providers.local_hosts[1]", entry)
 		assert.Contains(t, err.Error(), want, entry)
 	}
+}
+
+// The list survives WriteBack and loads back as written (normalized).
+func TestLocalHostsWriteBackRoundTrip(t *testing.T) {
+	cfg, err := loadFromYAML(t, "providers:\n  local_hosts:\n    - ollama\n    - .lan\n    - home.arpa\n")
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "out.yaml")
+	require.NoError(t, WriteBack(cfg, path))
+	back, err := loadFromYAML(t, mustRead(t, path))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ollama", ".lan", "home.arpa"}, back.Providers.LocalHosts)
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(b)
 }
