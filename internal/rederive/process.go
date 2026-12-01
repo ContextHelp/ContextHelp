@@ -158,20 +158,8 @@ func (x *run) tick() error {
 
 // one re-derives a single object and settles its outcome.
 func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
-	if len(x.Languages) > 0 {
-		lang, err := x.languageOf(ctx, o.ID)
-		if errors.Is(err, upgrade.ErrObjectGone) {
-			x.res.Gone++
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("read text of %s: %w", o.ID, err)
-		}
-		if !slices.Contains(x.Languages, lang) {
-			// Not asked for: stays as stored, with no record, for a later run.
-			x.res.Filtered++
-			return nil
-		}
+	if skip, err := x.skipByLanguage(ctx, o.ID); skip || err != nil {
+		return err
 	}
 	// A pause between two re-derives.
 	if x.started && x.Pause > 0 {
@@ -192,37 +180,7 @@ func (x *run) one(ctx context.Context, o storage.StaleObject, g *group) error {
 	_, cost, err := x.Svc.ReanalyzeObjectWith(ctx, o.ID, opts)
 	x.res.CostUSD += cost
 	if err == nil {
-		// A shutdown that arrives now must not undo a finished re-derive:
-		// the stamp is one short write.
-		done := context.WithoutCancel(ctx)
-		if err := x.Store.StampDerivation(done, o.ID, g.target); err != nil {
-			if errors.Is(err, storage.ErrNotFound) {
-				x.res.Gone++ // deleted since the re-derive
-				return nil
-			}
-			return fmt.Errorf("stamp %s: %w", o.ID, err)
-		}
-		_ = x.Store.ClearRederiveAttempts(done, o.ID, g.target)
-		x.res.Processed++
-		x.streak = 0
-		x.proved["any"] = true
-		// A source answered and the guard accepted what it served: the
-		// network reaches sources, and this host in particular.
-		for _, h := range fetched {
-			x.proved[proofFetched] = true
-			x.proved["host:"+h] = true
-		}
-		// A provider is shown working only by a call that was made and
-		// whose reply the object could use: not by a plan that lists it.
-		for kind, n := range calls {
-			if n > 0 {
-				x.proved["provider:"+kind] = true
-			}
-		}
-		if x.Budget > 0 && x.res.CostUSD > x.Budget {
-			return fmt.Errorf("%w: %.4f USD spent of %.4f", upgrade.ErrBudgetExceeded, x.res.CostUSD, x.Budget)
-		}
-		return nil
+		return x.settled(ctx, o, g, calls, fetched)
 	}
 	if x.Budget > 0 && errors.Is(err, upgrade.ErrUnpricedModel) {
 		// The budget cannot charge what this object cost: stop, leaving it stale.
@@ -366,4 +324,61 @@ func fetchOutcome(err error) outcome {
 		out.proof = "host:" + fe.Host
 	}
 	return out
+}
+
+// skipByLanguage reports whether o falls outside the run's language filter
+// (or is gone), counting it; an error means its text could not be read.
+func (x *run) skipByLanguage(ctx context.Context, id string) (bool, error) {
+	if len(x.Languages) == 0 {
+		return false, nil
+	}
+	lang, err := x.languageOf(ctx, id)
+	if errors.Is(err, upgrade.ErrObjectGone) {
+		x.res.Gone++
+		return true, nil
+	}
+	if err != nil {
+		return true, fmt.Errorf("read text of %s: %w", id, err)
+	}
+	if !slices.Contains(x.Languages, lang) {
+		// Not asked for: stays as stored, with no record, for a later run.
+		x.res.Filtered++
+		return true, nil
+	}
+	return false, nil
+}
+
+// settled stamps a finished re-derive and records what it proved.
+func (x *run) settled(ctx context.Context, o storage.StaleObject, g *group, calls map[string]int, fetched []string) error {
+	// A shutdown that arrives now must not undo a finished re-derive:
+	// the stamp is one short write.
+	done := context.WithoutCancel(ctx)
+	if err := x.Store.StampDerivation(done, o.ID, g.target); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			x.res.Gone++ // deleted since the re-derive
+			return nil
+		}
+		return fmt.Errorf("stamp %s: %w", o.ID, err)
+	}
+	_ = x.Store.ClearRederiveAttempts(done, o.ID, g.target)
+	x.res.Processed++
+	x.streak = 0
+	x.proved["any"] = true
+	// A source answered and the guard accepted what it served: the
+	// network reaches sources, and this host in particular.
+	for _, h := range fetched {
+		x.proved[proofFetched] = true
+		x.proved["host:"+h] = true
+	}
+	// A provider is shown working only by a call that was made and
+	// whose reply the object could use: not by a plan that lists it.
+	for kind, n := range calls {
+		if n > 0 {
+			x.proved["provider:"+kind] = true
+		}
+	}
+	if x.Budget > 0 && x.res.CostUSD > x.Budget {
+		return fmt.Errorf("%w: %.4f USD spent of %.4f", upgrade.ErrBudgetExceeded, x.res.CostUSD, x.Budget)
+	}
+	return nil
 }
