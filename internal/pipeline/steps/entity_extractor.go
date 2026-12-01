@@ -2,11 +2,15 @@ package steps
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
+	"github.com/ideacrafterslabs/ctxt/internal/entitylabel"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
@@ -37,7 +41,11 @@ func NewEntityExtractor() *EntityExtractor {
 			Resources: []string{pipeline.ResourceLLM},
 			// 2: model mentions drop reasoning text, and an item that is
 			// not one whole @namespace.slug token is no mention.
-			Version: 2,
+			// 3: the model names each entity as {ns, name as written, type};
+			// the code derives the slug, and the entity_mention node
+			// records the surface form and the language of its passage
+			// (ADR-087 section 2).
+			Version: 3,
 		}),
 	}
 }
@@ -87,37 +95,10 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 		}
 	}
 
-	// 2. LLM augmentation: ask the LLM to identify implicit entity references
-	//    and return them in @namespace.slug format.
-	if canGenerate(e.llm) && len(draft.RawContent) >= 50 {
-		content := draft.RawContent
-		if len(content) > 2000 {
-			content = content[:2000]
-		}
-		prompt := "Identify named entities (people, projects, products, organizations, concepts) in " +
-			"this content. Return each as @namespace.slug format where namespace is one of: " +
-			"person, project, product, org, concept. Return only a comma-separated list, no explanation.\n\n" +
-			"Content:\n" + content
-		if resp, err := e.llm.Generate(ctx, prompt); err == nil {
-			// A blank reply is a valid empty list: a strict model answers
-			// that way when it finds no entity. A reply cut off before it
-			// said anything is the provider's to detect.
-			// Only the answer after any reasoning block counts, and only an
-			// item that is one whole @namespace.slug token is a mention.
-			items := strings.FieldsFunc(stripThink(resp), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
-			for _, raw := range items {
-				m := mentionTokenRe.FindStringSubmatch(strings.TrimSpace(raw))
-				if m == nil {
-					continue
-				}
-				if token := m[1]; !seen[token] {
-					seen[token] = true
-					slugs = append(slugs, token)
-				}
-			}
-		}
-		// On LLM failure, fall back to heuristic slugs already collected.
-	}
+	// 2. LLM augmentation: the model names the entities in the content as
+	//    written; the code derives the slugs and records the surface forms.
+	modelSlugs, labels := e.modelEntities(ctx, draft, seen)
+	slugs = append(slugs, modelSlugs...)
 
 	// Merge: keep caller-asserted mentions (already on draft.Mentions) and
 	// append the text-extracted ones. Order: user-asserted first.
@@ -136,6 +117,13 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 		pre := slices.Clone(draft.Graph.Nodes)
 		for i, u := range draft.Mentions {
 			if ownNode(pre, storage.NodeTypeEntityMention, u.String(), "entity_extractor") {
+				// A node an earlier run made takes this run's surface form.
+				if n := draft.Graph.MentionNode(u.String()); n != nil {
+					if n.Metadata == nil {
+						n.Metadata = map[string]any{}
+					}
+					labels[u.String()].mark(n.Metadata)
+				}
 				continue
 			}
 			nodeID := freeNodeID(draft.Graph, draft.ID, storage.NodeTypeEntityMention, i)
@@ -143,12 +131,14 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 			if i < userMentions {
 				field = storage.MentionSourceMentions
 			}
+			md := map[string]any{storage.ProvenanceSourceField: field}
+			labels[u.String()].mark(md)
 			draft.Graph.Nodes = append(draft.Graph.Nodes, storage.GraphNode{
 				ID:       nodeID,
 				NodeType: storage.NodeTypeEntityMention,
 				Label:    u.String(),
 				Order:    i,
-				Metadata: map[string]any{storage.ProvenanceSourceField: field},
+				Metadata: md,
 			})
 			draft.Graph.Edges = append(draft.Graph.Edges, storage.GraphEdge{
 				ID:       fmt.Sprintf("%s->%s", nodeID, u.String()),
@@ -160,4 +150,192 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 	}
 
 	return draft, nil
+}
+
+// modelEntities asks the LLM to name the entities in the content as
+// written and returns the slugs it adds (dotted, not yet in seen, which it
+// updates) and the surface form of each mention it named. An old-style
+// @namespace.slug reply still reads and records no surface form. On LLM
+// failure it returns nothing: the heuristic slugs stand.
+func (e *EntityExtractor) modelEntities(ctx context.Context, draft *storage.KnowledgeObject, seen map[string]bool) ([]string, map[string]entityLabel) {
+	labels := map[string]entityLabel{}
+	if !canGenerate(e.llm) || len(draft.RawContent) < 50 {
+		return nil, labels
+	}
+	content := draft.RawContent
+	if len(content) > 2000 {
+		content = content[:2000]
+	}
+	prompt := "Identify named entities (people, projects, products, organizations, concepts) in " +
+		"this content. Return only a JSON array, no explanation. Each item is an object " +
+		`{"ns": one of person, project, product, org, concept, "name": the entity's name exactly as written ` +
+		`in the content, "type": a short common noun for what it is}. Return [] when there is none.` + "\n\n" +
+		"Content:\n" + content
+	resp, err := e.llm.Generate(ctx, prompt)
+	if err != nil {
+		return nil, labels
+	}
+	// A blank reply is a valid empty list: a strict model answers that way
+	// when it finds no entity. A reply cut off before it said anything is
+	// the provider's to detect. Only the answer after any reasoning block
+	// counts, and only an item that is well formed is a mention.
+	docLang := documentLanguage(draft, content)
+	var slugs []string
+	for _, it := range readEntityReply(resp) {
+		dotted := strings.ReplaceAll(it.slug, "/", ".")
+		if key := "ctxt://entity/" + it.slug; it.name != "" {
+			if _, ok := labels[key]; !ok {
+				labels[key] = entityLabel{name: it.name, typ: it.typ, lang: surfaceLanguage(content, it.name, it.ns, docLang)}
+			}
+		}
+		if !seen[dotted] {
+			seen[dotted] = true
+			slugs = append(slugs, dotted)
+		}
+	}
+	return slugs, labels
+}
+
+// Keys of an entity_mention node's Metadata that hold the surface form of
+// the mention as the document wrote it, the language of its passage and
+// the type the model gave it. They feed entity_labels (ADR-087 section 2).
+const (
+	MetaEntityLabel     = storage.MentionMetaLabel
+	MetaEntityLabelLang = storage.MentionMetaLabelLang
+	MetaEntityType      = storage.MentionMetaType
+)
+
+// entityNamespaces are the namespaces the model may name an entity in.
+var entityNamespaces = []string{"person", "project", "product", "org", "concept"}
+
+// maxEntityNameLen bounds a name as written: a longer string is a
+// sentence, not a name.
+const maxEntityNameLen = 120
+
+// entityLabel is what the extractor learned about the surface form of
+// one mention.
+type entityLabel struct {
+	name, typ, lang string
+}
+
+// mark writes the label onto an entity_mention node's metadata; a zero
+// label writes nothing.
+func (l entityLabel) mark(md map[string]any) {
+	if l.name == "" {
+		return
+	}
+	md[MetaEntityLabel] = l.name
+	md[MetaEntityLabelLang] = l.lang
+	if l.typ != "" {
+		md[MetaEntityType] = l.typ
+	}
+}
+
+// entityItem is one well-formed entity the model named: its namespace,
+// the derived slug and, for a structured item, the name as written.
+type entityItem struct {
+	ns, slug, name, typ string
+}
+
+// readEntityReply reads the model's reply after any reasoning block: a
+// JSON array of {ns, name, type} items, or the older comma- or
+// line-separated list of whole @namespace.slug tokens. Anything else is
+// no entity.
+func readEntityReply(reply string) []entityItem {
+	body := stripThinkBefore(reply, "[")
+	if items, ok := readStructuredItems(body); ok {
+		return items
+	}
+	var out []entityItem
+	tokens := strings.FieldsFunc(stripThink(reply), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
+	for _, raw := range tokens {
+		if m := mentionTokenRe.FindStringSubmatch(strings.TrimSpace(raw)); m != nil {
+			slug := strings.ReplaceAll(m[1], ".", "/")
+			out = append(out, entityItem{ns: strings.SplitN(slug, "/", 2)[0], slug: slug})
+		}
+	}
+	return out
+}
+
+// readStructuredItems reads a JSON array of entity items from body; ok is
+// false when body holds none.
+func readStructuredItems(body string) ([]entityItem, bool) {
+	start, end := strings.Index(body, "["), strings.LastIndex(body, "]")
+	if start < 0 || end < start {
+		return nil, false
+	}
+	var raw []struct {
+		NS   string `json:"ns"`
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(body[start:end+1]), &raw); err != nil {
+		return nil, false
+	}
+	var out []entityItem
+	for _, r := range raw {
+		ns := strings.ToLower(strings.TrimSpace(r.NS))
+		name := strings.TrimSpace(r.Name)
+		if !slices.Contains(entityNamespaces, ns) || name == "" || len([]rune(name)) > maxEntityNameLen ||
+			strings.ContainsFunc(name, unicode.IsControl) {
+			continue
+		}
+		slug := entitylabel.Slug(ns, name)
+		if slug == "" {
+			continue
+		}
+		out = append(out, entityItem{ns: ns, slug: slug, name: name, typ: strings.TrimSpace(r.Type)})
+	}
+	return out, true
+}
+
+// documentLanguage is the language of the document: the stored
+// metadata.doc_language, else the one detected over its text, else "".
+func documentLanguage(draft *storage.KnowledgeObject, content string) string {
+	if l, _ := draft.Metadata[MetaDocLanguage].(string); l != "" {
+		return l
+	}
+	if d := doclang.Detect(content); d.Known() {
+		return d.Code
+	}
+	return ""
+}
+
+// surfaceLanguage is the language of a name as the document wrote it: mul
+// for a person (a name that is language-neutral), else the language of
+// the sentence that holds it, else the document's, else und.
+func surfaceLanguage(content, name, ns, docLang string) string {
+	if ns == "person" {
+		return storage.LabelLangMultilingual
+	}
+	if d := doclang.Detect(passageOf(content, name)); d.Known() {
+		return d.Code
+	}
+	if docLang != "" {
+		return docLang
+	}
+	return storage.LabelLangUndetermined
+}
+
+// passageWindow bounds the text around a name that is scanned for its
+// language.
+const passageWindow = 300
+
+// passageOf is the sentence of content that holds the first occurrence
+// of name, bounded to passageWindow bytes each side; "" when name does
+// not occur.
+func passageOf(content, name string) string {
+	i := strings.Index(content, name)
+	if i < 0 {
+		return ""
+	}
+	start := max(0, i-passageWindow)
+	if cut := strings.LastIndexAny(content[start:i], ".!?\n"); cut >= 0 {
+		start += cut + 1
+	}
+	end := min(len(content), i+len(name)+passageWindow)
+	if cut := strings.IndexAny(content[i+len(name):end], ".!?\n"); cut >= 0 {
+		end = i + len(name) + cut + 1
+	}
+	return content[start:end]
 }

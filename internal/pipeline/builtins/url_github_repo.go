@@ -20,6 +20,7 @@ func init() {
 			"github_repo_mapper",
 			"sectioner",
 			"tagger",
+			"doc_language",
 			"entity_extractor",
 			"entity_resolver",
 			"dependency_enricher",

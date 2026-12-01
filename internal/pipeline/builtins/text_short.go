@@ -10,6 +10,6 @@ func init() {
 		// the tie when a short markdown doc with structure satisfies both
 		// ContentTests. See text_long.go for the routing-fix rationale.
 		Priority: 1,
-		Steps:    []string{"typedetector", "tagger", "entity_extractor", "entity_resolver", "structured_metadata", "c12n_classify", "embedding"},
+		Steps:    []string{"typedetector", "tagger", "doc_language", "entity_extractor", "entity_resolver", "structured_metadata", "c12n_classify", "embedding"},
 	})
 }

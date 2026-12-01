@@ -3,6 +3,7 @@ package storage
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestMentionProvenance(t *testing.T) {
@@ -51,5 +52,34 @@ func TestMentionProvenance(t *testing.T) {
 	}
 	if n := len(g.Nodes); n != 3 {
 		t.Errorf("MentionProvenance added nodes: %d, want 3", n)
+	}
+}
+
+func TestMentionLabels(t *testing.T) {
+	now := time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC)
+	node := func(id, label string, md map[string]any) GraphNode {
+		return GraphNode{ID: id, NodeType: NodeTypeEntityMention, Label: label, Metadata: md}
+	}
+	obj := &KnowledgeObject{ID: "obj-1", Graph: &ObjectGraph{Nodes: []GraphNode{
+		node("obj-1/entity_mention/0", "ctxt://entity/concept/allemagne", map[string]any{MentionMetaLabel: "Allemagne", MentionMetaLabelLang: "fr"}),
+		node("obj-1/entity_mention/1", "ctxt://entity/person/bo", map[string]any{ProvenanceSourceField: MentionSourceRawContent}),
+		node("obj-1/entity_mention/2", "ctxt://entity/org/acme", map[string]any{MentionMetaLabel: "Acme"}),
+		node("obj-1/entity_mention/3", "not a uri", map[string]any{MentionMetaLabel: "Nope", MentionMetaLabelLang: "en"}),
+		{ID: "obj-1/tag/0", NodeType: NodeTypeTag, Label: "ctxt://entity/org/other", Metadata: map[string]any{MentionMetaLabel: "Other"}},
+	}}}
+	got := MentionLabels(obj, now)
+	if len(got) != 2 {
+		t.Fatalf("labels = %+v, want the two mentions that carry a surface form and a URI", got)
+	}
+	fr, und := got[0], got[1]
+	if fr.EntitySlug != "concept/allemagne" || fr.Label != "Allemagne" || fr.Lang != "fr" || fr.Norm != "allemagne" ||
+		fr.SourceObjectID != "obj-1" || fr.Kind != LabelKindAlt {
+		t.Errorf("French label = %+v", fr)
+	}
+	if und.EntitySlug != "org/acme" || und.Lang != LabelLangUndetermined {
+		t.Errorf("a node naming no language gives und: %+v", und)
+	}
+	if MentionLabels(nil, now) != nil || MentionLabels(&KnowledgeObject{}, now) != nil {
+		t.Error("an object with no graph has no labels")
 	}
 }

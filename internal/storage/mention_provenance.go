@@ -1,5 +1,7 @@
 package storage
 
+import "time"
+
 // Keys of Edge.Metadata on mentions and mentioned_in edges: where in the
 // source object the mention was found. A restricted viewer sees the edge
 // only while that field, and that node when there is one, is projected
@@ -63,4 +65,41 @@ func MentionProvenance(g *ObjectGraph, mention string) map[string]any {
 		ProvenanceSourceNode:  node.ID,
 		ProvenanceSourceField: field,
 	}
+}
+
+// Keys of an entity_mention node's Metadata that hold the surface form of
+// the mention as the document wrote it, the language of its passage and
+// the type the model gave it. entity_extractor writes them and
+// MentionLabels reads them (ADR-087 section 2).
+const (
+	MentionMetaLabel     = "entity_label"
+	MentionMetaLabelLang = "entity_label_lang"
+	MentionMetaType      = "entity_type"
+)
+
+// MentionLabels returns the labels the entity_mention nodes of obj
+// carry: one per mention whose node recorded a surface form, in the
+// language of its passage (und when the node names none), with obj as
+// the source object. A node without a surface form (a literal @mention,
+// a caller-asserted one, a model token) yields none.
+func MentionLabels(obj *KnowledgeObject, now time.Time) []EntityLabel {
+	if obj == nil || obj.Graph == nil {
+		return nil
+	}
+	var out []EntityLabel
+	for _, n := range obj.Graph.Nodes {
+		if n.NodeType != NodeTypeEntityMention {
+			continue
+		}
+		name, _ := n.Metadata[MentionMetaLabel].(string)
+		slug := MentionTargetSlug(n.Label)
+		if name == "" || slug == "" {
+			continue
+		}
+		lang, _ := n.Metadata[MentionMetaLabelLang].(string)
+		if l, ok := NewEntityLabel(slug, lang, name, LabelKindAlt, obj.ID, now); ok {
+			out = append(out, l)
+		}
+	}
+	return out
 }

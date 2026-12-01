@@ -16,6 +16,7 @@ func init() {
 			"textcleaner",
 			"sectioner",
 			"tagger",
+			"doc_language",
 			"entity_extractor",
 			"entity_resolver",
 			"embedding",

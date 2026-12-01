@@ -57,6 +57,7 @@ var stepConstructors = map[string]func() pipeline.PipelineStep{
 	"formatdetector":      func() pipeline.PipelineStep { return steps.NewFormatDetector() },
 	"textcleaner":         func() pipeline.PipelineStep { return steps.NewTextCleaner() },
 	"html_cleaner":        func() pipeline.PipelineStep { return steps.NewHTMLCleaner() },
+	"doc_language":        func() pipeline.PipelineStep { return steps.NewDocLanguage() },
 	"entity_extractor":    func() pipeline.PipelineStep { return steps.NewEntityExtractor() },
 	"entity_resolver":     func() pipeline.PipelineStep { return steps.NewEntityResolver() },
 	"timestamp_aligner":   func() pipeline.PipelineStep { return steps.NewTimestampAligner() },

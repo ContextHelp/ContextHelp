@@ -26,6 +26,6 @@ func init() {
 		// satisfies len < 500 AND HasMarkdownStructure). Specific-payload
 		// selectors like url.github.starred (Priority -1) still run first.
 		Priority: 0,
-		Steps:    []string{"typedetector", "sectioner", "tagger", "entity_extractor", "entity_resolver", "graph_extractor", "structured_metadata", "c12n_classify", "embedding"},
+		Steps:    []string{"typedetector", "sectioner", "tagger", "doc_language", "entity_extractor", "entity_resolver", "graph_extractor", "structured_metadata", "c12n_classify", "embedding"},
 	})
 }
