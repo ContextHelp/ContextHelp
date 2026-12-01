@@ -294,14 +294,28 @@ set `model`: without one, summarizing fails with "no model configured".
 `openai` and `anthropic` run only when named here. An unknown backend is a
 config error.
 
+`openai-compatible` summarizes on a server of your own that speaks the
+OpenAI chat completions API, as the `llm` backend of that name does:
+`endpoint` (its API root) and `model` (the server's name for the model)
+are both required, or startup fails naming
+`providers.summarization.endpoint` or `providers.summarization.model`.
+`OPENAI_API_KEY` never goes to it; a server that wants a key gets the one
+`providers.summarization.api_key_env` names (a secret's name, read from the
+secrets store and then the environment), and startup fails when that
+name resolves to nothing. `api_key_env` on any other summarization backend
+is refused. Locality, cost and `--budget` treat it as the `llm` role's
+`openai-compatible`: local and free on this machine or its private
+network, unpriced anywhere else. `num_ctx` is Ollama's and is not sent.
+
 ```yaml
 providers:
   summarization:
-    backend: auto          # auto | ollama | openai | anthropic | stub
-    model: ""              # required for ollama; hosted backends have defaults
+    backend: auto          # auto | ollama | openai | anthropic | openai-compatible | stub
+    model: ""              # required for ollama and openai-compatible; hosted backends have defaults
     endpoint: http://localhost:11434
     num_ctx: 0             # Ollama context window in tokens; 0 = the model's
     prompt_template: ""    # empty = built-in prompt per medium
+    # api_key_env: MY_SERVER_KEY   # openai-compatible only, for a server that wants a key
 ```
 
 Ollama's default context window is small and truncates a long transcript

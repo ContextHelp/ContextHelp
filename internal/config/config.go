@@ -1361,7 +1361,8 @@ type ProviderBackendConfig struct {
 	Endpoint string `mapstructure:"endpoint,omitempty" yaml:"endpoint,omitempty" secret:"dsn"`
 	// APIKeyEnv names the secret (the secrets store, then the environment
 	// variable of that name) holding the API key of an openai-compatible
-	// llm server that wants one. It is a name, never the key itself. Empty:
+	// llm or summarization server that wants one. It is a name, never the
+	// key itself. Empty:
 	// no key is sent. No other backend reads it.
 	APIKeyEnv string `mapstructure:"api_key_env,omitempty" yaml:"api_key_env,omitempty" secret:"false"`
 	// Language sets a default language hint (e.g. for OCR, transcription).

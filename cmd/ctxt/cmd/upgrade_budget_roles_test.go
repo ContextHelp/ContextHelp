@@ -233,6 +233,14 @@ func TestBudgetResolveRoleSummarization(t *testing.T) {
 	assert.Equal(t, providers.ResolveSummarization(hosted), got)
 	assert.True(t, got.NeedsCatalogPrice(nil))
 	assert.True(t, resolveRole(builtins.RoleUse{Role: builtins.RoleSummarization, Config: config.ProviderBackendConfig{Backend: "stub"}}).IsStub())
+
+	// An operator's openai-compatible server off the network is unpriced:
+	// the budget refuses it up front, as it does for the llm role.
+	compat := config.ProviderBackendConfig{Backend: "openai-compatible", Model: "s", Endpoint: "https://llm.example.com/v1"}
+	got = resolveRole(builtins.RoleUse{Role: builtins.RoleSummarization, Config: compat})
+	assert.Equal(t, providers.Target{Backend: "openai-compatible", Model: "s", Endpoint: "https://llm.example.com/v1"}, got)
+	assert.False(t, got.NeedsCatalogPrice())
+	assert.False(t, got.Priced(context.Background()))
 }
 
 // A server on a named host (a docker compose service, a LAN name) is off
