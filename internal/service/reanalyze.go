@@ -92,6 +92,8 @@ func (s *Service) reanalyzeLoaded(ctx context.Context, obj *storage.KnowledgeObj
 		if err := refuseMissingGenerative(ctx, pipe, id); err != nil {
 			return "", 0, err
 		}
+	} else if opts.ran != nil {
+		*opts.ran = reanalysisRan{gaps: missingGenerative(ctx, pipe)}
 	}
 
 	// The draft is a full copy of the stored object; only the fields a
@@ -156,14 +158,7 @@ func (s *Service) completeReanalysis(ctx context.Context, id string, obj, draft 
 	if err := s.persistReanalysis(ctx, draft, obj.ChangeSeq, opts); err != nil {
 		return fmt.Errorf("reanalyze: persist %q: %w", id, err)
 	}
-	// Replace the object's vectors for every model the embedding step
-	// produced; other models' rows stay. Vectors are additive: a failed
-	// write is logged, never fails the re-analysis.
-	if len(draft.Vectors) > 0 {
-		if err := s.Store(ctx).Embeddings().Put(ctx, id, draft.Vectors); err != nil {
-			slog.Warn("reanalyze: embeddings not stored", "object", id, "err", err)
-		}
-	}
+	// The vectors were stored with the write (persistReanalysis).
 	if opts.Calls != nil {
 		opts.Calls(done.calls)
 	}

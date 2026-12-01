@@ -116,8 +116,8 @@ func TestSourceKeyResubmitSameBodyIsNotReanalysed(t *testing.T) {
 	assert.Equal(t, v1.DerivationSig, v2.DerivationSig)
 }
 
-// ReplaceBody itself: the stored body again is no replacement, and the
-// row is not written.
+// ReplaceBody itself: the stored body again is no replacement: nothing
+// derived changes, and the re-submission only reinforces the object.
 func TestReplaceBodySameContentWritesNothing(t *testing.T) {
 	ts := newTestServerBundle(t)
 	defer ts.Close()
@@ -132,7 +132,15 @@ func TestReplaceBodySameContentWritesNothing(t *testing.T) {
 	assert.Equal(t, storageutil.BodyKept, out)
 	after, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), j1.ResultID)
 	require.NoError(t, err)
-	assert.Equal(t, before, after)
+	assert.Equal(t, before.RawContent, after.RawContent)
+	assert.Equal(t, before.TextContent, after.TextContent)
+	assert.Equal(t, before.ContentHash, after.ContentHash)
+	assert.Equal(t, before.Tags, after.Tags)
+	assert.Equal(t, before.Summaries, after.Summaries)
+	assert.Equal(t, before.Graph, after.Graph)
+	assert.Equal(t, before.Pipeline, after.Pipeline)
+	assert.Equal(t, before.DerivationSig, after.DerivationSig)
+	assert.Equal(t, before.ReinforcementCount+1, after.ReinforcementCount)
 }
 
 // Another source key is another source: a new object.

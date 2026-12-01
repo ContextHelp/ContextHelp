@@ -69,6 +69,10 @@ func SignatureOf(name string, steps []StepRef, models ...string) string {
 	return sign(name, EntriesOf(steps, models...))
 }
 
+// SignatureOfEntries is the signature of name over entries as EntriesOf
+// lists them: of a derivation that ran only some of a pipeline's entries.
+func SignatureOfEntries(name string, entries []string) string { return sign(name, entries) }
+
 // EntriesOf is the ordered entry list a signature hashes: "step@version"
 // per step, then the model entries as given. The signature is a hash, so
 // the list is what a later start compares to see what changed.

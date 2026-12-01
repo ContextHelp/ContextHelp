@@ -75,8 +75,10 @@ func TestKeyedBodyReplacedWithoutPipelineRun(t *testing.T) {
 	}
 }
 
-// The same body: no replacement, no pipeline run; the note is applied as on
-// any re-submission and the body stays.
+// The same body: no replacement, no pipeline run. The replacement applies
+// the submission (the note, the reinforcement) to the row it loaded; the
+// worker writes nothing of its own, so a snapshot of its load cannot undo a
+// write that landed since. The job answers with the object.
 func TestKeyedSameBodyUpdatesNoteWithoutPipelineRun(t *testing.T) {
 	f := &fakeReplacer{out: storageutil.BodyKept}
 	e, seen, id := keyedEnv(t, f)
@@ -89,8 +91,8 @@ func TestKeyedSameBodyUpdatesNoteWithoutPipelineRun(t *testing.T) {
 		t.Error("the pipeline ran for an unchanged body")
 	}
 	obj := e.object(t, id)
-	if obj.InboxNote != "new note" || obj.RawContent != "first body" || obj.ReinforcementCount != 2 {
-		t.Errorf("object: note=%q raw=%q count=%d", obj.InboxNote, obj.RawContent, obj.ReinforcementCount)
+	if obj.InboxNote != "" || obj.RawContent != "first body" || obj.ReinforcementCount != 1 {
+		t.Errorf("the worker wrote the object itself: note=%q raw=%q count=%d", obj.InboxNote, obj.RawContent, obj.ReinforcementCount)
 	}
 }
 

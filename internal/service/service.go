@@ -588,7 +588,7 @@ func (s *Service) updateRawBySourceKey(ctx context.Context, stored *storage.Know
 		Hints:    userHintsToTags(req.Hints),
 		Mentions: mentions.ParseSlice(req.Mentions),
 	}
-	out, err := s.ReplaceBody(ctx, stored.ID, storageutil.BodyReplacement{
+	_, err := s.ReplaceBody(ctx, stored.ID, storageutil.BodyReplacement{
 		Content:     req.Content,
 		Raw:         true,
 		Encrypt:     req.Encrypt || strings.TrimSpace(req.EncryptScope) != "",
@@ -600,30 +600,7 @@ func (s *Service) updateRawBySourceKey(ctx context.Context, stored *storage.Know
 	if err != nil {
 		return "", fmt.Errorf("analyze raw: %w", err)
 	}
-	if out == storageutil.BodyReplaced {
-		return stored.ID, nil
-	}
-	fields := sub.Apply(stored)
-	if req.ExpiresAt != nil {
-		stored.ExpiresAt = utcTimePtr(req.ExpiresAt)
-		stored.ExpiryScope = strings.TrimSpace(req.ExpiryScope)
-		fields = append(fields, "expires_at")
-	}
-	if len(fields) > 0 {
-		stored.UpdatedAt = time.Now().Truncate(time.Second)
-		uctx, upEv := s.announce(ctx, events.TopicObjectUpdated, "service.analyze", stored.ID, events.ObjectUpdatedPayload{
-			ObjectID: stored.ID,
-			Type:     stored.Type,
-			Fields:   fields,
-		})
-		if err := s.Store(uctx).Objects().Update(uctx, stored); err != nil {
-			return "", fmt.Errorf("analyze raw: update by source key: %w", err)
-		}
-		if err := s.writeUserMentionEdges(ctx, stored); err != nil {
-			return "", fmt.Errorf("analyze raw: user mentions: %w", err)
-		}
-		s.publish(ctx, upEv)
-	}
+	// Replaced, or kept with the submission applied: the same answer.
 	return stored.ID, nil
 }
 
