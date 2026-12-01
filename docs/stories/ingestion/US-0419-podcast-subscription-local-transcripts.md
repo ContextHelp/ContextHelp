@@ -19,7 +19,7 @@ As a knowledge worker, I want to subscribe to a podcast (an RSS feed with audio 
 
 Podcasts and YouTube shows are long, spoken, and unsearchable until transcribed. US-0007 already turns feeds into ingestion jobs and US-0004 turns audio into time-coded text; this story joins them for shows. No notebook engine is configured: nothing leaves the machine, and the local `transcription` role does the work.
 
-For RSS, the enclosure is downloaded, kept in the blob store, and transcribed locally; the transcript is stored as a text representation whose segments carry `start_ms` and `end_ms`, and the object gets sections from it. YouTube has no local path to audio or captions (the listing tool fetches metadata only), so a YouTube episode without an engine arrives as an object with its metadata and an explicit "no transcript" state, never skipped.
+For RSS, the enclosure is downloaded, kept in the blob store, and transcribed locally; the transcript is stored as a text representation whose segments carry `start_ms` and `end_ms`, and the object gets sections from it. For YouTube, media is never downloaded; the video's captions are fetched instead (publisher-uploaded captions preferred over automatic ones) and become the transcript, with cue times as `start_ms` and `end_ms`. A video with no captions arrives as an object with its metadata and an explicit "no transcript" state, never skipped.
 
 Identity must be stable: a YouTube episode is `youtube:<id>` with the id's case preserved, an RSS episode is `rss:` plus a digest of feed URL and item guid. A video seen through both the feed and a channel listing is one object.
 
@@ -32,7 +32,8 @@ Identity must be stable: a YouTube episode is `youtube:<id>` with the id's case 
 - [ ] A new RSS episode is downloaded once, its audio is kept in the blob store, and an object exists with transcript sections after the job completes
 - [ ] Transcript segments carry `start_ms` and `end_ms`, and a segment-offset table maps each character offset of the stored transcript string to a segment time
 - [ ] The RSS `<language>` of the feed is stored on the show and passed to the local transcription role as its language hint
-- [ ] A new YouTube episode creates an object with title, video id and URL, and a visible state "no transcript: needs a notebook engine"; it is listed, not skipped, and carries no time-coded sections
+- [ ] A new YouTube episode with captions creates an object with title, video id and URL and a transcript built from the captions, with `origin: captions` and segments carrying `start_ms` and `end_ms`; publisher-uploaded captions are used when both they and automatic captions exist; no audio or video file is downloaded
+- [ ] A new YouTube episode with no captions creates an object with title, video id and URL, and a visible state "no transcript: no captions, needs a notebook engine"; it is listed, not skipped, and carries no time-coded sections
 - [ ] Episode identity: the RSS key is `rss:` plus the first 32 hex characters of SHA-256 over feed URL, a newline, and the item guid; the YouTube key is `youtube:<id>` with case preserved, for items found through the feed and through a listing alike
 - [ ] An episode already known by key is not downloaded, transcribed, or enqueued a second time on a later sync; the show gains a membership row pointing at the existing object
 - [ ] A listing that carries no upload dates leaves `published` empty; it is never derived from list order
@@ -92,7 +93,8 @@ One planned test per criterion, in order, named `TestUS0419_...` under the E2E T
 - planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_RSSEpisodeDownloadedAndSectioned`
 - planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_TranscriptSegmentsCarryTimes`
 - planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_FeedLanguageStoredAndHinted`
-- planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_YouTubeEpisodeWithoutEngineListedNotSkipped`
+- planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_YouTubeCaptionsBecomeTimedTranscript`
+- planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_YouTubeEpisodeWithoutCaptionsListedNotSkipped`
 - planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_EpisodeSourceKeys`
 - planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_KnownEpisodeNotReprocessed`
 - planned: `test/integration/us0419_podcast_subscription_test.go::TestUS0419_PublishedNeverDerivedFromOrder`
