@@ -581,7 +581,7 @@ Knowledge on one topic spread over languages is returned as one consolidated set
 - **Main language.** `language` (top level, default `en`, one of the `doclang` codes), per-request override; used only by surfaces that write for a person. Ingest derivations keep the document language.
 - **Entities.** The slug stays the opaque identity; per-language labels live in `entity_labels`; cross-language merge is a reversible redirect (exact, fold, embedding, bounded model adjudication, corroboration).
 - **Claims.** Quote-anchored `claim` graph nodes with a `claim_index`; typed links (`duplicates`, `complements`, `supersedes`, `contradicts`) detected at ingest by a job, never on the read path.
-- **Retrieval and composition.** `consolidate` builds a bounded knowledge set by entity and claim-graph expansion; `compose` writes one of seven structures chosen by rules, with quotes and credits attached by code. Contradictions are presented, never resolved.
+- **Retrieval and composition.** `consolidate` builds a bounded knowledge set by entity and claim-graph expansion; `compose` writes one of eight structures chosen by rules, with quotes and credits attached by code. Contradictions are presented, never resolved.
 
 ---
 

@@ -92,6 +92,12 @@ type FixedStrings struct {
 	Unavailable    string // body of a section the writer could not produce
 	NoConflicts    string // line: no conflict between the sources was found
 	More           string // heading: passages the document does not summarize
+	Support        string // heading: the evidence behind an answer
+	Differs        string // heading: how the subjects of a comparison differ
+	Changes        string // heading: what changed, from what to what
+	AlsoIn         string // heading: passages the document does not state in its own words
+	NoStatement    string // line: a subject the sources say nothing about on an aspect
+	Undated        string // heading: entries of a timeline no date can be read for
 }
 
 // FixedStringsFor returns the fixed strings for a supported code.
@@ -111,6 +117,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "not checked for conflicts: %d claims", Unavailable: "section unavailable",
 		NoConflicts: "No conflict between the sources was found",
 		More:        "Other passages",
+		Support:     "Supporting evidence", Differs: "What differs", Changes: "What changed",
+		AlsoIn: "Also in the sources", NoStatement: "no statement in the sources", Undated: "Undated",
 	},
 	"fr": {
 		KeyFacts: "Points clés", Conflicts: "Contradictions", Sources: "Sources",
@@ -122,6 +130,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "non vérifié pour les contradictions : %d affirmations", Unavailable: "section indisponible",
 		NoConflicts: "Aucune contradiction entre les sources n'a été trouvée",
 		More:        "Autres passages",
+		Support:     "Éléments à l'appui", Differs: "Ce qui diffère", Changes: "Ce qui a changé",
+		AlsoIn: "Aussi dans les sources", NoStatement: "aucune affirmation dans les sources", Undated: "Sans date",
 	},
 	"es": {
 		KeyFacts: "Puntos clave", Conflicts: "Contradicciones", Sources: "Fuentes",
@@ -133,6 +143,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "no verificado para contradicciones: %d afirmaciones", Unavailable: "sección no disponible",
 		NoConflicts: "No se encontró ninguna contradicción entre las fuentes",
 		More:        "Otros pasajes",
+		Support:     "Pruebas de apoyo", Differs: "En qué se diferencian", Changes: "Qué ha cambiado",
+		AlsoIn: "También en las fuentes", NoStatement: "ninguna afirmación en las fuentes", Undated: "Sin fecha",
 	},
 	"de": {
 		KeyFacts: "Kernpunkte", Conflicts: "Widersprüche", Sources: "Quellen",
@@ -144,6 +156,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "nicht auf Widersprüche geprüft: %d Aussagen", Unavailable: "Abschnitt nicht verfügbar",
 		NoConflicts: "Zwischen den Quellen wurde kein Widerspruch gefunden",
 		More:        "Weitere Textstellen",
+		Support:     "Belege", Differs: "Worin sie sich unterscheiden", Changes: "Was sich geändert hat",
+		AlsoIn: "Auch in den Quellen", NoStatement: "keine Aussage in den Quellen", Undated: "Ohne Datum",
 	},
 	"it": {
 		KeyFacts: "Punti chiave", Conflicts: "Contraddizioni", Sources: "Fonti",
@@ -155,6 +169,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "non verificato per contraddizioni: %d affermazioni", Unavailable: "sezione non disponibile", //nolint:misspell // Italian
 		NoConflicts: "Non è stata trovata alcuna contraddizione tra le fonti",
 		More:        "Altri passaggi",
+		Support:     "Elementi a sostegno", Differs: "In cosa differiscono", Changes: "Cosa è cambiato",
+		AlsoIn: "Anche nelle fonti", NoStatement: "nessuna affermazione nelle fonti", Undated: "Senza data",
 	},
 	"ar": {
 		KeyFacts: "النقاط الرئيسية", Conflicts: "التناقضات", Sources: "المصادر",
@@ -166,6 +182,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "لم يُتحقق من التناقضات: %d ادعاءات", Unavailable: "القسم غير متاح",
 		NoConflicts: "لم يُعثر على أي تناقض بين المصادر",
 		More:        "مقاطع أخرى",
+		Support:     "أدلة داعمة", Differs: "ما يختلف", Changes: "ما تغيّر",
+		AlsoIn: "أيضًا في المصادر", NoStatement: "لا توجد عبارة في المصادر", Undated: "بلا تاريخ",
 	},
 	"pt": {
 		KeyFacts: "Pontos principais", Conflicts: "Contradições", Sources: "Fontes",
@@ -177,6 +195,8 @@ var fixedStrings = map[string]FixedStrings{
 		NotCheckedFor: "não verificado quanto a contradições: %d afirmações", Unavailable: "seção indisponível",
 		NoConflicts: "Nenhuma contradição entre as fontes foi encontrada",
 		More:        "Outras passagens", //nolint:misspell // Portuguese
+		Support:     "Evidências de apoio", Differs: "O que difere", Changes: "O que mudou",
+		AlsoIn: "Também nas fontes", NoStatement: "nenhuma afirmação nas fontes", Undated: "Sem data",
 	},
 }
 

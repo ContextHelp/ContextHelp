@@ -33,7 +33,7 @@ type Selection struct {
 // lexiconOrder is the order the lexicons are asked in when a query holds
 // markers of several intents: the narrower intent wins ("compare the
 // disagreements" is a conflicts request).
-var lexiconOrder = []string{Conflicts, Comparison, Timeline, Decisions, FAQ, Brief}
+var lexiconOrder = []string{Conflicts, Comparison, Changes, Timeline, Decisions, FAQ, Brief}
 
 // Select picks the structure. An explicit structure wins. Otherwise the
 // query is read against the lexicons of every supported language, then the

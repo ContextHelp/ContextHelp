@@ -817,16 +817,17 @@ How the set is built:
 
 ### `POST /compose`
 
-The knowledge set of a topic or question written for a person (ADR-087 section 5): one of seven structures, in the instance's language, each statement credited to its original passage quoted verbatim in the language it was written in. Scope: `read:objects`. It writes nothing to the knowledge; it calls the instance's language model, and reads only what the caller's viewer sees.
+The knowledge set of a topic or question written for a person (ADR-087 section 5): one of eight structures, in the instance's language, each statement credited to its original passage quoted verbatim in the language it was written in. Scope: `read:objects`. It writes nothing to the knowledge; it calls the instance's language model, and reads only what the caller's viewer sees.
 
 It is [`POST /consolidate`](#post-consolidate) plus a writer. The set is read through up to `knowledge.compose.pages` pages (default 5), a structure is chosen, the model writes the statements, and code attaches the credits.
 
 | Structure | Intent | Shape |
 |---|---|---|
-| `answer` | a fact lookup | one to three sentences, then sources |
-| `brief` | an overview | lead, key facts by entity, conflicts, sources |
-| `timeline` | evolution, "what changed" | dated entries oldest first (the date is the claim's `as_of`); an update chain shows the current state and what it replaced |
-| `comparison` | A against B | statements by aspect, each led by its entity |
+| `answer` | a fact lookup | the answer (one or two sentences), then its supporting evidence; a thread is shown only when a statement states a side of it |
+| `brief` | an overview | a lead, then one section per aspect the writer names (no fact twice), conflicts and updates, sources |
+| `timeline` | evolution | dated entries in strict chronology (the date is read by code from the passages, else the source's), the undated ones last under their own heading |
+| `changes` | "what changed" | each change as the earlier value, the new value, when and from which source, under one heading |
+| `comparison` | A against B | one subsection per aspect listing every subject in the same order (a subject the sources are silent on says so), then what differs |
 | `faq` | recurring questions | question, answer, sources |
 | `decisions` | what was decided and why | decision claims by date |
 | `conflicts` | open questions, contradictions | every contradiction with both sides, every open question |
@@ -863,7 +864,7 @@ It is [`POST /consolidate`](#post-consolidate) plus a writer. The set is read th
 }
 ```
 
-`query` is required; `structure` is one of the seven (omit it to let the rules choose); `language`, `filter` and `search` are as in `POST /consolidate`. With `dry_run: true` nothing is written and no model is called: the answer holds the `plan`, the model that would write and the estimated cost, and `refusal` says why a real run would be refused. An unknown field gets 400.
+`query` is required; `structure` is one of the eight (omit it to let the rules choose); `language`, `filter` and `search` are as in `POST /consolidate`. With `dry_run: true` nothing is written and no model is called: the answer holds the `plan`, the model that would write and the estimated cost, and `refusal` says why a real run would be refused. An unknown field gets 400.
 
 #### Response
 
@@ -883,7 +884,7 @@ It is [`POST /consolidate`](#post-consolidate) plus a writer. The set is read th
 }
 ```
 
-`text` is the document. `statements` carry the same credits as data: `evidence` quotes are the stored ones, with offsets in characters of the object's text. A claim that quotes a clause is printed as the sentence of the object that holds it (verbatim, at the sentence's offsets); `further` holds the passages printed under "Other passages" (the first evidence of statements the writer was given and did not state: the ones about the question first, figures first, 6 for an answer, 80 for the other structures, none for `conflicts`). `warnings` may hold `language_mismatch`, `statements_dropped`, `statements_not_written`, `empty_set` and `call_cap_reached`; `unavailable` lists the groups whose call failed. `coverage` is the knowledge set's (see consolidate). `cost_usd` is the recorded cost at catalog prices, 0 for a local model; `cost_known` is false when a price is not known.
+`text` is the document. `statements` carry the same credits as data: `evidence` quotes are the stored ones, with offsets in characters of the object's text. A claim that quotes a clause is printed as the sentence of the object that holds it (verbatim, at the sentence's offsets); `further` holds the passages the document places as they are (the first evidence of statements the writer was given and did not state: the ones about the question first, figures first; each is placed where it belongs: under the aspect whose statements share a figure or a word with it, at its date in a chronology, or under "also in the sources"; 3 for an answer, 12 for a brief or a timeline, 8 for a FAQ or a decision log, none for `changes`, `comparison` and `conflicts`); a statement carries `when` (the date a timeline places it at, read from its passages) and, in a comparison, `subject` (the entity it is about). `warnings` may hold `language_mismatch`, `statements_dropped`, `statements_not_written`, `empty_set` and `call_cap_reached`; `unavailable` lists the groups whose call failed. `coverage` is the knowledge set's (see consolidate). `cost_usd` is the recorded cost at catalog prices, 0 for a local model; `cost_known` is false when a price is not known.
 
 #### Errors
 

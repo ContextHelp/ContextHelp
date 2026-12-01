@@ -34,23 +34,29 @@ the model, where it runs and the estimated cost before anything is sent.
    (5 of 60 statements by default), merged.
 2. **The structure.** `--structure` wins. Otherwise the question is matched
    against the marker lists of every supported language, in this order:
-   conflicts, comparison, timeline, decisions, faq, brief (the words are in
-   `internal/compose/lexicon.go`); then the set's shape (two or more entities of
-   one namespace that the question names: comparison; one short factual
-   question: answer); else brief. The result's `selection` says which rule
-   fired.
+   conflicts, comparison, changes, timeline, decisions, faq, brief (the words
+   are in `internal/compose/lexicon.go`); then the set's shape (two or more
+   entities of one namespace that the question names: comparison; one short
+   factual question: answer); else brief. The result's `selection` says which
+   rule fired.
 3. **The pool.** The statements about the question first (those of objects that
-   mention an entity the question names), then the others. An `answer` reads the
-   best 40. The other structures read all of them: up to 60 in one call, or by
-   groups when the set is fatter than that or than `input_tokens`.
+   mention an entity the question names), then the others. An `answer` reads
+   the best 60. A `comparison` reads them interleaved by subject, so a cut
+   keeps every subject. The other structures read all of them: up to 60 in one
+   call, or by groups when the set is fatter than that or than `input_tokens`.
 4. **The writer.** The model gets the numbered statements, their language and
    date, and the entity names in the output language, and returns
    `{section, statement, ids}`. It is told to restate one numbered statement (or
    several that say the same), never to quote, and never to write the numbers.
-5. **The code.** Statements with no valid number are dropped and counted. An
-   id whose figures disagree with the sentence that cites it is dropped. Each
-   remaining statement gets, from the stored claims, the quote (verbatim, in its
-   own language, at most 300 characters cut at a sentence; a claim that quotes a
+   Statements that disagree or replace one another open with the document's own
+   words ("Sources disagree:", the update marker), in the output language.
+5. **The code.** Statements with no valid number are dropped and counted; a
+   pointer to a numbered statement ("as stated in source 12", "(32)") is taken
+   out of the text. An id whose figures disagree with the sentence that cites
+   it is dropped. A statement that only repeats quotes already on the page, or
+   says nearly what an earlier one says, is not printed twice. Each remaining
+   statement gets, from the stored claims, the quote (verbatim, in its own
+   language, at most 300 characters cut at a sentence; a claim that quotes a
    clause is printed as the sentence of the object that holds it), its object,
    offsets, language (by name, in the output language) and date, printed as
    `[ref:object#claim]` under the quote.
@@ -59,35 +65,62 @@ the model, where it runs and the estimated cost before anything is sent.
    with the `language_mismatch` warning.
 
 What the model never writes: a quote, an offset, a credit, a date of an entry
-(a timeline entry's date is the claim's `as_of`), a heading, a marker.
+(a timeline entry's date is read by code from the passages it states, checked
+against the sources: the earliest date its sentence and its passages both
+state that is not later than the source's own, else the source's date), a
+heading, a marker.
+
+### The form of each structure
+
+| Structure | The form | What code does for it |
+|---|---|---|
+| `answer` | "Answer" (one or two sentences), then "Supporting evidence" (up to four more), then the threads a statement states a side of, then at most 3 passages under "Also in the sources" | A third answer sentence spills into the evidence; a thread about something else is not shown |
+| `brief` | A lead, then one subsection per aspect the writer names (at most 6 aspects, 3 statements each, labels that read alike merged), conflicts, updates | A lead the flat call did not write is asked for in a call of its own; the passages the writer left out are placed under the aspect they share a figure or a word with, else "Also in the sources" |
+| `timeline` | Entries in strict chronology, each led by its ISO date (`2025`, `2025-05`, `2025-05-06`), at most 24, the dated passages the writer left out merged in at their date | The date is read from the passages; entries no date can be read for come last under "Undated" |
+| `changes` | One heading, "What changed": each update thread as the earlier value then the current one with their dates, sources and quotes, then the writer's statements of change | Quotes of a thread's statements are labelled Earlier or Current by the thread's roles |
+| `comparison` | One subsection per aspect (at most 6; aspects every subject has a statement for first), every subject listed under each in the same order, then "What differs" | A subject is read from what the sentence says, the entities it cites, and the document its passages come from; a subject the sources are silent on says so; each aspect's difference is written in a call of its own |
+| `faq`, `decisions` | Questions as subsections; decisions in date order | |
+| `conflicts` | Every thread with both sides, then the writer's own disagreements, then the open questions | |
 
 ### Contradictions and updates
 
 Never resolved. A conflict thread prints under the conflicts heading with the
 marker, the line "sources disagree", and each side in date order with its source
-count, language, date and quote. A side the writer did not restate prints its
-quotes only. An update chain prints the current statement and what it replaced.
-`conflicts` also asks the writer for disagreements the links did not find (the
-claim linker on a 4-billion-parameter model has modest recall): they print as
-conflicts with both sides quoted.
+count, language, date and quote; a side whose quote the document prints already
+prints its credit only. An update chain prints what it replaced, then the current
+statement. A thread is shown when a written statement states one of its sides or
+a quote of one is on the page; for an `answer` only the first. The claim linker
+on a 4-billion-parameter model has modest recall, so every structure but
+`conflicts` and `changes` also asks the writer, in a call of its own over the
+best 40 statements, which of them disagree or replace one another: what it
+answers is kept when two of the statements it cites each hold a figure the other
+lacks, and prints under the same headings with both sides quoted. `conflicts`
+asks the same of its main call.
 
-### Other passages
+### Folded passages
 
-A writer drops facts. The passages of the statements it was given and did not
-state print after the sections under "Other passages": the quote and its
-credit, the ones about the question first and figures first, no model words (6
-for an answer, 80 for the other structures; none for `conflicts`). They are in `further` in the JSON.
+A writer drops facts. The first quote of the statements it was given and did
+not state is placed into the document as it is, the quote and its credit and, if
+the statement is in the output language, its own words (no model words
+otherwise): in the aspect it shares a figure or a word with, at its date in a
+chronology, else under "Also in the sources". A passage under 30 characters is
+not placed. How many: 3 for an answer, 10 for a brief, 8 for a timeline, a FAQ
+or a decision log, 6 for a comparison, none for `changes` and `conflicts`. They
+are in `further` in the JSON. `trimmed` counts the written statements the bounds
+of a section left out (`statements_trimmed`).
 
 ### Fat topics
 
 More than 60 statements, or more than `input_tokens` of prompt, are written by
-groups: by entity (by decade for timeline and decisions), at most 8 groups, two
-at a time, then one call for the lead; threads stay whole in one group. Calls
-are capped at `knowledge.compose.max_calls` (10), retries included, each bounded
-by `call_timeout` (Ollama ignores a reply-token cap, so the clock cuts a model
-that does not stop). A group whose call fails prints "section unavailable" and
+groups: by entity (by decade for timeline, changes and decisions), at most 8
+groups, two at a time, then one call for the lead, then the call for relations;
+threads stay whole in one group. Calls are capped at
+`knowledge.compose.max_calls` (10), retries included, each bounded by
+`call_timeout` (Ollama ignores a reply-token cap, so the clock cuts a model that
+does not stop). A group whose call fails prints "section unavailable" and
 `failures` says why; the request does not fail unless every group did.
-`not_written` counts statements no call had room for.
+`not_written` counts statements no call had room for. A comparison is never
+written by groups: it reads the best 45 statements, balanced by subject.
 
 ## Reading what it leaves out
 
@@ -95,10 +128,11 @@ that does not stop). A group whose call fails prints "section unavailable" and
 |---|---|
 | `dropped` | written statements that cited nothing valid |
 | `not_written` | statements of the set no call had room for (fat topic) |
-| `warnings` | `language_mismatch`, `statements_dropped`, `statements_not_written`, `empty_set`, `call_cap_reached` |
+| `warnings` | `language_mismatch`, `statements_dropped`, `statements_not_written`, `statements_trimmed`, `empty_set`, `call_cap_reached` |
 | `unavailable`, `failures` | groups or sections whose call failed, and the reason |
 | `withheld` | statements left out because the writer is hosted and their passages are classed |
-| `further` | the passages printed under "Other passages" |
+| `further` | the passages placed as they are (folded) |
+| `trimmed` | written statements the bounds of a section left out |
 | `coverage` | the knowledge set's: `link_coverage`, `truncated_by`, `objects_only` |
 
 ## Measuring it

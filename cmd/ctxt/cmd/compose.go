@@ -21,7 +21,7 @@ var composeCmd = &cobra.Command{
 	Long: `Write what the knowledge says about a question or topic (--about), or
 generate a brief, plan, summary or draft from the most recent objects.
 
-With --about, dpkms writes the topic as one of seven structures in the
+With --about, dpkms writes the topic as one of eight structures in the
 instance's language (--language overrides): the statements of every related
 object in every language, written by the instance's language model, each
 credited to its original passage quoted verbatim in the language it was
@@ -30,10 +30,11 @@ sides and never resolved. The structure is chosen from the question when
 none is named (the words of any supported language, then the shape of what
 was found; no model decides).
 
-  answer      one to three sentences, then sources (a fact lookup)
-  brief       a lead, key facts by entity, conflicts, sources
-  timeline    dated entries oldest first; the current state and what it replaced
-  comparison  subjects side by side, by aspect
+  answer      the answer first, then the evidence behind it (a fact lookup)
+  brief       a lead, then sections by aspect, no fact twice
+  timeline    dated entries in strict chronology, oldest first
+  changes     what changed: the earlier value, the new one, when and from which source
+  comparison  subjects side by side, aspect by aspect, then what differs
   faq         questions and their answers
   decisions   what was decided, by date, with the rationale
   conflicts   every contradiction with both sides, every open question

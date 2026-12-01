@@ -31,7 +31,7 @@ const (
 )
 
 // Compose handles POST /api/v1/compose: the knowledge set of a query,
-// written for a person as one of seven structures in the instance's
+// written for a person as one of eight structures in the instance's
 // language, each statement credited to its original passage, quoted in the
 // language it was written in. It writes nothing; it calls the instance's
 // language model, and reads only what the caller may see. The body is

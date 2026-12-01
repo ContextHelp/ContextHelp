@@ -7,6 +7,7 @@
 //	run       start a scratch instance, ingest, ask every request through the surfaces
 //	score     score saved responses against the bar, with the judge when configured
 //	controls  check the judge on handwritten good and bad responses
+//	linkprobe ask the claim linker's judge about the expected relations, pair by pair
 //
 // The corpus text never enters the repo: fixtures hold titles, URLs and
 // ground-truth anchors, plus a lock file of revision and hash. See
@@ -58,6 +59,7 @@ type config struct {
 	judgeParallel int
 	noJudge       bool
 	instances     string
+	minCosine     float64
 }
 
 type multi []string
@@ -67,7 +69,7 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: consolidation-eval <fetch|validate|run|score|controls> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: consolidation-eval <fetch|validate|run|score|controls|linkprobe> [flags]")
 		os.Exit(2)
 	}
 	cache, _ := os.UserCacheDir()
@@ -106,6 +108,7 @@ func main() {
 	fs.IntVar(&c.judgeParallel, "judge-parallel", 6, "judge calls in flight per model (the per-minute ceiling still applies)")
 	fs.BoolVar(&c.noJudge, "no-judge", false, "score: deterministic checks only")
 	fs.StringVar(&c.instances, "instances", "en,fr", "score: instance languages the runs are scored against")
+	fs.Float64Var(&c.minCosine, "min-cosine", 0.75, "linkprobe: the claim linker's prefilter cosine")
 	_ = fs.Parse(os.Args[2:])
 	var err error
 	switch os.Args[1] {
@@ -119,6 +122,8 @@ func main() {
 		err = score(c)
 	case "controls":
 		err = controls(c)
+	case "linkprobe":
+		err = linkprobe(c)
 	default:
 		err = fmt.Errorf("unknown subcommand %q", os.Args[1])
 	}

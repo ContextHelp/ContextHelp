@@ -43,6 +43,19 @@ type promptInput struct {
 	// Lead is true for the call that writes the lead from the groups'
 	// statements.
 	Lead bool
+	// Subjects are the names of the things a comparison sets side by side.
+	Subjects []string
+	// Disagree and Updated are the words, in the output language, that
+	// open a statement about sources that disagree or a value a later
+	// source replaced: the renderer's own markers, so the document says it
+	// in words the reader and the code share.
+	Disagree, Updated string
+	// Derived is true for a call that writes from statements already
+	// written (a difference of two figures holds a figure neither has).
+	Derived bool
+	// Relations is true for the call that only looks for statements that
+	// disagree or replace one another: it may answer with none.
+	Relations bool
 }
 
 // writerPrompt builds the prompt of one call. The model gets numbered
@@ -62,12 +75,15 @@ func writerPrompt(in promptInput) string {
 		fmt.Fprintf(&b, "This call covers one part only: %s.\n", in.Focus)
 	}
 	b.WriteString("Sections you may use:\n")
-	if in.Spec.FreeForm {
-		fmt.Fprintf(&b, "- name the section yourself with a short label in %s: %s\n", lang, sectionHint(in.Spec))
-	} else {
-		for _, s := range in.Sections {
-			fmt.Fprintf(&b, "- %s: %s\n", s.ID, s.Purpose)
+	for _, sec := range in.Sections {
+		if sec.Free {
+			fmt.Fprintf(&b, "- name the section yourself with a label of one to three words in %s for the aspect (%s), at most 6 labels, the same label for the same aspect; %s\n", lang, sectionHint(in.Spec), sec.Purpose)
+			continue
 		}
+		fmt.Fprintf(&b, "- %s: %s\n", sec.ID, sec.Purpose)
+	}
+	if len(in.Subjects) > 0 {
+		fmt.Fprintf(&b, "Subjects compared: %s. Under each aspect write at most two statements per subject, each naming its subject in the sentence.\n", strings.Join(in.Subjects, "; "))
 	}
 	if len(in.Glossary) > 0 {
 		fmt.Fprintf(&b, "Entity names in %s:", lang)
@@ -91,7 +107,15 @@ func writerPrompt(in promptInput) string {
 	b.WriteString("- Every statement lists at least one number from the list and says only what those statements say. Do not add facts. Do not quote. Never write the numbers or the word \"statement\" in the text of a statement: the numbers go in \"ids\" only.\n")
 	b.WriteString("- Keep only what answers the question or belongs to the document; leave out numbered statements about something else.\n")
 	b.WriteString("- Each statement restates one numbered statement, or several that say the same thing; list at most three numbers, only those that state what you wrote. Never combine different facts or different subjects in one statement.\n")
-	b.WriteString("- When numbered statements disagree, write one separate statement for each side with its own numbers; never say which one is right.\n")
+	if in.Disagree != "" {
+		fmt.Fprintf(&b, "- When numbered statements give different values for the same thing, write one statement that begins with \"%s:\" and states each value, listing the numbers of every side; never say which one is right.\n", in.Disagree)
+	}
+	if in.Updated != "" {
+		fmt.Fprintf(&b, "- When a later numbered statement replaces an earlier value, write one statement that begins with \"%s\" and states the earlier value, the new value and when, listing both numbers.\n", in.Updated)
+	}
+	if in.Relations {
+		b.WriteString("- Compare only numbered statements about the same thing, the same kind of figure of the same subject. Reply with [] when none disagree or replace one another.\n")
+	}
 	if in.Lead {
 		b.WriteString("- Write the lead: one or two sentences that say what the topic is and what matters most.\n")
 	}
@@ -102,11 +126,11 @@ func writerPrompt(in promptInput) string {
 func sectionHint(s Spec) string {
 	switch s.Name {
 	case Comparison:
-		return "the aspect compared (height, cost, date...); one statement per subject under each aspect"
+		return "the aspect compared: height, cost, date"
 	case FAQ:
 		return "the question, as a person would ask it; the statement is its answer"
 	}
-	return "the heading"
+	return "size, history, people, figures"
 }
 
 var (
@@ -115,13 +139,24 @@ var (
 	// the ids, not for the text.
 	statementRef = regexp.MustCompile(`(?i)[,;]?\s*\(?\b(?:(?:as|comme)\s+)?(?:(?:stated|mentioned|noted|detailed|given|shown|described|indicated|reported|specified|indiqu\pL+|mentionn\pL+|pr\pL+cis\pL+)\s+(?:in|dans|par)|in|according\s+to|selon|see|voir|cf\.?)\s+(?:the\s+|les\s+|l'|la\s+|le\s+)?(?:numbered\s+)?(?:statements?|[ée]nonc\pL+|affirmations?)\s*\[?\d*\]?(?:\s*(?:,|and|et|&)\s*\[?\d+\]?)*\)?`)
 	bareNumber   = regexp.MustCompile(`\s*\[\d+\]`)
+	// sourceRef matches "as stated in source 12", "(statement 11)", "by source
+	// 5 and confirmed in source 8" and a bare "(32)": a model that writes
+	// the numbers it was told to leave to the ids.
+	sourceRef = regexp.MustCompile(`(?i)\s*[,;(]?\s*(?:(?:as\s+)?(?:(?:stated|noted|confirmed|reported|mentioned|indicated|given|shown|and\s+confirmed)\s+)*(?:in|by|from|per)\s+)?\(?\b(?:statements?|sources?|[ée]nonc\pL+)\s*#?\d+(?:\s*(?:,|and|et|&)\s*#?\d+)*\)?(?:\s+and\s+confirmed\s+(?:in|by)\s+\(?(?:statements?|sources?)\s*\d+\)?)?`)
+	// sourceClause matches a clause that only points at numbered statements:
+	// "; statements [5] and [12] describe this change".
+	sourceClause = regexp.MustCompile(`(?i)\s*[;,]?\s*(?:the\s+)?(?:statements?|sources?)\s*(?:\[?\d+\]?\s*(?:,|and|et|&)?\s*)+(?:show|describe|state|compare|provide|indicate|confirm|support|give|report)s?\b[^.;]*`)
+	parenNumber  = regexp.MustCompile(`\s*\(\s*\d{1,3}(?:\s*(?:,|and|et|&)\s*\d{1,3})*\s*\)`)
 )
 
 // cleanStatement takes the pointers to numbered statements out of a
 // written statement: the writer is told not to write them and sometimes
 // does.
 func cleanStatement(s string) string {
+	s = sourceClause.ReplaceAllString(s, "")
 	s = statementRef.ReplaceAllString(s, "")
+	s = sourceRef.ReplaceAllString(s, "")
+	s = parenNumber.ReplaceAllString(s, "")
 	s = bareNumber.ReplaceAllString(s, "")
 	s = strings.Join(strings.Fields(s), " ")
 	return strings.TrimSpace(strings.TrimRight(s, " ,;"))

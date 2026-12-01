@@ -65,6 +65,7 @@ func towerSet() *consolidate.KnowledgeSet {
 	s3 := stmt("s_c", "The tower opened in 1889.", "en", "1889", []string{"work/tower"}, ev("o2", "o2/claim/1", "The tower opened to the public in 1889.", "en", "1889", 60))
 	s4 := stmt("s_d", "The tower is repainted every seven years.", "en", "", []string{"work/tower"}, ev("o3", "o3/claim/0", "It is repainted every seven years.", "en", "", 0))
 	s1.Thread, s2.Thread = "t_x", "t_x"
+	s1.OnTopic, s2.OnTopic = true, true
 	return &consolidate.KnowledgeSet{
 		Query: "tower", Language: "en",
 		Entities:   []consolidate.EntityRef{{Slug: "work/tower", Label: "The Tower", Linked: true, Objects: 3}},
@@ -214,7 +215,7 @@ func TestRun_UpdateThreadShowsCurrentAndEarlier(t *testing.T) {
 	assert.Contains(t, res.Text, "## "+fs.Updates)
 	cur := strings.Index(res.Text, fs.Current+":")
 	old := strings.Index(res.Text, fs.Earlier+":")
-	require.True(t, cur >= 0 && old > cur, "the current state first, then what it replaced:\n%s", res.Text)
+	require.True(t, old >= 0 && cur > old, "what it replaced, then the current state:\n%s", res.Text)
 	assert.Contains(t, res.Text, fs.UpdateMarker)
 }
 
@@ -236,16 +237,16 @@ func TestRun_LanguageMismatchRetriesOnceThenWarns(t *testing.T) {
 	gen := &fakeGen{replies: []string{english, french}}
 	res, err := Run(context.Background(), gen, input(Answer, towerSet(), "fr"))
 	require.NoError(t, err)
-	assert.Equal(t, 2, gen.calls(), "one retry")
+	assert.Equal(t, 3, gen.calls(), "one retry, then the call that looks for relations")
 	assert.Contains(t, gen.prompts[1], "IMPORTANT")
 	assert.Contains(t, res.Text, "La tour a ouvert")
 	assert.NotContains(t, res.Warnings, WarnLanguageMismatch)
-	assert.Equal(t, 2, res.Calls)
+	assert.Equal(t, 3, res.Calls)
 
 	gen = &fakeGen{replies: []string{english, english, french}}
 	res, err = Run(context.Background(), gen, input(Answer, towerSet(), "fr"))
 	require.NoError(t, err)
-	assert.Equal(t, 2, gen.calls(), "never more than one retry")
+	assert.Equal(t, 3, gen.calls(), "never more than one retry")
 	assert.Contains(t, res.Warnings, WarnLanguageMismatch)
 	assert.Contains(t, res.Text, "The tower opened", "the retry's answer ships with the warning")
 }
@@ -254,7 +255,7 @@ func TestRun_LanguageMatchNeedsNoRetry(t *testing.T) {
 	gen := &fakeGen{replies: []string{jsonReply([3]any{"answer", "The tower opened to the public in the year 1889 and it is one of the most visited monuments that people know about in this country.", []int{3}})}}
 	res, err := Run(context.Background(), gen, input(Answer, towerSet(), "en"))
 	require.NoError(t, err)
-	assert.Equal(t, 1, gen.calls())
+	assert.Equal(t, 2, gen.calls(), "the answer, then the call that looks for relations")
 	assert.Empty(t, res.Warnings)
 }
 
@@ -267,7 +268,7 @@ func TestRun_FixedStringsFollowTheLanguage(t *testing.T) {
 			res, err := Run(context.Background(), gen, input(Brief, towerSet(), code))
 			require.NoError(t, err)
 			fs, _ := doclang.FixedStringsFor(code)
-			for _, want := range []string{"## " + fs.Overview, "## " + fs.KeyFacts, "## " + fs.Conflicts, "## " + fs.Sources, fs.ConflictMarker, fs.Disagree} {
+			for _, want := range []string{"## " + fs.Overview, "## " + fs.Conflicts, "## " + fs.Sources, fs.ConflictMarker, fs.Disagree} {
 				assert.Contains(t, res.Text, want)
 			}
 		})
@@ -405,7 +406,7 @@ func bigSet(entities, perEntity int) *consolidate.KnowledgeSet {
 			id := fmt.Sprintf("s_%d_%d", e, i)
 			obj := fmt.Sprintf("o%d_%d", e, i)
 			set.Statements = append(set.Statements, stmt(id, fmt.Sprintf("Fact %d of entity %d.", i, e), "en", "", []string{slug},
-				ev(obj, obj+"/claim/0", fmt.Sprintf("Fact %d of entity %d, quoted.", i, e), "en", "", 0)))
+				ev(obj, obj+"/claim/0", fmt.Sprintf("Fact %d of entity %d, quoted in full.", i, e), "en", "", 0)))
 		}
 	}
 	return set
@@ -423,7 +424,7 @@ func TestRun_FatTopicIsWrittenByGroupsThenALead(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, res.Hierarchical)
 	assert.LessOrEqual(t, gen.calls(), 10, "total calls capped at 10")
-	assert.LessOrEqual(t, gen.calls(), 9, "8 groups and the lead")
+	assert.LessOrEqual(t, gen.calls(), 10, "8 groups, the lead and the relations")
 	assert.Equal(t, gen.calls(), res.Calls)
 	assert.Contains(t, res.Text, "The topic spans many entities.")
 	assert.Positive(t, res.NotWritten, "what no call had room for is reported")
@@ -524,13 +525,15 @@ func TestWriterPrompt_AsksForJSONAndNeverForQuotes(t *testing.T) {
 	spec, _ := SpecOf(Brief)
 	p := writerPrompt(promptInput{Query: "q", Language: "fr", Spec: spec, Sections: spec.Sections,
 		Items:    []item{{n: 1, stmt: consolidate.Statement{Text: "The tower opened.", Lang: "en", AsOf: "1889"}}},
-		Glossary: map[string]string{"work/tower": "La Tour"}, Max: 5})
+		Glossary: map[string]string{"work/tower": "La Tour"}, Max: 5, Disagree: "Sources disagree", Updated: "[updated]"})
 	assert.Contains(t, p, "French")
 	assert.Contains(t, p, "[1] (en, 1889) The tower opened.")
 	assert.Contains(t, p, "La Tour")
 	assert.Contains(t, p, `"ids"`)
 	assert.Contains(t, p, "Do not quote")
 	assert.Contains(t, p, "never say which one is right")
+	assert.Contains(t, p, `begins with "Sources disagree:"`, "the writer opens a disagreement with the document's own words")
+	assert.Contains(t, p, `begins with "[updated]"`)
 }
 
 // A structure that reads the best statements only never goes hierarchical,
@@ -546,11 +549,11 @@ func TestRun_AnswerReadsTheBestStatementsAndTheirThreadsOnly(t *testing.T) {
 	res, err := Run(context.Background(), gen, input(Answer, set, "en"))
 	require.NoError(t, err)
 	assert.False(t, res.Hierarchical)
-	assert.Equal(t, 1, gen.calls())
+	assert.Equal(t, 2, gen.calls(), "the answer and the relations")
 	assert.Zero(t, res.NotWritten, "reading the best is the design, not a loss")
 	assert.Empty(t, res.Threads, "the conflict among statements the writer never saw is not in the document")
 	assert.NotContains(t, res.Text, "## Conflicts")
-	assert.LessOrEqual(t, strings.Count(gen.prompts[0], "\n["), 40+1)
+	assert.LessOrEqual(t, strings.Count(gen.prompts[0], "\n["), 60+1)
 }
 
 // A writer that answers nothing usable does not fail a document whose
@@ -592,17 +595,19 @@ func TestRun_AStatementCitesAtMostFourStatements(t *testing.T) {
 	assert.Len(t, res.Statements[0].IDs, 4)
 }
 
-func TestRun_FurtherPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
+func TestRun_FoldedPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
 	set := noThreads(towerSet())
+	q := "The tower is 324 meters tall, say the surveyors."
+	set.Statements[1].Evidence[0].Quote, set.Statements[1].Evidence[0].QuoteEnd = q, set.Statements[1].Evidence[0].QuoteStart+len([]rune(q))
 	gen := &fakeGen{replies: []string{jsonReply([3]any{"facts", "The tower opened in 1889.", []int{3}})}}
 	res, err := Run(context.Background(), gen, input(Brief, set, "en"))
 	require.NoError(t, err)
 	fs, _ := doclang.FixedStringsFor("en")
-	require.Contains(t, res.Text, "## "+fs.More)
-	_, more, _ := strings.Cut(res.Text, "## "+fs.More)
-	assert.Contains(t, more, "- > La tour mesure 330 meters de haut.\n  [ref:o1#o1/claim/0] Doc o1 (French, 2022)")
-	assert.Contains(t, more, "- > The tower is 324 meters tall.")
-	assert.Contains(t, more, "- > It is repainted every seven years.")
+	require.Contains(t, res.Text, "## "+fs.AlsoIn)
+	_, more, _ := strings.Cut(res.Text, "## "+fs.AlsoIn)
+	assert.Contains(t, more, "> La tour mesure 330 meters de haut.\n  [ref:o1#o1/claim/0] Doc o1 (French, 2022)")
+	assert.Contains(t, more, "> "+q)
+	assert.Contains(t, more, "> It is repainted every seven years.")
 	assert.NotContains(t, more, "opened to the public", "what the writer stated is not repeated")
 	assert.Less(t, strings.Index(more, "324 meters"), strings.Index(more, "repainted"), "passages with a figure come first")
 	assert.Len(t, res.Further, 3)
@@ -610,11 +615,19 @@ func TestRun_FurtherPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
 		assert.Equal(t, e.QuoteEnd-e.QuoteStart, len([]rune(strings.TrimSuffix(e.Quote, "…"))))
 	}
 
-	// An answer prints six at most; the conflicts structure none.
-	big := bigSet(1, 10)
+	// An answer folds none, and a brief folds ten at most; the conflicts structure none.
+	big := bigSet(1, 20)
 	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"answer", "A fact.", []int{1}})}}, input(Answer, big, "en"))
 	require.NoError(t, err)
-	assert.Len(t, res.Further, 6)
+	assert.Empty(t, res.Further)
+	res, err = Run(context.Background(), &fakeGen{fn: func(p string, _ int) (string, error) {
+		if strings.Contains(p, "Write the lead") {
+			return jsonReply([3]any{"lead", "A lead.", []int{1}}), nil
+		}
+		return jsonReply([3]any{"facts", "Fact 0 of entity 0.", []int{1}}), nil
+	}}, input(Brief, big, "en"))
+	require.NoError(t, err)
+	assert.Len(t, res.Further, 10)
 	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"open", "x", []int{1}})}}, input(Conflicts, noThreads(towerSet()), "en"))
 	require.NoError(t, err)
 	assert.Empty(t, res.Further)
@@ -687,4 +700,16 @@ func TestRun_APanicInAGroupIsThatGroupsFailure(t *testing.T) {
 	assert.Equal(t, []string{"Entity 1"}, res.Unavailable)
 	require.NotEmpty(t, res.Failures)
 	assert.Contains(t, res.Failures[0], "boom")
+}
+
+func TestCleanStatement_SourceNumbers(t *testing.T) {
+	for in, want := range map[string]string{
+		"The budget rose to 5.1 million euros as stated in source 12.":                                          "The budget rose to 5.1 million euros.",
+		"The tower was 312 meters tall (32), and later 330 meters (9).":                                         "The tower was 312 meters tall, and later 330 meters.",
+		"It opened in June 2026, as noted in source 4 and confirmed in source 8.":                               "It opened in June 2026.",
+		"The tower is 330 meters tall, while the viaduct is 343 meters; statements [5] and [12] describe this.": "The tower is 330 meters tall, while the viaduct is 343 meters.",
+		"A 1,083 ft (330 m) tower and 2,460 meters of deck.":                                                    "A 1,083 ft (330 m) tower and 2,460 meters of deck.",
+	} {
+		assert.Equal(t, want, cleanStatement(in), in)
+	}
 }

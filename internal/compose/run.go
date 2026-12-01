@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -80,6 +81,7 @@ const (
 	WarnDropped          = "statements_dropped"
 	WarnEmptySet         = "empty_set"
 	WarnCallCap          = "call_cap_reached"
+	WarnTrimmed          = "statements_trimmed"
 )
 
 // Input is one composition.
@@ -109,6 +111,9 @@ type Result struct {
 	Dropped int `json:"dropped"`
 	// NotWritten counts statements of the set no call had room for.
 	NotWritten int `json:"not_written,omitempty"`
+	// Trimmed counts the written statements the bounds of a section left
+	// out of the document (too many aspects, too many for one).
+	Trimmed int `json:"trimmed,omitempty"`
 	// Calls is the model calls made, retries included.
 	Calls int `json:"calls"`
 	// Further are the passages of statements the writer was given and did
@@ -220,6 +225,9 @@ func partition(spec Spec, set *consolidate.KnowledgeSet, lim Limits, glossary ma
 // questions, nothing else.
 func pickPool(spec Spec, set *consolidate.KnowledgeSet) []consolidate.Statement {
 	all := onTopicFirst(set.Statements)
+	if spec.Name == Comparison {
+		all = balanceSubjects(all, set)
+	}
 	if len(spec.Prefer) == 0 {
 		return all
 	}
@@ -232,6 +240,74 @@ func pickPool(spec Spec, set *consolidate.KnowledgeSet) []consolidate.Statement 
 		}
 	}
 	return append(first, rest...)
+}
+
+// balanceSubjects interleaves the statements of a comparison by subject (the
+// entities the question names), each in its own order, so a cut keeps every
+// subject: a comparison fed the ranking alone can hold one subject only.
+func balanceSubjects(sts []consolidate.Statement, set *consolidate.KnowledgeSet) []consolidate.Statement {
+	subj := subjectSlugs(set)
+	if len(subj) < 2 {
+		return sts
+	}
+	lanes := make([][]consolidate.Statement, len(subj)+1)
+	for _, s := range sts {
+		lane := len(subj)
+		for i, slug := range subj {
+			if slices.Contains(s.Entities, slug) {
+				lane = i
+				break
+			}
+		}
+		lanes[lane] = append(lanes[lane], s)
+	}
+	out := make([]consolidate.Statement, 0, len(sts))
+	for len(out) < len(sts) {
+		for i := range lanes {
+			if len(lanes[i]) > 0 {
+				out = append(out, lanes[i][0])
+				lanes[i] = lanes[i][1:]
+			}
+		}
+	}
+	return out
+}
+
+// maxSubjects bounds the subjects a comparison sets side by side.
+const maxSubjects = 4
+
+// subjectSlugs are the entities a comparison is about: those the question
+// names, in the set's order.
+func subjectSlugs(set *consolidate.KnowledgeSet) []string {
+	var out []string
+	var names []map[string]bool
+	for _, e := range set.Entities {
+		if !e.Linked || len(out) >= maxSubjects {
+			continue
+		}
+		toks := nameTokens(e.Label)
+		alias := false
+		for _, n := range names {
+			// The same thing under two entities ("Notre-Dame de Paris" and
+			// "La cathédrale Notre-Dame de Paris"): one subject, not two.
+			alias = alias || (len(toks) > 0 && (subsetOf(toks, n) || subsetOf(n, toks)))
+		}
+		if !alias {
+			out = append(out, e.Slug)
+			names = append(names, toks)
+		}
+	}
+	return out
+}
+
+// subsetOf reports whether every word of a is a word of b.
+func subsetOf(a, b map[string]bool) bool {
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
 }
 
 // onTopicFirst reads the statements about the question first: those of
@@ -406,8 +482,11 @@ func glossaryOf(set *consolidate.KnowledgeSet) map[string]string {
 // given.
 var ErrNoWriter = errors.New("compose: no writer model")
 
-// sectionLead is the ID of the lead section of a brief.
-const sectionLead = "lead"
+// The IDs of the sections code asks a call of its own for.
+const (
+	sectionLead    = "lead"
+	sectionDiffers = "differs"
+)
 
 // maxIDsPerStatement bounds the statements one written statement may cite:
 // a model that cites many cites loosely, and each id prints its quotes.
@@ -456,12 +535,12 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	glossary := glossaryOf(in.Set)
 	groups, hier, notWritten := partition(spec, in.Set, lim, glossary, in.Query, in.Language)
 	res.Hierarchical, res.NotWritten = hier, notWritten
-	// The document shows the threads of what the writer was given, whole.
+	// The threads of what the writer was given are the ones the document
+	// may show, whole.
 	set := withFedThreads(in.Set, groups)
-	res.Threads = set.Threads
 	rd := newRenderer(spec, fs, in.Language, set, lim.QuoteRunes)
 	budget := &callBudget{max: lim.MaxCalls}
-	w := &writer{gen: gen, lim: lim, lang: in.Language, query: in.Query, spec: spec, glossary: glossary, budget: budget}
+	w := &writer{gen: gen, lim: lim, lang: in.Language, query: in.Query, spec: spec, glossary: glossary, budget: budget, subjects: rd.subjectLabels(), fs: fs}
 
 	var written []Written
 	var err error
@@ -469,9 +548,13 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 		written, err = w.writeGroups(ctx, groups, res)
 	} else {
 		written, err = w.writeFlat(ctx, groups[0], set, fs, res)
+		written = w.withDerived(ctx, written, res)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if spec.Relations && len(written) > 0 {
+		written = append(written, w.relations(ctx, groups)...)
 	}
 	if int(budget.n.Load()) >= lim.MaxCalls {
 		res.Warnings = append(res.Warnings, WarnCallCap)
@@ -480,8 +563,14 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	for _, wr := range written {
 		statements = append(statements, rd.attach(wr))
 	}
+	statements = rd.dedupe(statements)
+	statements = rd.relevant(statements)
 	res.Statements = statements
-	res.Further = rd.further(pickPool(spec, in.Set), statements, spec.More)
+	res.Threads = rd.pickThreads(statements)
+	folds := rd.fold(pickPool(spec, in.Set), statements, spec.Fold)
+	for _, f := range folds {
+		res.Further = append(res.Further, f.ev)
+	}
 	res.Calls = int(budget.n.Load())
 	if res.Dropped > 0 {
 		res.Warnings = append(res.Warnings, WarnDropped)
@@ -489,11 +578,49 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	if res.NotWritten > 0 {
 		res.Warnings = append(res.Warnings, WarnNotWritten)
 	}
-	res.Text = rd.render(statements, res.Further, res.Unavailable, in.Selection, in.Query)
+	res.Text = rd.render(statements, folds, res.Unavailable, in.Selection, in.Query)
+	if res.Trimmed = rd.trimmed; res.Trimmed > 0 {
+		res.Warnings = append(res.Warnings, WarnTrimmed)
+	}
 	if errs := citation.ValidateCitations(citation.ParseCitations(res.Text), objectMap(in.Set)); len(errs) > 0 {
 		return nil, fmt.Errorf("compose: a credit names an object outside the set: %w", errs[0])
 	}
 	return res, nil
+}
+
+// withDerived adds the sections a flat call did not write and a document
+// needs: a brief opens with a lead, a comparison ends with what differs,
+// each written from the statements that are written, as a fat topic's lead is.
+func (w *writer) withDerived(ctx context.Context, written []Written, res *Result) []Written {
+	if len(written) == 0 {
+		return written
+	}
+	has := func(id string) bool {
+		for _, wr := range written {
+			if wr.Section == id {
+				return true
+			}
+		}
+		return false
+	}
+	for _, sec := range w.spec.Sections {
+		var got []Written
+		var ok bool
+		switch {
+		case sec.ID == sectionLead && !has(sectionLead):
+			got, ok = w.lead(ctx, written)
+			written = append(append([]Written(nil), got...), written...)
+		case sec.ID == sectionDiffers && !has(sectionDiffers):
+			got, ok = w.differs(ctx, written)
+			written = append(written, got...)
+		default:
+			continue
+		}
+		if !ok {
+			res.Failures = append(res.Failures, sec.ID+": the call failed")
+		}
+	}
+	return written
 }
 
 // writeFlat writes a set that fits one call. A call that fails fails the
@@ -506,7 +633,12 @@ func (w *writer) writeFlat(ctx context.Context, g group, set *consolidate.Knowle
 	case err != nil && len(set.Threads) == 0:
 		return nil, fmt.Errorf("compose: the writer failed: %w", err)
 	case err != nil:
-		label := heading(fs, w.spec.Sections[len(w.spec.Sections)-1].Heading)
+		label := w.spec.Name
+		for _, sec := range w.spec.Sections {
+			if h := heading(fs, sec.Heading); h != "" {
+				label = h
+			}
+		}
 		res.Unavailable = append(res.Unavailable, label)
 		res.Failures = append(res.Failures, label+": "+err.Error())
 		return nil, nil //nolint:nilerr // the failure is reported in the result; the threads still print
@@ -594,6 +726,10 @@ type writer struct {
 	spec     Spec
 	glossary map[string]string
 	budget   *callBudget
+	// subjects are the names of the things a comparison sets side by side;
+	// fs holds the words the renderer's markers use.
+	subjects []string
+	fs       doclang.FixedStrings
 }
 
 type callOut struct {
@@ -606,7 +742,7 @@ type callOut struct {
 // are not in the output language.
 func (w *writer) call(ctx context.Context, g group, sections []SectionSpec, focus string, lead bool) (callOut, error) {
 	max := w.maxStatements(len(g.items))
-	pi := promptInput{Query: w.query, Language: w.lang, Spec: w.spec, Sections: sections, Items: g.items, Glossary: w.glossary, Max: max, Focus: focus, Lead: lead}
+	pi := w.promptFor(sections, g.items, max, focus, lead)
 	var out callOut
 	for attempt := 0; attempt < 2; attempt++ {
 		if !w.budget.take() {
@@ -635,6 +771,12 @@ func (w *writer) call(ctx context.Context, g group, sections []SectionSpec, focu
 	return out, nil
 }
 
+// promptFor is the prompt input of one call.
+func (w *writer) promptFor(sections []SectionSpec, items []item, max int, focus string, lead bool) promptInput {
+	return promptInput{Query: w.query, Language: w.lang, Spec: w.spec, Sections: sections, Items: items, Glossary: w.glossary,
+		Max: max, Focus: focus, Lead: lead, Subjects: w.subjects, Disagree: w.fs.Disagree, Updated: w.fs.UpdateMarker}
+}
+
 // maxStatements is how many statements a call may write: as many as its
 // sections hold, and no more than the statements it was given.
 func (w *writer) maxStatements(items int) int {
@@ -649,7 +791,11 @@ func (w *writer) maxStatements(items int) int {
 	if bounded && total > 0 {
 		return total
 	}
-	return max(min(items, 30), 3)
+	limit := 30
+	if w.spec.Write > 0 {
+		limit = w.spec.Write
+	}
+	return max(min(items, limit), 3)
 }
 
 // once makes one model call under its own deadline and reads the reply.
@@ -662,6 +808,9 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 	}
 	raws, err := parseReply(reply)
 	if err != nil {
+		if pi.Relations && strings.TrimSpace(stripFenceIf(reply)) == "[]" {
+			return nil, 0, nil
+		}
 		return nil, 0, err
 	}
 	var out []Written
@@ -674,7 +823,7 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 				continue
 			}
 			id := items[n-1].stmt.ID
-			if seen[id] || !idAgrees(cleanStatement(r.Text), items[n-1].stmt, w.lang) {
+			if seen[id] || (!pi.Derived && !idAgrees(cleanStatement(r.Text), items[n-1].stmt, w.lang)) {
 				continue
 			}
 			seen[id] = true
@@ -686,10 +835,112 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 		}
 		out = append(out, Written{Section: normalizeSection(w.spec, r.Section), Text: cleanStatement(r.Text), IDs: ids})
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && !pi.Relations {
 		return nil, dropped, errors.New("the reply holds no statement with a valid id")
 	}
 	return out, dropped, nil
+}
+
+// stripFenceIf reads a reply without its code fence, if it has one.
+func stripFenceIf(s string) string {
+	if strings.Contains(s, "```") {
+		return stripFence(s)
+	}
+	return strings.TrimSpace(s)
+}
+
+// maxRelationItems is how many statements the relation call reads.
+const maxRelationItems = 40
+
+// relations asks the writer which of the statements it was given disagree
+// or replace one another, in a call of its own over the best of them, the
+// ones about the question and with a figure first. What it answers is kept
+// only when two of the statements it cites each hold a figure the other
+// lacks: the check the claim linker applies to its own pairs.
+func (w *writer) relations(ctx context.Context, groups []group) []Written {
+	var cands []item
+	for _, g := range groups {
+		cands = append(cands, g.items...)
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		ci, cj := relationRank(cands[i].stmt), relationRank(cands[j].stmt)
+		return ci > cj
+	})
+	if len(cands) > maxRelationItems {
+		cands = cands[:maxRelationItems]
+	}
+	if len(cands) < 2 || !w.budget.take() {
+		return nil
+	}
+	items := make([]item, len(cands))
+	for i, c := range cands {
+		items[i] = item{n: i + 1, stmt: c.stmt}
+	}
+	rw := *w
+	rw.spec = Spec{Name: w.spec.Name, Intent: w.spec.Intent, Sections: relationSections}
+	pi := rw.promptFor(relationSections, items, 6, "", false)
+	pi.Relations = true
+	got, _, err := rw.once(ctx, pi, items)
+	if err != nil {
+		return nil
+	}
+	byID := map[string]consolidate.Statement{}
+	for _, it := range items {
+		byID[it.stmt.ID] = it.stmt
+	}
+	var out []Written
+	for _, wr := range got {
+		if figureDiffer(wr.IDs, byID) {
+			out = append(out, wr)
+		}
+	}
+	return out
+}
+
+// relationRank orders the statements the relation call reads: about the
+// question, then with a figure.
+func relationRank(s consolidate.Statement) int {
+	n := 0
+	if s.OnTopic {
+		n += 2
+	}
+	if len(digitRuns(s.Text)) > 0 {
+		n++
+	}
+	return n
+}
+
+// figureDiffer reports whether two of the statements hold a figure the other
+// lacks: a relation between statements with no figure to differ is a guess.
+func figureDiffer(ids []string, byID map[string]consolidate.Statement) bool {
+	figs := func(s consolidate.Statement) map[string]bool {
+		out := digitRuns(s.Text)
+		for _, e := range s.Evidence {
+			for k := range digitRuns(e.Quote) {
+				out[k] = true
+			}
+		}
+		return out
+	}
+	for i := 0; i < len(ids); i++ {
+		for j := i + 1; j < len(ids); j++ {
+			a, b := figs(byID[ids[i]]), figs(byID[ids[j]])
+			if hasOutside(a, b) && hasOutside(b, a) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasOutside reports whether a holds a figure b does not.
+func hasOutside(a, b map[string]bool) bool {
+	for k := range a {
+		if !b[k] {
+			return true
+		}
+	}
+	return false
 }
 
 // idAgrees reports whether a written statement and the statement it cites
@@ -778,17 +1029,20 @@ func digitRuns(s string) map[string]bool {
 }
 
 // normalizeSection maps the writer's section to a spec section: a known ID
-// in any case, the last section otherwise; a free-form structure keeps the
-// label the writer gave.
+// in any case; a label the writer gave when the spec lets it name a section;
+// the last section otherwise.
 func normalizeSection(spec Spec, got string) string {
 	low := strings.ToLower(strings.TrimSpace(got))
 	for _, s := range spec.Sections {
-		if strings.ToLower(s.ID) == low {
+		if !s.Free && strings.ToLower(s.ID) == low {
 			return s.ID
 		}
 	}
-	if spec.FreeForm && strings.TrimSpace(got) != "" {
-		return truncateRunes(oneLine(got), 100)
+	if free, ok := spec.freeSection(); ok && strings.TrimSpace(got) != "" {
+		if strings.EqualFold(strings.TrimSpace(got), free.ID) {
+			return free.ID
+		}
+		return truncateRunes(strings.Trim(oneLine(got), " .:;,-"), 60)
 	}
 	return spec.Sections[len(spec.Sections)-1].ID
 }
@@ -806,9 +1060,50 @@ func matchesLanguage(ws []Written, lang string) bool {
 	return !got.Known() || got.Code == lang
 }
 
-// lead writes the lead of a hierarchical document from the statements the
-// groups wrote.
+// lead writes the lead of a brief from the statements the groups wrote.
 func (w *writer) lead(ctx context.Context, written []Written) ([]Written, bool) {
+	return w.derive(ctx, written, sectionLead, 2, "")
+}
+
+// maxDiffers bounds the aspects of a comparison a "what differs" sentence
+// is written for.
+const maxDiffers = 4
+
+// differs writes what differs between the subjects of a comparison, one
+// call per aspect that has statements about several things: a small model
+// that is given the whole comparison restates it, one that is given an
+// aspect says how its statements differ.
+func (w *writer) differs(ctx context.Context, written []Written) ([]Written, bool) {
+	var order []string
+	byAspect := map[string][]Written{}
+	for _, wr := range written {
+		if wr.Section == sectionDiffers || wr.Section == "" {
+			continue
+		}
+		if _, ok := byAspect[wr.Section]; !ok {
+			order = append(order, wr.Section)
+		}
+		byAspect[wr.Section] = append(byAspect[wr.Section], wr)
+	}
+	var out []Written
+	asked := 0
+	for _, aspect := range order {
+		if asked >= maxDiffers || len(byAspect[aspect]) < 2 {
+			continue
+		}
+		asked++
+		got, ok := w.derive(ctx, byAspect[aspect], sectionDiffers, 1, aspect)
+		if ok {
+			out = append(out, got...)
+		}
+	}
+	return out, len(out) > 0
+}
+
+// derive writes the sections named by id from the statements already
+// written: each of its statements cites written ones, and takes their
+// sources.
+func (w *writer) derive(ctx context.Context, written []Written, id string, most int, focus string) ([]Written, bool) {
 	if !w.budget.take() {
 		return nil, false
 	}
@@ -824,11 +1119,15 @@ func (w *writer) lead(ctx context.Context, written []Written) ([]Written, bool) 
 	}
 	var sec []SectionSpec
 	for _, s := range w.spec.Sections {
-		if s.ID == sectionLead {
+		if s.ID == id {
 			sec = append(sec, s)
 		}
 	}
-	pi := promptInput{Query: w.query, Language: w.lang, Spec: w.spec, Sections: sec, Items: items, Glossary: w.glossary, Max: 2, Lead: true}
+	pi := w.promptFor(sec, items, most, focus, id == sectionLead)
+	// A lead or a difference restates what is written: it opens with no
+	// marker of its own.
+	pi.Disagree, pi.Updated = "", ""
+	pi.Derived = id == sectionDiffers
 	got, _, err := w.once(ctx, pi, items)
 	if err != nil {
 		return nil, false
@@ -852,7 +1151,7 @@ func (w *writer) lead(ctx context.Context, written []Written) ([]Written, bool) 
 		if len(ids) == 0 {
 			continue
 		}
-		out = append(out, Written{Section: sectionLead, Text: g.Text, IDs: ids})
+		out = append(out, Written{Section: id, Text: g.Text, IDs: ids})
 	}
 	return out, len(out) > 0
 }

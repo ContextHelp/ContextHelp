@@ -10,7 +10,7 @@ import (
 // ComposeStructures are the structures the compose tool takes, as
 // internal/compose names them. The mcp package does not import it, so a
 // test in the server package holds the two in step.
-var ComposeStructures = []string{"answer", "brief", "timeline", "comparison", "faq", "decisions", "conflicts"}
+var ComposeStructures = []string{"answer", "brief", "timeline", "changes", "comparison", "faq", "decisions", "conflicts"}
 
 // ComposeTool writes a topic as a structured document: the consolidated
 // statements of every related object, in every language, written in the
@@ -40,7 +40,7 @@ func (t *ComposeTool) Name() string { return "compose" }
 
 func (t *ComposeTool) Description() string {
 	return "Write what the knowledge graph says about a topic or question as a structured document in the instance's language: " +
-		"an answer, a brief, a timeline, a comparison, a FAQ, a decision log or the conflicts. Every statement is credited to its original " +
+		"an answer, a brief, a timeline, what changed, a comparison, a FAQ, a decision log or the conflicts. Every statement is credited to its original " +
 		"passage, quoted verbatim in the language it was written in, with [ref:object#claim] markers; sources that disagree are shown with " +
 		"both sides, never resolved. Use it for \"write me a brief on X\", \"what changed\" or \"where do sources disagree\" when you want prose " +
 		"rather than the raw statements of consolidate. It calls the instance's language model (slower than consolidate); structure is chosen " +
@@ -59,7 +59,7 @@ func (t *ComposeTool) InputSchema() map[string]any {
 			"about": str("The topic or question, in any supported language."),
 			"structure": map[string]any{
 				"type": "string", "enum": structures,
-				"description": "answer (fact lookup), brief (overview), timeline (what changed), comparison, faq, decisions, conflicts. Default: chosen from the question.",
+				"description": "answer (fact lookup), brief (overview), timeline (dated entries), changes (what changed), comparison, faq, decisions, conflicts. Default: chosen from the question.",
 			},
 			"language": str("Output language (ISO 639-1: en fr es de it ar pt). Default: the instance's language."),
 			"tagged": map[string]any{
