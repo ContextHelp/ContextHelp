@@ -91,6 +91,7 @@ type FixedStrings struct {
 	NotCheckedFor  string // line: claims no link covers, with a %d count
 	Unavailable    string // body of a section the writer could not produce
 	NoConflicts    string // line: no conflict between the sources was found
+	More           string // heading: passages the document does not summarize
 }
 
 // FixedStringsFor returns the fixed strings for a supported code.
@@ -109,6 +110,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "Updates", UpdateMarker: "[updated]", Disagree: "Sources disagree",
 		NotCheckedFor: "not checked for conflicts: %d claims", Unavailable: "section unavailable",
 		NoConflicts: "No conflict between the sources was found",
+		More:        "Other passages",
 	},
 	"fr": {
 		KeyFacts: "Points clés", Conflicts: "Contradictions", Sources: "Sources",
@@ -119,6 +121,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "Mises à jour", UpdateMarker: "[mis à jour]", Disagree: "Les sources se contredisent",
 		NotCheckedFor: "non vérifié pour les contradictions : %d affirmations", Unavailable: "section indisponible",
 		NoConflicts: "Aucune contradiction entre les sources n'a été trouvée",
+		More:        "Autres passages",
 	},
 	"es": {
 		KeyFacts: "Puntos clave", Conflicts: "Contradicciones", Sources: "Fuentes",
@@ -129,6 +132,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "Actualizaciones", UpdateMarker: "[actualizado]", Disagree: "Las fuentes no coinciden",
 		NotCheckedFor: "no verificado para contradicciones: %d afirmaciones", Unavailable: "sección no disponible",
 		NoConflicts: "No se encontró ninguna contradicción entre las fuentes",
+		More:        "Otros pasajes",
 	},
 	"de": {
 		KeyFacts: "Kernpunkte", Conflicts: "Widersprüche", Sources: "Quellen",
@@ -139,6 +143,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "Aktualisierungen", UpdateMarker: "[aktualisiert]", Disagree: "Die Quellen widersprechen sich",
 		NotCheckedFor: "nicht auf Widersprüche geprüft: %d Aussagen", Unavailable: "Abschnitt nicht verfügbar",
 		NoConflicts: "Zwischen den Quellen wurde kein Widerspruch gefunden",
+		More:        "Weitere Textstellen",
 	},
 	"it": {
 		KeyFacts: "Punti chiave", Conflicts: "Contraddizioni", Sources: "Fonti",
@@ -149,6 +154,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "Aggiornamenti", UpdateMarker: "[aggiornato]", Disagree: "Le fonti non concordano",
 		NotCheckedFor: "non verificato per contraddizioni: %d affermazioni", Unavailable: "sezione non disponibile", //nolint:misspell // Italian
 		NoConflicts: "Non è stata trovata alcuna contraddizione tra le fonti",
+		More:        "Altri passaggi",
 	},
 	"ar": {
 		KeyFacts: "النقاط الرئيسية", Conflicts: "التناقضات", Sources: "المصادر",
@@ -159,6 +165,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "التحديثات", UpdateMarker: "[محدّث]", Disagree: "المصادر غير متفقة",
 		NotCheckedFor: "لم يُتحقق من التناقضات: %d ادعاءات", Unavailable: "القسم غير متاح",
 		NoConflicts: "لم يُعثر على أي تناقض بين المصادر",
+		More:        "مقاطع أخرى",
 	},
 	"pt": {
 		KeyFacts: "Pontos principais", Conflicts: "Contradições", Sources: "Fontes",
@@ -169,6 +176,7 @@ var fixedStrings = map[string]FixedStrings{
 		Updates: "Atualizações", UpdateMarker: "[atualizado]", Disagree: "As fontes discordam",
 		NotCheckedFor: "não verificado quanto a contradições: %d afirmações", Unavailable: "seção indisponível",
 		NoConflicts: "Nenhuma contradição entre as fontes foi encontrada",
+		More:        "Outras passagens", //nolint:misspell // Portuguese
 	},
 }
 

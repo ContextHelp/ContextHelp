@@ -90,6 +90,11 @@ type Spec struct {
 	// Prefer lists the claim kinds the structure reads first (a decision
 	// log reads decisions).
 	Prefer []string
+	// More is how many passages of the statements the writer was given and
+	// did not write are printed as they are, after the sections: the quote
+	// and its credit, no model words. A writer drops facts; the passages
+	// are what a reader would otherwise have to look for.
+	More int
 	// ThreadBlock is true when contradictions and updates print in their
 	// own block after the sections (every structure but conflicts, whose
 	// body they are).
@@ -99,8 +104,8 @@ type Spec struct {
 var specs = map[string]Spec{
 	Answer: {
 		Name: Answer, Intent: "a fact lookup: one to three sentences, then sources",
-		Sections: []SectionSpec{{ID: "answer", Heading: "Answer", Purpose: "one to three complete sentences of 15 to 30 words that answer the question, naming the subject and giving the figures; when sources disagree, state both values", Max: 3, Order: OrderRelevance}},
-		Feed:     40, ThreadBlock: true,
+		Sections: []SectionSpec{{ID: "answer", Heading: "Answer", Purpose: "two or three complete sentences of 15 to 30 words that answer the question, naming the subject and giving the figures; when sources disagree, state both values", Max: 3, Order: OrderRelevance}},
+		Feed:     40, More: 4, ThreadBlock: true,
 	},
 	Brief: {
 		Name: Brief, Intent: "an overview of a topic: a lead, key facts by entity, conflicts, sources",
@@ -108,27 +113,27 @@ var specs = map[string]Spec{
 			{ID: "lead", Heading: "Overview", Purpose: "one or two sentences that say what the topic is and what matters most", Max: 2, Order: OrderRelevance},
 			{ID: "facts", Heading: "KeyFacts", Purpose: "the key facts, one statement each, each about one entity", Order: OrderRelevance, Group: GroupEntity},
 		},
-		Feed: 45, Fat: true, ThreadBlock: true,
+		Feed: 45, Fat: true, More: 12, ThreadBlock: true,
 	},
 	Timeline: {
 		Name: Timeline, Intent: "how the topic evolved or what changed: dated entries from oldest to newest, the current state and what it replaced",
 		Sections: []SectionSpec{{ID: "entries", Heading: "Timeline", Purpose: "one dated entry per event or change, with its date or year in the statement", Order: OrderDate}},
-		Feed:     45, Fat: true, ThreadBlock: true,
+		Feed:     45, Fat: true, More: 12, ThreadBlock: true,
 	},
 	Comparison: {
 		Name: Comparison, Intent: "two or more subjects side by side, by aspect",
 		Sections: []SectionSpec{{ID: "other", Heading: "Comparison", Purpose: "a statement about one subject on this aspect", Order: OrderRelevance}},
-		FreeForm: true, Feed: 45, Fat: true, ThreadBlock: true,
+		FreeForm: true, Feed: 45, Fat: true, More: 12, ThreadBlock: true,
 	},
 	FAQ: {
 		Name: FAQ, Intent: "the recurring questions and their answers",
 		Sections: []SectionSpec{{ID: "other", Heading: "FAQ", Purpose: "the answer to this question", Order: OrderRelevance}},
-		FreeForm: true, Feed: 45, Fat: true, ThreadBlock: true,
+		FreeForm: true, Feed: 45, Fat: true, More: 12, ThreadBlock: true,
 	},
 	Decisions: {
 		Name: Decisions, Intent: "what was decided and why: decisions by date with their rationale",
 		Sections: []SectionSpec{{ID: "decisions", Heading: "Decisions", Purpose: "one statement per decision, with its rationale when a source gives one", Order: OrderDate}},
-		Prefer:   []string{"decision"}, Feed: 45, Fat: true, ThreadBlock: true,
+		Prefer:   []string{"decision"}, Feed: 45, Fat: true, More: 12, ThreadBlock: true,
 	},
 	Conflicts: {
 		Name: Conflicts, Intent: "open questions and contradictions: every thread of disagreement with both sides, every open question",

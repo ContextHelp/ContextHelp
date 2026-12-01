@@ -601,3 +601,52 @@ func TestRun_AStatementCitesAtMostFourStatements(t *testing.T) {
 	require.Len(t, res.Statements, 1)
 	assert.Len(t, res.Statements[0].IDs, 4)
 }
+
+func TestRun_FurtherPassagesAreTheUnwrittenOnesAsTheyAre(t *testing.T) {
+	set := noThreads(towerSet())
+	gen := &fakeGen{replies: []string{jsonReply([3]any{"facts", "The tower opened in 1889.", []int{3}})}}
+	res, err := Run(context.Background(), gen, input(Brief, set, "en"))
+	require.NoError(t, err)
+	fs, _ := doclang.FixedStringsFor("en")
+	require.Contains(t, res.Text, "## "+fs.More)
+	_, more, _ := strings.Cut(res.Text, "## "+fs.More)
+	assert.Contains(t, more, "- > La tour mesure 330 meters de haut.\n  [ref:o1#o1/claim/0] Doc o1 (fr, 2022)")
+	assert.Contains(t, more, "- > The tower is 324 meters tall.")
+	assert.Contains(t, more, "- > It is repainted every seven years.")
+	assert.NotContains(t, more, "opened to the public", "what the writer stated is not repeated")
+	assert.Less(t, strings.Index(more, "324 meters"), strings.Index(more, "repainted"), "passages with a figure come first")
+	assert.Len(t, res.Further, 3)
+	for _, e := range res.Further {
+		assert.Equal(t, e.QuoteEnd-e.QuoteStart, len([]rune(strings.TrimSuffix(e.Quote, "…"))))
+	}
+
+	// An answer prints four at most; the conflicts structure none.
+	big := bigSet(1, 10)
+	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"answer", "A fact.", []int{1}})}}, input(Answer, big, "en"))
+	require.NoError(t, err)
+	assert.Len(t, res.Further, 4)
+	res, err = Run(context.Background(), &fakeGen{replies: []string{jsonReply([3]any{"open", "x", []int{1}})}}, input(Conflicts, noThreads(towerSet()), "en"))
+	require.NoError(t, err)
+	assert.Empty(t, res.Further)
+}
+
+func TestFiguresAgree(t *testing.T) {
+	cited := consolidate.Statement{Text: "La tour mesure 330 m.", Evidence: []consolidate.Evidence{{Quote: "La tour mesure 1 083 pieds."}}}
+	assert.True(t, figuresAgree("The tower is 330 meters tall.", cited), "a shared figure")
+	assert.True(t, figuresAgree("The tower is 1,083 feet.", cited), "separators do not matter")
+	assert.False(t, figuresAgree("The tower opened in 1889.", cited), "a figure the cited statement does not hold")
+	assert.True(t, figuresAgree("The tower is tall.", cited), "no figure in the sentence: nothing to disagree")
+	assert.True(t, figuresAgree("It opened in 1889.", consolidate.Statement{Text: "It opened."}), "no figure in the statement")
+}
+
+func TestRun_AnIdWhoseFiguresDisagreeIsDropped(t *testing.T) {
+	gen := &fakeGen{replies: []string{jsonReply(
+		[3]any{"facts", "The tower opened in 1889.", []int{3, 1}}, // 1 holds 330 and 2022
+		[3]any{"facts", "A claim with only a wrong figure: 1200.", []int{2}},
+	)}}
+	res, err := Run(context.Background(), gen, input(Brief, noThreads(towerSet()), "en"))
+	require.NoError(t, err)
+	require.Len(t, res.Statements, 1)
+	assert.Equal(t, []string{"s_c"}, res.Statements[0].IDs)
+	assert.Equal(t, 1, res.Dropped)
+}

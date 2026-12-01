@@ -3,6 +3,7 @@ package compose
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -211,7 +212,7 @@ func sourceNote(e consolidate.Evidence) string {
 // render writes the document: the sections in spec order, the thread blocks,
 // the not-checked line and the sources. unavailable names the groups whose
 // call failed.
-func (r *renderer) render(statements []Statement, unavailable []string, sel Selection, query string) string {
+func (r *renderer) render(statements []Statement, further []consolidate.Evidence, unavailable []string, sel Selection, query string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", oneLine(query))
 	body, side := r.splitSides(statements)
@@ -234,12 +235,86 @@ func (r *renderer) render(statements []Statement, unavailable []string, sel Sele
 	if sel.Structure != Conflicts && r.spec.ThreadBlock {
 		r.threadBlocks(&b, side)
 	}
+	r.furtherBlock(&b, further)
 	if sel.Structure == Conflicts && len(body) == 0 && len(side) == 0 && len(r.set.Threads) == 0 && len(unavailable) == 0 {
 		fmt.Fprintf(&b, "## %s\n\n%s\n\n", r.fs.Conflicts, r.fs.NoConflicts)
 	}
 	r.notChecked(&b)
 	r.sourceList(&b)
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// further picks the passages to print after the sections: the first
+// evidence of each statement the writer was given and no written statement
+// states, nor a thread block shows; those with a figure first, then by
+// rank; at most limit, one per quote.
+func (r *renderer) further(groups []group, written []Statement, limit int) []consolidate.Evidence {
+	if limit <= 0 {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, st := range written {
+		for _, id := range st.IDs {
+			used[id] = true
+		}
+	}
+	for id := range r.inThread {
+		used[id] = true
+	}
+	type cand struct {
+		ev       consolidate.Evidence
+		figure   bool
+		position int
+	}
+	var cs []cand
+	seen := map[string]bool{}
+	pos := 0
+	for _, g := range groups {
+		for _, it := range g.items {
+			pos++
+			if used[it.stmt.ID] || len(it.stmt.Evidence) == 0 {
+				continue
+			}
+			e := it.stmt.Evidence[0]
+			key := e.ObjectID + "|" + strconv.Itoa(e.QuoteStart)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			cs = append(cs, cand{ev: capQuote(e, r.quoteMax), figure: strings.ContainsAny(e.Quote, "0123456789"), position: pos})
+		}
+	}
+	sort.SliceStable(cs, func(i, j int) bool {
+		if cs[i].figure != cs[j].figure {
+			return cs[i].figure
+		}
+		return cs[i].position < cs[j].position
+	})
+	var out []consolidate.Evidence
+	for _, c := range cs {
+		if len(out) >= limit {
+			break
+		}
+		out = append(out, c.ev)
+	}
+	return out
+}
+
+// furtherBlock prints the passages the writer did not state: each quote
+// with the credit of its own source, no words of the model.
+func (r *renderer) furtherBlock(b *strings.Builder, further []consolidate.Evidence) {
+	if len(further) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "## %s\n\n", r.fs.More)
+	for _, e := range further {
+		if !r.cited[e.ObjectID] {
+			r.cited[e.ObjectID] = true
+			r.sources = append(r.sources, e)
+		}
+		fmt.Fprintf(b, "- > %s\n  %s %s\n", oneLine(e.Quote), citation.Marker(e.ObjectID, e.ClaimID), sourceNote(e))
+	}
+	b.WriteString("\n")
 }
 
 // splitSides separates the statements that state one member of a thread,

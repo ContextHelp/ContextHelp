@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -107,6 +108,9 @@ type Result struct {
 	NotWritten int `json:"not_written,omitempty"`
 	// Calls is the model calls made, retries included.
 	Calls int `json:"calls"`
+	// Further are the passages of statements the writer was given and did
+	// not write, printed as they are after the sections.
+	Further []consolidate.Evidence `json:"further,omitempty"`
 	// Unavailable lists the groups whose call failed, Failures why.
 	Unavailable []string `json:"unavailable,omitempty"`
 	Failures    []string `json:"failures,omitempty"`
@@ -447,7 +451,7 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	if len(in.Set.Statements) == 0 {
 		rd := newRenderer(spec, fs, in.Set, lim.QuoteRunes)
 		res.Warnings = append(res.Warnings, WarnEmptySet)
-		res.Text = rd.render(nil, nil, in.Selection, in.Query)
+		res.Text = rd.render(nil, nil, nil, in.Selection, in.Query)
 		return res, nil
 	}
 	if gen == nil {
@@ -481,6 +485,7 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 		statements = append(statements, rd.attach(wr))
 	}
 	res.Statements = statements
+	res.Further = rd.further(groups, statements, spec.More)
 	res.Calls = int(budget.n.Load())
 	if res.Dropped > 0 {
 		res.Warnings = append(res.Warnings, WarnDropped)
@@ -488,7 +493,7 @@ func Run(ctx context.Context, gen Generator, in Input) (*Result, error) {
 	if res.NotWritten > 0 {
 		res.Warnings = append(res.Warnings, WarnNotWritten)
 	}
-	res.Text = rd.render(statements, res.Unavailable, in.Selection, in.Query)
+	res.Text = rd.render(statements, res.Further, res.Unavailable, in.Selection, in.Query)
 	if errs := citation.ValidateCitations(citation.ParseCitations(res.Text), objectMap(in.Set)); len(errs) > 0 {
 		return nil, fmt.Errorf("compose: a credit names an object outside the set: %w", errs[0])
 	}
@@ -665,10 +670,11 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 				continue
 			}
 			id := items[n-1].stmt.ID
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
+			if seen[id] || !figuresAgree(cleanStatement(r.Text), items[n-1].stmt) {
+				continue
 			}
+			seen[id] = true
+			ids = append(ids, id)
 		}
 		if len(ids) == 0 {
 			dropped++ // no valid evidence: the statement is not printed
@@ -680,6 +686,51 @@ func (w *writer) once(ctx context.Context, pi promptInput, items []item) ([]Writ
 		return nil, dropped, errors.New("the reply holds no statement with a valid id")
 	}
 	return out, dropped, nil
+}
+
+// figuresAgree is a cheap check that a written statement and the
+// statement it cites speak of the same thing: when both hold figures
+// (digit runs: years, amounts), they must share one. A model that cites by
+// the wrong number writes 1200 under a statement about 2024; the credit
+// would print a quote that does not say what the sentence says.
+func figuresAgree(written string, cited consolidate.Statement) bool {
+	w := digitRuns(written)
+	if len(w) == 0 {
+		return true
+	}
+	c := digitRuns(cited.Text)
+	for _, e := range cited.Evidence {
+		for k := range digitRuns(e.Quote) {
+			c[k] = true
+		}
+	}
+	if len(c) == 0 {
+		return true
+	}
+	for k := range w {
+		if c[k] {
+			return true
+		}
+	}
+	return false
+}
+
+var digitRunRE = regexp.MustCompile(`\d+(?:[ .,\x{00a0}\x{202f}]\d{3})*(?:[.,]\d+)?`)
+
+// digitRuns are the figures of a text with their separators dropped, so
+// "1 436" and "1,436" are one figure.
+func digitRuns(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range digitRunRE.FindAllString(s, -1) {
+		d := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, m)
+		out[d] = true
+	}
+	return out
 }
 
 // normalizeSection maps the writer's section to a spec section: a known ID
