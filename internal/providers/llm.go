@@ -60,3 +60,28 @@ func (s *stubLLMProvider) Generate(_ context.Context, prompt string) (string, er
 	}
 	return "[stub response for: " + prompt[:end] + "...]", nil
 }
+
+// WithMaxTokens returns p limited to n output tokens per call when p's
+// backend takes a limit (OpenAI-compatible, Anthropic); any other provider
+// is returned as it is, and a backend that ignores the limit keeps
+// ignoring it. n not above zero leaves p unchanged.
+func WithMaxTokens(p LLMProvider, n int) LLMProvider {
+	if n <= 0 {
+		return p
+	}
+	switch v := p.(type) {
+	case *OllamaLLMProvider:
+		c := *v
+		c.maxTokens = n
+		return &c
+	case *OpenAILLMProvider:
+		c := *v
+		c.maxTokens = n
+		return &c
+	case *AnthropicLLMProvider:
+		c := *v
+		c.maxTokens = n
+		return &c
+	}
+	return p
+}
