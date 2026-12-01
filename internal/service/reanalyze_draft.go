@@ -53,7 +53,10 @@ func (s *Service) refuseReanalyze(ctx context.Context, obj *storage.KnowledgeObj
 	if obj.Encrypted {
 		return fmt.Errorf("reanalyze: %w: object %q is encrypted", upgrade.ErrCannotReanalyze, obj.ID)
 	}
-	if holds := s.Store(ctx).Holds(); holds != nil {
+	// The hold is read unscoped: a restricted viewer that may write the
+	// object (a keyed re-submission, JobScope) cannot read the owner-only
+	// hold store, and must not get past a hold for it.
+	if holds := s.store.Holds(); holds != nil {
 		held, err := holds.IsHeld(ctx, obj.ID)
 		if err != nil {
 			return fmt.Errorf("reanalyze: check hold of %q: %w", obj.ID, err)

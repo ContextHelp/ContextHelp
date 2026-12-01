@@ -666,6 +666,12 @@ var pgMigrations = []pgMigration{
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_rederive_skips_target ON rederive_skips(target_sig)`,
 	}},
+	// Migration 52 (mirrors SQLite 071): the submitting principal of a
+	// job, which the worker scopes keyed updates to.
+	{Version: 52, Name: "jobs.user_principal, user_identity", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_principal TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_identity TEXT NOT NULL DEFAULT ''`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

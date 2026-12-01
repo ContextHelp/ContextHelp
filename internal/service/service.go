@@ -439,6 +439,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	}
 
 	payload, encoding := jobs.Payload(req.Content)
+	principal, identity := submittingPrincipal(ctx)
 	jobType := "ingest:" + detectedType
 	if req.NoFanout {
 		jobType += ":nofanout"
@@ -466,6 +467,8 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserEncrypt:      wantEncrypt,
 		UserEncryptScope: encryptScope,
 		UserAmbient:      req.ambientContext(), // forwarded to draft metadata + SessionID in worker.
+		UserPrincipal:    principal,            // the worker's keyed lookup and update run as it.
+		UserIdentity:     identity,
 		IdempotencyKey:   req.IdempotencyKey,
 	}
 
@@ -1174,6 +1177,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 	}
 
 	payload, encoding := jobs.Payload(req.Content)
+	principal, identity := submittingPrincipal(ctx)
 	job := &storage.Job{
 		ID:              uuid.New().String(),
 		Type:            "ingest:" + req.Type,
@@ -1194,6 +1198,8 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		UserData:      req.Data,
 		UserSourceKey: req.SourceKey,
 		UserAmbient:   req.ambientContext(),
+		UserPrincipal: principal,
+		UserIdentity:  identity,
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {

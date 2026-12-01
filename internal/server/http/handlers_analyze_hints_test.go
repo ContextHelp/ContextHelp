@@ -54,9 +54,11 @@ func runWorkerUntilDone(t *testing.T, ts *testServerBundle, jobID string) *stora
 	})
 	// As dpkms serve wires it, as the system: a keyed re-submission with a
 	// new body replaces it in place.
-	pool.SetReplaceBody(ts.svc.ReplaceBodyHook(func(ctx context.Context) context.Context {
+	asSystem := func(ctx context.Context) context.Context {
 		return sharing.WithViewer(ctx, sharing.Unrestricted)
-	}))
+	}
+	pool.SetJobScope(ts.svc.JobScope(asSystem))
+	pool.SetReplaceBody(ts.svc.ReplaceBodyHook(asSystem))
 	go func() {
 		for {
 			got, _ := ts.svc.Queue.Get(ctx, jobID)

@@ -13,6 +13,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -281,9 +282,11 @@ func bodyIndependentGraph(g *storage.ObjectGraph) *storage.ObjectGraph {
 // stand in for. (An encrypted body is never replaced: ReplaceBody keeps
 // it before this.)
 func (s *Service) refuseReplaceBody(ctx context.Context, obj *storage.KnowledgeObject) error {
-	if holds := s.Store(ctx).Holds(); holds != nil {
+	// Unscoped, as refuseReanalyze reads it: a restricted writer must not
+	// get past a hold it cannot read.
+	if holds := s.store.Holds(); holds != nil {
 		held, err := holds.IsHeld(ctx, obj.ID)
-		if err != nil && !errors.Is(err, storage.ErrRestrictedViewer) {
+		if err != nil {
 			return fmt.Errorf("replace body: check hold of %q: %w", obj.ID, err)
 		}
 		if held {
@@ -383,10 +386,12 @@ func (s *Service) deleteVectors(ctx context.Context, id string) error {
 
 // ReplaceBodyHook is ReplaceBody for the worker (jobs.WorkerPool.
 // SetReplaceBody): a refusal is a pipeline.PermanentError, so the job
-// fails at once with its reason instead of retrying.
+// fails at once with its reason instead of retrying. It runs under the
+// viewer the worker bound ctx to (the job's, JobScope); scope gives a
+// context that carries none its viewer.
 func (s *Service) ReplaceBodyHook(scope func(context.Context) context.Context) func(context.Context, string, storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
 	return func(ctx context.Context, id string, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
-		if scope != nil {
+		if _, ok := sharing.FromContext(ctx); !ok && scope != nil {
 			ctx = scope(ctx)
 		}
 		out, err := s.ReplaceBody(ctx, id, r)

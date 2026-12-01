@@ -376,6 +376,9 @@ var migrations = []migration{
 	// Migration 070: derivation_signatures (entries behind each
 	// signature) and rederive_skips (objects the re-derive job skipped).
 	{Version: 70, fn: migrate070Rederive},
+	// Migration 071: jobs.user_principal and user_identity, the
+	// submitting principal the worker scopes keyed updates to.
+	{Version: 71, fn: migrate071JobPrincipal},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,
