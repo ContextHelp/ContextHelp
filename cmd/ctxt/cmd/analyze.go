@@ -66,10 +66,12 @@ differs from the stored body, the body is replaced in place (same object
 ID): everything derived from the old body is cleared (summaries,
 sections, step tags and mentions, step graph, step metadata, embeddings)
 and the new body is derived by the steps this instance can run (none
-that needs a missing LLM; embeddings wait for the backfill without an
-embedding provider). The same content again only applies --note, --data,
+that needs a missing LLM; embeddings are recomputed by a manual
+"ctxt embeddings migrate --to <model>"). The same content again only applies --note, --data,
 --hint and --mention. With --raw the new body is stored as a raw capture
-(status raw), the derived output cleared. A URL or feed (whatever
+(status raw; an archived, discarded or inbox object keeps its status),
+the derived output cleared. Binary content never replaces a body.
+Concurrent keyed jobs are unordered: the last writer wins. A URL or feed (whatever
 --type), a container export, a binary capture and an encrypted object
 keep the stored body; a held object, one with a captured original, and a
 differing body over an encrypted object are refused.`,

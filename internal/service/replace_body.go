@@ -16,6 +16,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 )
@@ -33,8 +34,8 @@ const replaceBodyAttempts = 3
 //     reads the source file. The submitted content is a locator or a
 //     container export, not the object's body: the caller runs the
 //     pipeline as before.
-//   - BodyKept: the content is the stored body, or the stored object is
-//     encrypted. An encrypted body is never replaced. A body that decrypts
+//   - BodyKept: the content is the stored body, binary content under
+//     r.Raw (never a replacement), or the stored object is encrypted. An encrypted body is never replaced. A body that decrypts
 //     and differs is refused (below); one that cannot be decrypted cannot
 //     be told apart and is kept. The submission (note, data, hints,
 //     mentions, expiry) is applied and the object reinforced here, on the
@@ -91,6 +92,12 @@ func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.
 			return storageutil.NotABody, nil
 		}
 	}
+	// Binary content is never a body replacement (the worker's rule for a
+	// pipeline submission too): the stored body stays and the submission
+	// is applied.
+	if r.Raw && blobref.NeedsBlob(r.Content) {
+		return s.keepBody(ctx, stored, r)
+	}
 	cur := *stored
 	if err := s.resolveContent(ctx, &cur); err != nil {
 		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
@@ -137,9 +144,10 @@ func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.
 	// current pipeline's, so the re-derive job does not run it again, less
 	// the steps that could not run (no LLM, say), so it runs those once
 	// they can.
-	if sig, ok := s.derivedSignature(ctx, versioned, ran); ok {
-		s.stampDerivation(ctx, id, sig)
-	}
+	// When no signature can be told, "" is stamped: the old body's must
+	// not stay on the new one, and the re-derive job takes it up.
+	sig, _ := s.derivedSignature(ctx, versioned, ran)
+	s.stampDerivation(ctx, id, sig)
 	return storageutil.BodyReplaced, nil
 }
 

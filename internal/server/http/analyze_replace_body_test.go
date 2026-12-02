@@ -118,7 +118,7 @@ func TestSourceKeyResubmitSameBodyIsNotReanalysed(t *testing.T) {
 
 // ReplaceBody itself: the stored body again is no replacement: nothing
 // derived changes, and the re-submission only reinforces the object.
-func TestReplaceBodySameContentWritesNothing(t *testing.T) {
+func TestReplaceBodySameContentOnlyReinforces(t *testing.T) {
 	ts := newTestServerBundle(t)
 	defer ts.Close()
 

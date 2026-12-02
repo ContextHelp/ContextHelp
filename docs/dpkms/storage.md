@@ -231,7 +231,8 @@ reader paths; those get no original.
   replaces the body in place (same object ID): the old body's blob, when it
   was externalized, is released like any content an update replaces, and
   the object's embedding rows under every model are deleted
-  (`EmbeddingStore.DeleteObject`) before the new row is written. The write
+  (`EmbeddingStore.DeleteObject`) after the new row is written, so a write
+  that does not land leaves them. The write
   is conditional on the row's `change_seq` (`ObjectStore.UpdateUnchanged`):
   a reanalysis or replacement that loaded the object before another write
   landed fails with `ErrObjectChanged` instead of writing the older state

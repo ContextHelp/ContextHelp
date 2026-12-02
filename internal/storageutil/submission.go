@@ -117,9 +117,10 @@ type ReplaceOutcome int
 
 const (
 	// BodyKept: the body was not replaced. The content is the stored
-	// body, or the stored body is encrypted and is never replaced; the
-	// caller applies the submission (note, data, hints, mentions) as on
-	// any re-submission.
+	// body, binary content under Raw, or the stored body is encrypted and
+	// is never replaced. ReplaceBody applied the submission (note, data,
+	// hints, mentions) and reinforced the object, on the row it loaded:
+	// callers must not write it again.
 	BodyKept ReplaceOutcome = iota
 	// BodyReplaced: the new content replaced the body and the object was
 	// derived from it (or, Raw, stored as a raw capture of it).
