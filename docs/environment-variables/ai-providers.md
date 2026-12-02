@@ -400,8 +400,9 @@ and `ctxt config validate` check every `timeout`, overrides included.
 <duration>` do the same for the one job they enqueue (`llm_timeout` on
 `POST /api/v1/analyze`); same range, and the server refuses a value
 outside it from any client. The bound is stored on the job, so a retry
-keeps it. `capture --inbox` refuses the flag: no model call runs until
-triage.
+keeps it. `capture --inbox` and `--raw` refuse the flag (the server
+refuses `raw: true` with `llm_timeout` too): no model call runs until
+triage, and a raw capture runs none.
 Precedence, highest first: `--llm-timeout`, the pipeline override's
 `timeout`, `providers.<role>.timeout`, the 10m default. `vision` and
 Ollama `summarization` calls default to 10m too, and are set the same

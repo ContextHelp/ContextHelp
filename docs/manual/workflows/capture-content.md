@@ -67,7 +67,7 @@ ctxt show <object-id>        # inspect the result once the job is done
 | `--no-fanout` | skip enrichment that runs after ingest |
 | `--no-dedup` | do not drop the capture as a duplicate |
 | `--source-key <key>` | your own dedup key (a Slack timestamp, a tweet ID) |
-| `--llm-timeout <dur>` | bound each model call of this capture, `1s` to `2h` (`45m`); wins over the configured timeouts; not with `--inbox` |
+| `--llm-timeout <dur>` | bound each model call of this capture, `1s` to `2h` (`45m`); wins over the configured timeouts; not with `--inbox` or `--raw` |
 
 `--type` stays `text` unless you change it. The server still treats text that starts with `http` as a URL. You rarely need `--type`: pass it when the content is not a URL and not a file with a telling extension.
 

@@ -110,7 +110,7 @@ func init() {
 	analyzeCmd.Flags().String("note", "", "free-form text stored with the object, e.g. a transcript (@file reads a file, @@ starts a literal @)")
 	analyzeCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	analyzeCmd.Flags().Bool("wait", false, "block until job completes")
-	addLLMTimeoutFlag(analyzeCmd)
+	addEnqueueLLMTimeoutFlag(analyzeCmd)
 
 	// Mirror flags on rootCmd (local, not persistent) so `ctxt <content> --type url` works
 	// without leaking these flags into every subcommand's help.
@@ -128,7 +128,7 @@ func init() {
 	rootCmd.Flags().String("note", "", "free-form text stored with the object, e.g. a transcript (@file reads a file, @@ starts a literal @)")
 	rootCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	rootCmd.Flags().Bool("wait", false, "block until job completes")
-	addLLMTimeoutFlag(rootCmd)
+	addEnqueueLLMTimeoutFlag(rootCmd)
 
 	// Bind viper keys: RunAnalyze reads from cmd.Flags() directly, so viper bindings
 	// here are for config-file fallback only (flag values take precedence via cmd.Flags()).
@@ -284,6 +284,9 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	callTimeout, err := llmTimeout(cmd)
 	if err != nil {
 		return err
+	}
+	if callTimeout > 0 && rawMode {
+		return output.UsageError(llmTimeoutRawMsg)
 	}
 
 	// Use actual source value; "argument"/"stdin"/"clipboard"/"file" are not

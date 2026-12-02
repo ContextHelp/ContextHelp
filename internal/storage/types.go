@@ -452,8 +452,9 @@ type Job struct {
 	// UserLLMTimeout is the per-run bound on each model call the job makes
 	// (`--llm-timeout`, llm_timeout on the enqueue API). It wins over
 	// pipeline overrides and providers.<role>.timeout. Zero (stored NULL)
-	// is no override. Held as nanoseconds in the user_llm_timeout column.
-	UserLLMTimeout time.Duration `json:"user_llm_timeout,omitempty"`
+	// is no override. Held as nanoseconds in the user_llm_timeout column;
+	// in JSON it is a Go duration string such as "10m0s".
+	UserLLMTimeout CallTimeout `json:"user_llm_timeout,omitempty"`
 	// UserAmbient is the ambient-capture context the enqueue client sent
 	// (ADR-066/067): source, fingerprint, session id and free-form client
 	// metadata. The worker lands it on the draft. Stored as one JSON

@@ -266,11 +266,21 @@ func TestAnalyzeLLMTimeout(t *testing.T) {
 	jobID := postAnalyze(t, ts, map[string]any{"content": "llm timeout body about quokkas", "source": "test", "llm_timeout": "45m"})
 	job, err := ts.svc.Queue.Get(ownerCtx(), jobID)
 	require.NoError(t, err)
-	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout)
+	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout.Duration())
 
 	for _, v := range []string{"500ms", "2h1s", "-1m", "30", "soon"} {
 		code, env := postAnalyzeBody(t, ts.URL, "/api/v1/analyze", map[string]any{"content": "bad " + v, "source": "test", "llm_timeout": v})
 		assert.Equal(t, http.StatusBadRequest, code, "llm_timeout %q", v)
 		assert.Equal(t, "INVALID_REQUEST", env.Error.Code, "llm_timeout %q", v)
 	}
+}
+
+// raw with llm_timeout is a 400 that says why.
+func TestAnalyzeRawRefusesLLMTimeout(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	code, env := postAnalyzeBody(t, ts.URL, "/api/v1/analyze", map[string]any{"content": "raw llmt body", "raw": true, "llm_timeout": "30m"})
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Equal(t, "INVALID_REQUEST", env.Error.Code)
+	assert.Contains(t, env.Error.Message, "raw")
 }

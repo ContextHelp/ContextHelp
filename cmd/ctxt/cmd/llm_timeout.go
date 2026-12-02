@@ -23,6 +23,16 @@ func addLLMTimeoutFlag(c *cobra.Command) {
 	c.Flags().Duration(llmTimeoutFlag, 0, llmTimeoutUsage)
 }
 
+// llmTimeoutRawMsg is the usage error of --llm-timeout with --raw.
+const llmTimeoutRawMsg = "--llm-timeout does not apply with --raw: a raw capture runs no model"
+
+// addEnqueueLLMTimeoutFlag registers --llm-timeout on a command that
+// enqueues a job (analyze, capture), whose help says --raw refuses it.
+func addEnqueueLLMTimeoutFlag(c *cobra.Command) {
+	addLLMTimeoutFlag(c)
+	c.Flags().Lookup(llmTimeoutFlag).Usage += "; refused with --raw (no model runs)"
+}
+
 // llmTimeout is the --llm-timeout value of cmd: 0 when not passed, a
 // usage error when out of range. cobra already refuses a value that is
 // not a duration.

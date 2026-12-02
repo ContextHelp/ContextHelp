@@ -148,7 +148,7 @@ func jobLLMTimeoutRoundTrip(t *testing.T, drv storage.StorageDriver) {
 	now := time.Now().Truncate(time.Second).Add(time.Hour)
 	bounded := &storage.Job{ID: "llmt-job-1", Type: "ingest:text", Status: storage.JobPending,
 		Payload: "p", Pipeline: "text.short", MaxRetries: 3, CreatedAt: now, UpdatedAt: now,
-		UserLLMTimeout: 45 * time.Minute}
+		UserLLMTimeout: storage.CallTimeout(45 * time.Minute)}
 	unset := &storage.Job{ID: "llmt-job-2", Type: "ingest:text", Status: storage.JobPending,
 		Payload: "p2", Pipeline: "text.short", MaxRetries: 3, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)}
 	for _, j := range []*storage.Job{bounded, unset} {
@@ -161,8 +161,8 @@ func jobLLMTimeoutRoundTrip(t *testing.T, drv storage.StorageDriver) {
 		if err != nil || got == nil {
 			t.Fatalf("get %s: %v", id, err)
 		}
-		if got.UserLLMTimeout != want {
-			t.Errorf("job %s UserLLMTimeout = %s, want %s", id, got.UserLLMTimeout, want)
+		if got.UserLLMTimeout.Duration() != want {
+			t.Errorf("job %s UserLLMTimeout = %s, want %s", id, got.UserLLMTimeout.Duration(), want)
 		}
 	}
 	for {
@@ -174,8 +174,8 @@ func jobLLMTimeoutRoundTrip(t *testing.T, drv storage.StorageDriver) {
 			t.Fatal("bounded job never claimed")
 		}
 		if claimed.ID == bounded.ID {
-			if claimed.UserLLMTimeout != 45*time.Minute {
-				t.Errorf("claimed UserLLMTimeout = %s, want 45m", claimed.UserLLMTimeout)
+			if claimed.UserLLMTimeout.Duration() != 45*time.Minute {
+				t.Errorf("claimed UserLLMTimeout = %s, want 45m", claimed.UserLLMTimeout.Duration())
 			}
 			return
 		}

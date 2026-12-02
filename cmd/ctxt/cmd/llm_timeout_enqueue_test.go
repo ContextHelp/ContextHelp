@@ -113,3 +113,15 @@ func TestCaptureInboxRefusesLLMTimeout(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--inbox")
 }
+
+// A raw capture runs no model: the flag is refused, before anything is sent.
+func TestEnqueueCommandsRefuseLLMTimeoutWithRaw(t *testing.T) {
+	resetLLMTimeoutFlags(t, analyzeCmd, captureCmd, rootCmd)
+	srv := newAnalyzeBodyServer(t)
+	for _, name := range []string{"analyze", "capture"} {
+		_, err := executeCommand(name, "x", "--raw", "--llm-timeout", "30m", "--server", srv.URL)
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "--raw", name)
+	}
+	assert.Empty(t, srv.bodies)
+}

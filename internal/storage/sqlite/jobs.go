@@ -79,7 +79,7 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 		startedAt, completedAt, userMentions, userHints, job.UserProfile, job.UserNote,
 		job.IdempotencyKey, encodeUserData(job.UserData), job.UserSourceKey,
 		encodeUserAmbient(job.UserAmbient), job.PayloadEncoding, userExpiresAt, job.UserExpiryScope, boolToInt(job.UserEncrypt), job.UserEncryptScope,
-		job.UserPrincipal, job.UserIdentity, encodeUserLLMTimeout(job.UserLLMTimeout),
+		job.UserPrincipal, job.UserIdentity, encodeUserLLMTimeout(job.UserLLMTimeout.Duration()),
 	)
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
@@ -473,7 +473,7 @@ func scanJob(row *sql.Row) (*storage.Job, error) {
 	if userEncryptScope.Valid {
 		j.UserEncryptScope = userEncryptScope.String
 	}
-	j.UserLLMTimeout = decodeUserLLMTimeout(userLLMTimeout)
+	j.UserLLMTimeout = storage.CallTimeout(decodeUserLLMTimeout(userLLMTimeout))
 	return &j, nil
 }
 
@@ -541,7 +541,7 @@ func scanJobFromRows(rows *sql.Rows) (*storage.Job, error) {
 	if userEncryptScope.Valid {
 		j.UserEncryptScope = userEncryptScope.String
 	}
-	j.UserLLMTimeout = decodeUserLLMTimeout(userLLMTimeout)
+	j.UserLLMTimeout = storage.CallTimeout(decodeUserLLMTimeout(userLLMTimeout))
 	return &j, nil
 }
 
