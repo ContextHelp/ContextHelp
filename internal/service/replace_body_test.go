@@ -725,3 +725,41 @@ func TestReplaceBody_StampsDerivationSignature(t *testing.T) {
 		})
 	}
 }
+
+// A pipeline with no signature cannot tell what derived the new body: the
+// old body's signature must not stay on it. It is cleared, so the
+// re-derive job takes the object up.
+func TestReplaceBody_UnsignedPipelineClearsOldSignature(t *testing.T) {
+	svc, driver := rbService(t, []pipeline.PipelineStep{rbTagger()})
+	svc.Pipes.(interface {
+		Upsert(string, *pipeline.Pipeline)
+	}).Upsert("nosig", &pipeline.Pipeline{PipelineName: "nosig", Steps: []pipeline.PipelineStep{rbTagger()}})
+	rbSeed(t, driver, "rb-1", "doc:1")
+	require.NoError(t, driver.Objects().(storage.DerivationStore).StampDerivation(ownerCtx(), "rb-1", "sig-of-an-old-pipeline"))
+
+	_, err := svc.ReplaceBody(ownerCtx(), "rb-1", storageutil.BodyReplacement{Content: rbBodyV2, Pipeline: "nosig"})
+	require.NoError(t, err)
+	assert.Equal(t, "", derivationSig(t, driver, "rb-1"))
+}
+
+// Binary content under a raw re-submission is never a replacement: the
+// text body and what was derived from it stay, the submission applies.
+func TestReplaceBody_RawBinaryKeepsBody(t *testing.T) {
+	svc, driver := rbService(t, []pipeline.PipelineStep{rbTagger()})
+	before := rbSeed(t, driver, "rb-1", "doc:1")
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+
+	out, err := svc.ReplaceBody(ownerCtx(), "rb-1", storageutil.BodyReplacement{
+		Content: png, Raw: true, Submission: storageutil.Submission{Note: "bin note"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, storageutil.BodyKept, out)
+	got, err := driver.Objects().Get(ownerCtx(), "rb-1")
+	require.NoError(t, err)
+	assert.Equal(t, rbBodyV1, got.RawContent)
+	assert.Equal(t, before.TextContent, got.TextContent)
+	assert.Equal(t, before.Summaries, got.Summaries)
+	assert.Equal(t, before.Status, got.Status)
+	assert.Equal(t, before.Pipeline, got.Pipeline)
+	assert.Equal(t, "bin note", got.InboxNote)
+}
