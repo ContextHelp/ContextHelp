@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -59,6 +60,10 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 	if maxHops <= 0 {
 		maxHops = 5
 	}
+	// A job's own --llm-timeout bounds each model call its steps make,
+	// over the pipeline override and providers.<role>.timeout. Here, not
+	// in the worker, so a pod or any other executor applies it too.
+	ctx = providers.WithCallTimeout(ctx, job.UserLLMTimeout.Duration())
 	pipe, err := reg.Get(job.Pipeline)
 	if err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
