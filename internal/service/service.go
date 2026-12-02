@@ -382,6 +382,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if err := validateSubmission(req); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
+	llmTimeout, _ := req.llmTimeout() // validated just above
 	req, err := decodeContent(req)
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
@@ -469,6 +470,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserAmbient:      req.ambientContext(), // forwarded to draft metadata + SessionID in worker.
 		UserPrincipal:    principal,            // the worker's keyed lookup and update run as it.
 		UserIdentity:     identity,
+		UserLLMTimeout:   llmTimeout, // validated above; the worker bounds each model call with it.
 		IdempotencyKey:   req.IdempotencyKey,
 	}
 
@@ -1127,6 +1129,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 	if err := validateSubmission(req); err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
 	}
+	llmTimeout, _ := req.llmTimeout() // validated just above
 	req, err := decodeContent(req)
 	if err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
@@ -1168,15 +1171,16 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		UpdatedAt:       now,
 		IdempotencyKey:  req.IdempotencyKey,
 		// The same caller-supplied fields Analyze forwards.
-		UserMentions:  req.Mentions,
-		UserHints:     req.Hints,
-		UserProfile:   req.Profile,
-		UserNote:      req.Note,
-		UserData:      req.Data,
-		UserSourceKey: req.SourceKey,
-		UserAmbient:   req.ambientContext(),
-		UserPrincipal: principal,
-		UserIdentity:  identity,
+		UserMentions:   req.Mentions,
+		UserHints:      req.Hints,
+		UserProfile:    req.Profile,
+		UserNote:       req.Note,
+		UserData:       req.Data,
+		UserSourceKey:  req.SourceKey,
+		UserAmbient:    req.ambientContext(),
+		UserPrincipal:  principal,
+		UserIdentity:   identity,
+		UserLLMTimeout: llmTimeout,
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {

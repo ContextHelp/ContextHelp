@@ -47,6 +47,7 @@ The server's pipeline detector chain picks a pipeline from the type and source
 | `--no-fanout` | Skip post-ingest fan-out enrichment. |
 | `--no-dedup` | Skip duplicate detection. |
 | `--source-key <k>` | External dedup key (Slack ts, tweet ID, …). |
+| `--llm-timeout <dur>` | Bound each `llm`, `vision` and `summarization` call of this job (`45m`; `1s` to `2h`); wins over `providers.<role>.timeout`. Refused with `--inbox`: no model call runs until triage. See [Call timeout](../environment-variables/ai-providers.md#call-timeout). |
 | `--wait` | Poll `GET /api/v1/jobs/<id>` until the job completes or fails. |
 | `--server`, `--instance` | Pick the dpkms instance — see [`ctxt instance`](api-cli.md#ctxt-instance). |
 

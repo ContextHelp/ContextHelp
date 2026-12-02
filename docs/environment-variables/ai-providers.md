@@ -396,8 +396,16 @@ and `ctxt config validate` check every `timeout`, overrides included.
 `ctxt upgrade run --llm-timeout <duration>` sets the deadline of every
 `llm`, `vision` and `summarization` call of that run, over
 `providers.<role>.timeout` and the pipeline overrides; same range.
+`ctxt analyze --llm-timeout <duration>` and `ctxt capture --llm-timeout
+<duration>` do the same for the one job they enqueue (`llm_timeout` on
+`POST /api/v1/analyze`); same range, and the server refuses a value
+outside it from any client. The bound is stored on the job, so a retry
+keeps it. `capture --inbox` refuses the flag: no model call runs until
+triage.
 Precedence, highest first: `--llm-timeout`, the pipeline override's
-`timeout`, `providers.<role>.timeout`, the 10m default.
+`timeout`, `providers.<role>.timeout`, the 10m default. `vision` and
+Ollama `summarization` calls default to 10m too, and are set the same
+way through `providers.vision.timeout` and `providers.summarization.timeout`.
 
 The hosted `anthropic` backend's client gives a call at most 10 minutes
 whatever the timeout says; a shorter timeout applies. Embedding calls

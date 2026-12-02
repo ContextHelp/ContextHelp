@@ -71,15 +71,15 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		job.ID, job.Type, string(job.Status), job.Payload, job.Pipeline, job.Source,
 		job.ResultID, job.Error, job.RetryCount, job.MaxRetries,
 		job.CreatedAt.Format(time.RFC3339), job.UpdatedAt.Format(time.RFC3339),
 		startedAt, completedAt, userMentions, userHints, job.UserProfile, job.UserNote,
 		job.IdempotencyKey, encodeUserData(job.UserData), job.UserSourceKey,
 		encodeUserAmbient(job.UserAmbient), job.PayloadEncoding, userExpiresAt, job.UserExpiryScope, boolToInt(job.UserEncrypt), job.UserEncryptScope,
-		job.UserPrincipal, job.UserIdentity,
+		job.UserPrincipal, job.UserIdentity, encodeUserLLMTimeout(job.UserLLMTimeout),
 	)
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
@@ -170,7 +170,7 @@ func (s *JobStore) Get(ctx context.Context, id string) (*storage.Job, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout
 	FROM jobs WHERE id = ?`, id)
 	return scanJob(row)
 }
@@ -202,7 +202,7 @@ func (s *JobStore) List(ctx context.Context, filter storage.JobFilter) ([]*stora
 	query := `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout
 	FROM jobs ` + where + orderNewestFirst
 
 	if filter.Limit > 0 {
@@ -252,7 +252,7 @@ func (s *JobStore) AcquireNext(ctx context.Context) (*storage.Job, error) {
 		) AND status = 'pending'
 		RETURNING id, type, status, payload, pipeline, source, result_id, error,
 		          retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		          user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity`,
+		          user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout`,
 		now, now, claim)
 
 	j, err := scanJob(row)
@@ -412,10 +412,11 @@ func scanJob(row *sql.Row) (*storage.Job, error) {
 	var startedAt, completedAt sql.NullString
 	var userEncryptInt int
 	var userMentions, userHints, userProfile, userNote, idemKey, userData, userSourceKey, userAmbient, payloadEncoding, userExpiresAt, userExpiryScope, userEncryptScope sql.NullString
+	var userLLMTimeout sql.NullInt64
 
 	err := row.Scan(&j.ID, &j.Type, &status, &j.Payload, &j.Pipeline, &j.Source,
 		&j.ResultID, &j.Error, &j.RetryCount, &j.MaxRetries,
-		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity)
+		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errJobNotFound
@@ -472,6 +473,7 @@ func scanJob(row *sql.Row) (*storage.Job, error) {
 	if userEncryptScope.Valid {
 		j.UserEncryptScope = userEncryptScope.String
 	}
+	j.UserLLMTimeout = decodeUserLLMTimeout(userLLMTimeout)
 	return &j, nil
 }
 
@@ -481,10 +483,11 @@ func scanJobFromRows(rows *sql.Rows) (*storage.Job, error) {
 	var startedAt, completedAt sql.NullString
 	var userEncryptInt int
 	var userMentions, userHints, userProfile, userNote, idemKey, userData, userSourceKey, userAmbient, payloadEncoding, userExpiresAt, userExpiryScope, userEncryptScope sql.NullString
+	var userLLMTimeout sql.NullInt64
 
 	err := rows.Scan(&j.ID, &j.Type, &status, &j.Payload, &j.Pipeline, &j.Source,
 		&j.ResultID, &j.Error, &j.RetryCount, &j.MaxRetries,
-		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity)
+		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("scan job row: %w", err)
 	}
@@ -538,6 +541,7 @@ func scanJobFromRows(rows *sql.Rows) (*storage.Job, error) {
 	if userEncryptScope.Valid {
 		j.UserEncryptScope = userEncryptScope.String
 	}
+	j.UserLLMTimeout = decodeUserLLMTimeout(userLLMTimeout)
 	return &j, nil
 }
 
@@ -568,7 +572,7 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, key string) (*storag
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout
 	FROM jobs WHERE idempotency_key = ?`, key)
 	j, err := scanJob(row)
 	if err != nil {
@@ -606,4 +610,22 @@ func (s *JobStore) requeueRefusal(ctx context.Context, id, claim string) error {
 		return fmt.Errorf("job %s: %w", id, storage.ErrClaimLost)
 	}
 	return fmt.Errorf("job %s: max retries exceeded: %w", id, storage.ErrJobNotRetryable)
+}
+
+// encodeUserLLMTimeout is the user_llm_timeout column value: NULL (no
+// override) for an unset timeout, else nanoseconds.
+func encodeUserLLMTimeout(d time.Duration) any {
+	if d <= 0 {
+		return nil
+	}
+	return int64(d)
+}
+
+// decodeUserLLMTimeout reads user_llm_timeout; NULL or non-positive is
+// no override.
+func decodeUserLLMTimeout(n sql.NullInt64) time.Duration {
+	if !n.Valid || n.Int64 <= 0 {
+		return 0
+	}
+	return time.Duration(n.Int64)
 }

@@ -38,7 +38,12 @@ type AnalyzeRequest struct {
 	// empty encrypts the whole capture content. Setting EncryptScope implies Encrypt.
 	Encrypt      bool   `json:"encrypt,omitempty"`
 	EncryptScope string `json:"encrypt_scope,omitempty"`
-	Force        bool   `json:"force,omitempty"` // bypass duplicate detection
+	// LLMTimeout bounds each model call (llm, vision, summarization) of the
+	// job this request enqueues: a Go duration such as "45m", between
+	// config.MinLLMCallTimeout and config.MaxLLMCallTimeout. It wins over
+	// pipeline overrides and providers.<role>.timeout. Empty is no override.
+	LLMTimeout string `json:"llm_timeout,omitempty"`
+	Force      bool   `json:"force,omitempty"` // bypass duplicate detection
 	// Mentions are caller-asserted @namespace.slug strings. They
 	// are merged with auto-extracted mentions during pipeline execution and
 	// become real mention edges + thin entity rows. Caller-supplied wins on

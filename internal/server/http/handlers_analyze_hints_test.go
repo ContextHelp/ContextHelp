@@ -256,3 +256,21 @@ func TestAnalyzeOversizedDataIs400(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, path)
 	}
 }
+
+// llm_timeout rides POST /analyze to the job; a value outside 1s-2h or not
+// a duration is a 400 and enqueues nothing.
+func TestAnalyzeLLMTimeout(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	jobID := postAnalyze(t, ts, map[string]any{"content": "llm timeout body about quokkas", "source": "test", "llm_timeout": "45m"})
+	job, err := ts.svc.Queue.Get(ownerCtx(), jobID)
+	require.NoError(t, err)
+	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout)
+
+	for _, v := range []string{"500ms", "2h1s", "-1m", "30", "soon"} {
+		code, env := postAnalyzeBody(t, ts.URL, "/api/v1/analyze", map[string]any{"content": "bad " + v, "source": "test", "llm_timeout": v})
+		assert.Equal(t, http.StatusBadRequest, code, "llm_timeout %q", v)
+		assert.Equal(t, "INVALID_REQUEST", env.Error.Code, "llm_timeout %q", v)
+	}
+}

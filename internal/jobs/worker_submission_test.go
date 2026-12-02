@@ -3,9 +3,11 @@ package jobs
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -303,5 +305,40 @@ func TestProcessJobSourceKeyIsScopedToProfile(t *testing.T) {
 	objB := e.object(t, rB.ResultID)
 	if objB.ProfileID != "bob" || objB.SourceKey != "k:shared" || objB.InboxNote != "bob note" {
 		t.Errorf("bob's object: profile %q key %q note %q", objB.ProfileID, objB.SourceKey, objB.InboxNote)
+	}
+}
+
+// ctxSeen records the per-run call timeout the step's context carries.
+type ctxSeen struct {
+	pipeline.BaseContract
+	d  time.Duration
+	ok bool
+}
+
+func (s *ctxSeen) Name() string { return "ctx-seen" }
+func (s *ctxSeen) Run(ctx context.Context, d *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+	s.d, s.ok = providers.CallTimeoutOf(ctx)
+	return d, nil
+}
+
+// A job's llm timeout bounds the model calls of its steps; none leaves the
+// context alone.
+func TestProcessJobCarriesLLMTimeoutToSteps(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set    time.Duration
+		want   time.Duration
+		wantOK bool
+	}{"set": {45 * time.Minute, 45 * time.Minute, true}, "unset": {0, 0, false}} {
+		t.Run(name, func(t *testing.T) {
+			spy := &ctxSeen{}
+			e := newSubmissionEnv(t, spy)
+			job := makeJob("job-llmt-" + name)
+			job.Pipeline = "test.seen"
+			job.UserLLMTimeout = tc.set
+			e.run(t, job)
+			if spy.ok != tc.wantOK || spy.d != tc.want {
+				t.Errorf("step saw (%s, %v), want (%s, %v)", spy.d, spy.ok, tc.want, tc.wantOK)
+			}
+		})
 	}
 }
