@@ -334,7 +334,7 @@ func TestProcessJobCarriesLLMTimeoutToSteps(t *testing.T) {
 			e := newSubmissionEnv(t, spy)
 			job := makeJob("job-llmt-" + name)
 			job.Pipeline = "test.seen"
-			job.UserLLMTimeout = tc.set
+			job.UserLLMTimeout = storage.CallTimeout(tc.set)
 			e.run(t, job)
 			if spy.ok != tc.wantOK || spy.d != tc.want {
 				t.Errorf("step saw (%s, %v), want (%s, %v)", spy.d, spy.ok, tc.want, tc.wantOK)

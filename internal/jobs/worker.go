@@ -661,7 +661,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 
 	// A job's own --llm-timeout bounds each model call it makes, over the
 	// pipeline override and providers.<role>.timeout. Unset leaves ctx be.
-	ctx = providers.WithCallTimeout(ctx, job.UserLLMTimeout)
+	ctx = providers.WithCallTimeout(ctx, job.UserLLMTimeout.Duration())
 
 	if p.settledBeforePipeline(ctx, job, start) {
 		return

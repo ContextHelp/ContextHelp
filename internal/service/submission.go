@@ -58,6 +58,9 @@ func validateSubmission(req AnalyzeRequest) error {
 	if _, err := req.llmTimeout(); err != nil {
 		return err
 	}
+	if req.Raw && strings.TrimSpace(req.LLMTimeout) != "" {
+		return fmt.Errorf("%w: llm_timeout does not apply with raw: a raw capture runs no model", ErrInvalidSubmission)
+	}
 	if len(req.Note) > MaxAnalyzeNoteBytes {
 		return fmt.Errorf("%w: note is %d bytes, the limit is %d", ErrInvalidSubmission, len(req.Note), MaxAnalyzeNoteBytes)
 	}

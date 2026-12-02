@@ -355,20 +355,20 @@ func TestAnalyzeAndEnqueueForwardLLMTimeoutToJob(t *testing.T) {
 	require.NoError(t, err)
 	job, err := svc.store.Jobs().Get(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout)
+	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout.Duration())
 
 	req.Content = "body two"
 	id, err = svc.Enqueue(ctx, req)
 	require.NoError(t, err)
 	job, err = svc.store.Jobs().Get(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout)
+	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout.Duration())
 
 	id, err = svc.Analyze(ctx, AnalyzeRequest{Content: "body three", Type: "text", Pipeline: "text.short"})
 	require.NoError(t, err)
 	job, err = svc.store.Jobs().Get(ctx, id)
 	require.NoError(t, err)
-	assert.Zero(t, job.UserLLMTimeout, "unset is no override")
+	assert.Zero(t, job.UserLLMTimeout.Duration(), "unset is no override")
 }
 
 // The server refuses what the CLI would: out of range or not a duration.
@@ -385,4 +385,17 @@ func TestAnalyzeRejectsBadLLMTimeout(t *testing.T) {
 		_, err := svc.Analyze(ctx, AnalyzeRequest{Content: "edge " + v, Type: "text", Pipeline: "text.short", LLMTimeout: v})
 		assert.NoError(t, err, "boundary %q", v)
 	}
+}
+
+// A raw submission runs no model: llm_timeout with raw is refused on both
+// paths, and raw alone is untouched.
+func TestAnalyzeRejectsLLMTimeoutWithRaw(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	_, err := svc.Analyze(ctx, AnalyzeRequest{Content: "raw body", Type: "text", Raw: true, LLMTimeout: "30m"})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, ErrInvalidSubmission), "%v", err)
+	assert.Contains(t, err.Error(), "raw")
+	_, err = svc.Analyze(ctx, AnalyzeRequest{Content: "raw body", Type: "text", Raw: true})
+	assert.NoError(t, err)
 }

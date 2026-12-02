@@ -105,7 +105,7 @@ func init() {
 	captureCmd.Flags().Bool("encrypt", false, "encrypt this capture's data at rest using the configured key provider")
 	captureCmd.Flags().String("encrypt-scope", "", "optional natural-language description of which data to encrypt (e.g. 'PII and phone numbers', 'raw content, keep summary'); implies --encrypt")
 	captureCmd.Flags().Bool("wait", false, "block until job completes")
-	addLLMTimeoutFlag(captureCmd)
+	addEnqueueLLMTimeoutFlag(captureCmd)
 
 	// --- Track 2 / ambient daemon flags ---
 	captureCmd.Flags().Bool("ambient", false, "manage or start the ambient capture daemon (ctxd)")
@@ -342,6 +342,9 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if callTimeout > 0 {
+		if rawMode {
+			return output.UsageError(llmTimeoutRawMsg)
+		}
 		if inbox {
 			// No job runs at capture time; the timeout would be dropped.
 			return output.UsageError("--llm-timeout does not apply with --inbox: no model call runs until triage")

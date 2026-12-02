@@ -470,7 +470,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserAmbient:      req.ambientContext(), // forwarded to draft metadata + SessionID in worker.
 		UserPrincipal:    principal,            // the worker's keyed lookup and update run as it.
 		UserIdentity:     identity,
-		UserLLMTimeout:   llmTimeout, // validated above; the worker bounds each model call with it.
+		UserLLMTimeout:   storage.CallTimeout(llmTimeout), // validated above; the worker bounds each model call with it.
 		IdempotencyKey:   req.IdempotencyKey,
 	}
 
@@ -1180,7 +1180,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		UserAmbient:    req.ambientContext(),
 		UserPrincipal:  principal,
 		UserIdentity:   identity,
-		UserLLMTimeout: llmTimeout,
+		UserLLMTimeout: storage.CallTimeout(llmTimeout),
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {
