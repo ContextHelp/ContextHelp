@@ -342,3 +342,27 @@ func TestProcessJobCarriesLLMTimeoutToSteps(t *testing.T) {
 		})
 	}
 }
+
+// RunDraft is what a pod's `dpkms worker run-draft` and a custom executor
+// call: the job's llm timeout must bind there too, not only in the worker.
+func TestRunDraftCarriesLLMTimeoutToSteps(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set    time.Duration
+		wantOK bool
+	}{"set": {45 * time.Minute, true}, "unset": {0, false}} {
+		t.Run(name, func(t *testing.T) {
+			spy := &ctxSeen{}
+			reg := builtins.Registry()
+			reg.Register("test.seen", &pipeline.Pipeline{PipelineName: "test.seen", Steps: []pipeline.PipelineStep{spy}})
+			job := makeJob("rd-llmt-" + name)
+			job.Pipeline = "test.seen"
+			job.UserLLMTimeout = storage.CallTimeout(tc.set)
+			if _, err := RunDraft(context.Background(), reg, job, 0); err != nil {
+				t.Fatalf("RunDraft: %v", err)
+			}
+			if spy.ok != tc.wantOK || spy.d != tc.set {
+				t.Errorf("step saw (%s, %v), want (%s, %v)", spy.d, spy.ok, tc.set, tc.wantOK)
+			}
+		})
+	}
+}

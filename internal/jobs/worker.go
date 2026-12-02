@@ -31,7 +31,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
-	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
@@ -658,10 +657,6 @@ func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Jo
 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	start := time.Now()
-
-	// A job's own --llm-timeout bounds each model call it makes, over the
-	// pipeline override and providers.<role>.timeout. Unset leaves ctx be.
-	ctx = providers.WithCallTimeout(ctx, job.UserLLMTimeout.Duration())
 
 	if p.settledBeforePipeline(ctx, job, start) {
 		return
