@@ -169,7 +169,10 @@ func TestStoredPipelineInstalledStep(t *testing.T) {
 	assert.Equal(t, "pii-mask", ext.built[0].Step)
 	assert.Equal(t, map[string]any{"mode": "strict"}, ext.built[0].Config)
 	assert.Equal(t, "container", ext.built[0].Isolation, "sandbox raises isolation")
-	assert.Equal(t, 45*time.Second, ext.built[0].Timeout)
+	require.NotNil(t, ext.built[0].Restrict)
+	assert.True(t, ext.built[0].Restrict.NoNetwork)
+	assert.Equal(t, 45*time.Second, ext.built[0].Restrict.Timeout)
+	assert.Zero(t, ext.built[0].Timeout, "the sandbox caps the timeout, it does not set the insert's")
 	assert.Empty(t, ext.built[0].OnError, "on_error keeps the insert_steps default")
 }
 
@@ -182,6 +185,22 @@ func TestStoredPipelineMissingInstalledStepNamed(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "pii-mask")
 	assert.ErrorIs(t, err, builtins.ErrStepNotInstalled)
+	assert.True(t, pipeline.IsPermanent(err), "a definition that does not build is not retried")
+}
+
+// A pod resolves a versioned name through Definition as the registry does.
+func TestStoredDefinitionHandlesVersionedNames(t *testing.T) {
+	t0 := time.Now().Truncate(time.Second)
+	reg := storedRegistry(t, newMemSource(storedDef("my.v", t0, "noop")), nil)
+	for _, name := range []string{"my.v", "my.v@v0"} {
+		def, ok := builtins.StoredDefinition(reg, name)
+		require.True(t, ok, name)
+		assert.Equal(t, "my.v", def.Name)
+	}
+	_, ok := builtins.StoredDefinition(reg, "my.v@v1")
+	assert.False(t, ok)
+	_, ok = builtins.StoredDefinition(reg, "text.short")
+	assert.False(t, ok, "a built-in has no stored definition")
 }
 
 func TestStoredPipelineBuiltinStepRefusesConfig(t *testing.T) {
@@ -201,4 +220,31 @@ func TestDefinitionSource(t *testing.T) {
 	require.NoError(t, err)
 	_, err = reg.Get("my.other")
 	require.Error(t, err)
+}
+
+// A built-in left out for a missing provider is still a built-in: a stored
+// row with its name does not resolve, is not listed, does not touch the
+// baselines and is reported as shadowed.
+func TestStoredPipelineNamedAfterUnavailableBuiltin(t *testing.T) {
+	t0 := time.Now().Truncate(time.Second)
+	src := newMemSource(storedDef("video.full", t0, "noop"))
+	opts := builtins.BuildOpts{}
+	base, err := builtins.ConfiguredRegistryWithOpts(opts)
+	require.NoError(t, err)
+	_, unavailable := pipeline.UnavailableReason(base, "video.full")
+	require.True(t, unavailable, "test needs video.full left out")
+	want := pipeline.Baselines(base)["video.full"]
+	require.NotEmpty(t, want)
+	reg := builtins.WithStored(base, src, opts)
+
+	_, err = reg.Get("video.full")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "needs video", "the built-in's own reason is kept")
+	assert.NotContains(t, reg.List(), "video.full")
+	assert.Equal(t, want, pipeline.Baselines(reg)["video.full"], "the stored row does not replace the baseline")
+	assert.True(t, pipeline.IsBuiltin(reg, "video.full"))
+	assert.True(t, pipeline.IsBuiltin(reg, "video.full@v0"))
+	assert.Equal(t, []string{"video.full"}, builtins.ShadowedPipelines(reg))
+	_, ok := builtins.StoredDefinition(reg, "video.full")
+	assert.False(t, ok)
 }

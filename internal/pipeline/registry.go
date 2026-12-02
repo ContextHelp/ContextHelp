@@ -275,13 +275,20 @@ func Baselines(r Registry) map[string]string {
 	return out
 }
 
-// IsBuiltin reports whether name is registered in r itself, as opposed to
-// resolved from a stored (user-defined) pipeline a wrapping registry
-// serves. A plain registry holds only built-ins.
+// IsBuiltin reports whether name is a built-in pipeline of r: registered
+// in r itself, or left out for a missing provider (UnavailableReason).
+// A stored (user-defined) pipeline a wrapping registry serves is not one.
 func IsBuiltin(r Registry, name string) bool {
 	if b, ok := r.(interface{ IsBuiltin(name string) bool }); ok {
 		return b.IsBuiltin(name)
 	}
-	_, err := r.Get(name)
-	return err == nil
+	if _, err := r.Get(name); err == nil {
+		return true
+	}
+	bare, _, ok := ParseVersionedName(name)
+	if !ok {
+		bare = name
+	}
+	_, unavailable := UnavailableReason(r, bare)
+	return unavailable
 }

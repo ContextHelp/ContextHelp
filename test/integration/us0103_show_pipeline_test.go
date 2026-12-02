@@ -82,7 +82,8 @@ func TestUS0103_ShowStepsWithConfigs(t *testing.T) {
 	env := startTestEnv(t)
 	defer env.stop(t)
 
-	stepsJSON := `[{"type":"noop","config":{"max_length":100}}]`
+	installStep(t, env, "legal-classifier")
+	stepsJSON := `[{"type":"legal-classifier","config":{"max_length":100}}]`
 	body, _ := json.Marshal(map[string]string{
 		"name":  "steps-config-pl",
 		"steps": stepsJSON,
@@ -101,7 +102,8 @@ func TestUS0103_ShowStepsWithConfigs(t *testing.T) {
 	var pipeline storage.Pipeline
 	require.NoError(t, json.NewDecoder(respGet.Body).Decode(&pipeline))
 	require.NotEmpty(t, pipeline.Steps)
-	assert.Equal(t, "noop", pipeline.Steps[0].Name)
+	assert.Equal(t, "legal-classifier", pipeline.Steps[0].Name)
+	assert.EqualValues(t, 100, pipeline.Steps[0].Config["max_length"])
 }
 
 func TestUS0103_ResourceLimitsRoundTrip(t *testing.T) {

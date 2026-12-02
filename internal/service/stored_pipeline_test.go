@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"hop.top/kit/go/runtime/domain"
+	kitpolicy "hop.top/kit/go/runtime/policy"
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
@@ -114,6 +115,10 @@ func TestStoredPipelineLifecycleThroughService(t *testing.T) {
 	_, err = svc.CreatePipeline(ctx, CreatePipelineRequest{Name: "text.short", Steps: `[{"name":"noop"}]`})
 	require.ErrorIs(t, err, ErrProtectedPipeline)
 
+	// video.full is left out on this host (no providers) and stays protected.
+	_, err = svc.CreatePipeline(ctx, CreatePipelineRequest{Name: "video.full", Steps: `[{"name":"noop"}]`})
+	require.ErrorIs(t, err, ErrProtectedPipeline)
+
 	require.ErrorContains(t, svc.DeletePipeline(ctx, "text.short"), "PROTECTED")
 	require.NoError(t, svc.DeletePipeline(ctx, "my.life"), "a stored pipeline resolves in the registry yet is deletable")
 	_, err = reg.Get("my.life")
@@ -162,4 +167,90 @@ func TestCreateDetectorValidates(t *testing.T) {
 	require.NoError(t, svc.ArchivePipeline(ctx, "my.det"))
 	_, err = svc.CreateDetector(ctx, ok)
 	require.ErrorIs(t, err, domain.ErrValidation, "an archived target is refused")
+}
+
+// installWith registers an installed step with the given execution block.
+func installWith(t *testing.T, driver storage.StorageDriver, name string, x storage.StepExecution) {
+	t.Helper()
+	now := time.Now()
+	x.Type, x.Executable, x.ExecutableSHA256 = "external", name, strings.Repeat("0", 64)
+	require.NoError(t, driver.Steps().Create(context.Background(), &storage.RegisteredStep{
+		Name: name, Source: "local", Path: t.TempDir(), InstalledAt: now, UpdatedAt: now,
+		Metadata: &storage.StepMetadata{Name: name, Execution: &x},
+	}))
+}
+
+// A pipeline that could never run is refused at create, with the reason:
+// a config that fails config_schema, container isolation with no image, a
+// sandbox that cannot be enforced or granted, and a "@" in the name.
+func TestCreatePipelineRefusesWhatCannotRun(t *testing.T) {
+	svc, driver, _ := newStoredService(t)
+	installWith(t, driver, "schema-step", storage.StepExecution{
+		ConfigSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"mask": map[string]any{"type": "string"}}},
+	})
+	installWith(t, driver, "boxed", storage.StepExecution{ContainerImage: "img:1"})
+	ctx := ownerCtx()
+	mk := func(name, steps string, sb *storage.SandboxConfig) error {
+		_, err := svc.CreatePipeline(ctx, CreatePipelineRequest{Name: name, Steps: steps, Sandbox: sb})
+		return err
+	}
+
+	err := mk("my.badcfg", `[{"name":"schema-step","config":{"mask":3}}]`, nil)
+	require.ErrorIs(t, err, domain.ErrValidation)
+	assert.Contains(t, err.Error(), "config_schema")
+	require.NoError(t, mk("my.goodcfg", `[{"name":"schema-step","config":{"mask":"x"}}]`, nil))
+
+	// pii-mask has no container_image: container isolation cannot run it.
+	err = mk("my.noimg", `[{"name":"pii-mask"}]`, &storage.SandboxConfig{Enabled: true, IsolationLevel: "container"})
+	require.ErrorIs(t, err, domain.ErrValidation)
+	assert.Contains(t, err.Error(), "container_image")
+
+	require.NoError(t, mk("my.boxed", `[{"name":"boxed"}]`, &storage.SandboxConfig{Enabled: true, IsolationLevel: "container",
+		ResourceLimits: &storage.ResourceLimitsConfig{MaxMemory: "256MB", MaxCPU: "0.5", Timeout: "10s"},
+		Filesystem:     &storage.FilesystemSandboxConfig{ReadOnly: true}}))
+
+	err = mk("my.proc", `[{"name":"boxed"}]`, &storage.SandboxConfig{Enabled: true, IsolationLevel: "process"})
+	require.ErrorIs(t, err, domain.ErrValidation)
+	assert.Contains(t, err.Error(), "container")
+	err = mk("my.rw", `[{"name":"boxed"}]`, &storage.SandboxConfig{Enabled: true, Filesystem: &storage.FilesystemSandboxConfig{WriteAllowed: true}})
+	require.ErrorIs(t, err, domain.ErrValidation)
+	assert.Contains(t, err.Error(), "write_allowed")
+	err = mk("my.off", `[{"name":"boxed"}]`, &storage.SandboxConfig{ResourceLimits: &storage.ResourceLimitsConfig{MaxMemory: "1GB"}})
+	require.ErrorIs(t, err, domain.ErrValidation)
+
+	// Built-in steps are not sandboxed: the field stays as stored.
+	require.NoError(t, mk("my.builtin", `[{"name":"noop"}]`, &storage.SandboxConfig{Enabled: true, IsolationLevel: "container"}))
+
+	err = mk("my.v@v1", `[{"name":"noop"}]`, nil)
+	require.ErrorIs(t, err, domain.ErrValidation)
+	assert.Contains(t, err.Error(), "@")
+}
+
+// attrPublisher records the policy attributes on the context of the
+// pre_persisted event, the ones a policy rule reads.
+type attrPublisher struct{ attrs map[string]any }
+
+func (p *attrPublisher) Publish(ctx context.Context, topic, _ string, _ any) error {
+	if strings.HasSuffix(topic, "pre_persisted") {
+		p.attrs, _ = ctx.Value(kitpolicy.ContextAttrsKey).(map[string]any)
+	}
+	return nil
+}
+
+// The policy engine sees which installed steps a create names.
+func TestCreatePipelinePolicySeesInstalledSteps(t *testing.T) {
+	svc, _, _ := newStoredService(t)
+	pub := &attrPublisher{}
+	svc.pipelineSvc = newPipelineService(svc.Store(ownerCtx()).Pipelines(), pub, svc.validatePipelineCreate)
+	_, err := svc.CreatePipeline(ownerCtx(), CreatePipelineRequest{Name: "my.attrs", Steps: `[{"name":"noop"},{"name":"pii-mask"}]`})
+	require.NoError(t, err)
+	require.NotNil(t, pub.attrs)
+	ra, _ := pub.attrs["request_attrs"].(map[string]any)
+	assert.Equal(t, []string{"pii-mask"}, ra["installed_steps"])
+
+	pub.attrs = nil
+	_, err = svc.CreatePipeline(ownerCtx(), CreatePipelineRequest{Name: "my.attrs2", Steps: `[{"name":"noop"}]`})
+	require.NoError(t, err)
+	ra, _ = pub.attrs["request_attrs"].(map[string]any)
+	assert.NotContains(t, ra, "installed_steps")
 }

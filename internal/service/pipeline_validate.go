@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"hop.top/kit/go/runtime/domain"
@@ -90,6 +91,9 @@ func (s *Service) validatePipelineCreate(ctx context.Context, p *storage.Pipelin
 	if strings.TrimSpace(p.Name) == "" {
 		return fmt.Errorf("%w: pipeline name is required", domain.ErrValidation)
 	}
+	if strings.Contains(p.Name, "@") {
+		return fmt.Errorf("%w: pipeline name %q: \"@\" is reserved for versions (name@vN)", domain.ErrValidation, p.Name)
+	}
 	if s.protectedPipelineName(p.Name) {
 		return fmt.Errorf("%w: names starting with %q and built-in pipeline names are protected: %q",
 			ErrProtectedPipeline, builtinPipelineNamespace+".", p.Name)
@@ -121,7 +125,40 @@ func (s *Service) validatePipelineCreate(ctx context.Context, p *storage.Pipelin
 			return fmt.Errorf("%w: step %q is built in; config applies to installed steps only", domain.ErrValidation, st.Name)
 		}
 	}
-	return validateSandbox(p.Sandbox)
+	if err := validateSandbox(p.Sandbox); err != nil {
+		return err
+	}
+	return s.validateInstalledSteps(ctx, p)
+}
+
+// validateInstalledSteps builds each installed step of p the way the
+// worker will (steps.StoredStepInsert, Catalog.Step), so a pipeline that
+// could never run is refused here: a config that fails the step's
+// config_schema, container isolation without a container_image, a sandbox
+// the step cannot be held to.
+func (s *Service) validateInstalledSteps(ctx context.Context, p *storage.Pipeline) error {
+	installed := s.installedSteps(p.Steps)
+	if len(installed) == 0 {
+		return nil
+	}
+	list, _, err := s.Store(ctx).Steps().List(ctx, "")
+	if err != nil {
+		return fmt.Errorf("list installed steps: %w", err)
+	}
+	catalog := steps.NewCatalog(list, steps.DefaultRunners())
+	for _, ref := range p.Steps {
+		if !slices.Contains(installed, ref.Name) {
+			continue
+		}
+		ins, err := steps.StoredStepInsert(p.Sandbox, ref)
+		if err != nil {
+			return fmt.Errorf("%w: step %q: %w", domain.ErrValidation, ref.Name, err)
+		}
+		if _, err := catalog.Step(p.Name, ins); err != nil {
+			return fmt.Errorf("%w: %w", domain.ErrValidation, err)
+		}
+	}
+	return nil
 }
 
 // validateSandbox checks a pipeline's sandbox: a supported isolation level,

@@ -59,7 +59,7 @@ dpkms pipeline step install <step-name> --registry <registry-url>
 dpkms pipeline step uninstall <step-name>
 ```
 
-An installed step runs where `pipelines.overrides.<pipeline>.insert_steps` places it; uninstall deletes its files. See [`custom-steps.md`](./custom-steps.md).
+An installed step runs where `pipelines.overrides.<pipeline>.insert_steps` places it, and in any custom pipeline (`dpkms pipeline create`) that names it, with the step's own manifest defaults ([pipelines](../../ctxt/pipelines.md#custom-pipelines)); uninstall deletes its files. A step installed or uninstalled while `dpkms serve` runs takes effect at the next start. See [`custom-steps.md`](./custom-steps.md).
 
 ### 5. Registry management
 

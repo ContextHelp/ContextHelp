@@ -19,6 +19,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -96,7 +97,8 @@ func (c *Catalog) Step(pipelineName string, ins config.StepInsert) (pipeline.Pip
 	if !ok {
 		return nil, fmt.Errorf("step %q is not installed", ins.Step)
 	}
-	x := rs.Metadata.Execution
+	xc := *rs.Metadata.Execution
+	x := &xc
 	lim, err := parseResources(x.Resources)
 	if err != nil {
 		return nil, fmt.Errorf("step %q: %w", ins.Step, err)
@@ -106,6 +108,9 @@ func (c *Catalog) Step(pipelineName string, ins config.StepInsert) (pipeline.Pip
 	}
 	if lim.Timeout <= 0 {
 		lim.Timeout = defaultTimeout
+	}
+	if err := applyRestrict(ins.Step, x, &lim, ins.Restrict); err != nil {
+		return nil, err
 	}
 	if lim.MaxOutput <= 0 {
 		lim.MaxOutput = defaultOutput
@@ -156,6 +161,83 @@ func (c *Catalog) Step(pipelineName string, ins config.StepInsert) (pipeline.Pip
 		runner:        runner,
 		workRoot:      c.WorkRoot,
 	}, nil
+}
+
+// applyRestrict tightens x and lim by r, the limits a stored pipeline's
+// sandbox sets: each of network, memory, CPU and timeout takes the stricter
+// of the manifest's and r's, never the looser. The limits and the network
+// cut are enforced only by container isolation, so r without it is an
+// error rather than a limit that is silently not applied.
+func applyRestrict(step string, x *storage.StepExecution, lim *limits, r *config.StepRestrict) error {
+	if r == nil {
+		return nil
+	}
+	if EffectiveIsolation(x, storage.StepIsolationContainer) != storage.StepIsolationContainer {
+		return fmt.Errorf("step %q: sandbox limits need container isolation", step)
+	}
+	if r.NoNetwork {
+		x.Network = false
+	}
+	rl, err := parseResources(storage.StepResources{MaxMemory: r.MaxMemory, MaxCPU: r.MaxCPU})
+	if err != nil {
+		return fmt.Errorf("step %q: sandbox: %w", step, err)
+	}
+	if rl.MaxMemory > 0 && (lim.MaxMemory == 0 || rl.MaxMemory < lim.MaxMemory) {
+		lim.MaxMemory = rl.MaxMemory
+		x.Resources.MaxMemory = r.MaxMemory
+	}
+	if rl.MaxCPU > 0 && (lim.MaxCPU == 0 || rl.MaxCPU < lim.MaxCPU) {
+		lim.MaxCPU = rl.MaxCPU
+		x.Resources.MaxCPU = r.MaxCPU
+	}
+	if r.Timeout > 0 && r.Timeout < lim.Timeout {
+		lim.Timeout = r.Timeout
+	}
+	return nil
+}
+
+// StoredStepInsert is the insert a stored pipeline's step ref makes of an
+// installed step: its config, and the pipeline's sandbox as the limits
+// the step runs under. The sandbox constrains installed steps only (a
+// built-in step runs in the daemon). An enabled sandbox forces container
+// isolation, the one runner that enforces no network, a read-only root and
+// memory and CPU limits; what it cannot enforce or grant is an error, and
+// so are sandbox fields set while it is disabled, never ignored:
+//
+//   - isolation_level "process" with an enabled sandbox;
+//   - filesystem.write_allowed true (the root is always read-only);
+//   - resource_limits, filesystem or isolation_level with enabled false.
+func StoredStepInsert(sb *storage.SandboxConfig, ref storage.StepRef) (config.StepInsert, error) {
+	ins := config.StepInsert{Step: ref.Name, Config: ref.Config}
+	if sb == nil {
+		return ins, nil
+	}
+	if !sb.Enabled {
+		if sb.ResourceLimits != nil || sb.Filesystem != nil || sb.IsolationLevel != "" {
+			return ins, fmt.Errorf("sandbox.resource_limits, filesystem and isolation_level are set but sandbox.enabled is false: nothing would apply them")
+		}
+		return ins, nil
+	}
+	if sb.IsolationLevel == storage.StepIsolationProcess {
+		return ins, fmt.Errorf("sandbox.isolation_level %q: an enabled sandbox cuts the network, makes the filesystem read-only and limits memory and CPU, which only container isolation enforces", sb.IsolationLevel)
+	}
+	if sb.Filesystem != nil && sb.Filesystem.WriteAllowed {
+		return ins, fmt.Errorf("sandbox.filesystem.write_allowed: installed steps run with a read-only root filesystem and cannot be granted writes")
+	}
+	ins.Isolation = storage.StepIsolationContainer
+	ins.Restrict = &config.StepRestrict{NoNetwork: true}
+	if rl := sb.ResourceLimits; rl != nil {
+		ins.Restrict.MaxMemory = rl.MaxMemory
+		ins.Restrict.MaxCPU = rl.MaxCPU
+		if rl.Timeout != "" {
+			d, err := time.ParseDuration(rl.Timeout)
+			if err != nil || d <= 0 {
+				return ins, fmt.Errorf("sandbox.resource_limits.timeout %q: want a duration such as 30s", rl.Timeout)
+			}
+			ins.Restrict.Timeout = d
+		}
+	}
+	return ins, nil
 }
 
 // EffectiveIsolation is the strictest of the step's minimum_isolation,

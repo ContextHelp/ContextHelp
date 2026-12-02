@@ -12,6 +12,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -119,9 +120,18 @@ func (r *storedRegistry) Get(name string) (*pipeline.Pipeline, error) {
 	defer cancel()
 	def, err := r.src.Get(ctx, bare)
 	if err != nil || def == nil || def.Archived {
+		r.evict(bare)
 		return nil, baseErr
 	}
 	return r.build(def)
+}
+
+// evict drops the cached pipeline of a name that no longer resolves
+// (deleted, archived), so the cache holds only live definitions.
+func (r *storedRegistry) evict(name string) {
+	r.mu.Lock()
+	delete(r.cache, name)
+	r.mu.Unlock()
 }
 
 // build is the pipeline def defines, reused while def is unchanged.
@@ -135,7 +145,9 @@ func (r *storedRegistry) build(def *storage.Pipeline) (*pipeline.Pipeline, error
 	}
 	p, err := BuildStored(def, r.opts)
 	if err != nil {
-		return nil, err
+		// A definition that does not build will not build on retry: the
+		// job that needs it fails once, not after its retries.
+		return nil, pipeline.Permanent(err)
 	}
 	r.mu.Lock()
 	r.cache[def.Name] = cachedPipeline{fingerprint: fp, p: p}
@@ -241,6 +253,11 @@ func (r *storedRegistry) SetUnavailable(name, reason string) {
 // not shadowed by a built-in. It reports false for a built-in, a missing
 // pipeline, or a registry without stored pipelines.
 func (r *storedRegistry) Definition(name string) (*storage.Pipeline, bool) {
+	if bare, version, ok := pipeline.ParseVersionedName(name); ok && version == 0 {
+		name = bare
+	} else {
+		return nil, false
+	}
 	if r.IsBuiltin(name) {
 		return nil, false
 	}
@@ -248,6 +265,7 @@ func (r *storedRegistry) Definition(name string) (*storage.Pipeline, bool) {
 	defer cancel()
 	def, err := r.src.Get(ctx, name)
 	if err != nil || def == nil || def.Archived {
+		r.evict(name)
 		return nil, false
 	}
 	return def, true
@@ -285,8 +303,9 @@ var ErrStepNotInstalled = errors.New("step is not installed")
 // An installed step runs with the defaults of a step inserted through
 // pipelines.overrides.<p>.insert_steps: isolation and limits from its
 // own manifest, on_error "fail". The definition's step config goes to
-// the step, and an enabled sandbox with isolation_level "container" or a
-// resource_limits.timeout raises the step's isolation or sets its timeout.
+// the step. An enabled sandbox tightens it (steps.StoredStepInsert):
+// container isolation, no network, and the stricter of the manifest's and
+// the sandbox's memory, CPU and timeout.
 func BuildStored(def *storage.Pipeline, opts BuildOpts) (*pipeline.Pipeline, error) {
 	names := make([]string, len(def.Steps))
 	for i, st := range def.Steps {
@@ -314,16 +333,9 @@ func BuildStored(def *storage.Pipeline, opts BuildOpts) (*pipeline.Pipeline, err
 		if opts.External == nil || !opts.External.Has(st.Name) {
 			return nil, fmt.Errorf("pipeline %q: %w: %q (dpkms pipeline step list)", def.Name, ErrStepNotInstalled, st.Name)
 		}
-		ins := config.StepInsert{Step: st.Name, Config: st.Config}
-		if sb := def.Sandbox; sb != nil && sb.Enabled {
-			if sb.IsolationLevel == storage.StepIsolationContainer {
-				ins.Isolation = storage.StepIsolationContainer
-			}
-			if sb.ResourceLimits != nil && sb.ResourceLimits.Timeout != "" {
-				if d, err := time.ParseDuration(sb.ResourceLimits.Timeout); err == nil {
-					ins.Timeout = d
-				}
-			}
+		ins, err := steps.StoredStepInsert(def.Sandbox, st)
+		if err != nil {
+			return nil, fmt.Errorf("pipeline %q: %w", def.Name, err)
 		}
 		specs[i].insert = &ins
 	}
