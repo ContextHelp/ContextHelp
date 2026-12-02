@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/contentenc"
@@ -53,6 +55,9 @@ func decodeContent(req AnalyzeRequest) (AnalyzeRequest, error) {
 
 // validateSubmission checks the note, data, metadata and ambient id limits.
 func validateSubmission(req AnalyzeRequest) error {
+	if _, err := req.llmTimeout(); err != nil {
+		return err
+	}
 	if len(req.Note) > MaxAnalyzeNoteBytes {
 		return fmt.Errorf("%w: note is %d bytes, the limit is %d", ErrInvalidSubmission, len(req.Note), MaxAnalyzeNoteBytes)
 	}
@@ -122,4 +127,22 @@ func (s *Service) AnalyzeBodyLimit() int64 {
 		return 0
 	}
 	return srv.MaxAnalyzeBytes + analyzeBodyHeadroom
+}
+
+// llmTimeout is the request's per-run model call bound: 0 when none was
+// sent, an ErrInvalidSubmission error when it is not a duration or is out
+// of range (the CLI and the server apply the same limits).
+func (r AnalyzeRequest) llmTimeout() (time.Duration, error) {
+	v := strings.TrimSpace(r.LLMTimeout)
+	if v == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("%w: llm_timeout: %w", ErrInvalidSubmission, err)
+	}
+	if err := config.ValidateLLMCallTimeout(d); err != nil {
+		return 0, fmt.Errorf("%w: llm_timeout %w", ErrInvalidSubmission, err)
+	}
+	return d, nil
 }

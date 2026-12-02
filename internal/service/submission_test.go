@@ -344,3 +344,45 @@ func TestAnalyzeRefusesBadContentEncoding(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidContentEncoding)
 	}
 }
+
+// llm_timeout rides the job on both enqueue paths; unset stays unset.
+func TestAnalyzeAndEnqueueForwardLLMTimeoutToJob(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	req := AnalyzeRequest{Content: "body one", Type: "text", Pipeline: "text.short", LLMTimeout: "45m"}
+
+	id, err := svc.Analyze(ctx, req)
+	require.NoError(t, err)
+	job, err := svc.store.Jobs().Get(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout)
+
+	req.Content = "body two"
+	id, err = svc.Enqueue(ctx, req)
+	require.NoError(t, err)
+	job, err = svc.store.Jobs().Get(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 45*time.Minute, job.UserLLMTimeout)
+
+	id, err = svc.Analyze(ctx, AnalyzeRequest{Content: "body three", Type: "text", Pipeline: "text.short"})
+	require.NoError(t, err)
+	job, err = svc.store.Jobs().Get(ctx, id)
+	require.NoError(t, err)
+	assert.Zero(t, job.UserLLMTimeout, "unset is no override")
+}
+
+// The server refuses what the CLI would: out of range or not a duration.
+func TestAnalyzeRejectsBadLLMTimeout(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	for _, v := range []string{"500ms", "0s", "-5m", "2h1s", "30", "soon"} {
+		_, err := svc.Analyze(ctx, AnalyzeRequest{Content: "x", Type: "text", Pipeline: "text.short", LLMTimeout: v})
+		assert.True(t, errors.Is(err, ErrInvalidSubmission), "analyze %q: %v", v, err)
+		_, err = svc.Enqueue(ctx, AnalyzeRequest{Content: "x", Type: "text", Pipeline: "text.short", LLMTimeout: v})
+		assert.True(t, errors.Is(err, ErrInvalidSubmission), "enqueue %q: %v", v, err)
+	}
+	for _, v := range []string{"1s", "2h"} {
+		_, err := svc.Analyze(ctx, AnalyzeRequest{Content: "edge " + v, Type: "text", Pipeline: "text.short", LLMTimeout: v})
+		assert.NoError(t, err, "boundary %q", v)
+	}
+}

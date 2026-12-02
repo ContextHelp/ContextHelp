@@ -34,10 +34,13 @@ type AnalyzeRequest struct {
 	ExpiryScope     string     `json:"expiry_scope,omitempty"`
 	Encrypt         bool       `json:"encrypt,omitempty"`
 	EncryptScope    string     `json:"encrypt_scope,omitempty"`
-	Force           bool       `json:"force,omitempty"`
-	Mentions        []string   `json:"mentions,omitempty"`
-	Hints           []string   `json:"hints,omitempty"`
-	Profile         string     `json:"profile,omitempty"`
+	// LLMTimeout bounds each model call of the job: a Go duration (45m),
+	// 1s to 2h. Empty is no override.
+	LLMTimeout string   `json:"llm_timeout,omitempty"`
+	Force      bool     `json:"force,omitempty"`
+	Mentions   []string `json:"mentions,omitempty"`
+	Hints      []string `json:"hints,omitempty"`
+	Profile    string   `json:"profile,omitempty"`
 	// IdempotencyKey identifies one logical submission. dpkms answers a
 	// replayed key with the job it already created. Analyze mints one
 	// when it is empty.

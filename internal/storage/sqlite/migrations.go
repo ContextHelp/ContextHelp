@@ -379,6 +379,8 @@ var migrations = []migration{
 	// Migration 071: jobs.user_principal and user_identity, the
 	// submitting principal the worker scopes keyed updates to.
 	{Version: 71, fn: migrate071JobPrincipal},
+	// Migration 072: jobs.user_llm_timeout (per-run model call bound).
+	{Version: 72, fn: migrate072JobsLLMTimeout},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

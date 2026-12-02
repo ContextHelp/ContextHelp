@@ -672,6 +672,11 @@ var pgMigrations = []pgMigration{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_principal TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_identity TEXT NOT NULL DEFAULT ''`,
 	}},
+	// Migration 53 (mirrors SQLite 072): jobs.user_llm_timeout, the
+	// per-run model call bound in nanoseconds; NULL is no override.
+	{Version: 53, Name: "jobs.user_llm_timeout", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_llm_timeout BIGINT`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

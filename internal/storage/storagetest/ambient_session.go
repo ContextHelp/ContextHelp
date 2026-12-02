@@ -38,6 +38,7 @@ func AmbientSessionConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("update keeps the session id", func(t *testing.T) { ambUpdateKeeps(t, drv, grouped) })
 	t.Run("reinforce is first wins", func(t *testing.T) { ambReinforceFirstWins(t, drv, grouped) })
 	t.Run("job ambient context round trip", func(t *testing.T) { ambJobRoundTrip(t, drv) })
+	t.Run("job llm timeout round trip", func(t *testing.T) { jobLLMTimeoutRoundTrip(t, drv) })
 }
 
 func ambGet(t *testing.T, drv storage.StorageDriver, id string) *storage.KnowledgeObject {
@@ -137,5 +138,46 @@ func ambJobRoundTrip(t *testing.T, drv storage.StorageDriver) {
 	}
 	if claimed.ID != withAmb.ID || claimed.UserAmbient == nil || claimed.UserAmbient.SessionID != ambJobSession {
 		t.Errorf("acquired %s ambient %+v", claimed.ID, claimed.UserAmbient)
+	}
+}
+
+// A job's per-run model call bound survives the store: Get and the
+// claim read it back, and a job without one reads back as unset.
+func jobLLMTimeoutRoundTrip(t *testing.T, drv storage.StorageDriver) {
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second).Add(time.Hour)
+	bounded := &storage.Job{ID: "llmt-job-1", Type: "ingest:text", Status: storage.JobPending,
+		Payload: "p", Pipeline: "text.short", MaxRetries: 3, CreatedAt: now, UpdatedAt: now,
+		UserLLMTimeout: 45 * time.Minute}
+	unset := &storage.Job{ID: "llmt-job-2", Type: "ingest:text", Status: storage.JobPending,
+		Payload: "p2", Pipeline: "text.short", MaxRetries: 3, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)}
+	for _, j := range []*storage.Job{bounded, unset} {
+		if err := drv.Jobs().Create(ctx, j); err != nil {
+			t.Fatalf("create job %s: %v", j.ID, err)
+		}
+	}
+	for id, want := range map[string]time.Duration{bounded.ID: 45 * time.Minute, unset.ID: 0} {
+		got, err := drv.Jobs().Get(ctx, id)
+		if err != nil || got == nil {
+			t.Fatalf("get %s: %v", id, err)
+		}
+		if got.UserLLMTimeout != want {
+			t.Errorf("job %s UserLLMTimeout = %s, want %s", id, got.UserLLMTimeout, want)
+		}
+	}
+	for {
+		claimed, err := drv.Jobs().AcquireNext(ctx)
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
+		}
+		if claimed == nil {
+			t.Fatal("bounded job never claimed")
+		}
+		if claimed.ID == bounded.ID {
+			if claimed.UserLLMTimeout != 45*time.Minute {
+				t.Errorf("claimed UserLLMTimeout = %s, want 45m", claimed.UserLLMTimeout)
+			}
+			return
+		}
 	}
 }
