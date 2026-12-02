@@ -107,7 +107,7 @@ func (p *OpenAILLMProvider) Reply(ctx context.Context, prompt string) (Reply, er
 	case p.baseURL != "" && p.model == "":
 		role := p.role
 		if role == "" {
-			role = "llm"
+			role = roleLLM
 		}
 		return Reply{}, fmt.Errorf("openai-compatible %s: %w (set providers.%s.model)", role, ErrModelNotConfigured, role)
 	case p.baseURL == "" && p.apiKey == "":

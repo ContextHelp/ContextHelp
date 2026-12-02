@@ -379,14 +379,11 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 // because it bypasses the pipeline entirely and persists the object
 // directly.
 func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
-	if err := validateSubmission(req); err != nil {
+	llmTimeout, err := s.validateSubmission(req)
+	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
-	if err := s.checkLLMTimeoutStale(req); err != nil {
-		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
-	}
-	llmTimeout, _ := req.llmTimeout() // validated just above
-	req, err := decodeContent(req)
+	req, err = decodeContent(req)
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
@@ -1129,14 +1126,11 @@ func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID
 }
 
 func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, error) {
-	if err := validateSubmission(req); err != nil {
+	llmTimeout, err := s.validateSubmission(req)
+	if err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
 	}
-	if err := s.checkLLMTimeoutStale(req); err != nil {
-		return "", fmt.Errorf("enqueue: %w", err)
-	}
-	llmTimeout, _ := req.llmTimeout() // validated just above
-	req, err := decodeContent(req)
+	req, err = decodeContent(req)
 	if err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
 	}

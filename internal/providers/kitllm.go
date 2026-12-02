@@ -52,7 +52,7 @@ type kitCaller struct {
 // roleName is the providers.<role> section of the caller.
 func (k kitCaller) roleName() string {
 	if k.role == "" {
-		return "llm"
+		return roleLLM
 	}
 	return k.role
 }
