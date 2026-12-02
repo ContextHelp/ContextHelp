@@ -381,6 +381,12 @@ var migrations = []migration{
 	{Version: 71, fn: migrate071JobPrincipal},
 	// Migration 072: jobs.user_llm_timeout (per-run model call bound).
 	{Version: 72, fn: migrate072JobsLLMTimeout},
+	// Migration 073: the content_test detector kind is gone (it never
+	// matched anything); its rows are deleted. A replay matches no row.
+	{Version: 73, fn: func(ctx context.Context, d *Driver) error {
+		_, err := d.db.ExecContext(ctx, `DELETE FROM detectors WHERE kind = 'content_test'`)
+		return err
+	}},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

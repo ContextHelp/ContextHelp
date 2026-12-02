@@ -33,25 +33,6 @@ func (d *ExtensionDetector) Detect(in DetectInput) (string, error) {
 	return "", ErrDelegate
 }
 
-// ContentTestDetector applies a predicate to in.Content to select a pipeline.
-type ContentTestDetector struct {
-	PipelineName string
-	Test         func(content string) bool
-}
-
-// NewContentTestDetector creates a ContentTestDetector.
-func NewContentTestDetector(name string, test func(string) bool) *ContentTestDetector {
-	return &ContentTestDetector{PipelineName: name, Test: test}
-}
-
-// Detect implements Detector.
-func (d *ContentTestDetector) Detect(in DetectInput) (string, error) {
-	if d.Test(in.Content) {
-		return d.PipelineName, nil
-	}
-	return "", ErrDelegate
-}
-
 // URLPatternDetector matches URLs via regexp on in.Source.
 type URLPatternDetector struct {
 	PipelineName string

@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -138,7 +136,11 @@ func newPipelineService(cmd *cobra.Command) (*service.Service, func(), error) {
 func pipelineRegistry(ctx context.Context, driver storage.StorageDriver, warn io.Writer, readOnly, overrides bool) (pipeline.Registry, error) {
 	opts := registryBuildOptsTo(driver, warn, readOnly)
 	if !overrides || readOnly || cfg == nil {
-		return builtins.ConfiguredRegistryWithOpts(opts)
+		base, err := builtins.ConfiguredRegistryWithOpts(opts)
+		if err != nil {
+			return nil, err
+		}
+		return stack.WithStoredPipelines(ctx, driver, base, opts, steps.DefaultRunners())
 	}
 	return stack.RegistryWithOverrides(ctx, driver, opts, cfg, steps.DefaultRunners())
 }
@@ -180,7 +182,7 @@ func openServiceFor(cmd *cobra.Command, storeReadOnly, registryReadOnly bool, wa
 	})
 
 	// Load persisted detectors into the pipeline registry.
-	if err := loadDetectors(ctx, driver, pipes); err != nil {
+	if err := pipeline.LoadDetectors(ctx, driver.Detectors(), pipes, warn); err != nil {
 		fmt.Fprintf(warn, "Warning: failed to load detectors: %v\n", err)
 	}
 
@@ -400,40 +402,6 @@ func embeddingBuildOptsTo(driver storage.StorageDriver, warn io.Writer) builtins
 	}
 	opts.Models = reg
 	return opts
-}
-
-// loadDetectors reads enabled detectors from the DB and registers them with the registry.
-func loadDetectors(ctx context.Context, driver storage.StorageDriver, pipes interface {
-	RegisterDetector(d pipeline.Detector)
-},
-) error {
-	t := true
-	records, _, err := driver.Detectors().List(ctx, storage.DetectorFilter{Enabled: &t})
-	if err != nil {
-		return err
-	}
-
-	// Sort by priority ascending (lower number = higher priority).
-	sort.Slice(records, func(i, j int) bool {
-		return records[i].Priority < records[j].Priority
-	})
-
-	for _, rec := range records {
-		switch rec.Kind {
-		case storage.DetectorKindExtension:
-			pipes.RegisterDetector(pipeline.NewExtensionDetector(map[string]string{
-				rec.Pattern: rec.PipelineName,
-			}))
-		case storage.DetectorKindURLPattern:
-			pat, err := regexp.Compile(rec.Pattern)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: detector %s has invalid pattern %q: %v\n", rec.ID, rec.Pattern, err)
-				continue
-			}
-			pipes.RegisterDetector(pipeline.NewURLPatternDetector(rec.PipelineName, pat))
-		}
-	}
-	return nil
 }
 
 // isJSONOutput returns true when --format asks for a machine-readable

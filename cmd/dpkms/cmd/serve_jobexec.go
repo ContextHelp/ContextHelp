@@ -11,7 +11,9 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs/podexec"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/podrun"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 type jobExecDeps struct {
@@ -98,6 +100,9 @@ func prepareJobExecutor(c *config.Config, deps jobExecDeps) (func(pool *jobs.Wor
 	maxHops := c.Jobs.MaxHops
 
 	return func(pool *jobs.WorkerPool, pipes pipeline.Registry) {
+		podExec.SetDefinitions(func(name string) (*storage.Pipeline, bool) {
+			return builtins.StoredDefinition(pipes, name)
+		})
 		localExec := &jobs.LocalExecutor{Pipelines: pipes, MaxHops: maxHops}
 		pool.SetExecutor(podexec.NewRouter(localExec, podExec, topics))
 	}, nil

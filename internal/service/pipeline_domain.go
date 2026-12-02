@@ -21,6 +21,12 @@ import (
 // "request_attrs" verbatim — anything outside that allowlist is
 // dropped, so action must live under request_attrs.
 func withPolicyAction(ctx context.Context, action string) context.Context {
+	return withPolicyAttr(ctx, "action", action)
+}
+
+// withPolicyAttr is withPolicyAction for any request attribute: it is set
+// under request_attrs, the one key kit forwards to policy rules.
+func withPolicyAttr(ctx context.Context, key string, value any) context.Context {
 	existing, _ := ctx.Value(policy.ContextAttrsKey).(map[string]any)
 	merged := make(map[string]any, len(existing)+1)
 	for k, v := range existing {
@@ -36,7 +42,7 @@ func withPolicyAction(ctx context.Context, action string) context.Context {
 		}
 		reqAttrs = copy
 	}
-	reqAttrs["action"] = action
+	reqAttrs[key] = value
 	merged["request_attrs"] = reqAttrs
 	return context.WithValue(ctx, policy.ContextAttrsKey, merged)
 }

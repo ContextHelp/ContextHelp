@@ -12,8 +12,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
-	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
-	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs/podexec"
 )
 
 var workerCmd = &cobra.Command{
@@ -66,14 +65,7 @@ func runWorkerRunDraft(cmd *cobra.Command, _ []string) error {
 	log.SetOutput(cmd.ErrOrStderr())
 	defer log.SetOutput(prevLogOut)
 
-	draft, err := jobs.RunDraft(ctx, builtins.Registry(), &req.Job, req.MaxHops)
-	if err != nil {
-		return encodeDraftResult(cmd.OutOrStdout(), jobs.DraftJobResult{
-			Permanent: pipeline.IsPermanent(err),
-			Error:     err.Error(),
-		})
-	}
-	return encodeDraftResult(cmd.OutOrStdout(), jobs.DraftJobResult{Draft: draft})
+	return encodeDraftResult(cmd.OutOrStdout(), podexec.RunRequest(ctx, req))
 }
 
 func encodeDraftResult(w io.Writer, res jobs.DraftJobResult) error {

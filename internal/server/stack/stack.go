@@ -316,7 +316,45 @@ func RegistryWithOverrides(ctx context.Context, driver storage.StorageDriver, op
 		return nil, err
 	}
 	opts.External = catalog
-	return builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg.Providers, cfg.Pipelines)
+	base, err := builtins.ConfiguredRegistryWithPipelineOverrides(opts, cfg.Providers, cfg.Pipelines)
+	if err != nil {
+		return nil, err
+	}
+	// Stored pipelines (dpkms pipeline create) resolve from the store on
+	// a miss, built from the same steps and the installed catalog.
+	return builtins.WithStored(base, builtins.StoreSource(driver.Pipelines()), opts), nil
+}
+
+// loadStoredRouting loads the stored detectors (dpkms detector add) so
+// they route in the daemon as in the CLIs (a change takes effect at the
+// next start), and warns about each stored pipeline a built-in's name
+// hides. warn nil discards the lines.
+func loadStoredRouting(driver storage.StorageDriver, pipes pipeline.Registry, warn io.Writer) error {
+	if warn == nil {
+		warn = io.Discard
+	}
+	if err := pipeline.LoadDetectors(context.Background(), driver.Detectors(), pipes, warn); err != nil {
+		return fmt.Errorf("load detectors: %w", err)
+	}
+	// A built-in that took a stored pipeline's name wins: say so.
+	for _, name := range builtins.ShadowedPipelines(pipes) {
+		fmt.Fprintf(warn, "Warning: stored pipeline %q is shadowed by a built-in of the same name and does not run; delete or rename it\n", name)
+	}
+	return nil
+}
+
+// WithStoredPipelines extends base, a registry built without the daemon's
+// overrides (the CLIs'), with the stored pipelines of driver: the same
+// resolution as RegistryWithOverrides, over the installed steps of the
+// store. A CLI that enqueues or runs a stored pipeline sees what the
+// daemon sees.
+func WithStoredPipelines(ctx context.Context, driver storage.StorageDriver, base pipeline.Registry, opts builtins.BuildOpts, runners steps.Runners) (pipeline.Registry, error) {
+	catalog, err := steps.LoadCatalog(ctx, driver, runners)
+	if err != nil {
+		return nil, err
+	}
+	opts.External = catalog
+	return builtins.WithStored(base, builtins.StoreSource(driver.Pipelines()), opts), nil
 }
 
 // EmbeddingBuildOpts wires the embedding write path into the pipeline
@@ -539,6 +577,9 @@ func Build(in Inputs) (*Stack, error) {
 		return nil, err
 	}
 	pipes := s.Pipelines
+	if err := loadStoredRouting(in.Driver, pipes, in.Warnings); err != nil {
+		return nil, err
+	}
 	s.Queue.SetPipelineValidator(func(name string) error {
 		_, err := pipes.Get(name)
 		return err

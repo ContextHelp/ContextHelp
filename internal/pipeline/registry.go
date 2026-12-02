@@ -274,3 +274,14 @@ func Baselines(r Registry) map[string]string {
 	}
 	return out
 }
+
+// IsBuiltin reports whether name is registered in r itself, as opposed to
+// resolved from a stored (user-defined) pipeline a wrapping registry
+// serves. A plain registry holds only built-ins.
+func IsBuiltin(r Registry, name string) bool {
+	if b, ok := r.(interface{ IsBuiltin(name string) bool }); ok {
+		return b.IsBuiltin(name)
+	}
+	_, err := r.Get(name)
+	return err == nil
+}

@@ -86,7 +86,7 @@ func init() {
 	detectorCmd.AddCommand(detectorDisableCmd)
 
 	detectorAddCmd.Flags().String("kind", "",
-		"detector kind: extension, url_pattern, content_test (required)")
+		"detector kind: extension, url_pattern (required)")
 	detectorAddCmd.Flags().String("pattern", "",
 		"pattern to match (extension like .pdf, or regexp)")
 	detectorAddCmd.Flags().String("pipeline", "",

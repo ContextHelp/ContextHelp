@@ -46,12 +46,31 @@ flowchart TD
 
 ---
 
+## Custom pipelines
+
+A custom (stored) pipeline is a name and an ordered step list, built-in or installed:
+
+```json
+{"name": "notes.masked", "steps": [{"name": "textcleaner"}, {"name": "pii-mask", "config": {"mode": "strict"}}]}
+```
+
+- **Resolves like a built-in.** `ctxt analyze --pipeline notes.masked`, `POST /api/v1/pipelines/enqueue` and detectors name it; the worker runs its steps. Archiving or deleting it stops that. Objects it derives carry its own derivation signature, which changes when its steps change.
+- **Names.** `text.*` and every built-in's name are refused at create. If a later release adds a built-in with a stored pipeline's name, the built-in runs and `dpkms serve` warns that the stored one is shadowed.
+- **Installed steps run out of process under [ADR-058](../decisions/ADR-058-external-step-execution-protocol.md#amendment-2026-12-02-stored-pipelines)**, with the defaults of an `insert_steps` entry that sets nothing: isolation, timeout and resource limits from the step's own SKILL.md and registry trust level, `on_error` `fail`. `config` goes to the step; `sandbox.isolation_level: container` and `sandbox.resource_limits.timeout` can raise isolation or set the timeout, never lower what the step requires. Built-in steps take no `config`.
+- **Who may create one.** `admin:pipelines`; a pipeline that names an installed step also needs `admin:steps`, the scope that installs steps.
+- **Pods.** With `jobs.executor: pod` the definition travels in the job. A pod has no installed steps, so a stored pipeline that needs one fails its job naming the step; run it with the local executor.
+- A step installed after `dpkms serve` started is seen at the next start.
+
+### Detectors
+
+`dpkms detector add --kind extension|url_pattern` routes input to a pipeline, built-in or custom. The kind, the pattern (a regexp for `url_pattern`) and the target pipeline are checked at add. Detectors load when `dpkms serve` starts and in each CLI run; a change reaches a running daemon at its next start. There is no content-test kind.
+
 ## Extending pipelines
 
 Pipelines are extended without changing core code through:
 
 - **Overrides**: `pipelines.overrides.<pipeline>` in config sets `providers`, `skip_steps` and `insert_steps` for a built-in pipeline. A repo URL capture routes to `url.github.repo` on its own and picks up its overrides; see [classify GitHub repos on capture](../manual/admin-extensibility/custom-steps.md#example-classify-github-repos-on-capture).
-- **Custom pipelines**: `dpkms pipeline create <file>` (or `POST /api/v1/pipelines`) defines a new pipeline from built-in and installed steps.
+- **Custom pipelines**: `dpkms pipeline create <file>` (or `POST /api/v1/pipelines`) defines a new pipeline from built-in and installed steps. It is validated at create (unknown steps, a built-in's name, a built-in step given `config` are refused), is enqueueable by name and runs both kinds of step at once, in every process, with no restart; see [Custom pipelines](#custom-pipelines).
 - **Installed steps**: `dpkms pipeline step install <name> --path <dir>` (or `--registry <url>`) installs a program that `insert_steps` runs out of process on every object ([ADR-058](../decisions/ADR-058-external-step-execution-protocol.md), [Add a custom step](../manual/admin-extensibility/custom-steps.md)).
 - **Hooks** (accepted, not implemented yet): other applications will react before or after pipeline events through the external hook surface ([ADR-075](../decisions/ADR-075-external-hook-surface.md)).
 

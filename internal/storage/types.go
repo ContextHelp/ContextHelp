@@ -810,9 +810,8 @@ type ImportRecord struct {
 type DetectorKind string
 
 const (
-	DetectorKindExtension   DetectorKind = "extension"
-	DetectorKindURLPattern  DetectorKind = "url_pattern"
-	DetectorKindContentTest DetectorKind = "content_test"
+	DetectorKindExtension  DetectorKind = "extension"
+	DetectorKindURLPattern DetectorKind = "url_pattern"
 )
 
 // DetectorRecord is a persisted detector configuration.
@@ -821,7 +820,7 @@ type DetectorRecord struct {
 	Kind         DetectorKind `json:"kind"`
 	Name         string       `json:"name"`          // human label
 	PipelineName string       `json:"pipeline_name"` // which pipeline it routes to
-	Pattern      string       `json:"pattern"`       // extension (.pdf), URL regex, or content snippet
+	Pattern      string       `json:"pattern"`       // extension (.pdf) or URL regex
 	Priority     int          `json:"priority"`      // lower = higher priority (default 100)
 	Enabled      bool         `json:"enabled"`
 	CreatedAt    time.Time    `json:"created_at"`
