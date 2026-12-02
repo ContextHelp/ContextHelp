@@ -53,6 +53,7 @@ func Validate(c *Config) []ValidationError {
 	errs = append(errs, validateGitHub(c.GitHub)...)
 	errs = append(errs, ValidateProviders(c.Providers)...)
 	errs = append(errs, c.Pipelines.Validate()...)
+	errs = append(errs, validateCallTimeoutsVsStale(c)...)
 	errs = append(errs, validateFederations(c.Federations)...)
 	if n := c.Federation.MaxRequestBytes; n != 0 && n < MinFederationMaxRequestBytes {
 		errs = append(errs, ValidationError{Field: "federation.max_request_bytes", Message: fmt.Sprintf(
@@ -735,4 +736,52 @@ func (p PipelinesConfig) Validate() []ValidationError {
 		}
 	}
 	return errs
+}
+
+// validateCallTimeoutsVsStale refuses a providers.<role>.timeout or a
+// pipeline override's timeout at or past jobs.stale_timeout, naming both:
+// an ingest job has no lease heartbeat, so a call that long lets
+// RecoverStale requeue the job while it still runs.
+func validateCallTimeoutsVsStale(c *Config) []ValidationError {
+	stale := c.Jobs.StaleTimeout
+	var errs []ValidationError
+	check := func(field string, d time.Duration) {
+		if d <= 0 {
+			return
+		}
+		if err := ValidateCallTimeoutVsStale(d, stale); err != nil {
+			errs = append(errs, ValidationError{Field: field, Message: err.Error()})
+		}
+	}
+	for _, role := range TimeoutRoles {
+		if bc, ok := providerRole(c.Providers, role); ok {
+			check("providers."+role+".timeout", bc.Timeout)
+		}
+	}
+	names := make([]string, 0, len(c.Pipelines.Overrides))
+	for name := range c.Pipelines.Overrides {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		for _, role := range TimeoutRoles {
+			if bc, ok := c.Pipelines.Overrides[name].Providers[role]; ok {
+				check("pipelines.overrides."+name+".providers."+role+".timeout", bc.Timeout)
+			}
+		}
+	}
+	return errs
+}
+
+// providerRole is the backend config of a timeout role.
+func providerRole(p ProvidersConfig, role string) (ProviderBackendConfig, bool) {
+	switch role {
+	case "llm":
+		return p.LLM, true
+	case "vision":
+		return p.Vision, true
+	case "summarization":
+		return p.Summarization, true
+	}
+	return ProviderBackendConfig{}, false
 }

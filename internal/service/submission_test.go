@@ -399,3 +399,23 @@ func TestAnalyzeRejectsLLMTimeoutWithRaw(t *testing.T) {
 	_, err = svc.Analyze(ctx, AnalyzeRequest{Content: "raw body", Type: "text", Raw: true})
 	assert.NoError(t, err)
 }
+
+// An ingest job holds no lease heartbeat, so a call timeout at or past
+// jobs.stale_timeout would let the job be requeued while it runs: both
+// enqueue paths refuse it and name the setting.
+func TestAnalyzeRejectsLLMTimeoutAtOrPastStaleTimeout(t *testing.T) {
+	svc := newTestService(t)
+	svc.Cfg.Jobs.StaleTimeout = 30 * time.Minute
+	ctx := ownerCtx()
+	for _, v := range []string{"30m", "45m", "2h"} {
+		_, err := svc.Analyze(ctx, AnalyzeRequest{Content: "stale " + v, Type: "text", Pipeline: "text.short", LLMTimeout: v})
+		require.Error(t, err, "analyze %q", v)
+		assert.True(t, errors.Is(err, ErrInvalidSubmission), "analyze %q: %v", v, err)
+		assert.Contains(t, err.Error(), "jobs.stale_timeout")
+		_, err = svc.Enqueue(ctx, AnalyzeRequest{Content: "stale " + v, Type: "text", Pipeline: "text.short", LLMTimeout: v})
+		require.Error(t, err, "enqueue %q", v)
+		assert.True(t, errors.Is(err, ErrInvalidSubmission), "enqueue %q: %v", v, err)
+	}
+	_, err := svc.Analyze(ctx, AnalyzeRequest{Content: "stale ok", Type: "text", Pipeline: "text.short", LLMTimeout: "29m"})
+	assert.NoError(t, err)
+}

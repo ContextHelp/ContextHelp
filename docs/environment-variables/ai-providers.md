@@ -354,6 +354,8 @@ default is 10 minutes. A slow local model, a reasoning model above all,
 can need more; set `timeout` on the role, a Go duration from `1s` to `2h`:
 
 ```yaml
+jobs:
+  stale_timeout: 2h  # must exceed every timeout below (default 30m)
 providers:
   llm:
     timeout: 30m     # default 10m
@@ -368,6 +370,16 @@ pipelines:
         summarization:
           timeout: 1h  # this pipeline's long transcripts only
 ```
+
+An ingest job holds no lease heartbeat: `jobs.stale_timeout` (default 30m)
+is how long a running job may stay silent before it is requeued, so a
+call that runs that long would let the same job run twice. Every
+`providers.<role>.timeout`, every pipeline override's `timeout` and every
+per-job `--llm-timeout` / `llm_timeout` must therefore be less than
+`jobs.stale_timeout`. Config validation and the server refuse a value at
+or past it, naming both settings; raise `jobs.stale_timeout` first, as
+above, to allow a longer call. A `ctxt upgrade run` runs in the CLI
+process, not as a job, and is not subject to the limit.
 
 To size it, divide the most output tokens a call can produce by the rate
 your model generates at, then add headroom:
@@ -400,7 +412,8 @@ and `ctxt config validate` check every `timeout`, overrides included.
 <duration>` do the same for the one job they enqueue (`llm_timeout` on
 `POST /api/v1/analyze`); same range, and the server refuses a value
 outside it from any client. The bound is stored on the job, so a retry
-keeps it. `capture --inbox` and `--raw` refuse the flag (the server
+keeps it; the child jobs a fan-out creates (feed items, container
+members) do not inherit it, as with the other per-job fields. `capture --inbox` and `--raw` refuse the flag (the server
 refuses `raw: true` with `llm_timeout` too): no model call runs until
 triage, and a raw capture runs none.
 Precedence, highest first: `--llm-timeout`, the pipeline override's
@@ -411,7 +424,8 @@ way through `providers.vision.timeout` and `providers.summarization.timeout`.
 The hosted `anthropic` backend's client gives a call at most 10 minutes
 whatever the timeout says; a shorter timeout applies. Embedding calls
 are not bounded by this setting. A job a pod runs is also bounded by the
-pod's maximum run time.
+pod's maximum run time; the job's own `--llm-timeout` travels in the job
+the pod receives and applies there too.
 
 ---
 

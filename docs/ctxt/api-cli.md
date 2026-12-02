@@ -149,7 +149,7 @@ ctxt analyze <content> <options>
 | `--note <text>` | Free-form text stored with the object, e.g. a video transcript. `@<path>` reads a file; a text that starts with `@` is written `@@…` |
 | `--data <json>` | Structured JSON object stored as object metadata, e.g. `{"title":"…","channel":"…"}`. Inline or `@<path>`; at most 256 KiB |
 | `--source-key <key>` | Stable identity of the source (`youtube:<id>`, a Slack ts). A repeat of the key updates the stored object instead of creating another |
-| `--llm-timeout <dur>` | Bound each `llm`, `vision` and `summarization` call of this job (`45m`; `1s` to `2h`). Wins over `providers.<role>.timeout` and pipeline overrides; refused with `--raw`; see [Call timeout](../environment-variables/ai-providers.md#call-timeout) |
+| `--llm-timeout <dur>` | Bound each `llm`, `vision` and `summarization` call of this job (`20m`; `1s` to `2h`). Wins over `providers.<role>.timeout` and pipeline overrides; refused with `--raw`; see [Call timeout](../environment-variables/ai-providers.md#call-timeout) |
 | `--file <path>` | Read input from file |
 | `--profile <name>` | Use focus profile |
 | `--pipeline <name>` | Force pipeline |

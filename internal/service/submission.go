@@ -135,6 +135,19 @@ func (s *Service) AnalyzeBodyLimit() int64 {
 // llmTimeout is the request's per-run model call bound: 0 when none was
 // sent, an ErrInvalidSubmission error when it is not a duration or is out
 // of range (the CLI and the server apply the same limits).
+// checkLLMTimeoutStale refuses a per-job llm_timeout at or past the
+// server's jobs.stale_timeout: the job would be requeued while it runs.
+func (s *Service) checkLLMTimeoutStale(req AnalyzeRequest) error {
+	d, _ := req.llmTimeout() // validated by validateSubmission
+	if d <= 0 {
+		return nil
+	}
+	if err := config.ValidateCallTimeoutVsStale(d, s.Cfg.Jobs.StaleTimeout); err != nil {
+		return fmt.Errorf("%w: llm_timeout %w", ErrInvalidSubmission, err)
+	}
+	return nil
+}
+
 func (r AnalyzeRequest) llmTimeout() (time.Duration, error) {
 	v := strings.TrimSpace(r.LLMTimeout)
 	if v == "" {
