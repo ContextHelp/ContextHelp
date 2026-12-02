@@ -638,6 +638,23 @@ func (p *WorkerPool) failPanicked(ctx context.Context, job *storage.Job, reason 
 	}
 }
 
+// reinforceByContentHash settles job against the object already stored
+// under draft's content hash (in draft's profile), and reports true when
+// one exists: the job fails when that object is hidden from the
+// submitter, otherwise the object is reinforced. It reports false, with
+// the job untouched, when no object holds the hash.
+func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject, durationMs int64) bool {
+	existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
+	if err != nil || existing == nil {
+		return false
+	}
+	if p.hiddenFromSubmitter(ctx, job, existing.ID) {
+		return true
+	}
+	p.reinforceExisting(ctx, job, draft, durationMs)
+	return true
+}
+
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	start := time.Now()
 
@@ -677,12 +694,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 
 	// Dedup stays inside the draft's profile (ADR-080 §4): the same
 	// content under another profile becomes its own object.
-	existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
-	if err == nil && existing != nil {
-		if p.hiddenFromSubmitter(ctx, job, existing.ID) {
-			return
-		}
-		p.reinforceExisting(ctx, job, draft, durationMs)
+	if p.reinforceByContentHash(ctx, job, draft, durationMs) {
 		return
 	}
 
