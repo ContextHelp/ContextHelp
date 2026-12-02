@@ -2273,6 +2273,23 @@ type StepInsert struct {
 	// a check against the step's config_schema. config show prints it
 	// as is: it is not a place for credentials.
 	Config map[string]any `mapstructure:"config" yaml:"config,omitempty" secret:"false"`
+	// Restrict tightens the step beyond its own manifest; only a stored
+	// pipeline's sandbox sets it. It is never read from a config file.
+	Restrict *StepRestrict `mapstructure:"-" yaml:"-"`
+}
+
+// StepRestrict are the limits a stored pipeline's sandbox puts on an
+// installed step. Each only tightens: the step runs under the stricter of
+// this and its manifest.
+type StepRestrict struct {
+	// NoNetwork cuts outbound network whatever the manifest declares.
+	NoNetwork bool
+	// MaxMemory and MaxCPU are limits in the manifest's notation ("256MB",
+	// "0.5"); empty sets none.
+	MaxMemory string
+	MaxCPU    string
+	// Timeout caps the step's timeout; 0 sets none.
+	Timeout time.Duration
 }
 
 // ConventionsConfig enforces naming rules across the system.

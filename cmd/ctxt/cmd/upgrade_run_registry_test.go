@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -300,4 +301,34 @@ pipelines:
 	out, err := db.exec("upgrade", "run", "--filter", "pipeline=text.long@v0")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "1 processed, 0 failed, 0 skipped", out)
+}
+
+// Every registry the ctxt CLI builds resolves stored pipelines, with or
+// without the daemon's overrides and installed steps, so a command that
+// re-runs or enqueues a stored pipeline sees what the daemon sees.
+func TestPipelineRegistryResolvesStoredPipelines(t *testing.T) {
+	for _, overrides := range []bool{false, true} {
+		name := "plain"
+		if overrides {
+			name = "overrides"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := setupTestDB(t)
+			installMarkerStep(t, db.Driver)
+			prev := cfg
+			cfg = &config.Config{Providers: config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "stub"}, Vision: config.ProviderBackendConfig{Backend: "stub"}}}
+			t.Cleanup(func() { cfg = prev })
+			now := time.Now().Truncate(time.Second)
+			require.NoError(t, db.Driver.Pipelines().Create(context.Background(), &storage.Pipeline{
+				ID: "id-s", Name: "my.stored", Steps: []storage.StepRef{{Name: "noop"}, {Name: "marker_step"}}, CreatedAt: now, UpdatedAt: now,
+			}))
+
+			reg, err := pipelineRegistry(context.Background(), db.Driver, io.Discard, false, overrides)
+			require.NoError(t, err)
+			p, err := reg.Get("my.stored")
+			require.NoError(t, err, "stored pipeline, installed step included, resolves")
+			assert.NotEmpty(t, p.Signature)
+			assert.Contains(t, reg.List(), "my.stored")
+		})
+	}
 }

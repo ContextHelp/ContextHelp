@@ -2,9 +2,12 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	gohttp "net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -156,11 +159,39 @@ func TestUS0101_MissingSteps(t *testing.T) {
 	assert.Equal(t, gohttp.StatusBadRequest, resp.StatusCode)
 }
 
-func TestUS0101_MultipleSteps(t *testing.T) {
+// installStep registers an installed step, the only kind that takes step
+// config: built-in steps are refused one at create.
+func installStep(t *testing.T, env *testEnv, name string) {
+	t.Helper()
+	now := time.Now()
+	require.NoError(t, env.driver.Steps().Create(context.Background(), &storage.RegisteredStep{
+		Name: name, Source: "local", Path: t.TempDir(), InstalledAt: now, UpdatedAt: now,
+		Metadata: &storage.StepMetadata{Name: name, Execution: &storage.StepExecution{
+			Type: "external", Executable: name, ExecutableSHA256: strings.Repeat("0", 64),
+		}},
+	}))
+}
+
+func TestUS0101_BuiltinStepConfigRefused(t *testing.T) {
 	env := startTestEnv(t)
 	defer env.stop(t)
 
-	stepsJSON := `[{"type":"noop"},{"type":"entity_extractor","config":{"threshold":0.5}}]`
+	body, _ := json.Marshal(map[string]string{
+		"name":  "builtin-config-pl",
+		"steps": `[{"type":"noop","config":{"max_length":100}}]`,
+	})
+	resp, err := gohttp.Post(env.URL+"/api/v1/pipelines", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, gohttp.StatusBadRequest, resp.StatusCode)
+}
+
+func TestUS0101_MultipleSteps(t *testing.T) {
+	env := startTestEnv(t)
+	defer env.stop(t)
+	installStep(t, env, "legal-classifier")
+
+	stepsJSON := `[{"type":"noop"},{"type":"legal-classifier","config":{"threshold":0.5}}]`
 	body, _ := json.Marshal(map[string]string{
 		"name":  "multi-step-pl",
 		"steps": stepsJSON,
@@ -181,7 +212,7 @@ func TestUS0101_MultipleSteps(t *testing.T) {
 
 	require.Len(t, pipeline.Steps, 2)
 	assert.Equal(t, "noop", pipeline.Steps[0].Name)
-	assert.Equal(t, "entity_extractor", pipeline.Steps[1].Name)
+	assert.Equal(t, "legal-classifier", pipeline.Steps[1].Name)
 	assert.NotNil(t, pipeline.Steps[1].Config)
 }
 

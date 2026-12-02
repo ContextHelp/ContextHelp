@@ -149,9 +149,19 @@ func TestCreatePipelineValidation(t *testing.T) {
 	t.Run("installed step accepted", func(t *testing.T) {
 		svc := newTestService(t)
 		svc.Installer.Reserved = builtins.IsStepName
-		require.NoError(t, svc.Store(ownerCtx()).Steps().Create(ownerCtx(), &storage.RegisteredStep{Name: "my_step", Source: "local:/x"}))
+		require.NoError(t, svc.Store(ownerCtx()).Steps().Create(ownerCtx(), &storage.RegisteredStep{Name: "my_step", Source: "local:/x",
+			Metadata: &storage.StepMetadata{Name: "my_step", Execution: &storage.StepExecution{Type: "external", Executable: "run.sh"}}}))
 		_, err := svc.CreatePipeline(ownerCtx(), CreatePipelineRequest{Name: "p-inst", Steps: `[{"name":"my_step"}]`})
 		require.NoError(t, err)
+	})
+
+	t.Run("registered step with no execution block refused", func(t *testing.T) {
+		svc := newTestService(t)
+		svc.Installer.Reserved = builtins.IsStepName
+		require.NoError(t, svc.Store(ownerCtx()).Steps().Create(ownerCtx(), &storage.RegisteredStep{Name: "inert", Source: "local:/x"}))
+		_, err := svc.CreatePipeline(ownerCtx(), CreatePipelineRequest{Name: "p-inert", Steps: `[{"name":"inert"}]`})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		require.ErrorContains(t, err, "inert")
 	})
 
 	t.Run("duplicate name", func(t *testing.T) {

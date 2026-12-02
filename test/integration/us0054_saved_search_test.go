@@ -100,7 +100,7 @@ func TestUS0054_DeleteDetectorRemovesRecord(t *testing.T) {
 	det, err := env.svc.CreateDetector(ctx, service.DetectorCreateRequest{
 		Kind:         storage.DetectorKindExtension,
 		Name:         "pdf-watcher",
-		PipelineName: "document.pdf",
+		PipelineName: "text.short",
 		Pattern:      ".pdf",
 		Priority:     10,
 	})

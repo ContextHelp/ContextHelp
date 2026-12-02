@@ -4,7 +4,7 @@ status: partial
 
 # US-0101: Create Custom Pipeline
 
-> **Implementation status:** Not enforced on create: step-name existence, protected `text.*` prefix, sandbox validation, `DUPLICATE_NAME` error code.
+> **Implementation status:** Enforced on create: step-name existence, protected `text.*` prefix and built-in names, sandbox validation, installed-step scope (`admin:steps`), duplicate names (`DUPLICATE_NAME`).
 
 **System Types:** dpkms (self-hosted), dpkms cloud
 **Personas:** [Platform Integrators](../../personas/README.md)
@@ -32,6 +32,7 @@ Custom pipelines must be defined declaratively, validated, stored persistently, 
 - **Pipeline config is stored in database** with metadata and creation timestamp
 - **Built-in pipeline names are protected** from being overwritten (e.g., `text.*`)
 - **Duplicate pipeline names are rejected** with clear error message
+- **Step `config` applies to installed steps only**; built-in steps take none and a built-in step with `config` is refused at create
 - **Sandbox configuration is parsed and stored** (resource limits, network access, filesystem constraints)
 - **Created pipeline is immediately available** for enqueue operations
 - **Error handling is clear and actionable** (validation errors, storage failures)
