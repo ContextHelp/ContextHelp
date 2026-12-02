@@ -52,7 +52,7 @@ type CallUsage struct {
 func (u CallUsage) Name() string {
 	role := u.Role
 	if role == "" {
-		role = "llm"
+		role = roleLLM
 	}
 	return CallName(role, u.Scheme, u.Model)
 }
