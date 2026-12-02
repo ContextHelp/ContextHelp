@@ -48,7 +48,7 @@ const replaceBodyAttempts = 3
 //     key but the caller's data and the ambient envelope, the content
 //     hash, and the object's vectors (all models). The submission is
 //     applied. Then r.Raw: stored as a raw capture of the new body
-//     (status raw, no pipeline); otherwise re-derived from the new body
+//     (status raw when active or raw, else kept; no pipeline); otherwise re-derived from the new body
 //     through the reanalysis flow (reanalyzeLoaded) with the steps the
 //     registry can run, in one write (a raw object becomes active).
 //     That run is in no upgrade run and charges no budget: its cost is
@@ -380,7 +380,8 @@ func (s *Service) refuseReplaceBody(ctx context.Context, obj *storage.KnowledgeO
 }
 
 // replaceRawBody writes next (replacedBodyDraft of cur) as a raw capture
-// of its body, as a fresh raw capture stores it: status raw, no pipeline,
+// of its body, as a fresh raw capture stores it: status raw (kept when
+// archived, discarded or inbox), no pipeline,
 // no near-duplicate marker (no dedup judged the body), the submission
 // applied, the content hash recomputed (a hash another object holds is
 // recorded, not taken), and the object's vectors deleted after the write: a raw capture
@@ -388,7 +389,11 @@ func (s *Service) refuseReplaceBody(ctx context.Context, obj *storage.KnowledgeO
 // only on cur's row as loaded (storage.ErrObjectChanged otherwise).
 func (s *Service) replaceRawBody(ctx context.Context, cur, next *storage.KnowledgeObject, sub storageutil.Submission) error {
 	next.Pipeline = ""
-	next.Status = "raw"
+	// Only an active object becomes raw; archived, discarded and inbox
+	// objects keep their status, as under a derived replacement.
+	if next.Status == storage.ObjectStatusActive || next.Status == "" {
+		next.Status = "raw"
+	}
 	dropNearDuplicate(next)
 	if len(next.Metadata) == 0 {
 		next.Metadata = nil
