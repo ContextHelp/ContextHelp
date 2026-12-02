@@ -287,6 +287,33 @@ func TestReplaceBody_RawClearsVectorsAndDerived(t *testing.T) {
 	}
 }
 
+// A raw replacement sets status raw only on an active or raw object; an
+// archived, discarded or inbox object keeps its status (the body is
+// still replaced), as a derived replacement keeps it.
+func TestReplaceBody_RawKeepsNonActiveStatus(t *testing.T) {
+	for _, tc := range []struct{ from, want string }{
+		{"archived", "archived"},
+		{"discarded", "discarded"},
+		{"inbox", "inbox"},
+		{storage.ObjectStatusActive, "raw"},
+		{"raw", "raw"},
+	} {
+		t.Run(tc.from, func(t *testing.T) {
+			svc, driver := rbService(t, []pipeline.PipelineStep{rbTagger()})
+			obj := rbSeed(t, driver, "rb-1", "doc:1")
+			obj.Status = tc.from
+			require.NoError(t, driver.Objects().Update(ownerCtx(), obj))
+
+			_, err := svc.ReplaceBody(ownerCtx(), "rb-1", storageutil.BodyReplacement{Content: rbBodyV2, Raw: true})
+			require.NoError(t, err)
+			got := regrGet(t, driver, "rb-1")
+			assert.Equal(t, tc.want, got.Status)
+			assert.Equal(t, rbBodyV2, got.RawContent)
+			assert.Empty(t, got.Pipeline)
+		})
+	}
+}
+
 // payloadBus keeps the object.updated payloads published.
 type payloadBus struct {
 	recordingBus
