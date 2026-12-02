@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 
@@ -122,6 +123,37 @@ func TestEnqueueCommandsRefuseLLMTimeoutWithRaw(t *testing.T) {
 		_, err := executeCommand(name, "x", "--raw", "--llm-timeout", "30m", "--server", srv.URL)
 		require.Error(t, err, name)
 		assert.Contains(t, err.Error(), "--raw", name)
+	}
+	assert.Empty(t, srv.bodies)
+}
+
+// A bad --llm-timeout is refused before capture reads stdin: the input is
+// left for the operator's retry.
+func TestCaptureRefusesLLMTimeoutBeforeReadingStdin(t *testing.T) {
+	resetLLMTimeoutFlags(t, captureCmd, rootCmd)
+	srv := newAnalyzeBodyServer(t)
+	for name, args := range map[string][]string{
+		"range": {"--llm-timeout", "500ms"},
+		"raw":   {"--raw", "--llm-timeout", "30m"},
+		"inbox": {"--inbox", "--llm-timeout", "30m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			require.NoError(t, err)
+			old := os.Stdin
+			os.Stdin = r
+			t.Cleanup(func() { os.Stdin = old; _ = r.Close() })
+			_, err = w.WriteString("piped input")
+			require.NoError(t, err)
+			require.NoError(t, w.Close()) // EOF, so a premature read ends instead of hanging
+
+			_, err = executeCommand(append([]string{"capture", "--stdin", "--server", srv.URL}, args...)...)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "--")
+			left, err := io.ReadAll(r)
+			require.NoError(t, err)
+			assert.Equal(t, "piped input", string(left), "stdin was read before the flag was checked")
+		})
 	}
 	assert.Empty(t, srv.bodies)
 }

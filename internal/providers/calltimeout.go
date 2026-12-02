@@ -46,15 +46,18 @@ func callTimeout(ctx context.Context, configured time.Duration) time.Duration {
 
 // callDeadline bounds ctx by d for one call. The returned func reports
 // err with the bound named when the call ran out of it, so the operator
-// sees which setting to raise, and returns err unchanged otherwise.
-func callDeadline(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc, func(error) error) {
+// sees which setting to raise (role is the providers.<role> section of the
+// call), and returns err unchanged otherwise.
+func callDeadline(ctx context.Context, role string, d time.Duration) (context.Context, context.CancelFunc, func(error) error) {
 	parent := ctx
+	run, fromRun := CallTimeoutOf(ctx)
+	fromRun = fromRun && run == d
 	ctx, cancel := context.WithTimeout(ctx, d)
 	explain := func(err error) error {
 		if err == nil || parent.Err() != nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return err
 		}
-		return &CallTimeoutError{Timeout: d, Err: err}
+		return &CallTimeoutError{Timeout: d, Role: role, FromRun: fromRun, Err: err}
 	}
 	return ctx, cancel, explain
 }
@@ -62,11 +65,23 @@ func callDeadline(ctx context.Context, d time.Duration) (context.Context, contex
 // CallTimeoutError is a model call that ran out of its deadline.
 type CallTimeoutError struct {
 	Timeout time.Duration
+	// Role is the providers.<role> section of the call.
+	Role string
+	// FromRun is true when the bound came from the run (--llm-timeout),
+	// not from config.
+	FromRun bool
 	Err     error
 }
 
 func (e *CallTimeoutError) Error() string {
-	return fmt.Sprintf("call timed out after %s (raise providers.<role>.timeout or pass --llm-timeout): %v", e.Timeout, e.Err)
+	if e.FromRun {
+		return fmt.Sprintf("call timed out after %s (raise --llm-timeout): %v", e.Timeout, e.Err)
+	}
+	role := e.Role
+	if role == "" {
+		role = "<role>"
+	}
+	return fmt.Sprintf("call timed out after %s (raise providers.%s.timeout, or pass --llm-timeout): %v", e.Timeout, role, e.Err)
 }
 
 func (e *CallTimeoutError) Unwrap() error { return e.Err }

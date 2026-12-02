@@ -33,6 +33,14 @@ func (p *AnthropicLLMProvider) WithTimeout(d time.Duration) *AnthropicLLMProvide
 	return &cp
 }
 
+// WithRole returns a copy of the provider whose timeout errors name role's
+// config section (summarization), not llm's.
+func (p *AnthropicLLMProvider) WithRole(role string) *AnthropicLLMProvider {
+	cp := *p
+	cp.role = role
+	return &cp
+}
+
 // WithHTTPClient returns a copy of the provider that sends requests through c.
 func (p *AnthropicLLMProvider) WithHTTPClient(c *http.Client) *AnthropicLLMProvider {
 	cp := *p

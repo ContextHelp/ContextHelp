@@ -254,6 +254,22 @@ func captureSourceLabel(cmd *cobra.Command, args []string) string {
 // ctx threads through to the HTTP request so a SIGINT during --every loops
 // cancels the in-flight POST instead of blocking on the client timeout.
 func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
+	// Refuse a bad --llm-timeout before reading stdin or the clipboard,
+	// so a usage error consumes no input.
+	callTimeout, err := llmTimeout(cmd)
+	if err != nil {
+		return err
+	}
+	if callTimeout > 0 {
+		if raw, _ := cmd.Flags().GetBool("raw"); raw {
+			return output.UsageError(llmTimeoutRawMsg)
+		}
+		if inbox, _ := cmd.Flags().GetBool("inbox"); inbox {
+			// No job runs at capture time; the timeout would be dropped.
+			return output.UsageError("--llm-timeout does not apply with --inbox: no model call runs until triage")
+		}
+	}
+
 	content, source, err := resolveCaptureInput(cmd, args)
 	if err != nil {
 		return err
@@ -337,18 +353,7 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	callTimeout, err := llmTimeout(cmd)
-	if err != nil {
-		return err
-	}
 	if callTimeout > 0 {
-		if rawMode {
-			return output.UsageError(llmTimeoutRawMsg)
-		}
-		if inbox {
-			// No job runs at capture time; the timeout would be dropped.
-			return output.UsageError("--llm-timeout does not apply with --inbox: no model call runs until triage")
-		}
 		reqBody["llm_timeout"] = callTimeout.String()
 	}
 

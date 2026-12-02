@@ -101,7 +101,7 @@ func (s *OllamaSummarizer) Summarize(ctx context.Context, req SummarizeRequest) 
 	if err != nil {
 		return nil, fmt.Errorf("ollama summarization: marshal request: %w", err)
 	}
-	ctx, cancel, explain := callDeadline(ctx, callTimeout(ctx, s.timeout))
+	ctx, cancel, explain := callDeadline(ctx, "summarization", callTimeout(ctx, s.timeout))
 	defer cancel()
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"/api/chat", bytes.NewReader(body))
 	if err != nil {

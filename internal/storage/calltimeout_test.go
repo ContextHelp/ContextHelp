@@ -29,3 +29,15 @@ func TestJobUserLLMTimeoutJSON(t *testing.T) {
 		t.Error("the nanosecond form must be refused")
 	}
 }
+
+// JSON null is unset, not an error, and keeps the value of a reused struct
+// as an absent key does.
+func TestCallTimeoutNullIsUnset(t *testing.T) {
+	var j Job
+	if err := json.Unmarshal([]byte(`{"id":"j","user_llm_timeout":null}`), &j); err != nil {
+		t.Fatalf("null must decode: %v", err)
+	}
+	if j.UserLLMTimeout != 0 {
+		t.Errorf("null decoded to %s, want unset", j.UserLLMTimeout.Duration())
+	}
+}

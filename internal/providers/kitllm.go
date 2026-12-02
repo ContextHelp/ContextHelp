@@ -44,6 +44,17 @@ type kitCaller struct {
 	// localHosts are the host names the operator declares local
 	// (providers.local_hosts).
 	localHosts netloc.Hosts
+	// role is the providers.<role> section the caller is configured in,
+	// named when a call times out; "" is llm.
+	role string
+}
+
+// roleName is the providers.<role> section of the caller.
+func (k kitCaller) roleName() string {
+	if k.role == "" {
+		return "llm"
+	}
+	return k.role
 }
 
 // spec is the kit provider for the caller's scheme, model, key and base
@@ -78,7 +89,7 @@ func (k kitCaller) complete(ctx context.Context, prompt string) (Reply, error) {
 	if k.client != nil && k.client.Timeout > 0 && k.client.Timeout < timeout {
 		timeout = k.client.Timeout
 	}
-	ctx, cancel, explain := callDeadline(ctx, timeout)
+	ctx, cancel, explain := callDeadline(ctx, k.roleName(), timeout)
 	defer cancel()
 
 	rt := &noRetryTransport{base: k.baseTransport(), scheme: k.scheme}

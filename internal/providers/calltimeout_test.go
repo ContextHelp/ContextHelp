@@ -16,6 +16,7 @@ import (
 	"hop.top/kit/go/storage/secret/memory"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/providers/vision"
 )
 
 // deadlineClient is an HTTP client that refuses every request with a 400
@@ -83,6 +84,12 @@ var timedRoles = map[string]timedRole{
 		},
 		call: func(ctx context.Context, f *Factory) { _, _ = f.LLM().Generate(ctx, "p") },
 	},
+	"llm openai": {
+		set: func(p *config.ProvidersConfig, d time.Duration) {
+			p.LLM = config.ProviderBackendConfig{Backend: backendOpenAI, Model: "g", Timeout: d}
+		},
+		call: func(ctx context.Context, f *Factory) { _, _ = f.LLM().Generate(ctx, "p") },
+	},
 	"llm anthropic": {
 		set: func(p *config.ProvidersConfig, d time.Duration) {
 			p.LLM = config.ProviderBackendConfig{Backend: backendAnthropic, Model: "c", Timeout: d}
@@ -105,6 +112,21 @@ var timedRoles = map[string]timedRole{
 		call: func(ctx context.Context, f *Factory) {
 			_, _ = f.Summarization().Summarize(ctx, SummarizeRequest{Text: "t"})
 		},
+	},
+	"summarization anthropic": {
+		set: func(p *config.ProvidersConfig, d time.Duration) {
+			p.Summarization = config.ProviderBackendConfig{Backend: backendAnthropic, Model: "c", Timeout: d}
+		},
+		call: func(ctx context.Context, f *Factory) {
+			_, _ = f.Summarization().Summarize(ctx, SummarizeRequest{Text: "t"})
+		},
+		sdkCap: 10 * time.Minute,
+	},
+	"vision openai": {
+		set: func(p *config.ProvidersConfig, d time.Duration) {
+			p.Vision = config.ProviderBackendConfig{Backend: backendOpenAI, Model: "g", Timeout: d}
+		},
+		call: func(ctx context.Context, f *Factory) { _, _ = f.Vision().Analyze(ctx, []byte("img"), "image/png") },
 	},
 	"vision ollama": {
 		set: func(p *config.ProvidersConfig, d time.Duration) {
@@ -240,4 +262,53 @@ func TestCallTimeout_CallerCancelIsNotATimeout(t *testing.T) {
 	require.Error(t, err)
 	var te *CallTimeoutError
 	assert.False(t, errors.As(err, &te), "%v", err)
+}
+
+// The timeout error names the role of the call and the setting to raise:
+// the config key of that role, or --llm-timeout when the run set the bound.
+func TestCallTimeout_ErrorNamesRoleAndSource(t *testing.T) {
+	srv := slowServer(t)
+	const bound = 50 * time.Millisecond
+	p, err := NewSummaryPrompt("")
+	require.NoError(t, err)
+	vis := func(timeout time.Duration) vision.Provider {
+		f := NewFactory(config.ProvidersConfig{Vision: config.ProviderBackendConfig{Backend: backendOllama, Endpoint: srv.URL, Model: "m", Timeout: timeout}}, memory.New()).WithHTTPClient(srv.Client())
+		return f.Vision()
+	}
+	for name, tc := range map[string]struct {
+		call func(context.Context) error
+		want string
+		not  string
+	}{
+		"llm config": {func(ctx context.Context) error {
+			_, err := NewOllamaLLMProvider(srv.URL, "m").WithTimeout(bound).Generate(ctx, "p")
+			return err
+		}, "raise providers.llm.timeout", ""},
+		"summarization config": {func(ctx context.Context) error {
+			_, err := NewOllamaSummarizer(srv.URL, "m", p).WithTimeout(bound).Summarize(ctx, SummarizeRequest{Text: "t"})
+			return err
+		}, "raise providers.summarization.timeout", ""},
+		"openai summarization role": {func(ctx context.Context) error {
+			_, err := NewOpenAICompatibleLLMProvider(srv.URL+"/v1", "m").WithRole("summarization").WithTimeout(bound).Generate(ctx, "p")
+			return err
+		}, "raise providers.summarization.timeout", "providers.llm"},
+		"vision config": {func(ctx context.Context) error {
+			_, err := vis(bound).Analyze(ctx, []byte("img"), "image/png")
+			return err
+		}, "raise providers.vision.timeout", ""},
+		"run flag": {func(ctx context.Context) error {
+			_, err := NewOllamaLLMProvider(srv.URL, "m").WithTimeout(time.Hour).Generate(WithCallTimeout(ctx, bound), "p")
+			return err
+		}, "raise --llm-timeout", "providers."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.call(context.Background())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+			if tc.not != "" {
+				assert.NotContains(t, err.Error(), tc.not)
+			}
+			assert.NotContains(t, err.Error(), "<role>")
+		})
+	}
 }
