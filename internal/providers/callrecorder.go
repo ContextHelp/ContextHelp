@@ -321,7 +321,7 @@ type recordingVision struct {
 // Analyze analyzes the image and records the call: a failure, or the
 // success and the tokens it used (see visionUsage).
 func (r recordingVision) Analyze(ctx context.Context, img []byte, contentType string) (*vision.Result, error) {
-	callCtx, cancel, explain := callDeadline(ctx, callTimeout(ctx, r.timeout))
+	callCtx, cancel, explain := callDeadline(ctx, "vision", callTimeout(ctx, r.timeout))
 	out, err := r.Provider.Analyze(callCtx, img, contentType)
 	cancel()
 	err = explain(err)

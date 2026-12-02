@@ -389,13 +389,13 @@ func (f *Factory) Summarization() SummarizationProvider {
 	case backendStub:
 		return NewStubSummarizationProvider()
 	case backendOpenAI:
-		llm := NewOpenAILLMProvider(f.apiKey(keyOpenAI), c.Model).WithTimeout(c.Timeout)
+		llm := NewOpenAILLMProvider(f.apiKey(keyOpenAI), c.Model).WithRole("summarization").WithTimeout(c.Timeout)
 		if f.httpClient != nil {
 			llm = llm.WithHTTPClient(f.httpClient)
 		}
 		return NewLLMSummarizer(llm, prompt)
 	case backendAnthropic:
-		llm := NewAnthropicLLMProvider(f.apiKey(keyAnthropic), c.Model).WithTimeout(c.Timeout)
+		llm := NewAnthropicLLMProvider(f.apiKey(keyAnthropic), c.Model).WithRole("summarization").WithTimeout(c.Timeout)
 		if f.httpClient != nil {
 			llm = llm.WithHTTPClient(f.httpClient)
 		}

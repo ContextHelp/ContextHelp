@@ -42,6 +42,7 @@ func NewOpenAICompatibleLLMProvider(baseURL, model string) *OpenAILLMProvider {
 func (p *OpenAILLMProvider) WithRole(role string) *OpenAILLMProvider {
 	cp := *p
 	cp.role = role
+	cp.kitCaller.role = role
 	return &cp
 }
 
