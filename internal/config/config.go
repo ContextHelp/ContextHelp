@@ -1333,6 +1333,17 @@ func ValidateLLMCallTimeout(d time.Duration) error {
 	return nil
 }
 
+// ValidateCallTimeoutVsStale reports why d cannot bound a call of a job
+// that runs under staleTimeout (jobs.stale_timeout): an ingest job holds no
+// lease heartbeat, so one running past staleTimeout is requeued and runs
+// twice. staleTimeout <= 0 means none is configured and passes.
+func ValidateCallTimeoutVsStale(d, staleTimeout time.Duration) error {
+	if staleTimeout > 0 && d >= staleTimeout {
+		return fmt.Errorf("must be less than jobs.stale_timeout (%s), got %s: a call that long outlives the job's lease, so the job is requeued and runs twice; lower it or raise jobs.stale_timeout", staleTimeout, d)
+	}
+	return nil
+}
+
 // defaultOllamaEndpoint is the built-in endpoint of the LLM and vision
 // roles: a local Ollama.
 const defaultOllamaEndpoint = "http://localhost:11434"

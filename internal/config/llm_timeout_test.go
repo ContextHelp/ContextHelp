@@ -22,7 +22,9 @@ func loadDpkmsYAML(t *testing.T, body string) (*Config, error) {
 // providers.<role>.timeout and a per-pipeline override of it load as
 // durations; unset stays 0 (the default applies at call time).
 func TestLoad_ProviderTimeouts(t *testing.T) {
-	cfg, err := loadDpkmsYAML(t, `providers:
+	cfg, err := loadDpkmsYAML(t, `jobs:
+  stale_timeout: 3h
+providers:
   llm:
     timeout: 45m
   vision:
@@ -87,6 +89,50 @@ func TestValidate_ProviderTimeouts(t *testing.T) {
 		c.Providers.LLM.Timeout = MaxLLMCallTimeout
 		c.Providers.Vision.Timeout = MinLLMCallTimeout
 		assert.Empty(t, providerErrs(c))
+	})
+}
+
+// A configured call timeout at or past jobs.stale_timeout is refused,
+// naming both settings: the ingest job has no lease heartbeat, so the
+// worker would requeue it while the call runs.
+func TestValidate_CallTimeoutVsStaleTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		set   func(*Config)
+		field string
+	}{
+		{"role at stale", func(c *Config) { c.Providers.LLM.Timeout = 30 * time.Minute }, "providers.llm.timeout"},
+		{"role past stale", func(c *Config) { c.Providers.Summarization.Timeout = time.Hour }, "providers.summarization.timeout"},
+		{"override past stale", func(c *Config) {
+			c.Pipelines.Overrides = map[string]PipelineOverride{"text.short": {Providers: map[string]ProviderBackendConfig{"vision": {Timeout: 45 * time.Minute}}}}
+		}, "pipelines.overrides.text.short.providers.vision.timeout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Config{}
+			c.Jobs.StaleTimeout = 30 * time.Minute
+			tc.set(c)
+			var got []ValidationError
+			for _, e := range Validate(c) {
+				if e.Field == tc.field {
+					got = append(got, e)
+				}
+			}
+			require.Len(t, got, 1, "%v", Validate(c))
+			assert.Contains(t, got[0].Message, "jobs.stale_timeout")
+		})
+	}
+	t.Run("below stale and raised stale are valid", func(t *testing.T) {
+		c := &Config{}
+		c.Jobs.StaleTimeout = 30 * time.Minute
+		c.Providers.LLM.Timeout = 29 * time.Minute
+		for _, e := range Validate(c) {
+			assert.NotContains(t, e.Field, "timeout", "%v", e)
+		}
+		c.Providers.LLM.Timeout = time.Hour
+		c.Jobs.StaleTimeout = 2 * time.Hour
+		for _, e := range Validate(c) {
+			assert.NotContains(t, e.Field, "timeout", "%v", e)
+		}
 	})
 }
 
