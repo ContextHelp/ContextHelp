@@ -1,6 +1,6 @@
 # ADR-058 – External Step Execution Protocol
 
-> **Status:** Accepted (amended 2026-10-14: see [Amendment](#amendment-2026-10-14-implementation); amended 2026-11-19: see [Amendment](#amendment-2026-11-19-additive-ops))
+> **Status:** Accepted (amended 2026-10-14: see [Amendment](#amendment-2026-10-14-implementation); amended 2026-11-19: see [Amendment](#amendment-2026-11-19-additive-ops); amended 2026-12-02: see [Amendment](#amendment-2026-12-02-stored-pipelines))
 > **Date:** 2026-02-18
 > **Author:** @jadb
 > **Applies to:** dPKMS
@@ -552,3 +552,16 @@ An unknown `op`, a missing `op`, a `value` of the wrong shape, an unknown key in
 ### Not added
 
 No ops for other fields (`summaries`, `mentions`, `graph`, ...): replace remains their only form until a step needs more.
+
+---
+
+## Amendment (2026-12-02): stored pipelines
+
+This amendment supersedes the 2026-10-14 line "Custom pipelines (`dpkms pipeline create`) still do not run installed steps". A stored pipeline (`dpkms pipeline create`, `POST /api/v1/pipelines`) names built-in and installed steps and runs both.
+
+- **Resolution.** On a registry miss the daemon, the CLIs and the worker read the pipelines store, build the pipeline through the path a built-in uses and cache it until its definition changes. A pipeline created, changed, archived or deleted by any process takes effect on the next lookup in every other; nothing is reloaded. Archived and deleted pipelines do not resolve. A step installed after the process started is seen at its next start.
+- **Names.** A built-in's name always wins. A stored pipeline created under a built-in's name is refused (`text.*` is reserved); one a later built-in takes the name of stops resolving, and `dpkms serve` names it at start.
+- **Signature.** A stored pipeline is signed like a built-in: over its own steps (name, step versions, models), not the policy injections (dedup, class rules), which run in it as in a built-in. Editing its steps changes the signature, so re-derive covers it.
+- **Installed-step defaults.** A stored pipeline's step has the defaults of an `insert_steps` entry that sets nothing: isolation, limits and timeout come from the step's own manifest (SKILL.md `execution`, the registry's `trust_level`), `on_error` is `fail`. The step's `config` goes to `DPKMS_STEP_CONFIG_PATH`, checked against its `config_schema`. An enabled `sandbox` with `isolation_level: container` raises isolation to container and `sandbox.resource_limits.timeout` sets the timeout; neither lowers what the manifest requires. A built-in step takes no config.
+- **Scope.** Creating a stored pipeline that names an installed step takes `admin:steps` (the scope that installs a step) as well as `admin:pipelines`: the pipeline runs that step's code. Policy rules see the names as `request_attrs.installed_steps`. A pipeline of built-in steps keeps `admin:pipelines` alone.
+- **Pods.** A job for a stored pipeline carries the definition in its request (`pipelines`); the pod builds it with no store. A pod has no installed steps, so a stored pipeline that names one fails the job, permanently, naming the step. A `next_pipeline` hop to a stored pipeline is not followed in a pod.

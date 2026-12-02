@@ -28,6 +28,10 @@ type PipelineExecutor interface {
 type DraftJobRequest struct {
 	Job     storage.Job `json:"job"`
 	MaxHops int         `json:"max_hops,omitempty"`
+	// Pipelines are the stored (user-defined) pipeline definitions the job
+	// runs: a pod has no store to read them from. Built-ins resolve in the
+	// pod as ever.
+	Pipelines []storage.Pipeline `json:"pipelines,omitempty"`
 }
 
 // DraftJobResult is the wire result returned by `dpkms worker run-draft`.

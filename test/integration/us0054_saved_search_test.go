@@ -27,7 +27,7 @@ func TestUS0054_DetectorPersistsQueryPattern(t *testing.T) {
 	ctx := ownerCtx()
 
 	det, err := env.svc.CreateDetector(ctx, service.DetectorCreateRequest{
-		Kind:         storage.DetectorKindContentTest,
+		Kind:         storage.DetectorKindURLPattern,
 		Name:         "security-decisions",
 		PipelineName: "text.short",
 		Pattern:      "security",
@@ -62,7 +62,7 @@ func TestUS0054_IngestMatchingObjectFoundByQuery(t *testing.T) {
 
 	// Persist a "saved search" as a detector.
 	_, err := env.svc.CreateDetector(ctx, service.DetectorCreateRequest{
-		Kind:         storage.DetectorKindContentTest,
+		Kind:         storage.DetectorKindURLPattern,
 		Name:         "auth-decisions",
 		PipelineName: "text.short",
 		Pattern:      "authentication",

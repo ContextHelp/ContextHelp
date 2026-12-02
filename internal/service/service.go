@@ -991,6 +991,12 @@ func (s *Service) CreatePipeline(ctx context.Context, req CreatePipelineRequest)
 		return "", fmt.Errorf("parse steps: %w", err)
 	}
 
+	// Policy rules see the installed steps a pipeline names, to gate them
+	// beyond the scope check.
+	if installed := s.installedSteps(steps); len(installed) > 0 {
+		ctx = withPolicyAttr(ctx, "installed_steps", installed)
+	}
+
 	pipeline := &storage.Pipeline{
 		ID:          uuid.New().String(),
 		Name:        req.Name,
@@ -1034,7 +1040,7 @@ func (s *Service) ListPipelines(ctx context.Context, filter storage.PipelineFilt
 // pre-existence Get keeps NotFound errors surfacing the same way the
 // legacy path did (storage Delete is a no-op when the row is missing).
 func (s *Service) DeletePipeline(ctx context.Context, name string) error {
-	if _, err := s.Pipes.Get(name); err == nil {
+	if pipeline.IsBuiltin(s.Pipes, name) {
 		return fmt.Errorf("PROTECTED: cannot delete built-in pipeline")
 	}
 
@@ -2070,6 +2076,9 @@ type DetectorCreateRequest struct {
 
 // CreateDetector creates a new pipeline detector.
 func (s *Service) CreateDetector(ctx context.Context, req DetectorCreateRequest) (*storage.DetectorRecord, error) {
+	if err := s.validateDetector(ctx, req); err != nil {
+		return nil, fmt.Errorf("create detector: %w", err)
+	}
 	d := &storage.DetectorRecord{
 		ID:           "det_" + uuid.New().String()[:8],
 		Kind:         req.Kind,
@@ -2085,6 +2094,23 @@ func (s *Service) CreateDetector(ctx context.Context, req DetectorCreateRequest)
 		return nil, fmt.Errorf("create detector: %w", err)
 	}
 	return d, nil
+}
+
+// validateDetector refuses a detector that could never route: a kind
+// other than extension and url_pattern, a pattern that does not build,
+// or a target pipeline that does not resolve (built-in or stored) or is
+// archived.
+func (s *Service) validateDetector(ctx context.Context, req DetectorCreateRequest) error {
+	if _, err := pipeline.DetectorFromRecord(&storage.DetectorRecord{Kind: req.Kind, Pattern: req.Pattern, PipelineName: req.PipelineName}); err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrValidation, err)
+	}
+	if !s.pipelineExists(ctx, req.PipelineName) {
+		return fmt.Errorf("%w: pipeline %q does not exist (dpkms pipeline list)", domain.ErrValidation, req.PipelineName)
+	}
+	if s.pipelineArchived(ctx, req.PipelineName) {
+		return fmt.Errorf("%w: pipeline %q is archived", domain.ErrValidation, req.PipelineName)
+	}
+	return nil
 }
 
 // ListDetectors returns all detectors matching the filter.

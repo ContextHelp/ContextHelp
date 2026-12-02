@@ -55,6 +55,15 @@ type Executor struct {
 
 	probeMu sync.Mutex
 	probed  bool
+
+	definition func(name string) (*storage.Pipeline, bool)
+}
+
+// SetDefinitions installs the lookup of stored pipeline definitions: a
+// job whose pipeline it resolves carries that definition to the pod, which
+// has no store of its own.
+func (e *Executor) SetDefinitions(definition func(name string) (*storage.Pipeline, bool)) {
+	e.definition = definition
 }
 
 // NewExecutor constructs an ephemeral pod executor backed by podClient.
@@ -131,7 +140,13 @@ func (e *Executor) Execute(ctx context.Context, job *storage.Job) (*storage.Know
 	// Guarantee teardown on every exit path (success, error, timeout, cancel).
 	defer e.destroyPod(ctx, podName)
 
-	localReq, err := writeRequestFile(jobs.DraftJobRequest{Job: *job, MaxHops: e.maxHops})
+	req := jobs.DraftJobRequest{Job: *job, MaxHops: e.maxHops}
+	if e.definition != nil {
+		if def, ok := e.definition(job.Pipeline); ok {
+			req.Pipelines = []storage.Pipeline{*def}
+		}
+	}
+	localReq, err := writeRequestFile(req)
 	if err != nil {
 		return nil, fmt.Errorf("podexec encode request: %w", err)
 	}

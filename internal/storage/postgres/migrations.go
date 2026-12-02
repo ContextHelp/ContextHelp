@@ -677,6 +677,11 @@ var pgMigrations = []pgMigration{
 	{Version: 53, Name: "jobs.user_llm_timeout", Statements: []string{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_llm_timeout BIGINT`,
 	}},
+	// Migration 54 (mirrors SQLite 073): the content_test detector kind
+	// is gone; its rows are deleted. A replay matches no row.
+	{Version: 54, Name: "drop content_test detectors", Statements: []string{
+		`DELETE FROM detectors WHERE kind = 'content_test'`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

@@ -9,6 +9,7 @@ import (
 
 	"hop.top/kit/go/runtime/domain"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -39,6 +40,12 @@ func CreatePipeline(svc *service.Service) http.HandlerFunc {
 				return
 			}
 			switch {
+			case errors.Is(err, service.ErrInstalledStepScope):
+				session := false
+				if p, ok := authn.FromContext(r.Context()); ok {
+					session = p.IsSession()
+				}
+				writeInsufficientScope(w, authn.ScopeAdminSteps, session)
 			case errors.Is(err, service.ErrProtectedPipeline):
 				WriteError(w, http.StatusForbidden, "PROTECTED_PIPELINE", err.Error())
 			case errors.Is(err, domain.ErrValidation):

@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"sort"
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
@@ -25,6 +23,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/storage/secret"
@@ -115,7 +114,12 @@ func newService(cmd *cobra.Command) (*service.Service, func(), error) {
 	readOnly := cliconv.ReadsOnly(cmd)
 
 	queue := jobs.NewQueue(driver.Jobs())
-	pipes, err := builtins.ConfiguredRegistryWithOpts(registryBuildOptsFor(driver, readOnly))
+	buildOpts := registryBuildOptsFor(driver, readOnly)
+	pipes, err := builtins.ConfiguredRegistryWithOpts(buildOpts)
+	if err == nil {
+		// Stored pipelines (pipeline create) resolve as the daemon's do.
+		pipes, err = stack.WithStoredPipelines(ctx, driver, pipes, buildOpts, steps.DefaultRunners())
+	}
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -127,7 +131,7 @@ func newService(cmd *cobra.Command) (*service.Service, func(), error) {
 		return err
 	})
 
-	if err := loadDetectors(ctx, driver, pipes); err != nil {
+	if err := pipeline.LoadDetectors(ctx, driver.Detectors(), pipes, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to load detectors: %v\n", err)
 	}
 
@@ -198,41 +202,6 @@ func embeddingBuildOpts(driver storage.StorageDriver, r *embeddings.Resolver) bu
 		dups = cfg.Duplicates
 	}
 	return stack.EmbeddingBuildOpts(driver, r, dups, os.Stderr)
-}
-
-// loadDetectors reads enabled detectors from the DB and registers them.
-func loadDetectors(ctx context.Context, driver storage.StorageDriver, pipes interface {
-	RegisterDetector(d pipeline.Detector)
-},
-) error {
-	t := true
-	records, _, err := driver.Detectors().List(ctx, storage.DetectorFilter{Enabled: &t})
-	if err != nil {
-		return err
-	}
-
-	sort.Slice(records, func(i, j int) bool {
-		return records[i].Priority < records[j].Priority
-	})
-
-	for _, rec := range records {
-		switch rec.Kind {
-		case storage.DetectorKindExtension:
-			pipes.RegisterDetector(pipeline.NewExtensionDetector(map[string]string{
-				rec.Pattern: rec.PipelineName,
-			}))
-		case storage.DetectorKindURLPattern:
-			pat, err := regexp.Compile(rec.Pattern)
-			if err != nil {
-				fmt.Fprintf(os.Stderr,
-					"Warning: detector %s has invalid pattern %q: %v\n",
-					rec.ID, rec.Pattern, err)
-				continue
-			}
-			pipes.RegisterDetector(pipeline.NewURLPatternDetector(rec.PipelineName, pat))
-		}
-	}
-	return nil
 }
 
 // isJSONOutput returns true when --format asks for a machine-readable

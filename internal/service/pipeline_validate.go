@@ -8,6 +8,8 @@ import (
 
 	"hop.top/kit/go/runtime/domain"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -21,6 +23,12 @@ var ErrProtectedPipeline = errors.New("protected pipeline name")
 // (WithReservedStepNames), so it cannot tell a built-in from a typo.
 // Validation fails closed rather than accept unknown steps.
 var ErrStepValidationUnavailable = errors.New("step validation unavailable: no built-in step predicate configured")
+
+// ErrInstalledStepScope is returned by CreatePipeline when the caller
+// lacks the scope that installing a step takes (admin:steps) and the
+// pipeline names an installed step: a stored pipeline runs that step's
+// code, so naming it is as privileged as installing it.
+var ErrInstalledStepScope = errors.New("insufficient scope for installed steps")
 
 // builtinPipelineNamespace is the namespace the built-in text pipelines
 // own whether or not they are registered in this process.
@@ -36,8 +44,42 @@ func (s *Service) protectedPipelineName(name string) bool {
 	if s.Pipes == nil {
 		return false
 	}
-	_, err := s.Pipes.Get(name)
-	return err == nil
+	// A stored pipeline is not protected: its name is taken (a conflict),
+	// not reserved.
+	return pipeline.IsBuiltin(s.Pipes, name)
+}
+
+// installedSteps are the names in steps that are not built in: the steps
+// a stored pipeline runs out of process. Without the built-in predicate
+// (WithReservedStepNames) no name can be told from a typo, so none are
+// reported.
+func (s *Service) installedSteps(refs []storage.StepRef) []string {
+	if s.Installer == nil || s.Installer.Reserved == nil {
+		return nil
+	}
+	var out []string
+	for _, st := range refs {
+		if !s.Installer.Reserved(st.Name) {
+			out = append(out, st.Name)
+		}
+	}
+	return out
+}
+
+// requireInstalledStepScope refuses a caller that holds no admin:steps
+// when the pipeline names installed steps. A context with no
+// authenticated principal (the CLI against its own store, a private
+// instance) is the operator and passes, as for every other admin route.
+func requireInstalledStepScope(ctx context.Context, installed []string) error {
+	if len(installed) == 0 {
+		return nil
+	}
+	p, ok := authn.FromContext(ctx)
+	if !ok || p.HasScope(authn.ScopeAdminSteps) {
+		return nil
+	}
+	return fmt.Errorf("%w: pipeline names installed step(s) %s; requires scope %s",
+		ErrInstalledStepScope, strings.Join(installed, ", "), authn.ScopeAdminSteps)
 }
 
 // validatePipelineCreate checks a new pipeline before it is persisted:
@@ -70,6 +112,14 @@ func (s *Service) validatePipelineCreate(ctx context.Context, p *storage.Pipelin
 	if len(unknown) > 0 {
 		return fmt.Errorf("%w: step %s is not registered (dpkms pipeline step list)",
 			domain.ErrValidation, strings.Join(unknown, ", "))
+	}
+	if err := requireInstalledStepScope(ctx, s.installedSteps(p.Steps)); err != nil {
+		return err
+	}
+	for _, st := range p.Steps {
+		if s.Installer.Reserved(st.Name) && len(st.Config) > 0 {
+			return fmt.Errorf("%w: step %q is built in; config applies to installed steps only", domain.ErrValidation, st.Name)
+		}
 	}
 	return validateSandbox(p.Sandbox)
 }
