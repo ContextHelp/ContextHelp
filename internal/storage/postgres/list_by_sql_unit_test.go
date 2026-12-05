@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -111,67 +110,46 @@ func TestListBySQLQueries_BindsEveryArg(t *testing.T) {
 	}
 }
 
-// mustTags parses s and resolves each tag to its own label as the one
-// stored spelling, as List does before building SQL.
+// mustTags parses s as a --tagged value.
 func mustTags(t *testing.T, s string) tagfilter.Filter {
 	t.Helper()
 	f, err := tagfilter.Parse([]string{s})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f.Resolve(f.Labels())
+	return f
 }
 
-// TestTagConditionsPG pins the tag predicates and the match-count order:
-// any mode is one test, all mode one test per required tag, the count of
-// selected tags carried orders; each test binds its spellings as one
-// text[] placeholder, whatever their number.
+// TestTagConditionsPG pins the tag predicates and the match-count order
+// on tag_keys: any mode is one IN test, all mode one containment test
+// per required tag, the count of selected tags carried orders; each tag
+// binds its key (taglabel.MatchKey), never a spelling list.
 func TestTagConditionsPG(t *testing.T) {
 	idx := 3
-	conds, args := tagConditionsPG(mustTags(t, "+a,b,+c"), &idx)
+	conds, args := tagConditionsPG(mustTags(t, "+a,b,+C"), &idx)
 	if len(conds) != 2 || len(args) != 2 || idx != 5 {
 		t.Fatalf("all mode: conds %q args %v idx %d; want 2 tests, 2 args, idx 5", conds, args, idx)
 	}
-	if !strings.Contains(conds[0], "= ANY($3::text[])") || !strings.Contains(conds[1], "= ANY($4::text[])") {
-		t.Errorf("all mode placeholders: %q", conds)
+	if conds[0] != "tag_keys @> jsonb_build_array($3::text)" || conds[1] != "tag_keys @> jsonb_build_array($4::text)" {
+		t.Errorf("all mode: %q", conds)
+	}
+	if !slices.Equal(args, []any{"a", "c"}) {
+		t.Errorf("all mode keys: %v", args)
 	}
 	idx = 1
-	conds, args = tagConditionsPG(mustTags(t, "a,b"), &idx)
-	if len(conds) != 1 || len(args) != 1 || !strings.Contains(conds[0], "= ANY($1::text[])") {
+	conds, args = tagConditionsPG(mustTags(t, "Client-Data,b"), &idx)
+	if len(conds) != 1 || conds[0] != "EXISTS (SELECT 1 FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN ($1, $2))" || !slices.Equal(args, []any{"client data", "b"}) {
 		t.Errorf("any mode: conds %q args %v", conds, args)
 	}
 	idx = 3
 	match, margs := tagMatchPG(mustTags(t, "a,b"), &idx)
-	if len(margs) != 2 || !strings.Contains(match, "WHEN t->>'label' = ANY($3::text[]) THEN 0 WHEN t->>'label' = ANY($4::text[]) THEN 1") || idx != 5 {
+	if match != "(SELECT COUNT(DISTINCT k) FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN ($3, $4))" || len(margs) != 2 || idx != 5 {
 		t.Errorf("match count counts every selected tag: %q %v idx %d", match, margs, idx)
 	}
 	for _, spec := range []string{"a", "+a,+b"} {
 		if m, a := tagMatchPG(mustTags(t, spec), &idx); m != "" || a != nil {
 			t.Errorf("%q cannot reorder, so it must not rank: %q %v", spec, m, a)
 		}
-	}
-	// Many spellings still bind one argument per tag.
-	many := make([]string, 70000)
-	for i := range many {
-		many[i] = fmt.Sprintf("design%d", i)
-	}
-	f, _ := tagfilter.Parse([]string{"design,ux"})
-	f.Tags[0].Spellings, f.Tags[1].Spellings = many, []string{"ux"}
-	idx = 1
-	conds, args = tagConditionsPG(f, &idx)
-	if len(conds) != 1 || len(args) != 1 {
-		t.Errorf("spellings: conds %q, %d args; want one test, one arg", conds, len(args))
-	}
-	idx = 1
-	if match, margs := tagMatchPG(f, &idx); len(margs) != 2 || !strings.Contains(match, "THEN 0") || !strings.Contains(match, "THEN 1") {
-		t.Errorf("match per tag: %q, %d args", match, len(margs))
-	}
-	// A tag no visible label matches selects nothing, binding nothing.
-	idx = 1
-	f, _ = tagfilter.Parse([]string{"+nope,+ux"})
-	conds, args = tagConditionsPG(f.Resolve([]string{"ux"}), &idx)
-	if len(conds) != 2 || conds[0] != "FALSE" || len(args) != 1 {
-		t.Errorf("unknown required tag: conds %q args %v", conds, args)
 	}
 }
 

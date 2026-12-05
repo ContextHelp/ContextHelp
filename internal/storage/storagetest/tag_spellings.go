@@ -10,7 +10,6 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
-	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // seedSpellings creates one active note per row, an hour apart in row
@@ -177,11 +176,11 @@ func TagSpellingReinforceConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 }
 
-// TagSpellingLimitsConformance pins the cost and reach of resolving a tag
-// filter: spellings past every driver's bind-parameter limit still
-// filter and rank; the spellings come only from what the query may see
-// (another profile's labels play no part); and one request with a
-// spelling cache looks them up once, however many store calls it makes.
+// TagSpellingLimitsConformance pins that a tag filter's cost does not
+// grow with the stored spellings: an object holding more case spellings
+// of one tag than either driver's bind-parameter limit is still filtered
+// and ranked (the filter binds one key per requested tag), and another
+// profile's spellings of a tag change nothing for the caller.
 func TagSpellingLimitsConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	ctx := context.Background()
@@ -228,26 +227,15 @@ func TagSpellingLimitsConformance(t *testing.T, drv storage.StorageDriver) {
 		}
 	}
 
-	rctx := storage.WithTagSpellingCache(ctx)
 	f, _ := tagfilter.Parse([]string{"design,other"})
-	filter := storage.ObjectFilter{Tags: f, ProfileID: "p1"}
-	got, _, err := drv.Objects().List(rctx, filter)
+	got, _, err := drv.Objects().List(ctx, storage.ObjectFilter{Tags: f, ProfileID: "p1"})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("List design,other in p1 = %d objects, %v; want 2", len(got), err)
 	}
-	if _, err := drv.Objects().FTSSearch(rctx, "limitword", storage.ObjectFilter{Tags: f, ProfileID: "p1", Limit: 10}); err != nil {
-		t.Fatal(err)
-	}
-	f2, _ := tagfilter.Parse([]string{"+DESIGN"})
-	if _, _, err := drv.Objects().List(rctx, storage.ObjectFilter{Tags: f2, ProfileID: "p1"}); err != nil {
-		t.Fatal(err)
-	}
-	lookups, spellings := storage.TagSpellingLookups(rctx, "design")
-	if lookups != 1 {
-		t.Errorf("one request looked spellings up %d times, want 1", lookups)
-	}
-	if !reflect.DeepEqual(spellings, []string{"design"}) {
-		t.Errorf("spellings of design seen from p1 = %q, want only p1's [design]", spellings)
+	for _, o := range got {
+		if o.ID == "lim-design-p2" {
+			t.Errorf("p1's filter returned p2's object")
+		}
 	}
 }
 
@@ -299,13 +287,13 @@ func TagJoinerConformance(t *testing.T, drv storage.StorageDriver) {
 		{"underscore", "STAR-LIST:dev-tools", []string{id[4]}},
 		{"underscore", "star_list:dev_tools", nil}, // the hyphen is not a joiner here
 	} {
-		j, _ := taglabel.ParseJoiners(c.joiner)
-		prev := taglabel.SetJoiners(j)
-		got := list(c.spec)
-		taglabel.SetJoiners(prev)
-		if !slices.Equal(got, c.want) {
-			t.Errorf("joiner %s, --tagged %q = %v, want %v", c.joiner, c.spec, got, c.want)
-		}
+		t.Run(c.joiner+"/"+c.spec, func(t *testing.T) {
+			// The setting changes as at a restart: the store re-keys.
+			setJoiners(t, drv, c.joiner)
+			if got := list(c.spec); !slices.Equal(got, c.want) {
+				t.Errorf("joiner %s, --tagged %q = %v, want %v", c.joiner, c.spec, got, c.want)
+			}
+		})
 	}
 	counts, err := drv.Objects().TagCounts(ctx, storage.TagQuery{Prefix: "machine-"})
 	if err != nil {
