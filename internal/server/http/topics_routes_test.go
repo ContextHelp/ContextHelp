@@ -1,0 +1,163 @@
+package http
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/topics"
+)
+
+// topicFixture is a ceremony fixture whose instance declares topics a
+// and b (group blog may take both) with their audiences, policies and
+// grants in place, and one object per topic plus an untagged one.
+type topicFixture struct {
+	*uiFixture
+	a, b, priv string
+}
+
+func newTopicFixture(t *testing.T) *topicFixture {
+	t.Helper()
+	f := newUIFixture(t)
+	st := f.bundle.svc.Store(ownerCtx())
+	items := []config.TopicConfig{{Slug: "a", Groups: []string{"blog"}}, {Slug: "b", Groups: []string{"blog", "customers"}}}
+	require.NoError(t, topics.Reconcile(ownerCtx(), st.Sharing(), items))
+	f.signupTickets = authn.NewSignupTickets(st.Auth().KV(), f.clock.now)
+	f.topics = TopicConfig{Groups: map[string][]string{"a": {"blog"}, "b": {"blog", "customers"}}, DefaultApproval: config.ApprovalManual}
+	f.startCeremonies(config.AuthSignInInvite, config.AuthSignInLink)
+	a, b, priv := f.topicProbeSeed("a", "b")
+	return &topicFixture{uiFixture: f, a: a, b: b, priv: priv}
+}
+
+// reader redeems an invite into the audiences of the named topics and
+// returns the session cookie.
+func (f *topicFixture) reader(slugs ...string) *http.Cookie {
+	f.t.Helper()
+	st := f.bundle.svc.Store(ownerCtx())
+	var ids []string
+	for _, s := range slugs {
+		id, err := topics.AudienceID(ownerCtx(), st.Sharing(), s)
+		require.NoError(f.t, err)
+		ids = append(ids, id)
+	}
+	tk, err := authn.NewTickets(st.Auth(), f.sessions, f.clock.now, authn.WithAudiences(st.Sharing()))
+	require.NoError(f.t, err)
+	issued, err := tk.MintInvite(ownerCtx(), &authn.Principal{ID: "owner"}, authn.Invite{DisplayName: "Reader", AudienceIDs: ids})
+	require.NoError(f.t, err)
+	resp := f.redeemInvite(issued.Secret)
+	require.Equal(f.t, http.StatusOK, resp.StatusCode, errBody(f.t, resp))
+	return sessionCookieOf(f.t, resp)
+}
+
+func (f *topicFixture) visible(c *http.Cookie) []string {
+	f.t.Helper()
+	resp := f.do(http.MethodGet, "/api/v1/objects?changed_after=0&status=all&limit=0", nil, withCookie(c), fromUI)
+	require.Equal(f.t, http.StatusOK, resp.StatusCode, errBody(f.t, resp))
+	page := decodeBody[struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}](f.t, resp)
+	var out []string
+	for _, o := range page.Data {
+		out = append(out, o.ID)
+	}
+	return out
+}
+
+func TestSignupTicketRoutes(t *testing.T) {
+	f := newTopicFixture(t)
+	mint := func(tok string, body map[string]any) *http.Response {
+		return f.do(http.MethodPost, "/api/v1/share/signup-tickets", body, withBearer(tok))
+	}
+
+	resp := mint(f.other, map[string]any{"group": "blog", "topics": []string{"a"}})
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode, "a reader holds no admin:shares")
+
+	resp = mint(f.ops, map[string]any{"group": "blog", "topics": []string{"nope"}})
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "undeclared topic")
+	resp = mint(f.ops, map[string]any{"group": "customers", "topics": []string{"a"}})
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "topic a is not open to customers")
+	resp = mint(f.ops, map[string]any{"group": "blog", "topics": []string{"a"}, "approval": "maybe"})
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	resp = mint(f.ops, map[string]any{"group": "blog", "topics": []string{"a", "b"}, "approval": "auto"})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, errBody(t, resp))
+	got := decodeBody[signupTicketResponse](t, resp)
+	assert.Len(t, got.Ticket, 43)
+	assert.Equal(t, "auto", got.Approval)
+
+	resp = mint(f.ops, map[string]any{"group": "customers", "topics": []string{"b"}})
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	assert.Equal(t, config.ApprovalManual, decodeBody[signupTicketResponse](t, resp).Approval, "server default")
+
+	resp = f.do(http.MethodGet, "/api/v1/share/signup-tickets", nil, withBearer(f.ops))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	list := decodeBody[struct {
+		Data []authn.SignupTicketInfo `json:"data"`
+	}](t, resp)
+	require.Len(t, list.Data, 2)
+
+	resp = f.do(http.MethodDelete, "/api/v1/share/signup-tickets/"+got.ID, nil, withBearer(f.ops))
+	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+	resp = f.do(http.MethodDelete, "/api/v1/share/signup-tickets/nosuchid1234", nil, withBearer(f.ops))
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
+func TestSignupTicketRoutesAbsentWithoutTopics(t *testing.T) {
+	f := newCeremonyFixture(t)
+	resp := f.do(http.MethodPost, "/api/v1/share/signup-tickets", map[string]any{"group": "blog", "topics": []string{"a"}}, withBearer(f.ops))
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
+// A reader of two topics leaves one: it stops seeing that topic's
+// objects, keeps the other's, never sees the untagged object; deleting
+// the account ends the session.
+func TestReaderUnsubscribeNarrowsView(t *testing.T) {
+	f := newTopicFixture(t)
+	c := f.reader("a", "b")
+	assert.ElementsMatch(t, []string{f.a, f.b}, f.visible(c))
+
+	resp := f.do(http.MethodGet, "/api/v1/self/subscriptions", nil, withCookie(c), fromUI)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, []string{"a", "b"}, decodeBody[struct {
+		Topics []string `json:"topics"`
+	}](t, resp).Topics)
+
+	resp = f.do(http.MethodDelete, "/api/v1/self/subscriptions/b", nil, withCookie(c), fromUI)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, errBody(t, resp))
+	assert.Equal(t, []string{f.a}, f.visible(c))
+	resp = f.do(http.MethodGet, "/api/v1/objects/"+f.b, nil, withCookie(c), fromUI)
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+	resp = f.do(http.MethodDelete, "/api/v1/self/subscriptions/b", nil, withCookie(c), fromUI)
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "already left")
+	resp = f.do(http.MethodDelete, "/api/v1/self/subscriptions/nope", nil, withCookie(c), fromUI)
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+	resp = f.do(http.MethodDelete, "/api/v1/self", nil, withCookie(c), fromUI)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, errBody(t, resp))
+	resp = f.do(http.MethodGet, "/api/v1/objects", nil, withCookie(c), fromUI)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	resp = f.do(http.MethodDelete, "/api/v1/self", nil, withBearer(f.ops))
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode, "the owner cannot delete itself")
+}
+
+// A subscriber of one topic never sees another topic's or an untagged
+// object through objects, find, or the change cursor.
+func TestTopicReaderIsolation(t *testing.T) {
+	f := newTopicFixture(t)
+	ca := f.reader("a")
+	cb := f.reader("b")
+	assert.Equal(t, []string{f.a}, f.visible(ca))
+	assert.Equal(t, []string{f.b}, f.visible(cb))
+	for _, id := range []string{f.b, f.priv} {
+		resp := f.do(http.MethodGet, "/api/v1/objects/"+id, nil, withCookie(ca), fromUI)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, id)
+	}
+}

@@ -86,6 +86,11 @@ type RouterConfig struct {
 	Tickets   *authn.Tickets
 	SignIn    []string
 	PublicURL string
+	// SignupTickets and Topics serve the owner's signup tickets, the
+	// reader's subscriptions and the signup route (ADR-089); nil
+	// SignupTickets = those routes answer 404.
+	SignupTickets *authn.SignupTickets
+	Topics        TopicConfig
 	// ReadLimiter limits the reads of non-owner principals (ADR-089
 	// D10); nil = no limit.
 	ReadLimiter *ReadLimiter

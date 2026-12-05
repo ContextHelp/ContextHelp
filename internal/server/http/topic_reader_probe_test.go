@@ -16,7 +16,7 @@ import (
 
 // topicProbe seeds one object per topic and one untagged object, then
 // returns the ids.
-func (f *uiFixture) topicProbeSeed() (a, b, untagged string) {
+func (f *uiFixture) topicProbeSeed(tagA, tagB string) (a, b, untagged string) {
 	f.t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
 	mk := func(id, content string, tags ...string) {
@@ -29,8 +29,8 @@ func (f *uiFixture) topicProbeSeed() (a, b, untagged string) {
 		}
 		require.NoError(f.t, f.bundle.svc.Store(ownerCtx()).Objects().Create(ownerCtx(), o))
 	}
-	mk("obj-topic-a", "zebrafinch alpha reading list", "topic-a")
-	mk("obj-topic-b", "zebrafinch beta reading list", "topic-b")
+	mk("obj-topic-a", "zebrafinch alpha reading list", tagA)
+	mk("obj-topic-b", "zebrafinch beta reading list", tagB)
 	mk("obj-private", "zebrafinch private journal")
 	return "obj-topic-a", "obj-topic-b", "obj-private"
 }
@@ -40,7 +40,7 @@ func (f *uiFixture) topicProbeSeed() (a, b, untagged string) {
 // their own API key, through list, change cursor, search and events.
 func TestTopicReaderPull(t *testing.T) {
 	f := newCeremonyFixture(t)
-	a, b, priv := f.topicProbeSeed()
+	a, b, priv := f.topicProbeSeed("topic-a", "topic-b")
 
 	require.Equal(t, http.StatusCreated, f.createAudience(f.ops, "topic-a").StatusCode)
 	resp := f.doPolicy(http.MethodPost, "/api/v1/share/policies", "name: topic-a\ndata: \"tag==topic-a\"\nfields:\n  \"*\": [title, summary, tags, created_at]\ncapabilities:\n  search: [fts]\n", withBearer(f.ops))

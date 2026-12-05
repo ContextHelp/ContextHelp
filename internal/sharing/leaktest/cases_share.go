@@ -17,6 +17,7 @@ func shareCases() []Case {
 		getAt("/share/policies/{policy}", "/share/policies/"+none),
 		get("/share/templates"),
 		get("/share/grants"),
+		get("/share/signup-tickets"),
 		getAt("/principals/{id}/ceiling", "/principals/"+storage.OwnerPrincipal+"/ceiling"),
 		// The read audit, under admin:audit: the owner's listing of what
 		// the colleague read.

@@ -150,6 +150,7 @@ func httpCases() []Case {
 		get("/self/keys"),
 		get("/self/identities"),
 		get("/self/sessions"),
+		get("/self/subscriptions"),
 
 		// The approval queue (ADR-083 §9): no kind is registered, so the
 		// fixture holds no request; the listing is empty and a keyed

@@ -66,6 +66,9 @@ type uiFixture struct {
 	// approvals is the approval mechanism the ceremony router serves,
 	// with the share.change kind registered (startCeremonies).
 	approvals *approval.Service
+	// topics and signupTickets enable the topic routes (startCeremonies).
+	topics        TopicConfig
+	signupTickets *authn.SignupTickets
 }
 
 func newUIFixture(t *testing.T, principals ...uiPrincipal) *uiFixture {
