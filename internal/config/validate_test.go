@@ -591,3 +591,34 @@ func TestValidateAllowsLiteralDollars(t *testing.T) {
 		assert.Empty(t, Validate(cfg), v)
 	}
 }
+
+// federation.pull entries need a name, an http(s) url, a key and an
+// interval; names are unique.
+func TestValidateFederationPull(t *testing.T) {
+	good := FederationPullEntry{Name: "pub", URL: "https://pub.example", Key: "k", Interval: time.Minute}
+	cases := []struct {
+		name      string
+		entries   []FederationPullEntry
+		wantField string
+	}{
+		{"valid", []FederationPullEntry{good}, ""},
+		{"no name", []FederationPullEntry{{URL: good.URL, Key: "k", Interval: time.Minute}}, "federation.pull[0].name"},
+		{"duplicate name", []FederationPullEntry{good, good}, "federation.pull[1].name"},
+		{"file url", []FederationPullEntry{{Name: "p", URL: "file:///x.db", Key: "k", Interval: time.Minute}}, "federation.pull[0].url"},
+		{"no key", []FederationPullEntry{{Name: "p", URL: good.URL, Interval: time.Minute}}, "federation.pull[0].key"},
+		{"no interval", []FederationPullEntry{{Name: "p", URL: good.URL, Key: "k"}}, "federation.pull[0].interval"},
+		{"negative page size", []FederationPullEntry{{Name: "p", URL: good.URL, Key: "k", Interval: time.Minute, PageSize: -1}}, "federation.pull[0].page_size"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{}
+			cfg.Federation.Pull = tc.entries
+			fields := fieldsOf(Validate(cfg))
+			if tc.wantField == "" {
+				assert.Empty(t, fields)
+				return
+			}
+			assert.Contains(t, fields, tc.wantField)
+		})
+	}
+}

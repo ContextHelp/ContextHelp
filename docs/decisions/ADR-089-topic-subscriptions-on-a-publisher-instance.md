@@ -189,7 +189,8 @@ Reusing the invite and session path means a signup is the invite path with the o
 - **Read limits** apply to `read:objects` and `read:mcp` routes and `/events` for non-owner principals.
 - **Reader view.** `/ui/reader` is a static page (script from `/ui/reader.js`, no inline script) over the API: topics with a leave button, what they expose, a pull-key button.
 - **Reconciliation.** `server.topics.items` becomes audience, policy and grant `topic-<slug>` at start; a removed topic's grant is revoked and its audience kept.
-- **Build order** was: topics, read limits, signup tickets with unsubscribe, signup route and mailer, reader surface, deployment files, contract document. Federation pull follows §7.
+- **Federation pull** is a separate puller, `federation.pull` entries (`name`, `url`, `key`, `interval`, `page_size`), replacing the `PullSyncer` stub. It does not touch `Syncer.Sync`, push admission or `federations[]`: the key is a person key (`POST /self/keys`), the requests are `GET /objects?changed_after=` as that viewer, and the cursor lives in the watermark store under `pull/<name>`. Pulled objects keep the publisher's id, gain a `pulled_from` metadata entry, and only a row the same entry wrote is updated. A 429 backs the entry off by its `Retry-After`; 401 and 403 are not retried. It carries no deletions: until tombstones are on the wire a withdrawn object stays at the subscriber (§7), which the subscriber quickstart states. List responses preview large content, so such an object arrives flagged `content_truncated`.
+- **Build order** was: topics, read limits, signup tickets with unsubscribe, signup route and mailer, reader surface, deployment files, contract document. Federation pull followed, as the viewer pull of §7, without waiting for the correctness work: it needs none of it, and carries no retractions.
 
 ## References
 
