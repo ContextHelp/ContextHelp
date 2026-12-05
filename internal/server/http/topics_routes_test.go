@@ -11,6 +11,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/topics"
 )
 
@@ -213,4 +214,67 @@ func TestReadLimitsAreWiredInTheRouter(t *testing.T) {
 	}
 	f.clock.t = f.clock.t.Add(time.Minute)
 	assert.Equal(t, http.StatusOK, get("/api/v1/objects"), "the budget refills")
+}
+
+// A topic-tagged object that sits in an excluded profile or source,
+// carries an excluded class or tag, or is excluded by the topic's own
+// list, is never visible to a subscriber: not by list, by direct fetch
+// or by search. The same object tagged only for another topic stays
+// out too.
+func TestTopicExclusionsNeverReachSubscriber(t *testing.T) {
+	f := newUIFixture(t)
+	st := f.bundle.svc.Store(ownerCtx())
+	tc := config.TopicsConfig{
+		Exclude: config.TopicExclude{
+			Profiles: []string{"client-x"}, Sources: []string{"stdin"}, Classes: []string{"personal"}, Tags: []string{"school:gulli"},
+		},
+		Items: []config.TopicConfig{
+			{Slug: "a", Groups: []string{"blog"}},
+			{Slug: "b", Groups: []string{"blog"}, Exclude: config.TopicExclude{Sources: []string{"file"}}},
+		},
+	}
+	require.NoError(t, topics.Reconcile(ownerCtx(), st.Sharing(), tc.EffectiveItems()))
+	f.signupTickets = authn.NewSignupTickets(st.Auth().KV(), f.clock.now)
+	f.topics = TopicConfig{Groups: map[string][]string{"a": {"blog"}, "b": {"blog"}}, DefaultApproval: config.ApprovalManual}
+	f.startCeremonies(config.AuthSignInInvite, config.AuthSignInLink)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	mk := func(id string, mod func(*storage.KnowledgeObject), tags ...string) {
+		o := &storage.KnowledgeObject{
+			ID: id, Type: "note", Status: storage.ObjectStatusActive, RawContent: "zebrafinch " + id,
+			ContentHash: "sha256:" + id, CreatedAt: now, UpdatedAt: now,
+		}
+		for _, l := range tags {
+			o.Tags = append(o.Tags, storage.Tag{Label: l})
+		}
+		if mod != nil {
+			mod(o)
+		}
+		require.NoError(t, st.Objects().Create(ownerCtx(), o))
+	}
+	mk("ok-a", nil, "a")
+	mk("ok-b", func(o *storage.KnowledgeObject) { o.Source = "web" }, "b")
+	mk("x-profile", func(o *storage.KnowledgeObject) { o.ProfileID = "client-x" }, "a")
+	mk("x-source", func(o *storage.KnowledgeObject) { o.Source = "stdin" }, "a")
+	mk("x-class", func(o *storage.KnowledgeObject) { o.Classes = []string{"personal"} }, "a")
+	mk("x-tag", nil, "a", "school:gulli")
+	mk("x-topic-source", func(o *storage.KnowledgeObject) { o.Source = "file" }, "b")
+	mk("x-untagged", nil)
+
+	tf := &topicFixture{uiFixture: f}
+	c := tf.reader("a", "b")
+	assert.ElementsMatch(t, []string{"ok-a", "ok-b"}, tf.visible(c))
+
+	for _, id := range []string{"x-profile", "x-source", "x-class", "x-tag", "x-topic-source", "x-untagged"} {
+		resp := f.do(http.MethodGet, "/api/v1/objects/"+id, nil, withCookie(c), fromUI)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, id)
+	}
+	resp := f.do(http.MethodPost, "/api/v1/find", map[string]any{"query": "zebrafinch", "mode": "fts"}, withCookie(c), fromUI)
+	require.Equal(t, http.StatusOK, resp.StatusCode, errBody(t, resp))
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	for _, id := range []string{"x-profile", "x-source", "x-class", "x-tag", "x-topic-source", "x-untagged"} {
+		assert.NotContains(t, string(raw), id)
+	}
+	assert.Contains(t, string(raw), "ok-a")
 }
