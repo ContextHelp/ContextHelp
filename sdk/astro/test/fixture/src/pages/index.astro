@@ -1,0 +1,13 @@
+---
+import { getCollection } from "astro:content";
+const entries = (await getCollection("ctxt")).sort((a, b) => a.id.localeCompare(b.id));
+---
+<html>
+  <body>
+    <ul id="entries">
+      {entries.map((e) => (
+        <li data-id={e.id} data-type={e.data.subtype}>{e.data.title}|{e.data.content.length}|{e.data.createdAt.toISOString()}</li>
+      ))}
+    </ul>
+  </body>
+</html>

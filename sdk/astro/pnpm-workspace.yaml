@@ -1,0 +1,9 @@
+# Standalone workspace root: keeps pnpm from resolving an enclosing
+# workspace when this directory sits inside a larger checkout.
+packages:
+  - .
+# esbuild and sharp (pulled in by astro) only fetch or verify platform
+# binaries; the loader and its tests use neither.
+allowBuilds:
+  esbuild: false
+  sharp: false

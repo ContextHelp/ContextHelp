@@ -334,6 +334,32 @@ jobs:
       - name: Check embedded viewer bundle is current
         run: make check-searchgraph-viewer-dist
 
+  # Astro loader (sdk/astro): typecheck and tests, including a real
+  # `astro build` against a local fixture server. pnpm's version comes from
+  # packageManager in sdk/astro/package.json.
+  astro-loader:
+    name: Astro loader
+    needs: toolchain
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ needs.toolchain.outputs.node-version }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: sdk/astro/package.json
+          cache: true
+          cache_dependency_path: sdk/astro/pnpm-lock.yaml
+
+      - name: Run Astro loader tests
+        run: make test-astro-loader
+
   # Web UI (web/ui): drift gate on the bundle the Go binary embeds from
   # internal/ui/dist and serves at /ui. Same setup as the viewer job; pnpm's
   # version comes from packageManager in web/ui/package.json.

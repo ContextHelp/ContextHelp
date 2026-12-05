@@ -1313,6 +1313,19 @@ govulncheck ./...
 - Prioritized CGo-free options where possible
 - Maintained Charmbracelet preference for CLI/TUI
 
+
+## JavaScript packages
+
+### `sdk/astro` (`@ctxt/astro`)
+
+Dev-only dependencies, exact pins, no runtime dependencies (`astro` is a peer, `astro/zod` supplies zod):
+
+| Package | Pin | License | Vetting (2026-12-05) |
+|---|---|---|---|
+| `astro` | 5.17.1 (released 2026-01-29) | MIT | Matches the consumer site's 5.x line. `rsx analyze` could not run (GitHub API rate limit, no token); advisories read from `pnpm audit`: 5.17.1 is hit by published advisories, fixes mostly only in 6.x/7.x (one low in 5.18.1). Used by the tests only; the loader touches content-layer APIs, not image, SSR or server-island code |
+| `typescript` | 5.9.3 | Apache-2.0 | Same line as `web/ui`; no advisories |
+| `@types/node` | 24.12.0 | MIT | Same line as `web/ui`; types only |
+
 ---
 
 **Last Updated:** 2026-01-27
