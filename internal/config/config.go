@@ -828,6 +828,11 @@ type ServerConfig struct {
 	// keys declared by hash. Credentials themselves live in the
 	// instance database (dpkms auth key create).
 	Auth AuthConfig `mapstructure:"auth" yaml:"auth,omitempty"`
+	// Topics declares what a publisher instance distributes and how
+	// readers register for it (ADR-089).
+	Topics TopicsConfig `mapstructure:"topics" yaml:"topics,omitempty"`
+	// Limits holds per-principal limits on reads by non-owner callers.
+	Limits ServerLimits `mapstructure:"limits" yaml:"limits,omitempty"`
 	// Quotas declares per-principal metering quotas enforced on the
 	// entity-serving surface of non-private instances. Namespace
 	// entitlement grants are data (entitlement rows keyed by principal
@@ -988,7 +993,7 @@ const (
 )
 
 // AuthSignIns lists the ceremonies this build implements.
-var AuthSignIns = []string{AuthSignInInvite, AuthSignInLink}
+var AuthSignIns = []string{AuthSignInInvite, AuthSignInLink, AuthSignInSignup}
 
 // ReservedAuthSignIns are named by ADR-079 but not yet implemented.
 var ReservedAuthSignIns = []string{"passkey", "oidc"}
@@ -1014,6 +1019,8 @@ type AuthConfig struct {
 	// Keys declares API keys by hash, for infrastructure as code. A key
 	// written here in the clear is refused by validation.
 	Keys []AuthKeyConfig `mapstructure:"keys" yaml:"keys,omitempty"`
+	// Links configures emailed links (ADR-079 §2, ADR-089 §8).
+	Links LinksConfig `mapstructure:"links" yaml:"links,omitempty"`
 }
 
 // AuthKeyConfig is one API key declared by hash (ADR-079 §4): the
@@ -1077,7 +1084,7 @@ func (a AuthConfig) EffectiveSignIn() []string {
 // method that builds links, which server.public_url is the base of.
 func (a AuthConfig) NeedsPublicURL() bool {
 	for _, m := range a.EffectiveSignIn() {
-		if m == AuthSignInInvite || m == AuthSignInLink {
+		if m == AuthSignInInvite || m == AuthSignInLink || m == AuthSignInSignup {
 			return true
 		}
 	}
@@ -2383,4 +2390,10 @@ type InboxConfig struct {
 	Pipeline string `mapstructure:"pipeline" yaml:"pipeline"`
 	// Tags are auto-applied tags for inbox items.
 	Tags []string `mapstructure:"tags" yaml:"tags"`
+}
+
+// ServerLimits is server.limits.
+type ServerLimits struct {
+	// Reader limits the reads of non-owner principals (ADR-089 D10).
+	Reader ReaderLimits `mapstructure:"reader" yaml:"reader,omitempty"`
 }

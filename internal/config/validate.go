@@ -48,6 +48,7 @@ func Validate(c *Config) []ValidationError {
 	errs = append(errs, c.Storage.ValidateEncryption()...)
 	errs = append(errs, validateAccess(c)...)
 	errs = append(errs, validateAuth(c)...)
+	errs = append(errs, validateTopics(c)...)
 	errs = append(errs, validateQuotas(c)...)
 	errs = append(errs, validateDuplicates(c.Duplicates)...)
 	errs = append(errs, validateGitHub(c.GitHub)...)
