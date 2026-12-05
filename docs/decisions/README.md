@@ -583,6 +583,25 @@ Knowledge on one topic spread over languages is returned as one consolidated set
 - **Claims.** Quote-anchored `claim` graph nodes with a `claim_index`; typed links (`duplicates`, `complements`, `supersedes`, `contradicts`) detected at ingest by a job, never on the read path.
 - **Retrieval and composition.** `consolidate` builds a bounded knowledge set by entity and claim-graph expansion; `compose` writes one of eight structures chosen by rules, with quotes and credits attached by code. Contradictions are presented, never resolved.
 
+### **ADR-088 – Native Podcast & YouTube Ingest, Collections, and Scoped Compose (Proposed)**
+See [ADR-088](./ADR-088-podcast-youtube-ingest-and-collections.md).
+Native local ingest for RSS podcasts and YouTube shows, two-table collections, long-transcript
+knowledge extraction, and collection-scoped compose — rejecting external notebook engines.
+- **Local ingest.** RSS enclosures download into `BlobStore` (`feeds.enclosure_max_bytes` default
+  500 MB) and transcribe via local `transcription` role (`podcast.local`; loud error if missing).
+  YouTube fetches WebVTT captions via `yt-dlp --skip-download` + `subtitle.import` (`origin:
+  sidecar`, zero media download, publisher > auto, never auto-translated; caption-less stored with
+  `no_transcript` / `no_captions`).
+- **Collections & identity.** Two tables (`collections`, `collection_items`) support `feed` and
+  `selection` collections plus `settings` (`pipeline`, `language`). Case-preserving `yt:video:<id>`
+  / `youtube:<id>` and `rss:<sha256-32>` `source_key` drive pre-enqueue dedup (`GetBySourceKey`),
+  `--episodes` selective backfill, and one-off episode capture.
+- **Knowledge, compose & coach.** Wires `doc_language`, `entity_extractor`, `entity_resolver`, and
+  `claim_extractor` with multi-window entity and long-media claim budgets (`long_max_windows=60`,
+  `long_max_claims=160`). `--collection` / `--object` scope `consolidate` and `compose --about`
+  (CLI, REST, MCP) with verbatim quotes and `[MM:SS]`/`[HH:MM:SS]` anchors. Coaching ships as pure
+  `skills/coach/` with zero `DerivedTypes` silos or binary coach verbs.
+
 ---
 
 ## Purpose of This Directory

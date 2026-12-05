@@ -252,6 +252,14 @@ These stories previously shared an ID with another story; IDs 0411+ were assigne
 | **US-0417** | [meeting-entity-schema](./knowledge-graph/US-0417-meeting-entity-schema.md) | ctxt | Knowledge Workers |
 | **US-0418** | [schema-co-evolution](./enrichment/US-0418-schema-co-evolution.md) | dpkms (self-hosted), dpkms cloud | Maintainers, Knowledge Workers |
 
+### Podcast, YouTube, and Collections Stories (US-0419 to US-0422)
+
+| ID | Story | System Types | Personas |
+|----|-------|-------------|----------|
+| **US-0419** | [podcast-subscription-local-transcripts](./ingestion/US-0419-podcast-subscription-local-transcripts.md) | ctxt, dpkms (self-hosted) | Knowledge Workers |
+| **US-0420** | [selective-episodes-and-collections](./ingestion/US-0420-selective-episodes-and-collections.md) | ctxt, dpkms (self-hosted) | Knowledge Workers |
+| **US-0421** | [cited-answers-across-episodes](./search/US-0421-cited-answers-across-episodes.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Agents/LLMs |
+| **US-0422** | [protocols-and-experiments-from-goals](./composition/US-0422-protocols-and-experiments-from-goals.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Agents/LLMs |
 ---
 
 ## Story Template
@@ -303,6 +311,7 @@ Links to related stories
 - **US-0318 to US-0323** — Federation
 - **US-0400 to US-0410** — Knowledge Compiler (fan-out, persistent pages, lint, dedup, links, facets, index, cursors)
 - **US-0411 to US-0418** — Renumbered stories (previously duplicate IDs)
+- **US-0419 to US-0422** — Podcast & YouTube ingest, collections, scoped compose, coach skill
 
 ---
 
