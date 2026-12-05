@@ -2,10 +2,12 @@ package stack
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/topics"
 )
 
 // wireAuth sets the stack's authentication pieces for access: the
@@ -26,6 +28,11 @@ func (s *Stack) wireAuth(in Inputs, access string, notes io.Writer) error {
 	s.RouteAuth, s.Keys, s.UISessions = chain, keys, sessions
 	if in.Auth != nil {
 		s.RouteAuth = in.Auth
+	}
+	// server.topics: each declared topic is an audience, a share policy
+	// and a grant (ADR-089).
+	if err := topics.Reconcile(context.Background(), in.Driver.Sharing(), cfg.Server.Topics.Items); err != nil {
+		return fmt.Errorf("server.topics: %w", err)
 	}
 	// Invite and sign-in links need a session to end in and a ceremony
 	// server.auth.sign_in allows.
