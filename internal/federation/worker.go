@@ -52,6 +52,7 @@ type Worker struct {
 type WorkerSet struct {
 	src     storage.StorageDriver
 	workers []*Worker
+	pullers []*PullWorker
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -97,11 +98,17 @@ func New(cfg config.Config, src storage.StorageDriver) (*WorkerSet, error) {
 			pusher: pusherFor(entry, src),
 		})
 	}
+	for _, entry := range cfg.Federation.Pull {
+		ws.pullers = append(ws.pullers, &PullWorker{
+			syncer:   NewPullSyncer(entry, src),
+			interval: entry.Interval,
+		})
+	}
 	return ws, nil
 }
 
-// Len returns the number of active workers.
-func (ws *WorkerSet) Len() int { return len(ws.workers) }
+// Len returns the number of active workers, push and pull.
+func (ws *WorkerSet) Len() int { return len(ws.workers) + len(ws.pullers) }
 
 // Start spawns one goroutine per worker. Idempotent; subsequent calls are
 // no-ops. Pass the server's root context — workers exit when it is canceled.
@@ -120,6 +127,10 @@ func (ws *WorkerSet) Start(ctx context.Context) {
 		w.done = make(chan struct{})
 		go w.run(runCtx)
 	}
+	for _, w := range ws.pullers {
+		w.done = make(chan struct{})
+		go w.run(runCtx)
+	}
 }
 
 // Stop signals all workers to exit and waits up to stopTimeout for them to
@@ -135,6 +146,7 @@ func (ws *WorkerSet) Stop(_ context.Context) error {
 	ws.stopped = true
 	cancel := ws.cancel
 	workers := ws.workers
+	pullers := ws.pullers
 	ws.mu.Unlock()
 
 	if cancel != nil {
@@ -151,6 +163,14 @@ func (ws *WorkerSet) Stop(_ context.Context) error {
 		case <-deadline.C:
 			return fmt.Errorf("federation worker %q did not exit within %s",
 				w.target.Name, stopTimeout)
+		}
+	}
+	for _, w := range pullers {
+		select {
+		case <-w.done:
+		case <-deadline.C:
+			return fmt.Errorf("federation pull worker %q did not exit within %s",
+				w.syncer.name, stopTimeout)
 		}
 	}
 	return nil

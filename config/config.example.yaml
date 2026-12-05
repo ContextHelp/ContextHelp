@@ -369,6 +369,13 @@
 #    token: REPLACE_ME
 #federation:
 #  max_request_bytes: 268435456
+# Pull a publisher's topic as an ordinary viewer (person key minted on the
+# publisher). Deletions on the publisher are not carried.
+#  pull:
+#    - name: publisher
+#      url: https://publisher.example.net
+#      key: REPLACE_ME
+#      interval: 15m
 
 # Security alerts (dpkms serve).
 #security:

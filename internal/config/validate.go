@@ -61,6 +61,7 @@ func Validate(c *Config) []ValidationError {
 			"must be ≥%d (the objects a pusher sends per request) or 0 for the default; got %d",
 			MinFederationMaxRequestBytes, n)})
 	}
+	errs = append(errs, validateFederationPull(c.Federation.Pull)...)
 	errs = append(errs, validateEnvRefs(c)...)
 	if err := c.Embeddings.Validate(); err != nil {
 		var ve ValidationError
@@ -460,6 +461,36 @@ func validateFederations(feds []FederationEntry) []ValidationError {
 			} else {
 				errs = append(errs, validateBlob(*f.Blob, field+".blob")...)
 			}
+		}
+	}
+	return errs
+}
+
+// validateFederationPull checks federation.pull entries: a unique name,
+// an http(s) publisher url, the viewer key and a pull interval.
+func validateFederationPull(entries []FederationPullEntry) []ValidationError {
+	var errs []ValidationError
+	seen := make(map[string]struct{}, len(entries))
+	for i, e := range entries {
+		field := fmt.Sprintf("federation.pull[%d]", i)
+		if e.Name == "" {
+			errs = append(errs, ValidationError{Field: field + ".name", Message: "name must not be empty"})
+		} else if _, dup := seen[e.Name]; dup {
+			errs = append(errs, ValidationError{Field: field + ".name", Message: fmt.Sprintf("duplicate name %q (names must be unique)", e.Name)})
+		} else {
+			seen[e.Name] = struct{}{}
+		}
+		if !isHTTPURL(e.URL) {
+			errs = append(errs, ValidationError{Field: field + ".url", Message: "must be an http(s) URL of the publisher instance"})
+		}
+		if e.Key == "" {
+			errs = append(errs, ValidationError{Field: field + ".key", Message: "the person API key minted on the publisher is required"})
+		}
+		if e.Interval <= 0 {
+			errs = append(errs, ValidationError{Field: field + ".interval", Message: "interval is required and must be >0"})
+		}
+		if e.PageSize < 0 {
+			errs = append(errs, ValidationError{Field: field + ".page_size", Message: "must be >= 0 (0 = default)"})
 		}
 	}
 	return errs
