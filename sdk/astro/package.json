@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Astro content loader for ctxt (context.help): pulls the objects a dpkms viewer key can see into a content collection",
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.24.0",
   "exports": {
@@ -11,7 +12,8 @@
   "files": [
     "src",
     "!src/**/*.test.ts",
-    "!src/testing"
+    "!src/testing",
+    "LICENSE"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",

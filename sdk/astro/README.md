@@ -119,3 +119,7 @@ Changing `url`, `topics` or `statuses` clears the cache.
 
 `pnpm test` includes a real `astro build` of `test/fixture` against a local
 fixture server (no network).
+
+## License
+
+MIT. The loader is MIT-licensed so any Astro site can use it; the rest of the ctxt repository keeps its own license.
