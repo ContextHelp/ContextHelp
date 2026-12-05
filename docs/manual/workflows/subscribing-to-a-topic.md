@@ -18,12 +18,8 @@ the topics you hold.
 ## Get a key
 
 A browser session is for the web UI. For the client, MCP and scripts, mint
-your own API key from the signed-in page (Account, Keys) or over the API
-with your session:
-
-    POST /api/v1/self/keys   {"name": "pull"}
-
-The key is shown once. It sees exactly what your session sees.
+your own API key with the button on the signed-in page `/ui/reader` (it
+calls `POST /api/v1/self/keys`). The key is shown once. It sees exactly what your session sees.
 
 ## Pull
 
@@ -40,14 +36,23 @@ Search with `POST /api/v1/find` (`{"query": "...", "mode": "fts"}`).
 `GET /api/v1/search` (RSQL) and entity routes answer 403 unless the
 publisher's topic opens them.
 
-With the ctxt client, point an instance at the publisher and use your key
-as its token:
+With the ctxt client, add the publisher as a named `server.urls` entry in
+your ctxt config, with your key as its token:
 
-    ctxt instance add publisher https://publisher.example.net --token <key>
+    server:
+      urls:
+        - name: publisher
+          url: https://publisher.example.net
+          token: <key>
+
+then select it per call with `--instance` (or `CTXT_INSTANCE`), or make it
+current with `ctxt instance use publisher`:
+
     ctxt --instance publisher find "your query"
 
 MCP: connect your agent to `https://publisher.example.net/api/v1/mcp` with
-the key as a bearer token, when the topic opens MCP.
+the key as a bearer token. The mount answers only when the topic's policy
+sets `mcp: true`.
 
 ## Limits
 
