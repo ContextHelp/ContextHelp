@@ -627,9 +627,9 @@ ben-vector: ben-install ben-adapter
 # of letting a step pass without it.
 
 # CI's jobs, in workflow order.
-CI_JOBS := toolchain secret-scan lint windows security test viewer webui integration build
+CI_JOBS := toolchain secret-scan lint windows security test viewer astro-loader webui integration build
 # The CI_JOBS that run tests, in workflow order; `make test` runs exactly these.
-CI_TEST_JOBS := test viewer integration
+CI_TEST_JOBS := test viewer astro-loader integration
 CI_STEP := $(MAKE) --no-print-directory
 CI_PREREQ := $(CURDIR)/scripts/ci/prereq.sh
 CI_WORKFLOW := .github/workflows/ci.yml
@@ -789,6 +789,9 @@ ci-test-e2e-tagged:
 ci-viewer:
 	$(CI_STEP) test-searchgraph-viewer-js
 	$(CI_STEP) check-searchgraph-viewer-dist
+
+ci-astro-loader:
+	$(CI_STEP) test-astro-loader
 
 ci-webui:
 	$(CI_STEP) check-ui-dist
