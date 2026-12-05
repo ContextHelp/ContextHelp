@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -177,4 +178,39 @@ func TestReaderPageServed(t *testing.T) {
 			assert.Contains(t, string(b), `src="/ui/reader.js"`)
 		}
 	}
+}
+
+// Through the real router a non-owner reader is throttled on object
+// reads, search and the change cursor alike; the owner never is.
+func TestReadLimitsAreWiredInTheRouter(t *testing.T) {
+	f := newUIFixture(t)
+	st := f.bundle.svc.Store(ownerCtx())
+	require.NoError(t, topics.Reconcile(ownerCtx(), st.Sharing(), []config.TopicConfig{{Slug: "a"}}))
+	f.readLimiter = NewReadLimiter(2, 0, f.clock.now)
+	f.startCeremonies(config.AuthSignInInvite, config.AuthSignInLink)
+	tf := &topicFixture{uiFixture: f}
+	c := tf.reader("a")
+
+	get := func(path string) int {
+		return f.do(http.MethodGet, path, nil, withCookie(c), fromUI).StatusCode
+	}
+	assert.Equal(t, http.StatusOK, get("/api/v1/objects"))
+	assert.Equal(t, http.StatusOK, get("/api/v1/objects?changed_after=0"))
+	resp := f.do(http.MethodGet, "/api/v1/objects", nil, withCookie(c), fromUI)
+	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+	assert.NotEmpty(t, resp.Header.Get("Retry-After"))
+	assert.Equal(t, CodeRateLimited, errCode(t, resp))
+
+	// Other reads of the same principal draw on the same budget; a
+	// route outside object, search and MCP reads does not.
+	resp = f.do(http.MethodPost, "/api/v1/find", map[string]any{"query": "x", "mode": "fts"}, withCookie(c), fromUI)
+	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+	assert.Equal(t, http.StatusOK, get("/api/v1/whoami"))
+
+	for range 6 {
+		resp := f.do(http.MethodGet, "/api/v1/objects", nil, withBearer(f.ops))
+		require.Equal(t, http.StatusOK, resp.StatusCode, "the owner is exempt")
+	}
+	f.clock.t = f.clock.t.Add(time.Minute)
+	assert.Equal(t, http.StatusOK, get("/api/v1/objects"), "the budget refills")
 }

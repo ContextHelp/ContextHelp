@@ -74,6 +74,8 @@ type uiFixture struct {
 	// nil leaves the signup route unmounted.
 	signupFn      func(*authn.Tickets) *signup.Service
 	signupOrigins []string
+	// readLimiter limits non-owner reads in the ceremony router.
+	readLimiter *ReadLimiter
 }
 
 func newUIFixture(t *testing.T, principals ...uiPrincipal) *uiFixture {
