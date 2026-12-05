@@ -664,12 +664,13 @@ func Build(in Inputs) (*Stack, error) {
 		Entitlements: s.Entitlements,
 		// The principal registry routes and the link ceremonies
 		// (ADR-079 §5): links are built on server.public_url.
-		Registry:  in.Driver.Auth(),
-		Keys:      s.Keys,
-		Sharing:   in.Driver.Sharing(),
-		Tickets:   s.Tickets,
-		SignIn:    cfg.Server.Auth.EffectiveSignIn(),
-		PublicURL: cfg.Server.PublicURL,
+		Registry:    in.Driver.Auth(),
+		Keys:        s.Keys,
+		Sharing:     in.Driver.Sharing(),
+		Tickets:     s.Tickets,
+		ReadLimiter: readLimiter(cfg, access),
+		SignIn:      cfg.Server.Auth.EffectiveSignIn(),
+		PublicURL:   cfg.Server.PublicURL,
 		// On non-private instances the federation push route takes a
 		// peer principal's key, never any authenticated principal.
 		RequirePeerPrincipal: access != config.AccessPrivate,
@@ -705,4 +706,17 @@ func buildServiceOptions(in Inputs, pol *policy.Bootstrap, secretsStore secret.S
 		opts = append(opts, service.WithKeyProvider(in.KeyProvider))
 	}
 	return opts
+}
+
+// readLimiter builds the per-principal read limits of server.limits.reader
+// for a non-private instance; nil when both limits are off.
+func readLimiter(cfg *config.Config, access string) *httpserver.ReadLimiter {
+	if access == config.AccessPrivate {
+		return nil
+	}
+	l := cfg.Server.Limits.Reader
+	if l.EffectiveRate() == 0 && l.EffectiveStreams() == 0 {
+		return nil
+	}
+	return httpserver.NewReadLimiter(l.EffectiveRate(), l.EffectiveStreams(), nil)
 }
