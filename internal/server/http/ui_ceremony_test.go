@@ -48,6 +48,7 @@ func (f *uiFixture) startCeremonies(signIn ...string) {
 	f.ts = httptest.NewServer(NewRouterWithConfig(f.bundle.svc, RouterConfig{
 		Signup:          svc,
 		SignupOrigins:   f.signupOrigins,
+		ReadLimiter:     f.readLimiter,
 		Auth:            authn.NewChain(authn.NewAPIKeyMethod(f.keys, nil), f.sessions.Method()),
 		Sessions:        f.sessions,
 		SessionRecheck:  20 * time.Millisecond,
