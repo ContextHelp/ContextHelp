@@ -86,6 +86,9 @@ type RouterConfig struct {
 	Tickets   *authn.Tickets
 	SignIn    []string
 	PublicURL string
+	// ReadLimiter limits the reads of non-owner principals (ADR-089
+	// D10); nil = no limit.
+	ReadLimiter *ReadLimiter
 	// CeremonyLimiter rate limits the sign-in ceremonies (login-code
 	// exchange, invite and link redemption) per client address; nil
 	// means NewAddrLimiter's defaults.
@@ -278,6 +281,14 @@ func mountAPIRoutes(r chi.Router, routes []apiRoute, rc RouterConfig, viewers *s
 		h := RequireCapability(rt.Method, rt.Pattern)(rt.Handler)
 		if rc.Auth != nil {
 			h = RequireScope(rt.Scope, rc.Security)(h)
+		}
+		if rc.ReadLimiter != nil && rc.Auth != nil {
+			switch {
+			case rt.Pattern == "/events":
+				h = rc.ReadLimiter.Middleware(true)(h)
+			case rt.Scope.Verb() == "read" && (rt.Scope == authn.ScopeReadObjects || rt.Scope == authn.ScopeReadMCP):
+				h = rc.ReadLimiter.Middleware(false)(h)
+			}
 		}
 		h = Visibility(rt.Method, rt.Pattern, rt.Scope, vis)(h)
 		if rt.Gate != nil {
