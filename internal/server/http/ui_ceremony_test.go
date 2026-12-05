@@ -13,6 +13,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/signup"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -40,7 +41,13 @@ func (f *uiFixture) startCeremonies(signIn ...string) {
 		f.ts.Close()
 	}
 	f.approvals = newShareApprovals(f.t, store, f.clock.now)
+	var svc *signup.Service
+	if f.signupFn != nil {
+		svc = f.signupFn(tickets)
+	}
 	f.ts = httptest.NewServer(NewRouterWithConfig(f.bundle.svc, RouterConfig{
+		Signup:          svc,
+		SignupOrigins:   f.signupOrigins,
 		Auth:            authn.NewChain(authn.NewAPIKeyMethod(f.keys, nil), f.sessions.Method()),
 		Sessions:        f.sessions,
 		SessionRecheck:  20 * time.Millisecond,

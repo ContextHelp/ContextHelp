@@ -16,6 +16,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/approval"
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/signup"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -69,6 +70,10 @@ type uiFixture struct {
 	// topics and signupTickets enable the topic routes (startCeremonies).
 	topics        TopicConfig
 	signupTickets *authn.SignupTickets
+	// signupFn builds the signup service over the ceremony tickets;
+	// nil leaves the signup route unmounted.
+	signupFn      func(*authn.Tickets) *signup.Service
+	signupOrigins []string
 }
 
 func newUIFixture(t *testing.T, principals ...uiPrincipal) *uiFixture {

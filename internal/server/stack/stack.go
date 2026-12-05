@@ -52,6 +52,7 @@ import (
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/signup"
 	"github.com/ideacrafterslabs/ctxt/internal/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/steward"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -150,10 +151,14 @@ type Stack struct {
 	UISessions *authn.Sessions
 	// Tickets mints and redeems invite and sign-in links; nil when no
 	// ceremony may mint a session (no UISessions, or sign_in: []).
-	Tickets      *authn.Tickets
-	Security     *security.Emitter
-	Entitlements *registry.InboundGate
-	Router       chi.Router
+	Tickets *authn.Tickets
+	// SignupTickets and Signup serve topic signup (ADR-089); nil unless
+	// the instance declares topics.
+	SignupTickets *authn.SignupTickets
+	Signup        *signup.Service
+	Security      *security.Emitter
+	Entitlements  *registry.InboundGate
+	Router        chi.Router
 	// StrictSharing is Inputs.StrictSharing, for the gRPC server the
 	// caller builds beside the router.
 	StrictSharing bool
@@ -669,7 +674,9 @@ func Build(in Inputs) (*Stack, error) {
 		Sharing:       in.Driver.Sharing(),
 		Tickets:       s.Tickets,
 		ReadLimiter:   readLimiter(cfg, access),
-		SignupTickets: signupTickets(in.Driver, cfg, access),
+		SignupTickets: s.SignupTickets,
+		Signup:        s.Signup,
+		SignupOrigins: cfg.Server.Topics.Signup.AllowedOrigins,
 		Topics:        topicConfig(cfg),
 		SignIn:        cfg.Server.Auth.EffectiveSignIn(),
 		PublicURL:     cfg.Server.PublicURL,
@@ -723,20 +730,15 @@ func readLimiter(cfg *config.Config, access string) *httpserver.ReadLimiter {
 	return httpserver.NewReadLimiter(l.EffectiveRate(), l.EffectiveStreams(), nil)
 }
 
-// signupTickets is the signup ticket store of a non-private instance
-// that declares topics; nil otherwise.
-func signupTickets(driver storage.StorageDriver, cfg *config.Config, access string) *authn.SignupTickets {
-	if access == config.AccessPrivate || len(cfg.Server.Topics.Items) == 0 {
-		return nil
-	}
-	return authn.NewSignupTickets(driver.Auth().KV(), nil)
-}
-
 // topicConfig maps server.topics to what the topic routes read.
 func topicConfig(cfg *config.Config) httpserver.TopicConfig {
 	groups := map[string][]string{}
 	for _, t := range cfg.Server.Topics.Items {
 		groups[t.Slug] = t.Groups
 	}
-	return httpserver.TopicConfig{Groups: groups, DefaultApproval: cfg.Server.Topics.EffectiveApproval()}
+	pending := cfg.Server.Topics.Signup.MaxPendingPerTicket
+	if pending == 0 {
+		pending = config.DefaultMaxPendingPerTicket
+	}
+	return httpserver.TopicConfig{Groups: groups, DefaultApproval: cfg.Server.Topics.EffectiveApproval(), DefaultMaxPending: pending}
 }

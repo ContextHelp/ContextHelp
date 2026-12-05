@@ -259,12 +259,12 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 
 		// Topic subscriptions (ADR-089): the owner's multi-use signup
 		// tickets, and a reader's own subscriptions.
-		{Method: post, Pattern: "/share/signup-tickets", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(tp.MintSignupTicket), Gate: tp.enabled},
-		{Method: get, Pattern: "/share/signup-tickets", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(tp.ListSignupTickets), Gate: tp.enabled},
-		{Method: del, Pattern: "/share/signup-tickets/{id}", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(tp.RevokeSignupTicket), Gate: tp.enabled},
-		{Method: get, Pattern: "/self/subscriptions", Scope: authn.ScopeWriteSelf, Handler: http.HandlerFunc(tp.ListSubscriptions), Gate: tp.enabled},
-		{Method: del, Pattern: "/self/subscriptions/{topic}", Scope: authn.ScopeWriteSelf, Handler: http.HandlerFunc(tp.Unsubscribe), Gate: tp.enabled},
-		{Method: del, Pattern: "/self", Scope: authn.ScopeWriteSelf, Handler: http.HandlerFunc(tp.DeleteSelf), Gate: tp.enabled},
+		{Method: post, Pattern: "/share/signup-tickets", Scope: authn.ScopeAdminShares, Handler: tp.on(tp.MintSignupTicket)},
+		{Method: get, Pattern: "/share/signup-tickets", Scope: authn.ScopeAdminShares, Handler: tp.on(tp.ListSignupTickets)},
+		{Method: del, Pattern: "/share/signup-tickets/{id}", Scope: authn.ScopeAdminShares, Handler: tp.on(tp.RevokeSignupTicket)},
+		{Method: get, Pattern: "/self/subscriptions", Scope: authn.ScopeWriteSelf, Handler: tp.on(tp.ListSubscriptions)},
+		{Method: del, Pattern: "/self/subscriptions/{topic}", Scope: authn.ScopeWriteSelf, Handler: tp.on(tp.Unsubscribe)},
+		{Method: del, Pattern: "/self", Scope: authn.ScopeWriteSelf, Handler: tp.on(tp.DeleteSelf)},
 
 		// Sharing registry (ADR-080 §11): audiences and members, share
 		// policies, the built-in templates, grants, the per-principal

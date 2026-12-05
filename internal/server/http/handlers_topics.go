@@ -28,6 +28,8 @@ type TopicConfig struct {
 	Groups map[string][]string
 	// DefaultApproval is the approval of a ticket that sets none.
 	DefaultApproval string
+	// DefaultMaxPending is the pending cap of a ticket that sets none.
+	DefaultMaxPending int
 }
 
 // topicRoutes serve the owner's signup tickets and a reader's own
@@ -50,7 +52,20 @@ func newTopicRoutes(rc RouterConfig, sh *shareRoutes) *topicRoutes {
 
 // enabled reports whether this instance declares topics.
 func (t *topicRoutes) enabled() bool {
-	return len(t.cfg.Groups) > 0 && t.sharing != nil && t.reg != nil
+	return t.tickets != nil && len(t.cfg.Groups) > 0 && t.sharing != nil && t.reg != nil
+}
+
+// on answers 404 as for a path never mounted while no topics are
+// declared, after the route's scope check (a Gate would answer ahead of
+// it).
+func (t *topicRoutes) on(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !t.enabled() {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "resource not found")
+			return
+		}
+		h(w, r)
+	})
 }
 
 type signupTicketRequest struct {
@@ -95,6 +110,9 @@ func (t *topicRoutes) MintSignupTicket(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "topic "+slug+" is not open to group "+req.Group)
 			return
 		}
+	}
+	if req.MaxPending == 0 {
+		req.MaxPending = t.cfg.DefaultMaxPending
 	}
 	approval := req.Approval
 	if approval == "" {

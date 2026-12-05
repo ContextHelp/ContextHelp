@@ -50,18 +50,36 @@ func TestSignupTicket_MultiUseUntilCapped(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, tk.Topics)
 	assert.NotEmpty(t, tk.ID)
 
+	var holds []auth.Hold
 	for range 2 {
-		got, err := st.Reserve(ctx, secret)
+		got, h, err := st.Reserve(ctx, secret, time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, tk.ID, got.ID)
+		holds = append(holds, h)
 	}
-	_, err = st.Reserve(ctx, secret)
+	_, _, err = st.Reserve(ctx, secret, time.Hour)
 	assert.ErrorIs(t, err, auth.ErrSignupTicketFull, "pending cap")
 
-	// Releasing a reservation (verification mail never sent) frees a slot.
-	require.NoError(t, st.Release(ctx, tk.ID))
-	_, err = st.Reserve(ctx, secret)
+	// Releasing a hold (verification mail never sent) frees a slot.
+	require.NoError(t, st.Release(ctx, holds[0]))
+	_, _, err = st.Reserve(ctx, secret, time.Hour)
 	require.NoError(t, err)
+
+	// Holds lapse with the verification window.
+	_, _, err = st.Reserve(ctx, secret, time.Hour)
+	assert.ErrorIs(t, err, auth.ErrSignupTicketFull)
+	f.clock.t = f.clock.t.Add(2 * time.Hour)
+	_, _, err = st.Reserve(ctx, secret, time.Hour)
+	require.NoError(t, err, "the lapsed holds no longer count")
+
+	// A total cap counts every signup.
+	secret2, _, err := st.Mint(ctx, auth.SignupMint{Group: "blog", Topics: []string{"a"}, MaxTotal: 1})
+	require.NoError(t, err)
+	_, _, err = st.Reserve(ctx, secret2, time.Minute)
+	require.NoError(t, err)
+	f.clock.t = f.clock.t.Add(time.Hour)
+	_, _, err = st.Reserve(ctx, secret2, time.Minute)
+	assert.ErrorIs(t, err, auth.ErrSignupTicketFull)
 }
 
 func TestSignupTicket_RefusesUnknownExpiredRevoked(t *testing.T) {
@@ -69,19 +87,19 @@ func TestSignupTicket_RefusesUnknownExpiredRevoked(t *testing.T) {
 	ctx := context.Background()
 	st := f.signupTickets()
 
-	_, err := st.Reserve(ctx, "nope")
+	_, _, err := st.Reserve(ctx, "nope", time.Minute)
 	assert.ErrorIs(t, err, auth.ErrInvalidTicket)
 
 	secret, _, err := st.Mint(ctx, auth.SignupMint{Group: "g", Topics: []string{"a"}, TTL: time.Hour})
 	require.NoError(t, err)
 	f.clock.t = f.clock.t.Add(2 * time.Hour)
-	_, err = st.Reserve(ctx, secret)
+	_, _, err = st.Reserve(ctx, secret, time.Minute)
 	assert.ErrorIs(t, err, auth.ErrInvalidTicket, "expired")
 
 	secret, tk, err := st.Mint(ctx, auth.SignupMint{Group: "g", Topics: []string{"a"}})
 	require.NoError(t, err)
 	require.NoError(t, st.Revoke(ctx, tk.ID))
-	_, err = st.Reserve(ctx, secret)
+	_, _, err = st.Reserve(ctx, secret, time.Minute)
 	assert.ErrorIs(t, err, auth.ErrInvalidTicket, "revoked")
 	assert.ErrorIs(t, st.Revoke(ctx, "missing"), storage.ErrNotFound)
 
@@ -97,7 +115,7 @@ func TestSignupTicket_ListOmitsSecretsAndShowsCounts(t *testing.T) {
 	st := f.signupTickets()
 	secret, tk, err := st.Mint(ctx, auth.SignupMint{Group: "g", Topics: []string{"a"}})
 	require.NoError(t, err)
-	_, err = st.Reserve(ctx, secret)
+	_, _, err = st.Reserve(ctx, secret, time.Hour)
 	require.NoError(t, err)
 	list, err := st.List(ctx)
 	require.NoError(t, err)
