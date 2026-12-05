@@ -442,6 +442,18 @@ test-searchgraph-viewer-js:
 	@echo "Running search-graph viewer JS tests..."
 	cd web/searchgraph && $(PNPM) test
 
+## test-astro-loader: Run the Astro loader's typecheck and tests (@ctxt/astro, sdk/astro)
+##
+## Installs from the lockfile, typechecks, then runs node --test, which
+## includes a real `astro build` of test/fixture against a local server (no
+## network). sdk/astro carries its own pnpm-workspace.yaml. CI's astro-loader
+## job runs this target.
+test-astro-loader:
+	@echo "Running Astro loader tests..."
+	cd sdk/astro && $(PNPM) install --frozen-lockfile && $(PNPM) run typecheck && $(PNPM) test
+
+.PHONY: test-astro-loader
+
 ## check-searchgraph-viewer-dist: Rebuild the viewer; fail if the committed bundle drifts
 ##
 ## Rebuilds internal/searchgraph/viewer/dist in place, then compares it with
