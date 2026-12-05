@@ -1,6 +1,6 @@
 # ADR-089 – Topic Subscriptions on a Dedicated Publisher Instance
 
-> **Status:** Proposed (2026-12-05; decisions D1–D10 settled by the owner or minor; Open items O1–O5 await the owner)
+> **Status:** Accepted (2026-12-05; D1–D7 settled by the owner, D8–D10 minor, §4–§8 settled by the owner)
 > **Date:** 2026-12-05
 > **Author:** jadb
 > **Applies to:** dPKMS, ctxt
@@ -74,7 +74,7 @@ The sharing, auth and leak packages pass on the branch (`./internal/sharing/...`
 
 | # | Choice |
 |---|---|
-| D8 | **Topic config shape.** `topics:` is a list of `{slug, audience?, fields?, capabilities?, groups}` under a new `server.topics` key. `slug` is the blog tag slug and must satisfy the audience-name rule. At start dpkms reconciles each topic into an audience, a policy and a grant, all named `topic-<slug>`; a removed topic's grant is revoked and its audience kept (members stay, nothing is shared). The default policy is `data: "tag==<slug>"`, fields `*` (all fields incl. `content`), capabilities `search: [fts, vector]`. `groups` maps a registrant group name (`blog`, `customers`) to the topic set a signup ticket of that group may carry. |
+| D8 | **Topic config shape.** `topics:` is a list of `{slug, audience?, fields?, capabilities?, groups}` under `server.topics.items`. `slug` is the blog tag slug and must satisfy the audience-name rule. At start dpkms reconciles each topic into an audience, a policy and a grant, all named `topic-<slug>`; a removed topic's grant is revoked and its audience kept (members stay, nothing is shared). The default policy is `data: "tag==<slug>"`, fields `*` (all fields incl. `content`), capabilities `search: [fts, vector]`. `groups` maps a registrant group name (`blog`, `customers`) to the topic set a signup ticket of that group may carry. |
 | D9 | **Signup route and codes.** `POST /ui/auth/signup` next to the existing ceremony routes, same router group as the invite redemption. Request `{email, ticket, topics: [slug…]}`; response always `202` with an identical body whether the email is new, known or refused (no enumeration). Errors that are not enumeration, such as malformed JSON, are `400 INVALID_REQUEST`; limiter is `429 RATE_LIMITED`. Verification link `…/ui/auth/verify#t=<secret>` (secret in the fragment, as invites). |
 | D10 | **Read limits.** A per-principal token bucket on `read:objects`, `read:mcp` and `/events` connection count, default 60 requests per minute and 2 concurrent streams per non-owner principal, configurable under `server.limits.reader`. Owner exempt. A refusal is `429 RATE_LIMITED` with `Retry-After`. |
 
@@ -91,57 +91,63 @@ The ticket itself is not a secret: the blog form embeds it in a public page. It 
 
 ---
 
-## Open items (owner decision needed before build)
+## Decisions on the signup surface, approval and federation (owner, 2026-12-05)
 
-Each states the options and a recommendation. Building stops here until the owner answers.
+### 4. Signup route
 
-### O1. How the open signup route squares with ADR-079 ("unauthenticated requests reach only open routes")
+Signup is a third ceremony beside invite and sign-in-link redemption (ADR-079 §3): an open route, per-address rate limit, no auth chain, identical answers. It is mounted only when `server.topics` is non-empty and `server.auth.sign_in` lists `signup`; otherwise it is 404, so an ordinary personal instance never exposes it. ADR-079 §3 lists it as a ceremony.
 
-The invite and sign-in-link redemptions already are unauthenticated routes (`/ui/auth/invite/session`, `…/sign-in/session`), but they only spend a ticket the owner issued to one person. The signup route is new in kind: anyone on the internet can make dpkms send an email to an arbitrary address and write a pending row.
+### 5. Abuse controls
 
-- **A. Treat signup as a third ceremony** in ADR-079 §3's family: open route, per-address rate limit, no auth chain, identical answers. Add per-address and per-email-hash limits and a global send budget. Amend ADR-079 §3 to list it.
-- **B. Keep the signup route off dpkms**: the blog's own backend verifies the email and then calls an owner-authenticated mint (one single-use invite per reader). Smaller dpkms attack surface, but adds a service, which D1 rules out.
-- **C. Make the route available only when `server.topics` is configured and `server.auth.sign_in` lists `signup`**, otherwise 404, so an ordinary personal instance never exposes it. Compatible with A.
+The ticket is public, so it is not the control. The controls are:
 
-**Recommend A + C.** The route exists only on an instance that opts in; it reaches no data (a pending row and an email); it answers identically for every outcome.
+- double opt-in: nothing exists for a person until the emailed link is followed;
+- the per-address limiter of the other ceremonies;
+- a per-email cooldown: one verification mail per address per hour;
+- a cap on pending signups per ticket (default 500) and an optional cap on redemptions;
+- a global outbound mail budget per hour (default 100); beyond it signup answers the same 202 and sends nothing;
+- a bot challenge, configurable now. `signup.challenge` selects a provider; the default `disabled` requires no token. One adapter exists, `turnstile`, a plain HTTPS `siteverify` call using the standard library only. The challenge sits behind a one-method Go interface (verify the token from the signup request, return ok or an error), so another provider is one adapter. The provider secret is a secret reference, as other config secrets are. A failed challenge answers the same 202 as every other outcome and sends nothing.
 
-### O2. Abuse controls on a public, multi-use ticket
+### 6. Approval and bindable audiences
 
-The ticket is public by design, so it cannot be the control. Options for what is:
+Approval is configurable: each signup ticket carries `approval: auto | manual`, and `server.topics.default_approval` is the server-level default (`manual` when unset, fail closed). `auto` places the verified person in the ticket's audiences at once. `manual` creates the person with no audience until the owner approves (ADR-083 approval mechanism, `approve:shares`). A person with no grant reads nothing, and `whoami` shows no sharing. A signup ticket may bind only audiences that `server.topics` declared (`topic-<slug>`), never an owner-created audience such as `colleagues`.
 
-- **A. Email verification only** (double opt-in), plus the per-address limit already in `LimitByAddr`.
-- **B. A + per-email cooldown (one verification email per address per hour), a cap on pending signups per ticket (default 500), a cap on total redemptions per ticket, and a global outbound mail budget per hour (default 100) beyond which signup answers the same 202 and sends nothing.**
-- **C. B + a bot challenge token the blog form forwards (Turnstile or similar) checked by dpkms.**
+### 7. Federation
 
-**Recommend B**, with C as a later switch on the same route. Without the global send budget a signup flood turns the publisher into a mail-bombing relay against third parties.
+- A subscriber's own instance pulls as an ordinary viewer with a person API key obtained at signup: `GET /objects?changed_after=` and the object routes. No peer principal and no new federation endpoint; viewer scoping is the only enforcement point.
+- Pull cannot carry deletions or retractions. Subscriber documentation says so, and the pull implementation must not claim otherwise.
+- Policy-filtered push is dropped: a viewer-scoped pull makes it unnecessary, and no stated requirement asks for a publisher-to-peer mirror.
+- Pull is sequenced after the federation correctness work (watermark-incremental push, tombstones, entitlement leases) and the PACT adoption of federation peers. No federation code ships with the subscription path.
 
-### O3. What a verified-but-unapproved subscriber can see, and which audiences a ticket may bind
+### 8. Mailer config
 
-- **A. Auto-approve**: verification places the person in the ticket's audiences at once. Right for public blog topics.
-- **B. Manual approval**: verification creates the person with no audience; the owner approves (ADR-083 approval mechanism, `approve:shares`). Right for customer topics.
-- **Either way an unapproved person holds no grant: they read nothing and `whoami` shows no sharing.** (The probe confirms a member with no grant sees nothing today.)
-- **Constraint (security):** a signup ticket may bind only audiences that `server.topics` declared (`topic-<slug>`), never a pre-existing owner audience such as `colleagues`. Otherwise a public ticket plus a free email address would be a path into a trusted audience.
+Verification mail uses a new block, separate from `security.alerts.smtp`, at the place ADR-079 sketched:
 
-**Recommend** ticket-level `approval: auto | manual`, `auto` for the blog group, `manual` for the customer group, and the declared-audiences-only constraint.
+```yaml
+server:
+  auth:
+    sign_in: [invite, link, signup]
+    links:
+      verify_ttl: 24h
+      email:
+        host: smtp.example.net
+        port: 587
+        username: ""
+        password: ""        # secret
+        from: "Publisher <noreply@example.net>"
+        starttls: true
+  topics:
+    default_approval: manual
+    signup:
+      challenge: { provider: disabled }      # disabled | turnstile
+      max_pending_per_ticket: 500
+      mail_budget_per_hour: 100
+    items:
+      - slug: llm-notes
+        groups: [blog]
+```
 
-### O4. Federation pull: how a subscriber's own instance authenticates
-
-ADR-064 is Proposed, its pull is a stub and ADR-082 makes a `peer` principal on a non-private instance subject to PACT admission.
-
-- **A. Pull is an ordinary authenticated read.** The subscriber's instance holds a person API key from signup and walks `GET /objects?changed_after=` (and blobs through the object routes), importing each row as foreign-origin. No new endpoint, no peer principal, viewer scoping is the one enforcement point.
-- **B. Subscriber is a `peer` principal** admitted through PACT, using a federation-specific per-viewer change feed. Fits ADR-064 and ADR-082 but depends on pact-adoption landing.
-
-**Recommend A for the first release**, B as the later hardening. A cannot carry deletions or retractions: a reader's copy of an object the publisher later unpublishes stays. Retraction needs tombstones and entitlement leases (the planned federation correctness work), so the ADR must say so honestly in the subscriber documentation, and the pull implementation must not claim otherwise.
-
-### O5. Interaction with in-flight federation work
-
-Policy-filtered push edits `Syncer.Sync` in `internal/federation/sync.go`, which the planned federation correctness work also reworks (watermark-incremental push, tombstones on the wire, entitlement leases). Federation pull overlaps its tombstone and lease semantics, and the PACT adoption work changes push admission for peers.
-
-- **A. Sequence after**: do the unfiltered subscription path (signup ticket, topics, limits, unsubscribe, signup route, reader surface, publisher deployment, blog contract) now; build push filtering and pull on top of the correctness work when it lands.
-- **B. Build now behind a flag** and accept merge conflicts and a later rewrite.
-- **C. Drop push filtering**, since pull (O4-A) already scopes by viewer and a publisher never pushes to subscribers.
-
-**Recommend C for push and A for pull:** with O4-A the subscriber pulls, so a filtered push is only needed for a publisher-to-known-peer mirror, which no stated requirement asks for. Owner to confirm.
+(The `topics:` list of D8 sits under `server.topics.items`.) Absent `links.email` means signup is refused at start when `signup` is listed.
 
 ---
 
@@ -165,8 +171,8 @@ Reusing the invite and session path means a signup is the invite path with the o
 
 ### Negative
 
-- A public route that sends mail exists, with the abuse surface of O1 and O2.
-- A pull-based subscriber cannot learn of retractions until the federation correctness work lands (O4).
+- A public route that sends mail exists, with the abuse surface of §4 and §5.
+- A pull-based subscriber cannot learn of retractions until the federation correctness work lands (§7).
 - `next_changed_after` reveals how many changes preceded the reader's last visible row (probe finding 3).
 
 ### Neutral or considerations
@@ -176,7 +182,7 @@ Reusing the invite and session path means a signup is the invite path with the o
 
 ## Implementation notes
 
-Build order after the Open items are answered: signup ticket kind and config topics; limits; unsubscribe; signup route and mailer; reader quickstart and view; publisher instance deployment files; blog contract document. Federation items follow O4 and O5.
+Build order: signup ticket kind and config topics; limits; unsubscribe; signup route and mailer; reader quickstart and view; publisher instance deployment files; blog contract document. Federation pull follows §7.
 
 ## References
 
