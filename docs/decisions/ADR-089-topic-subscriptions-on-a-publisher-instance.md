@@ -110,7 +110,7 @@ The ticket is public, so it is not the control. The controls are:
 
 ### 6. Approval and bindable audiences
 
-Approval is configurable: each signup ticket carries `approval: auto | manual`, and `server.topics.default_approval` is the server-level default (`manual` when unset, fail closed). `auto` places the verified person in the ticket's audiences at once. `manual` creates the person with no audience until the owner approves (ADR-083 approval mechanism, `approve:shares`). A person with no grant reads nothing, and `whoami` shows no sharing. A signup ticket may bind only audiences that `server.topics` declared (`topic-<slug>`), never an owner-created audience such as `colleagues`.
+Approval is configurable: each signup ticket carries `approval: auto | manual`, and `server.topics.default_approval` is the server-level default (`manual` when unset, fail closed). `auto` places the verified person in the ticket's audiences at once. `manual` creates the person with no audience until the owner adds them (`ctxt share audience add`, or the sharing page); the owner is the only approver, so no approval-queue entry is filed. A person with no grant reads nothing, and `whoami` shows no sharing. A signup ticket may bind only audiences that `server.topics` declared (`topic-<slug>`), never an owner-created audience such as `colleagues`.
 
 ### 7. Federation
 
@@ -182,7 +182,14 @@ Reusing the invite and session path means a signup is the invite path with the o
 
 ## Implementation notes
 
-Build order: signup ticket kind and config topics; limits; unsubscribe; signup route and mailer; reader quickstart and view; publisher instance deployment files; blog contract document. Federation pull follows §7.
+- **Verification is an invite.** Signup mails a single-use invite link (`/ui/invite#t=<secret>`) minted by the owner principal with the topic audiences (none for `manual`); redeeming it is the existing invite path, so atomic single use, the person principal, the link identity and the session come with it. Invites gained a list of audiences.
+- **Signup tickets** live in the instance key-value store (`signup/ticket/<hash>`), not a new table, so no migration; they are hashed like other ticket secrets. A mint is owner-only, like an invite. `MaxPending` caps the signups started within one verification window (holds lapse with the link); `MaxTotal` caps all signups.
+- **Controls kept in process:** the per-email cooldown and the hourly mail budget live in memory and reset at restart; the per-address limiter is the ceremonies' existing one. The ticket check runs first, so bad tickets spend neither the cooldown nor the budget.
+- **Cross-origin.** The blog posts from another origin, so the signup route answers CORS preflight for `server.topics.signup.allowed_origins` and refuses a browser request from any other origin; a request without `Origin` passes.
+- **Read limits** apply to `read:objects` and `read:mcp` routes and `/events` for non-owner principals.
+- **Reader view.** `/ui/reader` is a static page (script from `/ui/reader.js`, no inline script) over the API: topics with a leave button, what they expose, a pull-key button.
+- **Reconciliation.** `server.topics.items` becomes audience, policy and grant `topic-<slug>` at start; a removed topic's grant is revoked and its audience kept.
+- **Build order** was: topics, read limits, signup tickets with unsubscribe, signup route and mailer, reader surface, deployment files, contract document. Federation pull follows §7.
 
 ## References
 

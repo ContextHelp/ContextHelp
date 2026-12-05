@@ -344,6 +344,8 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/self/keys", "POST /api/v1/self/keys", "DELETE /api/v1/self/keys/{key}",
 	"GET /api/v1/self/identities", "DELETE /api/v1/self/identities/{identity}",
 	"GET /api/v1/self/sessions", "DELETE /api/v1/self/sessions/{session}",
+	"GET /api/v1/self/subscriptions", "DELETE /api/v1/self/subscriptions/{topic}", "DELETE /api/v1/self",
+	"POST /api/v1/share/signup-tickets", "GET /api/v1/share/signup-tickets", "DELETE /api/v1/share/signup-tickets/{id}",
 	"PUT /api/v1/self/keys/{key}/policy",
 	// admin:shares: the Sharing page (ADR-080 §11), which only an
 	// admin's session holds.

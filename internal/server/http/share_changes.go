@@ -75,7 +75,6 @@ var registryWrites = map[string]registryWrite{
 	"POST /share/signup-tickets":                             {kind: writeCredential},
 	"DELETE /share/signup-tickets/{id}":                      {kind: writeTakesAway},
 	"DELETE /self/subscriptions/{topic}":                     {kind: writeOwnBinding, action: sharing.ActionMemberRemove},
-	"DELETE /self":                                           {kind: writeSelf},
 	"POST /share/audiences":                                  {kind: writeShareChange, action: sharing.ActionAudienceCreate},
 	"PUT /share/audiences/{audience}/members/{principal}":    {kind: writeShareChange, action: sharing.ActionMemberPut},
 	"DELETE /share/audiences/{audience}/members/{principal}": {kind: writeShareChange, action: sharing.ActionMemberRemove},

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your topics</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.4rem} h2{font-size:1.1rem;margin-top:2rem}
+li{margin:.4rem 0} .dim{color:#666} code,pre{background:#f3f3f3;padding:.1rem .3rem;word-break:break-all}
+button{font:inherit;padding:.2rem .7rem}
+</style>
+</head>
+<body>
+<h1>Your topics</h1>
+<p id="who" class="dim">Loading…</p>
+<h2>Subscriptions</h2>
+<ul id="subs"></ul>
+<h2>Pull key</h2>
+<p>A key lets the ctxt client, an MCP agent or a script pull your topics. It is shown once.</p>
+<p><button id="mint">Create a pull key</button></p>
+<pre id="key" hidden></pre>
+<h2>What your topics expose</h2>
+<ul id="objects"></ul>
+<p class="dim" id="more"></p>
+<script src="/ui/reader.js"></script>
+</body>
+</html>

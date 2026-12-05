@@ -1,0 +1,69 @@
+# Subscribing to a topic
+
+A publisher instance distributes curated knowledge by topic. You register
+once with your email, confirm it, and then pull the topics you were given:
+with the ctxt client, over MCP, over the HTTP API, or into your own dpkms.
+You only ever see objects tagged with your topics.
+
+## Register
+
+The page that offers the topic (a blog's signup form) posts your email to
+the publisher. A confirmation link arrives by email. Open it in a browser:
+it works once, expires after a day, and signs you in.
+
+Some topics are approved by the publisher first. Until it approves you,
+you are signed in and see nothing. `GET /api/v1/self/subscriptions` lists
+the topics you hold.
+
+## Get a key
+
+A browser session is for the web UI. For the client, MCP and scripts, mint
+your own API key from the signed-in page (Account, Keys) or over the API
+with your session:
+
+    POST /api/v1/self/keys   {"name": "pull"}
+
+The key is shown once. It sees exactly what your session sees.
+
+## Pull
+
+Incremental, resumable pull of everything new in your topics:
+
+    GET /api/v1/objects?changed_after=<cursor>&status=all&limit=100
+    Authorization: Bearer <key>
+
+Start at `changed_after=0`; each page answers `next_changed_after`, the
+cursor for the next call. The cursor is a position in the publisher's
+whole change order, so it can advance by more than the rows you receive.
+
+Search with `POST /api/v1/find` (`{"query": "...", "mode": "fts"}`).
+`GET /api/v1/search` (RSQL) and entity routes answer 403 unless the
+publisher's topic opens them.
+
+With the ctxt client, point an instance at the publisher and use your key
+as its token:
+
+    ctxt instance add publisher https://publisher.example.net --token <key>
+    ctxt --instance publisher find "your query"
+
+MCP: connect your agent to `https://publisher.example.net/api/v1/mcp` with
+the key as a bearer token, when the topic opens MCP.
+
+## Limits
+
+Reads are rate limited per key (default 60 a minute, 2 open event
+streams). A 429 carries `Retry-After`.
+
+## What pull does not do
+
+Pull copies what is visible now. It does not tell you when the publisher
+withdraws an object: your copy stays until you remove it.
+
+## Leave
+
+    DELETE /api/v1/self/subscriptions/<topic>   leave one topic
+    DELETE /api/v1/self                         delete your account
+
+Both take effect at once. Mail digests and announcements come from the
+publisher's mailing list, not from this channel; unsubscribe from those
+there.

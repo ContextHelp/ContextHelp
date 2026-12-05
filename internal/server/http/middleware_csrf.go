@@ -47,7 +47,9 @@ func CrossOriginGuard(devCORS bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		guarded := cop.Handler(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if IsExtensionOrigin(r.Header.Get("Origin")) {
+			// The signup route is posted to from the blog's origin; its
+			// handler checks the origin against allowed_origins.
+			if r.URL.Path == SignupPath || IsExtensionOrigin(r.Header.Get("Origin")) {
 				next.ServeHTTP(w, r)
 				return
 			}

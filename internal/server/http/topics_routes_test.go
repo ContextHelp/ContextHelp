@@ -1,6 +1,7 @@
 package http
 
 import (
+	"io"
 	"net/http"
 	"testing"
 
@@ -159,5 +160,21 @@ func TestTopicReaderIsolation(t *testing.T) {
 	for _, id := range []string{f.b, f.priv} {
 		resp := f.do(http.MethodGet, "/api/v1/objects/"+id, nil, withCookie(ca), fromUI)
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode, id)
+	}
+}
+
+func TestReaderPageServed(t *testing.T) {
+	f := newTopicFixture(t)
+	for path, ct := range map[string]string{ReaderPath: "text/html", ReaderPath + ".js": "text/javascript"} {
+		resp := f.do(http.MethodGet, path, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, path)
+		assert.Contains(t, resp.Header.Get("Content-Type"), ct, path)
+		b, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.NotEmpty(t, b)
+		if path == ReaderPath {
+			assert.Contains(t, string(b), "script-src 'self'", "no inline script is allowed")
+			assert.Contains(t, string(b), `src="/ui/reader.js"`)
+		}
 	}
 }

@@ -1,0 +1,56 @@
+# Operator file of a publisher instance: topics, sign-up, mail relay and
+# limits (ADR-089). Copy to docker/publisher/dpkms-publisher.yaml
+# (gitignored); compose mounts it as /run/secrets/dpkms-auth.yaml, the
+# layer the image loads after its own config.
+#
+# Config files do not expand ${VAR}: write values themselves.
+server:
+  # The URL readers open the instance at: the base of every link.
+  public_url: https://publisher.example.net
+
+  auth:
+    # signup is the public registration route; it runs only with topics
+    # declared below and a mail relay set here.
+    sign_in: [invite, link, signup]
+    links:
+      verify_ttl: 24h
+      email:
+        host: smtp.example.net
+        port: 587
+        username: publisher
+        password: REPLACE_ME
+        from: "Publisher <noreply@example.net>"
+        starttls: true
+    # The owner's key is created on the host, not declared here:
+    #   docker compose -f docker/publisher/docker-compose.yml \
+    #     --env-file docker/publisher/.env run --rm dpkms \
+    #     auth key create --principal owner --name "publisher admin" --maintenance-override
+
+  topics:
+    # manual: a verified reader sees nothing until the owner adds them to
+    # the topic audience. auto: verification joins the ticket's topics.
+    default_approval: manual
+    items:
+      # slug == the blog tag slug. A topic shares the objects carrying
+      # that tag, every field (content included), and fts + vector search.
+      - slug: llm-notes
+        groups: [blog]
+      - slug: field-reports
+        groups: [blog, customers]
+        # Narrow what a topic exposes with a field projection:
+        # fields:
+        #   "*": [title, summary, tags, created_at]
+    signup:
+      # Origins of the pages whose forms post to /ui/auth/signup.
+      allowed_origins: ["https://blog.example.net"]
+      max_pending_per_ticket: 500
+      mail_budget_per_hour: 100
+      challenge:
+        provider: disabled   # disabled | turnstile
+        # provider: turnstile
+        # secret: REPLACE_ME
+
+  limits:
+    reader:
+      rate_per_minute: 60
+      streams: 2

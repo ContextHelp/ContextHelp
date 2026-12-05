@@ -1,0 +1,51 @@
+# A dedicated publisher instance (ADR-089): its own project, database
+# volume and operator files; curated topic content only, never a
+# personal store. No reverse proxy here: the instance listens on
+# loopback and the operator's existing tunnel or proxy points at
+# 127.0.0.1:${PUBLISHER_PORT}. Nothing in this file publishes a port to
+# the network.
+#
+# Usage, from the repository root (see docker/publisher/README.md):
+#   docker compose -f docker/publisher/docker-compose.yml --env-file docker/publisher/.env up -d
+
+name: ctxt-publisher
+
+services:
+  dpkms:
+    image: ctxt/dpkms:${TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: runtime
+    container_name: ctxt-publisher
+    restart: unless-stopped
+    environment:
+      DPKMS_BUS_TOKEN: ${DPKMS_BUS_TOKEN:?set DPKMS_BUS_TOKEN (openssl rand -hex 32)}
+    secrets:
+      - source: dpkms-auth
+        target: dpkms-auth.yaml
+      - source: dpkms-local
+        target: dpkms-local.yaml
+    volumes:
+      - publisher_data:/data
+      - publisher_blobs:/data/blobs
+    ports:
+      - "127.0.0.1:${PUBLISHER_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 15s
+      retries: 3
+
+secrets:
+  dpkms-auth:
+    file: ./dpkms-publisher.yaml
+  dpkms-local:
+    file: ./dpkms-local.yaml
+
+volumes:
+  publisher_data:
+    name: ctxt_publisher_data
+  publisher_blobs:
+    name: ctxt_publisher_blobs

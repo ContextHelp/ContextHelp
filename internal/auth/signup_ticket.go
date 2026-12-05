@@ -58,9 +58,9 @@ type SignupTicket struct {
 	// applies its default pending cap).
 	MaxPending int `json:"max_pending,omitempty"`
 	MaxTotal   int `json:"max_total,omitempty"`
-	// Pending counts signups reserved and not yet released; Total
-	// counts every reservation.
-	Pending int `json:"pending"`
+	// Total counts every signup taken under the ticket. Pending, when
+	// listed, counts the holds still live (see Reserve).
+	Pending int `json:"pending,omitempty"`
 	Total   int `json:"total"`
 }
 
@@ -144,44 +144,100 @@ func (s *SignupTickets) get(ctx context.Context, hash string) (*SignupTicket, er
 	return &tk, nil
 }
 
-// Reserve takes one signup slot under the ticket for secret and returns
-// the ticket. An unknown, expired or revoked ticket is ErrInvalidTicket;
-// a ticket at a cap is ErrSignupTicketFull.
-func (s *SignupTickets) Reserve(ctx context.Context, secret string) (*SignupTicket, error) {
+// Hold is a signup slot taken under a ticket until it lapses.
+type Hold struct {
+	TicketID string
+	key      string
+}
+
+const signupHoldPrefix = "signup/hold/"
+
+// Reserve takes one signup slot under the ticket for secret, held for
+// holdFor (the verification link's lifetime), and returns the ticket
+// and the hold. MaxPending caps the holds live at once, so it bounds
+// the signups started in one verification window, not the verified
+// ones for good; MaxTotal caps every signup ever taken. An unknown,
+// expired or revoked ticket is ErrInvalidTicket; a ticket at a cap is
+// ErrSignupTicketFull.
+func (s *SignupTickets) Reserve(ctx context.Context, secret string, holdFor time.Duration) (*SignupTicket, Hold, error) {
 	if secret == "" {
-		return nil, ErrInvalidTicket
+		return nil, Hold{}, ErrInvalidTicket
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tk, err := s.get(ctx, storage.TicketHash(secret))
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, ErrInvalidTicket
+		return nil, Hold{}, ErrInvalidTicket
 	}
 	if err != nil {
-		return nil, err
+		return nil, Hold{}, err
 	}
-	if tk.Revoked || (!tk.ExpiresAt.IsZero() && !tk.ExpiresAt.After(s.now())) {
-		return nil, ErrInvalidTicket
+	now := s.now()
+	if tk.Revoked || (!tk.ExpiresAt.IsZero() && !tk.ExpiresAt.After(now)) {
+		return nil, Hold{}, ErrInvalidTicket
 	}
-	if (tk.MaxPending > 0 && tk.Pending >= tk.MaxPending) || (tk.MaxTotal > 0 && tk.Total >= tk.MaxTotal) {
-		return nil, ErrSignupTicketFull
+	live, err := s.liveHolds(ctx, tk.ID)
+	if err != nil {
+		return nil, Hold{}, err
 	}
-	tk.Pending++
+	if (tk.MaxPending > 0 && live >= tk.MaxPending) || (tk.MaxTotal > 0 && tk.Total >= tk.MaxTotal) {
+		return nil, Hold{}, ErrSignupTicketFull
+	}
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, Hold{}, err
+	}
+	h := Hold{TicketID: tk.ID, key: signupHoldPrefix + tk.ID + "/" + base64.RawURLEncoding.EncodeToString(buf)}
+	until, _ := now.Add(holdFor).MarshalText()
+	if err := s.kv.Put(ctx, h.key, until); err != nil {
+		return nil, Hold{}, err
+	}
 	tk.Total++
-	return tk, s.put(ctx, tk)
+	return tk, h, s.put(ctx, tk)
 }
 
-// Release gives back a pending slot of ticket id: a verification mail
-// that was not sent, or a signup verified or expired.
-func (s *SignupTickets) Release(ctx context.Context, id string) error {
+// liveHolds counts the unexpired holds of ticket id and drops the
+// lapsed ones.
+func (s *SignupTickets) liveHolds(ctx context.Context, id string) (int, error) {
+	keys, err := s.kv.List(ctx, signupHoldPrefix+id+"/")
+	if err != nil {
+		return 0, err
+	}
+	live := 0
+	for _, k := range keys {
+		b, ok, err := s.kv.Get(ctx, k)
+		if err != nil {
+			return 0, err
+		}
+		var until time.Time
+		if ok && until.UnmarshalText(b) == nil && until.After(s.now()) {
+			live++
+			continue
+		}
+		if err := s.kv.Delete(ctx, k); err != nil {
+			return 0, err
+		}
+	}
+	return live, nil
+}
+
+// Release gives back a hold whose verification mail was not sent, and
+// the signup it counted.
+func (s *SignupTickets) Release(ctx context.Context, h Hold) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tk, err := s.byID(ctx, id)
+	if h.key == "" {
+		return nil
+	}
+	if err := s.kv.Delete(ctx, h.key); err != nil {
+		return err
+	}
+	tk, err := s.byID(ctx, h.TicketID)
 	if err != nil {
 		return err
 	}
-	if tk.Pending > 0 {
-		tk.Pending--
+	if tk.Total > 0 {
+		tk.Total--
 	}
 	return s.put(ctx, tk)
 }
@@ -223,6 +279,9 @@ func (s *SignupTickets) List(ctx context.Context) ([]*SignupTicket, error) {
 	for _, k := range keys {
 		tk, err := s.get(ctx, strings.TrimPrefix(k, signupTicketPrefix))
 		if err != nil {
+			return nil, err
+		}
+		if tk.Pending, err = s.liveHolds(ctx, tk.ID); err != nil {
 			return nil, err
 		}
 		out = append(out, tk)

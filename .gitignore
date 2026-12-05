@@ -329,6 +329,9 @@ registries/cache/
 .air/
 # Operator-owned dpkms inbound auth (docker/dpkms-auth.example.yaml)
 docker/dpkms-auth.yaml
+docker/publisher/.env
+docker/publisher/dpkms-publisher.yaml
+docker/publisher/dpkms-local.yaml
 # Operator-owned dpkms blob storage + provider settings (docker/dpkms-local.example.yaml)
 docker/dpkms-local.yaml
 

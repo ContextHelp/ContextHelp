@@ -34,6 +34,11 @@ func isLocalhostHost(host string) bool {
 func CORS(devCORS bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The signup route answers its own CORS (allowed_origins).
+			if r.URL.Path == SignupPath {
+				next.ServeHTTP(w, r)
+				return
+			}
 			// Only apply CORS on localhost.
 			if !isLocalhostHost(r.Host) {
 				next.ServeHTTP(w, r)

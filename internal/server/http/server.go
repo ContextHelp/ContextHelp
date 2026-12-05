@@ -16,6 +16,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/security"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/signup"
 	"github.com/ideacrafterslabs/ctxt/internal/steward"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/ui"
@@ -91,6 +92,10 @@ type RouterConfig struct {
 	// SignupTickets = those routes answer 404.
 	SignupTickets *authn.SignupTickets
 	Topics        TopicConfig
+	// Signup, when set, mounts the public signup route (ADR-089).
+	Signup *signup.Service
+	// SignupOrigins are the browser origins allowed to post to it.
+	SignupOrigins []string
 	// ReadLimiter limits the reads of non-owner principals (ADR-089
 	// D10); nil = no limit.
 	ReadLimiter *ReadLimiter
@@ -191,6 +196,11 @@ func NewRouterWithConfig(svc *service.Service, rc RouterConfig) chi.Router {
 	limited.Post("/ui/auth/session", uiSessions.exchange)
 	limited.Post(InvitePath+"/session", uiSessions.redeemInvite)
 	limited.Post(SignInPath+"/session", uiSessions.redeemLink)
+	if rc.Signup != nil {
+		sr := &signupRoute{svc: rc.Signup, origins: rc.SignupOrigins}
+		limited.Post(SignupPath, sr.post)
+		limited.Options(SignupPath, sr.preflight)
+	}
 
 	// GET|HEAD /ui → redirect to /ui/
 	uiRoot := func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +222,7 @@ func NewRouterWithConfig(svc *service.Service, rc RouterConfig) chi.Router {
 	// GET|HEAD /ui/searchgraph/ → embedded search-graph viewer, ahead of
 	// the SPA fallback; /ui/searchgraph redirects with its query.
 	mountSearchGraphViewer(r)
+	mountReaderPage(r)
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "resource not found")
