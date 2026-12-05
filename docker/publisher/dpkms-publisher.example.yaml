@@ -30,6 +30,9 @@ server:
     # manual: a verified reader sees nothing until the owner adds them to
     # the topic audience. auto: verification joins the ticket's topics.
     default_approval: manual
+    # Allowlist marker: a topic shares only objects that also carry these
+    # tags (a curation step adds them). A topic's own require_tags adds to it.
+    # require_tags: [shareable]
     # Leak guard for an instance that also holds private captures: a topic
     # shares tag==<slug> AND NOT these. Profiles, sources and tags match
     # exactly; classes also remove parts. A topic's own `exclude` adds to it.

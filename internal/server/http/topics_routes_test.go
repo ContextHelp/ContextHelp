@@ -225,6 +225,7 @@ func TestTopicExclusionsNeverReachSubscriber(t *testing.T) {
 	f := newUIFixture(t)
 	st := f.bundle.svc.Store(ownerCtx())
 	tc := config.TopicsConfig{
+		RequireTags: []string{"shareable"},
 		Exclude: config.TopicExclude{
 			Profiles: []string{"client-x"}, Sources: []string{"stdin"}, Classes: []string{"personal"}, Tags: []string{"school:gulli"},
 		},
@@ -252,20 +253,21 @@ func TestTopicExclusionsNeverReachSubscriber(t *testing.T) {
 		}
 		require.NoError(t, st.Objects().Create(ownerCtx(), o))
 	}
-	mk("ok-a", nil, "a")
-	mk("ok-b", func(o *storage.KnowledgeObject) { o.Source = "web" }, "b")
-	mk("x-profile", func(o *storage.KnowledgeObject) { o.ProfileID = "client-x" }, "a")
-	mk("x-source", func(o *storage.KnowledgeObject) { o.Source = "stdin" }, "a")
-	mk("x-class", func(o *storage.KnowledgeObject) { o.Classes = []string{"personal"} }, "a")
-	mk("x-tag", nil, "a", "school:gulli")
-	mk("x-topic-source", func(o *storage.KnowledgeObject) { o.Source = "file" }, "b")
+	mk("ok-a", nil, "a", "shareable")
+	mk("ok-b", func(o *storage.KnowledgeObject) { o.Source = "web" }, "b", "shareable")
+	mk("x-profile", func(o *storage.KnowledgeObject) { o.ProfileID = "client-x" }, "a", "shareable")
+	mk("x-source", func(o *storage.KnowledgeObject) { o.Source = "stdin" }, "a", "shareable")
+	mk("x-class", func(o *storage.KnowledgeObject) { o.Classes = []string{"personal"} }, "a", "shareable")
+	mk("x-tag", nil, "a", "shareable", "school:gulli")
+	mk("x-topic-source", func(o *storage.KnowledgeObject) { o.Source = "file" }, "b", "shareable")
 	mk("x-untagged", nil)
+	mk("x-unmarked", nil, "a", "b")
 
 	tf := &topicFixture{uiFixture: f}
 	c := tf.reader("a", "b")
 	assert.ElementsMatch(t, []string{"ok-a", "ok-b"}, tf.visible(c))
 
-	for _, id := range []string{"x-profile", "x-source", "x-class", "x-tag", "x-topic-source", "x-untagged"} {
+	for _, id := range []string{"x-profile", "x-source", "x-class", "x-tag", "x-topic-source", "x-untagged", "x-unmarked"} {
 		resp := f.do(http.MethodGet, "/api/v1/objects/"+id, nil, withCookie(c), fromUI)
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode, id)
 	}
@@ -273,7 +275,7 @@ func TestTopicExclusionsNeverReachSubscriber(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, errBody(t, resp))
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	for _, id := range []string{"x-profile", "x-source", "x-class", "x-tag", "x-topic-source", "x-untagged"} {
+	for _, id := range []string{"x-profile", "x-source", "x-class", "x-tag", "x-topic-source", "x-untagged", "x-unmarked"} {
 		assert.NotContains(t, string(raw), id)
 	}
 	assert.Contains(t, string(raw), "ok-a")

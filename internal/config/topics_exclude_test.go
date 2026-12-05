@@ -8,15 +8,19 @@ import (
 
 func TestEffectiveItemsMergesGlobalExclude(t *testing.T) {
 	tc := TopicsConfig{
-		Exclude: TopicExclude{Profiles: []string{"client"}, Sources: []string{"stdin"}, Classes: []string{"personal"}},
+		RequireTags: []string{"shareable"},
+		Exclude:     TopicExclude{Profiles: []string{"client"}, Sources: []string{"stdin"}, Classes: []string{"personal"}},
 		Items: []TopicConfig{
 			{Slug: "a"},
-			{Slug: "b", Exclude: TopicExclude{Profiles: []string{"client", "work"}, Tags: []string{"school"}}},
+			{Slug: "b", RequireTags: []string{"shareable", "reviewed"}, Exclude: TopicExclude{Profiles: []string{"client", "work"}, Tags: []string{"school"}}},
 		},
 	}
 	got := tc.EffectiveItems()
 	assert.Equal(t, TopicExclude{Profiles: []string{"client"}, Sources: []string{"stdin"}, Classes: []string{"personal"}}, got[0].Exclude)
 	assert.Equal(t, TopicExclude{Profiles: []string{"client", "work"}, Sources: []string{"stdin"}, Classes: []string{"personal"}, Tags: []string{"school"}}, got[1].Exclude)
+	assert.Equal(t, []string{"shareable"}, got[0].RequireTags)
+	assert.Equal(t, []string{"shareable", "reviewed"}, got[1].RequireTags)
+	assert.Empty(t, tc.Items[0].RequireTags)
 	assert.Empty(t, tc.Items[0].Exclude.Profiles, "the declared items are not mutated")
 }
 
@@ -37,6 +41,9 @@ func TestValidateTopicsExclude(t *testing.T) {
 		assert.NotEmpty(t, validateTopics(cfg(e)), name)
 	}
 	c := cfg(TopicExclude{})
+	c.Server.Topics.RequireTags = []string{`a"b`}
+	assert.NotEmpty(t, validateTopics(c), "require_tags values are checked")
+	c = cfg(TopicExclude{})
 	c.Server.Topics.Items[0].Exclude = TopicExclude{Sources: []string{`x'y`}}
 	assert.NotEmpty(t, validateTopics(c), "per-topic values are checked too")
 }

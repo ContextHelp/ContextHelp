@@ -24,7 +24,7 @@ const Prefix = "topic-"
 // Name is the audience and policy name of the topic slug.
 func Name(slug string) string { return Prefix + slug }
 
-// Policy is the share policy of t: objects tagged with its slug and not
+// Policy is the share policy of t: objects tagged with its slug and every required tag, and not
 // excluded (a profile, source or tag it names, a class it lists), the
 // declared field projection (every field, content included, when unset)
 // and the declared search modes (fts and vector when unset).
@@ -38,6 +38,9 @@ func Policy(t config.TopicConfig) sharing.Policy {
 		search = []string{sharing.SearchFTS, sharing.SearchVector}
 	}
 	data := "tag==" + t.Slug
+	for _, v := range t.RequireTags {
+		data += `;tag=="` + v + `"`
+	}
 	for _, f := range []struct {
 		field string
 		vals  []string

@@ -66,7 +66,7 @@ The sharing, auth and leak packages pass on the branch (`./internal/sharing/...`
 | D2 | Subscribers pull raw material and machine-readable knowledge, scoped by topic per audience. Finished posts and digests are out of scope. |
 | D3 | A topic is an audience plus a share policy (`data: "tag==<topic>"`, field projection), declared in server config. |
 | D4 | Registration uses a multi-use signup ticket bound to one or more audiences. A public signup route takes email and ticket and sends a verification link through the SMTP relay. Unsubscribe is a self-revoke: the reader leaves the audience. |
-| D5 | ~~The publisher runs as a dedicated instance holding curated content only, never a personal store.~~ Amended: distribution runs on the owner's own instance. A topic policy is the topic tag AND NOT the excluded profiles, sources, tags and classes (`server.topics.exclude`, per topic `exclude`), so an object that picked up a topic tag by auto-tagging in a private capture stays unshared. |
+| D5 | ~~The publisher runs as a dedicated instance holding curated content only, never a personal store.~~ Amended: distribution runs on the owner's own instance. A topic policy is the topic tag AND NOT the excluded profiles, sources, tags and classes (`server.topics.exclude`, per topic `exclude`), and `server.topics.require_tags` (an allowlist marker), so an object that picked up a topic tag by auto-tagging in a private capture stays unshared. |
 | D6 | Out of scope: email digests and announcements (external mailing-list tool), outbound RSS or Atom, anonymous public read (the blog carries those). |
 | D7 | Blog signup contract: the blog form sends email and topic slug or slugs. Topic slug equals the blog tag slug. |
 
@@ -179,8 +179,9 @@ Reusing the invite and session path means a signup is the invite path with the o
 
 The dedicated-instance decision (D5) was never the owner's. Distribution runs on the owner's own dpkms, limited by topic share policies. Auto-tagging can attach a topic tag to a capture from a client or private context, so a tag alone is not a safe boundary.
 
+- `server.topics.require_tags` (every topic) and each item's `require_tags` are an allowlist marker: a topic shares only objects carrying its slug AND every required tag (for example `shareable`, added by a curation step after a sensitivity filter). Until the marker is on an object, nothing is visible.
 - `server.topics.exclude` (every topic) and `server.topics.items[].exclude` (one topic) take `profiles`, `sources`, `tags` and `classes`. Profiles, sources and tags match exactly.
-- The topic policy is `tag==<slug>` AND NOT each listed profile, source and tag; the listed classes become the policy's `exclude_classes`, which also remove parts carrying them.
+- The topic policy is `tag==<slug>`, AND each required tag, AND NOT each listed profile, source and tag; the listed classes become the policy's `exclude_classes`, which also remove parts carrying them.
 - Exclusions are enforced by the existing share-policy path, so the leak suite, backstop and audit apply unchanged. A test pins that a topic-tagged object in an excluded profile, source, class or tag is never visible to a subscriber by list, fetch or search.
 - Values with quotes or control characters are refused at config validation.
 
