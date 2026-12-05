@@ -44,6 +44,7 @@ func (m *mockDriver) Approvals() ApprovalStore            { return nil }
 func (m *mockDriver) Holds() HoldStore                    { return nil }
 func (m *mockDriver) Tombstones() TombstoneStore          { return nil }
 func (m *mockDriver) Obligations() ObligationStore        { return nil }
+func (m *mockDriver) Collections() CollectionStore        { return nil }
 func (m *mockDriver) Health(ctx context.Context) error    { return nil }
 
 type mockWatermarkStore struct{}

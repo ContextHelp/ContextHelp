@@ -78,8 +78,10 @@ func TestDocOfficeFailsOnUnextractableFile(t *testing.T) {
 	opts.Factory = stubProvidersWithDocument(tc.document)
 
 	draft := tc.draft(t, "doc.office")
+	ctx, scratch := pipeline.WithScratch(context.Background())
+	defer scratch.Cleanup(draft)
 	for _, s := range buildForCoverage(t, "doc.office", d, opts) {
-		out, err := s.Run(context.Background(), draft)
+		out, err := s.Run(ctx, draft)
 		if errors.Is(err, pipeline.ErrDelegate) {
 			continue
 		}

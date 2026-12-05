@@ -1,0 +1,68 @@
+{
+  "id": "UCSHZKyawb77ixDdsGog4iWA",
+  "channel": "Lex Fridman",
+  "channel_id": "UCSHZKyawb77ixDdsGog4iWA",
+  "title": "Lex Fridman - Videos",
+  "availability": "public",
+  "uploader_id": "@lexfridman",
+  "uploader_url": "https://www.youtube.com/@lexfridman",
+  "playlist_count": 861,
+  "uploader": "Lex Fridman",
+  "channel_url": "https://www.youtube.com/channel/UCSHZKyawb77ixDdsGog4iWA",
+  "_type": "playlist",
+  "entries": [
+    {
+      "title": "GTA 6, Crime, Jewel Heists | Episode #505",
+      "thumbnails": [
+        {
+          "url": "https://i.ytimg.com/vi/v1X9Fqs5a14/hq360.jpg",
+          "height": 202,
+          "width": 360
+        },
+        {
+          "url": "https://i.ytimg.com/vi/v1X9Fqs5a14/hq720.jpg",
+          "height": 404,
+          "width": 720
+        }
+      ],
+      "duration": 12074,
+      "view_count": 385000,
+      "timestamp": null,
+      "live_status": null,
+      "availability": null,
+      "channel_url": null,
+      "uploader_url": null,
+      "creators": null,
+      "ie_key": "Youtube",
+      "id": "v1X9Fqs5a14",
+      "_type": "url",
+      "url": "https://www.youtube.com/watch?v=v1X9Fqs5a14"
+    },
+    {
+      "title": "Drones and the Future of Warfare | Episode #504",
+      "thumbnails": [
+        {
+          "url": "https://i.ytimg.com/vi/2hJkprFnzhY/hq720.jpg",
+          "height": 404,
+          "width": 720
+        }
+      ],
+      "duration": 10429,
+      "view_count": 1100000,
+      "timestamp": null,
+      "live_status": null,
+      "availability": null,
+      "channel_url": null,
+      "uploader_url": null,
+      "creators": null,
+      "ie_key": "Youtube",
+      "id": "2hJkprFnzhY",
+      "_type": "url",
+      "url": "https://www.youtube.com/watch?v=2hJkprFnzhY"
+    }
+  ],
+  "extractor_key": "YoutubeTab",
+  "extractor": "youtube:tab",
+  "webpage_url": "https://www.youtube.com/@LexFridman/videos",
+  "original_url": "https://www.youtube.com/@LexFridman/videos"
+}

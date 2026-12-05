@@ -2,6 +2,7 @@ package steps
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
@@ -47,7 +48,11 @@ func (s *SpeakerDiarizer) Run(ctx context.Context, draft *storage.KnowledgeObjec
 
 	segments, _ := draft.Metadata["_raw_segments"].([]providers.TranscriptSegment)
 
-	result, err := s.provider.Diarize(ctx, draft.Source, segments)
+	src, err := pipeline.MediaPath(ctx, draft)
+	if err != nil {
+		return nil, fmt.Errorf("speaker_diarizer: %w", err)
+	}
+	result, err := s.provider.Diarize(ctx, src, segments)
 	if err != nil {
 		// Optional enrichment: the transcript stays usable without speaker
 		// labels. The error text is kept on the object so the failure stays

@@ -1,0 +1,12 @@
+1
+00:00:01,000 --> 00:00:03,500
+<i>Hello</i> and welcome.
+
+2
+00:00:04,000 --> 00:00:07,000
+This cue has
+two lines, <b>one bold</b>.
+
+3
+00:01:10,250 --> 00:01:12,000
+{\an8}Top-placed caption.

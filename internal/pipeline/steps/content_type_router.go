@@ -36,6 +36,9 @@ func extIn(exts ...string) func(string) bool {
 // subtypeUnsupported is the subtype of a draft no handler claims.
 const subtypeUnsupported = "unsupported"
 
+// mimeOctetStream is the generic binary MIME type that falls back to extension matching.
+const mimeOctetStream = "application/octet-stream"
+
 // RegisterContentTypeHandler appends a handler to the global registry.
 // Call from init() to keep each format self-contained and independently extensible.
 func RegisterContentTypeHandler(h Handler) {
@@ -157,7 +160,7 @@ func (s *ContentTypeRouter) Run(_ context.Context, draft *storage.KnowledgeObjec
 	src := draft.Source
 
 	for _, h := range handlers {
-		if h.MIMECheck != nil && mime != "" && mime != "application/octet-stream" && h.MIMECheck(mime) {
+		if h.MIMECheck != nil && mime != "" && mime != mimeOctetStream && h.MIMECheck(mime) {
 			draft.Subtype = h.Subtype
 			return draft, nil
 		}

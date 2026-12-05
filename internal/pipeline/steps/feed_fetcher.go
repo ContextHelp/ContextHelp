@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
@@ -62,28 +63,22 @@ func NewFeedFetcher(opts ...FeedFetcherOption) *FeedFetcher {
 func (s *FeedFetcher) Name() string { return "feed_fetcher" }
 
 func (s *FeedFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
-	rawURL := draft.Source
+	if draft.Metadata == nil {
+		draft.Metadata = make(map[string]any)
+	}
+
+	rawURL := resolveFeedURL(draft.Source, draft.RawContent, draft.Metadata)
 	if rawURL == "" {
 		return nil, fmt.Errorf("feed_fetcher: no source URL")
 	}
 
-	if draft.Metadata == nil {
-		draft.Metadata = make(map[string]any)
-	}
 	draft.Metadata["feed_url"] = rawURL
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("feed_fetcher: build request: %w", err)
 	}
-
-	// Send conditional request headers if available.
-	if etag, ok := draft.Metadata["etag"].(string); ok && etag != "" {
-		req.Header.Set("If-None-Match", etag)
-	}
-	if lm, ok := draft.Metadata["last_modified"].(string); ok && lm != "" {
-		req.Header.Set("If-Modified-Since", lm)
-	}
+	applyConditionalFeedHeaders(req, draft.Metadata)
 
 	resp, err := s.bridge.Do(req)
 	if err != nil {
@@ -123,4 +118,26 @@ func (s *FeedFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (
 	}
 
 	return draft, nil
+}
+
+func resolveFeedURL(source, rawContent string, metadata map[string]any) string {
+	rawURL := strings.TrimSpace(source)
+	if !isHTTPURL(rawURL) && isHTTPURL(rawContent) {
+		if fid, ok := strings.CutPrefix(rawURL, "feed:"); ok && fid != "" {
+			if cur, _ := metadata["feed_id"].(string); cur == "" {
+				metadata["feed_id"] = fid
+			}
+		}
+		rawURL = strings.TrimSpace(rawContent)
+	}
+	return rawURL
+}
+
+func applyConditionalFeedHeaders(req *http.Request, metadata map[string]any) {
+	if etag, ok := metadata["etag"].(string); ok && etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lm, ok := metadata["last_modified"].(string); ok && lm != "" {
+		req.Header.Set("If-Modified-Since", lm)
+	}
 }

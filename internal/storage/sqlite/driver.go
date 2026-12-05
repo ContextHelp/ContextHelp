@@ -225,6 +225,7 @@ func (d *Driver) Approvals() storage.ApprovalStore            { return &approval
 func (d *Driver) Holds() storage.HoldStore                    { return &holdStore{db: d.db} }
 func (d *Driver) Tombstones() storage.TombstoneStore          { return &tombstoneStore{db: d.db} }
 func (d *Driver) Obligations() storage.ObligationStore        { return &obligationStore{db: d.db} }
+func (d *Driver) Collections() storage.CollectionStore        { return &collectionStore{db: d.db} }
 
 func (d *Driver) Health(ctx context.Context) error {
 	return d.db.PingContext(ctx)

@@ -246,7 +246,7 @@ func InstallHint(role string) string {
 		hint = "install " + tool
 	}
 	if role == "transcription" {
-		hint += "; then set providers.transcription.model to a whisper.cpp model file"
+		hint = "no local transcription backend; " + hint + "; then set providers.transcription.model to a whisper.cpp model file"
 	}
 	return hint
 }

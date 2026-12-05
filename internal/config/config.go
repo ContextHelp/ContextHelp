@@ -130,6 +130,9 @@ type Config struct {
 	// Fetch governs which addresses a fetch of a captured URL may reach.
 	Fetch FetchConfig `mapstructure:"fetch" yaml:"fetch"`
 
+	// Feeds configures RSS, Atom, and podcast feed ingestion limits.
+	Feeds FeedsConfig `mapstructure:"feeds" yaml:"feeds"`
+
 	// Steps locates external pipeline steps.
 	Steps StepsConfig `mapstructure:"steps" yaml:"steps"`
 
@@ -2032,6 +2035,9 @@ func setDefaults(v *viper.Viper) {
 
 	// Fetches of captured URLs refuse private-network addresses.
 	v.SetDefault("fetch.allow_private", false)
+
+	// Feed ingestion defaults.
+	v.SetDefault("feeds.enclosure_max_bytes", DefaultFeedsEnclosureMaxBytes)
 
 	// Browser history capture: first-run lookback.
 	v.SetDefault("capture.history.initial_lookback", DefaultCaptureHistoryInitialLookback)

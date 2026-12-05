@@ -130,6 +130,9 @@ func CapabilitiesFromOpts(opts BuildOpts) pipeline.CapabilitySet {
 	if opts.OCR != nil {
 		caps["ocr"] = true
 	}
+	if opts.Transcription != nil && !isStubTranscription(opts.Transcription) && !providers.IsFailed(opts.Transcription) {
+		caps["transcription"] = true
+	}
 	if opts.BlobStore != nil {
 		caps["blob-externalize"] = true
 	}

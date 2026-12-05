@@ -2,11 +2,15 @@ package steps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 )
 
 type FileReader struct {
@@ -38,14 +42,20 @@ func NewFileReader(opts ...FileReaderOption) *FileReader {
 
 func (s *FileReader) Name() string { return "file_reader" }
 
-func (s *FileReader) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+// Run fills RawContent from the draft's media when the draft has no
+// content of its own: the stored original, read through pipeline.MediaPath.
+// draft.Source is the human-readable origin and is never opened.
+func (s *FileReader) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	if draft.RawContent != "" {
 		return draft, nil
 	}
 
-	path := draft.Source
-	if path == "" {
-		return nil, fmt.Errorf("file_reader: no source path")
+	path, err := pipeline.MediaPath(ctx, draft)
+	if errors.Is(err, pipeline.ErrNoMedia) {
+		return nil, pipeline.Permanent(fmt.Errorf("file_reader: no content and no stored original"))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("file_reader: %w", err)
 	}
 
 	info, err := os.Stat(path)
@@ -67,7 +77,16 @@ func (s *FileReader) Run(_ context.Context, draft *storage.KnowledgeObject) (*st
 		draft.Metadata = make(map[string]any)
 	}
 	draft.Metadata["file_size_bytes"] = info.Size()
-	draft.Metadata["file_name"] = info.Name()
+	draft.Metadata["file_name"] = originalName(draft)
 
 	return draft, nil
+}
+
+// originalName is the name the file came with: the original's recorded
+// file name, else the last segment of the source label.
+func originalName(draft *storage.KnowledgeObject) string {
+	if o, ok := blob.OriginalOf(draft); ok && o.FileName != "" {
+		return o.FileName
+	}
+	return filepath.Base(strings.ReplaceAll(draft.Source, `\`, "/"))
 }

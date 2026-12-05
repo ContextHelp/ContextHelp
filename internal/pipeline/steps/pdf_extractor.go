@@ -52,7 +52,11 @@ func (s *PDFExtractor) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 		draft.Metadata = make(map[string]any)
 	}
 
-	result, err := s.provider.ExtractPDF(ctx, draft.Source)
+	src, err := pipeline.MediaPath(ctx, draft)
+	if err != nil {
+		return nil, fmt.Errorf("pdf_extractor: %w", err)
+	}
+	result, err := s.provider.ExtractPDF(ctx, src)
 	if err != nil {
 		return nil, fmt.Errorf("pdf_extractor: %w", err)
 	}

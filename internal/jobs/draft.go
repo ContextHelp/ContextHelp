@@ -59,8 +59,14 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 	if maxHops <= 0 {
 		maxHops = 5
 	}
+	// Steps read media through pipeline.MediaPath, which reads the stored
+	// original from this store.
+	ctx = pipeline.WithBlobs(ctx, blobs)
 	pipe, err := reg.Get(job.Pipeline)
 	if err != nil {
+		if _, unavailable := pipeline.UnavailableReason(reg, job.Pipeline); unavailable {
+			return nil, pipeline.Permanent(fmt.Errorf("pipeline: %w", err))
+		}
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
 
@@ -103,6 +109,19 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 		return nil, err
 	}
 
+	draft, err = runHops(ctx, reg, draft, maxHops)
+	if err != nil {
+		return nil, err
+	}
+
+	// The first pipeline names the object (draft.Pipeline); hops are not part of its signature.
+	draft.DerivationSig = pipe.Signature
+	storageutil.ApplyAmbient(draft, job.UserAmbient)
+	draft.ContentHash = storageutil.DraftContentHash(pipeline.ContentBytes(draft), draft.Source, draft.Metadata)
+	return draft, nil
+}
+
+func runHops(ctx context.Context, reg pipeline.Registry, draft *storage.KnowledgeObject, maxHops int) (*storage.KnowledgeObject, error) {
 	for hop := 1; hop < maxHops; hop++ {
 		if draft.Metadata == nil {
 			break
@@ -123,10 +142,5 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 			return nil, err
 		}
 	}
-
-	// The first pipeline names the object (draft.Pipeline); hops are not part of its signature.
-	draft.DerivationSig = pipe.Signature
-	storageutil.ApplyAmbient(draft, job.UserAmbient)
-	draft.ContentHash = storageutil.DraftContentHash(pipeline.ContentBytes(draft), draft.Source, draft.Metadata)
 	return draft, nil
 }

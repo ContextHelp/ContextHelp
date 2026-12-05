@@ -3,7 +3,6 @@ package builtins
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,6 +16,8 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
 // fanOutPipelines never persist content of their own worth embedding:
@@ -41,9 +42,10 @@ var fanOutPipelines = map[string]bool{
 // acquisitionSteps fetch over the network; the coverage run seeds the
 // draft with what they hand over instead of dialing out.
 var acquisitionSteps = map[string]bool{
-	"url_fetcher": true,
-	"ibr_fetcher": true,
-
+	"url_fetcher":         true,
+	"ibr_fetcher":         true,
+	"enclosure_fetcher":   true,
+	"youtube_captions":    true,
 	"github_repo_fetcher": true,
 }
 
@@ -63,8 +65,8 @@ will add night transects to count animals that avoid the paths in daylight.`
 // coverageCase is a representative input for one content pipeline, as the
 // job (or the skipped acquisition step) hands it to the first step.
 type coverageCase struct {
-	source  string // a URL, or a file name written under t.TempDir()
-	file    string // file contents when source names a file
+	source  string // a URL, or a file name
+	file    string // the file's bytes, handed over as the content
 	raw     string // RawContent seeded before the first step
 	ctype   string // ContentType seeded before the first step
 	fetched bool   // an acquisition step was skipped; raw is its output
@@ -86,10 +88,15 @@ var embeddingPipelines = map[string]coverageCase{
 		"## Results\nMore quokkas near the salt lakes than last season.\n"},
 	"doc.code":         {source: "survey.go", file: "package survey\n\n// Count returns the quokkas seen on one transect.\nfunc Count(seen []string) int { return len(seen) }\n"},
 	"doc.office":       {source: "survey.docx", file: surveyDocx, document: "golib", extracted: surveyParagraph},
-	"doc.pdf":          {source: "survey.pdf", file: "%PDF-1.4 quokka survey"},
+	"doc.pdf":          {source: "survey.pdf", file: "%PDF-1.4\x00 quokka survey"},
 	"image.ocr":        {source: "whiteboard.png", file: "\x89PNG\r\n\x1a\nquokka"},
 	"image.analysis":   {source: "photo.jpg", file: "\xff\xd8\xff\xe0quokka"},
-	"audio.transcribe": {source: "interview.mp3", file: "ID3quokka"},
+	"audio.transcribe": {source: "interview.mp3", file: "ID3\x03\x00quokka"},
+	"podcast.local":    {source: "episode.mp3", file: "ID3\x03\x00quokka", ctype: "audio/mpeg"},
+	// The cue text is the audio stub's transcript, so the recorded embedding
+	// cassette serves both: the projection is the same text.
+	"subtitle.import":  {source: "interview.vtt", file: "WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n[Transcribed audio content]\n"},
+	"youtube.captions": {source: "https://www.youtube.com/watch?v=AbCdEf12345", raw: "[Transcribed audio content]", ctype: "text/plain", fetched: true},
 	"video.audio_only": {source: "talk.mp4", file: "\x00\x00\x00\x18ftypmp42quokka"},
 	"video.full":       {source: "talk.mov", file: "\x00\x00\x00\x14ftypqtquokka"},
 	"url.generic":      {source: "https://example.com/numbats", raw: articleHTML, ctype: "text/html", fetched: true},
@@ -161,11 +168,19 @@ func (c coverageCase) draft(t *testing.T, name string) *storage.KnowledgeObject 
 		ContentType: c.ctype,
 	}
 	if c.file != "" {
-		path := filepath.Join(t.TempDir(), c.source)
-		if err := os.WriteFile(path, []byte(c.file), 0o600); err != nil {
-			t.Fatal(err)
+		// The job hands over the file's bytes; Source is a path that
+		// exists nowhere, so a step that opens it fails.
+		d.Source = filepath.Join(t.TempDir(), "nowhere", c.source)
+		d.RawContent = c.file
+		if blobref.NeedsBlob(c.file) {
+			// As the job does for binary content: the original is recorded
+			// before any step runs, so a step that replaces RawContent with
+			// text leaves the media reachable.
+			key := blob.OriginalKey(c.file)
+			if err := blob.AttachOriginal(d, blob.Original{Key: key, SHA256: key, Size: int64(len(c.file))}, ""); err != nil {
+				t.Fatal(err)
+			}
 		}
-		d.Source = path
 	}
 	if c.fetched {
 		d.Metadata = map[string]any{"final_url": c.source, "content_type": c.ctype}

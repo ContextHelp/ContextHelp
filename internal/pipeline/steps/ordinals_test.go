@@ -155,7 +155,7 @@ func TestRepresentationStepsCreateNoArtifactWithoutOriginal(t *testing.T) {
 		"transcriber": func() (*storage.KnowledgeObject, error) {
 			d := mk("n3")
 			d.Source = "/x.mp3"
-			return NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})).Run(context.Background(), d)
+			return NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})).Run(mediaCtx(t, d), d)
 		},
 		"frame_ocr": func() (*storage.KnowledgeObject, error) {
 			d := mk("n4")
@@ -165,7 +165,7 @@ func TestRepresentationStepsCreateNoArtifactWithoutOriginal(t *testing.T) {
 		"pdf": func() (*storage.KnowledgeObject, error) {
 			d := mk("n5")
 			d.Subtype = subtypePDF
-			return NewPDFExtractor(WithDocumentProvider(fakeDoc{})).Run(context.Background(), d)
+			return NewPDFExtractor(WithDocumentProvider(fakeDoc{})).Run(mediaCtx(t, d), d)
 		},
 	}
 	for name, run := range cases {

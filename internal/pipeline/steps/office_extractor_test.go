@@ -1,7 +1,6 @@
 package steps
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +15,7 @@ func TestOfficeExtractorCreatesPageSections(t *testing.T) {
 		Source:  "/tmp/test.docx",
 		Subtype: "office",
 	}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -45,7 +44,7 @@ func TestOfficeExtractorEmitsGraphNodes(t *testing.T) {
 		Source:  "/tmp/test.docx",
 		Subtype: "office",
 	}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -74,7 +73,7 @@ func TestOfficeExtractorEmitsGraphNodes(t *testing.T) {
 func TestOfficeExtractorNoGraphWithoutID(t *testing.T) {
 	step := NewOfficeExtractor()
 	draft := &storage.KnowledgeObject{Source: "/tmp/test.docx", Subtype: "office"}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -86,14 +85,14 @@ func TestOfficeExtractorNoGraphWithoutID(t *testing.T) {
 // A failed extraction stops the pipeline: the draft still holds the file
 // bytes filereader read, and nothing downstream may embed them.
 func TestOfficeExtractorFailsWhenExtractionFails(t *testing.T) {
-	raw := "Quokka survey report, not a zip archive"
+	raw := "PK\x00\xffQuokka survey report, not a zip archive"
 	path := filepath.Join(t.TempDir(), "survey.docx")
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	step := NewOfficeExtractor(WithOfficeDocumentProvider(providers.NewGolibDocumentProvider()))
 	draft := &storage.KnowledgeObject{Source: path, Subtype: "office", RawContent: raw}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err == nil {
 		t.Fatalf("extraction of a corrupt .docx succeeded; RawContent=%q", got.RawContent)
 	}

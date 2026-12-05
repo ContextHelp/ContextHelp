@@ -70,7 +70,7 @@ func TestE2E_PDFUrl_RunsPDFExtractor(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/pdf")
 		// Minimal valid-looking PDF header — enough for routing; stub provider handles extraction.
-		w.Write([]byte("%PDF-1.4 fake content"))
+		w.Write([]byte("%PDF-1.4\x00 fake content"))
 	}))
 	defer srv.Close()
 
@@ -81,8 +81,9 @@ func TestE2E_PDFUrl_RunsPDFExtractor(t *testing.T) {
 	}
 
 	// pdf_extractor should not skip (stub provider returns empty result, not error).
+	// The fetched bytes are the media: the step reads them, not the URL.
 	pdf := NewPDFExtractor()
-	_, err := pdf.Run(context.Background(), out)
+	_, err := pdf.Run(scratchCtx(t), out)
 	if err != nil {
 		t.Errorf("pdf_extractor errored on pdf subtype: %v", err)
 	}

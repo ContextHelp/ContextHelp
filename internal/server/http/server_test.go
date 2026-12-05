@@ -13,12 +13,14 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 type testServerBundle struct {
 	*httptest.Server
-	svc *service.Service
+	svc    *service.Service
+	driver storage.StorageDriver
 }
 
 func newTestServerBundle(t *testing.T) *testServerBundle {
@@ -31,6 +33,7 @@ func newTestServerBundle(t *testing.T) *testServerBundle {
 	return &testServerBundle{
 		Server: httptest.NewServer(NewRouter(svc, false, nil)),
 		svc:    svc,
+		driver: driver,
 	}
 }
 

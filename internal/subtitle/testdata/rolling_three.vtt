@@ -1,0 +1,32 @@
+WEBVTT
+Kind: captions
+
+00:00:01.000 --> 00:00:02.000
+alpha<00:00:01.100><c> one</c>
+bravo<00:00:01.200><c> two</c>
+charlie<00:00:01.300><c> three</c>
+
+00:00:02.000 --> 00:00:02.010
+alpha one
+bravo two
+charlie three
+
+00:00:02.010 --> 00:00:03.000
+bravo two
+charlie three
+delta<00:00:02.500><c> four</c>
+
+00:00:03.000 --> 00:00:03.010
+bravo two
+charlie three
+delta four
+
+00:00:03.010 --> 00:00:04.000
+charlie three
+delta four
+echo<00:00:03.500><c> five</c>
+
+00:00:04.000 --> 00:00:04.010
+charlie three
+delta four
+echo five

@@ -69,6 +69,9 @@ var invTable = map[string]invOutcome{
 	"doc.pdf":          {invRefused, "extractor reads the source file"},
 	"doc.office":       {invRefused, "extractor reads the source file"},
 	"audio.transcribe": {invRefused, "transcriber reads the source file"},
+	"podcast.local":    {invRefused, "transcriber reads the source file"},
+	"subtitle.import":  {invRefused, "the original file is not kept yet, so there is nothing to re-read (the stored text is the cues)"},
+	"youtube.captions": {invRefused, "fetches captions from YouTube; raw WebVTT is not kept as an original"},
 	"video.audio_only": {invRefused, "audio extractor reads the source file"},
 	"video.full":       {invRefused, "audio extractor and frame sampler read the source file"},
 

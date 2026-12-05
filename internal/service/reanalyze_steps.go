@@ -46,9 +46,18 @@ var networkSteps = map[string]bool{
 	"url_fetcher":         true,
 	"ibr_fetcher":         true,
 	"feed_fetcher":        true,
+	"enclosure_fetcher":   true,
+	"youtube_captions":    true,
 	"imap_fetcher":        true,
 	"dropbox_fetcher":     true,
 	"github_repo_fetcher": true,
+}
+
+// networkRequiredSteps fetch raw sidecar inputs (such as YouTube WebVTT files)
+// that are not kept as stored originals yet, so stored-content reanalysis
+// without AllowNetwork is refused instead of wiping timed sections.
+var networkRequiredSteps = map[string]bool{
+	"youtube_captions": true,
 }
 
 // IsNetworkStep reports whether the named step fetches its content from
@@ -86,11 +95,17 @@ var containerSteps = map[string]bool{
 // media there), not the stored bytes, so a reanalysis would read whatever
 // is at the path now, or fail when it is gone, whether or not the object
 // kept an original. A pipeline in which one would run is refused.
+//
+// subtitle_importer is listed for another reason: it parses the file's own
+// text, which ingest replaces with the cue text, and the file is not kept as
+// an original yet, so there is nothing to re-read. Once a step can reach the
+// blob store and the original is kept, it leaves this list.
 var sourceReadingSteps = map[string]bool{
 	"pdf_extractor":     true,
 	"office_extractor":  true,
 	"audio_extractor":   true,
 	"audio_transcriber": true,
+	"subtitle_importer": true,
 	"frame_sampler":     true,
 	"speaker_diarizer":  true,
 }
@@ -201,6 +216,9 @@ func storedContentStepIndices(steps []string, allow bool) ([]int, error) {
 		if allow {
 			keep = append(keep, i)
 			continue
+		}
+		if networkRequiredSteps[name] {
+			return nil, fmt.Errorf("step %s fetches sidecar captions from the network and cannot re-parse cues on stored content", name)
 		}
 		if networkSteps[name] {
 			skipped = name

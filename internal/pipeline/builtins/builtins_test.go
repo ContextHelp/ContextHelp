@@ -17,7 +17,7 @@ func TestAllDefsRegistered(t *testing.T) {
 		"text.short", "text.long",
 		"image.ocr", "image.analysis",
 		"audio.transcribe", "video.full", "video.audio_only",
-		"doc.pdf", "doc.markdown", "doc.code", "doc.office",
+		"doc.pdf", "doc.markdown", "doc.code", "doc.office", "subtitle.import",
 		"url.generic", "url.repo", "url.interactive", "url.authenticated",
 		"feed.sync",
 		"batch.jsonl", "batch.csv", "batch.tsv",
@@ -59,7 +59,7 @@ func TestRegistryBuildsAllPipelines(t *testing.T) {
 	required := []string{
 		"batch.csv", "batch.jsonl", "batch.tsv",
 		"doc.code", "doc.markdown", "doc.office", "doc.pdf",
-		"feed.sync", "text.long", "text.short",
+		"feed.sync", "subtitle.import", "text.long", "text.short",
 		"url.generic", "url.repo",
 		"import.twitter", "import.linkedin.posts", "import.linkedin.articles",
 	}

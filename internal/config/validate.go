@@ -82,6 +82,12 @@ func Validate(c *Config) []ValidationError {
 		field, msg, _ := strings.Cut(err.Error(), ": ")
 		errs = append(errs, ValidationError{Field: field, Message: msg})
 	}
+	if c.Feeds.EnclosureMaxBytes < 0 {
+		errs = append(errs, ValidationError{
+			Field:   "feeds.enclosure_max_bytes",
+			Message: fmt.Sprintf("must not be negative, got %d", c.Feeds.EnclosureMaxBytes),
+		})
+	}
 
 	if c.Jobs.PollInterval != 0 && c.Jobs.PollInterval < 50*time.Millisecond {
 		errs = append(errs, ValidationError{Field: "jobs.poll_interval", Message: fmt.Sprintf("must be ≥50ms, got %s", c.Jobs.PollInterval)})

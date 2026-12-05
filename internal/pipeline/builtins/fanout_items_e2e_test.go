@@ -27,6 +27,9 @@ type fanOutJob struct {
 	payload string
 	source  string
 	words   []string
+	// userData is the caller data the job carries, as a feed sync carries
+	// its collection's settings.
+	userData map[string]any
 }
 
 // Each fan-out gets a container whose items mention one animal apiece, so
@@ -211,7 +214,7 @@ func runContainer(t *testing.T, driver storage.StorageDriver, name string, tc fa
 	container := &storage.Job{
 		ID: "container", Type: "ingest:" + name, Status: storage.JobPending,
 		Payload: payload, PayloadEncoding: encoding, Pipeline: name, Source: tc.source,
-		MaxRetries: 1, CreatedAt: now, UpdatedAt: now,
+		MaxRetries: 1, CreatedAt: now, UpdatedAt: now, UserData: tc.userData,
 	}
 	if err := q.Enqueue(ctx, container); err != nil {
 		t.Fatal(err)

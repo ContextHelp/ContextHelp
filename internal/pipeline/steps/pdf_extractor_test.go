@@ -1,7 +1,6 @@
 package steps
 
 import (
-	"context"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -13,7 +12,7 @@ func TestPDFExtractorCreatesPageSections(t *testing.T) {
 		Source:  "/tmp/test.pdf",
 		Subtype: "pdf",
 	}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -42,7 +41,7 @@ func TestPDFExtractorEmitsGraphNodes(t *testing.T) {
 		Source:  "/tmp/test.pdf",
 		Subtype: "pdf",
 	}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -71,7 +70,7 @@ func TestPDFExtractorEmitsGraphNodes(t *testing.T) {
 func TestPDFExtractorNoGraphWithoutID(t *testing.T) {
 	step := NewPDFExtractor()
 	draft := &storage.KnowledgeObject{Source: "/tmp/test.pdf", Subtype: "pdf"}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

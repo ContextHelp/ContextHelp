@@ -17,7 +17,7 @@ func TestFrameSamplerWritesFramesToScratchDirNotBesideSource(t *testing.T) {
 	step := NewFrameSampler(WithFrameOptions(providers.FrameOptions{MaxFPS: 0.02}))
 	srcDir := t.TempDir()
 	src := filepath.Join(srcDir, "test.mp4")
-	draft := &storage.KnowledgeObject{Source: src}
+	draft := withMedia(&storage.KnowledgeObject{Source: src})
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	got, err := step.Run(ctx, draft)
 	if err != nil {
@@ -70,7 +70,7 @@ func TestFrameSamplerWorksOnReadOnlySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0o700) //nolint:errcheck // restore so TempDir cleanup works
-	draft := &storage.KnowledgeObject{Source: filepath.Join(dir, "test.mp4")}
+	draft := withMedia(&storage.KnowledgeObject{Source: filepath.Join(dir, "test.mp4")})
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	got, err := NewFrameSampler(WithFrameOptions(providers.FrameOptions{MaxFPS: 0.02})).Run(ctx, draft)
 	if err != nil {
@@ -88,7 +88,7 @@ func (brokenProvider) ExtractFrames(_ context.Context, _ providers.MediaSource, 
 }
 
 func TestFrameSamplerChecksProviderOutput(t *testing.T) {
-	draft := &storage.KnowledgeObject{Source: "/tmp/x.mp4"}
+	draft := withMedia(&storage.KnowledgeObject{Source: "/tmp/x.mp4"})
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	_, err := NewFrameSampler(WithFrameProvider(brokenProvider{})).Run(ctx, draft)
 	scratch.Cleanup(draft)
@@ -114,7 +114,7 @@ func (unusableProvider) ExtractFrames(context.Context, providers.MediaSource, pr
 
 func TestFrameSamplerUnusableMediaIsPermanent(t *testing.T) {
 	ctx, scratch := pipeline.WithScratch(context.Background())
-	draft := &storage.KnowledgeObject{Source: "/tmp/x.mp4"}
+	draft := withMedia(&storage.KnowledgeObject{Source: "/tmp/x.mp4"})
 	defer scratch.Cleanup(draft)
 	_, err := NewFrameSampler(WithFrameProvider(unusableProvider{})).Run(ctx, draft)
 	var perm *pipeline.PermanentError
@@ -126,7 +126,7 @@ func TestFrameSamplerUnusableMediaIsPermanent(t *testing.T) {
 func TestFrameSamplerRejectsInvalidOptions(t *testing.T) {
 	step := NewFrameSampler(WithFrameOptions(providers.FrameOptions{}))
 	ctx, scratch := pipeline.WithScratch(context.Background())
-	draft := &storage.KnowledgeObject{Source: "/tmp/x.mp4"}
+	draft := withMedia(&storage.KnowledgeObject{Source: "/tmp/x.mp4"})
 	defer scratch.Cleanup(draft)
 	_, err := step.Run(ctx, draft)
 	if !errors.Is(err, providers.ErrInvalidFrameOptions) {

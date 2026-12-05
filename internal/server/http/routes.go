@@ -171,7 +171,18 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/feeds", Scope: authn.ScopeReadFeeds, Handler: ListFeeds(svc)},
 		{Method: post, Pattern: "/feeds/sync", Scope: authn.ScopeWriteFeeds, Handler: SyncAllFeeds(svc)},
 		{Method: post, Pattern: "/feeds/{id}/sync", Scope: authn.ScopeWriteFeeds, Handler: SyncFeed(svc)},
+		{Method: patch, Pattern: "/feeds/{id}/settings", Scope: authn.ScopeWriteFeeds, Handler: UpdateFeedSettings(svc)},
 		{Method: del, Pattern: "/feeds/{id}", Scope: authn.ScopeDeleteFeeds, Handler: DeleteFeed(svc)},
+
+		// Collections
+		{Method: post, Pattern: "/collections", Scope: authn.ScopeWriteObjects, Handler: CreateCollection(svc)},
+		{Method: get, Pattern: "/collections", Scope: authn.ScopeReadObjects, Handler: ListCollections(svc)},
+		{Method: get, Pattern: "/collections/{id}", Scope: authn.ScopeReadObjects, Handler: GetCollection(svc)},
+		{Method: patch, Pattern: "/collections/{id}/settings", Scope: authn.ScopeWriteObjects, Handler: UpdateCollectionSettings(svc)},
+		{Method: del, Pattern: "/collections/{id}", Scope: authn.ScopeDeleteObjects, Handler: DeleteCollection(svc)},
+		{Method: get, Pattern: "/collections/{id}/items", Scope: authn.ScopeReadObjects, Handler: ListCollectionItems(svc)},
+		{Method: post, Pattern: "/collections/{id}/items", Scope: authn.ScopeWriteObjects, Handler: AddCollectionItem(svc)},
+		{Method: del, Pattern: "/collections/{id}/items/{key}", Scope: authn.ScopeWriteObjects, Handler: RemoveCollectionItem(svc)},
 
 		// Import
 		{Method: post, Pattern: "/import", Scope: authn.ScopeWriteObjects, Handler: CreateImport(svc)},

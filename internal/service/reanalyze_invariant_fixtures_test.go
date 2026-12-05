@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,14 +53,11 @@ var invFixtures = map[string]func(t *testing.T, e *realEnv) invFixture{
 	"text.short": invTextFixture,
 	"text.long":  invTextFixture,
 	"doc.markdown": func(t *testing.T, _ *realEnv) invFixture {
-		p := filepath.Join(t.TempDir(), "notes.md")
-		require.NoError(t, os.WriteFile(p, []byte(invText), 0o600))
-		return invFixture{source: p}
+		// The job carries the bytes; the path is only the source label.
+		return invFixture{source: filepath.Join(t.TempDir(), "notes.md"), payload: invText}
 	},
 	"doc.code": func(t *testing.T, _ *realEnv) invFixture {
-		p := filepath.Join(t.TempDir(), "main.go")
-		require.NoError(t, os.WriteFile(p, []byte(invCode), 0o600))
-		return invFixture{source: p}
+		return invFixture{source: filepath.Join(t.TempDir(), "main.go"), payload: invCode}
 	},
 	"image.ocr": func(t *testing.T, _ *realEnv) invFixture {
 		return invFixture{source: filepath.Join(t.TempDir(), "scan.png"), binary: invPNG, contentType: "image/png"}

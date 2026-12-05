@@ -30,7 +30,7 @@ func TestSpeakerDiarizerEnabled(t *testing.T) {
 			},
 		},
 	}
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(mediaCtx(t, draft), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

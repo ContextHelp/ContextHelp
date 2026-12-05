@@ -12,9 +12,9 @@ import (
 
 func TestAudioExtractorSetsPath(t *testing.T) {
 	step := NewAudioExtractor()
-	draft := &storage.KnowledgeObject{
+	draft := withMedia(&storage.KnowledgeObject{
 		Source: "/tmp/test.mp4",
-	}
+	})
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	got, err := step.Run(ctx, draft)
 	if err != nil {
@@ -32,7 +32,7 @@ func TestAudioExtractorSetsPath(t *testing.T) {
 func TestAudioExtractorWritesToScratchNotBesideSource(t *testing.T) {
 	srcDir := t.TempDir()
 	ctx, scratch := pipeline.WithScratch(context.Background())
-	draft := &storage.KnowledgeObject{Source: filepath.Join(srcDir, "talk.mp4")}
+	draft := withMedia(&storage.KnowledgeObject{Source: filepath.Join(srcDir, "talk.mp4")})
 	got, err := NewAudioExtractor().Run(ctx, draft)
 	if err != nil {
 		t.Fatal(err)

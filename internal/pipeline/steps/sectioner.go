@@ -49,6 +49,9 @@ func (s *Sectioner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*s
 	if representation.HasContent(draft.Graph) {
 		return draft, nil
 	}
+	if isNoTranscriptDraft(draft) {
+		return draft, nil
+	}
 
 	content := draft.RawContent
 

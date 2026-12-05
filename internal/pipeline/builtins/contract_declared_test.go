@@ -189,7 +189,7 @@ func exerciseStep(t *testing.T, name string) (ran, wrote bool) {
 	if scs := contractScenarios(t, name); scs != nil {
 		ran = true
 		for i, sc := range scs {
-			r, w := runAndCompare(t, name, sc.step, sc.draft)
+			r, w := runAndCompare(t, name, sc.step, sc.draft, sc.store)
 			if !r {
 				t.Errorf("step %s scenario %d did not run", name, i)
 			}
@@ -203,7 +203,7 @@ func exerciseStep(t *testing.T, name string) (ran, wrote bool) {
 		return false, false
 	}
 	for _, draft := range []*storage.KnowledgeObject{contractDraft(), contractCodeDraft()} {
-		r, w := runAndCompare(t, name, st, draft)
+		r, w := runAndCompare(t, name, st, draft, nil)
 		ran = ran || r
 		wrote = wrote || w
 	}
@@ -216,9 +216,9 @@ func exerciseStep(t *testing.T, name string) (ran, wrote bool) {
 // runAndCompare runs st on draft and reports whether it ran (no error, no
 // panic) and whether it changed a field, failing the test on a panic or
 // an undeclared write.
-func runAndCompare(t *testing.T, name string, st pipeline.PipelineStep, draft *storage.KnowledgeObject) (ran, wrote bool) {
+func runAndCompare(t *testing.T, name string, st pipeline.PipelineStep, draft *storage.KnowledgeObject, blobs storage.BlobStore) (ran, wrote bool) {
 	t.Helper()
-	ctx, scratch := pipeline.WithScratch(context.Background())
+	ctx, scratch := pipeline.WithScratch(pipeline.WithBlobs(context.Background(), blobs))
 	before := fieldSnapshot(draft)
 	defer func() {
 		if r := recover(); r != nil {
