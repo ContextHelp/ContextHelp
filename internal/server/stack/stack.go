@@ -664,13 +664,15 @@ func Build(in Inputs) (*Stack, error) {
 		Entitlements: s.Entitlements,
 		// The principal registry routes and the link ceremonies
 		// (ADR-079 §5): links are built on server.public_url.
-		Registry:    in.Driver.Auth(),
-		Keys:        s.Keys,
-		Sharing:     in.Driver.Sharing(),
-		Tickets:     s.Tickets,
-		ReadLimiter: readLimiter(cfg, access),
-		SignIn:      cfg.Server.Auth.EffectiveSignIn(),
-		PublicURL:   cfg.Server.PublicURL,
+		Registry:      in.Driver.Auth(),
+		Keys:          s.Keys,
+		Sharing:       in.Driver.Sharing(),
+		Tickets:       s.Tickets,
+		ReadLimiter:   readLimiter(cfg, access),
+		SignupTickets: signupTickets(in.Driver, cfg, access),
+		Topics:        topicConfig(cfg),
+		SignIn:        cfg.Server.Auth.EffectiveSignIn(),
+		PublicURL:     cfg.Server.PublicURL,
 		// On non-private instances the federation push route takes a
 		// peer principal's key, never any authenticated principal.
 		RequirePeerPrincipal: access != config.AccessPrivate,
@@ -719,4 +721,22 @@ func readLimiter(cfg *config.Config, access string) *httpserver.ReadLimiter {
 		return nil
 	}
 	return httpserver.NewReadLimiter(l.EffectiveRate(), l.EffectiveStreams(), nil)
+}
+
+// signupTickets is the signup ticket store of a non-private instance
+// that declares topics; nil otherwise.
+func signupTickets(driver storage.StorageDriver, cfg *config.Config, access string) *authn.SignupTickets {
+	if access == config.AccessPrivate || len(cfg.Server.Topics.Items) == 0 {
+		return nil
+	}
+	return authn.NewSignupTickets(driver.Auth().KV(), nil)
+}
+
+// topicConfig maps server.topics to what the topic routes read.
+func topicConfig(cfg *config.Config) httpserver.TopicConfig {
+	groups := map[string][]string{}
+	for _, t := range cfg.Server.Topics.Items {
+		groups[t.Slug] = t.Groups
+	}
+	return httpserver.TopicConfig{Groups: groups, DefaultApproval: cfg.Server.Topics.EffectiveApproval()}
 }

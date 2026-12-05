@@ -49,6 +49,8 @@ func (f *uiFixture) startCeremonies(signIn ...string) {
 		Sharing:         store.Sharing(),
 		AuditLog:        store.AuditLog(),
 		Tickets:         tickets,
+		SignupTickets:   f.signupTickets,
+		Topics:          f.topics,
 		Approvals:       f.approvals,
 		SignIn:          signIn,
 		PublicURL:       publicURL,

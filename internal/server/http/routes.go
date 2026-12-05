@@ -58,6 +58,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 	reg := newRegistryRoutes(rc)
 	sh := newShareRoutes(rc)
 	apr := newApprovalRoutes(rc)
+	tp := newTopicRoutes(rc, sh)
 	sw := newStewardRoutes(svc, rc)
 	get, post, put, patch, del := http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete
 	return []apiRoute{
@@ -255,6 +256,15 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/principals/{id}/keys", Scope: authn.ScopeAdminPrincipals, Handler: http.HandlerFunc(reg.CreatePrincipalKey)},
 		{Method: del, Pattern: "/principals/{id}/keys/{key}", Scope: authn.ScopeAdminPrincipals, Handler: http.HandlerFunc(reg.RevokePrincipalKey)},
 		{Method: post, Pattern: "/share/invites", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(ui.mintInvite)},
+
+		// Topic subscriptions (ADR-089): the owner's multi-use signup
+		// tickets, and a reader's own subscriptions.
+		{Method: post, Pattern: "/share/signup-tickets", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(tp.MintSignupTicket), Gate: tp.enabled},
+		{Method: get, Pattern: "/share/signup-tickets", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(tp.ListSignupTickets), Gate: tp.enabled},
+		{Method: del, Pattern: "/share/signup-tickets/{id}", Scope: authn.ScopeAdminShares, Handler: http.HandlerFunc(tp.RevokeSignupTicket), Gate: tp.enabled},
+		{Method: get, Pattern: "/self/subscriptions", Scope: authn.ScopeWriteSelf, Handler: http.HandlerFunc(tp.ListSubscriptions), Gate: tp.enabled},
+		{Method: del, Pattern: "/self/subscriptions/{topic}", Scope: authn.ScopeWriteSelf, Handler: http.HandlerFunc(tp.Unsubscribe), Gate: tp.enabled},
+		{Method: del, Pattern: "/self", Scope: authn.ScopeWriteSelf, Handler: http.HandlerFunc(tp.DeleteSelf), Gate: tp.enabled},
 
 		// Sharing registry (ADR-080 §11): audiences and members, share
 		// policies, the built-in templates, grants, the per-principal

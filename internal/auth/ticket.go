@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +48,23 @@ var ErrInvalidTicket = fmt.Errorf("%w: ticket is unknown, used or expired", ErrI
 type InvitePayload struct {
 	DisplayName string `json:"display_name"`
 	AudienceID  string `json:"audience_id,omitempty"`
+	// AudienceIDs are further audiences the person joins (a signup
+	// verification names one per topic).
+	AudienceIDs []string `json:"audience_ids,omitempty"`
+}
+
+// audiences returns every audience the payload names, once each.
+func (p InvitePayload) audiences() []string {
+	var out []string
+	if p.AudienceID != "" {
+		out = append(out, p.AudienceID)
+	}
+	for _, id := range p.AudienceIDs {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // Invite is what MintInvite mints: the display name of the person,
@@ -55,6 +73,8 @@ type InvitePayload struct {
 type Invite struct {
 	DisplayName string
 	AudienceID  string
+	// AudienceIDs are further audiences, joined with AudienceID.
+	AudienceIDs []string
 	TTL         time.Duration
 }
 
@@ -124,15 +144,18 @@ func (t *Tickets) MintInvite(ctx context.Context, by *Principal, inv Invite) (Is
 	if inv.TTL == 0 {
 		inv.TTL = DefaultInviteTTL
 	}
-	if inv.AudienceID != "" {
+	pl := InvitePayload{DisplayName: inv.DisplayName, AudienceID: inv.AudienceID, AudienceIDs: inv.AudienceIDs}
+	if ids := pl.audiences(); len(ids) > 0 {
 		if t.sharing == nil {
 			return Issued{}, errors.New("auth: this instance has no sharing registry; an invite cannot name an audience")
 		}
-		if _, err := t.sharing.Audiences().Get(ctx, inv.AudienceID); err != nil {
-			return Issued{}, err
+		for _, id := range ids {
+			if _, err := t.sharing.Audiences().Get(ctx, id); err != nil {
+				return Issued{}, err
+			}
 		}
 	}
-	payload, err := json.Marshal(InvitePayload{DisplayName: inv.DisplayName, AudienceID: inv.AudienceID})
+	payload, err := json.Marshal(pl)
 	if err != nil {
 		return Issued{}, fmt.Errorf("auth: encode invite: %w", err)
 	}
@@ -187,12 +210,15 @@ func (t *Tickets) RedeemInvite(ctx context.Context, secret string, ci ClientInfo
 	if err := json.Unmarshal(tk.Payload, &payload); err != nil {
 		return nil, fmt.Errorf("auth: decode invite: %w", err)
 	}
-	if payload.AudienceID != "" {
+	audiences := payload.audiences()
+	if len(audiences) > 0 {
 		if t.sharing == nil {
 			return nil, errors.New("auth: invite names an audience but this instance has no sharing registry")
 		}
-		if _, err := t.sharing.Audiences().Get(ctx, payload.AudienceID); err != nil {
-			return nil, fmt.Errorf("auth: invite audience: %w", err)
+		for _, id := range audiences {
+			if _, err := t.sharing.Audiences().Get(ctx, id); err != nil {
+				return nil, fmt.Errorf("auth: invite audience: %w", err)
+			}
 		}
 	}
 	now := t.now().UTC()
@@ -202,8 +228,8 @@ func (t *Tickets) RedeemInvite(ctx context.Context, secret string, ci ClientInfo
 	if err := t.auth.Principals().Create(ctx, p); err != nil {
 		return nil, fmt.Errorf("auth: create invited principal: %w", err)
 	}
-	if payload.AudienceID != "" {
-		m := &storage.AudienceMember{AudienceID: payload.AudienceID, PrincipalID: p.ID, AddedBy: tk.CreatedBy, AddedAt: now}
+	for _, id := range audiences {
+		m := &storage.AudienceMember{AudienceID: id, PrincipalID: p.ID, AddedBy: tk.CreatedBy, AddedAt: now}
 		if err := t.sharing.Audiences().AddMember(ctx, m); err != nil {
 			return nil, fmt.Errorf("auth: add invited principal to audience: %w", err)
 		}
