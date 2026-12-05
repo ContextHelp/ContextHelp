@@ -27,6 +27,17 @@ func TestPolicyOfTopic(t *testing.T) {
 	require.NoError(t, p.Validate())
 }
 
+func TestPolicyExcludesProfilesSourcesTagsClasses(t *testing.T) {
+	p := Policy(config.TopicConfig{Slug: "a", Exclude: config.TopicExclude{
+		Profiles: []string{"client"}, Sources: []string{"watch:generic:x.md"}, Tags: []string{"school:gulli"}, Classes: []string{"personal"},
+	}})
+	assert.Equal(t, `tag==a;profile!="client";source!="watch:generic:x.md";tag!="school:gulli"`, p.Data)
+	assert.Equal(t, []string{"personal"}, p.ExcludeClasses)
+	require.NoError(t, p.Validate())
+	_, err := p.DataNode()
+	require.NoError(t, err)
+}
+
 func reconcile(t *testing.T, st storage.SharingStore, items ...config.TopicConfig) {
 	t.Helper()
 	require.NoError(t, Reconcile(context.Background(), st, items))

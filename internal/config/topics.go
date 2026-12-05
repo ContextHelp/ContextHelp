@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // AuthSignInSignup is the self-registration ceremony (ADR-089 §4): a
@@ -48,6 +49,49 @@ type TopicsConfig struct {
 	Items []TopicConfig `mapstructure:"items" yaml:"items,omitempty"`
 	// Signup configures the public signup route.
 	Signup SignupConfig `mapstructure:"signup" yaml:"signup,omitempty"`
+	// Exclude keeps objects out of every topic, tagged or not: the
+	// leak guard of an instance whose store also holds private captures.
+	Exclude TopicExclude `mapstructure:"exclude" yaml:"exclude,omitempty"`
+}
+
+// TopicExclude names what a topic's share policy keeps out even when
+// the object carries the topic tag: the policy is the tag AND NOT any
+// of these. Profiles, sources and tags match exactly.
+type TopicExclude struct {
+	// Profiles are profile ids whose objects are never shared.
+	Profiles []string `mapstructure:"profiles" yaml:"profiles,omitempty"`
+	// Sources are object sources (file, stdin, a watch or URL source)
+	// whose objects are never shared.
+	Sources []string `mapstructure:"sources" yaml:"sources,omitempty"`
+	// Classes are content classes (ADR-080 §3, such as personal) whose
+	// objects and parts are never shared.
+	Classes []string `mapstructure:"classes" yaml:"classes,omitempty"`
+	// Tags are tag labels whose objects are never shared.
+	Tags []string `mapstructure:"tags" yaml:"tags,omitempty"`
+}
+
+// Empty reports whether nothing is excluded.
+func (e TopicExclude) Empty() bool {
+	return len(e.Profiles)+len(e.Sources)+len(e.Classes)+len(e.Tags) == 0
+}
+
+// Merge returns e plus o, without duplicates, order kept.
+func (e TopicExclude) Merge(o TopicExclude) TopicExclude {
+	union := func(a, b []string) []string {
+		var out []string
+		for _, v := range append(append([]string(nil), a...), b...) {
+			if !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	return TopicExclude{
+		Profiles: union(e.Profiles, o.Profiles),
+		Sources:  union(e.Sources, o.Sources),
+		Classes:  union(e.Classes, o.Classes),
+		Tags:     union(e.Tags, o.Tags),
+	}
 }
 
 // TopicConfig declares one topic. Its slug is the blog tag slug; the
@@ -66,6 +110,9 @@ type TopicConfig struct {
 	// ticket may carry this topic for. A ticket of group G may bind only
 	// topics listing G.
 	Groups []string `mapstructure:"groups" yaml:"groups,omitempty"`
+	// Exclude narrows this topic further; server.topics.exclude applies
+	// to every topic as well (see TopicsConfig.EffectiveItems).
+	Exclude TopicExclude `mapstructure:"exclude" yaml:"exclude,omitempty"`
 }
 
 // SignupConfig is server.topics.signup.
@@ -157,6 +204,18 @@ func (t TopicsConfig) EffectiveApproval() string {
 	return t.DefaultApproval
 }
 
+// EffectiveItems returns the declared topics, each with the global
+// server.topics.exclude merged into its own. Reconcile takes this, so a
+// topic never shares what the instance excludes.
+func (t TopicsConfig) EffectiveItems() []TopicConfig {
+	out := make([]TopicConfig, len(t.Items))
+	for i, it := range t.Items {
+		it.Exclude = t.Exclude.Merge(it.Exclude)
+		out[i] = it
+	}
+	return out
+}
+
 // Slugs returns the declared slugs.
 func (t TopicsConfig) Slugs() []string {
 	out := make([]string, len(t.Items))
@@ -172,7 +231,28 @@ func (c *Config) SignupEnabled() bool {
 	return len(c.Server.Topics.Items) > 0 && slices.Contains(c.Server.Auth.EffectiveSignIn(), AuthSignInSignup)
 }
 
+var topicClassRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
 var topicSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,56}$`)
+
+// validateTopicExclude checks one exclude block: class names, and
+// profile, source and tag values the policy filter can carry.
+func validateTopicExclude(field string, e TopicExclude) []ValidationError {
+	var errs []ValidationError
+	for _, c := range e.Classes {
+		if !topicClassRe.MatchString(c) {
+			errs = append(errs, ValidationError{Field: field + ".classes", Message: fmt.Sprintf("class %q: want 1-64 chars of [a-z0-9_-], starting with a letter", c)})
+		}
+	}
+	for name, vals := range map[string][]string{"profiles": e.Profiles, "sources": e.Sources, "tags": e.Tags} {
+		for _, v := range vals {
+			if v == "" || len(v) > 512 || strings.ContainsAny(v, "\"'") || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+				errs = append(errs, ValidationError{Field: field + "." + name, Message: fmt.Sprintf("value %q: must be non-empty, without quotes or control characters", v)})
+			}
+		}
+	}
+	return errs
+}
 
 // validateTopics checks server.topics and the signup prerequisites.
 func validateTopics(c *Config) []ValidationError {
@@ -200,6 +280,10 @@ func validateTopics(c *Config) []ValidationError {
 				add(f+".search", fmt.Sprintf("unknown search mode %q", m))
 			}
 		}
+	}
+	errs = append(errs, validateTopicExclude("server.topics.exclude", t.Exclude)...)
+	for i, it := range t.Items {
+		errs = append(errs, validateTopicExclude(fmt.Sprintf("server.topics.items[%d].exclude", i), it.Exclude)...)
 	}
 	switch t.Signup.Challenge.Provider {
 	case "", ChallengeDisabled:

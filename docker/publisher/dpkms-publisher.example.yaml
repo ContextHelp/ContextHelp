@@ -30,6 +30,14 @@ server:
     # manual: a verified reader sees nothing until the owner adds them to
     # the topic audience. auto: verification joins the ticket's topics.
     default_approval: manual
+    # Leak guard for an instance that also holds private captures: a topic
+    # shares tag==<slug> AND NOT these. Profiles, sources and tags match
+    # exactly; classes also remove parts. A topic's own `exclude` adds to it.
+    # exclude:
+    #   profiles: [client-work]
+    #   sources: [stdin]
+    #   classes: [personal]
+    #   tags: ["school:example"]
     items:
       # slug == the blog tag slug. A topic shares the objects carrying
       # that tag, every field (content included), and fts + vector search.

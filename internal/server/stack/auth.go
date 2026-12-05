@@ -33,7 +33,7 @@ func (s *Stack) wireAuth(in Inputs, access string, notes io.Writer) error {
 	}
 	// server.topics: each declared topic is an audience, a share policy
 	// and a grant (ADR-089).
-	if err := topics.Reconcile(context.Background(), in.Driver.Sharing(), cfg.Server.Topics.Items); err != nil {
+	if err := topics.Reconcile(context.Background(), in.Driver.Sharing(), cfg.Server.Topics.EffectiveItems()); err != nil {
 		return fmt.Errorf("server.topics: %w", err)
 	}
 	// Invite and sign-in links need a session to end in and a ceremony
