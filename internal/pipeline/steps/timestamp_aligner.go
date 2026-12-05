@@ -35,24 +35,20 @@ func (s *TimestampAligner) Run(_ context.Context, draft *storage.KnowledgeObject
 		return draft, nil
 	}
 
+	spanMaps, _ := draft.Metadata[MetaTranscriptSegments].([]map[string]any)
+	spanIdx := 0
 	for i, seg := range segments {
-		startMS, endMS := clampSpan(seg.StartTime.Milliseconds(), seg.EndTime.Milliseconds())
-		section := storage.Section{
-			Title:   fmt.Sprintf("Segment %d", i+1),
-			Content: seg.Text,
-			Order:   i,
-			Metadata: map[string]any{
-				"start_time":                     seg.StartTime.String(),
-				"end_time":                       seg.EndTime.String(),
-				representation.KeyStartMS:        startMS,
-				representation.KeyEndMS:          endMS,
-				representation.KeyRepresentation: string(representation.Transcript),
-			},
+		sec := transcriptSection(i, seg)
+		if spanIdx < len(spanMaps) && seg.Text != "" {
+			if sr, ok := spanMaps[spanIdx]["start_rune"]; ok {
+				sec.Metadata["start_rune"] = sr
+			}
+			if er, ok := spanMaps[spanIdx]["end_rune"]; ok {
+				sec.Metadata["end_rune"] = er
+			}
+			spanIdx++
 		}
-		if seg.Speaker != "" {
-			section.Metadata["speaker"] = seg.Speaker
-		}
-		draft.Sections = append(draft.Sections, section)
+		draft.Sections = append(draft.Sections, sec)
 	}
 
 	// The transcriber normally emitted the transcript nodes already; a
@@ -75,4 +71,27 @@ func (s *TimestampAligner) Run(_ context.Context, draft *storage.KnowledgeObject
 	delete(draft.Metadata, "_raw_segments")
 
 	return draft, nil
+}
+
+// transcriptSection is the flat section for segment i of a transcript: its
+// text, its span in the formats the sectioner and search read, and its
+// speaker when it has one.
+func transcriptSection(i int, seg providers.TranscriptSegment) storage.Section {
+	startMS, endMS := clampSpan(seg.StartTime.Milliseconds(), seg.EndTime.Milliseconds())
+	section := storage.Section{
+		Title:   fmt.Sprintf("Segment %d", i+1),
+		Content: seg.Text,
+		Order:   i,
+		Metadata: map[string]any{
+			"start_time":                     seg.StartTime.String(),
+			"end_time":                       seg.EndTime.String(),
+			representation.KeyStartMS:        startMS,
+			representation.KeyEndMS:          endMS,
+			representation.KeyRepresentation: string(representation.Transcript),
+		},
+	}
+	if seg.Speaker != "" {
+		section.Metadata["speaker"] = seg.Speaker
+	}
+	return section
 }

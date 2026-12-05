@@ -51,7 +51,7 @@ func NewFrameSampler(opts ...FrameSamplerOption) *FrameSampler {
 
 func (s *FrameSampler) Name() string { return "frame_sampler" }
 
-// Run selects frames from draft.Source and writes each, as it is
+// Run selects frames from the draft's media (pipeline.MediaPath) and writes each, as it is
 // produced, into a scratch directory under the user's cache directory,
 // never beside the source. The pipeline run removes the directory, and frame_paths with it,
 // when it ends. frame_ms and frame_count land in the draft's metadata.
@@ -59,7 +59,7 @@ func (s *FrameSampler) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 	if draft.Metadata == nil {
 		draft.Metadata = make(map[string]any)
 	}
-	src, err := filepath.Abs(draft.Source)
+	src, err := pipeline.MediaPath(ctx, draft)
 	if err != nil {
 		return nil, fmt.Errorf("frame_sampler: %w", err)
 	}

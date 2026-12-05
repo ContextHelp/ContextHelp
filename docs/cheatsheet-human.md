@@ -148,6 +148,7 @@ No recorder and no `ctxt capture meeting` command. Capture a recording made else
 ```bash
 ctxt capture ./standup.m4a --hint meeting   # audio.transcribe
 ctxt capture ./demo.mp4 --wait              # video.full
+ctxt capture ./standup.vtt                  # subtitle.import: .vtt/.srt cues, no ASR
 ```
 
 Full guide: [`manual/workflows/meeting-capture.md`](manual/workflows/meeting-capture.md).

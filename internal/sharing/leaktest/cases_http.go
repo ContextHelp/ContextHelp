@@ -122,6 +122,9 @@ func httpCases() []Case {
 		get("/steps/registries"),
 
 		get("/feeds"),
+		get("/collections"),
+		getAt("/collections/{id}", "/collections/"+none),
+		getAt("/collections/{id}/items", "/collections/"+none+"/items"),
 		getAt("/import/{id}", "/import/"+none),
 		getAt("/importers/runs/{id}", "/importers/runs/"+none),
 		get("/system/reminders"),

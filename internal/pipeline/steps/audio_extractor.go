@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
@@ -49,7 +48,7 @@ func (s *AudioExtractor) Run(ctx context.Context, draft *storage.KnowledgeObject
 		draft.Metadata = make(map[string]any)
 	}
 
-	src, err := filepath.Abs(draft.Source)
+	src, err := pipeline.MediaPath(ctx, draft)
 	if err != nil {
 		return nil, fmt.Errorf("audio_extractor: %w", err)
 	}

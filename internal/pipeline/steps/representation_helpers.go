@@ -18,10 +18,16 @@ func emitLenient(draft *storage.KnowledgeObject, spec representation.Spec) {
 	if err == nil || errors.Is(err, representation.ErrNoObjectID) {
 		return
 	}
+	recordRepresentationError(draft, spec.Kind, err)
+}
+
+// recordRepresentationError appends err to the draft's `<kind>_error`
+// metadata.
+func recordRepresentationError(draft *storage.KnowledgeObject, kind representation.Kind, err error) {
 	if draft.Metadata == nil {
 		draft.Metadata = make(map[string]any)
 	}
-	key := string(spec.Kind) + "_error"
+	key := string(kind) + "_error"
 	if prev, _ := draft.Metadata[key].(string); prev != "" {
 		draft.Metadata[key] = prev + "; " + err.Error()
 		return

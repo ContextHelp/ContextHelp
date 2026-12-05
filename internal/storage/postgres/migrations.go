@@ -677,6 +677,8 @@ var pgMigrations = []pgMigration{
 	// nodes of the stored graphs, and its signature. ADR-070 bucket
 	// reindex_auto: derived from stored data, no model.
 	{Version: 54, Name: "claim index", fn: migrateClaimIndex},
+	// Migration 55 (mirrors SQLite 074): collections and collection_items.
+	{Version: 55, Name: "collections", Statements: collectionsStatements},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

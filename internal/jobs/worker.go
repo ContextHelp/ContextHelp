@@ -231,6 +231,12 @@ func seedType(jobType, pipelineName string) string {
 	if strings.HasPrefix(pipelineName, "url.") {
 		return taxonomy.TypeURL
 	}
+	if pipelineName == "podcast.local" {
+		return taxonomy.TypeAudio
+	}
+	if pipelineName == "youtube.captions" {
+		return taxonomy.TypeVideo
+	}
 	return ""
 }
 
@@ -662,11 +668,12 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 
 	durationMs = time.Since(start).Milliseconds()
 	p.publishAfter(ctx, ingestEv)
+	p.linkFeedMembership(ctx, job, draft.ID)
 
 	// Fan out per-item jobs if the pipeline staged items for enqueueing.
 	// An item that could not be enqueued fails the container job: it
 	// must not complete with items silently missing.
-	if err := p.fanOutItems(ctx, staged); err != nil {
+	if err := p.fanOutItems(ctx, job, staged); err != nil {
 		p.markFailed(ctx, job.ID, err.Error(), draft.ID)
 		return
 	}
@@ -712,6 +719,7 @@ func (p *WorkerPool) reinforceExisting(ctx context.Context, job *storage.Job, dr
 	// The caller's note and data on a re-submission replace the stored
 	// ones: reinforcing alone would keep the first capture's.
 	p.applySubmission(ctx, job, existingID)
+	p.linkFeedMembership(ctx, job, existingID)
 	p.markCompleted(ctx, job.ID, existingID, durationMs)
 }
 
@@ -728,6 +736,7 @@ func (p *WorkerPool) settleCreateRace(ctx context.Context, job *storage.Job, dra
 		return
 	}
 	p.putVectors(ctx, existingID, draft)
+	p.linkFeedMembership(ctx, job, existingID)
 	p.markCompleted(ctx, job.ID, existingID, durationMs)
 }
 
@@ -824,6 +833,7 @@ func (p *WorkerPool) updateStored(ctx context.Context, job *storage.Job, stored 
 	}
 	p.writeSubmissionEdges(ctx, stored, job)
 	p.publishAfter(ctx, upEv)
+	p.linkFeedMembership(ctx, job, stored.ID)
 	p.markCompleted(ctx, job.ID, stored.ID, durationMs)
 }
 
@@ -1010,9 +1020,13 @@ func (p *WorkerPool) markFailed(ctx context.Context, jobID, reason string, objec
 // An item that cannot be enqueued is not dropped: the rest are still
 // enqueued, and the error says how many were lost so the caller fails
 // the job instead of completing it.
-func (p *WorkerPool) fanOutItems(ctx context.Context, items []map[string]any) error {
+func (p *WorkerPool) fanOutItems(ctx context.Context, parent *storage.Job, items []map[string]any) error {
 	if len(items) == 0 {
 		return nil
+	}
+	var parentProfile string
+	if parent != nil {
+		parentProfile = parent.UserProfile
 	}
 	var failed int
 	var firstErr error
@@ -1027,10 +1041,29 @@ func (p *WorkerPool) fanOutItems(ctx context.Context, items []map[string]any) er
 			continue
 		}
 		source, _ := item["source"].(string)
+		sourceKey := mapString(item, "source_key")
+		collectionID := mapString(item, "collection_id")
+		feedID := mapString(item, "feed_id")
+		guid := mapString(item, "guid")
+
+		// Defense-in-depth profile-scoped pre-dedup: if an object with this
+		// canonical source_key already exists in the profile, record feed and
+		// collection membership and skip enqueueing a duplicate child job.
+		if sourceKey != "" && p.store != nil {
+			existing, err := p.store.Objects().GetBySourceKey(ctx, sourceKey, parentProfile)
+			if err != nil && !errors.Is(err, storage.ErrNotFound) {
+				slog.Warn("jobs: fanOut source_key lookup failed", "source_key", sourceKey, "err", err)
+			} else if existing != nil {
+				p.recordFeedAndCollection(ctx, feedID, collectionID, guid, firstNonEmptyStr(guid, sourceKey), link, existing.ID)
+				continue
+			}
+		}
+
 		itemPipeline, _ := item["pipeline"].(string)
 		if itemPipeline == "" {
 			itemPipeline = "feed.ingest"
 		}
+		userData := buildFanOutItemUserData(item)
 		payload, encoding := Payload(content)
 		job := &storage.Job{
 			ID:              uuid.New().String(),
@@ -1043,6 +1076,9 @@ func (p *WorkerPool) fanOutItems(ctx context.Context, items []map[string]any) er
 			MaxRetries:      p.maxRetries,
 			CreatedAt:       now,
 			UpdatedAt:       now,
+			UserProfile:     parentProfile,
+			UserSourceKey:   sourceKey,
+			UserData:        userData,
 		}
 		if err := p.queue.Enqueue(ctx, job); err != nil {
 			slog.Warn("jobs: fanOut enqueue failed", "source", source, "err", err)

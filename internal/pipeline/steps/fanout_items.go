@@ -14,19 +14,36 @@ import (
 const itemsToEnqueueKey = storageutil.MetadataItemsToEnqueueKey
 
 // Item pipelines a fan-out hands its items to: text is embedded as is, a
-// bare URL is fetched first.
+// bare URL is fetched first, an audio enclosure routes to podcast.local, and a
+// YouTube item routes to youtube.captions.
 const (
-	itemTextPipeline = "text.long"
-	itemURLPipeline  = "url.generic"
+	itemTextPipeline            = "text.long"
+	itemURLPipeline             = "url.generic"
+	itemPodcastLocalPipeline    = "podcast.local"
+	itemYouTubeCaptionsPipeline = "youtube.captions"
 )
 
 // fanOutItem is one item a splitter stages for ingestion as an object of
 // its own.
 type fanOutItem struct {
-	Title    string
-	Content  string // payload: the item's text, or its URL when it has none
-	Source   string
-	Pipeline string // empty picks itemPipeline(Content)
+	Title         string
+	Content       string // payload: the item's text, or its URL when it has none
+	Source        string
+	Pipeline      string // empty picks itemPipeline(Content)
+	Language      string // optional BCP-47 language hint from collection/feed settings
+	SourceKey     string // canonical dedup key (e.g. rss:<hex32>, youtube:<id>)
+	CollectionID  string // owning collection ID for membership linking
+	FeedID        string // owning feed ID for feed_items linking
+	FeedURL       string
+	GUID          string
+	Link          string
+	Published     string
+	EnclosureURL  string
+	EnclosureType string
+	ShowNotes     string // HTML/text show notes kept in metadata, never body
+	VideoID       string // case-preserving YouTube video ID when present
+	ChannelID     string // YouTube channel ID when present
+	Thumbnail     string // episode/video thumbnail URL when present
 }
 
 // itemPipeline picks the content pipeline for an item payload.
@@ -58,12 +75,28 @@ func stageItems(draft *storage.KnowledgeObject, items []fanOutItem) {
 		if p == "" {
 			p = itemPipeline(it.Content)
 		}
-		pending = append(pending, map[string]any{
+		entry := map[string]any{
 			"title":    it.Title,
 			"content":  it.Content,
 			"source":   it.Source,
 			"pipeline": p,
-		})
+		}
+		setEntryIfNotEmpty(entry, "language", it.Language)
+		setEntryIfNotEmpty(entry, "source_key", it.SourceKey)
+		setEntryIfNotEmpty(entry, "collection_id", it.CollectionID)
+		setEntryIfNotEmpty(entry, "feed_id", it.FeedID)
+		setEntryIfNotEmpty(entry, "feed_url", it.FeedURL)
+		setEntryIfNotEmpty(entry, "guid", it.GUID)
+		setEntryIfNotEmpty(entry, "link", it.Link)
+		setEntryIfNotEmpty(entry, "published", it.Published)
+		setEntryIfNotEmpty(entry, "enclosure_url", it.EnclosureURL)
+		setEntryIfNotEmpty(entry, "enclosure_type", it.EnclosureType)
+		setEntryIfNotEmpty(entry, "show_notes", it.ShowNotes)
+		setEntryIfNotEmpty(entry, "video_id", it.VideoID)
+		setEntryIfNotEmpty(entry, "channel_id", it.ChannelID)
+		setEntryIfNotEmpty(entry, "thumbnail", it.Thumbnail)
+
+		pending = append(pending, entry)
 		if draft.ID == "" {
 			continue
 		}
@@ -88,6 +121,12 @@ func stageItems(draft *storage.KnowledgeObject, items []fanOutItem) {
 		})
 	}
 	draft.Metadata[itemsToEnqueueKey] = pending
+}
+
+func setEntryIfNotEmpty(m map[string]any, key, val string) {
+	if strings.TrimSpace(val) != "" {
+		m[key] = val
+	}
 }
 
 // firstString returns the first non-empty string value among keys of m.

@@ -49,7 +49,13 @@ func repNodes(d *storage.KnowledgeObject, k representation.Kind) []storage.Graph
 
 func run(t *testing.T, s pipelineStep, d *storage.KnowledgeObject) *storage.KnowledgeObject {
 	t.Helper()
-	got, err := s.Run(context.Background(), d)
+	ctx := context.Background()
+	switch s.Name() {
+	case "audio_transcriber", "speaker_diarizer", "pdf_extractor", "office_extractor":
+		// Media steps read the media through the run's accessor.
+		ctx = mediaCtx(t, d)
+	}
+	got, err := s.Run(ctx, d)
 	if err != nil {
 		t.Fatalf("%s: %v", s.Name(), err)
 	}

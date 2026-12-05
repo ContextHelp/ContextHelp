@@ -48,7 +48,7 @@ require (
 	hop.top/aim v0.1.0-alpha.6
 	hop.top/c12n v0.1.0-alpha.1
 	hop.top/cite v0.1.1
-	hop.top/kit v0.5.0-beta.17
+	hop.top/kit v0.5.0-beta.18
 	hop.top/xrr v0.1.0-alpha.5
 )
 

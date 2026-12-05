@@ -390,6 +390,9 @@ var migrations = []migration{
 	// language and date; no claim text), filled from the claim nodes the
 	// stored graphs hold, and its signature. ADR-070 bucket reindex_auto.
 	{Version: 73, fn: migrate073ClaimIndex},
+	// Migration 074: collections and collection_items tables. New tables
+	// only; IF NOT EXISTS makes a replay a no-op.
+	{Version: 74, fn: migrate074Collections},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

@@ -1763,20 +1763,9 @@ func graphHasTypes(g *storage.ObjectGraph, nodeTypes, edgeTypes map[string]bool)
 
 // --- Feed methods ---
 
-// CreateFeed creates a new feed subscription.
+// CreateFeed creates a new feed subscription and its collection.
 func (s *Service) CreateFeed(ctx context.Context, url, format string) (*storage.Feed, error) {
-	feed := &storage.Feed{
-		ID:        "feed_" + uuid.New().String()[:8],
-		URL:       url,
-		Format:    format,
-		Status:    "active",
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
-	}
-	if err := s.Store(ctx).Feeds().Create(ctx, feed); err != nil {
-		return nil, fmt.Errorf("create feed: %w", err)
-	}
-	return feed, nil
+	return s.CreateFeedWithSettings(ctx, url, format, FeedOptions{})
 }
 
 // ListFeeds returns all feed subscriptions matching the filter.
@@ -1785,19 +1774,42 @@ func (s *Service) ListFeeds(ctx context.Context, filter storage.FeedFilter) ([]*
 }
 
 // SyncFeed enqueues a feed.sync pipeline job to fetch and process feed items.
-// Deduplication and item enqueueing are handled by the pipeline steps.
+// Deduplication and item enqueueing are handled by the pipeline steps. The
+// feed's collection (created lazily on first use for older feeds) supplies
+// profile and settings: pipeline and language overrides ride on the job as
+// data, and the item_enqueuer step propagates them onto each item.
 func (s *Service) SyncFeed(ctx context.Context, id string) (string, error) {
 	feed, err := s.Store(ctx).Feeds().Get(ctx, id)
 	if err != nil {
 		return "", fmt.Errorf("feed not found: %w", err)
 	}
+	col, err := s.EnsureFeedCollection(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("sync feed: %w", err)
+	}
 
-	jobID, err := s.Analyze(ctx, AnalyzeRequest{
+	req := AnalyzeRequest{
 		Content:  feed.URL,
 		Type:     "url",
 		Pipeline: "feed.sync",
 		Source:   "feed:" + id,
-	})
+		Profile:  col.ProfileID,
+	}
+	colData := map[string]any{
+		storageutil.CollectionIDKey:     col.ID,
+		storageutil.CollectionFeedIDKey: id,
+	}
+	if m := col.Medium; m != "" {
+		colData[storageutil.CollectionMediumKey] = m
+	}
+	if p := col.Settings.Pipeline; p != "" {
+		colData[storageutil.CollectionPipelineKey] = p
+	}
+	if l := col.Settings.Language; l != "" {
+		colData[storageutil.CollectionLanguageKey] = l
+	}
+	req.Data = map[string]any{storageutil.CollectionDataKey: colData}
+	jobID, err := s.Analyze(ctx, req)
 	if err != nil {
 		return "", fmt.Errorf("sync feed: %w", err)
 	}
@@ -1822,12 +1834,41 @@ func (s *Service) SyncAllFeeds(ctx context.Context) ([]string, error) {
 	return jobIDs, nil
 }
 
-// DeleteFeed removes a feed subscription.
+// DeleteFeed removes a feed subscription, its collection and the
+// collection's items; objects stay.
 func (s *Service) DeleteFeed(ctx context.Context, id string) error {
-	if _, err := s.Store(ctx).Feeds().Get(ctx, id); err != nil {
+	st := s.Store(ctx)
+	if _, err := st.Feeds().Get(ctx, id); err != nil {
 		return fmt.Errorf("feed not found: %w", err)
 	}
-	return s.Store(ctx).Feeds().Delete(ctx, id)
+	// A feed that never had a collection (added before collections, not
+	// used since) has nothing to delete there.
+	if err := s.deleteFeedCollection(ctx, id); err != nil {
+		return err
+	}
+	if err := st.Feeds().Delete(ctx, id); err != nil {
+		return err
+	}
+	// A collection made between the first look and the feed's delete (a
+	// first use racing this delete): the feed is gone now, so no more can
+	// be made, and this look finds the last one.
+	return s.deleteFeedCollection(ctx, id)
+}
+
+// deleteFeedCollection deletes the collection of a feed, when it has one.
+func (s *Service) deleteFeedCollection(ctx context.Context, feedID string) error {
+	cols := s.Store(ctx).Collections()
+	col, err := cols.GetByFeed(ctx, feedID)
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("find feed collection: %w", err)
+	}
+	if err := cols.Delete(ctx, col.ID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return fmt.Errorf("delete feed collection: %w", err)
+	}
+	return nil
 }
 
 // --- Batch import methods ---

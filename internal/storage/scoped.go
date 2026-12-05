@@ -263,6 +263,9 @@ func (s scopedDriver) Tombstones() TombstoneStore {
 func (s scopedDriver) Obligations() ObligationStore {
 	return restrictedObligations{inner: s.StorageDriver.Obligations()}
 }
+func (s scopedDriver) Collections() CollectionStore {
+	return restrictedCollections{inner: s.StorageDriver.Collections()}
+}
 
 // accessorKind says what ScopedDriver does with one StorageDriver
 // method.
@@ -331,6 +334,7 @@ var scopedAccessors = map[string]accessorKind{
 	"Holds":           accessorScoped,
 	"Tombstones":      accessorScoped,
 	"Obligations":     accessorScoped,
+	"Collections":     accessorScoped,
 }
 
 // restrictedReads names, per scoped accessor, the store methods that
@@ -350,6 +354,7 @@ var restrictedReads = map[string][]string{
 	"Attachments":     {"GetAttachment", "ListAttachments"},
 	"AuditLog":        {"List", "GetObjectHistory"},
 	"Batches":         {"Get"},
+	"Collections":     {"Get", "GetByFeed", "List", "ListItems"},
 	"Detectors":       {"Get", "List"},
 	"Embeddings":      {"Get", "ListMissing"},
 	"Entitlements":    {"Get", "List"},
@@ -387,6 +392,7 @@ var restrictedReads = map[string][]string{
 // and the scoped reads decide what the viewer sees of them.
 var restrictedWrites = map[string][]string{
 	"Batches":      {"Create", "Update"},
+	"Collections":  {"Create", "CreateFeedCollection", "UpdateSettings", "PatchSettings", "Delete", "AddItem", "RemoveItem"},
 	"Detectors":    {"Create", "Update", "Delete", "Enable", "Disable"},
 	"Entitlements": {"Upsert", "Delete"},
 	"FeedItems":    {"Create"},

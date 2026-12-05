@@ -290,6 +290,10 @@ func RegistryBuildOpts(in RegistryInputs) builtins.BuildOpts {
 	opts.Factory = providers.NewFactory(cfg.Providers, in.Secrets)
 	opts.BlobStore = in.Driver.Blobs()
 	opts.BlobThreshold = cfg.Storage.Blob.Threshold
+	opts.EnclosureMaxBytes = cfg.Feeds.EffectiveEnclosureMaxBytes()
+	opts.FeedItems = in.Driver.FeedItems()
+	opts.Objects = in.Driver.Objects()
+	opts.Collections = in.Driver.Collections()
 	opts.BrowserClient = in.Browser
 	opts.FetchGuard = config.FetchGuard(cfg)
 	var tokens github.SecretGetter

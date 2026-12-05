@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
 )
 
 var feedCmd = &cobra.Command{
@@ -22,6 +23,12 @@ var feedCmd = &cobra.Command{
 Examples:
   # Add a feed
   ctxt feed add https://example.com/feed.xml
+
+  # Add a feed with pipeline and language overrides
+  ctxt feed add https://example.com/feed.xml --pipeline text.short --language fr
+
+  # Update a feed's collection settings
+  ctxt feed set feed_12345678 --language en-US
 
   # List all feeds
   ctxt feed list
@@ -78,6 +85,9 @@ func init() {
 	cliconv.WithSideEffect(feedAddCmd, cliconv.SideEffectWrite)
 	cliconv.WithExamples(feedAddCmd, []cliconv.Example{
 		{Title: "Subscribe to a feed", Command: "ctxt feed add https://example.com/feed.xml"},
+		{Title: "Subscribe to a YouTube channel with backfill", Command: "ctxt feed add https://www.youtube.com/@example --backfill 20"},
+		{Title: "Run its items through one pipeline", Command: "ctxt feed add https://example.com/feed.xml --pipeline text.short"},
+		{Title: "Set a language hint", Command: "ctxt feed add https://example.com/feed.xml --language fr"},
 		{Title: "Use a specific dpkms server", Command: "ctxt feed add https://example.com/feed.xml --server https://dpkms.example.net"},
 	})
 	cliconv.WithNextSteps(feedAddCmd, []cliconv.NextStep{
@@ -110,6 +120,7 @@ func init() {
 	})
 
 	// feed add flags
+	feedAddCmd.Flags().Int("backfill", 0, "backfill up to N recent videos for a YouTube channel or playlist")
 
 	// feed list flags
 	// NOTE: --output is owned by kit's persistent global flag set; the
@@ -133,17 +144,40 @@ type feedResponse struct {
 
 func runFeedAdd(cmd *cobra.Command, args []string) error {
 	feedURL := args[0]
+	backfill, _ := cmd.Flags().GetInt("backfill")
+	if backfill < 0 {
+		return output.UsageError("--backfill must be >= 0")
+	}
 	client, err := newDpkmsClient(cmd, 0)
 	if err != nil {
 		return err
 	}
 
-	var result map[string]any
-	if err := client.Post(cmd.Context(), feedsPath, map[string]string{"url": feedURL}, &result); err != nil {
+	body := map[string]any{"url": feedURL}
+	if settings := feedSettingsBody(cmd); len(settings) > 0 {
+		body["settings"] = settings
+	}
+	if p := explicitProfileName(cmd); p != "" {
+		body["profile"] = p
+	}
+	if backfill > 0 {
+		body["backfill"] = backfill
+	}
+
+	var result dpkmsclient.FeedCreateResult
+	if err := client.Post(cmd.Context(), feedsPath, body, &result); err != nil {
 		return fmt.Errorf("add feed: %w", err)
 	}
 
-	fmt.Printf("Feed ID: %v\n", result["id"])
+	feedID := ""
+	if result.Feed != nil {
+		feedID = result.ID
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Feed ID: %s\n", feedID)
+	if result.Backfill != nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "Backfill: %d enqueued, %d deduplicated (%d total)\n",
+			result.Backfill.Enqueued, result.Backfill.Deduplicated, result.Backfill.Total)
+	}
 	return nil
 }
 

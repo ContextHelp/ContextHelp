@@ -1,0 +1,20 @@
+WEBVTT - synthetic planning call
+Kind: captions
+Language: en
+
+NOTE
+This block is a comment and is not spoken.
+
+STYLE
+::cue { color: white }
+
+intro-1
+00:00:01.000 --> 00:00:04.000 align:start position:10% line:90%
+<v Dana Moss>Welcome to the <i>planning</i> call.</v>
+
+00:04.500 --> 00:07.250
+<v.loud Sam Rivera>The budget &amp; the timeline are on track.
+
+01:00:00.000 --> 01:00:02.500
+<c.yellow>Closing remarks follow.</c>
+Second line of the closing.

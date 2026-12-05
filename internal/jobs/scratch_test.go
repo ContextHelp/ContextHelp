@@ -45,7 +45,7 @@ func TestRunStepsRemovesScratchDirs(t *testing.T) {
 				steps.NewFrameSampler(steps.WithFrameOptions(providers.FrameOptions{MaxFPS: 0.02})),
 				newProbe(fail, &seen),
 			}}
-			draft := &storage.KnowledgeObject{Source: filepath.Join(t.TempDir(), "v.mp4")}
+			draft := &storage.KnowledgeObject{Source: filepath.Join(t.TempDir(), "v.mp4"), RawContent: "\xff\x00video"}
 			out, err := (&WorkerPool{}).runSteps(context.Background(), pipe, draft)
 			if (err != nil) != fail {
 				t.Fatalf("err = %v", err)

@@ -12,6 +12,25 @@ import (
 // so caller keys never collide with the keys pipeline steps write.
 const MetadataDataKey = "data"
 
+// CollectionDataKey is the key under data (metadata["data"]) where a feed
+// sync job carries the settings and identity of the feed's collection to its
+// steps; the keys below name the fields inside that object and the optional
+// per-item feed metadata submap.
+const (
+	CollectionDataKey     = "collection"
+	CollectionIDKey       = "id"
+	CollectionFeedIDKey   = "feed_id"
+	CollectionItemKey     = "item_key"
+	CollectionMediumKey   = "medium"
+	CollectionPipelineKey = "pipeline"
+	CollectionLanguageKey = "language"
+
+	// FeedItemDataKey holds feed/episode provenance carried on a fanned-out
+	// item job (feed_id, feed_url, guid, link, enclosure_url, enclosure_type,
+	// show_notes, title, published).
+	FeedItemDataKey = "feed_item"
+)
+
 // Submission is what a re-submission of an already-stored source carries
 // to the object it matches: the caller's note, structured data, hints and
 // mentions. It never carries content: a re-submission updates what the

@@ -126,6 +126,9 @@ type StorageDriver interface {
 	Tombstones() TombstoneStore
 	// Obligations stores bos.obligations/v1 idempotency records and status/receipts.
 	Obligations() ObligationStore
+	// Collections persists collections (feeds and hand-picked sets) and
+	// their items.
+	Collections() CollectionStore
 	Health(ctx context.Context) error
 }
 

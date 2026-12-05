@@ -54,7 +54,11 @@ func (s *OfficeExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 
 	// A failed extraction fails the step: RawContent still holds the file
 	// bytes filereader read, and nothing downstream may index them.
-	result, err := s.provider.ExtractOffice(ctx, draft.Source)
+	src, err := pipeline.MediaPath(ctx, draft)
+	if err != nil {
+		return nil, fmt.Errorf("office_extractor: %w", err)
+	}
+	result, err := s.provider.ExtractOffice(ctx, src)
 	if err != nil {
 		return nil, fmt.Errorf("office_extractor: %w", err)
 	}

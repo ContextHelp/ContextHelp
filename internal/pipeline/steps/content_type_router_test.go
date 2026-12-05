@@ -134,3 +134,15 @@ func TestContentTypeRouter_AllRegisteredHandlers(t *testing.T) {
 		})
 	}
 }
+
+// No URL pipeline imports subtitles: a fetched .vtt is text, not a subtitle.
+func TestContentTypeRouter_SubtitleMIMEIsText(t *testing.T) {
+	d := &storage.KnowledgeObject{Metadata: map[string]any{"content_type": "text/vtt; charset=utf-8"}}
+	out, err := NewContentTypeRouter().Run(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Subtype != "text" {
+		t.Errorf("Subtype = %q, want text", out.Subtype)
+	}
+}

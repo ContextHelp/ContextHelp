@@ -1,6 +1,7 @@
 package builtins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 )
 
 // contractScenario is one run of a step: the step as built for the test
@@ -29,6 +32,7 @@ import (
 type contractScenario struct {
 	step  pipeline.PipelineStep
 	draft *storage.KnowledgeObject
+	store storage.BlobStore // the run's blob store, when the draft's original is in one
 }
 
 // lowConfidenceOCR reads every image with a confidence below the step's
@@ -52,6 +56,14 @@ func (m *memBlobs) Put(_ context.Context, key string, r io.Reader, _ storage.Blo
 	return err
 }
 
+func (m *memBlobs) Get(_ context.Context, key string) (io.ReadCloser, storage.BlobMeta, error) {
+	b, ok := m.blobs[key]
+	if !ok {
+		return nil, storage.BlobMeta{}, storage.ErrBlobNotFound
+	}
+	return io.NopCloser(bytes.NewReader(b)), storage.BlobMeta{}, nil
+}
+
 // publicResolver resolves every host to a public address, so the fetch
 // guard admits a URL without a lookup; the browser fake is the only peer.
 type publicResolver struct{}
@@ -64,7 +76,7 @@ func (publicResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr
 // type, with the graph identity a stored object has.
 func mediaDraft(source, contentType string) *storage.KnowledgeObject {
 	return &storage.KnowledgeObject{
-		ID: "obj1", Type: "file", Source: source, RawContent: "bytes", ContentType: contentType,
+		ID: "obj1", Type: "file", Source: source, RawContent: "\xffbytes\x00", ContentType: contentType,
 		Metadata: map[string]any{"k": "v"},
 	}
 }
@@ -143,6 +155,10 @@ func mediaScenarios(name string) []contractScenario {
 		d := mediaDraft("clip.wav", "audio/wav")
 		d.Metadata["_raw_segments"] = scenarioSegments
 		return scenarios1(steps.NewSpeakerDiarizer(true), d)
+	case "subtitle_importer":
+		return scenarios1(steps.NewSubtitleImporter(),
+			textDraft("talk.vtt", "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n<v Ann>first line\n\n00:00:02.000 --> 00:00:04.000\nsecond line\n"),
+			textDraft("talk.srt", "1\n00:00:00,000 --> 00:00:02,000\nfirst line\n"))
 	case "frame_sampler":
 		return scenarios1(steps.NewFrameSampler(), mediaDraft("clip.mp4", "video/mp4"))
 	case "frame_ocr":
@@ -157,6 +173,7 @@ func derivedScenarios(t *testing.T, name string) []contractScenario {
 	switch name {
 	case "timestamp_aligner":
 		withNodes := metaDraft(map[string]any{"_raw_segments": scenarioSegments})
+		withNodes.RawContent = "\xff\x00audio"
 		transcribed, err := mustRun(steps.NewAudioTranscriber(), withNodes)
 		if err != nil {
 			t.Fatalf("audio_transcriber fixture: %v", err)
@@ -212,7 +229,9 @@ func derivedScenarios(t *testing.T, name string) []contractScenario {
 }
 
 func mustRun(s pipeline.PipelineStep, d *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
-	return s.Run(context.Background(), d)
+	ctx, scratch := pipeline.WithScratch(context.Background())
+	defer scratch.Cleanup(nil)
+	return s.Run(ctx, d)
 }
 
 // serve starts a test server answering with h and closes it with t.
@@ -240,6 +259,20 @@ func fetchScenarios(t *testing.T, name string) []contractScenario {
 		})
 		bridge := steps.NewClientBridge(steps.WithBridgeHTTPClient(srv.Client()))
 		return scenarios1(steps.NewFeedFetcher(steps.WithFeedClientBridge(bridge)), textDraft(srv.URL+"/feed", ""))
+	case "enclosure_fetcher":
+		srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write([]byte("ID3\x03\x00podcast-audio"))
+		})
+		store := &memBlobs{blobs: map[string][]byte{}}
+		bridge := steps.NewClientBridge(steps.WithBridgeHTTPClient(srv.Client()))
+		step := steps.NewEnclosureFetcher(
+			steps.WithEnclosureClientBridge(bridge),
+			steps.WithEnclosureBlobStore(store),
+		)
+		return []contractScenario{{step: step, draft: textDraft(srv.URL+"/ep1.mp3", srv.URL+"/ep1.mp3"), store: store}}
+	case "youtube_captions":
+		return youtubeCaptionsScenarios(t)
 	case "ibr_fetcher":
 		srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -255,11 +288,18 @@ func fetchScenarios(t *testing.T, name string) []contractScenario {
 	case "github_repo_fetcher", "github_repo_mapper":
 		return githubScenarios(t, name)
 	case "filereader":
-		path := filepath.Join(t.TempDir(), "note.txt")
-		if err := os.WriteFile(path, []byte("file text"), 0o600); err != nil {
+		// The content is in the blob store, as the original of a draft
+		// that carries none of its own; Source is only a label.
+		store := &memBlobs{blobs: map[string][]byte{}}
+		d := textDraft("note.txt", "")
+		o, err := blob.PutOriginal(context.Background(), store, "file text", "text/plain", "note.txt")
+		if err != nil {
 			t.Fatal(err)
 		}
-		return scenarios1(steps.NewFileReader(), textDraft(path, ""))
+		if err := blob.AttachOriginal(d, o, ""); err != nil {
+			t.Fatal(err)
+		}
+		return []contractScenario{{step: steps.NewFileReader(), draft: d, store: store}}
 	case "externalize_content":
 		store := &memBlobs{blobs: map[string][]byte{}}
 		return scenarios1(steps.NewExternalizer(store, 8), textDraft("big.txt", strings.Repeat("long text ", 20)))
@@ -308,4 +348,28 @@ func githubScenarios(t *testing.T, name string) []contractScenario {
 		t.Fatalf("github_repo_fetcher fixture: %v", err)
 	}
 	return scenarios1(steps.NewGitHubRepoMapper(), fetched)
+}
+
+func youtubeCaptionsScenarios(t *testing.T) []contractScenario {
+	t.Helper()
+	const metaJSON = `{"id":"AbCdEf12345","title":"Demo Video","language":"en","subtitles":{"en":[{"ext":"vtt","url":"https://www.youtube.com/api/timedtext?v=AbCdEf12345&lang=en&fmt=vtt"}]}}`
+	const vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nFirst caption line.\n"
+	runner := func(_ context.Context, _ string, args ...string) (string, string, int, error) {
+		if slices.Equal(args, []string{"--version"}) {
+			return "2026.11.23\n", "", 0, nil
+		}
+		if slices.Contains(args, "-J") {
+			return metaJSON, "", 0, nil
+		}
+		if idx := slices.Index(args, "-o"); idx >= 0 && idx+1 < len(args) {
+			dir := filepath.Dir(args[idx+1])
+			if err := os.WriteFile(filepath.Join(dir, "AbCdEf12345.en.vtt"), []byte(vtt), 0o600); err != nil {
+				return "", err.Error(), 1, err
+			}
+		}
+		return "", "", 0, nil
+	}
+	step := steps.NewYouTubeCaptions(steps.WithYouTubeCommandRunner(runner))
+	const videoURL = "https://www.youtube.com/watch?v=AbCdEf12345"
+	return scenarios1(step, textDraft(videoURL, videoURL))
 }

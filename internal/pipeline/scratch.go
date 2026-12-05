@@ -29,6 +29,7 @@ type Scratch struct {
 	mu       sync.Mutex
 	names    []string // directories directly under the scratch root
 	metaKeys []string
+	media    map[string]string // original's blob key -> materialized file (MediaPath)
 }
 
 type scratchCtxKey struct{}
@@ -227,7 +228,7 @@ func scratchName(pattern string) string {
 func (s *Scratch) Cleanup(draft *storage.KnowledgeObject) {
 	s.mu.Lock()
 	names, keys := s.names, s.metaKeys
-	s.names, s.metaKeys = nil, nil
+	s.names, s.metaKeys, s.media = nil, nil, nil
 	s.mu.Unlock()
 	if len(names) > 0 {
 		if r, _, err := openScratchRoot(false); err == nil {

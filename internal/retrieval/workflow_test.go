@@ -60,6 +60,7 @@ func (m *mockStore) Approvals() storage.ApprovalStore            { return nil }
 func (m *mockStore) Holds() storage.HoldStore                    { return nil }
 func (m *mockStore) Tombstones() storage.TombstoneStore          { return nil }
 func (m *mockStore) Obligations() storage.ObligationStore        { return nil }
+func (m *mockStore) Collections() storage.CollectionStore        { return nil }
 func (m *mockStore) Health(_ context.Context) error              { return nil }
 
 // mockObjectStore2 is a simple in-memory object store for tests.

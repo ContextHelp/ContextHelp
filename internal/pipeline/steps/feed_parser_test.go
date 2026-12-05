@@ -182,3 +182,47 @@ func TestFeedParserUnknownFormat(t *testing.T) {
 		t.Fatal("expected error for unknown format")
 	}
 }
+
+func TestFeedParserYouTubeAtom(t *testing.T) {
+	got := runFeedFixture(t, "youtube.atom.xml")
+	if got.Metadata["feed_format"] != "atom1.0" {
+		t.Errorf("feed_format = %v, want atom1.0", got.Metadata["feed_format"])
+	}
+	if got.Metadata["feed_title"] != "Lex Fridman" {
+		t.Errorf("feed_title = %v, want Lex Fridman", got.Metadata["feed_title"])
+	}
+	if got.Metadata["feed_channel_id"] != "SHZKyawb77ixDdsGog4iWA" {
+		t.Errorf("feed_channel_id = %v", got.Metadata["feed_channel_id"])
+	}
+
+	items := fixtureItems(t, got)
+	if len(items) != 2 {
+		t.Fatalf("len(feed_items) = %d, want 2", len(items))
+	}
+
+	first := items[0]
+	for k, want := range map[string]string{
+		"guid":        "yt:video:v1X9Fqs5a14",
+		"video_id":    "v1X9Fqs5a14",
+		"source_key":  "youtube:v1X9Fqs5a14",
+		"channel_id":  "UCSHZKyawb77ixDdsGog4iWA",
+		"link":        "https://www.youtube.com/watch?v=v1X9Fqs5a14",
+		"published":   "2026-11-19T03:15:09+00:00",
+		"description": "Episode 505 show notes describing the interview and chapters.",
+		"show_notes":  "Episode 505 show notes describing the interview and chapters.",
+		"thumbnail":   "https://i3.ytimg.com/vi/v1X9Fqs5a14/hqdefault.jpg",
+		"content":     "",
+	} {
+		if first[k] != want {
+			t.Errorf("item[0][%q] = %q, want %q", k, first[k], want)
+		}
+	}
+
+	second := items[1]
+	if second["guid"] != "yt:video:2hJkprFnzhY" || second["source_key"] != "youtube:2hJkprFnzhY" {
+		t.Errorf("item[1] case-preserving identity broken: guid=%v source_key=%v", second["guid"], second["source_key"])
+	}
+	if second["thumbnail"] != "https://i3.ytimg.com/vi/2hJkprFnzhY/hqdefault.jpg" {
+		t.Errorf("item[1].thumbnail = %v", second["thumbnail"])
+	}
+}

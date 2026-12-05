@@ -61,6 +61,8 @@ var stepConstructors = map[string]func() pipeline.PipelineStep{
 	"entity_extractor":    func() pipeline.PipelineStep { return steps.NewEntityExtractor() },
 	"entity_resolver":     func() pipeline.PipelineStep { return steps.NewEntityResolver() },
 	"timestamp_aligner":   func() pipeline.PipelineStep { return steps.NewTimestampAligner() },
+	"subtitle_importer":   func() pipeline.PipelineStep { return steps.NewSubtitleImporter() },
+	"youtube_captions":    func() pipeline.PipelineStep { return steps.NewYouTubeCaptions() },
 	"noop":                func() pipeline.PipelineStep { return steps.NewNoop() },
 	"url_fetcher":         func() pipeline.PipelineStep { return steps.NewURLFetcher() },
 	"content_type_router": func() pipeline.PipelineStep { return steps.NewContentTypeRouter() },
@@ -129,6 +131,9 @@ var fetchStepConstructors = map[string]func(*safefetch.Guard) pipeline.PipelineS
 	"feed_fetcher": func(g *safefetch.Guard) pipeline.PipelineStep {
 		return steps.NewFeedFetcher(steps.WithFeedFetchGuard(g))
 	},
+	"enclosure_fetcher": func(g *safefetch.Guard) pipeline.PipelineStep {
+		return steps.NewEnclosureFetcher(steps.WithEnclosureFetchGuard(g))
+	},
 }
 
 // githubStepConstructors maps the steps that call the GitHub REST API to
@@ -160,9 +165,24 @@ type BuildOpts struct {
 	// OCR, when set, replaces the OCR provider ocr_extractor runs and
 	// counts as an available ocr capability. Tests use it to put a fake
 	// engine behind the builtin image.ocr pipeline.
-	OCR           providers.OCRProvider
+	OCR providers.OCRProvider
+	// Transcription, when set, replaces the transcription provider
+	// audio_transcriber runs and (unless stub or failed) counts as an
+	// available transcription capability.
+	Transcription providers.TranscriptionProvider
+	// YouTubeRunner, when set, overrides the subprocess runner youtube_captions
+	// uses to invoke yt-dlp (for deterministic hermetic tests).
+	YouTubeRunner providers.CommandRunner
 	BlobStore     storage.BlobStore
 	BlobThreshold int64
+	// EnclosureMaxBytes caps the audio enclosure size enclosure_fetcher
+	// accepts (feeds.enclosure_max_bytes). Non-positive uses the default (500 MB).
+	EnclosureMaxBytes int64
+	// FeedItems, Objects, and Collections wire item_deduplicator for GUID
+	// dedup, profile-scoped source_key pre-dedup, and collection linking.
+	FeedItems     storage.FeedItemStore
+	Objects       storage.ObjectStore
+	Collections   storage.CollectionStore
 	BrowserClient *browser.Client
 	// FetchGuard is what url_fetcher, feed_fetcher and ibr_fetcher fetch
 	// captured URLs through (config.FetchGuard). Nil uses the default
@@ -327,8 +347,25 @@ func resolveStep(name string, opts BuildOpts) (pipeline.PipelineStep, error) {
 	if ctor, ok := embeddingStepConstructors[name]; ok {
 		return ctor(opts), nil
 	}
+	if step, ok := resolveProviderStep(name, opts); ok {
+		return step, nil
+	}
+	guard := opts.FetchGuard
+	if guard == nil {
+		guard = safefetch.Default()
+	}
+	if step, ok := resolveSpecialStep(name, opts, guard); ok {
+		return step, nil
+	}
+	return resolveFallbackStep(name, opts)
+}
+
+func resolveProviderStep(name string, opts BuildOpts) (pipeline.PipelineStep, bool) {
 	if name == "ocr_extractor" && opts.OCR != nil {
-		return steps.NewOCRExtractor(steps.WithOCRProvider(opts.OCR)), nil
+		return steps.NewOCRExtractor(steps.WithOCRProvider(opts.OCR)), true
+	}
+	if name == "audio_transcriber" && opts.Transcription != nil {
+		return steps.NewAudioTranscriber(steps.WithTranscriptionProvider(opts.Transcription)), true
 	}
 	if opts.Factory != nil {
 		if ctor, ok := providerStepConstructors[name]; ok {
@@ -336,29 +373,53 @@ func resolveStep(name string, opts BuildOpts) (pipeline.PipelineStep, error) {
 			if r == nil {
 				r = opts.Factory.Resolve()
 			}
-			return ctor(r), nil
+			return ctor(r), true
 		}
 	}
-	guard := opts.FetchGuard
-	if guard == nil {
-		guard = safefetch.Default()
+	return nil, false
+}
+
+func resolveSpecialStep(name string, opts BuildOpts, guard *safefetch.Guard) (pipeline.PipelineStep, bool) {
+	if name == "enclosure_fetcher" {
+		efOpts := []steps.EnclosureFetcherOption{steps.WithEnclosureFetchGuard(guard)}
+		if opts.EnclosureMaxBytes > 0 {
+			efOpts = append(efOpts, steps.WithEnclosureMaxBytes(opts.EnclosureMaxBytes))
+		}
+		if opts.BlobStore != nil {
+			efOpts = append(efOpts, steps.WithEnclosureBlobStore(opts.BlobStore))
+		}
+		return steps.NewEnclosureFetcher(efOpts...), true
+	}
+	if name == "youtube_captions" && opts.YouTubeRunner != nil {
+		return steps.NewYouTubeCaptions(steps.WithYouTubeCommandRunner(opts.YouTubeRunner)), true
 	}
 	if ctor, ok := fetchStepConstructors[name]; ok {
-		return ctor(guard), nil
+		return ctor(guard), true
+	}
+	if name == "item_deduplicator" && (opts.FeedItems != nil || opts.Objects != nil || opts.Collections != nil) {
+		return steps.NewItemDeduplicator(
+			opts.FeedItems,
+			steps.WithDeduplicatorObjects(opts.Objects),
+			steps.WithDeduplicatorCollections(opts.Collections),
+		), true
 	}
 	if step, ok := githubStep(name, opts); ok {
-		return step, nil
+		return step, true
 	}
 	if opts.BrowserClient != nil {
 		if ctor, ok := browserStepConstructors[name]; ok {
-			return ctor(opts.BrowserClient, guard), nil
+			return ctor(opts.BrowserClient, guard), true
 		}
 	}
 	if opts.BlobStore != nil {
 		if ctor, ok := blobStepConstructors[name]; ok {
-			return ctor(opts.BlobStore, opts.BlobThreshold), nil
+			return ctor(opts.BlobStore, opts.BlobThreshold), true
 		}
 	}
+	return nil, false
+}
+
+func resolveFallbackStep(name string, opts BuildOpts) (pipeline.PipelineStep, error) {
 	if ctor, ok := stepConstructors[name]; ok {
 		return ctor(), nil
 	}
@@ -835,6 +896,7 @@ func ConfiguredRegistryWithPipelineOverrides(
 	}
 
 	r.SetSelectors(builtinSelectors(selectors))
+	r.RegisterDetector(subtitleDetector())
 
 	return r, nil
 }
@@ -1121,6 +1183,7 @@ func buildRegistry(opts BuildOpts, strict bool) (pipeline.Registry, error) {
 	}
 
 	r.SetSelectors(builtinSelectors(selectors))
+	r.RegisterDetector(subtitleDetector())
 
 	return r, nil
 }

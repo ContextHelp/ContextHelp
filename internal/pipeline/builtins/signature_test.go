@@ -48,6 +48,7 @@ func TestSignature_UnchangedByCapabilityPruning(t *testing.T) {
 // be bumped.
 var bumpedSteps = map[string]int{
 	"entity_extractor":    4,
+	"feed_parser":         3,
 	"github_repo_mapper":  3,
 	"graph_extractor":     3,
 	"html_cleaner":        2,
@@ -144,7 +145,7 @@ func TestSignature_BumpedStepsMoveOnlyTheirPipelines(t *testing.T) {
 	}
 	slices.Sort(unbuilt)
 	// Pipelines that need a provider the bare registry has none of.
-	wantUnbuilt := []string{"audio.transcribe", "image.analysis", "image.ocr", "url.authenticated", "url.interactive", "video.audio_only", "video.full"}
+	wantUnbuilt := []string{"audio.transcribe", "image.analysis", "image.ocr", "podcast.local", "url.authenticated", "url.interactive", "video.audio_only", "video.full"}
 	if !slices.Equal(unbuilt, wantUnbuilt) {
 		t.Errorf("pipelines left out for a missing provider: %v, want %v", unbuilt, wantUnbuilt)
 	}
@@ -163,6 +164,8 @@ func TestStepResources(t *testing.T) {
 		{steps.NewURLFetcher(), "network"},
 		{steps.NewIBRFetcher(nil), "network"},
 		{steps.NewFeedFetcher(), "network"},
+		{steps.NewEnclosureFetcher(), "network"},
+		{steps.NewYouTubeCaptions(), "network"},
 		{steps.NewDropboxFetcher(), "network"},
 		{steps.NewEmbeddingGenerator(nil, nil), "embedding"},
 		{steps.NewTagger(), "llm"},
