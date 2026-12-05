@@ -38,6 +38,12 @@ func TestPolicyExcludesProfilesSourcesTagsClasses(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPolicyRequiresTags(t *testing.T) {
+	p := Policy(config.TopicConfig{Slug: "a", RequireTags: []string{"shareable", "reviewed"}, Exclude: config.TopicExclude{Profiles: []string{"p"}}})
+	assert.Equal(t, `tag==a;tag=="shareable";tag=="reviewed";profile!="p"`, p.Data)
+	require.NoError(t, p.Validate())
+}
+
 func reconcile(t *testing.T, st storage.SharingStore, items ...config.TopicConfig) {
 	t.Helper()
 	require.NoError(t, Reconcile(context.Background(), st, items))

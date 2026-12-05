@@ -52,6 +52,10 @@ type TopicsConfig struct {
 	// Exclude keeps objects out of every topic, tagged or not: the
 	// leak guard of an instance whose store also holds private captures.
 	Exclude TopicExclude `mapstructure:"exclude" yaml:"exclude,omitempty"`
+	// RequireTags are tag labels an object must carry besides a topic's
+	// slug to be shared (an allowlist marker such as shareable); they
+	// apply to every topic, and a topic's own list adds to them.
+	RequireTags []string `mapstructure:"require_tags" yaml:"require_tags,omitempty"`
 }
 
 // TopicExclude names what a topic's share policy keeps out even when
@@ -113,6 +117,9 @@ type TopicConfig struct {
 	// Exclude narrows this topic further; server.topics.exclude applies
 	// to every topic as well (see TopicsConfig.EffectiveItems).
 	Exclude TopicExclude `mapstructure:"exclude" yaml:"exclude,omitempty"`
+	// RequireTags are further tags the topic's objects must carry;
+	// server.topics.require_tags applies as well.
+	RequireTags []string `mapstructure:"require_tags" yaml:"require_tags,omitempty"`
 }
 
 // SignupConfig is server.topics.signup.
@@ -211,6 +218,7 @@ func (t TopicsConfig) EffectiveItems() []TopicConfig {
 	out := make([]TopicConfig, len(t.Items))
 	for i, it := range t.Items {
 		it.Exclude = t.Exclude.Merge(it.Exclude)
+		it.RequireTags = TopicExclude{Tags: t.RequireTags}.Merge(TopicExclude{Tags: it.RequireTags}).Tags
 		out[i] = it
 	}
 	return out
@@ -282,8 +290,10 @@ func validateTopics(c *Config) []ValidationError {
 		}
 	}
 	errs = append(errs, validateTopicExclude("server.topics.exclude", t.Exclude)...)
+	errs = append(errs, validateTopicExclude("server.topics.require_tags", TopicExclude{Tags: t.RequireTags})...)
 	for i, it := range t.Items {
 		errs = append(errs, validateTopicExclude(fmt.Sprintf("server.topics.items[%d].exclude", i), it.Exclude)...)
+		errs = append(errs, validateTopicExclude(fmt.Sprintf("server.topics.items[%d].require_tags", i), TopicExclude{Tags: it.RequireTags})...)
 	}
 	switch t.Signup.Challenge.Provider {
 	case "", ChallengeDisabled:
