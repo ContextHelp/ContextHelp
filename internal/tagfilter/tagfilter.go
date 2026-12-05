@@ -31,10 +31,6 @@ import (
 type Tag struct {
 	Label    string
 	Required bool // a leading "+": the object must carry it
-	// Spellings are the stored labels equal to Label under taglabel.MatchKey,
-	// set by Resolve. Stores that match labels exactly (SQL IN) match
-	// these; empty after Resolve means no object carries the tag.
-	Spellings []string
 }
 
 // Filter selects objects by tag label. The zero Filter selects all.
@@ -149,37 +145,6 @@ func (f Filter) Match(labels []string) bool {
 func carries(labels []string, l string) bool {
 	k := taglabel.MatchKey(l)
 	return slices.ContainsFunc(labels, func(x string) bool { return taglabel.MatchKey(x) == k })
-}
-
-// Resolve is f with each tag's Spellings set to the labels of stored
-// equal to it under taglabel.MatchKey, in stored order, each once. A tag no
-// stored label matches gets none and selects nothing.
-func (f Filter) Resolve(stored []string) Filter { return f.ResolveKeys(GroupByKey(stored)) }
-
-// ResolveKeys is Resolve over labels already grouped by GroupByKey.
-func (f Filter) ResolveKeys(byKey map[string][]string) Filter {
-	out := Filter{Tags: make([]Tag, len(f.Tags))}
-	for i, t := range f.Tags {
-		t.Spellings = slices.Clone(byKey[taglabel.MatchKey(t.Label)])
-		out.Tags[i] = t
-	}
-	return out
-}
-
-// GroupByKey groups labels by taglabel.MatchKey, in order, each label once;
-// empty labels are skipped.
-func GroupByKey(labels []string) map[string][]string {
-	byKey := make(map[string][]string)
-	seen := make(map[string]bool, len(labels))
-	for _, l := range labels {
-		if l == "" || seen[l] {
-			continue
-		}
-		seen[l] = true
-		k := taglabel.MatchKey(l)
-		byKey[k] = append(byKey[k], l)
-	}
-	return byKey
 }
 
 // Matched counts the selected tags labels carry, required and plain alike.

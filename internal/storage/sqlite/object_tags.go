@@ -82,35 +82,3 @@ func (s *ObjectStore) tagCountsAcross(ctx context.Context, groups map[string]int
 	}
 	return out, rows.Err()
 }
-
-// resolveTags is filter with its tags resolved to the spellings visible
-// to it (storage.ResolveTagFilter).
-func (s *ObjectStore) resolveTags(ctx context.Context, filter storage.ObjectFilter) (storage.ObjectFilter, error) {
-	return storage.ResolveTagFilter(ctx, filter, storage.TagVisibility(s.scope, filter), func(ctx context.Context) ([]string, error) {
-		return s.visibleTagLabels(ctx, filter)
-	})
-}
-
-// visibleTagLabels is every distinct tag label on the objects filter's
-// query may see: the store's scope, filter's status and profile.
-func (s *ObjectStore) visibleTagLabels(ctx context.Context, filter storage.ObjectFilter) ([]string, error) {
-	conds, args := objectListConditions(storage.ObjectFilter{Status: filter.Status, ProfileID: filter.ProfileID}, false, s.scope)
-	// #nosec G202 -- whereClause joins objectListConditions' fixed predicates; values are bound.
-	query := "SELECT DISTINCT j.value->>'label' FROM (SELECT tags FROM objects" + whereClause(conds) +
-		") AS o, json_each(CASE WHEN json_valid(o.tags) THEN o.tags ELSE '[]' END) AS j" +
-		" WHERE j.value->>'label' IS NOT NULL AND j.value->>'label' <> ''"
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list tag labels: %w", err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var l string
-		if err := rows.Scan(&l); err != nil {
-			return nil, fmt.Errorf("list tag labels: %w", err)
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
-}

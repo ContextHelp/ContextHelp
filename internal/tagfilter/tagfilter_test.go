@@ -195,21 +195,3 @@ func TestMatchedIgnoresCase(t *testing.T) {
 		t.Errorf("Matched = %d, want 2", got)
 	}
 }
-
-func TestResolve(t *testing.T) {
-	f, _ := Parse([]string{"+design,Écriture,nope"})
-	stored := []string{"ux", "Design", "écriture", "design", "Design", "DESIGNS", "ÉCRITURE"}
-	got := f.Resolve(stored)
-	want := [][]string{{"Design", "design"}, {"écriture", "ÉCRITURE"}, nil}
-	for i, tag := range got.Tags {
-		if !slices.Equal(tag.Spellings, want[i]) {
-			t.Errorf("tag %q: Spellings = %q, want %q", tag.Label, tag.Spellings, want[i])
-		}
-	}
-	if f.Tags[0].Spellings != nil {
-		t.Error("Resolve must not modify its receiver")
-	}
-	if got.String() != f.String() {
-		t.Errorf("Resolve changed the wire form: %q", got.String())
-	}
-}

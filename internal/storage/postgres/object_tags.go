@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -81,42 +80,6 @@ func (s *ObjectStore) tagCountsAcross(ctx context.Context, groups map[string]int
 			return nil, err
 		}
 		out[g] = n
-	}
-	return out, rows.Err()
-}
-
-// resolveTags is filter with its tags resolved to the spellings visible
-// to it (storage.ResolveTagFilter).
-func (s *ObjectStore) resolveTags(ctx context.Context, filter storage.ObjectFilter) (storage.ObjectFilter, error) {
-	return storage.ResolveTagFilter(ctx, filter, storage.TagVisibility(s.scope, filter), func(ctx context.Context) ([]string, error) {
-		return s.visibleTagLabels(ctx, filter)
-	})
-}
-
-// visibleTagLabels is every distinct tag label on the objects filter's
-// query may see: the store's scope, filter's status and profile.
-func (s *ObjectStore) visibleTagLabels(ctx context.Context, filter storage.ObjectFilter) ([]string, error) {
-	conds, args, _ := objectListConditionsPG(storage.ObjectFilter{Status: filter.Status, ProfileID: filter.ProfileID}, 1, s.scope)
-	where := ""
-	if len(conds) > 0 {
-		where = " WHERE " + strings.Join(conds, " AND ")
-	}
-	// #nosec G202 -- conds are objectListConditionsPG's fixed predicates; values are bound.
-	query := "SELECT DISTINCT t->>'label' FROM (SELECT tags FROM objects" + where +
-		") AS o, jsonb_array_elements(CASE WHEN jsonb_typeof(o.tags) = 'array' THEN o.tags ELSE '[]'::jsonb END) AS t" +
-		" WHERE t->>'label' IS NOT NULL AND t->>'label' <> ''"
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list tag labels: %w", err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var l string
-		if err := rows.Scan(&l); err != nil {
-			return nil, fmt.Errorf("list tag labels: %w", err)
-		}
-		out = append(out, l)
 	}
 	return out, rows.Err()
 }

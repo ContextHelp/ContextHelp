@@ -16,7 +16,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage/indexsig"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/rowscan"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
-	"github.com/lib/pq"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	uri "hop.top/cite/scheme"
 )
 
@@ -165,11 +165,6 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 }
 
 func (s *ObjectStore) List(ctx context.Context, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
-	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := s.resolveTags(ctx, filter)
-	if rerr != nil {
-		return nil, 0, rerr
-	}
 	conditions, args, idx := objectListConditionsPG(filter, 1, s.scope)
 
 	where := ""
@@ -607,11 +602,6 @@ func reindexByHashTx(ctx context.Context, tx *sql.Tx, hash, profileID string) er
 }
 
 func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
-	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := s.resolveTags(ctx, filter)
-	if rerr != nil {
-		return nil, 0, rerr
-	}
 	q := listBySQLQueries(where, args, filter, s.scope)
 
 	var total int
@@ -689,11 +679,6 @@ func listBySQLQueries(where string, args []any, filter storage.ObjectFilter, sco
 // query over-fetches and keeps each object's closest chunk.
 // Metadata["score"] is 1 - cosine distance.
 func (s *ObjectStore) VectorSearch(ctx context.Context, q storage.VectorQuery, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
-	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := s.resolveTags(ctx, filter)
-	if rerr != nil {
-		return nil, rerr
-	}
 	if len(q.Vector) == 0 {
 		return nil, fmt.Errorf("vector search: empty query vector")
 	}
@@ -859,11 +844,6 @@ func (s *ObjectStore) indexedDimension(ctx context.Context, modelID string) (int
 // not the contract. The score lands in Metadata["fts_score"], same key as
 // SQLite.
 func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
-	// Tags match case-insensitively: resolve to the stored spellings.
-	filter, rerr := s.resolveTags(ctx, filter)
-	if rerr != nil {
-		return nil, rerr
-	}
 	if query == "" {
 		return nil, fmt.Errorf("fts search: empty query")
 	}
@@ -1528,67 +1508,53 @@ func isZeroVector(v []float32) bool {
 	return true
 }
 
-// tagConditionsPG is the WHERE predicates selecting f over the JSONB tags
-// column, numbering placeholders from *idx: with no required tag one test
-// over every tag's spellings, otherwise one test per required tag. f must
-// be resolved (ObjectStore.resolveTags): labels match the stored
-// spellings exactly, and a tag with none selects nothing. Each test binds
-// its spellings as one text[] argument, so their number never meets the
-// protocol's parameter limit.
+// tagConditionsPG is the WHERE predicates selecting f over the JSONB
+// tag_keys column, numbering placeholders from *idx: with no required tag
+// one IN test over every tag's key, otherwise one containment test per
+// required tag (GIN-indexed). Each tag is keyed in Go (taglabel.MatchKey)
+// and compared exactly with the keys the store wrote beside the tags.
 func tagConditionsPG(f tagfilter.Filter, idx *int) ([]string, []any) {
-	has := func(labels []string) (string, []any) {
-		if len(labels) == 0 {
-			return "FALSE", nil
-		}
-		ph := fmt.Sprintf("$%d", *idx)
-		*idx++
-		return "EXISTS (SELECT 1 FROM jsonb_array_elements(tags) AS t WHERE t->>'label' = ANY(" + ph + "::text[]))", []any{pq.Array(labels)}
-	}
 	if f.IsZero() {
 		return nil, nil
 	}
-	var conds []string
-	var args []any
 	if f.HasRequired() {
+		var conds []string
+		var args []any
 		for _, t := range f.Tags {
 			if t.Required {
-				c, a := has(t.Spellings)
-				conds, args = append(conds, c), append(args, a...)
+				conds = append(conds, fmt.Sprintf("tag_keys @> jsonb_build_array($%d::text)", *idx))
+				args = append(args, taglabel.MatchKey(t.Label))
+				*idx++
 			}
 		}
 		return conds, args
 	}
-	var labels []string
-	for _, t := range f.Tags {
-		labels = append(labels, t.Spellings...)
-	}
-	c, a := has(labels)
-	return []string{c}, a
+	ph, args := keyPlaceholdersPG(f, idx)
+	return []string{"EXISTS (SELECT 1 FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN (" + ph + "))"}, args
 }
 
 // tagMatchPG is the expression counting how many of f's selected tags the
-// row's tags column carries (any spelling of a tag counts it once),
-// numbering its arguments, one text[] per tag, from *idx; empty when the
-// count cannot reorder results (f.Ranks is false). f must be resolved,
-// as for tagConditionsPG.
+// row's tag_keys carries, numbering its keys from *idx; empty when the
+// count cannot reorder results (f.Ranks is false).
 func tagMatchPG(f tagfilter.Filter, idx *int) (string, []any) {
 	if !f.Ranks() {
 		return "", nil
 	}
-	var whens []string
-	var args []any
+	ph, args := keyPlaceholdersPG(f, idx)
+	return "(SELECT COUNT(DISTINCT k) FROM jsonb_array_elements_text(tag_keys) AS k WHERE k IN (" + ph + "))", args
+}
+
+// keyPlaceholdersPG binds the key (taglabel.MatchKey) of each of f's tags
+// from *idx, returning the "$n, ..." list.
+func keyPlaceholdersPG(f tagfilter.Filter, idx *int) (string, []any) {
+	ph := make([]string, len(f.Tags))
+	args := make([]any, len(f.Tags))
 	for i, t := range f.Tags {
-		if len(t.Spellings) == 0 {
-			continue
-		}
-		whens = append(whens, fmt.Sprintf("WHEN t->>'label' = ANY($%d::text[]) THEN %d", *idx, i))
+		ph[i] = fmt.Sprintf("$%d", *idx)
+		args[i] = taglabel.MatchKey(t.Label)
 		*idx++
-		args = append(args, pq.Array(t.Spellings))
 	}
-	if len(whens) == 0 {
-		return "(SELECT 0)", nil // a bare 0 would name a result column
-	}
-	return "(SELECT COUNT(DISTINCT CASE " + strings.Join(whens, " ") + " END) FROM jsonb_array_elements(tags) AS t)", args
+	return strings.Join(ph, ", "), args
 }
 
 // listOrderPG is List's ORDER BY: tags matched first when the count can
