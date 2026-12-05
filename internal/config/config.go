@@ -348,6 +348,31 @@ type FederationConfig struct {
 	// MaxRequestBytes caps the body of one incoming push request; a
 	// larger one is refused with 413. 0 = DefaultFederationMaxRequestBytes.
 	MaxRequestBytes int64 `mapstructure:"max_request_bytes" yaml:"max_request_bytes"`
+	// Pull lists publisher instances this instance pulls from as an
+	// ordinary authenticated viewer (ADR-089 §7).
+	Pull []FederationPullEntry `mapstructure:"pull" yaml:"pull"`
+}
+
+// DefaultFederationPullPageSize is the objects one pull request asks
+// for when a pull entry sets no page_size.
+const DefaultFederationPullPageSize = 100
+
+// FederationPullEntry names one publisher instance to pull from. The
+// puller is an ordinary viewer there: Key is a person API key minted on
+// the publisher (POST /self/keys), so the publisher's sharing policy
+// decides what it sees. It is not a federation peer.
+type FederationPullEntry struct {
+	// Name is a unique local identifier; the stored cursor and the
+	// provenance of pulled objects carry it.
+	Name string `mapstructure:"name" yaml:"name"`
+	// URL is the publisher's base address (http or https).
+	URL string `mapstructure:"url" yaml:"url" secret:"dsn"`
+	// Key is the person API key minted on the publisher.
+	Key string `mapstructure:"key" yaml:"key" secret:"true"`
+	// Interval is how often to pull. Required.
+	Interval time.Duration `mapstructure:"interval" yaml:"interval"`
+	// PageSize caps the objects per request; 0 = DefaultFederationPullPageSize.
+	PageSize int `mapstructure:"page_size" yaml:"page_size"`
 }
 
 const (

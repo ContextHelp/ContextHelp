@@ -230,7 +230,7 @@ registry/<name>` (value on stdin); see
 | `resurfacing` | Background resurfacing queue |
 | `upgrade` | `rederive.enabled`, `rederive.pause`: the automatic re-derive job (dpkms); off, it writes nothing, not even skip records |
 | `federations` | Remote dPKMS peers to sync with |
-| `federation` | Receive-side federation limits (`max_request_bytes`); inbound pushes authenticate with a peer principal's API key |
+| `federation` | Receive-side federation limits (`max_request_bytes`); inbound pushes authenticate with a peer principal's API key. `pull`: publishers to pull from as an ordinary viewer (`name`, `url`, `key`, `interval`, `page_size`) |
 | `security` | Security alert thresholds and delivery (`alerts`) |
 | `backup` | `ctxt config backup`: `dir`, `encrypt_by_default` |
 | `privacy` | `telemetry` (`CH_DISABLE_TELEMETRY` forces it off) |

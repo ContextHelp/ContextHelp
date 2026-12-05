@@ -54,6 +54,35 @@ MCP: connect your agent to `https://publisher.example.net/api/v1/mcp` with
 the key as a bearer token. The mount answers only when the topic's policy
 sets `mcp: true`.
 
+## Sync into your own instance
+
+Your own dpkms can pull the topic for you. It pulls as an ordinary
+viewer with the key above, not as a federation peer, so the publisher
+shows it exactly what your session sees, projected to the fields the
+topic grants. Add the publisher to `federation.pull` in your config:
+
+    federation:
+      pull:
+        - name: publisher
+          url: https://publisher.example.net
+          key: <key>
+          interval: 15m
+          page_size: 100   # optional
+
+Each entry reads `GET /api/v1/objects?changed_after=<cursor>` on its
+interval and stores what arrives. The cursor is kept in your instance
+(under `pull/<name>`), so a restart resumes where it stopped and an
+object is stored once; an object the publisher edits is updated in
+place. Pulled objects carry a `pulled_from` metadata entry naming the
+publisher, the entry and the publisher's object id. An object already in
+your instance that did not come from this entry is never overwritten.
+
+The puller backs off when the publisher answers 429 (it waits the
+`Retry-After`, or the interval when that is longer) and does not retry a
+refused key: a 401 or 403 is logged each interval until you replace the
+key. Objects too large for a list response arrive as a preview flagged
+`content_truncated`.
+
 ## Limits
 
 Reads are rate limited per key (default 60 a minute, 2 open event
@@ -61,8 +90,11 @@ streams). A 429 carries `Retry-After`.
 
 ## What pull does not do
 
-Pull copies what is visible now. It does not tell you when the publisher
-withdraws an object: your copy stays until you remove it.
+Pull copies what is visible now. Deletions and retractions on the
+publisher are not carried yet, whether you pull by hand or with
+`federation.pull`: it does not tell you when the publisher withdraws an
+object or ends your access, and your copy stays until you remove it.
+Withdrawals will travel once tombstones exist on the wire.
 
 ## Leave
 
