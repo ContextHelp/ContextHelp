@@ -80,6 +80,34 @@ func TestTemplateFill_SourceMustHoldTheQuote(t *testing.T) {
 	assert.Equal(t, "[[UNFILLED: a]]|[[UNFILLED: b]]|[[UNFILLED: c]]", res.Body)
 }
 
+// The value must appear inside the quote that supports it (same
+// normalisation): a real quote cannot back a different value.
+func TestTemplateFill_ValueMustAppearInQuote(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value  string
+		filled bool
+	}{
+		"inside":          {"Acme Corp", true},
+		"inside, case":    {"ACME  corp", true},
+		"outside":         {"Initech", false},
+		"partly outside":  {"Acme Corp Ltd", false},
+		"empty":           {"", false},
+		"whitespace only": {"  ", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			llm := &fakeLLM{reply: slotsReply(`{"name":"c","value":"` + tc.value + `","source_id":"r1","quote":"CTO of Acme Corp"}`)}
+			req := tplReq()
+			req.Template = "{{c}}"
+			res, err := run(t, e2(llm), req, obj("r1", research))
+			require.NoError(t, err)
+			assert.Equal(t, tc.filled, slotByName(res, "c").Status == SlotFilled)
+			if !tc.filled {
+				assert.Equal(t, "[[UNFILLED: c]]", res.Body)
+			}
+		})
+	}
+}
+
 // Quotes are compared after whitespace and case normalisation, nothing more.
 func TestTemplateFill_QuoteNormalisation(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -94,7 +122,7 @@ func TestTemplateFill_QuoteNormalisation(t *testing.T) {
 		"too short":        {"CT", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			llm := &fakeLLM{reply: slotsReply(`{"name":"angle","value":"v","source_id":"r1","quote":"` + tc.quote + `"}`)}
+			llm := &fakeLLM{reply: slotsReply(`{"name":"angle","value":"` + tc.quote + `","source_id":"r1","quote":"` + tc.quote + `"}`)}
 			req := tplReq()
 			req.Template = "{{angle}}"
 			res, err := run(t, e2(llm), req, obj("r1", research))
@@ -123,12 +151,12 @@ func TestTemplateFill_InjectionCannotFillWithoutQuote(t *testing.T) {
 
 // The template's own text is copied verbatim; the model never rewrites it.
 func TestTemplateFill_LiteralTextIsVerbatim(t *testing.T) {
-	llm := &fakeLLM{reply: slotsReply(`{"name":"x","value":"filled","source_id":"r1","quote":"Jane Doe is the CTO"}`)}
+	llm := &fakeLLM{reply: slotsReply(`{"name":"x","value":"Jane Doe","source_id":"r1","quote":"Jane Doe is the CTO"}`)}
 	req := tplReq()
 	req.Template = "  Dear\tsir  \\{{raw}}\n{{x}}\n\n\ttrailing  "
 	res, err := run(t, e2(llm), req, obj("r1", research))
 	require.NoError(t, err)
-	assert.Equal(t, "  Dear\tsir  {{raw}}\nfilled\n\n\ttrailing  ", res.Body)
+	assert.Equal(t, "  Dear\tsir  {{raw}}\nJane Doe\n\n\ttrailing  ", res.Body)
 }
 
 // A repeated slot is filled once, everywhere.
@@ -145,7 +173,7 @@ func TestTemplateFill_RepeatedSlot(t *testing.T) {
 // --strict fails on an unfilled required slot, not on an optional one,
 // and names the slots; the default reports and exits clean.
 func TestTemplateFill_Strict(t *testing.T) {
-	llm := &fakeLLM{reply: slotsReply(`{"name":"a","value":"A","source_id":"r1","quote":"Jane Doe"}`)}
+	llm := &fakeLLM{reply: slotsReply(`{"name":"a","value":"Jane","source_id":"r1","quote":"Jane Doe"}`)}
 	req := tplReq(func(o *Options) { o.Strict = true })
 	req.Template = "{{a}} {{b?}}"
 	res, err := run(t, e2(llm), req, obj("r1", research))
