@@ -46,11 +46,17 @@ ctxt show <object_id> [--raw] [--format json|yaml]
 ctxt export <object_id> [--format yaml]
 ```
 
-### Composition
+### Content generation
 
 ```bash
-ctxt compose brief|plan|summary|draft [--tagged <tags>] [--mention @entity.slug] [--since <date>] [--until <date>] [--output-file <file>]
+ctxt content brief|plan|summary|draft [scope] [--no-llm]
+ctxt content "<instruction>" [scope] [--format markdown|slides|email|json] [--titled]
+ctxt content --template <file> [scope] [--strict]
+# scope: --tagged <tags> --mention @entity.slug --since <date> --until <date> --source <prefix> --session <id> --id <id>... --query <text>
+# store: --save [--tag <tag>...] [--new]; other: --output-file <file> --no-citations --include-generated --prompt
 ```
+
+`ctxt compose` is a permanent alias. See [`../workflows/composition-reporting.md`](../workflows/composition-reporting.md), [`../workflows/content-free-prompt.md`](../workflows/content-free-prompt.md) and [`../workflows/content-template-fill.md`](../workflows/content-template-fill.md).
 
 ### Profiles and config
 
@@ -143,7 +149,7 @@ Core routes:
 - `DELETE /objects/{id}`
 - `GET /profiles`
 - `GET /profiles/{name}`
-- `POST /compose`
+- `POST /content` (scope `content:generate`; `options.save` also needs `content:save`)
 - `GET /registries`
 - `GET /registries/{id}`
 - `GET /entities`

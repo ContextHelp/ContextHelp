@@ -111,6 +111,8 @@ A principal needs at least one known role; an unknown role on a declared key fai
 |---|---|---|
 | `read:objects` | reader, writer, admin | `GET` objects (list, facets, show, related, edges), search, the search graph, entities (list, search, resolve, show, backlinks), aliases, saved searches, search history; `POST /find`; `GET /events`; gRPC `QueryService/*`, `EntityService/*` |
 | `read:mcp` | reader, writer, admin | the MCP mount (`/mcp`) |
+| `content:generate` | admin | `POST /content`: write text from a scope of knowledge (`ctxt content`) and the MCP `content` tool; the caller must be the owner |
+| `content:save` | admin | `options.save` of `POST /content` (`ctxt content --save`): store the result as a private `generated` object; asked on top of `content:generate` |
 | `read:inbox` | reader, writer, admin | `GET /inbox`, `inbox/queue` |
 | `read:feeds` | reader, writer, admin | `GET /feeds` |
 | `read:jobs` | reader, writer, admin | `GET` jobs, `import/{id}`, `importers/runs/{id}`, `capture/recent`; gRPC `JobService/*` |

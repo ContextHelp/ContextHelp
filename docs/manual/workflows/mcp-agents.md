@@ -100,9 +100,13 @@ search(query="auth bug", profile="work")
 - `profile` does not narrow results; what a caller sees is set by its viewer scope.
 - `executed_mode: fts_only` (no embedding model) or `fts_fallback` (the semantic leg failed) means only keyword matches came back; `diagnostics.semantic` says why.
 
+## The `content` tool
+
+`content` writes text from a scope of the knowledge: a named type (`type`), a free `instruction`, or inline `template` text, with the scope arguments `tagged`, `mention`, `since`, `until`, `source`, `session`, `ids` and `query`, and `format`, `titled`, `no_citations` and `strict`. It returns the text with its citations and sources. It generates and never stores: it takes no save argument, so no MCP tool mutates. The key needs `content:generate` (the `admin` role) as well as `read:mcp`, and the caller must be the owner. See [`content-free-prompt.md`](./content-free-prompt.md) and [`content-template-fill.md`](./content-template-fill.md).
+
 ## Not implemented
 
-The tools `list`, `get`, `entity`, `recent`, `sessions`, `session`, `compose` and `mentions`, the local `ctxd` MCP server and its tools, `ctxt mcp install|status|uninstall`, MCP bus events and an `mcp:` config block are described in [ADR-068](https://github.com/ContextHelp/ContextHelp/blob/next/docs/decisions/ADR-068-mcp-read-surface.md) but do not exist.
+The tools `list`, `get`, `entity`, `recent`, `sessions`, `session` and `mentions`, the local `ctxd` MCP server and its tools, `ctxt mcp install|status|uninstall`, MCP bus events and an `mcp:` config block are described in [ADR-068](https://github.com/ContextHelp/ContextHelp/blob/next/docs/decisions/ADR-068-mcp-read-surface.md) but do not exist.
 
 ## Related references
 
