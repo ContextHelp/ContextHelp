@@ -582,8 +582,8 @@ Adds a provider role, `notebook`, with drivers `notebooklm` (hosted), `open-note
 - **Transcripts.** RSS audio is transcribed locally and added to the engine as text; a YouTube video's transcript comes from its captions, with an engine only when the collection's setting permits.
 - **Storage and lifecycle.** Answers are `answer` objects with `cites` links, outside knowledge retrieval; notebooks belong to collections; engine copies are deleted by a sweep that forgets nothing the engine has not confirmed.
 
-### **ADR-090 – `ctxt content`: One Generation Command (Named Types, Free Prompt, Template Fill) (Proposed)**
-Renames `ctxt compose` to `ctxt content` (alias kept) and makes it the single generation surface: named types, free prompt, template fill, over one scope model, server-side with the dpkms LLM provider.
+### **ADR-090 – `ctxt content`: One Generation Command (Named Types, Free Prompt, Template Fill) (Accepted)**
+Renames `ctxt compose` to `ctxt content` (alias kept) and makes it the single generation surface: named types, free prompt, template fill, over one scope model, server-side on a separate `content` provider role.
 - **Citations.** Every claim cites `[ref:ID]`; ids outside scope are rejected. Template slots fill only with a source id and a quote found in that object; the rest stay `[[UNFILLED: name]]`.
 - **Storage.** Opt-in `--save` creates a private `generated` object with `derives_from` edges and the union of its sources' content classes; the command never adds a sharing tag.
 - **Surface.** `POST /api/v1/content`, generate-only MCP tool, and the call contract for an external publishing job.

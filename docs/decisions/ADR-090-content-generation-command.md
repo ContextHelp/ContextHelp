@@ -1,7 +1,7 @@
 # ADR-090 – `ctxt content`: One Generation Command (Named Types, Free Prompt, Template Fill)
 
-> **Status:** Proposed
-> **Date:** 2026-12-05
+> **Status:** Accepted
+> **Date:** 2026-12-05 (accepted 2026-12-05)
 > **Author:** jadb
 > **Applies to:** ctxt (CLI), dPKMS (generation endpoint, MCP), sharing
 > **Supersedes:** None
@@ -52,7 +52,7 @@ Requested capability: one command that (a) makes the named types, (b) takes a fr
    | query | `--query <text>` | optional semantic narrowing inside the other filters |
 
    Fields AND together; an empty scope is a usage error (no silent "everything"). The fixed 100-newest cap becomes a context budget: objects are ranked (tag matches, then query relevance, then recency) and packed to the model's budget; the response reports `used` and `dropped` object counts so truncation is visible. Generated objects are excluded from scope unless `--include-generated`, so output is never fed back as source by accident.
-4. **Execution is server-side.** dpkms gains `POST /api/v1/content` (mode, instruction or template, scope, format, options) and returns the result. ctxt stays a pure client (ADR-077); the LLM provider is the one dpkms already configures for pipeline steps (`llm` role), including its local-only and egress rules. No ctxt-side model keys. The deterministic renderer is kept as the named-type fallback only: with no usable provider, `brief|plan|summary|draft` return today's output plus a `degraded: true` marker and a stderr notice; **prompt and template modes fail with a prerequisite error (exit 70)** rather than emit invented text.
+4. **Execution is server-side, on its own provider role.** dpkms gains `POST /api/v1/content` (mode, instruction or template, scope, format, options) and returns the result. ctxt stays a pure client (ADR-077); no ctxt-side model keys. Generation uses a separate **`content` provider role** (decision 14); when it is unset the pipeline's `llm` provider is used. Named types are real generations with fixed per-type prompts (brief = decisions and open items, plan = ordered actions with owners, summary = faithful condensation, draft = publish-ready prose). `--no-llm` keeps the deterministic listing (today's renderer) for named types; with no usable provider, named types fall back to it with a `degraded: true` marker and a stderr notice. **Prompt and template modes fail with a prerequisite error (exit 70)** rather than emit invented text.
 5. **Citations are mandatory and verified.** The generator must cite `[ref:ID]` for each claim. The server runs `ValidateCitations` against the scoped object set and rejects or strips any citation to an id outside scope (a hallucinated id never ships). The result always lists `sources` (every object used, with a `cited: bool`). `--no-citations` is kept for plain output.
 6. **Template fill rule.** A template fills a slot only from cited knowledge:
    - Slot syntax: `{{name}}` required, `{{name?}}` optional, `{{name: instruction}}` with a hint to the generator, `\{{` escapes. Everything outside `{{ }}` is copied verbatim. Names are `[a-z][a-z0-9_.]*`.
@@ -63,16 +63,43 @@ Requested capability: one command that (a) makes the named types, (b) takes a fr
 7. **Output formats** (`--format`): `markdown` (default), `slides` (markdown, one slide per `---`-separated block, first line `# title`; honours a requested count such as "10 slides"), `email` (`Subject:` line, blank line, plain-text body, no markdown), `json` (envelope below). Inference for prompt mode: an explicit `--format` wins, then the instruction (slides, email), then markdown. The JSON envelope is `{mode, type?, title, topics[], body, format, citations[], sources[], unfilled[], degraded, generated_at, object_id?}`.
 8. **Structured title and topics.** In prompt and named modes `--format json` (or `--titled`) asks the generator for a real title and at most two topics, each with a one-line justification drawn from the scoped text. The server enforces the limit (more than two is truncated by justification strength, none without justification) and rejects topics that cite nothing.
 9. **Storage is opt-in and linked.** Default: print, nothing stored. `--save` stores the result as an object (`type=generated`, `subtype` = type word, `prompt`, or `template`) with metadata `{mode, instruction_or_template_digest, scope, model, generated_at}` and a `derives_from` edge to every cited source. The object is **private by default**: no sharing tag, no share-policy match beyond what its content classes and the owner's existing policies already decide, and its content classes are the **union of its sources' classes** (a derived piece is never less classified than its inputs). A caller can add tags explicitly (`--tag`); ctxt never adds a sharing tag itself. Saves are idempotent on a source key of `hash(mode, instruction/template, sorted source ids and content hashes)`: a repeat run with unchanged inputs reinforces the existing object instead of creating a duplicate; `--new` forces a new one.
-10. **Privacy and egress.** Scope selection runs under the caller's principal and its share-policy ceilings (ADR-080): generation never reads objects the caller cannot read. Encrypted objects (`Encrypted`) and objects with classes the provider config marks as no-egress are excluded from a hosted provider's input and counted in `dropped`. The generated text is untrusted output: it is stored with the classes above, and a publishing caller still applies its own gate (see 12).
+10. **Privacy and egress.** Scope selection runs under the caller's principal and its share-policy ceilings (ADR-080): generation never reads objects the caller cannot read. For a **hosted** content provider, objects of the `personal` class and encrypted objects (`Encrypted`) are dropped from the input and counted in `dropped`, unless the owner explicitly allows them in the role's config (decision 14). A local provider (Ollama, loopback or private-network endpoint) sees everything the caller can read. The generated text is untrusted output: it is stored with the classes of decision 9, and a publishing caller still applies its own gate (decision 12).
 11. **API and MCP surface.** HTTP: `POST /api/v1/content` with scopes `content:generate` (read side: scope, call model, return text) and `content:save` (write side: store, edges). MCP: a `content` tool exposing generate **without save**, which keeps ADR-068's "no tool mutates" rule; it replaces the unbuilt `compose(template, scope?)` tool, and the `template` argument there becomes the template text or a named registry entry (see Open questions). Saving through MCP is a separate, later decision.
 12. **External curator.** A publishing job calls `ctxt content` (or the HTTP endpoint) with `--id` for the cluster it chose (a merge instruction handles duplicates: "merge into one piece, keep every distinct fact"), `--format json`, `--save`. It receives `title`, `topics[]` and `body`, runs its own fail-closed privacy gate on the generated body, and only then adds the sharing tag itself. The generator never tags for sharing and never publishes; the curator keeps both decisions.
+
+13. **Settled calls.**
+    - Quote check: exact substring after whitespace and case normalisation; no fuzzy, number or date matching.
+    - Unfilled slots: `[[UNFILLED: name]]` marker, exit 0 by default, `--strict` exits non-zero.
+    - `--save` is opt-in; the default prints and stores nothing. The curator passes it.
+    - MCP is generate-only in v1; saving over MCP needs its own decision.
+    - Templates are files (`--template <file>`) or inline text through the API and MCP in v1; no stored template objects.
+    - `generated` objects are indexed and searchable, excluded from default scopes (decision 3), and flagged in `ctxt find` output.
+    - `compose` stays a permanent, silent alias.
+14. **The `content` provider role.** A role beside `llm`, `vision` and `embedding` in the `providers` config block, built by the same factory, with the same backends (`auto | openai | anthropic | openai-compatible | ollama | stub`), secret handling (`api_key_env`) and `timeout`. Unset means the pipeline's `llm` provider. Config shape:
+
+    ```yaml
+    providers:
+      llm:                      # pipeline steps, unchanged
+        backend: ollama
+        model: llama3
+      content:                  # generation; omit to reuse llm
+        backend: anthropic
+        model: <model id>
+        api_key_env: ANTHROPIC_API_KEY
+        timeout: 10m
+        egress:
+          allow_classes: []     # classes sent to a hosted backend despite the default drop
+          allow_encrypted: false
+    ```
+
+    `egress.allow_classes` and `allow_encrypted` default to empty and false, so a hosted content provider receives neither `personal`-class nor encrypted objects until the owner lists them. They have no effect on local backends. A per-pipeline override does not apply: the role is not a pipeline step. A stub backend can never satisfy a quote check, so tests exercise the unfilled path.
 
 ---
 
 ## Rationale
 
 - **Rename, not a second command.** One generation surface avoids two scopes, two citation paths and two storage rules. Keeping `compose` as an alias costs nothing and protects the REPL pipe, the TUI and scripts.
-- **Server-side execution.** The LLM provider, its credentials, local-only rules and cost recording already live in dpkms; duplicating a provider stack in ctxt would break ADR-077. It also gives MCP and the curator the same path as the CLI with no second implementation. Cost: the CLI needs a reachable instance (already true for every ctxt command).
+- **Server-side execution, separate role.** Providers, credentials, local-only rules and cost recording live in dpkms; a separate `content` role lets generation use a different (for example local-only, or a stronger hosted) model and egress policy than ingestion, falling back to `llm` when unset; duplicating a provider stack in ctxt would break ADR-077. It also gives MCP and the curator the same path as the CLI with no second implementation. Cost: the CLI needs a reachable instance (already true for every ctxt command).
 - **Failing closed for prompt/template.** The old renderer could never invent anything, so degrading was safe. A silent fallback for free prompt or template fill would print something that looks generated and is not; an error is the honest answer.
 - **Verified quotes for template fill.** "Only fill from cited knowledge" is unenforceable by prompting alone. A required id plus a quote that string-matches the source turns the rule into a check the server can run, and the unfilled marker makes gaps visible to the human who reviews an outbound email.
 - **Opt-in storage with taint propagation.** Printing by default keeps today's behavior and keeps ad-hoc prompts out of the store. Saved pieces become first-class (searchable, citable, linked) and inherit the strictest class of their inputs, so generation cannot launder a private object into a shareable one.
@@ -98,7 +125,7 @@ Requested capability: one command that (a) makes the named types, (b) takes a fr
 - A new server endpoint, two ADR-023 scopes, and filters (session, collection, source path, id set) that do not exist in `ObjectFilter` today.
 - LLM cost and latency on a path that was free and instant; non-deterministic output.
 - Quote verification makes template filling stricter than a user may expect (paraphrased facts stay unfilled).
-- Hosted-provider egress of scoped content is a new exposure unless local-only is configured.
+- Hosted-provider egress of scoped content is a new exposure; the default drops `personal` and encrypted objects, and widening it is an explicit config act.
 
 ### Neutral or Considerations
 - Existing `compose` output for named types is unchanged only while no provider is usable; with one, the four types become real generations. Consumers that parsed the old shape (`## <id>` sections) should use `--no-llm` (below).
@@ -119,20 +146,6 @@ Phasing (each a separate change, none in this ADR):
 7. Curator integration lives with the curator, against the HTTP/CLI contract above.
 
 Tests that must exist before accepting: prompt injection inside a scoped object cannot make a template slot filled without a matching quote; citation to an out-of-scope id is stripped or rejected; `--save` output carries the union of source classes and no sharing tag; empty scope is a usage error; no-provider prompt mode exits 70.
-
----
-
-## Open questions (owner calls)
-
-1. **`--save` default.** Options: (a) opt-in, print by default (recommended: keeps ad-hoc prompts out of the store; the curator always passes `--save`); (b) always save with a `draft` status.
-2. **Unfilled slot marker and exit code.** Recommended: `[[UNFILLED: name]]`, exit 0 by default, `--strict` to fail. Alternative: fail by default for email-style outputs where a leftover marker could be sent.
-3. **Quote verification strictness.** Recommended: exact substring after whitespace and case normalisation. Alternative: allow normalised-number or date matching (more fills, more risk), or fuzzy match (not recommended).
-4. **Hosted-provider egress.** Recommended: generation uses the pipeline's existing local-only setting and drops `personal`-class and encrypted objects from hosted input. Alternative: a separate `content` provider role so generation can use a different (for example local-only) model than ingestion.
-5. **MCP save.** Recommended: generate-only in v1. Alternative: a separate `content_save` tool once ADR-068's write surface has its own ADR.
-6. **Template registry.** Recommended: files only in v1 (`--template <file>`), plus inline text via API/MCP. Alternative: stored templates as objects (`type=template`), listable and versioned, which also gives ADR-068's "saved compose template" a home.
-7. **Named-type quality.** Recommended: named types become real generations with fixed per-type prompts (brief = decisions and open items, plan = ordered actions with owners, summary = faithful condensation, draft = publish-ready prose). Alternative: keep them deterministic and make only prompt/template modes generative.
-8. **Where `generated` objects live in search.** Recommended: indexed but excluded from default scopes and flagged in `ctxt find` output. Alternative: not indexed.
-9. **Alias lifetime.** Recommended: `compose` stays indefinitely, silent. Alternative: deprecation notice for one release, then remove.
 
 ---
 
