@@ -48,7 +48,7 @@ func (e Engine) fill(ctx context.Context, req Request, res *Result, used []packe
 	}
 	reply, err := e.Gen.Generate(ctx, buildFillPrompt(tpl, used, req.Template))
 	if err != nil {
-		return nil, fmt.Errorf("generate: %w", err)
+		return e.failed(res, Input{Request: req}, err)
 	}
 	res.Model = e.Gen.Name()
 	answers, err := parseSlotReply(reply)

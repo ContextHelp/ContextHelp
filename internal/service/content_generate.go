@@ -91,6 +91,9 @@ func (s *Service) Content(ctx context.Context, req content.Request) (*content.Re
 	if err != nil {
 		return nil, err
 	}
+	if req.Options.Save && res.Degraded {
+		return nil, fmt.Errorf("%w: --save stores a generation, and the model failed", content.ErrProviderUnavailable)
+	}
 	if req.Options.Save {
 		if err := s.saveContent(ctx, req, res, cands); err != nil {
 			return nil, err
