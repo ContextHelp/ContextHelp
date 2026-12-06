@@ -29,6 +29,9 @@ const (
 	CodeContentBadReply = "CONTENT_BAD_REPLY"
 	// CodeContentFailed is a 502: the model call failed.
 	CodeContentFailed = "CONTENT_GENERATION_FAILED"
+	// CodeContentUnfilled is a 422: a strict template run left a required
+	// slot unfilled.
+	CodeContentUnfilled = "CONTENT_UNFILLED"
 	// CodeContentNoObjects is a 404: the scope selected no object.
 	CodeContentNoObjects = "CONTENT_NO_OBJECTS"
 )
@@ -72,6 +75,8 @@ func writeContentError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusForbidden, "NOT_SHARED", err.Error())
 	case errors.Is(err, content.ErrProviderUnavailable):
 		WriteError(w, http.StatusServiceUnavailable, CodeContentProviderUnavailable, trimInvalid(err))
+	case errors.Is(err, content.ErrUnfilled):
+		WriteError(w, http.StatusUnprocessableEntity, CodeContentUnfilled, err.Error())
 	case errors.Is(err, content.ErrUncited):
 		WriteError(w, http.StatusUnprocessableEntity, CodeContentUncited, err.Error())
 	case errors.Is(err, content.ErrBadReply):

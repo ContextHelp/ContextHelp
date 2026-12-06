@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ const contentTimeout = 15 * time.Minute
 const formatsAnnotation = cliformat.ExtraFormatsAnnotation
 
 var contentCmd = &cobra.Command{
-	Use:     "content <type | instruction>",
+	Use:     "content [type | instruction]",
 	Aliases: []string{"compose"},
 	Short:   "Generate content from knowledge",
 	Long: `Generate content from a scope of your knowledge: a named type, a free
@@ -42,9 +43,21 @@ that cites nothing is refused.
 Modes:
   ctxt content brief|plan|summary|draft [scope]   a named type
   ctxt content "<instruction>" [scope]            a free instruction
+  ctxt content --template <file> [scope]          fill a template
   --prompt                                        read the positional as an
                                                   instruction even if it is a
                                                   type word
+
+A template is a text file with slots: {{name}} (required), {{name?}}
+(optional), {{name: hint for the writer}} and {{?name}} (optional, and its
+line is dropped when unfilled); \{{ is a literal. The rest is copied as it
+is. A slot is filled only with a value from one object of the scope plus a
+quote that occurs in that object's text (whitespace and case aside);
+anything else stays [[UNFILLED: name]] and the command still exits 0.
+--strict exits 2 instead when a required slot is unfilled. --format json
+lists each slot with its source and quote. A template may open with
+front matter between --- lines: format: markdown|slides|email and a
+description.
 
 Types:
   brief   - decisions and open items
@@ -53,7 +66,7 @@ Types:
   draft   - publish-ready prose
 
 With no usable model a named type lists its sources instead (the output is
-marked degraded); an instruction fails with exit 70. --no-llm asks for that
+marked degraded); an instruction or a template fails with exit 70. --no-llm asks for that
 listing on purpose.
 
 Scope. Flags AND together; an empty scope is a usage error:
@@ -83,7 +96,7 @@ sources it cites, classed as the union of theirs, with no tag but those
 given by --tag; the same input again reinforces it (--new forces another).
 A hosted model is never sent personal-class or encrypted objects unless
 providers.content.egress allows them.`,
-	Args: cobra.ExactArgs(1),
+	Args: cobra.MaximumNArgs(1),
 	RunE: runContent,
 	Annotations: map[string]string{
 		formatsAnnotation: strings.Join([]string{content.FormatSlides, content.FormatEmail}, ","),
@@ -97,6 +110,7 @@ func init() {
 		{Title: "Generate a brief from tagged knowledge", Command: "ctxt content brief --tagged ux"},
 		{Title: "Brief of the last 30 days: a and c required, b ranks first", Command: "ctxt content brief --tagged +a,b,+c --since 30d"},
 		{Title: "A free instruction over a scope", Command: `ctxt content "into a 10 slide presentation" --tagged launch --since 1w`},
+		{Title: "Fill a template from research in a watched folder", Command: "ctxt content --template cold-email.md --source /notes/research/ --strict"},
 		{Title: "Write from a watched folder, as an email", Command: `ctxt content "a cold email to the CTO" --source /notes/research/ --format email`},
 		{Title: "Store the result with its sources linked", Command: `ctxt content "merge into one piece" --id a --id b --format json --save`},
 		{Title: "Write a draft to a file", Command: "ctxt content draft --tagged launch --output-file launch.md"},
@@ -124,6 +138,8 @@ func init() {
 
 	// Mode and generation.
 	f.Bool("prompt", false, "read the argument as an instruction even if it is a type word")
+	f.String("template", "", "fill the slots of this template file (- reads stdin)")
+	f.Bool("strict", false, "with --template: exit 2 when a required slot stays unfilled")
 	f.Bool("no-llm", false, "list the sources deterministically; call no model (named types)")
 	f.Bool("titled", false, "ask for a title and at most two justified topics")
 
@@ -140,7 +156,7 @@ func init() {
 
 	for _, name := range []string{
 		"mention", "tagged", "since", "until", "collection", "source", "session", "id", "query",
-		"include-generated", "prompt", "no-llm", "titled", "output-file", "no-citations", "export",
+		"include-generated", "prompt", "template", "strict", "no-llm", "titled", "output-file", "no-citations", "export",
 		"save", "new", "tag",
 	} {
 		_ = viper.BindPFlag("content."+name, f.Lookup(name))
@@ -167,12 +183,10 @@ func contentFormat() (format string, document bool, err error) {
 }
 
 // contentRequest builds the API request the flags and argument name.
-func contentRequest(cmd *cobra.Command, arg string) (content.Request, error) {
-	var req content.Request
-	if viper.GetBool("content.prompt") || !content.IsType(arg) {
-		req = content.Request{Mode: content.ModePrompt, Instruction: arg}
-	} else {
-		req = content.Request{Mode: content.ModeType, Type: arg}
+func contentRequest(cmd *cobra.Command, args []string) (content.Request, error) {
+	req, err := contentMode(cmd, args)
+	if err != nil {
+		return req, err
 	}
 	tags, err := parseTaggedFlag(cmd)
 	if err != nil {
@@ -209,6 +223,7 @@ func contentRequest(cmd *cobra.Command, arg string) (content.Request, error) {
 	o.Save = viper.GetBool("content.save")
 	o.New = viper.GetBool("content.new")
 	o.Tags = viper.GetStringSlice("content.tag")
+	o.Strict = viper.GetBool("content.strict")
 	if (o.New || len(o.Tags) > 0) && !o.Save {
 		return req, output.UsageError("--new and --tag only apply with --save")
 	}
@@ -218,8 +233,55 @@ func contentRequest(cmd *cobra.Command, arg string) (content.Request, error) {
 	return req, nil
 }
 
+// contentMode reads the mode and its input from the argument and
+// --template: a type word, an instruction, or a template file.
+func contentMode(cmd *cobra.Command, args []string) (content.Request, error) {
+	if path := viper.GetString("content.template"); path != "" {
+		if len(args) > 0 {
+			return content.Request{}, output.UsageError("give a template or a type or an instruction, not both")
+		}
+		text, err := readTemplate(cmd, path)
+		if err != nil {
+			return content.Request{}, err
+		}
+		return content.Request{Mode: content.ModeTemplate, Template: text}, nil
+	}
+	if len(args) == 0 {
+		e := output.UsageError("nothing to generate: give a type (brief, plan, summary, draft), an instruction or --template")
+		e.SuggestedFix = `for example: ctxt content brief --tagged ux, or ctxt content "into 5 slides" --since 1w`
+		return content.Request{}, e
+	}
+	if arg := args[0]; viper.GetBool("content.prompt") || !content.IsType(arg) {
+		return content.Request{Mode: content.ModePrompt, Instruction: arg}, nil
+	}
+	return content.Request{Mode: content.ModeType, Type: args[0]}, nil
+}
+
+// maxTemplateFile bounds a template read from disk or stdin; the server
+// refuses a larger template anyway.
+const maxTemplateFile = 1 << 20
+
+// readTemplate reads the template file at path, or stdin for "-".
+func readTemplate(cmd *cobra.Command, path string) (string, error) {
+	r := cmd.InOrStdin()
+	if path != "-" {
+		f, err := os.Open(path) // #nosec G304 -- the operator names their own template file
+		if err != nil {
+			e := output.UsageError("--template: " + err.Error())
+			return "", e
+		}
+		defer f.Close()
+		r = f
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxTemplateFile))
+	if err != nil {
+		return "", fmt.Errorf("read template: %w", err)
+	}
+	return string(b), nil
+}
+
 func runContent(cmd *cobra.Command, args []string) error {
-	req, err := contentRequest(cmd, args[0])
+	req, err := contentRequest(cmd, args)
 	if err != nil {
 		return err
 	}
@@ -273,6 +335,9 @@ func writeContent(cmd *cobra.Command, res *content.Result) error {
 	}
 	if len(res.StrippedRefs) > 0 {
 		fmt.Fprintf(errw, "note: removed citations to objects outside the scope: %s\n", strings.Join(res.StrippedRefs, ", "))
+	}
+	if len(res.Unfilled) > 0 {
+		fmt.Fprintf(errw, "note: %d slots unfilled: %s\n", len(res.Unfilled), strings.Join(res.Unfilled, ", "))
 	}
 	if res.ObjectID != "" {
 		fmt.Fprintf(errw, "saved as %s\n", res.ObjectID)

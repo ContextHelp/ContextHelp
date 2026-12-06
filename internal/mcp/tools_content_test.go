@@ -75,21 +75,29 @@ func TestContentTool_PassesScopeThrough(t *testing.T) {
 	if resp := callContent(t, srv, `{"type":"brief","tagged":"ux"}`); resp.Error != nil || got.Type != "brief" {
 		t.Errorf("type: %+v %+v", resp.Error, got)
 	}
+
+	// Inline template text, no registry.
+	got = ContentRequest{}
+	if resp := callContent(t, srv, `{"template":"Hi {{name}}","tagged":"ux","strict":true}`); resp.Error != nil || got.Template != "Hi {{name}}" || !got.Strict {
+		t.Errorf("template: %+v %+v", resp.Error, got)
+	}
 }
 
 func TestContentTool_BadArgumentsAreInvalidParams(t *testing.T) {
 	var got ContentRequest
 	srv := New(contentContext(&got))
 	for name, args := range map[string]string{
-		"neither":     `{"tagged":"ux"}`,
-		"both":        `{"instruction":"x","type":"brief","tagged":"ux"}`,
-		"save":        `{"instruction":"x","tagged":"ux","save":true}`,
-		"bad type":    `{"type":"memo","tagged":"ux"}`,
-		"bad format":  `{"instruction":"x","tagged":"ux","format":"pdf"}`,
-		"bad tagged":  `{"instruction":"x","tagged":"+"}`,
-		"bad since":   `{"instruction":"x","since":"April 1"}`,
-		"bad ids":     `{"instruction":"x","ids":[1]}`,
-		"titled type": `{"instruction":"x","tagged":"ux","titled":"yes"}`,
+		"neither":                  `{"tagged":"ux"}`,
+		"both":                     `{"instruction":"x","type":"brief","tagged":"ux"}`,
+		"template and instruction": `{"instruction":"x","template":"{{a}}","tagged":"ux"}`,
+		"strict type":              `{"type":"brief","tagged":"ux","strict":"yes"}`,
+		"save":                     `{"instruction":"x","tagged":"ux","save":true}`,
+		"bad type":                 `{"type":"memo","tagged":"ux"}`,
+		"bad format":               `{"instruction":"x","tagged":"ux","format":"pdf"}`,
+		"bad tagged":               `{"instruction":"x","tagged":"+"}`,
+		"bad since":                `{"instruction":"x","since":"April 1"}`,
+		"bad ids":                  `{"instruction":"x","ids":[1]}`,
+		"titled type":              `{"instruction":"x","tagged":"ux","titled":"yes"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := callContent(t, srv, args)

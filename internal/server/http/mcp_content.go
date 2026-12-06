@@ -26,11 +26,14 @@ func mcpContentHandler(svc *service.Service) func(context.Context, mcp.ContentRe
 				Tagged: r.Tagged, Mention: r.Mention, Since: r.Since, Until: r.Until,
 				Source: r.Source, Session: r.Session, IDs: r.IDs, Query: r.Query,
 			},
-			Options: content.Options{Format: r.Format, Titled: r.Titled, NoCitations: r.NoCitations},
+			Options: content.Options{Format: r.Format, Titled: r.Titled, NoCitations: r.NoCitations, Strict: r.Strict},
 		}
-		if r.Type != "" {
+		switch {
+		case r.Type != "":
 			req.Mode, req.Type = content.ModeType, r.Type
-		} else {
+		case r.Template != "":
+			req.Mode, req.Template = content.ModeTemplate, r.Template
+		default:
 			req.Mode, req.Instruction = content.ModePrompt, r.Instruction
 		}
 		res, err := svc.Content(ctx, req)

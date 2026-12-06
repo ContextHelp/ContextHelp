@@ -193,7 +193,7 @@ func (s *Service) contentCandidates(ctx context.Context, req content.Request) ([
 // instruction, the format, and every source read with its content hash.
 func inputHash(req content.Request, res *content.Result, byID map[string]*storage.KnowledgeObject) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%t\n", req.Mode, req.Type, strings.TrimSpace(req.Instruction), res.Format, req.Options.Titled)
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%t\n", req.Mode, req.Type, strings.TrimSpace(req.Instruction), req.Template, res.Format, req.Options.Titled)
 	ids := make([]string, 0, len(res.Sources))
 	for _, s := range res.Sources {
 		ids = append(ids, s.ID)
@@ -240,8 +240,11 @@ func (s *Service) reinforceSaved(ctx context.Context, key string) (string, error
 // generatedMeta is the metadata of a saved generation (ADR-090 §9).
 func generatedMeta(req content.Request, res *content.Result) map[string]any {
 	input := req.Type
-	if req.Mode == content.ModePrompt {
+	switch req.Mode {
+	case content.ModePrompt:
 		input = req.Instruction
+	case content.ModeTemplate:
+		input = req.Template
 	}
 	meta := map[string]any{
 		"mode":         req.Mode,
@@ -292,8 +295,8 @@ func (s *Service) saveContent(ctx context.Context, req content.Request, res *con
 		}
 	}
 	subtype := req.Type
-	if req.Mode == content.ModePrompt {
-		subtype = "prompt"
+	if req.Mode != content.ModeType {
+		subtype = req.Mode
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	obj := &storage.KnowledgeObject{
