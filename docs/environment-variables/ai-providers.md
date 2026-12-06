@@ -73,7 +73,7 @@ unavailable fails startup.
 
 No env vars. Set them per provider kind (`llm`, `vision`, `ocr`,
 `transcription`, `video`, `document`, `diarization`, `frames`,
-`summarization`) in the config file, or
+`summarization`, `content`) in the config file, or
 with `-c`:
 
 ```yaml
@@ -221,6 +221,32 @@ providers:
     endpoint: http://127.0.0.1:8080/v1   # mlx_lm.server --port 8080
     model: mlx-community/Qwen3-4B-Instruct-2507-4bit
     # api_key_env: MY_SERVER_KEY         # only for a server that wants a key
+```
+
+### Content
+
+`providers.content` is the model `ctxt content` writes with: named types, free instructions and templates (`POST /api/v1/content` and the MCP `content` tool). It is a role beside `llm`, `vision` and `embedding`, built by the same factory with the same backends (`auto`, `ollama`, `openai`, `openai-compatible`, `anthropic`, `stub`), key handling and timeout. Unset (no `backend`, `model`, `endpoint` or `api_key_env`), content generation uses `providers.llm`. A per-pipeline override never applies: the role is not a pipeline step.
+
+```yaml
+providers:
+  llm:                      # pipeline steps, unchanged
+    backend: ollama
+    model: llama3
+  content:                  # generation; omit to reuse llm
+    backend: anthropic
+    model: <model id>
+    api_key_env: ANTHROPIC_API_KEY   # only openai-compatible reads it; hosted backends use their own key
+    timeout: 10m
+    context_chars: 60000    # source text packed into one call, in characters (default 60000)
+    egress:
+      allow_classes: []     # classes sent to a hosted backend despite the default drop
+      allow_encrypted: false
+```
+
+A backend is hosted when it is `openai` or `anthropic`, or an `ollama` or `openai-compatible` endpoint that is not loopback, not on the private network and not in `providers.local_hosts` (the rule that decides locality everywhere else). A hosted backend is never sent objects of the `personal` class (an object, or any part of one) or encrypted objects: they are left out and counted in the `dropped` count of the result. `egress.allow_classes: [personal]` sends the personal ones and `egress.allow_encrypted: true` sends encrypted objects, decrypted; each lifts only its own drop, and both default to nothing. `egress` has no effect on a local backend, which sees everything the calling key can read. A class name that is malformed is refused at startup. With the `stub` backend the role is unavailable. When the role is unavailable, or its model cannot be reached or fails, a named type lists its sources instead and says so (`degraded`, with the reason); an instruction or a template fails, exit 70 when the model cannot be reached or is unavailable.
+
+```bash
+dpkms serve -c providers.content.backend=ollama -c providers.content.model=llama3.1
 ```
 
 ### Frames

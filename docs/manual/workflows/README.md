@@ -26,6 +26,8 @@ Use this section when you want task-oriented execution, regardless of persona.
 | Restrict which namespaces a caller may read from a protected or public instance | [`namespace-grants.md`](./namespace-grants.md) |
 | React to new objects from an external program: the event stream and catch-up | [`event-listener.md`](./event-listener.md) |
 | Produce briefs, plans, and summaries | [`composition-reporting.md`](./composition-reporting.md) |
+| Write from a free instruction ("into 10 slides", "a cold email"), store the result, keep private objects from a hosted model | [`content-free-prompt.md`](./content-free-prompt.md) |
+| Fill a template (a personalised email) only from facts your knowledge supports | [`content-template-fill.md`](./content-template-fill.md) |
 
 ## Recommended execution order
 

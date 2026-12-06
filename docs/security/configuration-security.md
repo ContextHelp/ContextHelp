@@ -51,7 +51,7 @@ sudo chown contexthelp:contexthelp /etc/contexthelp/dpkms.yaml
 |--------|---------------------|-------|
 | Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`) | Environment variable of that name | Config file |
 | Embedding provider key | Variable named by `providers.embedding.api_key_env` | The key itself in config |
-| OpenAI-compatible LLM or summarization server key | Secret or variable named by `providers.llm.api_key_env` or `providers.summarization.api_key_env` | The key itself in config |
+| OpenAI-compatible LLM, summarization or content server key | Secret or variable named by `providers.llm.api_key_env`, `providers.summarization.api_key_env` or `providers.content.api_key_env` | The key itself in config |
 | Registry tokens | OS keychain, via `ctxt registry login <name>` | Config file, environment |
 | PostgreSQL password | libpq environment (`PGPASSWORD`) or `~/.pgpass`; DSN in `storage.path` without it | Password inside the DSN |
 | S3 blob credentials | `CTXT_BLOB_S3_ACCESS_KEY`, `CTXT_BLOB_S3_SECRET_KEY` | `storage.blob.s3.*` in a committed file |
