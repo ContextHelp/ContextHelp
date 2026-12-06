@@ -409,7 +409,7 @@ func TestObjectReadsNeverOpenLocalStore(t *testing.T) {
 		{[]string{"show", "r-url"}, "Knowledge Object: r-url"},
 		{[]string{"export", "r-url"}, `"id": "r-url"`},
 		{[]string{"classify", "o-cls"}, "The server crashed"},
-		{[]string{"compose", "brief", "--tagged", "ux"}, "## r-url"},
+		{[]string{"content", "brief", "--tagged", "ux"}, "## r-url"},
 		{[]string{"profile", "schema", "evolve", "ops"}, "ops"},
 	} {
 		out, err := db.exec(tc.args...)
@@ -430,7 +430,7 @@ func TestObjectReadsExitCodes(t *testing.T) {
 	withClassifier(t)
 	commands := [][]string{
 		{"list"}, {"list", "--facets"}, {"show", "o-x"}, {"export", "o-x"}, {"classify", "o-x"},
-		{"compose", "brief"}, {"profile", "schema", "evolve", "ops"},
+		{"content", "brief"}, {"profile", "schema", "evolve", "ops"},
 	}
 	profile := func(t *testing.T, db *testDB) {
 		t.Helper()
@@ -560,7 +560,7 @@ func TestComposeOverAPI(t *testing.T) {
 	seedReadCorpus(t, db)
 
 	withClock(t, time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC))
-	out, err := db.exec("compose", "brief", "--tagged", "ux", "--since", "2026-03-11")
+	out, err := db.exec("content", "brief", "--tagged", "ux", "--since", "2026-03-11")
 	if err != nil {
 		t.Fatalf("compose: %v\n%s", err, out)
 	}
@@ -569,7 +569,7 @@ func TestComposeOverAPI(t *testing.T) {
 		t.Errorf("compose output:\n%s", out)
 	}
 
-	out, err = db.exec("compose", "summary", "--mention", "@ui.best-practice", "--export", "json")
+	out, err = db.exec("content", "summary", "--mention", "@ui.best-practice", "--export", "json")
 	if err != nil {
 		t.Fatalf("compose json: %v\n%s", err, out)
 	}
@@ -582,7 +582,7 @@ func TestComposeOverAPI(t *testing.T) {
 	}
 
 	for _, args := range [][]string{{"--since", "soon"}, {"--until", "now"}, {"--tagged", "a,,b"}, {"--tagged", "+"}, {"--tagged", "-a"}} {
-		if _, err := db.exec(append([]string{"compose", "brief"}, args...)...); exitOf(err) != output.ExitUsage {
+		if _, err := db.exec(append([]string{"content", "brief"}, args...)...); exitOf(err) != output.ExitUsage {
 			t.Errorf("compose %v: exit %d (%v); want 2", args, exitOf(err), err)
 		}
 	}
@@ -597,7 +597,7 @@ func TestComposeOverAPI(t *testing.T) {
 		{[]string{"--tagged", "+ux,urgent", "--since", "3d"}, nil, []string{"## r-note", "## r-url", "## r-idea"}},
 		{[]string{"--tagged", "ux", "--tagged", "design", "--since", "4d"}, []string{"## r-note", "## r-idea"}, []string{"## r-url"}},
 	} {
-		out, err := db.exec(append([]string{"compose", "brief"}, tc.args...)...)
+		out, err := db.exec(append([]string{"content", "brief"}, tc.args...)...)
 		if err != nil {
 			t.Errorf("compose %v: %v\n%s", tc.args, err, out)
 			continue
@@ -613,7 +613,7 @@ func TestComposeOverAPI(t *testing.T) {
 			}
 		}
 	}
-	if _, err := db.exec("compose", "brief", "--session", "sess_1"); err == nil {
+	if _, err := db.exec("content", "brief", "--session", "sess_1"); err == nil {
 		t.Error("compose --session was accepted; the flag is removed")
 	}
 }

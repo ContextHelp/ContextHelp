@@ -10,10 +10,10 @@ import (
 	"github.com/spf13/viper"
 )
 
-// TestTaggedBoundToViper: list and compose bind --tagged to their viper
+// TestTaggedBoundToViper: list and content bind --tagged to their viper
 // keys like every other flag, so config and the key lookup see it.
 func TestTaggedBoundToViper(t *testing.T) {
-	for key, c := range map[string]*cobra.Command{"list.tagged": listCmd, "compose.tagged": composeCmd} {
+	for key, c := range map[string]*cobra.Command{"list.tagged": listCmd, "content.tagged": contentCmd} {
 		t.Run(key, func(t *testing.T) {
 			fl := c.Flags().Lookup("tagged")
 			if fl == nil {
@@ -44,7 +44,7 @@ func TestTaggedFromConfig(t *testing.T) {
 	}
 	t.Cleanup(func() { load("") })
 
-	for name, c := range map[string]*cobra.Command{"list": listCmd, "compose": composeCmd} {
+	for name, c := range map[string]*cobra.Command{"list": listCmd, "content": contentCmd} {
 		t.Run(name, func(t *testing.T) {
 			load(name + ":\n  tagged: [\"+a\", \"machine learning,b\"]\n")
 			f, err := parseTaggedFlag(c)

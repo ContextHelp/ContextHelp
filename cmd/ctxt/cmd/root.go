@@ -226,7 +226,7 @@ var commandGroups = map[string]string{
 	"log":  "knowledge", "stats": "knowledge",
 
 	// COMPOSE — synthesize knowledge into outputs
-	"compose": "compose", "export": "compose", "page": "compose",
+	"content": "compose", "export": "compose", "page": "compose",
 	"remind": "compose", "resurface": "compose",
 
 	// CURATE — modify the graph
