@@ -37,6 +37,14 @@ func parseSlotReply(reply string) (map[string]slotAnswer, error) {
 	return out, nil
 }
 
+// valueInQuote reports whether value occurs in quote after the same
+// normalisation as the quote check: the value must be backed by the very
+// span that was verified, not merely sit beside a real one.
+func valueInQuote(value, quote string) bool {
+	v := normalize(value)
+	return v != "" && strings.Contains(normalize(quote), v)
+}
+
 // fill runs a template: the model proposes a value, a source and a quote
 // per slot, and a slot is filled only when the source is one the model
 // was given and the quote occurs in that source's text (after whitespace
@@ -68,7 +76,7 @@ func (e Engine) fill(ctx context.Context, req Request, res *Result, used []packe
 		sr := SlotResult{Slot: s.Name, Status: SlotUnfilled, Required: s.Required}
 		if a, ok := answers[s.Name]; ok {
 			src, inScope := text[a.SourceID]
-			if inScope && strings.TrimSpace(a.Value) != "" && quoteMatches(src, a.Quote) {
+			if inScope && quoteMatches(src, a.Quote) && valueInQuote(a.Value, a.Quote) {
 				sr = SlotResult{
 					Slot: s.Name, Value: a.Value, SourceID: a.SourceID, Quote: a.Quote,
 					Status: SlotFilled, Required: s.Required,

@@ -56,7 +56,7 @@ Requested capability: one command that (a) makes the named types, (b) takes a fr
 5. **Citations are mandatory and verified.** The generator must cite `[ref:ID]` for each claim. The server runs `ValidateCitations` against the scoped object set and rejects or strips any citation to an id outside scope (a hallucinated id never ships). The result always lists `sources` (every object used, with a `cited: bool`). `--no-citations` is kept for plain output.
 6. **Template fill rule.** A template fills a slot only from cited knowledge:
    - Slot syntax: `{{name}}` required, `{{name?}}` optional, `{{name: instruction}}` with a hint to the generator, `\{{` escapes. Everything outside `{{ }}` is copied verbatim. Names are `[a-z][a-z0-9_.]*`.
-   - A filled slot must come with the supporting object id **and a quoted span that occurs in that object's text**; the server checks the span by string match. No match, no source, or a source outside scope means the slot is **unfilled**.
+   - A filled slot must come with the supporting object id **and a quoted span that occurs in that object's text**; the server checks the span by string match, and the filled value must itself appear inside that quote (same normalisation). No match, no source, a source outside scope, or a value outside the quote means the slot is **unfilled**.
    - An unfilled slot is left in the output as `[[UNFILLED: name]]` (visible, greppable, not a plausible-looking guess). Optional unfilled slots are removed with their line only when the template marks the line `{{? ...}}`; otherwise they also stay marked.
    - The result carries per-slot provenance: `{slot, value, source_id, quote, status: filled|unfilled}`. `--strict` exits non-zero (exit 2-class usage/validation) when any required slot is unfilled; the default exits 0 and reports the count.
    - Template files are plain text or markdown; the first lines may carry optional front matter (`format`, `description`). No template engine: no conditionals, loops or function calls in v1.
@@ -68,7 +68,7 @@ Requested capability: one command that (a) makes the named types, (b) takes a fr
 12. **External curator.** A publishing job calls `ctxt content` (or the HTTP endpoint) with `--id` for the cluster it chose (a merge instruction handles duplicates: "merge into one piece, keep every distinct fact"), `--format json`, `--save`. It receives `title`, `topics[]` and `body`, runs its own fail-closed privacy gate on the generated body, and only then adds the sharing tag itself. The generator never tags for sharing and never publishes; the curator keeps both decisions.
 
 13. **Settled calls.**
-    - Quote check: exact substring after whitespace and case normalisation; no fuzzy, number or date matching.
+    - Quote check: exact substring after whitespace and case normalisation; no fuzzy, number or date matching. The filled value must appear inside the matched quote under the same normalisation; a value outside it leaves the slot unfilled. A quote of fewer than three characters supports nothing.
     - Unfilled slots: `[[UNFILLED: name]]` marker, exit 0 by default, `--strict` exits non-zero.
     - `--save` is opt-in; the default prints and stores nothing. The curator passes it.
     - MCP is generate-only in v1; saving over MCP needs its own decision.

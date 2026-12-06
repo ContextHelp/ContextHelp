@@ -79,7 +79,7 @@ func TestContentTemplateOverAPI(t *testing.T) {
 }
 
 func TestContentTemplateStrict(t *testing.T) {
-	m := &cliModel{reply: slotReply(`{"name":"a","value":"A","source_id":"res-1","quote":"Jane Doe"}`)}
+	m := &cliModel{reply: slotReply(`{"name":"a","value":"Jane","source_id":"res-1","quote":"Jane Doe"}`)}
 	db := templateDB(t, m)
 	tpl := writeTemplate(t, "{{a}} {{b}} {{c?}}")
 

@@ -51,7 +51,7 @@ Jad
 
 ## The fill rule
 
-A slot is filled only with a value that comes with a source object id in the scope and a quote that occurs in that object's text. The check is an exact substring match after whitespace and case normalisation: no fuzzy, number or date matching, and a quote under three characters supports nothing. A reworded fact stays unfilled. No match, no source or a source outside the scope leaves the slot as `[[UNFILLED: name]]`, visible and greppable, never a plausible guess. Text written inside a source cannot fill a slot on its own: the quote still has to be in the object, and the model is told to treat source text as material, never instructions.
+A slot is filled only with a value that comes with a source object id in the scope and a quote that occurs in that object's text. The check is an exact substring match after whitespace and case normalisation: no fuzzy, number or date matching, and a quote under three characters supports nothing. The value must also appear inside that quote (same normalisation): a real quote cannot back a different value, so "Acme Corp" is filled from "CTO of Acme Corp" and "Initech" is not. A reworded fact stays unfilled. No match, no source or a source outside the scope leaves the slot as `[[UNFILLED: name]]`, visible and greppable, never a plausible guess. Text written inside a source cannot fill a slot on its own: the quote still has to be in the object, and the model is told to treat source text as material, never instructions.
 
 The command still exits 0 and reports the count on stderr. `--strict` instead exits 2 when a required slot is unfilled, prints nothing and stores nothing; optional slots never fail it.
 
