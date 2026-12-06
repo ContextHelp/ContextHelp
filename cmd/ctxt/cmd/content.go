@@ -14,9 +14,10 @@ import (
 	"hop.top/kit/go/console/output"
 )
 
-var composeCmd = &cobra.Command{
-	Use:   "compose <type>",
-	Short: "Generate compositions from knowledge",
+var contentCmd = &cobra.Command{
+	Use:     "content <type>",
+	Aliases: []string{"compose"},
+	Short:   "Generate content from knowledge",
 	Long: `Generate compositions such as briefs, plans, summaries, or drafts.
 
 Compositions are rendered locally from knowledge objects read from the
@@ -37,75 +38,75 @@ Types:
 
 Examples:
   # Generate a brief with inline citations (default)
-  ctxt compose brief --tagged ux
+  ctxt content brief --tagged ux
 
   # Brief of the last 30 days: a and c required, b optional (ranks first)
-  ctxt compose brief --tagged +a,b,+c --since 30d
+  ctxt content brief --tagged +a,b,+c --since 30d
 
   # Several tags, any match
-  ctxt compose summary --tagged ux --tagged design --since 1w
+  ctxt content summary --tagged ux --tagged design --since 1w
 
   # Generate a plan with specific mentions
-  ctxt compose plan --mention @project.signup-redesign
+  ctxt content plan --mention @project.signup-redesign
 
   # Generate summary of objects created since a date
-  ctxt compose summary --since 2025-01-01
+  ctxt content summary --since 2025-01-01
 
   # Generate summary across a creation-time range: 3d, 42h, 1w, 30m (minutes), 1M or 1mo (month),
   # yesterday, today, YYYY-MM-DD or RFC 3339
-  ctxt compose summary --since 2025-01-01 --until 2025-01-31T18:00:00Z
+  ctxt content summary --since 2025-01-01 --until 2025-01-31T18:00:00Z
 
   # Generate draft and save to file
-  ctxt compose draft --tagged launch --output-file launch-plan.md
+  ctxt content draft --tagged launch --output-file launch-plan.md
 
   # Export as JSON (includes structured citations)
-  ctxt compose brief --tagged launch --export json
+  ctxt content brief --tagged launch --export json
 
   # Disable citations
-  ctxt compose brief --tagged launch --no-citations`,
+  ctxt content brief --tagged launch --no-citations`,
 	Args: cobra.ExactArgs(1),
-	RunE: runCompose,
+	RunE: runContent,
 }
 
 func init() {
-	rootCmd.AddCommand(composeCmd)
-	cliconv.WithSideEffect(composeCmd, cliconv.SideEffectWrite)
-	cliconv.WithExamples(composeCmd, []cliconv.Example{
-		{Title: "Generate a brief from tagged knowledge", Command: "ctxt compose brief --tagged ux"},
-		{Title: "Brief of the last 30 days: a and c required, b ranks first", Command: "ctxt compose brief --tagged +a,b,+c --since 30d"},
-		{Title: "Generate a plan scoped to a mention", Command: "ctxt compose plan --mention @project.signup-redesign"},
-		{Title: "Write a draft to a file as JSON", Command: "ctxt compose draft --tagged launch --output-file launch.md --export json"},
+	rootCmd.AddCommand(contentCmd)
+	cliconv.WithSideEffect(contentCmd, cliconv.SideEffectWrite)
+	cliconv.WithExamples(contentCmd, []cliconv.Example{
+		{Title: "Generate a brief from tagged knowledge", Command: "ctxt content brief --tagged ux"},
+		{Title: "Brief of the last 30 days: a and c required, b ranks first", Command: "ctxt content brief --tagged +a,b,+c --since 30d"},
+		{Title: "Generate a plan scoped to a mention", Command: "ctxt content plan --mention @project.signup-redesign"},
+		{Title: "Write a draft to a file as JSON", Command: "ctxt content draft --tagged launch --output-file launch.md --export json"},
 	})
-	cliconv.WithNextSteps(composeCmd, []cliconv.NextStep{
+	cliconv.WithNextSteps(contentCmd, []cliconv.NextStep{
 		{When: "on success", Suggest: "ctxt show <id>", Reason: "review the generated composition"},
 		{When: "if results miss context", Suggest: "ctxt find <topic>", Reason: "verify what knowledge was available"},
 	})
-	// "compose" is not in kit's defaultIdempotency table; LLM-backed
+	// "content" is not in kit's defaultIdempotency table; LLM-backed
 	// generation is non-deterministic by default, so the same inputs may
 	// produce different outputs across runs.
-	cliconv.WithIdempotency(composeCmd, cliconv.IdempotencyNo)
+	cliconv.WithIdempotency(contentCmd, cliconv.IdempotencyNo)
 
 	// Filter flags
-	composeCmd.Flags().String("mention", "", "focus on one mention (@ns.slug or ctxt:// URI)")
-	addTaggedFlag(composeCmd)
-	composeCmd.Flags().String("since", "", sinceFlagUsage)
-	composeCmd.Flags().String("until", "", untilFlagUsage)
+	contentCmd.Flags().String("mention", "", "focus on one mention (@ns.slug or ctxt:// URI)")
+	addTaggedFlag(contentCmd)
+	contentCmd.Flags().String("since", "", sinceFlagUsage)
+	contentCmd.Flags().String("until", "", untilFlagUsage)
 
 	// Output flags. -o shorthand is reserved by kit/cli's --output (write
 	// path), so --output-file is long-name only. A follow-up should drop
 	// --output-file entirely in favor of kit's --output.
-	composeCmd.Flags().String("output-file", "", "write to file")
+	contentCmd.Flags().String("output-file", "", "write to file")
 
 	// Citation flags
-	composeCmd.Flags().Bool("no-citations", false, "disable inline [ref:ID] citations")
-	composeCmd.Flags().String("export", formatMarkdown, "output format: markdown or json")
+	contentCmd.Flags().Bool("no-citations", false, "disable inline [ref:ID] citations")
+	contentCmd.Flags().String("export", formatMarkdown, "output format: markdown or json")
 
 	for _, name := range []string{"mention", "tagged", "since", "until", "output-file", "no-citations", "export"} {
-		_ = viper.BindPFlag("compose."+name, composeCmd.Flags().Lookup(name))
+		_ = viper.BindPFlag("content."+name, contentCmd.Flags().Lookup(name))
 	}
 }
 
-func runCompose(cmd *cobra.Command, args []string) error {
+func runContent(cmd *cobra.Command, args []string) error {
 	compositionType := args[0]
 
 	switch compositionType {
@@ -114,14 +115,14 @@ func runCompose(cmd *cobra.Command, args []string) error {
 		return output.UsageError(fmt.Sprintf("unknown composition type: %s (expected brief|plan|summary|draft)", compositionType))
 	}
 
-	exportFormat := viper.GetString("compose.export")
+	exportFormat := viper.GetString("content.export")
 	switch exportFormat {
 	case formatMarkdown, formatJSON, "":
 	default:
 		return output.UsageError(fmt.Sprintf("unknown export format: %s (expected markdown or json)", exportFormat))
 	}
 
-	filter, err := composeFilter(cmd)
+	filter, err := contentFilter(cmd)
 	if err != nil {
 		return err
 	}
@@ -145,7 +146,7 @@ func runCompose(cmd *cobra.Command, args []string) error {
 	}
 
 	var out string
-	if viper.GetBool("compose.no-citations") || exportFormat == "" {
+	if viper.GetBool("content.no-citations") || exportFormat == "" {
 		// Plain composition without citation markers.
 		out = composition.Compose(objects, compositionType)
 	} else {
@@ -162,7 +163,7 @@ func runCompose(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if outputFile := viper.GetString("compose.output-file"); outputFile != "" {
+	if outputFile := viper.GetString("content.output-file"); outputFile != "" {
 		if err := os.WriteFile(outputFile, []byte(out), 0600); err != nil {
 			return fmt.Errorf("write file: %w", err)
 		}
@@ -174,20 +175,20 @@ func runCompose(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// composeFilter selects the 100 most recently created objects the
-// compose flags name. --since and --until bound created_at; a malformed
+// contentFilter selects the 100 most recently created objects the
+// content flags name. --since and --until bound created_at; a malformed
 // tag list or date is a usage error naming the flag.
-func composeFilter(cmd *cobra.Command) (dpkmsclient.ObjectFilter, error) {
+func contentFilter(cmd *cobra.Command) (dpkmsclient.ObjectFilter, error) {
 	tags, err := parseTaggedFlag(cmd)
 	if err != nil {
 		return dpkmsclient.ObjectFilter{}, err
 	}
 	f := dpkmsclient.ObjectFilter{
 		Tagged:  tags,
-		Mention: viper.GetString("compose.mention"),
+		Mention: viper.GetString("content.mention"),
 		Limit:   100,
 	}
-	if f.Since, f.Until, err = dateRange(viper.GetString("compose.since"), viper.GetString("compose.until")); err != nil {
+	if f.Since, f.Until, err = dateRange(viper.GetString("content.since"), viper.GetString("content.until")); err != nil {
 		return dpkmsclient.ObjectFilter{}, err
 	}
 	return f, nil

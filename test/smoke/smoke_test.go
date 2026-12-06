@@ -39,7 +39,7 @@ func TestCtxtHelp(t *testing.T) {
 
 	subcommands := []string{
 		"analyze", "list", "find", "show", "edit", "delete",
-		"compose", "job", "profile", "config", "registry",
+		"content", "job", "profile", "config", "registry",
 		"entity", "completion",
 	}
 	for _, sub := range subcommands {

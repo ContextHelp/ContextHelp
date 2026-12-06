@@ -25,7 +25,7 @@ func TestComposeBrief(t *testing.T) {
 		t.Fatalf("seed object: %v", err)
 	}
 
-	out, err := db.exec("compose", "brief")
+	out, err := db.exec("content", "brief")
 	if err != nil {
 		t.Fatalf("make brief should succeed: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestComposePlan(t *testing.T) {
 		t.Fatalf("seed object: %v", err)
 	}
 
-	out, err := db.exec("compose", "plan")
+	out, err := db.exec("content", "plan")
 	if err != nil {
 		t.Fatalf("make plan should succeed: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestComposePlan(t *testing.T) {
 func TestComposeNoObjects(t *testing.T) {
 	db := setupTestDB(t)
 
-	out, err := db.exec("compose", "summary")
+	out, err := db.exec("content", "summary")
 	if err != nil {
 		t.Fatalf("make with no objects should succeed: %v", err)
 	}
@@ -77,21 +77,21 @@ func TestComposeNoObjects(t *testing.T) {
 func TestComposeUnknownTypeError(t *testing.T) {
 	db := setupTestDB(t)
 
-	_, err := db.exec("compose", "invalid_type")
+	_, err := db.exec("content", "invalid_type")
 	if err == nil {
 		t.Error("make with unknown type should fail")
 	}
 }
 
 func TestComposeNoTypeError(t *testing.T) {
-	_, err := executeCommand("compose")
+	_, err := executeCommand("content")
 	if err == nil {
 		t.Error("make without type argument should fail")
 	}
 }
 
 func TestComposeHelp(t *testing.T) {
-	out, err := executeCommand("compose", "--help")
+	out, err := executeCommand("content", "--help")
 	if err != nil {
 		t.Fatalf("make --help should succeed: %v", err)
 	}
@@ -104,5 +104,37 @@ func TestComposeHelp(t *testing.T) {
 		if !strings.Contains(out, typ) {
 			t.Errorf("make help should mention type %q", typ)
 		}
+	}
+}
+
+// compose is a permanent, silent alias of content: same flags, same
+// output, no deprecation notice.
+func TestComposeAliasOfContent(t *testing.T) {
+	db := setupTestDB(t)
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: "obj_alias_1", Type: "text", Summaries: []string{"Alias check"},
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed object: %v", err)
+	}
+
+	viaContent, err := db.exec("content", "brief", "--no-citations")
+	if err != nil {
+		t.Fatalf("content brief: %v", err)
+	}
+	viaCompose, err := db.exec("compose", "brief", "--no-citations")
+	if err != nil {
+		t.Fatalf("compose brief: %v", err)
+	}
+	if viaCompose != viaContent {
+		t.Errorf("alias output differs:\ncontent: %q\ncompose: %q", viaContent, viaCompose)
+	}
+	if strings.Contains(strings.ToLower(viaCompose), "deprecat") {
+		t.Errorf("alias printed a deprecation notice: %q", viaCompose)
+	}
+	if c, _, err := rootCmd.Find([]string{"compose"}); err != nil || c != contentCmd {
+		t.Errorf("compose does not resolve to the content command: %v", err)
 	}
 }
