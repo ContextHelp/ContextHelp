@@ -356,6 +356,21 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 		conditions = append(conditions, "source = ?")
 		args = append(args, filter.Source)
 	}
+	if len(filter.IDs) > 0 {
+		conditions = append(conditions, "id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(filter.IDs)), ",")+")")
+		for _, id := range filter.IDs {
+			args = append(args, id)
+		}
+	}
+	if filter.SessionID != "" {
+		conditions = append(conditions, "session_id = ?")
+		args = append(args, filter.SessionID)
+	}
+	if filter.SourceMatch != "" {
+		like := likePrefix(filter.SourceMatch)
+		conditions = append(conditions, `(source LIKE ? ESCAPE '\' OR source_key LIKE ? ESCAPE '\' OR json_extract(metadata, '$.source_type') = ?)`)
+		args = append(args, like, like, filter.SourceMatch)
+	}
 	// created_at holds RFC 3339 text in whatever offset the writer used
 	// (the daemon stamps its local zone), so the bounds compare as
 	// instants: datetime() normalizes both sides to UTC. A plain text

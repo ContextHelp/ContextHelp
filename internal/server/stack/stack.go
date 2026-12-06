@@ -112,6 +112,9 @@ type Inputs struct {
 	// builds one over the instance database when sharing.authority.enabled
 	// is set, and none otherwise.
 	Authority *bosaccess.Peer
+	// ContentProvider replaces the content model built from
+	// providers.content (tests); nil builds the configured one.
+	ContentProvider *providers.ContentProvider
 	// AuthorityContent fetches the content of the authority's records for
 	// ingest; nil reads them through the authority's served read commands
 	// (bosingest.RESTReader) with the feed credential.
@@ -619,6 +622,11 @@ func Build(in Inputs) (*Stack, error) {
 		return nil, err
 	}
 	svcOpts := buildServiceOptions(in, pol, secretsStore, s.Authority)
+	contentProvider := s.Providers.Content()
+	if in.ContentProvider != nil {
+		contentProvider = *in.ContentProvider
+	}
+	svcOpts = append(svcOpts, service.WithContentProvider(contentProvider))
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)

@@ -25,7 +25,7 @@ func TestComposeBrief(t *testing.T) {
 		t.Fatalf("seed object: %v", err)
 	}
 
-	out, err := db.exec("content", "brief")
+	out, err := db.exec("content", "brief", "--since", "2000-01-01")
 	if err != nil {
 		t.Fatalf("make brief should succeed: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestComposePlan(t *testing.T) {
 		t.Fatalf("seed object: %v", err)
 	}
 
-	out, err := db.exec("content", "plan")
+	out, err := db.exec("content", "plan", "--since", "2000-01-01")
 	if err != nil {
 		t.Fatalf("make plan should succeed: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestComposePlan(t *testing.T) {
 func TestComposeNoObjects(t *testing.T) {
 	db := setupTestDB(t)
 
-	out, err := db.exec("content", "summary")
+	out, err := db.exec("content", "summary", "--since", "2000-01-01")
 	if err != nil {
 		t.Fatalf("make with no objects should succeed: %v", err)
 	}
@@ -120,11 +120,11 @@ func TestComposeAliasOfContent(t *testing.T) {
 		t.Fatalf("seed object: %v", err)
 	}
 
-	viaContent, err := db.exec("content", "brief", "--no-citations")
+	viaContent, err := db.exec("content", "brief", "--since", "2000-01-01", "--no-citations")
 	if err != nil {
 		t.Fatalf("content brief: %v", err)
 	}
-	viaCompose, err := db.exec("compose", "brief", "--no-citations")
+	viaCompose, err := db.exec("compose", "brief", "--since", "2000-01-01", "--no-citations")
 	if err != nil {
 		t.Fatalf("compose brief: %v", err)
 	}

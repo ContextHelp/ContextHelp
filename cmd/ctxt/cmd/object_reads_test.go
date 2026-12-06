@@ -430,7 +430,7 @@ func TestObjectReadsExitCodes(t *testing.T) {
 	withClassifier(t)
 	commands := [][]string{
 		{"list"}, {"list", "--facets"}, {"show", "o-x"}, {"export", "o-x"}, {"classify", "o-x"},
-		{"content", "brief"}, {"profile", "schema", "evolve", "ops"},
+		{"content", "brief", "--since", "2000-01-01"}, {"profile", "schema", "evolve", "ops"},
 	}
 	profile := func(t *testing.T, db *testDB) {
 		t.Helper()
@@ -613,8 +613,10 @@ func TestComposeOverAPI(t *testing.T) {
 			}
 		}
 	}
-	if _, err := db.exec("content", "brief", "--session", "sess_1"); err == nil {
-		t.Error("compose --session was accepted; the flag is removed")
+	// --session scopes to one session (ADR-090); a session no object holds
+	// selects nothing, which a named type answers as compose always did.
+	if out, err := db.exec("content", "brief", "--session", "sess_1"); err != nil || !strings.Contains(out, "No matching objects found") {
+		t.Errorf("content --session: %v\n%s", err, out)
 	}
 }
 

@@ -1384,16 +1384,19 @@ const defaultOllamaEndpoint = "http://localhost:11434"
 // "auto" means local: a local backend, or unavailable. Hosted backends
 // (openai, anthropic, gemini, openrouter) run only when named.
 type ProvidersConfig struct {
-	Video         ProviderBackendConfig   `mapstructure:"video" yaml:"video"`
-	Document      ProviderBackendConfig   `mapstructure:"document" yaml:"document"`
-	OCR           ProviderBackendConfig   `mapstructure:"ocr" yaml:"ocr"`
-	Transcription ProviderBackendConfig   `mapstructure:"transcription" yaml:"transcription"`
-	Vision        ProviderBackendConfig   `mapstructure:"vision" yaml:"vision"`
-	Diarization   ProviderBackendConfig   `mapstructure:"diarization" yaml:"diarization"`
-	Frames        ProviderBackendConfig   `mapstructure:"frames" yaml:"frames"`
-	Summarization ProviderBackendConfig   `mapstructure:"summarization" yaml:"summarization"`
-	LLM           ProviderBackendConfig   `mapstructure:"llm" yaml:"llm"`
-	Embedding     EmbeddingProviderConfig `mapstructure:"embedding" yaml:"embedding"`
+	Video         ProviderBackendConfig `mapstructure:"video" yaml:"video"`
+	Document      ProviderBackendConfig `mapstructure:"document" yaml:"document"`
+	OCR           ProviderBackendConfig `mapstructure:"ocr" yaml:"ocr"`
+	Transcription ProviderBackendConfig `mapstructure:"transcription" yaml:"transcription"`
+	Vision        ProviderBackendConfig `mapstructure:"vision" yaml:"vision"`
+	Diarization   ProviderBackendConfig `mapstructure:"diarization" yaml:"diarization"`
+	Frames        ProviderBackendConfig `mapstructure:"frames" yaml:"frames"`
+	Summarization ProviderBackendConfig `mapstructure:"summarization" yaml:"summarization"`
+	LLM           ProviderBackendConfig `mapstructure:"llm" yaml:"llm"`
+	// Content is the model `ctxt content` generates with (ADR-090). Unset,
+	// the llm provider serves it.
+	Content   ContentProviderConfig   `mapstructure:"content" yaml:"content,omitempty"`
+	Embedding EmbeddingProviderConfig `mapstructure:"embedding" yaml:"embedding"`
 	// LocalHosts are host names the operator declares local: an endpoint
 	// on one of them counts as on this network, like a private address,
 	// for gating, call cost and --budget. An entry is a host name
@@ -1401,6 +1404,58 @@ type ProvidersConfig struct {
 	// leading-dot suffix (".lan" matches "gpu.lan", not "lan"); names are
 	// never looked up. IPs, URLs, ports and wildcards are refused at load.
 	LocalHosts []string `mapstructure:"local_hosts" yaml:"local_hosts,omitempty"`
+}
+
+// ContentProviderConfig is the providers.content block: the model content
+// generation runs on, with the same backends, key handling and timeout as
+// providers.llm, and its own egress rule. It is not a pipeline step, so a
+// per-pipeline override never applies to it.
+type ContentProviderConfig struct {
+	// Backend, Model, Endpoint and APIKeyEnv are as in providers.llm.
+	Backend   string `mapstructure:"backend,omitempty" yaml:"backend,omitempty"`
+	Model     string `mapstructure:"model,omitempty" yaml:"model,omitempty"`
+	Endpoint  string `mapstructure:"endpoint,omitempty" yaml:"endpoint,omitempty" secret:"dsn"`
+	APIKeyEnv string `mapstructure:"api_key_env,omitempty" yaml:"api_key_env,omitempty" secret:"false"`
+	// Timeout bounds one call; 0 means DefaultLLMCallTimeout.
+	Timeout time.Duration `mapstructure:"timeout,omitempty" yaml:"timeout,omitempty"`
+	// ContextChars caps the source text packed into one generation call,
+	// in characters; 0 means DefaultContentContextChars.
+	ContextChars int `mapstructure:"context_chars,omitempty" yaml:"context_chars,omitempty"`
+	// Egress says what a hosted backend may be sent.
+	Egress ContentEgressConfig `mapstructure:"egress,omitempty" yaml:"egress,omitempty"`
+}
+
+// DefaultContentContextChars is the source text budget of one generation
+// call when providers.content.context_chars sets none.
+const DefaultContentContextChars = 60000
+
+// ContentEgressConfig is providers.content.egress. A hosted backend (a
+// vendor API, or an endpoint off this machine's private network) is never
+// sent an object of the personal class or an encrypted object unless
+// listed here; the settings have no effect on a local backend.
+type ContentEgressConfig struct {
+	// AllowClasses are content classes sent to a hosted backend despite
+	// the default drop (personal).
+	AllowClasses []string `mapstructure:"allow_classes,omitempty" yaml:"allow_classes,omitempty"`
+	// AllowEncrypted sends encrypted objects (decrypted) to a hosted
+	// backend.
+	AllowEncrypted bool `mapstructure:"allow_encrypted,omitempty" yaml:"allow_encrypted,omitempty"`
+}
+
+// Set reports whether the block names a model of its own: any of backend,
+// model, endpoint or api_key_env. Unset, content generation uses the
+// providers.llm provider (the egress rule still applies).
+func (c ContentProviderConfig) Set() bool {
+	return c.Backend != "" || c.Model != "" || c.Endpoint != "" || c.APIKeyEnv != ""
+}
+
+// Backend returns the block as the backend config the provider factory
+// builds a model from.
+func (c ContentProviderConfig) BackendConfig() ProviderBackendConfig {
+	return ProviderBackendConfig{
+		Backend: c.Backend, Model: c.Model, Endpoint: c.Endpoint,
+		APIKeyEnv: c.APIKeyEnv, Timeout: c.Timeout,
+	}
 }
 
 // EmbeddingProviderConfig is the config-file layer of the embedding

@@ -1,0 +1,90 @@
+package providers
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+)
+
+func contentFactory(cfg config.ProvidersConfig) *Factory { return NewFactory(cfg, nil) }
+
+// An unset providers.content serves content generation with the llm
+// provider; a stub llm means no usable provider.
+func TestFactoryContent_FallsBackToLLM(t *testing.T) {
+	f := contentFactory(config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "stub"}})
+	cp := f.Content()
+	assert.False(t, cp.Usable(), "stub llm is not usable")
+	assert.False(t, cp.Hosted)
+
+	f = contentFactory(config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "ollama", Model: "m"}})
+	cp = f.Content()
+	assert.True(t, cp.Usable())
+	assert.False(t, cp.Hosted, "the default Ollama endpoint is this machine")
+	assert.Equal(t, "ollama", cp.LLM.Name())
+}
+
+// The content block names its own backend; the egress rule rides along.
+func TestFactoryContent_OwnBackendAndEgress(t *testing.T) {
+	f := contentFactory(config.ProvidersConfig{
+		LLM: config.ProviderBackendConfig{Backend: "ollama", Model: "m"},
+		Content: config.ContentProviderConfig{
+			Backend: "stub",
+			Egress:  config.ContentEgressConfig{AllowClasses: []string{"personal"}, AllowEncrypted: true},
+		},
+	})
+	cp := f.Content()
+	assert.False(t, cp.Usable(), "content stub wins over a usable llm")
+	assert.Equal(t, []string{"personal"}, cp.AllowClasses)
+	assert.True(t, cp.AllowEncrypted)
+}
+
+// Hosted means a third party sees the text: a vendor API, or an
+// endpoint that is neither loopback, private, nor a declared local host.
+func TestFactoryContent_HostedClassification(t *testing.T) {
+	cases := []struct {
+		name   string
+		cfg    config.ContentProviderConfig
+		hosts  []string
+		hosted bool
+	}{
+		{"anthropic", config.ContentProviderConfig{Backend: "anthropic"}, nil, true},
+		{"openai", config.ContentProviderConfig{Backend: "openai"}, nil, true},
+		{"ollama default", config.ContentProviderConfig{Backend: "ollama", Model: "m"}, nil, false},
+		{"ollama loopback", config.ContentProviderConfig{Backend: "ollama", Model: "m", Endpoint: "http://127.0.0.1:11434"}, nil, false},
+		{"ollama private", config.ContentProviderConfig{Backend: "ollama", Model: "m", Endpoint: "http://192.168.1.20:11434"}, nil, false},
+		{"ollama public", config.ContentProviderConfig{Backend: "ollama", Model: "m", Endpoint: "https://gpu.example.com"}, nil, true},
+		{"compatible loopback", config.ContentProviderConfig{Backend: "openai-compatible", Model: "m", Endpoint: "http://127.0.0.1:8080/v1"}, nil, false},
+		{"compatible public", config.ContentProviderConfig{Backend: "openai-compatible", Model: "m", Endpoint: "https://llm.example.com/v1"}, nil, true},
+		{"compatible declared local", config.ContentProviderConfig{Backend: "openai-compatible", Model: "m", Endpoint: "http://gpu.lan:8080/v1"}, []string{"gpu.lan"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("HTTP_PROXY", "")
+			t.Setenv("HTTPS_PROXY", "")
+			t.Setenv("ALL_PROXY", "")
+			cp := contentFactory(config.ProvidersConfig{Content: c.cfg, LocalHosts: c.hosts}).Content()
+			assert.Equal(t, c.hosted, cp.Hosted)
+		})
+	}
+}
+
+// A content backend that cannot run is a failed provider, never usable.
+func TestFactoryContent_UnknownBackendIsNotUsable(t *testing.T) {
+	cp := contentFactory(config.ProvidersConfig{Content: config.ContentProviderConfig{Backend: "bogus"}}).Content()
+	require.NotNil(t, cp.LLM)
+	assert.False(t, cp.Usable())
+}
+
+func TestFactoryValidate_ContentRole(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	err := contentFactory(config.ProvidersConfig{Content: config.ContentProviderConfig{Backend: "anthropic"}}).Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "providers.content.backend")
+
+	err = contentFactory(config.ProvidersConfig{Content: config.ContentProviderConfig{Backend: "ollama"}}).Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "providers.content.model")
+}

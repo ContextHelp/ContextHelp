@@ -39,6 +39,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
@@ -129,6 +130,7 @@ type options struct {
 	upgrade                  *upgrade.Manager
 	authority                *bosaccess.Peer
 	authPrincipal, authScope string
+	content                  *providers.ContentProvider
 }
 
 // Option configures Start.
@@ -181,6 +183,13 @@ func WithAuthority(p *bosaccess.Peer) Option {
 // routes refuse every call.
 func WithAuthorityBinding(principal, scope string) Option {
 	return func(o *options) { o.authPrincipal, o.authScope = principal, scope }
+}
+
+// WithContentProvider gives the instance cp as its content model (what
+// providers.content builds in a real one), so a test drives generation
+// with an in-process model that never leaves the process.
+func WithContentProvider(cp providers.ContentProvider) Option {
+	return func(o *options) { o.content = &cp }
 }
 
 // Unreachable returns a Server whose URL points at a closed port: no
@@ -264,8 +273,9 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		Warnings:   io.Discard,
 		// A test instance refuses a response the backstop would strip:
 		// a leak is a failure, never a quietly cleaned body.
-		StrictSharing: true,
-		Authority:     o.authority,
+		StrictSharing:   true,
+		Authority:       o.authority,
+		ContentProvider: o.content,
 	})
 	if err != nil {
 		t.Fatalf("dpkmstest: build stack: %v", err)
