@@ -106,8 +106,8 @@ func TestCheckCIParity_Drift(t *testing.T) {
 		},
 		{
 			name:  "test job left out of make test",
-			edits: []edit{{"mk", "CI_TEST_JOBS := test viewer integration\n", "CI_TEST_JOBS := test viewer\n"}},
-			want:  "Makefile CI_TEST_JOBS is 'test viewer' but the .github/workflows/ci.yml jobs that run a test target (ci-test*, ci-integration*, test-*) are 'test viewer integration'",
+			edits: []edit{{"mk", "CI_TEST_JOBS := test viewer astro-loader integration\n", "CI_TEST_JOBS := test viewer astro-loader\n"}},
+			want:  "Makefile CI_TEST_JOBS is 'test viewer astro-loader' but the .github/workflows/ci.yml jobs that run a test target (ci-test*, ci-integration*, test-*) are 'test viewer astro-loader integration'",
 		},
 		{
 			name:  "blocking step made advisory locally",
