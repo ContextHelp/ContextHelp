@@ -1,4 +1,4 @@
-# ADR-089 – `ctxt content`: One Generation Command (Named Types, Free Prompt, Template Fill)
+# ADR-090 – `ctxt content`: One Generation Command (Named Types, Free Prompt, Template Fill)
 
 > **Status:** Proposed
 > **Date:** 2026-12-05
