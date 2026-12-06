@@ -588,6 +588,12 @@ Renames `ctxt compose` to `ctxt content` (alias kept) and makes it the single ge
 - **Storage.** Opt-in `--save` creates a private `generated` object with `derives_from` edges and the union of its sources' content classes; the command never adds a sharing tag.
 - **Surface.** `POST /api/v1/content`, generate-only MCP tool, and the call contract for an external publishing job.
 
+### **ADR-091 – Assistant Sessions Reach ctxt Through the vein-ctxt Bridge (Accepted)**
+Assistant sessions (Claude Code, Codex, Gemini CLI, OpenCode) are ingested by the `vein-ctxt` bridge in the vein repo, not by an in-tree ctxt source. ctxt keeps only the write surfaces the bridge uses (`source-key` upsert, repeatable `--mention`/`--hint`, `--data`) and a later ADR-067 source-defined Session mapping.
+- **Content.** One object per session, exchange-chunked; prompts and final answers by default, full diffs and tool output opt-in.
+- **Privacy.** Opt-in include roots, deny list that always wins (a session touching a denied path is skipped whole), secrets scrubbed before anything is sent (fail closed), owner-only by default.
+- **Paths.** Backfill and scheduled sweep from a per-session cursor; nerv hooks are an optional trigger only.
+
 ---
 
 ## Purpose of This Directory
