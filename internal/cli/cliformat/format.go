@@ -132,8 +132,25 @@ func Validate(format string) error {
 		format, strings.Join(Valid(), ", ")))
 }
 
-// ValidateActive validates whatever --format currently resolves to.
-func ValidateActive() error { return Validate(Active()) }
+// ExtraFormatsAnnotation is the cobra annotation a command sets, to a
+// comma list, for the --format values it accepts beyond the ones every
+// command does (content: slides, email).
+const ExtraFormatsAnnotation = "ctxt/extra-formats"
+
+// ValidateActive validates whatever --format currently resolves to. The
+// executing command may accept further values (ExtraFormatsAnnotation);
+// any other command still rejects them.
+func ValidateActive() error {
+	active := Active()
+	if activeCmd != nil {
+		for _, f := range strings.Split(activeCmd.Annotations[ExtraFormatsAnnotation], ",") {
+			if f != "" && f == active {
+				return nil
+			}
+		}
+	}
+	return Validate(active)
+}
 
 // Structured reports whether the active format is a machine-readable
 // document rather than the human table. Commands branch on this to

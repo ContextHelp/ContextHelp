@@ -43,6 +43,15 @@ const (
 	// surface.
 	ScopeReadMCP Scope = "read:mcp"
 
+	// ScopeContentGenerate generates content from knowledge (ADR-090):
+	// it reads a scope of objects, sends their text to the content model
+	// and returns the result. Its verb is its own, so only the admin
+	// bundle holds it: a reader or writer key is never a generation key.
+	ScopeContentGenerate Scope = "content:generate"
+	// ScopeContentSave stores a generation as a private generated object
+	// with links to its sources. It is asked on top of content:generate.
+	ScopeContentSave Scope = "content:save"
+
 	// ScopeReadInbox lists inbox items and the inbox queue.
 	ScopeReadInbox Scope = "read:inbox"
 	// ScopeWriteInbox adds items to the inbox.
@@ -144,6 +153,7 @@ const (
 var AllScopes = []Scope{
 	ScopeReadObjects, ScopeWriteObjects, ScopeDeleteObjects, ScopeDeleteEdges,
 	ScopeDeleteAliases, ScopeDeleteSearches, ScopeReadMCP,
+	ScopeContentGenerate, ScopeContentSave,
 	ScopeReadInbox, ScopeWriteInbox, ScopeProcessInbox,
 	ScopeReadFeeds, ScopeWriteFeeds, ScopeDeleteFeeds,
 	ScopeReadJobs, ScopeWriteJobs, ScopeCancelJobs,

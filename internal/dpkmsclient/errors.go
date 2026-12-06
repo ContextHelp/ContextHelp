@@ -23,6 +23,21 @@ import (
 const credentialForOtherFix = "Only the owner can issue a key, a sign-in link, an invite or an identity for another principal. " +
 	"Ask the owner to run this command, or create a key for yourself with 'ctxt auth key create' without --principal."
 
+// codeContentProviderUnavailable is the dpkms error code of a content
+// request no usable model can answer (internal/server/http mirrors it).
+const codeContentProviderUnavailable = "CONTENT_PROVIDER_UNAVAILABLE"
+
+// CodeContentNoObjects is the dpkms error code of a content request whose
+// scope selected no object.
+const CodeContentNoObjects = "CONTENT_NO_OBJECTS"
+
+// codeContentUncited and codeContentBadReply are model failures worth
+// retrying: the next generation may cite or answer in shape.
+const (
+	codeContentUncited  = "CONTENT_UNCITED"
+	codeContentBadReply = "CONTENT_BAD_REPLY"
+)
+
 // maxErrorBody caps how much of a non-2xx body is read and kept.
 const maxErrorBody = 64 << 10
 
@@ -102,11 +117,22 @@ func (c *Client) statusError(status int, body []byte) error {
 		re.Code, re.Message = env.Error.Code, env.Error.Message
 	}
 	code, exit := statusClass(status)
+	if re.Code == codeContentProviderUnavailable {
+		// No model can answer a mode that must not invent text: the
+		// instance lacks a prerequisite, as for an unreachable one.
+		code, exit = output.CodePrerequisite, output.ExitPrerequisite
+	}
+	if re.Code == codeContentUncited || re.Code == codeContentBadReply {
+		code, exit = output.CodeTransient, output.ExitTransient
+	}
 	e := output.WrapError(re, code, exit)
 	switch {
 	case re.Code == authn.CodeCredentialForOtherPrincipal:
 		// The key is genuine; only the owner may ask for this.
 		e.SuggestedFix = credentialForOtherFix
+	case re.Code == codeContentProviderUnavailable:
+		e.SuggestedFix = "set providers.content (or providers.llm) on the dpkms instance to a model that can run, " +
+			"or use a named type (brief, plan, summary, draft), which lists sources without one"
 	case code == output.CodeUnauthorized:
 		e.SuggestedFix = "check the token configured for " + c.shown +
 			" (server.token, or the token of its server.urls entry), and that it grants this operation"

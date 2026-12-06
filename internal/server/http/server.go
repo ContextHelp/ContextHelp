@@ -338,7 +338,8 @@ func gated(on func() bool, next http.Handler) http.Handler {
 // dpkms-side wiring (the single place service.Service connects to MCP).
 func mountMCP(svc *service.Service, sem retrieval.SemanticSource) http.Handler {
 	server := mcp.New(mcp.ToolContext{
-		SearchHandler: mcpSearchHandler(svc, sem),
+		SearchHandler:  mcpSearchHandler(svc, sem),
+		ContentHandler: mcpContentHandler(svc),
 		SchemaHandler: func(_ context.Context) (map[string]any, error) {
 			return map[string]any{
 				"object_kinds": []string{"text", "url", "image", "audio", "video", "file", "meeting"},

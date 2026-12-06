@@ -318,3 +318,45 @@ func TestCompositionContext_Objects(t *testing.T) {
 	ctx := citation.NewCompositionContext(objs)
 	assert.Len(t, ctx.Objects, 1)
 }
+
+func TestRewrite(t *testing.T) {
+	known := func(ids ...string) func(string) bool {
+		return func(id string) bool {
+			for _, k := range ids {
+				if k == id {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	cases := []struct {
+		name     string
+		in       string
+		keep     func(string) bool
+		want     string
+		stripped []string
+	}{
+		{"all known", "a [ref:x] b [ref:y,z].", known("x", "y", "z"), "a [ref:x] b [ref:y,z].", nil},
+		{"unknown marker dropped", "claim [ref:ghost]. next", known("x"), "claim. next", []string{"ghost"}},
+		{"unknown id inside a list", "a [ref:x,ghost#sec] b", known("x"), "a [ref:x#sec] b", []string{"ghost"}},
+		{"duplicates once, sorted", "[ref:b] [ref:a] [ref:b]", known(), "", []string{"a", "b"}},
+		{"none", "no markers here", known(), "no markers here", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, stripped := citation.Rewrite(c.in, c.keep)
+			if got != c.want {
+				t.Errorf("Rewrite = %q, want %q", got, c.want)
+			}
+			if len(stripped) != len(c.stripped) {
+				t.Fatalf("stripped = %v, want %v", stripped, c.stripped)
+			}
+			for i := range stripped {
+				if stripped[i] != c.stripped[i] {
+					t.Errorf("stripped = %v, want %v", stripped, c.stripped)
+				}
+			}
+		})
+	}
+}

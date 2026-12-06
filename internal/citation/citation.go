@@ -5,6 +5,7 @@ package citation
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -176,4 +177,54 @@ func ExtractCitationIDs(citations []Citation) []string {
 		}
 	}
 	return ids
+}
+
+// Rewrite drops every id of content's [ref:...] markers that keep
+// refuses, and a marker left with no id, with the space before it. It
+// returns the rewritten content and the dropped ids, each once, sorted.
+// An anchor stays with the marker it was on.
+func Rewrite(content string, keep func(id string) bool) (string, []string) {
+	matches := citationRe.FindAllStringSubmatchIndex(content, -1)
+	if len(matches) == 0 {
+		return content, nil
+	}
+	var b strings.Builder
+	var dropped []string
+	seen := map[string]bool{}
+	last := 0
+	for _, m := range matches {
+		b.WriteString(content[last:m[0]])
+		last = m[1]
+		ref := content[m[2]:m[3]]
+		idPart, anchor, hasAnchor := strings.Cut(ref, "#")
+		var kept []string
+		for _, id := range strings.Split(idPart, ",") {
+			id = strings.TrimSpace(id)
+			switch {
+			case id == "":
+			case keep(id):
+				kept = append(kept, id)
+			default:
+				if !seen[id] {
+					seen[id] = true
+					dropped = append(dropped, id)
+				}
+			}
+		}
+		if len(kept) == 0 {
+			if s := b.String(); strings.HasSuffix(s, " ") {
+				b.Reset()
+				b.WriteString(s[:len(s)-1])
+			}
+			continue
+		}
+		b.WriteString("[ref:" + strings.Join(kept, ","))
+		if hasAnchor {
+			b.WriteString("#" + anchor)
+		}
+		b.WriteString("]")
+	}
+	b.WriteString(content[last:])
+	slices.Sort(dropped)
+	return b.String(), dropped
 }

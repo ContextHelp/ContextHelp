@@ -271,6 +271,26 @@ func objectListConditionsPG(filter storage.ObjectFilter, start int, scope *stora
 		args = append(args, filter.Source)
 		idx++
 	}
+	if len(filter.IDs) > 0 {
+		holders := make([]string, len(filter.IDs))
+		for i, id := range filter.IDs {
+			holders[i] = fmt.Sprintf("$%d", idx)
+			args = append(args, id)
+			idx++
+		}
+		conditions = append(conditions, "id IN ("+strings.Join(holders, ",")+")")
+	}
+	if filter.SessionID != "" {
+		conditions = append(conditions, fmt.Sprintf("session_id = $%d", idx))
+		args = append(args, filter.SessionID)
+		idx++
+	}
+	if filter.SourceMatch != "" {
+		conditions = append(conditions, fmt.Sprintf(
+			"(starts_with(source, $%d) OR starts_with(source_key, $%d) OR metadata->>'source_type' = $%d)", idx, idx, idx))
+		args = append(args, filter.SourceMatch)
+		idx++
+	}
 	cc, ca := createdConditionsPG(filter, &idx)
 	conditions = append(conditions, cc...)
 	args = append(args, ca...)

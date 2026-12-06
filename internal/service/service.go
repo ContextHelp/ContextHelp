@@ -35,6 +35,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	pipesteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/ranking"
 	registrysync "github.com/ideacrafterslabs/ctxt/internal/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
@@ -100,6 +101,9 @@ type Service struct {
 	// encryption (whole content or natural-language scope).
 	keyProvider    keys.Provider
 	encryptLocator keys.SpanLocator
+	// contentProvider is the model `ctxt content` generates with; the
+	// zero value has none (named types then list, prompts fail).
+	contentProvider providers.ContentProvider
 }
 
 func utcTimePtr(t *time.Time) *time.Time {

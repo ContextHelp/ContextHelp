@@ -88,6 +88,10 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/objects/{id}/edges", Scope: authn.ScopeReadObjects, Handler: ObjectEdges(svc)},
 		{Method: del, Pattern: "/edges", Scope: authn.ScopeDeleteEdges, Handler: DeleteEdges(svc)},
 
+		// Content generation (ADR-090): content:generate reads a scope and
+		// asks the content model; options.save also needs content:save.
+		{Method: post, Pattern: "/content", Scope: authn.ScopeContentGenerate, Handler: Content(svc)},
+
 		// Analyze
 		{Method: post, Pattern: "/analyze", Scope: authn.ScopeWriteObjects, Handler: Analyze(svc)},
 

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // Provider backend names with a meaning shared across roles.
@@ -30,6 +32,7 @@ var ProviderBackends = map[string][]string{
 	"diarization":   {BackendAuto, "pyannote", BackendStub},
 	"llm":           {BackendAuto, "ollama", "openai", "openai-compatible", "anthropic", BackendStub},
 	"summarization": {BackendAuto, "ollama", "openai", "openai-compatible", "anthropic", BackendStub},
+	"content":       {BackendAuto, "ollama", "openai", "openai-compatible", "anthropic", BackendStub},
 }
 
 // UnknownBackendMessage is the message for a backend name role does not
@@ -75,6 +78,8 @@ func ValidateProviders(p ProvidersConfig) []ValidationError {
 	} {
 		errs = append(errs, validateProviderBackend("providers."+role+".backend", role, bc.Backend)...)
 	}
+	errs = append(errs, validateProviderBackend("providers.content.backend", "content", p.Content.Backend)...)
+	errs = append(errs, validateContentRole(p.Content)...)
 	errs = append(errs, validateFramesRole(p.Frames, "providers.frames")...)
 	errs = append(errs, validateSummarizationRole(p.Summarization, "providers.summarization")...)
 	for role, bc := range map[string]ProviderBackendConfig{
@@ -86,5 +91,26 @@ func ValidateProviders(p ProvidersConfig) []ValidationError {
 		errs = append(errs, validateRoleTimeout("providers."+role+".timeout", role, bc.Timeout)...)
 	}
 	slices.SortStableFunc(errs, func(a, b ValidationError) int { return strings.Compare(a.Field, b.Field) })
+	return errs
+}
+
+// validateContentRole checks the providers.content settings that are not
+// a backend name: the timeout, the context budget and the egress class
+// names.
+func validateContentRole(c ContentProviderConfig) []ValidationError {
+	var errs []ValidationError
+	if c.Timeout != 0 {
+		if err := ValidateLLMCallTimeout(c.Timeout); err != nil {
+			errs = append(errs, ValidationError{Field: "providers.content.timeout", Message: err.Error()})
+		}
+	}
+	if c.ContextChars < 0 {
+		errs = append(errs, ValidationError{Field: "providers.content.context_chars", Message: "must not be negative"})
+	}
+	for _, class := range c.Egress.AllowClasses {
+		if err := storage.ValidateClassName(class); err != nil {
+			errs = append(errs, ValidationError{Field: "providers.content.egress.allow_classes", Message: err.Error()})
+		}
+	}
 	return errs
 }

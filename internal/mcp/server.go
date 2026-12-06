@@ -14,6 +14,8 @@
 // Phase C: sessions, session.
 // Phase D: ctxd-side server (internal/ambient/mcp/).
 //
+// The content tool generates text and returns it; it stores nothing.
+//
 // Read-only by design. No tool can mutate. Writes go through the existing
 // /api/v1/analyze enqueue path. Per ADR-068 §Decision item 1.
 package mcp
@@ -66,6 +68,11 @@ type ToolContext struct {
 	// SchemaHandler returns the storage taxonomy. Static-ish; cached at
 	// startup but the handler is supplied so test doubles can inject.
 	SchemaHandler func(ctx context.Context) (map[string]any, error)
+
+	// ContentHandler runs the content tool's validated request. nil leaves
+	// the tool out of the server: it is registered only where generation
+	// is wired. The handler generates and never stores.
+	ContentHandler func(ctx context.Context, req ContentRequest) (any, error)
 }
 
 // Server hosts the MCP read-surface. One Server per HTTP listener.
@@ -81,6 +88,9 @@ func New(tc ToolContext) *Server {
 	s := &Server{tc: tc, tools: make(map[string]Tool)}
 	s.Register(&SchemaTool{tc: &s.tc})
 	s.Register(&SearchTool{tc: &s.tc})
+	if tc.ContentHandler != nil {
+		s.Register(&ContentTool{tc: &s.tc})
+	}
 	return s
 }
 

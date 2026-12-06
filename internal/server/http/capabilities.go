@@ -90,6 +90,10 @@ var routeAccessTable = map[string]routeAccess{
 
 	"POST /analyze": routeNone,
 
+	// Generation reads across the owner's store and sends text to a model:
+	// the owner's alone.
+	"POST /content": routeOwnerOnly,
+
 	"GET /jobs":              routeOwnerOnly,
 	"GET /jobs/{id}":         routeOwnerOnly,
 	"POST /jobs/{id}/retry":  routeOwnerOnly,

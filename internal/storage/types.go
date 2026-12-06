@@ -273,6 +273,14 @@ type ObjectFilter struct {
 	ProfileID string // non-empty → restrict to this profile; empty → no profile scope
 	SourceKey string // non-empty → exact match on source_key
 	Source    string // non-empty → exact match on source
+	// IDs, when non-empty, keeps only these objects.
+	IDs []string
+	// SessionID, when non-empty, keeps one session's objects (ADR-067).
+	SessionID string
+	// SourceMatch, when non-empty, keeps objects whose source or
+	// source_key starts with it, or whose metadata source_type (the
+	// adapter) equals it. LIKE wildcards in it are literal.
+	SourceMatch string
 	// After and Before bound created_at half-open: After <= created < Before.
 	After  *time.Time
 	Before *time.Time

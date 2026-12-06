@@ -188,6 +188,7 @@ func (f *Factory) Validate() error {
 		{"vision", f.cfg.Vision, nil},
 		{roleLLM, f.cfg.LLM, nil},
 		{roleSummarization, f.cfg.Summarization, nil},
+		{roleContent, f.cfg.Content.BackendConfig(), nil},
 	} {
 		b := r.cfg.Backend
 		if b == "" || b == backendAuto || b == backendStub || !slices.Contains(roleBackends[r.role], b) {
@@ -222,7 +223,7 @@ var hostedKeys = map[string]string{
 // one with no usable endpoint or no model, or a hosted backend with no API
 // key.
 func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig) error {
-	if c.Backend == backendOllama && c.Model == "" && slices.Contains([]string{"vision", roleLLM, "summarization"}, role) {
+	if c.Backend == backendOllama && c.Model == "" && slices.Contains([]string{"vision", roleLLM, "summarization", roleContent}, role) {
 		return config.ValidationError{Field: "providers." + role + ".model", Message: "backend ollama needs a model: set providers." + role + ".model"}
 	}
 	if c.Backend == backendOpenAICompatible {
@@ -255,16 +256,18 @@ func (f *Factory) namedBackendError(role string, c config.ProviderBackendConfig)
 // roles reads it (the hosted backends take their own provider's key,
 // Ollama takes none).
 func apiKeyEnvError(role string, c config.ProviderBackendConfig) error {
-	if c.APIKeyEnv == "" || ((role == roleLLM || role == roleSummarization) && c.Backend == backendOpenAICompatible) {
+	if c.APIKeyEnv == "" || ((role == roleLLM || role == roleSummarization || role == roleContent) && c.Backend == backendOpenAICompatible) {
 		return nil
 	}
-	return config.ValidationError{Field: "providers." + role + ".api_key_env", Message: fmt.Sprintf("only backend %s of providers.llm and providers.summarization sends an api_key_env: remove it", backendOpenAICompatible)}
+	return config.ValidationError{Field: "providers." + role + ".api_key_env", Message: fmt.Sprintf("only backend %s of providers.llm, providers.summarization and providers.content sends an api_key_env: remove it", backendOpenAICompatible)}
 }
 
-// roleLLM and roleSummarization are provider roles' config keys.
+// roleLLM, roleSummarization and roleContent are provider roles' config
+// keys.
 const (
 	roleLLM           = "llm"
 	roleSummarization = "summarization"
+	roleContent       = "content"
 )
 
 // hostedEndpointError refuses an llm or summarization endpoint the
@@ -273,7 +276,7 @@ const (
 // hosted key would go to the vendor. A built-in default
 // (EndpointDefaulted) is not the operator's and passes.
 func hostedEndpointError(role string, c config.ProviderBackendConfig) error {
-	if (role != roleLLM && role != roleSummarization) || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
+	if (role != roleLLM && role != roleSummarization && role != roleContent) || (c.Backend != backendOpenAI && c.Backend != backendAnthropic) || c.Endpoint == "" || c.EndpointDefaulted() {
 		return nil
 	}
 	field := "providers." + role + ".endpoint"
@@ -519,39 +522,43 @@ func (f *Factory) Diarization() DiarizationProvider {
 // to the context's CallRecorder (see WithCallRecorder).
 func (f *Factory) LLM() LLMProvider { return recordLLM(f.llmBackend()) }
 
-func (f *Factory) llmBackend() LLMProvider {
-	switch f.cfg.LLM.Backend {
+func (f *Factory) llmBackend() LLMProvider { return f.llmFor(roleLLM, f.cfg.LLM) }
+
+// llmFor builds the LLM provider of role (llm or content) configured as c.
+func (f *Factory) llmFor(role string, c config.ProviderBackendConfig) LLMProvider {
+	switch c.Backend {
 	case backendOpenAI:
-		return f.openAILLM(f.apiKey(keyOpenAI))
+		return f.openAILLM(role, f.apiKey(keyOpenAI), c)
 	case backendAnthropic:
-		return f.anthropicLLM(f.apiKey(keyAnthropic))
+		return f.anthropicLLM(role, f.apiKey(keyAnthropic), c)
 	case backendOpenAICompatible:
-		return f.openAICompatibleLLM()
+		return f.openAICompatible(role, c)
 	case backendOllama:
-		return f.ollamaLLM()
+		return f.ollamaLLM(c)
 	case backendStub:
 		return NewStubLLMProvider()
-	default: // "auto" or empty: local Ollama; hosted only when named
-		return f.ollamaLLM()
+	case "", backendAuto:
+		// local Ollama; hosted only when named
+		return f.ollamaLLM(c)
+	default:
+		if role == roleContent {
+			return failedContentLLM{failed{unknownBackendError(role, c.Backend)}}
+		}
+		return f.ollamaLLM(c) // Validate reports the unknown name
 	}
 }
 
-func (f *Factory) ollamaLLM() LLMProvider {
-	p := NewOllamaLLMProvider(f.localEndpoint(f.cfg.LLM), f.cfg.LLM.Model).WithLocalHosts(f.cfg.LocalHosts).WithTimeout(f.cfg.LLM.Timeout)
+func (f *Factory) ollamaLLM(c config.ProviderBackendConfig) LLMProvider {
+	p := NewOllamaLLMProvider(f.localEndpoint(c), c.Model).WithLocalHosts(f.cfg.LocalHosts).WithTimeout(c.Timeout)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
 	return p
 }
 
-// openAICompatibleLLM calls the operator's OpenAI-compatible server with
-// the configured model as is: it is the server's name for it. It sends the
-// key api_key_env names, and none when that is unset.
-func (f *Factory) openAICompatibleLLM() LLMProvider { return f.openAICompatible("llm", f.cfg.LLM) }
-
-// openAICompatible is the openai-compatible client of role (llm or
-// summarization) configured as c: c's endpoint and model, and the key
-// c.APIKeyEnv names, none when that is unset.
+// openAICompatible is the openai-compatible client of role (llm,
+// summarization or content) configured as c: c's endpoint and model, and
+// the key c.APIKeyEnv names, none when that is unset.
 func (f *Factory) openAICompatible(role string, c config.ProviderBackendConfig) *OpenAILLMProvider {
 	p := NewOpenAICompatibleLLMProvider(c.Endpoint, c.Model).WithRole(role).WithLocalHosts(f.cfg.LocalHosts).WithTimeout(c.Timeout)
 	if name := c.APIKeyEnv; name != "" {
@@ -565,16 +572,16 @@ func (f *Factory) openAICompatible(role string, c config.ProviderBackendConfig) 
 
 // --- Hosted LLMs ---
 
-func (f *Factory) openAILLM(key string) LLMProvider {
-	p := NewOpenAILLMProvider(key, hostedLLMModel(f.cfg.LLM)).WithTimeout(f.cfg.LLM.Timeout)
+func (f *Factory) openAILLM(role, key string, c config.ProviderBackendConfig) LLMProvider {
+	p := NewOpenAILLMProvider(key, hostedLLMModel(c)).WithRole(role).WithTimeout(c.Timeout)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
 	return p
 }
 
-func (f *Factory) anthropicLLM(key string) LLMProvider {
-	p := NewAnthropicLLMProvider(key, hostedLLMModel(f.cfg.LLM)).WithTimeout(f.cfg.LLM.Timeout)
+func (f *Factory) anthropicLLM(role, key string, c config.ProviderBackendConfig) LLMProvider {
+	p := NewAnthropicLLMProvider(key, hostedLLMModel(c)).WithRole(role).WithTimeout(c.Timeout)
 	if f.httpClient != nil {
 		p = p.WithHTTPClient(f.httpClient)
 	}
