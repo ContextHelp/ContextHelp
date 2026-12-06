@@ -14,7 +14,9 @@ import (
 type packed struct {
 	obj   *storage.KnowledgeObject
 	title string
-	text  string
+	// text is what the prompt carries, cut to fit; full is the object's
+	// whole text, which a template quote is checked against.
+	text, full string
 }
 
 // Per-object text bounds, in characters, within the call's budget.
@@ -83,13 +85,14 @@ func pack(ctx context.Context, cands []*storage.KnowledgeObject, load func(conte
 			}
 			o = full
 		}
-		text := clip(objectText(o), min(perObject, max(left, minObjectChars/2)))
+		full := objectText(o)
+		text := clip(full, min(perObject, max(left, minObjectChars/2)))
 		cost := utf8.RuneCountInString(text) + utf8.RuneCountInString(objectTitle(o))
 		if len(used) > 0 && cost > left {
 			dropped++
 			continue
 		}
-		used = append(used, packed{obj: o, title: objectTitle(o), text: text})
+		used = append(used, packed{obj: o, title: objectTitle(o), text: text, full: full})
 		left -= cost
 	}
 	return used, dropped

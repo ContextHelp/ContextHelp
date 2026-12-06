@@ -29,6 +29,7 @@ var (
 type ContentRequest struct {
 	Type        string   `json:"type,omitempty"`
 	Instruction string   `json:"instruction,omitempty"`
+	Template    string   `json:"template,omitempty"`
 	Tagged      string   `json:"tagged,omitempty"`
 	Mention     string   `json:"mention,omitempty"`
 	Since       string   `json:"since,omitempty"`
@@ -40,6 +41,7 @@ type ContentRequest struct {
 	Format      string   `json:"format,omitempty"`
 	Titled      bool     `json:"titled,omitempty"`
 	NoCitations bool     `json:"no_citations,omitempty"`
+	Strict      bool     `json:"strict,omitempty"`
 }
 
 func (t *ContentTool) Name() string { return "content" }
@@ -59,7 +61,11 @@ func (t *ContentTool) InputSchema() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"type":        map[string]any{"type": "string", "enum": ContentTypes, "description": "A named type. Give this or instruction."},
-			"instruction": str("A free instruction. Give this or type."),
+			"instruction": str("A free instruction. Give this, type or template."),
+			"template": str("Template text to fill from the scope: slots {{name}} (required), {{name?}} (optional), " +
+				"{{name: hint}}, {{?name}} (optional, its line dropped when unfilled), \\{{ for a literal. A slot is " +
+				"filled only from a source with a quote that occurs in it; otherwise it stays [[UNFILLED: name]]. " +
+				"Give this, type or instruction."),
 			"tagged": map[string]any{
 				"description": "Scope: objects with these tags; a comma-separated string or an array. A leading + requires a tag.",
 				"oneOf": []any{
@@ -80,6 +86,7 @@ func (t *ContentTool) InputSchema() map[string]any {
 			"format":       map[string]any{"type": "string", "enum": ContentFormats, "description": "Output format. Default: inferred from the instruction, else markdown. json returns title, topics and body."},
 			"titled":       map[string]any{"type": "boolean", "description": "Ask for a title and at most two justified topics."},
 			"no_citations": map[string]any{"type": "boolean", "description": "Leave the [ref:ID] markers out of the text."},
+			"strict":       map[string]any{"type": "boolean", "description": "Template only: fail when a required slot stays unfilled."},
 		},
 		"required": []string{},
 	}
@@ -99,8 +106,8 @@ func (t *ContentTool) Invoke(ctx context.Context, args map[string]any) (any, err
 // contentArgNames are the arguments the tool takes; anything else, save
 // above all, is refused.
 var contentArgNames = []string{
-	"type", "instruction", "tagged", "mention", "since", "until", "source", "session",
-	"ids", "query", "format", "titled", "no_citations",
+	"type", "instruction", "template", "tagged", "mention", "since", "until", "source", "session",
+	"ids", "query", "format", "titled", "no_citations", "strict",
 }
 
 func parseContentArgs(args map[string]any) (ContentRequest, error) {
@@ -112,7 +119,7 @@ func parseContentArgs(args map[string]any) (ContentRequest, error) {
 	}
 	var err error
 	for name, dst := range map[string]*string{
-		"type": &req.Type, "instruction": &req.Instruction, "mention": &req.Mention,
+		"type": &req.Type, "instruction": &req.Instruction, "template": &req.Template, "mention": &req.Mention,
 		"source": &req.Source, "session": &req.Session, "query": &req.Query, "format": &req.Format,
 	} {
 		if *dst, err = stringArg(args, name, ""); err != nil {
@@ -134,7 +141,7 @@ func parseContentArgs(args map[string]any) (ContentRequest, error) {
 	if req.IDs, err = idsArg(args); err != nil {
 		return req, err
 	}
-	for name, dst := range map[string]*bool{"titled": &req.Titled, "no_citations": &req.NoCitations} {
+	for name, dst := range map[string]*bool{"titled": &req.Titled, "no_citations": &req.NoCitations, "strict": &req.Strict} {
 		if v, ok := args[name]; ok && v != nil {
 			b, isBool := v.(bool)
 			if !isBool {
@@ -148,8 +155,14 @@ func parseContentArgs(args map[string]any) (ContentRequest, error) {
 
 // checkContentChoice checks the type or instruction and the format.
 func checkContentChoice(req ContentRequest) error {
-	if (req.Type == "") == (req.Instruction == "") {
-		return errors.New("give exactly one of 'type' and 'instruction'")
+	given := 0
+	for _, v := range []string{req.Type, req.Instruction, req.Template} {
+		if v != "" {
+			given++
+		}
+	}
+	if given != 1 {
+		return errors.New("give exactly one of 'type', 'instruction' and 'template'")
 	}
 	if req.Type != "" && !slices.Contains(ContentTypes, req.Type) {
 		return fmt.Errorf("'type' must be one of %v, got %q", ContentTypes, req.Type)

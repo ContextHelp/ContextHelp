@@ -73,6 +73,9 @@ func (e Engine) Run(ctx context.Context, in Input) (*Result, error) {
 	if len(used) == 0 {
 		return nil, ErrNoObjects
 	}
+	if req.Mode == ModeTemplate {
+		return e.fill(ctx, req, res, used)
+	}
 	titled := opts.Titled || format == FormatJSON
 	// The body of a json envelope is markdown.
 	bodyFormat := format

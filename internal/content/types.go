@@ -23,6 +23,8 @@ const (
 	ModeType = "type"
 	// ModePrompt is a free instruction.
 	ModePrompt = "prompt"
+	// ModeTemplate fills the slots of a template from the scope.
+	ModeTemplate = "template"
 )
 
 // Types are the named content types.
@@ -93,6 +95,8 @@ type Options struct {
 	New bool `json:"new,omitempty"`
 	// Tags are added to a saved object, as the caller gave them.
 	Tags []string `json:"tags,omitempty"`
+	// Strict fails a template run that leaves a required slot unfilled.
+	Strict bool `json:"strict,omitempty"`
 }
 
 // Request is the body of POST /api/v1/content.
@@ -101,9 +105,12 @@ type Request struct {
 	// Type is the type word of ModeType.
 	Type string `json:"type,omitempty"`
 	// Instruction is the free instruction of ModePrompt.
-	Instruction string  `json:"instruction,omitempty"`
-	Scope       Scope   `json:"scope"`
-	Options     Options `json:"options,omitzero"`
+	Instruction string `json:"instruction,omitempty"`
+	// Template is the text of ModeTemplate: slots {{name}}, {{name?}},
+	// {{name: hint}}, {{?name}}.
+	Template string  `json:"template,omitempty"`
+	Scope    Scope   `json:"scope"`
+	Options  Options `json:"options,omitzero"`
 }
 
 // Topic is one justified topic of a titled result.
@@ -111,6 +118,23 @@ type Topic struct {
 	Name          string   `json:"name"`
 	Justification string   `json:"justification"`
 	Refs          []string `json:"refs"`
+}
+
+// Slot statuses.
+const (
+	SlotFilled   = "filled"
+	SlotUnfilled = "unfilled"
+)
+
+// SlotResult is the provenance of one template slot: what filled it, from
+// which object, on the strength of which quote.
+type SlotResult struct {
+	Slot     string `json:"slot"`
+	Value    string `json:"value,omitempty"`
+	SourceID string `json:"source_id,omitempty"`
+	Quote    string `json:"quote,omitempty"`
+	Status   string `json:"status"`
+	Required bool   `json:"required"`
 }
 
 // Source is an object a generation read.
@@ -134,6 +158,8 @@ type Result struct {
 	// was given; they are gone from Body.
 	StrippedRefs []string `json:"stripped_refs,omitempty"`
 	Unfilled     []string `json:"unfilled"`
+	// Slots is the provenance of every slot of a template run.
+	Slots []SlotResult `json:"slots,omitempty"`
 	// Degraded marks a named type answered by the deterministic listing
 	// because no model was usable.
 	Degraded bool `json:"degraded"`
@@ -156,9 +182,22 @@ var (
 	ErrProviderUnavailable = errors.New("no usable content provider")
 	// ErrNoObjects means the scope selected nothing the caller can read.
 	ErrNoObjects = errors.New("the scope selected no object")
+	// ErrUnfilled means a strict template run left a required slot
+	// unfilled; the error is an *UnfilledError naming them.
+	ErrUnfilled = errors.New("a required template slot is unfilled")
 	// ErrUncited means the model's text cites nothing in scope.
 	ErrUncited = errors.New("generated text cites no source in scope")
 )
+
+// UnfilledError is the error of a strict template run.
+type UnfilledError struct{ Slots []string }
+
+func (e *UnfilledError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrUnfilled, strings.Join(e.Slots, ", "))
+}
+
+// Is makes errors.Is(err, ErrUnfilled) true.
+func (e *UnfilledError) Is(target error) bool { return target == ErrUnfilled }
 
 func invalidf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
@@ -167,6 +206,26 @@ func invalidf(format string, args ...any) error {
 // Validate checks the request's shape: a mode with its input, a known
 // format, and a non-empty scope.
 func (r Request) Validate() error {
+	if err := r.validateMode(); err != nil {
+		return err
+	}
+	if f := r.Options.Format; f != "" && !slices.Contains(Formats, f) {
+		return invalidf("format must be one of %s", strings.Join(Formats, ", "))
+	}
+	if r.Options.Strict && r.Mode != ModeTemplate {
+		return invalidf("strict applies to a template")
+	}
+	if r.Scope.Collection != "" {
+		return invalidf("scope.collection is reserved until collections ship")
+	}
+	if r.Scope.IsEmpty() {
+		return invalidf("an empty scope selects nothing: give tags, a mention, a time range, a source, a session, ids or a query")
+	}
+	return nil
+}
+
+// validateMode checks the input each mode takes, and only that.
+func (r Request) validateMode() error {
 	switch r.Mode {
 	case ModeType:
 		if !IsType(r.Type) {
@@ -176,17 +235,18 @@ func (r Request) Validate() error {
 		if strings.TrimSpace(r.Instruction) == "" {
 			return invalidf("an instruction is required")
 		}
+	case ModeTemplate:
+		if r.Instruction != "" || r.Type != "" {
+			return invalidf("a template run takes a template, not a type or an instruction")
+		}
+		if r.Options.Titled {
+			return invalidf("a template has no title and topics")
+		}
+		if _, err := ParseTemplate(r.Template); err != nil {
+			return err
+		}
 	default:
-		return invalidf("mode must be %q or %q", ModeType, ModePrompt)
-	}
-	if f := r.Options.Format; f != "" && !slices.Contains(Formats, f) {
-		return invalidf("format must be one of %s", strings.Join(Formats, ", "))
-	}
-	if r.Scope.Collection != "" {
-		return invalidf("scope.collection is reserved until collections ship")
-	}
-	if r.Scope.IsEmpty() {
-		return invalidf("an empty scope selects nothing: give tags, a mention, a time range, a source, a session, ids or a query")
+		return invalidf("mode must be %q, %q or %q", ModeType, ModePrompt, ModeTemplate)
 	}
 	return nil
 }
