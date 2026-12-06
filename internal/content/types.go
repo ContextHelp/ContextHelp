@@ -163,6 +163,8 @@ type Result struct {
 	// Degraded marks a named type answered by the deterministic listing
 	// because no model was usable.
 	Degraded bool `json:"degraded"`
+	// DegradedReason says why: no usable model, or what the call failed with.
+	DegradedReason string `json:"degraded_reason,omitempty"`
 	// Used and Dropped count the objects packed into the call and the
 	// ones left out (over the context budget, or kept from a hosted model).
 	Used    int `json:"used"`

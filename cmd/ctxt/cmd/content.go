@@ -328,7 +328,7 @@ func contentError(req content.Request, err error) error {
 func writeContent(cmd *cobra.Command, res *content.Result) error {
 	errw := cmd.ErrOrStderr()
 	if res.Degraded {
-		fmt.Fprintln(errw, "note: no usable model (providers.content, providers.llm); listed the sources instead (degraded)")
+		fmt.Fprintf(errw, "note: degraded: %s; listed the sources instead\n", orDefault(res.DegradedReason, "no usable model"))
 	}
 	if res.Dropped > 0 {
 		fmt.Fprintf(errw, "note: %d objects used, %d left out (over the context budget or kept from a hosted model)\n", res.Used, res.Dropped)
@@ -391,4 +391,11 @@ func renderContent(res *content.Result) (string, error) {
 		return string(doc), nil
 	}
 	return res.Body, nil
+}
+
+func orDefault(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
 }

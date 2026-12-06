@@ -361,10 +361,21 @@ func TestContent_SaveRefusesDegraded(t *testing.T) {
 }
 
 func TestContent_ModelErrorIsNotInvalid(t *testing.T) {
-	m := &recordingModel{err: fmt.Errorf("connection refused")}
+	m := &recordingModel{err: fmt.Errorf("model exploded")}
 	svc := contentService(t, m, false)
 	seedContent(t, svc, seed{id: "s1", text: "t", tags: []string{"ux"}})
 	_, err := svc.Content(ownerCtx(), promptReq("x", content.Scope{Tagged: "ux"}))
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, content.ErrInvalid))
+
+	// A named type that finds its model down still lists, and is not saved.
+	req := content.Request{Mode: content.ModeType, Type: "brief", Scope: content.Scope{Tagged: "ux"}}
+	res, err := svc.Content(ownerCtx(), req)
+	require.NoError(t, err)
+	assert.True(t, res.Degraded)
+	req.Options.Save = true
+	_, err = svc.Content(ownerCtx(), req)
+	assert.True(t, errors.Is(err, content.ErrProviderUnavailable))
+	all, _, _ := svc.store.Objects().List(ownerCtx(), storage.ObjectFilter{Type: "generated"})
+	assert.Empty(t, all)
 }

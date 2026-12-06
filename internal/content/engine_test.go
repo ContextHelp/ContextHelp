@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -159,11 +161,27 @@ func TestEngine_NoProvider(t *testing.T) {
 		_, err := run(t, Engine{Usable: false}, Request{Mode: ModePrompt, Instruction: "x", Scope: Scope{Tagged: "ux"}}, o)
 		assert.True(t, errors.Is(err, ErrProviderUnavailable))
 	})
-	t.Run("a failing model is an error, never a silent fallback", func(t *testing.T) {
-		llm := &fakeLLM{err: fmt.Errorf("connection refused")}
-		_, err := run(t, Engine{Gen: llm, Usable: true, Budget: 100}, typeReq, o)
+	t.Run("a failing model degrades a named type, saying why", func(t *testing.T) {
+		llm := &fakeLLM{err: fmt.Errorf("model exploded")}
+		res, err := run(t, Engine{Gen: llm, Usable: true, Budget: 100}, typeReq, o)
+		require.NoError(t, err)
+		assert.True(t, res.Degraded)
+		assert.Contains(t, res.DegradedReason, "model exploded")
+		assert.Contains(t, res.Body, "## a1")
+	})
+	t.Run("a failing model fails an instruction", func(t *testing.T) {
+		llm := &fakeLLM{err: fmt.Errorf("model exploded")}
+		_, err := run(t, Engine{Gen: llm, Usable: true, Budget: 100}, Request{Mode: ModePrompt, Instruction: "x", Scope: Scope{Tagged: "ux"}}, o)
 		require.Error(t, err)
-		assert.False(t, errors.Is(err, ErrProviderUnavailable))
+		assert.False(t, errors.Is(err, ErrProviderUnavailable), "a call that connected and failed is not a missing prerequisite")
+	})
+	t.Run("a model that cannot be reached is a missing prerequisite", func(t *testing.T) {
+		dial := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+		llm := &fakeLLM{err: fmt.Errorf("post: %w", dial)}
+		_, err := run(t, Engine{Gen: llm, Usable: true, Budget: 100}, Request{Mode: ModePrompt, Instruction: "x", Scope: Scope{Tagged: "ux"}}, o)
+		assert.True(t, errors.Is(err, ErrProviderUnavailable))
+		_, err = run(t, e2(llm), tplReq(), obj("r1", research))
+		assert.True(t, errors.Is(err, ErrProviderUnavailable), "a template too")
 	})
 }
 

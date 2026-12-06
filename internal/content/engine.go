@@ -2,7 +2,10 @@ package content
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"syscall"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/citation"
@@ -62,6 +65,9 @@ func (e Engine) Run(ctx context.Context, in Input) (*Result, error) {
 	deterministic := req.Mode == ModeType && (opts.NoLLM || !e.Usable)
 	if deterministic {
 		res.Degraded = !opts.NoLLM
+		if res.Degraded {
+			res.DegradedReason = "no usable model (providers.content, providers.llm)"
+		}
 		return e.listing(res, in), nil
 	}
 	if !e.Usable || e.Gen == nil {
@@ -84,7 +90,7 @@ func (e Engine) Run(ctx context.Context, in Input) (*Result, error) {
 	}
 	reply, err := e.Gen.Generate(ctx, buildPrompt(req, bodyFormat, titled, used))
 	if err != nil {
-		return nil, fmt.Errorf("generate: %w", err)
+		return e.failed(res, in, err)
 	}
 	res.Model = e.Gen.Name()
 
@@ -104,6 +110,30 @@ func (e Engine) Run(ctx context.Context, in Input) (*Result, error) {
 		res.Topics = enforceTopics(env, func(id string) bool { return scope[id] != nil })
 	}
 	return e.finish(res, body, scope, bodyFormat, opts.NoCitations)
+}
+
+// failed answers a model call that returned an error. A named type falls
+// back to the listing, marked degraded with the cause: the model may be a
+// default no one has started. An instruction or a template has no such
+// answer: a model that cannot be reached is a missing prerequisite, any
+// other failure the model's.
+func (e Engine) failed(res *Result, in Input, err error) (*Result, error) {
+	if in.Request.Mode == ModeType {
+		res.Degraded, res.DegradedReason = true, "the model failed: "+err.Error()
+		return e.listing(res, in), nil
+	}
+	if unreachable(err) {
+		return nil, fmt.Errorf("%w: %w", ErrProviderUnavailable, err)
+	}
+	return nil, fmt.Errorf("generate: %w", err)
+}
+
+// unreachable reports a call that never connected: refused, unroutable or
+// an unknown host.
+func unreachable(err error) bool {
+	var op *net.OpError
+	var dns *net.DNSError
+	return errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &op) && op.Op == "dial") || errors.As(err, &dns)
 }
 
 // finish checks the body's citations against the objects the model was
