@@ -231,8 +231,14 @@ func (s *Service) FeedCollections(ctx context.Context) (map[string]*storage.Coll
 }
 
 // AddCollectionItem links an object to a collection; it reports whether
-// it added a row.
+// it added a row. Secondary collections never override an existing home=true
+// collection for the same object.
 func (s *Service) AddCollectionItem(ctx context.Context, it *storage.CollectionItem) (bool, error) {
+	if it != nil && it.Home {
+		if hasHome, err := s.objectHasHomeCollection(ctx, it.ObjectID, it.CollectionID); err == nil && hasHome {
+			it.Home = false
+		}
+	}
 	return s.Store(ctx).Collections().AddItem(ctx, it)
 }
 
@@ -266,6 +272,15 @@ type FeedOptions struct {
 	// Backfill, when > 0, runs a metadata-only YouTube back-catalog listing
 	// for up to Backfill recent entries after creating the feed.
 	Backfill int
+	// Episodes, when non-empty, applies a selective --episodes filter to
+	// enqueue only matching episodes on creation (or preview them on DryRun).
+	Episodes string
+	// DryRun, when true, previews matched episodes without creating the feed,
+	// collection, or any ingestion jobs.
+	DryRun bool
+	// MaxDateLookups overrides youtube.DefaultMaxDateLookups when a
+	// date-filtered Episodes spec runs on a YouTube feed.
+	MaxDateLookups int
 }
 
 // CreateFeedWithSettings creates a feed subscription and its collection.

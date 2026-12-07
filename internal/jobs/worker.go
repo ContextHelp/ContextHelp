@@ -1054,7 +1054,7 @@ func (p *WorkerPool) fanOutItems(ctx context.Context, parent *storage.Job, items
 			if err != nil && !errors.Is(err, storage.ErrNotFound) {
 				slog.Warn("jobs: fanOut source_key lookup failed", "source_key", sourceKey, "err", err)
 			} else if existing != nil {
-				p.recordFeedAndCollection(ctx, feedID, collectionID, guid, firstNonEmptyStr(guid, sourceKey), link, existing.ID)
+				p.recordFeedAndCollection(ctx, feedID, collectionID, guid, firstNonEmptyStr(guid, sourceKey), link, existing.ID, true)
 				continue
 			}
 		}

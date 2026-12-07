@@ -360,64 +360,86 @@ func (s *Service) pipelineNotFoundError(op, contentType, pipelineName string) er
 // job that the worker would silently fail to dispatch. The raw path is
 // exempt because it bypasses the pipeline entirely and persists the
 // object directly.
+// AnalyzeResult is what AnalyzeSubmission settled a submission as: an
+// enqueued job, or an object stored or kept without one.
+type AnalyzeResult struct {
+	JobID    string `json:"job_id,omitempty"`
+	ObjectID string `json:"object_id,omitempty"`
+}
+
+// ID returns the job ID, or the object ID when no job was enqueued.
+func (r AnalyzeResult) ID() string {
+	if r.JobID != "" {
+		return r.JobID
+	}
+	return r.ObjectID
+}
+
 func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, error) {
-	if err := validateSubmission(req); err != nil {
-		return "", fmt.Errorf("analyze: %w", err)
-	}
-	req, err := decodeContent(req)
+	res, err := s.AnalyzeSubmission(ctx, req)
+	return res.ID(), err
+}
+
+// AnalyzeSubmission enqueues a content analysis job or settles it directly.
+func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
+	prep, err := s.prepareAnalyzeSubmission(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("analyze: %w", err)
+		return AnalyzeResult{}, err
 	}
+	req = prep.req
 	now := time.Now().Truncate(time.Second)
-
-	// Auto-detect type if it's "text" but content looks like a URL.
-	detectedType := req.Type
-	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) {
-		detectedType = "url"
-	}
-
-	jobSource := req.Source
-	if detectedType == "url" {
-		jobSource = strings.TrimSpace(req.Content)
-	}
 
 	// Raw mode: bypass pipeline entirely; persist as-is.
 	if req.Raw {
-		return s.analyzeRaw(ctx, req, detectedType, jobSource, now)
+		id, err := s.analyzeRaw(ctx, req, prep.detectedType, prep.jobSource, now)
+		if err != nil {
+			return AnalyzeResult{}, err
+		}
+		if err := s.linkExistingToCollection(ctx, prep.oneOff.collection, id, req.SourceKey); err != nil {
+			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+		}
+		return AnalyzeResult{ObjectID: id}, nil
 	}
 
 	// A replayed submission (same client-generated idempotency key) must
-	// resolve to the job the first attempt enqueued — a response lost in
-	// transit after the enqueue would otherwise duplicate the payload.
+	// resolve to the job the first attempt enqueued.
 	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
-		return "", fmt.Errorf("analyze: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
-		return jobID, nil
+		return AnalyzeResult{JobID: jobID}, nil
 	}
 
-	pipelineName, err := s.resolveAnalyzePipeline(ctx, req, jobSource)
+	if existingID, reused, err := s.tryReuseForCollection(ctx, req, prep.oneOff); err != nil {
+		return AnalyzeResult{}, err
+	} else if reused {
+		return AnalyzeResult{ObjectID: existingID}, nil
+	}
+
+	attachCollectionToSubmission(&req, prep.oneOff)
+
+	pipelineName, err := s.resolveAnalyzePipeline(ctx, req, prep.jobSource, prep.oneOff)
 	if err != nil {
-		return "", err
+		return AnalyzeResult{}, err
 	}
 
-	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
-	// A submission that carries a source key, a note or data is an update
-	// of what is stored, never a duplicate to drop: the worker applies it.
 	if !req.Force && !req.updatesStored() {
-		if existingID, drop, err := s.analyzeDuplicate(ctx, req, jobSource); err != nil {
-			return "", err
+		if existingID, drop, err := s.analyzeDuplicate(ctx, req, prep.jobSource); err != nil {
+			return AnalyzeResult{}, err
 		} else if drop {
-			return existingID, nil
+			if err := s.linkExistingToCollection(ctx, prep.oneOff.collection, existingID, req.SourceKey); err != nil {
+				return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+			}
+			return AnalyzeResult{ObjectID: existingID}, nil
 		}
 	}
 
 	wantEncrypt, encryptScope, err := s.resolveAnalyzeEncryption(req)
 	if err != nil {
-		return "", err
+		return AnalyzeResult{}, err
 	}
 
 	payload, encoding := jobs.Payload(req.Content)
-	jobType := "ingest:" + detectedType
+	jobType := "ingest:" + prep.detectedType
 	if req.NoFanout {
 		jobType += ":nofanout"
 	}
@@ -429,7 +451,7 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 		Payload:          payload,
 		PayloadEncoding:  encoding,
 		Pipeline:         pipelineName,
-		Source:           jobSource,
+		Source:           prep.jobSource,
 		MaxRetries:       3,
 		CreatedAt:        now,
 		UpdatedAt:        now,
@@ -448,20 +470,59 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {
-		// Lost the insert race against a concurrent replay: the partial
-		// unique index on the key rejected this row, so the surviving job
-		// is the answer.
 		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); lerr == nil && hit {
-			return jobID, nil
+			return AnalyzeResult{JobID: jobID}, nil
 		}
-		return "", err
+		return AnalyzeResult{}, err
 	}
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicJobEnqueued, "service.analyze", job))
-	return job.ID, nil
+	return AnalyzeResult{JobID: job.ID}, nil
 }
 
-func (s *Service) resolveAnalyzePipeline(ctx context.Context, req AnalyzeRequest, jobSource string) (string, error) {
+type preparedSubmission struct {
+	req          AnalyzeRequest
+	detectedType string
+	jobSource    string
+	oneOff       oneOffCaptureInfo
+}
+
+func (s *Service) prepareAnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (preparedSubmission, error) {
+	if err := validateSubmission(req); err != nil {
+		return preparedSubmission{}, fmt.Errorf("analyze: %w", err)
+	}
+	req, err := decodeContent(req)
+	if err != nil {
+		return preparedSubmission{}, fmt.Errorf("analyze: %w", err)
+	}
+
+	detectedType := req.Type
+	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) {
+		detectedType = analyzeContentTypeURL
+	}
+
+	jobSource := req.Source
+	if detectedType == analyzeContentTypeURL {
+		jobSource = strings.TrimSpace(req.Content)
+	}
+
+	req, jobSource, oneOff, err := s.normalizeOneOffCapture(ctx, req, detectedType, jobSource)
+	if err != nil {
+		return preparedSubmission{}, fmt.Errorf("analyze: %w", err)
+	}
+
+	return preparedSubmission{
+		req:          req,
+		detectedType: detectedType,
+		jobSource:    jobSource,
+		oneOff:       oneOff,
+	}, nil
+}
+
+func (s *Service) resolveAnalyzePipeline(ctx context.Context, req AnalyzeRequest, jobSource string, oneOff oneOffCaptureInfo) (string, error) {
 	pipelineName := req.Pipeline
+	if pipelineName == "" {
+		pipelineName = s.resolveOneOffPipeline(ctx, oneOff)
+	}
 	if pipelineName == "" {
 		pipelineName = s.detectPipeline(jobSource, req.Type, req.Content)
 	}

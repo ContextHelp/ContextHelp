@@ -50,26 +50,47 @@ type AnalyzeRequest struct {
 	Fingerprint   string         `json:"fingerprint,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
 	Metadata      map[string]any `json:"metadata,omitempty"`
+
+	// Collection optionally links the captured object into a named or ID collection.
+	Collection string `json:"collection,omitempty"`
+}
+
+// AnalyzeResult is what POST /api/v1/analyze settled a submission as:
+// an enqueued job, or an object stored or kept without one.
+type AnalyzeResult struct {
+	JobID    string `json:"job_id,omitempty"`
+	ObjectID string `json:"object_id,omitempty"`
+}
+
+// ID is the job ID, or the object ID when no job was enqueued.
+func (r AnalyzeResult) ID() string {
+	if r.JobID != "" {
+		return r.JobID
+	}
+	return r.ObjectID
 }
 
 // Analyze enqueues content with POST /api/v1/analyze and returns the job
-// ID. One call is one logical submission: when req carries no idempotency
-// key, Analyze mints one, so a caller that retries the same request value
-// is deduplicated by dpkms.
+// ID (or object ID when settled without a job).
 func (c *Client) Analyze(ctx context.Context, req AnalyzeRequest) (string, error) {
+	res, err := c.AnalyzeSubmission(ctx, req)
+	return res.ID(), err
+}
+
+// AnalyzeSubmission enqueues content with POST /api/v1/analyze and returns
+// what dpkms settled it as.
+func (c *Client) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
 	if req.IdempotencyKey == "" {
 		req.IdempotencyKey = uuid.NewString()
 	}
 	if req.ContentEncoding == "" {
 		req.Content, req.ContentEncoding = contentenc.Encode(req.Content)
 	}
-	var out struct {
-		JobID string `json:"job_id"`
-	}
+	var out AnalyzeResult
 	if err := c.Post(ctx, "/api/v1/analyze", req, &out); err != nil {
-		return "", err
+		return AnalyzeResult{}, err
 	}
-	return out.JobID, nil
+	return out, nil
 }
 
 // SearchRequest is an RSQL query against GET /api/v1/search.

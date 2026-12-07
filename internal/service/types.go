@@ -54,6 +54,9 @@ type AnalyzeRequest struct {
 	// KnowledgeObject.ProfileID so the persisted object is partitioned
 	// to that profile. Empty = global / no profile.
 	Profile string `json:"profile,omitempty"`
+	// Collection optionally names a selection collection (by ID or folded
+	// name) to link the captured object into when the submission settles.
+	Collection string `json:"collection,omitempty"`
 	// IdempotencyKey identifies one logical submission (client-generated,
 	// e.g. a UUID minted once per `ctxt analyze` invocation). The enqueue
 	// surface dedupes on it: a replay carrying a key already present in

@@ -61,6 +61,7 @@ func init() {
 	cliconv.WithSideEffect(captureCmd, cliconv.SideEffectWrite)
 	cliconv.WithExamples(captureCmd, []cliconv.Example{
 		{Title: "Capture a URL", Command: "ctxt capture https://example.com/post"},
+		{Title: "Capture a YouTube episode into a collection", Command: `ctxt capture https://youtu.be/dQw4w9WgXcQ --collection "sleep notes"`},
 		{Title: "Capture a file", Command: "ctxt capture ./notes.md"},
 		{Title: "Capture from stdin", Command: "cat README.md | ctxt capture --stdin"},
 	})
@@ -80,6 +81,7 @@ func init() {
 
 	// --- Routing ---
 	captureCmd.Flags().String("pipeline", "", "override server-side pipeline pick")
+	captureCmd.Flags().String("collection", "", "collection name or ID to link the captured object into")
 	captureCmd.Flags().Bool("inbox", false, "route captured object through the inbox instead of running the pipeline now")
 
 	// --- Continuous mode ---
@@ -270,25 +272,78 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	rawMode, _ := cmd.Flags().GetBool("raw")
+	wait, _ := cmd.Flags().GetBool("wait")
+	inbox, _ := cmd.Flags().GetBool("inbox")
+	profile := activeProfileName(cmd)
+	collectionID, err := resolveCaptureCollection(cmd, client, profile, inbox)
+	if err != nil {
+		return err
+	}
+
+	reqBody, meta, err := buildCaptureRequestBody(cmd, content, source, profile, collectionID)
+	if err != nil {
+		return err
+	}
+
+	if inbox {
+		// The inbox endpoint takes no content_encoding: binary would
+		// reach it as U+FFFD. Refuse rather than store a corrupt copy.
+		if meta.contentEncoding != "" {
+			return fmt.Errorf("binary content is not supported with --inbox; capture it without --inbox")
+		}
+		return postInboxCapture(ctx, client, content, source, meta.contentType, meta.hints, meta.mentions, meta.expiresAt, meta.expiryScope, meta.encrypt, meta.encryptScope, cmd)
+	}
+
+	var result dpkmsclient.AnalyzeResult
+	if err := client.Post(ctx, "/api/v1/analyze", reqBody, &result); err != nil {
+		return err
+	}
+	if result.JobID == "" {
+		_ = rawMode
+		fmt.Printf("Object ID: %s\n", result.ObjectID)
+		return nil
+	}
+	fmt.Printf("Job ID: %s\n", result.JobID)
+
+	if wait {
+		return waitForCaptureJob(ctx, client, result.JobID)
+	}
+	return nil
+}
+
+type captureBodyMeta struct {
+	contentType     string
+	contentEncoding string
+	hints           []string
+	mentions        []string
+	expiresAt       *time.Time
+	expiryScope     string
+	encrypt         bool
+	encryptScope    string
+}
+
+func buildCaptureRequestBody(
+	cmd *cobra.Command,
+	content, source, profile, collectionID string,
+) (map[string]any, captureBodyMeta, error) {
 	contentType, _ := cmd.Flags().GetString("type")
 	pipeline, _ := cmd.Flags().GetString("pipeline")
 	rawMode, _ := cmd.Flags().GetBool("raw")
 	noFanout, _ := cmd.Flags().GetBool("no-fanout")
 	noDedup, _ := cmd.Flags().GetBool("no-dedup")
 	sourceKey, _ := cmd.Flags().GetString("source-key")
+	note, _ := cmd.Flags().GetString("note")
 	hints := parseHintList(listFlag(cmd, "hint", ""))
 	mentions, err := parseMentionList(listFlag(cmd, "mention", ""))
 	if err != nil {
-		return err
+		return nil, captureBodyMeta{}, err
 	}
-	profile := activeProfileName(cmd)
-	note, _ := cmd.Flags().GetString("note")
-	wait, _ := cmd.Flags().GetBool("wait")
-	inbox, _ := cmd.Flags().GetBool("inbox")
+	expiresAt, expiryScope, err := resolveCaptureExpiry(cmd, time.Now())
+	if err != nil {
+		return nil, captureBodyMeta{}, err
+	}
 
-	// Build request body. Server-side JSON contract uses `hints`
-	// and `mentions` arrays — both are caller-asserted user inputs that
-	// merge with auto-extracted entries during pipeline execution.
 	wireContent, contentEncoding := contentenc.Encode(content)
 	reqBody := map[string]any{
 		"content":    wireContent,
@@ -300,62 +355,57 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		"force":      noDedup,
 		"source_key": sourceKey,
 	}
-	if contentEncoding != "" {
-		reqBody["content_encoding"] = contentEncoding
-	}
+	setBodyStr(reqBody, "content_encoding", contentEncoding)
+	setBodyStr(reqBody, "profile", profile)
+	setBodyStr(reqBody, "collection", collectionID)
+	setBodyStr(reqBody, "note", note)
 	if len(hints) > 0 {
 		reqBody["hints"] = hints
-	}
-	if profile != "" {
-		reqBody["profile"] = profile
-	}
-	if note != "" {
-		reqBody["note"] = note
 	}
 	if len(mentions) > 0 {
 		reqBody["mentions"] = mentions
 	}
-	expiresAt, expiryScope, err := resolveCaptureExpiry(cmd, time.Now())
-	if err != nil {
-		return err
-	}
 	if expiresAt != nil {
 		reqBody["expires_at"] = expiresAt.Format(time.RFC3339)
-		if expiryScope != "" {
-			reqBody["expiry_scope"] = expiryScope
-		}
+		setBodyStr(reqBody, "expiry_scope", expiryScope)
 	}
 	encryptFlag, _ := cmd.Flags().GetBool("encrypt")
 	encryptScope, _ := cmd.Flags().GetString("encrypt-scope")
 	encryptScope = strings.TrimSpace(encryptScope)
-	if encryptFlag || encryptScope != "" {
+	wantEncrypt := encryptFlag || encryptScope != ""
+	if wantEncrypt {
 		reqBody["encrypt"] = true
-		if encryptScope != "" {
-			reqBody["encrypt_scope"] = encryptScope
-		}
+		setBodyStr(reqBody, "encrypt_scope", encryptScope)
 	}
 
+	return reqBody, captureBodyMeta{
+		contentType:     contentType,
+		contentEncoding: contentEncoding,
+		hints:           hints,
+		mentions:        mentions,
+		expiresAt:       expiresAt,
+		expiryScope:     expiryScope,
+		encrypt:         wantEncrypt,
+		encryptScope:    encryptScope,
+	}, nil
+}
+
+func setBodyStr(m map[string]any, k, v string) {
+	if v != "" {
+		m[k] = v
+	}
+}
+
+func resolveCaptureCollection(cmd *cobra.Command, client *dpkmsclient.Client, profile string, inbox bool) (string, error) {
+	raw, _ := cmd.Flags().GetString("collection")
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
 	if inbox {
-		// The inbox endpoint takes no content_encoding: binary would
-		// reach it as U+FFFD. Refuse rather than store a corrupt copy.
-		if contentEncoding != "" {
-			return fmt.Errorf("binary content is not supported with --inbox; capture it without --inbox")
-		}
-		return postInboxCapture(ctx, client, content, source, contentType, hints, mentions, expiresAt, expiryScope, encryptFlag || encryptScope != "", encryptScope, cmd)
+		return "", fmt.Errorf("--collection cannot be combined with --inbox")
 	}
-
-	var result struct {
-		JobID string `json:"job_id"`
-	}
-	if err := client.Post(ctx, "/api/v1/analyze", reqBody, &result); err != nil {
-		return err
-	}
-	fmt.Printf("Job ID: %s\n", result.JobID)
-
-	if wait && result.JobID != "" {
-		return waitForCaptureJob(ctx, client, result.JobID)
-	}
-	return nil
+	return resolveCollectionTarget(cmd, client, raw, profile)
 }
 
 // postInboxCapture POSTs to /api/v1/inbox (the CaptureInbox handler) instead

@@ -21,6 +21,7 @@ const (
 	CollectionIDKey       = "id"
 	CollectionFeedIDKey   = "feed_id"
 	CollectionItemKey     = "item_key"
+	CollectionHomeKey     = "home"
 	CollectionMediumKey   = "medium"
 	CollectionPipelineKey = "pipeline"
 	CollectionLanguageKey = "language"

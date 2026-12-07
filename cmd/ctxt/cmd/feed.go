@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/spf13/cobra"
+	kitcli "hop.top/kit/go/console/cli"
 	"hop.top/kit/go/console/output"
 )
 
@@ -86,6 +87,8 @@ func init() {
 	cliconv.WithExamples(feedAddCmd, []cliconv.Example{
 		{Title: "Subscribe to a feed", Command: "ctxt feed add https://example.com/feed.xml"},
 		{Title: "Subscribe to a YouTube channel with backfill", Command: "ctxt feed add https://www.youtube.com/@example --backfill 20"},
+		{Title: "Preview selective episodes before subscribing", Command: `ctxt feed add https://www.youtube.com/@example --episodes=-5 --dry-run`},
+		{Title: "Subscribe and ingest only matching episodes", Command: `ctxt feed add https://example.com/podcast.xml --episodes "7d.. sleep"`},
 		{Title: "Run its items through one pipeline", Command: "ctxt feed add https://example.com/feed.xml --pipeline text.short"},
 		{Title: "Set a language hint", Command: "ctxt feed add https://example.com/feed.xml --language fr"},
 		{Title: "Use a specific dpkms server", Command: "ctxt feed add https://example.com/feed.xml --server https://dpkms.example.net"},
@@ -103,6 +106,8 @@ func init() {
 	cliconv.WithExamples(feedSyncCmd, []cliconv.Example{
 		{Title: "Sync by feed ID", Command: "ctxt feed sync feed_12345678"},
 		{Title: "Sync by feed URL", Command: "ctxt feed sync https://example.com/feed.xml"},
+		{Title: "Preview selective episodes on sync", Command: "ctxt feed sync feed_12345678 --episodes=-5 --dry-run"},
+		{Title: "Backfill selected episodes by range", Command: "ctxt feed sync feed_12345678 --episodes 1-3,7"},
 	})
 	cliconv.WithNextSteps(feedSyncCmd, []cliconv.NextStep{
 		{When: "on success", Suggest: "ctxt job status <sync-job-id>", Reason: "follow the spawned sync job to completion"},
@@ -121,6 +126,10 @@ func init() {
 
 	// feed add flags
 	feedAddCmd.Flags().Int("backfill", 0, "backfill up to N recent videos for a YouTube channel or playlist")
+	feedAddCmd.Flags().String("episodes", "", "selective episode spec (e.g. -10, 10, 1-3,7, 2025-05-12, 7d.., '\"sleep\"')")
+
+	// feed sync flags
+	feedSyncCmd.Flags().String("episodes", "", "selective episode spec (e.g. -10, 10, 1-3,7, 2025-05-12, 7d.., '\"sleep\"')")
 
 	// feed list flags
 	// NOTE: --output is owned by kit's persistent global flag set; the
@@ -145,8 +154,15 @@ type feedResponse struct {
 func runFeedAdd(cmd *cobra.Command, args []string) error {
 	feedURL := args[0]
 	backfill, _ := cmd.Flags().GetInt("backfill")
+	episodes, _ := cmd.Flags().GetString("episodes")
+	episodes = strings.TrimSpace(episodes)
+	dryRun := kitcli.IsDryRun(cmd)
+
 	if backfill < 0 {
 		return output.UsageError("--backfill must be >= 0")
+	}
+	if backfill > 0 && episodes != "" {
+		return output.UsageError("cannot combine --backfill and --episodes")
 	}
 	client, err := newDpkmsClient(cmd, 0)
 	if err != nil {
@@ -163,10 +179,25 @@ func runFeedAdd(cmd *cobra.Command, args []string) error {
 	if backfill > 0 {
 		body["backfill"] = backfill
 	}
+	if episodes != "" {
+		body["episodes"] = episodes
+	}
+	if dryRun {
+		body["dry_run"] = true
+	}
 
 	var result dpkmsclient.FeedCreateResult
 	if err := client.Post(cmd.Context(), feedsPath, body, &result); err != nil {
 		return fmt.Errorf("add feed: %w", err)
+	}
+
+	formatFlag, _ := cmd.Flags().GetString("format")
+	if formatFlag == formatJSON || isJSONOutput() {
+		return outputJSON(cmd.OutOrStdout(), result)
+	}
+	if result.DryRun {
+		printEpisodePreview(cmd, result.Matched, result.TotalCandidates, result.DateLookups, result.DateLookupCapped, result.Note)
+		return nil
 	}
 
 	feedID := ""
@@ -177,6 +208,12 @@ func runFeedAdd(cmd *cobra.Command, args []string) error {
 	if result.Backfill != nil {
 		fmt.Fprintf(cmd.OutOrStdout(), "Backfill: %d enqueued, %d deduplicated (%d total)\n",
 			result.Backfill.Enqueued, result.Backfill.Deduplicated, result.Backfill.Total)
+	}
+	if result.DateLookups > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "Date lookups: %d\n", result.DateLookups)
+	}
+	if result.Note != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "Note: %s\n", result.Note)
 	}
 	return nil
 }
@@ -237,17 +274,73 @@ func runFeedSync(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	var result map[string]any
-	if err := client.Post(cmd.Context(), feedsPath+"/"+url.PathEscape(feedID)+"/sync", nil, &result); err != nil {
+	episodes, _ := cmd.Flags().GetString("episodes")
+	episodes = strings.TrimSpace(episodes)
+	dryRun := kitcli.IsDryRun(cmd)
+
+	result, err := client.SyncFeed(cmd.Context(), feedID, dpkmsclient.FeedSyncRequest{
+		Episodes: episodes,
+		DryRun:   dryRun,
+	})
+	if err != nil {
 		return fmt.Errorf("sync feed %s: %w", feedID, err)
 	}
-	if jobID, _ := result["job_id"].(string); jobID != "" {
-		fmt.Printf("Sync job: %s\n", jobID)
+
+	formatFlag, _ := cmd.Flags().GetString("format")
+	if formatFlag == formatJSON || isJSONOutput() {
+		return outputJSON(cmd.OutOrStdout(), result)
+	}
+	if result.DryRun {
+		printEpisodePreview(cmd, result.Matched, result.TotalCandidates, result.DateLookups, result.DateLookupCapped, result.Note)
+		return nil
+	}
+	if episodes != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "Selective sync: %d enqueued, %d deduplicated (%d matched of %d)\n",
+			result.Enqueued, result.Deduplicated, len(result.Matched), result.TotalCandidates)
+		if result.DateLookups > 0 {
+			fmt.Fprintf(cmd.OutOrStdout(), "Date lookups: %d\n", result.DateLookups)
+		}
+		if result.Note != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "Note: %s\n", result.Note)
+		}
+		return nil
+	}
+	if result.JobID != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "Sync job: %s\n", result.JobID)
 		return nil
 	}
 
-	fmt.Printf("Feed %s sync triggered\n", feedID)
+	fmt.Fprintf(cmd.OutOrStdout(), "Feed %s sync triggered\n", feedID)
 	return nil
+}
+
+func printEpisodePreview(cmd *cobra.Command, matched []dpkmsclient.EpisodeMatch, total, dateLookups int, dateCapped bool, note string) {
+	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "Dry run: %d matched of %d episodes (no feeds or jobs created)\n", len(matched), total)
+	if dateLookups > 0 {
+		suffix := ""
+		if dateCapped {
+			suffix = " (cap reached)"
+		}
+		fmt.Fprintf(out, "Date lookups: %d%s\n", dateLookups, suffix)
+	}
+	if note != "" {
+		fmt.Fprintf(out, "Note: %s\n", note)
+	}
+	if len(matched) == 0 {
+		return
+	}
+	headers := []string{"TITLE", "PUBLISHED", "SOURCE KEY", "STATUS"}
+	const episodeStatusNew = "new"
+	rows := make([][]string, 0, len(matched))
+	for _, m := range matched {
+		st := episodeStatusNew
+		if m.AlreadyStored {
+			st = "stored"
+		}
+		rows = append(rows, []string{m.Title, m.Published, m.SourceKey, st})
+	}
+	printTable(out, headers, rows)
 }
 
 func runFeedRemove(cmd *cobra.Command, args []string) error {

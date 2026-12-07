@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
@@ -56,7 +57,7 @@ var collectionListCmd = &cobra.Command{
 }
 
 var collectionShowCmd = &cobra.Command{
-	Use:   "show <id>",
+	Use:   "show <name-or-id>",
 	Short: "Show a collection and its items",
 	Long:  `Display a collection's metadata, settings, and member items.`,
 	Args:  cobra.ExactArgs(1),
@@ -64,15 +65,15 @@ var collectionShowCmd = &cobra.Command{
 }
 
 var collectionAddCmd = &cobra.Command{
-	Use:   "add <collection-id> <object-id>",
-	Short: "Add an object to a collection",
-	Long:  `Add an existing knowledge object to a collection.`,
-	Args:  cobra.ExactArgs(2),
+	Use:   "add <name-or-id> <url-or-object-id>...",
+	Short: "Add objects or episode URLs to a collection",
+	Long:  `Add one or more existing knowledge objects or episode URLs to a collection.`,
+	Args:  cobra.MinimumNArgs(2),
 	RunE:  runCollectionAdd,
 }
 
 var collectionRemoveCmd = &cobra.Command{
-	Use:   "remove <collection-id> <item-key>",
+	Use:   "remove <name-or-id> <item-key>",
 	Short: "Remove an item from a collection",
 	Long:  `Unlink an item key from a collection without deleting the underlying object.`,
 	Args:  cobra.ExactArgs(2),
@@ -80,7 +81,7 @@ var collectionRemoveCmd = &cobra.Command{
 }
 
 var collectionDeleteCmd = &cobra.Command{
-	Use:   "delete <collection-id>",
+	Use:   "delete <name-or-id>",
 	Short: "Delete a collection",
 	Long:  "Delete a collection and its membership rows (objects stay).\n\n" + cliconv.DestructiveTokenHelp,
 	Args:  cobra.ExactArgs(1),
@@ -135,6 +136,7 @@ func init() {
 	cliconv.WithExamples(collectionAddCmd, []cliconv.Example{
 		{Title: "Add an object to a collection", Command: "ctxt collection add col_12345678 obj_abcdef01"},
 		{Title: "Add with an explicit key", Command: "ctxt collection add col_12345678 obj_abcdef01 --key ep:42"},
+		{Title: "Add episodes by URL to a named selection", Command: `ctxt collection add "sleep notes" https://youtu.be/dQw4w9WgXcQ`},
 	})
 	cliconv.WithNextSteps(collectionAddCmd, []cliconv.NextStep{
 		{When: "after add", Suggest: "ctxt collection show <collection-id>", Reason: "inspect updated collection membership"},
@@ -252,9 +254,13 @@ func runCollectionShow(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	detail, err := client.GetCollection(cmd.Context(), args[0])
+	colID, err := resolveCollectionTarget(cmd, client, args[0], explicitProfileName(cmd))
 	if err != nil {
-		return fmt.Errorf("show collection %s: %w", args[0], err)
+		return err
+	}
+	detail, err := client.GetCollection(cmd.Context(), colID)
+	if err != nil {
+		return fmt.Errorf("show collection %s: %w", colID, err)
 	}
 
 	formatFlag, _ := cmd.Flags().GetString("format")
@@ -286,13 +292,27 @@ func runCollectionShow(cmd *cobra.Command, args []string) error {
 		for _, it := range detail.Items {
 			home := ""
 			if it.Home {
-				home = "yes"
+				home = confirmYes
 			}
 			rows = append(rows, []string{strconv.Itoa(it.Position), it.ItemKey, it.ObjectID, home})
 		}
 		printTable(out, headers, rows)
 	}
 	return nil
+}
+
+type collectionAddEntry struct {
+	Target   string `json:"target"`
+	ObjectID string `json:"object_id,omitempty"`
+	JobID    string `json:"job_id,omitempty"`
+	ItemKey  string `json:"item_key,omitempty"`
+	Added    bool   `json:"added,omitempty"`
+	Status   string `json:"status"`
+}
+
+func isCollectionItemURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
 }
 
 func runCollectionAdd(cmd *cobra.Command, args []string) error {
@@ -304,14 +324,59 @@ func runCollectionAdd(cmd *cobra.Command, args []string) error {
 	home, _ := cmd.Flags().GetBool("home")
 	pos, _ := cmd.Flags().GetInt("position")
 
-	res, err := client.AddCollectionItem(cmd.Context(), args[0], dpkmsclient.CollectionItemAdd{
-		ObjectID: args[1],
+	items := args[1:]
+	if len(items) > 1 && (key != "" || pos > 0) {
+		return output.UsageError("--key and --position require a single item argument")
+	}
+
+	profile := explicitProfileName(cmd)
+	colID, err := resolveCollectionTarget(cmd, client, args[0], profile)
+	if err != nil {
+		return err
+	}
+
+	// Preserve exact legacy 2-arg object-ID output shape.
+	if len(items) == 1 && !isCollectionItemURL(items[0]) {
+		return runCollectionAddSingleObject(cmd, client, colID, items[0], key, home, pos)
+	}
+
+	results := make([]collectionAddEntry, 0, len(items))
+	for _, target := range items {
+		entry, err := addCollectionTarget(cmd, client, colID, target, profile, key, home, pos)
+		if err != nil {
+			return err
+		}
+		results = append(results, entry)
+	}
+
+	formatFlag, _ := cmd.Flags().GetString("format")
+	if formatFlag == formatJSON || isJSONOutput() {
+		return outputJSON(cmd.OutOrStdout(), map[string]any{
+			"collection_id": colID,
+			"results":       results,
+		})
+	}
+	for _, r := range results {
+		printCollectionAddEntry(cmd, colID, r)
+	}
+	return nil
+}
+
+func runCollectionAddSingleObject(
+	cmd *cobra.Command,
+	client *dpkmsclient.Client,
+	colID, objID, key string,
+	home bool,
+	pos int,
+) error {
+	res, err := client.AddCollectionItem(cmd.Context(), colID, dpkmsclient.CollectionItemAdd{
+		ObjectID: objID,
 		ItemKey:  key,
 		Home:     home,
 		Position: pos,
 	})
 	if err != nil {
-		return fmt.Errorf("add item to collection %s: %w", args[0], err)
+		return fmt.Errorf("add item to collection %s: %w", colID, err)
 	}
 
 	formatFlag, _ := cmd.Flags().GetString("format")
@@ -319,11 +384,78 @@ func runCollectionAdd(cmd *cobra.Command, args []string) error {
 		return outputJSON(cmd.OutOrStdout(), res)
 	}
 	if res.Added {
-		fmt.Fprintf(cmd.OutOrStdout(), "Added %s to collection %s (key: %s)\n", args[1], args[0], res.Item.ItemKey)
+		fmt.Fprintf(cmd.OutOrStdout(), "Added %s to collection %s (key: %s)\n", objID, colID, res.Item.ItemKey)
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "Item %s already in collection %s\n", args[1], args[0])
+		fmt.Fprintf(cmd.OutOrStdout(), "Item %s already in collection %s\n", objID, colID)
 	}
 	return nil
+}
+
+func addCollectionTarget(
+	cmd *cobra.Command,
+	client *dpkmsclient.Client,
+	colID, target, profile, key string,
+	home bool,
+	pos int,
+) (collectionAddEntry, error) {
+	if isCollectionItemURL(target) {
+		body := map[string]any{
+			"content":    target,
+			"type":       "url",
+			"source":     target,
+			"collection": colID,
+		}
+		if profile != "" {
+			body["profile"] = profile
+		}
+		var res dpkmsclient.AnalyzeResult
+		if err := client.Post(cmd.Context(), "/api/v1/analyze", body, &res); err != nil {
+			return collectionAddEntry{}, fmt.Errorf("capture %s into collection %s: %w", target, colID, err)
+		}
+		if res.JobID != "" {
+			return collectionAddEntry{Target: target, JobID: res.JobID, Status: "enqueued"}, nil
+		}
+		return collectionAddEntry{Target: target, ObjectID: res.ObjectID, Added: true, Status: "linked"}, nil
+	}
+
+	res, err := client.AddCollectionItem(cmd.Context(), colID, dpkmsclient.CollectionItemAdd{
+		ObjectID: target,
+		ItemKey:  key,
+		Home:     home,
+		Position: pos,
+	})
+	if err != nil {
+		return collectionAddEntry{}, fmt.Errorf("add item %s to collection %s: %w", target, colID, err)
+	}
+	status := "already_in_collection"
+	if res.Added {
+		status = "added"
+	}
+	itemKey := ""
+	if res.Item != nil {
+		itemKey = res.Item.ItemKey
+	}
+	return collectionAddEntry{
+		Target:   target,
+		ObjectID: target,
+		ItemKey:  itemKey,
+		Added:    res.Added,
+		Status:   status,
+	}, nil
+}
+
+func printCollectionAddEntry(cmd *cobra.Command, colID string, r collectionAddEntry) {
+	out := cmd.OutOrStdout()
+	switch r.Status {
+	case "enqueued":
+		fmt.Fprintf(out, "Enqueued %s for collection %s (job: %s)\n", r.Target, colID, r.JobID)
+	case "linked":
+		fmt.Fprintf(out, "Linked existing object %s to collection %s (%s)\n", r.ObjectID, colID, r.Target)
+	case "added":
+		fmt.Fprintf(out, "Added %s to collection %s (key: %s)\n", r.ObjectID, colID, r.ItemKey)
+	default:
+		fmt.Fprintf(out, "Item %s already in collection %s\n", r.ObjectID, colID)
+	}
 }
 
 func runCollectionRemove(cmd *cobra.Command, args []string) error {
@@ -331,10 +463,14 @@ func runCollectionRemove(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := client.RemoveCollectionItem(cmd.Context(), args[0], args[1]); err != nil {
-		return fmt.Errorf("remove item %s from collection %s: %w", args[1], args[0], err)
+	colID, err := resolveCollectionTarget(cmd, client, args[0], explicitProfileName(cmd))
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from collection %s\n", args[1], args[0])
+	if err := client.RemoveCollectionItem(cmd.Context(), colID, args[1]); err != nil {
+		return fmt.Errorf("remove item %s from collection %s: %w", args[1], colID, err)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from collection %s\n", args[1], colID)
 	return nil
 }
 
@@ -343,9 +479,13 @@ func runCollectionDelete(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := client.DeleteCollection(cmd.Context(), args[0]); err != nil {
-		return fmt.Errorf("delete collection %s: %w", args[0], err)
+	colID, err := resolveCollectionTarget(cmd, client, args[0], explicitProfileName(cmd))
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Collection %s deleted\n", args[0])
+	if err := client.DeleteCollection(cmd.Context(), colID); err != nil {
+		return fmt.Errorf("delete collection %s: %w", colID, err)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Collection %s deleted\n", colID)
 	return nil
 }
