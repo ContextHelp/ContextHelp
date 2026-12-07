@@ -18,6 +18,11 @@ type ConsolidateRequest struct {
 	Filter FindFilter `json:"filter,omitzero"`
 	// Search holds find's retrieval knobs for the seed search.
 	Search FindSearch `json:"search,omitzero"`
+	// Collections scopes consolidation strictly to objects in these
+	// collections (by name or ID).
+	Collections []string `json:"collections,omitempty"`
+	// Objects scopes consolidation strictly to these object IDs.
+	Objects []string `json:"objects,omitempty"`
 	// Limit is the statements of a page; 0 takes dpkms's bound.
 	Limit int `json:"limit,omitempty"`
 	// Cursor continues an earlier page.

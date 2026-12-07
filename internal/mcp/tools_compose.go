@@ -32,6 +32,9 @@ type ComposeRequest struct {
 	// Tagged, Since and Until narrow the seed search as search's do.
 	Tagged       string
 	Since, Until string
+	// Collections and Objects strictly restrict composition scope.
+	Collections []string
+	Objects     []string
 	// DryRun plans and prices the request without a model call.
 	DryRun bool
 }
@@ -69,8 +72,32 @@ func (t *ComposeTool) InputSchema() map[string]any {
 					map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},
 			},
-			"since":   str("Only objects created at or after this; RFC 3339 timestamp or YYYY-MM-DD."),
-			"until":   str("Only objects created before this; RFC 3339 timestamp or YYYY-MM-DD."),
+			"since": str("Only objects created at or after this; RFC 3339 timestamp or YYYY-MM-DD."),
+			"until": str("Only objects created before this; RFC 3339 timestamp or YYYY-MM-DD."),
+			"collection": map[string]any{
+				"description": "Scope composition strictly to one or more collections (by name or ID).",
+				"oneOf": []any{
+					map[string]any{"type": "string"},
+					map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				},
+			},
+			"collections": map[string]any{
+				"type":        "array",
+				"items":       map[string]any{"type": "string"},
+				"description": "Scope composition strictly to these collections (by name or ID).",
+			},
+			"object": map[string]any{
+				"description": "Scope composition strictly to one or more object IDs.",
+				"oneOf": []any{
+					map[string]any{"type": "string"},
+					map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				},
+			},
+			"objects": map[string]any{
+				"type":        "array",
+				"items":       map[string]any{"type": "string"},
+				"description": "Scope composition strictly to these object IDs.",
+			},
 			"dry_run": map[string]any{"type": "boolean", "description": "Plan and price the request (structure, entities, counts, estimated calls and cost) without calling a model."},
 		},
 		"required": []string{"about"},
@@ -119,6 +146,12 @@ func parseComposeArgs(args map[string]any) (ComposeRequest, error) {
 		return req, err
 	}
 	if req.Until, err = instantArg(args, "until"); err != nil {
+		return req, err
+	}
+	if req.Collections, err = scopeListArg(args, "collection", "collections"); err != nil {
+		return req, err
+	}
+	if req.Objects, err = scopeListArg(args, "object", "objects"); err != nil {
 		return req, err
 	}
 	return req, nil

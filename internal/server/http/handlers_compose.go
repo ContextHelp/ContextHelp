@@ -9,6 +9,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // maxComposeBody caps a compose request body.
@@ -30,16 +31,22 @@ const (
 	CodeComposeBudget = "COMPOSE_BUDGET"
 )
 
+type composeHTTPRequest struct {
+	service.ComposeRequest
+	Collection scopeStrings `json:"collection,omitempty"`
+	Object     scopeStrings `json:"object,omitempty"`
+}
+
 // Compose handles POST /api/v1/compose: the knowledge set of a query,
 // written for a person as one of eight structures in the instance's
 // language, each statement credited to its original passage, quoted in the
 // language it was written in. It writes nothing; it calls the instance's
 // language model, and reads only what the caller may see. The body is
-// service.ComposeRequest; with dry_run it plans and prices the request
-// without a model call.
+// service.ComposeRequest (plus optional singular "collection" / "object"
+// aliases); with dry_run it plans and prices the request without a model call.
 func Compose(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req service.ComposeRequest
+		var wire composeHTTPRequest
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxComposeBody))
 		if err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body: "+err.Error())
@@ -47,10 +54,13 @@ func Compose(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFun
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil {
+		if err := dec.Decode(&wire); err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body: "+err.Error())
 			return
 		}
+		req := wire.ComposeRequest
+		req.Collections = mergeScopeStrings(wire.Collection, req.Collections)
+		req.Objects = mergeScopeStrings(wire.Object, req.Objects)
 		res, err := svc.ComposeAbout(r.Context(), req, sem)
 		var unavailable *service.SemanticUnavailableError
 		switch {
@@ -58,6 +68,10 @@ func Compose(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFun
 			WriteJSON(w, http.StatusOK, res)
 		case errors.Is(err, service.ErrInvalidCompose), errors.Is(err, service.ErrInvalidFind), errors.Is(err, service.ErrInvalidConsolidate):
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		case errors.Is(err, service.ErrAmbiguousCollection):
+			WriteError(w, http.StatusConflict, CodeAmbiguousCollection, err.Error())
+		case errors.Is(err, storage.ErrNotFound):
+			WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())
 		case errors.Is(err, service.ErrComposeNoWriter):
 			WriteError(w, http.StatusServiceUnavailable, CodeNoWriter, err.Error())
 		case errors.Is(err, service.ErrComposeLocalOnly):

@@ -75,6 +75,11 @@ type ComposeRequest struct {
 	Filter FindFilter `json:"filter,omitzero"`
 	// Search holds find's retrieval knobs for the seed search.
 	Search FindSearch `json:"search,omitzero"`
+	// Collections scopes composition strictly to objects in these
+	// collections (by name or ID).
+	Collections []string `json:"collections,omitempty"`
+	// Objects scopes composition strictly to these object IDs.
+	Objects []string `json:"objects,omitempty"`
 	// BudgetUSD caps the spend at a hosted provider for this request;
 	// zero takes knowledge.compose.budget_usd.
 	BudgetUSD float64 `json:"budget_usd,omitempty"`
@@ -253,7 +258,10 @@ func (s *Service) composeSet(ctx context.Context, req ComposeRequest, lang strin
 	var semantic *retrieval.SemanticReport
 	cursor := ""
 	for len(got) < pages {
-		cr, err := s.Consolidate(ctx, ConsolidateRequest{Query: req.Query, Language: lang, Filter: req.Filter, Search: req.Search, Cursor: cursor}, sem)
+		cr, err := s.Consolidate(ctx, ConsolidateRequest{
+			Query: req.Query, Language: lang, Filter: req.Filter, Search: req.Search,
+			Collections: req.Collections, Objects: req.Objects, Cursor: cursor,
+		}, sem)
 		if err != nil {
 			if errors.Is(err, ErrInvalidConsolidate) {
 				return nil, nil, fmt.Errorf("%w: %s", ErrInvalidCompose, strings.TrimPrefix(err.Error(), ErrInvalidConsolidate.Error()+": "))

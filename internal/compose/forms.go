@@ -391,7 +391,7 @@ func (r *renderer) foldLine(b *strings.Builder, f fold, prefix string) {
 		text = prefix
 	}
 	if text == "" {
-		fmt.Fprintf(b, "- > %s\n  %s %s\n", oneLine(f.ev.Quote), citation.Marker(f.ev.ObjectID, f.ev.ClaimID), r.sourceNote(f.ev))
+		fmt.Fprintf(b, "- > %s\n  %s\n", oneLine(f.ev.Quote), creditWithNote(f.ev, r.sourceNote(f.ev)))
 		r.noteCited(f.ev)
 		return
 	}

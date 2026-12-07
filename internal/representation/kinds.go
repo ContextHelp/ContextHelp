@@ -67,6 +67,10 @@ const (
 	KeyModel          = "model"
 	KeyConfidence     = "confidence"
 	KeyOrigin         = "origin"
+	// KeySupersededBy marks a prior representation node replaced during
+	// re-derivation (ADR-086). Ordered and Has skip superseded nodes while
+	// keeping prior hashes and offsets auditable in the graph.
+	KeySupersededBy = "superseded_by"
 )
 
 // OriginSidecar marks text imported from a subtitle or transcript sidecar.

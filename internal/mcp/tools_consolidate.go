@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 )
 
 // ConsolidateTool returns the knowledge set of a topic: the statements
@@ -24,6 +26,9 @@ type ConsolidateRequest struct {
 	// Tagged, Since and Until narrow the seed search as search's do.
 	Tagged       string
 	Since, Until string
+	// Collections and Objects strictly restrict consolidation scope.
+	Collections []string
+	Objects     []string
 }
 
 func (t *ConsolidateTool) Name() string { return "consolidate" }
@@ -58,6 +63,30 @@ func (t *ConsolidateTool) InputSchema() map[string]any {
 			},
 			"since": str("Only objects created at or after this; RFC 3339 timestamp or YYYY-MM-DD."),
 			"until": str("Only objects created before this; RFC 3339 timestamp or YYYY-MM-DD."),
+			"collection": map[string]any{
+				"description": "Scope consolidation strictly to one or more collections (by name or ID).",
+				"oneOf": []any{
+					map[string]any{"type": "string"},
+					map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				},
+			},
+			"collections": map[string]any{
+				"type":        "array",
+				"items":       map[string]any{"type": "string"},
+				"description": "Scope consolidation strictly to these collections (by name or ID).",
+			},
+			"object": map[string]any{
+				"description": "Scope consolidation strictly to one or more object IDs.",
+				"oneOf": []any{
+					map[string]any{"type": "string"},
+					map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				},
+			},
+			"objects": map[string]any{
+				"type":        "array",
+				"items":       map[string]any{"type": "string"},
+				"description": "Scope consolidation strictly to these object IDs.",
+			},
 		},
 		"required": []string{"query"},
 	}
@@ -104,5 +133,61 @@ func parseConsolidateArgs(args map[string]any) (ConsolidateRequest, error) {
 	if req.Until, err = instantArg(args, "until"); err != nil {
 		return req, err
 	}
+	if req.Collections, err = scopeListArg(args, "collection", "collections"); err != nil {
+		return req, err
+	}
+	if req.Objects, err = scopeListArg(args, "object", "objects"); err != nil {
+		return req, err
+	}
 	return req, nil
+}
+
+// scopeListArg parses singular and/or plural scope parameters (string or
+// array of strings), trims whitespace, rejects empty or non-string entries,
+// and returns a deduplicated slice preserving order.
+func scopeListArg(args map[string]any, singular, plural string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, key := range []string{singular, plural} {
+		raw, ok := args[key]
+		if !ok || raw == nil {
+			continue
+		}
+		vals, err := stringOrSliceArg(key, raw)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range vals {
+			trimmed := strings.TrimSpace(v)
+			if trimmed == "" {
+				return nil, fmt.Errorf("'%s' must not contain empty values", key)
+			}
+			if !seen[trimmed] {
+				seen[trimmed] = true
+				out = append(out, trimmed)
+			}
+		}
+	}
+	return out, nil
+}
+
+func stringOrSliceArg(key string, raw any) ([]string, error) {
+	switch v := raw.(type) {
+	case string:
+		return []string{v}, nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, fmt.Errorf("'%s' items must be strings, got %T", key, item)
+			}
+			out = append(out, s)
+		}
+		return out, nil
+	case []string:
+		return v, nil
+	default:
+		return nil, fmt.Errorf("'%s' must be a string or an array of strings, got %T", key, raw)
+	}
 }

@@ -3,9 +3,20 @@ package representation
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
+
+// IsSuperseded reports whether n has been superseded by a newer representation
+// node (non-empty "superseded_by" metadata value).
+func IsSuperseded(n storage.GraphNode) bool {
+	if n.Metadata == nil {
+		return false
+	}
+	s, _ := n.Metadata[KeySupersededBy].(string)
+	return strings.TrimSpace(s) != ""
+}
 
 // Meta is the decoded provenance of a representation node. Numeric keys
 // come back from storage as float64 after a JSON round trip; MetaOf accepts
@@ -112,6 +123,9 @@ func Ordered(g *storage.ObjectGraph) []storage.GraphNode {
 	var plain []storage.GraphNode
 	var reps []ranked
 	for i, n := range g.Nodes {
+		if IsSuperseded(n) {
+			continue
+		}
 		if n.NodeType != storage.NodeTypeSummary && n.NodeType != storage.NodeTypeSection {
 			continue
 		}

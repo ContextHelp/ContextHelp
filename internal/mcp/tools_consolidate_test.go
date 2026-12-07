@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -57,5 +58,37 @@ func TestConsolidateTool_NoHandlerIsAnError(t *testing.T) {
 	resp := callConsolidate(t, New(ToolContext{}), `{"query":"x"}`)
 	if resp.Error == nil {
 		t.Fatal("expected an error without a handler")
+	}
+}
+
+func TestConsolidateTool_ScopeArguments(t *testing.T) {
+	var got ConsolidateRequest
+	srv := New(ToolContext{ConsolidateHandler: func(_ context.Context, req ConsolidateRequest) (any, error) {
+		got = req
+		return map[string]any{"statements": []any{}}, nil
+	}})
+
+	resp := callConsolidate(t, srv, `{"query":"light","collection":"huberman-lab","collections":["sleep-research","huberman-lab"],"object":"ep-1","objects":["ep-2","ep-1"]}`)
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %+v", resp.Error)
+	}
+	if !slices.Equal(got.Collections, []string{"huberman-lab", "sleep-research"}) {
+		t.Errorf("collections = %v, want [huberman-lab sleep-research]", got.Collections)
+	}
+	if !slices.Equal(got.Objects, []string{"ep-1", "ep-2"}) {
+		t.Errorf("objects = %v, want [ep-1 ep-2]", got.Objects)
+	}
+
+	for _, bad := range []string{
+		`{"query":"x","collection":""}`,
+		`{"query":"x","collection":123}`,
+		`{"query":"x","collections":["ok",42]}`,
+		`{"query":"x","object":"  "}`,
+		`{"query":"x","objects":[""]}`,
+	} {
+		resp := callConsolidate(t, srv, bad)
+		if resp.Error == nil || resp.Error.Code != ErrInvalidParams {
+			t.Errorf("%s: error = %+v, want invalid params", bad, resp.Error)
+		}
 	}
 }

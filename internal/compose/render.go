@@ -177,23 +177,7 @@ func (r *renderer) attach(w Written) Statement {
 		}
 	}
 	st.Date = r.dateOf(w.IDs)
-	cited := make([]consolidate.Statement, 0, len(w.IDs))
-	for _, id := range w.IDs {
-		if s, ok := r.byID[id]; ok {
-			cited = append(cited, s)
-		}
-	}
-	if d, ok := eventDate(w.Text, cited); ok {
-		st.When = d.String()
-	}
-	if r.spec.Name == Changes {
-		// A change is placed at the date of its new value.
-		for _, s := range cited {
-			if d, ok := asOfDate(s.AsOf); ok && d.String() > st.When {
-				st.When = d.String()
-			}
-		}
-	}
+	st.When = r.resolveWhen(w)
 	for _, id := range w.IDs {
 		if th, ok := r.inThread[id]; ok {
 			st.Thread = th.ID
@@ -201,6 +185,28 @@ func (r *renderer) attach(w Written) Statement {
 		}
 	}
 	return st
+}
+
+func (r *renderer) resolveWhen(w Written) string {
+	cited := make([]consolidate.Statement, 0, len(w.IDs))
+	for _, id := range w.IDs {
+		if s, ok := r.byID[id]; ok {
+			cited = append(cited, s)
+		}
+	}
+	when := ""
+	if d, ok := eventDate(w.Text, cited); ok {
+		when = d.String()
+	}
+	if r.spec.Name == Changes {
+		// A change is placed at the date of its new value.
+		for _, s := range cited {
+			if d, ok := asOfDate(s.AsOf); ok && d.String() > when {
+				when = d.String()
+			}
+		}
+	}
+	return when
 }
 
 // ordered puts the ids of a statement of a change oldest first, so the
@@ -307,6 +313,19 @@ func (r *renderer) line(b *strings.Builder, st Statement, prefix, marker string)
 	}
 }
 
+// creditWithNote formats the citation marker, optional playback timestamp
+// anchor ([MM:SS] or [HH:MM:SS]), and source note for one evidence line.
+func creditWithNote(e consolidate.Evidence, note string) string {
+	marker := citation.Marker(e.ObjectID, e.ClaimID)
+	if e.Timestamp != "" {
+		if note != "" {
+			return marker + " " + e.Timestamp + " " + note
+		}
+		return marker + " " + e.Timestamp
+	}
+	return marker + " " + note
+}
+
 // quote prints one quote with the credit of its source under it.
 func (r *renderer) quote(b *strings.Builder, e consolidate.Evidence, indent string) {
 	if !r.cited[e.ObjectID] {
@@ -318,7 +337,7 @@ func (r *renderer) quote(b *strings.Builder, e consolidate.Evidence, indent stri
 	if l := r.side[evKey(e)]; l != "" {
 		note = l + ": " + note
 	}
-	fmt.Fprintf(b, "%s> %s\n%s%s %s\n", indent, oneLine(e.Quote), indent, citation.Marker(e.ObjectID, e.ClaimID), note)
+	fmt.Fprintf(b, "%s> %s\n%s%s\n", indent, oneLine(e.Quote), indent, creditWithNote(e, note))
 }
 
 // sourceNote is what follows a credit: the title, the language (by name,

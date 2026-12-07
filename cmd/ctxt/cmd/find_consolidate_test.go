@@ -74,6 +74,8 @@ func TestFindConsolidate_UsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"--language", "fr"},
 		{"--cursor", "p1"},
+		{"--collection", "show-a"},
+		{"--object", "note-z"},
 		{"--consolidate", "--explain"},
 		{"--consolidate", "--fts"},
 		{"--consolidate", "--language", "xx"},
@@ -82,5 +84,44 @@ func TestFindConsolidate_UsageErrors(t *testing.T) {
 		if err == nil {
 			t.Errorf("%v: want a usage error", args)
 		}
+	}
+}
+
+func TestFindConsolidate_CollectionAndObjectScope(t *testing.T) {
+	db := setupConsolidateAPI(t)
+	ctx := context.Background()
+	at := time.Date(2026, 3, 4, 5, 6, 8, 0, time.UTC)
+	otherText := "The Zorblax Station backup reactor opened in 2035."
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: "note-other", Type: "note", RawContent: otherText, TextContent: otherText,
+		CreatedAt: at, UpdatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	col := &storage.Collection{ID: "col_orbit", Kind: storage.CollectionKindSelection, Name: "Orbital Show", Medium: storage.MediumPodcast}
+	if err := db.Driver.Collections().Create(ctx, col); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Driver.Collections().AddItem(ctx, &storage.CollectionItem{
+		CollectionID: col.ID, ObjectID: "note-z", ItemKey: "note-z", Home: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rebuildFTSForTest(t, db)
+
+	stdout, stderr, err := execFind(t, db, "find", "Zorblax Station", "--consolidate", "--collection", "orbital-show", "--format", "json")
+	if err != nil {
+		t.Fatalf("scoped consolidate: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "note-z") || strings.Contains(stdout, "note-other") {
+		t.Errorf("collection scope leaked or missed:\n%s", stdout)
+	}
+
+	stdout, stderr, err = execFind(t, db, "find", "Zorblax Station", "--consolidate", "--object", "note-other", "--format", "json")
+	if err != nil {
+		t.Fatalf("object-scoped consolidate: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "note-other") || strings.Contains(stdout, "note-z") {
+		t.Errorf("object scope leaked or missed:\n%s", stdout)
 	}
 }

@@ -51,12 +51,14 @@ func TestCompose_Handler(t *testing.T) {
 		status int
 		code   string
 	}{
-		`{"query":"x"}`:                     {http.StatusServiceUnavailable, "NO_WRITER"},
-		`{"query":""}`:                      {http.StatusBadRequest, "INVALID_REQUEST"},
-		`{"query":"x","structure":"essay"}`: {http.StatusBadRequest, "INVALID_REQUEST"},
-		`{"query":"x","language":"xx"}`:     {http.StatusBadRequest, "INVALID_REQUEST"},
-		`{"query":"x","budget_usd":-1}`:     {http.StatusBadRequest, "INVALID_REQUEST"},
-		`{"query":"x","bogus":true}`:        {http.StatusBadRequest, "INVALID_REQUEST"},
+		`{"query":"x"}`:                            {http.StatusServiceUnavailable, "NO_WRITER"},
+		`{"query":""}`:                             {http.StatusBadRequest, "INVALID_REQUEST"},
+		`{"query":"x","structure":"essay"}`:        {http.StatusBadRequest, "INVALID_REQUEST"},
+		`{"query":"x","language":"xx"}`:            {http.StatusBadRequest, "INVALID_REQUEST"},
+		`{"query":"x","budget_usd":-1}`:            {http.StatusBadRequest, "INVALID_REQUEST"},
+		`{"query":"x","bogus":true}`:               {http.StatusBadRequest, "INVALID_REQUEST"},
+		`{"query":"x","collection":"no-such-col"}`: {http.StatusNotFound, CodeNotFound},
+		`{"query":"x","object":"no-such-obj"}`:     {http.StatusNotFound, CodeNotFound},
 	} {
 		resp, raw := post(payload)
 		var env ErrorEnvelope

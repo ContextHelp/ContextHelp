@@ -30,38 +30,16 @@ func Build(ctx context.Context, d Deps, in Input) (*KnowledgeSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &collector{
-		ctx: ctx, d: d, in: in, lim: lim,
-		seed: map[string]SeedObject{}, cands: map[string]*cand{},
-		objs: map[string]*storage.KnowledgeObject{}, hidden: map[string]bool{}, aboutLinked: map[string]bool{},
+	if in.AllowedObjects != nil && len(in.AllowedObjects) == 0 {
+		return emptyKnowledgeSet(in.Query, in.Language), nil
 	}
-	for _, s := range in.Seed {
-		if s.Object == nil {
-			continue
-		}
-		c.seed[s.Object.ID] = s
-		if s.Score > c.maxSeed {
-			c.maxSeed = s.Score
-		}
-	}
+	c := newCollector(ctx, d, in, lim)
 	terms := newTermSet(in.Query, LabelTexts(in.Linked))
 	c.qterms = newTermSet(in.Query, nil)
 
-	var links []link
-	if d.Entitled {
-		if err := c.buildEntities(); err != nil {
-			return nil, err
-		}
-		if err := c.expand(terms); err != nil {
-			return nil, err
-		}
-		if links, err = c.followLinks(); err != nil {
-			return nil, err
-		}
-	} else {
-		for _, s := range in.Seed {
-			c.keep(s.Object)
-		}
+	links, err := c.collect(terms)
+	if err != nil {
+		return nil, err
 	}
 	passageMembers, objectsOnly, err := c.passageMembers(terms)
 	if err != nil {
@@ -107,6 +85,51 @@ func Build(ctx context.Context, d Deps, in Input) (*KnowledgeSet, error) {
 	return set, nil
 }
 
+func emptyKnowledgeSet(query, lang string) *KnowledgeSet {
+	return &KnowledgeSet{
+		Query:      query,
+		Language:   lang,
+		Entities:   []EntityRef{},
+		Statements: []Statement{},
+		Facets:     Facets{Entities: map[string]int{}, Languages: map[string]int{}, Years: map[string]int{}},
+		Coverage:   Coverage{Basis: CoverageObjectsOnly, LinkCoverage: LinkCoverageNone, Languages: map[string]int{}},
+	}
+}
+
+func newCollector(ctx context.Context, d Deps, in Input, lim Limits) *collector {
+	c := &collector{
+		ctx: ctx, d: d, in: in, lim: lim,
+		seed: map[string]SeedObject{}, cands: map[string]*cand{},
+		objs: map[string]*storage.KnowledgeObject{}, hidden: map[string]bool{}, aboutLinked: map[string]bool{},
+	}
+	for _, s := range in.Seed {
+		if s.Object == nil || !c.allowed(s.Object.ID) {
+			continue
+		}
+		c.seed[s.Object.ID] = s
+		if s.Score > c.maxSeed {
+			c.maxSeed = s.Score
+		}
+	}
+	return c
+}
+
+func (c *collector) collect(terms termSet) ([]link, error) {
+	if !c.d.Entitled {
+		for _, s := range c.in.Seed {
+			c.keep(s.Object)
+		}
+		return nil, nil
+	}
+	if err := c.buildEntities(); err != nil {
+		return nil, err
+	}
+	if err := c.expand(terms); err != nil {
+		return nil, err
+	}
+	return c.followLinks()
+}
+
 // passageMembers are the passages of objects whose claims do not cover
 // the query: seed objects and objects mentioning a set entity that have
 // no claim, and objects whose claim layer an extraction cap cut.
@@ -121,6 +144,9 @@ func (c *collector) passageMembers(terms termSet) ([]member, int, error) {
 		order = append(order, o.ID)
 	}
 	for _, s := range c.in.Seed {
+		if s.Object == nil || !c.allowed(s.Object.ID) {
+			continue
+		}
 		if o := c.objs[s.Object.ID]; o != nil {
 			add(o)
 		}
@@ -134,19 +160,7 @@ func (c *collector) passageMembers(terms termSet) ([]member, int, error) {
 	only := 0
 	for _, id := range order {
 		o := pool[id]
-		var covered [][2]int
-		for _, id := range c.order { // what the set already quotes from o
-			if k := c.cands[id]; k.obj.ID == o.ID {
-				covered = append(covered, [2]int{k.claim.QuoteStart, k.claim.QuoteEnd})
-			}
-		}
-		if c.d.Restricted { // a classed claim's passage stays withheld
-			for _, k := range o.Claims() {
-				if claimClassed(o, k.ID) {
-					covered = append(covered, [2]int{k.QuoteStart, k.QuoteEnd})
-				}
-			}
-		}
+		covered := c.coveredRanges(o)
 		need, figures, room := c.minHits(), false, maxPassagesPerObject
 		if c.aboutLinked[o.ID] || !c.d.Entitled {
 			need, figures = 1, c.aboutLinked[o.ID]
@@ -175,6 +189,23 @@ func (c *collector) passageMembers(terms termSet) ([]member, int, error) {
 		only++
 	}
 	return out, only, nil
+}
+
+func (c *collector) coveredRanges(o *storage.KnowledgeObject) [][2]int {
+	var covered [][2]int
+	for _, id := range c.order { // what the set already quotes from o
+		if k := c.cands[id]; k.obj.ID == o.ID {
+			covered = append(covered, [2]int{k.claim.QuoteStart, k.claim.QuoteEnd})
+		}
+	}
+	if c.d.Restricted { // a classed claim's passage stays withheld
+		for _, k := range o.Claims() {
+			if claimClassed(o, k.ID) {
+				covered = append(covered, [2]int{k.QuoteStart, k.QuoteEnd})
+			}
+		}
+	}
+	return covered
 }
 
 // maxPassageObjects bounds the objects read for passages.
@@ -350,7 +381,7 @@ func (c *collector) labelFor(e *setEntity, lang string) string {
 func (c *collector) coverage(stmts []*stmt, set *KnowledgeSet, links []link, objectsOnly, overflow int, cut []string) Coverage {
 	cov := Coverage{
 		Languages: set.Facets.Languages, Statements: len(stmts), Returned: len(set.Statements),
-		Seed: len(c.in.Seed), HubSkipped: c.hubSkipped, ObjectsOnly: objectsOnly, ThreadOverflow: overflow,
+		Seed: len(c.seed), HubSkipped: c.hubSkipped, ObjectsOnly: objectsOnly, ThreadOverflow: overflow,
 	}
 	objects := map[string]bool{}
 	claims := 0
@@ -453,7 +484,7 @@ func (c *collector) mentioningObjects(add func(*storage.KnowledgeObject), order 
 				return fmt.Errorf("consolidate: objects mentioning %s: %w", m, err)
 			}
 			for _, ed := range edges {
-				if ed.EdgeType != storage.EdgeTypeMentions {
+				if ed.EdgeType != storage.EdgeTypeMentions || !c.allowed(ed.FromID) {
 					continue
 				}
 				if len(*order) >= maxPassageObjects {

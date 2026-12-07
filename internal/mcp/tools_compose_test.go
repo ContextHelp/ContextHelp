@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -55,5 +56,36 @@ func TestComposeTool_NoHandlerIsAnError(t *testing.T) {
 	resp := callCompose(t, New(ToolContext{}), `{"about":"x"}`)
 	if resp.Error == nil {
 		t.Fatal("expected an error without a handler")
+	}
+}
+
+func TestComposeTool_ScopeArguments(t *testing.T) {
+	var got ComposeRequest
+	srv := New(ToolContext{ComposeHandler: func(_ context.Context, req ComposeRequest) (any, error) {
+		got = req
+		return map[string]any{"text": "# x"}, nil
+	}})
+
+	resp := callCompose(t, srv, `{"about":"sleep","collection":["show-a","show-b"],"object":"ep-1","objects":["ep-1","ep-2"]}`)
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %+v", resp.Error)
+	}
+	if !slices.Equal(got.Collections, []string{"show-a", "show-b"}) {
+		t.Errorf("collections = %v, want [show-a show-b]", got.Collections)
+	}
+	if !slices.Equal(got.Objects, []string{"ep-1", "ep-2"}) {
+		t.Errorf("objects = %v, want [ep-1 ep-2]", got.Objects)
+	}
+
+	for _, bad := range []string{
+		`{"about":"x","collection":""}`,
+		`{"about":"x","collections":[123]}`,
+		`{"about":"x","object":false}`,
+		`{"about":"x","objects":["  "]}`,
+	} {
+		resp := callCompose(t, srv, bad)
+		if resp.Error == nil || resp.Error.Code != ErrInvalidParams {
+			t.Errorf("%s: error = %+v, want invalid params", bad, resp.Error)
+		}
 	}
 }
