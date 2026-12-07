@@ -47,6 +47,50 @@ func (s *stubEntityStore) Resolve(_ context.Context, _ string) (*storage.Entity,
 	return nil, nil
 }
 
+var _ storage.EntityStore = (*stubEntityStore)(nil)
+
+func (s *stubEntityStore) AddLabels(_ context.Context, _ []storage.EntityLabel) (int, error) {
+	return 0, nil
+}
+
+func (s *stubEntityStore) Labels(_ context.Context, _ string) ([]storage.EntityLabel, error) {
+	return nil, nil
+}
+
+func (s *stubEntityStore) ListLabels(_ context.Context, _ storage.LabelFilter) ([]storage.EntityLabel, error) {
+	return nil, nil
+}
+
+func (s *stubEntityStore) BackfillLabels(_ context.Context) (int, error) { return 0, nil }
+
+func (s *stubEntityStore) Merge(_ context.Context, _, _ string, _ storage.MergeMethod) error {
+	return nil
+}
+
+func (s *stubEntityStore) Unmerge(_ context.Context, _ string) error { return nil }
+
+func (s *stubEntityStore) UpsertMergeCandidates(_ context.Context, _ []storage.MergeCandidate) error {
+	return nil
+}
+
+func (s *stubEntityStore) ListMergeCandidates(_ context.Context, _ storage.MergeCandidateFilter) ([]storage.MergeCandidate, error) {
+	return nil, nil
+}
+
+func (s *stubEntityStore) Distinct(_ context.Context, _, _ string) error { return nil }
+
+func (s *stubEntityStore) PutLabelVectors(_ context.Context, _ []storage.LabelVector) error {
+	return nil
+}
+
+func (s *stubEntityStore) LabelVectors(_ context.Context, _ string, _ []string) (map[string]storage.LabelVector, error) {
+	return nil, nil
+}
+
+func (s *stubEntityStore) DeleteLabelVectors(_ context.Context, _ string) (int, error) {
+	return 0, nil
+}
+
 func makeTestServer(entries []registry.EntityIndexEntry) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
