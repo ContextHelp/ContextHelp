@@ -32,6 +32,11 @@ type ConsolidateRequest struct {
 	Filter FindFilter `json:"filter,omitzero"`
 	// Search holds find's retrieval knobs for the seed search.
 	Search FindSearch `json:"search,omitzero"`
+	// Collections scopes consolidation strictly to objects in these
+	// collections (by name or ID).
+	Collections []string `json:"collections,omitempty"`
+	// Objects scopes consolidation strictly to these object IDs.
+	Objects []string `json:"objects,omitempty"`
 	// Limit is how many statements a page returns; 0 takes
 	// knowledge.consolidate.max_statements.
 	Limit int `json:"limit,omitempty"`
@@ -72,9 +77,18 @@ func (s *Service) Consolidate(ctx context.Context, req ConsolidateRequest, sem r
 	if req.Limit > 0 {
 		lim.Statements = req.Limit
 	}
-	// The search may rank entity pages among its best; they are not
-	// seeds, so it is asked for more than the seed holds.
-	_, filter, searchCfg, err := resolveFind(FindRequest{Query: req.Query, Limit: lim.Seed * 3, Filter: req.Filter, Search: req.Search})
+	allowed, scoped, err := s.resolveScopeObjects(ctx, req.Collections, req.Objects)
+	if err != nil {
+		return nil, err
+	}
+	// The search may rank entity pages or out-of-scope objects among its
+	// best; ask for a wider window when scoped so in-scope objects remain
+	// reachable with their hybrid scores.
+	searchLimit := lim.Seed * 3
+	if scoped && searchLimit < 200 {
+		searchLimit = 200
+	}
+	_, filter, searchCfg, err := resolveFind(FindRequest{Query: req.Query, Limit: searchLimit, Filter: req.Filter, Search: req.Search})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidConsolidate, strings.TrimPrefix(err.Error(), ErrInvalidFind.Error()+": "))
 	}
@@ -86,36 +100,13 @@ func (s *Service) Consolidate(ctx context.Context, req ConsolidateRequest, sem r
 		Objects: store.Objects(), Entities: store.Entities(), Edges: store.Edges(),
 		Entitled: entitled, Restricted: !viewerUnrestricted(ctx),
 	}
-	var linked []consolidate.QueryEntity
-	if entitled {
-		if linked, err = consolidate.LinkQuery(ctx, deps.Entities, req.Query, lim.QueryEntities); err != nil {
-			return nil, err
-		}
-	}
-	ftsQuery, err := consolidateFTSQuery(ctx, req.Query, linked)
+	linked, seed, env, err := s.seedConsolidation(ctx, store, deps, req, filter, searchCfg, sem, lim, allowed, scoped)
 	if err != nil {
 		return nil, err
-	}
-	var env *HybridSearchResult
-	if ftsQuery == "" {
-		env, err = s.hybridSearchWith(ctx, req.Query, filter, sem, searchCfg, false, ftsPlan{})
-	} else {
-		env, err = s.hybridSearchWith(ctx, req.Query, filter, sem, searchCfg, false, ftsPlan{query: ftsQuery, any: true, set: true})
-	}
-	if err != nil {
-		return nil, err
-	}
-	seed := make([]consolidate.SeedObject, 0, lim.Seed)
-	for _, r := range env.Results {
-		if r.Object.Type == EntityPageType || len(seed) >= lim.Seed {
-			continue
-		}
-		seed = append(seed, consolidate.SeedObject{
-			Object: r.Object, Score: r.Breakdown.Total, BothLegs: r.Breakdown.FTS > 0 && r.Breakdown.Vector > 0,
-		})
 	}
 	set, err := consolidate.Build(ctx, deps, consolidate.Input{
-		Query: req.Query, Language: lang, Seed: seed, Linked: linked, Cursor: req.Cursor, Limits: lim,
+		Query: req.Query, Language: lang, Seed: seed, Linked: linked,
+		AllowedObjects: allowed, Cursor: req.Cursor, Limits: lim,
 	})
 	if errors.Is(err, consolidate.ErrInvalidCursor) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidConsolidate, err)
@@ -127,11 +118,50 @@ func (s *Service) Consolidate(ctx context.Context, req ConsolidateRequest, sem r
 		s.translateSet(ctx, set, lang)
 	}
 	res := &ConsolidateResult{KnowledgeSet: set}
-	if env.Diagnostics.Semantic != nil {
+	if env != nil && env.Diagnostics.Semantic != nil {
 		rep := *env.Diagnostics.Semantic
 		res.Semantic = &rep
 	}
 	return res, nil
+}
+
+func (s *Service) seedConsolidation(
+	ctx context.Context,
+	store storage.StorageDriver,
+	deps consolidate.Deps,
+	req ConsolidateRequest,
+	filter storage.ObjectFilter,
+	searchCfg config.SearchConfig,
+	sem retrieval.SemanticSource,
+	lim consolidate.Limits,
+	allowed map[string]bool,
+	scoped bool,
+) ([]consolidate.QueryEntity, []consolidate.SeedObject, *HybridSearchResult, error) {
+	if scoped && len(allowed) == 0 {
+		return nil, nil, nil, nil
+	}
+	var linked []consolidate.QueryEntity
+	var err error
+	if deps.Entitled {
+		if linked, err = consolidate.LinkQuery(ctx, deps.Entities, req.Query, lim.QueryEntities); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	ftsQuery, err := consolidateFTSQuery(ctx, req.Query, linked)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var env *HybridSearchResult
+	if ftsQuery == "" {
+		env, err = s.hybridSearchWith(ctx, req.Query, filter, sem, searchCfg, false, ftsPlan{})
+	} else {
+		env, err = s.hybridSearchWith(ctx, req.Query, filter, sem, searchCfg, false, ftsPlan{query: ftsQuery, any: true, set: true})
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	seed := buildConsolidateSeed(ctx, store, env.Results, allowed, scoped, lim.Seed, req.Filter != (FindFilter{}))
+	return linked, seed, env, nil
 }
 
 // consolidateLimits reads the configured bounds; zero fields take the

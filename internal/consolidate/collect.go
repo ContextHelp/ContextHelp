@@ -76,9 +76,34 @@ func (c *collector) addTrunc(reason string) {
 	c.truncated = append(c.truncated, reason)
 }
 
-// getObject reads an object through the viewer's store; a hidden or
-// missing one is nil.
+// allowed reports whether objID is inside the consolidation scope.
+// A nil AllowedObjects map means the consolidation is unscoped.
+func (c *collector) allowed(objID string) bool {
+	if c.in.AllowedObjects == nil {
+		return true
+	}
+	return c.in.AllowedObjects[objID]
+}
+
+// isNoTranscript reports whether o is explicitly marked as lacking a
+// transcript (e.g. a caption-less YouTube episode).
+func isNoTranscript(o *storage.KnowledgeObject) bool {
+	if o == nil || o.Metadata == nil {
+		return false
+	}
+	if v, ok := o.Metadata["no_transcript"].(bool); ok && v {
+		return true
+	}
+	status, _ := o.Metadata["transcript_status"].(string)
+	return status == "no_transcript"
+}
+
+// getObject reads an object through the viewer's store; a hidden, missing,
+// or out-of-scope one is nil.
 func (c *collector) getObject(id string) (*storage.KnowledgeObject, error) {
+	if !c.allowed(id) {
+		return nil, nil
+	}
 	if o, ok := c.objs[id]; ok {
 		return o, nil
 	}
@@ -94,12 +119,19 @@ func (c *collector) getObject(id string) (*storage.KnowledgeObject, error) {
 		return nil, fmt.Errorf("consolidate: read object %s: %w", id, err)
 	}
 	c.keep(o)
+	if c.hidden[id] {
+		return nil, nil
+	}
 	return o, nil
 }
 
-// keep remembers a read object unless the viewer may not have its claims.
+// keep remembers a read object unless the viewer may not have its claims or
+// it falls outside the consolidation scope.
 func (c *collector) keep(o *storage.KnowledgeObject) {
-	if o.Type == EntityPageType || (c.d.Restricted && len(o.Classes) > 0) {
+	if o == nil || !c.allowed(o.ID) {
+		return
+	}
+	if o.Type == EntityPageType || (c.d.Restricted && len(o.Classes) > 0) || (isNoTranscript(o) && strings.TrimSpace(o.RawContent) == "") {
 		c.hidden[o.ID] = true
 		return
 	}
@@ -250,6 +282,9 @@ func (c *collector) seedMentions() (map[string]float64, map[string][]string, err
 	members := map[string][]string{}
 	df := map[string]int{}
 	for _, s := range c.in.Seed {
+		if s.Object == nil || !c.allowed(s.Object.ID) {
+			continue
+		}
 		edges, err := c.d.Edges.ListFrom(c.ctx, storage.EdgeEndpointObject, s.Object.ID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("consolidate: mentions of %s: %w", s.Object.ID, err)
@@ -308,7 +343,7 @@ func containsStr(s []string, v string) bool {
 
 // addClaims adds the claims of o that pass accept, up to the cap.
 func (c *collector) addClaims(o *storage.KnowledgeObject, weight func(storage.Claim) float64) {
-	if o == nil {
+	if o == nil || !c.allowed(o.ID) {
 		return
 	}
 	var score float64
@@ -375,6 +410,9 @@ func (c *collector) expand(terms termSet) error {
 	c.markStrongSeed()
 	// Seed objects first: they are what the search ranked best.
 	for _, s := range c.in.Seed {
+		if s.Object == nil || !c.allowed(s.Object.ID) {
+			continue
+		}
 		o := c.objs[s.Object.ID]
 		c.addClaims(o, func(cl storage.Claim) float64 { return c.weigh(terms, cl, nil, o.ID) })
 	}
@@ -469,7 +507,16 @@ func (c *collector) objectsAbout(members []string) ([]*storage.KnowledgeObject, 
 	if err != nil {
 		return nil, fmt.Errorf("consolidate: claims about %s: %w", members[0], err)
 	}
-	return objs, nil
+	if c.in.AllowedObjects == nil {
+		return objs, nil
+	}
+	filtered := make([]*storage.KnowledgeObject, 0, len(objs))
+	for _, o := range objs {
+		if o != nil && c.allowed(o.ID) {
+			filtered = append(filtered, o)
+		}
+	}
+	return filtered, nil
 }
 
 // link is one claim link between two candidates.
@@ -532,14 +579,17 @@ func (c *collector) followLinks() ([]link, error) {
 }
 
 // admit makes sure claim id is a candidate, reading its object when it is
-// not; false when the viewer cannot see it.
+// not; false when the viewer cannot see it or its object is outside scope.
 func (c *collector) admit(id string, conflict bool) bool {
-	if c.cands[id] != nil {
-		return true
-	}
 	ref, err := storage.ParseNodeID(id)
 	if err != nil || ref.NodeType != storage.NodeTypeClaim {
 		return false
+	}
+	if !c.allowed(ref.ObjectID) {
+		return false
+	}
+	if c.cands[id] != nil {
+		return true
 	}
 	o, err := c.getObject(ref.ObjectID)
 	if err != nil || o == nil {
@@ -621,6 +671,9 @@ func (c *collector) namedBy(labels []storage.EntityLabel) bool {
 func (c *collector) seedSaysAbout(e *setEntity) bool {
 	names := labelNorms(e.labels)
 	for _, s := range c.in.Seed {
+		if s.Object == nil || !c.allowed(s.Object.ID) {
+			continue
+		}
 		if c.saysEnoughAbout(s.Object, e, names) {
 			return true
 		}
@@ -654,7 +707,7 @@ func (c *collector) markAbout(e *setEntity, withClaims []*storage.KnowledgeObjec
 			return fmt.Errorf("consolidate: objects mentioning %s: %w", m, err)
 		}
 		for _, ed := range edges {
-			if ed.EdgeType == storage.EdgeTypeMentions && !seen[ed.FromID] && len(ids) < maxPassageObjects*2 {
+			if ed.EdgeType == storage.EdgeTypeMentions && c.allowed(ed.FromID) && !seen[ed.FromID] && len(ids) < maxPassageObjects*2 {
 				seen[ed.FromID] = true
 				ids = append(ids, ed.FromID)
 			}
@@ -750,6 +803,9 @@ func (c *collector) markStrongSeed() {
 		}
 	}
 	for _, s := range c.in.Seed {
+		if s.Object == nil || !c.allowed(s.Object.ID) {
+			continue
+		}
 		// With entities named, an object either leg returned is about the
 		// query when its text holds their names; with none, both legs must
 		// agree.

@@ -19,10 +19,12 @@ const (
 	flagCursor      = "cursor"
 	flagTranslate   = "translate"
 	flagPages       = "pages"
+	flagCollection  = "collection"
+	flagObject      = "object"
 )
 
 // consolidateRefineFlags only mean something alongside --consolidate.
-var consolidateRefineFlags = []string{flagLanguage, flagCursor, flagTranslate, flagPages}
+var consolidateRefineFlags = []string{flagLanguage, flagCursor, flagTranslate, flagPages, flagCollection, flagObject}
 
 // defaultConsolidatePages is how many pages of a knowledge set the command
 // reads by default: 5 pages of up to 60 statements.
@@ -41,6 +43,8 @@ func registerFindConsolidateFlags(cmd *cobra.Command) {
 	f.String(flagCursor, "", "continue an earlier consolidated set with its next value (with --consolidate)")
 	f.Int(flagPages, defaultConsolidatePages, "how many pages of the set to read, following next; 1 reads one (with --consolidate)")
 	f.Bool(flagTranslate, false, "ask for each statement in the output language; says so when no writer is available (with --consolidate)")
+	f.StringArray(flagCollection, nil, "scope consolidation strictly to a collection by name or ID (repeatable; with --consolidate)")
+	f.StringArray(flagObject, nil, "scope consolidation strictly to an object ID (repeatable; with --consolidate)")
 }
 
 func supportedLanguages() string {
@@ -101,6 +105,8 @@ func runFindConsolidate(cmd *cobra.Command, query string) error {
 	req.Language, _ = cmd.Flags().GetString(flagLanguage)
 	req.Cursor, _ = cmd.Flags().GetString(flagCursor)
 	req.Translate, _ = cmd.Flags().GetBool(flagTranslate)
+	req.Collections, _ = cmd.Flags().GetStringArray(flagCollection)
+	req.Objects, _ = cmd.Flags().GetStringArray(flagObject)
 	if cmd.Flags().Changed("limit") {
 		req.Limit = viper.GetInt("find.limit")
 	}

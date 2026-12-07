@@ -148,6 +148,9 @@ func writeStatement(b *strings.Builder, s Statement, marker string) {
 		if e.ClaimID != "" {
 			src += " " + e.ClaimID
 		}
+		if e.Timestamp != "" {
+			src += " " + e.Timestamp
+		}
 		fmt.Fprintf(b, "  > %s\n  %s", oneLine(e.Quote), src)
 		if e.Lang != "" {
 			fmt.Fprintf(b, " (%s)", e.Lang)

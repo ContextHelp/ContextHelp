@@ -259,6 +259,9 @@ func Has(g *storage.ObjectGraph, kinds ...Kind) bool {
 		return false
 	}
 	for _, n := range g.Nodes {
+		if IsSuperseded(n) {
+			continue
+		}
 		m, ok := MetaOf(n)
 		if !ok {
 			continue
@@ -296,6 +299,9 @@ func ConfidenceOf(c float64) *float64 {
 
 func findSame(g *storage.ObjectGraph, s Spec) (storage.GraphNode, bool) {
 	for _, n := range g.Nodes {
+		if IsSuperseded(n) {
+			continue
+		}
 		m, ok := MetaOf(n)
 		if !ok || m.Kind != s.Kind || n.Content != s.Content {
 			continue

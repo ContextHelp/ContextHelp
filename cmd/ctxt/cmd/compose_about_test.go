@@ -145,6 +145,8 @@ func TestComposeAbout_UsageErrors(t *testing.T) {
 		{"compose", "--about", "x", "--language", "xx"},        // unsupported language
 		{"compose", "--about", "x", "--budget", "-1"},          // negative budget
 		{"compose", "brief", "--language", "fr"},               // --language needs --about
+		{"compose", "brief", "--collection", "show-a"},         // --collection needs --about
+		{"compose", "brief", "--object", "note-z"},             // --object needs --about
 		{"compose", "brief", "--about", "x", "--mention", "y"}, // legacy-only flag
 	} {
 		_, _, err := execFind(t, db, args...)
@@ -152,5 +154,75 @@ func TestComposeAbout_UsageErrors(t *testing.T) {
 		if !errors.As(err, &oe) || oe.ExitCode != 2 {
 			t.Errorf("%v: err = %v, want a usage error (exit 2)", args, err)
 		}
+	}
+}
+
+func TestComposeAbout_CollectionScopeAndExportJSONTimestamps(t *testing.T) {
+	db := setupComposeAPI(t, &composeWriter{})
+	ctx := context.Background()
+	at := time.Date(2026, 3, 4, 5, 6, 9, 0, time.UTC)
+	timed := &storage.KnowledgeObject{
+		ID: "ep-timed", Type: "url", RawContent: consolidateFixtureText, TextContent: consolidateFixtureText,
+		Metadata: map[string]any{
+			"title": "Orbital Episode 1",
+			"transcript_segments": []map[string]any{
+				{
+					"start_rune": 0,
+					"end_rune":   len([]rune(consolidateFixtureText)),
+					"start_ms":   int64(252_000),
+					"end_ms":     int64(268_000),
+				},
+			},
+		},
+		CreatedAt: at, UpdatedAt: at,
+	}
+	if err := db.Driver.Objects().Create(ctx, timed); err != nil {
+		t.Fatal(err)
+	}
+	col := &storage.Collection{ID: "col_ep", Kind: storage.CollectionKindSelection, Name: "Orbital Podcast", Medium: storage.MediumPodcast}
+	if err := db.Driver.Collections().Create(ctx, col); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Driver.Collections().AddItem(ctx, &storage.CollectionItem{
+		CollectionID: col.ID, ObjectID: timed.ID, ItemKey: timed.ID, Home: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rebuildFTSForTest(t, db)
+
+	stdout, stderr, err := execFind(t, db, "compose", "answer", "--about", "When was the Zorblax Station commissioned?",
+		"--collection", "orbital-podcast", "--export", "json")
+	if err != nil {
+		t.Fatalf("compose --collection --export json: %v\n%s", err, stderr)
+	}
+	var res struct {
+		Text       string `json:"text"`
+		Statements []struct {
+			Evidence []struct {
+				ObjectID   string `json:"object_id"`
+				Quote      string `json:"quote"`
+				QuoteStart int    `json:"quote_start"`
+				QuoteEnd   int    `json:"quote_end"`
+				StartMS    *int64 `json:"start_ms"`
+				EndMS      *int64 `json:"end_ms"`
+				Timestamp  string `json:"timestamp"`
+			} `json:"evidence"`
+		} `json:"statements"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &res); err != nil {
+		t.Fatalf("json: %v\n%s", err, stdout)
+	}
+	if len(res.Statements) != 1 || len(res.Statements[0].Evidence) != 1 {
+		t.Fatalf("statements = %+v", res.Statements)
+	}
+	ev := res.Statements[0].Evidence[0]
+	if ev.ObjectID != "ep-timed" || ev.StartMS == nil || *ev.StartMS != 252_000 || ev.Timestamp != "[04:12]" {
+		t.Errorf("evidence = %+v, want ep-timed at 252000ms [04:12]", ev)
+	}
+	if !strings.Contains(res.Text, "[ref:ep-timed] [04:12]") {
+		t.Errorf("rendered text lacks timestamp anchor:\n%s", res.Text)
+	}
+	if strings.Contains(stdout, "note-z") {
+		t.Errorf("out-of-collection object leaked into compose output:\n%s", stdout)
 	}
 }

@@ -129,6 +129,8 @@ func init() {
 	composeCmd.Flags().String("about", "", "write this question or topic as a structured document (see the structures below)")
 	composeCmd.Flags().String(flagLanguage, "", "output language ("+supportedLanguages()+"; default: the instance's; with --about)")
 	composeCmd.Flags().Float64("budget", 0, "most to spend at a hosted model, in USD (0: knowledge.compose.budget_usd; with --about)")
+	composeCmd.Flags().StringArray(flagCollection, nil, "scope composition strictly to a collection by name or ID (repeatable; with --about)")
+	composeCmd.Flags().StringArray(flagObject, nil, "scope composition strictly to an object ID (repeatable; with --about)")
 
 	// Filter flags
 	composeCmd.Flags().String("mention", "", "focus on one mention (@ns.slug or ctxt:// URI)")
@@ -154,7 +156,7 @@ func runCompose(cmd *cobra.Command, args []string) error {
 	if about, _ := cmd.Flags().GetString("about"); about != "" || cmd.Flags().Changed("about") {
 		return runComposeAbout(cmd, args, about)
 	}
-	for _, name := range []string{flagLanguage, "budget"} {
+	for _, name := range []string{flagLanguage, "budget", flagCollection, flagObject} {
 		if cmd.Flags().Changed(name) {
 			return output.UsageError(fmt.Sprintf("--%s has no effect without --about", name))
 		}

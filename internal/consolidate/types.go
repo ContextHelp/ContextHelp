@@ -146,6 +146,11 @@ type Input struct {
 	Seed     []SeedObject
 	// Linked are the entities the query names (LinkQuery).
 	Linked []QueryEntity
+	// AllowedObjects, when non-nil, strictly restricts the knowledge set
+	// (seeds, entity expansion, 1-hop claim links, and fallback passages)
+	// to objects whose IDs are true in this map. A nil map leaves the
+	// consolidation unscoped; a non-nil empty map yields an empty set.
+	AllowedObjects map[string]bool
 	// Cursor continues an earlier page of the same query.
 	Cursor string
 	Limits Limits
@@ -239,6 +244,12 @@ type Evidence struct {
 	Lang         string `json:"lang,omitempty"`
 	AsOf         string `json:"as_of,omitempty"`
 	Title        string `json:"title,omitempty"`
+	// StartMS, EndMS, and Timestamp anchor quotes from timed transcripts
+	// to playback offsets ([MM:SS] or [HH:MM:SS]). Untimed text objects
+	// leave them unset.
+	StartMS   *int64 `json:"start_ms,omitempty"`
+	EndMS     *int64 `json:"end_ms,omitempty"`
+	Timestamp string `json:"timestamp,omitempty"`
 }
 
 // Thread is statements that conflict or replace one another, returned

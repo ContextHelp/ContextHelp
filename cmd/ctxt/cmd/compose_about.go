@@ -64,12 +64,15 @@ func runComposeAbout(cmd *cobra.Command, args []string, about string) error {
 		return err
 	}
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	collections, _ := cmd.Flags().GetStringArray(flagCollection)
+	objects, _ := cmd.Flags().GetStringArray(flagObject)
 	client, err := newDpkmsClient(cmd, composeTimeout)
 	if err != nil {
 		return err
 	}
 	res, err := client.Compose(cmd.Context(), dpkmsclient.ComposeRequest{
 		Query: about, Structure: structure, Language: lang, Filter: filter,
+		Collections: collections, Objects: objects,
 		Search: findSearchKnobs(resolveFindSearch(activeProfileName(cmd))), BudgetUSD: budget, DryRun: dryRun,
 	})
 	if err != nil {

@@ -439,3 +439,54 @@ func TestEmitSpeakerDistinguishesWhenBothSet(t *testing.T) {
 		t.Errorf("unlabelled re-emit duplicated: %v %d", err, len(d.Graph.Nodes))
 	}
 }
+
+func TestOrderedAndHasSkipSupersededNodes(t *testing.T) {
+	d := draftWithID()
+	oldNode, err := representation.Emit(d, representation.Spec{
+		Kind:    representation.Transcript,
+		Content: "old transcript line",
+		Anchor:  representation.Anchor{}.WithSpan(1000, 2000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newNode, err := representation.Emit(d, representation.Spec{
+		Kind:    representation.Transcript,
+		Content: "revised transcript line",
+		Anchor:  representation.Anchor{}.WithSpan(5000, 8000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range d.Graph.Nodes {
+		if d.Graph.Nodes[i].ID == oldNode.ID {
+			d.Graph.Nodes[i].Metadata[representation.KeySupersededBy] = newNode.ID
+		}
+	}
+
+	got := representation.Ordered(d.Graph)
+	if len(got) != 1 || got[0].ID != newNode.ID {
+		t.Fatalf("Ordered = %+v, want only active node %q", got, newNode.ID)
+	}
+	if !representation.IsSuperseded(d.Graph.Nodes[0]) || representation.IsSuperseded(d.Graph.Nodes[1]) {
+		t.Errorf("IsSuperseded mismatch: old=%v new=%v",
+			representation.IsSuperseded(d.Graph.Nodes[0]),
+			representation.IsSuperseded(d.Graph.Nodes[1]))
+	}
+	if !representation.Has(d.Graph, representation.Transcript) {
+		t.Error("Has should be true while an active transcript node remains")
+	}
+
+	// Superseding the remaining node makes Ordered and Has treat the graph as having no active transcript.
+	d.Graph.Nodes[1].Metadata[representation.KeySupersededBy] = "obj-1/section/99"
+	if len(representation.Ordered(d.Graph)) != 0 {
+		t.Errorf("Ordered should be empty when all nodes are superseded")
+	}
+	if representation.Has(d.Graph, representation.Transcript) {
+		t.Errorf("Has should be false when all transcript nodes are superseded")
+	}
+	// Prior nodes remain in g.Nodes for auditability.
+	if len(d.Graph.Nodes) != 2 {
+		t.Errorf("superseded nodes must stay in graph for auditability: got %d", len(d.Graph.Nodes))
+	}
+}

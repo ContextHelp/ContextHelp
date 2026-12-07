@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ideacrafterslabs/ctxt/internal/citation"
 	"github.com/ideacrafterslabs/ctxt/internal/consolidate"
 )
 
@@ -162,7 +161,7 @@ func (r *renderer) sideLine(b *strings.Builder, id string, side map[string]State
 	if r.onPage(st) {
 		// Its quote is above: here only where it stands in the thread.
 		e := st.Evidence[0]
-		fmt.Fprintf(b, "- %s\n", oneLine(strings.TrimSpace(prefix+" "+citation.Marker(e.ObjectID, e.ClaimID)+" "+r.sourceNote(e)+fmt.Sprintf(" (%s: %d)", r.fs.Sources, n))))
+		fmt.Fprintf(b, "- %s\n", oneLine(strings.TrimSpace(prefix+" "+creditWithNote(e, r.sourceNote(e))+fmt.Sprintf(" (%s: %d)", r.fs.Sources, n))))
 		return
 	}
 	st.Text = strings.TrimSpace(fmt.Sprintf("%s (%s: %d)", oneLine(st.Text), r.fs.Sources, n))

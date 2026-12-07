@@ -106,6 +106,7 @@ func passages(o *storage.KnowledgeObject, terms termSet, covered [][2]int, need 
 		all = all[:max]
 	}
 	docLang, _ := o.Metadata["doc_language"].(string)
+	spans := transcriptSpans(o)
 	out := make([]Evidence, 0, len(all))
 	for _, a := range all {
 		q, start, end := a.s.text, a.s.start, a.s.end
@@ -116,10 +117,12 @@ func passages(o *storage.KnowledgeObject, terms termSet, covered [][2]int, need 
 		if lang == "" {
 			lang = docLang
 		}
-		out = append(out, Evidence{
+		ev := Evidence{
 			ObjectID: o.ID, Quote: q, QuoteStart: start, QuoteEnd: end,
 			Lang: lang, Title: objectTitle(o),
-		})
+		}
+		applyTimestamp(&ev, spans)
+		out = append(out, ev)
 	}
 	return out
 }

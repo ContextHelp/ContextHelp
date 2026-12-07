@@ -21,6 +21,11 @@ type ComposeRequest struct {
 	Filter FindFilter `json:"filter,omitzero"`
 	// Search holds find's retrieval knobs for the seed search.
 	Search FindSearch `json:"search,omitzero"`
+	// Collections scopes composition strictly to objects in these
+	// collections (by name or ID).
+	Collections []string `json:"collections,omitempty"`
+	// Objects scopes composition strictly to these object IDs.
+	Objects []string `json:"objects,omitempty"`
 	// BudgetUSD caps the spend at a hosted provider; zero takes the
 	// instance's knowledge.compose.budget_usd.
 	BudgetUSD float64 `json:"budget_usd,omitempty"`

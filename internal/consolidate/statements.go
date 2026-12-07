@@ -84,6 +84,7 @@ func buildStatements(cs *collector, links []link, terms termSet, lang string, pa
 	byKey := map[string]string{}
 	members := map[string]member{}
 	sents := map[string][]sentence{}
+	spans := map[string][]runeTimeSpan{}
 	for _, id := range cs.order {
 		c := cs.cands[id]
 		uf.find(id)
@@ -102,6 +103,10 @@ func buildStatements(cs *collector, links []link, terms termSet, lang string, pa
 		if _, ok := sents[c.obj.ID]; !ok {
 			sents[c.obj.ID] = sentences(objectText(c.obj))
 		}
+		if _, ok := spans[c.obj.ID]; !ok {
+			spans[c.obj.ID] = transcriptSpans(c.obj)
+		}
+		applyTimestamp(&m.ev, spans[c.obj.ID])
 		m.ev.Context, m.ev.ContextStart, m.ev.ContextEnd = contextOf(sents[c.obj.ID], c.claim.QuoteStart, c.claim.QuoteEnd)
 		m.score = memberScore(c.objScore, terms.hits(c.claim.Proposition+" "+c.claim.Quote), c.entityW, c.claim.Quote)
 		members[id] = m

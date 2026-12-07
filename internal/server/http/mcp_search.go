@@ -143,9 +143,11 @@ func mcpConsolidateHandler(svc *service.Service, sem retrieval.SemanticSource) f
 	return func(ctx context.Context, req mcp.ConsolidateRequest) (any, error) {
 		res, err := svc.Consolidate(ctx, service.ConsolidateRequest{
 			Query: req.Query, Language: req.Language, Limit: req.Limit, Cursor: req.Cursor,
+			Collections: req.Collections, Objects: req.Objects,
 			Filter: service.FindFilter{Tagged: req.Tagged, Since: req.Since, Until: req.Until},
 		}, sem)
-		if errors.Is(err, service.ErrInvalidConsolidate) || errors.Is(err, service.ErrInvalidFind) {
+		if errors.Is(err, service.ErrInvalidConsolidate) || errors.Is(err, service.ErrInvalidFind) ||
+			errors.Is(err, storage.ErrNotFound) || errors.Is(err, service.ErrAmbiguousCollection) {
 			return nil, mcp.InvalidParams(err)
 		}
 		if err != nil {
@@ -161,9 +163,12 @@ func mcpComposeHandler(svc *service.Service, sem retrieval.SemanticSource) func(
 	return func(ctx context.Context, req mcp.ComposeRequest) (any, error) {
 		res, err := svc.ComposeAbout(ctx, service.ComposeRequest{
 			Query: req.About, Structure: req.Structure, Language: req.Language, DryRun: req.DryRun,
+			Collections: req.Collections, Objects: req.Objects,
 			Filter: service.FindFilter{Tagged: req.Tagged, Since: req.Since, Until: req.Until},
 		}, sem)
-		if errors.Is(err, service.ErrInvalidCompose) || errors.Is(err, service.ErrInvalidConsolidate) || errors.Is(err, service.ErrInvalidFind) {
+		if errors.Is(err, service.ErrInvalidCompose) || errors.Is(err, service.ErrInvalidConsolidate) ||
+			errors.Is(err, service.ErrInvalidFind) || errors.Is(err, storage.ErrNotFound) ||
+			errors.Is(err, service.ErrAmbiguousCollection) {
 			return nil, mcp.InvalidParams(err)
 		}
 		if err != nil {

@@ -14,6 +14,10 @@ import (
 // route names, does not exist.
 const CodeNotFound = "NOT_FOUND"
 
+// CodeAmbiguousCollection is the error code of a 409 when a collection name
+// matches multiple collections.
+const CodeAmbiguousCollection = "AMBIGUOUS_COLLECTION"
+
 // CodeNotShared is the error code of a 403 on a route a restricted
 // viewer's capabilities close (ADR-080 §4): the route is withheld as a
 // whole, never a row, so the answer confirms nothing about any row.
