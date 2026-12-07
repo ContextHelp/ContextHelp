@@ -51,10 +51,11 @@ func TestTagRuleOverHTTP(t *testing.T) {
 			})
 			require.Equal(t, http.StatusAccepted, status, string(raw))
 			var acc struct {
-				JobID string `json:"job_id"`
+				ObjectID string `json:"object_id"`
 			}
 			require.NoError(t, json.Unmarshal(raw, &acc))
-			obj, err := objects.Get(ownerCtx(), acc.JobID)
+			require.NotEmpty(t, acc.ObjectID, string(raw))
+			obj, err := objects.Get(ownerCtx(), acc.ObjectID)
 			require.NoError(t, err)
 			if got := labelsOf(obj.Tags); !slices.Equal(got, tc.Want) {
 				t.Errorf("analyze hints [%q] stored %q, want %q", tc.In, got, tc.Want)
@@ -70,14 +71,14 @@ func TestTagRuleOverHTTP(t *testing.T) {
 				t.Errorf("inbox hints [%q] stored %q, want %q", tc.In, got, tc.Want)
 			}
 
-			status, raw = sendTagJSON(t, http.MethodPatch, ts.URL+"/api/v1/objects/"+acc.JobID, map[string]any{"tags": []string{tc.In}})
+			status, raw = sendTagJSON(t, http.MethodPatch, ts.URL+"/api/v1/objects/"+acc.ObjectID, map[string]any{"tags": []string{tc.In}})
 			if tc.Want == nil {
 				require.Equal(t, http.StatusBadRequest, status, string(raw))
 				require.Contains(t, string(raw), "name no tag")
 				return
 			}
 			require.Equal(t, http.StatusOK, status, string(raw))
-			obj, err = objects.Get(ownerCtx(), acc.JobID)
+			obj, err = objects.Get(ownerCtx(), acc.ObjectID)
 			require.NoError(t, err)
 			if got := labelsOf(obj.Tags); !slices.Equal(got, tc.Want) {
 				t.Errorf("PATCH tags [%q] stored %q, want %q", tc.In, got, tc.Want)
@@ -97,9 +98,10 @@ func TestTagRuleRefusalsOverHTTP(t *testing.T) {
 	})
 	require.Equal(t, http.StatusAccepted, status, string(raw))
 	var acc struct {
-		JobID string `json:"job_id"`
+		ObjectID string `json:"object_id"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &acc))
+	require.NotEmpty(t, acc.ObjectID, string(raw))
 
 	for _, tc := range taglabeltest.InvalidCases {
 		t.Run(tc.Name, func(t *testing.T) {
@@ -111,7 +113,7 @@ func TestTagRuleRefusalsOverHTTP(t *testing.T) {
 				{http.MethodPost, "/api/v1/analyze", map[string]any{"content": "y " + tc.Name, "type": "text", "hints": []string{tc.In}}},
 				{http.MethodPost, "/api/v1/pipelines/enqueue", map[string]any{"content": "z " + tc.Name, "type": "text", "hints": []string{tc.In}}},
 				{http.MethodPost, "/api/v1/inbox", map[string]any{"content": "w " + tc.Name, "hints": []string{tc.In}}},
-				{http.MethodPatch, "/api/v1/objects/" + acc.JobID, map[string]any{"tags": []string{tc.In}}},
+				{http.MethodPatch, "/api/v1/objects/" + acc.ObjectID, map[string]any{"tags": []string{tc.In}}},
 			} {
 				status, raw := sendTagJSON(t, req.method, ts.URL+req.path, req.body)
 				if status != http.StatusBadRequest {
@@ -131,14 +133,14 @@ func TestTagRuleRefusalsOverHTTP(t *testing.T) {
 			}
 		})
 	}
-	obj, err := objects.Get(ownerCtx(), acc.JobID)
+	obj, err := objects.Get(ownerCtx(), acc.ObjectID)
 	require.NoError(t, err)
 	require.Equal(t, []string{"keep"}, labelsOf(obj.Tags), "a refused patch must not write")
 
 	// [] is the one way to clear every tag.
-	status, raw = sendTagJSON(t, http.MethodPatch, ts.URL+"/api/v1/objects/"+acc.JobID, map[string]any{"tags": []string{}})
+	status, raw = sendTagJSON(t, http.MethodPatch, ts.URL+"/api/v1/objects/"+acc.ObjectID, map[string]any{"tags": []string{}})
 	require.Equal(t, http.StatusOK, status, string(raw))
-	obj, err = objects.Get(ownerCtx(), acc.JobID)
+	obj, err = objects.Get(ownerCtx(), acc.ObjectID)
 	require.NoError(t, err)
 	require.Empty(t, obj.Tags)
 }
