@@ -8,13 +8,15 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/subtitle"
 )
 
+const subtitleImportPipeline = "subtitle.import"
+
 func init() {
 	// The pipeline for a captured .vtt or .srt file: cues become transcript
 	// nodes (origin sidecar) as ASR segments do in audio.transcribe, with no
 	// transcription provider and no aligner (the importer writes the flat
 	// sections itself). It has no extension rule: subtitleDetector picks it,
 	// looking at the content too.
-	MustRegister("subtitle.import", Def{
+	MustRegister(subtitleImportPipeline, Def{
 		Description: "Subtitle and transcript sidecar import pipeline",
 		Steps:       []string{"filereader", "subtitle_importer", "sectioner", "tagger", "doc_language", "entity_extractor", "entity_resolver", "claim_extractor", "embedding"},
 	})
@@ -44,6 +46,6 @@ func subtitleDetector() pipeline.Detector {
 		if in.Content != "" && !subtitle.LooksLike(f, in.Content) {
 			return "", pipeline.ErrDelegate
 		}
-		return "subtitle.import", nil
+		return subtitleImportPipeline, nil
 	})
 }

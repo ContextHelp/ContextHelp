@@ -219,6 +219,57 @@ type BuildOpts struct {
 	// ClassRules are the class rules content_classes evaluates
 	// (ClassRulesFromConfig).
 	ClassRules []sharing.ClassRule
+
+	// EntityMaxWindows caps the windows entity_extractor reads on multi-window
+	// pipelines (spoken/subtitle transcripts and text.long). Non-positive uses
+	// config.DefaultEntityMaxWindows (12).
+	EntityMaxWindows int
+	// ClaimLongMaxWindows and ClaimLongMaxClaims cap claim_extractor on
+	// long-form spoken and subtitle pipelines. Non-positive values use
+	// config.DefaultClaimLongMaxWindows (60) and config.DefaultClaimLongMaxClaims (160).
+	ClaimLongMaxWindows int
+	ClaimLongMaxClaims  int
+}
+
+func (o BuildOpts) effectiveEntityMaxWindows() int {
+	if o.EntityMaxWindows > 0 {
+		return o.EntityMaxWindows
+	}
+	return config.DefaultEntityMaxWindows
+}
+
+func (o BuildOpts) effectiveClaimLongCaps() (maxWindows, maxClaims int) {
+	maxWindows = o.ClaimLongMaxWindows
+	if maxWindows <= 0 {
+		maxWindows = config.DefaultClaimLongMaxWindows
+	}
+	maxClaims = o.ClaimLongMaxClaims
+	if maxClaims <= 0 {
+		maxClaims = config.DefaultClaimLongMaxClaims
+	}
+	return maxWindows, maxClaims
+}
+
+// usesMultiWindowEntities reports whether pipelineName runs entity_extractor
+// across multiple windows of RawContent instead of only the head window.
+func usesMultiWindowEntities(pipelineName string) bool {
+	switch pipelineName {
+	case "audio.transcribe", "podcast.local", "youtube.captions", subtitleImportPipeline, pipeline.TextLong:
+		return true
+	default:
+		return false
+	}
+}
+
+// usesLongClaimBudget reports whether pipelineName uses the extended
+// multi-hour claim extraction window and claim caps.
+func usesLongClaimBudget(pipelineName string) bool {
+	switch pipelineName {
+	case "audio.transcribe", "podcast.local", "youtube.captions", subtitleImportPipeline:
+		return true
+	default:
+		return false
+	}
 }
 
 // SharingEnabled reports whether access shares data with other
@@ -344,10 +395,16 @@ var providerStepConstructors = map[string]func(*providers.Resolved) pipeline.Pip
 
 // resolveStep builds a PipelineStep from a step name, using BuildOpts for provider/blob-aware steps.
 func resolveStep(name string, opts BuildOpts) (pipeline.PipelineStep, error) {
+	return resolveStepForPipeline("", name, opts)
+}
+
+// resolveStepForPipeline builds a PipelineStep from a step name with
+// pipeline-specific extraction budgets applied when applicable.
+func resolveStepForPipeline(pipelineName, name string, opts BuildOpts) (pipeline.PipelineStep, error) {
 	if ctor, ok := embeddingStepConstructors[name]; ok {
 		return ctor(opts), nil
 	}
-	if step, ok := resolveProviderStep(name, opts); ok {
+	if step, ok := resolveProviderStep(pipelineName, name, opts); ok {
 		return step, nil
 	}
 	guard := opts.FetchGuard
@@ -360,7 +417,7 @@ func resolveStep(name string, opts BuildOpts) (pipeline.PipelineStep, error) {
 	return resolveFallbackStep(name, opts)
 }
 
-func resolveProviderStep(name string, opts BuildOpts) (pipeline.PipelineStep, bool) {
+func resolveProviderStep(pipelineName, name string, opts BuildOpts) (pipeline.PipelineStep, bool) {
 	if name == "ocr_extractor" && opts.OCR != nil {
 		return steps.NewOCRExtractor(steps.WithOCRProvider(opts.OCR)), true
 	}
@@ -372,6 +429,13 @@ func resolveProviderStep(name string, opts BuildOpts) (pipeline.PipelineStep, bo
 			r := opts.resolved
 			if r == nil {
 				r = opts.Factory.Resolve()
+			}
+			if name == "entity_extractor" && usesMultiWindowEntities(pipelineName) {
+				return steps.NewEntityExtractorWithOpts(r.LLM, steps.WithEntityMaxWindows(opts.effectiveEntityMaxWindows())), true
+			}
+			if name == "claim_extractor" && usesLongClaimBudget(pipelineName) {
+				maxWin, maxClaims := opts.effectiveClaimLongCaps()
+				return steps.NewClaimExtractorWithLLM(r.LLM, steps.WithClaimCaps(maxWin, maxClaims)), true
 			}
 			return ctor(r), true
 		}
@@ -600,7 +664,7 @@ func buildPipelineSpecs(name string, d Def, specs []stepSpec, opts BuildOpts, ca
 			}
 			s, err = opts.External.Step(name, ins)
 		} else {
-			s, err = resolveStep(spec.name, opts)
+			s, err = resolveStepForPipeline(name, spec.name, opts)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("pipeline %q: %w", name, err)

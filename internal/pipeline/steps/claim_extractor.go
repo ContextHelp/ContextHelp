@@ -441,6 +441,11 @@ func mentionNames(draft *storage.KnowledgeObject) []mentionName {
 		if s, _ := n.Metadata[MetaEntityLabel].(string); s != "" {
 			m.norms = append(m.norms, entitylabel.Norm(s))
 		}
+		for _, alt := range storage.MentionNodeAltLabels(n.Metadata) {
+			if norm := entitylabel.Norm(alt.Label); norm != "" && !slices.Contains(m.norms, norm) {
+				m.norms = append(m.norms, norm)
+			}
+		}
 		if slug := storage.MentionTargetSlug(n.Label); slug != "" {
 			if _, name, ok := strings.Cut(slug, "/"); ok {
 				m.norms = append(m.norms, entitylabel.Norm(strings.ReplaceAll(name, "-", " ")))

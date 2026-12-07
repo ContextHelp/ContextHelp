@@ -16,9 +16,39 @@ type KnowledgeConfig struct {
 	Compose KnowledgeComposeConfig `mapstructure:"compose" yaml:"compose"`
 }
 
+// Defaults of long-form claim extraction (multi-hour transcripts).
+const (
+	DefaultClaimLongMaxWindows = 60
+	DefaultClaimLongMaxClaims  = 160
+)
+
 // KnowledgeClaimsConfig holds the claim settings of the knowledge layer.
 type KnowledgeClaimsConfig struct {
-	Link ClaimLinkConfig `mapstructure:"link" yaml:"link"`
+	// LongMaxWindows caps how many text windows claim_extractor reads on
+	// long-form spoken and subtitle pipelines. 0 means DefaultClaimLongMaxWindows.
+	LongMaxWindows int `mapstructure:"long_max_windows" yaml:"long_max_windows"`
+	// LongMaxClaims caps how many claims claim_extractor keeps per object on
+	// long-form spoken and subtitle pipelines. 0 means DefaultClaimLongMaxClaims.
+	LongMaxClaims int             `mapstructure:"long_max_claims" yaml:"long_max_claims"`
+	Link          ClaimLinkConfig `mapstructure:"link" yaml:"link"`
+}
+
+// Validate validates the claim extraction and link settings.
+func (c KnowledgeClaimsConfig) Validate() []ValidationError {
+	var errs []ValidationError
+	if c.LongMaxWindows < 0 {
+		errs = append(errs, ValidationError{
+			Field:   "knowledge.claims.long_max_windows",
+			Message: fmt.Sprintf("must not be negative (0 is the default); got %d", c.LongMaxWindows),
+		})
+	}
+	if c.LongMaxClaims < 0 {
+		errs = append(errs, ValidationError{
+			Field:   "knowledge.claims.long_max_claims",
+			Message: fmt.Sprintf("must not be negative (0 is the default); got %d", c.LongMaxClaims),
+		})
+	}
+	return append(errs, c.Link.Validate()...)
 }
 
 // Defaults of the claim linker (ADR-087 section 3).
@@ -100,9 +130,28 @@ func (c ClaimLinkConfig) Validate() []ValidationError {
 	return errs
 }
 
+// DefaultEntityMaxWindows caps the number of text windows entity_extractor
+// reads across long documents and multi-hour transcripts.
+const DefaultEntityMaxWindows = 12
+
 // KnowledgeEntitiesConfig holds the entity settings of the knowledge layer.
 type KnowledgeEntitiesConfig struct {
-	Merge EntityMergeConfig `mapstructure:"merge" yaml:"merge"`
+	// MaxWindows caps how many text windows entity_extractor reads on
+	// multi-window pipelines. 0 means DefaultEntityMaxWindows (12).
+	MaxWindows int               `mapstructure:"max_windows" yaml:"max_windows"`
+	Merge      EntityMergeConfig `mapstructure:"merge" yaml:"merge"`
+}
+
+// Validate validates the entity extraction and merge settings.
+func (e KnowledgeEntitiesConfig) Validate() []ValidationError {
+	var errs []ValidationError
+	if e.MaxWindows < 0 {
+		errs = append(errs, ValidationError{
+			Field:   "knowledge.entities.max_windows",
+			Message: fmt.Sprintf("must not be negative (0 is the default); got %d", e.MaxWindows),
+		})
+	}
+	return append(errs, e.Merge.Validate()...)
 }
 
 // Defaults of the semantic entity merge. They are starting values; the
@@ -159,5 +208,5 @@ func (m EntityMergeConfig) Validate() []ValidationError {
 
 // Validate validates the knowledge settings.
 func (k KnowledgeConfig) Validate() []ValidationError {
-	return append(k.Entities.Merge.Validate(), k.Claims.Link.Validate()...)
+	return append(k.Entities.Validate(), k.Claims.Validate()...)
 }

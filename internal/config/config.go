@@ -1983,10 +1983,13 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("upgrade.rederive.enabled", true)
 	v.SetDefault("upgrade.rederive.pause", 2*time.Second)
 	// Knowledge layer defaults (ADR-087 section 2).
+	v.SetDefault("knowledge.entities.max_windows", DefaultEntityMaxWindows)
 	v.SetDefault("knowledge.entities.merge.auto_threshold", DefaultEntityMergeAutoThreshold)
 	v.SetDefault("knowledge.entities.merge.review_threshold", DefaultEntityMergeReviewThreshold)
 	v.SetDefault("knowledge.entities.merge.jaro_winkler", DefaultEntityMergeJaroWinkler)
 	v.SetDefault("knowledge.entities.merge.batch", DefaultEntityMergeBatch)
+	v.SetDefault("knowledge.claims.long_max_windows", DefaultClaimLongMaxWindows)
+	v.SetDefault("knowledge.claims.long_max_claims", DefaultClaimLongMaxClaims)
 	v.SetDefault("knowledge.claims.link.cross_language_only", false)
 	v.SetDefault("knowledge.claims.link.max_pairs", DefaultClaimLinkMaxPairs)
 	v.SetDefault("knowledge.claims.link.max_calls", DefaultClaimLinkMaxCalls)
