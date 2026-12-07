@@ -261,6 +261,11 @@ func applyCommandGroups() {
 	}
 }
 
+// RootCommand returns the assembled ctxt Cobra root command for inspection in tests.
+func RootCommand() *cobra.Command {
+	return rootCmd
+}
+
 // Execute runs the root command via fang (styled help + errors). We bypass
 // fang's --version handling because ctxt has its own --version flag with
 // build-date and --check support; the fang default would override our RunE.
