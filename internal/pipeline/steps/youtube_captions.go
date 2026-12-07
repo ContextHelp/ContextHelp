@@ -25,6 +25,8 @@ const (
 	TranscriptStatusNoTranscript = "no_transcript"
 	// TranscriptReasonNoCaptions marks a YouTube video with zero eligible caption tracks.
 	TranscriptReasonNoCaptions = "no_captions"
+	// metaNoTranscript is the boolean metadata flag set when no transcript is available.
+	metaNoTranscript = "no_transcript"
 )
 
 // YouTubeCaptions fetches WebVTT captions for a YouTube video via yt-dlp
@@ -109,7 +111,7 @@ func (s *YouTubeCaptions) Run(ctx context.Context, draft *storage.KnowledgeObjec
 	applySubtitleImport(draft, imp, subtitle.VTT)
 	draft.Metadata[MetaTranscriptStatus] = TranscriptStatusAvailable
 	delete(draft.Metadata, MetaTranscriptReason)
-	delete(draft.Metadata, "no_transcript")
+	delete(draft.Metadata, metaNoTranscript)
 	draft.Metadata["caption_track_lang"] = res.Track.Lang
 	draft.Metadata["caption_track_kind"] = string(res.Track.Kind)
 	draft.Metadata["caption_source"] = "youtube"
@@ -135,7 +137,7 @@ func markNoCaptions(draft *storage.KnowledgeObject) {
 	}
 	draft.Metadata[MetaTranscriptStatus] = TranscriptStatusNoTranscript
 	draft.Metadata[MetaTranscriptReason] = TranscriptReasonNoCaptions
-	draft.Metadata["no_transcript"] = true
+	draft.Metadata[metaNoTranscript] = true
 	delete(draft.Metadata, MetaTranscriptSegments)
 }
 
@@ -145,6 +147,20 @@ func isNoTranscriptDraft(draft *storage.KnowledgeObject) bool {
 	}
 	status, _ := draft.Metadata[MetaTranscriptStatus].(string)
 	return status == TranscriptStatusNoTranscript && strings.TrimSpace(draft.RawContent) == ""
+}
+
+// hasNoTranscript reports whether draft is explicitly marked as lacking a
+// transcript (for example a caption-less YouTube episode). Knowledge steps use
+// it to avoid inventing language, entities, or claims or calling an LLM.
+func hasNoTranscript(draft *storage.KnowledgeObject) bool {
+	if draft == nil || draft.Metadata == nil {
+		return false
+	}
+	if v, ok := draft.Metadata[metaNoTranscript].(bool); ok && v {
+		return true
+	}
+	status, _ := draft.Metadata[MetaTranscriptStatus].(string)
+	return status == TranscriptStatusNoTranscript
 }
 
 // youtubeURLFromDraft resolves the YouTube video URL to fetch captions for.

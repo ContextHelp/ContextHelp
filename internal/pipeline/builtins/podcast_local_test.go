@@ -69,7 +69,7 @@ func TestPodcastLocalFeedSyncE2E(t *testing.T) {
 
 	stt := &fakeLocalSTT{wantBytes: audioPayload}
 	pipes, err := ConfiguredRegistryWithOpts(BuildOpts{
-		Factory:           providers.NewFactory(config.ProvidersConfig{}, nil),
+		Factory:           providers.NewFactory(config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "stub"}}, nil),
 		Transcription:     stt,
 		BlobStore:         driver.Blobs(),
 		EnclosureMaxBytes: config.DefaultFeedsEnclosureMaxBytes,
@@ -455,7 +455,7 @@ func TestPodcastLocalWiresFetchGuardAndEnclosureMaxBytes(t *testing.T) {
 	stt := &fakeLocalSTT{wantBytes: bytes.Repeat([]byte("a"), 256)}
 
 	// Default FetchGuard blocks loopback.
-	factory := providers.NewFactory(config.ProvidersConfig{}, nil)
+	factory := providers.NewFactory(config.ProvidersConfig{LLM: config.ProviderBackendConfig{Backend: "stub"}}, nil)
 	regDefault, err := ConfiguredRegistryWithOpts(BuildOpts{Factory: factory, Transcription: stt})
 	if err != nil {
 		t.Fatal(err)
