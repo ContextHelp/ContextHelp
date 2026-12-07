@@ -14,6 +14,7 @@ Use this section when you want task-oriented execution, regardless of persona.
 | Keep sites out of browser capture; browser and platform support | [`browser-capture-filter.md`](./browser-capture-filter.md) |
 | Capture browser tabs and history on a timer (macOS) | [`browser-capture-schedule.md`](./browser-capture-schedule.md) |
 | Record video calls + transcribe + frame-OCR | [`meeting-capture.md`](./meeting-capture.md) |
+| Subscribe to podcasts and YouTube, manage collections, compose cited briefs | [`podcasts-and-collections.md`](./podcasts-and-collections.md) |
 | Expose the graph to AI agents | [`mcp-agents.md`](./mcp-agents.md) |
 | Verify and improve extraction quality | [`enrichment-processing.md`](./enrichment-processing.md) |
 | Build auto-refreshing profiles for entities or organizations | [`entity-auto-enrichment.md`](./entity-auto-enrichment.md) |

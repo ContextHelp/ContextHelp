@@ -172,9 +172,14 @@ Each step must implement:
 - `image.landing` — Screenshot analysis, UI pattern detection
 - `image.diagram` — Diagram understanding, entity extraction
 
-**Audio Pipelines:**
-- `audio.transcription` — Speech-to-text, speaker detection
-- `audio.podcast` — Podcast processing with chapters
+**Audio and Spoken Pipelines:**
+- `audio.transcribe` — Local speech-to-text, optional diarization, multi-window entity and claim
+  extraction
+- `podcast.local` — Feed enclosure fetch to blob store, local speech-to-text, multi-window entity
+  and claim extraction
+- `youtube.captions` — YouTube WebVTT caption fetch (`yt-dlp --skip-download`), cue normalization,
+  multi-window entity and claim extraction
+- `subtitle.import` — WebVTT/SRT cue normalization and multi-window entity and claim extraction
 
 **Video Pipelines:**
 - `video.transcription` — Frame sampling + audio transcription

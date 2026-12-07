@@ -44,8 +44,8 @@ Check the result with `ctxt config show --format json`.
 Put each setting where the binary that acts on it reads it:
 
 - **`dpkms.yaml`**: what `dpkms serve` runs with: listener ports,
-  `server.workers`, `server.access`, `server.auth`, `jobs`, `storage`,
-  `secrets`, `browser`, `steps`, `upgrade`.
+  `server.workers`, `server.access`, `server.auth`, `jobs`, `feeds`,
+  `knowledge`, `storage`, `secrets`, `browser`, `steps`, `upgrade`.
 - **`ctxt.yaml`**: what the client needs: which instance to talk to
   (`server.urls`, `server.token`), `profile`, `capture`,
   `watch`, `search` (sent with each `ctxt find` query), `resurfacing`,
@@ -210,6 +210,8 @@ registry/<name>` (value on stdin); see
 | `storage` | Backend (`type`), database location (`path`), blob store (`blob`) |
 | `server` | Serve side: listener ports, `workers`, `dev`, `access`, `auth`, `quotas`, `allowed_hosts`, `ui`. Client side: `url`, `urls`, `token` |
 | `jobs` | Worker pool timing: `poll_interval`, `stale_timeout`, `max_retries`, `max_hops`, `drain_timeout` |
+| `feeds` | Feed enclosure limits: `enclosure_max_bytes` (default `524288000` / 500 MB) |
+| `knowledge` | Extraction and synthesis bounds: `entities.max_windows` (`12`), `claims.long_max_windows` (`60`), `claims.long_max_claims` (`160`), `entities.merge`, `claims.link`, `consolidate`, `compose` |
 | `profile` | Focus profiles: `default`, `profiles.<name>` |
 | `registries` | List of registries: `name`, `url`, `auth`, `sync_mode`, `trust_level`, `entitlement_url` |
 | `registries_global` | `require_signatures` |
