@@ -91,19 +91,23 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 		seen[dotted] = true
 	}
 
-	// 1. Heuristic: scan for literal @namespace.slug tokens.
-	for _, m := range mentionRe.FindAllStringSubmatch(draft.RawContent, -1) {
-		slug := m[1] // capture group 1: namespace.slug without leading @
-		if !seen[slug] {
-			seen[slug] = true
-			slugs = append(slugs, slug)
+	var labels map[string]entityLabel
+	if !hasNoTranscript(draft) {
+		// 1. Heuristic: scan for literal @namespace.slug tokens.
+		for _, m := range mentionRe.FindAllStringSubmatch(draft.RawContent, -1) {
+			slug := m[1] // capture group 1: namespace.slug without leading @
+			if !seen[slug] {
+				seen[slug] = true
+				slugs = append(slugs, slug)
+			}
 		}
-	}
 
-	// 2. LLM augmentation: the model names the entities in the content as
-	//    written; the code derives the slugs and records the surface forms.
-	modelSlugs, labels := e.modelEntities(ctx, draft, seen)
-	slugs = append(slugs, modelSlugs...)
+		// 2. LLM augmentation: the model names the entities in the content as
+		//    written; the code derives the slugs and records the surface forms.
+		var modelSlugs []string
+		modelSlugs, labels = e.modelEntities(ctx, draft, seen)
+		slugs = append(slugs, modelSlugs...)
+	}
 
 	// Merge: keep caller-asserted mentions (already on draft.Mentions) and
 	// append the text-extracted ones. Order: user-asserted first.

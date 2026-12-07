@@ -16,7 +16,7 @@ func init() {
 	// looking at the content too.
 	MustRegister("subtitle.import", Def{
 		Description: "Subtitle and transcript sidecar import pipeline",
-		Steps:       []string{"filereader", "subtitle_importer", "sectioner", "tagger", "embedding"},
+		Steps:       []string{"filereader", "subtitle_importer", "sectioner", "tagger", "doc_language", "entity_extractor", "entity_resolver", "claim_extractor", "embedding"},
 	})
 }
 

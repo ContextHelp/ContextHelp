@@ -171,7 +171,7 @@ type claimRun struct {
 }
 
 func (c *ClaimExtractor) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
-	if !canGenerate(c.llm) || draft.ID == "" || len(strings.TrimSpace(draft.RawContent)) < 50 {
+	if !canGenerate(c.llm) || draft.ID == "" || hasNoTranscript(draft) || len(strings.TrimSpace(draft.RawContent)) < 50 {
 		return draft, nil
 	}
 	run := &claimRun{

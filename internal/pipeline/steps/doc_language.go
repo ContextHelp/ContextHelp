@@ -35,6 +35,10 @@ func NewDocLanguage() *DocLanguage {
 func (s *DocLanguage) Name() string { return "doc_language" }
 
 func (s *DocLanguage) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+	if hasNoTranscript(draft) {
+		delete(draft.Metadata, MetaDocLanguage)
+		return draft, nil
+	}
 	lang := doclang.Detect(draft.RawContent)
 	if !lang.Known() {
 		// A value an earlier run stored for other text must not outlive it.
