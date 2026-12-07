@@ -19,6 +19,7 @@ Use this index to jump from `US-XXXX` references to the chapter where implementa
 | `US-0056` to `US-0060` | [`../workflows/composition-reporting.md`](../workflows/composition-reporting.md) | [`../personas/knowledge-workers.md`](../personas/knowledge-workers.md) |
 | `US-0061` | [`../workflows/search-retrieval.md`](../workflows/search-retrieval.md) | [`../personas/knowledge-workers.md`](../personas/knowledge-workers.md), [`../personas/agents-llms.md`](../personas/agents-llms.md) |
 | `US-0101` to `US-0113` | [`../admin-extensibility/pipeline-management.md`](../admin-extensibility/pipeline-management.md) | [`../personas/platform-integrators.md`](../personas/platform-integrators.md), [`../personas/operations.md`](../personas/operations.md) |
+| `US-0419` to `US-0422` | [`podcasts-and-collections.md`](../workflows/podcasts-and-collections.md) | [`composition-reporting.md`](../workflows/composition-reporting.md), [`config-and-permissions.md`](../reference/config-and-permissions.md) |
 
 ## Category inventory snapshot
 

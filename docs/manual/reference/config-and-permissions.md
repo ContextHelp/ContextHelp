@@ -334,6 +334,30 @@ server:
 host. Sessions exist only on `protected` and `public` instances, so both
 take the audited `--maintenance-override` and run with dpkms stopped.
 
+### Feed enclosure and long-transcript extraction limits
+
+Podcast media enclosures and multi-hour spoken or subtitle transcripts have
+dedicated server limits under `feeds` and `knowledge` in `dpkms.yaml`:
+
+```yaml
+feeds:
+  enclosure_max_bytes: 524288000  # 500 MB default; 0 = default, negative rejected
+
+knowledge:
+  entities:
+    max_windows: 12               # entity extraction windows on long docs/transcripts
+  claims:
+    long_max_windows: 60          # claim extraction windows on long spoken/subtitle pipes
+    long_max_claims: 160          # max claims kept per long spoken/subtitle object
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `feeds.enclosure_max_bytes` | `524288000` (500 MB) | Max bytes downloaded per podcast or feed media enclosure (`0` uses default; negative rejected by `config validate`). |
+| `knowledge.entities.max_windows` | `12` | Max text windows `entity_extractor` reads on multi-window pipelines (`0` uses default; negative rejected). |
+| `knowledge.claims.long_max_windows` | `60` | Max text windows `claim_extractor` reads on long-form spoken and subtitle pipelines (`0` uses default; negative rejected). |
+| `knowledge.claims.long_max_claims` | `160` | Max claims `claim_extractor` keeps per object on long-form spoken and subtitle pipelines (`0` uses default; negative rejected). |
+
 ### Profile controls
 
 ```bash
@@ -392,5 +416,5 @@ dpkms pipeline step registry autoupdate <registry-url> --disable
 
 ## Story alignment
 
-- Config/admin: `US-0027`, `US-0030`, `US-0031`
+- Config/admin: `US-0027`, `US-0030`, `US-0031`, `US-0419`
 - Step/pipeline permissions: `US-0029`, `US-0112`

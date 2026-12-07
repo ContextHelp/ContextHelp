@@ -370,6 +370,8 @@ Managing secrets, compliance, and secure deployments:
 - [ctxt/pipelines.md](ctxt/pipelines.md) - Enrichment recipes
 - [ctxt/pipelines-reference.md](ctxt/pipelines-reference.md) - Pipeline catalog
 - [ctxt/hints.md](ctxt/hints.md) - User hints
+- [manual/workflows/podcasts-and-collections.md](manual/workflows/podcasts-and-collections.md) -
+  Podcasts, YouTube, collections, and scoped compose
 
 ### Search & Retrieval
 - [manual/workflows/semantic-search.md](manual/workflows/semantic-search.md) - Turn on semantic search
