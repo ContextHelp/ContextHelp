@@ -1,0 +1,31 @@
+{
+  "name": "Coach",
+  "slug": "coach",
+  "description": "Goal-to-protocol coaching over scoped ctxt collections with verified timestamp citations and external task handoff.",
+  "category": "skills",
+  "version": "1.0.0",
+  "author": {
+    "name": "Jadb",
+    "github": "jadb"
+  },
+  "requires": {
+    "ctxt": true,
+    "dpkms": true
+  },
+  "provides": {
+    "commands": [
+      "ctxt collection show",
+      "ctxt feed list",
+      "ctxt compose faq",
+      "ctxt compose brief"
+    ]
+  },
+  "tags": [
+    "coaching",
+    "podcasts",
+    "compose",
+    "protocols",
+    "citations"
+  ],
+  "difficulty": "intermediate"
+}
