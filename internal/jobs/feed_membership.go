@@ -18,7 +18,7 @@ import (
 // returns (false, nil) when the same (collection_id, item_key, object_id) is
 // already linked.
 func (p *WorkerPool) linkFeedMembership(ctx context.Context, job *storage.Job, objectID string) {
-	if p.store == nil || job == nil || objectID == "" || len(job.UserData) == 0 {
+	if p.store == nil || job == nil || objectID == "" || len(job.UserData) == 0 || job.Pipeline == "feed.sync" {
 		return
 	}
 	colData, _ := job.UserData[storageutil.CollectionDataKey].(map[string]any)
@@ -51,6 +51,50 @@ func (p *WorkerPool) linkFeedMembership(ctx context.Context, job *storage.Job, o
 	}
 
 	p.recordFeedAndCollection(ctx, feedID, collectionID, guid, itemKey, link, objectID, home)
+}
+
+// syncFeedCollectionLanguage persists a feed's declared <language> (from
+// feed_parser's feed_language metadata) into its feed collection's
+// settings.language when the collection does not already carry an explicit
+// language override.
+func (p *WorkerPool) syncFeedCollectionLanguage(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject) {
+	if p.store == nil || p.store.Collections() == nil || job == nil || draft == nil || job.Pipeline != "feed.sync" {
+		return
+	}
+	rawLang := mapString(draft.Metadata, "feed_language")
+	if rawLang == "" {
+		return
+	}
+	lang := strings.ReplaceAll(rawLang, "_", "-")
+	if err := (storage.CollectionSettings{Language: lang}).Validate(); err != nil {
+		return
+	}
+
+	colData, _ := job.UserData[storageutil.CollectionDataKey].(map[string]any)
+	colID := mapString(colData, storageutil.CollectionIDKey)
+	feedID := mapString(colData, storageutil.CollectionFeedIDKey)
+	if feedID == "" {
+		feedID = strings.TrimPrefix(job.Source, "feed:")
+		if feedID == job.Source {
+			feedID = ""
+		}
+	}
+
+	var (
+		col *storage.Collection
+		err error
+	)
+	if colID != "" {
+		col, err = p.store.Collections().Get(ctx, colID)
+	} else if feedID != "" {
+		col, err = p.store.Collections().GetByFeed(ctx, feedID)
+	}
+	if err != nil || col == nil || col.Settings.Language != "" {
+		return
+	}
+	if _, err := p.store.Collections().PatchSettings(ctx, col.ID, storage.CollectionSettingsPatch{Language: &lang}); err != nil {
+		slog.Warn("jobs: persist feed language on collection", "collection", col.ID, "language", lang, "err", err)
+	}
 }
 
 func (p *WorkerPool) recordFeedAndCollection(ctx context.Context, feedID, collectionID, guid, itemKey, link, objectID string, home bool) {

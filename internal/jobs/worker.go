@@ -583,6 +583,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	}
 
 	draft.UpdatedAt = time.Now()
+	p.syncFeedCollectionLanguage(ctx, job, draft)
 
 	durationMs := time.Since(start).Milliseconds()
 

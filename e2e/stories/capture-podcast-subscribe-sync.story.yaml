@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: ctxt.capture.podcast-youtube-subscribe-sync
+title: Subscribe to a podcast and YouTube channel, verify collections, sync, preview, then unsubscribe
+binary: ctxt
+intent: |
+  A knowledge worker following spoken shows subscribes to an RSS podcast and a
+  YouTube channel so each receives its own feed collection, lists collections to
+  confirm both shows are registered, syncs the podcast feed on demand, previews
+  the five most recent YouTube episodes without writing anything, and finally
+  unsubscribes from the podcast while keeping ingested episodes intact.
+steps:
+  - id: subscribe_podcast
+    intent: Subscribe to an RSS podcast feed and create its feed collection.
+    invoke: ["ctxt", "feed", "add", "https://shows.example.com/feed.xml", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: subscribe_youtube
+    intent: Subscribe to a YouTube channel and resolve its official Atom feed.
+    invoke: ["ctxt", "feed", "add", "https://www.youtube.com/@example", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: verify_collections
+    intent: Confirm both subscriptions appear in the collection list.
+    invoke: ["ctxt", "collection", "list", "--format", "json"]
+    capture: [exit_code, stdout]
+  - id: sync_podcast
+    intent: Pull new audio episodes from the podcast feed on demand.
+    invoke: ["ctxt", "feed", "sync", "https://shows.example.com/feed.xml", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: preview_youtube_episodes
+    intent: Preview the five newest YouTube episodes without enqueueing ingestion jobs.
+    invoke: ["ctxt", "feed", "sync", "https://www.youtube.com/@example", "--episodes=-5", "--dry-run", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: unsubscribe_podcast
+    intent: Remove the podcast subscription while preserving already-ingested episodes.
+    invoke: ["ctxt", "feed", "delete", "https://shows.example.com/feed.xml", "--format", "json"]
+    capture: [exit_code, stdout, stderr]

@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: ctxt.compose.collection-scoped-citations
+title: Compose collection-scoped briefs and FAQs with verbatim quotes and timestamps
+binary: ctxt
+intent: |
+  A researcher inspects a show's collection, previews a scoped brief plan without
+  calling a model, composes a cited FAQ and JSON brief strictly within that
+  collection, and narrows a follow-up FAQ to a single episode object while
+  verifying every quote and playback timestamp anchor stays grounded.
+steps:
+  - id: inspect_collection
+    intent: Inspect the show collection and confirm its member episodes.
+    invoke: ["ctxt", "collection", "show", "neuroscience-show", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: plan_scoped_brief
+    intent: Preview the collection-scoped brief plan without invoking a model.
+    invoke: ["ctxt", "compose", "brief", "--about", "morning light protocol", "--collection", "neuroscience-show", "--dry-run"]
+    capture: [exit_code, stdout, stderr]
+  - id: compose_cited_faq
+    intent: Compose a cited FAQ grounded strictly in the show collection.
+    invoke: ["ctxt", "compose", "faq", "--about", "morning light protocol", "--collection", "neuroscience-show"]
+    capture: [exit_code, stdout, stderr]
+  - id: compose_brief_json
+    intent: Export a collection-scoped brief as structured JSON with quotes, offsets, and timestamps.
+    invoke: ["ctxt", "compose", "brief", "--about", "caffeine timing", "--collection", "neuroscience-show", "--export", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: compose_single_episode_json
+    intent: Restrict a cited FAQ to a single episode object within the collection.
+    invoke: ["ctxt", "compose", "faq", "--about", "caffeine timing", "--collection", "neuroscience-show", "--object", "ep-01", "--export", "json"]
+    capture: [exit_code, stdout, stderr]
