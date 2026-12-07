@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	kitbus "hop.top/kit/go/runtime/bus"
 
+	"github.com/ideacrafterslabs/ctxt/internal/episodespec"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -37,11 +38,19 @@ type FeedBackfillSummary struct {
 }
 
 // CreateFeedResult bundles a newly created feed with its collection and
-// optional back-catalog fill summary.
+// optional back-catalog fill or selective episode preview summary.
 type CreateFeedResult struct {
-	Feed       *storage.Feed        `json:"feed"`
-	Collection *storage.Collection  `json:"collection"`
-	Backfill   *FeedBackfillSummary `json:"backfill,omitempty"`
+	Feed                  *storage.Feed        `json:"feed,omitempty"`
+	Collection            *storage.Collection  `json:"collection,omitempty"`
+	Backfill              *FeedBackfillSummary `json:"backfill,omitempty"`
+	DryRun                bool                 `json:"dry_run,omitempty"`
+	FeedURL               string               `json:"feed_url,omitempty"`
+	Matched               []EpisodeMatch       `json:"matched,omitempty"`
+	TotalCandidates       int                  `json:"total_candidates,omitempty"`
+	DateLookups           int                  `json:"date_lookups,omitempty"`
+	DateLookupCapped      bool                 `json:"date_lookup_capped,omitempty"`
+	TranscriptUnavailable bool                 `json:"transcript_unavailable,omitempty"`
+	Note                  string               `json:"note,omitempty"`
 }
 
 type preparedFeedCreate struct {
@@ -51,15 +60,33 @@ type preparedFeedCreate struct {
 	medium   string
 	settings storage.CollectionSettings
 	listing  *youtube.BackfillListing
+	selected *selectedFeedCandidates
 }
 
 // CreateFeedWithResult creates a feed subscription, resolves YouTube channel
 // or playlist URLs to their official Atom feed URL, creates the feed's
-// collection, and optionally runs a metadata-only YouTube backfill.
+// collection, and optionally runs a metadata-only YouTube backfill or
+// selective --episodes ingest (or a zero-write dry-run preview).
 func (s *Service) CreateFeedWithResult(ctx context.Context, rawURL, format string, opts FeedOptions) (*CreateFeedResult, error) {
 	prep, err := s.prepareFeedCreation(ctx, rawURL, format, opts)
 	if err != nil {
 		return nil, err
+	}
+
+	if opts.DryRun {
+		res := &CreateFeedResult{
+			DryRun:  true,
+			FeedURL: prep.feedURL,
+		}
+		if prep.selected != nil {
+			res.Matched = prep.selected.episodeMatches()
+			res.TotalCandidates = prep.selected.totalCandidates
+			res.DateLookups = prep.selected.dateLookups
+			res.DateLookupCapped = prep.selected.dateLookupCapped
+			res.TranscriptUnavailable = prep.selected.transcriptUnavailable
+			res.Note = prep.selected.note
+		}
+		return res, nil
 	}
 
 	now := time.Now()
@@ -89,37 +116,39 @@ func (s *Service) CreateFeedWithResult(ctx context.Context, rawURL, format strin
 		return nil, fmt.Errorf("create feed: %w", err)
 	}
 
-	var summary *FeedBackfillSummary
+	res := &CreateFeedResult{
+		Feed:       feed,
+		Collection: col,
+	}
+	if prep.selected != nil {
+		summary, err := s.enqueueSelectiveCandidates(ctx, feed, col, prep.selected.matched)
+		if err != nil {
+			return nil, fmt.Errorf("create feed selective episodes: %w", err)
+		}
+		res.Backfill = summary
+		res.Matched = prep.selected.episodeMatches()
+		res.TotalCandidates = prep.selected.totalCandidates
+		res.DateLookups = prep.selected.dateLookups
+		res.DateLookupCapped = prep.selected.dateLookupCapped
+		res.TranscriptUnavailable = prep.selected.transcriptUnavailable
+		res.Note = prep.selected.note
+		return res, nil
+	}
 	if prep.listing != nil {
-		summary, err = s.enqueueBackfillItems(ctx, feed, col, prep.listing.Items)
+		summary, err := s.enqueueBackfillItems(ctx, feed, col, prep.listing.Items)
 		if err != nil {
 			return nil, fmt.Errorf("create feed backfill: %w", err)
 		}
+		res.Backfill = summary
 	}
 
-	return &CreateFeedResult{
-		Feed:       feed,
-		Collection: col,
-		Backfill:   summary,
-	}, nil
+	return res, nil
 }
 
 func (s *Service) prepareFeedCreation(ctx context.Context, rawURL, format string, opts FeedOptions) (preparedFeedCreate, error) {
-	if opts.Backfill < 0 {
-		return preparedFeedCreate{}, fmt.Errorf("create feed: %w: backfill must be >= 0", ErrInvalidBackfill)
-	}
-
-	var set storage.CollectionSettings
-	if opts.Settings != nil {
-		set = *opts.Settings
-	}
-	if opts.Medium != "" {
-		if err := (&storage.Collection{Medium: opts.Medium}).ValidateMedium(); err != nil {
-			return preparedFeedCreate{}, fmt.Errorf("create feed: %w", err)
-		}
-	}
-	if err := s.validateCollectionSettings(ctx, set); err != nil {
-		return preparedFeedCreate{}, fmt.Errorf("create feed: %w", err)
+	spec, set, err := s.validateFeedOptions(ctx, opts)
+	if err != nil {
+		return preparedFeedCreate{}, err
 	}
 
 	resolved, err := youtube.ResolveFeedURL(ctx, rawURL)
@@ -136,26 +165,80 @@ func (s *Service) prepareFeedCreation(ctx context.Context, rawURL, format string
 		return preparedFeedCreate{}, fmt.Errorf("create feed: %w", err)
 	}
 
-	title := resolved.Title
-	var listing *youtube.BackfillListing
-	if opts.Backfill > 0 {
-		listing, err = youtube.ListBackfill(ctx, resolved.SourceURL, opts.Backfill)
-		if err != nil {
-			return preparedFeedCreate{}, fmt.Errorf("create feed: %w", err)
-		}
-		if title == "" {
-			title = listing.Title
-		}
-	}
-
-	return preparedFeedCreate{
+	prep := preparedFeedCreate{
 		feedURL:  resolved.FeedURL,
 		format:   feedFormat,
-		title:    title,
+		title:    resolved.Title,
 		medium:   medium,
 		settings: set,
-		listing:  listing,
-	}, nil
+	}
+	if err := s.populateFeedPrepCandidates(ctx, resolved, opts, spec, &prep); err != nil {
+		return preparedFeedCreate{}, err
+	}
+	return prep, nil
+}
+
+func (s *Service) validateFeedOptions(ctx context.Context, opts FeedOptions) (*episodespec.Spec, storage.CollectionSettings, error) {
+	if opts.Backfill < 0 {
+		return nil, storage.CollectionSettings{}, fmt.Errorf("create feed: %w: backfill must be >= 0", ErrInvalidBackfill)
+	}
+	episodesRaw := strings.TrimSpace(opts.Episodes)
+	if opts.Backfill > 0 && episodesRaw != "" {
+		return nil, storage.CollectionSettings{}, fmt.Errorf("create feed: %w: cannot combine backfill and episodes", ErrInvalidBackfill)
+	}
+	var spec *episodespec.Spec
+	if episodesRaw != "" {
+		parsed, err := episodespec.Parse(episodesRaw)
+		if err != nil {
+			return nil, storage.CollectionSettings{}, fmt.Errorf("create feed: %w: %w", ErrInvalidEpisodesSpec, err)
+		}
+		spec = parsed
+	}
+
+	var set storage.CollectionSettings
+	if opts.Settings != nil {
+		set = *opts.Settings
+	}
+	if opts.Medium != "" {
+		if err := (&storage.Collection{Medium: opts.Medium}).ValidateMedium(); err != nil {
+			return nil, storage.CollectionSettings{}, fmt.Errorf("create feed: %w", err)
+		}
+	}
+	if err := s.validateCollectionSettings(ctx, set); err != nil {
+		return nil, storage.CollectionSettings{}, fmt.Errorf("create feed: %w", err)
+	}
+	return spec, set, nil
+}
+
+func (s *Service) populateFeedPrepCandidates(
+	ctx context.Context,
+	resolved youtube.ResolvedFeed,
+	opts FeedOptions,
+	spec *episodespec.Spec,
+	prep *preparedFeedCreate,
+) error {
+	if spec != nil || opts.DryRun {
+		selected, err := s.selectFeedCandidates(ctx, resolved, resolved.FeedURL, opts.ProfileID, spec, opts.MaxDateLookups)
+		if err != nil {
+			return fmt.Errorf("create feed: %w", err)
+		}
+		if prep.title == "" {
+			prep.title = selected.title
+		}
+		prep.selected = &selected
+		return nil
+	}
+	if opts.Backfill > 0 {
+		listing, err := youtube.ListBackfill(ctx, resolved.SourceURL, opts.Backfill)
+		if err != nil {
+			return fmt.Errorf("create feed: %w", err)
+		}
+		if prep.title == "" {
+			prep.title = listing.Title
+		}
+		prep.listing = listing
+	}
+	return nil
 }
 
 func resolveFeedFormatAndMedium(format, medium string, resolved youtube.ResolvedFeed) (string, string) {

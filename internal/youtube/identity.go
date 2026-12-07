@@ -85,3 +85,56 @@ func PlaylistAtomURL(playlistID string) string {
 	}
 	return AtomFeedBaseURL + "?playlist_id=" + url.QueryEscape(id)
 }
+
+// ParseVideoURL extracts the case-preserving video ID from a single-video
+// YouTube URL (watch, youtu.be, shorts, embed, live). Returns ("", false) for
+// non-YouTube URLs, channels, playlists without a video ID, or malformed IDs.
+func ParseVideoURL(rawURL string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	parts := splitPathSegments(strings.TrimRight(u.Path, "/"))
+
+	if host == "youtu.be" || host == "www.youtu.be" {
+		if len(parts) >= 1 && isValidVideoID(parts[0]) {
+			return parts[0], true
+		}
+		return "", false
+	}
+	if !IsYouTubeHost(host) && host != "music.youtube.com" {
+		return "", false
+	}
+
+	if len(parts) == 1 && parts[0] == "watch" {
+		v := strings.TrimSpace(u.Query().Get("v"))
+		if isValidVideoID(v) {
+			return v, true
+		}
+		return "", false
+	}
+	if len(parts) >= 2 {
+		switch parts[0] {
+		case "shorts", "embed", "live", "v":
+			if isValidVideoID(parts[1]) {
+				return parts[1], true
+			}
+		}
+	}
+	return "", false
+}
+
+func isValidVideoID(id string) bool {
+	if len(id) == 0 || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}

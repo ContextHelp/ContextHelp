@@ -41,12 +41,19 @@ func (p *WorkerPool) linkFeedMembership(ctx context.Context, job *storage.Job, o
 		mapString(colData, storageutil.CollectionItemKey),
 		guid,
 		job.UserSourceKey,
+		objectID,
 	)
+	home := true
+	if colData != nil {
+		if h, ok := colData[storageutil.CollectionHomeKey].(bool); ok {
+			home = h
+		}
+	}
 
-	p.recordFeedAndCollection(ctx, feedID, collectionID, guid, itemKey, link, objectID)
+	p.recordFeedAndCollection(ctx, feedID, collectionID, guid, itemKey, link, objectID, home)
 }
 
-func (p *WorkerPool) recordFeedAndCollection(ctx context.Context, feedID, collectionID, guid, itemKey, link, objectID string) {
+func (p *WorkerPool) recordFeedAndCollection(ctx context.Context, feedID, collectionID, guid, itemKey, link, objectID string, home bool) {
 	if p.store == nil || objectID == "" {
 		return
 	}
@@ -82,7 +89,7 @@ func (p *WorkerPool) recordFeedAndCollection(ctx context.Context, feedID, collec
 			CollectionID: collectionID,
 			ObjectID:     objectID,
 			ItemKey:      itemKey,
-			Home:         true,
+			Home:         home,
 		})
 		if err != nil {
 			slog.Warn("jobs: link collection item", "collection", collectionID, "item_key", itemKey, "object", objectID, "err", err)

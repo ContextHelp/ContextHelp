@@ -41,6 +41,18 @@ func RSSSourceKey(feedURL, guid string) string {
 	return "rss:" + hex.EncodeToString(sum[:])[:32]
 }
 
+// RSSURLSourceKey returns the deterministic fallback source_key for a one-off
+// RSS/podcast audio episode URL: "rss:<first-32-hex-sha256(url)>".
+// Returns "" when rawURL is blank.
+func RSSURLSourceKey(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(rawURL))
+	return "rss:" + hex.EncodeToString(sum[:])[:32]
+}
+
 // ItemDeduplicator filters out feed items already seen by GUID in FeedItemStore
 // or already ingested under their canonical source_key in the feed's profile.
 // Known objects matched by source_key are linked into feed_items and the feed's
@@ -169,26 +181,56 @@ func (s *ItemDeduplicator) resolveCollectionID(ctx context.Context, md map[strin
 	return "", nil
 }
 
-// dedupBySourceKey checks whether item's source_key already exists in profileID.
-// When found, it links the existing object into feed_items and collection_items,
-// annotates item["existing_object_id"], and reports matched=true.
+// dedupBySourceKey checks whether item's source_key (or one-off episode URL
+// fallback source_key) already exists in profileID. When found, it links the
+// existing object into feed_items and collection_items, annotates
+// item["existing_object_id"], and reports matched=true.
 func (s *ItemDeduplicator) dedupBySourceKey(ctx context.Context, feedID, collectionID, profileID string, item map[string]any) (bool, error) {
-	sourceKey, _ := item["source_key"].(string)
-	if s.objects == nil || sourceKey == "" {
+	if s.objects == nil {
 		return false, nil
 	}
-	existing, err := s.objects.GetBySourceKey(ctx, sourceKey, profileID)
-	if err != nil && !errors.Is(err, storage.ErrNotFound) {
-		return false, fmt.Errorf("item_deduplicator: check source_key %q: %w", sourceKey, err)
+	keys := candidateSourceKeys(item)
+	for _, key := range keys {
+		existing, err := s.objects.GetBySourceKey(ctx, key, profileID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return false, fmt.Errorf("item_deduplicator: check source_key %q: %w", key, err)
+		}
+		if existing == nil {
+			continue
+		}
+		if err := s.linkExisting(ctx, feedID, collectionID, item, existing.ID); err != nil {
+			return false, err
+		}
+		item["existing_object_id"] = existing.ID
+		return true, nil
 	}
-	if existing == nil {
-		return false, nil
+	return false, nil
+}
+
+func candidateSourceKeys(item map[string]any) []string {
+	var keys []string
+	add := func(k string) {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			return
+		}
+		for _, prev := range keys {
+			if prev == k {
+				return
+			}
+		}
+		keys = append(keys, k)
 	}
-	if err := s.linkExisting(ctx, feedID, collectionID, item, existing.ID); err != nil {
-		return false, err
+	if sk, _ := item["source_key"].(string); sk != "" {
+		add(sk)
 	}
-	item["existing_object_id"] = existing.ID
-	return true, nil
+	if encURL, _ := item["enclosure_url"].(string); encURL != "" {
+		add(RSSURLSourceKey(encURL))
+	}
+	if link, _ := item["link"].(string); link != "" {
+		add(RSSURLSourceKey(link))
+	}
+	return keys
 }
 
 // linkExisting records feed_items and collection_items rows for an item whose

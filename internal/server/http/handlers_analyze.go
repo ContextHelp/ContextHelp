@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // analyzeRequestBody is the request body bounded by the instance's analyze
@@ -40,35 +42,32 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 			req.Type = "text"
 		}
 
-		jobID, err := svc.Analyze(r.Context(), req)
+		res, err := svc.AnalyzeSubmission(r.Context(), req)
 		if err != nil {
-			if errors.Is(err, service.ErrInvalidContentEncoding) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			// surface unsupported types as 422 so callers see a
-			// clear, actionable error instead of a generic 500. Previously
-			// this path silently enqueued a job referencing a non-existent
-			// pipeline and the worker dropped the job.
-			if errors.Is(err, service.ErrPipelineNotFound) {
-				WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
-				return
-			}
-			if errors.Is(err, service.ErrPipelineArchived) {
-				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-				return
-			}
-			// a note or data over its limit is the caller's to fix.
-			if errors.Is(err, service.ErrInvalidSubmission) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			writeAnalyzeError(w, err)
 			return
 		}
 
-		WriteJSON(w, http.StatusAccepted, map[string]string{
-			"job_id": jobID,
-		})
+		WriteJSON(w, http.StatusAccepted, res)
+	}
+}
+
+func writeAnalyzeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidContentEncoding),
+		errors.Is(err, service.ErrInvalidSubmission),
+		errors.Is(err, storage.ErrInvalidCollection):
+		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+	case errors.Is(err, service.ErrPipelineNotFound):
+		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrPipelineArchived):
+		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
+	case errors.Is(err, service.ErrAmbiguousCollection):
+		WriteError(w, http.StatusConflict, "AMBIGUOUS_COLLECTION", err.Error())
+	case errors.Is(err, storage.ErrNotFound):
+		WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())
+	default:
+		slog.Error("analyze failed", "err", err)
+		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "analyze failed; see the server log")
 	}
 }

@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -14,11 +15,19 @@ import (
 )
 
 // feedCreated is the answer to a feed creation: the feed, flat as before,
-// the collection created with it, and optional backfill counts.
+// the collection created with it, and optional backfill / selective counts.
 type feedCreated struct {
 	*storage.Feed
-	Collection *storage.Collection          `json:"collection,omitempty"`
-	Backfill   *service.FeedBackfillSummary `json:"backfill,omitempty"`
+	Collection            *storage.Collection          `json:"collection,omitempty"`
+	Backfill              *service.FeedBackfillSummary `json:"backfill,omitempty"`
+	DryRun                bool                         `json:"dry_run,omitempty"`
+	FeedURL               string                       `json:"feed_url,omitempty"`
+	Matched               []service.EpisodeMatch       `json:"matched,omitempty"`
+	TotalCandidates       int                          `json:"total_candidates,omitempty"`
+	DateLookups           int                          `json:"date_lookups,omitempty"`
+	DateLookupCapped      bool                         `json:"date_lookup_capped,omitempty"`
+	TranscriptUnavailable bool                         `json:"transcript_unavailable,omitempty"`
+	Note                  string                       `json:"note,omitempty"`
 }
 
 // feedRefusal maps a refused feed or settings request to its HTTP status.
@@ -26,8 +35,11 @@ func feedRefusal(err error) (status int, code string, ok bool) {
 	switch {
 	case errors.Is(err, storage.ErrInvalidSettings),
 		errors.Is(err, storage.ErrInvalidCollection),
-		errors.Is(err, service.ErrInvalidBackfill):
+		errors.Is(err, service.ErrInvalidBackfill),
+		errors.Is(err, service.ErrInvalidEpisodesSpec):
 		return http.StatusBadRequest, "INVALID_REQUEST", true
+	case errors.Is(err, service.ErrAmbiguousCollection):
+		return http.StatusConflict, "AMBIGUOUS_COLLECTION", true
 	case errors.Is(err, storage.ErrAlreadyExists):
 		return http.StatusConflict, "CONFLICT", true
 	case errors.Is(err, storage.ErrNotFound), errors.Is(err, youtube.ErrNotFound):
@@ -46,17 +58,21 @@ func feedRefusal(err error) (status int, code string, ok bool) {
 
 // CreateFeed handles feed creation. The optional "settings" object sets the
 // feed's collection settings (pipeline, language); "backfill" triggers a
-// metadata-only YouTube back-catalog listing. An invalid value answers 400
-// and creates no feed.
+// metadata-only YouTube back-catalog listing; "episodes" and "dry_run" enable
+// selective episode ingest and preview. An invalid value answers 400 and
+// creates no feed.
 func CreateFeed(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			URL      string          `json:"url"`
-			Format   string          `json:"format"`
-			Medium   string          `json:"medium"`
-			Profile  string          `json:"profile"`
-			Settings json.RawMessage `json:"settings"`
-			Backfill int             `json:"backfill"`
+			URL            string          `json:"url"`
+			Format         string          `json:"format"`
+			Medium         string          `json:"medium"`
+			Profile        string          `json:"profile"`
+			Settings       json.RawMessage `json:"settings"`
+			Backfill       int             `json:"backfill"`
+			Episodes       string          `json:"episodes"`
+			DryRun         bool            `json:"dry_run"`
+			MaxDateLookups int             `json:"max_date_lookups"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body")
@@ -85,10 +101,13 @@ func CreateFeed(svc *service.Service) http.HandlerFunc {
 		}
 
 		res, err := svc.CreateFeedWithResult(r.Context(), req.URL, req.Format, service.FeedOptions{
-			Medium:    req.Medium,
-			ProfileID: req.Profile,
-			Settings:  settings,
-			Backfill:  req.Backfill,
+			Medium:         req.Medium,
+			ProfileID:      req.Profile,
+			Settings:       settings,
+			Backfill:       req.Backfill,
+			Episodes:       req.Episodes,
+			DryRun:         req.DryRun,
+			MaxDateLookups: req.MaxDateLookups,
 		})
 		if err != nil {
 			if status, code, ok := feedRefusal(err); ok {
@@ -99,10 +118,22 @@ func CreateFeed(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		WriteJSON(w, http.StatusCreated, feedCreated{
-			Feed:       res.Feed,
-			Collection: res.Collection,
-			Backfill:   res.Backfill,
+		status := http.StatusCreated
+		if res.DryRun {
+			status = http.StatusOK
+		}
+		WriteJSON(w, status, feedCreated{
+			Feed:                  res.Feed,
+			Collection:            res.Collection,
+			Backfill:              res.Backfill,
+			DryRun:                res.DryRun,
+			FeedURL:               res.FeedURL,
+			Matched:               res.Matched,
+			TotalCandidates:       res.TotalCandidates,
+			DateLookups:           res.DateLookups,
+			DateLookupCapped:      res.DateLookupCapped,
+			TranscriptUnavailable: res.TranscriptUnavailable,
+			Note:                  res.Note,
 		})
 	}
 }
@@ -124,12 +155,23 @@ func ListFeeds(svc *service.Service) http.HandlerFunc {
 	}
 }
 
-// SyncFeed triggers a sync job for a feed.
+// SyncFeed triggers a sync job for a feed, or runs a selective --episodes
+// sync / --dry-run preview when an optional JSON body is supplied.
 func SyncFeed(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		jobID, err := svc.SyncFeed(r.Context(), id)
+		opts, err := decodeOptionalSyncOptions(r.Body)
 		if err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body")
+			return
+		}
+
+		res, err := svc.SyncFeedWithOptions(r.Context(), id, opts)
+		if err != nil {
+			if status, code, ok := feedRefusal(err); ok {
+				WriteError(w, status, code, err.Error())
+				return
+			}
 			statusCode := http.StatusInternalServerError
 			if strings.Contains(err.Error(), "not found") {
 				statusCode = http.StatusNotFound
@@ -137,8 +179,28 @@ func SyncFeed(svc *service.Service) http.HandlerFunc {
 			WriteError(w, statusCode, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
+		if res.DryRun {
+			WriteJSON(w, http.StatusOK, res)
+			return
+		}
+		if strings.TrimSpace(opts.Episodes) != "" {
+			WriteJSON(w, http.StatusAccepted, res)
+			return
+		}
+		WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": res.JobID})
 	}
+}
+
+func decodeOptionalSyncOptions(body io.ReadCloser) (service.FeedSyncOptions, error) {
+	if body == nil {
+		return service.FeedSyncOptions{}, nil
+	}
+	var opts service.FeedSyncOptions
+	err := json.NewDecoder(body).Decode(&opts)
+	if errors.Is(err, io.EOF) {
+		return service.FeedSyncOptions{}, nil
+	}
+	return opts, err
 }
 
 // SyncAllFeeds triggers sync for all active feeds.
