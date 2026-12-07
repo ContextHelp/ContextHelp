@@ -137,9 +137,9 @@ func TestEntityExtractorV3PromptAsksForStructuredItems(t *testing.T) {
 	}
 }
 
-func TestEntityExtractorIsVersion4(t *testing.T) {
-	if v := NewEntityExtractor().Contract().Version; v != 4 {
-		t.Errorf("version = %d, want 4: the namespace taxonomy changes its output", v)
+func TestEntityExtractorIsVersion5(t *testing.T) {
+	if v := NewEntityExtractor().Contract().Version; v != 5 {
+		t.Errorf("version = %d, want 5: multi-window extraction changes its output", v)
 	}
 }
 

@@ -103,3 +103,53 @@ func TestKnowledgeCompose_DefaultsOverrideAndValidation(t *testing.T) {
 	bad := KnowledgeComposeConfig{MaxCalls: 51, MaxGroups: -1, BudgetUSD: -1, CallTimeout: -time.Second}
 	assert.Len(t, bad.Validate(), 4)
 }
+
+func TestKnowledgeExtractionBudgets_DefaultsOverrideAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ctxt.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o644))
+	cfg, err := Load("ctxt", path)
+	require.NoError(t, err)
+	assert.Equal(t, DefaultEntityMaxWindows, cfg.Knowledge.Entities.MaxWindows)
+	assert.Equal(t, 12, cfg.Knowledge.Entities.MaxWindows)
+	assert.Equal(t, DefaultClaimLongMaxWindows, cfg.Knowledge.Claims.LongMaxWindows)
+	assert.Equal(t, 60, cfg.Knowledge.Claims.LongMaxWindows)
+	assert.Equal(t, DefaultClaimLongMaxClaims, cfg.Knowledge.Claims.LongMaxClaims)
+	assert.Equal(t, 160, cfg.Knowledge.Claims.LongMaxClaims)
+	assert.Empty(t, Validate(cfg))
+
+	require.NoError(t, os.WriteFile(path, []byte(`knowledge:
+  entities:
+    max_windows: 20
+  claims:
+    long_max_windows: 80
+    long_max_claims: 240
+`), 0o644))
+	cfg, err = Load("ctxt", path)
+	require.NoError(t, err)
+	assert.Equal(t, 20, cfg.Knowledge.Entities.MaxWindows)
+	assert.Equal(t, 80, cfg.Knowledge.Claims.LongMaxWindows)
+	assert.Equal(t, 240, cfg.Knowledge.Claims.LongMaxClaims)
+	assert.Empty(t, Validate(cfg))
+
+	// Zero values mean defaults and pass validation.
+	assert.Empty(t, KnowledgeConfig{}.Validate())
+
+	// Negative values fail validation with the exact field paths.
+	badCfg := &Config{
+		Knowledge: KnowledgeConfig{
+			Entities: KnowledgeEntitiesConfig{MaxWindows: -1},
+			Claims: KnowledgeClaimsConfig{
+				LongMaxWindows: -2,
+				LongMaxClaims:  -3,
+			},
+		},
+	}
+	errs := Validate(badCfg)
+	fields := make([]string, 0, len(errs))
+	for _, e := range errs {
+		fields = append(fields, e.Field)
+	}
+	assert.Contains(t, fields, "knowledge.entities.max_windows")
+	assert.Contains(t, fields, "knowledge.claims.long_max_windows")
+	assert.Contains(t, fields, "knowledge.claims.long_max_claims")
+}

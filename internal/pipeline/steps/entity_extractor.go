@@ -27,10 +27,36 @@ var mentionTokenRe = regexp.MustCompile(`^@?([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-
 
 // EntityExtractor extracts @namespace.slug mentions from content.
 // It first scans for literal @mentions in the text (heuristic), then
-// optionally uses an LLM to surface implicit entity references.
+// optionally uses an LLM to surface implicit entity references across one
+// or more windows of RawContent.
 type EntityExtractor struct {
 	pipeline.BaseContract
-	llm providers.LLMProvider
+	llm         providers.LLMProvider
+	maxWindows  int
+	windowChars int
+}
+
+// EntityOption configures an EntityExtractor.
+type EntityOption func(*EntityExtractor)
+
+// WithEntityMaxWindows sets the maximum number of windows the extractor reads
+// from RawContent. Non-positive values keep the default.
+func WithEntityMaxWindows(n int) EntityOption {
+	return func(e *EntityExtractor) {
+		if n > 0 {
+			e.maxWindows = n
+		}
+	}
+}
+
+// WithEntityWindowChars sets the rune width per window sent to the LLM.
+// Non-positive values keep the default.
+func WithEntityWindowChars(chars int) EntityOption {
+	return func(e *EntityExtractor) {
+		if chars > 0 {
+			e.windowChars = chars
+		}
+	}
 }
 
 func NewEntityExtractor() *EntityExtractor {
@@ -50,16 +76,32 @@ func NewEntityExtractor() *EntityExtractor {
 			// confusions, dates and amounts are no entity, and one
 			// malformed item no longer drops the whole list (ADR-087
 			// section 2, namespace stability).
-			Version: 4,
+			// 5: multi-window entity extraction across long documents and
+			// transcripts, preserving per-language surface labels across
+			// windows.
+			Version: 5,
 		}),
+		maxWindows: 1,
 	}
 }
 
 // NewEntityExtractorWithLLM creates an EntityExtractor that uses an LLM to
-// surface implicit entity references beyond literal @mention syntax.
+// surface implicit entity references beyond literal @mention syntax. It keeps
+// single-window behavior by default for backward compatibility.
 func NewEntityExtractorWithLLM(llm providers.LLMProvider) *EntityExtractor {
+	return NewEntityExtractorWithOpts(llm)
+}
+
+// NewEntityExtractorWithOpts creates an EntityExtractor with optional
+// multi-window configuration.
+func NewEntityExtractorWithOpts(llm providers.LLMProvider, opts ...EntityOption) *EntityExtractor {
 	e := NewEntityExtractor()
 	e.llm = llm
+	for _, o := range opts {
+		if o != nil {
+			o(e)
+		}
+	}
 	return e
 }
 
@@ -91,7 +133,7 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 		seen[dotted] = true
 	}
 
-	var labels map[string]entityLabel
+	var labels map[string]*entityLabel
 	if !hasNoTranscript(draft) {
 		// 1. Heuristic: scan for literal @namespace.slug tokens.
 		for _, m := range mentionRe.FindAllStringSubmatch(draft.RawContent, -1) {
@@ -161,50 +203,61 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 	return draft, nil
 }
 
-// modelEntities asks the LLM to name the entities in the content as
-// written and returns the slugs it adds (dotted, not yet in seen, which it
-// updates) and the surface form of each mention it named. An old-style
-// @namespace.slug reply still reads and records no surface form. On LLM
-// failure it returns nothing: the heuristic slugs stand.
-func (e *EntityExtractor) modelEntities(ctx context.Context, draft *storage.KnowledgeObject, seen map[string]bool) ([]string, map[string]entityLabel) {
-	labels := map[string]entityLabel{}
+// modelEntities asks the LLM to name the entities in the content across its
+// configured windows and returns the slugs it adds (dotted, not yet in seen,
+// which it updates) and the merged per-language surface forms of each mention.
+// An old-style @namespace.slug reply still reads and records no surface form.
+// On LLM failure for a window it skips that window so other windows and
+// heuristic slugs stand.
+func (e *EntityExtractor) modelEntities(ctx context.Context, draft *storage.KnowledgeObject, seen map[string]bool) ([]string, map[string]*entityLabel) {
+	labels := map[string]*entityLabel{}
 	if !canGenerate(e.llm) || len(draft.RawContent) < 50 {
 		return nil, labels
 	}
-	content := draft.RawContent
-	if len(content) > 2000 {
-		content = content[:2000]
+	windows := entityWindows(draft.RawContent, e.maxWindows, e.windowChars)
+	var slugs []string
+	for _, win := range windows {
+		if ctx.Err() != nil {
+			break
+		}
+		resp, err := e.llm.Generate(ctx, entityPrompt(win))
+		if err != nil {
+			continue
+		}
+		// A blank reply is a valid empty list: a strict model answers that way
+		// when it finds no entity. A reply cut off before it said anything is
+		// the provider's to detect. Only the answer after any reasoning block
+		// counts, and only an item that is well formed is a mention.
+		docLang := documentLanguage(draft, win)
+		slugs = mergeWindowEntities(win, docLang, readEntityReply(resp), seen, labels, slugs)
 	}
-	prompt := "Identify named entities in this content. Return only a JSON array, no explanation. " +
+	return slugs, labels
+}
+
+func entityPrompt(content string) string {
+	return "Identify named entities in this content. Return only a JSON array, no explanation. " +
 		`Each item is an object {"ns": one of the namespaces below, "name": the entity's name exactly as written ` +
 		`in the content, "type": one short common noun in English for what it is, such as city, river, company, war}.` + "\n" +
 		"Namespaces:\n" + namespaceGuide + "\n" +
 		"Give a thing the one namespace it belongs to, whatever the text does with it. " +
 		"Skip dates, years, centuries, amounts and generic nouns. Return [] when there is none.\n\n" +
 		"Content:\n" + content
-	resp, err := e.llm.Generate(ctx, prompt)
-	if err != nil {
-		return nil, labels
-	}
-	// A blank reply is a valid empty list: a strict model answers that way
-	// when it finds no entity. A reply cut off before it said anything is
-	// the provider's to detect. Only the answer after any reasoning block
-	// counts, and only an item that is well formed is a mention.
-	docLang := documentLanguage(draft, content)
-	var slugs []string
-	for _, it := range readEntityReply(resp) {
+}
+
+func mergeWindowEntities(window, docLang string, items []entityItem, seen map[string]bool, labels map[string]*entityLabel, slugs []string) []string {
+	for _, it := range items {
 		dotted := strings.ReplaceAll(it.slug, "/", ".")
-		if key := "ctxt://entity/" + it.slug; it.name != "" {
-			if _, ok := labels[key]; !ok {
-				labels[key] = entityLabel{name: it.name, typ: it.typ, lang: surfaceLanguage(content, it.name, it.ns, docLang)}
-			}
+		if it.name != "" {
+			key := "ctxt://entity/" + it.slug
+			lang := surfaceLanguage(window, it.name, it.ns, docLang)
+			addEntityLabel(labels, key, it.name, it.typ, lang)
 		}
 		if !seen[dotted] {
 			seen[dotted] = true
 			slugs = append(slugs, dotted)
 		}
 	}
-	return slugs, labels
+	return slugs
 }
 
 // Keys of an entity_mention node's Metadata that hold the surface form of
@@ -214,28 +267,70 @@ const (
 	MetaEntityLabel     = storage.MentionMetaLabel
 	MetaEntityLabelLang = storage.MentionMetaLabelLang
 	MetaEntityType      = storage.MentionMetaType
+	MetaEntityAltLabels = storage.MentionMetaAltLabels
 )
 
 // maxEntityNameLen bounds a name as written: a longer string is a
 // sentence, not a name.
 const maxEntityNameLen = 120
 
-// entityLabel is what the extractor learned about the surface form of
-// one mention.
-type entityLabel struct {
-	name, typ, lang string
+// surfaceLabel is one additional (name, lang) pair observed for an entity
+// across windows after the primary label was recorded.
+type surfaceLabel struct {
+	name string
+	lang string
 }
 
-// mark writes the label onto an entity_mention node's metadata; a zero
-// label writes nothing.
-func (l entityLabel) mark(md map[string]any) {
-	if l.name == "" {
+// entityLabel is what the extractor learned about the surface form(s) of
+// one mention across all read windows.
+type entityLabel struct {
+	name, typ, lang string
+	alts            []surfaceLabel
+}
+
+// addEntityLabel records a surface form for key, preserving the first seen
+// (name, lang) as primary and accumulating distinct (norm, lang) forms in alts.
+func addEntityLabel(labels map[string]*entityLabel, key, name, typ, lang string) {
+	if name == "" {
+		return
+	}
+	existing, ok := labels[key]
+	if !ok {
+		labels[key] = &entityLabel{name: name, typ: typ, lang: lang}
+		return
+	}
+	if existing.typ == "" && typ != "" {
+		existing.typ = typ
+	}
+	norm := entitylabel.Norm(name)
+	if existing.lang == lang && entitylabel.Norm(existing.name) == norm {
+		return
+	}
+	for _, alt := range existing.alts {
+		if alt.lang == lang && entitylabel.Norm(alt.name) == norm {
+			return
+		}
+	}
+	existing.alts = append(existing.alts, surfaceLabel{name: name, lang: lang})
+}
+
+// mark writes the label (and any additional distinct surface forms) onto an
+// entity_mention node's metadata; a nil or zero label writes nothing.
+func (l *entityLabel) mark(md map[string]any) {
+	if l == nil || l.name == "" {
 		return
 	}
 	md[MetaEntityLabel] = l.name
 	md[MetaEntityLabelLang] = l.lang
 	if l.typ != "" {
 		md[MetaEntityType] = l.typ
+	}
+	if len(l.alts) > 0 {
+		alts := make([]map[string]any, len(l.alts))
+		for i, a := range l.alts {
+			alts[i] = map[string]any{"label": a.name, "lang": a.lang}
+		}
+		md[MetaEntityAltLabels] = alts
 	}
 }
 

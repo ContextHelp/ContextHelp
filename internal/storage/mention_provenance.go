@@ -75,30 +75,96 @@ const (
 	MentionMetaLabel     = "entity_label"
 	MentionMetaLabelLang = "entity_label_lang"
 	MentionMetaType      = "entity_type"
+	// MentionMetaAltLabels holds additional distinct (label, lang) surface
+	// forms observed for the same entity mention across multiple windows.
+	// Stored as []map[string]any with "label" and "lang" string keys so it
+	// round-trips cleanly through JSON serialization of GraphNode.Metadata.
+	MentionMetaAltLabels = "entity_alt_labels"
 )
 
+// MentionAltLabel is an additional surface form and language recorded on an
+// entity_mention node beyond its primary MentionMetaLabel.
+type MentionAltLabel struct {
+	Label string
+	Lang  string
+}
+
+// MentionNodeAltLabels extracts any additional (label, lang) pairs stored under
+// MentionMetaAltLabels in an entity_mention node's metadata. It accepts both
+// typed slices written in memory and []any decoded from JSON.
+func MentionNodeAltLabels(md map[string]any) []MentionAltLabel {
+	if md == nil {
+		return nil
+	}
+	raw, ok := md[MentionMetaAltLabels]
+	if !ok || raw == nil {
+		return nil
+	}
+	var out []MentionAltLabel
+	switch items := raw.(type) {
+	case []map[string]any:
+		for _, m := range items {
+			out = appendAltLabelFromMap(out, m)
+		}
+	case []map[string]string:
+		for _, m := range items {
+			if lbl := m["label"]; lbl != "" {
+				out = append(out, MentionAltLabel{Label: lbl, Lang: m["lang"]})
+			}
+		}
+	case []any:
+		for _, item := range items {
+			if m, ok := item.(map[string]any); ok {
+				out = appendAltLabelFromMap(out, m)
+			}
+		}
+	}
+	return out
+}
+
+func appendAltLabelFromMap(out []MentionAltLabel, m map[string]any) []MentionAltLabel {
+	lbl, _ := m["label"].(string)
+	if lbl == "" {
+		return out
+	}
+	lang, _ := m["lang"].(string)
+	return append(out, MentionAltLabel{Label: lbl, Lang: lang})
+}
+
 // MentionLabels returns the labels the entity_mention nodes of obj
-// carry: one per mention whose node recorded a surface form, in the
-// language of its passage (und when the node names none), with obj as
-// the source object. A node without a surface form (a literal @mention,
-// a caller-asserted one, a model token) yields none.
+// carry: one per distinct (entity, language, normalised surface form)
+// recorded on its nodes, in the language of its passage (und when the
+// node names none), with obj as the source object. A node without a
+// surface form (a literal @mention, a caller-asserted one, a model token)
+// yields none.
 func MentionLabels(obj *KnowledgeObject, now time.Time) []EntityLabel {
 	if obj == nil || obj.Graph == nil {
 		return nil
 	}
 	var out []EntityLabel
+	seen := map[string]bool{}
+	appendLabel := func(slug, lang, name string) {
+		if name == "" {
+			return
+		}
+		if l, ok := NewEntityLabel(slug, lang, name, LabelKindAlt, obj.ID, now); ok && !seen[l.ID] {
+			seen[l.ID] = true
+			out = append(out, l)
+		}
+	}
 	for _, n := range obj.Graph.Nodes {
 		if n.NodeType != NodeTypeEntityMention {
 			continue
 		}
-		name, _ := n.Metadata[MentionMetaLabel].(string)
 		slug := MentionTargetSlug(n.Label)
-		if name == "" || slug == "" {
+		if slug == "" {
 			continue
 		}
+		name, _ := n.Metadata[MentionMetaLabel].(string)
 		lang, _ := n.Metadata[MentionMetaLabelLang].(string)
-		if l, ok := NewEntityLabel(slug, lang, name, LabelKindAlt, obj.ID, now); ok {
-			out = append(out, l)
+		appendLabel(slug, lang, name)
+		for _, alt := range MentionNodeAltLabels(n.Metadata) {
+			appendLabel(slug, alt.Lang, alt.Label)
 		}
 	}
 	return out

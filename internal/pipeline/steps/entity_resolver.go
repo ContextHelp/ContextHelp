@@ -56,6 +56,8 @@ func (r *EntityResolver) Run(ctx context.Context, draft *storage.KnowledgeObject
 	var resolved, placeholder []string
 	// targets are the mentions that resolved to an entity or got a placeholder.
 	targets := make([]uri.URI, 0, len(draft.Mentions))
+	ensuredSlugs := make(map[string]bool, len(draft.Mentions))
+	now := time.Now().UTC()
 
 	for _, u := range draft.Mentions {
 		slug := storage.MentionSlug(u)
@@ -63,7 +65,7 @@ func (r *EntityResolver) Run(ctx context.Context, draft *storage.KnowledgeObject
 			continue
 		}
 
-		entity, created, err := storage.EnsureMentionEntity(ctx, r.entities, u, time.Now().UTC())
+		entity, created, err := storage.EnsureMentionEntity(ctx, r.entities, u, now)
 		if err != nil {
 			// Non-fatal: log and continue.
 			fmt.Printf("entity_resolver: ensure entity %q: %v\n", slug, err)
@@ -74,8 +76,13 @@ func (r *EntityResolver) Run(ctx context.Context, draft *storage.KnowledgeObject
 		} else {
 			resolved = append(resolved, entity.Slug)
 		}
+		ensuredSlugs[slug] = true
 		targets = append(targets, u)
 	}
+
+	// Persist all distinct (slug, label, lang) surface forms captured across
+	// windows on the object's entity_mention nodes.
+	r.recordMentionLabels(ctx, draft, ensuredSlugs, now)
 
 	// Inter-object layer only: the backlink edges go to the edges table
 	// (ADR-049/ADR-063), one per entity, naming it by storage.MentionTarget
@@ -84,7 +91,7 @@ func (r *EntityResolver) Run(ctx context.Context, draft *storage.KnowledgeObject
 	// ko.Graph and are written by entity_extractor; each edge names the one
 	// holding its mention as its provenance.
 	if draft.ID != "" {
-		edges := storage.MentionEdges(draft, targets, false, time.Now().UTC())
+		edges := storage.MentionEdges(draft, targets, false, now)
 		if _, err := r.edges.CreateMissing(ctx, edges); err != nil {
 			fmt.Printf("entity_resolver: create mention edges of %q: %v\n", draft.ID, err)
 		}
@@ -98,4 +105,26 @@ func (r *EntityResolver) Run(ctx context.Context, draft *storage.KnowledgeObject
 	}
 
 	return draft, nil
+}
+
+func (r *EntityResolver) recordMentionLabels(ctx context.Context, draft *storage.KnowledgeObject, ensured map[string]bool, now time.Time) {
+	if len(ensured) == 0 {
+		return
+	}
+	all := storage.MentionLabels(draft, now)
+	if len(all) == 0 {
+		return
+	}
+	labels := make([]storage.EntityLabel, 0, len(all))
+	for _, l := range all {
+		if ensured[l.EntitySlug] {
+			labels = append(labels, l)
+		}
+	}
+	if len(labels) == 0 {
+		return
+	}
+	if _, err := r.entities.AddLabels(ctx, labels); err != nil {
+		fmt.Printf("entity_resolver: add mention labels of %q: %v\n", draft.ID, err)
+	}
 }

@@ -83,3 +83,55 @@ func TestMentionLabels(t *testing.T) {
 		t.Error("an object with no graph has no labels")
 	}
 }
+
+func TestMentionLabels_MultiWindowAltLabels(t *testing.T) {
+	now := time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC)
+	obj := &KnowledgeObject{ID: "obj-multi", Graph: &ObjectGraph{Nodes: []GraphNode{
+		{
+			ID: "obj-multi/entity_mention/0", NodeType: NodeTypeEntityMention,
+			Label: "ctxt://entity/org/ecole-polytechnique",
+			Metadata: map[string]any{
+				MentionMetaLabel:     "Ecole Polytechnique",
+				MentionMetaLabelLang: "en",
+				// Typed in-memory form, with a duplicate and a distinct French surface form.
+				MentionMetaAltLabels: []map[string]any{
+					{"label": "Ecole Polytechnique", "lang": "en"},
+					{"label": "École Polytechnique", "lang": "fr"},
+				},
+			},
+		},
+		{
+			ID: "obj-multi/entity_mention/1", NodeType: NodeTypeEntityMention,
+			Label: "ctxt://entity/org/meridian-labs",
+			Metadata: map[string]any{
+				MentionMetaLabel:     "Meridian Labs",
+				MentionMetaLabelLang: "en",
+				// JSON-decoded []any form as read back from SQLite/Postgres.
+				MentionMetaAltLabels: []any{
+					map[string]any{"label": "Meridian Labs", "lang": "fr"},
+				},
+			},
+		},
+	}}}
+
+	got := MentionLabels(obj, now)
+	if len(got) != 4 {
+		t.Fatalf("got %d labels (%+v), want 4 distinct (slug, lang, norm) labels", len(got), got)
+	}
+	wantPairs := map[string]bool{
+		"org/ecole-polytechnique|en|Ecole Polytechnique": true,
+		"org/ecole-polytechnique|fr|École Polytechnique": true,
+		"org/meridian-labs|en|Meridian Labs":             true,
+		"org/meridian-labs|fr|Meridian Labs":             true,
+	}
+	for _, l := range got {
+		k := l.EntitySlug + "|" + l.Lang + "|" + l.Label
+		if !wantPairs[k] {
+			t.Errorf("unexpected label %q", k)
+		}
+		delete(wantPairs, k)
+	}
+	if len(wantPairs) != 0 {
+		t.Errorf("missing expected labels: %v", wantPairs)
+	}
+}

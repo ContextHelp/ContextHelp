@@ -307,6 +307,9 @@ func RegistryBuildOpts(in RegistryInputs) builtins.BuildOpts {
 	// shares nothing and does neither.
 	opts.Access = in.Access
 	opts.ClassRules = builtins.ClassRulesFromConfig(cfg.Sharing)
+	opts.EntityMaxWindows = cfg.Knowledge.Entities.MaxWindows
+	opts.ClaimLongMaxWindows = cfg.Knowledge.Claims.LongMaxWindows
+	opts.ClaimLongMaxClaims = cfg.Knowledge.Claims.LongMaxClaims
 	return opts
 }
 

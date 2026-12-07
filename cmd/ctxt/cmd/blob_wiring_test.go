@@ -22,6 +22,13 @@ func TestNewServiceWiresBlobStore(t *testing.T) {
 			Path: filepath.Join(filepath.Dir(db.ConfigPath), "test.db"),
 			Blob: config.BlobConfig{Backend: "local", Threshold: 4096, Local: config.BlobLocalConfig{Path: t.TempDir()}},
 		},
+		Knowledge: config.KnowledgeConfig{
+			Entities: config.KnowledgeEntitiesConfig{MaxWindows: 18},
+			Claims: config.KnowledgeClaimsConfig{
+				LongMaxWindows: 72,
+				LongMaxClaims:  200,
+			},
+		},
 	}
 
 	opts := registryBuildOpts(db.Driver)
@@ -30,6 +37,10 @@ func TestNewServiceWiresBlobStore(t *testing.T) {
 	}
 	if opts.BlobThreshold != 4096 {
 		t.Errorf("BuildOpts.BlobThreshold = %d, want storage.blob.threshold 4096", opts.BlobThreshold)
+	}
+	if opts.EntityMaxWindows != 18 || opts.ClaimLongMaxWindows != 72 || opts.ClaimLongMaxClaims != 200 {
+		t.Errorf("knowledge budgets = (%d, %d, %d), want (18, 72, 200)",
+			opts.EntityMaxWindows, opts.ClaimLongMaxWindows, opts.ClaimLongMaxClaims)
 	}
 	if !builtins.CapabilitiesFromOpts(opts)["blob-externalize"] {
 		t.Error("registry lacks the blob-externalize capability; externalize_content would be pruned")

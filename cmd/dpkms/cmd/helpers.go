@@ -166,6 +166,9 @@ func registryBuildOptsFor(driver storage.StorageDriver, readOnly bool) builtins.
 		opts.BlobThreshold = cfg.Storage.Blob.Threshold
 		opts.Access = cfg.Server.EffectiveAccess()
 		opts.ClassRules = builtins.ClassRulesFromConfig(cfg.Sharing)
+		opts.EntityMaxWindows = cfg.Knowledge.Entities.MaxWindows
+		opts.ClaimLongMaxWindows = cfg.Knowledge.Claims.LongMaxWindows
+		opts.ClaimLongMaxClaims = cfg.Knowledge.Claims.LongMaxClaims
 	}
 	opts.FetchGuard = config.FetchGuard(cfg)
 	if !readOnly {
