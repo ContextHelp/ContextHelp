@@ -137,7 +137,6 @@ func (s *Service) AnalyzeBodyLimit() int64 {
 	return srv.MaxAnalyzeBytes + analyzeBodyHeadroom
 }
 
-<<<<<<< HEAD
 // llmTimeout is the request's per-run model call bound: 0 when none was
 // sent, an ErrInvalidSubmission error when it is not a duration or is out
 // of range (the CLI and the server apply the same limits).
@@ -170,7 +169,8 @@ func (r AnalyzeRequest) llmTimeout() (time.Duration, error) {
 		return 0, fmt.Errorf("%w: llm_timeout %w", ErrInvalidSubmission, err)
 	}
 	return d, nil
-=======
+}
+
 // validateHints refuses hints the tag rule refuses (taglabel.Parse): the
 // whole request fails, naming the problem and the tag's position.
 func validateHints(hints []string) error {
@@ -178,5 +178,4 @@ func validateHints(hints []string) error {
 		return fmt.Errorf("%w: hints: %w", ErrInvalidSubmission, err)
 	}
 	return nil
->>>>>>> acfbbc0c (fix(tags): refuse invisible, control and oversized tags; refuse edits naming no tag)
 }
