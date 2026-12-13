@@ -135,12 +135,11 @@ func (s *Service) keyedRepeat(ctx context.Context, req AnalyzeRequest, jobSource
 
 // applyRepeat writes what a capture settled without a job (a dropped
 // duplicate, a keyed repeat) carries onto existing, the stored object it
-// resolved to, as the worker would have on the job's result: the part-of
-// edge and has-part back to the object the capture names (capturePartOf:
-// an attach target the caller cannot see is still
+// resolved to, as the worker would have on the job's result: the member
+// link (graph.MemberLinks) and its inverse to the object the capture
+// names (capturePartOf: an attach target the caller cannot see is still
 // ErrAttachTargetNotFound), then sub (mention edges and stance
-// included). With
-// reinforce, existing is reinforced as a keyed update is. Edges already
+// included). With reinforce, existing is reinforced as a keyed update is. Edges already
 // there are kept; an unchanged object is not written.
 func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing *storage.KnowledgeObject, sub storageutil.Submission, reinforce bool) error {
 	partOf, err := s.capturePartOf(ctx, req)
@@ -148,6 +147,11 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 		return err
 	}
 	if partOf != "" && partOf != existing.ID {
+		whole, err := s.Store(ctx).Objects().Get(ctx, partOf)
+		if err != nil {
+			return fmt.Errorf("part-of link: %w", err)
+		}
+		up, down := graph.MemberLinks(whole.Type)
 		now := time.Now().UTC()
 		edge := func(from string, typ graph.LinkType, to string) *storage.Edge {
 			return &storage.Edge{
@@ -156,8 +160,8 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 			}
 		}
 		if _, err := s.Store(ctx).Edges().CreateMissing(ctx, []*storage.Edge{
-			edge(existing.ID, graph.LinkPartOf, partOf),
-			edge(partOf, graph.LinkHasPart, existing.ID),
+			edge(existing.ID, up, partOf),
+			edge(partOf, down, existing.ID),
 		}); err != nil {
 			return fmt.Errorf("part-of link: %w", err)
 		}

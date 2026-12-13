@@ -1,0 +1,55 @@
+# `POST /api/v1/capture/item` response contract — Tier-1 deterministic.
+#
+# Item capture: one item of a list or grid, ingested as its own object
+# and linked into the list object of (list.url, list.query), which the
+# first item creates (docs/api/api-rest.md, capture/item). Two answers,
+# written by internal/server/http.CaptureItem:
+#
+#   - 202 {job_id, list_id}   a new item: job_id is the ingest job (or,
+#              for a replay carrying an idempotency_key the same
+#              principal already used, the first post's job). Poll it on
+#              /api/v1/jobs/{id}.
+#   - 200 {object_id, list_id} the item is already stored under the same
+#              source (its normalized link, else the list URL and its
+#              content hash): nothing was enqueued, the stored item is
+#              linked into the list. Fetch it on /api/v1/objects/{id}.
+#
+# list_id is the list object (GET /api/v1/lists/{id}/items); it is
+# omitted when the list's key is held by an object the caller cannot
+# see.
+#
+# The response is INTENTIONALLY EXTENSIBLE: new top-level fields are
+# tolerated as additions; this contract enforces the floor (exactly one
+# of job_id and object_id, a non-empty string; list_id a non-empty string
+# when present). Error answers (400/403/404/409/422/500) use the shared
+# error envelope and are not covered here.
+#
+# Fixtures: capture-item-{new,existing}.json are recorded from the
+# handler through the router dpkms serve builds: the first item of a
+# list, and the same item posted again once its job ran. Re-record with
+# EVA_RECORD=1 go test -tags fts5 ./internal/server/http/ -run
+# TestEvaCaptureFixtures.
+name: ctxt-capture-item-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      properties:
+        job_id:
+          type: string
+          minLength: 1
+        object_id:
+          type: string
+          minLength: 1
+        list_id:
+          type: string
+          minLength: 1
+      oneOf:
+        - required: [job_id]
+          not:
+            required: [object_id]
+        - required: [object_id]
+          not:
+            required: [job_id]

@@ -12,4 +12,7 @@ const (
 	TypeFeed     = "feed"
 	TypeDocument = "document"
 	TypeCode     = "code"
+	// TypeList is a list object: the list or grid page items were
+	// captured from (one per list URL and query), linked to each item.
+	TypeList = "list"
 )

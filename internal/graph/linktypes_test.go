@@ -9,6 +9,7 @@ func TestValidLinkType(t *testing.T) {
 		LinkExtends, LinkExtendedBy, LinkContradicts, LinkContradictedBy,
 		LinkSupersedes, LinkSupersededBy, LinkSupports, LinkSupportedBy,
 		LinkRelatedTo, LinkDerivedFrom, LinkDerivedTo, LinkPartOf, LinkHasPart,
+		LinkContains, LinkContainedIn,
 	} {
 		if !ValidLinkType(lt) {
 			t.Errorf("expected %q to be valid", lt)
@@ -35,6 +36,8 @@ func TestInverseLinkType(t *testing.T) {
 		{LinkDerivedTo, LinkDerivedFrom},
 		{LinkPartOf, LinkHasPart},
 		{LinkHasPart, LinkPartOf},
+		{LinkContains, LinkContainedIn},
+		{LinkContainedIn, LinkContains},
 	}
 	for _, tc := range cases {
 		got, err := InverseLinkType(tc.input)
@@ -81,6 +84,24 @@ func TestInverseSymmetry(t *testing.T) {
 		back, _ := InverseLinkType(inv)
 		if back != lt {
 			t.Errorf("inverse(inverse(%q)) = %q; want %q", lt, back, lt)
+		}
+	}
+}
+
+// A capture's result belongs to a list object by contained-in (contains
+// back), to anything else by part-of (has-part back).
+func TestMemberLinks(t *testing.T) {
+	for _, c := range []struct {
+		parent   string
+		up, down LinkType
+	}{
+		{"list", LinkContainedIn, LinkContains},
+		{"url", LinkPartOf, LinkHasPart},
+		{"", LinkPartOf, LinkHasPart},
+	} {
+		up, down := MemberLinks(c.parent)
+		if up != c.up || down != c.down {
+			t.Errorf("MemberLinks(%q) = %q, %q; want %q, %q", c.parent, up, down, c.up, c.down)
 		}
 	}
 }

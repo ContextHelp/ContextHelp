@@ -1,0 +1,55 @@
+# `GET /api/v1/lists/{id}/items` response contract — Tier-1 deterministic.
+#
+# The items of a list object the caller sees, oldest first (created_at,
+# then object_id), a page at a time (written by
+# internal/server/http.ListItems). `source=` keeps the one item stored
+# under that source, so a client re-collecting a list skips items it
+# already captured; an item hidden from the caller is not listed.
+#
+#   - data         the page's items, [] when none:
+#       - object_id   the item's object
+#       - source      the item's source key (what an item capture sends
+#                     as source)
+#       - created_at  when the item was stored (RFC 3339, UTC)
+#   - next_cursor  the cursor of the next page (pass as cursor=), null
+#                  when this page is the last
+#
+# Rows carry no stance, note or content: the lookup tells a client what
+# it captured, nothing more. A list the caller cannot see is the 404 an
+# unknown id gets (shared error envelope, not covered here).
+#
+# The response is INTENTIONALLY EXTENSIBLE: new fields are tolerated as
+# additions; this contract enforces the floor.
+#
+# Fixtures: list-items-{all,source,miss}.json are recorded from the
+# handler through the router dpkms serve builds: a list of two items
+# paged one at a time (first page), the lookup of one item by source,
+# and the lookup of a source never captured. Re-record with EVA_RECORD=1
+# go test -tags fts5 ./internal/server/http/ -run TestEvaCaptureFixtures.
+name: ctxt-list-items-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [object_id, source, created_at]
+            properties:
+              object_id:
+                type: string
+                minLength: 1
+              source:
+                type: string
+                minLength: 1
+              created_at:
+                type: string
+                minLength: 1
+        next_cursor:
+          type: [string, "null"]
+          minLength: 1

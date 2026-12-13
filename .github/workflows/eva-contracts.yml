@@ -21,6 +21,8 @@ name: Eva Contracts
 #   - contracts/capture-selection.eva.yaml
 #   - contracts/capture-element.eva.yaml
 #   - contracts/capture-recent.eva.yaml
+#   - contracts/capture-item.eva.yaml
+#   - contracts/list-items.eva.yaml
 #   - contracts/profiles.eva.yaml
 #
 # Adding a new contract: drop a contracts/<name>.eva.yaml and one or
@@ -64,6 +66,8 @@ on:
       - 'cmd/ctxt/cmd/embeddings*.go'
       - 'internal/service/capture_preview.go'
       - 'internal/server/http/handlers_capture.go'
+      - 'internal/server/http/handlers_lists.go'
+      - 'internal/service/capture_item.go'
       - 'internal/pipeline/fetch_stage.go'
       - 'internal/server/http/handlers_profiles.go'
       - 'internal/server/http/eva_capture_fixtures_test.go'

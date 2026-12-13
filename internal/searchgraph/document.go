@@ -26,7 +26,7 @@
 // that of their closest chunk pair.
 //
 // Link types are the forward names only (extends, contradicts, supersedes,
-// supports, related-to, derived-from, part-of); *related-to is undirected.
+// supports, related-to, derived-from, part-of, contains); *related-to is undirected.
 // Stored forward/inverse pairs collapse to one forward edge. Undirected edges
 // always have source < target.
 //
