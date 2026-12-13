@@ -9,11 +9,11 @@
     "node": "24.24.0"
   },
   "scripts": {
-    "dev": "exo dev",
-    "build": "exo build --mode development",
-    "build:dev": "exo build --mode development",
-    "build:staging": "exo build --mode staging",
-    "build:prod": "exo build --mode production",
+    "dev": "node scripts/third-party-notices.mjs && exo dev",
+    "build": "node scripts/third-party-notices.mjs && exo build --mode development",
+    "build:dev": "node scripts/third-party-notices.mjs && exo build --mode development",
+    "build:staging": "node scripts/third-party-notices.mjs && exo build --mode staging",
+    "build:prod": "node scripts/third-party-notices.mjs && exo build --mode production",
     "check": "exo check --strict --mode development",
     "check:dev": "exo check --strict --mode development",
     "check:staging": "exo check --strict --mode staging",
@@ -21,11 +21,12 @@
     "typecheck": "tsc --noEmit",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
     "e2e": "exo test:e2e",
-    "zip": "exo zip --mode development",
-    "zip:dev": "exo zip --mode development",
-    "zip:staging": "exo zip --mode staging",
-    "zip:prod": "exo zip --mode production",
+    "zip": "node scripts/third-party-notices.mjs && exo zip --mode development",
+    "zip:dev": "node scripts/third-party-notices.mjs && exo zip --mode development",
+    "zip:staging": "node scripts/third-party-notices.mjs && exo zip --mode staging",
+    "zip:prod": "node scripts/third-party-notices.mjs && exo zip --mode production",
     "link-exo": "scripts/link-exo.sh",
+    "notices": "node scripts/third-party-notices.mjs",
     "lint": "eslint src/ui src/data"
   },
   "dependencies": {
