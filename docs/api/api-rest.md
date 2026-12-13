@@ -242,7 +242,8 @@ Notes:
 - Ambient capture fields (optional, sent by the ambient enqueue client): `ambient_source` and `fingerprint` are stored as the object's `metadata.ambient_source` and `metadata.fingerprint`; `session_id` is stored as the object's `session_id` (JSON `session_id` on object reads; empty for non-ambient captures); `metadata` is a JSON object (at most 256 KiB encoded) stored whole under `metadata.client`, never merged into other metadata keys, and never read by the server or pipeline steps. `ambient_source`, `fingerprint` and `session_id` are at most 512 bytes each. Over a limit: `400 INVALID_REQUEST`; a body over the request cap: `413 PAYLOAD_TOO_LARGE`, only on a protected or public instance (`server.access`) and only above `server.max_analyze_bytes` of content (default 64 MiB, plus room for the note, data and metadata; `0` = no cap). A private (loopback-only, the default) instance has no body cap. The per-field limits above apply in every mode. When the content matches a stored object, first capture wins: the stored `session_id`, `ambient_source`, `fingerprint` and `metadata.client` are kept. These keys are not shared with share-policy viewers or federation peers, and a reanalysis keeps them. The job record carries them as `user_ambient` (`source`, `fingerprint`, `session_id`, `metadata`). Fingerprint dedup is the client's job; the server does not dedup on it.
 - `content_encoding` (optional) says how `content` maps to the captured bytes: empty (the default, UTF-8 text as sent) or `base64` (standard alphabet, padded). A JSON string carries UTF-8 only, so a client sends content that is not valid UTF-8 (a PNG, a PDF) base64-encoded with `"content_encoding": "base64"`; the server decodes it before anything else, so the stored content, the content hash and duplicate detection all see the file's bytes. The `ctxt` commands that send content (`capture`, `analyze`, `import`, the watcher, the ambient client) and `dpkms pipeline enqueue` encode content that is not valid UTF-8 themselves and send plain text unchanged; `ctxt capture --inbox` refuses binary, as `POST /inbox` takes no `content_encoding`. Any other value, or content that is not valid base64: `400 INVALID_REQUEST`. Binary content (not valid UTF-8, or holding a NUL byte) is stored in the blob store at any size, the object's `raw_content` holds its `blob://` ref and `text_content` is empty. The body cap applies to the request as sent, and base64 inflates content by about a third, so a binary capture of N bytes needs about 1.34 N of `server.max_analyze_bytes`. `POST /pipelines/enqueue` takes the field too. Over gRPC, `content` is a protobuf string and carries text only.
 - Known limitation: reads still JSON-encode the content, which replaces every invalid UTF-8 byte with U+FFFD, so a binary object read through `GET /objects/{id}`, MCP, outbox events or federation push does not return the bytes that were captured. The stored bytes are exact; only these read paths are lossy.
-- Routing (no `pipeline`): `type: "text"` content under an `http(s)` `source` is content the client already has (a browser capture, a logged-in page): it routes by its shape to a text pipeline (`text.short`, `text.long`), as it would with no source, and is stored as sent with the URL as its `source`. It is never sent to a `url.*` pipeline, which would refetch the URL and overwrite it. Content that is itself a URL routes by that URL (`url.generic`, `url.github.repo`, ...). The same routing holds on `POST /pipelines/enqueue` and inbox triage. A named pipeline is used as named; here an unknown name is `422 PIPELINE_NOT_FOUND`.
+- Routing (no `pipeline`): `type: "text"` content under an `http(s)` `source` is content the client already has (a browser capture, a logged-in page): it routes by its shape to a text pipeline (`text.short`, `text.long`), as it would with no source, and is stored as sent with the URL as its `source`. It is never sent to a `url.*` pipeline, which would refetch the URL and overwrite it. Content that is itself a URL routes by that URL (`url.generic`, `url.github.repo`, ...). The same routing holds on `POST /pipelines/enqueue` and inbox triage. A named pipeline is used as named; here an unknown name is `422 PIPELINE_NOT_FOUND`. The capture endpoints differ: their supplied content is never treated as a URL (see Capture).
+- `idempotency_key` (optional): one client-generated key per logical submission. A replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing; keys are scoped to the submitting principal (the owner is one), so another principal's job under the same key is never matched or revealed, and its own submission gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe. `idempotency_key` and `source_key` are at most 512 bytes each; over: `400 INVALID_REQUEST`. `POST /pipelines/enqueue` behaves the same.
 - `POST /pipelines/enqueue` takes the same ambient fields, `note`, `data`, `source_key`, `hints`, `mentions`, `profile` and `llm_timeout` fields.
 
 - The `mentions` field accepts `@namespace.slug` strings for backward compatibility. The pipeline converts them to `ctxt://entity/namespace/slug` URIs stored as `mention_uris`.
@@ -307,19 +308,31 @@ same page captured twice carries the same `source`.
 `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope`, as `POST
 /analyze` does.
 
-Pipeline routing, when `pipeline` is empty, is the routing of `POST
-/analyze`; no endpoint hardcodes a default:
+Supplied content (a page with `content`, a selection, an element) is
+always submitted as `type: "text"` under the `url` as source, whatever it
+looks like: a selection, element or page text that is itself a URL is
+stored as that text, never fetched, and its `source` stays the posted
+`url`. The server never fetches anything on a capture that supplies
+content, and never refetches or overwrites what was sent.
 
-- Supplied content (a page with `content`, a selection, an element) is
-  sent as `type: "text"` and routes by its shape to a text pipeline
-  (`text.short`, `text.long`). It is stored as sent, under the `url` as
-  source, and never refetched or overwritten: no `url.*` pipeline is
-  picked for it.
+- With `pipeline` empty, supplied content routes by its shape alone to a
+  text pipeline (`text.short`, `text.long`); the `url` is not consulted.
+  No endpoint hardcodes a default.
+- A named `pipeline` that fetches the source (a `url.*` pipeline, or any
+  pipeline with a fetch step) is refused with `422
+  PIPELINE_CONTENT_CONFLICT` and nothing is enqueued. Omit `pipeline`, or
+  name one that does not fetch. A GitHub clip with extracted content
+  therefore cannot use `url.repo`; to have the server fetch the
+  repository, send a page without `content`.
 - A page without `content` is sent as `type: "url"`: the server fetches
   it on the `url.*` pipeline the URL routes to (`url.generic`,
-  `url.github.repo`, ...).
+  `url.github.repo`, ...), or on the named one. The fetch refuses
+  private-network destinations (loopback, RFC 1918, link-local including
+  cloud metadata, CGNAT, ULA, multicast, and their IPv4-mapped IPv6
+  forms) on every redirect hop, unless `fetch.allow_private`,
+  `fetch.allowed_hosts` or `fetch.allowed_cidrs` allow them.
 
-A named `pipeline` is used as named; an unknown name is `422
+Any other named `pipeline` is used as named; an unknown name is `422
 PIPELINE_NOT_FOUND`.
 
 The five optional submission fields mean what they mean on `POST /analyze`:
@@ -327,8 +340,8 @@ The five optional submission fields mean what they mean on `POST /analyze`:
 - `hints`: tags added to the object (`Tag{source: user}`); the job carries them as `user_hints`. A hint the tag rule refuses: `400 INVALID_REQUEST`.
 - `note`: stored as the object's `inbox_note` (at most 2 MiB; over it: `400 INVALID_REQUEST`).
 - `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
-- `source_key`: external dedup key. A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
-- `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry). A replay carrying a key already on a job answers `202` with that job's `job_id` and enqueues nothing; two concurrent replays resolve to one job. Replay applies to the owner: a restricted principal cannot read jobs, so its replay enqueues a new job.
+- `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
+- `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 
 A note or a source key makes the capture an update of what is stored,
 so `duplicates.policy: drop` does not drop it.
@@ -338,11 +351,20 @@ so `duplicates.policy: drop` does not drop it.
 `202 Accepted`, `{ "job_id": "…" }`. A duplicate that `duplicates.policy:
 drop` resolves answers the stored object's ID in `job_id`.
 
-Errors: `400 BAD_REQUEST` (body not JSON), `400 MISSING_URL`,
-`MISSING_SELECTION` or `MISSING_CONTENT` (the endpoint's required field is
-empty), `400 INVALID_REQUEST` (a submission field refused), `422
-PIPELINE_NOT_FOUND` (no pipeline by the `pipeline` name), `409 CONFLICT`
-(the pipeline is archived), `500 ANALYZE_FAILED` (anything else).
+Errors:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `BAD_REQUEST` | body not JSON |
+| `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
+| `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key over its limit) |
+| `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
+| `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
+| `409` | `CONFLICT` | the pipeline is archived |
+| `500` | `ANALYZE_FAILED` | anything else; retryable |
+
+A `500` body carries the code and the generic message `internal error`,
+never the underlying error; the server logs the detail.
 
 ### `GET /capture/recent`
 
@@ -350,7 +372,11 @@ The last 10 jobs whose `source` starts with `http`, newest first: URL
 captures from any surface, not only the browser extension, and every
 browser capture (a page with or without `content`, a selection, an
 element). A job with no
-source (plain text) or a `file://` source is not listed. Owner-only.
+source (plain text) or a `file://` source is not listed.
+
+Owner-only: a restricted principal is answered `403 NOT_SHARED`. Any
+other failure is `500 LIST_FAILED` with the generic message `internal
+error`.
 
 ```json
 { "items": [ { "id": "…", "type": "ingest:url", "source": "https://example.com/article", "status": "pending" } ], "total": 1 }
