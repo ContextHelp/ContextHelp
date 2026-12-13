@@ -8,6 +8,8 @@ import { apiService } from '../../services/api';
 import { settingsService } from '../../services/settings';
 import { BUILD } from '../../settings';
 import type { ConnectionState } from '../../worker/settings';
+import type { Stance } from '../../models/captures';
+import { StancePicker } from '../../ui/composites/StancePicker';
 import { Alert } from '../../ui/primitives/alert';
 import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
@@ -29,6 +31,8 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
   lookupsEnabled: 'Look up the page you are on',
   redactEnabled: 'Redact secret-shaped text before sending (best effort)',
   redactCustom: 'Also redact this exact text',
+  defaultHighlightStance: 'Default stance for highlights',
+  defaultStance: 'Default stance for other captures',
 };
 
 /** FR-15: the visible message per connection state. */
@@ -44,6 +48,8 @@ type Message = { kind: 'ok' | 'error'; text: string } | null;
 
 /** A label, its control and help text, stacked. */
 const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
+/** A field's label weight, as the shared field writes it (Autocomplete). */
+const LABEL = 'font-medium';
 /** Help under a field. */
 const Help = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>;
 /** A checkbox and its label on one line. */
@@ -74,6 +80,8 @@ export function Options() {
   const [lookups, setLookups] = useState(false);
   const [redact, setRedact] = useState(true);
   const [redactCustom, setRedactCustom] = useState('');
+  const [highlightStance, setHighlightStance] = useState<Stance | null>(null);
+  const [otherStance, setOtherStance] = useState<Stance | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profilesFailed, setProfilesFailed] = useState(false);
   const [message, setMessage] = useState<Message>(null);
@@ -93,6 +101,8 @@ export function Options() {
       setLookups(view.lookupsEnabled);
       setRedact(view.redactEnabled);
       setRedactCustom(lines(view.redactCustom));
+      setHighlightStance(view.defaultHighlightStance);
+      setOtherStance(view.defaultStance);
       setHasToken(view.hasToken);
       setHydrated(true);
     });
@@ -120,6 +130,8 @@ export function Options() {
       lookupsEnabled: local && lookups,
       redactEnabled: redact,
       redactCustom: parseList(redactCustom),
+      defaultHighlightStance: highlightStance,
+      defaultStance: otherStance,
     });
     if (!checked.ok || !pattern) {
       const reason = checked.ok ? 'not a valid http(s) URL' : checked.reason;
@@ -187,11 +199,11 @@ export function Options() {
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Field>
-              <label htmlFor="instanceName">Instance name</label>
+              <label className={LABEL} htmlFor="instanceName">Instance name</label>
               <Input id="instanceName" value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
             <Field>
-              <label htmlFor="serverUrl">Server URL</label>
+              <label className={LABEL} htmlFor="serverUrl">Server URL</label>
               <Input id="serverUrl" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
               <Help>
                 {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
@@ -207,7 +219,7 @@ export function Options() {
             </Field>
             <Field>
               {/* id is not the storage key: page code never names where the token is kept. */}
-              <label htmlFor="token">API token</label>
+              <label className={LABEL} htmlFor="token">API token</label>
               <Input
                 id="token"
                 type="password"
@@ -238,7 +250,7 @@ export function Options() {
             </Field>
             <Separator />
             <Field>
-              <label htmlFor="defaultProfile">Default profile (optional)</label>
+              <label className={LABEL} htmlFor="defaultProfile">Default profile (optional)</label>
               <Input id="defaultProfile" list="profiles" value={profile} onChange={(e) => setProfile(e.target.value)} />
               <datalist id="profiles">
                 {profiles.map((p) => (
@@ -250,12 +262,12 @@ export function Options() {
               {profilesFailed && <Help>Could not load the server's profiles: type the profile name.</Help>}
             </Field>
             <Field>
-              <label htmlFor="defaultPipeline">Default pipeline (optional)</label>
+              <label className={LABEL} htmlFor="defaultPipeline">Default pipeline (optional)</label>
               <Input id="defaultPipeline" value={pipeline} onChange={(e) => setPipeline(e.target.value)} />
               <Help>Leave blank to use the server's default.</Help>
             </Field>
             <Field>
-              <label htmlFor="domainAllow">Only capture on these domains</label>
+              <label className={LABEL} htmlFor="domainAllow">Only capture on these domains</label>
               <Textarea id="domainAllow" rows={3} value={allow} onChange={(e) => setAllow(e.target.value)} />
               <Help>
                 One per line: example.com for that site only, *.example.com for its subdomains only (not
@@ -263,12 +275,23 @@ export function Options() {
               </Help>
             </Field>
             <Field>
-              <label htmlFor="domainDeny">Never capture on these domains</label>
+              <label className={LABEL} htmlFor="domainDeny">Never capture on these domains</label>
               <Textarea id="domainDeny" rows={3} value={deny} onChange={(e) => setDeny(e.target.value)} />
               <Help>
                 Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
                 captured. Checked before anything about the page is sent.
               </Help>
+            </Field>
+            <Separator />
+            <Field>
+              <span id="defaultHighlightStance" className={LABEL}>{LABELS.defaultHighlightStance}</span>
+              <StancePicker value={highlightStance} onChange={setHighlightStance} labelledBy="defaultHighlightStance" />
+              <Help>Each new highlight starts with this stance. Pick the selected one again for none.</Help>
+            </Field>
+            <Field>
+              <span id="defaultStance" className={LABEL}>{LABELS.defaultStance}</span>
+              <StancePicker value={otherStance} onChange={setOtherStance} labelledBy="defaultStance" />
+              <Help>Page, element and note captures start with this stance. Pick the selected one again for none.</Help>
             </Field>
             <Separator />
             <Field>
@@ -279,7 +302,7 @@ export function Options() {
                   disabled={!local}
                   onCheckedChange={(v) => setLookups(v === true)}
                 />
-                <label htmlFor="lookupsEnabled">Look up the page you are on</label>
+                <label className={LABEL} htmlFor="lookupsEnabled">Look up the page you are on</label>
               </Check>
               <Help>
                 {local
@@ -290,7 +313,7 @@ export function Options() {
             <Field>
               <Check>
                 <Checkbox id="redactEnabled" checked={redact} onCheckedChange={(v) => setRedact(v === true)} />
-                <label htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
+                <label className={LABEL} htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
               </Check>
               <Help>
                 Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
@@ -301,7 +324,7 @@ export function Options() {
               </Help>
             </Field>
             <Field>
-              <label htmlFor="redactCustom">Also redact this exact text</label>
+              <label className={LABEL} htmlFor="redactCustom">Also redact this exact text</label>
               <Textarea
                 id="redactCustom"
                 rows={3}

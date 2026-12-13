@@ -7,8 +7,10 @@ import { registerMenus } from '../menus';
 import { registerPanelBehavior } from '../panel';
 import {
   BUILD,
+  defaultHighlightStance,
   defaultPipeline,
   defaultProfile,
+  defaultStance,
   domainAllow,
   domainDeny,
   instanceName,
@@ -69,6 +71,8 @@ export default defineBackground(() => {
       lookupsEnabled,
       redactEnabled,
       redactCustom,
+      defaultHighlightStance,
+      defaultStance,
       token: apiToken,
     },
     { connect: () => api.connect() },

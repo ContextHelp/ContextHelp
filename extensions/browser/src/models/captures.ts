@@ -119,6 +119,11 @@ const KINDS: readonly string[] = ['page', 'selection', 'element', 'note'];
 const STATES: readonly string[] = Object.keys(EDGES);
 const STANCES: readonly string[] = ['agree', 'lean-agree', 'neutral', 'lean-disagree', 'disagree'];
 
+/** Whether `v` is one of the typed stance values. */
+export function isStanceValue(v: unknown): v is Stance {
+  return typeof v === 'string' && STANCES.includes(v);
+}
+
 type Check = (v: Record<string, unknown>) => string[];
 
 function schema<T>(check: Check): StandardSchemaV1<T> {
@@ -157,7 +162,7 @@ const captureSchema = schema<Capture>((c) => {
   for (const k of ['createdAt', 'updatedAt']) if (!num(c[k])) bad.push(k);
   if (!KINDS.includes(c.kind as string)) bad.push('kind');
   if (!STATES.includes(c.state as string)) bad.push('state');
-  if (c.stance !== undefined && !STANCES.includes(c.stance as string)) bad.push('stance');
+  if (c.stance !== undefined && !isStanceValue(c.stance)) bad.push('stance');
   if (!anchor(c.anchor)) bad.push('anchor');
   return bad;
 });

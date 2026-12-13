@@ -88,6 +88,31 @@ export function rootVars(css: string): Map<string, string> {
   return vars;
 }
 
+/** Inner text of every `@media (prefers-color-scheme: dark) { … }` block. */
+function darkBlocks(css: string): string {
+  let out = '';
+  for (let at = css.indexOf('@media (prefers-color-scheme: dark)'); at >= 0; ) {
+    const open = css.indexOf('{', at);
+    let depth = 0;
+    let j = open;
+    for (; j < css.length; j++) {
+      if (css[j] === '{') depth++;
+      else if (css[j] === '}' && --depth === 0) break;
+    }
+    out += css.slice(open + 1, j);
+    at = css.indexOf('@media (prefers-color-scheme: dark)', j);
+  }
+  return out;
+}
+
+/** `:root`/`:host` custom properties in effect for a color scheme (dark = light overridden by dark blocks). */
+export function schemeVars(source: string, scheme: 'light' | 'dark'): Map<string, string> {
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
+  const vars = rootVars(css);
+  if (scheme === 'dark') for (const [k, v] of rootVars(darkBlocks(css))) vars.set(k, v);
+  return vars;
+}
+
 /** Resolve var() references against `vars` until none are left. */
 export function resolveVars(value: string, vars: Map<string, string>, depth = 0): string {
   if (depth > 20) throw new Error(`var() cycle in ${value}`);

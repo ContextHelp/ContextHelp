@@ -42,6 +42,8 @@ describe('settings storage', () => {
       lookupsEnabled: false,
       redactEnabled: true,
       redactCustom: [],
+      defaultHighlightStance: 'neutral',
+      defaultStance: null,
     });
   });
 

@@ -69,6 +69,8 @@ const FIELDS = [
   'lookupsEnabled',
   'redactEnabled',
   'redactCustom',
+  'defaultHighlightStance',
+  'defaultStance',
 ] as const satisfies readonly (keyof Settings)[];
 
 /** A rejected token (401), or one without the scope to list profiles (403). */

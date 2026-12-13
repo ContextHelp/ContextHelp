@@ -6,6 +6,7 @@ import { Rejected, ServerError, Unauthorized, Unreachable } from '../api/errors'
 import type { Profile } from '../api/types';
 import { NO_TOKEN, type BoundToken } from '../server-change';
 import { settingsService } from '../services/settings';
+import type { Stance } from '../models/captures';
 import { SettingsService, type ConnectionClient, type Store } from './settings';
 
 function store<T>(initial: T): Store<T> & { value: T } {
@@ -38,6 +39,8 @@ function setup(
     lookupsEnabled: store(false),
     redactEnabled: store(true),
     redactCustom: store<string[]>([]),
+    defaultHighlightStance: store<Stance | null>('neutral'),
+    defaultStance: store<Stance | null>(null),
     token: store(token),
   };
   const onTokenSaved = jest.fn(async () => {});
@@ -63,6 +66,8 @@ describe('SettingsService.get', () => {
       lookupsEnabled: false,
       redactEnabled: true,
       redactCustom: [],
+      defaultHighlightStance: 'neutral',
+      defaultStance: null,
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -111,6 +116,23 @@ describe('SettingsService.update', () => {
     expect(stores.redactEnabled.value).toBe(false);
     expect(stores.redactCustom.value).toEqual(['ACME-1']);
     expect(res.settings).toMatchObject({ defaultPipeline: 'quick', redactEnabled: false });
+  });
+
+  it('saves the stance defaults, and none', async () => {
+    const { stores, service } = setup();
+    const res = await service.update({ defaultHighlightStance: null, defaultStance: 'agree' });
+    expect(stores.defaultHighlightStance.value).toBeNull();
+    expect(stores.defaultStance.value).toBe('agree');
+    expect(res.settings).toMatchObject({ defaultHighlightStance: null, defaultStance: 'agree' });
+  });
+
+  it('rejects a value that is not a stance and saves nothing', async () => {
+    const { stores, service } = setup();
+    await expect(service.update({ defaultStance: 'maybe' as never, redactEnabled: false })).rejects.toThrow(
+      'settings: defaultStance: not a stance',
+    );
+    expect(stores.defaultStance.value).toBeNull();
+    expect(stores.redactEnabled.value).toBe(true);
   });
 
   it('rejects an invalid server URL and saves nothing', async () => {

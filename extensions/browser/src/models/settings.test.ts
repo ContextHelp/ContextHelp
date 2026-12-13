@@ -20,6 +20,8 @@ describe('SETTINGS_DEFAULTS', () => {
       lookupsEnabled: false,
       redactEnabled: true,
       redactCustom: [],
+      defaultHighlightStance: 'neutral',
+      defaultStance: null,
     });
   });
 
@@ -156,6 +158,22 @@ describe('checkSettingsPatch', () => {
       ok: true,
       patch: { instanceName: 'work', token: ' t ' },
     });
+  });
+
+  it('accepts a stance value or none for both stance defaults', () => {
+    expect(checkSettingsPatch({ defaultHighlightStance: 'agree', defaultStance: null })).toEqual({
+      ok: true,
+      patch: { defaultHighlightStance: 'agree', defaultStance: null },
+    });
+    expect(checkSettingsPatch({ defaultHighlightStance: null, defaultStance: 'lean-disagree' })).toEqual({
+      ok: true,
+      patch: { defaultHighlightStance: null, defaultStance: 'lean-disagree' },
+    });
+  });
+
+  it.each(['defaultHighlightStance', 'defaultStance'] as const)('rejects a %s that is not a stance', (field) => {
+    expect(checkSettingsPatch({ [field]: 'Agree' as never })).toEqual({ ok: false, field, reason: 'not a stance' });
+    expect(checkSettingsPatch({ [field]: 3 as never })).toEqual({ ok: false, field, reason: 'not a stance' });
   });
 
   it('rejects a value of the wrong type', () => {
