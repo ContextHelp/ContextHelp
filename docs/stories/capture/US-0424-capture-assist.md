@@ -1,0 +1,188 @@
+---
+status: paper
+---
+
+# US-0424: Capture Assist in the Browser
+
+**System Types:** ctxt, dpkms (self-hosted)
+**Personas:** [Knowledge Workers](../../personas/knowledge-workers.md), [Researchers & OSINT Analysts](../../personas/researchers-osint.md)
+
+---
+
+## User Goal
+
+As a knowledge worker or researcher, I want the capture form to suggest labels, complete the tags and mentions I type, show what my knowledge base already holds about the page, let me stage several captures from one page before sending them, show me what will be ingested, and let me switch the target profile in one action, so that I label at capture time without leaving the page and without creating duplicates or noise.
+
+---
+
+## Context
+
+Labeling after the fact rarely happens; labeling at capture time works only when it costs a click. Capture assist covers six parts, all on every capture kind (page, selection, element, list item, note):
+
+- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture.
+- **(b) Autocomplete.** Typing `#` or `@` in the note or hints field completes over existing tags or entities, with usage counts and case variants merged, and a last row to create a new value.
+- **(c) Related and seen-before.** The form shows up to five related objects (same source, then shared mentions, then similar content), and, when the page is already known, offers to add the new capture to the existing object instead of creating another.
+- **(d) Capture more (pending captures).** After the first gesture on a page, capture mode stays on: each further gesture (highlight, element, items, note, whole page) stages a pending capture. Nothing leaves the browser until the user presses "Capture N"; one or all can be removed before.
+- **(e) Ingest preview.** Before submit, the page shows what the pipeline would ingest: the kept region outlined, dropped blocks dimmed with "include anyway". The outline comes from the same client extraction that builds the payload, so the outline is what is sent. For pipelines that fetch on the server (repository hosts), a server dry run on the URL alone gives the label.
+- **(f) Profile switch.** The sidebar header shows the active profile on every screen; switching retargets pending and new captures and refetches what the sidebar shows.
+
+Suggestions and related objects are computed on the server, so every client gets the same results. The browser extension at `extensions/browser/` is the first client; the CLI and the Raycast extension are listed below as remaining work.
+
+---
+
+## Delivery Status
+
+Paper. The extension popup prototype completes `#` tags and `@` mentions over existing tags and entities, and validates a mention when its token is committed; it has no usage counts, case merging or "create as new" row, and the sidebar that replaces the popup is not built. `GET /suggest/tags` and `GET /suggest/mentions` are documented in [api-rest.md](../../api/api-rest.md) but not built. Related-for-a-draft, attach, sitting, pending captures, ingest preview and the dry-run endpoint are not built.
+
+---
+
+## Acceptance Criteria
+
+### (a) Suggest
+
+- [ ] When a capture form opens, suggested tags and mentions render as dashed chips within 1.5 s on localhost; existing tags and entities come first; a new value carries a `NEW` badge
+- [ ] The user can capture before suggestions arrive; with the server unreachable or no provider configured, no chips render, no error state is shown, and the capture is unaffected
+- [ ] Accepted chips land on the object as tags or mentions, dismissed chips do not, and the accept and dismiss decisions are sent with the capture
+- [ ] The suggestion request carries redacted content, URL and title only; a secret in the page is absent from the request, and the content is not persisted on the server unless it is captured
+
+### (b) Autocomplete
+
+- [ ] Typing `#` or `@` in the note or hints field opens a dropdown over existing tags or entities: case-insensitive prefix match, usage count per entry, last row "Create `<value>` as new"
+- [ ] Case variants are merged (`Go` and `go` appear once, with one combined count) in tag counts and prefix search
+- [ ] The dropdown is keyboard driven (arrows move, Enter or Tab accepts, Esc closes) and appears within 150 ms after a 150 ms debounce on localhost
+- [ ] An uncommitted unknown value is never sent; a committed new value is marked new; a mention is validated when its token is committed
+
+### (c) Related and seen-before
+
+- [ ] The form shows up to five related objects ordered same source, then shared mentions, then similar content; each row shows title, type, date, reason and the object's stance bar (gray when none); results respect the active profile and the viewer's visibility
+- [ ] On a known URL the form shows "You captured this page on `<date>` · `<n>` captures" with the correct date and count, and offers **Add to it** and **New capture**
+- [ ] **Add to it** links the capture to the existing object; no new page object is created
+- [ ] Opening a related object in the sidebar and coming back keeps the capture form content
+
+### (d) Capture more (pending captures)
+
+- [ ] After the first capture gesture on a page, capture mode stays on until Done or Esc, with a floating toolbar (highlight, pick element, pick items, note, whole page, active stance), the picker armed and highlight-on-release active
+- [ ] Each gesture stages a pending capture and sends nothing: three gestures leave three pending captures and zero requests to the server
+- [ ] × on a pending capture removes it and its highlight or outline on the page; "Discard all" leaves zero pending captures and no highlights
+- [ ] Carry-over chips (hints, mentions) apply to every pending capture; the footer shows the target profile and "Capture N"
+- [ ] "Capture N" submits every pending capture as its own capture body in one batch sharing one sitting id; each becomes its own object linked to the page object
+- [ ] Pending captures survive closing the sidebar and worker eviction; after the tab navigates away they are kept 24 h and offered on return
+- [ ] Esc exits capture mode and disarms the picker without discarding pending captures
+
+### (e) Ingest preview
+
+- [ ] On an article, the kept region is outlined with "Will be ingested · `<pipeline>` · `<strategy>` · ~`<words>` words", and the outline text equals the posted markdown, modulo formatting
+- [ ] Dropped blocks (navigation, aside, related, ads, signup) are dimmed with "Skipped: … · include anyway"; "include anyway" adds that block's text to the posted body
+- [ ] For list items, each item's ingested fields (title, authors, abstract, link, date) are outlined and the rest is marked skipped
+- [ ] On a repository host URL, the label comes from a server dry run on the URL alone and the page is not outlined; the dry run creates no object and no job
+- [ ] No request carrying page content is sent before submit
+
+### (f) Profile switch
+
+- [ ] The sidebar header on every screen shows the active profile (initial and name) and a health dot; a click or `Cmd+Shift+P` opens the profile list, keys 1–9 pick, Esc closes
+- [ ] Switching sets the target of pending and new captures (the footer shows the new target) and refetches related objects, this page, search and the badge count scoped to the new profile
+- [ ] The choice persists as the session's active profile across sidebar reopen; the default profile in options changes only when "make default" is chosen
+
+### Server
+
+- [ ] `GET /suggest/tags` and `GET /suggest/mentions` take content, URL and title, return ranked values with existing first and a `new` flag, and record accept and dismiss feedback
+- [ ] Related for a draft returns same-source, shared-mention and similar-content objects, scoped to profile and visibility, each with a reason and its stance
+- [ ] `attach_to` on a capture body links the capture to an existing object; every capture from a page is linked to its page object; the sitting id is stored
+- [ ] `POST /api/v1/capture/preview` with a URL (and optional pipeline) returns pipeline, strategy, what the server would fetch and keep, and a word estimate, without creating an object or a job
+
+### Other clients (remaining)
+
+- [ ] CLI capture shows suggested tags and mentions and related objects for a draft from the same server endpoints before it submits
+- [ ] The Raycast capture form shows the same suggestions and related objects, with autocomplete over existing tags and entities
+
+---
+
+## Implementation Notes
+
+### Capture states
+
+A capture moves `pending → queued → sent → done | failed`, plus `rejected` (4xx) and `unauthorized` (401, retries stop). `pending` is staged in the browser and never sent; pending captures are stored in IndexedDB.
+
+### Capture body additions
+
+| Field | Purpose |
+|-------|---------|
+| `suggestions_feedback` | accepted and dismissed suggestions |
+| `attach_to` | object id to add the capture to (seen-before "Add to it") |
+| `sitting_id` | one per page visit; shared by a "Capture N" batch |
+| `include[]` | selectors of blocks added with "include anyway" |
+
+### Privacy
+
+Nothing leaves the browser unredacted, suggestion requests included. Pending captures never leave the browser before "Capture N". The ingest preview sends no content; the server dry run gets the URL only. No cookies are ever sent.
+
+---
+
+## Open Questions
+
+- Related count (five assumed), and whether "similar content" requires embeddings; without embeddings, related falls back to same source and shared mentions.
+- Where suggestions come from when no LLM provider is configured: vocabulary and entity match only (assumed), or no suggestions.
+
+---
+
+## Related Stories
+
+- [US-0207: Browser Tab and Element Capture](./US-0207-web-tab-capture.md) -- the capture kinds assisted here
+- [US-0423: Record a Stance on Captures and See It Again on Revisit](./US-0423-stance-highlights.md) -- stance on every pending capture and related row
+- [US-0425: Capture List and Grid Items, One Page or Across Pages](./US-0425-list-item-capture.md) -- list items staged as pending captures
+- [US-0426: Browse the Knowledge Base from the Browser Extension](../search/US-0426-extension-knowledge-dashboard.md) -- the full-tab view reusing these components
+- [US-0001: Text Capture with Minimal Friction](../ingestion/US-0001-text-capture-minimal-friction.md) -- profile picker at capture
+- [US-0011: Assign Tags From Vocabulary](../enrichment/US-0011-assign-tags-from-vocabulary.md) -- existing vocabulary behind suggestions
+- [US-0009: Extract Entities and Mentions](../enrichment/US-0009-extract-entities-and-mentions.md) -- existing entities behind mention suggestions
+- [US-0404: Fingerprint Dedup at Ingest](../ingestion/US-0404-fingerprint-dedup.md) -- seen-before avoids duplicate page objects
+
+---
+
+## Personas
+
+- [Knowledge Workers](../../personas/knowledge-workers.md)
+- [Researchers & OSINT Analysts](../../personas/researchers-osint.md)
+
+---
+
+## E2E Tests
+
+### E2E (TypeScript)
+
+- planned: `extensions/browser/e2e/assist.spec.ts::suggestedChipsExistingFirstNewBadged`
+- planned: `extensions/browser/e2e/assist.spec.ts::captureBeforeSuggestionsAndServerDown`
+- planned: `extensions/browser/e2e/assist.spec.ts::acceptedChipsLandDismissedDoNot`
+- planned: `extensions/browser/e2e/assist.spec.ts::suggestionRequestIsRedacted`
+- planned: `extensions/browser/e2e/assist.spec.ts::autocompleteListsCountsAndCreateRow`
+- planned: `extensions/browser/e2e/assist.spec.ts::autocompleteMergesCaseVariants`
+- planned: `extensions/browser/e2e/assist.spec.ts::autocompleteKeyboardOnly`
+- planned: `extensions/browser/e2e/assist.spec.ts::uncommittedUnknownValueNeverSent`
+- planned: `extensions/browser/e2e/assist.spec.ts::relatedRowsOrderedWithReasonAndStance`
+- planned: `extensions/browser/e2e/assist.spec.ts::seenBeforeShowsDateAndCount`
+- planned: `extensions/browser/e2e/assist.spec.ts::addToItAttachesNoNewPageObject`
+- planned: `extensions/browser/e2e/assist.spec.ts::openingRelatedKeepsForm`
+- planned: `extensions/browser/e2e/pending.spec.ts::captureModeStaysOnUntilDone`
+- planned: `extensions/browser/e2e/pending.spec.ts::gesturesStagePendingWithZeroRequests`
+- planned: `extensions/browser/e2e/pending.spec.ts::removeOneAndDiscardAll`
+- planned: `extensions/browser/e2e/pending.spec.ts::carryChipsApplyToAllPending`
+- planned: `extensions/browser/e2e/pending.spec.ts::captureNPostsBatchSharingSitting`
+- planned: `extensions/browser/e2e/pending.spec.ts::pendingSurvivesCloseEvictionAndNavigation`
+- planned: `extensions/browser/e2e/pending.spec.ts::escExitsWithoutDiscarding`
+- planned: `extensions/browser/e2e/preview.spec.ts::outlineEqualsPostedMarkdown`
+- planned: `extensions/browser/e2e/preview.spec.ts::skippedBlocksDimmedIncludeAnyway`
+- planned: `extensions/browser/e2e/preview.spec.ts::listItemFieldsOutlined`
+- planned: `extensions/browser/e2e/preview.spec.ts::repoHostUsesServerDryRun`
+- planned: `extensions/browser/e2e/preview.spec.ts::noContentSentBeforeSubmit`
+- planned: `extensions/browser/e2e/profile.spec.ts::headerSwitcherOpensAndPicks`
+- planned: `extensions/browser/e2e/profile.spec.ts::switchRetargetsAndRefetches`
+- planned: `extensions/browser/e2e/profile.spec.ts::sessionChoicePersistsDefaultUnchanged`
+- planned: `extensions/raycast/src/commands/capture.test.tsx::showsSuggestionsAndRelated`
+
+### E2E (Go)
+
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestRanksExistingFirstAndRecordsFeedback`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_TagCaseVariantsMerged`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_RelatedForDraftScopedWithReason`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_AttachToLinksExistingObject`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_CapturePreviewCreatesNothing`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_CLIShowsSuggestionsAndRelated`

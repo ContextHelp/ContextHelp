@@ -514,6 +514,10 @@ capture:
 - [US-0003](../ingestion/US-0003-image-ocr-and-analysis.md) -- Image OCR for screenshot processing
 - [US-0012](../enrichment/US-0012-generate-summaries-and-sections.md) -- Summarization enrichment
 - [US-0011](../enrichment/US-0011-assign-tags-from-vocabulary.md) -- Tag assignment from extracted content
+- [US-0423](./US-0423-stance-highlights.md) -- Stance on captures, highlight repaint on revisit
+- [US-0424](./US-0424-capture-assist.md) -- Capture assist: suggest, autocomplete, related, pending captures, ingest preview, profile switch
+- [US-0425](./US-0425-list-item-capture.md) -- List and grid item capture, select all on the page or across pages
+- [US-0426](../search/US-0426-extension-knowledge-dashboard.md) -- Extension as the knowledge dashboard
 
 ---
 
