@@ -5,7 +5,9 @@
  * prototype) can still be told apart.
  */
 
+import { NEEDS_RECAPTURE } from '../models/captures';
 import { CAPTURE_OFF, REFUSED_TEXT } from '../models/outbound';
+import { UNAVAILABLE_TEXT } from '../models/settings';
 
 export type ApiErrorKind = 'unreachable' | 'unauthorized' | 'rejected' | 'server';
 
@@ -128,6 +130,12 @@ export function describeError(e: unknown): string {
         : 'The server rejected this request.';
     case 'capture-off':
       return CAPTURE_OFF;
+    case 'settings-unavailable':
+      // Only the fixed texts: a message that crossed messaging is shown when it is one of them.
+      if ((Object.values(UNAVAILABLE_TEXT) as unknown[]).includes(message)) return message as string;
+      return 'A setting could not be read. Save it again in the extension options.';
+    case 'resend-needs-recapture':
+      return NEEDS_RECAPTURE;
     case 'server':
       return `The server failed (HTTP ${typeof status === 'number' ? status : '?'}). Try again shortly.`;
     default:

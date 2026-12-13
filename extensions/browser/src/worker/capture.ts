@@ -6,24 +6,33 @@ import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import {
   GRANT_DENIED,
+  ResendNeedsRecapture,
   isFeedbackList,
   isStanceValue,
   originOf,
   type Capture,
   type CaptureStore,
   type NewCapture,
+  type ResendStamp,
   type Stance,
 } from '../models/captures';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
-import { effectiveServer } from '../env/server-url';
+import {
+  MAX_ANCHOR_EXACT_BYTES,
+  MAX_NOTE_BYTES,
+  MAX_SELECTION_BYTES,
+  MAX_TITLE_CHARS,
+  codePoints,
+  utf8Bytes,
+} from '../models/selection-draft';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
-import { SETTINGS_DEFAULTS } from '../models/settings';
+import { SETTINGS_DEFAULTS, SettingsUnavailable } from '../models/settings';
 import { profileFor, type PickedProfile } from '../server-change';
 import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
-import { readRules, type ApiServiceDeps } from './api';
+import { readRules, readServer, type ApiServiceDeps } from './api';
 import {
   checkElementDraft,
   checkNoteDraft,
@@ -37,6 +46,7 @@ import {
   type SelectionDraft,
 } from './page-staging';
 import type { Store } from './settings';
+import type { GuardedStore } from './settings-store';
 
 /** A re-clip of the same content within this window answers the earlier capture. */
 export const DEDUPE_WINDOW_MS = 60_000;
@@ -111,51 +121,84 @@ export interface ContentClient {
   extract(tabId: number, kind: ExtractKind, opts?: ExtractOptions): Promise<ExtractResult>;
 }
 
-/** The settings a capture is staged with, read once per request. */
+/**
+ * The settings a capture is staged with, read once per request. The
+ * profile and pipeline are null when their setting could not be read: a
+ * capture that needs one is refused when it is stamped (`stampedProfile`,
+ * `stampedPipeline`), not when the settings are read.
+ */
 export interface CaptureSettings {
-  /** The server in effect; the capture is bound to its origin. */
+  /** The saved server; the capture is bound to its origin. */
   serverUrl: string;
-  /** The profile a capture that names none goes into: the session's (FR-22), else the options default. */
-  profile: string;
-  /** The options default profile, trimmed; empty when none. */
-  defaultProfile: string;
-  defaultPipeline: string;
+  /**
+   * The profile stamped on what is staged now: the session's pick made on
+   * this server's origin (FR-22), else the options default (empty: none);
+   * null when there is no such pick and the default cannot be read.
+   */
+  profile: string | null;
+  /** The options default pipeline (empty: none); null when it cannot be read. */
+  pipeline: string | null;
   rules: OutboundRules;
 }
 
 export interface CaptureSettingsStores {
-  serverUrl: Store<string>;
-  /** Used when the saved server URL does not pass the check. */
-  defaultServerUrl: string;
-  defaultProfile: Store<string>;
-  /** The session's active profile (src/models/session.ts); null or picked on another server: the options default. */
+  serverUrl: GuardedStore<string>;
+  defaultProfile: GuardedStore<string>;
+  /** The session's active profile (src/models/session.ts); used only when picked on the saved server's origin. */
   activeProfile: Store<PickedProfile | null>;
-  defaultPipeline: Store<string>;
+  defaultPipeline: GuardedStore<string>;
   rules: ApiServiceDeps['rules'];
 }
 
 /**
- * The stance a new highlight starts with, as set in options; a stored value
- * outside the five reads as the default.
+ * The stance a new highlight starts with, as set in options; one that
+ * cannot be read is the default.
  */
-export async function readHighlightStance(store: Store<Stance | null>): Promise<Stance | null> {
-  await store.ready;
-  const v: unknown = store.get();
-  return v === null || isStanceValue(v) ? v : SETTINGS_DEFAULTS.defaultHighlightStance;
+export async function readHighlightStance(store: GuardedStore<Stance | null>): Promise<Stance | null> {
+  const r = await store.read();
+  return r.ok ? r.value : SETTINGS_DEFAULTS.defaultHighlightStance;
 }
 
-/** The capture settings in `stores`, read once each, after they load. */
+/**
+ * The capture settings in `stores`. The server is read first, the profile,
+ * pipeline and rules after it, then the server again: a save between the
+ * reads cannot pair one server with another server's profile. If the
+ * server's origin changed meanwhile the read starts over once; a second
+ * change refuses ("try again"). An unreadable server or domain list
+ * refuses (`SettingsUnavailable`); there is no build default.
+ */
 export async function readCaptureSettings(stores: CaptureSettingsStores): Promise<CaptureSettings> {
-  const { serverUrl, defaultServerUrl, defaultProfile, activeProfile, defaultPipeline } = stores;
-  await Promise.all([serverUrl.ready, defaultProfile.ready, defaultPipeline.ready, activeProfile.ready]);
-  const server = effectiveServer(serverUrl.get(), defaultServerUrl);
+  return (await readOnce(stores)) ?? (await readOnce(stores)) ?? Promise.reject(new SettingsUnavailable('serverUrl', true));
+}
+
+/** One pass of `readCaptureSettings`; null when the server's origin changed during it. */
+async function readOnce(stores: CaptureSettingsStores): Promise<CaptureSettings | null> {
+  const { defaultProfile, activeProfile, defaultPipeline } = stores;
+  const serverUrl = await readServer(stores.serverUrl);
+  await activeProfile.ready;
+  const picked = profileFor(activeProfile.get(), serverUrl);
+  const saved = await defaultProfile.read();
+  const pipeline = await defaultPipeline.read();
+  const rules = await readRules(stores.rules);
+  if (originOf(await readServer(stores.serverUrl)) !== originOf(serverUrl)) return null;
   return {
-    serverUrl: server,
-    profile: profileFor(activeProfile.get(), server) ?? defaultProfile.get(),
-    defaultProfile: defaultProfile.get().trim(),
-    defaultPipeline: defaultPipeline.get(),
-    rules: await readRules(stores.rules),
+    serverUrl,
+    profile: picked ?? (saved.ok ? saved.value.trim() : null),
+    pipeline: pipeline.ok ? pipeline.value : null,
+    rules,
   };
+}
+
+/** The profile to stamp (empty: none), or `SettingsUnavailable` when it cannot be known. */
+export function stampedProfile(s: Pick<CaptureSettings, 'profile'>): string {
+  if (s.profile === null) throw new SettingsUnavailable('defaultProfile');
+  return s.profile;
+}
+
+/** The options default pipeline (empty: none), or `SettingsUnavailable` when it cannot be read. */
+function stampedPipeline(s: Pick<CaptureSettings, 'pipeline'>): string {
+  if (s.pipeline === null) throw new SettingsUnavailable('defaultPipeline');
+  return s.pipeline;
 }
 
 /** The configured server and a client for it, read per call. */
@@ -238,18 +281,6 @@ async function fingerprintOf(input: NewCapture, body: string, rules: OutboundRul
 
 const originOfPage = (url: string): string => new URL(url).origin;
 
-/**
- * The profile a capture or note goes into. A profile the page names is
- * kept only when it is the session's on the server in effect or the
- * options default; any other (a sidebar still showing a pick made on
- * another server) is dropped, as if none was named (FR-22).
- */
-export function profileOf(named: string | undefined, s: Pick<CaptureSettings, 'profile' | 'defaultProfile'>): string {
-  const fallback = s.profile.trim();
-  const n = named?.trim() ?? '';
-  return n !== '' && (n === fallback || n === s.defaultProfile) ? n : fallback;
-}
-
 /** The gesture's mentions; one that is not `@ns.name` is refused before anything is stored. */
 export function checkedMentions(meta: Pick<CaptureMeta, 'mentions'>): string[] {
   const mentions = [...(meta.mentions ?? [])];
@@ -290,11 +321,12 @@ function checkedFeedback(meta: Pick<CaptureMeta, 'suggestionsFeedback'>): Pick<C
 }
 
 /**
- * What every capture of a gesture carries besides the page itself; the
- * profile by `profileOf`, the same rule on every path.
+ * What every capture of a gesture carries besides the page itself. The
+ * profile is the worker's (`stampedProfile`), never the caller's: the same
+ * rule on every path.
  */
-function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile' | 'defaultProfile'>, serverOrigin: string): Common {
-  const profile = profileOf(meta.profile, s);
+function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile'>, serverOrigin: string): Common {
+  const profile = stampedProfile(s);
   const note = meta.note?.trim() ?? '';
   return {
     hints: [...(meta.hints ?? [])],
@@ -378,6 +410,8 @@ export class CaptureWorker implements CaptureService {
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
     const common = commonOf(meta, s, serverOrigin);
+    // Refused before the tab is touched, like the profile.
+    stampedPipeline(s);
 
     // The page URL is the browser's, never the content script's.
     const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
@@ -517,7 +551,7 @@ export class CaptureWorker implements CaptureService {
     tabId: number,
   ): Promise<{ captureId: string }> {
     const { kind } = r;
-    const pipeline = pipelineOf(kind, url, s.defaultPipeline);
+    const pipeline = pipelineOf(kind, url, stampedPipeline(s));
     const body = bodyOf(r, pipeline);
     const discriminator = kind === 'selection' ? body : kind === 'element' ? (r.selector ?? '') : undefined;
     const input: NewCapture = {
@@ -587,9 +621,52 @@ export class CaptureWorker implements CaptureService {
     if (!r.ok) throw new LimitReached(r);
   }
 
+  /**
+   * A held capture, to the server now saved. On the origin it was staged
+   * for, its profile and pipeline stay. On another origin both are stamped
+   * again for that server, never copied, and the fingerprint recomputed; a
+   * page whose stored body was made for the other kind of pipeline
+   * (repository or text) is `ResendNeedsRecapture`. Every refusal comes
+   * before anything is counted or changed: the capture stays held.
+   */
   async resend(captureId: string): Promise<void> {
-    const r = await this.deps.jobs.resend(captureId);
+    const s = await this.deps.settings();
+    const c = await this.deps.captures.get(captureId);
+    if (!c) throw new Error(`capture: ${captureId} not found`);
+    const r = await this.deps.jobs.resend(captureId, await this.restamp(c, s));
     if (!r.ok) throw new LimitReached(r);
+  }
+
+  /** What `resend` binds `c` with on the server in `s`. */
+  private async restamp(c: Capture, s: CaptureSettings): Promise<ResendStamp> {
+    const { serverUrl } = s;
+    if (c.serverOrigin === originOf(serverUrl)) {
+      return {
+        serverUrl,
+        fingerprint: c.fingerprint,
+        ...(c.profile ? { profile: c.profile } : {}),
+        ...(c.pipeline ? { pipeline: c.pipeline } : {}),
+      };
+    }
+    const profile = stampedProfile(s);
+    const pipeline = c.kind === 'note' ? undefined : pipelineOf(c.kind, c.url, stampedPipeline(s));
+    if (c.kind === 'page' && (pipeline === REPO_PIPELINE) !== (c.pipeline === REPO_PIPELINE)) {
+      throw new ResendNeedsRecapture();
+    }
+    const { id: _i, idempotencyKey: _k, state: _s, jobId: _j, objectId: _o, error: _e, createdAt: _c, updatedAt: _u, profile: _p, pipeline: _l, ...kept } = c;
+    const input: NewCapture = {
+      ...kept,
+      serverOrigin: originOf(serverUrl),
+      ...(profile ? { profile } : {}),
+      ...(pipeline ? { pipeline } : {}),
+    };
+    const body = (await this.deps.captures.body(c.id)) ?? '';
+    return {
+      serverUrl,
+      fingerprint: await fingerprintOf(input, body, s.rules),
+      ...(profile ? { profile } : {}),
+      ...(pipeline ? { pipeline } : {}),
+    };
   }
 
   discard(captureId: string): Promise<void> {

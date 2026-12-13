@@ -4,6 +4,7 @@
 import type { BoundToken } from '../server-change';
 import { ApiService, serverConnection } from './api';
 import type { Store } from './settings';
+import { memoryGuarded } from './testing/storage';
 
 function store<T>(value: T): Store<T> & { value: T } {
   const s = { value, ready: Promise.resolve(), get: () => s.value, set: async (v: T) => void (s.value = v) };
@@ -11,7 +12,12 @@ function store<T>(value: T): Store<T> & { value: T } {
 }
 
 function noRules() {
-  return { domainAllow: store<string[]>([]), domainDeny: store<string[]>([]), redactEnabled: store(false), redactCustom: store<string[]>([]) };
+  return {
+    domainAllow: memoryGuarded<string[]>('domainAllow', []),
+    domainDeny: memoryGuarded<string[]>('domainDeny', []),
+    redactEnabled: memoryGuarded('redactEnabled', false),
+    redactCustom: memoryGuarded<string[]>('redactCustom', []),
+  };
 }
 
 function setup(body: unknown = [], status = 200) {
@@ -21,9 +27,9 @@ function setup(body: unknown = [], status = 200) {
     calls.push({ url: String(input), auth: headers.Authorization });
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
-  const serverUrl = store('https://ctxt.example.test');
+  const serverUrl = memoryGuarded('serverUrl', 'https://ctxt.example.test');
   const token = store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' });
-  const api = new ApiService({ serverUrl, token, defaultServerUrl: 'https://default.example.test', fetchImpl, rules: noRules() });
+  const api = new ApiService({ serverUrl, token, fetchImpl, rules: noRules() });
   return { api, calls, serverUrl, token };
 }
 
@@ -60,18 +66,12 @@ describe('ApiService', () => {
     expect(calls[0].auth).toBe('Bearer t1');
   });
 
-  it('sends no token to the build default when the saved URL is unusable', async () => {
+  it.each(['invalid', 'unreadable', 'lost'] as const)('refuses every call, with no request, while the server setting is %s', async (cause) => {
     const { api, calls, serverUrl } = setup();
-    serverUrl.value = 'not a url';
-    await api.tags('ab', 8);
-    expect(calls[0].auth).toBeUndefined();
-  });
-
-  it('falls back to the build default for an unusable saved URL', async () => {
-    const { api, calls, serverUrl } = setup();
-    serverUrl.value = 'not a url';
-    await api.tags('ab', 8);
-    expect(calls[0].url).toMatch(/^https:\/\/default\.example\.test\//);
+    serverUrl.cause = cause;
+    await expect(api.tags('ab', 8)).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'serverUrl' });
+    await expect(api.connect()).rejects.toMatchObject({ field: 'serverUrl' });
+    expect(calls).toEqual([]);
   });
 
   it('lists profiles from the configured server with the stored token', async () => {
@@ -88,11 +88,10 @@ describe('serverConnection', () => {
       calls.push({ url: String(input), auth: ((init?.headers ?? {}) as Record<string, string>).Authorization });
       return new Response(JSON.stringify({ job_id: 'j' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
-    const rules = { ...noRules(), domainDeny: store(['x.test']), redactEnabled: store(true) };
+    const rules = { ...noRules(), domainDeny: memoryGuarded('domainDeny', ['x.test']), redactEnabled: memoryGuarded('redactEnabled', true) };
     const c = await serverConnection({
-      serverUrl: store('https://ctxt.example.test/'),
+      serverUrl: memoryGuarded('serverUrl', 'https://ctxt.example.test'),
       token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
-      defaultServerUrl: 'https://default.example.test',
       fetchImpl,
       rules,
     });
@@ -102,14 +101,30 @@ describe('serverConnection', () => {
     expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/capture/page', auth: 'Bearer t1' }]);
   });
 
-  it('falls back to the build default, without the token, for an unusable saved URL', async () => {
-    const c = await serverConnection({
-      serverUrl: store('ftp://nope'),
+  it('refuses while the server setting cannot be read: never a build default', async () => {
+    const serverUrl = memoryGuarded<string>('serverUrl');
+    const token = store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' });
+    await expect(serverConnection({ serverUrl, token, rules: noRules() })).rejects.toMatchObject({ field: 'serverUrl' });
+  });
+
+  it('refuses while a domain list cannot be read, never reading it as empty', async () => {
+    const rules = { ...noRules(), domainAllow: memoryGuarded<string[]>('domainAllow') };
+    const c = serverConnection({
+      serverUrl: memoryGuarded('serverUrl', 'https://ctxt.example.test'),
       token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
-      defaultServerUrl: 'https://default.example.test',
-      rules: noRules(),
+      rules,
     });
-    expect(c.serverUrl).toBe('https://default.example.test');
+    await expect(c).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'domainAllow' });
+  });
+
+  it('turns built-in redaction on, with no custom text, while a redaction setting cannot be read', async () => {
+    const rules = { ...noRules(), redactEnabled: memoryGuarded<boolean>('redactEnabled'), redactCustom: memoryGuarded('redactCustom', ['x']) };
+    const c = await serverConnection({
+      serverUrl: memoryGuarded('serverUrl', 'https://ctxt.example.test'),
+      token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
+      rules,
+    });
+    expect(c.rules).toMatchObject({ redactEnabled: true, redactCustom: [] });
   });
 });
 

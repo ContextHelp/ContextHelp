@@ -187,3 +187,32 @@ describe('checkSettingsPatch', () => {
     });
   });
 });
+
+describe('checkSettingsPatch: caps (the same as the stored-value schema)', () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['serverUrl over 2048 characters', { serverUrl: `https://a.example/${'x'.repeat(2048)}` }],
+    ['an empty instance name', { instanceName: '  ' }],
+    ['an instance name over 64 characters', { instanceName: 'x'.repeat(65) }],
+    ['a control character in the instance name', { instanceName: 'a\u0000b' }],
+    ['a profile over 128 characters', { defaultProfile: 'p'.repeat(129) }],
+    ['a pipeline with a line break', { defaultPipeline: 'a\nb' }],
+    ['501 allowed domains', { domainAllow: Array.from({ length: 501 }, (_, i) => `d${i}.example`) }],
+    ['a deny entry over 255 characters', { domainDeny: [`${'a'.repeat(250)}.example`] }],
+    ['101 redaction entries', { redactCustom: Array.from({ length: 101 }, (_, i) => `t${i}`) }],
+    ['a redaction entry over 256 characters', { redactCustom: ['x'.repeat(257)] }],
+    ['redaction text over 16 KiB in all', { redactCustom: Array.from({ length: 70 }, (_, i) => `${i}`.padEnd(250, 'y')) }],
+  ])('refuses %s', (_, patch) => {
+    expect(checkSettingsPatch(patch)).toMatchObject({ ok: false });
+  });
+
+  it('accepts values at the caps', () => {
+    expect(
+      checkSettingsPatch({
+        instanceName: 'x'.repeat(64),
+        defaultProfile: 'p'.repeat(128),
+        domainAllow: Array.from({ length: 500 }, (_, i) => `d${i}.example`),
+        redactCustom: Array.from({ length: 100 }, (_, i) => `t${i}`),
+      }),
+    ).toMatchObject({ ok: true });
+  });
+});

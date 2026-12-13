@@ -6,8 +6,8 @@ import { Rejected, ServerError, Unauthorized, Unreachable } from '../api/errors'
 import type { Profile } from '../api/types';
 import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
 import { settingsService } from '../services/settings';
-import type { Stance } from '../models/captures';
 import { SettingsService, type ConnectionClient, type Store } from './settings';
+import { memorySettings } from './testing/storage';
 
 function store<T>(initial: T): Store<T> & { value: T } {
   const s = {
@@ -29,18 +29,9 @@ function setup(
   token: BoundToken = { origin: ORIGIN, token: TOKEN },
   client: Partial<ConnectionClient> = {},
 ) {
+  const set = memorySettings({ serverUrl: url });
   const stores = {
-    instanceName: store('default'),
-    serverUrl: store(url),
-    defaultProfile: store(''),
-    defaultPipeline: store(''),
-    domainAllow: store<string[]>([]),
-    domainDeny: store<string[]>([]),
-    lookupsEnabled: store(false),
-    redactEnabled: store(true),
-    redactCustom: store<string[]>([]),
-    defaultHighlightStance: store<Stance | null>('neutral'),
-    defaultStance: store<Stance | null>(null),
+    ...set.stores,
     token: store(token),
     activeProfile: store<PickedProfile | null>({ slug: 'client-acme', serverOrigin: ORIGIN }),
   };
@@ -50,25 +41,33 @@ function setup(
     profiles: async (): Promise<Profile[]> => [],
     ...client,
   }));
-  return { stores, onTokenSaved, connect, service: new SettingsService(stores, { connect, onTokenSaved }) };
+  const onServerChanged = jest.fn();
+  const onChanged = jest.fn();
+  const onWritten = jest.fn();
+  const service = new SettingsService(
+    { settings: set, token: stores.token, activeProfile: stores.activeProfile },
+    { connect, onTokenSaved, onServerChanged, onChanged, onWritten },
+  );
+  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, connect, service };
 }
 
 describe('SettingsService.get', () => {
   it('reports whether a token is saved, never the token', async () => {
     const { service } = setup();
     const view = await service.get();
+    const ok = (value: unknown) => ({ status: 'ok', value });
     expect(view).toEqual({
-      instanceName: 'default',
-      serverUrl: 'https://ctxt.example.test',
-      defaultProfile: '',
-      defaultPipeline: '',
-      domainAllow: [],
-      domainDeny: [],
-      lookupsEnabled: false,
-      redactEnabled: true,
-      redactCustom: [],
-      defaultHighlightStance: 'neutral',
-      defaultStance: null,
+      instanceName: ok('default'),
+      serverUrl: ok('https://ctxt.example.test'),
+      defaultProfile: ok(''),
+      defaultPipeline: ok(''),
+      domainAllow: ok([]),
+      domainDeny: ok([]),
+      lookupsEnabled: ok(false),
+      redactEnabled: ok(true),
+      redactCustom: ok([]),
+      defaultHighlightStance: ok('neutral'),
+      defaultStance: ok(null),
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -80,8 +79,7 @@ describe('SettingsService.get', () => {
   });
 
   it('says no token when the saved one belongs to another server', async () => {
-    // The server URL was changed behind the worker (another context wrote
-    // storage): the token stays bound to the server it was saved for.
+    // The token stays bound to the server it was saved for.
     const { service } = setup('https://other.example.test');
     expect((await service.get()).hasToken).toBe(false);
   });
@@ -91,13 +89,13 @@ describe('SettingsService.get lookups', () => {
   it('reports lookups off while the server is not local, whatever is saved', async () => {
     const { stores, service } = setup();
     stores.lookupsEnabled.value = true;
-    expect((await service.get()).lookupsEnabled).toBe(false);
+    expect((await service.get()).lookupsEnabled).toEqual({ status: 'ok', value: false });
   });
 
   it('reports lookups on for a local server', async () => {
     const { stores, service } = setup('http://localhost:8080', NO_TOKEN);
     stores.lookupsEnabled.value = true;
-    expect((await service.get()).lookupsEnabled).toBe(true);
+    expect((await service.get()).lookupsEnabled).toEqual({ status: 'ok', value: true });
   });
 });
 
@@ -116,7 +114,10 @@ describe('SettingsService.update', () => {
     expect(stores.domainDeny.value).toEqual(['ads.example.com']);
     expect(stores.redactEnabled.value).toBe(false);
     expect(stores.redactCustom.value).toEqual(['ACME-1']);
-    expect(res.settings).toMatchObject({ defaultPipeline: 'quick', redactEnabled: false });
+    expect(res.settings).toMatchObject({
+      defaultPipeline: { status: 'ok', value: 'quick' },
+      redactEnabled: { status: 'ok', value: false },
+    });
   });
 
   it('saves the stance defaults, and none', async () => {
@@ -124,7 +125,10 @@ describe('SettingsService.update', () => {
     const res = await service.update({ defaultHighlightStance: null, defaultStance: 'agree' });
     expect(stores.defaultHighlightStance.value).toBeNull();
     expect(stores.defaultStance.value).toBe('agree');
-    expect(res.settings).toMatchObject({ defaultHighlightStance: null, defaultStance: 'agree' });
+    expect(res.settings).toMatchObject({
+      defaultHighlightStance: { status: 'ok', value: null },
+      defaultStance: { status: 'ok', value: 'agree' },
+    });
   });
 
   it('rejects a value that is not a stance and saves nothing', async () => {
@@ -199,13 +203,56 @@ describe('SettingsService.update', () => {
     expect(res).toEqual({ settings: expect.objectContaining({ hasToken: false }), tokenCleared: true });
   });
 
-  it("drops the session's picked profile when the server origin changes, token or not (FR-22)", async () => {
+  it("drops the session's pick, the default profile and the default pipeline when the server origin changes (FR-22)", async () => {
     const { stores, service } = setup(ORIGIN, NO_TOKEN);
     stores.defaultProfile.value = 'work';
+    stores.defaultPipeline.value = 'quick';
     await service.update({ serverUrl: 'https://other.example.test' });
     expect(stores.activeProfile.value).toBeNull();
-    // The options default is left as it is (the settings redesign handles it).
-    expect(stores.defaultProfile.value).toBe('work');
+    expect(stores.defaultProfile.value).toBe('');
+    expect(stores.defaultPipeline.value).toBe('');
+  });
+
+  it('restarts the event stream after a server or token write, and announces every write', async () => {
+    const { onServerChanged, onChanged, service } = setup();
+    await service.update({ redactEnabled: false });
+    expect(onServerChanged).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    await service.update({ token: 'fresh' });
+    expect(onServerChanged).toHaveBeenCalledTimes(1);
+    await service.update({ serverUrl: 'https://other.example.test' });
+    expect(onServerChanged).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledTimes(3);
+  });
+
+  it('names the fields each write wrote, the ones an origin change clears included, the token never', async () => {
+    const { onWritten, service } = setup();
+    const written = () => [...(onWritten.mock.calls.at(-1)![0] as Set<string>)].sort();
+    await service.update({ domainDeny: ['example.com'], lookupsEnabled: true });
+    expect(written()).toEqual(['domainDeny', 'lookupsEnabled']);
+    await service.update({ token: 'fresh' });
+    expect(written()).toEqual([]);
+    await service.update({ serverUrl: `${ORIGIN}/kb` });
+    expect(written()).toEqual(['serverUrl']);
+    await service.update({ serverUrl: 'https://other.example.test' });
+    expect(written()).toEqual(['defaultPipeline', 'defaultProfile', 'serverUrl']);
+  });
+
+  it('refuses a token while the server setting cannot be read; removing it is allowed', async () => {
+    const { stores, service } = setup();
+    stores.serverUrl.cause = 'invalid';
+    await expect(service.update({ token: 'n', redactEnabled: false })).rejects.toThrow('Save the server address first.');
+    expect(stores.redactEnabled.value).toBe(true);
+    await service.update({ token: '' });
+    expect(stores.token.value).toEqual(NO_TOKEN);
+    expect((await service.get()).hasToken).toBe(false);
+  });
+
+  it('writes only the fields in the patch', async () => {
+    const { stores, service } = setup();
+    stores.domainDeny.cause = 'unreadable';
+    await service.update({ redactEnabled: false });
+    expect((await service.get()).domainDeny).toEqual({ status: 'unreadable' });
   });
 
   it("keeps the session's picked profile while the origin stays", async () => {

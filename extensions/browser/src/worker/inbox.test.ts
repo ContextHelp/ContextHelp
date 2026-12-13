@@ -34,11 +34,10 @@ function world() {
   const adapter = createMemoryStorageAdapter();
   const calls: Call[] = [];
   const settings: CaptureSettings = {
-    serverUrl: `${SERVER}/`,
-    profile: '',
-    // Named by a gesture, kept: it is the options default.
-    defaultProfile: 'work',
-    defaultPipeline: '',
+    serverUrl: SERVER,
+    // Stamped by the worker: the session's pick on this server, else the options default.
+    profile: 'work',
+    pipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;
@@ -111,14 +110,13 @@ async function refusal(w: World, input: Parameters<World['send']>[0] = { content
 }
 
 describe('note to inbox: the posted body', () => {
-  it('posts content, the named tab URL as source, the note, hints, mentions, profile and stance', async () => {
+  it('posts content, the named tab URL as source, the note, hints, mentions, the stamped profile and stance', async () => {
     const w = world();
     await w.send({
       content: 'compare with the 2019 paper',
       note: 'why I kept it',
       hints: ['reading'],
       mentions: ['@project.ctxt'],
-      profile: 'work',
       stance: 'lean-agree',
     });
     expect(w.calls).toHaveLength(1);
@@ -137,17 +135,25 @@ describe('note to inbox: the posted body', () => {
     });
   });
 
-  it('omits what is empty: no note, hints, mentions or stance unless given', async () => {
+  it('omits what is empty: no note, hints, mentions, stance or profile unless given', async () => {
     const w = world();
+    w.settings.profile = '';
     await w.send({ content: 'just this', note: '  ', hints: [], mentions: [] });
     expect(w.calls[0].body).toEqual({ content: 'just this', source: PAGE, idempotency_key: expect.any(String) });
   });
 
-  it("profile defaults to the session's, else the one set in options", async () => {
+  it('the profile is the stamped one; one the caller names is ignored', async () => {
     const w = world();
     w.settings.profile = 'research';
-    await w.send({ content: 'x' });
+    await w.send({ content: 'x', profile: 'other' } as unknown as InboxNote);
     expect(w.calls[0].body.profile).toBe('research');
+  });
+
+  it('refuses, storing and sending nothing, while the profile cannot be known', async () => {
+    const w = world();
+    w.settings.profile = null;
+    await expect(w.send({ content: 'x' })).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'defaultProfile' });
+    expect(w.calls).toEqual([]);
   });
 
   it('reads the tab the panel names from the browser and sends its URL', async () => {

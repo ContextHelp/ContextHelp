@@ -38,12 +38,6 @@ export function checkServerUrl(raw: string): ServerUrlCheck {
   return { ok: true, url: trimmed.replace(/\/+$/, '') };
 }
 
-/** The saved server if it passes `checkServerUrl`, else `fallback`. */
-export function effectiveServer(saved: string | undefined, fallback: string): string {
-  const r = checkServerUrl(saved ?? '');
-  return r.ok ? r.url : fallback;
-}
-
 /** Whether two URLs share scheme, host and port; false if either is invalid. */
 export function sameOrigin(a: string, b: string): boolean {
   try {

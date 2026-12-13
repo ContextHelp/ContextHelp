@@ -19,14 +19,8 @@ import type { RelatedAnswer, RelatedRequest, RelatedRow } from './related';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 installDomShims();
 
-const mockSaved: Record<string, unknown> = { defaultStance: null, defaultHighlightStance: 'neutral' };
-jest.mock('@exo/adapter-react/storage', () => ({
-  usePersisted: (c: { name: string }) => [mockSaved[c.name], () => undefined],
-}));
 jest.mock('../settings', () => ({
   BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
-  defaultStance: { name: 'defaultStance' },
-  defaultHighlightStance: { name: 'defaultHighlightStance' },
 }));
 
 import { CaptureForm, type FormServices } from '../entrypoints/sidepanel/capture/CaptureForm';
@@ -110,6 +104,14 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
     watchActivePage: pages.watchActivePage,
     preview: { hold: () => undefined, release: () => undefined },
     suggest: { draft: async () => null, prefix: async () => null },
+    // The stance defaults come from the worker's settings view.
+    settings: {
+      get: async () => ({
+        defaultStance: { status: 'ok' as const, value: null },
+        defaultHighlightStance: { status: 'ok' as const, value: 'neutral' as const },
+      }),
+    },
+    watchSettings: () => () => undefined,
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
   if (related) source.related = related;

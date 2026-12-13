@@ -1,5 +1,4 @@
-import { useEffect, useId, useState } from 'react';
-import { usePersisted } from '@exo/adapter-react/storage';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { describeError } from '../../../api/errors';
 import { useFormDraft, type FormDraftStore } from '../../../assist/related-draft';
 import { useRelated } from '../../../assist/related-hooks';
@@ -12,7 +11,8 @@ import { useActiveProfile } from '../../../data/hooks';
 import type { CaptureKind, Stance } from '../../../models/captures';
 import type { Page } from '../../../page';
 import type { FormPreview } from '../../../services/preview';
-import { defaultHighlightStance, defaultStance } from '../../../settings';
+import { UNAVAILABLE_TEXT } from '../../../models/settings';
+import type { SettingsView } from '../../../worker/settings';
 import { StancePicker } from '../../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
 import { Button } from '../../../ui/primitives/button';
@@ -40,6 +40,39 @@ export interface FormServices extends Senders {
   watchActivePage(onChange: () => void): () => void;
   /** The ingest preview on the tab the form would capture (FR-23). */
   preview: FormPreview;
+  /** The worker's settings view: the stance defaults, only where it could read them. */
+  settings: { get(): Promise<Pick<SettingsView, 'defaultStance' | 'defaultHighlightStance'>> };
+  /** Calls back after any settings write (`settings:changed`); returns the unsubscribe. */
+  watchSettings(onChange: () => void): () => void;
+}
+
+type StanceDefaults = { page: Stance | null; highlight: Stance | null };
+
+/** The stance defaults from the worker, read on mount and after every settings write; none until read. */
+function useStanceDefaults(s: Pick<FormServices, 'settings' | 'watchSettings'>): StanceDefaults {
+  const [defaults, setDefaults] = useState<StanceDefaults>({ page: null, highlight: null });
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void s.settings.get().then(
+        (view) => {
+          if (!live) return;
+          // A default the worker could not read prefills nothing.
+          setDefaults({
+            page: view.defaultStance.status === 'ok' ? view.defaultStance.value : null,
+            highlight: view.defaultHighlightStance.status === 'ok' ? view.defaultHighlightStance.value : null,
+          });
+        },
+        () => undefined,
+      );
+    read();
+    const off = s.watchSettings(read);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [s]);
+  return defaults;
 }
 
 /** The note hint for the owner's credential: no one else reads the note. */
@@ -166,8 +199,7 @@ const Refusal = ({ text }: { text: string }) => (
  */
 export function CaptureForm({ services, draft: draftStore }: { services: FormServices; draft?: FormDraftStore }) {
   const ids = useId();
-  const [savedStance] = usePersisted(defaultStance);
-  const [savedHighlightStance] = usePersisted(defaultHighlightStance);
+  const savedStances = useStanceDefaults(services);
   const owner = useIsOwner();
   const page = useActivePage(services);
 
@@ -192,7 +224,8 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
-  const { profile } = useActiveProfile();
+  // Shown only: the worker stamps the profile.
+  const { profile, unreadable } = useActiveProfile();
   // What the server reported a draft would reach; a hosted model keeps suggest match-only.
   const [backends, setBackends] = useState<Backends>({ model: null, embedding: null });
   const about = { tabId: page?.captureUrl ? page.tabId : undefined, profile };
@@ -203,7 +236,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const created = useCreatedValues();
   const shown = new Set(suggestions.chips.map((c) => c.value.toLowerCase()));
   const newInHints = created.chipsIn(hint).filter((c) => !shown.has(c.value.toLowerCase()));
-  const fallbackStance = (kind === 'selection' ? savedHighlightStance : savedStance) ?? null;
+  const fallbackStance = kind === 'selection' ? savedStances.highlight : savedStances.page;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
   // A note's source is the shown tab, so it needs a tab that can be captured too.
@@ -229,7 +262,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
     // Feedback is the owner's: the server refuses a capture carrying another caller's.
     const feedback = owner ? suggestions.feedback() : [];
     try {
-      await send({ kind, tabId: page?.tabId, text, hint, note, profile, stance, feedback, attachTo }, services);
+      await send({ kind, tabId: page?.tabId, text, hint, note, stance, feedback, attachTo }, services);
       setStatus({ kind: 'done', text: DONE[kind] });
       updateDraft({ hint: '', note: '', text: '', pickedStance: {}, attachTo: null });
       suggestions.reset();
@@ -348,9 +381,13 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
           />
         </CardContent>
         <CardFooter className="flex items-center justify-between gap-2">
-          <p className="min-w-0 truncate text-xs text-muted-foreground">
-            into <span className="font-medium text-foreground">{profile ?? 'default profile'}</span>
-          </p>
+          {unreadable ? (
+            <p className="min-w-0 text-xs text-muted-foreground">{UNAVAILABLE_TEXT.defaultProfile}</p>
+          ) : (
+            <p className="min-w-0 truncate text-xs text-muted-foreground">
+              into <span className="font-medium text-foreground">{profile ?? "the server's default profile"}</span>
+            </p>
+          )}
           <Button type="submit" disabled={!ready || sending} aria-busy={sending || undefined}>
             {current.submit}
           </Button>

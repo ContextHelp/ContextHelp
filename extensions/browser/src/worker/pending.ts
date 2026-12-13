@@ -5,7 +5,7 @@ import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
 import type { CarryInput, PendingCapture, PendingService, PendingView } from '../services/pending';
 import { isCapturable, normalizeUrl } from '../url/normalize';
-import { profileOf, type CaptureSettings, type TabInfo } from './capture';
+import { stampedProfile, type CaptureSettings, type TabInfo } from './capture';
 import type { ContentTabs } from './content';
 import { CAPTURE_HOLDER, type IngestPreviews } from './preview';
 
@@ -16,10 +16,10 @@ export interface PendingWorkerDeps {
   tabInfo: TabInfo;
   /**
    * The capture settings: the profile pending captures go into is the
-   * worker's rule over them (`profileOf`: the session's pick on the server
+   * worker's rule over them (`stampedProfile`: the session's pick on the server
    * in effect, else the options default; FR-22), never the caller's.
    */
-  settings: () => Promise<Pick<CaptureSettings, 'profile' | 'defaultProfile'>>;
+  settings: () => Promise<Pick<CaptureSettings, 'profile'>>;
   /** Clears marks in a tab (× and Discard all). Absent: none are cleared. */
   content?: Pick<ContentTabs, 'unmark'>;
   /**
@@ -171,9 +171,12 @@ export class PendingWorker implements PendingService {
     }
   }
 
-  /** The target profile: the worker's rule over the capture settings, no caller's. */
+  /**
+   * The target profile: the worker's rule over the capture settings, no
+   * caller's; `SettingsUnavailable` while it cannot be known.
+   */
   private async targetProfile(): Promise<string> {
-    return profileOf(undefined, await this.deps.settings());
+    return stampedProfile(await this.deps.settings());
   }
 
   /**

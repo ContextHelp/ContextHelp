@@ -11,6 +11,7 @@ import type {
 import { sameOrigin } from '../env/server-url.ts';
 import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
 import { CAPTURE_OFF, CaptureOff, checkDomain, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
+import { SettingsUnavailable } from '../models/settings';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';
@@ -164,7 +165,8 @@ function rejectionText(c: Capture, e: Rejected): string {
  * return. A capture that is no longer queued (sent by an earlier run of an
  * at-least-once job, discarded, requeued elsewhere) is left alone. One
  * staged for another server than the configured one is held, not sent.
- * One from a page the domain lists refuse is rejected, not sent.
+ * One from a page the domain lists refuse is rejected, not sent. While a
+ * setting the send depends on cannot be read, it is held with that reason.
  */
 export async function submitCapture({ captures, connect }: CaptureSubmitDeps, captureId: string): Promise<void> {
   const capture = await captures.get(captureId);
@@ -175,7 +177,16 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
     return;
   }
 
-  const { serverUrl, api, rules } = await connect();
+  let conn: CaptureConnection;
+  try {
+    conn = await connect();
+  } catch (e) {
+    // A setting the send depends on cannot be read: held with the fixed reason, nothing sent.
+    if (!(e instanceof SettingsUnavailable)) throw e;
+    await captures.transition(captureId, 'held', { error: e.message });
+    return;
+  }
+  const { serverUrl, api, rules } = conn;
   if (!sameOrigin(capture.serverOrigin, serverUrl)) {
     await captures.transition(captureId, 'held', { error: SERVER_CHANGED });
     return;

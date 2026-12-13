@@ -61,6 +61,8 @@ export interface FakeData {
   activeProfile?: string | null;
   /** The options default the session reports. */
   defaultProfile?: string | null;
+  /** The worker could not read the options default (and no pick applies). */
+  defaultUnreadable?: boolean;
   /** What the connection test answers; absent: the source has no test. */
   connection?: ConnectionState;
   /** Whether the caller is the owner; absent: the source cannot tell. */
@@ -203,7 +205,12 @@ export function fakeSource(data: FakeData = {}): FakeSource {
         }
       : {}),
     session: {
-      get: () => call('session.get', '', () => ({ activeProfile: active ?? defaultProfile, defaultProfile })),
+      get: () =>
+        call('session.get', '', () => ({
+          activeProfile: active ?? defaultProfile,
+          defaultProfile,
+          ...(data.defaultUnreadable ? { defaultUnreadable: true } : {}),
+        })),
       setActiveProfile: (slug) =>
         call('session.setActiveProfile', slug ?? '', () => {
           active = slug;

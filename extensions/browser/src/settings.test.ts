@@ -1,53 +1,36 @@
 /**
  * @jest-environment node
  */
-// Where each setting persists: the local storage area, never sync, and
-// never the token (it stays in the worker's session store).
-const mockPersisted = jest.fn((key: string, initial: unknown, opts: { adapter: { area: string } }) => ({
-  key,
-  initial,
-  area: opts.adapter.area,
-}));
+// The page-safe settings module holds build constants only: the settings
+// themselves live in the worker's database (src/worker/settings-store.ts),
+// the token in the worker's session store.
+const mockPersisted = jest.fn();
+const mockAdapter = jest.fn();
 
 jest.mock('@exo/storage', () => ({
-  createChromeStorageAdapter: (area: string) => ({ area }),
-  persisted: (key: string, initial: unknown, opts: { adapter: { area: string } }) => mockPersisted(key, initial, opts),
+  createChromeStorageAdapter: (area: string) => mockAdapter(area),
+  persisted: (...args: unknown[]) => mockPersisted(...args),
 }));
 
 jest.mock('./env/build.ts', () => ({
   BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
 }));
 
+let mod: Record<string, unknown>;
 beforeAll(() => {
   // After the mocks are set up: an import would be hoisted above them.
-  jest.requireActual<object>('./settings');
+  mod = jest.requireActual<Record<string, unknown>>('./settings');
 });
 
-const saved = () => mockPersisted.mock.results.map((r) => r.value as { key: string; initial: unknown; area: string });
-
-describe('settings storage', () => {
-  it('keeps every setting in the local area', () => {
-    expect(saved().length).toBeGreaterThan(0);
-    for (const s of saved()) expect(s.area).toBe('local');
+describe('settings module', () => {
+  it('opens no storage area and makes no persisted store', () => {
+    expect(mockAdapter).not.toHaveBeenCalled();
+    expect(mockPersisted).not.toHaveBeenCalled();
   });
 
-  it('persists each FR-13 field with its default', () => {
-    expect(Object.fromEntries(saved().map((s) => [s.key, s.initial]))).toEqual({
-      instanceName: 'default',
-      serverUrl: 'https://ctxt.example.test',
-      defaultProfile: '',
-      defaultPipeline: '',
-      domainAllow: [],
-      domainDeny: [],
-      lookupsEnabled: false,
-      redactEnabled: true,
-      redactCustom: [],
-      defaultHighlightStance: 'neutral',
-      defaultStance: null,
-    });
-  });
-
-  it('holds no token', () => {
-    expect(saved().some((s) => /token/i.test(s.key))).toBe(false);
+  it('exports the build constants only', () => {
+    expect(Object.keys(mod).sort()).toEqual(['BUILD', 'DEFAULT_INSTANCE_NAME', 'DEFAULT_SERVER_URL']);
+    expect(mod.DEFAULT_SERVER_URL).toBe('https://ctxt.example.test');
+    expect(mod.DEFAULT_INSTANCE_NAME).toBe('default');
   });
 });

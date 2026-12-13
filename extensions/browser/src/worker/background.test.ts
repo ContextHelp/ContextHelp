@@ -25,8 +25,10 @@ import {
   type CaptureRequest,
 } from '../services/contracts';
 import { pageService, sidepanelService } from '../services/page';
-import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
+import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startInstalledWorker, startWorker } from './testing/fake-chrome';
 import { lookupsOnDisk } from './testing/lookups-on-disk';
+import { settingsService } from '../services/settings';
+import type { SettingsPatch } from './settings';
 
 const mockTarget = { browser: 'chrome', manifestVersion: 3 };
 jest.mock('@exo/cli/env', () => ({
@@ -43,6 +45,7 @@ jest.mock('@exo/storage', () => {
   const { createMemoryStorageAdapter } = jest.requireActual<typeof import('@exo/testing')>('@exo/testing');
   return {
     ...actual,
+    // One store per database name, kept across worker starts within a test.
     createIndexedDbAdapter: ({ database }: { database: string }) => {
       if (!mockDatabases.has(database)) mockDatabases.set(database, createMemoryStorageAdapter());
       return mockDatabases.get(database)!;
@@ -197,7 +200,7 @@ describe('worker skeleton services', () => {
   let fake: Fake;
   beforeEach(async () => {
     fake = chromeWorld();
-    await startWorker();
+    await startInstalledWorker(fake.chrome);
   });
 
   const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE };
@@ -220,6 +223,9 @@ describe('worker skeleton services', () => {
     bus: bus(sender, context),
     timeoutMs: 500,
   });
+
+  // Settings change only through the worker's settings service, as options saves them.
+  const save = (patch: SettingsPatch) => settingsService.get(opts(SIDE_PANEL, 'sidepanel')).update(patch);
 
   it('serves captures to the side panel; a tab cannot be made ready yet, so nothing is staged', async () => {
     const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
@@ -260,10 +266,10 @@ describe('worker skeleton services', () => {
     expect(fake.chrome.tabs.onRemoved.fns.size).toBe(1);
 
     fake.chrome.tabs.query.mockResolvedValue([{ id: 4 }, { id: 9 }]);
-    await fake.storage.local.set({ 'state:lookupsEnabled': { v: true } });
+    await save({ lookupsEnabled: true });
     await flush();
     fake.chrome.action.setBadgeText.mockClear();
-    await fake.storage.local.set({ 'state:lookupsEnabled': { v: false } });
+    await save({ lookupsEnabled: false });
     await flush();
     await flush();
     expect(fake.chrome.action.setBadgeText.mock.calls.map(([a]) => a)).toEqual([
@@ -286,10 +292,10 @@ describe('worker skeleton services', () => {
     }
 
     it.each<[string, (f: Fake) => Promise<void>]>([
-      ['lookups turned off', (f) => f.storage.local.set({ 'state:lookupsEnabled': { v: false } })],
-      ['the server changed', (f) => f.storage.local.set({ 'state:serverUrl': { v: 'http://127.0.0.1:9000' } })],
-      ['the deny list changed', (f) => f.storage.local.set({ 'state:domainDeny': { v: ['example.com'] } })],
-      ['the allow list changed', (f) => f.storage.local.set({ 'state:domainAllow': { v: ['other.test'] } })],
+      ['lookups turned off', () => save({ lookupsEnabled: false }).then(() => undefined)],
+      ['the server changed', () => save({ serverUrl: 'http://127.0.0.1:9000' }).then(() => undefined)],
+      ['the deny list changed', () => save({ domainDeny: ['example.com'] }).then(() => undefined)],
+      ['the allow list changed', () => save({ domainAllow: ['other.test'] }).then(() => undefined)],
       [
         'the tabs grant removed',
         async (f) => {
@@ -300,7 +306,7 @@ describe('worker skeleton services', () => {
     ])('empties the lookups store when %s', async (_, transition) => {
       fake.chrome.permissions.contains.mockResolvedValue(true);
       fake.chrome.permissions.onAdded.fire({ permissions: ['tabs'] });
-      await fake.storage.local.set({ 'state:lookupsEnabled': { v: true } });
+      await save({ lookupsEnabled: true });
       await flush();
       await seedLookup();
       await transition(fake);
@@ -331,7 +337,7 @@ describe('worker skeleton services', () => {
       (globalThis as { fetch?: unknown }).fetch = fetchSpy;
       fake.chrome.permissions.contains.mockResolvedValue(true);
       fake.chrome.permissions.onAdded.fire({ permissions: ['tabs'] });
-      await fake.storage.local.set({ 'state:lookupsEnabled': { v: true }, 'state:defaultProfile': { v: 'home' } });
+      await save({ lookupsEnabled: true, defaultProfile: 'home' });
       await flush();
     });
     afterEach(() => {

@@ -233,8 +233,10 @@ describe('other hooks', () => {
       capture: {} as never,
       profiles: async () => [],
       session: {
-        get: async () => (reads++, { activeProfile: server === 'A' ? 'client-acme' : 'work', defaultProfile: 'work' }),
-        setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),
+        get: async () => (
+          reads++, { activeProfile: server === 'A' ? 'client-acme' : 'work', defaultProfile: { status: 'ok' as const, value: 'work' } }
+        ),
+        setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' } }),
       },
       settingsChanged: (l) => (listeners.add(l), () => void listeners.delete(l)),
     });

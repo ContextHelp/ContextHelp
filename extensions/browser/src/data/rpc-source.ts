@@ -6,13 +6,13 @@ import { apiService } from '../services/api';
 import { NotImplemented, captureService, type CaptureService } from '../services/contracts';
 import { knowledgeService } from '../services/knowledge';
 import { ACTIVE_TAB_CHANGED, pageService, type PageEvents, type PageService } from '../services/page';
-import { sessionService, type SessionService } from '../services/session';
+import { sessionService, type SessionService, type SessionView } from '../services/session';
 import { pendingService, type PendingService } from '../services/pending';
 import { settingsService } from '../services/settings';
 import type { ApiService } from '../worker/api';
 import type { ConnectionState, SettingsService } from '../worker/settings';
 import type { KnowledgeService } from '../services/knowledge';
-import type { CaptureSummary, KnowledgeSource, SourceChange } from './source';
+import type { CaptureSummary, KnowledgeSource, Session, SourceChange } from './source';
 
 export interface RpcSourceDeps {
   /** The worker's knowledge service proxy (`knowledgeService.get()`). */
@@ -32,9 +32,8 @@ export interface RpcSourceDeps {
   /** The worker's settings service proxy, for "make default". */
   settings?: Pick<SettingsService, 'update'>;
   /**
-   * Calls the listener when a setting the session read depends on (the
-   * server, the options default) changes in any context; returns the
-   * unsubscribe. Absent: a session read made before a server change stays
+   * Calls the listener after any settings write (the worker's
+   * `settings:changed`); returns the unsubscribe. Absent: a session read made before a server change stays
    * cached until this page re-reads it.
    */
   settingsChanged?(listener: () => void): () => void;
@@ -64,16 +63,13 @@ export function watchActiveTab(
     });
 }
 
-/** A saved setting a page can watch (an `@exo/storage` persisted value). */
-export interface Watched {
-  subscribe(fn: () => void): () => void;
-}
-
-/** One listener over every store in `watched`; the unsubscribe leaves them all. */
-export function onAnyChange(watched: readonly Watched[]): (listener: () => void) => () => void {
-  return (listener) => {
-    const offs = watched.map((w) => w.subscribe(listener));
-    return () => offs.forEach((off) => off());
+/** The worker's session view as pages hold it: the default's value only when it could be read. */
+export function toSession(v: SessionView): Session {
+  const d = v.defaultProfile;
+  return {
+    activeProfile: v.activeProfile,
+    defaultProfile: d.status === 'ok' ? d.value || null : null,
+    ...(d.status === 'ok' ? {} : { defaultUnreadable: true }),
   };
 }
 
@@ -168,7 +164,7 @@ export function createRpcSource({
       discard: (id) => capture.discard(id),
     },
     session: {
-      get: () => (session ? session.get() : Promise.resolve({ activeProfile: null })),
+      get: async () => (session ? toSession(await session.get()) : { activeProfile: null }),
       setActiveProfile: (slug) =>
         session ? session.setActiveProfile(slug) : Promise.reject(new NotImplemented('session.setActiveProfile')),
       ...(settings
@@ -180,11 +176,11 @@ export function createRpcSource({
 
 /**
  * The source over the live worker services, for a page's DataProvider;
- * the session is re-read when any of `watched` (the saved server and
- * options default) changes, the page sections when `page.tabChanged` fires.
+ * the session is re-read whenever `settingsChanged` calls back (the
+ * worker's `settings:changed`), the page sections when `page.tabChanged` fires.
  */
 export function createWorkerSource(
-  watched: readonly Watched[] = [],
+  settingsChanged?: (listener: () => void) => () => void,
   page: { windowId?: number; tabChanged?: (listener: () => void) => () => void } = {},
 ): KnowledgeSource {
   const api = apiService.get();
@@ -200,7 +196,7 @@ export function createWorkerSource(
     related: relatedService.get(),
     session: sessionService.get(),
     settings,
-    settingsChanged: onAnyChange(watched),
+    ...(settingsChanged ? { settingsChanged } : {}),
     pending: pendingService.get(),
   });
 }

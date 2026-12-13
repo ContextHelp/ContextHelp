@@ -1,8 +1,15 @@
 import type { Health, Profile } from '../api/types';
-import { checkSettingsPatch, lookupsAllowed, type Settings } from '../models/settings';
-import { bindToken, profileFor, tokenFor, type BoundToken, type PickedProfile } from '../server-change';
+import {
+  SETTING_FIELDS,
+  checkSettingsPatch,
+  lookupsAllowed,
+  type FieldView,
+  type StoredSettings,
+} from '../models/settings';
+import { NO_TOKEN, bindToken, profileFor, tokenFor, type BoundToken, type PickedProfile } from '../server-change';
+import { stampMeta, type Read, type SettingsStoreSet } from './settings-store';
 
-/** The slice of a `persisted` container the worker services use. */
+/** The slice of a `persisted` container the worker services use (session-area stores). */
 export interface Store<T> {
   readonly ready: Promise<void>;
   get(): T;
@@ -10,25 +17,25 @@ export interface Store<T> {
 }
 
 /**
- * What pages see of the settings: whether a token is saved for the
- * configured server, never the token.
+ * What pages see of the settings: each field's value only when the worker
+ * could read it (no default for a failed one, so a page has nothing to
+ * write back), and whether a token is saved for the configured server,
+ * never the token.
  */
-export interface SettingsView extends Settings {
-  instanceName: string;
-  serverUrl: string;
-  /** In effect: on only when saved on and the server is local. */
-  lookupsEnabled: boolean;
+export type SettingsView = { [K in keyof StoredSettings]: FieldView<StoredSettings[K]> } & {
+  /** In effect: ok and on only when saved on and the server is local; failed when either failed. */
+  lookupsEnabled: FieldView<boolean>;
+  /** False while the server setting has failed. */
   hasToken: boolean;
-}
+};
 
 /**
- * A settings change from a page. `token` is write-only and bound to the
- * server origin it is saved with: absent keeps the saved one while the
- * origin stays (a server change clears it), empty removes it.
+ * A settings change from a page. Only the fields present are written.
+ * `token` is write-only and bound to the server origin it is saved with:
+ * absent keeps the saved one while the origin stays (a server change
+ * clears it), empty removes it.
  */
-export interface SettingsPatch extends Partial<Settings> {
-  instanceName?: string;
-  serverUrl?: string;
+export interface SettingsPatch extends Partial<StoredSettings> {
   token?: string;
 }
 
@@ -38,14 +45,14 @@ export interface SettingsUpdate {
   tokenCleared: boolean;
 }
 
-export type SettingsStores = { [K in keyof Settings]: Store<Settings[K]> } & {
-  instanceName: Store<string>;
-  serverUrl: Store<string>;
+export interface SettingsServiceStores {
+  /** The settings in the worker's own database (src/worker/settings-store.ts). */
+  settings: SettingsStoreSet;
   /** Kept in the session storage area (src/worker/token.ts). */
   token: Store<BoundToken>;
   /** The session's picked profile (src/models/session.ts), dropped with a server change. */
   activeProfile: Store<PickedProfile | null>;
-};
+}
 
 /** FR-15: what "Test connection" found. */
 export type ConnectionState = 'connected' | 'unreachable' | 'unauthorized';
@@ -61,19 +68,33 @@ export interface SettingsDeps {
   connect?: () => Promise<ConnectionClient>;
   /** A new token was saved: retry the captures parked as unauthorized. */
   onTokenSaved?: () => Promise<void>;
+  /** The server or the token was written: an open event stream starts over. */
+  onServerChanged?: () => void;
+  /** After every settings write: tell extension pages to read the settings again. */
+  onChanged?: () => void;
+  /**
+   * After every settings write, with the fields written (a field cleared by
+   * a server-origin change included), whether or not the value changed.
+   * The worker's own reactions to settings hang here: the settings live in
+   * a store only this service writes.
+   */
+  onWritten?: (written: ReadonlySet<keyof StoredSettings>) => void;
 }
 
-const FIELDS = [
-  'defaultProfile',
-  'defaultPipeline',
-  'domainAllow',
-  'domainDeny',
-  'lookupsEnabled',
-  'redactEnabled',
-  'redactCustom',
-  'defaultHighlightStance',
-  'defaultStance',
-] as const satisfies readonly (keyof Settings)[];
+/** The message for a token saved while the server setting cannot be read. */
+export const SAVE_SERVER_FIRST = 'Save the server address first.';
+
+/** Scheme, host and port of `url`; empty if it does not parse. */
+function originOf(url: string): string {
+  try {
+    const { origin } = new URL(url);
+    return origin === 'null' ? '' : origin;
+  } catch {
+    return '';
+  }
+}
+
+const view = <T>(r: Read<T>): FieldView<T> => (r.ok ? { status: 'ok', value: r.value } : { status: r.cause });
 
 /** A rejected token (401), or one without the scope to list profiles (403). */
 function isAuthFailure(e: unknown): boolean {
@@ -81,51 +102,91 @@ function isAuthFailure(e: unknown): boolean {
   return kind === 'unauthorized' || (kind === 'rejected' && status === 403);
 }
 
-/** Served from the worker: the only place the token is read or written. */
+/** Served from the worker: the only place the token and the settings are read or written. */
 export class SettingsService {
   constructor(
-    private readonly stores: SettingsStores,
+    private readonly stores: SettingsServiceStores,
     private readonly deps: SettingsDeps = {},
   ) {}
 
-  private async ready(): Promise<void> {
-    await Promise.all(Object.values(this.stores).map((s: Store<unknown>) => s.ready));
-  }
-
   async get(): Promise<SettingsView> {
-    await this.ready();
-    const { instanceName, serverUrl, token } = this.stores;
-    const fields = Object.fromEntries(FIELDS.map((k) => [k, this.stores[k].get()])) as unknown as Settings;
+    const { stores } = this.stores.settings;
+    const { token } = this.stores;
+    const reads = {} as { [K in keyof StoredSettings]: Read<StoredSettings[K]> };
+    for (const f of SETTING_FIELDS) (reads as Record<string, Read<unknown>>)[f] = await stores[f].read();
+    await token.ready;
+    const server = reads.serverUrl;
+    const lookups = reads.lookupsEnabled;
+    const fields = Object.fromEntries(SETTING_FIELDS.map((f) => [f, view(reads[f] as Read<unknown>)]));
     return {
-      ...fields,
-      instanceName: instanceName.get(),
-      serverUrl: serverUrl.get(),
-      lookupsEnabled: lookupsAllowed({ lookupsEnabled: fields.lookupsEnabled, serverUrl: serverUrl.get() }),
-      hasToken: tokenFor(token.get(), serverUrl.get()) !== '',
+      ...(fields as unknown as SettingsView),
+      lookupsEnabled: !lookups.ok
+        ? { status: lookups.cause }
+        : !server.ok
+          ? { status: server.cause }
+          : { status: 'ok', value: lookupsAllowed({ lookupsEnabled: lookups.value, serverUrl: server.value }) },
+      hasToken: server.ok && tokenFor(token.get(), server.value) !== '',
     };
   }
 
-  /** Refuses an invalid patch whole, before anything is written. */
+  /**
+   * Refuses an invalid patch whole, before anything is written. Writes only
+   * the fields present. A token entered while the server setting cannot be
+   * read is refused (it would bind to an unknown origin); removing the token
+   * is always allowed. On a server-origin change (the stored server's
+   * origin differs, or is unknown) the session pick, the default profile
+   * and the default pipeline are cleared first, then the server is written,
+   * then the token: a failed clear leaves the old server in place, and no
+   * reader sees the new server with the old profile or pipeline. A profile
+   * or pipeline in the same patch is written after the server.
+   */
   async update(patch: SettingsPatch): Promise<SettingsUpdate> {
     const checked = checkSettingsPatch(patch);
     if (!checked.ok) throw new Error(`settings: ${checked.field}: ${checked.reason}`);
     const valid = checked.patch;
-    await this.ready();
-    const { instanceName, serverUrl, token, activeProfile } = this.stores;
-    const next = bindToken(token.get(), valid.serverUrl ?? serverUrl.get(), valid.token);
-    // A profile picked on the old server is not carried to the new one (FR-22).
+    const { stores } = this.stores.settings;
+    const { token, activeProfile } = this.stores;
+    await Promise.all([token.ready, activeProfile.ready]);
+
+    const server = await stores.serverUrl.read();
+    const target = valid.serverUrl ?? (server.ok ? server.value : undefined);
+    if (target === undefined && valid.token !== undefined && valid.token !== '') throw new Error(SAVE_SERVER_FIRST);
+    const next =
+      target !== undefined
+        ? bindToken(token.get(), target, valid.token)
+        : valid.token === ''
+          ? { bound: NO_TOKEN, cleared: false }
+          : undefined;
+    const originChanged =
+      valid.serverUrl !== undefined && (!server.ok || originOf(server.value) !== originOf(valid.serverUrl));
+
+    // Cleared before the server is written (FR-22: nothing picked or saved
+    // for one server goes to another).
     const picked = activeProfile.get();
-    if (picked && valid.serverUrl !== undefined && profileFor(picked, valid.serverUrl) === null) {
+    if (picked && valid.serverUrl !== undefined && (originChanged || profileFor(picked, valid.serverUrl) === null)) {
       await activeProfile.set(null);
     }
-    if (valid.instanceName !== undefined) await instanceName.set(valid.instanceName);
-    if (valid.serverUrl !== undefined) await serverUrl.set(valid.serverUrl);
-    for (const k of FIELDS) {
-      if (valid[k] !== undefined) await (this.stores[k] as Store<unknown>).set(valid[k]);
+    if (originChanged) {
+      await stores.defaultProfile.set('');
+      await stores.defaultPipeline.set('');
     }
-    await token.set(next.bound);
-    if (next.bound.token !== '' && valid.token) await this.deps.onTokenSaved?.();
-    return { settings: await this.get(), tokenCleared: next.cleared };
+    if (valid.serverUrl !== undefined) await stores.serverUrl.set(valid.serverUrl);
+    for (const f of SETTING_FIELDS) {
+      const v = valid[f];
+      if (f === 'serverUrl' || v === undefined) continue;
+      await (stores[f] as { set(v: unknown): Promise<void> }).set(v);
+    }
+    const tokenBefore = token.get();
+    if (next) await token.set(next.bound);
+
+    await stampMeta(this.stores.settings);
+    if (valid.serverUrl !== undefined || (next && next.bound !== tokenBefore)) this.deps.onServerChanged?.();
+    this.deps.onChanged?.();
+    const written = new Set(SETTING_FIELDS.filter((f) => valid[f] !== undefined));
+    if (originChanged) for (const f of ['defaultProfile', 'defaultPipeline'] as const) written.add(f);
+    this.deps.onWritten?.(written);
+    if (next && next.bound.token !== '' && valid.token) await this.deps.onTokenSaved?.();
+    return { settings: await this.get(), tokenCleared: next?.cleared ?? false };
   }
 
   /**

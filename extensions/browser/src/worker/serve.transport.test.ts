@@ -24,7 +24,8 @@ import type { TabFacts } from './capture';
 import { InboxWorker } from './inbox';
 import { PAGES_ONLY, servePageServices, serveTokenServices, workerBus, type PageServices } from './serve';
 import { SettingsService } from './settings';
-import type { SettingsStores, Store } from './settings';
+import type { Store } from './settings';
+import { memoryGuarded, memorySettings } from './testing/storage';
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const CHROME_ORIGIN = `chrome-extension://${EXT_ID}`;
@@ -113,31 +114,35 @@ function store<T>(initial: T): Store<T> & { value: T } {
   return s;
 }
 
-/** The given stores, with the remaining settings at their defaults. */
-function stores(
-  given: Pick<SettingsStores, 'instanceName' | 'serverUrl' | 'defaultProfile' | 'token'>,
-): SettingsStores {
-  return {
-    activeProfile: store<PickedProfile | null>(null),
-    defaultPipeline: store(''),
-    domainAllow: store<string[]>([]),
-    domainDeny: store<string[]>([]),
-    lookupsEnabled: store(false),
-    redactEnabled: store(true),
-    redactCustom: store<string[]>([]),
-    defaultHighlightStance: store<'neutral' | null>('neutral'),
-    defaultStance: store(null),
-    ...given,
-  };
+type Guarded<T> = ReturnType<typeof memoryGuarded<T>>;
+
+/** A settings service over the given stores, the remaining settings at their defaults. */
+function settingsOver(given: {
+  instanceName: Guarded<string>;
+  serverUrl: Guarded<string>;
+  defaultProfile: Guarded<string>;
+  token: Store<BoundToken>;
+}): SettingsService {
+  const set = memorySettings();
+  const { token, ...fields } = given;
+  Object.assign(set.stores, fields);
+  return new SettingsService({ settings: set, token, activeProfile: store<PickedProfile | null>(null) });
 }
+
+const noRules = (domainDeny: Guarded<string[]> = memoryGuarded<string[]>('domainDeny', [])) => ({
+  domainAllow: memoryGuarded<string[]>('domainAllow', []),
+  domainDeny,
+  redactEnabled: memoryGuarded('redactEnabled', true),
+  redactCustom: memoryGuarded<string[]>('redactCustom', []),
+});
 
 describe('worker services over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
   let token: ReturnType<typeof store<BoundToken>>;
-  let serverUrl: ReturnType<typeof store<string>>;
-  let instanceName: ReturnType<typeof store<string>>;
-  let defaultProfile: ReturnType<typeof store<string>>;
-  let domainDeny: ReturnType<typeof store<string[]>>;
+  let serverUrl: Guarded<string>;
+  let instanceName: Guarded<string>;
+  let defaultProfile: Guarded<string>;
+  let domainDeny: Guarded<string[]>;
   let fetched: string[];
   const offs: (() => void)[] = [];
 
@@ -145,24 +150,18 @@ describe('worker services over the extension transport', () => {
     rt = fakeRuntime();
     token = store(BOUND);
     fetched = [];
-    serverUrl = store(SERVER);
-    instanceName = store('');
-    defaultProfile = store('');
-    domainDeny = store<string[]>([]);
+    serverUrl = memoryGuarded('serverUrl', SERVER);
+    instanceName = memoryGuarded('instanceName', 'x');
+    defaultProfile = memoryGuarded('defaultProfile', '');
+    domainDeny = memoryGuarded<string[]>('domainDeny', []);
     const fetchImpl = (async (input: string) => {
       fetched.push(String(input));
       return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
     offs.push(
       serveTokenServices(workerBus(rt.worker()), {
-        settings: new SettingsService(stores({ instanceName, serverUrl, defaultProfile, token })),
-        api: new ApiService({
-          serverUrl,
-          token,
-          defaultServerUrl: '',
-          fetchImpl,
-          rules: { domainAllow: store<string[]>([]), domainDeny, redactEnabled: store(true), redactCustom: store<string[]>([]) },
-        }),
+        settings: settingsOver({ instanceName, serverUrl, defaultProfile, token }),
+        api: new ApiService({ serverUrl, token, fetchImpl, rules: noRules(domainDeny) }),
       }),
     );
   });
@@ -225,7 +224,7 @@ describe('worker services over the extension transport', () => {
     expect(err).toBeInstanceOf(SenderNotAllowed);
     expect(err).toMatchObject({ key, senderKind: 'content-script' });
     expect(token.value).toEqual(BOUND);
-    expect([serverUrl.value, instanceName.value, defaultProfile.value]).toEqual([SERVER, '', '']);
+    expect([serverUrl.value, instanceName.value, defaultProfile.value]).toEqual([SERVER, 'x', '']);
     expect(fetched).toEqual([]);
   });
 
@@ -249,15 +248,13 @@ describe('worker services over the extension transport', () => {
 describe('worker services on Firefox', () => {
   const serveOn = (rt: ReturnType<typeof fakeRuntime>) =>
     serveTokenServices(workerBus(rt.worker()), {
-      settings: new SettingsService(
-        stores({ instanceName: store(''), serverUrl: store(''), defaultProfile: store(''), token: store(NO_TOKEN) }),
-      ),
-      api: new ApiService({
-        serverUrl: store(''),
+      settings: settingsOver({
+        instanceName: memoryGuarded('instanceName', 'x'),
+        serverUrl: memoryGuarded('serverUrl', SERVER),
+        defaultProfile: memoryGuarded('defaultProfile', ''),
         token: store(NO_TOKEN),
-        defaultServerUrl: '',
-        rules: { domainAllow: store<string[]>([]), domainDeny: store<string[]>([]), redactEnabled: store(true), redactCustom: store<string[]>([]) },
       }),
+      api: new ApiService({ serverUrl: memoryGuarded('serverUrl', SERVER), token: store(NO_TOKEN), rules: noRules() }),
     });
 
   it('serves the sidebar, which carries only a moz-extension URL; refuses content scripts', async () => {
@@ -307,8 +304,7 @@ describe('note to inbox over the extension transport', () => {
       settings: async () => ({
         serverUrl: SERVER,
         profile: '',
-        defaultProfile: '',
-        defaultPipeline: '',
+        pipeline: '',
         rules: { domainAllow: [], domainDeny: deny.list, redactEnabled: true, redactCustom: [] },
       }),
     });

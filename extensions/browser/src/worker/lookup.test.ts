@@ -139,6 +139,20 @@ describe('lookup worker', () => {
       expect(w.api.lookup).not.toHaveBeenCalled();
     });
 
+    it('a setting that cannot be read: not in effect, nothing sent', async () => {
+      const w = world();
+      const unread = new LookupWorker({
+        store: w.store,
+        context: () => Promise.reject(new Error('setting unreadable')),
+        tabsGranted: async () => true,
+      });
+      await expect(unread.active()).resolves.toBe(false);
+      // The badge gets no count; the sidebar's page read is refused.
+      await expect(unread.forUrl(PAGE)).resolves.toBeNull();
+      await expect(unread.page(PAGE)).rejects.toThrow('setting unreadable');
+      expect(w.api.lookup).not.toHaveBeenCalled();
+    });
+
     it('sends nothing to a remote server', async () => {
       const w = world({ serverUrl: 'https://ctxt.example.test' });
       await expect(w.worker.forUrl(PAGE)).resolves.toBeNull();

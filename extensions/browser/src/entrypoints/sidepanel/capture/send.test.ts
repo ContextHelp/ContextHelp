@@ -11,7 +11,6 @@ const draft = (d: Partial<Draft> = {}): Draft => ({
   text: '',
   hint: '',
   note: '',
-  profile: null,
   stance: null,
   ...d,
 });
@@ -55,16 +54,21 @@ describe('send: one user action', () => {
     expect(w.requests[0]).toEqual({ kind, tabId: 5, meta: {} });
   });
 
-  it('carries hints, mentions, note, profile and the picked stance', async () => {
+  it('carries hints, mentions, note and the picked stance; never a profile (the worker stamps it)', async () => {
     const w = senders();
-    await send(draft({ hint: '#go @project.ctxt plain \\@lit', note: ' why ', profile: 'work', stance: 'agree' }), w.s);
+    await send(draft({ hint: '#go @project.ctxt plain \\@lit', note: ' why ', stance: 'agree' }), w.s);
     expect(w.requests[0].meta).toEqual({
       hints: ['go', 'plain', '@lit'],
       mentions: ['@project.ctxt'],
       note: 'why',
-      profile: 'work',
       stance: 'agree',
     });
+  });
+
+  it.each(['page', 'selection', 'element', 'note'] as const)('%s: no profile in what is sent', async (kind) => {
+    const w = senders();
+    await send(draft({ kind, text: 'x', ...({ profile: 'work' } as object) }), w.s);
+    expect(JSON.stringify([...w.requests, ...w.notes])).not.toContain('profile');
   });
 
   it('no stance field when none is picked', async () => {
@@ -81,9 +85,9 @@ describe('send: one user action', () => {
 
   it('note: the text goes to the inbox service with the shared fields and the tab id; no URL', async () => {
     const w = senders();
-    await send(draft({ kind: 'note', text: ' a thought ', note: 'mine', hint: '#idea', profile: 'work', stance: 'neutral' }), w.s);
+    await send(draft({ kind: 'note', text: ' a thought ', note: 'mine', hint: '#idea', stance: 'neutral' }), w.s);
     expect(w.calls).toEqual(['inbox.send']);
-    expect(w.notes[0]).toEqual({ tabId: 5, content: 'a thought', note: 'mine', hints: ['idea'], profile: 'work', stance: 'neutral' });
+    expect(w.notes[0]).toEqual({ tabId: 5, content: 'a thought', note: 'mine', hints: ['idea'], stance: 'neutral' });
   });
 
   it('a note with no tab sends nothing', async () => {

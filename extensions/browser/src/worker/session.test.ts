@@ -4,6 +4,7 @@
 import type { PickedProfile } from '../server-change';
 import { SessionWorker, type SessionStores } from './session';
 import type { Store } from './settings';
+import { memoryGuarded } from './testing/storage';
 
 const A = 'https://a.example.test';
 const B = 'https://b.example.test';
@@ -29,25 +30,27 @@ function stores(
   serverUrl = `${A}/`,
 ): SessionStores & {
   activeProfile: ReturnType<typeof store<PickedProfile | null>>;
-  serverUrl: ReturnType<typeof store<string>>;
+  defaultProfile: ReturnType<typeof memoryGuarded<string>>;
+  serverUrl: ReturnType<typeof memoryGuarded<string>>;
 } {
   return {
     activeProfile: store<PickedProfile | null>(active),
-    defaultProfile: store(defaultProfile),
-    serverUrl: store(serverUrl),
-    defaultServerUrl: 'http://localhost:8080',
+    defaultProfile: memoryGuarded('defaultProfile', defaultProfile),
+    serverUrl: memoryGuarded('serverUrl', serverUrl),
   };
 }
+
+const ok = (value: string) => ({ status: 'ok', value });
 
 describe('session service (FR-22)', () => {
   it('starts at the options default while none is picked this session', async () => {
     await expect(new SessionWorker(stores(null, 'work')).get()).resolves.toEqual({
       activeProfile: 'work',
-      defaultProfile: 'work',
+      defaultProfile: ok('work'),
     });
     await expect(new SessionWorker(stores(null, '')).get()).resolves.toEqual({
       activeProfile: null,
-      defaultProfile: null,
+      defaultProfile: ok(''),
     });
   });
 
@@ -56,10 +59,10 @@ describe('session service (FR-22)', () => {
     const session = new SessionWorker(s);
     await expect(session.setActiveProfile('research')).resolves.toEqual({
       activeProfile: 'research',
-      defaultProfile: 'work',
+      defaultProfile: ok('work'),
     });
     expect(s.activeProfile.writes).toEqual([on('research')]);
-    expect(s.defaultProfile.get()).toBe('work');
+    expect(s.defaultProfile.value).toBe('work');
     await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'research' });
   });
 
@@ -67,7 +70,7 @@ describe('session service (FR-22)', () => {
     const s = stores(on('research'), 'work');
     await expect(new SessionWorker(s).setActiveProfile(null)).resolves.toEqual({
       activeProfile: 'work',
-      defaultProfile: 'work',
+      defaultProfile: ok('work'),
     });
     expect(s.activeProfile.writes).toEqual([null]);
   });
@@ -88,9 +91,9 @@ describe('session service (FR-22)', () => {
     const s = stores(null, 'work');
     await new SessionWorker(s).setActiveProfile('client-acme');
     await s.serverUrl.set(`${B}/`);
-    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work') });
     await s.defaultProfile.set('');
-    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: null });
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok('') });
     // Back on the server it was picked on, the pick holds again.
     await s.serverUrl.set(A);
     await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'client-acme' });
@@ -102,10 +105,20 @@ describe('session service (FR-22)', () => {
     await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'research' });
   });
 
-  it('binds to the server in effect: the build default when the saved URL is unusable', async () => {
-    const s = stores(null, '', 'javascript:alert(1)');
-    await new SessionWorker(s).setActiveProfile('work');
-    expect(s.activeProfile.writes).toEqual([on('work', 'http://localhost:8080')]);
+  it('with the server setting unreadable: no active profile, and a pick is refused, nothing written', async () => {
+    const s = stores(on('research'), 'work');
+    s.serverUrl.cause = 'invalid';
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok('work') });
+    await expect(new SessionWorker(s).setActiveProfile('x')).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'serverUrl' });
+    expect(s.activeProfile.writes).toEqual([]);
+  });
+
+  it('with the default unreadable: the view says so, and only a pick on this server is active', async () => {
+    const s = stores(null, 'work');
+    s.defaultProfile.cause = 'unreadable';
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: { status: 'unreadable' } });
+    await new SessionWorker(s).setActiveProfile('research');
+    await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'research' });
   });
 
   it.each([['research'], [{ slug: 'research' }], [{ slug: 42, serverOrigin: A }], [{ slug: '', serverOrigin: A }]])(

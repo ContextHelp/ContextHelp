@@ -521,7 +521,7 @@ describe('capture submit', () => {
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.state).toBe('held');
 
-    await w.jobs.resend(c.id);
+    await w.jobs.resend(c.id, { serverUrl: 'https://other.example', fingerprint: c.fingerprint });
     await w.jobs.settled();
     expect(posts(w)).toHaveLength(1);
     expect(posts(w)[0]).toMatchObject({
@@ -683,7 +683,7 @@ describe('daily capture limit', () => {
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.state).toBe('held');
-    await expect(w.jobs.resend(c.id)).resolves.toEqual({ ok: true });
+    await expect(w.jobs.resend(c.id, { serverUrl: 'https://other.example', fingerprint: c.fingerprint })).resolves.toEqual({ ok: true });
     expect(await w.limit.used('https://other.example')).toBe(1);
   });
 
@@ -695,7 +695,7 @@ describe('daily capture limit', () => {
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
     await w.limit.take({ 'https://other.example': 1 });
-    const r = await w.jobs.resend(c.id);
+    const r = await w.jobs.resend(c.id, { serverUrl: 'https://other.example', fingerprint: c.fingerprint });
     expect(r).toEqual({ ok: false, reason: 'daily-limit', origin: 'https://other.example', limit: 1, left: 0 });
     await w.jobs.settled();
     expect(posts(w)).toHaveLength(0);
