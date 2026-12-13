@@ -2,8 +2,9 @@
 // Usage: node scripts/third-party-notices.mjs [root]
 //
 // Writes <root>/public/LICENSE (the extension's own licence) and
-// <root>/public/THIRD_PARTY_NOTICES.txt (every package bundled into the
-// build, with its licence text). exo copies public/ into each target's
+// <root>/public/THIRD_PARTY_NOTICES.txt (every package in the declared runtime
+// tree plus the Exo substrate list, with its licence text; not measured from
+// the bundle). exo copies public/ into each target's
 // output, so both files land at the root of every browser zip. root defaults
 // to the extension directory.
 //
