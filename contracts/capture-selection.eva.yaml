@@ -3,13 +3,22 @@
 # Selection capture: the text the user selected on a page, ingested as is
 # under the page URL as source.
 #
-# The capture is queued, not processed: the endpoint answers 202 with the
-# ID of the ingest job it enqueued (mirrors the job_id map written by
-# internal/server/http.enqueueCapture). A replay carrying an
-# idempotency_key already used by the same principal answers 202 with
-# the first job's ID, same shape.
+# The endpoint answers 202 with job_id (the map written by
+# internal/server/http.enqueueCapture), one of (docs/api/api-rest.md,
+# capture Response):
 #
-#   - job_id   the enqueued (or replayed) job; poll it on /api/v1/jobs/{id}
+#   - job_id   a job ID: the ingest job the capture enqueued, or, for a
+#              replay carrying an idempotency_key the same principal
+#              already used, the first post's job. Poll it on
+#              /api/v1/jobs/{id}.
+#            OR the stored object's ID: a repeat of a keyed capture
+#              (source_key an object the caller sees already holds, same
+#              content), or a duplicate duplicates.policy drop resolves.
+#              Nothing was enqueued; there is no job to poll. Fetch it on
+#              /api/v1/objects/{id}.
+#
+# The shape is the same either way and the body does not say which:
+# /api/v1/jobs/{id} answers 404 for an object ID.
 #
 # The response is INTENTIONALLY EXTENSIBLE: new top-level fields are
 # tolerated as additions; this contract enforces the floor (job_id, a
@@ -19,7 +28,13 @@
 # Pass condition: a JSON object carrying a non-empty string job_id.
 #
 # Fixture: capture-selection.json is recorded from the handler through
-# the router (internal/server/http test server bundle).
+# the router dpkms serve builds (a selection with source_key and
+# sitting_id). Re-record with EVA_RECORD=1 go test -tags fts5
+# ./internal/server/http/ -run TestEvaCaptureFixtures; without the flag
+# that test fails when a committed fixture differs from what the handler
+# answers now (normalised: jobs dated from a fixed UTC clock, UUIDs
+# replaced by fixed ones numbered jobs first, served in-process on host
+# example.com).
 name: ctxt-capture-selection-0.1
 provider: dpkms
 evaluators:

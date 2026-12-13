@@ -224,6 +224,8 @@ func TestEvaContractRejects(t *testing.T) {
 			{"item user_hints string", recentWith(func(i map[string]any) { i["user_hints"] = "a,b" })},
 			{"item user_encrypt string", recentWith(func(i map[string]any) { i["user_encrypt"] = "yes" })},
 			{"item user_data array", recentWith(func(i map[string]any) { i["user_data"] = []any{} })},
+			{"item user_part_of number", recentWith(func(i map[string]any) { i["user_part_of"] = json.Number("7") })},
+			{"item user_sitting_id null", recentWith(func(i map[string]any) { i["user_sitting_id"] = nil })},
 		},
 		"profiles": {
 			{"object body", map[string]any{"profiles": []any{}}},
