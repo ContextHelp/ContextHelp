@@ -1162,6 +1162,16 @@ Captured content parked for a decision (`status: inbox`) before any pipeline run
 
 `process:inbox` is in the `admin` bundle only. A `writer` token captures but gets 403 `INSUFFICIENT_SCOPE` on triage, discard and clear. Triage and discard act only on an inbox item: an object with `status: inbox`, the set `GET /inbox` lists. Any other ID answers 404 `NOT_FOUND` (`no inbox item <id>`) and changes nothing: an unknown ID, or an object that is `active`, `discarded` or `raw` (already triaged, discarded or still in the pipeline). The status check and the change are one write, so two concurrent triages of the same item enqueue one job; the other gets 404.
 
+### `POST /inbox`
+
+```json
+{ "content": "read later", "source": "https://example.com/a", "inbox_note": "for the kickoff", "idempotency_key": "<client-generated uuid>" }
+```
+
+Answers `201` with the stored knowledge object (`status: inbox`). `content` is required; `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope` are optional.
+
+- `idempotency_key` (optional): one client-generated key per logical note (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). It works as on the capture bodies. A replay carrying a key the same principal already used answers `201` with the note the first post stored, as it is stored now (triaged or discarded since included), whatever the replayed body holds, and stores nothing. Keys are scoped to the submitting principal, owner and restricted alike. Another principal's use of the same key is never matched or revealed; its post stores a note of its own. A restricted caller with no resolved principal gets no replay dedupe: each post stores. Keys share one namespace per principal with the capture and analyze submissions: a key the principal already spent on one of those, or whose note has since been deleted, answers `409 CONFLICT` and stores nothing. A keyed note is recorded as a `completed` job of type `inbox` whose `result_id` is the note.
+
 ### `GET /inbox`
 
 Query parameters: `limit` (default 20), `offset`, and `before` / `after` (RFC 3339) bounding the creation time.
