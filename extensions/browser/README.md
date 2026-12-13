@@ -395,7 +395,9 @@ Published zips are production builds (ADR-092 rule 24). CI does not make
 them; the owner runs this step by hand, with no automated building or
 publishing of release zips in v1.
 `NODE_ENV` in the shell does not change the zips: exo builds them with
-`NODE_ENV=production` in every mode.
+`NODE_ENV=production` in every mode. `src/zip.build.test.ts` pins it: it
+runs `zip:prod` with `NODE_ENV=development` set and fails on any
+`jsxDEV` or `jsx-dev-runtime` in a zipped script.
 
 ```sh
 cd extensions/browser

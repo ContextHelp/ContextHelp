@@ -2,7 +2,8 @@
 
 > **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
-> with the Exo `699ad51` bump; rule 7 updated as built with the Exo `7cfc22f` bump)
+> with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
+> built with the Exo `7cfc22f` bump)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -167,7 +168,12 @@ cookie.**
    `allow: 'extension-pages'` (refused calls reject before any member runs), and the worker's
    transport sets `allowPeers: 'extension-pages'`, which also gates its event-port connects:
    a refused event port gets one terminal refusal and is closed, so it neither reconnects nor
-   keeps the worker alive (test-pinned).
+   keeps the worker alive (test-pinned, on the worker's end and on the content script's own
+   bus). At Exo `7cfc22f` the hub posts the refusal and disconnects
+   (`packages/messaging/src/extension-transport.ts:319-330`, called at `:336-342`), and the
+   client's `PersistentPort` takes it as final: no reconnect, queue dropped, its own end
+   closed (`packages/messaging/src/persistent-port.ts:165-171`, `:199-211`). Before that
+   commit Exo left a refused port open and inert.
    `allowPeers` covers only Exo's own bus ports, so the app's event-stream port keeps a connect
    check, made with Exo's sender classification and the same policy. The sender kind comes
    from browser-reported fields only.
@@ -319,6 +325,13 @@ cookie.**
     > `session`, which the browser already closes to content scripts. The amendment stands
     > (owner decision): the mode still adds no boundary for `session`, and on Chrome it still
     > calls `setAccessLevel`. The token stays on `createChromeStorageAdapter("session")`.
+    > Sources at Exo `7cfc22f`, unchanged since `699ad51`: `session` is the area the browser
+    > keeps from content scripts by default (`packages/storage/src/chrome-storage-adapter.ts:135-136`);
+    > without `setAccessLevel`, `requireNativeEnforcement` throws only for other areas
+    > (`:248-256`; test `packages/storage/tests/chrome-storage-area-enforcement.test.ts:79`);
+    > with it, trusted-contexts calls `setAccessLevel` (`:239-243`). From `7cfc22f` Exo's storage
+    > seam takes `browser.storage` before `chrome.storage` (`packages/storage/src/browser.ts:66`);
+    > on Firefox both name the same areas, and the worker start test covers that shape.
 
     **What the user sees.** The token is gone after every browser restart and after the
     extension is reloaded, updated, disabled or reinstalled. The panel and options then show
@@ -382,8 +395,11 @@ cookie.**
     the same minus `sidePanel`; Firefox has no `sidePanel` permission
     ([compatibility data][mdn-bcd]) and its sidebar needs none. The raw hatch lists the Chrome
     set and the `targets.firefox` overlay drops `sidePanel` with `permissions.exclude`, which
-    Exo applies over hatch and derived grants; each target builds from its own copy of the
-    hatch, so Chrome's derived `sidePanel` stays out of the Firefox manifest.
+    Exo applies over hatch and derived grants
+    (`packages/cli/src/toolchain/manifest-merge.ts:201-208` at Exo `7cfc22f`); each target
+    builds from its own copy of the hatch (`structuredClone` in `packages/cli/src/targets.ts:57-59`,
+    used at `:106` and `:123`), so Chrome's derived `sidePanel` stays out of the Firefox
+    manifest.
     `tabs` is granted when the user enables page lookups;
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
@@ -548,7 +564,11 @@ cookie.**
     `exo zip` bundle with `NODE_ENV=production` whatever the `--mode` or the shell's
     `NODE_ENV`, so every zip, the development ones included, has production framework
     runtimes (no React `jsxDEV`); the mode changes only the env values (`MODE`,
-    `EXO_PUBLIC_*`), the name and the default server URL.
+    `EXO_PUBLIC_*`), the name and the default server URL. Exo scopes `NODE_ENV=production`
+    around every build and zip (`packages/cli/src/toolchain/node-env.ts:69-71`, used in
+    `packages/cli/src/toolchain/substrate.ts:606,712,732` at Exo `7cfc22f`), and the zip test
+    runs `zip:prod` with `NODE_ENV=development` in the environment and fails on any
+    `jsxDEV` or `jsx-dev-runtime` in a zipped script.
 
     **Extension ids.** Chrome: the id is fixed by a public key set as the manifest `key`
     ([manifest key][chrome-key]) in the `targets.chrome` overlay only; the Firefox build never
