@@ -20,6 +20,11 @@ export interface EventRelayDeps {
   open?(opts: OpenEventsOptions): EventStream;
   /** Called with the page count whenever a page comes or goes. */
   onPages?(count: number): void;
+  /**
+   * An object.ingested or object.updated event, payload included, before
+   * pages hear of it: the lookups cache drops what it names.
+   */
+  onObjectEvent?(e: ServerEvent): Promise<unknown>;
 }
 
 /** The job id a job event names, if it names one. */
@@ -43,8 +48,9 @@ function errorOf(e: ServerEvent): string | undefined {
  *
  * A job event moves the sent captures carrying its job id, and only those
  * bound to the server the stream reads: done (with the object the job
- * made) or failed. Pages then get the event's kind, nothing more: no
- * token, no server payload.
+ * made) or failed. An object event goes to `onObjectEvent` (the lookups
+ * cache). Pages then get the event's kind, nothing more: no token, no
+ * server payload.
  *
  * When the server cannot resume the stream (events may be lost), each
  * sent capture bound to that server is settled from GET /jobs/{id}, and
@@ -151,6 +157,10 @@ export class EventRelay {
   }
 
   private async apply(kind: EventKind, e: ServerEvent, origin: string, api: StreamConnection['api']): Promise<void> {
+    if (kind === 'object.ingested' || kind === 'object.updated') {
+      await this.deps.onObjectEvent?.(e);
+      return;
+    }
     if (kind !== 'job.completed' && kind !== 'job.failed') return;
     const jobId = jobIdOf(e);
     if (!jobId) return;

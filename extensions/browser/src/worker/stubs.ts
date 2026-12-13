@@ -1,19 +1,9 @@
 import type { EntitySummary, KnowledgeObject } from '../api/types';
 import { NotSupported, type BacklinksPage, type JobsPage, type SearchPage } from '../data/source';
-import { NotImplemented, type Lookup, type LookupService } from '../services/contracts';
+import { NotImplemented } from '../services/contracts';
 import type { HistoryPage, KnowledgeList, KnowledgeService } from '../services/knowledge';
 
 const todo = (method: string) => Promise.reject(new NotImplemented(method));
-
-/** URL lookups; the lookups cache replaces it. */
-export class LookupStub implements LookupService {
-  forUrl(_url: string): Promise<Lookup | null> {
-    return todo('lookup.forUrl');
-  }
-  invalidate(_url: string): Promise<void> {
-    return todo('lookup.invalidate');
-  }
-}
 
 /**
  * Knowledge reads and edits. Object history and lists have no server side

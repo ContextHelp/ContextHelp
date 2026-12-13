@@ -84,6 +84,7 @@ describe('cookies', () => {
     ['recentCaptures', (c) => c.recentCaptures()],
     ['job', (c) => c.job('j')],
     ['search', (c) => c.search('x')],
+    ['lookup', (c) => c.lookup('x')],
     ['object', (c) => c.object('o')],
     ['backlinks', (c) => c.backlinks('a.b')],
     ['analyze', (c) => c.analyze({ content: 'u', type: 'url', source: 's', idempotency_key: 'k' })],
@@ -275,6 +276,38 @@ describe('endpoints', () => {
     expect(u.searchParams.get('limit')).toBe('5');
     expect(u.searchParams.get('offset')).toBe('10');
     expect(u.searchParams.get('profile')).toBe('work');
+  });
+
+  describe('lookup', () => {
+    const withHeader = (value: string | null) =>
+      ({
+        ...respond(200, { data: [{ id: 'o1' }], total: 1 }),
+        headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? value : null) },
+      }) as unknown as Response;
+
+    it('asks the server not to record the search and forwards limit and profile', async () => {
+      const f = fakeFetch(withHeader('off'));
+      await client(f).lookup('source=="https://e.x/a"', { limit: 5, profile: 'work' });
+      const u = new URL(call(f)[0]);
+      expect(u.pathname).toBe('/api/v1/search');
+      expect(u.searchParams.get('q')).toBe('source=="https://e.x/a"');
+      expect(u.searchParams.get('history')).toBe('false');
+      expect(u.searchParams.get('limit')).toBe('5');
+      expect(u.searchParams.get('profile')).toBe('work');
+    });
+
+    it('reports whether the server confirmed X-Search-History: off', async () => {
+      await expect(client(fakeFetch(withHeader('off'))).lookup('q')).resolves.toEqual({
+        data: [{ id: 'o1' }],
+        total: 1,
+        historyOff: true,
+      });
+      await expect(client(fakeFetch(withHeader(null))).lookup('q')).resolves.toMatchObject({ historyOff: false });
+      await expect(client(fakeFetch(withHeader('on'))).lookup('q')).resolves.toMatchObject({ historyOff: false });
+      // A response without headers at all is a server that did not confirm.
+      const bare = fakeFetch(respond(200, { data: null, total: 0 }));
+      await expect(client(bare).lookup('q')).resolves.toEqual({ data: [], total: 0, historyOff: false });
+    });
   });
 
   it('backlinks returns the data rows', async () => {

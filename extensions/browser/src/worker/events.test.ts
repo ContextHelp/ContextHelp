@@ -5,7 +5,7 @@ import type { Job } from '../api/types';
 import type { OpenEventsOptions, ServerEvent } from '../api/sse';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
 import { EVENT_STREAM_PORT } from '../services/events';
-import { EventRelay, type StreamConnection } from './events';
+import { EventRelay, type EventRelayDeps, type StreamConnection } from './events';
 import { portPair } from './testing/port-pair';
 
 const SERVER = 'https://ctxt.example.test';
@@ -27,7 +27,10 @@ interface Opened {
   closed: boolean;
 }
 
-function setup(captures: CaptureStore = createCaptureStore({ adapter: createMemoryStorageAdapter() })) {
+function setup(
+  captures: CaptureStore = createCaptureStore({ adapter: createMemoryStorageAdapter() }),
+  extra: Partial<EventRelayDeps> = {},
+) {
   const opened: Opened[] = [];
   const pageCounts: number[] = [];
   const conn = { serverUrl: SERVER, token: 'tok', jobs: new Map<string, Partial<Job>>(), jobCalls: [] as string[], down: false };
@@ -51,6 +54,7 @@ function setup(captures: CaptureStore = createCaptureStore({ adapter: createMemo
       return { status: () => 'open', close: () => void (o.closed = true) };
     },
     onPages: (n) => pageCounts.push(n),
+    ...extra,
   });
   const page = () => {
     const p = portPair(EVENT_STREAM_PORT);
@@ -214,6 +218,29 @@ describe('EventRelay', () => {
     await s.emit('ctxt.runtime.object.deleted', { object_id: 'o1' });
     await s.emit('ctxt.runtime.job.completed', 'not an object');
     expect(p.worker.posted).toEqual([{ kind: 'object.ingested' }, { kind: 'object.updated' }, { kind: 'job.completed' }]);
+  });
+
+  it('hands object events, payload included, to the lookups cache before pages hear of them', async () => {
+    const seen: ServerEvent[] = [];
+    const s = setup(undefined, { onObjectEvent: async (e) => void seen.push(e) });
+    const p = s.page();
+    await flush();
+    await s.emit('ctxt.runtime.object.ingested', { object_id: 'o1', source: 'https://example.com/a' });
+    await s.emit('object.updated', { object_id: 'o2' });
+    await s.emit('ctxt.runtime.job.completed', { job_id: 'j1' });
+    expect(seen.map((e) => e.data)).toEqual([
+      { object_id: 'o1', source: 'https://example.com/a' },
+      { object_id: 'o2' },
+    ]);
+    expect(p.worker.posted).toEqual([{ kind: 'object.ingested' }, { kind: 'object.updated' }, { kind: 'job.completed' }]);
+  });
+
+  it('still relays an object event the lookups cache failed on', async () => {
+    const s = setup(undefined, { onObjectEvent: async () => Promise.reject(new Error('db closed')) });
+    const p = s.page();
+    await flush();
+    await s.emit('object.updated', { object_id: 'o2' });
+    expect(p.worker.posted).toEqual([{ kind: 'object.updated' }]);
   });
 
   it('relays to every connected page and survives a page whose port is gone', async () => {

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { serverPattern } from '../../origin';
-import { AccessState, ensureAccess } from '../../access';
+import { AccessState, ensureAccess, ensureTabsAccess } from '../../access';
 import type { Profile } from '../../api/types';
 import { checkServerUrl } from '../../env/server-url';
 import { checkSettingsPatch, isLocalhost, parseList, type SettingsFieldsPatch } from '../../models/settings';
 import { apiService } from '../../services/api';
+import { lookupService, type LookupStatus } from '../../services/contracts';
 import { settingsService } from '../../services/settings';
 import { BUILD } from '../../settings';
 import type { ConnectionState } from '../../worker/settings';
@@ -46,6 +47,13 @@ const CONNECTION: Record<ConnectionState, string> = {
 
 type Message = { kind: 'ok' | 'error'; text: string } | null;
 
+/** The tabs grant was refused when lookups were turned on. */
+const TABS_DENIED = 'Lookups stay off: the browser did not allow reading the address of your tabs.';
+
+/** The saved server did not confirm it skips search history for lookups (FR-10). */
+const HISTORY_RECORDED =
+  'Lookups are off for this server: it does not confirm that it skips search history for them. Update the server.';
+
 /** A label, its control and help text, stacked. */
 const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
 /** A field's label weight, as the shared field writes it (Autocomplete). */
@@ -67,6 +75,7 @@ const sentence = (err: unknown) => `${(err as Error).message}`.replace(/\.?$/, '
 export function Options() {
   const settings = useMemo(() => settingsService.get(), []);
   const api = useMemo(() => apiService.get(), []);
+  const lookup = useMemo(() => lookupService.get(), []);
   const [hydrated, setHydrated] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [savedUrl, setSavedUrl] = useState('');
@@ -78,6 +87,8 @@ export function Options() {
   const [allow, setAllow] = useState('');
   const [deny, setDeny] = useState('');
   const [lookups, setLookups] = useState(false);
+  const [tabsDenied, setTabsDenied] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState<LookupStatus | null>(null);
   const [redact, setRedact] = useState(true);
   const [redactCustom, setRedactCustom] = useState('');
   const [highlightStance, setHighlightStance] = useState<Stance | null>(null);
@@ -111,7 +122,9 @@ export function Options() {
       (list) => setProfiles(list),
       () => setProfilesFailed(true),
     );
-  }, [settings, api]);
+    // Only to say why lookups are off; nothing shown when it cannot be read.
+    lookup.status().then(setLookupStatus, () => setLookupStatus(null));
+  }, [settings, api, lookup]);
 
   const pattern = useMemo(() => serverPattern(url), [url]);
   const local = isLocalhost(url);
@@ -163,6 +176,19 @@ export function Options() {
     } catch (err) {
       setMessage({ kind: 'error', text: `Not saved: ${sentence(err)}` });
     }
+  }
+
+  // Turning lookups on asks for the tabs grant first thing in the click,
+  // while the browser still counts it as the user's gesture.
+  async function toggleLookups(on: boolean) {
+    if (!on) {
+      setLookups(false);
+      setTabsDenied(false);
+      return;
+    }
+    const granted = await ensureTabsAccess();
+    setLookups(granted);
+    setTabsDenied(!granted);
   }
 
   async function removeToken() {
@@ -300,7 +326,7 @@ export function Options() {
                   id="lookupsEnabled"
                   checked={local && lookups}
                   disabled={!local}
-                  onCheckedChange={(v) => setLookups(v === true)}
+                  onCheckedChange={(v) => void toggleLookups(v === true)}
                 />
                 <label className={LABEL} htmlFor="lookupsEnabled">Look up the page you are on</label>
               </Check>
@@ -309,6 +335,8 @@ export function Options() {
                   ? 'Sends the address of each page you visit to the server to show what you already know about it.'
                   : 'Available only with a server on this computer (localhost): lookups send the address of each page you visit.'}
               </Help>
+              {local && url.trim() === savedUrl && lookupStatus === 'history-recorded' && <Help>{HISTORY_RECORDED}</Help>}
+              {tabsDenied && <Alert variant="destructive">{TABS_DENIED}</Alert>}
             </Field>
             <Field>
               <Check>

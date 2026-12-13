@@ -29,6 +29,14 @@ export interface ApiClientConfig {
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+/** Response header a server sets to `off` when it did not record the search. */
+export const SEARCH_HISTORY_HEADER = 'X-Search-History';
+
+/** A search answer, and whether the server confirmed it recorded no history. */
+export interface LookupResponse extends SearchResponse {
+  historyOff: boolean;
+}
+
 /** T with key K as the server may send it: null instead of an empty list. */
 type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null };
 
@@ -60,8 +68,17 @@ export function createApiClient({
   async function request<T>(
     method: 'GET' | 'POST',
     path: string,
-    { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+    opts: { body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
+    return (await exchange<T>(method, path, opts)).data;
+  }
+
+  /** `request`, with the response headers. */
+  async function exchange<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+  ): Promise<{ data: T; headers: Pick<Headers, 'get'> | undefined }> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -100,7 +117,7 @@ export function createApiClient({
       if (res.status >= 400 && res.status < 500) throw new Rejected(res.status, data);
       if (!res.ok) throw new ServerError(res.status, data);
       if (typeof data !== 'object' || data === null) throw new ServerError(res.status, data);
-      return data as T;
+      return { data: data as T, headers: res.headers as Pick<Headers, 'get'> | undefined };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
@@ -141,6 +158,21 @@ export function createApiClient({
         `/api/v1/search${query({ q, limit, offset, profile })}`,
       );
       return { ...res, data: res.data ?? [] };
+    },
+
+    /**
+     * A URL lookup or the history probe: GET /search with history=false.
+     * `historyOff` is whether the server confirmed, with
+     * `X-Search-History: off`, that it recorded nothing; a server that
+     * predates the opt-out records the search and sends no header.
+     */
+    async lookup(q: string, { limit, profile }: Pick<SearchOptions, 'limit' | 'profile'> = {}): Promise<LookupResponse> {
+      const { data, headers } = await exchange<Nullable<SearchResponse, 'data'>>(
+        'GET',
+        `/api/v1/search${query({ q, limit, profile, history: 'false' })}`,
+      );
+      const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
+      return { data: data.data ?? [], total: data.total, historyOff };
     },
 
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),

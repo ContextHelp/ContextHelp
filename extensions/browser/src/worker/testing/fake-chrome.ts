@@ -2,7 +2,7 @@
  * A fake `chrome` for starting the real worker entrypoint in tests: storage
  * areas that record every call, one-shot runtime messaging that stamps the
  * sender the way the browser does, and recording fakes for the side panel,
- * commands, context menus and tabs. Test-only.
+ * commands, context menus, tabs, the toolbar badge and permissions. Test-only.
  */
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 
@@ -61,6 +61,11 @@ function area(onChanged: Event, name: string) {
 export type CommandListener = (command: string, tab?: { id?: number; windowId?: number }) => void;
 export type MenuClickListener = (info: { menuItemId: string | number }, tab?: { id?: number; windowId?: number }) => void;
 export type InstalledListener = (details: { reason: string }) => void;
+export type TabUpdatedListener = (
+  tabId: number,
+  change: { status?: string },
+  tab: { id?: number; url?: string; incognito?: boolean },
+) => void;
 
 export function fakeChrome(base = BASE) {
   const onChanged = new Event();
@@ -97,7 +102,22 @@ export function fakeChrome(base = BASE) {
       removeAll: jest.fn(async () => undefined),
       onClicked: new Event<MenuClickListener>(),
     },
+    action: {
+      setBadgeText: jest.fn(async (_: { tabId?: number; text: string }) => undefined),
+      setBadgeBackgroundColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
+      setBadgeTextColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
+    },
+    permissions: {
+      contains: jest.fn(async (_: { permissions?: string[]; origins?: string[] }) => false),
+      request: jest.fn(async (_: object) => false),
+      remove: jest.fn(async (_: object) => true),
+      onAdded: new Event(),
+      onRemoved: new Event(),
+    },
     tabs: {
+      onUpdated: new Event<TabUpdatedListener>(),
+      onActivated: new Event<(info: { tabId: number; windowId?: number }) => void>(),
+      onRemoved: new Event<(tabId: number) => void>(),
       sendMessage: jest.fn(async () => undefined),
       query: jest.fn(async (_: object): Promise<Array<{ id?: number }>> => []),
       get: jest.fn(async (id: number): Promise<{ id: number; url?: string; incognito: boolean }> => ({

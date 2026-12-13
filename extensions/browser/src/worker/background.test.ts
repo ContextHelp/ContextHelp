@@ -64,7 +64,7 @@ function firefoxWorld() {
   const ns = {
     ...rest,
     sidebarAction: { open: jest.fn(async () => undefined), close: jest.fn(async () => undefined), toggle: jest.fn(async () => undefined) },
-    action: { onClicked: new Event() },
+    action: { ...f.chrome.action, onClicked: new Event() },
   };
   const g = globalThis as { chrome?: unknown; browser?: unknown };
   g.chrome = ns;
@@ -225,10 +225,39 @@ describe('worker skeleton services', () => {
     await expect(capture.list()).resolves.toEqual([]);
   });
 
+  it('answers lookups for the side panel: off by default, so nothing is sent', async () => {
+    const fetchSpy = jest.fn();
+    (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+    try {
+      const lookup = lookupService.get(opts(SIDE_PANEL, 'sidepanel'));
+      await expect(lookup.forUrl('https://example.com/')).resolves.toBeNull();
+      await expect(lookup.status()).resolves.toBe('off');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      delete (globalThis as { fetch?: unknown }).fetch;
+    }
+  });
+
+  it('watches tab loads and activation for the badge; turning lookups off clears every badge', async () => {
+    expect(fake.chrome.tabs.onUpdated.fns.size).toBe(1);
+    expect(fake.chrome.tabs.onActivated.fns.size).toBe(1);
+    expect(fake.chrome.tabs.onRemoved.fns.size).toBe(1);
+
+    fake.chrome.tabs.query.mockResolvedValue([{ id: 4 }, { id: 9 }]);
+    await fake.storage.local.set({ 'state:lookupsEnabled': { v: true } });
+    await flush();
+    fake.chrome.action.setBadgeText.mockClear();
+    await fake.storage.local.set({ 'state:lookupsEnabled': { v: false } });
+    await flush();
+    await flush();
+    expect(fake.chrome.action.setBadgeText.mock.calls.map(([a]) => a)).toEqual([
+      { tabId: 4, text: '' },
+      { tabId: 9, text: '' },
+    ]);
+  });
+
   it('answers the side panel: not built yet, or not supported by the server', async () => {
-    const lookup = lookupService.get(opts(SIDE_PANEL, 'sidepanel'));
     const knowledge = knowledgeService.get(opts(SIDE_PANEL, 'sidepanel'));
-    await expect(lookup.forUrl('https://example.com/')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.get('o1')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.history('o1')).rejects.toMatchObject({ name: 'NotSupported' });
     await expect(knowledge.objects.history('o1', { cursor: 'c2' })).rejects.toMatchObject({ name: 'NotSupported' });
