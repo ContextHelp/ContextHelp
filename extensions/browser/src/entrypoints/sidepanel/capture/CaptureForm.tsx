@@ -35,6 +35,11 @@ export const OWNER_NOTE_HINT = 'notes are private to you';
 export const RESTRICTED_NOTE_HINT =
   "the server owner can read your notes; people they share with cannot. you won't see it again";
 
+/** Above the page on the Note tab: its URL is sent with the note. */
+export const NOTE_SOURCE = "sent as the note's source";
+/** Under the Note tab's text: it becomes the inbox item, shared as the item is. */
+export const NOTE_TEXT_HINT = 'saved as the inbox item; people it is shared with can read it';
+
 /** Kind tabs, in order, with their submit labels. */
 const KINDS: ReadonlyArray<{ kind: CaptureKind; tab: string; submit: string }> = [
   { kind: 'page', tab: 'Page', submit: 'Clip page' },
@@ -87,10 +92,12 @@ function useActivePage(s: Pick<FormServices, 'activePage' | 'watchActivePage'>):
   return page;
 }
 
-function PageSummary({ page }: { page: Page | null }) {
+/** The tab the form acts on: title, URL (or "(no URL)") and why it cannot be captured. */
+function PageSummary({ page, caption }: { page: Page | null; caption?: string }) {
   if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
   return (
     <section aria-label="Current page" className="grid gap-1 text-sm">
+      {caption && <Help>{caption}</Help>}
       <p className="font-medium break-words">{page.title || '(untitled)'}</p>
       <p className="text-xs break-all text-muted-foreground">{page.url || '(no URL)'}</p>
       {!page.captureUrl && (
@@ -132,7 +139,8 @@ export function CaptureForm({ services }: { services: FormServices }) {
   const fallbackStance = (kind === 'selection' ? savedHighlightStance : savedStance) ?? null;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
-  const ready = kind === 'note' ? text.trim() !== '' : !!page?.captureUrl && page.tabId !== undefined;
+  // A note's source is the shown tab, so it needs a tab that can be captured too.
+  const ready = !!page?.captureUrl && page.tabId !== undefined && (kind !== 'note' || text.trim() !== '');
   const current = KINDS.find((k) => k.kind === kind)!;
 
   /** Any edit clears the last outcome. */
@@ -188,12 +196,22 @@ export function CaptureForm({ services }: { services: FormServices }) {
             {KINDS.map((k) => (
               <TabsContent key={k.kind} value={k.kind}>
                 {k.kind === 'note' ? (
-                  <Field>
-                    <label className={LABEL} htmlFor={`${ids}-text`}>
-                      Text
-                    </label>
-                    <Textarea id={`${ids}-text`} rows={4} value={text} onChange={(e) => edit(setText)(e.target.value)} />
-                  </Field>
+                  <div className="flex flex-col gap-4">
+                    <PageSummary page={page} caption={NOTE_SOURCE} />
+                    <Field>
+                      <label className={LABEL} htmlFor={`${ids}-text`}>
+                        Text
+                      </label>
+                      <Textarea
+                        id={`${ids}-text`}
+                        rows={4}
+                        value={text}
+                        aria-describedby={`${ids}-text-hint`}
+                        onChange={(e) => edit(setText)(e.target.value)}
+                      />
+                      <Help id={`${ids}-text-hint`}>{NOTE_TEXT_HINT}</Help>
+                    </Field>
+                  </div>
                 ) : (
                   <PageSummary page={page} />
                 )}

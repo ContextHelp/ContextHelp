@@ -41,7 +41,6 @@ declare const chrome: {
   runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
   tabs: TabsLike & {
     get(tabId: number): Promise<{ url?: string; incognito: boolean }>;
-    query(q: { active: boolean; lastFocusedWindow: boolean }): Promise<Array<{ url?: string; incognito: boolean }>>;
   };
 };
 
@@ -102,18 +101,10 @@ export default defineBackground(() => {
     content: contentClient(contentBus(chrome.runtime, chrome.tabs)),
     settings: captureSettings,
   });
-  // Note to inbox: the source is the focused window's active tab, read
-  // here. Its URL is withheld without host access or activeTab, and a note
-  // from a tab whose URL is withheld is refused.
-  const inbox = new InboxWorker({
-    captures,
-    jobs,
-    activeTab: async () => {
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      return tab && { url: tab.url, incognito: tab.incognito };
-    },
-    settings: captureSettings,
-  });
+  // Note to inbox: the source is the tab the panel shows, read here by id.
+  // Its URL is withheld without host access or activeTab, and a note from a
+  // tab whose URL is withheld is refused.
+  const inbox = new InboxWorker({ captures, jobs, tabInfo, settings: captureSettings });
 
   // One panel path for both browsers: Exo maps it to Chrome's side panel
   // and Firefox's sidebar. Listeners register on every start; the menus

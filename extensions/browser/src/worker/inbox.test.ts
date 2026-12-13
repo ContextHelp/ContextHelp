@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
- * Note to inbox in the worker: the active tab is resolved here, refused
- * like a capture, checked against the domain lists, counted against the
+ * Note to inbox in the worker: the tab the panel names is read here from
+ * the browser, refused like a capture, checked against the domain lists, counted against the
  * daily limit, then sent through the real job runtime and API client to a
  * fake server. Every body is asserted as posted.
  */
@@ -10,7 +10,8 @@ import { createApiClient } from '../api/client';
 import { createCaptureJobs } from '../jobs/registry';
 import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
-import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
+import { MAX_MARKDOWN_BYTES } from '../models/markdown';
+import { CaptureOff, CaptureRefused, REFUSED_TEXT, type OutboundRules } from '../models/outbound';
 import { isLimitReached } from '../services/contracts';
 import type { InboxNote } from '../services/inbox';
 import type { CaptureSettings, TabFacts } from './capture';
@@ -18,6 +19,8 @@ import { InboxWorker } from './inbox';
 
 const SERVER = 'http://kb.test:8080';
 const PAGE = 'https://example.com/post?id=7';
+const OTHER = 'https://other.test/read';
+const TAB = 5;
 const GH = 'ghp_' + 'c'.repeat(36);
 
 interface Call {
@@ -59,17 +62,37 @@ function world() {
     alarms: createFakeAlarms(clock),
     now: clock.now,
   });
-  const tab = { current: { url: PAGE, incognito: false } as TabFacts | undefined };
-  const worker = new InboxWorker({ captures, jobs, activeTab: async () => tab.current, settings: async () => settings });
+  // The browser's tabs by id; a missing id is a closed tab (tabs.get rejects).
+  const tabs = new Map<number, TabFacts>([
+    [TAB, { url: PAGE, incognito: false }],
+    [9, { url: OTHER, incognito: false }],
+  ]);
+  const reads: number[] = [];
+  const tabInfo = {
+    get: async (id: number) => {
+      reads.push(id);
+      const t = tabs.get(id);
+      if (!t) throw new Error(`No tab with id: ${id}.`);
+      return t;
+    },
+  };
+  const tab = {
+    set current(t: TabFacts) {
+      tabs.set(TAB, t);
+    },
+  };
+  const worker = new InboxWorker({ captures, jobs, tabInfo, settings: async () => settings });
 
   return {
     calls,
     settings,
     captures,
     tab,
+    tabs,
+    reads,
     setDailyLimit: (n: number) => (dailyLimit = n),
-    async send(input: InboxNote) {
-      const r = await worker.send(input);
+    async send(input: Omit<InboxNote, 'tabId'> & { tabId?: number }) {
+      const r = await worker.send({ tabId: TAB, ...input });
       await jobs.settled();
       return r;
     },
@@ -78,7 +101,7 @@ function world() {
 
 type World = ReturnType<typeof world>;
 
-async function refusal(w: World, input: InboxNote = { content: 'a thought' }) {
+async function refusal(w: World, input: Parameters<World['send']>[0] = { content: 'a thought' }) {
   const err = await w.send(input).catch((e: unknown) => e);
   expect(w.calls).toHaveLength(0);
   expect(await w.captures.list()).toHaveLength(0);
@@ -86,7 +109,7 @@ async function refusal(w: World, input: InboxNote = { content: 'a thought' }) {
 }
 
 describe('note to inbox: the posted body', () => {
-  it('posts content, the active tab URL as source, the note, hints, mentions, profile and stance', async () => {
+  it('posts content, the named tab URL as source, the note, hints, mentions, profile and stance', async () => {
     const w = world();
     await w.send({
       content: 'compare with the 2019 paper',
@@ -125,10 +148,24 @@ describe('note to inbox: the posted body', () => {
     expect(w.calls[0].body.profile).toBe('research');
   });
 
+  it('reads the tab the panel names from the browser and sends its URL', async () => {
+    const w = world();
+    await w.send({ tabId: 9, content: 'x' });
+    expect(w.reads).toEqual([9]);
+    expect(w.calls[0].body.source).toBe(OTHER);
+  });
+
   it('takes the source from the browser, never from the caller', async () => {
     const w = world();
-    await w.send({ content: 'x', url: 'https://elsewhere.test/', source: 'https://elsewhere.test/' } as InboxNote);
+    await w.send({ content: 'x', url: 'https://elsewhere.test/', source: 'https://elsewhere.test/' } as Parameters<World['send']>[0]);
     expect(w.calls[0].body.source).toBe(PAGE);
+  });
+
+  it('content, note and hints at the size cap are sent', async () => {
+    const w = world();
+    const full = 'a'.repeat(MAX_MARKDOWN_BYTES);
+    await w.send({ content: full, note: full, hints: ['b'.repeat(MAX_MARKDOWN_BYTES)] });
+    expect(w.calls).toHaveLength(1);
   });
 
   it('redacts content, note and hints before they leave the worker', async () => {
@@ -168,10 +205,28 @@ describe('note to inbox: refusals, nothing sent', () => {
     expect(((await refusal(w)) as CaptureRefused).reason).toBe('scheme');
   });
 
-  it('no active tab', async () => {
+  it('the named tab is gone: refused with a fixed text, nothing staged', async () => {
     const w = world();
-    w.tab.current = undefined;
-    expect(((await refusal(w)) as CaptureRefused).reason).toBe('scheme');
+    w.tabs.delete(TAB);
+    const err = (await refusal(w)) as CaptureRefused;
+    expect(err).toBeInstanceOf(CaptureRefused);
+    expect(err.reason).toBe('gone');
+    expect(err.message).toBe(REFUSED_TEXT.gone);
+    expect(err.message).not.toMatch(/https?:|\d/);
+  });
+
+  it.each([
+    ['content', { content: 'a'.repeat(MAX_MARKDOWN_BYTES + 1) }],
+    ['content, counted in UTF-8 bytes', { content: 'é'.repeat(MAX_MARKDOWN_BYTES / 2 + 1) }],
+    ['the note', { content: 'x', note: 'n'.repeat(MAX_MARKDOWN_BYTES + 1) }],
+    ['the hints, together', { content: 'x', hints: ['h'.repeat(MAX_MARKDOWN_BYTES / 2), 'h'.repeat(MAX_MARKDOWN_BYTES / 2 + 1)] }],
+  ])('%s over the size cap: refused with a fixed text, before the tab is read', async (_, input) => {
+    const w = world();
+    const err = (await refusal(w, input)) as CaptureRefused;
+    expect(err).toBeInstanceOf(CaptureRefused);
+    expect(err.reason).toBe('size');
+    expect(err.message).toBe(REFUSED_TEXT.size);
+    expect(w.reads).toEqual([]);
   });
 
   it('a page the domain lists refuse: CaptureOff', async () => {

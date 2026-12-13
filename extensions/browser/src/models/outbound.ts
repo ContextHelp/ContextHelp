@@ -22,16 +22,19 @@ export class CaptureOff extends Error {
 
 /**
  * Why a tab is never captured: an incognito tab, a page on the configured
- * server, a page that is not http(s) or whose URL the browser withholds, or
- * a content answer from another origin than the tab's.
+ * server, a page that is not http(s) or whose URL the browser withholds, a
+ * content answer from another origin than the tab's, a tab closed before
+ * the worker read it, or typed text over the size cap.
  */
-export type RefusedReason = 'incognito' | 'server' | 'scheme' | 'origin';
+export type RefusedReason = 'incognito' | 'server' | 'scheme' | 'origin' | 'gone' | 'size';
 
 export const REFUSED_TEXT: Record<RefusedReason, string> = {
   incognito: 'Private windows are not captured.',
   server: 'Pages of your ctxt server are not captured.',
   scheme: 'This page cannot be captured.',
   origin: 'The page changed while it was read, so nothing was captured. Clip again.',
+  gone: 'The tab was closed, so nothing was sent.',
+  size: 'Too long to send. Shorten the text, note or hints.',
 };
 
 /**

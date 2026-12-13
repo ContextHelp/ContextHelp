@@ -300,7 +300,7 @@ describe('note to inbox over the extension transport', () => {
           return { ok: true };
         },
       },
-      activeTab: async () => tab.current,
+      tabInfo: { get: async () => tab.current },
       settings: async () => ({
         serverUrl: SERVER,
         defaultProfile: '',
@@ -326,7 +326,7 @@ describe('note to inbox over the extension transport', () => {
     inboxService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
 
   it('serves the side panel', async () => {
-    await expect(inboxFrom(rt.sidePanel()).send({ content: 'x' })).resolves.toMatchObject({ captureId: expect.any(String) });
+    await expect(inboxFrom(rt.sidePanel()).send({ tabId: 1, content: 'x' })).resolves.toMatchObject({ captureId: expect.any(String) });
     expect(w.submitted).toHaveLength(1);
   });
 
@@ -335,7 +335,7 @@ describe('note to inbox over the extension transport', () => {
     ['a content script in an about:blank frame', 'blankFrame'],
     ['another extension', 'otherExtension'],
   ] as const satisfies readonly (readonly [string, Caller])[])('refuses %s, storing and sending nothing', async (_, who) => {
-    await expect(inboxFrom(rt[who](), 'content-script').send({ content: 'x' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(inboxFrom(rt[who](), 'content-script').send({ tabId: 1, content: 'x' })).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(await w.captures.list()).toEqual([]);
     expect(w.submitted).toEqual([]);
   });
@@ -343,15 +343,15 @@ describe('note to inbox over the extension transport', () => {
   it('the side panel reads why a note was refused, with no URL in the text', async () => {
     const reasons: string[] = [];
     w.tab.current = { url: 'https://example.com/a', incognito: true };
-    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ tabId: 1, content: 'x' }).catch((e: unknown) => e)));
     w.tab.current = { url: `${SERVER}/x`, incognito: false };
-    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ tabId: 1, content: 'x' }).catch((e: unknown) => e)));
     w.tab.current = { url: 'https://example.com/a', incognito: false };
     w.deny.list.push('example.com');
-    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ tabId: 1, content: 'x' }).catch((e: unknown) => e)));
     w.deny.list.length = 0;
     w.setLeft(0);
-    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ tabId: 1, content: 'x' }).catch((e: unknown) => e)));
     expect(reasons).toEqual([
       'Private windows are not captured.',
       'Pages of your ctxt server are not captured.',
