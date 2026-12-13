@@ -261,6 +261,15 @@ These stories previously shared an ID with another story; IDs 0411+ were assigne
 | **US-0421** | [cited-answers-across-episodes](./search/US-0421-cited-answers-across-episodes.md) | ctxt, dpkms (self-hosted) | Knowledge Workers |
 | **US-0422** | [protocols-and-experiments-from-goals](./composition/US-0422-protocols-and-experiments-from-goals.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Agents/LLMs |
 
+### Browser Extension Stories (US-0423 to US-0426)
+
+| ID | Story | System Types | Personas |
+|----|-------|-------------|----------|
+| **US-0423** | [stance-highlights](./capture/US-0423-stance-highlights.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Researchers & OSINT Analysts |
+| **US-0424** | [capture-assist](./capture/US-0424-capture-assist.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Researchers & OSINT Analysts |
+| **US-0425** | [list-item-capture](./capture/US-0425-list-item-capture.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Researchers & OSINT Analysts |
+| **US-0426** | [extension-knowledge-dashboard](./search/US-0426-extension-knowledge-dashboard.md) | ctxt, dpkms (self-hosted) | Knowledge Workers, Researchers & OSINT Analysts |
+
 ---
 
 ## Story Template
@@ -312,6 +321,7 @@ Links to related stories
 - **US-0318 to US-0323** — Federation
 - **US-0400 to US-0410** — Knowledge Compiler (fan-out, persistent pages, lint, dedup, links, facets, index, cursors)
 - **US-0411 to US-0418** — Renumbered stories (previously duplicate IDs)
+- **US-0423 to US-0426** — Browser extension (stance highlights, capture assist, list items, knowledge dashboard)
 
 ---
 
@@ -349,6 +359,10 @@ Knowledge Compiler (US-0400-0409):
   US-0400 → US-0406 (associative links) → US-0402 (lint)
   US-0401 → US-0408 (index-first retrieval)
   US-0418 (schema co-evolution) → US-0403 (metadata extraction)
+
+Browser Extension (US-0423-0426):
+  US-0207 (tab capture) → US-0423 (stance) → US-0424 (capture assist) → US-0425 (list items)
+  US-0423 + US-0424 → US-0426 (knowledge dashboard)
 ```
 
 ---
