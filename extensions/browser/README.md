@@ -5,16 +5,20 @@ captures pages into a ctxt server, from one codebase. Built on
 [Exo](https://github.com/ExoFramework/exo). Talks to `dpkms serve` over HTTP
 only.
 
-- Side panel: the only extension surface (there is no popup). Its start
-  view is the capture form: a header with the profile picker and the
-  connection health, kind tabs Page / Highlight / Element / Note, hints with
+- Side panel: the only extension surface (there is no popup). A header
+  over every screen holds the profile switcher and the connection health
+  (see Profile switcher). Its start view is the capture form: kind tabs
+  Page / Highlight / Element / Note, hints with
   `@mention` / `#tag` completion, an optional note, the stance, and a footer
   naming the target profile beside the submit button (see Capture form).
 - Options: server URL, API token, default profile.
-- Keyboard commands: `clip-page` (Alt+Shift+C) and `clip-selection`
-  (Alt+Shift+S); Option+Shift on macOS. Ctrl/Command+Shift+C is taken by
-  DevTools inspect. Both open the side panel and ask the worker for a
-  capture of the tab, which is not built yet. Change them at
+- Keyboard commands: `clip-page` (Alt+Shift+C), `clip-selection`
+  (Alt+Shift+S) and `switch-profile` (Alt+Shift+P); Option+Shift on macOS.
+  Ctrl/Command+Shift+C is taken by DevTools inspect and Ctrl/Command+Shift+P
+  opens a private window in Firefox. Chrome allows at most four suggested
+  keys; three are used. The clip commands open the side panel and ask the
+  worker for a capture of the tab, which is not built yet;
+  `switch-profile` opens the side panel on its profile list. Change them at
   `chrome://extensions/shortcuts` (Firefox: `about:addons` → gear →
   Manage Extension Shortcuts).
 - Context menus: "Clip page to ctxt" (page), "Clip selection to ctxt"
@@ -369,16 +373,18 @@ later full-tab page) and in-page UI. They never import from
   built stylesheet as a string (`import css from '../ui/styles.css?inline'`).
 - Data: wrap a page in `<DataProvider source={...} events={...}>` and read
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
-  `useRecent`, `useJobs`, `useSession`, `useList`, `useThisPage`, and for the capture
+  `useRecent`, `useJobs`, `useSession`, `useActiveProfile`, `useList`, `useThisPage`, and for the capture
   form `useConnection` (the connection test, at most once per 30 s),
   `useIsOwner` (false until known or when the check fails) and
   `useCompletions` (`#`/`@` completions, 150 ms after typing pauses, cached
   per prefix). A page builds its source with `createWorkerSource()`
   (`src/data/rpc-source.ts`): knowledge reads over the worker's knowledge
-  service, recent captures over the capture service, the connection test over the settings service, the owner check
-  and completions over the api service; the this-page read is absent
-  until the worker serves it (hidden), and the session has no active
-  profile until the profile switcher lands. Cache keys carry the active profile. A source
+  service, recent captures over the capture service, the connection test
+  over the settings service, the owner check and completions over the api
+  service, the active profile over the session service and "make default"
+  over the settings service; the this-page read is absent until the worker
+  serves it (hidden). Cache keys carry the active profile, and
+  profile-scoped reads (search, this page) send it. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
   hide the feature. Multi-row reads come in pages (`{ items, cursor? }`):
   `useSearch` and `useEntity(...).backlinks` expose `hasMore` and
@@ -843,7 +849,8 @@ submits the pending captures, counted against the daily limit, and the
   discard some, then clip again.") and nothing is stored. A re-clip that
   answers an earlier capture is not refused. Sent captures no longer
   count.
-- `profile` is the one picked in the panel, else the default from options.
+- `profile` is the one the gesture names (the form sends the session's),
+  else the session's active profile, else the default from options.
   `auth_state` is always `unknown`.
 - `stance` is sent as the typed value (`agree`, `lean-agree`, `neutral`,
   `lean-disagree`, `disagree`) when the gesture carries one, and left out
@@ -895,12 +902,10 @@ submits the pending captures, counted against the daily limit, and the
 
 The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 
-- Header: the profile picker (`ProfileSwitcher`: the server's profiles, the
-  default from options preselected; picking one sets this capture's profile
-  only) with the connection health from the settings service's connection
-  test, run at most once per 30 s: connected, server unreachable, or not
-  authorized. Unreachable and unauthorized also say so under the header,
-  with a way to options.
+- Under the sidebar's header (see Profile switcher); the footer names the
+  session's profile ("into work"), or "default profile" when neither a
+  session pick nor an options default exists, and every capture and note
+  sent names it.
 - Kind tabs Page / Highlight / Element / Note. A clip asks the capture
   service to stage a capture of the active tab, then submits exactly that
   capture on the same action: the form's submit is "Capture 1". A re-clip
@@ -916,9 +921,39 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   is left today), capture off for the site, private window, a page of the
   ctxt server, a page that cannot be captured, a closed tab, a note too
   long to send.
-- Keyboard: profile, kind tabs (arrow keys), the body, hints, note, stance
+- Keyboard: profile (in the header), kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
   first accepts an open completion).
+
+### Profile switcher
+
+The header over every sidebar screen, the form and every route view
+(`src/entrypoints/sidepanel/SidebarHeader.tsx`, the shared
+`ProfileSwitcher` composite).
+
+- Shows the active profile's initial and name, a chevron, the
+  `switch-profile` shortcut as the browser has it (none when unassigned)
+  and the health dot, with the connection health from the settings
+  service's connection test, run at most once per 30 s: connected, server
+  unreachable, or not authorized. Unreachable and unauthorized also say so
+  under the header, with a way to options.
+- A click or the `switch-profile` command opens the list of the server's
+  profiles (`GET /api/v1/profiles`), the options default marked "default";
+  keys 1–9 pick, Esc closes, focus returns to the header. The command opens
+  the panel inside the key press and leaves the request in session storage
+  for the sidebar of that window, as routes are handed over.
+- Picking switches the session's active profile: kept by the worker in the
+  session storage area (kept across sidebar reopening and worker restarts,
+  cleared when the browser restarts), served to extension pages only by the
+  `session` service; content scripts are refused and nothing widens the
+  area. The options default stays unless "Make default" is chosen, which
+  saves the active profile as `defaultProfile` through the settings service.
+  With nothing picked this session, the options default is the active profile.
+- After a switch, search and this page are read again with the new profile,
+  the form's footer names it, and captures and notes sent from then on use
+  it, including those started by a command or menu. Tag and mention
+  completions take no profile. `useActiveProfile()` gives the target for
+  any capture list.
 
 ### Note to inbox
 
@@ -929,9 +964,10 @@ note field), `hints`, `mentions`, `profile` and `stance` when set.
 
 - The source URL is shown before sending: the Note tab has a section named
   "Source" with the shown tab's title and URL (or "(no URL)"), with the line
-  "This page's URL is sent with the text." under it. On a page that is not
-  http(s) it says "Notes can only be sent from an http or https page." Send
-  stays off until the tab can be captured and there is text.
+  "This page's URL is sent with the text." under it. With no URL or on a
+  page that is not http(s) that line is gone and it says "Notes can only be
+  sent from an http or https page." instead. Send stays off until the tab
+  can be captured and there is text.
 - Under the text: "Saved as the inbox item; people it is shared with can
   read it." The text becomes the inbox object's content and follows its
   sharing; only the note field is private.
@@ -941,8 +977,8 @@ note field), `hints`, `mentions`, `profile` and `stance` when set.
   http(s) or withheld), then by the domain lists (`CaptureOff`), before
   anything is stored or sent. A tab closed before the send is refused with
   "The tab was closed, so nothing was sent.", nothing staged.
-- Content, note and the hints together are each held to the page markdown
-  cap (512 KiB of UTF-8, NFR-4); over it the note is refused whole
+- Each of content, note and hints is capped at 512 KiB of UTF-8, the page
+  markdown cap; over it the note is refused whole
   ("Too long to send. Shorten the text, note or hints."), before the tab is
   read.
 - The note is stored as a `note` capture and submitted at once: it counts
@@ -1016,8 +1052,9 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   worker (activeTab after a toolbar click, or host access).
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
-- No pending list or "Capture N" over several captures yet, and no profile
-  switching beyond the form's own pick.
+- No pending list or "Capture N" over several captures yet, so a switch has
+  no pending captures to retarget. No related list and no badge count yet,
+  so neither is refetched on a switch.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
