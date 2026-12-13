@@ -40,6 +40,7 @@ For open tabs, `ctxt capture tabs --browser <browser> --browser-profile <profile
 - [ ] Right-click any element -> "Capture element" sends element outerHTML + screenshot + source URL
 - [ ] All captures include: source URL, page title, capture timestamp, and authentication state
 - [ ] Full page capture uses the `web.page` pipeline (domain-aware selector extraction on pre-fetched HTML with readability fallback)
+- [ ] On a repository host (GitHub, GitLab, Bitbucket), full page capture sends the URL and title with no page HTML; the server fetches the repository through the `url.repo` pipeline
 - [ ] When a domain-specific scraper rule exists, full-page capture extracts the matching article body before generic readability is attempted
 - [ ] When no scraper rule matches or selector extraction returns empty content, full-page capture falls back to readability extraction without failing the capture
 - [ ] Selection capture routes to `web.selection` pipeline
