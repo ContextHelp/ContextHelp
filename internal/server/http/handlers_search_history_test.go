@@ -178,7 +178,7 @@ func TestSearch_HistoryInvalid(t *testing.T) {
 	ts := newTestServerBundle(t)
 	defer ts.Close()
 
-	for _, q := range []string{"history=nope", "history="} {
+	for _, q := range []string{"history=nope", "history=", "history=F", "history=TRUE", "history=t"} {
 		resp, err := http.Get(ts.URL + "/api/v1/search?q=type==article&profile=prof_bad&" + q)
 		require.NoError(t, err)
 		resp.Body.Close()
