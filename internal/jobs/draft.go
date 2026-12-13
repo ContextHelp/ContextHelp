@@ -88,6 +88,7 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 		Tags:        parseUserHints(job.UserHints),
 		ProfileID:   job.UserProfile,
 		InboxNote:   job.UserNote,
+		Stance:      storage.StancePtr(job.UserStance),
 		SourceKey:   job.UserSourceKey,
 		ExpiresAt:   job.UserExpiresAt,
 		ExpiryScope: job.UserExpiryScope,

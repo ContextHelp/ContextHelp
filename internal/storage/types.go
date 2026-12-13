@@ -32,10 +32,23 @@ type KnowledgeObject struct {
 	SourceKey          string         `json:"source_key,omitempty"` // external dedup key (Slack ts, tweet ID, etc.)
 	Status             string         `json:"status,omitempty"`
 	InboxNote          string         `json:"inbox_note,omitempty"`
-	ReinforcementCount int            `json:"reinforcement_count,omitempty"`
-	LastReinforcedAt   *time.Time     `json:"last_reinforced_at,omitempty"`
-	RemindAt           *time.Time     `json:"remind_at,omitempty"`
-	RemindedAt         *time.Time     `json:"reminded_at,omitempty"`
+	// Stance is the owner's position on the object; nil is none. Owner-
+	// private (see Stance). Create writes it; Update never does: it
+	// changes only through ObjectStore.SetStance, which keeps history.
+	Stance *Stance `json:"stance,omitempty"`
+	// StanceHistory is the object's stance changes, oldest first. Read
+	// on demand (ObjectStore.StanceHistory), never written through the
+	// object. Owner-private.
+	StanceHistory []StanceChange `json:"stance_history,omitempty"`
+	// Version counts the object's writes: 1 when created, bumped by the
+	// store on every write that changes its change order (ChangeSeq). A
+	// conditional write (If-Match) compares against it. Read-only:
+	// stores ignore it on write.
+	Version            int64      `json:"version,omitempty"`
+	ReinforcementCount int        `json:"reinforcement_count,omitempty"`
+	LastReinforcedAt   *time.Time `json:"last_reinforced_at,omitempty"`
+	RemindAt           *time.Time `json:"remind_at,omitempty"`
+	RemindedAt         *time.Time `json:"reminded_at,omitempty"`
 	// ExpiresAt is an optional UTC timestamp after which the daemon expiry
 	// sweeper erases the object (or redacts ExpiryScope if non-empty), unless
 	// an active hold prevents mutation/deletion. Nil means no automatic expiration.
@@ -437,6 +450,11 @@ type Job struct {
 	// on KnowledgeObject; reusing it here keeps a single field name
 	// across inbox and pipeline paths.
 	UserNote string `json:"user_note,omitempty"`
+	// UserStance is the stance the capture carries ("" for none). The
+	// worker writes it on the object it creates, and on a re-capture
+	// under a stored source key sets it through ObjectStore.SetStance,
+	// which keeps the history.
+	UserStance Stance `json:"user_stance,omitempty"`
 	// UserData is the caller-supplied structured JSON object
 	// (`ctxt analyze --data`). The worker stores it on the persisted
 	// object as Metadata["data"], namespaced so it cannot collide with

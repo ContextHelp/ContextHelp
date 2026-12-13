@@ -442,6 +442,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
+	req.Stance = ownerStance(ctx, req.Stance)
 	now := time.Now().Truncate(time.Second)
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
@@ -536,12 +537,13 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		MaxRetries:       3,
 		CreatedAt:        now,
 		UpdatedAt:        now,
-		UserMentions:     req.Mentions,  // forwarded to draft.Mentions in worker.
-		UserHints:        req.Hints,     // forwarded to draft.Tags (Source:"user") in worker.
-		UserProfile:      req.Profile,   // forwarded to draft.ProfileID in worker.
-		UserNote:         req.Note,      // forwarded to draft.InboxNote in worker.
-		UserData:         req.Data,      // forwarded to draft.Metadata["data"] in worker.
-		UserSourceKey:    req.SourceKey, // forwarded to draft.SourceKey in worker.
+		UserMentions:     req.Mentions,               // forwarded to draft.Mentions in worker.
+		UserHints:        req.Hints,                  // forwarded to draft.Tags (Source:"user") in worker.
+		UserProfile:      req.Profile,                // forwarded to draft.ProfileID in worker.
+		UserNote:         req.Note,                   // forwarded to draft.InboxNote in worker.
+		UserStance:       storage.Stance(req.Stance), // validated above; forwarded to draft.Stance in worker.
+		UserData:         req.Data,                   // forwarded to draft.Metadata["data"] in worker.
+		UserSourceKey:    req.SourceKey,              // forwarded to draft.SourceKey in worker.
 		UserExpiresAt:    utcTimePtr(req.ExpiresAt),
 		UserExpiryScope:  strings.TrimSpace(req.ExpiryScope),
 		UserEncrypt:      wantEncrypt,
@@ -635,6 +637,7 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 		// work even on the raw path (no pipeline to plumb through).
 		ProfileID:   req.Profile,
 		InboxNote:   req.Note,
+		Stance:      storage.StancePtr(storage.Stance(req.Stance)), // validated by AnalyzeSubmission
 		ExpiresAt:   utcTimePtr(req.ExpiresAt),
 		ExpiryScope: strings.TrimSpace(req.ExpiryScope),
 	}
@@ -691,6 +694,8 @@ func (s *Service) updateRawBySourceKey(ctx context.Context, stored *storage.Know
 		Data:     req.Data,
 		Hints:    userHintsToTags(req.Hints),
 		Mentions: mentions.ParseSlice(req.Mentions),
+		Stance:   storage.StancePtr(storage.Stance(req.Stance)),
+		By:       actingPrincipal(ctx),
 	}
 	_, err := s.ReplaceBody(ctx, stored.ID, storageutil.BodyReplacement{
 		Content:     req.Content,
@@ -807,6 +812,15 @@ func (s *Service) GetObject(ctx context.Context, id string) (*storage.KnowledgeO
 			return nil, err
 		}
 	}
+	// Owner-private: a restricted viewer's store refuses it, and the
+	// viewer's read has none.
+	obj.StanceHistory, err = s.Store(ctx).Objects().StanceHistory(ctx, id)
+	if errors.Is(err, storage.ErrRestrictedViewer) {
+		obj.StanceHistory, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	return obj, nil
 }
 
@@ -888,6 +902,27 @@ func (s *Service) UpdateObject(ctx context.Context, obj *storage.KnowledgeObject
 		Type:     obj.Type,
 	})
 	orphans, err := blob.UpdateObject(uctx, s.Store(ctx), row)
+	if err != nil {
+		return err
+	}
+	logOrphans("update object", obj.ID, orphans)
+	s.publish(ctx, ev)
+	return nil
+}
+
+// UpdateObjectUnchanged is UpdateObject written only while the stored
+// row's change_seq is still changeSeq: storage.ErrObjectChanged
+// otherwise, and nothing is written.
+func (s *Service) UpdateObjectUnchanged(ctx context.Context, obj *storage.KnowledgeObject, changeSeq int64) error {
+	row, err := s.storable(ctx, obj)
+	if err != nil {
+		return err
+	}
+	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", obj.ID, events.ObjectUpdatedPayload{
+		ObjectID: obj.ID,
+		Type:     obj.Type,
+	})
+	orphans, err := blob.UpdateObjectUnchanged(uctx, s.Store(ctx), row, changeSeq)
 	if err != nil {
 		return err
 	}
@@ -1254,6 +1289,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
 	}
+	req.Stance = ownerStance(ctx, req.Stance)
 	now := time.Now().Truncate(time.Second)
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
@@ -1296,6 +1332,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		UserHints:      req.Hints,
 		UserProfile:    req.Profile,
 		UserNote:       req.Note,
+		UserStance:     storage.Stance(req.Stance),
 		UserData:       req.Data,
 		UserSourceKey:  req.SourceKey,
 		UserAmbient:    req.ambientContext(),

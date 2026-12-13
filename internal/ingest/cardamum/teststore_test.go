@@ -81,6 +81,12 @@ func (m *testStore) ListPendingReminders(_ context.Context) ([]*storage.Knowledg
 }
 func (m *testStore) SetExpiry(_ context.Context, _ string, _ time.Time, _ string) error { return nil }
 func (m *testStore) ClearExpiry(_ context.Context, _ string) error                      { return nil }
+func (m *testStore) SetStance(_ context.Context, _ string, _ storage.StanceUpdate) (bool, error) {
+	return false, nil
+}
+func (m *testStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
+	return nil, nil
+}
 func (m *testStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }

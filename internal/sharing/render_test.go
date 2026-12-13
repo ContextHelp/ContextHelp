@@ -297,6 +297,21 @@ func TestRenderEveryFieldWithholdsNothing(t *testing.T) {
 	assert.Empty(t, r.Withheld)
 }
 
+// The stance, its history and the version are owner-private: not even a
+// policy projecting every field renders them.
+func TestRenderNeverShowsOwnerPrivateFields(t *testing.T) {
+	obj := noteObject()
+	obj.Stance = storage.StancePtr(storage.StanceAgree)
+	obj.StanceHistory = []storage.StanceChange{{Next: obj.Stance, ChangedAt: obj.CreatedAt, Principal: "prn_owner"}}
+	obj.Version = 4
+	for _, fields := range [][]string{{sharing.FieldAll}, {sharing.FieldContent, sharing.FieldMetadata}} {
+		r := sharing.Render(viewerFor(t, notePolicy(fields...)), obj, oneGrant, nil)
+		assert.Nil(t, r.Object.Stance, "fields %v", fields)
+		assert.Empty(t, r.Object.StanceHistory, "fields %v", fields)
+		assert.Zero(t, r.Object.Version, "fields %v", fields)
+	}
+}
+
 // The ceiling applies to parts whatever the policy says.
 func TestRenderCeilingDropsParts(t *testing.T) {
 	r := sharing.Render(viewerFor(t, notePolicy(sharing.FieldAll), "financial"), noteObject(), oneGrant, nil)

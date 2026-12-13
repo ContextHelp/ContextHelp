@@ -1,6 +1,8 @@
 package storageutil
 
 import (
+	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
@@ -27,6 +29,25 @@ type Submission struct {
 	// SittingID is the sitting the capture was taken in; non-empty, it
 	// replaces metadata[storage.MetadataSittingID].
 	SittingID string
+	// Stance, when set, is the stance the submission gives the object.
+	// Apply leaves it alone: it is written by ApplyStance, through
+	// ObjectStore.SetStance, which keeps the history. By is the
+	// submitting principal the history records.
+	Stance *storage.Stance
+	By     string
+}
+
+// ApplyStance sets s.Stance on object id through objs, at at, when the
+// submission carries one; nothing otherwise. A stance equal to the
+// stored one writes nothing.
+func (s Submission) ApplyStance(ctx context.Context, objs storage.ObjectStore, id string, at time.Time) error {
+	if s.Stance == nil {
+		return nil
+	}
+	if _, err := objs.SetStance(ctx, id, storage.StanceUpdate{Next: s.Stance, By: s.By, At: at}); err != nil {
+		return fmt.Errorf("apply stance: %w", err)
+	}
+	return nil
 }
 
 // Apply merges s into obj and returns the object fields it changed, in

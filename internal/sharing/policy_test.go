@@ -139,6 +139,7 @@ func TestPolicyValidate_Refusals(t *testing.T) {
 		{"mention refused", func(p *sharing.Policy) { p.Data = "type==contact;mention==person/sarah" }, "reaches across objects"},
 		{"mention inside an or", func(p *sharing.Policy) { p.Data = "type==contact,mention==person/sarah" }, "reaches across objects"},
 		{"similar refused", func(p *sharing.Policy) { p.Data = "similar==sarah" }, "not allowed in a policy"},
+		{"stance refused", func(p *sharing.Policy) { p.Data = "stance==agree" }, "not allowed in a policy"},
 		{"unknown field", func(p *sharing.Policy) { p.Data = "topic==ops" }, "not allowed in a policy"},
 		{"class with a range operator", func(p *sharing.Policy) { p.Data = "class>personal" }, "unsupported operator"},
 		{"bad metadata key", func(p *sharing.Policy) { p.Data = "metadata.a'b==x" }, "data:"},

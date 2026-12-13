@@ -827,6 +827,8 @@ func submission(job *storage.Job) storageutil.Submission {
 		Hints:     parseUserHints(job.UserHints),
 		Mentions:  parseUserMentions(job.UserMentions),
 		SittingID: job.UserSittingID,
+		Stance:    storage.StancePtr(job.UserStance),
+		By:        job.UserPrincipal,
 	}
 }
 
@@ -1050,7 +1052,8 @@ func isIngest(jobType string) bool {
 // pipeline's output). The row is written through st, the store as the
 // submitting principal sees it (keyedLookup).
 func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver, job *storage.Job, stored *storage.KnowledgeObject, durationMs int64) {
-	fields := submission(job).Apply(stored)
+	sub := submission(job)
+	fields := sub.Apply(stored)
 	now := time.Now()
 	stored.ReinforcementCount++
 	stored.LastReinforcedAt = &now
@@ -1062,14 +1065,46 @@ func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver,
 	}
 	p.writeSubmissionEdges(ctx, stored, job)
 	p.publishAfter(ctx, upEv)
+	p.applyStance(ctx, st.Objects(), sub, stored.ID)
 	p.markCompleted(ctx, job, stored.ID, durationMs)
 }
 
-// applySubmission applies the job's note, data, hints, mentions and
-// sitting to the stored object id after a content-hash reinforce. Failures are logged:
+// applyReinforcedStance applies the submission's stance to the object a
+// content-hash reinforce settled on, through the store as the submitting
+// principal sees it (jobScope): a restricted submitter's stance is
+// refused there, as on a keyed update.
+func (p *WorkerPool) applyReinforcedStance(ctx context.Context, job *storage.Job, sub storageutil.Submission, id string) {
+	if sub.Stance == nil {
+		return
+	}
+	sctx, objs := ctx, p.store.Objects()
+	if p.jobScope != nil && job.UserPrincipal != "" {
+		c, st, err := p.jobScope(ctx, job)
+		if err != nil {
+			slog.Warn("jobs: apply submission: stance: resolve submitting principal", "object", id, "err", err)
+			return
+		}
+		sctx, objs = c, st.Objects()
+	}
+	p.applyStance(sctx, objs, sub, id)
+}
+
+// applyStance sets the submission's stance on object id through objs.
+// Failures are logged, as for the rest of a re-submission applied after
+// its write: the object is stored and the job must not fail for it. A
+// restricted submitter's stance is refused by its store (owner-private).
+func (p *WorkerPool) applyStance(ctx context.Context, objs storage.ObjectStore, sub storageutil.Submission, id string) {
+	if err := sub.ApplyStance(ctx, objs, id, time.Now()); err != nil {
+		slog.Warn("jobs: apply submission: stance", "object", id, "err", err)
+	}
+}
+
+// applySubmission applies the job's note, data, hints, mentions,
+// sitting and stance to the stored object id after a content-hash reinforce. Failures are logged:
 // the reinforce already succeeded and the job must not fail for it.
 func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id string) {
 	sub := submission(job)
+	p.applyReinforcedStance(ctx, job, sub, id)
 	if sub.Note == "" && len(sub.Data) == 0 && sub.SittingID == "" {
 		return
 	}

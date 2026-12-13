@@ -72,8 +72,27 @@ func (s *Service) ReplaceBody(ctx context.Context, id string, r storageutil.Body
 		if errors.Is(err, storage.ErrObjectChanged) && attempt < replaceBodyAttempts {
 			continue
 		}
+		if err == nil && out != storageutil.NotABody {
+			err = s.applyReplacedStance(ctx, id, r.Submission)
+		}
 		return out, err
 	}
+}
+
+// applyReplacedStance sets the submission's stance on the object a body
+// replacement settled on (kept or replaced), keeping history. A
+// restricted submitter's stance is dropped: its store refuses the
+// owner-private write, and the body it sent is stored all the same.
+func (s *Service) applyReplacedStance(ctx context.Context, id string, sub storageutil.Submission) error {
+	err := sub.ApplyStance(ctx, s.Store(ctx).Objects(), id, time.Now().UTC().Truncate(time.Second))
+	if errors.Is(err, storage.ErrRestrictedViewer) {
+		slog.Warn("replace body: stance not applied for a restricted submitter", "object", id)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("replace body: %w", err)
+	}
+	return nil
 }
 
 // replaceBodyOnce is one attempt of ReplaceBody, on the object as loaded

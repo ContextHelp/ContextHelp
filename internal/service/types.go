@@ -84,6 +84,11 @@ type AnalyzeRequest struct {
 	// "operator-attached" field on KnowledgeObject; reusing it here
 	// keeps a single field name across capture, inbox, and pipeline.
 	Note string `json:"note,omitempty"`
+	// Stance is the owner's stance on the capture, one of storage.Stances;
+	// "" is none. Anything else is refused (ErrInvalidSubmission). A
+	// re-capture under a stored source key sets it on the stored object,
+	// keeping history.
+	Stance string `json:"stance,omitempty"`
 	// Data is caller-supplied structured JSON (`ctxt analyze --data`):
 	// a video's title, channel and publish time, say. It is stored on the
 	// object as metadata["data"] and is on the draft every pipeline step
@@ -152,6 +157,8 @@ type InboxCaptureRequest struct {
 	// stored and stores nothing; a restricted caller with no resolved
 	// principal gets no dedupe. Empty = no dedupe.
 	IdempotencyKey string
+	// Stance is the item's stance, one of storage.Stances; "" is none.
+	Stance string
 }
 
 // InboxFilter specifies criteria for listing inbox items.

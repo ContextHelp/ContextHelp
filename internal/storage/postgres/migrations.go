@@ -742,6 +742,42 @@ var pgMigrations = []pgMigration{
 			PRIMARY KEY (owner_principal, kind, value_key)
 		)`,
 	}},
+	// Migration 60 (mirrors SQLite 079): objects.stance (nullable, the
+	// stance values only) and objects.version (1 for existing rows, bumped
+	// with change_seq on every stamped UPDATE), jobs.user_stance, and
+	// stance_history, the stance changes of an object, deleted with it.
+	{Version: 60, Name: "objects.stance, version; stance_history", Statements: []string{
+		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS stance TEXT
+			CHECK (stance IS NULL OR stance IN ('agree', 'lean-agree', 'neutral', 'lean-disagree', 'disagree'))`,
+		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1`,
+		`CREATE INDEX IF NOT EXISTS idx_objects_stance ON objects(stance) WHERE stance IS NOT NULL`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_stance TEXT NOT NULL DEFAULT ''`,
+		`CREATE TABLE IF NOT EXISTS stance_history (
+			id         BIGSERIAL PRIMARY KEY,
+			object_id  TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
+			previous   TEXT,
+			next       TEXT,
+			changed_at TIMESTAMPTZ NOT NULL,
+			principal  TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_stance_history_object ON stance_history(object_id, id)`,
+		`CREATE OR REPLACE FUNCTION objects_stamp_change_seq() RETURNS trigger
+		 LANGUAGE plpgsql AS $$
+		 BEGIN
+			IF TG_OP = 'UPDATE' THEN
+				IF NEW.derivation_sig IS DISTINCT FROM OLD.derivation_sig THEN
+					RETURN NEW;
+				END IF;
+				IF NEW.tag_keys IS DISTINCT FROM OLD.tag_keys AND NEW.tags IS NOT DISTINCT FROM OLD.tags THEN
+					RETURN NEW;
+				END IF;
+				NEW.version := OLD.version + 1;
+			END IF;
+			UPDATE object_change_counter SET seq = seq + 1 WHERE id = 1 RETURNING seq INTO NEW.change_seq;
+			RETURN NEW;
+		 END
+		 $$`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

@@ -415,6 +415,9 @@ var migrations = []migration{
 	// Migration 078: suggest_feedback (accept/dismiss counters per
 	// principal for suggested tags and mentions). New table only.
 	{Version: 78, SQL: migration078},
+	// Migration 079: objects.stance and objects.version, jobs.user_stance
+	// and stance_history (see migrate079Stance).
+	{Version: 79, fn: migrate079Stance},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

@@ -2,12 +2,15 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -32,7 +35,67 @@ type ObjectPatch struct {
 	// Mentions replaces the mentions, each "@ns.slug" or a
 	// ctxt://entity/... URI.
 	Mentions *[]string `json:"mentions,omitempty"`
+	// Stance sets the stance (one of storage.Stances); null clears it.
+	// A change is kept in the stance history.
+	Stance OptionalStance `json:"stance,omitzero"`
+	// IfVersion, when positive, applies the patch only while the object's
+	// version is still IfVersion (the If-Match header); otherwise
+	// *VersionMismatchError and nothing is written.
+	IfVersion int64 `json:"-"`
 }
+
+// OptionalStance is a stance field a JSON body may leave out (Set false),
+// send as null (Set, Value nil: clear) or as a stance value.
+type OptionalStance struct {
+	Set   bool
+	Value *storage.Stance
+}
+
+// UnmarshalJSON reads null or a stance value; any other value is an
+// error naming the allowed set.
+func (o *OptionalStance) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var raw string
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("stance: want null or one of %s", storage.StanceNames())
+	}
+	v, err := storage.ParseStance(raw)
+	if err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
+// MarshalJSON writes the value, null when unset or cleared.
+func (o OptionalStance) MarshalJSON() ([]byte, error) {
+	if o.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(string(*o.Value))
+}
+
+// IsZero reports an absent field, for omitzero.
+func (o OptionalStance) IsZero() bool { return !o.Set }
+
+// VersionMismatchError is a conditional patch (ObjectPatch.IfVersion)
+// refused because the object is at another version. It wraps
+// storage.ErrObjectChanged.
+type VersionMismatchError struct {
+	ID      string
+	Want    int64
+	Current int64
+}
+
+func (e *VersionMismatchError) Error() string {
+	return fmt.Sprintf("object %s is at version %d, not %d", e.ID, e.Current, e.Want)
+}
+
+func (e *VersionMismatchError) Unwrap() error { return storage.ErrObjectChanged }
 
 var (
 	// ErrInvalidPatch is a patch that cannot be applied.
@@ -46,8 +109,11 @@ var (
 // ErrInvalidPatch or ErrInvalidMention when p cannot be applied, in which
 // case nothing is written.
 func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*storage.KnowledgeObject, error) {
-	if p == (ObjectPatch{}) {
-		return nil, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags or mentions", ErrInvalidPatch)
+	fields := p
+	fields.IfVersion, fields.Stance = 0, OptionalStance{}
+	metadata := fields != (ObjectPatch{})
+	if !metadata && !p.Stance.Set {
+		return nil, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags, mentions or stance", ErrInvalidPatch)
 	}
 	if p.Title != nil && p.Summary != nil {
 		return nil, fmt.Errorf("%w: title and summary both set the first summary; send one", ErrInvalidPatch)
@@ -66,6 +132,65 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	if err != nil {
 		return nil, err
 	}
+	if p.IfVersion > 0 && obj.Version != p.IfVersion {
+		return nil, &VersionMismatchError{ID: id, Want: p.IfVersion, Current: obj.Version}
+	}
+	if metadata {
+		if err := s.patchMetadata(ctx, obj, p, labels, ms); err != nil {
+			return nil, s.versionMismatch(ctx, id, p.IfVersion, err)
+		}
+	}
+	if p.Stance.Set {
+		// After a metadata write the version has moved on: that write
+		// was the conditional one.
+		ifVersion := p.IfVersion
+		if metadata {
+			ifVersion = 0
+		}
+		uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", id, events.ObjectUpdatedPayload{
+			ObjectID: id, Type: obj.Type, Fields: []string{"stance"},
+		})
+		changed, err := s.Store(ctx).Objects().SetStance(uctx, id, storage.StanceUpdate{
+			Next: p.Stance.Value, By: actingPrincipal(ctx), At: time.Now().UTC().Truncate(time.Second), IfVersion: ifVersion,
+		})
+		if err != nil {
+			return nil, s.versionMismatch(ctx, id, ifVersion, err)
+		}
+		if changed {
+			s.publish(ctx, ev)
+		}
+	}
+	return s.GetObject(ctx, id)
+}
+
+// versionMismatch turns err, a conditional write refused with
+// storage.ErrObjectChanged, into a *VersionMismatchError naming the
+// object's version now; any other err is returned as is.
+func (s *Service) versionMismatch(ctx context.Context, id string, want int64, err error) error {
+	if want <= 0 || !errors.Is(err, storage.ErrObjectChanged) {
+		return err
+	}
+	cur, gerr := s.Store(ctx).Objects().Get(ctx, id)
+	if gerr != nil {
+		return err
+	}
+	return &VersionMismatchError{ID: id, Want: want, Current: cur.Version}
+}
+
+// actingPrincipal is the principal a change by the caller of ctx is
+// recorded under: the authenticated principal, else the viewer's.
+func actingPrincipal(ctx context.Context) string {
+	if p, ok := authn.FromContext(ctx); ok && p.ID != "" {
+		return p.ID
+	}
+	principal, _ := submittingPrincipal(ctx)
+	return principal
+}
+
+// patchMetadata applies the metadata fields of p (all but the stance) to
+// obj, as just loaded, and stores it; with p.IfVersion, only while the
+// row is unchanged since (storage.ErrObjectChanged otherwise).
+func (s *Service) patchMetadata(ctx context.Context, obj *storage.KnowledgeObject, p ObjectPatch, labels []string, ms []uri.URI) error {
 	if p.Type != nil {
 		obj.Type = *p.Type
 	}
@@ -89,18 +214,21 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		obj.Mentions = ms
 	}
 	obj.UpdatedAt = time.Now().UTC().Truncate(time.Second)
-	if err := s.UpdateObject(ctx, obj); err != nil {
-		return nil, err
+	var err error
+	if p.IfVersion > 0 {
+		err = s.UpdateObjectUnchanged(ctx, obj, obj.ChangeSeq)
+	} else {
+		err = s.UpdateObject(ctx, obj)
+	}
+	if err != nil {
+		return err
 	}
 	if p.Mentions != nil {
 		if err := s.patchMentions(ctx, obj); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := s.resolveContent(ctx, obj); err != nil {
-		return nil, err
-	}
-	return obj, nil
+	return nil
 }
 
 // parsePatchTags resolves a patch's tags by the tag rule (taglabel.Parse).

@@ -87,6 +87,12 @@ func (s *stubObjectStore) SetExpiry(_ context.Context, _ string, _ time.Time, _ 
 	return nil
 }
 func (s *stubObjectStore) ClearExpiry(_ context.Context, _ string) error { return nil }
+func (s *stubObjectStore) SetStance(_ context.Context, _ string, _ storage.StanceUpdate) (bool, error) {
+	return false, nil
+}
+func (s *stubObjectStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
+	return nil, nil
+}
 func (s *stubObjectStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }
