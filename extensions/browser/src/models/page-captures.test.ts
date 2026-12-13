@@ -13,7 +13,7 @@ import {
 } from '../content/repaint/request';
 import { ANCHOR_CONTEXT } from '../content/selection';
 import { MAX_ANCHOR_EXACT_BYTES, utf8Bytes } from './selection-draft';
-import { PAGE_CAPTURES_TTL_MS, PageCapturesCache, toPaintRequest } from './page-captures';
+import { PAGE_CAPTURES_TTL_MS, PageCapturesCache, pageHighlights } from './page-captures';
 
 const URL = 'https://example.com/a';
 
@@ -32,10 +32,11 @@ function row(over: Partial<PageCaptureRow> = {}): PageCaptureRow {
   };
 }
 
-describe('toPaintRequest', () => {
+describe('pageHighlights', () => {
   it('keeps what the hover card shows: stance, note, date, previous stance with the date it was set', () => {
-    expect(toPaintRequest(URL, [row()])).toEqual({
-      url: URL,
+    expect(pageHighlights(URL, [row()])).toEqual({
+      overLimit: [],
+      truncated: false,
       highlights: [
         {
           id: 'o1',
@@ -50,9 +51,9 @@ describe('toPaintRequest', () => {
   });
 
   it('no history, or a first stance only: no previous stance', () => {
-    expect(toPaintRequest(URL, [row({ stance_history: [] })]).highlights[0]).not.toHaveProperty('previous');
+    expect(pageHighlights(URL, [row({ stance_history: [] })]).highlights[0]).not.toHaveProperty('previous');
     const first = row({ stance: 'agree', stance_history: [{ previous: null, next: 'agree', changed_at: '2026-11-03T10:00:00Z' }] });
-    expect(toPaintRequest(URL, [first]).highlights[0]).not.toHaveProperty('previous');
+    expect(pageHighlights(URL, [first]).highlights[0]).not.toHaveProperty('previous');
   });
 
   it('a cleared stance paints as none and still shows what it was', () => {
@@ -60,7 +61,7 @@ describe('toPaintRequest', () => {
       stance: null,
       stance_history: [{ previous: 'agree', next: null, changed_at: '2026-11-05T10:00:00Z' }],
     });
-    expect(toPaintRequest(URL, [cleared]).highlights[0]).toMatchObject({
+    expect(pageHighlights(URL, [cleared]).highlights[0]).toMatchObject({
       stance: null,
       previous: { stance: 'agree', at: '2026-11-05T10:00:00Z' },
     });
@@ -68,7 +69,7 @@ describe('toPaintRequest', () => {
 
   it("a viewer's row (no stance, note or history keys) paints as no stance, no note", () => {
     const viewer = { object_id: 'o2', anchor: row().anchor, created_at: '2026-11-03T09:01:00Z' } as PageCaptureRow;
-    expect(toPaintRequest(URL, [viewer]).highlights[0]).toEqual({
+    expect(pageHighlights(URL, [viewer]).highlights[0]).toEqual({
       id: 'o2',
       anchor: row().anchor,
       stance: null,
@@ -86,7 +87,7 @@ describe('toPaintRequest', () => {
       row({ object_id: '' }),
       null as unknown as PageCaptureRow,
     ];
-    expect(toPaintRequest(URL, rows).highlights.map((h) => h.id)).toEqual(['ok']);
+    expect(pageHighlights(URL, rows).highlights.map((h) => h.id)).toEqual(['ok']);
   });
 
   it('bounds every field: context to the 32 characters a capture keeps, quote to the stored limit, note cut', () => {
@@ -95,7 +96,7 @@ describe('toPaintRequest', () => {
       anchor: { exact: 'q', prefix: 'p'.repeat(64) + 'END', suffix: 'START' + 's'.repeat(64) },
       note: 'n'.repeat(PAINT_MAX_NOTE_CHARS + 50),
     });
-    const [h] = toPaintRequest(URL, [long]).highlights;
+    const [h] = pageHighlights(URL, [long]).highlights;
     expect(Array.from(h.anchor.prefix)).toHaveLength(ANCHOR_CONTEXT);
     expect(h.anchor.prefix.endsWith('END')).toBe(true);
     expect(Array.from(h.anchor.suffix)).toHaveLength(ANCHOR_CONTEXT);
@@ -104,30 +105,47 @@ describe('toPaintRequest', () => {
     expect(h.note.endsWith('…')).toBe(true);
 
     const huge = row({ object_id: 'big', anchor: { exact: 'x'.repeat(MAX_ANCHOR_EXACT_BYTES + 1), prefix: '', suffix: '' } });
-    expect(toPaintRequest(URL, [huge]).highlights).toEqual([]);
+    expect(pageHighlights(URL, [huge]).highlights).toEqual([]);
   });
 
-  it('at most 500 highlights and 1 MiB per message, oldest first as the server sends them', () => {
+  it('at most 500 highlights and 1 MiB per message, oldest first as the server sends them; the rest reported over the limit', () => {
     const many = Array.from({ length: PAINT_MAX_HIGHLIGHTS + 20 }, (_, i) => row({ object_id: `o${i}` }));
-    const req = toPaintRequest(URL, many);
+    const req = pageHighlights(URL, many);
     expect(req.highlights).toHaveLength(PAINT_MAX_HIGHLIGHTS);
     expect(req.highlights[0].id).toBe('o0');
+    expect(req.overLimit).toEqual(Array.from({ length: 20 }, (_, i) => `o${PAINT_MAX_HIGHLIGHTS + i}`));
 
     const heavy = Array.from({ length: 200 }, (_, i) =>
       row({ object_id: `h${i}`, anchor: { exact: 'x'.repeat(MAX_ANCHOR_EXACT_BYTES), prefix: '', suffix: '' } }),
     );
-    const capped = toPaintRequest(URL, heavy);
-    expect(utf8Bytes(JSON.stringify(capped))).toBeLessThanOrEqual(PAINT_MAX_BYTES);
+    const capped = pageHighlights(URL, heavy);
+    const sent = { url: URL, highlights: capped.highlights };
+    expect(utf8Bytes(JSON.stringify(sent))).toBeLessThanOrEqual(PAINT_MAX_BYTES);
     expect(capped.highlights.length).toBeGreaterThan(0);
     expect(capped.highlights.length).toBeLessThan(200);
+    // None dropped silently: what is not sent is reported, in order.
+    expect([...capped.highlights.map((h) => h.id), ...capped.overLimit]).toEqual(heavy.map((r) => r.object_id));
     // What the worker sends passes the content script's own check.
-    expect(checkPaintRequest(JSON.parse(JSON.stringify(capped)))).toEqual(capped);
+    expect(checkPaintRequest(JSON.parse(JSON.stringify(sent)))).toEqual(sent);
+  });
+
+  it('rows it cannot paint are not counted over the limit; the server saying more exist is kept', () => {
+    const rows = [
+      ...Array.from({ length: PAINT_MAX_HIGHLIGHTS }, (_, i) => row({ object_id: `o${i}` })),
+      row({ object_id: 'odd', stance: 'maybe' as PageCaptureRow['stance'] }),
+      row({ object_id: 'o0' }),
+      row({ object_id: 'late' }),
+    ];
+    const got = pageHighlights(URL, rows, true);
+    expect(got.overLimit).toEqual(['late']);
+    expect(got.truncated).toBe(true);
+    expect(pageHighlights(URL, [row()]).truncated).toBe(false);
   });
 });
 
 describe('PageCapturesCache', () => {
   const ORIGIN = 'http://localhost:8080';
-  const H = toPaintRequest(URL, [row()]).highlights;
+  const H = pageHighlights(URL, [row()]);
 
   it('answers within 10 minutes, then forgets', () => {
     const clock = { t: 0 };
@@ -143,8 +161,9 @@ describe('PageCapturesCache', () => {
   it('drops a page, the pages listing an object, or everything', () => {
     const cache = new PageCapturesCache({ now: () => 0 });
     cache.put(ORIGIN, URL, H);
-    cache.put(ORIGIN, 'https://example.com/b', []);
-    expect(cache.invalidateObject('o1')).toEqual([URL]);
+    cache.put(ORIGIN, 'https://example.com/b', { highlights: [], overLimit: [], truncated: false });
+    cache.put(ORIGIN, 'https://example.com/c', { highlights: [], overLimit: ['o1'], truncated: false });
+    expect(cache.invalidateObject('o1')).toEqual([URL, 'https://example.com/c']);
     expect(cache.fresh(ORIGIN, URL)).toBeNull();
     expect(cache.invalidate('https://example.com/b')).toBe(true);
     cache.put(ORIGIN, URL, H);

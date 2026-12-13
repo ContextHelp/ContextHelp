@@ -34,7 +34,6 @@ jest.mock('./preview/overlay', () => ({
 jest.mock('./preview/serve', () => ({
   servePreview: (bus: unknown, p: unknown) => (mockServePreview as jest.Mock)(bus, p),
 }));
-jest.mock('../ui/tokens.css?inline', () => ({ __esModule: true, default: ':root{--stance-agree:#010101;--stance-lean-agree:#020202;--stance-neutral:#030303;--stance-lean-disagree:#040404;--stance-disagree:#050505;--stance-none:#060606;}' }), { virtual: true });
 jest.mock('./repaint/paint', () => ({
   ...(jest.requireActual('./repaint/paint') as object),
   startRepaint: (d: unknown) => mockStartRepaint(d),
@@ -54,23 +53,10 @@ const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'u
 const { join } = require('node:path') as { join(...parts: string[]): string };
 
 describe('content entrypoint', () => {
-  it('serves repaint on the content bus, with the shipped stylesheet and the stance colours from the tokens', () => {
+  it('serves repaint on the content bus, with the shipped stylesheet for its closed root and nothing for the page', () => {
     const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
     def.main();
-    expect(mockStartRepaint).toHaveBeenCalledWith({
-      css: '.shipped{}',
-      colors: {
-        light: {
-          agree: '#010101',
-          'lean-agree': '#020202',
-          neutral: '#030303',
-          'lean-disagree': '#040404',
-          disagree: '#050505',
-          none: '#060606',
-        },
-        dark: {},
-      },
-    });
+    expect(mockStartRepaint).toHaveBeenCalledWith({ css: '.shipped{}' });
     expect(mockServePainter).toHaveBeenCalledWith({ opts: { context: 'content-script', namespace: 'ctxt.content' } }, mockStartRepaint.mock.results.at(-1)!.value);
   });
 

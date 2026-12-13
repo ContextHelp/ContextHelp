@@ -8,12 +8,11 @@ import { hidePreview, showPreview } from '../content/preview/overlay';
 import { servePreview } from '../content/preview/serve';
 import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveUnmark } from '../content/protocol';
 import type { ContentProtocol } from '../content/protocol';
-import { stanceColors, startRepaint } from '../content/repaint/paint';
+import { startRepaint } from '../content/repaint/paint';
 import { servePainter } from '../content/repaint/serve';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
 import css from '../content/card/card.css?inline';
 import previewCss from '../content/preview/preview.css?inline';
-import tokens from '../ui/tokens.css?inline';
 
 /**
  * The in-page card's way to the worker: the page capture service, on a bus
@@ -66,6 +65,6 @@ export default defineContentScript({
     servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss }), remove: hidePreview });
     // The worker's word that pending captures left (×, Discard all): their marks go.
     serveUnmark(bus, { remove: (captureId) => mode.unmark(captureId) });
-    servePainter(bus, startRepaint({ css, colors: stanceColors(tokens) }));
+    servePainter(bus, startRepaint({ css }));
   },
 });

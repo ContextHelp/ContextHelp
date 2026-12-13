@@ -1,7 +1,7 @@
 /**
  * The page-captures lookup (S-14) on the worker's side: rows turned into
- * the paint request a content script gets, and the cache that keeps them
- * for a while (FR-21).
+ * the highlights a content script gets to paint, and the cache that keeps
+ * them for a while (FR-21).
  *
  * The cache lives in the worker's memory, not IndexedDB: the rows carry
  * the owner's notes and stances, which stay off disk; losing them when the
@@ -15,7 +15,6 @@ import {
   PAINT_MAX_ID_CHARS,
   PAINT_MAX_NOTE_CHARS,
   type PaintHighlight,
-  type PaintRequest,
 } from '../content/repaint/request';
 import { ANCHOR_CONTEXT } from '../content/selection';
 import { isStanceValue, type Stance } from './captures';
@@ -75,30 +74,48 @@ function toHighlight(row: PageCaptureRow): PaintHighlight | null {
 }
 
 /**
- * The paint request for `url` from the lookup's rows: rows that cannot be
- * painted dropped, at most 500 highlights, in the server's order (oldest
- * first), and as many as fit in 1 MiB.
+ * A page's highlights as the worker keeps them: what is sent to paint,
+ * and what is not shown because of the message limit, so the side panel
+ * can say so ("not shown (limit)") instead of losing them.
  */
-export function toPaintRequest(url: string, rows: readonly PageCaptureRow[]): PaintRequest {
+export type PageHighlights = {
+  /** At most 500, within 1 MiB with the URL, in the server's order (oldest first). */
+  highlights: PaintHighlight[];
+  /** Ids of paintable rows past either limit, in order. */
+  overLimit: string[];
+  /** The server said more highlights exist than it answered (S-14 `truncated`). */
+  truncated: boolean;
+};
+
+/**
+ * The highlights for `url` from the lookup's rows: rows that cannot be
+ * painted dropped, at most 500 highlights and as many as fit in a 1 MiB
+ * paint request, in the server's order (oldest first). Once one does not
+ * fit, it and every later paintable row are over the limit.
+ */
+export function pageHighlights(url: string, rows: readonly PageCaptureRow[], truncated = false): PageHighlights {
   const highlights: PaintHighlight[] = [];
+  const overLimit: string[] = [];
   const seen = new Set<string>();
   // `{"url":…,"highlights":[]}` plus one comma per highlight after the first.
   let bytes = utf8Bytes(JSON.stringify({ url, highlights: [] }));
   for (const row of rows) {
-    if (highlights.length >= PAINT_MAX_HIGHLIGHTS) break;
     const h = toHighlight(row);
     if (!h || seen.has(h.id)) continue;
-    const size = utf8Bytes(JSON.stringify(h)) + (highlights.length > 0 ? 1 : 0);
-    if (bytes + size > PAINT_MAX_BYTES) break;
-    bytes += size;
     seen.add(h.id);
+    const size = utf8Bytes(JSON.stringify(h)) + (highlights.length > 0 ? 1 : 0);
+    if (overLimit.length > 0 || highlights.length >= PAINT_MAX_HIGHLIGHTS || bytes + size > PAINT_MAX_BYTES) {
+      overLimit.push(h.id);
+      continue;
+    }
+    bytes += size;
     highlights.push(h);
   }
-  return { url, highlights };
+  return { highlights, overLimit, truncated };
 }
 
 interface Entry {
-  highlights: PaintHighlight[];
+  page: PageHighlights;
   fetchedAt: number;
 }
 
@@ -111,7 +128,7 @@ export class PageCapturesCache {
     this.now = now;
   }
 
-  fresh(serverOrigin: string, url: string): PaintHighlight[] | null {
+  fresh(serverOrigin: string, url: string): PageHighlights | null {
     const key = JSON.stringify([serverOrigin, url]);
     const e = this.entries.get(key);
     if (!e) return null;
@@ -119,11 +136,11 @@ export class PageCapturesCache {
       this.entries.delete(key);
       return null;
     }
-    return e.highlights;
+    return e.page;
   }
 
-  put(serverOrigin: string, url: string, highlights: PaintHighlight[]): void {
-    this.entries.set(JSON.stringify([serverOrigin, url]), { highlights, fetchedAt: this.now() });
+  put(serverOrigin: string, url: string, page: PageHighlights): void {
+    this.entries.set(JSON.stringify([serverOrigin, url]), { page, fetchedAt: this.now() });
   }
 
   /** Drop `url` on every server; whether anything was dropped. */
@@ -135,11 +152,11 @@ export class PageCapturesCache {
     return dropped;
   }
 
-  /** Drop every page listing `objectId`; the URLs dropped. */
+  /** Drop every page listing `objectId`, painted or over the limit; the URLs dropped. */
   invalidateObject(objectId: string): string[] {
     const urls: string[] = [];
     for (const [key, e] of [...this.entries]) {
-      if (e.highlights.some((h) => h.id === objectId)) {
+      if (e.page.highlights.some((h) => h.id === objectId) || e.page.overLimit.includes(objectId)) {
         this.entries.delete(key);
         urls.push((JSON.parse(key) as [string, string])[1]);
       }

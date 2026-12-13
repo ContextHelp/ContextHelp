@@ -1,6 +1,6 @@
 import { eventKind, type ServerEvent } from '../api/sse';
 import type { PaintRequest, PaintResult } from '../content/repaint/request';
-import { toPaintRequest, type PageCapturesCache } from '../models/page-captures';
+import { pageHighlights, type PageCapturesCache, type PageHighlights } from '../models/page-captures';
 import { normalizeUrl } from '../url/normalize';
 import type { ContentTabs } from './content';
 import { lookupUrl, type LookupWorker } from './lookup';
@@ -27,6 +27,19 @@ export interface RevisitDeps {
   painterIn(tabId: number): Promise<boolean>;
 }
 
+/**
+ * The highlights of a tab's page that are not painted, by object id: an
+ * anchor that did not resolve ("not on page anymore"), or one past the
+ * paint limit ("not shown (limit)"), and whether the server holds more
+ * than it answered.
+ */
+export type NotShown = { missing: string[]; overLimit: string[]; truncated: boolean };
+
+/** A page's paint request, with what the limit kept out of it. */
+export type PagePaint = { request: PaintRequest; overLimit: string[]; truncated: boolean };
+
+const NONE: NotShown = { missing: [], overLimit: [], truncated: false };
+
 function field(e: ServerEvent, name: string): string | null {
   const v = typeof e.data === 'object' && e.data !== null ? (e.data as Record<string, unknown>)[name] : undefined;
   return typeof v === 'string' && v !== '' ? v : null;
@@ -38,6 +51,10 @@ function canonical(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+function pagePaint(url: string, { highlights, overLimit, truncated }: PageHighlights): PagePaint {
+  return { request: { url, highlights }, overLimit, truncated };
 }
 
 /** The ids of `answer` that were sent: the answer comes from a process the page shares. */
@@ -54,7 +71,8 @@ function sentIds(answer: unknown, key: keyof PaintResult, sent: Set<string>): st
  * canonical URL and nothing else) and kept in memory for 10 minutes. The
  * tab's top frame gets them to paint, and answers which anchors did not
  * resolve, as ids; those are kept per tab for the side panel ("not on page
- * anymore"). A tab that moved on meanwhile gets nothing.
+ * anymore"), with the ids past the paint limit ("not shown (limit)"). A
+ * tab that moved on meanwhile gets nothing.
  *
  * Every closed gate sends nothing and paints nothing. Lookups turned off,
  * the domain lists, the grant, the server or the token changed (`forget`):
@@ -63,7 +81,7 @@ function sentIds(answer: unknown, key: keyof PaintResult, sent: Set<string>): st
  */
 export class RevisitWorker {
   private readonly painted = new Set<number>();
-  private readonly missingIds = new Map<number, string[]>();
+  private readonly notShownIn = new Map<number, NotShown>();
   private readonly latest = new Map<number, number>();
   private epoch = 0;
 
@@ -77,15 +95,20 @@ export class RevisitWorker {
     const current = () => this.latest.get(tabId) === request && this.epoch === epoch;
     try {
       if (!lookupUrl(tab.url) || !(await this.deps.painterIn(tabId))) return;
-      const paint = await this.forUrl(tab.url);
-      if (!paint || paint.highlights.length === 0 || !current()) return;
+      const page = await this.forUrl(tab.url);
+      if (!page || page.request.highlights.length === 0 || !current()) return;
+      const paint = page.request;
       // The tab may have moved on while the lookup ran.
       const now = await this.deps.tabs.get(tabId);
       if (now.incognito || !now.url || lookupUrl(now.url) !== paint.url || !current()) return;
       this.painted.add(tabId);
       const answer = await this.deps.content.paint(tabId, paint);
       if (!current()) return;
-      this.missingIds.set(tabId, sentIds(answer, 'missing', new Set(paint.highlights.map((h) => h.id))));
+      this.notShownIn.set(tabId, {
+        missing: sentIds(answer, 'missing', new Set(paint.highlights.map((h) => h.id))),
+        overLimit: page.overLimit,
+        truncated: page.truncated,
+      });
     } catch {
       // No content script answering, a tab closed, a lookup that failed:
       // nothing painted.
@@ -94,13 +117,13 @@ export class RevisitWorker {
 
   onRemoved(tabId: number): void {
     this.painted.delete(tabId);
-    this.missingIds.delete(tabId);
+    this.notShownIn.delete(tabId);
     this.latest.delete(tabId);
   }
 
-  /** The highlights of the tab's page whose anchor did not resolve, by object id. */
-  missing(tabId: number): string[] {
-    return this.missingIds.get(tabId) ?? [];
+  /** The highlights of the tab's page that are not painted, and why. */
+  notShown(tabId: number): NotShown {
+    return this.notShownIn.get(tabId) ?? NONE;
   }
 
   /**
@@ -108,17 +131,17 @@ export class RevisitWorker {
    * page-captures lookup; null when the page may not be looked up now or
    * the lookup failed.
    */
-  async forUrl(raw: string): Promise<PaintRequest | null> {
+  async forUrl(raw: string): Promise<PagePaint | null> {
     const epoch = this.epoch;
     const target = await this.deps.lookups.target(raw);
     if (target.blocked) return null;
     const hit = this.deps.cache.fresh(target.scope.serverOrigin, target.url);
-    if (hit) return { url: target.url, highlights: hit };
+    if (hit) return pagePaint(target.url, hit);
     const sent = await this.deps.lookups.send(raw, (url, ctx) => ctx.api.pageCaptures(url));
     if (sent.blocked || epoch !== this.epoch) return null;
-    const paint = toPaintRequest(sent.url, sent.res.data);
-    this.deps.cache.put(sent.scope.serverOrigin, sent.url, paint.highlights);
-    return paint;
+    const page = pageHighlights(sent.url, sent.res.data, sent.res.truncated === true);
+    this.deps.cache.put(sent.scope.serverOrigin, sent.url, page);
+    return pagePaint(sent.url, page);
   }
 
   /**
@@ -139,7 +162,7 @@ export class RevisitWorker {
   async forget(): Promise<void> {
     this.epoch++;
     this.deps.cache.clear();
-    this.missingIds.clear();
+    this.notShownIn.clear();
     const tabs = [...this.painted];
     this.painted.clear();
     await Promise.all(tabs.map((tabId) => this.deps.content.unpaint(tabId).catch(() => undefined)));
