@@ -96,6 +96,14 @@ Rebuild the Exo packages after pulling Exo changes.
 Once `@exo/*` 0.1.0 is published, a plain `pnpm install` works and a lockfile
 can be committed.
 
+CI's `extensions` job checks out Exo at `EXO_REF` (a full commit SHA in
+`.github/workflows/ci.yml`), builds it, links it the same way, then runs
+`pnpm check`, `pnpm test`, `pnpm build` and `pnpm zip` (development mode),
+and uploads the zip as the `ctxt-browser-chrome` artifact. Run the same steps from the repo
+root with `EXO_LOCAL=/path/to/exo make ci-extensions`; the checkout must be at
+`EXO_REF`, and the first target runs `pnpm install` and `pnpm build` in it.
+Bump `EXO_REF` when the extension moves to a newer Exo.
+
 ## Modes
 
 One codebase, three exo build modes: `development` (default for `exo dev`),
