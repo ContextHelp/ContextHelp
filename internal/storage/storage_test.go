@@ -142,6 +142,10 @@ func (m *mockObjectStore) SetStance(_ context.Context, _ string, _ StanceUpdate)
 func (m *mockObjectStore) StanceHistory(_ context.Context, _ string) ([]StanceChange, error) {
 	return nil, nil
 }
+
+func (m *mockObjectStore) StanceCounts(_ context.Context, _ ObjectFilter) (map[Stance]int, error) {
+	return nil, nil
+}
 func (m *mockObjectStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*KnowledgeObject, error) {
 	return nil, nil
 }

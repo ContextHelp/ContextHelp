@@ -91,6 +91,10 @@ type FindResponse struct {
 	Explain []FindExplanation `json:"explain,omitempty"`
 	// Facets maps metadata type to object count, when requested.
 	Facets map[string]int `json:"facets,omitempty"`
+	// StanceFacets maps each stance to the number of the caller's own
+	// matching objects holding it, when facets were requested; absent
+	// for a restricted caller.
+	StanceFacets map[string]int `json:"stance_facets,omitempty"`
 }
 
 // FindDiagnostics describes what the search saw before and after the
