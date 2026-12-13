@@ -437,12 +437,12 @@ cookie.**
     is open, carry content the user may never capture, and may reach an LLM provider.
 15. **In-page isolation.** All in-page UI (selection card, capture-mode toolbar, hover card,
     preview outline) lives in closed shadow roots. Stance and note never appear in
-    page-readable attributes, class names or text. Highlights are painted with the CSS Custom
-    Highlight API under neutral names that do not encode stance, styled by a stylesheet the
-    extension injects. Residual risk, accepted: the highlight registry belongs to the document,
-    so a page script may be able to enumerate the highlighted ranges and see which passages
-    share a style; and a page can detect that injected UI exists. Stance and note values stay
-    out of the page.
+    page-readable attributes, class names, text, styles or highlight names. Highlights are drawn
+    inside the extension's closed shadow root, as boxes placed from the range's client rects;
+    nothing is registered on the document, and no document-level style differs by stance.
+    Residual risk, accepted: a page can detect that injected UI exists, and may infer from
+    layout or timing that some passages are marked. Stance and note values stay out of the
+    page.
 
 ### Data and server responsibilities
 
