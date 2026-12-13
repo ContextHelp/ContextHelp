@@ -1078,6 +1078,74 @@ With `fallback_to_fts` on (the default), a semantic leg that can't run, for exam
 
 The MCP `search` tool runs this search for agents; see [MCP agents](../manual/workflows/mcp-agents.md).
 
+### `POST /related`
+
+Objects related to a capture in progress, and whether the caller has captured the page before. Scope: `read:objects`. REST only; gRPC has no equivalent method.
+
+The draft travels in the JSON body, never in the query string: a query string lands in server and proxy access logs. dpkms reads the draft to answer and drops it. It does not store it, log it or record it in the search history.
+
+The similar-content leg sends the draft's title and the start of its content (up to 2,000 characters) to the default embedding model's provider. That embedder follows the gate described under [Embedder egress](#suggestions):
+
+- Only the owner's drafts are embedded. A restricted caller's draft reaches no embedder.
+- A local embedder is used by default.
+- A hosted embedder is used only when `providers.suggest.allow_hosted` is `true` (default `false`).
+
+When the gate allows no embedder, the similar-content leg is skipped. The same-source and shared-mention legs still answer, and the request does not fail. A suggest answer's `embedding` field tells a client in advance which embedder, if any, a draft would reach.
+
+#### Request
+
+```json
+{
+  "url": "https://example.com/articles/orbital",
+  "title": "Orbital mechanics primer",
+  "content": "Draft text…",
+  "mentions": ["@person.ada", "ctxt://entity/org/acme"],
+  "profile": "work",
+  "limit": 5
+}
+```
+
+- `url` is required. Send it normalized as it will be stored in the capture's `source`: it is matched exactly.
+- `title` and `content` are optional; the similar-content leg reads them.
+- `mentions` are the draft's entities, `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`, at most 50. Ones that don't parse are skipped.
+- `profile` is the caller's focus profile, a lens as on `POST /find`: it never filters.
+- `limit` is 1 to 20. It defaults to 5.
+- An unknown field, or any query parameter, is a 400.
+
+#### Response
+
+```json
+{
+  "data": [
+    {"object_id": "o_9", "title": "Orbital mechanics primer", "type": "article", "created_at": "2026-11-02T09:00:00Z", "reason": "same_source"},
+    {"object_id": "o_4", "title": "Notes with Ada", "type": "note", "created_at": "2026-10-28T14:10:00Z", "reason": "shared_mention"},
+    {"object_id": "o_7", "title": "Transfer orbits", "type": "note", "created_at": "2026-09-01T08:00:00Z", "reason": "similar"}
+  ],
+  "seen_before": {"object_id": "o_9", "captured_at": "2026-11-02T09:00:00Z", "count": 2},
+  "embedding": "local"
+}
+```
+
+- `data` lists at most `limit` rows. It is `[]`, never `null`, when nothing is related. Each object appears once, under the first reason that finds it, in this order:
+  1. `same_source`: objects whose `source` equals `url`, newest first.
+  2. `shared_mention`: objects that mention any of `mentions`, newest first.
+  3. `similar`: the closest objects under the default embedding model. These rows are left out, and the request does not fail, when there is no usable model or the gate allows no embedder for this caller.
+- `title` is the object's metadata title, else its first summary, else `""`.
+- `seen_before` names the newest object whose `source` equals `url`, when it was created and how many such objects there are, whatever `limit` says. It is `null` when there are none.
+- `embedding` is `none`, `local` or `hosted`: the embedder this request actually sent the draft to. It is `none` when nothing was embedded: the gate allowed no embedder, the draft had no title or content, or the first two legs already filled `limit`.
+
+Every row and `seen_before` cover only the objects the caller's viewer sees (ADR-080). Rows never carry another owner's stance.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_PARAM` | The request has a query string |
+| 400 | `INVALID_REQUEST` | The body isn't valid JSON, has an unknown field, lacks `url`, or has a `limit` outside 1 to 20 or more than 50 `mentions` |
+| 401 | `UNAUTHORIZED` | The token is missing or invalid (protected and public instances) |
+| 403 | `INSUFFICIENT_SCOPE` | The token lacks `read:objects` |
+| 413 | `PAYLOAD_TOO_LARGE` | The body is over 576 KiB |
+
 ### `GET /search/graph`
 
 Served by dpkms at `/api/v1/search/graph`. Returns the hybrid search trace as a graph: every candidate the search scored (returned, cut by `limit`, cut by `min_score`) with its scores, the entities those candidates mention, and the links between them. It is the document `ctxt find "<q>" --graph --format json` prints, built by the same pipeline; see the [search graph workflow](../manual/workflows/search-graph.md) for how to read it.
