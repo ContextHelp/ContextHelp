@@ -18,6 +18,11 @@ const (
 	LinkRelatedTo      LinkType = "related-to"
 	LinkDerivedFrom    LinkType = "derived-from"
 	LinkDerivedTo      LinkType = "derived-to"
+	// LinkPartOf runs from a part to the whole it belongs to: a capture
+	// taken from a page to the page's object, or one attached to an
+	// existing object.
+	LinkPartOf  LinkType = "part-of"
+	LinkHasPart LinkType = "has-part"
 )
 
 // inverseMap maps each link type to its inverse.
@@ -33,6 +38,8 @@ var inverseMap = map[LinkType]LinkType{
 	LinkRelatedTo:      LinkRelatedTo, // symmetric
 	LinkDerivedFrom:    LinkDerivedTo,
 	LinkDerivedTo:      LinkDerivedFrom,
+	LinkPartOf:         LinkHasPart,
+	LinkHasPart:        LinkPartOf,
 }
 
 // AllLinkTypes returns the set of valid link types for user-facing commands.
@@ -45,6 +52,7 @@ var UserLinkTypes = []LinkType{
 	LinkSupports,
 	LinkRelatedTo,
 	LinkDerivedFrom,
+	LinkPartOf,
 }
 
 // ValidLinkType returns true if lt is a known link type (including inverses).

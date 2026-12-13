@@ -406,6 +406,9 @@ var migrations = []migration{
 		}
 		return nil
 	}},
+	// Migration 077: jobs.user_part_of and user_sitting_id, the object a
+	// capture's result is linked part-of and the capture's sitting.
+	{Version: 77, fn: migrate077JobCaptureLink},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

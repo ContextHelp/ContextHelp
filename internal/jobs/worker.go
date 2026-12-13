@@ -27,6 +27,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
+	"github.com/ideacrafterslabs/ctxt/internal/graph"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
@@ -718,7 +719,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		// answers with the existing object's ID, as analyze does for an
 		// exact duplicate.
 		slog.Info("jobs: near-duplicate dropped, not stored", "job", job.ID, "duplicate_of", dupOf)
-		p.markCompleted(ctx, job.ID, dupOf, durationMs)
+		p.markCompleted(ctx, job, dupOf, durationMs)
 		return
 	}
 
@@ -772,7 +773,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		p.markFailed(ctx, job.ID, err.Error(), draft.ID)
 		return
 	}
-	p.markCompleted(ctx, job.ID, draft.ID, durationMs)
+	p.markCompleted(ctx, job, draft.ID, durationMs)
 
 	// Post-ingest fan-out enrichment (bidirectional edges, audit log).
 	if p.fanOut != nil && !strings.HasSuffix(job.Type, ":nofanout") {
@@ -804,7 +805,7 @@ func (p *WorkerPool) reinforceExisting(ctx context.Context, job *storage.Job, dr
 	// The caller's note and data on a re-submission replace the stored
 	// ones: reinforcing alone would keep the first capture's.
 	p.applySubmission(ctx, job, existingID)
-	p.markCompleted(ctx, job.ID, existingID, durationMs)
+	p.markCompleted(ctx, job, existingID, durationMs)
 }
 
 // settleCreateRace settles job after its create lost to a concurrent
@@ -820,16 +821,17 @@ func (p *WorkerPool) settleCreateRace(ctx context.Context, job *storage.Job, dra
 		return
 	}
 	p.putVectors(ctx, existingID, draft)
-	p.markCompleted(ctx, job.ID, existingID, durationMs)
+	p.markCompleted(ctx, job, existingID, durationMs)
 }
 
 // submission is what the job's caller attached to the capture.
 func submission(job *storage.Job) storageutil.Submission {
 	return storageutil.Submission{
-		Note:     job.UserNote,
-		Data:     job.UserData,
-		Hints:    parseUserHints(job.UserHints),
-		Mentions: parseUserMentions(job.UserMentions),
+		Note:      job.UserNote,
+		Data:      job.UserData,
+		Hints:     parseUserHints(job.UserHints),
+		Mentions:  parseUserMentions(job.UserMentions),
+		SittingID: job.UserSittingID,
 	}
 }
 
@@ -963,7 +965,7 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 		// BodyReplaced, or BodyKept with the submission applied by
 		// replaceBody to the row it loaded: a snapshot of this worker's
 		// would undo a write that landed since.
-		p.markCompleted(ctx, job.ID, stored.ID, time.Since(start).Milliseconds())
+		p.markCompleted(ctx, job, stored.ID, time.Since(start).Milliseconds())
 	}
 	return true
 }
@@ -994,7 +996,7 @@ func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver,
 	}
 	p.writeSubmissionEdges(ctx, stored, job)
 	p.publishAfter(ctx, upEv)
-	p.markCompleted(ctx, job.ID, stored.ID, durationMs)
+	p.markCompleted(ctx, job, stored.ID, durationMs)
 }
 
 // applySubmission applies the job's note, data, hints and mentions to the
@@ -1149,11 +1151,51 @@ func (p *WorkerPool) retryOrFail(ctx context.Context, jobID, claim, msg string, 
 // markCompleted settles jobID as completed with resultID and publishes
 // job.completed. A store that rejects the write leaves the job running
 // until stale recovery re-runs it, so the rejection is logged.
-func (p *WorkerPool) markCompleted(ctx context.Context, jobID, resultID string, durationMs int64) {
-	if err := p.queue.Complete(ctx, jobID, resultID); err != nil {
-		slog.Warn("jobs: mark completed", "job", jobID, "err", err)
+func (p *WorkerPool) markCompleted(ctx context.Context, job *storage.Job, resultID string, durationMs int64) {
+	p.linkPartOf(ctx, job, resultID)
+	if err := p.queue.Complete(ctx, job.ID, resultID); err != nil {
+		slog.Warn("jobs: mark completed", "job", job.ID, "err", err)
 	}
-	p.logPanic("job.completed event", jobID, func() { p.emitCompleted(ctx, jobID, durationMs) })
+	p.logPanic("job.completed event", job.ID, func() { p.emitCompleted(ctx, job.ID, durationMs) })
+}
+
+// linkPartOf links resultID part-of the object the job names
+// (Job.UserPartOf), with the has-part edge back, before the job is
+// settled, so a client that sees it completed sees the link. The link is
+// written only while the submitting principal still sees that object:
+// access lost since the enqueue leaves the result unlinked. A result that
+// is the object itself (a page capture that updated the page it is
+// attached to) links nothing. A failure is logged: the result is stored
+// and the job does not fail for its link.
+func (p *WorkerPool) linkPartOf(ctx context.Context, job *storage.Job, resultID string) {
+	parent := job.UserPartOf
+	if parent == "" || resultID == "" || resultID == parent {
+		return
+	}
+	if p.jobScope != nil && job.UserPrincipal != "" {
+		sctx, st, err := p.jobScope(ctx, job)
+		if err != nil {
+			slog.Warn("jobs: part-of link: resolve submitting principal", "job", job.ID, "err", err)
+			return
+		}
+		if _, err := st.Objects().Get(sctx, parent); err != nil {
+			slog.Warn("jobs: part-of link: object not visible to the submitting principal; not linked", "job", job.ID, "object", parent, "err", err)
+			return
+		}
+	}
+	now := time.Now().UTC()
+	edge := func(from string, typ graph.LinkType, to string) *storage.Edge {
+		return &storage.Edge{
+			ID: uuid.NewString(), FromType: storage.EdgeEndpointObject, FromID: from,
+			ToType: storage.EdgeEndpointObject, ToID: to, EdgeType: string(typ), Weight: 1, CreatedAt: now,
+		}
+	}
+	if _, err := p.store.Edges().CreateMissing(ctx, []*storage.Edge{
+		edge(resultID, graph.LinkPartOf, parent),
+		edge(parent, graph.LinkHasPart, resultID),
+	}); err != nil {
+		slog.Warn("jobs: part-of link", "job", job.ID, "object", resultID, "part_of", parent, "err", err)
+	}
 }
 
 // logPanic runs fn, which follows the job's settlement: a panic in it is

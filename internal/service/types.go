@@ -102,6 +102,18 @@ type AnalyzeRequest struct {
 	Fingerprint   string         `json:"fingerprint,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
 	Metadata      map[string]any `json:"metadata,omitempty"`
+	// AttachTo, PageSource and SittingID are the capture endpoints' link
+	// fields (/capture/*), not part of the analyze body. AttachTo names an
+	// object the result becomes part of; the caller must see it, else
+	// ErrAttachTargetNotFound. Without AttachTo, PageSource is the URL a
+	// selection or element was captured from: the result becomes part of
+	// the page object stored under it as source key, a stub page object
+	// created when there is none. SittingID is the opaque id of the
+	// sitting the capture was taken in, stored as metadata
+	// storage.MetadataSittingID.
+	AttachTo   string `json:"-"`
+	PageSource string `json:"-"`
+	SittingID  string `json:"-"`
 }
 
 // CreatePipelineRequest represents a request to create a custom pipeline.
