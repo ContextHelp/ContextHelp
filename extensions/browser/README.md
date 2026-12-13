@@ -793,6 +793,33 @@ classes only in the card and the `src/ui` files it renders, not in every
 page. A `src/ui` file the card starts to use is listed in `card.css`;
 `card-css.test.ts` fails until it is.
 
+### Capture mode
+
+From the first capture on a page (the card's Capture), the content script
+stays in capture mode until Done or Esc (`src/content/mode/`). A toolbar
+floats at the bottom centre of the viewport, in a closed shadow root like
+the card: Highlight (on by default), the active stance (the toolbar
+picker, starting from the stance the first capture used), and Done.
+
+- While Highlight is on, each selection release the browser marks as the
+  user's stages a pending capture at once, with the toolbar's stance,
+  through `stageSelection`; no card opens. With Highlight off a release
+  does nothing. Nothing is sent: the captures wait for "Capture N" in the
+  panel.
+- Each staged passage is marked on the page with the CSS Custom Highlight
+  API under one neutral name (`ctxt-pending`), in the system `Mark`
+  colours, from a stylesheet the content script injects. Neither the name
+  nor the style says anything of the stance or note; a page script can
+  still enumerate the marked ranges.
+- Done, or Esc (anywhere on the page or inside the toolbar), leaves capture
+  mode: the toolbar goes, releases open the card again, and the pending
+  captures and their marks stay.
+- A refusal from the worker shows on the toolbar, which stays.
+- Only the user's own input acts: an untrusted release, Esc or click on
+  the toolbar does nothing.
+
+Capture mode uses no worker method beyond `stageSelection`.
+
 ### Content script service
 
 Content scripts reach exactly one worker service: `capture.page`
@@ -809,8 +836,10 @@ Content scripts reach exactly one worker service: `capture.page`
   gesture id (`defaults({ gesture })`) the card claims the worker's open
   request; a gesture the worker gave up on, already claimed, or issued to
   another tab is refused with `CardTooLate`.
-- `stageSelection` stages a selection as a pending capture. Nothing is
-  sent until "Capture N" in the panel.
+- `stageSelection` stages a selection as a pending capture, in the
+  sitting of the sender's page visit (see Pending captures). Nothing is
+  sent until "Capture N" in the panel. The card's capture and every
+  capture-mode highlight use it.
 
 Both methods:
 
@@ -1075,6 +1104,9 @@ submits the pending captures, counted against the daily limit, and the
   object (no duplicate).
 - `mentions` are kept on the staged capture and sent on every capture
   body (page, highlight, element, note) when there are any.
+- Every capture joins the sitting of its page visit, and its body carries
+  `sitting_id` (the inbox route has no such field). The re-clip check
+  ignores it: the same content on another visit is still a re-clip.
 
 ### Capture form
 
@@ -1196,6 +1228,39 @@ The header over every sidebar screen, the form and every route view
   tag and mention completions are asked for the active profile. `useActiveProfile()` gives the target for
   any capture list.
 
+### Pending captures
+
+Above the form, the panel lists the pending captures of the page in the
+shown tab (`Pending.tsx`, mock M3), read from the worker's
+`capture.pending` service (`src/services/pending.ts`, extension pages
+only) through the data layer, again every 1.5 s while the panel is open
+(a local read; nothing reaches the server). It shows nothing while none
+are pending.
+
+- "Pending · not sent yet": each capture with its passage (or the page
+  title), its stance and note, and × to remove it. "Discard all" removes
+  every one. Nothing is sent.
+- Carry over: hints and `@ns.name` mentions typed there and added become
+  chips applied to every pending capture when they are sent; a chip can be
+  removed. A malformed mention is refused by the worker.
+- Footer: "into <profile> · N pending" and "Capture N". The target profile
+  is the default from options, read with the capture settings in the
+  worker (`targetProfile` in `src/entrypoints/background.ts`).
+- "Capture N" sends the sitting's pending captures as one batch: counted
+  against the daily limit, the carry and the target profile applied to
+  each, then each queued as its own `capture.submit` job, all sharing the
+  sitting id. A batch past the limit is refused whole, the panel says
+  what is left today, and the captures stay pending with no carry written.
+
+A sitting is one visit of a page in a tab (`src/models/sittings.ts`,
+IndexedDB beside the captures: id, normalized URL, tab, start, end,
+carry). The first capture staged on the visit opens it; later ones join
+it, also after "Capture N". When the tab goes to another page or closes,
+the sitting ends; its pending captures are kept 24 h and shown again when
+the page is back in a tab, and the next capture there joins the same
+sitting. After 24 h they are dropped, never sent. Pending captures survive
+closing the panel and the worker being stopped.
+
 ### Note to inbox
 
 The Note tab sends its text through the worker's `inbox` service
@@ -1298,9 +1363,17 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   worker (activeTab after a toolbar click, or host access).
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
-- No pending list or "Capture N" over several captures yet, so a switch has
-  no pending captures to retarget. No related list and no badge count yet,
-  so neither is refetched on a switch.
+- No related list and no badge count yet, so neither is refetched on a
+  switch.
+- Capture mode stages highlights only: the toolbar has no Pick element,
+  Pick items, Note or Whole page yet. Each needs a staging method the
+  content script cannot call today (`capture.page` has two).
+- × and "Discard all" in the panel remove the captures but not their marks
+  on the page: the worker has no way yet to tell the content script.
+- No "Already in memory from this page" list: it waits for the page
+  lookup.
+- The pending footer shows the default profile from options, not the
+  session's pick yet.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
