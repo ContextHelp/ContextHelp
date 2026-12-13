@@ -111,6 +111,9 @@ type Service struct {
 	// suggestModelHosted reports that suggestModel sends text to a
 	// third party: asked only with providers.suggest.allow_hosted.
 	suggestModelHosted bool
+	// suggestEmbedder reports the embedder related and seen-before
+	// would use on a draft (WithSuggestEmbedder).
+	suggestEmbedder SuggestEmbedder
 	// suggestModelTimeout bounds one suggestion model call; zero is
 	// defaultSuggestModelTimeout.
 	suggestModelTimeout time.Duration

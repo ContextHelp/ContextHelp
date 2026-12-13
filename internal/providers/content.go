@@ -74,6 +74,21 @@ func (f *Factory) Content() ContentProvider {
 // hosted once it is not local.
 func (f *Factory) LLMHosted() bool { return f.hostedBackend(f.cfg.LLM) }
 
+// EmbeddingHosted reports whether the built embedder p sends text to a
+// third party, judged as hostedBackend judges a role: the stub sends
+// nothing, an Ollama embedder is hosted once its endpoint is not local,
+// and an embedder naming no endpoint is hosted.
+func (f *Factory) EmbeddingHosted(p EmbeddingProvider) bool {
+	if !EmbeddingUsable(p) {
+		return false
+	}
+	e, ok := p.(interface{ Endpoint() string })
+	if !ok {
+		return true
+	}
+	return f.hostedBackend(config.ProviderBackendConfig{Backend: backendOllama, Endpoint: e.Endpoint()})
+}
+
 // hostedBackend reports whether the backend c names sends text to a third
 // party. A vendor API always does; an Ollama or openai-compatible server
 // does unless its endpoint is loopback, on the private network, or a host

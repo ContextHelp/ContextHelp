@@ -27,8 +27,10 @@ type suggestBody struct {
 // SuggestQuery handles GET /api/v1/suggest/{tags,mentions}: existing
 // tags starting with q, or visible entities containing it, for
 // autocomplete. The model is never asked; beside the rows, "model" names
-// the model a POST draft from this caller would be sent to ("none",
-// "local" or "hosted"), for the client to disclose before sending one.
+// the model a POST draft from this caller would be sent to, and
+// "embedding" the embedder related and seen-before would use on it
+// (each "none", "local" or "hosted"), for the client to disclose before
+// sending one.
 func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -60,13 +62,15 @@ func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate)
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{
 			"data": rowsOrEmpty(res.Rows), "model": svc.SuggestDraftModel(r.Context()),
+			"embedding": svc.SuggestDraftEmbedding(r.Context()),
 		})
 	}
 }
 
 // SuggestDraft handles POST /api/v1/suggest/{tags,mentions}: suggestions
 // for a capture draft (content, title, url), and beside them the model
-// the draft was sent to ("none", "local" or "hosted") for the client to
+// the draft was sent to and the embedder related and seen-before would
+// use on it (each "none", "local" or "hosted") for the client to
 // disclose. The draft is read and dropped.
 func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +91,10 @@ func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate)
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": rowsOrEmpty(res.Rows), "model": res.Model})
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"data": rowsOrEmpty(res.Rows), "model": res.Model,
+			"embedding": svc.SuggestDraftEmbedding(r.Context()),
+		})
 	}
 }
 

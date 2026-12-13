@@ -407,6 +407,19 @@ func QuerySemantic(driver storage.StorageDriver, r *embeddings.Resolver, warn io
 	return src
 }
 
+// suggestEmbedder reports the embedder sem's default model embeds a
+// draft with, judged by f's hosted detection; it builds the provider
+// and calls nothing.
+func suggestEmbedder(f *providers.Factory, sem retrieval.SemanticSource) service.SuggestEmbedder {
+	return func(ctx context.Context) (bool, bool) {
+		p := sem.Embedder(ctx)
+		if !providers.EmbeddingUsable(p) {
+			return false, false
+		}
+		return true, f.EmbeddingHosted(p)
+	}
+}
+
 // HostAllowlist returns the Host header check for an HTTP server bound
 // to port, or nil when none applies. Private instances always check
 // Host, against the loopback names for the bound port plus extra
@@ -633,6 +646,11 @@ func Build(in Inputs) (*Stack, error) {
 	// stub or a failed backend means existing values only. A hosted
 	// backend is asked only with providers.suggest.allow_hosted.
 	svcOpts = append(svcOpts, service.WithSuggestModel(s.Providers.LLM(), s.Providers.LLMHosted()))
+	// Suggest answers also name the embedder related and seen-before
+	// would use on a draft: the default embedding model's, read per
+	// request. A hosted one is used only with providers.suggest.allow_hosted.
+	semantic := QuerySemantic(in.Driver, resolver, in.Warnings)
+	svcOpts = append(svcOpts, service.WithSuggestEmbedder(suggestEmbedder(s.Providers, semantic)))
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)
@@ -673,7 +691,7 @@ func Build(in Inputs) (*Stack, error) {
 	}
 
 	rcfg := httpserver.RouterConfig{
-		Semantic:     QuerySemantic(in.Driver, resolver, in.Warnings),
+		Semantic:     semantic,
 		DevCORS:      in.DevCORS,
 		Watcher:      s.Watcher,
 		Probes:       in.Probes,

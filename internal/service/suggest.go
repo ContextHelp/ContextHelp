@@ -63,7 +63,9 @@ const (
 var ErrInvalidSuggest = errors.New("invalid suggestion request")
 
 // Model kinds: the model a suggestion's draft was sent to
-// (SuggestResult.Model), or would be (SuggestDraftModel).
+// (SuggestResult.Model), or would be (SuggestDraftModel); and the
+// embedder related and seen-before would use on a draft
+// (SuggestDraftEmbedding).
 const (
 	SuggestModelNone   = "none"
 	SuggestModelLocal  = "local"
@@ -81,6 +83,19 @@ var suggestRedactor = redact.New()
 // asked only when providers.suggest.allow_hosted is set.
 func WithSuggestModel(llm providers.LLMProvider, hosted bool) Option {
 	return func(s *Service) { s.suggestModel, s.suggestModelHosted = llm, hosted }
+}
+
+// SuggestEmbedder reports the embedder related and seen-before would
+// embed a draft with: ok when one is usable, hosted when it sends text
+// to a third party (providers.Factory.EmbeddingHosted). It calls no
+// embedder.
+type SuggestEmbedder func(ctx context.Context) (ok, hosted bool)
+
+// WithSuggestEmbedder gives the service the embedder report suggest
+// answers disclose (SuggestDraftEmbedding). Without one, the embedding
+// kind is none.
+func WithSuggestEmbedder(e SuggestEmbedder) Option {
+	return func(s *Service) { s.suggestEmbedder = e }
 }
 
 // WithSuggestModelTimeout bounds one suggestion model call; zero or
@@ -434,6 +449,32 @@ func (s *Service) SuggestDraftModel(ctx context.Context) string {
 		return SuggestModelHosted
 	}
 	return SuggestModelLocal
+}
+
+// SuggestDraftEmbedding is the embedder related and seen-before would
+// use on draft content from ctx's caller: SuggestModelLocal or
+// SuggestModelHosted, or SuggestModelNone when none may (no usable
+// embedder, a restricted caller, or a hosted embedder without
+// providers.suggest.allow_hosted, the flag the suggest model shares).
+// It lets a client disclose the embedder before sending any draft; it
+// embeds nothing.
+func (s *Service) SuggestDraftEmbedding(ctx context.Context) string {
+	if s.suggestEmbedder == nil {
+		return SuggestModelNone
+	}
+	if v, ok := sharing.FromContext(ctx); !ok || !v.IsUnrestricted() {
+		return SuggestModelNone
+	}
+	ok, hosted := s.suggestEmbedder(ctx)
+	switch {
+	case !ok:
+		return SuggestModelNone
+	case !hosted:
+		return SuggestModelLocal
+	case s.Cfg.Providers.Suggest.AllowHosted:
+		return SuggestModelHosted
+	}
+	return SuggestModelNone
 }
 
 func (s *Service) suggestTimeout() time.Duration {

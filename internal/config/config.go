@@ -1438,14 +1438,16 @@ type ProvidersConfig struct {
 	LocalHosts []string `mapstructure:"local_hosts" yaml:"local_hosts,omitempty"`
 }
 
-// SuggestProviderConfig is providers.suggest. Suggestions send draft
-// text to the providers.llm model only when it is local (loopback, the
+// SuggestProviderConfig is providers.suggest. Draft text goes to the
+// providers.llm model (suggestions) or the default embedding model
+// (related and seen-before) only when it is local (loopback, the
 // private network or providers.local_hosts), unless AllowHosted is set.
 type SuggestProviderConfig struct {
-	// AllowHosted lets suggestions send draft text to a hosted
-	// providers.llm backend (openai, anthropic, or an ollama or
-	// openai-compatible endpoint that is not local). Default false:
-	// with a hosted backend, suggestions are existing values only.
+	// AllowHosted lets draft text reach a hosted providers.llm backend
+	// (openai, anthropic, or an ollama or openai-compatible endpoint that
+	// is not local) and a hosted embedder (an embedding endpoint that is
+	// not local). Default false: with a hosted backend, suggestions are
+	// existing values only and suggest answers report embedding none.
 	AllowHosted bool `mapstructure:"allow_hosted,omitempty" yaml:"allow_hosted,omitempty"`
 }
 
