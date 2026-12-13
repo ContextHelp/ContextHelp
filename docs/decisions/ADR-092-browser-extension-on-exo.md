@@ -408,7 +408,7 @@ cookie.**
     - stance spread and stance bars count only the caller's own objects, never another owner's
       stance on an object the caller can see;
     - RSQL stance filters (`stance==`, `stance=in=(...)`) are the owner's alone: a restricted
-      viewer's query naming stance is refused (400 `INVALID_QUERY`), because which objects a
+      viewer's query naming stance is refused (400 `INVALID_REQUEST`), because which objects a
       stance selects would tell the stance, one value at a time;
     - sorting by stance is the owner's alone: a restricted viewer's `sort=stance` is refused
       (400 `OWNER_ONLY_SORT`), and nothing is listed;
