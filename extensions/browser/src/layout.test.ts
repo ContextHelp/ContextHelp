@@ -62,8 +62,8 @@ describe('package', () => {
     expect(pkg.scripts.test).not.toMatch(/passWithNoTests/);
   });
 
-  it('builds Chrome only', () => {
-    expect(JSON.stringify(pkg.scripts)).not.toMatch(/firefox/);
+  it('has no per-browser script: the browser matrix lives in exo.config.ts', () => {
+    expect(JSON.stringify(pkg.scripts)).not.toMatch(/chrome|firefox/);
   });
 });
 
