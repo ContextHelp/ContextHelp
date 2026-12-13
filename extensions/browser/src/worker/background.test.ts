@@ -186,6 +186,17 @@ describe('worker skeleton services', () => {
     await expect(capture.submit([])).resolves.toBeUndefined();
   });
 
+  it("reads the tab's facts from the browser: an incognito tab is refused before it is touched", async () => {
+    fake.chrome.tabs.get.mockResolvedValueOnce({ id: 3, url: 'https://example.com/a', incognito: true });
+    const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
+    await expect(capture.request({ kind: 'page', tabId: 3, meta: {} })).rejects.toMatchObject({
+      name: 'CaptureRefused',
+    });
+    expect(fake.chrome.tabs.get).toHaveBeenCalledWith(3);
+    expect(fake.chrome.tabs.sendMessage).not.toHaveBeenCalled();
+    await expect(capture.list()).resolves.toEqual([]);
+  });
+
   it('answers the side panel: not built yet, or not supported by the server', async () => {
     const lookup = lookupService.get(opts(SIDE_PANEL, 'sidepanel'));
     const knowledge = knowledgeService.get(opts(SIDE_PANEL, 'sidepanel'));

@@ -25,7 +25,7 @@ import {
 } from '../settings';
 import { NotImplemented } from '../services/contracts';
 import { ApiService, serverConnection, type ApiServiceDeps } from '../worker/api';
-import { CaptureWorker, readCaptureSettings, type TabAccess } from '../worker/capture';
+import { CaptureWorker, readCaptureSettings, type TabAccess, type TabInfo } from '../worker/capture';
 import { contentClient } from '../worker/content';
 import { acceptPagePorts } from '../worker/ports';
 import { contentBus, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
@@ -35,7 +35,7 @@ import { apiToken } from '../worker/token';
 
 declare const chrome: {
   runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
-  tabs: TabsLike;
+  tabs: TabsLike & { get(tabId: number): Promise<{ url?: string; incognito: boolean }> };
 };
 
 // Service worker: panel behaviour, commands, context menus, the HTTP client,
@@ -71,10 +71,19 @@ export default defineBackground(() => {
   // this function), so no tab can be made ready and every capture gesture
   // ends here; gestures take NotImplemented as no capture.
   const tabs: TabAccess = { ensure: () => Promise.reject(new NotImplemented('capture: content script in tab')) };
+  // tabs.get needs no permission; the URL is withheld without host access
+  // or activeTab, and a capture of a tab whose URL is withheld is refused.
+  const tabInfo: TabInfo = {
+    get: async (tabId) => {
+      const { url, incognito } = await chrome.tabs.get(tabId);
+      return { url, incognito };
+    },
+  };
   const capture = new CaptureWorker({
     captures,
     jobs,
     tabs,
+    tabInfo,
     content: contentClient(contentBus(chrome.runtime, chrome.tabs)),
     settings: () =>
       readCaptureSettings({

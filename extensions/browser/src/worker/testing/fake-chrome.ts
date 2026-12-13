@@ -100,6 +100,11 @@ export function fakeChrome(base = BASE) {
     tabs: {
       sendMessage: jest.fn(async () => undefined),
       query: jest.fn(async (_: object): Promise<Array<{ id?: number }>> => []),
+      get: jest.fn(async (id: number): Promise<{ id: number; url?: string; incognito: boolean }> => ({
+        id,
+        url: 'https://example.com/a',
+        incognito: false,
+      })),
     },
   };
   /** A runtime as seen from another extension context; the browser stamps `sender`. */

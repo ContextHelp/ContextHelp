@@ -3,25 +3,59 @@ import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import { GRANT_DENIED, originOf, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
 import { effectiveServer } from '../env/server-url';
-import type { OutboundRules } from '../models/outbound';
+import { checkDomain, type OutboundRules } from '../models/outbound';
 import { LimitReached, type CaptureRequest, type CaptureService } from '../services/contracts';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
-import { fingerprint, sourceKey } from '../url/normalize';
+import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
 import { readRules, type ApiServiceDeps } from './api';
 import type { Store } from './settings';
 
 /** A re-clip of the same content within this window answers the earlier capture. */
 export const DEDUPE_WINDOW_MS = 60_000;
 
-/**
- * The user refused host access for the tab's site. Thrown by `TabAccess`;
- * `url` is the page asked about, when known. Matched by name.
- */
+/** The user refused host access for the tab's site. Thrown by `TabAccess`; matched by name. */
 export class GrantDenied extends Error {
   override readonly name = 'GrantDenied';
-  constructor(readonly url?: string) {
+  constructor() {
     super(GRANT_DENIED);
   }
+}
+
+/**
+ * Why a tab is never captured: an incognito tab, a page on the configured
+ * server, a page that is not http(s) or whose URL the browser withholds, or
+ * a content answer from another origin than the tab's.
+ */
+export type RefusedReason = 'incognito' | 'server' | 'scheme' | 'origin';
+
+const REFUSED_TEXT: Record<RefusedReason, string> = {
+  incognito: 'Private windows are not captured.',
+  server: 'Pages of your ctxt server are not captured.',
+  scheme: 'This page cannot be captured.',
+  origin: 'The page changed while it was read, so nothing was captured. Clip again.',
+};
+
+/**
+ * A tab refused before anything was stored or sent. Matched by name: it
+ * crosses RPC as plain data. The message is fixed per reason and never
+ * carries the URL.
+ */
+export class CaptureRefused extends Error {
+  override readonly name = 'CaptureRefused';
+  constructor(readonly reason: RefusedReason) {
+    super(REFUSED_TEXT[reason]);
+  }
+}
+
+/** What the browser reports for a tab; `url` is absent when it is withheld. */
+export interface TabFacts {
+  url?: string;
+  incognito: boolean;
+}
+
+/** Reads a tab's facts from the browser, never from its page. */
+export interface TabInfo {
+  get(tabId: number): Promise<TabFacts>;
 }
 
 const isGrantDenied = (e: unknown): e is GrantDenied =>
@@ -76,6 +110,7 @@ export interface CaptureWorkerDeps {
   captures: CaptureStore;
   jobs: Pick<CaptureJobs, 'submit' | 'retry'>;
   tabs: TabAccess;
+  tabInfo: TabInfo;
   content: ContentClient;
   settings: () => Promise<CaptureSettings>;
   now?: () => number;
@@ -115,9 +150,25 @@ async function fingerprintOf(input: NewCapture, body: string, rules: OutboundRul
   return fingerprint(JSON.stringify({ method: req.method, body: rest }));
 }
 
+const originOfPage = (url: string): string => new URL(url).origin;
+
+/**
+ * The tab's URL, or `CaptureRefused` for a tab never captured: incognito,
+ * not http(s) (or withheld), or on the configured server.
+ */
+function capturableUrl(tab: TabFacts, serverOrigin: string): string {
+  if (tab.incognito) throw new CaptureRefused('incognito');
+  if (!isCapturable(tab.url)) throw new CaptureRefused('scheme');
+  if (originOfPage(tab.url) === serverOrigin) throw new CaptureRefused('server');
+  return tab.url;
+}
+
 /**
  * Capture staging and submit, served by the worker to extension pages. A
- * gesture names a tab and a kind; the worker makes the tab ready, asks its
+ * gesture names a tab and a kind; the worker reads the tab's facts from the
+ * browser and refuses an incognito tab, a page that is not http(s) or one
+ * on the configured server, and a page the domain lists refuse, before the
+ * tab is touched or anything is stored. It then makes the tab ready, asks its
  * content script for the content, stages a pending capture bound to the
  * configured server and returns its id. Nothing is sent until "Capture N"
  * (`submit`), which counts against the daily limit (ADR-092 rules 4, 27).
@@ -132,7 +183,7 @@ export class CaptureWorker implements CaptureService {
   }
 
   async request({ kind, tabId, meta }: CaptureRequest): Promise<{ captureId: string }> {
-    const { captures, tabs, content } = this.deps;
+    const { captures, tabs, tabInfo, content } = this.deps;
     const s = await this.deps.settings();
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
@@ -148,27 +199,33 @@ export class CaptureWorker implements CaptureService {
       serverOrigin,
     };
 
+    // The page URL is the browser's, never the content script's.
+    const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
+    checkDomain(url, s.rules);
+
     try {
       await tabs.ensure(tabId);
     } catch (e) {
       if (!isGrantDenied(e)) throw e;
+      // Kept until discarded, so only the site, not the page.
       const refused = await captures.refuse(
-        { ...common, kind, url: e.url ?? '', title: '', sourceKey: '', fingerprint: '' },
+        { ...common, kind, url: originOfPage(url), title: '', sourceKey: '', fingerprint: '' },
         GRANT_DENIED,
       );
       return { captureId: refused.id };
     }
 
     const r = await content.extract(tabId, kind);
-    const pipeline = pipelineOf(kind, r.url, s.defaultPipeline);
+    if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+    const pipeline = pipelineOf(kind, url, s.defaultPipeline);
     const body = bodyOf({ ...r, kind }, pipeline);
     const discriminator = kind === 'selection' ? body : kind === 'element' ? (r.selector ?? '') : undefined;
     const input: NewCapture = {
       ...common,
       kind,
-      url: r.url,
+      url,
       title: r.title,
-      sourceKey: await sourceKey(kind, r.url, discriminator),
+      sourceKey: await sourceKey(kind, url, discriminator),
       fingerprint: '',
       ...(pipeline ? { pipeline } : {}),
       ...(kind === 'selection' && r.anchor ? { anchor: { ...r.anchor } } : {}),
