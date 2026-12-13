@@ -203,8 +203,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
     TypeScript with the same replacement strings, plus user patterns. The rules catch keys,
     tokens, SSNs and card numbers; they are not PII anonymization. The patterns are rewritten
     for JavaScript, whose regex engine backtracks, rather than copied from Go's linear-time
-    RE2: no nested or overlapping quantifiers. User patterns get the same check when saved and
-    are refused if they fail it. Shared fixtures run by both the Go and TypeScript tests keep
+    RE2: no nested or overlapping quantifiers. User patterns are literal strings in v1, matched
+    as text, never compiled as regular expressions, so no saved pattern can backtrack. Shared
+    fixtures run by both the Go and TypeScript tests keep
     the replacement strings identical.
 
     Known false positives: the 40-character AWS secret key rule also matches 40-character hex
