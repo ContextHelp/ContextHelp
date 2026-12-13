@@ -124,8 +124,9 @@ func (p *RemotePusher) Advance(ctx context.Context, seq int64) error {
 // not modified. A blob the store does not hold is an *ObjectError; any
 // other read failure is the store's, not the object's.
 func (p *RemotePusher) encodeInline(ctx context.Context, o storage.KnowledgeObject) (json.RawMessage, error) {
-	// The wire has no blob channel: originals stay on the source.
-	o = blob.WithoutOriginal(o)
+	// The wire has no blob channel: originals stay on the source. The
+	// stance is owner-private and stays too.
+	o = storage.WithoutOwnerPrivate(blob.WithoutOriginal(o))
 	raw, err := blob.Content(ctx, p.blobs, o.RawContent)
 	if err != nil {
 		return nil, objectBlobError(o.ID, err)

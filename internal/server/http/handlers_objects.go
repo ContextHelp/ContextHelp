@@ -117,6 +117,8 @@ func UpdateObject(svc *service.Service) http.HandlerFunc {
 				Details: map[string]any{"version": mismatch.Current},
 			}})
 			return
+		case writeOwnerOnlyField(w, err):
+			return
 		case errors.Is(err, service.ErrInvalidMention):
 			WriteError(w, http.StatusBadRequest, "INVALID_MENTION", err.Error())
 			return

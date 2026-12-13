@@ -338,3 +338,25 @@ func TestFederationPush_DefaultLimitCoversPusherBatches(t *testing.T) {
 			config.DefaultFederationMaxRequestBytes, federation.DefaultMaxRequestBytes)
 	}
 }
+
+// A pushed object is stored without the stance or history it carries:
+// the stance is the owner's of each instance, never taken from a peer.
+func TestFederationPush_DropsStance(t *testing.T) {
+	ts := newFedTestBundle(t)
+	defer ts.Close()
+
+	o := makeKO("o-st", "h-st")
+	o.Stance = storage.StancePtr(storage.StanceDisagree)
+	o.StanceHistory = []storage.StanceChange{{Next: storage.StancePtr(storage.StanceDisagree), Principal: "prn_peer"}}
+	resp, err := http.Post(ts.URL+"/api/v1/federation/push", "application/json", makePushBody(t, []storage.KnowledgeObject{o}, nil))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	got, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), "o-st")
+	require.NoError(t, err)
+	assert.Nil(t, got.Stance, "a peer's stance was stored")
+	hist, err := ts.svc.Store(ownerCtx()).Objects().StanceHistory(ownerCtx(), "o-st")
+	require.NoError(t, err)
+	assert.Empty(t, hist)
+}

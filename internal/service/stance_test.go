@@ -173,7 +173,7 @@ func TestStance_PatchSetsClearsAndRecords(t *testing.T) {
 	before, err := svc.GetObject(ctx, "st-obj")
 	require.NoError(t, err)
 
-	got, err := svc.PatchObject(ctx, "st-obj", ObjectPatch{Stance: OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}})
+	got, err := svc.PatchObject(ctx, "st-obj", ObjectPatch{Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}})
 	require.NoError(t, err)
 	require.NotNil(t, got.Stance)
 	assert.Equal(t, storage.StanceAgree, *got.Stance)
@@ -181,7 +181,7 @@ func TestStance_PatchSetsClearsAndRecords(t *testing.T) {
 	require.Len(t, got.StanceHistory, 1)
 	assert.Equal(t, stOwner, got.StanceHistory[0].Principal)
 
-	got, err = svc.PatchObject(ctx, "st-obj", ObjectPatch{Stance: OptionalStance{Set: true}, IfVersion: got.Version})
+	got, err = svc.PatchObject(ctx, "st-obj", ObjectPatch{Stance: storage.OptionalStance{Set: true}, IfVersion: got.Version})
 	require.NoError(t, err)
 	assert.Nil(t, got.Stance)
 	require.Len(t, got.StanceHistory, 2)
@@ -201,9 +201,9 @@ func TestStance_PatchIfVersionMismatch(t *testing.T) {
 		name  string
 		patch ObjectPatch
 	}{
-		{"stance", ObjectPatch{Stance: OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}}},
+		{"stance", ObjectPatch{Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}}},
 		{"title", ObjectPatch{Title: strPtr("new title")}},
-		{"both", ObjectPatch{Title: strPtr("new title"), Stance: OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}}},
+		{"both", ObjectPatch{Title: strPtr("new title"), Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			svc, driver := stEnv(t)
@@ -237,31 +237,78 @@ func TestStance_EnqueueCarriesStance(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidSubmission)
 }
 
-// The stance is owner-private: a restricted principal's capture is
-// accepted without it, on analyze, enqueue and the inbox.
-func TestStance_RestrictedSubmitterStanceDropped(t *testing.T) {
+// The stance is owner-private: a restricted principal sending one is
+// refused with ErrOwnerOnlyField before anything is stored, on analyze
+// (queued and raw), enqueue, the inbox and PATCH. Without a stance the
+// same submissions are accepted.
+func TestStance_RestrictedSubmitterStanceRefused(t *testing.T) {
 	svc, driver := jpEnv(t)
 	writer, err := sharing.CompileFor(context.Background(), driver.Sharing(), jpWriter, "", time.Now())
 	require.NoError(t, err)
 	ctx := sharing.WithViewer(context.Background(), writer)
+	stored := func() (int, int) {
+		t.Helper()
+		js, _, err := driver.Jobs().List(ownerCtx(), storage.JobFilter{Limit: 100})
+		require.NoError(t, err)
+		os, _, err := driver.Objects().List(ownerCtx(), storage.ObjectFilter{Status: "all"})
+		require.NoError(t, err)
+		return len(js), len(os)
+	}
+	require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+		ID: "w-obj", Type: "note", RawContent: "b", ContentHash: "sha256:w-obj", Summaries: []string{"kept"},
+		Status: storage.ObjectStatusActive, CreatedAt: regrNow, UpdatedAt: regrNow,
+	}))
+	jobs0, objs0 := stored()
 
-	res, err := svc.AnalyzeSubmission(ctx, AnalyzeRequest{Content: "writer body", Type: "text", Pipeline: "regr", Stance: "agree"})
-	require.NoError(t, err)
-	job, err := svc.Queue.Get(context.Background(), res.JobID)
-	require.NoError(t, err)
-	assert.Empty(t, job.UserStance)
+	for name, call := range map[string]func() error{
+		"analyze": func() error {
+			_, err := svc.AnalyzeSubmission(ctx, AnalyzeRequest{Content: "writer body", Type: "text", Pipeline: "regr", Stance: "agree"})
+			return err
+		},
+		"analyze raw": func() error {
+			_, err := svc.AnalyzeSubmission(ctx, AnalyzeRequest{Content: "writer raw", Type: "text", Raw: true, Stance: "agree"})
+			return err
+		},
+		"enqueue": func() error {
+			_, err := svc.Enqueue(ctx, AnalyzeRequest{Content: "writer enqueued", Type: "text", Pipeline: "regr", Stance: "agree"})
+			return err
+		},
+		"inbox": func() error {
+			_, err := svc.CaptureToInbox(ctx, InboxCaptureRequest{Content: "writer inbox", Type: "note", Stance: "agree"})
+			return err
+		},
+		"patch stance": func() error {
+			_, err := svc.PatchObject(ctx, "w-obj", ObjectPatch{Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}})
+			return err
+		},
+		"patch clear": func() error {
+			_, err := svc.PatchObject(ctx, "w-obj", ObjectPatch{Stance: storage.OptionalStance{Set: true}})
+			return err
+		},
+		"patch title and stance": func() error {
+			_, err := svc.PatchObject(ctx, "w-obj", ObjectPatch{Title: strPtr("changed"), Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.ErrorIs(t, call(), ErrOwnerOnlyField)
+			jobs, objs := stored()
+			assert.Equal(t, jobs0, jobs, "a job was enqueued")
+			assert.Equal(t, objs0, objs, "an object was stored")
+			got := regrGet(t, driver, "w-obj")
+			assert.Equal(t, []string{"kept"}, got.Summaries, "a refused patch wrote")
+			assert.Nil(t, got.Stance)
+			assert.Empty(t, stHistory(t, driver, "w-obj"))
+		})
+	}
 
-	id, err := svc.Enqueue(ctx, AnalyzeRequest{Content: "writer enqueued", Type: "text", Pipeline: "regr", Stance: "agree"})
+	// Without a stance the restricted principal's capture goes through.
+	_, err = svc.AnalyzeSubmission(ctx, AnalyzeRequest{Content: "writer body", Type: "text", Pipeline: "regr"})
 	require.NoError(t, err)
-	job, err = svc.Queue.Get(context.Background(), id)
+	_, err = svc.CaptureToInbox(ctx, InboxCaptureRequest{Content: "writer inbox", Type: "note"})
 	require.NoError(t, err)
-	assert.Empty(t, job.UserStance)
 
-	obj, err := svc.CaptureToInbox(ctx, InboxCaptureRequest{Content: "writer inbox", Type: "note", Stance: "agree"})
-	require.NoError(t, err)
-	assert.Nil(t, regrGet(t, driver, obj.ID).Stance)
-
-	// A value outside the set is still refused.
+	// A value outside the set is still the caller's 400 to fix.
 	_, err = svc.AnalyzeSubmission(ctx, AnalyzeRequest{Content: "x", Type: "text", Pipeline: "regr", Stance: "nope"})
 	require.ErrorIs(t, err, ErrInvalidSubmission)
 }

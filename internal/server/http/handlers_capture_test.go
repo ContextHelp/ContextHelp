@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
@@ -761,5 +763,64 @@ func TestListRecentCaptures_EmptyIsArray(t *testing.T) {
 	}
 	if got := string(resp["total"]); got != "0" {
 		t.Errorf("total = %s, want 0", got)
+	}
+}
+
+// A restricted principal sending a stance is refused 403
+// OWNER_ONLY_FIELD before anything is stored, on every capture body, the
+// inbox, analyze, enqueue and PATCH: the stance is owner-private.
+func TestStance_RestrictedPrincipalIsForbidden(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	alice := principalViewer(t, "prn_alice")
+	patch := func(w http.ResponseWriter, r *http.Request) {
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("id", "any-object")
+		UpdateObject(ts.svc).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx)))
+	}
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		path    string
+		body    map[string]any
+	}{
+		{"page", CapturePage(ts.svc), "/api/v1/capture/page", map[string]any{"url": "https://example.com/p", "content": "page body"}},
+		{"selection", CaptureSelection(ts.svc), "/api/v1/capture/selection", map[string]any{"url": "https://example.com/s", "selection": "selected"}},
+		{"element", CaptureElement(ts.svc), "/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "content": "element text"}},
+		{"inbox", CaptureInbox(ts.svc), "/api/v1/inbox", map[string]any{"content": "inbox body"}},
+		{"analyze", Analyze(ts.svc), "/api/v1/analyze", map[string]any{"content": "analyze body", "type": "text"}},
+		{"enqueue", Enqueue(ts.svc), "/api/v1/pipelines/enqueue", map[string]any{"content": "enqueue body", "type": "text", "pipeline": "text.short"}},
+		{"patch", patch, "/api/v1/objects/any-object", map[string]any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.body["stance"] = "agree"
+			method := http.MethodPost
+			if tc.name == "patch" {
+				method = http.MethodPatch
+			}
+			raw, _ := json.Marshal(tc.body)
+			req := httptest.NewRequestWithContext(sharing.WithViewer(context.Background(), alice), method, tc.path, bytes.NewReader(raw))
+			rr := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rr, req)
+			var e ErrorEnvelope
+			_ = json.Unmarshal(rr.Body.Bytes(), &e)
+			if rr.Code != http.StatusForbidden || e.Error.Code != CodeOwnerOnlyField {
+				t.Fatalf("got %d %q, want 403 %s: %s", rr.Code, e.Error.Code, CodeOwnerOnlyField, rr.Body.String())
+			}
+			if e.Error.Details["field"] != "stance" {
+				t.Errorf("details = %v, want field stance", e.Error.Details)
+			}
+			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			objs, _, err := ts.svc.Store(ownerCtx()).Objects().List(ownerCtx(), storage.ObjectFilter{Status: "all"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 || len(objs) != 0 {
+				t.Errorf("%d job(s), %d object(s) stored, want none", len(jobs), len(objs))
+			}
+		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/contentenc"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
@@ -143,15 +144,21 @@ func (r AnalyzeRequest) updatesStored() bool {
 	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0 || r.Stance != ""
 }
 
-// ownerStance is the stance a submission by the caller of ctx carries:
-// s for the owner (an unrestricted viewer), none for a restricted
-// principal, whose stance is dropped and the capture kept: the stance is
-// owner-private. s is validated before.
-func ownerStance(ctx context.Context, s string) string {
-	if principal, _ := submittingPrincipal(ctx); principal != "" {
-		return ""
+// ErrOwnerOnlyField is a write of an owner-private field (the stance) by
+// a restricted principal. It is refused before anything is stored.
+var ErrOwnerOnlyField = errors.New("owner-only field")
+
+// refuseRestrictedStance fails with ErrOwnerOnlyField when the caller of
+// ctx is a restricted principal and sets a stance: the stance is
+// owner-private, written by the owner alone.
+func refuseRestrictedStance(ctx context.Context, set bool) error {
+	if !set {
+		return nil
 	}
-	return s
+	if v, ok := sharing.FromContext(ctx); ok && !v.IsUnrestricted() {
+		return fmt.Errorf("%w: stance is owner-private; only the owner sets it", ErrOwnerOnlyField)
+	}
+	return nil
 }
 
 // parseSubmissionStance returns a submission's stance: nil for "", an

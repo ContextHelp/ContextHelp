@@ -68,6 +68,9 @@ func CaptureInbox(svc *service.Service) http.HandlerFunc {
 		}
 		obj, err := svc.CaptureToInbox(r.Context(), captureReq)
 		if err != nil {
+			if writeOwnerOnlyField(w, err) {
+				return
+			}
 			if errors.Is(err, service.ErrInvalidSubmission) {
 				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 				return

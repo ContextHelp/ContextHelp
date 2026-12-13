@@ -167,6 +167,8 @@ type ObjectPatch struct {
 	Tags *[]string `json:"tags,omitempty"`
 	// Mentions replaces the mentions: "@ns.slug" or ctxt://entity/... URIs.
 	Mentions *[]string `json:"mentions,omitempty"`
+	// Stance sets the stance; Set with a nil Value clears it.
+	Stance storage.OptionalStance `json:"stance,omitzero"`
 }
 
 // UpdateObject applies p to the object id and returns the stored result
