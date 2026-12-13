@@ -1212,6 +1212,23 @@ Focus profiles influence:
 - Entity resolution priorities
 - Tag weighting and filtering
 
+### Profiles
+
+`GET /profiles` lists the focus profiles configured under `profile.profiles`, sorted by slug:
+
+```json
+[
+  {"slug": "personal", "description": "Home", "tags": [], "default": false},
+  {"slug": "work", "description": "Day job", "tags": ["job", "team"], "default": true}
+]
+```
+
+- Scope `read:objects`. A private instance needs no key.
+- `default` is true for the profile named by `profile.default` or marked `default: true`.
+- `tags` is always an array, empty when the profile sets none. No profiles configured: `[]`.
+- Owner-only: any other principal gets 403 `NOT_SHARED`.
+- The list is read once at server start. To pick up profile changes, restart the server: `dpkms reboot` sends SIGHUP, the server drains and exits, and your supervisor (or you) relaunches `dpkms serve`.
+
 ---
 
 ## Summary
