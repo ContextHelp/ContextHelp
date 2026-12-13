@@ -27,8 +27,10 @@ type PageHighlight struct {
 	StanceHistory []storage.StanceChange
 }
 
-// PageHighlights returns the highlight captures of source (an exact
-// match on the object's source) the caller of ctx sees, oldest first, at
+// PageHighlights returns the highlight captures of the page at source
+// (its canonical URL: the object's source, its source_key, or a
+// selection's key <source>#sel:<hash>; storage.ObjectFilter.PageSource)
+// the caller of ctx sees, oldest first, at
 // most MaxPageHighlights; truncated reports more were stored. A
 // highlight is an object carrying an anchor (storage.MetadataAnchor) the
 // caller's view renders: a restricted viewer whose grant hides the
@@ -42,7 +44,7 @@ func (s *Service) PageHighlights(ctx context.Context, source string) ([]PageHigh
 func (s *Service) pageHighlights(ctx context.Context, source string, limit int) ([]PageHighlight, bool, error) {
 	objs := s.Store(ctx).Objects()
 	rows, _, err := objs.List(ctx, storage.ObjectFilter{
-		Source: source, HasAnchor: true, Sort: "created_at", Dir: "asc", Limit: limit + 1,
+		PageSource: source, HasAnchor: true, Sort: "created_at", Dir: "asc", Limit: limit + 1,
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("page highlights: %w", err)

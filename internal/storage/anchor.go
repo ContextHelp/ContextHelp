@@ -14,6 +14,12 @@ import (
 // revisit. An object carrying it is a highlight capture of its source.
 const MetadataAnchor = "anchor"
 
+// SelectionKeyMark joins a page's canonical URL and a selection's hash in
+// the source_key clients give a selection capture (<canonical>#sel:<hash>),
+// so each selection of a page is its own object while its source keeps
+// the tab URL as it was.
+const SelectionKeyMark = "#sel:"
+
 // Anchor size limits. Exact is the quoted selection itself, so it gets
 // room for a few paragraphs, in bytes. Prefix and suffix are the context
 // a client keeps around it to tell repeated quotes apart (the browser

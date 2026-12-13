@@ -36,8 +36,10 @@ type ownerPageCapture struct {
 // PageCaptures handles GET /api/v1/captures?source=<url>&kind=selection:
 // the highlight captures of a page the caller sees (service.PageHighlights),
 // oldest first, at most service.MaxPageHighlights (truncated says more
-// exist). source is matched exactly against the objects' source; the
-// client sends the URL as it normalized it when capturing. kind, when
+// exist). source is the page's canonical URL, matched exactly against
+// the objects' source or source_key, or as the prefix of a selection's
+// key (<source>#sel:<hash>): a selection keeps the tab URL as it was in
+// its source, tracking keys and fragment included. kind, when
 // sent, must be selection. The lookup never records search history, so
 // it always answers X-Search-History: off; history, when sent, must be a
 // boolean, as on GET /search.

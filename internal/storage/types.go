@@ -298,6 +298,12 @@ type ObjectFilter struct {
 	ProfileID string // non-empty → restrict to this profile; empty → no profile scope
 	SourceKey string // non-empty → exact match on source_key
 	Source    string // non-empty → exact match on source
+	// PageSource, when non-empty, keeps the objects of one page by its
+	// canonical URL: source equal to it, source_key equal to it, or
+	// source_key starting with it plus SelectionKeyMark (a selection's
+	// key, whatever tab URL its source kept). LIKE wildcards in it are
+	// literal.
+	PageSource string
 	// IDs, when non-empty, keeps only these objects.
 	IDs []string
 	// SessionID, when non-empty, keeps one session's objects (ADR-067).
