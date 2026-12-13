@@ -3,9 +3,11 @@
  */
 // Runs the `zip:prod` script on a copy of the project in a temp dir and
 // reads every archive it leaves in .exo/: each must carry the extension
-// LICENSE and THIRD_PARTY_NOTICES.txt naming every bundled package, and no
-// development JSX runtime, though the shell exports NODE_ENV=development.
-// The script runs twice; every archive must come out byte-identical.
+// LICENSE and one notices file, THIRD_PARTY_NOTICES.txt, naming every
+// bundled package with its licence text, and no development JSX runtime,
+// though the shell exports NODE_ENV=development. The script runs twice;
+// every archive must come out byte-identical. A third run builds the copy
+// with exo's own notices back on, for the packages exo measured.
 // Hermetic: fixture server URL, a throwaway HOME, no network; the copy keeps
 // the build away from this tree's .exo/ and public/.
 
@@ -36,6 +38,7 @@ const fs = require('node:fs') as {
   readFileSync(p: string, enc: 'utf8'): string;
   rmSync(p: string, opts: { recursive: boolean; force: boolean }): void;
   symlinkSync(target: string, p: string): void;
+  writeFileSync(p: string, data: string): void;
 };
 const { createHash } = require('node:crypto') as {
   createHash(alg: 'sha256'): { update(b: Bytes): { digest(enc: 'hex'): string } };
@@ -85,6 +88,10 @@ let zips: Map<string, Map<string, string>>;
 let names: Map<string, string[]>;
 // sha256 of every archive in .exo/ (sources included) after each run.
 let digests: [Map<string, string>, Map<string, string>];
+// Entry names of the Firefox sources archive.
+let sources: string[];
+// exo's THIRD_PARTY_NOTICES per browser, from the measuring build.
+let measured: Map<string, string>;
 
 beforeAll(() => {
   work = fs.mkdtempSync(join(tmpdir(), 'exo-zip-'));
@@ -101,8 +108,8 @@ beforeAll(() => {
     });
     fs.symlinkSync(join(ROOT, 'node_modules'), join(work, 'node_modules'));
     const pkg = JSON.parse(fs.readFileSync(join(work, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
-    const zipProd = () => {
-      execFileSync('/bin/sh', ['-c', pkg.scripts['zip:prod']], {
+    const run = (script: string) => {
+      execFileSync('/bin/sh', ['-c', pkg.scripts[script]], {
         cwd: work,
         stdio: 'pipe',
         env: {
@@ -114,6 +121,9 @@ beforeAll(() => {
           EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test',
         },
       });
+    };
+    const zipProd = () => {
+      run('zip:prod');
       const out = join(work, '.exo');
       return new Map(
         fs
@@ -123,19 +133,43 @@ beforeAll(() => {
       );
     };
     digests = [zipProd(), zipProd()];
+    const out = join(work, '.exo');
+    const raw = fs
+      .readdirSync(out)
+      // The Firefox sources archive is checked on its own: it is not
+      // published in v1.
+      .filter((f) => f.endsWith('.zip') && !f.endsWith('-sources.zip'))
+      .map((f) => [f, readZip(join(out, f))] as const);
+    zips = new Map(raw.map(([f, entries]) => [f, new Map(entries)]));
+    names = new Map(raw.map(([f, entries]) => [f, entries.map(([n]) => n)]));
+    sources = readZip(join(out, 'ctxt-browser-0.1.0-sources.zip')).map(([n]) => n);
+
+    // The shipped config turns exo's notices off; this copy turns them back
+    // on and builds, so each dist gets exo's THIRD_PARTY_NOTICES: the
+    // packages that reached that bundle. The archives above are not touched.
+    const config = join(work, 'exo.config.ts');
+    fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace(/^ *notices: false,\n/m, ''));
+    run('build:prod');
+    measured = new Map(
+      ['chrome', 'firefox'].map((b) => [b, fs.readFileSync(join(out, `dist-${b}-mv3`, 'THIRD_PARTY_NOTICES'), 'utf8')]),
+    );
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
-  const out = join(work, '.exo');
-  const raw = fs
-    .readdirSync(out)
-    // The Firefox sources archive is checked separately (todo below): it is
-    // not published in v1 and exo zip cannot add files to it yet.
-    .filter((f) => f.endsWith('.zip') && !f.endsWith('-sources.zip'))
-    .map((f) => [f, readZip(join(out, f))] as const);
-  zips = new Map(raw.map(([f, entries]) => [f, new Map(entries)]));
-  names = new Map(raw.map(([f, entries]) => [f, entries.map(([n]) => n)]));
-}, 300_000);
+}, 400_000);
+
+/** Package sections of a THIRD_PARTY_NOTICES.txt: `name version` -> head and licence text. */
+function sectionsOf(notices: string): Map<string, { head: string; text: string }> {
+  // Preamble and list, then a head and a licence text per package, each head
+  // between two 78-character rules.
+  const parts = notices.split(/^={78}$/m);
+  const out = new Map<string, { head: string; text: string }>();
+  for (let i = 1; i + 1 < parts.length; i += 2) {
+    const head = parts[i].trim();
+    out.set(head.split('\n')[0], { head, text: parts[i + 1].trim() });
+  }
+  return out;
+}
 
 afterAll(() => {
   fs.rmSync(work, { recursive: true, force: true });
@@ -190,35 +224,67 @@ describe('zip artifacts', () => {
     }
   });
 
-  // Our generator writes LICENSE into public/; exo then skips its own copy
-  // of the same file, so one entry each, never a second notices .txt.
-  it('carry exactly one LICENSE and one THIRD_PARTY_NOTICES.txt at the root', () => {
+  // Ours, from public/, is the one notices file: `notices: false` in
+  // exo.config.ts keeps exo's THIRD_PARTY_NOTICES (and its own LICENSE copy)
+  // out, so a reader finds one list, the complete one.
+  it('carry exactly one LICENSE and one notices file, THIRD_PARTY_NOTICES.txt, at the root', () => {
     for (const [name, list] of names) {
-      const count = (f: string) => list.filter((n) => n === f).length;
-      expect([name, count('LICENSE'), count('THIRD_PARTY_NOTICES.txt')]).toEqual([name, 1, 1]);
+      const root = list.filter((n) => !n.includes('/'));
+      const notices = root.filter((n) => /notice/i.test(n));
+      const licenses = root.filter((n) => /^(licen[cs]e|copying)/i.test(n));
+      expect([name, licenses, notices]).toEqual([name, ['LICENSE'], ['THIRD_PARTY_NOTICES.txt']]);
+      expect([name, list.includes('THIRD_PARTY_NOTICES')]).toEqual([name, false]);
     }
   });
 
-  // exo writes THIRD_PARTY_NOTICES from the modules that reached the
-  // bundle. THIRD_PARTY_NOTICES.txt lists the declared tree, so it must name
-  // every package exo measured; a miss means the declared walk lost one.
-  it('name in THIRD_PARTY_NOTICES.txt every package exo measured in the bundle', () => {
+  // exo's notices list the modules that reached each bundle (measured by
+  // the build above). THIRD_PARTY_NOTICES.txt lists the declared tree, so it
+  // must name every package exo measured, with its licence text; a miss
+  // means the declared walk lost one.
+  it('name in THIRD_PARTY_NOTICES.txt, with licence text, every package exo measured in the bundle', () => {
     for (const [name, entries] of zips) {
-      const measured = entries.get('THIRD_PARTY_NOTICES');
-      expect([name, typeof measured]).toEqual([name, 'string']);
-      const exo = [...(measured ?? '').matchAll(/^={72}\n(\S+)@(\S+)\n/gm)].map((m) => `${m[1]} ${m[2]}`);
-      expect(exo.length).toBeGreaterThan(0);
-      const listed = new Set(
-        [...(entries.get('THIRD_PARTY_NOTICES.txt') ?? '').matchAll(/^- (\S+) (\S+) \(/gm)].map((m) => `${m[1]} ${m[2]}`),
-      );
-      expect([name, exo.filter((p) => !listed.has(p))]).toEqual([name, []]);
+      const browser = /-(chrome|firefox)\.zip$/.exec(name)?.[1] ?? '';
+      const exo = [...(measured.get(browser) ?? '').matchAll(/^={72}\n(\S+)@(\S+)\n/gm)].map((m) => `${m[1]} ${m[2]}`);
+      expect([name, exo.length > 0]).toEqual([name, true]);
+      const ours = sectionsOf(entries.get('THIRD_PARTY_NOTICES.txt') ?? '');
+      expect([name, exo.filter((p) => !ours.has(p))]).toEqual([name, []]);
+      expect([name, exo.filter((p) => ours.get(p)?.text === '')]).toEqual([name, []]);
     }
   });
 
-  // A Firefox build also gets a sources archive. Pending: exo zip offers no
-  // way to add files to it, so LICENSE and THIRD_PARTY_NOTICES.txt cannot be
-  // placed at its root yet.
-  it.todo('carry LICENSE and THIRD_PARTY_NOTICES.txt in the sources archive (blocked: exo zip cannot add files to it)');
+  // A package that ships no licence file gets the MIT text from its
+  // package.json, and both its list line and its head name that reason.
+  it('give every package in THIRD_PARTY_NOTICES.txt its licence text, reconstructed ones with the reason', () => {
+    const reason = 'licence text reconstructed from package.json (no LICENSE file shipped)';
+    for (const [name, entries] of zips) {
+      const notices = entries.get('THIRD_PARTY_NOTICES.txt') ?? '';
+      const listed = [...notices.matchAll(/^- (\S+) (\S+) \(.*?\)(: .*)?$/gm)];
+      const ours = sectionsOf(notices);
+      expect([name, listed.length > 0, ours.size]).toEqual([name, true, listed.length]);
+      for (const [, pkg, version, why] of listed) {
+        const section = ours.get(`${pkg} ${version}`);
+        expect([name, pkg, (section?.text ?? '') !== '']).toEqual([name, pkg, true]);
+        if (why === undefined) continue;
+        expect([name, pkg, why]).toEqual([name, pkg, `: ${reason}`]);
+        expect([name, pkg, section?.head.includes(`Note: ${pkg} ${version}: ${reason}`)]).toEqual([name, pkg, true]);
+      }
+    }
+  });
+
+  // The Firefox sources archive (not published in v1): the sources exo
+  // archives, package.json and src/ minus tests, nothing built.
+  it('carry only package.json and non-test src/ files in the sources archive', () => {
+    expect([...new Set(sources.map((n) => n.split('/')[0]))].sort()).toEqual(['package.json', 'src']);
+    expect(sources.filter((n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n))).toEqual([]);
+    expect(sources).toContain('src/entrypoints/background.ts');
+  });
+
+  // Pending: exo adds LICENSE and notices to the sources archive only with
+  // its own notices on, and notices.includeSources is part of that config,
+  // so `notices: false` drops both (exo @exo/cli src/config.ts:362,
+  // src/toolchain/notices/settings.ts:80-81, archive/package.ts:131-137 at
+  // 532fac5).
+  it.todo('carry LICENSE and THIRD_PARTY_NOTICES.txt in the sources archive (blocked: exo adds files to it only with its notices on)');
 
   it("bundle no development JSX runtime though the shell's NODE_ENV is development", () => {
     for (const [zip, entries] of zips) {
