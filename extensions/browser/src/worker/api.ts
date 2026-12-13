@@ -1,11 +1,12 @@
 import { createApiClient } from '../api/client';
 import type { AnalyzeRequest, AnalyzeResponse, EntitySummary, TagSummary } from '../api/types';
 import { effectiveServer } from '../env/server-url';
+import { tokenFor, type BoundToken } from '../server-change';
 import type { Store } from './settings';
 
 export interface ApiServiceDeps {
   serverUrl: Store<string>;
-  token: Store<string>;
+  token: Store<BoundToken>;
   /** Used when the saved server URL does not pass the check. */
   defaultServerUrl: string;
   fetchImpl?: typeof fetch;
@@ -13,7 +14,8 @@ export interface ApiServiceDeps {
 
 /**
  * The server calls pages make, run in the worker so the token never leaves
- * it. Server and token are read per call. Failures reject with the API
+ * it. Server and token are read per call; the token goes only to the
+ * server origin it was saved for. Failures reject with the API
  * client errors; `describeError` reads their `kind`, which survives
  * messaging.
  */
@@ -23,11 +25,8 @@ export class ApiService {
   private async client() {
     const { serverUrl, token, defaultServerUrl, fetchImpl } = this.deps;
     await Promise.all([serverUrl.ready, token.ready]);
-    return createApiClient({
-      baseUrl: effectiveServer(serverUrl.get(), defaultServerUrl),
-      token: token.get(),
-      fetchImpl,
-    });
+    const baseUrl = effectiveServer(serverUrl.get(), defaultServerUrl);
+    return createApiClient({ baseUrl, token: tokenFor(token.get(), baseUrl), fetchImpl });
   }
 
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResponse> {

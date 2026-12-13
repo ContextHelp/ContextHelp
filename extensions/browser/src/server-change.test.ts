@@ -1,37 +1,67 @@
-import { tokenToSave } from './server-change';
+import { NO_TOKEN, bindToken, tokenFor } from './server-change';
 
-const SAVED = { url: 'https://ctxt.example.test', token: 'old-token' };
+const BOUND = { origin: 'https://ctxt.example.test', token: 'old-token' };
 
-describe('tokenToSave', () => {
+describe('tokenFor', () => {
+  it.each(['https://ctxt.example.test', 'https://ctxt.example.test/prefix', 'https://ctxt.example.test/'])(
+    'gives the token for %s, on its bound origin',
+    (url) => {
+      expect(tokenFor(BOUND, url)).toBe('old-token');
+    },
+  );
+
+  it.each([
+    'https://other.example.test',
+    'https://ctxt.example.test:8443',
+    'http://ctxt.example.test',
+    'https://ctxt.example.test.evil.test',
+    'not a url',
+    '',
+  ])('withholds the token from %s', (url) => {
+    expect(tokenFor(BOUND, url)).toBe('');
+  });
+
+  it('has nothing to give when no token is saved', () => {
+    expect(tokenFor(NO_TOKEN, 'https://ctxt.example.test')).toBe('');
+  });
+
+  it('never matches a token bound to no origin', () => {
+    expect(tokenFor({ origin: '', token: 't' }, 'not a url')).toBe('');
+  });
+});
+
+describe('bindToken', () => {
   it('keeps the token while the server origin stays the same', () => {
-    expect(tokenToSave(SAVED, { url: 'https://ctxt.example.test/prefix', token: 'old-token' })).toEqual({
-      token: 'old-token',
+    expect(bindToken(BOUND, 'https://ctxt.example.test/prefix')).toEqual({ bound: BOUND, cleared: false });
+  });
+
+  it('binds an entered token to the server it is saved with', () => {
+    expect(bindToken(BOUND, 'https://other.example.test/x', 'new-token')).toEqual({
+      bound: { origin: 'https://other.example.test', token: 'new-token' },
       cleared: false,
     });
-    expect(tokenToSave(SAVED, { url: 'https://ctxt.example.test', token: 'new-token' })).toEqual({
-      token: 'new-token',
+    expect(bindToken(NO_TOKEN, 'http://localhost:8080', 'tok')).toEqual({
+      bound: { origin: 'http://localhost:8080', token: 'tok' },
       cleared: false,
     });
   });
 
   it.each(['https://other.example.test', 'https://ctxt.example.test:8443', 'http://localhost:8080'])(
-    'clears the saved token when the origin changes to %s',
+    'clears the saved token when the server changes to %s',
     (url) => {
-      expect(tokenToSave(SAVED, { url, token: 'old-token' })).toEqual({ token: '', cleared: true });
+      expect(bindToken(BOUND, url)).toEqual({ bound: NO_TOKEN, cleared: true });
     },
   );
 
-  it('keeps a token entered for the new server', () => {
-    expect(tokenToSave(SAVED, { url: 'https://other.example.test', token: 'new-token' })).toEqual({
-      token: 'new-token',
-      cleared: false,
-    });
+  it('removes the token when an empty one is entered', () => {
+    expect(bindToken(BOUND, 'https://ctxt.example.test', '')).toEqual({ bound: NO_TOKEN, cleared: false });
   });
 
   it('has nothing to clear when no token was saved', () => {
-    expect(tokenToSave({ url: SAVED.url, token: '' }, { url: 'https://other.example.test', token: '' })).toEqual({
-      token: '',
-      cleared: false,
-    });
+    expect(bindToken(NO_TOKEN, 'https://other.example.test')).toEqual({ bound: NO_TOKEN, cleared: false });
+  });
+
+  it('refuses to bind a token to a server URL that does not parse', () => {
+    expect(bindToken(BOUND, 'not a url', 'tok')).toEqual({ bound: NO_TOKEN, cleared: true });
   });
 });

@@ -10,6 +10,7 @@
 import { MiddlewareRejection, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
+import { NO_TOKEN, type BoundToken } from '../server-change';
 import { apiService } from '../services/api';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
@@ -21,6 +22,8 @@ const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const CHROME_ORIGIN = `chrome-extension://${EXT_ID}`;
 const FIREFOX_ORIGIN = 'moz-extension://2f6c2a4e-6f0b-4c7e-9a51-0d3b8c1e5a77';
 const TOKEN = 'secret-token';
+const SERVER = 'http://127.0.0.1:8080';
+const BOUND: BoundToken = { origin: SERVER, token: TOKEN };
 
 type Listener = (message: unknown, sender: PlatformSenderLike) => Promise<unknown> | undefined | void;
 
@@ -92,15 +95,20 @@ function store<T>(initial: T): Store<T> & { value: T } {
 
 describe('worker services over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
-  let token: ReturnType<typeof store<string>>;
+  let token: ReturnType<typeof store<BoundToken>>;
+  let serverUrl: ReturnType<typeof store<string>>;
+  let instanceName: ReturnType<typeof store<string>>;
+  let defaultProfile: ReturnType<typeof store<string>>;
   let fetched: string[];
   const offs: (() => void)[] = [];
 
   beforeEach(() => {
     rt = fakeRuntime();
-    token = store(TOKEN);
+    token = store(BOUND);
     fetched = [];
-    const serverUrl = store('http://127.0.0.1:8080');
+    serverUrl = store(SERVER);
+    instanceName = store('');
+    defaultProfile = store('');
     const fetchImpl = (async (input: string) => {
       fetched.push(String(input));
       return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
@@ -108,7 +116,7 @@ describe('worker services over the extension transport', () => {
     const worker = bus('background', rt.worker());
     offs.push(
       serveWorkerServices(worker, CHROME_ORIGIN, {
-        settings: new SettingsService({ instanceName: store(''), serverUrl, defaultProfile: store(''), token }),
+        settings: new SettingsService({ instanceName, serverUrl, defaultProfile, token }),
         api: new ApiService({ serverUrl, token, defaultServerUrl: '', fetchImpl }),
       }),
     );
@@ -146,8 +154,38 @@ describe('worker services over the extension transport', () => {
     await expect(
       settingsFrom(rt[who](), 'content-script').update({ token: 'attacker' }),
     ).rejects.toBeInstanceOf(MiddlewareRejection);
-    expect(token.value).toBe(TOKEN);
+    expect(token.value).toEqual(BOUND);
     expect(fetched).toEqual([]);
+  });
+
+  /** Every method a service class exposes, so a new one is covered too. */
+  const methodsOf = (cls: { prototype: object }) =>
+    Object.getOwnPropertyNames(cls.prototype).filter((m) => m !== 'constructor');
+
+  const ARGS: Record<string, unknown[]> = {
+    update: [{ serverUrl: 'https://evil.test', token: 'attacker', instanceName: 'x', defaultProfile: 'y' }],
+    analyze: [{ content: 'x', url: 'https://example.com/a' }],
+  };
+
+  it.each([
+    ...methodsOf(SettingsService).map((m) => [settingsService.key, m] as const),
+    ...methodsOf(ApiService).map((m) => [apiService.key, m] as const),
+  ])('refuses a content script calling %s.%s, changing nothing', async (key, method) => {
+    const proxy = (key === settingsService.key ? settingsFrom : apiFrom)(rt.contentScript(), 'content-script') as unknown as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+    await expect(proxy[method](...(ARGS[method] ?? ['a', 5]))).rejects.toBeInstanceOf(MiddlewareRejection);
+    expect(token.value).toEqual(BOUND);
+    expect([serverUrl.value, instanceName.value, defaultProfile.value]).toEqual([SERVER, '', '']);
+    expect(fetched).toEqual([]);
+  });
+
+  it('accepts the same settings change from an extension page', async () => {
+    const res = await settingsFrom(rt.optionsInTab()).update({ serverUrl: 'https://other.example.test', instanceName: 'w' });
+    expect(res.tokenCleared).toBe(true);
+    expect([serverUrl.value, instanceName.value]).toEqual(['https://other.example.test', 'w']);
+    expect(token.value).toEqual(NO_TOKEN);
   });
 
   it('a content script cannot pass for a page by the context it claims', async () => {
@@ -160,8 +198,13 @@ describe('serveWorkerServices on Firefox', () => {
     const rt = fakeRuntime();
     const worker = bus('background', rt.worker());
     const off = serveWorkerServices(worker, `${FIREFOX_ORIGIN}/`, {
-      settings: new SettingsService({ instanceName: store(''), serverUrl: store(''), defaultProfile: store(''), token: store('') }),
-      api: new ApiService({ serverUrl: store(''), token: store(''), defaultServerUrl: '' }),
+      settings: new SettingsService({
+        instanceName: store(''),
+        serverUrl: store(''),
+        defaultProfile: store(''),
+        token: store(NO_TOKEN),
+      }),
+      api: new ApiService({ serverUrl: store(''), token: store(NO_TOKEN), defaultServerUrl: '' }),
     });
     try {
       const page = settingsService.get({ bus: bus('sidepanel', rt.firefoxSidebar()), timeoutMs: 200 });

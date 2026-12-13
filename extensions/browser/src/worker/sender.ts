@@ -54,6 +54,7 @@ export interface WorkerServices {
   settings: SettingsService;
 }
 
+// Temporary: Exo cannot yet serve several services on one bus or pass the sender; remove when it can.
 /**
  * Serve the token-bearing services on the worker's `bus`, guarded by
  * {@link refuseNonPages}. One service proxy carries both: each proxy
