@@ -58,7 +58,18 @@ describe('package', () => {
     expect(pkg.engines.node).toBe(node);
   });
 
+  it('fails on an empty test suite', () => {
+    expect(pkg.scripts.test).not.toMatch(/passWithNoTests/);
+  });
+
   it('builds Chrome only', () => {
     expect(JSON.stringify(pkg.scripts)).not.toMatch(/firefox/);
+  });
+});
+
+describe('repo ignores', () => {
+  it('has no rule for an output dir this project does not produce', () => {
+    const gitignore = readFileSync(join(root, '..', '..', '.gitignore'), 'utf8');
+    expect(gitignore).not.toMatch(/^extensions\/browser\/\.output\//m);
   });
 });

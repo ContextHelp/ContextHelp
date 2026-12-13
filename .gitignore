@@ -352,7 +352,6 @@ web/ui/node_modules/
 !internal/searchgraph/viewer/dist/**
 
 # Browser extension build artifacts
-extensions/browser/.output/
 extensions/browser/node_modules/
 .task/
 

@@ -1,12 +1,4 @@
-import {
-  CUSTOM_SERVER_HOSTS,
-  MODES,
-  hostAccess,
-  effectiveServer,
-  isAllowedServer,
-  parseMode,
-  resolveMode,
-} from './definitions.ts';
+import { MODES, hostPattern, parseMode, resolveMode } from './definitions.ts';
 
 const DEV = { EXO_PUBLIC_CTXT_SERVER_URL: 'http://127.0.0.1:8080' };
 const STAGING = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://staging.example.test' };
@@ -22,86 +14,53 @@ describe('parseMode', () => {
 });
 
 describe('resolveMode', () => {
-  it('development resolves the loopback server', () => {
+  it('development resolves the loopback default', () => {
     const r = resolveMode('development', DEV);
     expect(r.serverUrl).toBe('http://127.0.0.1:8080');
     expect(r.displayName).toBe('ctxt (dev)');
   });
   it('trims a trailing slash', () => {
     expect(
-      resolveMode('development', { EXO_PUBLIC_CTXT_SERVER_URL: 'http://192.168.1.5:9000/' }).serverUrl,
-    ).toBe('http://192.168.1.5:9000');
+      resolveMode('development', { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:9000/' }).serverUrl,
+    ).toBe('http://localhost:9000');
   });
   it.each([
     ['development', {}],
     ['staging', {}],
     ['production', {}],
     ['staging', { EXO_PUBLIC_CTXT_SERVER_URL: '   ' }],
-  ] as const)('%s fails without a server URL (%j)', (mode, vars) => {
+  ] as const)('%s fails without a default server URL (%j)', (mode, vars) => {
     expect(() => resolveMode(mode, vars)).toThrow('EXO_PUBLIC_CTXT_SERVER_URL');
   });
-  it('staging and production require https', () => {
-    expect(() => resolveMode('staging', { EXO_PUBLIC_CTXT_SERVER_URL: 'http://s.test' })).toThrow(/https/);
-    expect(() =>
-      resolveMode('production', { ...PROD, EXO_PUBLIC_CTXT_SERVER_URL: 'http://p.test' }),
-    ).toThrow(/https/);
+  it.each(['development', 'staging', 'production'] as const)(
+    '%s rejects a plain http default on a non-loopback host',
+    (mode) => {
+      expect(() => resolveMode(mode, { EXO_PUBLIC_CTXT_SERVER_URL: 'http://192.168.1.5:9000' })).toThrow(
+        /EXO_PUBLIC_CTXT_SERVER_URL.*https/,
+      );
+    },
+  );
+  it('any mode may default to a loopback http server', () => {
+    expect(resolveMode('production', { EXO_PUBLIC_CTXT_SERVER_URL: 'http://127.0.0.1:8080' }).serverUrl).toBe(
+      'http://127.0.0.1:8080',
+    );
   });
   it('rejects a non-URL', () => {
     expect(() => resolveMode('staging', { EXO_PUBLIC_CTXT_SERVER_URL: 'staging.example' })).toThrow(
-      /absolute URL/,
+      /EXO_PUBLIC_CTXT_SERVER_URL/,
     );
   });
-  it('every mode has a distinct name', () => {
+  it('modes differ only in name, badge and default server', () => {
     const rs = [resolveMode('development', DEV), resolveMode('staging', STAGING), resolveMode('production', PROD)];
     expect(new Set(rs.map((r) => r.displayName)).size).toBe(3);
+    for (const r of rs) expect(Object.keys(r).sort()).toEqual(['badge', 'displayName', 'mode', 'serverUrl']);
     expect(MODES.production.badge).toBe('');
   });
 });
 
-describe('hostAccess', () => {
-  it('requires only the environment server', () => {
-    const r = resolveMode('staging', STAGING);
-    expect(hostAccess(r).required).toEqual(['https://staging.example.test/*']);
-  });
+describe('hostPattern', () => {
   it('keeps a non-default port', () => {
-    expect(hostAccess(resolveMode('development', DEV)).required).toEqual(['http://127.0.0.1:8080/*']);
-  });
-  it('broad optional hosts only where a custom server is allowed', () => {
-    expect(hostAccess(resolveMode('development', DEV)).optional).toEqual([...CUSTOM_SERVER_HOSTS]);
-    expect(hostAccess(resolveMode('staging', STAGING)).optional).toEqual([...CUSTOM_SERVER_HOSTS]);
-    expect(hostAccess(resolveMode('production', PROD)).optional).toEqual([]);
-  });
-});
-
-describe('isAllowedServer', () => {
-  const prod = resolveMode('production', PROD);
-  const dev = resolveMode('development', DEV);
-  it('production accepts only its own origin (any path)', () => {
-    expect(isAllowedServer('https://ctxt.example.test', prod)).toBe(true);
-    expect(isAllowedServer('https://ctxt.example.test/api-prefix', prod)).toBe(true);
-    expect(isAllowedServer('https://evil.example.test', prod)).toBe(false);
-    expect(isAllowedServer('http://ctxt.example.test', prod)).toBe(false);
-    expect(isAllowedServer('https://ctxt.example.test:8443', prod)).toBe(false);
-  });
-  it('development accepts any http(s) URL', () => {
-    expect(isAllowedServer('http://192.168.1.5:9000', dev)).toBe(true);
-    expect(isAllowedServer('https://x.test', dev)).toBe(true);
-  });
-  it.each(['', 'nope', 'ftp://x.test', 'javascript:alert(1)'])('rejects %j', (u) => {
-    expect(isAllowedServer(u, dev)).toBe(false);
-    expect(isAllowedServer(u, prod)).toBe(false);
-  });
-});
-
-describe('effectiveServer', () => {
-  const prod = resolveMode('production', PROD);
-  const dev = resolveMode('development', DEV);
-  it('falls back to the environment default when unset or empty', () => {
-    expect(effectiveServer(undefined, dev)).toBe('http://127.0.0.1:8080');
-    expect(effectiveServer('  ', prod)).toBe('https://ctxt.example.test');
-  });
-  it('uses a saved custom server only where allowed', () => {
-    expect(effectiveServer('http://10.0.0.2:8080', dev)).toBe('http://10.0.0.2:8080');
-    expect(effectiveServer('http://10.0.0.2:8080', prod)).toBe('https://ctxt.example.test');
+    expect(hostPattern('http://127.0.0.1:8080/x')).toBe('http://127.0.0.1:8080/*');
+    expect(hostPattern('https://staging.example.test')).toBe('https://staging.example.test/*');
   });
 });
