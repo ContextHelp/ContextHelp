@@ -29,7 +29,8 @@ export interface StancePickerProps {
 /**
  * Five-swatch stance picker: a radiogroup of five radios (the picked one is
  * checked). Keys 1–5 pick while focus is inside it. Every swatch carries an
- * icon and a label, never color alone.
+ * icon and a label, never color alone. The picked item keeps the surface
+ * behind its swatch and shows a ring and a foreground bar along its bottom edge.
  */
 export function StancePicker({
   value,
@@ -82,7 +83,10 @@ export function StancePicker({
             aria-label={STANCE_LABEL[s]}
             title={`${STANCE_LABEL[s]} (${i + 1})`}
             className={cn(
-              'gap-1.5 data-[state=on]:ring-2 data-[state=on]:ring-ring',
+              // Picked: no item fill (the toggle's --accent would sink a swatch
+              // under 3:1); the ring and a foreground bar carry it instead.
+              'relative gap-1.5 data-[state=on]:bg-transparent data-[state=on]:ring-2 data-[state=on]:ring-ring',
+              'data-[state=on]:after:absolute data-[state=on]:after:inset-x-1.5 data-[state=on]:after:bottom-0.5 data-[state=on]:after:h-0.5 data-[state=on]:after:rounded-full data-[state=on]:after:bg-foreground',
               size === 'toolbar' && 'px-1',
             )}
           >
