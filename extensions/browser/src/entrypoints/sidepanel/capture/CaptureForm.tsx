@@ -1,0 +1,245 @@
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { usePersisted } from '@exo/adapter-react/storage';
+import { describeError } from '../../../api/errors';
+import { useIsOwner } from '../../../data/capture-hooks';
+import type { CaptureKind, Stance } from '../../../models/captures';
+import type { Page } from '../../../page';
+import { defaultHighlightStance, defaultProfile, defaultStance } from '../../../settings';
+import { StancePicker } from '../../../ui/composites/StancePicker';
+import { Alert, AlertDescription } from '../../../ui/primitives/alert';
+import { Button } from '../../../ui/primitives/button';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../ui/primitives/card';
+import { Skeleton } from '../../../ui/primitives/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
+import { Textarea } from '../../../ui/primitives/textarea';
+import { FormHeader } from './FormHeader';
+import { HintField } from './HintField';
+import { NothingToSend, Refused, send, type Senders } from './send';
+
+/** What the form calls: the worker's services and the browser's active tab. */
+export interface FormServices extends Senders {
+  activePage(): Promise<Page>;
+  /** Calls back when the active tab changes; returns the unsubscribe. */
+  watchActivePage(onChange: () => void): () => void;
+  openOptions(): void;
+}
+
+/** The note hint for the owner's credential: no one else reads the note. */
+export const OWNER_NOTE_HINT = 'notes are private to you';
+/**
+ * The note hint for any other credential, and while the caller is unknown:
+ * true for every caller, since the owner reads notes a restricted principal
+ * writes, the people the owner shares with do not, and the writer does not
+ * get the note back.
+ */
+export const RESTRICTED_NOTE_HINT =
+  "the server owner can read your notes; people they share with cannot. you won't see it again";
+
+/** Kind tabs, in order, with their submit labels. */
+const KINDS: ReadonlyArray<{ kind: CaptureKind; tab: string; submit: string }> = [
+  { kind: 'page', tab: 'Page', submit: 'Clip page' },
+  { kind: 'selection', tab: 'Highlight', submit: 'Clip selection' },
+  { kind: 'element', tab: 'Element', submit: 'Pick element' },
+  { kind: 'note', tab: 'Note', submit: 'Send to inbox' },
+];
+
+const DONE: Record<CaptureKind, string> = {
+  page: 'Captured.',
+  selection: 'Captured.',
+  element: 'Captured.',
+  note: 'Note captured.',
+};
+
+type Status = { kind: 'idle' } | { kind: 'sending' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
+
+/** A label, its control and help text, stacked (as Options writes fields). */
+const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
+const LABEL = 'font-medium';
+const Help = ({ id, children }: { id?: string; children: ReactNode }) => (
+  <p id={id} className="text-xs text-muted-foreground">
+    {children}
+  </p>
+);
+
+function messageOf(e: unknown): string {
+  if (e instanceof Refused) return e.message;
+  if (e instanceof NothingToSend) return 'Nothing to send.';
+  return describeError(e);
+}
+
+/** The active tab, read again whenever another tab becomes active or the page changes. */
+function useActivePage(s: Pick<FormServices, 'activePage' | 'watchActivePage'>): Page | null {
+  const [page, setPage] = useState<Page | null>(null);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void s.activePage().then(
+        (p) => live && setPage(p),
+        () => live && setPage({ title: '', url: '' }),
+      );
+    read();
+    const off = s.watchActivePage(read);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [s]);
+  return page;
+}
+
+function PageSummary({ page }: { page: Page | null }) {
+  if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
+  return (
+    <section aria-label="Current page" className="grid gap-1 text-sm">
+      <p className="font-medium break-words">{page.title || '(untitled)'}</p>
+      <p className="text-xs break-all text-muted-foreground">{page.url || '(no URL)'}</p>
+      {!page.captureUrl && (
+        <Alert variant="destructive">
+          <AlertDescription>Only http and https pages can be captured.</AlertDescription>
+        </Alert>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The capture form, the sidebar's start view (mock M2): header (profile and
+ * health), kind tabs Page / Highlight / Element / Note, the body, and a
+ * footer naming the target profile beside the submit. One submit is one
+ * capture, sent at once. The stance starts at the default from options for
+ * the kind (highlights: their own default) and the user can change or clear
+ * it before sending; after a send the next capture starts from the defaults
+ * again.
+ */
+export function CaptureForm({ services }: { services: FormServices }) {
+  const ids = useId();
+  const [savedProfile] = usePersisted(defaultProfile);
+  const [savedStance] = usePersisted(defaultStance);
+  const [savedHighlightStance] = usePersisted(defaultHighlightStance);
+  const owner = useIsOwner();
+  const page = useActivePage(services);
+
+  const [kind, setKind] = useState<CaptureKind>('page');
+  const [pickedProfile, setPickedProfile] = useState<string | null>(null);
+  const [pickedStance, setPickedStance] = useState<Partial<Record<CaptureKind, Stance | null>>>({});
+  const [hint, setHint] = useState('');
+  const [note, setNote] = useState('');
+  const [text, setText] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+
+  const profile = pickedProfile ?? (savedProfile || null);
+  const fallbackStance = (kind === 'selection' ? savedHighlightStance : savedStance) ?? null;
+  const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
+  const sending = status.kind === 'sending';
+  const ready = kind === 'note' ? text.trim() !== '' : !!page?.captureUrl && page.tabId !== undefined;
+  const current = KINDS.find((k) => k.kind === kind)!;
+
+  /** Any edit clears the last outcome. */
+  const edit =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v);
+      if (status.kind === 'done' || status.kind === 'error') setStatus({ kind: 'idle' });
+    };
+
+  async function submit() {
+    setSubmitted(true);
+    if (!ready || sending) return;
+    setStatus({ kind: 'sending' });
+    try {
+      await send({ kind, tabId: page?.tabId, text, hint, note, profile, stance }, services);
+      setStatus({ kind: 'done', text: DONE[kind] });
+      setHint('');
+      setNote('');
+      setText('');
+      setPickedStance({});
+      setSubmitted(false);
+    } catch (e) {
+      setStatus({ kind: 'error', text: messageOf(e) });
+    }
+  }
+
+  return (
+    <form
+      aria-labelledby={`${ids}-title`}
+      className="flex min-w-0 flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <Card className="gap-4">
+        <CardHeader>
+          <CardTitle id={`${ids}-title`} role="heading" aria-level={1} className="sr-only">
+            Capture
+          </CardTitle>
+          <FormHeader profile={profile} onProfile={edit(setPickedProfile)} openOptions={services.openOptions} />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as CaptureKind))}>
+            <TabsList className="w-full">
+              {KINDS.map((k) => (
+                <TabsTrigger key={k.kind} value={k.kind}>
+                  {k.tab}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {KINDS.map((k) => (
+              <TabsContent key={k.kind} value={k.kind}>
+                {k.kind === 'note' ? (
+                  <Field>
+                    <label className={LABEL} htmlFor={`${ids}-text`}>
+                      Text
+                    </label>
+                    <Textarea id={`${ids}-text`} rows={4} value={text} onChange={(e) => edit(setText)(e.target.value)} />
+                  </Field>
+                ) : (
+                  <PageSummary page={page} />
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+          <HintField value={hint} onChange={edit(setHint)} forceValidate={submitted} />
+          <Field>
+            <label className={LABEL} htmlFor={`${ids}-note`}>
+              Note (optional)
+            </label>
+            <Textarea
+              id={`${ids}-note`}
+              rows={2}
+              value={note}
+              aria-describedby={`${ids}-note-hint`}
+              onChange={(e) => edit(setNote)(e.target.value)}
+            />
+            <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
+          </Field>
+          <Field>
+            <span id={`${ids}-stance`} className={LABEL}>
+              Stance
+            </span>
+            <StancePicker
+              size="compact"
+              value={stance}
+              labelledBy={`${ids}-stance`}
+              onChange={(v) => edit(setPickedStance)({ ...pickedStance, [kind]: v })}
+            />
+          </Field>
+        </CardContent>
+        <CardFooter className="flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
+            into <span className="font-medium text-foreground">{profile ?? 'default profile'}</span>
+          </p>
+          <Button type="submit" disabled={!ready || sending} aria-busy={sending || undefined}>
+            {current.submit}
+          </Button>
+        </CardFooter>
+      </Card>
+      {(status.kind === 'done' || status.kind === 'error') && (
+        <Alert role={status.kind === 'done' ? 'status' : 'alert'} variant={status.kind === 'done' ? 'default' : 'destructive'}>
+          {status.text}
+        </Alert>
+      )}
+    </form>
+  );
+}

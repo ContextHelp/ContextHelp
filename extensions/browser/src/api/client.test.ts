@@ -316,7 +316,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const same = <A, B>(ok: Same<A, B>) => ok;
 
 // captureSubmission, shared by every capture body.
-type SubmissionKeys = 'hints' | 'note' | 'profile' | 'source_key' | 'idempotency_key';
+type SubmissionKeys = 'hints' | 'note' | 'profile' | 'source_key' | 'idempotency_key' | 'stance';
 // Fields every capture*Request struct declares besides its own.
 type CaptureCommonKeys =
   | 'url'
@@ -345,6 +345,7 @@ describe('wire types', () => {
       | 'hints'
       | 'mentions'
       | 'profile'
+      | 'stance'
       | 'idempotency_key'
       | 'expires_at'
       | 'expiry_scope'

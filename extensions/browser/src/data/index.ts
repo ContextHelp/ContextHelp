@@ -14,12 +14,21 @@ export {
   type PagedLoadable,
   type SearchOptions,
 } from './hooks';
+export {
+  COMPLETION_DEBOUNCE_MS,
+  CONNECTION_TTL_MS,
+  useCompletions,
+  useConnection,
+  useIsOwner,
+  type Completion,
+} from './capture-hooks';
 export { keys } from './keys';
 export { DataProvider, createDataClient, invalidationFor, type DataProviderProps } from './provider';
 export {
   NotSupported,
   isNotSupported,
   type CaptureSummary,
+  type ConnectionState,
   type KnowledgeList,
   type KnowledgeSource,
   type SearchPage,

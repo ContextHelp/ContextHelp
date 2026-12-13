@@ -31,6 +31,22 @@ export interface Gestures {
   activeTabId(): Promise<number | undefined>;
 }
 
+/** chrome.tabs.TAB_ID_NONE and chrome.windows.WINDOW_ID_NONE share this value. */
+const ID_NONE = -1;
+
+/**
+ * The tab as the browser passed it, with "none" ids (-1, sent for a gesture
+ * from a context with no tab or window) dropped: navigate() refuses -1, and
+ * an absent id falls back as if the browser had passed none.
+ */
+export function gestureTab(tab: Tab | undefined): Tab | undefined {
+  if (!tab) return undefined;
+  const known = (id: number | undefined) => (id === undefined || id === ID_NONE ? undefined : id);
+  const id = known(tab.id);
+  const windowId = known(tab.windowId);
+  return { ...(id !== undefined ? { id } : {}), ...(windowId !== undefined ? { windowId } : {}) };
+}
+
 /** The focused window's active tab. Needs no permission: only the id is read. */
 export async function activeTabId(): Promise<number | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });

@@ -108,6 +108,18 @@ describe('context menus', () => {
     expect(request).toHaveBeenCalledWith({ kind, tabId: 4, meta: {} });
   });
 
+  // A click from a context with no tab (a devtools page, the browser's own
+  // UI) carries tabs.TAB_ID_NONE and windows.WINDOW_ID_NONE (-1): absent,
+  // never passed to navigate(), which refuses -1 as an invalid route.
+  it('a click with tab and window id -1 navigates with neither, and captures the active tab', async () => {
+    await handleMenuClick('open-panel', { id: -1, windowId: -1 }, gestures(firefoxPanel));
+    expect(sidebarOpen).toHaveBeenCalledTimes(1);
+    expect(routes).toEqual([{ path: '/' }]);
+    await handleMenuClick('clip-page', { id: -1, windowId: 2 }, gestures());
+    expect(sideOpen).toHaveBeenCalledWith({ windowId: 2 });
+    expect(request).toHaveBeenCalledWith({ kind: 'page', tabId: 99, meta: {} });
+  });
+
   it('opens the panel synchronously, inside the click', () => {
     void handleMenuClick('open-panel', { id: 4 }, gestures(chromePanel));
     void handleMenuClick('open-panel', { id: 4 }, gestures(firefoxPanel));

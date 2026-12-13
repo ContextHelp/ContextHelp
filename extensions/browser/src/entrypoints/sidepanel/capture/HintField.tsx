@@ -1,0 +1,50 @@
+import { useId, useState } from 'react';
+import { useCompletions } from '../../../data/capture-hooks';
+import { committedInvalidMentions, type ActiveToken } from '../../../hint';
+import { Autocomplete } from '../../../ui/composites/Autocomplete';
+
+interface Props {
+  value: string;
+  onChange: (next: string) => void;
+  /** Check every token whatever the focus and caret (set on submit). */
+  forceValidate?: boolean;
+}
+
+/**
+ * Hints: `#tag`, `@ns.name` and plain words, with completion for the token
+ * at the caret (shared Autocomplete, ghost on). A malformed `@` mention is
+ * flagged once committed (a separator follows it, the field loses focus, or
+ * submit) and is sent as a plain hint.
+ */
+export function HintField({ value, onChange, forceValidate = false }: Props) {
+  const id = useId();
+  const [token, setToken] = useState<ActiveToken | null>(null);
+  const [focused, setFocused] = useState(false);
+  const items = useCompletions(token);
+  // The token the caret is in is the one still being typed; with none, every token is committed.
+  const invalid = committedInvalidMentions(value, { caret: token?.end ?? -1, focused, force: forceValidate });
+
+  return (
+    <div className="grid gap-2 text-sm" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+      <Autocomplete
+        label="Hints"
+        placeholder="@project.name #tag keywords"
+        value={value}
+        onChange={onChange}
+        items={items}
+        onQuery={setToken}
+        ghost
+        invalid={invalid.length > 0}
+        describedBy={invalid.length > 0 ? `${id}-help ${id}-warn` : `${id}-help`}
+      />
+      <p id={`${id}-help`} className="text-xs text-muted-foreground">
+        @ns.name mentions an entity; #tag or a word is a hint; \@text sends a literal @.
+      </p>
+      {invalid.length > 0 && (
+        <p id={`${id}-warn`} role="alert" className="text-xs text-destructive">
+          Not a valid mention (sent as a plain hint): {invalid.join(', ')}. Prefix with <code>\</code> to send a literal @.
+        </p>
+      )}
+    </div>
+  );
+}

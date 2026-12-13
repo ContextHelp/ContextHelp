@@ -5,7 +5,7 @@
  * prototype) can still be told apart.
  */
 
-import { CAPTURE_OFF } from '../models/outbound';
+import { CAPTURE_OFF, REFUSED_TEXT } from '../models/outbound';
 
 export type ApiErrorKind = 'unreachable' | 'unauthorized' | 'rejected' | 'server';
 
@@ -82,8 +82,34 @@ export class ServerError extends ApiError {
   }
 }
 
-/** Friendly, user-facing text per failure, including the worker's `CaptureOff` refusal. */
+/** What a page shows for a worker method the extension does not do yet. */
+export const NOT_YET = 'This browser cannot capture from the page yet.';
+
+/**
+ * Text for the worker's capture refusals, matched by name (they cross
+ * messaging as plain data). Fixed per refusal: never the page URL or the
+ * server origin.
+ */
+function describeRefusal(e: unknown): string | undefined {
+  const { name, reason, refusal } = (e ?? {}) as { name?: unknown; reason?: unknown; refusal?: { left?: unknown; limit?: unknown } };
+  switch (name) {
+    case 'LimitReached': {
+      const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : '?');
+      return `Daily capture limit reached: ${n(refusal?.left)} of ${n(refusal?.limit)} left today. Nothing was sent.`;
+    }
+    case 'CaptureRefused':
+      return REFUSED_TEXT[reason as keyof typeof REFUSED_TEXT] ?? REFUSED_TEXT.scheme;
+    case 'NotImplemented':
+      return NOT_YET;
+    default:
+      return undefined;
+  }
+}
+
+/** Friendly, user-facing text per failure, including the worker's capture refusals. */
 export function describeError(e: unknown): string {
+  const refused = describeRefusal(e);
+  if (refused) return refused;
   const kind = (e as { kind?: unknown } | null)?.kind;
   const status = (e as { status?: unknown } | null)?.status;
   const message = (e as { message?: unknown } | null)?.message;

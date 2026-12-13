@@ -29,6 +29,7 @@ import { NotImplemented } from '../services/contracts';
 import { ApiService, serverConnection, type ApiServiceDeps } from '../worker/api';
 import { CaptureWorker, readCaptureSettings, type TabAccess, type TabInfo } from '../worker/capture';
 import { contentClient } from '../worker/content';
+import { InboxWorker } from '../worker/inbox';
 import { Navigator, sidebarSurface } from '../worker/navigate';
 import { acceptPagePorts } from '../worker/ports';
 import { contentBus, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
@@ -38,7 +39,10 @@ import { apiToken } from '../worker/token';
 
 declare const chrome: {
   runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
-  tabs: TabsLike & { get(tabId: number): Promise<{ url?: string; incognito: boolean }> };
+  tabs: TabsLike & {
+    get(tabId: number): Promise<{ url?: string; incognito: boolean }>;
+    query(q: { active: boolean; lastFocusedWindow: boolean }): Promise<Array<{ url?: string; incognito: boolean }>>;
+  };
 };
 
 // Service worker: panel behaviour, commands, context menus, the HTTP client,
@@ -82,20 +86,33 @@ export default defineBackground(() => {
       return { url, incognito };
     },
   };
+  const captureSettings = () =>
+    readCaptureSettings({
+      serverUrl,
+      defaultServerUrl: BUILD.serverUrl,
+      defaultProfile,
+      defaultPipeline,
+      rules: apiDeps.rules,
+    });
   const capture = new CaptureWorker({
     captures,
     jobs,
     tabs,
     tabInfo,
     content: contentClient(contentBus(chrome.runtime, chrome.tabs)),
-    settings: () =>
-      readCaptureSettings({
-        serverUrl,
-        defaultServerUrl: BUILD.serverUrl,
-        defaultProfile,
-        defaultPipeline,
-        rules: apiDeps.rules,
-      }),
+    settings: captureSettings,
+  });
+  // Note to inbox: the source is the focused window's active tab, read
+  // here. Its URL is withheld without host access or activeTab, and a note
+  // from a tab whose URL is withheld is refused.
+  const inbox = new InboxWorker({
+    captures,
+    jobs,
+    activeTab: async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return tab && { url: tab.url, incognito: tab.incognito };
+    },
+    settings: captureSettings,
   });
 
   // One panel path for both browsers: Exo maps it to Chrome's side panel
@@ -132,7 +149,7 @@ export default defineBackground(() => {
     { connect: () => api.connect(), onTokenSaved: () => jobs.requeueUnauthorized() },
   );
   serveTokenServices(bus, { settings, api });
-  servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator });
+  servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator, inbox });
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected. The relay that posts

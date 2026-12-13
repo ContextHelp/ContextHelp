@@ -1,0 +1,299 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { DataProvider } from '../../../data/provider';
+import { fakeSource, type FakeData } from '../../../data/testing/fake-source';
+import type { Capture } from '../../../models/captures';
+import { CaptureOff, CaptureRefused } from '../../../models/outbound';
+import type { Page } from '../../../page';
+import { LimitReached, type CaptureRequest } from '../../../services/contracts';
+import type { InboxNote } from '../../../services/inbox';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Settings are Exo persisted containers, live across pages; faked per name.
+const mockSaved: Record<string, unknown> = {};
+jest.mock('@exo/adapter-react/storage', () => ({
+  usePersisted: (c: { name: string }) => [mockSaved[c.name], () => undefined],
+}));
+jest.mock('../../../settings', () => ({
+  BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
+  defaultProfile: { name: 'defaultProfile' },
+  defaultStance: { name: 'defaultStance' },
+  defaultHighlightStance: { name: 'defaultHighlightStance' },
+}));
+
+import { CaptureForm, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
+
+const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
+const PROFILES = [
+  { slug: 'personal', description: '', tags: [], default: true },
+  { slug: 'work', description: '', tags: [], default: false },
+];
+
+function setup(data: FakeData = {}, page: Page = PAGE) {
+  const calls: string[] = [];
+  const requests: CaptureRequest[] = [];
+  const notes: InboxNote[] = [];
+  const options: string[] = [];
+  let fail: unknown;
+  const services: FormServices = {
+    capture: {
+      request: async (r) => {
+        calls.push(`request ${r.kind} tab=${r.tabId}`);
+        requests.push(r);
+        if (fail) throw fail;
+        return { captureId: 'c1' };
+      },
+      submit: async (ids) => void calls.push(`submit ${ids.join(',')}`),
+      list: async () => [] as Capture[],
+    },
+    inbox: {
+      send: async (n) => {
+        calls.push('inbox.send');
+        notes.push(n);
+        if (fail) throw fail;
+        return { captureId: 'n1' };
+      },
+    },
+    activePage: async () => page,
+    watchActivePage: () => () => undefined,
+    openOptions: () => void options.push('open'),
+  };
+  const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
+  render(
+    <DataProvider source={source}>
+      <CaptureForm services={services} />
+    </DataProvider>,
+  );
+  return { calls, requests, notes, options, source, failWith: (e: unknown) => (fail = e) };
+}
+
+const submitButton = (name: string) => screen.getByRole('button', { name });
+const stanceRadio = (label: string) => within(screen.getByRole('radiogroup', { name: 'Stance' })).getByRole('radio', { name: label });
+const tab = (name: string) => screen.getByRole('tab', { name });
+
+/** Radix tabs switch on mousedown (pointer) or keyboard focus. */
+function pickTab(name: string) {
+  fireEvent.mouseDown(tab(name), { button: 0, ctrlKey: false });
+}
+
+async function ready() {
+  await screen.findByText('A post');
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Profile:/ })).toBeTruthy());
+}
+
+beforeEach(() => {
+  for (const k of Object.keys(mockSaved)) delete mockSaved[k];
+  mockSaved.defaultProfile = '';
+  mockSaved.defaultStance = null;
+  mockSaved.defaultHighlightStance = 'neutral';
+});
+
+describe('capture form: header health (FR-15)', () => {
+  it.each([
+    ['connected', 'Connected', null],
+    ['unreachable', 'Server unreachable', 'Cannot reach the server.'],
+    ['unauthorized', 'Not authorized', 'The server rejected the API token.'],
+  ] as const)('%s', async (connection, label, alert) => {
+    const w = setup({ connection });
+    await ready();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Profile:/ }).getAttribute('aria-label')).toContain(label));
+    if (alert === null) {
+      expect(screen.queryByRole('button', { name: 'Open options' })).toBeNull();
+    } else {
+      expect(screen.getByText(alert)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Open options' }));
+      expect(w.options).toEqual(['open']);
+    }
+  });
+
+  it('a source with no connection test: health unknown, no alert', async () => {
+    setup({ connection: undefined });
+    await ready();
+    expect(screen.getByRole('button', { name: /^Profile:/ }).getAttribute('aria-label')).toContain('Connection unknown');
+  });
+});
+
+describe('capture form: profile', () => {
+  it('preselects the default profile from options, and the footer names it', async () => {
+    mockSaved.defaultProfile = 'work';
+    setup();
+    await ready();
+    expect(screen.getByRole('button', { name: /^Profile:/ }).getAttribute('aria-label')).toMatch(/^Profile: work\./);
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'into work')).toBeTruthy();
+  });
+
+  it('sends the default profile with a clip', async () => {
+    mockSaved.defaultProfile = 'work';
+    const w = setup();
+    await ready();
+    fireEvent.click(submitButton('Clip page'));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].meta.profile).toBe('work');
+  });
+
+  it('with none set, the footer says the default profile and no profile is sent', async () => {
+    const w = setup();
+    await ready();
+    expect(screen.getByText('default profile')).toBeTruthy();
+    fireEvent.click(submitButton('Clip page'));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].meta).not.toHaveProperty('profile');
+  });
+});
+
+describe('capture form: clip', () => {
+  it('Clip page requests a page capture of the active tab, then submits exactly it', async () => {
+    const w = setup();
+    await ready();
+    fireEvent.click(submitButton('Clip page'));
+    await screen.findByText('Captured.');
+    expect(w.calls).toEqual(['request page tab=5', 'submit c1']);
+  });
+
+  it('Enter in the hints field submits the form', async () => {
+    const w = setup();
+    await ready();
+    const hints = screen.getByRole('combobox', { name: 'Hints' });
+    fireEvent.change(hints, { target: { value: 'reading' } });
+    fireEvent.submit(hints.closest('form')!);
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].meta.hints).toEqual(['reading']);
+  });
+
+  it.each([
+    ['Highlight', 'selection', 'Clip selection'],
+    ['Element', 'element', 'Pick element'],
+  ] as const)('%s tab: requests a %s capture', async (name, kind, button) => {
+    const w = setup();
+    await ready();
+    pickTab(name);
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+    await waitFor(() => expect(w.calls).toEqual([`request ${kind} tab=5`, 'submit c1']));
+  });
+
+  it('a page that cannot be captured: says so, submit off', async () => {
+    setup({}, { tabId: 5, title: 'Extensions', url: 'chrome://extensions' });
+    await screen.findByText('Only http and https pages can be captured.');
+    expect((submitButton('Clip page') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it.each([
+    ['LimitReached', new LimitReached({ ok: false, reason: 'daily-limit', origin: 'https://ctxt.example.test', limit: 500, left: 0 }), 'Daily capture limit reached: 0 of 500 left today. Nothing was sent.'],
+    ['CaptureOff', new CaptureOff(), 'Capture is off for this site in Options.'],
+    ['CaptureRefused', new CaptureRefused('incognito'), 'Private windows are not captured.'],
+  ])('shows %s with its fixed reason, no URL', async (_, err, text) => {
+    const w = setup();
+    await ready();
+    w.failWith(err);
+    fireEvent.click(submitButton('Clip page'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(text);
+    expect(alert.textContent).not.toMatch(/https?:|example/);
+  });
+});
+
+describe('capture form: note to inbox', () => {
+  it('sends the text with hints, note and profile; the button waits for text', async () => {
+    mockSaved.defaultProfile = 'work';
+    const w = setup();
+    await ready();
+    pickTab('Note');
+    const send = await screen.findByRole('button', { name: 'Send to inbox' });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'compare with the 2019 paper' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#reading @project.ctxt' } });
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'why I kept it' } });
+    fireEvent.click(send);
+    await screen.findByText('Note captured.');
+    expect(w.notes).toEqual([
+      { content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'], profile: 'work' },
+    ]);
+    expect(w.requests).toEqual([]);
+  });
+});
+
+describe('capture form: stance (FR-16)', () => {
+  it('unset on page, element and note unless picked: nothing sent', async () => {
+    const w = setup();
+    await ready();
+    expect(screen.getByText('optional · none set')).toBeTruthy();
+    fireEvent.click(submitButton('Clip page'));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].meta).not.toHaveProperty('stance');
+    pickTab('Element');
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
+    await waitFor(() => expect(w.requests).toHaveLength(2));
+    expect(w.requests[1].meta).not.toHaveProperty('stance');
+  });
+
+  it('a picked stance is sent as the typed value', async () => {
+    const w = setup();
+    await ready();
+    fireEvent.click(stanceRadio('Lean disagree'));
+    fireEvent.click(submitButton('Clip page'));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].meta.stance).toBe('lean-disagree');
+  });
+
+  it('a highlight starts at its default from options, shown picked and changeable before sending', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Highlight');
+    await waitFor(() => expect(stanceRadio('Neutral').getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(stanceRadio('Neutral')); // picked again: none
+    fireEvent.click(screen.getByRole('button', { name: 'Clip selection' }));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].meta).not.toHaveProperty('stance');
+  });
+
+  it('the default stance from options applies to the next capture, after a send too', async () => {
+    const w = setup();
+    await ready();
+    mockSaved.defaultStance = 'agree';
+    // A live settings change re-renders the form, as the persisted container does.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: 'x' } });
+    await waitFor(() => expect(stanceRadio('Agree').getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(stanceRadio('Disagree'));
+    fireEvent.click(submitButton('Clip page'));
+    await screen.findByText('Captured.');
+    expect(w.requests[0].meta.stance).toBe('disagree');
+    await waitFor(() => expect(stanceRadio('Agree').getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(submitButton('Clip page'));
+    await waitFor(() => expect(w.requests).toHaveLength(2));
+    expect(w.requests[1].meta.stance).toBe('agree');
+  });
+});
+
+describe('capture form: note hint (owner-only notes)', () => {
+  it.each([
+    ['the owner', { owner: true }, OWNER_NOTE_HINT],
+    ['another principal', { owner: false }, RESTRICTED_NOTE_HINT],
+    ['a caller that cannot be read', {}, RESTRICTED_NOTE_HINT],
+  ])('%s', async (_, data, hint) => {
+    setup(data);
+    await ready();
+    await waitFor(() => expect(screen.getByLabelText('Note (optional)').getAttribute('aria-describedby')).toBeTruthy());
+    const id = screen.getByLabelText('Note (optional)').getAttribute('aria-describedby')!;
+    await waitFor(() => expect(document.getElementById(id)?.textContent).toBe(hint));
+  });
+});
+
+describe('capture form: keyboard', () => {
+  it('tab order: profile, kind tabs, hints, note, stance, submit', async () => {
+    setup();
+    await ready();
+    const order = [
+      screen.getByRole('button', { name: /^Profile:/ }),
+      tab('Page'),
+      screen.getByRole('combobox', { name: 'Hints' }),
+      screen.getByLabelText('Note (optional)'),
+      within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio')[0],
+      submitButton('Clip page'),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    for (const el of order) expect(el.tabIndex).toBeGreaterThanOrEqual(-1);
+    await act(async () => undefined);
+  });
+});

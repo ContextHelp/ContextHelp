@@ -1,4 +1,3 @@
-import type { AnalyzeRequest } from '../api/types';
 import { DEFAULT_RULES, redact, userRules } from '../redact/redact';
 import { domainAllowed, type Settings } from './settings';
 
@@ -18,6 +17,32 @@ export class CaptureOff extends Error {
   constructor() {
     super(CAPTURE_OFF);
     this.name = 'CaptureOff';
+  }
+}
+
+/**
+ * Why a tab is never captured: an incognito tab, a page on the configured
+ * server, a page that is not http(s) or whose URL the browser withholds, or
+ * a content answer from another origin than the tab's.
+ */
+export type RefusedReason = 'incognito' | 'server' | 'scheme' | 'origin';
+
+export const REFUSED_TEXT: Record<RefusedReason, string> = {
+  incognito: 'Private windows are not captured.',
+  server: 'Pages of your ctxt server are not captured.',
+  scheme: 'This page cannot be captured.',
+  origin: 'The page changed while it was read, so nothing was captured. Clip again.',
+};
+
+/**
+ * A tab refused before anything was stored or sent. Matched by name: it
+ * crosses RPC as plain data. The message is fixed per reason and never
+ * carries the URL.
+ */
+export class CaptureRefused extends Error {
+  override readonly name = 'CaptureRefused';
+  constructor(readonly reason: RefusedReason) {
+    super(REFUSED_TEXT[reason]);
   }
 }
 
@@ -91,15 +116,3 @@ export const REDACTED_TEXT = [
   'anchor.suffix',
 ] as const;
 export const REDACTED_LISTS = ['hints', 'mentions'] as const;
-
-/**
- * An analyze request checked and redacted for sending: refused with
- * `CaptureOff` when the domain lists refuse its URL, then title, note,
- * hints and mentions redacted. `content` is the page URL here, so it is
- * checked, not redacted.
- */
-export function outboundAnalyze(req: AnalyzeRequest, rules: OutboundRules): AnalyzeRequest {
-  checkDomain(req.content, rules);
-  const text = REDACTED_TEXT.filter((k) => k !== 'content');
-  return redactFields(req, text, REDACTED_LISTS, redactor(rules));
-}

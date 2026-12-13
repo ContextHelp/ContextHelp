@@ -3,8 +3,10 @@ import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import { GRANT_DENIED, originOf, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
 import { effectiveServer } from '../env/server-url';
-import { checkDomain, type OutboundRules } from '../models/outbound';
-import { LimitReached, type CaptureRequest, type CaptureService } from '../services/contracts';
+import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
+import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
+import { isValidMention } from '../hint';
+import { isStanceValue } from '../models/captures';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
 import { readRules, type ApiServiceDeps } from './api';
@@ -18,32 +20,6 @@ export class GrantDenied extends Error {
   override readonly name = 'GrantDenied';
   constructor() {
     super(GRANT_DENIED);
-  }
-}
-
-/**
- * Why a tab is never captured: an incognito tab, a page on the configured
- * server, a page that is not http(s) or whose URL the browser withholds, or
- * a content answer from another origin than the tab's.
- */
-export type RefusedReason = 'incognito' | 'server' | 'scheme' | 'origin';
-
-const REFUSED_TEXT: Record<RefusedReason, string> = {
-  incognito: 'Private windows are not captured.',
-  server: 'Pages of your ctxt server are not captured.',
-  scheme: 'This page cannot be captured.',
-  origin: 'The page changed while it was read, so nothing was captured. Clip again.',
-};
-
-/**
- * A tab refused before anything was stored or sent. Matched by name: it
- * crosses RPC as plain data. The message is fixed per reason and never
- * carries the URL.
- */
-export class CaptureRefused extends Error {
-  override readonly name = 'CaptureRefused';
-  constructor(readonly reason: RefusedReason) {
-    super(REFUSED_TEXT[reason]);
   }
 }
 
@@ -152,11 +128,26 @@ async function fingerprintOf(input: NewCapture, body: string, rules: OutboundRul
 
 const originOfPage = (url: string): string => new URL(url).origin;
 
+/** The gesture's mentions; one that is not `@ns.name` is refused before anything is stored. */
+export function checkedMentions(meta: Pick<CaptureMeta, 'mentions'>): string[] {
+  const mentions = [...(meta.mentions ?? [])];
+  for (const m of mentions) if (!isValidMention(m)) throw new Error('capture: invalid mention');
+  return mentions;
+}
+
+/** The picked stance, as a field to spread; a value outside the five is refused. */
+export function checkedStance(meta: Pick<CaptureMeta, 'stance'>): Pick<CaptureMeta, 'stance'> {
+  if (meta.stance === undefined) return {};
+  if (!isStanceValue(meta.stance)) throw new Error('capture: invalid stance');
+  return { stance: meta.stance };
+}
+
 /**
  * The tab's URL, or `CaptureRefused` for a tab never captured: incognito,
- * not http(s) (or withheld), or on the configured server.
+ * not http(s) (or withheld), or on the configured server. Every path that
+ * sends something about a tab (capture, note to inbox) refuses through it.
  */
-function capturableUrl(tab: TabFacts, serverOrigin: string): string {
+export function capturableUrl(tab: TabFacts, serverOrigin: string): string {
   if (tab.incognito) throw new CaptureRefused('incognito');
   if (!isCapturable(tab.url)) throw new CaptureRefused('scheme');
   if (originOfPage(tab.url) === serverOrigin) throw new CaptureRefused('server');
@@ -191,9 +182,10 @@ export class CaptureWorker implements CaptureService {
     const note = meta.note?.trim() ?? '';
     const common = {
       hints: [...(meta.hints ?? [])],
-      mentions: [],
+      mentions: checkedMentions(meta),
       ...(profile ? { profile } : {}),
       ...(note ? { note } : {}),
+      ...checkedStance(meta),
       // Sittings (capture mode) are not built yet.
       sittingId: '',
       serverOrigin,

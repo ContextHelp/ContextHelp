@@ -1,4 +1,5 @@
 /** Wire types for the ctxt REST API (docs/api/api-rest.md). */
+import type { Stance } from '../models/captures';
 
 /**
  * Expiry and encryption a capture or inbox body may ask for; the server
@@ -22,6 +23,7 @@ export interface CaptureBase extends Retention {
   auth_state?: string;
   hints?: string[];
   note?: string;
+  stance?: Stance;
   profile?: string;
   source_key?: string;
   /** Replays carrying the same key resolve to the first job. */
@@ -58,6 +60,7 @@ export interface InboxRequest extends Retention {
   hints?: string[];
   mentions?: string[];
   profile?: string;
+  stance?: Stance;
   /** Replays carrying the same key resolve to the first stored object (per principal). */
   idempotency_key?: string;
 }

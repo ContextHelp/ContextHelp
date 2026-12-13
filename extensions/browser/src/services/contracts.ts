@@ -5,11 +5,13 @@
  * worker calls per tab.
  */
 import { defineService } from '@exo/messaging';
-import type { Capture } from '../models/captures';
+import type { Capture, Stance } from '../models/captures';
 import type { DailyLimitRefusal } from '../models/daily-limit';
 import type { ExtractKind } from '../content/protocol';
 
 export { apiService } from './api';
+export { inboxService } from './inbox';
+export type { InboxNote, InboxService } from './inbox';
 export { knowledgeService } from './knowledge';
 export { navigateService } from './navigate';
 export type { NavigateService, Opening, Target } from './navigate';
@@ -21,7 +23,11 @@ export type { ContentProtocol, ExtractKind, ExtractResult } from '../content/pro
 export interface CaptureMeta {
   profile?: string;
   hints?: string[];
+  /** `@ns.name` entity mentions. */
+  mentions?: string[];
   note?: string;
+  /** Only when the user picked one (a default shows in the form, preselected); absent = none. */
+  stance?: Stance;
 }
 
 export interface CaptureRequest {

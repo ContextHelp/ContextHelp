@@ -13,7 +13,7 @@
 // (runtime.onInstalled): "Use this event to set a state or for one-time
 // initialization, such as a context menu". The page names menus as one-time
 // setup; it has no sentence that says outright that they persist.
-import { openThenCapture, type Gestures, type Tab } from './gestures';
+import { gestureTab, openThenCapture, type Gestures, type Tab } from './gestures';
 import { HOME } from './routes/targets';
 import type { ExtractKind } from './services/contracts';
 
@@ -55,7 +55,8 @@ export async function createMenus(): Promise<void> {
  * panel synchronously, while the gesture holds. The note form lives in the panel,
  * so `note` only opens it.
  */
-export function handleMenuClick(id: string, tab: Tab | undefined, g: Gestures): Promise<void> {
+export function handleMenuClick(id: string, clicked: Tab | undefined, g: Gestures): Promise<void> {
+  const tab = gestureTab(clicked);
   const at = { tabId: tab?.id, windowId: tab?.windowId };
   const kind = CLIPS[id];
   if (kind) return openThenCapture(at, kind, tab, g);

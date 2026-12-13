@@ -63,7 +63,9 @@ export interface CaptureRequestOptions {
 /** The API call a capture maps to; empty optional fields are omitted. */
 export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHORS }: CaptureRequestOptions = {}): CaptureRequest {
   const hints = c.hints.length ? { hints: c.hints } : {};
+  const mentions = c.mentions.length ? { mentions: c.mentions } : {};
   const profile = c.profile ? { profile: c.profile } : {};
+  const stance = c.stance ? { stance: c.stance } : {};
   if (c.kind === 'note') {
     return {
       method: 'inbox',
@@ -72,8 +74,9 @@ export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHOR
         source: c.url,
         ...(c.note ? { inbox_note: c.note } : {}),
         ...hints,
-        ...(c.mentions.length ? { mentions: c.mentions } : {}),
+        ...mentions,
         ...profile,
+        ...stance,
         idempotency_key: c.idempotencyKey,
       },
     };
@@ -82,8 +85,10 @@ export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHOR
     url: c.url,
     title: c.title,
     ...hints,
+    // No mentions: the capture routes have no such field (inbox only).
     ...(c.note ? { note: c.note } : {}),
     ...profile,
+    ...stance,
     ...(c.pipeline ? { pipeline: c.pipeline } : {}),
     auth_state: AUTH_STATE,
     source_key: c.sourceKey,

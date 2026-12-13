@@ -4,6 +4,7 @@ import type { MessageBus, ServiceAllow, Unsubscribe } from '@exo/types';
 import { CONTENT_NAMESPACE, type ContentProtocol } from '../content/protocol';
 import { apiService } from '../services/api';
 import { captureService, lookupService, type CaptureService, type LookupService } from '../services/contracts';
+import { inboxService, type InboxService } from '../services/inbox';
 import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { navigateService, type NavigateService } from '../services/navigate';
 import { settingsService } from '../services/settings';
@@ -76,17 +77,20 @@ export interface PageServices {
   lookup: LookupService;
   knowledge: KnowledgeService;
   navigate: NavigateService;
+  inbox: InboxService;
 }
 
 /**
- * Serve capture, lookups, knowledge and navigation on `bus`, to extension
- * pages only, like the token services: they read the token or the captures
- * of every page, and navigation moves the sidebar. Content scripts get a
+ * Serve capture, note to inbox, lookups, knowledge and navigation on `bus`,
+ * to extension pages only, like the token services: they read the token or
+ * the captures of every page, send what the user wrote, and navigation
+ * moves the sidebar. Content scripts get a
  * narrower service of their own when capture staging needs one.
  */
-export function servePageServices(bus: MessageBus, { capture, lookup, knowledge, navigate }: PageServices): Unsubscribe {
+export function servePageServices(bus: MessageBus, { capture, lookup, knowledge, navigate, inbox }: PageServices): Unsubscribe {
   const offs = [
     captureService.serve(capture, { bus, allow: PAGES_ONLY }),
+    inboxService.serve(inbox, { bus, allow: PAGES_ONLY }),
     lookupService.serve(lookup, { bus, allow: PAGES_ONLY }),
     knowledgeService.serve(knowledge, { bus, allow: PAGES_ONLY }),
     navigateService.serve(navigate, { bus, allow: PAGES_ONLY }),
