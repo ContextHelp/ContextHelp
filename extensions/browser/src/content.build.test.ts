@@ -8,7 +8,8 @@
 // shows what the build emitted. A decorated model field emitted as a real
 // class field shadows splice's accessor: splice throws "Decorated property
 // ... shadowed" and extraction silently falls back to Readability.
-// Hermetic: fixture server URL, a throwaway HOME, no network, a stub runtime.
+// Hermetic: fixture server URL, a throwaway HOME, no untracked env files, no
+// network, a stub runtime.
 
 // Jest runs this on Node; the project types target the extension runtime
 // (no Node typings), so the Node calls used here are typed locally.
@@ -37,6 +38,17 @@ const { join, resolve } = require('node:path') as {
 
 const ROOT = resolve(__dirname, '..');
 const SKIP = new Set(['node_modules', '.exo', 'test-results', 'playwright-report']);
+// The only tracked env file: development defaults the build reads. Any other
+// .env* (untracked .local overrides) may hold real values; never copy it.
+const TRACKED_ENV = '.env.development';
+
+/** Whether a project-relative path goes into the temp copy. */
+function copied(rel: string): boolean {
+  if (SKIP.has(rel.split('/')[0])) return false;
+  const base = rel.split('/').pop() as string;
+  return !base.startsWith('.env') || rel === TRACKED_ENV;
+}
+
 const EXT_ID = 'guardextensionid';
 
 /** Build output per target and mode, relative to the project. */
@@ -66,7 +78,7 @@ beforeAll(() => {
   try {
     fs.cpSync(ROOT, work, {
       recursive: true,
-      filter: (src) => !SKIP.has(src.slice(ROOT.length + 1).split('/')[0]),
+      filter: (src) => copied(src.slice(ROOT.length + 1)),
     });
     fs.symlinkSync(join(ROOT, 'node_modules'), join(work, 'node_modules'));
     for (const mode of ['development', 'production']) {
@@ -124,6 +136,19 @@ const extractRequest = (id: string) => ({
   timestamp: Date.now(),
   origin: 'background',
   source: 'worker',
+});
+
+describe('project copy', () => {
+  it.each(['.env.production.local', '.env.local', '.env', '.env.staging', 'src/.env.local'])(
+    'leaves out %s',
+    (rel) => {
+      expect(copied(rel)).toBe(false);
+    },
+  );
+
+  it.each(['.env.development', 'exo.config.ts', 'src/content.ts'])('keeps %s', (rel) => {
+    expect(copied(rel)).toBe(true);
+  });
 });
 
 describe.each(Object.keys(BUNDLES))('built content script (%s)', (name) => {
