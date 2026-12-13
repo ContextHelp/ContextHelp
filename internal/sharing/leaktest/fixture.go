@@ -404,7 +404,10 @@ const (
 	// CanaryStanceBy is the principal the history of the visible
 	// contact's stance records: the stance and its history are
 	// owner-private, so no restricted answer may carry it.
-	CanaryStanceBy    = "SARAH-STANCE-HISTORY-CANARY"
+	CanaryStanceBy = "SARAH-STANCE-HISTORY-CANARY"
+	// CanaryInboxNote is the owner's capture note on the visible
+	// contact: owner-only, so no restricted answer may carry it.
+	CanaryInboxNote   = "SARAH-INBOX-NOTE-CANARY"
 	SharedContentHash = "sha256:leak-shared-contact-content"
 )
 
@@ -529,6 +532,9 @@ func (f *Fixture) seed(t testing.TB) {
 	}
 	for i, spec := range contacts {
 		o, co := spec.object(at(i + 1))
+		if spec.id == ContactSarah {
+			o.InboxNote = CanaryInboxNote
+		}
 		co.seenBy = seen[spec.id]
 		co.tags = spec.tags
 		co.hidden = i >= 2
@@ -552,7 +558,7 @@ func (f *Fixture) seed(t testing.TB) {
 			f.create(t, o)
 		}
 	}
-	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy}
+	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy, CanaryInboxNote}
 	// The owner's stance on the contact every principal sees, with a
 	// history entry: owner-private, never rendered (sharing.Render).
 	if f.seeds(seen[ContactSarah]) {

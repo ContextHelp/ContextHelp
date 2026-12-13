@@ -312,6 +312,17 @@ func TestRenderNeverShowsOwnerPrivateFields(t *testing.T) {
 	}
 }
 
+// The capture note is the owner's: not even a policy projecting every
+// field renders it.
+func TestRenderNeverShowsInboxNote(t *testing.T) {
+	obj := noteObject()
+	obj.InboxNote = "OWNER-INBOX-NOTE-CANARY"
+	for _, fields := range [][]string{{sharing.FieldAll}, {sharing.FieldContent, sharing.FieldMetadata}} {
+		r := sharing.Render(viewerFor(t, notePolicy(fields...)), obj, oneGrant, nil)
+		assert.Empty(t, r.Object.InboxNote, "fields %v", fields)
+	}
+}
+
 // The ceiling applies to parts whatever the policy says.
 func TestRenderCeilingDropsParts(t *testing.T) {
 	r := sharing.Render(viewerFor(t, notePolicy(sharing.FieldAll), "financial"), noteObject(), oneGrant, nil)
