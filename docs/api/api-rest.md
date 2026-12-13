@@ -121,6 +121,7 @@ Core endpoints:
 - `POST /capture/page`
 - `POST /capture/selection`
 - `POST /capture/element`
+- `POST /capture/preview`
 - `GET /capture/recent`
 - `GET /jobs`
 - `GET /jobs/{id}`
@@ -284,6 +285,7 @@ same page captured twice carries the same `source`.
 | `POST /capture/page` | `write:objects` | `url` | `content` (the page text the client extracted), or, when `content` is empty, the page the server fetches from `url` |
 | `POST /capture/selection` | `write:objects` | `selection` | the selected text |
 | `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
+| `POST /capture/preview` | `read:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
 
 ### `POST /capture/page`, `/capture/selection`, `/capture/element`
@@ -373,6 +375,74 @@ Errors:
 
 A `500` body carries the code and the generic message `internal error`,
 never the underlying error; the server logs the detail.
+
+### `POST /capture/preview`
+
+A dry run of a server-fetched capture: what a `POST /capture/page`
+without `content` would make the server fetch and keep, before anything
+is submitted. Owner-only. No job, no object, no model call, no
+embedding: the store is unchanged.
+
+#### Request
+
+```json
+{ "url": "https://github.com/acme/widget", "pipeline": "url.github.repo" }
+```
+
+`url` only. The body takes `url` and an optional `pipeline`, nothing else:
+any other field (`content`, `selection`, ...) is `400 BAD_REQUEST`, so no
+page content reaches the server before a capture.
+
+The URL routes exactly as a page capture without `content` does
+(`url.generic`, `url.github.repo`, `url.repo`, ...); a named `pipeline` is
+used as named. The server then runs that pipeline's leading steps up to
+its first model call (LLM, embedding, vision): the step that fetches the
+source and the extraction steps after it. The fetch goes through the
+pipeline's own fetch step, under the same `fetch.*` policy as a capture:
+private-network addresses (loopback, RFC 1918, link-local including cloud
+metadata, ...), non-http schemes and redirects to either are refused.
+
+#### Response
+
+`200 OK`:
+
+```json
+{
+  "pipeline": "url.github.repo",
+  "strategy": "github_repo_fetcher",
+  "fetched": {
+    "source": "https://github.com/acme/widget",
+    "type": "repo",
+    "subtype": "github",
+    "content_type": "text/markdown",
+    "steps": ["github_repo_fetcher", "github_repo_mapper"],
+    "metadata": { "owner": "acme", "name": "widget", "stars": 42, "language": "Go" }
+  },
+  "word_estimate": 14
+}
+```
+
+- `pipeline`: the pipeline the capture would run.
+- `strategy`: the step that fetches the source (`url_fetcher`,
+  `github_repo_fetcher`, `ibr_fetcher`, ...).
+- `fetched`: what would be kept. `source` is the object's source after
+  extraction (the URL as posted, or the canonical URL a step settled on);
+  `title`, `type`, `subtype` and `content_type` appear when a step set
+  them; `steps` are the steps the dry run ran; `metadata` is what they
+  produced (pipeline-specific: repository fields for a repository, the
+  final URL and page title for a web page).
+- `word_estimate`: words in the extracted content; `0` when it is binary.
+
+The shape is locked by the eva contract `contracts/capture-preview.eva.yaml`.
+
+Errors: `400 BAD_REQUEST` (body not JSON, or a field other than `url` and
+`pipeline`), `400 MISSING_URL`, `400 INVALID_URL` (not an absolute http or
+https URL), `422 PIPELINE_NOT_FOUND` (no pipeline by the `pipeline`
+name), `409 CONFLICT` (the pipeline is archived), `422
+PIPELINE_NOT_FETCHING` (the pipeline does not fetch its source, e.g. a
+`text.*` pipeline), `422 FETCH_BLOCKED` (the fetch policy refused the
+destination), `502 FETCH_FAILED` (the source answered with an error or
+could not be reached or extracted), `500 PREVIEW_FAILED` (anything else).
 
 ### `GET /capture/recent`
 
