@@ -16,10 +16,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // What @exo/cli bundles on top of itself: the substrate runtime its virtual
-// entrypoint wrappers import (wxt/browser, wxt/utils/*), resolved from
-// @exo/cli's scope, and the packages those modules import, resolved from the
-// substrate's scope. Tracks @exo/cli's SUBSTRATE_RUNTIME_SPECIFIERS for the
-// pinned substrate.
+// entrypoint wrappers import, resolved from @exo/cli's scope, and the
+// packages those modules import, resolved from the substrate's scope.
+// Hand-kept mirror of SUBSTRATE_RUNTIME_SPECIFIERS in @exo/cli
+// src/toolchain/aliases.ts (lines 18-23 at Exo commit 6e58222b: wxt/browser,
+// wxt/utils/content-script-context, wxt/utils/match-patterns, wxt/testing).
+// wxt/browser imports @wxt-dev/browser; wxt/utils/match-patterns re-exports
+// @webext-core/match-patterns; content-script-context imports only
+// wxt/browser; wxt/testing is a test-time fake, never bundled. Recheck on every Exo or wxt bump (README,
+// "Licence and notices"); exo exposes no module graph to measure it against.
 const EXO_CLI = '@exo/cli';
 const EXO_SUBSTRATE = 'wxt';
 const EXO_SUBSTRATE_RUNTIME_DEPS = ['@wxt-dev/browser', '@webext-core/match-patterns'];
@@ -27,7 +32,8 @@ const EXO_SUBSTRATE_RUNTIME_DEPS = ['@wxt-dev/browser', '@webext-core/match-patt
 const LICENSE_FILE = /^(licen[cs]e|copying)([.-].*)?$/i;
 
 // Marks an entry whose licence text is the MIT template filled from
-// package.json, so a reviewer can tell it from text the package ships.
+// package.json, so a reviewer can tell it from text the package ships. Every
+// line carrying it names the package, so a grep for it lists them all.
 const RECONSTRUCTED = 'licence text reconstructed from package.json (no LICENSE file shipped)';
 
 const MIT_TEXT = `Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -164,7 +170,7 @@ export function renderNotices(productName, packages) {
   }
   for (const p of packages) {
     const head = [`${p.name} ${p.version}`, `License: ${p.license}`];
-    if (p.reconstructed) head.push(`Note: ${RECONSTRUCTED}`);
+    if (p.reconstructed) head.push(`Note: ${p.name} ${p.version}: ${RECONSTRUCTED}`);
     lines.push('', rule, ...head, rule, '', p.texts.join('\n\n'));
   }
   return `${lines.join('\n')}\n`;

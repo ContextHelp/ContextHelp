@@ -152,8 +152,22 @@ describe('third-party notices', () => {
     const text = notices();
     expect(text).toContain(`- bare 1.0.0 (MIT): ${MARK}\n`);
     expect(text).toContain('- shipped 1.0.0 (MIT)\n');
-    expect(text).toMatch(new RegExp(`^bare 1\\.0\\.0\\nLicense: MIT\\nNote: ${MARK.replace(/[()]/g, '\\$&')}\\n`, 'm'));
+    expect(text).toContain(`\nbare 1.0.0\nLicense: MIT\nNote: bare 1.0.0: ${MARK}\n`);
     expect(text.split(MARK)).toHaveLength(3);
+  });
+
+  it('names the package on every reconstructed-text marker line', () => {
+    const MARK = 'licence text reconstructed from package.json';
+    project({ bare: '1', '@scope/bare': '1' });
+    install(root, { name: 'bare' }, null);
+    install(root, { name: '@scope/bare', version: '2.0.0' }, null);
+    expect(run().status).toBe(0);
+    const marked = notices()
+      .split('\n')
+      .filter((line) => line.includes(MARK));
+    expect(marked).toHaveLength(4);
+    for (const line of marked) expect(line).toMatch(/(^| )(bare 1\.0\.0|@scope\/bare 2\.0\.0)\b/);
+    expect(marked.filter((line) => line.includes('@scope/bare 2.0.0'))).toHaveLength(2);
   });
 
   it('keeps stdout empty so `zip --json` output stays JSON', () => {
