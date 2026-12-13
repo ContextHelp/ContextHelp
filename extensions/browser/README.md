@@ -302,7 +302,9 @@ sender fields the browser reports, never from what the caller claims. That
 covers every write too: saving the token and changing the server URL or any
 other setting. A content script runs alongside the page, so whatever it
 could ask for, the page could too. Content-script flows that need the worker
-get their own narrow service.
+get their own narrow service (see Content script service below). The
+capture, lookup and knowledge services are served to extension pages only,
+the same way.
 
 The server's event stream takes the token too, so only the worker may open
 it; no page or content script does (test-pinned). Pages are to receive its
@@ -647,6 +649,61 @@ stages nothing.
 Page and element markdown is capped at 512 KiB, ending with
 `[truncated by ctxt-browser]` when cut. Tables come out as pipe tables.
 
+### In-page capture card
+
+When a selection is released (mouse up, or Shift up after a keyboard
+selection), the content script opens a card under it
+(`src/content/card/`). The card sits in a closed shadow root with the
+shared stylesheet (`src/ui/styles.css`, Tailwind and tokens) inlined, so
+the page's styles do not reach it and the page cannot read the stance or
+the note. It goes below the selection, or above when it does not fit
+below, and never covers it.
+
+- Stance: the full picker, opening on the highlight default from options
+  (`defaultHighlightStance`), which the user can change before capturing.
+  Keys 1-5 pick while the picker has focus. The selection is previewed in
+  the active stance colour; gray while none is picked.
+- Note: a plain text field (`#`/`@` autocomplete comes later).
+- Capture stages the selection and closes the card; Cancel or Esc closes
+  it and removes the preview. Enter captures, Shift+Enter is a new line in
+  the note. Tab stays inside the card. Keys and clicks inside the card do
+  not reach the page's own handlers.
+- A selection inside a text field or an editable region opens no card.
+- A refusal from the worker shows in the card, which stays open.
+
+The card reads one setting itself, read-only: `defaultHighlightStance`
+from the local storage area, when it opens, so a change in options applies
+to the next card. It reads no other setting and never the session area.
+The keyboard command and the context menu still stage directly, without
+the card.
+
+### Content script service
+
+Content scripts reach exactly one worker service: `capture.page`
+(`src/services/page-capture.ts`), served with Exo's
+`allow: 'content-scripts'` (`src/worker/serve.ts`). It has one method,
+`stageSelection`, which stages a selection as a pending capture. Nothing
+is sent until "Capture N" in the panel.
+
+- Identity comes from the sender the browser stamps: its tab id and its
+  document URL. A tab id or URL inside the message is never read. A
+  sender outside a tab's top frame is refused.
+- The worker refuses, before storing anything, the same pages as the
+  extension-page path (`CaptureWorker` in `src/worker/capture.ts`):
+  incognito tabs, pages on the configured server, pages that are not
+  http(s) or whose URL the browser withholds, a sender document on another
+  origin than its tab, and pages the domain lists refuse.
+- The draft is checked and copied: the selected text, title, stance (one
+  of the five values, or null for none), note, hints and the quote
+  anchor (at most 32 characters of context each side). Anything else in
+  it is dropped.
+- The capture is bound to the server configured in options and counted
+  against that server's daily limit when it is submitted. The anchor is
+  staged with it and not sent (`SEND_ANCHORS`).
+- No list, no retry, no submit, no settings, no token: the capture,
+  lookup, knowledge, settings and api services refuse content scripts with
+  `SenderNotAllowed` (test-pinned).
+
 ### Third-party runtime dependencies
 
 Both are bundled into the content script and pinned exactly (there is no
@@ -675,6 +732,11 @@ submits the pending captures, counted against the daily limit, and the
   caller.
 - `profile` is the one picked in the panel, else the default from options.
   `auth_state` is always `unknown`.
+- `stance` is sent as the typed value (`agree`, `lean-agree`, `neutral`,
+  `lean-disagree`, `disagree`) when the gesture carries one, and left out
+  otherwise. The same passage captured again with another stance is a new
+  capture with the same `source_key`, so the server updates the stored
+  one.
 - `pipeline` is the default from options when set. Otherwise a page on
   `github.com`, `gitlab.com` or `bitbucket.org` (host suffix) goes to
   `url.repo` with its URL and title only, and the server fetches the
