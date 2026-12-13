@@ -151,7 +151,7 @@ A capture moves `pending → queued → sent → done | failed`, plus `rejected`
 | Field | Purpose |
 |-------|---------|
 | `suggestions_feedback` | accepted and dismissed suggestions; the only place feedback is recorded |
-| `attach_to` | object id to add the capture to (seen-before "Add to it") |
+| `attach_to` | object id to add the capture to (seen-before "Add to it"); never a list object (`400`) |
 | `sitting_id` | one per page visit; shared by a "Capture N" batch |
 | `include[]` | selectors of blocks added with "include anyway" |
 

@@ -386,7 +386,7 @@ repeat: it costs no pipeline run and enqueues nothing, whatever
 `duplicates.policy` says. Its `note`, `data`, `hints`, `mentions`,
 `sitting_id`, `stance` and link (below) are written onto that object at
 once (a new stance appended to its history), the object is reinforced, an `attach_to` the caller cannot see is still
-`404`, and the answer is the object's ID (see Response). An `anchor` is
+`404` and one naming a list still `400` (nothing written), and the answer is the object's ID (see Response). An `anchor` is
 written the same way. Changed content
 under the key, `encrypt`, or a key held by an object the caller cannot
 see is enqueued as usual. A page capture the server fetches (no
@@ -399,8 +399,8 @@ stored, so `duplicates.policy: drop` does not drop it. `attach_to`, `sitting_id`
 a selection's or element's `url` do not: under `drop`, a capture whose
 content and `url` match an object the caller sees costs no pipeline run
 and enqueues nothing. Its link (below) and `sitting_id` are written onto
-that object at once, an `attach_to` the caller cannot see is still `404`,
-and the answer is the object's ID (see Response). Under `warn` (the
+that object at once, an `attach_to` the caller cannot see is still `404`
+and one naming a list still `400` (nothing written), and the answer is the object's ID (see Response). Under `warn` (the
 default) and `keep` the duplicate is enqueued, its pipeline runs, and
 the worker settles it on the stored object with the same link and
 sitting.
@@ -418,17 +418,23 @@ completes:
   A selection or element is stored as its own object, linked `part-of`
   it; no page object is looked up or created. The caller must see the
   object, as for any link (`POST /edges`); one it cannot see, or none,
-  is `404 NOT_FOUND` and nothing is enqueued. A page capture with
+  is `404 NOT_FOUND` and nothing is enqueued. An `attach_to` naming a
+  list object is refused for every caller, the owner included: `400
+  INVALID_REQUEST`, nothing stored or enqueued (a list gains members only
+  through `POST /capture/item`). A page capture with
   `attach_to` is linked the same way; when its `source_key` names the
   attached object itself, that object is updated and nothing is linked.
 - Without `attach_to`, a selection or element with a `url` is linked to
   the page object of that URL: the object stored under the `url` as
   source key, in the capture's `profile`. A page object under the URL
-  that the caller cannot see is neither linked nor shadowed by a stub. A
+  that the caller cannot see is neither linked nor shadowed by a stub,
+  and a `url` that is a list's source key (`…#list`) is linked to
+  nothing: a list is not a page object. A
   `url` longer than 512 bytes (the source key limit) names no page
   object: the capture is stored, with no stub and no link.
 - An item (`POST /capture/item`) is linked into its list object with a
   `contains` edge instead, never `part-of` a page object (see below).
+  It is the only capture that adds an object to a list.
 - A page capture is linked to nothing without `attach_to`. It is keyed
   only on the `source_key` it sends: with none it is an object of its
   own, not an update of the page object of its `url`. A client that
@@ -495,6 +501,7 @@ Errors:
 | `400` | `INVALID_REQUEST` | `anchor` without `exact`, over a limit, not text, or on an encrypted capture; nothing enqueued |
 | `403` | `OWNER_ONLY_FIELD` | `stance` from a restricted principal; `details.field` is `stance`; nothing enqueued |
 | `403` | `NOT_SHARED` | `suggestions_feedback` from a caller other than the owner; nothing enqueued |
+| `400` | `INVALID_REQUEST` | `attach_to` names a list object, from any caller; nothing stored or enqueued |
 | `404` | `NOT_FOUND` | `attach_to` names an object the caller cannot see; nothing enqueued |
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
@@ -597,8 +604,20 @@ not linked `part-of` a page object.
 A restricted principal's list is its own: it never adds items or pages
 to the owner's list or another principal's, even one it sees through a
 share, and its answer is the same whether or not someone else captured
-the same list. Nor can it link an object into one: `POST /edges`
-refuses `contains` and `contained-in`. A restricted caller with no
+the same list. Every path into a list is closed to it:
+
+- `POST /capture/item`: the list key carries the caller's principal, so
+  its items and pages land in a list of its own, never in one it sees.
+- `POST /edges`: `contains` and `contained-in` are refused (`400
+  INVALID_REQUEST`) for every caller, the owner included.
+- `attach_to` on `POST /capture/page`, `/capture/selection` and
+  `/capture/element`: a list object is refused (`400 INVALID_REQUEST`)
+  for every caller, the owner included, with nothing stored or enqueued;
+  a repeat or dropped duplicate is refused the same way. The worker
+  writes `contains` only for an item capture's job, so no other job
+  adds its result to a list.
+
+A restricted caller with no
 principal (it has no list of its own) is refused `403
 PRINCIPAL_REQUIRED`, and nothing is stored. The list object is looked up as the caller sees the
 store; a restricted principal whose shares do not show list objects
@@ -1223,7 +1242,7 @@ Stores a typed link between two objects and, unless the type is symmetric, its i
 {"source": "o-a", "target": "o-b", "type": "extends", "context": "newer research"}
 ```
 
-`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`). Captures write `part-of` themselves. `contains` and its inverse `contained-in` are written only by item captures, from a list to its items (see Capture): `POST /edges` refuses them for every caller, the owner included, so a list holds only what was captured into it. The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
+`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`). Captures write `part-of` themselves. `contains` and its inverse `contained-in` are written only by item captures (`POST /capture/item`), from a list to its items (see Capture): `POST /edges` refuses them for every caller, the owner included, and so does a capture's `attach_to` naming a list, so a list holds only what was captured into it. The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
 
 ```json
 {"data": [
