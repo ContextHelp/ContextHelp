@@ -123,7 +123,7 @@ services:
     # Must equal the mise.toml node pin, like every Node version in the repo.
     # Every image here names an exact release (scripts/check-toolchain-pins.sh
     # enforces both).
-    image: node:24.22.3-alpine3.24
+    image: node:24.24.0-alpine3.24
     container_name: ctxt-ui-dev
     working_dir: /app/web/ui
     command: >
