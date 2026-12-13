@@ -6,13 +6,19 @@ import (
 	"strings"
 )
 
+// extensionOriginPrefixes are the browser extension origin prefixes.
+var extensionOriginPrefixes = []string{
+	"chrome-extension://",
+	"moz-extension://",
+	"safari-web-extension://",
+}
+
 // IsExtensionOrigin reports whether origin is a browser extension's.
-// Extensions are trusted the same way CORS trusts them (see
-// corsAllowedPrefixes): they hold host permissions for dpkms and can
-// reach it whatever this server answers. The cookie bridge admits only
-// these origins.
+// Extensions hold host permissions for dpkms and can reach it whatever
+// this server answers, so the cross-origin guard lets them through. The
+// cookie bridge admits only these origins.
 func IsExtensionOrigin(origin string) bool {
-	for _, prefix := range corsAllowedPrefixes {
+	for _, prefix := range extensionOriginPrefixes {
 		if strings.HasPrefix(origin, prefix) {
 			return true
 		}
