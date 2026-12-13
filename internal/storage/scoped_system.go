@@ -31,7 +31,7 @@ func (v restrictedJobs) Get(_ context.Context, _ string) (*Job, error) {
 	return nil, restrictedRead("Jobs", "Get")
 }
 
-func (v restrictedJobs) GetByIdempotencyKey(_ context.Context, _ string) (*Job, error) {
+func (v restrictedJobs) GetByIdempotencyKey(_ context.Context, _, _ string) (*Job, error) {
 	return nil, restrictedRead("Jobs", "GetByIdempotencyKey")
 }
 

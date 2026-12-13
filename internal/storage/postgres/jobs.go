@@ -517,10 +517,10 @@ func scanJobRow(rows *sql.Rows) (*storage.Job, error) {
 	return &j, nil
 }
 
-// GetByIdempotencyKey returns the job carrying the given non-empty
-// idempotency key, or (nil, nil) when no such job exists. The empty key is
-// the "no dedupe" sentinel and never matches a row.
-func (s *JobStore) GetByIdempotencyKey(ctx context.Context, key string) (*storage.Job, error) {
+// GetByIdempotencyKey returns the job principal submitted with the given
+// non-empty idempotency key, or (nil, nil) when no such job exists. The
+// empty key is the "no dedupe" sentinel and never matches a row.
+func (s *JobStore) GetByIdempotencyKey(ctx context.Context, principal, key string) (*storage.Job, error) {
 	if key == "" {
 		return nil, nil
 	}
@@ -528,7 +528,7 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, key string) (*storag
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
 		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout
-	FROM jobs WHERE idempotency_key = $1`, key)
+	FROM jobs WHERE user_principal = $1 AND idempotency_key = $2`, principal, key)
 	j, err := scanJob(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

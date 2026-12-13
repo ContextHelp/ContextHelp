@@ -61,13 +61,22 @@ type AnalyzeRequest struct {
 	Profile string `json:"profile,omitempty"`
 	// IdempotencyKey identifies one logical submission (client-generated,
 	// e.g. a UUID minted once per `ctxt analyze` invocation). The enqueue
-	// surface dedupes on it: a replay carrying a key already present in
-	// the jobs table returns the existing job id instead of minting a
-	// second job. This makes retrying a submission whose response was
-	// lost in transit safe. Empty = no dedupe (legacy callers). The raw
-	// path (Raw: true) stores an object directly and does not consult
-	// the key.
+	// surface dedupes on it per submitting principal: a replay carrying a
+	// key the same principal already submitted returns the existing job
+	// id instead of minting a second job; another principal's job under
+	// the same key is never matched or shown. This makes retrying a
+	// submission whose response was lost in transit safe. Empty = no
+	// dedupe. The raw path (Raw: true) stores an object directly and does
+	// not consult the key. At most MaxAnalyzeKeyBytes.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// SuppliedContent marks Content as what the caller already holds (a
+	// browser capture's page text, selection or element): it is ingested
+	// as type text under Source whatever it looks like, a URL included,
+	// and never through a pipeline that fetches. Routing reads the content
+	// alone; a named pipeline that fetches is refused with
+	// ErrPipelineContentConflict. Set by the server's capture handlers,
+	// never decoded from a request body.
+	SuppliedContent bool `json:"-"`
 	// Note is a free-form audit string the operator attached to the
 	// capture (`ctxt capture --note "client kickoff 2026-Q2"`).
 	// Populates KnowledgeObject.InboxNote so the note survives both

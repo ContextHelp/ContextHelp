@@ -242,7 +242,8 @@ func TestJobIdempotencyKeyRoundTrip(t *testing.T) {
 	assert.Equal(t, "key-abc", got.IdempotencyKey)
 }
 
-// TestGetByIdempotencyKey: hit returns the row, miss returns (nil, nil).
+// TestGetByIdempotencyKey: hit returns the principal's row, miss returns
+// (nil, nil); another principal's key never matches.
 func TestGetByIdempotencyKey(t *testing.T) {
 	d := newTestDriver(t)
 	ctx := context.Background()
@@ -250,13 +251,26 @@ func TestGetByIdempotencyKey(t *testing.T) {
 	job := makeJob("job-idem-2")
 	job.IdempotencyKey = "key-def"
 	require.NoError(t, d.Jobs().Create(ctx, job))
+	theirs := makeJob("job-idem-2b")
+	theirs.IdempotencyKey = "key-def"
+	theirs.UserPrincipal = "prn_a"
+	require.NoError(t, d.Jobs().Create(ctx, theirs))
 
-	got, err := d.Jobs().GetByIdempotencyKey(ctx, "key-def")
+	got, err := d.Jobs().GetByIdempotencyKey(ctx, "", "key-def")
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, "job-idem-2", got.ID)
 
-	miss, err := d.Jobs().GetByIdempotencyKey(ctx, "no-such-key")
+	got, err = d.Jobs().GetByIdempotencyKey(ctx, "prn_a", "key-def")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "job-idem-2b", got.ID)
+
+	miss, err := d.Jobs().GetByIdempotencyKey(ctx, "prn_b", "key-def")
+	require.NoError(t, err)
+	assert.Nil(t, miss, "another principal's key must not match")
+
+	miss, err = d.Jobs().GetByIdempotencyKey(ctx, "", "no-such-key")
 	require.NoError(t, err)
 	assert.Nil(t, miss)
 }
@@ -275,6 +289,17 @@ func TestIdempotencyKeyUniqueConstraint(t *testing.T) {
 	b := makeJob("job-idem-3b")
 	b.IdempotencyKey = "key-race"
 	assert.Error(t, d.Jobs().Create(ctx, b), "duplicate idempotency key must be rejected")
+
+	// The index is per principal: the same key under another principal
+	// is a different submission.
+	c := makeJob("job-idem-3c")
+	c.IdempotencyKey = "key-race"
+	c.UserPrincipal = "prn_other"
+	require.NoError(t, d.Jobs().Create(ctx, c))
+	dup := makeJob("job-idem-3d")
+	dup.IdempotencyKey = "key-race"
+	dup.UserPrincipal = "prn_other"
+	assert.Error(t, d.Jobs().Create(ctx, dup), "duplicate key under one principal must be rejected")
 }
 
 // TestIdempotencyKeyEmptyNotUnique: rows without a key (the default) are
@@ -286,7 +311,7 @@ func TestIdempotencyKeyEmptyNotUnique(t *testing.T) {
 	require.NoError(t, d.Jobs().Create(ctx, makeJob("job-idem-4a")))
 	require.NoError(t, d.Jobs().Create(ctx, makeJob("job-idem-4b")))
 
-	got, err := d.Jobs().GetByIdempotencyKey(ctx, "")
+	got, err := d.Jobs().GetByIdempotencyKey(ctx, "", "")
 	require.NoError(t, err)
 	assert.Nil(t, got, "empty key must never match")
 }
