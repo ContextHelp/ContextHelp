@@ -353,6 +353,12 @@ later full-tab page) and in-page UI. They never import from
   picked (opacity and item fill included); test titles and output carry the
   ratios. The unset state never fades the swatches. Hover grounds
   (`--accent`, `--muted`) are transient and are not measured.
+- Destructive text draws `--destructive-text`; `--destructive` stays for
+  fills and marks. The `Alert`, the hints field's warning and a destructive
+  menu item are held to 4.5:1, light and dark, on what they sit on
+  (`--card`, `--popover`, and a focused menu item's destructive tint), by
+  `src/ui/alert.contrast.test.tsx`, `src/ui/dropdown-menu.contrast.test.tsx`
+  and the hints field's contrast test; titles carry the ratios.
 - Pages: the options page and the side panel load `src/ui/styles.css` only
   and are built from the primitives and composites.
 - Headings: a view's title (`ViewTitle`) is an `h2` with the card title's
@@ -1010,11 +1016,6 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   worker (activeTab after a toolbar click, or host access).
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
-- Destructive text meets 4.5:1 only inside the shared `Alert`: its text
-  and its "Open options" button measure 5.04:1 and 5.49:1 in the light
-  theme (5.58:1 and 5.15:1 in dark), from `src/ui/alert.contrast.test.tsx`.
-  The hints field's warning on a malformed `@` mention still draws
-  `--destructive` as text: 2.95:1 on the light page (5.98:1 in dark).
 - No pending list or "Capture N" over several captures yet, and no profile
   switching beyond the form's own pick.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
