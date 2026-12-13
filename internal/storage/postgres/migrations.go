@@ -722,6 +722,12 @@ var pgMigrations = []pgMigration{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_principal_idempotency_key
 			ON jobs(user_principal, idempotency_key) WHERE idempotency_key != ''`,
 	}},
+	// Migration 58 (mirrors SQLite 077): the object a capture's result
+	// is linked part-of and the sitting the capture was taken in.
+	{Version: 58, Name: "jobs.user_part_of, user_sitting_id", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_part_of TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_sitting_id TEXT NOT NULL DEFAULT ''`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

@@ -1,0 +1,231 @@
+package http
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ideacrafterslabs/ctxt/internal/graph"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+)
+
+// captureDone posts body to a capture endpoint, expects 202 and runs the
+// worker until the job settles completed; it returns the job.
+func captureDone(t *testing.T, ts *testServerBundle, path string, body map[string]any) *storage.Job {
+	t.Helper()
+	code, resp := postCapture(t, ts, path, body)
+	require.Equal(t, http.StatusAccepted, code, "%s: %v", path, resp)
+	job := runWorkerUntilDone(t, ts, resp["job_id"])
+	require.Equal(t, storage.JobCompleted, job.Status, "job error: %s", job.Error)
+	return job
+}
+
+// seedPage stores an owner's object and returns its ID.
+func seedPage(t *testing.T, ts *testServerBundle, id, sourceKey string) {
+	t.Helper()
+	now := time.Now().UTC().Truncate(time.Second)
+	const body = "a page the owner captured earlier"
+	require.NoError(t, ts.svc.Store(ownerCtx()).Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+		ID: id, Type: "url", RawContent: body, TextContent: body, Source: sourceKey, SourceKey: sourceKey,
+		Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now, ReinforcementCount: 1,
+		ContentHash: storageutil.ContentHash(body, sourceKey),
+	}))
+}
+
+// partOf reports the part-of edges leaving child and the has-part edges
+// reaching it, as "parent" IDs each.
+func partOf(t *testing.T, ts *testServerBundle, child string) (parents, inverse []string) {
+	t.Helper()
+	st := ts.svc.Store(ownerCtx()).Edges()
+	out, err := st.ListFrom(ownerCtx(), storage.EdgeEndpointObject, child)
+	require.NoError(t, err)
+	for _, e := range out {
+		if e.EdgeType == string(graph.LinkPartOf) {
+			parents = append(parents, e.ToID)
+		}
+	}
+	in, err := st.ListTo(ownerCtx(), storage.EdgeEndpointObject, child)
+	require.NoError(t, err)
+	for _, e := range in {
+		if e.EdgeType == string(graph.LinkHasPart) {
+			inverse = append(inverse, e.FromID)
+		}
+	}
+	return parents, inverse
+}
+
+func objectBySourceKey(t *testing.T, ts *testServerBundle, key string) *storage.KnowledgeObject {
+	t.Helper()
+	obj, err := ts.svc.Store(ownerCtx()).Objects().GetBySourceKey(ownerCtx(), key, "")
+	if err != nil {
+		require.ErrorIs(t, err, storage.ErrNotFound)
+		return nil
+	}
+	return obj
+}
+
+// attach_to makes a selection or element part of the named object: its
+// own object linked part-of (and has-part back), and no page object is
+// looked up or created for its URL.
+func TestCapture_AttachToLinksNoNewPageObject(t *testing.T) {
+	for _, c := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"/api/v1/capture/selection", map[string]any{"selection": "a quoted passage about otters"}},
+		{"/api/v1/capture/element", map[string]any{"selector": "#t", "content": "| otter | count |"}},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			seedPage(t, ts, "page-target", "https://example.com/earlier")
+			c.body["url"] = "https://example.com/attach"
+			c.body["pipeline"] = "text.short"
+			c.body["attach_to"] = "page-target"
+
+			job := captureDone(t, ts, c.path, c.body)
+			require.NotEqual(t, "page-target", job.ResultID)
+			parents, inverse := partOf(t, ts, job.ResultID)
+			assert.Equal(t, []string{"page-target"}, parents)
+			assert.Equal(t, []string{"page-target"}, inverse)
+			assert.Nil(t, objectBySourceKey(t, ts, "https://example.com/attach"), "a page object was created")
+		})
+	}
+}
+
+// attach_to naming an object the caller cannot see (here: none) is a 404
+// and enqueues nothing.
+func TestCapture_AttachToMissingIs404(t *testing.T) {
+	for _, path := range []string{"/api/v1/capture/page", "/api/v1/capture/selection", "/api/v1/capture/element"} {
+		t.Run(path, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			code, resp := postCapture(t, ts, path, map[string]any{
+				"url": "https://example.com/x", "selection": "s", "content": "c", "selector": "#c",
+				"pipeline": "text.short", "attach_to": "no-such-object",
+			})
+			assert.Equal(t, http.StatusNotFound, code, "%v", resp)
+			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
+			require.NoError(t, err)
+			assert.Empty(t, jobs)
+		})
+	}
+}
+
+// A selection from a URL with no page object creates a stub page object
+// under the URL (marked as a stub) and links the selection to it; a
+// second selection reuses the stub.
+func TestCapture_SelectionWithoutPageCreatesStub(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	const u = "https://example.com/stubbed"
+	first := captureDone(t, ts, "/api/v1/capture/selection", map[string]any{
+		"url": u, "title": "Stubbed", "selection": "first passage about beavers", "pipeline": "text.short",
+	})
+	stub := objectBySourceKey(t, ts, u)
+	require.NotNil(t, stub, "no stub page object")
+	assert.Equal(t, true, stub.Metadata[storage.MetadataPageStub])
+	assert.Equal(t, u, stub.Source)
+	parents, inverse := partOf(t, ts, first.ResultID)
+	assert.Equal(t, []string{stub.ID}, parents)
+	assert.Equal(t, []string{stub.ID}, inverse)
+
+	second := captureDone(t, ts, "/api/v1/capture/element", map[string]any{
+		"url": u, "selector": "#dams", "content": "dam table", "pipeline": "text.short",
+	})
+	parents, _ = partOf(t, ts, second.ResultID)
+	assert.Equal(t, []string{stub.ID}, parents, "the second capture made another page object")
+}
+
+// A selection from a URL that has a page object is linked to it.
+func TestCapture_SelectionLinksExistingPageObject(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	const u = "https://example.com/known"
+	seedPage(t, ts, "page-known", u)
+	job := captureDone(t, ts, "/api/v1/capture/selection", map[string]any{
+		"url": u, "selection": "passage about herons", "pipeline": "text.short",
+	})
+	parents, _ := partOf(t, ts, job.ResultID)
+	assert.Equal(t, []string{"page-known"}, parents)
+	stored := objectBySourceKey(t, ts, u)
+	require.NotNil(t, stored)
+	assert.Nil(t, stored.Metadata[storage.MetadataPageStub], "the page object became a stub")
+}
+
+// A later page capture of the URL fills the stub in place: same object,
+// the page's content, the stub mark gone, the selection still linked.
+func TestCapture_PageCaptureFillsStub(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	const u = "https://example.com/filled"
+	sel := captureDone(t, ts, "/api/v1/capture/selection", map[string]any{
+		"url": u, "selection": "passage about kingfishers", "pipeline": "text.short",
+	})
+	stub := objectBySourceKey(t, ts, u)
+	require.NotNil(t, stub)
+
+	page := captureDone(t, ts, "/api/v1/capture/page", map[string]any{
+		"url": u, "title": "Filled", "content": "the whole page about kingfishers and their nests",
+	})
+	assert.Equal(t, stub.ID, page.ResultID, "the page capture made a new object")
+	filled, err := ts.svc.GetObject(ownerCtx(), stub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "the whole page about kingfishers and their nests", filled.RawContent)
+	assert.Nil(t, filled.Metadata[storage.MetadataPageStub], "still marked a stub")
+	parents, _ := partOf(t, ts, sel.ResultID)
+	assert.Equal(t, []string{stub.ID}, parents)
+}
+
+// A page capture attached to the page object its URL already names
+// updates that object and links nothing to itself.
+func TestCapture_PageAttachedToItsOwnPageObject(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	const u = "https://example.com/self"
+	seedPage(t, ts, "page-self", u)
+	job := captureDone(t, ts, "/api/v1/capture/page", map[string]any{
+		"url": u, "content": "the page again, re-read", "source_key": u, "attach_to": "page-self",
+	})
+	assert.Equal(t, "page-self", job.ResultID)
+	parents, inverse := partOf(t, ts, "page-self")
+	assert.Empty(t, parents)
+	assert.Empty(t, inverse)
+}
+
+// sitting_id lands in the object's metadata and filters RSQL search.
+func TestCapture_SittingIDRoundTrips(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	job := captureDone(t, ts, "/api/v1/capture/selection", map[string]any{
+		"url": "https://example.com/sit", "selection": "passage about grebes", "pipeline": "text.short",
+		"sitting_id": "sit-42",
+	})
+	captureDone(t, ts, "/api/v1/capture/selection", map[string]any{
+		"url": "https://example.com/sit", "selection": "passage about coots", "pipeline": "text.short",
+		"sitting_id": "sit-other",
+	})
+	obj, err := ts.svc.GetObject(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+	assert.Equal(t, "sit-42", obj.Metadata[storage.MetadataSittingID])
+
+	resp, err := http.Get(ts.URL + "/api/v1/search?q=" + url.QueryEscape("metadata.sitting_id==sit-42"))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var out struct {
+		Data []storage.KnowledgeObject `json:"data"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+	ids := []string{}
+	for _, o := range out.Data {
+		ids = append(ids, o.ID)
+	}
+	assert.Equal(t, []string{job.ResultID}, ids)
+}
