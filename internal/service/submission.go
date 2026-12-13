@@ -175,15 +175,19 @@ func parseSubmissionStance(s string) (*storage.Stance, error) {
 	return &v, nil
 }
 
-// submission is what r writes onto the stored object it updates, as the
-// worker reads it from the job.
-func (r AnalyzeRequest) submission() storageutil.Submission {
+// submission is what r, sent by the caller of ctx, writes onto the
+// stored object it updates, as the worker reads it from the job. r's
+// stance is valid (validateSubmission).
+func (r AnalyzeRequest) submission(ctx context.Context) storageutil.Submission {
+	stance, _ := parseSubmissionStance(r.Stance)
 	return storageutil.Submission{
 		Note:      r.Note,
 		Data:      r.Data,
 		Hints:     userHintsToTags(r.Hints),
 		Mentions:  mentions.ParseSlice(r.Mentions),
 		SittingID: r.SittingID,
+		Stance:    stance,
+		By:        actingPrincipal(ctx),
 	}
 }
 

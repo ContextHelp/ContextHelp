@@ -410,3 +410,33 @@ func TestCapture_KeyedChangeOrFetchRuns(t *testing.T) {
 		assert.EqualValues(t, 2, runs.Load())
 	})
 }
+
+// A keyed repeat carrying a new stance sets it on the stored object and
+// appends to its history, still with no run; the same stance again
+// appends nothing.
+func TestCapture_KeyedRepeatAppliesStance(t *testing.T) {
+	ts, runs := countingBundle(t, false)
+	body := map[string]any{"url": "https://example.com/kst", "source_key": "sel:kst", "selection": "a passage about stoats",
+		"pipeline": "count", "stance": "agree"}
+	first := captureDone(t, ts, "/api/v1/capture/selection", body)
+
+	body["stance"] = "lean-disagree"
+	code, resp := postCapture(t, ts, "/api/v1/capture/selection", body)
+	require.Equal(t, http.StatusAccepted, code, "%v", resp)
+	settleRepeat(t, ts, resp, first.ResultID)
+	assert.EqualValues(t, 1, runs.Load())
+	assert.Equal(t, 1, jobTotal(t, ts))
+	obj, err := ts.svc.GetObject(ownerCtx(), first.ResultID)
+	require.NoError(t, err)
+	require.NotNil(t, obj.Stance)
+	assert.Equal(t, storage.StanceLeanDisagree, *obj.Stance)
+	require.Len(t, obj.StanceHistory, 1)
+	assert.Equal(t, storage.StanceAgree, *obj.StanceHistory[0].Previous)
+
+	code, resp = postCapture(t, ts, "/api/v1/capture/selection", body)
+	require.Equal(t, http.StatusAccepted, code, "%v", resp)
+	settleRepeat(t, ts, resp, first.ResultID)
+	obj, err = ts.svc.GetObject(ownerCtx(), first.ResultID)
+	require.NoError(t, err)
+	assert.Len(t, obj.StanceHistory, 1, "the same stance appended history")
+}
