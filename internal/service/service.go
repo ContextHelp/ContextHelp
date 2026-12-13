@@ -108,6 +108,9 @@ type Service struct {
 	// suggestModel is the model suggestions ask for new tags and
 	// mentions (WithSuggestModel); nil or the stub: existing values only.
 	suggestModel providers.LLMProvider
+	// suggestModelHosted reports that suggestModel sends text to a
+	// third party: asked only with providers.suggest.allow_hosted.
+	suggestModelHosted bool
 	// suggestModelTimeout bounds one suggestion model call; zero is
 	// defaultSuggestModelTimeout.
 	suggestModelTimeout time.Duration

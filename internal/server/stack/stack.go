@@ -627,9 +627,12 @@ func Build(in Inputs) (*Stack, error) {
 		contentProvider = *in.ContentProvider
 	}
 	svcOpts = append(svcOpts, service.WithContentProvider(contentProvider))
-	// Suggestions ask the model ingest tags with (providers.llm); unset,
-	// it is the stub and suggestions are existing values only.
-	svcOpts = append(svcOpts, service.WithSuggestModel(s.Providers.LLM()))
+	// Suggestions ask the model ingest tags with (providers.llm). Unset
+	// or auto, that is Ollama at the configured endpoint (local by
+	// default, hosted when the endpoint is off the private network); the
+	// stub or a failed backend means existing values only. A hosted
+	// backend is asked only with providers.suggest.allow_hosted.
+	svcOpts = append(svcOpts, service.WithSuggestModel(s.Providers.LLM(), s.Providers.LLMHosted()))
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)

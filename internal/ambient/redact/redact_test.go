@@ -117,3 +117,19 @@ func TestRedactor_StatsReportsMatches(t *testing.T) {
 		t.Errorf("expected at least 2 matches in stats, got %d", stats.Matches)
 	}
 }
+
+func TestRedactor_TextRedactsSecretShapes(t *testing.T) {
+	t.Parallel()
+	r := New()
+	got := r.Text("note: AKIAIOSFODNN7EXAMPLE and ghp_abcdefghijklmnopqrstuvwxyz0123456789 end")
+	if strings.Contains(got, "AKIAIOSFODNN7EXAMPLE") || strings.Contains(got, "ghp_abcdef") {
+		t.Errorf("text still holds a secret: %q", got)
+	}
+	if !strings.HasPrefix(got, "note: ") || !strings.HasSuffix(got, " end") {
+		t.Errorf("text around the secrets changed: %q", got)
+	}
+	var nilR *Redactor
+	if nilR.Text("x") != "x" {
+		t.Error("nil redactor must pass text through")
+	}
+}

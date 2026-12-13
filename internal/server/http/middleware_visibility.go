@@ -256,7 +256,7 @@ func answer(w http.ResponseWriter, r *http.Request, rec *recorder, run backstopR
 // attributed to the principal it was compiled for.
 func operationFor(r *http.Request, route string, v sharing.Viewer) sharing.Operation {
 	op := sharing.Operation{
-		Method: r.Method, Route: route, Params: httpParams(r), Viewer: v,
+		Method: r.Method, Route: route, Params: httpParams(r, route), Viewer: v,
 		Principal: v.PrincipalID(), Identity: v.IdentityID(),
 	}
 	if p, ok := authn.FromContext(r.Context()); ok {
@@ -268,13 +268,24 @@ func operationFor(r *http.Request, route string, v sharing.Viewer) sharing.Opera
 	return op
 }
 
+// digestOmits lists, per route, the params kept out of the operation
+// digest: the autocomplete token of GET /suggest/* is text typed into a
+// draft, and a short prefix digest is trivially reversed.
+var digestOmits = map[string]map[string]bool{
+	"GET /suggest/tags":     {"query.q": true},
+	"GET /suggest/mentions": {"query.q": true},
+}
+
 // httpParams lists the request's consequential params for the
 // operation digest: every query parameter as "query.<name>" and every
-// route parameter as "path.<name>".
-func httpParams(r *http.Request) map[string][]string {
+// route parameter as "path.<name>", less the route's digestOmits.
+func httpParams(r *http.Request, route string) map[string][]string {
 	params := map[string][]string{}
+	omit := digestOmits[route]
 	for k, vs := range r.URL.Query() {
-		params["query."+k] = vs
+		if !omit["query."+k] {
+			params["query."+k] = vs
+		}
 	}
 	if rctx := chi.RouteContext(r.Context()); rctx != nil {
 		for i, k := range rctx.URLParams.Keys {

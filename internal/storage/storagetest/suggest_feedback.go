@@ -11,7 +11,8 @@ import (
 // SuggestFeedbackConformance pins the suggestion feedback counters:
 // decisions add up per (principal, kind, key); principals and kinds
 // never share counters; an empty principal is the owner; keys without
-// decisions are absent from Tallies.
+// decisions are absent from Tallies; revoking a principal deletes its
+// rows and no one else's.
 func SuggestFeedbackConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	p, ok := drv.(storage.SuggestFeedbackProvider)
@@ -94,6 +95,41 @@ func SuggestFeedbackConformance(t *testing.T, drv storage.StorageDriver) {
 		}
 		if viaEmpty["owned"] != (storage.SuggestTally{Accepted: 1}) {
 			t.Fatalf("tallies for empty principal = %v, want the owner's", viaEmpty)
+		}
+	})
+
+	t.Run("revoking a principal deletes its feedback", func(t *testing.T) {
+		st := drv.Auth()
+		if st == nil {
+			t.Fatal("Auth() returned nil")
+		}
+		gone := newPrincipal(t, st, "prn_conf_fb_gone", at)
+		kept := newPrincipal(t, st, "prn_conf_fb_kept", at)
+		record(gone.ID, "tag", "secret-interest", false)
+		record(gone.ID, "mention", "@person.jane-doe", true)
+		record(kept.ID, "tag", "secret-interest", true)
+		record("", "tag", "secret-interest", true)
+
+		if err := st.Principals().Revoke(ctx, gone.ID, at); err != nil {
+			t.Fatalf("revoke: %v", err)
+		}
+		for kind, key := range map[string]string{"tag": "secret-interest", "mention": "@person.jane-doe"} {
+			got, err := fs.Tallies(ctx, gone.ID, kind, []string{key})
+			if err != nil {
+				t.Fatalf("tallies: %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("revoked principal's %s feedback = %v, want none", kind, got)
+			}
+		}
+		for _, who := range []string{kept.ID, ""} {
+			got, err := fs.Tallies(ctx, who, "tag", []string{"secret-interest"})
+			if err != nil {
+				t.Fatalf("tallies: %v", err)
+			}
+			if got["secret-interest"] != (storage.SuggestTally{Accepted: 1}) {
+				t.Fatalf("%q feedback = %v, want kept", who, got)
+			}
 		}
 	})
 }

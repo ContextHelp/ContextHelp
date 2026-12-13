@@ -127,7 +127,7 @@ func TestSuggestWithoutProviderIsMatchOnlyNotError(t *testing.T) {
 	for _, kind := range []string{"tags", "mentions"} {
 		code, body := env.do(t, http.MethodPost, "/api/v1/suggest/"+kind, map[string]any{"content": "nothing stored is named here"})
 		require.Equal(t, http.StatusOK, code, "%s", body)
-		assert.JSONEq(t, `{"data":[]}`, string(body))
+		assert.JSONEq(t, `{"data":[],"model":"none"}`, string(body))
 	}
 }
 
@@ -209,9 +209,6 @@ func TestSuggestDoesNotStoreContent(t *testing.T) {
 		})
 		require.Equal(t, http.StatusOK, code, "%s", body)
 	}
-	code, body := env.do(t, http.MethodPost, "/api/v1/suggest/feedback", map[string]any{"value": "go", "kind": "tag", "accepted": true})
-	require.Equal(t, http.StatusNoContent, code, "%s", body)
-
 	objs, objsAfter, err := env.drv.Objects().List(ctx, storage.ObjectFilter{Status: storage.ObjectStatusAll})
 	require.NoError(t, err)
 	assert.Equal(t, objsBefore, objsAfter, "no object")
@@ -223,43 +220,10 @@ func TestSuggestDoesNotStoreContent(t *testing.T) {
 	assert.Zero(t, jobs, "no job")
 }
 
-func TestSuggestFeedbackRecords(t *testing.T) {
-	env := newSuggestEnv(t)
-	code, body := env.do(t, http.MethodPost, "/api/v1/suggest/feedback", map[string]any{"value": "#Go", "kind": "tag", "accepted": false})
-	require.Equal(t, http.StatusNoContent, code, "%s", body)
-	assert.Empty(t, body)
-	code, body = env.do(t, http.MethodPost, "/api/v1/suggest/feedback", map[string]any{"value": "@person.rob-pike", "kind": "mention", "accepted": true})
-	require.Equal(t, http.StatusNoContent, code, "%s", body)
-
-	fs := env.drv.(storage.SuggestFeedbackProvider).SuggestFeedback()
-	tags, err := fs.Tallies(context.Background(), "", "tag", []string{"go"})
-	require.NoError(t, err)
-	assert.Equal(t, storage.SuggestTally{Dismissed: 1}, tags["go"])
-	ms, err := fs.Tallies(context.Background(), "", "mention", []string{"@person.rob-pike"})
-	require.NoError(t, err)
-	assert.Equal(t, storage.SuggestTally{Accepted: 1}, ms["@person.rob-pike"])
-}
-
-func TestSuggestFeedbackRejectsBadBodies(t *testing.T) {
-	env := newSuggestEnv(t)
-	for name, body := range map[string]string{
-		"missing accepted": `{"value":"go","kind":"tag"}`,
-		"unknown kind":     `{"value":"go","kind":"topic","accepted":true}`,
-		"bad mention":      `{"value":"rob pike","kind":"mention","accepted":true}`,
-		"unknown field":    `{"value":"go","kind":"tag","accepted":true,"url":"https://x"}`,
-		"not json":         `nope`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			code, out := env.do(t, http.MethodPost, "/api/v1/suggest/feedback", body)
-			assertErrorCode(t, http.StatusBadRequest, "INVALID_REQUEST", code, out)
-		})
-	}
-}
-
-// Suggestions read (read:objects); feedback is the caller's own state
-// (write:self). A key holding neither is refused for scope; one holding
-// the scope passes the scope check (the mention routes then ask the
-// share policy for the entities capability, as GET /entities does).
+// Suggestions read (read:objects). A key without it is refused for
+// scope; one holding it passes the scope check (the mention routes then
+// ask the share policy for the entities capability, as GET /entities
+// does).
 func TestSuggestScopes(t *testing.T) {
 	svc := newScopeTestService(t)
 	call := func(scopes []authn.Scope, method, path, body string) (int, string) {
@@ -283,13 +247,12 @@ func TestSuggestScopes(t *testing.T) {
 		{http.MethodPost, "/api/v1/suggest/tags", `{"content":"go"}`},
 		{http.MethodGet, "/api/v1/suggest/mentions?q=go", ""},
 		{http.MethodPost, "/api/v1/suggest/mentions", `{"content":"go"}`},
-		{http.MethodPost, "/api/v1/suggest/feedback", `{"value":"go","kind":"tag","accepted":true}`},
 	}
 	for _, rt := range routes {
 		assert.True(t, scopeDenied([]authn.Scope{authn.ScopeReadSystem}, rt.method, rt.path, rt.body),
 			"%s %s without its scope", rt.method, rt.path)
 	}
-	for _, rt := range routes[:4] {
+	for _, rt := range routes {
 		assert.False(t, scopeDenied([]authn.Scope{authn.ScopeReadObjects}, rt.method, rt.path, rt.body),
 			"%s %s with read:objects", rt.method, rt.path)
 	}
@@ -297,7 +260,4 @@ func TestSuggestScopes(t *testing.T) {
 		code, _ := call([]authn.Scope{authn.ScopeReadObjects}, rt.method, rt.path, rt.body)
 		assert.Equal(t, http.StatusOK, code, "%s %s: a restricted reader gets tag suggestions", rt.method, rt.path)
 	}
-	fb := routes[4]
-	assert.True(t, scopeDenied([]authn.Scope{authn.ScopeReadObjects}, fb.method, fb.path, fb.body), "feedback needs write:self")
-	assert.False(t, scopeDenied([]authn.Scope{authn.ScopeWriteSelf}, fb.method, fb.path, fb.body))
 }

@@ -149,7 +149,8 @@ type PrincipalStore interface {
 	// Revoke moves the principal to PrincipalRevoked at at and revokes
 	// every identity of it that is still active and every active web
 	// UI session of it (reason RevokeReasonPrincipalRevoked), and
-	// deletes its pending login codes, in one transaction. A revoked
+	// deletes its pending login codes and its suggestion feedback
+	// (suggest_feedback), in one transaction. A revoked
 	// principal keeps its first revocation; the owner is
 	// ErrOwnerProtected; an unknown id is ErrNotFound.
 	Revoke(ctx context.Context, id string, at time.Time) error

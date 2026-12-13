@@ -39,12 +39,37 @@ func (s *Service) suggestTallies(ctx context.Context, kind string, keys []string
 	return t
 }
 
-// RecordSuggestFeedback records that the caller accepted or dismissed
-// value, a suggested tag or mention. Only the kind, the value in
-// compared form and the counters are stored.
-func (s *Service) RecordSuggestFeedback(ctx context.Context, kind, value string, accepted bool) error {
-	key, err := feedbackKey(kind, value)
-	if err != nil {
+// SuggestFeedbackMax caps the decisions one capture carries.
+const SuggestFeedbackMax = 100
+
+// SuggestionFeedback is one accept or dismiss of a suggested tag or
+// mention, as a capture body carries it (suggestions_feedback).
+type SuggestionFeedback struct {
+	Value    string `json:"value"`
+	Kind     string `json:"kind"`
+	Accepted bool   `json:"accepted"`
+}
+
+// CheckSuggestionsFeedback validates a capture's suggestions_feedback
+// without recording it, so a capture handler can refuse a bad body
+// before it enqueues anything. ErrInvalidSuggest names the bad item.
+func CheckSuggestionsFeedback(fb []SuggestionFeedback) error {
+	_, err := feedbackDecisions(fb)
+	return err
+}
+
+// RecordSuggestionsFeedback records the decisions a submitted capture
+// carries (suggestions_feedback), for the caller. Feedback is recorded
+// only with a capture: a draft never submitted leaves nothing. All items
+// are checked first; one bad item records none (ErrInvalidSuggest).
+// Only the kind, the value in compared form and the counters are
+// stored. An empty fb records nothing and needs no viewer.
+//
+// A capture handler calls it after the capture is accepted, and treats
+// a failure as the capture's success with feedback dropped.
+func (s *Service) RecordSuggestionsFeedback(ctx context.Context, fb []SuggestionFeedback) error {
+	ds, err := feedbackDecisions(fb)
+	if err != nil || len(ds) == 0 {
 		return err
 	}
 	principal, err := feedbackPrincipal(ctx)
@@ -55,9 +80,30 @@ func (s *Service) RecordSuggestFeedback(ctx context.Context, kind, value string,
 	if fs == nil {
 		return fmt.Errorf("suggest feedback: %w", storage.ErrNotImplemented)
 	}
-	return fs.Record(ctx, storage.SuggestDecision{
-		Principal: principal, Kind: kind, Key: key, Accepted: accepted, At: time.Now(),
-	})
+	now := time.Now()
+	for _, d := range ds {
+		d.Principal, d.At = principal, now
+		if err := fs.Record(ctx, d); err != nil {
+			return fmt.Errorf("suggest feedback: %w", err)
+		}
+	}
+	return nil
+}
+
+// feedbackDecisions is fb as decisions, every value in compared form.
+func feedbackDecisions(fb []SuggestionFeedback) ([]storage.SuggestDecision, error) {
+	if len(fb) > SuggestFeedbackMax {
+		return nil, fmt.Errorf("%w: %d feedback items: at most %d", ErrInvalidSuggest, len(fb), SuggestFeedbackMax)
+	}
+	out := make([]storage.SuggestDecision, 0, len(fb))
+	for i, f := range fb {
+		key, err := feedbackKey(f.Kind, f.Value)
+		if err != nil {
+			return nil, fmt.Errorf("suggestions_feedback[%d]: %w", i, err)
+		}
+		out = append(out, storage.SuggestDecision{Kind: f.Kind, Key: key, Accepted: f.Accepted})
+	}
+	return out, nil
 }
 
 // feedbackKey is value in compared form: a tag's match key, a mention as
