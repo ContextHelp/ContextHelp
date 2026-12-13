@@ -15,7 +15,8 @@ import { createDailyLimit } from '../models/daily-limit';
 import type { OutboundRules } from '../models/outbound';
 import { SITTING_RETENTION_MS, createSittingStore } from '../models/sittings';
 import { isLimitReached, type CaptureMeta } from '../services/contracts';
-import { CaptureWorker, type CaptureSettings, type SelectionDraft, type TabFacts } from './capture';
+import { CaptureWorker, type CaptureSettings, type TabFacts } from './capture';
+import type { SelectionDraft } from './page-staging';
 import { PendingWorker } from './pending';
 
 const SERVER = 'http://kb.test:8080';
@@ -35,13 +36,13 @@ function world() {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const settings: CaptureSettings = {
     serverUrl: SERVER,
-    profile: '',
-    defaultProfile: '',
+    // The worker's rule: the session's pick on this server, else the options default.
+    profile: 'work',
+    defaultProfile: 'work',
     defaultPipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;
-  let target = 'work';
   const fetchImpl = async (url: string, init: RequestInit) => {
     calls.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
     return { status: 202, ok: true, text: async () => JSON.stringify({ job_id: `job-${calls.length}` }) } as Response;
@@ -73,7 +74,15 @@ function world() {
   let extracted: ExtractResult | null = null;
   let n = 0;
   const sittings = createSittingStore({ adapter, now: clock.now, newId: () => `sit-${++n}` });
-  const pending = new PendingWorker({ captures, sittings, jobs, tabInfo, targetProfile: async () => target });
+  /** Every unmark the worker asked of a tab's content script. */
+  const unmarked: { tabId: number; captureIds: string[] }[] = [];
+  const content = {
+    unmark: async (tabId: number, captureIds: string[]) => {
+      unmarked.push({ tabId, captureIds: [...captureIds] });
+      return captureIds.length;
+    },
+  };
+  const pending = new PendingWorker({ captures, sittings, jobs, tabInfo, settings: async () => settings, content });
   const capture = new CaptureWorker({
     captures,
     jobs,
@@ -110,7 +119,9 @@ function world() {
     tabs,
     pending,
     stage,
-    setTarget: (p: string) => (target = p),
+    unmarked,
+    settings,
+    setTarget: (p: string) => (settings.profile = p),
     setDailyLimit: (v: number) => (dailyLimit = v),
   };
 }
@@ -126,6 +137,19 @@ describe('pending captures of a page visit', () => {
     const sittingIds = new Set((await w.captures.list()).map((c) => c.sittingId));
     expect([...sittingIds]).toEqual([view!.sittingId]);
     expect(w.calls).toEqual([]);
+  });
+
+  it("the target is the worker's profile rule: the session pick on this server, else the options default (FR-22)", async () => {
+    const w = world();
+    const id = await w.stage('one');
+    w.settings.defaultProfile = 'work';
+    w.settings.profile = 'client-b';
+    const { sittingId, profile } = (await w.pending.forTab(1))!;
+    expect(profile).toBe('client-b');
+    await w.pending.capture(sittingId);
+    await w.jobs.settled();
+    expect((await w.captures.get(id))?.profile).toBe('client-b');
+    expect(w.calls[0].body.profile).toBe('client-b');
   });
 
   it('the footer target is the target profile; a switch shows the new one', async () => {
@@ -192,16 +216,63 @@ describe('pending captures of a page visit', () => {
     for (const c of await w.captures.list()) expect(c.hints).toEqual([]);
   });
 
-  it('× removes one; Discard all leaves none; nothing is sent', async () => {
+  it('× removes one and its mark in the tab; Discard all leaves none and clears their marks; nothing is sent', async () => {
     const w = world();
-    const [a] = [await w.stage('one'), await w.stage('two'), await w.stage('three')];
-    await w.captures.discard(a);
+    const [a, b, c] = [await w.stage('one'), await w.stage('two'), await w.stage('three')];
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await w.pending.remove(sittingId, a);
     const view = (await w.pending.forTab(1))!;
-    expect(view.captures.map((c) => c.quote)).toEqual(['two', 'three']);
+    expect(view.captures.map((x) => x.quote)).toEqual(['two', 'three']);
+    expect(w.unmarked).toEqual([{ tabId: 1, captureIds: [a] }]);
     await w.pending.discardAll(view.sittingId);
     expect(await w.pending.forTab(1)).toBeNull();
     expect(await w.captures.list()).toEqual([]);
+    expect(w.unmarked).toEqual([
+      { tabId: 1, captureIds: [a] },
+      { tabId: 1, captureIds: [b, c] },
+    ]);
     expect(w.calls).toEqual([]);
+  });
+
+  it('× of a capture outside the sitting, or no longer pending, removes nothing and clears no mark', async () => {
+    const w = world();
+    const a = await w.stage('one');
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.tabs.set(2, { url: OTHER, incognito: false });
+    const other = await w.stage('elsewhere', 2);
+    await w.pending.remove(sittingId, other);
+    expect((await w.captures.get(other))?.state).toBe('pending');
+    await w.pending.capture(sittingId);
+    await w.pending.remove(sittingId, a);
+    expect((await w.captures.get(a))?.state).not.toBe('pending');
+    expect(w.unmarked).toEqual([]);
+  });
+
+  it('a sitting whose tab left the page clears no marks there: that page is gone', async () => {
+    const w = world();
+    const a = await w.stage('one');
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.tabs.set(1, { url: OTHER, incognito: false });
+    await w.pending.tabChanged(1);
+    await w.pending.remove(sittingId, a);
+    expect(await w.captures.get(a)).toBeNull();
+    expect(w.unmarked).toEqual([]);
+  });
+
+  it('a tab with no content script any more: the captures still go', async () => {
+    const w = world();
+    await w.stage('one');
+    const { sittingId } = (await w.pending.forTab(1))!;
+    const quiet = new PendingWorker({
+      captures: w.captures,
+      sittings: createSittingStore({ adapter: w.adapter, now: w.clock.now }),
+      jobs: w.jobs,
+      tabInfo: w.tabInfo,
+      settings: async () => w.settings,
+      content: { unmark: async () => Promise.reject(new Error('Receiving end does not exist.')) },
+    });
+    await expect(quiet.discardAll(sittingId)).resolves.toBeUndefined();
+    expect(await w.captures.list()).toEqual([]);
   });
 
   it('carry refuses a malformed mention', async () => {
@@ -219,7 +290,7 @@ describe('pending captures of a page visit', () => {
       sittings: createSittingStore({ adapter: w.adapter, now: w.clock.now }),
       jobs: w.jobs,
       tabInfo: w.tabInfo,
-      targetProfile: async () => 'work',
+      settings: async () => w.settings,
     });
     expect((await again.forTab(1))?.captures.map((c) => c.quote)).toEqual(['one']);
   });

@@ -6,7 +6,7 @@
  */
 import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike, TabsLike } from '@exo/messaging';
-import { CONTENT_EXTRACT, CONTENT_NAMESPACE, serveContent } from './protocol';
+import { CONTENT_EXTRACT, CONTENT_NAMESPACE, CONTENT_UNMARK, serveContent, serveUnmark } from './protocol';
 import type { ContentProtocol } from './protocol';
 
 declare const require: (id: string) => unknown;
@@ -190,4 +190,74 @@ describe('serveContent over the extension transport', () => {
     await tap.send(CONTENT_EXTRACT, { kind: 'page' }, { target: { tabId: PAGE_TAB } }).catch(() => undefined);
     return seen;
   }
+});
+
+describe('content.unmark over the extension transport: worker only', () => {
+  const g = globalThis as { structuredClone?: (v: unknown) => unknown };
+  const had = g.structuredClone;
+  let chrome: ReturnType<typeof fakeChrome>;
+  let marked: Set<string>;
+  let off: () => void;
+
+  beforeAll(() => {
+    g.structuredClone ??= (v) => JSON.parse(JSON.stringify(v));
+  });
+  afterAll(() => {
+    g.structuredClone = had;
+  });
+
+  beforeEach(() => {
+    chrome = fakeChrome();
+    marked = new Set(['c1', 'c2', 'c3']);
+    off = serveUnmark(bus({ context: 'content-script', runtime: chrome.contentScript(PAGE_TAB) }), {
+      remove: (id) => marked.delete(id),
+    });
+  });
+  afterEach(() => off());
+
+  it('the worker clears the marks of exactly the given captures and learns how many went', async () => {
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    const r = await worker.send(CONTENT_UNMARK, { captureIds: ['c1', 'c3', 'gone'] }, { target: { tabId: PAGE_TAB } });
+    expect(r).toEqual({ removed: 2 });
+    expect([...marked]).toEqual(['c2']);
+  });
+
+  it.each([
+    ['an extension page in a tab', () => bus({ context: 'sidepanel', ...chrome.pageInTab(9) })],
+    ['another extension', () => bus({ context: 'background', ...chrome.otherExtension() })],
+  ])('refuses %s; no mark is cleared', async (_, caller) => {
+    await expect(caller().send(CONTENT_UNMARK, { captureIds: ['c1'] }, { target: { tabId: PAGE_TAB } })).rejects.toThrow();
+    expect(marked.size).toBe(3);
+  });
+
+  it("refuses a content script's request, as stamped by the browser", async () => {
+    let seen: unknown;
+    const tap = bus({
+      context: 'background',
+      runtime: { id: EXT_ID, onMessage: new Event<Listener>(), sendMessage: async () => undefined },
+      tabs: {
+        sendMessage: async (_tab, m) => {
+          seen = m;
+          throw new Error('captured');
+        },
+      },
+    });
+    await tap.send(CONTENT_UNMARK, { captureIds: ['c1'] }, { target: { tabId: PAGE_TAB } }).catch(() => undefined);
+    const answer = (await chrome.deliverToTab(PAGE_TAB, seen, {
+      id: EXT_ID,
+      tab: { id: 7 },
+      url: 'https://tab-7.test/',
+      frameId: 0,
+    })) as { ok: boolean; err?: { message: string } };
+    expect(answer.ok).toBe(false);
+    expect(marked.size).toBe(3);
+  });
+
+  it('a request that is not a list of ids clears nothing', async () => {
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    for (const data of [{ captureIds: 'c1' }, { captureIds: [1, 2] }, {}]) {
+      await expect(worker.send(CONTENT_UNMARK, data as never, { target: { tabId: PAGE_TAB } })).resolves.toEqual({ removed: 0 });
+    }
+    expect(marked.size).toBe(3);
+  });
 });

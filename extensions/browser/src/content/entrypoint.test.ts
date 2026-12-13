@@ -5,10 +5,12 @@ declare const __dirname: string;
 
 const mockServeContent = jest.fn(() => () => {});
 const mockServeCardOpener = jest.fn(() => () => {});
+const mockServeUnmark = jest.fn(() => () => {});
 const mockDefineMessages = jest.fn((opts: unknown) => ({ opts }));
 const mockSetLevel = jest.fn();
 const mockStartCard = jest.fn();
-const mockStartCaptureMode = jest.fn((_: unknown) => ({ mode: true }));
+const mockUnmark = jest.fn((_: string) => true);
+const mockStartCaptureMode = jest.fn((_: unknown) => ({ mode: true, unmark: (id: string) => mockUnmark(id) }));
 const mockGetService = jest.fn();
 const mockServePreview = jest.fn(() => () => {});
 const mockShowPreview = jest.fn();
@@ -35,6 +37,7 @@ jest.mock('./protocol', () => ({
   CONTENT_NAMESPACE: 'ctxt.content',
   serveContent: (bus: unknown) => (mockServeContent as jest.Mock)(bus),
   serveCardOpener: (bus: unknown, card: unknown) => (mockServeCardOpener as jest.Mock)(bus, card),
+  serveUnmark: (bus: unknown, marks: unknown) => (mockServeUnmark as jest.Mock)(bus, marks),
 }));
 
 const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
@@ -125,7 +128,36 @@ describe('content entrypoint', () => {
     const cardDeps = mockStartCard.mock.calls.at(-1)![0] as { service: unknown; mode: unknown };
     expect(modeDeps.css).toBe('.shipped{}');
     expect(modeDeps.service).toBe(cardDeps.service);
-    expect(cardDeps.mode).toEqual({ mode: true });
+    expect(cardDeps.mode).toBe(mockStartCaptureMode.mock.results.at(-1)!.value);
+  });
+
+  it("answers the worker's unmark on the content protocol bus by clearing capture mode's marks", () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    mockServeUnmark.mockClear();
+    def.main();
+    expect(mockServeUnmark).toHaveBeenCalledTimes(1);
+    const [bus, marks] = mockServeUnmark.mock.calls[0] as unknown as [unknown, { remove(id: string): boolean }];
+    expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
+    expect(marks.remove('c7')).toBe(true);
+    expect(mockUnmark).toHaveBeenLastCalledWith('c7');
+  });
+
+  it('the capture-mode staging methods go through the same lazily opened service', async () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    def.main();
+    const deps = mockStartCaptureMode.mock.calls.at(-1)![0] as {
+      service: Record<'stageElement' | 'stagePage' | 'stageNote', (d: object) => Promise<unknown>>;
+    };
+    const proxy = {
+      stageElement: jest.fn(async () => ({ captureId: 'e' })),
+      stagePage: jest.fn(async () => ({ captureId: 'p' })),
+      stageNote: jest.fn(async () => ({ captureId: 'n' })),
+    };
+    mockGetService.mockReturnValue(proxy);
+    await expect(deps.service.stageElement({ selector: 'main', stance: null })).resolves.toEqual({ captureId: 'e' });
+    await expect(deps.service.stagePage({ stance: null })).resolves.toEqual({ captureId: 'p' });
+    await expect(deps.service.stageNote({ text: 'x', stance: null })).resolves.toEqual({ captureId: 'n' });
+    expect(proxy.stageElement).toHaveBeenCalledWith({ selector: 'main', stance: null });
   });
 
   describe('the content script, walked from its entrypoint through every module it imports', () => {

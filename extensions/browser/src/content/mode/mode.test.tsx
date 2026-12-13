@@ -5,9 +5,11 @@
  * service (nothing else is called); leaving keeps every pending capture.
  */
 import { act, fireEvent, within } from '@testing-library/react';
-import type { SelectionDraft } from '../../services/page-capture';
+import { userClick, userKey } from '../../../tests/user-event';
+import type { ElementDraft, NoteDraft, PageDraft, SelectionDraft } from '../../services/page-capture';
 import { installDomShims } from '../../ui/testing/dom';
 import { startCard, type CardController } from '../card/mount';
+import { INBOX_TEXT_NOTICE } from '../../ui/note-notice';
 import type { Marks } from './marks';
 import { startCaptureMode, type CaptureMode } from './mode';
 
@@ -15,7 +17,8 @@ installDomShims();
 
 function page() {
   document.title = 'A post';
-  document.body.innerHTML = '<article><p id="p">one two three four five six seven eight</p></article>';
+  document.body.innerHTML =
+    '<article><p id="p">one two three four five six seven eight</p><table id="t"><tr><td>1</td></tr></table><ul id="u"><li>x</li></ul></article>';
 }
 
 function select(text: string) {
@@ -31,6 +34,7 @@ function select(text: string) {
 
 function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
   const staged: SelectionDraft[] = [];
+  const other: { method: string; draft: ElementDraft | PageDraft | NoteDraft }[] = [];
   const calls: string[] = [];
   const state = { refuse: undefined as Error | undefined };
   const service = {
@@ -40,6 +44,24 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
       staged.push(d);
       return { captureId: `c${staged.length}` };
     },
+    async stageElement(d: ElementDraft) {
+      calls.push('stageElement');
+      if (state.refuse) throw state.refuse;
+      other.push({ method: 'stageElement', draft: d });
+      return { captureId: `e${other.length}` };
+    },
+    async stagePage(d: PageDraft) {
+      calls.push('stagePage');
+      if (state.refuse) throw state.refuse;
+      other.push({ method: 'stagePage', draft: d });
+      return { captureId: `p${other.length}` };
+    },
+    async stageNote(d: NoteDraft) {
+      calls.push('stageNote');
+      if (state.refuse) throw state.refuse;
+      other.push({ method: 'stageNote', draft: d });
+      return { captureId: `n${other.length}` };
+    },
     async defaults() {
       calls.push('defaults');
       return { stance: 'neutral' as const, owner: true };
@@ -48,7 +70,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
   const marked = new Map<string, Range>();
   const marks: Marks = {
     add: (id, r) => void marked.set(id, r),
-    remove: (id) => void marked.delete(id),
+    remove: (id) => marked.delete(id),
     clear: () => marked.clear(),
   };
   const roots: ShadowRoot[] = [];
@@ -70,6 +92,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
   const live = () => roots.filter((r) => r.host.isConnected) as unknown as HTMLElement[];
   return {
     staged,
+    other,
     calls,
     state,
     marked,
@@ -262,5 +285,193 @@ describe('capture mode takes only the user', () => {
       fireEvent.click(within(w.toolbar()!).getByRole('button', { name: 'Done' }));
     });
     expect(w.mode.active).toBe(true);
+  });
+});
+
+describe('capture-mode toolbar: Pick element, Whole page, Note', () => {
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  const button = (name: string) => within(w.toolbar()!).getByRole('button', { name });
+
+  async function on() {
+    await act(async () => w.mode.start({ captureId: 'c0', stance: 'agree' }));
+  }
+
+  it('the toolbar offers Highlight, Pick element, Note, Whole page, the stance and Done', async () => {
+    w = world();
+    await on();
+    for (const name of ['Highlight', 'Pick element', 'Note', 'Whole page', 'Done']) expect(button(name)).toBeTruthy();
+    expect(within(w.toolbar()!).queryByRole('button', { name: /pick items/i })).toBeNull();
+  });
+
+  it('Pick element stays armed between picks: each pick stages the element by selector only and marks it', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Pick element'));
+    });
+    expect(button('Pick element').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => {
+      userClick(document.getElementById('t')!);
+    });
+    await settle();
+    await act(async () => {
+      userClick(document.querySelector('#u li')!);
+    });
+    await settle();
+    expect(w.other.map((o) => o.method)).toEqual(['stageElement', 'stageElement']);
+    // The selector and the stance: no element text crosses to the worker.
+    expect(Object.keys(w.other[0].draft).sort()).toEqual(['selector', 'stance']);
+    expect(document.querySelector((w.other[0].draft as ElementDraft).selector)).toBe(document.getElementById('t'));
+    expect(w.other[0].draft).toMatchObject({ stance: 'agree' });
+    expect(button('Pick element').getAttribute('aria-pressed')).toBe('true');
+    expect([...w.marked.keys()]).toEqual(['e1', 'e2']);
+    expect(w.marked.get('e1')!.toString()).toBe('1');
+  });
+
+  it('Esc disarms the picker without leaving capture mode or discarding; a second Esc leaves', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Pick element'));
+    });
+    await act(async () => {
+      userClick(document.getElementById('t')!);
+    });
+    await settle();
+    await act(async () => {
+      userKey(document, 'Escape');
+    });
+    await settle();
+    expect(w.mode.active).toBe(true);
+    expect(button('Pick element').getAttribute('aria-pressed')).toBe('false');
+    expect([...w.marked.keys()]).toEqual(['e1']);
+    await esc();
+    expect(w.mode.active).toBe(false);
+    expect([...w.marked.keys()]).toEqual(['e1']);
+  });
+
+  it('a toolbar click while armed is not taken as a pick', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Pick element'));
+    });
+    await act(async () => {
+      userClick((w.toolbar() as unknown as ShadowRoot).host);
+    });
+    await act(async () => {
+      fireEvent.click(button('Pick element'));
+    });
+    await settle();
+    expect(w.other).toEqual([]);
+    expect(button('Pick element').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('Whole page stages the page with the toolbar stance; nothing of the page goes with it', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Whole page'));
+    });
+    await settle();
+    expect(w.other).toEqual([{ method: 'stagePage', draft: { stance: 'agree' } }]);
+  });
+
+  it('Note stages the typed text with the toolbar stance, then clears it', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Note'));
+    });
+    const field = within(w.toolbar()!).getByRole('textbox', { name: 'Note' });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'check the second table' } });
+    });
+    await act(async () => {
+      fireEvent.click(button('Add note'));
+    });
+    await settle();
+    expect(w.other).toEqual([{ method: 'stageNote', draft: { text: 'check the second table', stance: 'agree' } }]);
+    expect((within(w.toolbar()!).getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('the note field says who can read the note: it becomes the inbox item', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Note'));
+    });
+    const field = within(w.toolbar()!).getByRole('textbox', { name: 'Note' });
+    const hint = (w.toolbar() as unknown as ShadowRoot).getElementById(field.getAttribute('aria-describedby')!);
+    expect(hint?.textContent).toBe(INBOX_TEXT_NOTICE);
+    expect(INBOX_TEXT_NOTICE).toBe('Saved as the inbox item; people it is shared with can read it.');
+  });
+
+  it('the toolbar is held by the shared Card', async () => {
+    w = world();
+    await on();
+    expect(within(w.toolbar()!).getByRole('group', { name: 'Capture mode' }).getAttribute('data-slot')).toBe('card');
+  });
+
+  it('an empty note stages nothing', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Note'));
+    });
+    await act(async () => {
+      fireEvent.click(button('Add note'));
+    });
+    await settle();
+    expect(w.other).toEqual([]);
+  });
+
+  it('a refused stage shows the refusal on the toolbar', async () => {
+    w = world();
+    await on();
+    w.state.refuse = Object.assign(new Error('Private windows are not captured.'), { name: 'CaptureRefused' });
+    await act(async () => {
+      fireEvent.click(button('Whole page'));
+    });
+    await settle();
+    expect(within(w.toolbar()!).getByRole('alert').textContent).toBe('Private windows are not captured.');
+  });
+
+  it('untrusted clicks on Pick element, Note and Whole page do nothing', async () => {
+    w = world({ trust: 'browser' });
+    await on();
+    for (const name of ['Pick element', 'Whole page', 'Note']) {
+      await act(async () => {
+        fireEvent.click(button(name));
+      });
+    }
+    await settle();
+    expect(w.other).toEqual([]);
+    expect(button('Pick element').getAttribute('aria-pressed')).toBe('false');
+    expect(within(w.toolbar()!).queryByRole('textbox', { name: 'Note' })).toBeNull();
+  });
+
+  it('an untrusted click on the page while armed picks nothing', async () => {
+    w = world();
+    await on();
+    await act(async () => {
+      fireEvent.click(button('Pick element'));
+    });
+    await act(async () => {
+      fireEvent.click(document.getElementById('t')!);
+    });
+    await settle();
+    expect(w.other).toEqual([]);
+  });
+
+  it('unmark answers whether the capture had a mark here', async () => {
+    w = world();
+    await captureWithCard(w, 'one');
+    expect(w.mode.unmark('c1')).toBe(true);
+    expect(w.mode.unmark('c1')).toBe(false);
   });
 });

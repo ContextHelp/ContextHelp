@@ -144,7 +144,15 @@ export function fakeSource(data: FakeData = {}): FakeSource {
     ...(data.pending !== undefined
       ? {
           pending: {
-            forTab: (tabId: number) => call('pending.forTab', String(tabId), () => data.pending ?? null),
+            // The target is the worker's: the session's pick, else the view's.
+            forTab: (tabId: number) =>
+              call('pending.forTab', String(tabId), () => (data.pending ? { ...data.pending, profile: active ?? data.pending.profile } : null)),
+            remove: (sittingId: string, captureId: string) =>
+              call('pending.remove', `${sittingId} ${captureId}`, () => {
+                if (!data.pending || data.pending.sittingId !== sittingId) return;
+                const left = data.pending.captures.filter((c) => c.id !== captureId);
+                data.pending = left.length ? { ...data.pending, captures: left } : null;
+              }),
             carry: (sittingId: string, carry: { hints: string[]; mentions: string[] }) =>
               call('pending.carry', [sittingId, ...carry.hints.map((h) => `#${h}`), ...carry.mentions].join(' '), () => {
                 if (data.pending) data.pending = { ...data.pending, carry: { hints: [...carry.hints], mentions: [...carry.mentions] } };

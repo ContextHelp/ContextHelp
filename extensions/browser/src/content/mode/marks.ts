@@ -14,7 +14,8 @@ const MARK_CSS = `::highlight(${MARK_NAME}){background-color:Mark;color:MarkText
 /** The pending captures' marks on the page, by capture id. */
 export interface Marks {
   add(captureId: string, range: Range): void;
-  remove(captureId: string): void;
+  /** False when the capture had no mark here. */
+  remove(captureId: string): boolean;
   clear(): void;
 }
 
@@ -56,7 +57,9 @@ export function createMarks(doc: Document, api: HighlightApi | null = browserHig
       paint();
     },
     remove(captureId) {
-      if (ranges.delete(captureId)) paint();
+      if (!ranges.delete(captureId)) return false;
+      paint();
+      return true;
     },
     clear() {
       ranges.clear();

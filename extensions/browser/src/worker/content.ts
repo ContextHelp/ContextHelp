@@ -3,11 +3,12 @@ import {
   CONTENT_EXTRACT,
   CONTENT_OPEN_CARD,
   CONTENT_PREVIEW,
+  CONTENT_UNMARK,
   type ContentProtocol,
   type ExtractKind,
   type PreviewRequest,
 } from '../content/protocol';
-import type { ContentClient } from './capture';
+import type { ContentClient, ExtractOptions } from './capture';
 import type { CardGestures } from './card-gestures';
 
 /** How long the element picker may wait for the user's click (Esc cancels sooner). */
@@ -18,6 +19,8 @@ export const OPEN_CARD_TIMEOUT_MS = 2_000;
 
 /** How long a preview request waits for the tab's answer. */
 export const PREVIEW_TIMEOUT_MS = 2_000;
+/** How long an unmark waits for the tab; the captures are gone either way. */
+export const UNMARK_TIMEOUT_MS = 2_000;
 
 /** The worker's end of the content script protocol, per tab. */
 export interface ContentTabs extends ContentClient {
@@ -37,6 +40,12 @@ export interface ContentTabs extends ContentClient {
    * when not shown, removed, or no content script answered.
    */
   preview(tabId: number, request: PreviewRequest): Promise<boolean>;
+  /**
+   * Tell the tab's top frame that these pending captures left (×, Discard
+   * all): their marks go. Sends ids only. Answers how many had a mark; 0
+   * when the tab has no content script any more (closed, navigated).
+   */
+  unmark(tabId: number, captureIds: string[]): Promise<number>;
 }
 
 export interface ContentClientOptions {
@@ -82,14 +91,32 @@ export function contentClient(
         return false;
       }
     },
-    async extract(tabId: number, kind: ExtractKind) {
+    async extract(tabId: number, kind: ExtractKind, { selector, frameId }: ExtractOptions = {}) {
+      // A named element is read at once; only the picker waits for a click.
+      const picks = kind === 'element' && selector === undefined;
       const r = await bus.send(
         CONTENT_EXTRACT,
-        { kind },
-        { target: { tabId }, maxReplays: 0, ...(kind === 'element' ? { timeoutMs: PICK_TIMEOUT_MS } : {}) },
+        { kind, ...(selector !== undefined ? { selector } : {}) },
+        {
+          target: { tabId, ...(frameId !== undefined ? { frameId } : {}) },
+          maxReplays: 0,
+          ...(picks ? { timeoutMs: PICK_TIMEOUT_MS } : {}),
+        },
       );
       if (r.kind !== kind) throw new Error(`content: asked for ${kind}, got ${String(r.kind)}`);
       return r;
+    },
+    async unmark(tabId: number, captureIds: string[]) {
+      try {
+        const r = await bus.send(
+          CONTENT_UNMARK,
+          { captureIds: [...captureIds] },
+          { target: { tabId, frameId: 0 }, maxReplays: 0, timeoutMs: UNMARK_TIMEOUT_MS },
+        );
+        return typeof r?.removed === 'number' ? r.removed : 0;
+      } catch {
+        return 0;
+      }
     },
   };
 }

@@ -5,6 +5,7 @@
  * data layer's source (the worker's pending service in the extension).
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useSession } from '../../../data/hooks';
 import { DataProvider } from '../../../data/provider';
 import { fakeSource, type FakeData } from '../../../data/testing/fake-source';
 import type { PrefixRequest, SuggestAnswer } from '../../../assist/suggest';
@@ -69,8 +70,34 @@ describe('pending captures in the sidebar', () => {
       fireEvent.click(within(await list()).getByRole('button', { name: 'Remove "second quote"' }));
     });
     await waitFor(() => expect(within(screen.getByRole('list', { name: 'Pending captures' })).getAllByRole('listitem')).toHaveLength(2));
-    expect(source.calls).toContain('captures.discard c2');
+    // Through the pending service, so the worker also clears its mark on the page.
+    expect(source.calls).toContain('pending.remove sit-1 c2');
+    expect(source.calls.filter((c) => c.startsWith('captures.discard'))).toEqual([]);
     expect(within(footer()).getByRole('button', { name: 'Capture 2' })).toBeTruthy();
+  });
+
+  it('the footer names the profile the session switched to (FR-22)', async () => {
+    const source = fakeSource({ pending: view(), activeProfile: 'work' });
+    function Switch() {
+      const s = useSession();
+      return (
+        <button type="button" onClick={() => void s.setActiveProfile('client-b')}>
+          switch
+        </button>
+      );
+    }
+    render(
+      <DataProvider source={source}>
+        <Switch />
+        <Pending tabId={4} />
+      </DataProvider>,
+    );
+    await list();
+    expect(footer().textContent).toContain('into work · 3 pending');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'switch' }));
+    });
+    await waitFor(() => expect(footer().textContent).toContain('into client-b · 3 pending'));
   });
 
   it('Discard all leaves none, and the list goes', async () => {

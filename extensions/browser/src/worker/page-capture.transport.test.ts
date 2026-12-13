@@ -23,7 +23,7 @@ import { sessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
 import { CaptureRefused } from '../models/outbound';
-import type { PageSender, SelectionDraft } from './capture';
+import type { ElementDraft, NoteDraft, PageDraft, PageSender, SelectionDraft } from './page-staging';
 import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
@@ -100,7 +100,7 @@ const DRAFT: SelectionDraft = {
 
 describe('page capture service over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
-  let staged: { from: PageSender; draft: SelectionDraft }[];
+  let staged: { from: PageSender; draft: SelectionDraft | ElementDraft | PageDraft | NoteDraft }[];
   let asked: PageSender[];
   let refuse: Error | undefined;
   /** Every call any page or token service received. */
@@ -118,6 +118,21 @@ describe('page capture service over the extension transport', () => {
     const bus = workerBus(rt.worker());
     const capture = {
       async stageSelection(from: PageSender, draft: SelectionDraft) {
+        if (refuse) throw refuse;
+        staged.push({ from, draft });
+        return { captureId: `c${staged.length}` };
+      },
+      async stageElement(from: PageSender, draft: ElementDraft) {
+        if (refuse) throw refuse;
+        staged.push({ from, draft });
+        return { captureId: `c${staged.length}` };
+      },
+      async stagePage(from: PageSender, draft: PageDraft) {
+        if (refuse) throw refuse;
+        staged.push({ from, draft });
+        return { captureId: `c${staged.length}` };
+      },
+      async stageNote(from: PageSender, draft: NoteDraft) {
         if (refuse) throw refuse;
         staged.push({ from, draft });
         return { captureId: `c${staged.length}` };
@@ -185,6 +200,7 @@ describe('page capture service over the extension transport', () => {
           carry: async () => undefined,
           capture: async () => ({ count: 0 }),
           discardAll: async () => undefined,
+          remove: async () => undefined,
         }),
       }),
       serveTokenServices(bus, {
@@ -343,9 +359,50 @@ describe('page capture service over the extension transport', () => {
     expect(asked).toEqual([]);
   });
 
-  it('has two methods: anything else is refused like a missing one', async () => {
+  describe('capture-mode staging: Pick element, Whole page, Note', () => {
+    const CALLS: [string, (p: ReturnType<typeof pageCaptureFrom>) => Promise<unknown>, object][] = [
+      ['stageElement', (p) => p.stageElement({ selector: 'main > table', stance: 'agree' }), { selector: 'main > table', stance: 'agree' }],
+      ['stagePage', (p) => p.stagePage({ stance: null, note: 'n' }), { stance: null, note: 'n' }],
+      ['stageNote', (p) => p.stageNote({ text: 'remember', stance: 'neutral' }), { text: 'remember', stance: 'neutral' }],
+    ];
+
+    it.each(CALLS)('%s stages for the sender: its tab and document URL', async (_, call, draft) => {
+      await expect(call(pageCaptureFrom(rt.contentScript()))).resolves.toEqual({ captureId: 'c1' });
+      expect(staged).toEqual([{ from: { tabId: 3, url: `${PAGE}#intro` }, draft }]);
+    });
+
+    it.each(CALLS)('%s ignores a tabId and url spoofed into the message', async (name) => {
+      const p = pageCaptureFrom(rt.contentScript(7, 'https://news.example/a')) as unknown as Record<string, (d: object) => Promise<unknown>>;
+      await p[name]({ ...CALLS.find((c) => c[0] === name)![2], tabId: 99, url: 'https://bank.example/' });
+      expect(staged[0].from).toEqual({ tabId: 7, url: 'https://news.example/a' });
+    });
+
+    it.each(CALLS.flatMap(([name, call]) => [
+      [name, 'a child frame', 'childFrame', call] as const,
+      [name, 'an about:blank frame', 'blankFrame', call] as const,
+    ]))('%s refuses %s: capture mode lives in the top frame; nothing staged', async (_, _who, who, call) => {
+      await expect(call(pageCaptureFrom(rt[who]()))).rejects.toMatchObject({ name: 'CaptureRefused' });
+      expect(staged).toEqual([]);
+    });
+
+    it.each(CALLS.flatMap(([name, call]) => [
+      [name, 'the side panel', 'sidePanel', 'sidepanel', call] as const,
+      [name, 'another extension', 'otherExtension', 'content-script', call] as const,
+    ]))('%s refuses %s', async (_, _who, who, ctx, call) => {
+      await expect(call(pageCaptureFrom(rt[who](), ctx))).rejects.toBeInstanceOf(SenderNotAllowed);
+      expect(staged).toEqual([]);
+    });
+
+    it.each(CALLS)('%s: a refusal reaches the page by name', async (_, call) => {
+      refuse = new CaptureRefused('server');
+      await expect(call(pageCaptureFrom(rt.contentScript()))).rejects.toMatchObject({ name: 'CaptureRefused' });
+      expect(staged).toEqual([]);
+    });
+  });
+
+  it('has five methods: anything else is refused like a missing one', async () => {
     const proxy = pageCaptureFrom(rt.contentScript()) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
-    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'constructor']) {
+    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'include', 'unmark', 'discard', 'constructor']) {
       await expect(proxy[m]()).rejects.toBeTruthy();
     }
     expect(staged).toEqual([]);
@@ -366,6 +423,7 @@ describe('page capture service over the extension transport', () => {
     ['pending', 'forTab', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['pending', 'capture', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['pending', 'discardAll', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
+    ['pending', 'remove', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],

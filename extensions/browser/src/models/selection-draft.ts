@@ -18,6 +18,13 @@ export const MAX_ANCHOR_EXACT_BYTES = 16 * 1024;
 /** The page title, in characters (code points). No server limit to mirror; a title is a line, not a document. */
 export const MAX_TITLE_CHARS = 1024;
 
+/**
+ * An element's selector, in UTF-8 bytes. No server limit to mirror; the
+ * picker's selectors climb at most a few ancestors, so a real one is far
+ * shorter, and anything longer is not one the picker made.
+ */
+export const MAX_SELECTOR_BYTES = 4 * 1024;
+
 /** The UTF-8 length of `s` (a lone surrogate counts as the 3-byte replacement character). */
 export function utf8Bytes(s: string): number {
   let n = 0;

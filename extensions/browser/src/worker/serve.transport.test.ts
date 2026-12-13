@@ -379,6 +379,7 @@ describe('pending captures over the extension transport', () => {
         return { count: 0 };
       },
       discardAll: async () => void calls.push('discardAll'),
+      remove: async () => void calls.push('remove'),
     };
     const unused = {} as never;
     const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox: unused, session: unused, pending };
@@ -410,6 +411,7 @@ describe('pending captures over the extension transport', () => {
     await expect(p.forTab(1)).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(p.capture('s')).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(p.discardAll('s')).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(p.remove('s', 'c1')).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(w.calls).toEqual([]);
   });
 });

@@ -4,9 +4,12 @@
  * the script never calls the server and never holds the token.
  */
 import type { MessageBus, MessageSender, Unsubscribe } from '@exo/types';
+import { MAX_SELECTOR_BYTES, utf8Bytes } from '../models/selection-draft';
 import type { QuoteAnchor } from './selection';
 import { extract } from './extract';
 import type { PageLocation } from './extract';
+
+export { MAX_SELECTOR_BYTES };
 
 export const CONTENT_NAMESPACE = 'ctxt.content';
 export const CONTENT_EXTRACT = 'content.extract';
@@ -14,6 +17,8 @@ export const CONTENT_EXTRACT = 'content.extract';
 export const CONTENT_OPEN_CARD = 'content.openCard';
 /** The worker asks the tab to show or remove the ingest preview (FR-23). */
 export const CONTENT_PREVIEW = 'content.preview';
+/** The worker tells the tab which pending captures left (×, Discard all): their marks go. */
+export const CONTENT_UNMARK = 'content.unmark';
 
 /** Longest pipeline name a preview request carries. */
 export const MAX_PREVIEW_PIPELINE = 128;
@@ -57,14 +62,23 @@ export type ExtractResult = {
   selector?: string;
 };
 
+/**
+ * What the worker asks to extract. `selector` (element only) names the
+ * element capture mode already picked: it is read without the picker.
+ */
+// Type alias for the bus's serializable bound.
+export type ExtractRequest = { kind: ExtractKind; selector?: string };
+
 export interface ContentProtocol {
-  [CONTENT_EXTRACT]: (request: { kind: ExtractKind }) => ExtractResult;
+  [CONTENT_EXTRACT]: (request: ExtractRequest) => ExtractResult;
   /**
    * No page data either way: the worker sends a gesture id for the card to
    * claim, the script answers whether a card opened; it reads its own selection.
    */
   [CONTENT_OPEN_CARD]: (request: { gesture: string }) => { opened: boolean };
   [CONTENT_PREVIEW]: (request: PreviewRequest) => PreviewAnswer;
+  /** No page data back: how many of the named captures had a mark here. */
+  [CONTENT_UNMARK]: (request: { captureIds: string[] }) => { removed: number };
 }
 
 export class UntrustedSender extends Error {
@@ -80,11 +94,44 @@ export class UntrustedSender extends Error {
  */
 export const fromWorker = (sender: MessageSender): boolean => sender.trusted && sender.tabId === undefined;
 
+/** The selector of an extract request, checked: absent, or text within `MAX_SELECTOR_BYTES`. */
+function selectorOf(data: unknown): string | undefined {
+  const v = (data as { selector?: unknown } | undefined)?.selector;
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || utf8Bytes(v) > MAX_SELECTOR_BYTES) throw new TypeError('content: invalid selector');
+  return v;
+}
+
 /** Answer extract requests on `bus`. */
 export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocation): Unsubscribe {
   return bus.onMessage(CONTENT_EXTRACT, async ({ data, sender }) => {
     if (!fromWorker(sender)) throw new UntrustedSender();
-    return extract(data.kind, loc);
+    const selector = selectorOf(data);
+    return extract(data.kind, loc, selector !== undefined ? { selector } : {});
+  });
+}
+
+/** The page's marks of pending captures, as unmark reaches them. */
+export interface MarkTarget {
+  /** Clear the capture's mark; false when it had none here. */
+  remove(captureId: string): boolean;
+}
+
+/** Most ids one unmark request clears: the pending cap. */
+const MAX_UNMARK = 500;
+
+/**
+ * Answer the worker's unmark request on `bus`: the marks of exactly the
+ * named captures go. A request that is not a list of ids clears nothing.
+ */
+export function serveUnmark(bus: MessageBus<ContentProtocol>, marks: MarkTarget): Unsubscribe {
+  return bus.onMessage(CONTENT_UNMARK, async ({ data, sender }) => {
+    if (!fromWorker(sender)) throw new UntrustedSender();
+    const ids = (data as { captureIds?: unknown } | undefined)?.captureIds;
+    if (!Array.isArray(ids) || ids.length > MAX_UNMARK || !ids.every((id) => typeof id === 'string')) return { removed: 0 };
+    let removed = 0;
+    for (const id of ids as string[]) if (marks.remove(id)) removed++;
+    return { removed };
   });
 }
 

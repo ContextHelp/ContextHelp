@@ -1,13 +1,14 @@
 /**
  * The one worker service a content script reaches: the in-page card reads
- * what it opens with and stages a selection with it. Nothing else crosses
+ * what it opens with and stages a selection with it, and the capture-mode
+ * toolbar stages an element, the whole page or a note. Nothing else crosses
  * from a page to the worker (spec, Contexts: the narrow content-script
  * service).
  */
 import { defineService } from '@exo/messaging';
-import type { SelectionDefaults, SelectionDraft } from '../worker/capture';
+import type { ElementDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft } from '../worker/page-staging';
 
-export type { SelectionDefaults, SelectionDraft };
+export type { ElementDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft };
 
 /**
  * What the card asks its defaults with: the gesture id of the worker's
@@ -36,6 +37,22 @@ export interface PageCaptureService {
    * `TypeError`) before anything is stored.
    */
   stageSelection(draft: SelectionDraft): Promise<{ captureId: string }>;
+  /**
+   * Capture mode's Pick element: stage the element the selector names in
+   * the sender's tab. The worker reads the element from the tab's top frame
+   * itself; no element text is a field of the request. The same identity
+   * and refusals as `stageSelection` (and `DraftTooLarge` for a selector
+   * past `MAX_SELECTOR_BYTES`); nothing is sent until "Capture N".
+   */
+  stageElement(draft: ElementDraft): Promise<{ captureId: string }>;
+  /** Capture mode's Whole page: as `stageElement`, for the readable page. */
+  stagePage(draft: PageDraft): Promise<{ captureId: string }>;
+  /**
+   * Capture mode's Note: stage the typed text as a note of the sender's
+   * page (to the inbox at "Capture N"); the title is the tab's. Text past
+   * the inbox note limit is `DraftTooLarge`.
+   */
+  stageNote(draft: NoteDraft): Promise<{ captureId: string }>;
 }
 
 export const pageCaptureService = defineService<PageCaptureService>('capture.page');

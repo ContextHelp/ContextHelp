@@ -5,7 +5,8 @@ import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
 import type { CarryInput, PendingCapture, PendingService, PendingView } from '../services/pending';
 import { isCapturable, normalizeUrl } from '../url/normalize';
-import type { TabInfo } from './capture';
+import { profileOf, type CaptureSettings, type TabInfo } from './capture';
+import type { ContentTabs } from './content';
 
 export interface PendingWorkerDeps {
   captures: CaptureStore;
@@ -13,11 +14,13 @@ export interface PendingWorkerDeps {
   jobs: Pick<CaptureJobs, 'submit'>;
   tabInfo: TabInfo;
   /**
-   * The profile pending captures go into when sent: the options default
-   * from the capture settings today; the session's active profile once the
-   * profile switcher sets one (FR-22).
+   * The capture settings: the profile pending captures go into is the
+   * worker's rule over them (`profileOf`: the session's pick on the server
+   * in effect, else the options default; FR-22), never the caller's.
    */
-  targetProfile: () => Promise<string>;
+  settings: () => Promise<Pick<CaptureSettings, 'profile' | 'defaultProfile'>>;
+  /** Clears marks in a tab (× and Discard all). Absent: none are cleared. */
+  content?: Pick<ContentTabs, 'unmark'>;
 }
 
 const union = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])];
@@ -61,7 +64,7 @@ export class PendingWorker implements PendingService {
       return (s.tabId === tabId ? s : await sittings.resume(s.id, tabId)).id;
     }
     if (s && (await this.pendingOf(s.id)).length > 0) return (await sittings.resume(s.id, tabId)).id;
-    return (await sittings.create(page, tabId, await this.deps.targetProfile())).id;
+    return (await sittings.create(page, tabId, await this.targetProfile())).id;
   }
 
   async forTab(tabId: number): Promise<PendingView | null> {
@@ -74,7 +77,7 @@ export class PendingWorker implements PendingService {
     if (captures.length === 0) return null;
     return {
       sittingId: s.id,
-      profile: await this.deps.targetProfile(),
+      profile: await this.targetProfile(),
       carry: { hints: [...s.carry.hints], mentions: [...s.carry.mentions] },
       captures: captures.map(itemOf),
     };
@@ -90,7 +93,7 @@ export class PendingWorker implements PendingService {
     if (!s) throw new Error(`sitting: ${sittingId} not found`);
     const ids = (await this.pendingOf(sittingId)).map((c) => c.id);
     if (ids.length === 0) return { count: 0 };
-    const profile = await this.deps.targetProfile();
+    const profile = await this.targetProfile();
     const r = await jobs.submit(ids, {
       prepare: async (batch) => {
         await sittings.setProfile(sittingId, profile);
@@ -110,8 +113,34 @@ export class PendingWorker implements PendingService {
     return { count: ids.length };
   }
 
+  async remove(sittingId: string, captureId: string): Promise<void> {
+    if (!(await this.pendingOf(sittingId)).some((c) => c.id === captureId)) return;
+    await this.deps.captures.discard(captureId);
+    await this.unmark(sittingId, [captureId]);
+  }
+
   async discardAll(sittingId: string): Promise<void> {
-    for (const c of await this.pendingOf(sittingId)) await this.deps.captures.discard(c.id);
+    const ids = (await this.pendingOf(sittingId)).map((c) => c.id);
+    for (const id of ids) await this.deps.captures.discard(id);
+    await this.unmark(sittingId, ids);
+  }
+
+  /** The target profile: the worker's rule over the capture settings, no caller's. */
+  private async targetProfile(): Promise<string> {
+    return profileOf(undefined, await this.deps.settings());
+  }
+
+  /**
+   * Clear the marks of `ids` in the sitting's tab while it still shows the
+   * sitting's page (an ended sitting's page is gone, and its marks with it).
+   * Best effort: a tab with no content script any more clears nothing.
+   */
+  private async unmark(sittingId: string, ids: string[]): Promise<void> {
+    const { content, sittings } = this.deps;
+    if (!content || ids.length === 0) return;
+    const s = await sittings.get(sittingId);
+    if (!s || s.endedAt !== undefined) return;
+    await content.unmark(s.tabId, ids).catch(() => 0);
   }
 
   /**
