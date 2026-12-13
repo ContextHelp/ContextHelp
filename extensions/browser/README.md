@@ -1,8 +1,9 @@
 # ctxt browser extension (early draft)
 
-Chrome (Manifest V3, Chrome 116+) extension that captures pages into a ctxt
-server. Built on [Exo](https://github.com/ExoFramework/exo). Talks to
-`dpkms serve` over HTTP only.
+Chrome and Firefox (Manifest V3; Chrome 116+, Firefox 128+) extension that
+captures pages into a ctxt server, from one codebase. Built on
+[Exo](https://github.com/ExoFramework/exo). Talks to `dpkms serve` over HTTP
+only.
 
 - Side panel: the only extension surface (there is no popup). Today it holds
   the capture form: active tab title and URL, a hint field with
@@ -11,14 +12,15 @@ server. Built on [Exo](https://github.com/ExoFramework/exo). Talks to
 - Keyboard commands: `clip-page` (Alt+Shift+C) and `clip-selection`
   (Alt+Shift+S); Option+Shift on macOS. Ctrl/Command+Shift+C is taken by
   DevTools inspect. Both open the side panel for now. Change them at
-  `chrome://extensions/shortcuts`.
+  `chrome://extensions/shortcuts` (Firefox: `about:addons` → gear →
+  Manage Extension Shortcuts).
 - Only `http` and `https` pages can be captured. `utm_*` parameters and the
   URL fragment are removed before sending.
 
 ## Layout
 
 ```
-exo.config.ts        permissions, permission policy, justifications, raw manifest hatch
+exo.config.ts        browsers, firefox overlay, permissions, permission policy, justifications, raw manifest hatch
 catalog.json         contribution catalog entry (.github/catalog.schema.json)
 public/icon/         toolbar and store icons (16, 32, 48, 128)
 src/entrypoints/     background.ts, content.ts, sidepanel/, options/
@@ -31,11 +33,32 @@ src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/                 shared modules (api, env, hint, url, redact, settings, commands)
 tests/fixtures/      HTML pages the extraction tests run on
 e2e/                 Playwright specs (exo test:e2e)
+docs/                firefox-smoke.md: manual Firefox checklist
 ```
 
 exo derives the manifest from `src/entrypoints/`: `sidepanel/index.html`
-becomes `side_panel`, `options/index.html` becomes `options_ui`. Do not add a
-`popup/` entrypoint.
+becomes `side_panel` (Firefox: `sidebar_action`), `options/index.html` becomes
+`options_ui`. Do not add a `popup/` entrypoint.
+
+## Browsers
+
+`browsers: ['chrome', 'firefox']` in `exo.config.ts`: every build and zip
+command handles both, with no per-browser script. App code uses only the
+surface both browsers share; Firefox-only settings live in the
+`targets.firefox` overlay, which today holds only the add-on id
+(`ctxt-browser@ideacrafters.com`, the `GECKO_ID` constant). exo emits the
+service worker as `background.scripts` for Firefox.
+
+Firefox 128+ because the extension relies on `optional_host_permissions`,
+which Firefox supports from 128 (MDN browser compatibility data). Exo sets
+no minimum version in the manifest.
+
+Firefox is built, zipped and manifest-tested, but not yet at parity: the
+toolbar button, the keyboard shortcuts and the server grant need Exo
+features that do not exist yet, and `sidePanel` stays in the Firefox install
+set until then. `exo check` checks only Chrome, the first browser. Chrome is
+covered by `pnpm e2e`; Firefox by the manual
+[smoke checklist](docs/firefox-smoke.md).
 
 App code stays bundler-portable: `@exo/cli` is imported only by
 `src/entrypoints/*` (`defineBackground`, `defineContentScript`) and by
@@ -61,8 +84,8 @@ origin from CORS, so the server needs no rule for the extension origin.
 The install-time set is pinned in the raw manifest hatch of `exo.config.ts`;
 none of the five shows an install warning. Five permissions trip exo's
 `permission-count` rule, so the config waives that rule (and only that rule).
-`src/manifest.build.test.ts` builds production and checks the emitted
-`manifest.json` against the exact set, so adding a permission or a required
+`src/manifest.build.test.ts` builds production for both browsers and checks
+each emitted `manifest.json` against the exact set, so adding a permission or a required
 host fails `pnpm test`. Justifications live in `exo.config.ts`; `exo zip`
 writes them to `.exo/permissions.md` for store review.
 
@@ -119,8 +142,11 @@ exo's `modes` doc.
 |---|---|---|---|
 | Name | `ctxt (dev)` | `ctxt (staging)` | `ctxt` |
 | Default server | `EXO_PUBLIC_CTXT_SERVER_URL`, committed in `.env.development` (`http://127.0.0.1:8080`) | `EXO_PUBLIC_CTXT_SERVER_URL` (required) | `EXO_PUBLIC_CTXT_SERVER_URL` (required) |
-| Output dir | `.exo/dist-chrome-mv3-development` | `.exo/dist-chrome-mv3-staging` | `.exo/dist-chrome-mv3` |
-| Zip | `ctxt-browser-0.1.0-chrome-development.zip` | `ctxt-browser-0.1.0-chrome-staging.zip` | `ctxt-browser-0.1.0-chrome.zip` |
+| Output dir | `.exo/dist-<browser>-mv3-development` | `.exo/dist-<browser>-mv3-staging` | `.exo/dist-<browser>-mv3` |
+| Zip | `ctxt-browser-0.1.0-<browser>-development.zip` | `ctxt-browser-0.1.0-<browser>-staging.zip` | `ctxt-browser-0.1.0-<browser>.zip` |
+
+`<browser>` is `chrome` or `firefox`; each build and zip command writes both.
+Select one with `exo build firefox` or `exo zip chrome`.
 
 Modes change only the name, the badge and the default server; the user can
 point any build at another server in options. A missing or invalid
@@ -184,20 +210,29 @@ later full-tab page) and in-page UI. They never import from
 
 ```sh
 pnpm dev                 # exo dev (development mode)
-pnpm test                # unit tests, plus a production build to check its manifest
+pnpm test                # unit tests, plus a production build to check both manifests
 pnpm typecheck
-pnpm check               # exo check --strict (development)
+pnpm check               # exo check --strict (development; Chrome only, see Browsers)
 pnpm lint                # import boundary of src/ui and src/data
-pnpm build               # development -> .exo/dist-chrome-mv3-development/
-pnpm e2e                 # side panel and options smoke (needs Playwright Chromium)
+pnpm build               # development -> .exo/dist-{chrome,firefox}-mv3-development/
+pnpm zip                 # both zips in .exo/
+pnpm e2e                 # side panel and options smoke, Chrome (needs Playwright Chromium)
 ```
 
 ## Sideload
 
-1. `pnpm build:dev` (or `build:staging` / `build:prod`), or `pnpm zip:<mode>`.
-2. `chrome://extensions`, enable Developer mode, then either Load unpacked and
-   select `.exo/dist-chrome-mv3-<mode>/` (`dist-chrome-mv3` for production), or
-   drag the zip from `.exo/` onto the page.
+`pnpm build:dev` (or `build:staging` / `build:prod`), or `pnpm zip:<mode>`.
+Both browsers are built.
+
+Chrome: `chrome://extensions`, enable Developer mode, then either Load
+unpacked and select `.exo/dist-chrome-mv3-<mode>/` (`dist-chrome-mv3` for
+production), or drag the chrome zip from `.exo/` onto the page.
+
+Firefox: `about:debugging` → This Firefox → Load Temporary Add-on, then pick
+`manifest.json` in `.exo/dist-firefox-mv3-<mode>/` (`dist-firefox-mv3` for
+production) or the firefox zip. A temporary add-on is removed when Firefox
+quits. Open the panel from View → Sidebar → ctxt. The build is unsigned;
+no signing or add-on store listing happens in v1.
 
 ## Configure
 
@@ -272,6 +307,8 @@ is a dev dependency (types only).
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - The bundle does not yet carry the Readability and turndown licence
   notices; the zip needs them before the first published release.
+- Firefox: toolbar button, shortcuts and server grant do not work yet (see
+  Browsers and the [smoke checklist](docs/firefox-smoke.md)).
 
 ## License
 
