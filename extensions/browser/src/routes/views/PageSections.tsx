@@ -26,6 +26,13 @@ export const BLOCK_REASON: Record<PageBlock, string> = {
     'Lookups are off for this server: it does not confirm that it skips search history for them. Update the server.',
 };
 
+/**
+ * Related, for a page not captured yet: no rows, and why. Related rows come
+ * from a captured object's mentions; the page's title is not sent to find
+ * similar pages (ADR-092 rule 8).
+ */
+export const UNCAPTURED_RELATED = 'Nothing related until this page is captured: its title is not sent to find others.';
+
 /** Prefix of an entity mention URI; the rest is the entity slug. */
 const ENTITY_URI = 'ctxt://entity/';
 
@@ -159,8 +166,8 @@ function RelatedSection({ objectId }: { objectId: string }) {
  * The page in the active tab (FR-11): what was captured from it (title,
  * tags, status, profile, mentions that open their entity and backlinks)
  * and objects related by its mentions. A page not captured yet shows its
- * title and nothing related: its title is never sent before a capture
- * (ADR-092 rule 8). When the page is not looked up, the reason (FR-10) and
+ * title and an empty Related section saying why: its title is never sent
+ * before a capture (ADR-092 rule 8). When the page is not looked up, the reason (FR-10) and
  * nothing else: no request about it was made. `clip` adds the way back to the
  * capture form (views other than the form itself).
  */
@@ -193,6 +200,11 @@ export function ThisPageSections({ clip = false }: { clip?: boolean }) {
         )}
       </Section>
       {view && !view.blocked && view.object && <RelatedSection objectId={view.object.id} />}
+      {view && !view.blocked && !view.object && (
+        <Section title="Related">
+          <RelatedList label="Related" items={[]} empty={UNCAPTURED_RELATED} />
+        </Section>
+      )}
     </>
   );
 }
