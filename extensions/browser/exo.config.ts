@@ -8,6 +8,23 @@ import { SERVER_URL_VAR, parseMode, resolveMode } from './src/env/definitions.ts
  */
 const GECKO_ID = 'ctxt-browser@context.help';
 
+/**
+ * Lowest Firefox versions the add-on installs on (desktop, Android).
+ * Interim, pending the owner: the built-in data consent experience needs
+ * these.
+ */
+const FIREFOX_MIN_VERSION = '140.0';
+const FIREFOX_ANDROID_MIN_VERSION = '142.0';
+
+/**
+ * Public key (base64 DER SPKI) that pins the Chrome extension id to
+ * mibindpgfialdklihhfhnmhgagckgeeg, so unpacked and packed builds share one
+ * id. Chrome only. The private key is not in the repo and builds do not
+ * need it.
+ */
+const CHROME_PUBLIC_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjKrTJEaKCB8go0aydShxkSLoudBLHiLafSm9uQ0+ZExJbKmS8Vp751i2lSzvC/1b5YX5p23HJ5Qp9OO0UOLcS/HnQlbFXxg1e0C7MmGu5SFe1a/FMQ7c+JKv2DXK3pg54W62r/i9lsZRU8HuwIrzZn+Rna5AkQb611nBji7UiNvs+f1J2m62pSim23eALSy2NN3y1OiIFyrLNmsdY4jUy+TYgZTm65mBsw1Ej81jvp1x+0hzOQhzfYuV9UjRkzHzBhoKyucA464YCwRE5lBqBp5NM1f71AyLHsfPjePy7Bquz2/yzHNr3fsiZD6nNyB8ugnz8cuO085I2UBrGgQGpQIDAQAB';
+
 // One codebase, three modes (development | staging | production) chosen with
 // `exo build --mode <name>`; see the README. The same mode and the same
 // EXO_PUBLIC_* values reach the bundle through `@exo/cli/env`.
@@ -26,7 +43,15 @@ export default defineConfig(({ mode, publicEnv }) => {
     // `targets`, never in app code.
     browsers: ['chrome', 'firefox'],
     targets: {
-      firefox: { extensionId: GECKO_ID },
+      chrome: { manifest: { key: CHROME_PUBLIC_KEY } },
+      firefox: {
+        manifest: {
+          browser_specific_settings: {
+            gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN_VERSION },
+            gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN_VERSION },
+          },
+        },
+      },
     },
 
     // The install-time set is fixed and pinned in the raw hatch below, so it

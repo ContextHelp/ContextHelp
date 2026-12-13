@@ -21,6 +21,10 @@ const { mkdtempSync, readFileSync, rmSync } = require('node:fs') as {
   rmSync(p: string, opts: { recursive: boolean; force: boolean }): void;
 };
 const { tmpdir } = require('node:os') as { tmpdir(): string };
+const { createHash } = require('node:crypto') as {
+  createHash(alg: 'sha256'): { update(data: Uint8Array): { digest(enc: 'hex'): string } };
+};
+const { Buffer } = require('node:buffer') as { Buffer: { from(s: string, enc: 'base64'): Uint8Array } };
 const { join, resolve } = require('node:path') as {
   join(...parts: string[]): string;
   resolve(...parts: string[]): string;
@@ -37,6 +41,21 @@ const INSTALL_SET = ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storag
 
 /** Must equal GECKO_ID in exo.config.ts. */
 const GECKO_ID = 'ctxt-browser@context.help';
+
+/** Must equal the FIREFOX_* minimums in exo.config.ts. */
+const FIREFOX_MIN = '140.0';
+const FIREFOX_ANDROID_MIN = '142.0';
+
+const CHROME_ID = 'mibindpgfialdklihhfhnmhgagckgeeg';
+
+/**
+ * Chrome's extension id for a manifest `key`: SHA-256 of the DER bytes,
+ * first 32 hex digits, each mapped 0-f to a-p.
+ */
+function chromeExtensionId(key: string): string {
+  const hex = createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, 32);
+  return [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
+}
 
 type Manifest = Record<string, unknown>;
 const manifests = {} as Record<keyof typeof DIST, Manifest>;
@@ -116,6 +135,19 @@ describe('chrome manifest', () => {
   it('carries no gecko id', () => {
     expect(manifests.chrome).not.toHaveProperty('browser_specific_settings');
   });
+
+  it('carries the public key that pins the extension id', () => {
+    // The id is a hash of the key, so pinning the derived id pins the key itself.
+    expect(typeof manifests.chrome.key).toBe('string');
+    expect(chromeExtensionId(manifests.chrome.key as string)).toBe(CHROME_ID);
+  });
+});
+
+describe('chromeExtensionId', () => {
+  // Known answer: sha256 of empty input, first 32 hex digits mapped 0-f to a-p.
+  it('maps the sha256 prefix to the a-p alphabet', () => {
+    expect(chromeExtensionId('')).toBe('odlameecjipmbmbejkplpemijjgpljce');
+  });
 });
 
 describe('firefox manifest', () => {
@@ -127,8 +159,15 @@ describe('firefox manifest', () => {
     expect(m.background).toEqual({ scripts: [expect.any(String)] });
   });
 
-  it('carries the gecko id', () => {
-    expect(manifests.firefox.browser_specific_settings).toEqual({ gecko: { id: GECKO_ID } });
+  it('carries the gecko id and the minimum Firefox versions', () => {
+    expect(manifests.firefox.browser_specific_settings).toEqual({
+      gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN },
+      gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN },
+    });
+  });
+
+  it('carries no chrome key', () => {
+    expect(manifests.firefox).not.toHaveProperty('key');
   });
 });
 
