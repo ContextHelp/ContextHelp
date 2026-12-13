@@ -134,7 +134,7 @@ No capture and no pending item leaves the browser before "Capture N". Before tha
 - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
 - the ingest dry run for pipelines that fetch on the server: URL only.
 
-These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log their input. If the server has an LLM provider configured, draft content may reach that provider while suggestions are computed; options and the first-run screen say so.
+These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log the draft content sent to suggest, related and seen-before (request bodies). URL lookups use the search route with the URL in the query string, so a server or proxy access log can record visited URLs on allowed domains; that is a recorded risk, limited by the opt-in and the domain list. If the server has an LLM provider configured, draft content may reach that provider while suggestions are computed; options and the first-run screen say so.
 
 Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not remove personal data. The user can turn it off for captures, which the ingest preview then shows unredacted. The ingest preview sends no content; the server dry run gets the URL only. Every extension request is bearer-only with credentials omitted; no cookies are ever sent.
 
