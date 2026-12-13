@@ -1456,7 +1456,7 @@ Query-only lookup, for autocomplete. Scope: `read:objects`.
 
 | Parameter | Values | Default |
 |---|---|---|
-| `q` | required; tags: labels starting with it, ignoring case; mentions: entities whose slug, title or an alias contains it (a leading `@` is ignored), those starting with it first | none |
+| `q` | required; tags: labels starting with it, ignoring case; mentions: entities whose slug, title or an alias contains it, ignoring case, those with a title, alias or name starting with it first; a query in mention form (`@person.ro`) is matched against the slug | none |
 | `profile` | a configured profile name | none |
 | `limit` | 1 to 50 | 10 |
 
@@ -1500,7 +1500,7 @@ Tags: an existing tag is offered when its label appears in the title, content or
 | `score` | 0 to 1: how well the value fits (matches, weighted by where they occur), how much it is used, and the caller's earlier accept/dismiss decisions for it |
 | `count` | objects carrying the tag, or objects mentioning the entity, among those the viewer may see; `0` when new |
 
-Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns `{"data": []}`. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does.
+Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns `{"data": []}`. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does. A restricted viewer needs the `entities` capability for mention suggestions, as for `GET /entities` (403 `NOT_SHARED` without it); tag suggestions are open to it.
 
 ### `POST /suggest/feedback`
 
@@ -1510,7 +1510,7 @@ Records whether the caller accepted or dismissed one suggestion. Scope: `write:s
 {"value": "go", "kind": "tag", "accepted": true}
 ```
 
-`value` is a tag label or an `@namespace.name` mention, `kind` is `tag` or `mention`, `accepted` is required. Answers `204 No Content`. Stored per principal: the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the same principal rank an accepted value higher and a dismissed one lower; other principals' decisions do not count. An invalid tag or mention, an unknown `kind`, a missing `accepted` or an unknown field is 400 `INVALID_REQUEST`.
+`value` is a tag label or an `@namespace.name` mention, `kind` is `tag` or `mention`, `accepted` is required. Answers `204 No Content`. Stored per principal: the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the same principal rank an accepted value higher and a dismissed one lower; other principals' decisions do not count. An invalid tag or mention, an unknown `kind`, a missing `accepted` or an unknown field is 400 `INVALID_REQUEST`. A caller with no principal (a key no principal holds) is 403 `NOT_SHARED`: its decisions are never recorded as the owner's.
 
 ---
 
