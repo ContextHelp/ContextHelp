@@ -1,6 +1,6 @@
 # ADR-092 – Browser Extension on Exo: Chrome and Firefox MV3, One Panel, Worker-Only HTTP
 
-> **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
+> **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13, twice; rules 3, 7, 11, 12
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
 > with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
 > built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`;
@@ -337,6 +337,22 @@ cookie.**
     > seam takes `browser.storage` before `chrome.storage` (`packages/storage/src/browser.ts:66`);
     > the worker start test's Firefox shape has the areas under `browser` only, with
     > `chrome.storage` a trap that fails the test if read (fails against `699ad51`'s storage).
+
+    > *Amended 2026-12-13 (storage gate decision).* Settings, not only the token, are kept from
+    > content scripts. The worker keeps them in its own extension-origin IndexedDB
+    > (`ctxt-settings`), never in `storage.local` or `storage.sync`: content scripts can read
+    > and write those areas on every Chrome (the default access level [storage API][chrome-storage];
+    > this rule forbids `setAccessLevel`) and on every Firefox [ff-storage-schema-pin], while a
+    > content script's `indexedDB` is the page's [mdn-content-scripts-pin]. A setting the
+    > worker cannot read or validate is never replaced by a default where that would widen what
+    > is sent or where it goes: the domain lists, the server, the default profile and the
+    > default pipeline refuse; redaction turns on with the built-in patterns. Pages receive no
+    > value for such a setting, and saving options leaves it untouched unless the user enters
+    > it. The per-day capture counter still sits in `storage.local` (rule 27) until it moves
+    > out; while it does, nothing registers or injects the content script. Residuals, not
+    > verified: Firefox's parent-side refusal of `storage.session` calls from a compromised
+    > content process [ff-session-onchanged-pin], and its principal check on extension-origin
+    > IndexedDB opened over IPC from one.
 
     **What the user sees.** The token is gone after every browser restart and after the
     extension is reloaded, updated, disabled or reinstalled. The panel and options then show
@@ -933,8 +949,11 @@ and hide framework gaps. Divergence stays in the `targets.firefox` overlay, and 
 [ew-consent]: https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/
 [ew-secure]: https://extensionworkshop.com/documentation/develop/build-a-secure-extension/
 [ff-storage-schema]: https://searchfox.org/mozilla-central/source/toolkit/components/extensions/schemas/storage.json
+[ff-storage-schema-pin]: https://github.com/mozilla-firefox/firefox/blob/4a6d5e67e2d8dc7efb009e2213ef8391d84ff784/toolkit/components/extensions/schemas/storage.json#L264
+[ff-session-onchanged-pin]: https://github.com/mozilla-firefox/firefox/blob/4a6d5e67e2d8dc7efb009e2213ef8391d84ff784/toolkit/components/extensions/parent/ext-storage.js#L134
 [mdn-access-level]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/setAccessLevel
 [mdn-bcd]: https://github.com/mdn/browser-compat-data/tree/main/webextensions
+[mdn-content-scripts-pin]: https://github.com/mdn/content/blob/4c2dd661f375a02207fb78c49b876193224b400b/files/en-us/mozilla/add-ons/webextensions/content_scripts/index.md#L238
 [mdn-bss]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings
 [mdn-host-permissions]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/host_permissions
 [mdn-match-patterns]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/Match_patterns
