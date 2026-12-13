@@ -81,18 +81,25 @@ function specificity(branch: string): [number, number, number] {
   return [ids, classes, types];
 }
 
-const cmp = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+/** Compare [important?, ids, classes, types] tuples. */
+const cmp = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3];
+
+const IMPORTANT = /\s*!important$/;
 
 /**
- * Value of `prop` the cascade gives `el` at rest (no hover, no focus):
- * highest specificity wins, later rule on a tie. Null when no rule sets it.
+ * Value of `prop` the cascade gives `el` in the state jsdom reports (no
+ * hover; :focus when `el` holds focus): an !important declaration over any
+ * other, then highest specificity, later rule on a tie. Null when no rule
+ * sets it.
  */
 export function resting(el: Element, prop: string | string[], css: Rule[]): string | null {
   const props = Array.isArray(prop) ? prop : [prop];
   let best: { spec: number[]; value: string } | null = null;
   for (const r of css) {
-    const decl = r.decls.filter(([k]) => props.includes(k)).pop();
-    if (!decl) continue;
+    const found = r.decls.filter(([k]) => props.includes(k)).pop();
+    if (!found) continue;
+    const important = IMPORTANT.test(found[1]);
+    const decl = [found[0], found[1].replace(IMPORTANT, '')] as const;
     let spec: number[] | null = null;
     for (const b of branches(r.selector)) {
       let hit = false;
@@ -102,7 +109,7 @@ export function resting(el: Element, prop: string | string[], css: Rule[]): stri
         continue; // selector jsdom cannot parse (vendor pseudo): not a resting state
       }
       if (hit) {
-        const s = specificity(b);
+        const s: number[] = [important ? 1 : 0, ...specificity(b)];
         if (!spec || cmp(s, spec) > 0) spec = s;
       }
     }
@@ -168,3 +175,10 @@ export function composite(layers: Paint[], vars: Map<string, string>): RGB {
   if (base.alpha !== 1) throw new Error(`bottom layer not opaque: ${base.token}`);
   return rest.reduce<RGB>((acc, l) => over(hex(l.token), acc, l.alpha), rgb(hex(base.token)));
 }
+
+/** Paint layers, top first, as `--a @30% over --b`. */
+export const describeLayers = (layers: Paint[]) =>
+  [...layers]
+    .reverse()
+    .map((l) => (l.alpha === 1 ? l.token : `${l.token} @${Math.round(l.alpha * 100)}%`))
+    .join(' over ');

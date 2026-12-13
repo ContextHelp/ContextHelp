@@ -12,7 +12,7 @@ import { render } from '@testing-library/react';
 import { Alert, AlertDescription, AlertTitle } from './primitives/alert';
 import { Button } from './primitives/button';
 import { classesIn, installDomShims } from './testing/dom';
-import { composite, contrast, groundLayers, ratio, resting, rgb, textPaint, type Paint } from './testing/contrast';
+import { composite, contrast, describeLayers, groundLayers, ratio, resting, rgb, textPaint, type Paint } from './testing/contrast';
 import { buildCss, schemeRules, schemeVars } from './testing/tailwind';
 
 installDomShims();
@@ -47,12 +47,6 @@ function ground(part: Part, scheme: Scheme): Paint[] {
   }
   return [solid('--card')];
 }
-
-const describeLayers = (layers: Paint[]) =>
-  [...layers]
-    .reverse()
-    .map((l) => (l.alpha === 1 ? l.token : `${l.token} @${Math.round(l.alpha * 100)}%`))
-    .join(' over ');
 
 /** Each part of a rendered alert, found by its marker. */
 function renderAlert(variant: Variant) {
