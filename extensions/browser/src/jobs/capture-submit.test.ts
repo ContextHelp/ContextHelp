@@ -374,6 +374,17 @@ describe('capture submit', () => {
     });
   });
 
+  it('selection: the stored mentions are sent', async () => {
+    const w = world();
+    const c = await staged(w, { ...SELECTION, mentions: ['@client.acme'] });
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(w.server.calls[0]).toMatchObject({
+      path: '/api/v1/capture/selection',
+      body: { mentions: ['@client.acme'], hints: ['go'] },
+    });
+  });
+
   it('note retried after a 5xx: every attempt carries the same key', async () => {
     const w = world();
     w.server.mode = 500;
@@ -744,6 +755,17 @@ describe('captureRequest', () => {
         idempotency_key: 'k',
       },
     });
+  });
+
+  it('page, selection and element carry the mentions, as the inbox does', () => {
+    const mentions = ['@client.acme', '@project.ctxt'];
+    for (const [kind, method] of [
+      ['page', 'capturePage'],
+      ['selection', 'captureSelection'],
+      ['element', 'captureElement'],
+    ] as const) {
+      expect(captureRequest({ ...base, kind, mentions }, 'text')).toMatchObject({ method, body: { mentions } });
+    }
   });
 
   it('carries the pipeline the capture was staged with', () => {

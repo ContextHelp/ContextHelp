@@ -22,6 +22,8 @@ export interface CaptureBase extends Retention {
   pipeline?: string;
   auth_state?: string;
   hints?: string[];
+  /** `@ns.name` entity mentions; resolved as the inbox resolves them. */
+  mentions?: string[];
   note?: string;
   stance?: Stance;
   profile?: string;
