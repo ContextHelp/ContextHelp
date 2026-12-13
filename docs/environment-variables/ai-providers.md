@@ -249,6 +249,22 @@ A backend is hosted when it is `openai` or `anthropic`, or an `ollama` or `opena
 dpkms serve -c providers.content.backend=ollama -c providers.content.model=llama3.1
 ```
 
+### Suggest
+
+`providers.suggest` decides whether capture suggestions (`POST /api/v1/suggest/tags` and `/suggest/mentions`) may send draft text to the `providers.llm` model. Suggest has no model of its own.
+
+```yaml
+providers:
+  suggest:
+    allow_hosted: false   # default
+```
+
+Locality follows the rule described under Content above. A local backend is asked by default; this includes an unset or `auto` backend, which is Ollama at `providers.llm.endpoint`, as long as that endpoint is local. A hosted backend is asked only with `allow_hosted: true`. Without it, a hosted `providers.llm` gives suggestions from existing tags and entities only. Only the owner's requests reach the model, and the server redacts secret shapes from the draft first. Each `POST` answer reports `"model": "none"|"local"|"hosted"`. The bytes sent per call are listed in [the REST reference](../api/api-rest.md#suggestions).
+
+```bash
+dpkms serve -c providers.suggest.allow_hosted=true
+```
+
 ### Frames
 
 `providers.frames` selects the video frames a pipeline looks at. Scene
