@@ -355,8 +355,22 @@ The five optional submission fields mean what they mean on `POST /analyze`:
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 
-A note or a source key makes the capture an update of what is stored, so
-`duplicates.policy: drop` does not drop it. `attach_to`, `sitting_id` and
+A capture that sends content (page text, a selection, an element) and a
+`source_key` that an object the caller sees already holds, in the
+capture's `profile`, with the same content (the same content hash), is a
+repeat: it costs no pipeline run and enqueues nothing, whatever
+`duplicates.policy` says. Its `note`, `data`, `hints`, `mentions`,
+`sitting_id` and link (below) are written onto that object at once, the
+object is reinforced, an `attach_to` the caller cannot see is still
+`404`, and the answer is the object's ID (see Response). Changed content
+under the key, `encrypt`, or a key held by an object the caller cannot
+see is enqueued as usual. A page capture the server fetches (no
+`content`) is never a repeat: the server cannot tell the page is
+unchanged without fetching it, so each such capture costs one pipeline
+run.
+
+Otherwise, a note or a source key makes the capture an update of what is
+stored, so `duplicates.policy: drop` does not drop it. `attach_to`, `sitting_id` and
 a selection's or element's `url` do not: under `drop`, a capture whose
 content and `url` match an object the caller sees costs no pipeline run
 and enqueues nothing. Its link (below) and `sitting_id` are written onto
@@ -429,8 +443,9 @@ came from one visit.
 
 #### Response
 
-`202 Accepted`, `{ "job_id": "…" }`. A duplicate that `duplicates.policy:
-drop` resolves answers the stored object's ID in `job_id`.
+`202 Accepted`, `{ "job_id": "…" }`. A repeat of a keyed capture, or a
+duplicate that `duplicates.policy: drop` resolves, enqueues no job: it
+answers the stored object's ID in `job_id`.
 
 Errors:
 
