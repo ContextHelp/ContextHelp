@@ -13,7 +13,22 @@ Status column:
 - **Exo gap** is a known difference caused by Exo itself, raised upstream;
   record the result anyway and do not patch around it in app code.
 
-Not yet run on a real Firefox: every step is to run manually.
+No checklist step has been run by hand on Firefox yet: every step is to
+run manually.
+
+Scripted headless run, 2026-12-13, Firefox 162.0, Exo `a4945c7`, the
+development and production Firefox zips of the current build, installed as
+a temporary add-on over WebDriver BiDi. Passed in both modes:
+
+- background: the event page starts (`running`, reason `ADDON_INSTALL`);
+- content script: injected after the optional grants, it returns the page
+  extract (article tier) to the background and refuses the same request
+  from an extension page in a tab (`UntrustedSender`);
+- sidebar: opens on `sidepanel.html`, which renders, as does `options.html`.
+
+The browser console showed no error from the extension, only Firefox's own
+(telemetry client id, about:home startup cache). The run does not stand in
+for any checklist step below.
 
 ## Setup
 
@@ -31,7 +46,7 @@ Not yet run on a real Firefox: every step is to run manually.
 | # | Step | Expected | Status |
 |---|---|---|---|
 | 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@ideacrafters.com` | To run manually |
-| 2 | Read the load warnings on `about:debugging` | One warning: unknown permission `sidePanel`. Nothing else | **Exo gap**: shared code no longer calls `sidePanel`, but in a matrix build Exo shares the raw hatch's permission list between targets and the Chrome pass appends `sidePanel` to it, so the Firefox manifest still carries it (`exo build firefox` alone does not). To run manually |
+| 2 | Read the load warnings on `about:debugging` | One warning: unknown permission `sidePanel`. Nothing else | **Exo gap**: shared code no longer calls `sidePanel`, but in a matrix build Exo shares the raw hatch's permission list between targets and the Chrome pass appends `sidePanel` to it, so the Firefox manifest still carries it. `exo build firefox` alone carries it too, because the raw hatch in `exo.config.ts` lists `sidePanel` for every target (checked at Exo a4945c7: with that entry removed, a Firefox-only build drops it and a matrix build still has it). To run manually |
 | 3 | View → Sidebar → ctxt (or the sidebar switcher) | Side panel opens with the capture form, title and URL of the active tab | To run manually |
 | 4 | Click the ctxt toolbar button, then click it again | The sidebar opens, then closes | Covered by tests: `src/panel.test.ts` (Exo panel primitive, Firefox toggles the sidebar on click). To run manually |
 | 5 | Close the sidebar, press Alt+Shift+C; close it, press Alt+Shift+S (Option+Shift on macOS) | Each opens the sidebar | Covered by tests: `src/commands.test.ts` (Exo panel primitive, `sidebarAction.open` inside the command). To run manually |
@@ -50,6 +65,10 @@ Not yet run on a real Firefox: every step is to run manually.
   the Firefox manifest (step 2).
 - `permissions.exclude` cannot remove a raw-hatch permission entry, so the
   leaked `sidePanel` cannot be dropped from config either (step 2).
-- `@exo/storage` `requireNativeEnforcement` is not per storage area: on
-  Firefox it throws for `session` too. The token store does not use
-  trusted-contexts mode, so no step depends on it (ADR-092 rule 10).
+- `@exo/storage` `requireNativeEnforcement` is not per storage area: with
+  trusted-contexts mode and `requireNativeEnforcement: true`, the adapter
+  throws on Firefox for `session` too (Firefox has no `setAccessLevel`;
+  without the flag it falls back to an app-level guard;
+  `packages/storage/src/chrome-storage-adapter.ts:211, 221-231` at Exo
+  `a4945c7`). The token store does not use trusted-contexts mode, so no
+  step depends on it (ADR-092 rule 10).
