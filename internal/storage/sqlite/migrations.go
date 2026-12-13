@@ -108,6 +108,9 @@ var migration059 string
 //go:embed migrations/056_event_outbox.sql
 var migration056 string
 
+//go:embed migrations/075_objects_source_index.sql
+var migration075 string
+
 type migration struct {
 	Version int
 	SQL     string
@@ -390,6 +393,8 @@ var migrations = []migration{
 	// Migration 074: objects.tag_keys (tag keys the query language
 	// compares on), filled by the tag-key reconcile.
 	{Version: 74, fn: migrate074TagKeys},
+	// Migration 075: objects(source) index for exact-URL lookups.
+	{Version: 75, SQL: migration075},
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,
