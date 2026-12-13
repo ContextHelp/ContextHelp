@@ -12,6 +12,8 @@ import (
 //
 // It is an optional driver surface (SuggestFeedbackProvider): callers
 // pass the principal explicitly and read through the unscoped driver.
+// Rows are recorded only from a submitted capture, and a principal's
+// rows are deleted when it is revoked (PrincipalStore.Revoke).
 type SuggestFeedbackStore interface {
 	// Record adds one decision to the counters of (Principal, Kind, Key)
 	// and sets its last-decided time to At.

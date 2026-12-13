@@ -82,7 +82,6 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, Handler: SuggestDraft(svc, service.SuggestKindTag, rc.Entitlements)},
 		{Method: get, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, Handler: SuggestQuery(svc, service.SuggestKindMention, rc.Entitlements)},
 		{Method: post, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, Handler: SuggestDraft(svc, service.SuggestKindMention, rc.Entitlements)},
-		{Method: post, Pattern: "/suggest/feedback", Scope: authn.ScopeWriteSelf, Handler: SuggestFeedback(svc)},
 		{Method: get, Pattern: "/objects/{id}", Scope: authn.ScopeReadObjects, Handler: GetObject(svc)},
 		{Method: get, Pattern: "/objects/{id}/related", Scope: authn.ScopeReadObjects, Handler: RelatedObjects(svc)},
 		{Method: patch, Pattern: "/objects/{id}", Scope: authn.ScopeWriteObjects, Handler: UpdateObject(svc)},

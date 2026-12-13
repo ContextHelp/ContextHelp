@@ -321,7 +321,6 @@ var uiSessionRouteSet = []string{
 	"POST /api/v1/suggest/tags",
 	"GET /api/v1/suggest/mentions",
 	"POST /api/v1/suggest/mentions",
-	"POST /api/v1/suggest/feedback",
 	"GET /api/v1/objects/{id}",
 	"GET /api/v1/objects/{id}/related",
 	"GET /api/v1/objects/{id}/edges",

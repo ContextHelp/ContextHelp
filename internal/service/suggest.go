@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/ambient/redact"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
@@ -60,11 +62,30 @@ const (
 // fix.
 var ErrInvalidSuggest = errors.New("invalid suggestion request")
 
+// Models a suggestion's draft was sent to (SuggestResult.Model).
+const (
+	SuggestModelNone   = "none"
+	SuggestModelLocal  = "local"
+	SuggestModelHosted = "hosted"
+)
+
+// suggestRedactor scrubs secret shapes from a draft before any model
+// call: clients redact too, but the server does not rely on it.
+var suggestRedactor = redact.New()
+
 // WithSuggestModel gives the service the model suggestions ask for new
-// values (providers.llm). Without one, or with the stub, suggestions are
-// existing tags and entities only.
-func WithSuggestModel(llm providers.LLMProvider) Option {
-	return func(s *Service) { s.suggestModel = llm }
+// values (providers.llm); hosted reports that it sends text to a third
+// party (providers.Factory.LLMHosted). Without one, or with the stub,
+// suggestions are existing tags and entities only. A hosted model is
+// asked only when providers.suggest.allow_hosted is set.
+func WithSuggestModel(llm providers.LLMProvider, hosted bool) Option {
+	return func(s *Service) { s.suggestModel, s.suggestModelHosted = llm, hosted }
+}
+
+// WithSuggestModelTimeout bounds one suggestion model call; zero or
+// less keeps the default (one second).
+func WithSuggestModelTimeout(d time.Duration) Option {
+	return func(s *Service) { s.suggestModelTimeout = d }
 }
 
 // SuggestRequest asks for tag or mention suggestions: for Query (a
@@ -93,6 +114,13 @@ type Suggestion struct {
 	Count    int     `json:"count"`
 }
 
+// SuggestResult is a request's suggestions and the model its draft was
+// sent to: SuggestModelNone, SuggestModelLocal or SuggestModelHosted.
+type SuggestResult struct {
+	Rows  []Suggestion
+	Model string
+}
+
 // candidate is a value on its way to a Suggestion.
 type candidate struct {
 	value    string
@@ -104,29 +132,38 @@ type candidate struct {
 	boost    float64
 }
 
-// Suggest returns the request's suggestions, existing values first. A
-// model is asked only for a draft, and only when one is configured; one
+// Suggest returns the request's suggestions, existing values first, and
+// the model its draft was sent to. A model is asked only for a draft,
+// only by the owner, only when one is configured (a hosted one only with
+// providers.suggest.allow_hosted), and only with the draft redacted; one
 // that fails or exceeds its time bound is no model.
-func (s *Service) Suggest(ctx context.Context, req SuggestRequest) ([]Suggestion, error) {
+func (s *Service) Suggest(ctx context.Context, req SuggestRequest) (SuggestResult, error) {
 	prof, err := s.checkSuggest(&req)
 	if err != nil {
-		return nil, err
+		return SuggestResult{}, err
+	}
+	var model *suggestCall
+	if req.Query == "" {
+		model = s.draftModel(ctx, req)
 	}
 	var cands []*candidate
 	switch {
 	case req.Kind == SuggestKindTag && req.Query != "":
 		cands, err = s.queryTags(ctx, req, prof)
 	case req.Kind == SuggestKindTag:
-		cands, err = s.draftTags(ctx, req, prof)
+		cands, err = s.draftTags(ctx, req, prof, model)
 	case req.Query != "":
 		cands, err = s.queryMentions(ctx, req, prof)
 	default:
-		cands, err = s.draftMentions(ctx, req, prof)
+		cands, err = s.draftMentions(ctx, req, prof, model)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("suggest %ss: %w", req.Kind, err)
+		return SuggestResult{}, fmt.Errorf("suggest %ss: %w", req.Kind, err)
 	}
-	return s.rankSuggestions(ctx, req.Kind, cands, req.Limit), nil
+	return SuggestResult{
+		Rows:  s.rankSuggestions(ctx, req.Kind, cands, req.Limit),
+		Model: model.used(),
+	}, nil
 }
 
 // checkSuggest validates req, fills its default limit, trims its query
@@ -201,7 +238,7 @@ func (s *Service) queryTags(ctx context.Context, req SuggestRequest, prof config
 
 // draftTags is the existing tags and profile terms the draft names,
 // plus, with a model, the tags it proposes.
-func (s *Service) draftTags(ctx context.Context, req SuggestRequest, prof config.FocusProfile) ([]*candidate, error) {
+func (s *Service) draftTags(ctx context.Context, req SuggestRequest, prof config.FocusProfile, model *suggestCall) ([]*candidate, error) {
 	tags, err := s.TagCounts(ctx, "", suggestVocabCap)
 	if err != nil {
 		return nil, err
@@ -231,7 +268,7 @@ func (s *Service) draftTags(ctx context.Context, req SuggestRequest, prof config
 			picked[key] = c
 		}
 	}
-	for i, label := range s.modelTags(ctx, req) {
+	for i, label := range s.modelTags(ctx, req, model) {
 		key := taglabel.MatchKey(label)
 		if c, ok := vocab[key]; ok {
 			c.boost += boostModel
@@ -247,16 +284,17 @@ func (s *Service) draftTags(ctx context.Context, req SuggestRequest, prof config
 }
 
 // modelTags is the tags the model proposes for the draft, in its order;
-// nil without a usable model, on failure or past the time bound.
-func (s *Service) modelTags(ctx context.Context, req SuggestRequest) []string {
-	if !s.suggestModelUsable() || req.Content == "" {
+// nil without a model, on failure or past the time bound.
+func (s *Service) modelTags(ctx context.Context, req SuggestRequest, model *suggestCall) []string {
+	if model == nil {
 		return nil
 	}
 	mctx, cancel := context.WithTimeout(ctx, s.suggestTimeout())
 	defer cancel()
 	draft := &storage.KnowledgeObject{RawContent: draftText(req)}
-	if _, err := steps.NewTaggerWithLLM(s.suggestModel).Run(mctx, draft); err != nil {
-		slog.Debug("suggest: model tags unavailable", "err", err)
+	if _, err := steps.NewTaggerWithLLM(model).Run(mctx, draft); err != nil {
+		// The error class only: a provider error may quote the prompt.
+		slog.Debug("suggest: model tags unavailable", "err_type", fmt.Sprintf("%T", err))
 		return nil
 	}
 	var out []string
@@ -338,19 +376,37 @@ func mapValues(m map[string]*candidate) []*candidate {
 	return out
 }
 
-// draftText is the text the model and the extractor read.
+// draftText is the text the model and the extractor read: the title,
+// then the content, secret shapes redacted. Never the URL. Each step
+// cuts it to its own model input cap (steps.TaggerLLMInputBytes,
+// steps.EntityLLMInputBytes).
 func draftText(req SuggestRequest) string {
 	content := req.Content
 	if len(content) > suggestContentBytes {
 		content = strings.ToValidUTF8(content[:suggestContentBytes], "")
 	}
-	if req.Title == "" {
-		return content
+	text := content
+	if req.Title != "" {
+		text = req.Title + "\n\n" + content
 	}
-	return req.Title + "\n\n" + content
+	return suggestRedactor.Text(text)
 }
 
-func (s *Service) suggestModelUsable() bool { return providers.LLMUsable(s.suggestModel) }
+// draftModel is the model req's draft may be sent to, nil when none
+// may: there is no content, no usable model, the caller is not the
+// owner, or the model is hosted without providers.suggest.allow_hosted.
+func (s *Service) draftModel(ctx context.Context, req SuggestRequest) *suggestCall {
+	if req.Content == "" || !providers.LLMUsable(s.suggestModel) {
+		return nil
+	}
+	if v, ok := sharing.FromContext(ctx); !ok || !v.IsUnrestricted() {
+		return nil
+	}
+	if s.suggestModelHosted && !s.Cfg.Providers.Suggest.AllowHosted {
+		return nil
+	}
+	return &suggestCall{llm: s.suggestModel, hosted: s.suggestModelHosted}
+}
 
 func (s *Service) suggestTimeout() time.Duration {
 	if s.suggestModelTimeout > 0 {

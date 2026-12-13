@@ -195,6 +195,11 @@ func (s *principalStore) Revoke(ctx context.Context, id string, at time.Time) er
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ui_login_codes WHERE principal_id = ?`, id); err != nil {
 		return fmt.Errorf("principal revoke %q: login codes: %w", id, err)
 	}
+	// Suggestion feedback is behaviour data about the principal: it
+	// goes with it.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM suggest_feedback WHERE owner_principal = ?`, id); err != nil {
+		return fmt.Errorf("principal revoke %q: suggestion feedback: %w", id, err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("principal revoke %q: commit: %w", id, err)
 	}

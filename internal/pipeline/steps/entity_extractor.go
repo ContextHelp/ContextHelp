@@ -89,11 +89,8 @@ func (e *EntityExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 
 	// 2. LLM augmentation: ask the LLM to identify implicit entity references
 	//    and return them in @namespace.slug format.
-	if canGenerate(e.llm) && len(draft.RawContent) >= 50 {
-		content := draft.RawContent
-		if len(content) > 2000 {
-			content = content[:2000]
-		}
+	if canGenerate(e.llm) && len(draft.RawContent) >= EntityLLMMinBytes {
+		content := cutUTF8(draft.RawContent, EntityLLMInputBytes)
 		prompt := "Identify named entities (people, projects, products, organizations, concepts) in " +
 			"this content. Return each as @namespace.slug format where namespace is one of: " +
 			"person, project, product, org, concept. Return only a comma-separated list, no explanation.\n\n" +

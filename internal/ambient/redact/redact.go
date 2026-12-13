@@ -76,6 +76,15 @@ func (r *Redactor) Apply(ev ambient.RawEvent) ambient.RawEvent {
 	return ev
 }
 
+// Text is s with known-sensitive shapes redacted, by the same rules as
+// Apply. A nil Redactor returns s unchanged.
+func (r *Redactor) Text(s string) string {
+	if r == nil || r.inner == nil || s == "" {
+		return s
+	}
+	return r.inner.Apply(s)
+}
+
 // Stats returns the underlying Redactor's stats (matches per rule, etc.).
 // Used by status / MCP health tool to surface "how often is redaction
 // firing".

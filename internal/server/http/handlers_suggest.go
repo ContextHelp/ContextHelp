@@ -8,7 +8,6 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
-	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // maxSuggestBody caps a suggest request body. The content read is
@@ -23,13 +22,6 @@ type suggestBody struct {
 	Title   string `json:"title"`
 	Profile string `json:"profile"`
 	Limit   int    `json:"limit"`
-}
-
-// feedbackBody is the POST /suggest/feedback body.
-type feedbackBody struct {
-	Value    string `json:"value"`
-	Kind     string `json:"kind"`
-	Accepted *bool  `json:"accepted"`
 }
 
 // SuggestQuery handles GET /api/v1/suggest/{tags,mentions}: existing
@@ -51,7 +43,7 @@ func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate)
 			writeParamError(w, perr)
 			return
 		}
-		rows, err := svc.Suggest(r.Context(), service.SuggestRequest{
+		res, err := svc.Suggest(r.Context(), service.SuggestRequest{
 			Kind: kind, Query: q.Get("q"), Profile: q.Get("profile"), Limit: limit,
 			Visible: entityVisible(r, gate),
 		})
@@ -60,13 +52,18 @@ func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate)
 			writeParamError(w, badParam("profile", "%s", err.Error()))
 			return
 		}
-		writeSuggestions(w, rows, err)
+		if err != nil {
+			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"data": rowsOrEmpty(res.Rows)})
 	}
 }
 
 // SuggestDraft handles POST /api/v1/suggest/{tags,mentions}: suggestions
-// for a capture draft (content, title, url). The draft is read and
-// dropped.
+// for a capture draft (content, title, url), and beside them the model
+// the draft was sent to ("none", "local" or "hosted") for the client to
+// disclose. The draft is read and dropped.
 func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxSuggestBody)
@@ -74,7 +71,7 @@ func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate)
 		if !decodeSuggestBody(w, r, &body) {
 			return
 		}
-		rows, err := svc.Suggest(r.Context(), service.SuggestRequest{
+		res, err := svc.Suggest(r.Context(), service.SuggestRequest{
 			Kind: kind, Content: body.Content, Title: body.Title, URL: body.URL,
 			Profile: body.Profile, Limit: body.Limit, Visible: entityVisible(r, gate),
 		})
@@ -82,36 +79,11 @@ func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate)
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 			return
 		}
-		writeSuggestions(w, rows, err)
-	}
-}
-
-// SuggestFeedback handles POST /api/v1/suggest/feedback: the caller
-// accepted or dismissed one suggestion. 204 on success.
-func SuggestFeedback(svc *service.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxSuggestBody)
-		var body feedbackBody
-		if !decodeSuggestBody(w, r, &body) {
-			return
-		}
-		if body.Accepted == nil {
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "accepted is required")
-			return
-		}
-		err := svc.RecordSuggestFeedback(r.Context(), body.Kind, body.Value, *body.Accepted)
-		switch {
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, service.ErrInvalidSuggest):
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-		case errors.Is(err, storage.ErrNotImplemented):
-			WriteError(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "this storage backend keeps no suggestion feedback")
-		default:
-			// A principal-less viewer's refusal answers 403 NOT_SHARED
-			// (WriteError); a missing viewer stays a 500.
+		if err != nil {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
 		}
+		WriteJSON(w, http.StatusOK, map[string]any{"data": rowsOrEmpty(res.Rows), "model": res.Model})
 	}
 }
 
@@ -149,13 +121,10 @@ func entityVisible(r *http.Request, gate *registry.InboundGate) func(string) boo
 	}
 }
 
-func writeSuggestions(w http.ResponseWriter, rows []service.Suggestion, err error) {
-	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
-		return
-	}
+// rowsOrEmpty is rows, an empty array rather than null.
+func rowsOrEmpty(rows []service.Suggestion) []service.Suggestion {
 	if rows == nil {
-		rows = []service.Suggestion{}
+		return []service.Suggestion{}
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": rows})
+	return rows
 }
