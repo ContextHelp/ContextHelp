@@ -13,11 +13,12 @@
  * `chrome` for everything else.
  */
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
-import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
+import type { PlatformSenderLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
 import { EVENT_STREAM_PORT } from './ports';
+import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
 
 const mockTarget = { browser: 'chrome', manifestVersion: 3 };
 jest.mock('@exo/cli/env', () => ({
@@ -26,95 +27,7 @@ jest.mock('@exo/cli/env', () => ({
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
 
-const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
-const BASE = `chrome-extension://${EXT_ID}`;
-const FIREFOX_BASE = 'moz-extension://2f6c2a4e-6f0b-4c7e-9a51-0d3b8c1e5a77';
 const TOKEN = 'test-token';
-
-type Fn = (...a: never[]) => unknown;
-
-class Event<F extends Fn = Fn> {
-  readonly fns = new Set<F>();
-  addListener(fn: F) {
-    this.fns.add(fn);
-  }
-  removeListener(fn: F) {
-    this.fns.delete(fn);
-  }
-  hasListener(fn: F) {
-    return this.fns.has(fn);
-  }
-}
-
-type Listener = (message: unknown, sender: PlatformSenderLike) => Promise<unknown> | undefined | void;
-
-function area(onChanged: Event, name: string) {
-  const data = new Map<string, unknown>();
-  const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-  return {
-    data,
-    setAccessLevel: jest.fn(async () => undefined),
-    async get(keys?: string | string[] | null) {
-      const list = keys == null ? [...data.keys()] : Array.isArray(keys) ? keys : [keys];
-      return Object.fromEntries(list.filter((k) => data.has(k)).map((k) => [k, clone(data.get(k))]));
-    },
-    async set(items: Record<string, unknown>) {
-      const changes: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(items)) {
-        changes[k] = { oldValue: data.get(k), newValue: clone(v) };
-        data.set(k, clone(v));
-      }
-      for (const fn of onChanged.fns) (fn as (c: unknown, a: string) => void)(changes, name);
-    },
-    async remove(keys: string | string[]) {
-      for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
-    },
-    async clear() {
-      data.clear();
-    },
-  };
-}
-
-function fakeChrome(base = BASE) {
-  const onChanged = new Event();
-  const toWorker = new Event<Listener>();
-  const deliver = async (message: unknown, sender: PlatformSenderLike) => {
-    const wire = JSON.parse(JSON.stringify(message)) as unknown;
-    for (const fn of toWorker.fns) {
-      const answer = fn(wire, sender);
-      if (answer !== undefined) return answer;
-    }
-    throw new Error('Could not establish connection. Receiving end does not exist.');
-  };
-  const storage = {
-    onChanged,
-    local: area(onChanged, 'local'),
-    session: area(onChanged, 'session'),
-    sync: area(onChanged, 'sync'),
-  };
-  const chrome = {
-    runtime: {
-      id: EXT_ID,
-      getURL: (p: string) => `${base}/${p}`,
-      onMessage: toWorker,
-      sendMessage: (m: unknown) => deliver(m, {}),
-      onConnect: new Event(),
-      onInstalled: new Event(),
-      onStartup: new Event(),
-    },
-    storage,
-    sidePanel: { setPanelBehavior: jest.fn(async () => undefined), open: jest.fn(async () => undefined) },
-    commands: { onCommand: new Event() },
-    tabs: { sendMessage: jest.fn(async () => undefined), query: jest.fn(async () => []) },
-  };
-  /** A runtime as seen from another extension context; the browser stamps `sender`. */
-  const from = (sender: PlatformSenderLike): RuntimeLike => ({
-    id: EXT_ID,
-    onMessage: new Event<Listener>(),
-    sendMessage: (m) => deliver(m, sender),
-  });
-  return { chrome, storage, from };
-}
 
 let fake: ReturnType<typeof fakeChrome>;
 
@@ -127,15 +40,6 @@ beforeEach(async () => {
 afterEach(() => {
   delete (globalThis as { chrome?: unknown }).chrome;
 });
-
-async function startWorker() {
-  let entry: { main?: () => void } | undefined;
-  jest.isolateModules(() => {
-    entry = (require('../entrypoints/background') as { default: { main?: () => void } }).default;
-  });
-  entry?.main?.();
-  await new Promise((r) => setTimeout(r, 0));
-}
 
 const OPTIONS_PAGE: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/options.html`, origin: BASE, tab: { id: 7 } };
 const CONTENT_SCRIPT: PlatformSenderLike = {

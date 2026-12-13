@@ -1,0 +1,144 @@
+import { createPanel, type PanelSeam, type PanelTarget } from '@exo/cli/panel';
+import { NotImplemented, type CaptureRequest } from './services/contracts';
+import type { Gestures } from './gestures';
+import { MENUS, createMenus, handleMenuClick, registerMenus } from './menus';
+
+type Tab = { id?: number; windowId?: number };
+type ClickListener = (info: { menuItemId: string | number }, tab?: Tab) => void;
+type InstalledListener = (details: { reason: string }) => void;
+
+const sideOpen = jest.fn<Promise<void>, [PanelTarget]>();
+const chromePanel = createPanel({ sidePanel: { open: sideOpen, setPanelBehavior: jest.fn() } });
+const sidebarOpen = jest.fn<Promise<void>, []>();
+const firefoxSeam: PanelSeam = { sidebarAction: { open: sidebarOpen, close: jest.fn(), toggle: jest.fn() } };
+const firefoxPanel = createPanel(firefoxSeam);
+
+const request = jest.fn<Promise<{ captureId: string }>, [CaptureRequest]>();
+const create = jest.fn<void, [object]>();
+const removeAll = jest.fn<Promise<void>, []>();
+const onClicked = jest.fn<void, [ClickListener]>();
+const onInstalled = jest.fn<void, [InstalledListener]>();
+
+const gestures = (panel = chromePanel): Gestures => ({
+  panel,
+  capture: { request },
+  activeTabId: async () => 99,
+});
+
+beforeEach(() => {
+  for (const f of [sideOpen, sidebarOpen]) f.mockReset().mockResolvedValue(undefined);
+  request.mockReset().mockResolvedValue({ captureId: 'c1' });
+  create.mockReset();
+  removeAll.mockReset().mockResolvedValue(undefined);
+  onClicked.mockReset();
+  onInstalled.mockReset();
+  (globalThis as { chrome?: unknown }).chrome = {
+    contextMenus: { create, removeAll, onClicked: { addListener: onClicked } },
+    runtime: { onInstalled: { addListener: onInstalled } },
+  };
+});
+
+afterAll(() => {
+  delete (globalThis as { chrome?: unknown }).chrome;
+});
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('context menus', () => {
+  it('declares the menu items, their contexts and sentence-case titles', () => {
+    expect(MENUS.map(({ id, contexts }) => [id, contexts])).toEqual([
+      ['clip-page', ['page']],
+      ['clip-selection', ['selection']],
+      ['clip-element', ['all']],
+      ['note', ['action']],
+      ['open-panel', ['action', 'page']],
+    ]);
+    for (const { title } of MENUS) expect(title).toMatch(/^[A-Z][^A-Z]*$/);
+  });
+
+  it('creates every item once, after clearing the old ones', async () => {
+    await createMenus();
+    expect(removeAll).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls.map(([item]) => item)).toEqual(
+      MENUS.map(({ id, title, contexts }) => ({ id, title, contexts: [...contexts] })),
+    );
+    expect(removeAll.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]);
+  });
+
+  it('creates the menus on install and update only, never on a plain worker start', async () => {
+    registerMenus(gestures());
+    expect(create).not.toHaveBeenCalled();
+    const installed = onInstalled.mock.calls[0][0];
+    installed({ reason: 'install' });
+    await flush();
+    expect(create).toHaveBeenCalledTimes(MENUS.length);
+    installed({ reason: 'update' });
+    await flush();
+    expect(create).toHaveBeenCalledTimes(2 * MENUS.length);
+  });
+
+  it.each([
+    ['chrome', chromePanel, () => expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 })],
+    ['firefox', firefoxPanel, () => expect(sidebarOpen).toHaveBeenCalledTimes(1)],
+  ] as const)('%s: open-panel opens the panel for the clicked tab', async (_, panel, opened) => {
+    await handleMenuClick('open-panel', { id: 4, windowId: 2 }, gestures(panel));
+    opened();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('note opens the panel, where the note form is', async () => {
+    await handleMenuClick('note', { id: 4 }, gestures());
+    expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['clip-page', 'page'],
+    ['clip-selection', 'selection'],
+    ['clip-element', 'element'],
+  ] as const)('%s opens the panel and requests a %s capture of the clicked tab', async (id, kind) => {
+    await handleMenuClick(id, { id: 4 }, gestures());
+    expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 });
+    expect(request).toHaveBeenCalledWith({ kind, tabId: 4, meta: {} });
+  });
+
+  it('opens the panel synchronously, inside the click', () => {
+    void handleMenuClick('open-panel', { id: 4 }, gestures(chromePanel));
+    void handleMenuClick('open-panel', { id: 4 }, gestures(firefoxPanel));
+    void handleMenuClick('clip-page', { id: 4 }, gestures(chromePanel));
+    expect(sideOpen).toHaveBeenCalledTimes(2);
+    expect(sidebarOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores an unknown item', async () => {
+    await handleMenuClick('nope', { id: 4 }, gestures());
+    expect(sideOpen).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('dispatches clicks from one listener and reports a failed open', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    registerMenus(gestures());
+    expect(onClicked).toHaveBeenCalledTimes(1);
+    const click = onClicked.mock.calls[0][0];
+    click({ menuItemId: 'open-panel' }, { id: 8 });
+    expect(sideOpen).toHaveBeenCalledWith({ tabId: 8 });
+    click({ menuItemId: 'open-panel' }, undefined);
+    await flush();
+    expect(error).toHaveBeenCalledWith(
+      'menus: open-panel:',
+      expect.objectContaining({ name: 'PanelTargetError' }),
+    );
+    error.mockRestore();
+  });
+
+  it('a capture that is not built yet is not reported as a failure', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    request.mockRejectedValue(new NotImplemented('capture.request'));
+    registerMenus(gestures());
+    onClicked.mock.calls[0][0]({ menuItemId: 'clip-page' }, { id: 8 });
+    await flush();
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

@@ -149,3 +149,38 @@ describe('valueImports', () => {
     expect(valueImports(code).sort()).toEqual(['../c', './a', './lazy', './side-effect']);
   });
 });
+
+/**
+ * The worker is the only HTTP caller (ADR-092 rule 5): no extension page
+ * or content script constructs an API client or calls fetch. Pages reach
+ * the server through worker services only.
+ */
+const API_CLIENT_MODULE = 'api/client.ts';
+const CALLS_HTTP = [/\bcreateApiClient\b/, /\bfetch\s*\(/, /\bXMLHttpRequest\b/, /\bEventSource\b/];
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+const callsHttp = (f: string) =>
+  f === API_CLIENT_MODULE || CALLS_HTTP.some((re) => re.test(stripComments(readFileSync(join(src, f), 'utf8'))));
+
+describe('server isolation', () => {
+  it('the check sees an HTTP caller', () => {
+    expect(callsHttp(API_CLIENT_MODULE)).toBe(true);
+    expect(CALLS_HTTP.some((re) => re.test("await fetch('/api/v1/search')"))).toBe(true);
+    expect(CALLS_HTTP.some((re) => re.test('const c = createApiClient({ baseUrl })'))).toBe(true);
+  });
+
+  it('the worker reaches the API client', () => {
+    expect([...reach(WORKER_ENTRY)]).toContain(API_CLIENT_MODULE);
+  });
+
+  it.each(['entrypoints/sidepanel/main.tsx', 'entrypoints/options/main.tsx'])(
+    '%s loads no API client and no module that calls fetch',
+    (entry) => {
+      expect([...reach(entry)].filter(callsHttp)).toEqual([]);
+    },
+  );
+
+  it('no extension page or content script loads an HTTP caller', () => {
+    const offenders = nonWorkerEntries.flatMap((e) => [...reach(e)].filter(callsHttp).map((f) => `${e} -> ${f}`));
+    expect(offenders).toEqual([]);
+  });
+});

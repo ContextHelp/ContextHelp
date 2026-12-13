@@ -2,8 +2,10 @@ import configFn from '../exo.config.ts';
 import type { ExoConfigFn } from '@exo/cli';
 import { createPanel, type PanelSeam, type PanelTarget } from '@exo/cli/panel';
 import { COMMANDS, handleCommand, registerCommands } from './commands';
+import type { Gestures } from './gestures';
+import { NotImplemented, type CaptureRequest } from './services/contracts';
 
-type Tab = { windowId?: number };
+type Tab = { id?: number; windowId?: number };
 type CommandListener = (c: string, t?: Tab) => void;
 
 // Chrome-shaped panel: sidePanel.open needs a window or tab.
@@ -16,11 +18,16 @@ const firefoxSeam: PanelSeam = { sidebarAction: { open: sidebarOpen, close: jest
 const firefoxPanel = createPanel(firefoxSeam);
 
 const addListener = jest.fn<void, [CommandListener]>();
+const request = jest.fn<Promise<{ captureId: string }>, [CaptureRequest]>();
+const activeTabId = jest.fn<Promise<number | undefined>, []>();
+const gestures = (panel = chromePanel): Gestures => ({ panel, capture: { request }, activeTabId });
 
 beforeEach(() => {
   sideOpen.mockReset().mockResolvedValue(undefined);
   sidebarOpen.mockReset().mockResolvedValue(undefined);
   addListener.mockReset();
+  request.mockReset().mockResolvedValue({ captureId: 'c1' });
+  activeTabId.mockReset().mockResolvedValue(42);
   (globalThis as { chrome?: unknown }).chrome = { commands: { onCommand: { addListener } } };
 });
 
@@ -40,41 +47,73 @@ describe('commands', () => {
   });
 
   it.each(COMMANDS)('chrome: %s opens the side panel on the window it was pressed in', async (name) => {
-    await handleCommand(name, { windowId: 7 }, chromePanel);
+    await handleCommand(name, { windowId: 7 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 7 });
   });
 
   it.each(COMMANDS)('firefox: %s opens the sidebar', async (name) => {
-    await handleCommand(name, { windowId: 7 }, firefoxPanel);
+    await handleCommand(name, { windowId: 7 }, gestures(firefoxPanel));
     expect(sidebarOpen).toHaveBeenCalledTimes(1);
   });
 
   it('firefox: opens the sidebar even when no tab came with the command', async () => {
-    await handleCommand('clip-page', undefined, firefoxPanel);
+    await handleCommand('clip-page', undefined, gestures(firefoxPanel));
     expect(sidebarOpen).toHaveBeenCalledTimes(1);
   });
 
   it('ignores an unknown command', async () => {
-    await handleCommand('nope', { windowId: 7 }, chromePanel);
-    await handleCommand('nope', { windowId: 7 }, firefoxPanel);
+    await handleCommand('nope', { windowId: 7 }, gestures());
+    await handleCommand('nope', { windowId: 7 }, gestures(firefoxPanel));
     expect(sideOpen).not.toHaveBeenCalled();
     expect(sidebarOpen).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['clip-page', 'page'],
+    ['clip-selection', 'selection'],
+  ] as const)('%s requests a %s capture of the tab it was pressed on', async (name, kind) => {
+    await handleCommand(name, { id: 5, windowId: 7 }, gestures());
+    expect(request).toHaveBeenCalledWith({ kind, tabId: 5, meta: {} });
+    expect(activeTabId).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the active tab when the command came without one, after opening the panel', async () => {
+    await handleCommand('clip-page', undefined, gestures(firefoxPanel));
+    expect(request).toHaveBeenCalledWith({ kind: 'page', tabId: 42, meta: {} });
+    expect(sidebarOpen.mock.invocationCallOrder[0]).toBeLessThan(activeTabId.mock.invocationCallOrder[0]);
+  });
+
+  it('requests nothing when there is no tab at all', async () => {
+    activeTabId.mockResolvedValue(undefined);
+    await handleCommand('clip-page', undefined, gestures(firefoxPanel));
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('a capture that is not built yet does not fail the command', async () => {
+    request.mockRejectedValue(new NotImplemented('capture.request'));
+    await expect(handleCommand('clip-page', { id: 5, windowId: 7 }, gestures())).resolves.toBeUndefined();
+  });
+
+  it('any other capture failure does', async () => {
+    request.mockRejectedValue(new Error('boom'));
+    await expect(handleCommand('clip-page', { id: 5, windowId: 7 }, gestures())).rejects.toThrow('boom');
   });
 
   it('chrome: rejects a command without a window, opening nothing', async () => {
-    await expect(handleCommand('clip-page', undefined, chromePanel)).rejects.toMatchObject({ name: 'PanelTargetError' });
+    await expect(handleCommand('clip-page', undefined, gestures())).rejects.toMatchObject({ name: 'PanelTargetError' });
     expect(sideOpen).not.toHaveBeenCalled();
   });
 
   it('opens the panel synchronously, inside the user gesture', () => {
-    void handleCommand('clip-page', { windowId: 3 }, chromePanel);
-    void handleCommand('clip-page', { windowId: 3 }, firefoxPanel);
+    void handleCommand('clip-page', { windowId: 3 }, gestures());
+    void handleCommand('clip-page', { windowId: 3 }, gestures(firefoxPanel));
     expect(sideOpen).toHaveBeenCalledTimes(1);
     expect(sidebarOpen).toHaveBeenCalledTimes(1);
   });
 
   it('registers one onCommand listener that dispatches to the panel', () => {
-    registerCommands(chromePanel);
+    registerCommands(gestures());
     expect(addListener).toHaveBeenCalledTimes(1);
     listener()('clip-selection', { windowId: 9 });
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 9 });
@@ -82,10 +121,10 @@ describe('commands', () => {
 
   it('reports a failed open from the listener instead of leaking the rejection', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => {});
-    registerCommands(chromePanel);
+    registerCommands(gestures());
     listener()('clip-page', undefined);
     await new Promise((r) => setTimeout(r, 0));
-    expect(error).toHaveBeenCalledWith('panel: open from command clip-page:', expect.objectContaining({ name: 'PanelTargetError' }));
+    expect(error).toHaveBeenCalledWith('commands: clip-page:', expect.objectContaining({ name: 'PanelTargetError' }));
     error.mockRestore();
   });
 });

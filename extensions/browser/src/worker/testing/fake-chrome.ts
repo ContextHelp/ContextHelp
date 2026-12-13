@@ -1,0 +1,122 @@
+/**
+ * A fake `chrome` for starting the real worker entrypoint in tests: storage
+ * areas that record every call, one-shot runtime messaging that stamps the
+ * sender the way the browser does, and recording fakes for the side panel,
+ * commands, context menus and tabs. Test-only.
+ */
+import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
+
+export const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
+export const BASE = `chrome-extension://${EXT_ID}`;
+export const FIREFOX_BASE = 'moz-extension://2f6c2a4e-6f0b-4c7e-9a51-0d3b8c1e5a77';
+
+type Fn = (...a: never[]) => unknown;
+
+export class Event<F extends Fn = Fn> {
+  readonly fns = new Set<F>();
+  addListener(fn: F) {
+    this.fns.add(fn);
+  }
+  removeListener(fn: F) {
+    this.fns.delete(fn);
+  }
+  hasListener(fn: F) {
+    return this.fns.has(fn);
+  }
+  /** Call every listener, as the browser does when the event fires. */
+  fire(...args: Parameters<F>) {
+    for (const fn of this.fns) fn(...args);
+  }
+}
+
+type Listener = (message: unknown, sender: PlatformSenderLike) => Promise<unknown> | undefined | void;
+
+function area(onChanged: Event, name: string) {
+  const data = new Map<string, unknown>();
+  const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  return {
+    data,
+    setAccessLevel: jest.fn(async () => undefined),
+    async get(keys?: string | string[] | null) {
+      const list = keys == null ? [...data.keys()] : Array.isArray(keys) ? keys : [keys];
+      return Object.fromEntries(list.filter((k) => data.has(k)).map((k) => [k, clone(data.get(k))]));
+    },
+    async set(items: Record<string, unknown>) {
+      const changes: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(items)) {
+        changes[k] = { oldValue: data.get(k), newValue: clone(v) };
+        data.set(k, clone(v));
+      }
+      for (const fn of onChanged.fns) (fn as (c: unknown, a: string) => void)(changes, name);
+    },
+    async remove(keys: string | string[]) {
+      for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
+    },
+    async clear() {
+      data.clear();
+    },
+  };
+}
+
+export type CommandListener = (command: string, tab?: { id?: number; windowId?: number }) => void;
+export type MenuClickListener = (info: { menuItemId: string | number }, tab?: { id?: number; windowId?: number }) => void;
+export type InstalledListener = (details: { reason: string }) => void;
+
+export function fakeChrome(base = BASE) {
+  const onChanged = new Event();
+  const toWorker = new Event<Listener>();
+  const deliver = async (message: unknown, sender: PlatformSenderLike) => {
+    const wire = JSON.parse(JSON.stringify(message)) as unknown;
+    for (const fn of toWorker.fns) {
+      const answer = fn(wire, sender);
+      if (answer !== undefined) return answer;
+    }
+    throw new Error('Could not establish connection. Receiving end does not exist.');
+  };
+  const storage = {
+    onChanged,
+    local: area(onChanged, 'local'),
+    session: area(onChanged, 'session'),
+    sync: area(onChanged, 'sync'),
+  };
+  const chrome = {
+    runtime: {
+      id: EXT_ID,
+      getURL: (p: string) => `${base}/${p}`,
+      onMessage: toWorker,
+      sendMessage: (m: unknown) => deliver(m, {}),
+      onConnect: new Event(),
+      onInstalled: new Event<InstalledListener>(),
+      onStartup: new Event(),
+    },
+    storage,
+    sidePanel: { setPanelBehavior: jest.fn(async () => undefined), open: jest.fn(async (_: object) => undefined) },
+    commands: { onCommand: new Event<CommandListener>() },
+    contextMenus: {
+      create: jest.fn((_: object) => undefined),
+      removeAll: jest.fn(async () => undefined),
+      onClicked: new Event<MenuClickListener>(),
+    },
+    tabs: {
+      sendMessage: jest.fn(async () => undefined),
+      query: jest.fn(async (_: object): Promise<Array<{ id?: number }>> => []),
+    },
+  };
+  /** A runtime as seen from another extension context; the browser stamps `sender`. */
+  const from = (sender: PlatformSenderLike): RuntimeLike => ({
+    id: EXT_ID,
+    onMessage: new Event<Listener>(),
+    sendMessage: (m) => deliver(m, sender),
+  });
+  return { chrome, storage, from };
+}
+
+/** Load and run the real worker entrypoint against the globals set now. */
+export async function startWorker(): Promise<void> {
+  let entry: { main?: () => void } | undefined;
+  jest.isolateModules(() => {
+    entry = (require('../../entrypoints/background') as { default: { main?: () => void } }).default;
+  });
+  entry?.main?.();
+  await new Promise((r) => setTimeout(r, 0));
+}

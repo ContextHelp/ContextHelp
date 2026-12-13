@@ -2,6 +2,8 @@ import { defineBackground } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
 import type { PortLike, RuntimeLike, TabsLike } from '@exo/messaging';
 import { registerCommands } from '../commands';
+import { activeTabId } from '../gestures';
+import { registerMenus } from '../menus';
 import { registerPanelBehavior } from '../panel';
 import {
   BUILD,
@@ -17,8 +19,9 @@ import {
 } from '../settings';
 import { ApiService } from '../worker/api';
 import { acceptPagePorts } from '../worker/ports';
-import { serveTokenServices, workerBus } from '../worker/serve';
+import { servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SettingsService } from '../worker/settings';
+import { CaptureStub, KnowledgeStub, LookupStub } from '../worker/stubs';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -26,13 +29,20 @@ declare const chrome: {
   tabs: TabsLike;
 };
 
-// Service worker. Context menus, the HTTP client and the capture jobs land
-// here.
+// Service worker: panel behaviour, commands, context menus, the HTTP client
+// and the services extension pages call. Capture, lookups and knowledge are
+// stubs until their tasks land: they reject with NotImplemented, or
+// NotSupported where the server has no such feature.
 export default defineBackground(() => {
+  const capture = new CaptureStub();
+
   // One panel path for both browsers: Exo maps it to Chrome's side panel
-  // and Firefox's sidebar.
+  // and Firefox's sidebar. Listeners register on every start; the menus
+  // themselves only on install and update.
   registerPanelBehavior(panel);
-  registerCommands(panel);
+  const gestures = { panel, capture, activeTabId };
+  registerCommands(gestures);
+  registerMenus(gestures);
 
   // The token is read only here; extension pages get settings and server
   // calls over these services, and content scripts are refused. One bus
@@ -64,6 +74,7 @@ export default defineBackground(() => {
     { connect: () => api.connect() },
   );
   serveTokenServices(bus, { settings, api });
+  servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub() });
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected. The relay that posts
@@ -75,11 +86,9 @@ export default defineBackground(() => {
   });
 
   // Not wired yet: nothing registers the content script, so it runs on no
-  // page. Registration comes with capture orchestration (captureService in
-  // src/services/capture.ts). It must:
-  // - register via registerForGrantedOrigins (@exo/cli) for granted
-  //   origins only, leaving out the configured server origin: `<all_urls>`
-  //   covers captured sites and the server alike, so "granted" alone would
-  //   inject the capture script into the server's own pages;
-  // - be tested for the server origin excluded.
+  // page. src/permissions/register.ts holds the registration; calling it
+  // here must leave out the configured server origin: `<all_urls>` covers
+  // captured sites and the server alike, so "granted" alone would inject
+  // the capture script into the server's own pages. Exo's registrar has no
+  // way to leave one origin out yet. Test the server origin excluded.
 });
