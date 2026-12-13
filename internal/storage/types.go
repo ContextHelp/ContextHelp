@@ -311,7 +311,7 @@ type ObjectFilter struct {
 	Before *time.Time
 	Limit  int
 	Offset int
-	Sort   string // "created_at", "updated_at"
+	Sort   string // "created_at", "updated_at", "stance" (see ListOrder)
 	Dir    string // "asc", "desc"
 	// Status selects one object status: "" means ObjectStatusActive,
 	// ObjectStatusAll lifts the filter. See StatusScope.
@@ -349,15 +349,41 @@ func (f ObjectFilter) StatusScope() (string, bool) {
 	}
 }
 
+// SortsByStance reports whether a List over f orders by the stance.
+func (f ObjectFilter) SortsByStance() bool {
+	return f.ChangedAfter == nil && f.Sort == SortStance
+}
+
+// SortStance is the ObjectFilter.Sort that orders by the stance.
+const SortStance = "stance"
+
+// stanceRank orders the stances from agree (1) to disagree (5), an
+// object without one after them all.
+const stanceRank = "CASE stance WHEN 'agree' THEN 1 WHEN 'lean-agree' THEN 2 WHEN 'neutral' THEN 3" +
+	" WHEN 'lean-disagree' THEN 4 WHEN 'disagree' THEN 5 ELSE 6 END"
+
+// stanceRankDesc is stanceRank reversed, an object without a stance
+// still last.
+const stanceRankDesc = "CASE stance WHEN 'disagree' THEN 1 WHEN 'lean-disagree' THEN 2 WHEN 'neutral' THEN 3" +
+	" WHEN 'lean-agree' THEN 4 WHEN 'agree' THEN 5 ELSE 6 END"
+
 // ListOrder is the ORDER BY expression (without the keywords) a List over f
 // sorts by. ORDER BY cannot take a bind parameter, so the result is only ever
 // one of the literals below: Sort and Dir are compared, never interpolated,
 // and caller input cannot reach the query text. A ChangedAfter page follows
-// change order; otherwise created_at (or updated_at), newest first unless
-// Dir is "asc".
+// change order; Sort "stance" orders agree to disagree (disagree to agree
+// with Dir "desc"), objects without a stance last either way, equal
+// stances newest first; otherwise created_at (or updated_at), newest
+// first unless Dir is "asc".
 func (f ObjectFilter) ListOrder() string {
 	if f.ChangedAfter != nil {
 		return "change_seq ASC"
+	}
+	if f.Sort == SortStance {
+		if f.Dir == "desc" {
+			return stanceRankDesc + ", created_at DESC, id ASC"
+		}
+		return stanceRank + ", created_at DESC, id ASC"
 	}
 	sortCol := "created_at"
 	if f.Sort == "updated_at" {

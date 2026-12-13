@@ -87,6 +87,10 @@ func (m *testStore) SetStance(_ context.Context, _ string, _ storage.StanceUpdat
 func (m *testStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
 	return nil, nil
 }
+
+func (m *testStore) StanceCounts(_ context.Context, _ storage.ObjectFilter) (map[storage.Stance]int, error) {
+	return nil, nil
+}
 func (m *testStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }

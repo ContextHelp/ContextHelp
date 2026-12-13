@@ -46,9 +46,14 @@ func (v restrictedObjects) GetBySourceKey(ctx context.Context, key, profileID st
 	return v.scoped.GetBySourceKey(ctx, key, profileID)
 }
 
+// List refuses a stance order: it would rank the viewer's rows by the
+// owner-private stance.
 func (v restrictedObjects) List(ctx context.Context, filter ObjectFilter) ([]*KnowledgeObject, int, error) {
 	if v.scoped == nil {
 		return nil, 0, refuseRead("Objects", "List", v.refuse)
+	}
+	if filter.SortsByStance() {
+		return nil, 0, restrictedRead("Objects", "List sorted by stance")
 	}
 	return v.scoped.List(ctx, filter)
 }
@@ -87,9 +92,13 @@ func (v restrictedObjects) CountBlobRefs(_ context.Context, _ string) (int, erro
 	return 0, restrictedRead("Objects", "CountBlobRefs")
 }
 
+// ListBySQL refuses a stance order, as List does.
 func (v restrictedObjects) ListBySQL(ctx context.Context, where string, args []any, filter ObjectFilter) ([]*KnowledgeObject, int, error) {
 	if v.scoped == nil {
 		return nil, 0, refuseRead("Objects", "ListBySQL", v.refuse)
+	}
+	if filter.SortsByStance() {
+		return nil, 0, restrictedRead("Objects", "ListBySQL sorted by stance")
 	}
 	return v.scoped.ListBySQL(ctx, where, args, filter)
 }
@@ -140,6 +149,11 @@ func (v restrictedObjects) SetStance(_ context.Context, _ string, _ StanceUpdate
 // read treats the refusal as no history (service.GetObject).
 func (v restrictedObjects) StanceHistory(_ context.Context, _ string) ([]StanceChange, error) {
 	return nil, restrictedRead("Objects", "StanceHistory")
+}
+
+// StanceCounts refuses: the counts are of the owner-private stance.
+func (v restrictedObjects) StanceCounts(_ context.Context, _ ObjectFilter) (map[Stance]int, error) {
+	return nil, restrictedRead("Objects", "StanceCounts")
 }
 
 func (v restrictedObjects) VectorSearch(ctx context.Context, q VectorQuery, filter ObjectFilter) ([]*KnowledgeObject, error) {

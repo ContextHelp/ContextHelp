@@ -81,7 +81,8 @@ type FindRequest struct {
 	// Explain adds a per-result score breakdown. It applies to hybrid
 	// mode only; other modes ignore it.
 	Explain bool `json:"explain,omitempty"`
-	// Facets adds metadata type counts over the objects Filter matches.
+	// Facets adds metadata type counts over the objects Filter matches,
+	// and stance counts over the caller's own (StanceFacets).
 	Facets bool `json:"facets,omitempty"`
 	// Trace asks for the search trace a search graph is built from:
 	// every candidate the search scored, with its stage. Hybrid mode
@@ -158,6 +159,10 @@ type FindResult struct {
 	Explain []FindExplanation `json:"explain,omitempty"`
 	// Facets maps metadata type to object count, when requested.
 	Facets map[string]int `json:"facets,omitempty"`
+	// StanceFacets maps each stance to the number of the caller's own
+	// objects Filter matches that hold it, when facets were requested
+	// (Service.StanceFacets). Absent for a restricted viewer.
+	StanceFacets map[string]int `json:"stance_facets,omitempty"`
 	// Trace is the search trace, when requested. Never encoded.
 	Trace *SearchTrace `json:"-"`
 }
@@ -222,6 +227,9 @@ func (s *Service) Find(ctx context.Context, req FindRequest, sem retrieval.Seman
 
 	if req.Facets {
 		if res.Facets, err = s.FacetCounts(ctx, filter); err != nil {
+			return nil, fmt.Errorf("find facets: %w", err)
+		}
+		if res.StanceFacets, err = s.StanceFacets(ctx, filter); err != nil {
 			return nil, fmt.Errorf("find facets: %w", err)
 		}
 	}

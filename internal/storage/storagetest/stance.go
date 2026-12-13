@@ -3,6 +3,7 @@ package storagetest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,7 +14,9 @@ import (
 // writes the stance and version 1, Update leaves the stance alone and
 // bumps the version, SetStance changes the stance with one history entry
 // per change (none for a no-op), honours IfVersion, and the history goes
-// with the object.
+// with the object. StanceCounts counts the matching objects per stance
+// and Sort "stance" orders by it, agree first, objects without one
+// last; a restricted viewer's store refuses both.
 func StanceConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	ctx := context.Background()
@@ -169,4 +172,99 @@ func StanceConformance(t *testing.T, drv storage.StorageDriver) {
 			t.Errorf("history outlived the object: %+v", h)
 		}
 	})
+
+	t.Run("stance counts group the matching objects", func(t *testing.T) {
+		seedStanceRanks(t, drv, at)
+		got, err := objs.StanceCounts(ctx, storage.ObjectFilter{Type: stanceRankType})
+		if err != nil {
+			t.Fatalf("StanceCounts: %v", err)
+		}
+		want := map[storage.Stance]int{storage.StanceAgree: 2, storage.StanceNeutral: 1, storage.StanceDisagree: 1}
+		if len(got) != len(want) {
+			t.Fatalf("counts %v, want %v", got, want)
+		}
+		for k, n := range want {
+			if got[k] != n {
+				t.Errorf("counts[%s] = %d, want %d (all %v)", k, got[k], n, got)
+			}
+		}
+		inbox, err := objs.StanceCounts(ctx, storage.ObjectFilter{Type: stanceRankType, Status: "inbox"})
+		if err != nil {
+			t.Fatalf("StanceCounts(inbox): %v", err)
+		}
+		if len(inbox) != 1 || inbox[storage.StanceLeanDisagree] != 1 {
+			t.Errorf("inbox counts %v, want lean-disagree 1", inbox)
+		}
+	})
+
+	t.Run("sort by stance", func(t *testing.T) {
+		ids := func(t *testing.T, dir string) []string {
+			t.Helper()
+			list, _, err := objs.List(ctx, storage.ObjectFilter{Type: stanceRankType, Sort: "stance", Dir: dir})
+			if err != nil {
+				t.Fatalf("List(sort stance %s): %v", dir, err)
+			}
+			out := make([]string, len(list))
+			for i, o := range list {
+				out[i] = o.ID
+			}
+			return out
+		}
+		// Equal stances newest first; no stance last either way.
+		if got, want := ids(t, ""), []string{"rank-agree-new", "rank-agree-old", "rank-neutral", "rank-disagree", "rank-none"}; !slices.Equal(got, want) {
+			t.Errorf("asc order %v, want %v", got, want)
+		}
+		if got, want := ids(t, "desc"), []string{"rank-disagree", "rank-neutral", "rank-agree-new", "rank-agree-old", "rank-none"}; !slices.Equal(got, want) {
+			t.Errorf("desc order %v, want %v", got, want)
+		}
+	})
+
+	t.Run("restricted viewer neither counts nor sorts by stance", func(t *testing.T) {
+		viewer := storage.ScopedDriver(viewerOfType(stanceRankType, "prn_viewer"), drv).Objects()
+		if got, err := viewer.StanceCounts(ctx, storage.ObjectFilter{Type: stanceRankType}); !errors.Is(err, storage.ErrRestrictedViewer) || len(got) != 0 {
+			t.Errorf("viewer StanceCounts = %v, %v; want ErrRestrictedViewer", got, err)
+		}
+		if got, _, err := viewer.List(ctx, storage.ObjectFilter{Type: stanceRankType, Sort: "stance"}); !errors.Is(err, storage.ErrRestrictedViewer) || len(got) != 0 {
+			t.Errorf("viewer List(sort stance) = %d rows, %v; want ErrRestrictedViewer", len(got), err)
+		}
+		if got, _, err := viewer.ListBySQL(ctx, "1 = 1", nil, storage.ObjectFilter{Sort: "stance"}); !errors.Is(err, storage.ErrRestrictedViewer) || len(got) != 0 {
+			t.Errorf("viewer ListBySQL(sort stance) = %d rows, %v; want ErrRestrictedViewer", len(got), err)
+		}
+		if _, _, err := viewer.List(ctx, storage.ObjectFilter{Type: stanceRankType}); err != nil {
+			t.Errorf("viewer List: %v", err)
+		}
+	})
+}
+
+// stanceRankType is the type of the objects seedStanceRanks stores.
+const stanceRankType = "stance-rank"
+
+// seedStanceRanks stores active objects of stanceRankType with agree
+// (twice, an hour apart), neutral, disagree and no stance, and an inbox
+// one with lean-disagree.
+func seedStanceRanks(t *testing.T, drv storage.StorageDriver, at time.Time) {
+	t.Helper()
+	agree, neutral, disagree, lean := storage.StanceAgree, storage.StanceNeutral, storage.StanceDisagree, storage.StanceLeanDisagree
+	rows := []struct {
+		id     string
+		stance *storage.Stance
+		status string
+		age    time.Duration
+	}{
+		{"rank-agree-old", &agree, storage.ObjectStatusActive, 2 * time.Hour},
+		{"rank-agree-new", &agree, storage.ObjectStatusActive, time.Hour},
+		{"rank-neutral", &neutral, storage.ObjectStatusActive, 3 * time.Hour},
+		{"rank-disagree", &disagree, storage.ObjectStatusActive, 4 * time.Hour},
+		{"rank-none", nil, storage.ObjectStatusActive, 0},
+		{"rank-inbox", &lean, "inbox", 5 * time.Hour},
+	}
+	for _, r := range rows {
+		created := at.Add(-r.age)
+		if err := drv.Objects().Create(context.Background(), &storage.KnowledgeObject{
+			ID: r.id, Type: stanceRankType, RawContent: "rank " + r.id, Status: r.status,
+			ContentHash: "sha256:" + r.id, Stance: r.stance, CreatedAt: created, UpdatedAt: created,
+		}); err != nil {
+			t.Fatalf("seed %s: %v", r.id, err)
+		}
+	}
 }

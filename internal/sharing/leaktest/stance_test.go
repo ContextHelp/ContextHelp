@@ -54,3 +54,76 @@ func TestStanceIsOwnerPrivate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(r.Body), perObjectShared)
 }
+
+// Stance facets and the stance order are the owner's alone: a viewer's
+// facets carry no stance counts, a viewer's list sorted by stance is
+// refused (400 OWNER_ONLY_SORT, no rows), and a viewer's reads carry no
+// version or ETag. The owner gets counts over its own objects and the
+// order.
+func TestStanceFacetAndSortAreOwnerPrivate(t *testing.T) {
+	f := Start(t, storageutil.NewTestDriver(t))
+	p := perObjectPrincipal(t, f)
+	_, err := f.Server.Driver.Objects().SetStance(context.Background(), perObjectShared, storage.StanceUpdate{
+		Next: storage.StancePtr(storage.StanceDisagree), At: time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+
+	facets := []struct {
+		name, method, path string
+		body               any
+	}{
+		{"objects facets", http.MethodGet, "/objects/facets", nil},
+		{"find facets fts", http.MethodPost, "/find", map[string]any{"query": "body", "mode": "fts", "facets": true}},
+		{"find facets hybrid", http.MethodPost, "/find", map[string]any{"query": "body", "facets": true}},
+	}
+	for _, c := range facets {
+		t.Run("viewer "+c.name, func(t *testing.T) {
+			r, err := f.HTTP(ctx, p, c.method, c.path, c.body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+			assert.NotContains(t, string(r.Body), "stance", "a viewer's facets name the stance")
+			assert.NotContains(t, string(r.Body), "disagree")
+		})
+		t.Run("owner "+c.name, func(t *testing.T) {
+			r, err := f.HTTP(ctx, f.Principal(NameOwner), c.method, c.path, c.body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+			// This object's and the fixture's (the contact's lean-disagree).
+			assert.Contains(t, string(r.Body), `"disagree":1`)
+			assert.Contains(t, string(r.Body), `"lean-disagree":1`)
+		})
+	}
+
+	t.Run("viewer sort by stance", func(t *testing.T) {
+		for _, path := range []string{"/objects?sort=stance", "/objects?sort=stance&dir=desc"} {
+			r, err := f.HTTP(ctx, p, http.MethodGet, path, nil)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusBadRequest, r.Status, "%s: %s", path, excerpt(r.Body))
+			assert.Contains(t, string(r.Body), `"OWNER_ONLY_SORT"`)
+			assert.NotContains(t, string(r.Body), perObjectShared)
+		}
+		r, err := f.HTTP(ctx, p, http.MethodGet, "/objects?sort=updated_at", nil)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+	})
+
+	t.Run("owner sort by stance", func(t *testing.T) {
+		r, err := f.HTTP(ctx, f.Principal(NameOwner), http.MethodGet, "/objects?sort=stance&dir=desc&limit=1", nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+		assert.Contains(t, string(r.Body), perObjectShared, "disagree comes first, descending")
+	})
+
+	t.Run("viewer reads carry no version", func(t *testing.T) {
+		r, err := f.HTTP(ctx, p, http.MethodGet, "/objects/"+perObjectShared, nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+		assert.NotContains(t, string(r.Body), `"version"`)
+		assert.Empty(t, r.Header.Get("ETag"))
+		r, err = f.HTTP(ctx, p, http.MethodGet, "/objects", nil)
+		require.NoError(t, err)
+		assert.NotContains(t, string(r.Body), `"version"`)
+	})
+}
