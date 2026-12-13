@@ -689,10 +689,14 @@ what is asked and when.
 
 ## Content script
 
-The content script answers the worker's requests, `content.extract` with
-a kind, `content.openCard` and `content.preview`, and refuses them from
-any other sender, a page's own script included. It never calls the
-server and never sees the token.
+The content script answers four requests from the worker:
+`content.extract` with a kind, `content.openCard` (see the in-page card),
+`content.preview` (see the ingest preview) and `content.unmark` (see
+Pending captures). It accepts them from the extension's own contexts only
+(the worker, or an extension page outside a tab such as the side panel:
+the transport cannot tell those apart) and refuses them from a content
+script, an extension page in a tab or a page's own script. It never calls
+the server and never sees the token.
 
 Nothing injects it yet. It is not declared in the manifest, and the worker
 does not register it so far: Exo's runtime registrar cannot yet leave the
@@ -707,6 +711,10 @@ stages nothing.
 - `selection`: the selected text, the nearest heading before it, and a
   quote anchor (`exact`, `prefix`, `suffix`, 32 characters of context each
   side, whitespace collapsed) for repainting the highlight later.
+- `element` with a `selector` (capture mode's Pick element, which already
+  picked it): the one element the selector names, as markdown, with no
+  picker; a selector that names none, several, or is not one is refused
+  (`ElementNotFound`), and one that is not text or past 4 KiB is refused.
 - `element`: an outline follows the pointer; click picks, Esc cancels.
   Returns a CSS selector that matches only the picked element, and the
   element as markdown. Only real user input counts: events a page script
@@ -799,15 +807,26 @@ sheet. A `src/ui` file either starts to use is listed in `card.css`;
 From the first capture on a page (the card's Capture), the content script
 stays in capture mode until Done or Esc (`src/content/mode/`). A toolbar
 floats at the bottom centre of the viewport, in a closed shadow root like
-the card: Highlight (on by default), the active stance (the toolbar
-picker, starting from the stance the first capture used), and Done.
+the card: Highlight (on by default), Pick element, Note, Whole page, the
+active stance (the toolbar picker, starting from the stance the first
+capture used), and Done. Pick items comes with the item picker.
 
 - While Highlight is on, each selection release the browser marks as the
   user's stages a pending capture at once, with the toolbar's stance,
   through `stageSelection`; no card opens. With Highlight off a release
   does nothing. Nothing is sent: the captures wait for "Capture N" in the
   panel.
-- Each staged passage is marked on the page with the CSS Custom Highlight
+- Pick element arms the element picker (an outline follows the pointer,
+  the toolbar itself is left alone). Each click on an element stages it
+  with the toolbar's stance through `stageElement`, sending only its
+  selector, and the picker stays armed for the next one. Esc disarms it
+  and keeps capture mode on; a second Esc leaves.
+- Whole page stages the page through `stagePage`; nothing of the page is
+  sent with it.
+- Note opens a field, with the Note tab's notice that the text is saved
+  as the inbox item and shared as it is; "Add note" stages the typed text
+  through `stageNote` and clears the field. An empty note stages nothing.
+- Each staged passage or picked element is marked on the page with the CSS Custom Highlight
   API under one neutral name (`ctxt-pending`), in the system `Mark`
   colours, from a stylesheet the content script injects. Neither the name
   nor the style says anything of the stance or note; a page script can
@@ -819,13 +838,13 @@ picker, starting from the stance the first capture used), and Done.
 - Only the user's own input acts: an untrusted release, Esc or click on
   the toolbar does nothing.
 
-Capture mode uses no worker method beyond `stageSelection`.
+Capture mode uses no worker service beyond `capture.page`.
 
 ### Content script service
 
 Content scripts reach exactly one worker service: `capture.page`
 (`src/services/page-capture.ts`), served with Exo's
-`allow: 'content-scripts'` (`src/worker/serve.ts`). It has two methods:
+`allow: 'content-scripts'` (`src/worker/serve.ts`). It has five methods:
 
 - `defaults` answers what the card opens with: `{ stance, owner }`, the
   highlight stance from options and whether the caller is the server
@@ -841,8 +860,17 @@ Content scripts reach exactly one worker service: `capture.page`
   sitting of the sender's page visit (see Pending captures). Nothing is
   sent until "Capture N" in the panel. The card's capture and every
   capture-mode highlight use it.
+- `stageElement({ selector, stance, note? })` (Pick element) and
+  `stagePage({ stance, note? })` (Whole page): the worker reads the
+  element or the page itself, from the sender tab's top frame, through
+  `content.extract`, so page text never arrives as a field of the request.
+  An answer of another kind, for another element or from another origin
+  is refused. A repository page stages no content, as on every path.
+- `stageNote({ text, stance })` (Note): the typed text, trimmed, staged as
+  a pending note (to the inbox at "Capture N", the tab URL as its source);
+  its title is the tab's, as the browser reports it.
 
-Both methods:
+Every method:
 
 - Identity comes from the sender the browser stamps: its tab id and its
   document URL. A tab id or URL inside the message is never read. A
@@ -855,7 +883,7 @@ Both methods:
   reads settings: the configured server URL and the domain lists. The
   highlight stance is read, and the owner asked, only once the page is
   admitted.
-- The draft (`stageSelection`) is checked, bounded and copied before any
+- Each draft is checked, bounded and copied before any
   setting is read: the selected text, title, stance (one of the five
   values, or null for none), note and the quote anchor (at most 32
   characters of context each side). Anything else in it, hints included,
@@ -864,7 +892,9 @@ Both methods:
   `DraftTooLarge` and nothing is stored: the selection at 512 KiB of
   UTF-8 (the page markdown cap), the note at 2 MiB (the server's note
   limit), the anchor quote at 16 KiB (the server's anchor limit), the
-  title at 1024 characters.
+  title at 1024 characters, an element's selector at 4 KiB, a note's text
+  at 512 KiB (the inbox note limit). A content, title, URL or tab put in
+  an element, page or note draft is dropped.
 - Stages for one profile and server run one at a time, so parallel calls
   from a page cannot pass the 500 pending captures (below) or stage one
   passage twice.
@@ -1240,13 +1270,19 @@ are pending.
 
 - "Pending · not sent yet": each capture with its passage (or the page
   title), its stance and note, and × to remove it. "Discard all" removes
-  every one. Nothing is sent.
+  every one. Nothing is sent. Both go through the worker
+  (`remove`, `discardAll`), which also tells the sitting's tab
+  (`content.unmark`, ids only) to clear exactly those captures' marks,
+  while the tab still shows that page; a tab with no content script any
+  more clears nothing and the captures still go.
 - Carry over: hints and `@ns.name` mentions typed there and added become
   chips applied to every pending capture when they are sent; a chip can be
   removed. A malformed mention is refused by the worker.
-- Footer: "into <profile> · N pending" and "Capture N". The target profile
-  is the default from options, read with the capture settings in the
-  worker (`targetProfile` in `src/entrypoints/background.ts`).
+- Footer: "into <profile> · N pending" and "Capture N". The target is the
+  worker's profile rule over the capture settings (`profileOf`: the
+  session's pick on the server in effect, else the options default); the
+  panel never sends one. After a profile switch the list is read again at
+  once and the footer names the new profile; "Capture N" stamps it.
 - "Capture N" sends the sitting's pending captures as one batch: counted
   against the daily limit, the carry and the target profile applied to
   each, then each queued as its own `capture.submit` job, all sharing the
@@ -1366,15 +1402,15 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   checked, not redacted, as for captures.
 - No related list and no badge count yet, so neither is refetched on a
   switch.
-- Capture mode stages highlights only: the toolbar has no Pick element,
-  Pick items, Note or Whole page yet. Each needs a staging method the
-  content script cannot call today (`capture.page` has two).
-- × and "Discard all" in the panel remove the captures but not their marks
-  on the page: the worker has no way yet to tell the content script.
+- No Pick items on the capture-mode toolbar: it comes with the item
+  picker.
 - No "Already in memory from this page" list: it waits for the page
-  lookup.
-- The pending footer shows the default profile from options, not the
-  session's pick yet.
+  lookups, still in review.
+- The pending list labels a picked element, a whole page and a note by
+  the page title only; the note's text and the element's content are not
+  shown there.
+- `content.unmark` (like `content.extract`) also accepts the side panel:
+  see Content script.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
