@@ -104,18 +104,24 @@ cookie.**
 3. **One panel, no popup.** The panel is the Chrome side panel and, on Firefox, the sidebar
    (`sidebar_action`); Exo maps the manifest's `side_panel` entry to `sidebar_action` in the
    Firefox build. On Chrome the toolbar button opens it (`openPanelOnActionClick: true`) and
-   commands open it (`sidePanel.open`). Firefox has `sidebarAction.open()` and `toggle()` and no
-   `setPanelBehavior`, and Exo has no cross-browser panel API, so shared app code cannot open
-   the panel on Firefox. Opening it from the toolbar or a command on Firefox depends on an Exo
-   panel primitive (open, open-on-action) mapped to `sidePanel` and `sidebarAction`; until Exo
-   ships it, Firefox has no toolbar or command path to the panel. The panel holds the capture
-   form for every kind, pending captures, "this page" (existing captures, stance filter,
-   backlinks) and search. In-page UI is limited to the selection card, the capture-mode
-   toolbar, highlights with their hover card and the ingest preview outline.
+   commands open it (`sidePanel.open`). Firefox has `sidebarAction.open()` and `toggle()`
+   ([sidebarAction][mdn-sidebar]) and no `sidePanel` API, so no `setPanelBehavior`
+   ([compatibility data][mdn-bcd]). Both Firefox calls need a user action, which a handler loses
+   once it waits on a promise ([user actions][mdn-user-actions]). Exo has no cross-browser panel
+   API, so shared app code cannot open the panel on Firefox. Opening it from the toolbar or a
+   command on Firefox depends on an Exo panel primitive (open, open-on-action) mapped to
+   `sidePanel` and `sidebarAction`; until Exo ships it, Firefox has no toolbar or command path
+   to the panel. The panel holds the capture form for every kind, pending captures, "this
+   page" (existing captures, stance filter, backlinks) and search. In-page UI is limited to the
+   selection card, the capture-mode toolbar, highlights with their hover card and the ingest
+   preview outline.
 4. **Stage, then submit.** Capture gestures stage pending captures in IndexedDB. No capture and
    no pending item is sent to the server until the user submits ("Capture N"); pending captures
    survive panel close and worker eviction. What the extension does send before submit is
-   listed exactly in rule 8.
+   listed exactly in rule 8. A capture is bound to the server origin it was staged for: a
+   server change holds its queued captures, and nothing reaches the new server until the user
+   resends them (same idempotency key, counted against the new server's limits, rule 27) or
+   discards them.
 
 ### Contexts and transport
 
@@ -197,11 +203,15 @@ cookie.**
     Chrome 102). The token is written only after that call resolves; if it fails, the extension
     refuses to store the token. An e2e test checks that a content script reading the token gets
     nothing. Content scripts that need non-secret state get it from the worker over RPC.
-    `setAccessLevel` is Chrome-only: Firefox has no way to hide `storage.local` from content
-    scripts through this API. The rule does not bend for Firefox: the call fails there, so the
-    Firefox build refuses to store the token and cannot connect to a server until Exo offers a
-    trusted-contexts-only storage option or a documented Firefox equivalent. The token is not
-    moved to another store as a local workaround.
+    Firefox does not implement `setAccessLevel` ([setAccessLevel][mdn-access-level]), so it
+    has no way to hide `storage.local` from content scripts through this API. The rule does
+    not bend for Firefox. Only a call that exists and resolves counts as success: an absent
+    `setAccessLevel`, a call skipped by optional chaining, a resolved no-op or a shim that does
+    not enforce trusted-contexts access never does, and saving then refuses and writes
+    nothing. A unit test that runs in CI pins this with a storage stub lacking
+    `setAccessLevel`. So the Firefox build refuses to store the token and cannot connect to a
+    server until Exo ships a trusted-contexts-only storage option with a documented, tested
+    guarantee. The token is not moved to another store as a local workaround.
 11. **Server access by runtime host grant, no CORS widening.** When the user saves or tests
     the connection, the extension requests the configured server origin as an optional host
     permission (`optional_host_permissions`, granted from that click, as
@@ -215,18 +225,37 @@ cookie.**
     `Access-Control-Allow-Credentials` is never sent; extension calls are bearer-only and the
     session-cookie path is never used by the extension.
 
-    **Firefox host grant.** Firefox match patterns carry no port, so the grant for
-    `http://localhost:8080` is `http://localhost/*` and covers every port on that host. The
+    **Firefox host grant.** Firefox does not support a port in match patterns
+    ([match patterns][mdn-match-patterns]), so on Firefox the grant drops the port: for
+    `http://localhost:8080` it is `http://localhost/*` and covers every port on that host. The
     runtime grant builds its pattern from `serverUrl`; normalising that pattern per target is
-    asked of Exo (a permissions helper), not hand-built in app code. `optional_host_permissions`
-    exists in Firefox MV3 from version 128, so 128 is the minimum Firefox; Exo has not yet
-    proven its parity there, and confirming it is asked of Exo.
-12. **Runtime grants elsewhere.** Install-time permissions are set per target. Chrome:
-    `storage`, `alarms`, `contextMenus`, `sidePanel`. Firefox: `storage`, `alarms`,
-    `contextMenus`; Firefox has no `sidePanel` permission and its sidebar needs none. The
-    Firefox overlay drops it with `permissions.exclude: ['sidePanel']`, which Exo accepts only
-    once shared code holds no unguarded `chrome.sidePanel` call, so it lands with the panel
-    primitive (rule 3); until then the Firefox manifest carries an unknown-permission warning.
+    asked of Exo (a permissions helper), not hand-built in app code. The wider grant does not
+    widen where the token goes: the worker's HTTP layer attaches the bearer token only to a
+    request whose origin (scheme, host and port) equals the configured server origin exactly,
+    the event-stream reader in extension pages applies the same check, and a unit test pins
+    that a request to another port on that host carries no `Authorization` header. The grant
+    still lets the worker and extension pages make cross-origin reads, without the token, to
+    other ports on that host ([host permissions][mdn-host-permissions]). That is accepted only
+    because the user granted that host, and options say the Firefox grant covers every port.
+    Firefox drops the user action once the click handler waits on a promise
+    ([user actions][mdn-user-actions]), so the grant request comes before any wait; the smoke
+    checklist covers it.
+
+    **Minimum Firefox (interim, pending the owner's decision).** Firefox supports
+    `optional_host_permissions` from version 128, MV3 only
+    ([optional_host_permissions][mdn-optional-host]), so 128 is the interim minimum. The
+    `targets.firefox` overlay sets `strict_min_version: "128.0"` in
+    `browser_specific_settings.gecko`, so an older Firefox does not install or run the
+    extension ([browser_specific_settings][mdn-bss]); rule 28 asserts it. Exo has not yet
+    proven `optional_host_permissions` parity on Firefox, and confirming it is asked of Exo.
+12. **Runtime grants elsewhere.** Install-time permissions are set per target, as the code
+    pins them. Chrome: `activeTab`, `alarms`, `contextMenus`, `sidePanel`, `storage`. Firefox:
+    the same minus `sidePanel`, once Exo allows it; Firefox has no `sidePanel` permission
+    ([compatibility data][mdn-bcd]) and its sidebar needs none. The Firefox overlay drops it
+    with `permissions.exclude: ['sidePanel']`, which Exo accepts only once shared code holds no
+    unguarded `chrome.sidePanel` call, so it lands with the panel primitive (rule 3). Until
+    then Exo emits `sidePanel` in the Firefox manifest, which carries an unknown-permission
+    warning (an Exo gap, Consequences).
     `tabs` is granted when the user enables page lookups;
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
@@ -357,19 +386,29 @@ cookie.**
     mirrored push, every tagged release push, AMO signing (listed or unlisted) and any future
     store listing each need the owner's explicit sign-off. Automation may prepare them (the
     release-please PR, the built zips) but does not push without it. Firefox needs a gecko id
-    to sign an MV3 extension: the `targets.firefox` overlay sets
-    `extensionId: 'ctxt-browser@context.help'`, an identifier on the project's own domain, not
-    a mailbox. Until AMO signs it, release Firefox loads the zip only as a temporary add-on.
+    to sign an MV3 extension, and AMO checks it is unique on first signing
+    ([browser_specific_settings][mdn-bss]), after which it is the add-on's permanent identity.
+    The `targets.firefox` overlay sets `extensionId: 'ctxt-browser@context.help'`, an interim
+    value pending the owner's decision (which also confirms control of that domain); the code
+    uses the same constant. It is an identifier, not a mailbox. AMO requires new submissions to
+    declare `data_collection_permissions` in `browser_specific_settings.gecko`
+    ([browser_specific_settings][mdn-bss]); the overlay carries it before any signing step.
+    Until AMO signs it, release Firefox loads the zip only as a temporary add-on.
+
+    **Firefox release gate (pending the owner's decision).** Until the Firefox parity work in
+    Consequences lands, no README, `catalog.json` or release note presents Firefox as working.
+    Whether a tagged release before then waits for parity or ships the Firefox zip labelled
+    build-only, the owner decides when signing off the first tagged release.
 25. **Licensing.** The package is AGPL-3.0-only, like the repository (owner decision,
     2026-12-12): it has its own `LICENSE` file and `"license": "AGPL-3.0-only"` in
-    `package.json`, and the `LICENSE` names the same copyright holders as the root one. The
-    sideload zip ships the `LICENSE` and a link to the mirror as its corresponding source.
-    Its dependencies are compatible: the UI kit
+    `package.json`, and the `LICENSE` names the same copyright holders as the root one.
+    Each sideload zip ships the `LICENSE` and a link to the mirror as its corresponding
+    source. Its dependencies are compatible: the UI kit
     (React, shadcn/ui, Radix, Tailwind CSS, cmdk, clsx, tailwind-merge, TanStack Query) is MIT,
     class-variance-authority and Mozilla Readability are Apache-2.0, lucide-react is ISC,
     turndown is MIT, and `@exo/*` is expected to be MIT; its licence is confirmed from the
     published packages before the first mirrored release. Third-party runtime dependencies are
-    exact-pinned, and the release zip carries their licence notices.
+    exact-pinned, and each release zip carries their licence notices.
 26. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
     local Exo checkout without touching a lockfile. CI uses the same overlay against Exo
@@ -411,9 +450,11 @@ cookie.**
 
 28. **Chrome end to end, Firefox built and smoke-checked.** Chrome gets the full e2e suite
     (`@exo/e2e`). `@exo/e2e` runs Chromium only, so Firefox gets a build, a zip, assertions
-    on its derived manifest (gecko id present, `sidebar_action` in place of `side_panel`,
-    `background.scripts`, install set per rule 12, no Chrome-only key) and a manual smoke
-    checklist kept with the package, scripted where Exo allows. A Firefox e2e runner is asked
+    on its derived manifest (gecko id present, `strict_min_version` `"128.0"`, `sidebar_action`
+    in place of `side_panel`, `background.scripts`, install set per rule 12, no Chrome-only
+    key), licence notices present in both zips, and a manual smoke checklist kept with the
+    package, scripted where Exo allows. The checklist covers the host grant from a click (rule
+    11) and daily counters surviving an add-on reload (rule 27). A Firefox e2e runner is asked
     of Exo; the checklist stays until one exists.
 
 ---
@@ -488,7 +529,9 @@ cookie.**
   token storage (rule 10), port-free host-grant patterns and `optional_host_permissions`
   parity (rule 11), and a Firefox e2e runner (rule 28). Until then the Firefox panel has no
   toolbar or command path and the Firefox build cannot store a token. Each gap is raised with
-  the owner as an Exo issue, not patched in the extension.
+  the owner as an Exo issue, not patched in the extension. The gaps are fixed upstream in
+  Exo, outside this project, and the pinned Exo commit is bumped when they land (owner
+  decision, 2026-12-12; rule 26).
 - **Firefox gets less test coverage.** Firefox is covered by manifest assertions and a manual
   checklist, not by e2e tests, so a Firefox-only regression can reach a release.
 - **Safari and Edge users get no extension in v1.** The README and `catalog.json` name Chrome
@@ -534,3 +577,11 @@ and hide framework gaps. Divergence stays in the `targets.firefox` overlay, and 
 [chrome-network]: https://developer.chrome.com/docs/extensions/develop/concepts/network-requests
 [chrome-permissions]: https://developer.chrome.com/docs/extensions/reference/api/permissions
 [chrome-storage]: https://developer.chrome.com/docs/extensions/reference/api/storage
+[mdn-access-level]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/setAccessLevel
+[mdn-bcd]: https://github.com/mdn/browser-compat-data/tree/main/webextensions
+[mdn-bss]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings
+[mdn-host-permissions]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/host_permissions
+[mdn-match-patterns]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/Match_patterns
+[mdn-optional-host]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/optional_host_permissions
+[mdn-sidebar]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/API/sidebarAction
+[mdn-user-actions]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/User_actions
