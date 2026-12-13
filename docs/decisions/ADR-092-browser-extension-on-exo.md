@@ -505,8 +505,8 @@ cookie.**
     beside `extensions/raycast/`. It imports nothing from outside its directory and reaches the
     server only over HTTP. A lockfile is committed once `@exo/*` resolves from a registry.
 24. **Marketplace-shaped, no store listing.** CI builds both targets in a build matrix and
-    keeps two sideload zips per release as artifacts: `ctxt-browser-<version>-chrome.zip` and
-    `ctxt-browser-<version>-firefox.zip`. The package is a release-please
+    uploads their zips as artifacts. A release has two sideload zips:
+    `ctxt-browser-<version>-chrome.zip` and `ctxt-browser-<version>-firefox.zip`. The package is a release-please
     component with its own tag prefix, `ctxt-browser-v`, so its releases never collide with
     ctxt or dpkms tags, and it is mirrored to a read-only repository on tagged releases. No
     Chrome Web Store listing and no addons.mozilla.org (AMO) listing in v1. Publishing outside
@@ -521,6 +521,15 @@ cookie.**
     carries it (rule 29) before any signing step, with a privacy policy covering rule 29's
     data types, reviewed by counsel. Until AMO signs it, release Firefox loads the zip only as
     a temporary add-on.
+
+    **Published zips are production builds (owner decision, 2026-12-13).** CI artifacts are
+    development builds (`exo zip --mode development`: name `ctxt (dev)`, loopback default
+    server), a development aid that is never published. Release zips come from a separate,
+    owner-run production step: `pnpm run zip:prod` with `EXO_PUBLIC_CTXT_SERVER_URL` set and
+    `NODE_ENV` unset or `production`, then the checks in the extension README's Release
+    section. No release automation in v1. An upcoming Exo bump makes `exo build` and
+    `exo zip` use production framework runtimes whatever the `--mode`; the mode then changes
+    only the env values (`MODE`, `EXO_PUBLIC_*`), the name and the default server URL.
 
     **Extension ids.** Chrome: the id is fixed by a public key set as the manifest `key`
     ([manifest key][chrome-key]) in the `targets.chrome` overlay only; the Firefox build never
