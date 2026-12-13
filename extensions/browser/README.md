@@ -684,7 +684,8 @@ stores hints verbatim and takes mentions only from the `mentions` field, so no
 encoding is needed.
 Type `@` or `#` for suggestions (arrow keys, Enter or Tab to pick, Esc to
 dismiss); the note field completes the same way, writing the pick into the
-note text. See Suggestions for what is asked and when.
+note text only: it is not sent as a hint or mention. See Suggestions for
+what is asked and when.
 
 ## Content script
 
@@ -1117,7 +1118,8 @@ sidebar form. The form asks the worker's suggest service
 - When the form opens, and again for another tab, URL or profile, the
   worker sends `POST /api/v1/suggest/tags` and `/suggest/mentions` with the
   tab's URL and title in a JSON body and no page content: suggest is
-  match-only, since no server counts as opted in to a hosted model yet.
+  match-only for every server, whatever suggest model it reports (`none`,
+  `local` or `hosted`).
   The worker reads URL and title from the tab itself; the form sends only
   the tab id. The title is redacted whatever the redaction setting; the URL
   goes canonical (fragment and tracking keys dropped) and is left out when
@@ -1135,6 +1137,10 @@ sidebar form. The form asks the worker's suggest service
   their counts added, ranked prefix-first, then "Create … as new".
   Arrows move, Enter or Tab accept, Esc closes. Only what is in the field
   is sent with the capture: a highlighted entry or its faded rest is not.
+  A pick in the note goes into the note text only.
+- A value committed through "Create … as new", in the hints or the note,
+  shows under its field marked `new` while the field holds it, until the
+  capture is sent.
 - Nothing is sent about a tab the capture paths refuse (private window,
   not http(s), the server's own pages), a page the domain lists refuse, or
   anything when the server is not loopback and lookups are off.
@@ -1146,7 +1152,7 @@ sidebar form. The form asks the worker's suggest service
 - Decisions on chips are kept with the staged capture; the body does not
   carry them yet (see Browsers, data collection), and a restricted caller's
   form keeps none, since the server refuses another caller's feedback.
-- The in-page card shows neither yet.
+- The in-page card has no chips and no completion yet.
 
 ### Profile switcher
 
