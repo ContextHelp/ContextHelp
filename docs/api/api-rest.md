@@ -355,9 +355,19 @@ The five optional submission fields mean what they mean on `POST /analyze`:
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 
-A note, a source key, `attach_to`, `sitting_id` or a selection or element
-with a `url` makes the capture an update of what is stored, so
-`duplicates.policy: drop` does not drop it.
+A note or a source key makes the capture an update of what is stored, so
+`duplicates.policy: drop` does not drop it. `attach_to`, `sitting_id` and
+a selection's or element's `url` do not: under `drop`, a capture whose
+content and `url` match an object the caller sees costs no pipeline run
+and enqueues nothing. Its link (below) and `sitting_id` are written onto
+that object at once, an `attach_to` the caller cannot see is still `404`,
+and the answer is the object's ID (see Response). Under `warn` (the
+default) and `keep` the duplicate is enqueued, its pipeline runs, and
+the worker settles it on the stored object with the same link and
+sitting.
+
+`attach_to` and `sitting_id` are identifiers, at most 512 bytes each
+(over it: `400 INVALID_REQUEST`, nothing enqueued).
 
 #### Page objects and `attach_to`
 
@@ -368,27 +378,43 @@ completes:
 - `attach_to` (an object ID): the capture becomes part of that object.
   A selection or element is stored as its own object, linked `part-of`
   it; no page object is looked up or created. The caller must see the
-  object (a restricted principal attaches only to what it may write);
-  one it cannot see, or none, is `404 NOT_FOUND` and nothing is
-  enqueued. A page capture with `attach_to` is linked the same way; when
-  its `source_key` names the attached object itself, that object is
-  updated and nothing is linked.
+  object, as for any link (`POST /edges`); one it cannot see, or none,
+  is `404 NOT_FOUND` and nothing is enqueued. A page capture with
+  `attach_to` is linked the same way; when its `source_key` names the
+  attached object itself, that object is updated and nothing is linked.
 - Without `attach_to`, a selection or element with a `url` is linked to
   the page object of that URL: the object stored under the `url` as
-  source key, in the capture's `profile`. When there is none, a stub page
-  object is created (`type: "url"`, `source` and `source_key` the `url`,
-  the `title` as its summary, `metadata.page_stub: true`). A stub is
-  filled in place by a later page capture of the URL: same object ID,
-  the page's content, `page_stub` gone, the links kept. A page object
-  under the URL that the caller cannot see is neither linked nor
-  shadowed by a stub.
-- A page capture without `source_key` or `attach_to` takes the `url` as
-  its source key, so it updates the page object of the URL (or fills its
-  stub) rather than creating another.
+  source key, in the capture's `profile`. A page object under the URL
+  that the caller cannot see is neither linked nor shadowed by a stub. A
+  `url` longer than 512 bytes (the source key limit) names no page
+  object: the capture is stored, with no stub and no link.
+- A page capture is linked to nothing without `attach_to`. It is keyed
+  only on the `source_key` it sends: with none it is an object of its
+  own, not an update of the page object of its `url`. A client that
+  wants its page captures to update the page object (and fill its stub)
+  sends the URL it gave its selections and elements as `source_key`.
 
-Only a page capture that sends `content` fills a stub's body; one the
-server fetches (no `content`) reaches the stub as a re-submission under
-its key and leaves the body empty.
+##### Stub page objects
+
+When a selection or element names a `url` that has no page object, a
+stub page object is created when the capture is accepted, before its job
+runs: `type: "url"`, `source` and `source_key` the `url`, the `title` as
+its summary, no body, `metadata.page_stub: true`. Later captures from the
+URL link to the same stub.
+
+A later page capture whose `source_key` is the stub's URL fills it in
+place: same object ID, creation time and links, the page's content and
+what the pipeline derives from it, `page_stub` gone, the capture's
+`note`, `hints` and `sitting_id` applied. This holds for a capture that
+sends `content` and for one the server fetches (no `content`): the
+fetched page becomes the body. When another object already holds the
+filled body's content hash, the filled stub stores no content hash, so
+the two are not merged.
+
+A stub is an object like any other: it is listed, shared and searched as
+one, and it stays when the job of the capture that created it fails or
+when the captures linked to it are deleted. Delete it as any object
+(`DELETE /objects/{id}`).
 
 The link is written only while the submitting principal still sees the
 object it links to: access lost between the request and the job leaves
@@ -397,7 +423,9 @@ the capture unlinked.
 `sitting_id` is an opaque client string naming one visit of a page (the
 captures a user takes before leaving it). It is stored as the object's
 `metadata.sitting_id`, replaced by a later capture that updates the same
-object, and filters search: `GET /search?q=metadata.sitting_id==s-1736700000-ab12`.
+object or repeats its content, and filters search: `GET /search?q=metadata.sitting_id==s-1736700000-ab12`.
+Anyone the object is shared with sees it, so they can tell which captures
+came from one visit.
 
 #### Response
 
@@ -410,7 +438,7 @@ Errors:
 | --- | --- | --- |
 | `400` | `BAD_REQUEST` | body not JSON |
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
-| `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key over its limit) |
+| `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit) |
 | `404` | `NOT_FOUND` | `attach_to` names an object the caller cannot see; nothing enqueued |
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
