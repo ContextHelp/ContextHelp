@@ -50,6 +50,7 @@ Applies to URLs a user or a captured page supplied: captured pages (`url_fetcher
 - **Checked at dial time**: the host is resolved and every address is checked in the socket's `Control` hook just before connect, so DNS rebinding and redirects are covered. Only `http` / `https`; at most 10 redirects. `HTTP_PROXY` / `HTTPS_PROXY` are ignored for these fetches.
 - **Browser fetches** (`ibr_fetcher`): every resolved address is checked before the URL is handed to the browser.
 - **Allowlist**: `fetch.allowed_hosts` (exact names), `fetch.allowed_cidrs`, or `fetch.allow_private: true` to turn the block off.
+- **Size cap**: `url_fetcher` reads at most `fetch.max_response_bytes` (default 10 MiB) of a page, enforced while streaming; over it the fetch fails permanently.
 - Not covered: calls to configured endpoints (providers, registries, federation peers, security webhooks), which the operator chose.
 
 Reference: [Fetch intranet pages](../../manual/reference/config-and-permissions.md#fetch-intranet-pages).
