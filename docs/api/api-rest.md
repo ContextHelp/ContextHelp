@@ -86,7 +86,7 @@ Common error codes:
 - `UNAUTHORIZED` (401)
 - `INSUFFICIENT_SCOPE` (403)
 - `CREDENTIAL_FOR_OTHER_PRINCIPAL` (403: a key, sign-in link, invite or identity for another principal, asked for by anyone but the owner)
-- `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`; `details.field` names it; nothing is stored)
+- `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`, or asked for an entity's stance spread; `details.field` names it; nothing is stored or counted)
 - `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
 
@@ -163,6 +163,7 @@ Core endpoints:
 - `GET /entities/resolve`
 - `GET /entities/{slug}`
 - `GET /entities/{slug}/backlinks`
+- `GET /entities/{slug}/stance`
 - `GET /entities/registry-pending`
 - `POST /entities/registry-pending/approve`
 - `POST /entities/registry-pending/reject`
@@ -758,6 +759,7 @@ Only the owner holds a stance (a restricted principal cannot set one, federation
 
 - `GET /objects/facets` answers `stance`, the count per stance, and `POST /find` with `facets` answers `stance_facets`, the same counts over what `filter` matches. Every stance is named, `0` when no object holds it; objects without a stance are not counted. A restricted viewer's answer has neither key.
 - `GET /objects?sort=stance` orders `agree` first through `disagree` (`dir=desc` reverses), objects without a stance last either way, equal stances newest first. A restricted viewer asking for it gets `400 OWNER_ONLY_SORT` and no rows.
+- `GET /entities/{slug}/stance` answers the stance spread of the objects mentioning an entity. A restricted principal gets `403 OWNER_ONLY_FIELD` and no counts (see [`GET /entities/{slug}/stance`](#get-entitiesslugstance)).
 
 ### `GET /objects`
 
@@ -1476,6 +1478,28 @@ Returns one entity by exact slug, with its aliases, description and provenance (
 ### `GET /entities/{slug}/backlinks`
 
 Lists the objects that mention the entity: `{"data": [...objects]}`. The gate check is unmetered. An unknown slug returns `{"data": []}` to an ungated caller and a 404 to a gated one.
+
+### `GET /entities/{slug}/stance`
+
+The stance spread of the entity: how the owner's active objects that mention it divide by stance. Scope: `read:objects`. The slug resolves as for `GET /entities/{slug}` (the stored slug, else its mention form, `@namespace.name`).
+
+```json
+{
+  "total": 6,
+  "by_stance": {"agree": 2, "lean-agree": 1, "neutral": 1, "lean-disagree": 0, "disagree": 1, "none": 1}
+}
+```
+
+Every stance is named, `0` when no object holds it; `none` counts the objects without a stance, and `total` sums them all. `?profile=<name>` narrows the count to that profile's objects.
+
+The objects counted are those `GET /search?q=mention=="ctxt://entity/<slug>"` matches, so `total` equals that search's `total`, and each stance's count equals the `total` of the same search with `;stance=in=(<stance>)` added.
+
+The stance is owner-private, so the spread counts only the owner's own objects. A restricted principal gets `403 OWNER_ONLY_FIELD` (`details.field` is `stance`) and no counts, whatever the entity, one it sees, one it does not, or none. Not metered.
+
+| Status | Code | When |
+|---|---|---|
+| 403 | `OWNER_ONLY_FIELD` | A restricted principal; nothing is counted |
+| 404 | `NOT_FOUND` | The owner names an entity the store does not hold |
 
 ### Registry approval queue
 
