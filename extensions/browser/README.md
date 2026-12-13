@@ -789,8 +789,9 @@ and note gestures do not involve the card.
 
 The card's stylesheet builds on the same tokens and theme as the
 extension pages (`src/ui/tokens.css`, `src/ui/theme.css`), but scans for
-classes only in the card and the `src/ui` files it renders, not in every
-page. A `src/ui` file the card starts to use is listed in `card.css`;
+classes only in the card, the capture-mode toolbar and the `src/ui` files
+they render, not in every page. The toolbar's shadow root inlines the same
+sheet. A `src/ui` file either starts to use is listed in `card.css`;
 `card-css.test.ts` fails until it is.
 
 ### Capture mode
