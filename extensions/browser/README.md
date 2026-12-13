@@ -1,17 +1,55 @@
 # ctxt browser extension (early draft)
 
-Chrome and Firefox (Manifest V3) popup that captures the current page into a
-ctxt server. Built on [Exo](https://github.com/ExoFramework/exo).
+Chrome (Manifest V3, Chrome 116+) extension that captures pages into a ctxt
+server. Built on [Exo](https://github.com/ExoFramework/exo). Talks to
+`dpkms serve` over HTTP only.
 
-- Popup: active tab title and URL, a hint field with `@mention` / `#tag`
-  autocomplete, an optional note, and a Capture button.
+- Side panel: the only extension surface (there is no popup). Today it holds
+  the capture form: active tab title and URL, a hint field with
+  `@mention` / `#tag` autocomplete, an optional note, and a Capture button.
 - Options: server URL, API token, default profile.
+- Keyboard commands: `clip-page` (Ctrl+Shift+C, Command+Shift+C on macOS) and
+  `clip-selection` (Ctrl+Shift+S). Both open the side panel for now. Change
+  them at `chrome://extensions/shortcuts`.
 - Only `http` and `https` pages can be captured. `utm_*` parameters and the
   URL fragment are removed before sending.
 
+## Layout
+
+```
+exo.config.ts        permissions, permission policy, justifications, raw manifest hatch
+catalog.json         contribution catalog entry (.github/catalog.schema.json)
+public/icon/         toolbar and store icons (16, 32, 48, 128)
+src/entrypoints/     background.ts, content.ts, sidepanel/, options/
+src/                 shared modules (api, env, hint, url, settings, commands)
+e2e/                 Playwright specs (exo test:e2e)
+```
+
+exo derives the manifest from `src/entrypoints/`: `sidepanel/index.html`
+becomes `side_panel`, `options/index.html` becomes `options_ui`. Do not add a
+`popup/` entrypoint.
+
+## Permissions
+
+| Grant | When | Why |
+|---|---|---|
+| `storage` | install | server address, token and defaults on this device |
+| `sidePanel` | install | the side panel |
+| `activeTab` | install (pinned in the raw hatch) | the page under a toolbar click or shortcut |
+| this build's server origin | install | send captures |
+| `tabs` | runtime, when page lookups are turned on | read the active tab URL for lookups |
+| `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites only |
+| `http://*/*`, `https://*/*` | runtime, development and staging only | a custom server entered in options |
+
+`alarms` and `contextMenus` join the install-time set once the worker uses
+them: exo derives grants from the code, and `exo check --strict` rejects a
+grant no code uses. Justifications live in `exo.config.ts`; `exo zip` writes
+them to `.exo/permissions.md` for store review.
+
 ## Setup
 
-Requires Node and pnpm as pinned in the repo (`mise.toml`, `packageManager`).
+Requires Node as pinned in the repo `mise.toml` (also `engines.node`) and pnpm
+as pinned in `packageManager`.
 
 `@exo/*` is not on the registry yet. Until `@exo/*` 0.1.0 is published, link
 a local, built Exo checkout:
@@ -47,17 +85,16 @@ reads `mode` and `env` from `@exo/cli/env`. See exo's `modes` doc.
 | Required hosts | that server only | that server only | that server only |
 | Optional hosts | any `http://*/*`, `https://*/*` | any `http://*/*`, `https://*/*` | none |
 | Custom server in options | yes | yes | no (read-only URL) |
-| Firefox gecko id | `CTXT_GECKO_ID`, default `ctxt-browser-dev@ctxt.invalid` | `CTXT_GECKO_ID`, default `ctxt-browser-staging@ctxt.invalid` | `CTXT_GECKO_ID` (required) |
-| Output dir | `.exo/dist-<browser>-mv3-development` | `.exo/dist-<browser>-mv3-staging` | `.exo/dist-<browser>-mv3` |
+| Output dir | `.exo/dist-chrome-mv3-development` | `.exo/dist-chrome-mv3-staging` | `.exo/dist-chrome-mv3` |
+| Zip | `ctxt-browser-0.1.0-chrome-development.zip` | `ctxt-browser-0.1.0-chrome-staging.zip` | `ctxt-browser-0.1.0-chrome.zip` |
 
-A missing required variable fails the build and `exo check`. Distinct names,
-gecko ids and output dirs let the three builds install side by side; dev and
-staging show a badge in the popup and options page.
+A missing required variable fails the build and `exo check`. Distinct names
+and output dirs let the three builds install side by side; dev and staging
+show a badge in the side panel and options page.
 
 Setting values. `EXO_PUBLIC_CTXT_SERVER_URL` reaches the bundle (exo only
 exposes `EXO_PUBLIC_*`, so it is public by design; the config reads it from
-`publicEnv`); `CTXT_GECKO_ID` is read only by `exo.config.ts`, from `env`, for
-the manifest. exo layers the files, so there is no custom loader. Precedence,
+`publicEnv`). exo layers the files, so there is no custom loader. Precedence,
 lowest to highest:
 `.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`, process env. Only
 `.env.development` is committed. Put staging and production values in
@@ -65,9 +102,9 @@ lowest to highest:
 never commit them.
 
 ```sh
-pnpm build:dev        # also :chrome / :firefox
+pnpm build:dev
 EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt-staging.example.com pnpm build:staging
-EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.com CTXT_GECKO_ID=ctxt@example.com pnpm build:prod
+EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.com pnpm build:prod
 pnpm check:dev | check:staging | check:prod   # exo check --strict --mode <mode>
 pnpm zip:dev | zip:staging | zip:prod
 ```
@@ -81,9 +118,8 @@ optional hosts, the options page cannot change the server URL, and a saved URL
 other than the build's origin is ignored. To use another server, build with a
 different `EXO_PUBLIC_CTXT_SERVER_URL` (or use a staging build). The runtime
 `permissions.host(...)` call lives in a component rendered only when
-`mode !== 'production'`; exo folds that branch and skips the helper, so it is absent from the production bundle and needs no
-declaration there. Firefox patterns carry no port, so there the grant covers
-every port on the host.
+`mode !== 'production'`; exo folds that branch and skips the helper, so it is
+absent from the production bundle and needs no declaration there.
 
 The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
 `token`): it is pre-filled with the mode's default instance, and the
@@ -96,17 +132,16 @@ pnpm dev                 # exo dev (development mode)
 pnpm test                # unit tests
 pnpm typecheck
 pnpm check               # exo check --strict (development)
-pnpm build               # development, chrome + firefox -> .exo/dist-*-mv3-development/
-pnpm test:e2e            # popup render smoke (needs Playwright Chromium)
+pnpm build               # development -> .exo/dist-chrome-mv3-development/
+pnpm e2e                 # side panel and options smoke (needs Playwright Chromium)
 ```
 
-## Load unpacked
+## Sideload
 
-1. `pnpm build:dev` (or `build:staging` / `build:prod`)
-2. Chrome: `chrome://extensions`, enable Developer mode, Load unpacked,
-   select `.exo/dist-chrome-mv3-<mode>/` (`dist-chrome-mv3` for production).
-   Firefox: `about:debugging`, This Firefox, Load Temporary Add-on, select
-   `.exo/dist-firefox-mv3-<mode>/manifest.json`.
+1. `pnpm build:dev` (or `build:staging` / `build:prod`), or `pnpm zip:<mode>`.
+2. `chrome://extensions`, enable Developer mode, then either Load unpacked and
+   select `.exo/dist-chrome-mv3-<mode>/` (`dist-chrome-mv3` for production), or
+   drag the zip from `.exo/` onto the page.
 
 ## Configure
 
@@ -139,8 +174,7 @@ dismiss).
 - `#tag` suggestions need `GET /api/v1/tags`; without it the field simply
   shows no tag suggestions.
 - Capture only: no inbox, selection or element clips, profile picker, or
-  history.
-- Firefox: match patterns ignore ports, so granting a server grants every port
-  on that host. Host-access parity is untested.
-- Firefox gecko ids for development and staging are `.invalid` placeholders;
-  set `CTXT_GECKO_ID` for real signing.
+  history. The side panel reads the active tab once, when it opens.
+- The toolbar button does not open the side panel yet; use a shortcut or
+  Chrome's side panel menu.
+- No lockfile: `@exo/*` is not published, and the link install writes none.
