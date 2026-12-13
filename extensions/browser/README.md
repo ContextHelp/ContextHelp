@@ -46,7 +46,7 @@ becomes `side_panel` (Firefox: `sidebar_action`), `options/index.html` becomes
 command handles both, with no per-browser script. App code uses only the
 surface both browsers share; Firefox-only settings live in the
 `targets.firefox` overlay, which today holds only the add-on id
-(`ctxt-browser@ideacrafters.com`, the `GECKO_ID` constant). exo emits the
+(`ctxt-browser@context.help`, the `GECKO_ID` constant). exo emits the
 service worker as `background.scripts` for Firefox.
 
 Firefox 128+ because the extension relies on `optional_host_permissions`,
