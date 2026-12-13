@@ -446,7 +446,8 @@ later full-tab page) and in-page UI. They never import from
   takes `{ cursor? }` and returns a page (search, backlinks, object history,
   list items, jobs). An object's `version` is a number, the one the server
   sends on reads and takes back as If-Match; pass it from `objects.get()` or
-  a history revision straight to `objects.patch(id, patch, { ifMatch })`.
+  a history revision straight to `objects.patch(id, patch, { ifMatch })`
+  once a page edits objects; the worker does not serve `objects.patch` yet.
   Object history and lists are provisional (no server side yet).
 - Live events: `createPortFeed({ connect })` (`src/data/events.ts`) is a
   page's view of the server's events, over the worker's event-stream port;
@@ -467,36 +468,60 @@ tab (FR-11), and a search box above it.
   to the capture form.
 - Related: objects sharing the object's first three mentions
   (`related=="<mention>"`, OR-chained with RSQL `,`), the object itself left
-  out; built from server data, nothing about the page. A page not captured
-  yet shows its title and "Not captured yet."; its Related section has no
-  rows and says "Nothing related until this page is captured: its title is
-  not sent to find others." Its title is not sent
-  before a capture; there is no similar-by-title fallback. Draft text in
-  the capture form is never sent.
+  out. The query is built from the object's mentions, so it says which
+  captured page you are on: it goes under the same rules as the URL lookup
+  and with `history=false` (see below). A page not captured yet shows its
+  title and "Not captured yet."; its Related section has no rows and says
+  "Nothing related until this page is captured: its title is not sent to
+  find others." Its title is not sent before a capture; there is no
+  similar-by-title fallback. Draft text in the capture form is never sent.
 - Each section has its own loading, empty and error state; a result opens
   in the sidebar.
-- What reaches the server about the page: its URL, and only as a lookup.
+- Every request a page visit can send, all to the configured server, all
+  under the lookup rules: lookups on, a server on this computer, the `tabs`
+  permission, not a private window, a web page with no credential-shaped
+  key, the domain lists, and the server's `X-Search-History: off` answer.
+  1. History check: once per server per worker lifetime, before the first
+     lookup, a search for a random value with `history=false`; nothing about
+     the page.
+  2. URL lookup: `GET /api/v1/search?q=source=="<url>",source_key=="<url>"`
+     with `history=false`, the page's canonical URL (cached 10 minutes).
+  3. Object read: `GET /api/v1/objects/<id>` for the first object the lookup
+     found.
+  4. Related: the object read again, then
+     `GET /api/v1/search?q=related=="<mention>",…` with `history=false`. It
+     goes only for an object the lookup found for the tab's page, after the
+     rules are checked again right before it is sent. An answer without
+     `X-Search-History: off` shows no rows and turns lookups off for that
+     server.
+  5. "Open in dpkms UI": `GET <server>/ui/`, once per sidebar session, only
+     while lookups are on; no page data, no cookies, no token, redirects not
+     followed. The link shows only when it answers 200. With lookups off
+     there is no link and no request.
+
   The worker reads the window's active tab itself (the sidebar passes only
-  its window id) and looks the URL up under the lookup rules above: lookups
-  on, a server on this computer, the `tabs` permission, a web page with no
-  credential-shaped key, the domain lists, and the server's
-  `X-Search-History: off` answer. When any of these stops it, the section
-  says why and nothing is sent: lookups are off; the server is not on this
-  computer; the browser did not allow reading tab addresses; not a web page
-  or a secret-looking address; the domain lists leave the site out; the
-  server does not confirm it skips search history.
+  its window id). When a rule stops a request, the section says why and
+  nothing more is sent: no page in this window; private window; lookups
+  are off; the server is not on this computer; the browser did not allow
+  reading tab addresses; not a web page or a secret-looking address; the
+  domain lists leave the site out; the server does not confirm it skips
+  search history; a setting or the page changed while it was being looked
+  up (try again); that capture is not from the page in this tab. If a setting
+  changes while a request is in flight, the reason shown is the new one.
+- Private windows: a tab in a private window is never looked up, even when
+  the extension is allowed there, and the sidebar says "This page is not
+  looked up: it is in a private window."
 - Search: what you type in the search box goes to the configured server
   (`GET /api/v1/search`), whatever the lookup settings, with the profile the
   worker reads (the sidebar's pick on that server, else the options
   default). It is recorded in the server's search history like any search.
   Results open in the sidebar (`/browse?q=`).
-- "Open in dpkms UI": shown only when `GET <server>/ui/` answers 200. The
-  worker asks once per sidebar session, without cookies or the token, and
-  does not follow redirects.
-- The worker broadcasts `activeTab.changed` on its bus when a tab is
-  activated or an active tab finishes loading; the sidebar takes it for its
-  own window from extension pages only and reads the page again. A new
-  profile pick or a server event for an object reads it again too.
+- The worker broadcasts `activeTab.changed` (window and tab ids only, no
+  URL or title; nothing for a tab in a private window) on its bus when a tab
+  is activated or an active tab finishes loading; the sidebar takes it for
+  its own window from extension pages only and reads the page again through
+  the worker. A new profile pick or a server event for an object reads it
+  again too.
 - Omnibox: `sidepanelService.showSearch(q, at?)` opens the sidebar on the
   results through `navigate()`.
 
