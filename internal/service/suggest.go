@@ -393,19 +393,21 @@ func mapValues(m map[string]*candidate) []*candidate {
 }
 
 // draftText is the text the model and the extractor read: the title,
-// then the content, secret shapes redacted. Never the URL. Each step
-// cuts it to its own model input cap (steps.TaggerLLMInputBytes,
-// steps.EntityLLMInputBytes).
+// then the content, secret shapes redacted, then cut to
+// suggestContentBytes. Never the URL. Redacting before the cut keeps a
+// secret that straddles it from surviving as an unrecognized fragment.
+// Each step cuts it again to its own model input cap
+// (steps.TaggerLLMInputBytes, steps.EntityLLMInputBytes).
 func draftText(req SuggestRequest) string {
-	content := req.Content
-	if len(content) > suggestContentBytes {
-		content = strings.ToValidUTF8(content[:suggestContentBytes], "")
-	}
-	text := content
+	text := req.Content
 	if req.Title != "" {
-		text = req.Title + "\n\n" + content
+		text = req.Title + "\n\n" + text
 	}
-	return suggestRedactor.Text(text)
+	text = suggestRedactor.Text(text)
+	if len(text) > suggestContentBytes {
+		text = strings.ToValidUTF8(text[:suggestContentBytes], "")
+	}
+	return text
 }
 
 // draftModel is the model req's draft may be sent to, nil when none
