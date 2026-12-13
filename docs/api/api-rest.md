@@ -555,6 +555,8 @@ Order and paging:
 
 RSQL queries go to `GET /search?q=`; `q` is not a parameter here. `GET /search` accepts `profile` as the caller's focus profile, a lens: it never narrows the results, and what a caller sees is set by its viewer scope alone (ADR-080). The gRPC `Search` and `NodeAwareSearch` `profile_id` field works the same way.
 
+Each `GET /search` is recorded in the caller's search history. Send `history=false` to run it without recording; any value other than a boolean (`true`, `false`, `1`, `0`) is 400 `INVALID_REQUEST`.
+
 #### Response
 
 `total` counts every match; `data` holds one page.
@@ -810,7 +812,8 @@ dpkms embeds the query itself, with the default embedding model's provider as co
     "hop_backlink_boost": 0.03
   },
   "explain": false,
-  "facets": false
+  "facets": false,
+  "history": true
 }
 ```
 
@@ -822,6 +825,7 @@ dpkms embeds the query itself, with the default embedding model's provider as co
 - In `search`, any knob you leave out takes the built-in default shown above, which is also ctxt's config default. `rrf_k` and the pools must be positive. The weights, `min_score` and the boosts must not be negative. `min_score` applies to hybrid results.
 - `explain` applies to `hybrid` mode only. Other modes ignore it.
 - `facets` counts metadata types over every object `filter` matches, whatever the `limit`.
+- `history` defaults to `true`: the search is recorded in the caller's search history. `false` runs it without recording. It must be a JSON boolean; a string or `null` gets 400.
 - An unknown field gets 400, so a misspelled knob never silently falls back to its default.
 
 #### Response
@@ -863,7 +867,7 @@ dpkms embeds the query itself, with the default embedding model's provider as co
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `INVALID_REQUEST` | The body isn't valid JSON, has an unknown field, lacks `query`, or has a bad `mode`, date or knob |
+| 400 | `INVALID_REQUEST` | The body isn't valid JSON, has an unknown field, lacks `query`, or has a bad `mode`, date, knob or `history` |
 | 401 | `UNAUTHORIZED` | The token is missing or invalid (protected and public instances) |
 | 403 | `INSUFFICIENT_SCOPE` | The token lacks `read:objects` |
 | 422 | `SEMANTIC_UNAVAILABLE` | The request sets `fallback_to_fts: false` and the semantic leg can't run. `details.status` gives the reason, and `details.model_id` the model when there is one |
