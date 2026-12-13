@@ -21,7 +21,7 @@ func TestCheckCIParity_RepoAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatalf("check-ci-parity.sh: %v\n%s", err, out)
 	}
-	for _, job := range []string{"toolchain", "lint", "test", "integration", "build"} {
+	for _, job := range []string{"toolchain", "lint", "test", "extensions", "integration", "build"} {
 		if !strings.Contains(string(out), "ok: ci-"+job+" == ") {
 			t.Errorf("gate did not compare job %s:\n%s", job, out)
 		}
@@ -106,8 +106,8 @@ func TestCheckCIParity_Drift(t *testing.T) {
 		},
 		{
 			name:  "test job left out of make test",
-			edits: []edit{{"mk", "CI_TEST_JOBS := test viewer astro-loader integration\n", "CI_TEST_JOBS := test viewer astro-loader\n"}},
-			want:  "Makefile CI_TEST_JOBS is 'test viewer astro-loader' but the .github/workflows/ci.yml jobs that run a test target (ci-test*, ci-integration*, test-*) are 'test viewer astro-loader integration'",
+			edits: []edit{{"mk", "CI_TEST_JOBS := test viewer astro-loader extensions integration\n", "CI_TEST_JOBS := test viewer astro-loader extensions\n"}},
+			want:  "Makefile CI_TEST_JOBS is 'test viewer astro-loader extensions' but the .github/workflows/ci.yml jobs that run a test target (ci-test*, ci-integration*, test-*) are 'test viewer astro-loader extensions integration'",
 		},
 		{
 			name:  "blocking step made advisory locally",
