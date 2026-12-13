@@ -4,8 +4,10 @@ package scripts
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,6 +16,8 @@ import (
 
 type ciStep struct {
 	Name string            `yaml:"name"`
+	ID   string            `yaml:"id"`
+	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
 	With map[string]string `yaml:"with"`
@@ -183,15 +187,34 @@ func TestCIExtensionsJob(t *testing.T) {
 		t.Errorf("Setup Node node-version = %q, want the toolchain output", node.With["node-version"])
 	}
 
-	_, up := ext.step(t, "Upload browser extension zip")
-	for k, v := range map[string]string{
-		"name":              "ctxt-browser-chrome",
-		"path":              "extensions/browser/.exo/ctxt-browser-*-chrome*.zip",
-		"retention-days":    "14",
-		"if-no-files-found": "error",
+	// One zip per target the config declares; check-browser-ext-zips
+	// publishes which, and a declared target without its zip fails there
+	// and in its upload. Firefox uploads only once it is declared.
+	zi, _ := ext.step(t, "Zip browser extension")
+	li, list := ext.step(t, "List browser extension zips")
+	if li < zi || list.ID != "zips" || list.Run != "make check-browser-ext-zips" {
+		t.Errorf("zips step must follow the zip step, id zips, run make check-browser-ext-zips: %+v", list)
+	}
+	for browser, cond := range map[string]string{
+		"chrome":  "",
+		"firefox": "steps.zips.outputs.firefox == 'true'",
 	} {
-		if up.With[k] != v {
-			t.Errorf("upload with.%s = %q, want %q", k, up.With[k], v)
+		ui, up := ext.step(t, "Upload browser extension zip ("+browser+")")
+		if ui < li {
+			t.Errorf("%s upload runs before the zips step", browser)
+		}
+		if up.If != cond {
+			t.Errorf("%s upload if = %q, want %q", browser, up.If, cond)
+		}
+		for k, v := range map[string]string{
+			"name":              "ctxt-browser-" + browser,
+			"path":              "extensions/browser/.exo/ctxt-browser-*-" + browser + "*.zip",
+			"retention-days":    "14",
+			"if-no-files-found": "error",
+		} {
+			if up.With[k] != v {
+				t.Errorf("%s upload with.%s = %q, want %q", browser, k, up.With[k], v)
+			}
 		}
 	}
 
@@ -285,5 +308,108 @@ func TestPrereqExo(t *testing.T) {
 	}
 	if out, err := runIn(t, dir, "", []string{"EXO_LOCAL=" + exo}, script, "exo"); err != nil {
 		t.Errorf("Exo checkout refused: %v\n%s", err, out)
+	}
+}
+
+// check-browser-ext-zips reads exo zip --json: every declared target zipped,
+// under a name its upload glob matches, chrome always among them, and no
+// target the workflow has no upload for. GITHUB_OUTPUT gets <browser>=true
+// or false for each uploaded browser.
+func TestBrowserExtZips(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("ci", "browser-ext-zips.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type target struct {
+		browser, file string
+		ok, write     bool
+	}
+	run := func(t *testing.T, targets []target) (string, string, error) {
+		t.Helper()
+		dir := t.TempDir()
+		var entries []string
+		for _, tg := range targets {
+			zip := filepath.Join(dir, tg.file)
+			if tg.write {
+				if err := os.WriteFile(zip, []byte("PK"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := `{"target":"` + tg.browser + `-mv3-development","browser":"` + tg.browser + `","ok":` + strconv.FormatBool(tg.ok)
+			if tg.ok {
+				e += `,"zipPath":"` + zip + `"`
+			} else {
+				e += `,"error":"boom"`
+			}
+			entries = append(entries, e+"}")
+		}
+		js := filepath.Join(dir, "zip.json")
+		if err := os.WriteFile(js, []byte("["+strings.Join(entries, ",")+"]"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gho := filepath.Join(dir, "github_output")
+		out, err := runIn(t, dir, "", []string{"GITHUB_OUTPUT=" + gho}, script, js)
+		got, _ := os.ReadFile(gho)
+		return out, string(got), err
+	}
+	chrome := target{"chrome", "ctxt-browser-0.1.0-chrome-development.zip", true, true}
+	firefox := target{"firefox", "ctxt-browser-0.1.0-firefox-development.zip", true, true}
+
+	t.Run("chrome only", func(t *testing.T) {
+		out, gho, err := run(t, []target{chrome})
+		if err != nil {
+			t.Fatalf("refused: %v\n%s", err, out)
+		}
+		if !strings.Contains(gho, "chrome=true\n") || !strings.Contains(gho, "firefox=false\n") {
+			t.Errorf("GITHUB_OUTPUT = %q", gho)
+		}
+	})
+	t.Run("chrome and firefox", func(t *testing.T) {
+		out, gho, err := run(t, []target{chrome, firefox})
+		if err != nil {
+			t.Fatalf("refused: %v\n%s", err, out)
+		}
+		if !strings.Contains(gho, "chrome=true\n") || !strings.Contains(gho, "firefox=true\n") {
+			t.Errorf("GITHUB_OUTPUT = %q", gho)
+		}
+	})
+	for name, tc := range map[string]struct {
+		targets []target
+		want    string
+	}{
+		"firefox failed":       {[]target{chrome, {"firefox", "x.zip", false, false}}, "firefox"},
+		"firefox zip missing":  {[]target{chrome, {"firefox", firefox.file, true, false}}, "firefox"},
+		"name misses the glob": {[]target{chrome, {"firefox", "ctxt-browser-0.1.0-ff.zip", true, true}}, "ctxt-browser-*-firefox*.zip"},
+		"no chrome":            {[]target{firefox}, "chrome"},
+		"no upload for target": {[]target{chrome, {"edge", "ctxt-browser-0.1.0-edge.zip", true, true}}, "edge"},
+		"no targets":           {nil, "no targets"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, _, err := run(t, tc.targets)
+			if err == nil {
+				t.Fatalf("passed:\n%s", out)
+			}
+			if !strings.Contains(out, "::error") || !strings.Contains(out, tc.want) {
+				t.Errorf("failure is not an annotation naming %q:\n%s", tc.want, out)
+			}
+		})
+	}
+
+	dir := t.TempDir()
+	if out, err := runIn(t, dir, "", nil, script, filepath.Join(dir, "absent.json")); err == nil {
+		t.Errorf("absent zip.json passed:\n%s", out)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("- Preparing...\n["), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runIn(t, dir, "", nil, script, bad); err == nil {
+		t.Errorf("malformed zip.json passed:\n%s", out)
+	}
+	if out, err := runIn(t, dir, "", nil, script); err == nil {
+		t.Errorf("no arguments passed:\n%s", out)
 	}
 }
