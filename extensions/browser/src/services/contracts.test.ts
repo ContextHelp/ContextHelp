@@ -44,7 +44,7 @@ describe('service contracts', () => {
 
   it('the knowledge service covers what the data layer reads, with the same signatures', () => {
     // Compile-time: tsc fails here if the two drift apart.
-    type Shared = Pick<KnowledgeSource, 'search' | 'entities' | 'jobs'> & {
+    type Shared = Pick<KnowledgeSource, 'search' | 'entities' | 'lists' | 'jobs'> & {
       objects: Pick<KnowledgeSource['objects'], 'get'>;
     };
     const asSource = (k: KnowledgeService): Shared => k;

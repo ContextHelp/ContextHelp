@@ -11,6 +11,8 @@ import type { ExtractKind } from '../content/protocol';
 
 export { apiService } from './api';
 export { knowledgeService } from './knowledge';
+export { navigateService } from './navigate';
+export type { NavigateService, Opening, Target } from './navigate';
 export type { KnowledgeService } from './knowledge';
 export { settingsService } from './settings';
 export type { ContentProtocol, ExtractKind, ExtractResult } from '../content/protocol';

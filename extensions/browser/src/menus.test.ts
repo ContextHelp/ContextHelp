@@ -1,6 +1,8 @@
 import { createPanel, type PanelSeam, type PanelTarget } from '@exo/cli/panel';
 import { NotImplemented, type CaptureRequest } from './services/contracts';
 import type { Gestures } from './gestures';
+import type { PendingRoute } from './routes/handoff';
+import { sidebarNavigator } from './worker/testing/navigator';
 import { MENUS, createMenus, handleMenuClick, registerMenus } from './menus';
 
 type Tab = { id?: number; windowId?: number };
@@ -19,11 +21,12 @@ const removeAll = jest.fn<Promise<void>, []>();
 const onClicked = jest.fn<void, [ClickListener]>();
 const onInstalled = jest.fn<void, [InstalledListener]>();
 
-const gestures = (panel = chromePanel): Gestures => ({
-  panel,
-  capture: { request },
-  activeTabId: async () => 99,
-});
+let routes: Array<PendingRoute | null> = [];
+const gestures = (panel = chromePanel): Gestures => {
+  const { navigator, store } = sidebarNavigator(panel);
+  routes = store.writes;
+  return { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId: async () => 99 };
+};
 
 beforeEach(() => {
   for (const f of [sideOpen, sidebarOpen]) f.mockReset().mockResolvedValue(undefined);
@@ -78,17 +81,19 @@ describe('context menus', () => {
   });
 
   it.each([
-    ['chrome', chromePanel, () => expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 })],
+    ['chrome', chromePanel, () => expect(sideOpen).toHaveBeenCalledWith({ tabId: 4, windowId: 2 })],
     ['firefox', firefoxPanel, () => expect(sidebarOpen).toHaveBeenCalledTimes(1)],
-  ] as const)('%s: open-panel opens the panel for the clicked tab', async (_, panel, opened) => {
+  ] as const)('%s: open-panel navigates to the capture form for the clicked tab', async (_, panel, opened) => {
     await handleMenuClick('open-panel', { id: 4, windowId: 2 }, gestures(panel));
     opened();
+    expect(routes).toEqual([{ path: '/', windowId: 2 }]);
     expect(request).not.toHaveBeenCalled();
   });
 
   it('note opens the panel, where the note form is', async () => {
     await handleMenuClick('note', { id: 4 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 });
+    expect(routes).toEqual([{ path: '/' }]);
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -99,6 +104,7 @@ describe('context menus', () => {
   ] as const)('%s opens the panel and requests a %s capture of the clicked tab', async (id, kind) => {
     await handleMenuClick(id, { id: 4 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 });
+    expect(routes).toEqual([{ path: '/' }]);
     expect(request).toHaveBeenCalledWith({ kind, tabId: 4, meta: {} });
   });
 

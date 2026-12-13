@@ -3,11 +3,15 @@ export {
   useCaptures,
   useEntity,
   useJobs,
+  useList,
   useObject,
   useProfiles,
   useSearch,
   useSession,
+  useThisPage,
+  type ListState,
   type Loadable,
+  type PagedLoadable,
   type SearchOptions,
 } from './hooks';
 export { keys } from './keys';
@@ -16,6 +20,7 @@ export {
   NotSupported,
   isNotSupported,
   type CaptureSummary,
+  type KnowledgeList,
   type KnowledgeSource,
   type SearchPage,
   type SearchParams,

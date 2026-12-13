@@ -1,8 +1,8 @@
 // Context menus. Created on install and update, not on every start: the
 // browser keeps them between worker runs. The click listener is registered
-// on every start. A click is a user gesture: the panel opens inside it,
-// before any await, on the clicked tab (Chrome) or in the current window
-// (Firefox); see gestures.ts.
+// on every start. A click is a user gesture: navigate() opens the panel
+// inside it, before any await, on the clicked tab (Chrome) or in the current
+// window (Firefox); see gestures.ts.
 //
 // Firefox, https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/create
 // ("Creating menus in persistent and non-persistent extensions"): with an
@@ -14,6 +14,7 @@
 // initialization, such as a context menu". The page names menus as one-time
 // setup; it has no sentence that says outright that they persist.
 import { openThenCapture, type Gestures, type Tab } from './gestures';
+import { HOME } from './routes/targets';
 import type { ExtractKind } from './services/contracts';
 
 type Context = 'page' | 'selection' | 'all' | 'action';
@@ -50,15 +51,15 @@ export async function createMenus(): Promise<void> {
 }
 
 /**
- * Run one menu item for the clicked tab. Not async: the panel opens
- * synchronously, while the gesture holds. The note form lives in the panel,
+ * Run one menu item for the clicked tab. Not async: navigate() opens the
+ * panel synchronously, while the gesture holds. The note form lives in the panel,
  * so `note` only opens it.
  */
 export function handleMenuClick(id: string, tab: Tab | undefined, g: Gestures): Promise<void> {
-  const target = { tabId: tab?.id };
+  const at = { tabId: tab?.id, windowId: tab?.windowId };
   const kind = CLIPS[id];
-  if (kind) return openThenCapture(target, kind, tab, g);
-  if (id === 'open-panel' || id === 'note') return g.panel.open(target);
+  if (kind) return openThenCapture(at, kind, tab, g);
+  if (id === 'open-panel' || id === 'note') return g.navigate(HOME, at);
   return Promise.resolve();
 }
 

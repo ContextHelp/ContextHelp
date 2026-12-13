@@ -15,6 +15,8 @@ export const keys = {
   entity: (profile: string | null, slug: string) => [...keys.scoped(profile), 'entity', slug] as const,
   backlinks: (profile: string | null, slug: string) =>
     [...keys.scoped(profile), 'backlinks', slug] as const,
+  list: (profile: string | null, id: string) => [...keys.scoped(profile), 'list', id] as const,
+  thisPage: (profile: string | null) => [...keys.scoped(profile), 'this-page'] as const,
   captures: () => [ROOT, 'captures'] as const,
   jobs: () => [ROOT, 'jobs'] as const,
 };

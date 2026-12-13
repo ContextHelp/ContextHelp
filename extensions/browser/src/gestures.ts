@@ -1,15 +1,17 @@
-// What a user gesture (a command, a menu click) does in the worker: open the
-// panel while the gesture holds, then ask the capture service for a capture.
+// What a user gesture (a command, a menu click) does in the worker: navigate
+// to the capture form (navigate() opens the panel while the gesture holds),
+// then ask the capture service for a capture.
 //
-// Opening the panel needs a live user action, so it is called first and
-// synchronously:
+// Opening the panel needs a live user action, so navigate() is called first
+// and synchronously:
 // Chrome, https://developer.chrome.com/docs/extensions/reference/api/sidePanel
 // (sidePanel.open): "This may only be called in response to a user action."
 // The same page lists a context menu among the user interactions.
 // Firefox, https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sidebarAction/open:
 // "You can only call this function from inside the handler for a user action."
-import type { PanelLike } from './panel';
+import { HOME } from './routes/targets';
 import { isNotImplemented, type CaptureService, type ExtractKind } from './services/contracts';
+import type { NavigateService, Opening } from './services/navigate';
 
 declare const chrome: {
   tabs: { query(q: { active: boolean; lastFocusedWindow: boolean }): Promise<Array<{ id?: number }>> };
@@ -22,7 +24,8 @@ export interface Tab {
 }
 
 export interface Gestures {
-  panel: PanelLike;
+  /** The worker's navigate service: the one way a gesture opens a view. */
+  navigate: NavigateService['navigate'];
   capture: Pick<CaptureService, 'request'>;
   /** The focused window's active tab, for a gesture that came without one. */
   activeTabId(): Promise<number | undefined>;
@@ -35,17 +38,17 @@ export async function activeTabId(): Promise<number | undefined> {
 }
 
 /**
- * Open the panel at `target`, synchronously, then request a `kind` capture
+ * Open the capture form for `at`, synchronously, then request a `kind` capture
  * of `tab` (the active tab when the gesture carried none). A capture the
  * worker does not do yet is no failure; anything else rejects.
  */
 export function openThenCapture(
-  target: { tabId?: number; windowId?: number },
+  at: Opening,
   kind: ExtractKind,
   tab: Tab | undefined,
   g: Gestures,
 ): Promise<void> {
-  const opened = g.panel.open(target);
+  const opened = g.navigate(HOME, at);
   const captured = (async () => {
     const tabId = tab?.id ?? (await g.activeTabId());
     if (tabId === undefined) return;
