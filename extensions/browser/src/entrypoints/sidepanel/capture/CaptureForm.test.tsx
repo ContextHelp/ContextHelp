@@ -21,7 +21,7 @@ jest.mock('../../../settings', () => ({
   defaultHighlightStance: { name: 'defaultHighlightStance' },
 }));
 
-import { CaptureForm, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
+import { CaptureForm, NOTE_REFUSED, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
 const PROFILES = [
@@ -222,14 +222,24 @@ describe('capture form: note to inbox', () => {
     expect(w.requests).toEqual([]);
   });
 
-  it('shows the source URL that will be sent, before submit', async () => {
+  it('shows the source URL that will be sent, before submit: a Source section, the caption under the URL', async () => {
     setup();
     await ready();
     pickTab('Note');
     const panel = await screen.findByRole('tabpanel');
-    await waitFor(() => expect(within(panel).getByText(NOTE_SOURCE)).toBeTruthy());
-    expect(within(panel).getByText('https://example.com/post')).toBeTruthy();
+    const section = await within(panel).findByRole('region', { name: 'Source' });
+    const url = within(section).getByText('https://example.com/post');
+    const caption = within(section).getByText(NOTE_SOURCE);
+    expect(url.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.getAttribute('aria-describedby')).toBe(caption.id);
     expect(within(panel).getByLabelText('Text')).toBeTruthy();
+  });
+
+  it('other tabs keep the current-page section, no source caption', async () => {
+    setup();
+    await ready();
+    expect(await screen.findByRole('region', { name: 'Current page' })).toBeTruthy();
+    expect(screen.queryByText(NOTE_SOURCE)).toBeNull();
   });
 
   it.each([
@@ -240,7 +250,9 @@ describe('capture form: note to inbox', () => {
     pickTab('Note');
     const panel = await screen.findByRole('tabpanel');
     await waitFor(() => expect(within(panel).getByText(shown)).toBeTruthy());
-    expect(within(panel).getByText('Only http and https pages can be captured.')).toBeTruthy();
+    const refusal = within(panel).getByText(NOTE_REFUSED);
+    expect(refusal.textContent).not.toMatch(/:\/\/|example|extensions/);
+    expect(within(panel).queryByText('Only http and https pages can be captured.')).toBeNull();
     fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'a thought' } });
     const send = screen.getByRole('button', { name: 'Send to inbox' }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
@@ -260,6 +272,12 @@ describe('capture form: note to inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
     await screen.findByText('Note captured.');
     expect(w.notes.map((n) => n.tabId)).toEqual([9]);
+  });
+
+  it('note copy, word for word', () => {
+    expect(NOTE_SOURCE).toBe("This page's URL is sent with the text.");
+    expect(NOTE_TEXT_HINT).toBe('Saved as the inbox item; people it is shared with can read it.');
+    expect(NOTE_REFUSED).toBe('Notes can only be sent from an http or https page.');
   });
 
   it('the text says it is saved as the inbox item', async () => {
