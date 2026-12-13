@@ -46,6 +46,9 @@ type AnalyzeRequest struct {
 	// when it is empty.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	Note           string `json:"note,omitempty"`
+	// Stance is the owner's stance (agree, lean-agree, neutral,
+	// lean-disagree, disagree); "" is none.
+	Stance string `json:"stance,omitempty"`
 	// Data is structured JSON stored on the object as metadata["data"].
 	Data map[string]any `json:"data,omitempty"`
 	// Ambient capture fields (ADR-066, ADR-067): see service.AnalyzeRequest.

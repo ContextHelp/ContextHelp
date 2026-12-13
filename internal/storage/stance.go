@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -87,3 +88,50 @@ func SameStance(a, b *Stance) bool {
 	}
 	return *a == *b
 }
+
+// WithoutOwnerPrivate returns o without its owner-private fields, the
+// stance and its history, and without its version, a count local to the
+// store that holds it: the object as it may leave the owner's store (a
+// federation push or pull) or arrive from another one. o is not modified.
+func WithoutOwnerPrivate(o KnowledgeObject) KnowledgeObject {
+	o.Stance, o.StanceHistory, o.Version = nil, nil, 0
+	return o
+}
+
+// OptionalStance is a stance field a JSON body may leave out (Set false),
+// send as null (Set, Value nil: clear) or as a stance value.
+type OptionalStance struct {
+	Set   bool
+	Value *Stance
+}
+
+// UnmarshalJSON reads null or a stance value; any other value is an
+// error naming the allowed set.
+func (o *OptionalStance) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var raw string
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("stance: want null or one of %s", StanceNames())
+	}
+	v, err := ParseStance(raw)
+	if err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
+// MarshalJSON writes the value, null when unset or cleared.
+func (o OptionalStance) MarshalJSON() ([]byte, error) {
+	if o.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(string(*o.Value))
+}
+
+// IsZero reports an absent field, for omitzero.
+func (o OptionalStance) IsZero() bool { return !o.Set }

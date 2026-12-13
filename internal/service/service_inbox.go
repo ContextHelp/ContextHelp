@@ -36,10 +36,13 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if err := validateHints(req.Hints); err != nil {
 		return nil, err
 	}
-	if _, err := parseSubmissionStance(req.Stance); err != nil {
+	stance, err := parseSubmissionStance(req.Stance)
+	if err != nil {
 		return nil, err
 	}
-	stance, _ := parseSubmissionStance(ownerStance(ctx, req.Stance))
+	if err := refuseRestrictedStance(ctx, stance != nil); err != nil {
+		return nil, err
+	}
 	if len(req.IdempotencyKey) > MaxAnalyzeKeyBytes {
 		return nil, fmt.Errorf("%w: idempotency_key is %d bytes, the limit is %d",
 			ErrInvalidSubmission, len(req.IdempotencyKey), MaxAnalyzeKeyBytes)
