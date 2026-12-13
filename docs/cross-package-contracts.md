@@ -58,7 +58,7 @@ Endpoint and message reference: [api/api-rest.md](api/api-rest.md),
 | Contract | Location |
 |----------|----------|
 | gRPC services and messages | `api/proto/dpkms.proto` |
-| JSON shape contracts for operator-facing output (`/healthz`, upgrade status, embeddings list, search staleness, capture endpoints, profiles) | `contracts/*.eva.yaml`, checked by `make eva` (part of `make check`) |
+| JSON shape contracts for operator-facing output (`/healthz`, upgrade status, embeddings list, search staleness, capture endpoints, profiles) | `contracts/*.eva.yaml`, checked by `make eva` (part of `make check`) and by `TestEvaContractFixtures` in `scripts/eva_contracts_test.go` |
 | Node-aware query types (`NodeAwareFilter`, `NodeHit`, `NodeAwareResult`) | `internal/storage/query_contract.go` |
 | Contribution catalog entry (`extensions/<slug>/catalog.json`, `skills/<slug>/catalog.json`) | `.github/catalog.schema.json`, [catalog-spec.md](catalog-spec.md) |
 
