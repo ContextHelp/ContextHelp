@@ -570,6 +570,6 @@ capture:
 - `extensions/browser/src/manifest.build.test.ts::emitted production manifest opens the side panel, not a popup; options page and commands present`
 - planned: `extensions/browser/src/manifest.build.test.ts::firefoxManifestDeclaresSidebarAction`
 - planned: `extensions/browser/src/manifest.build.test.ts::firefoxManifestSetsGeckoId`
-- planned: `extensions/browser/src/manifest.build.test.ts::firefoxManifestOmitsSidePanelPermission`
+- `extensions/browser/src/manifest.build.test.ts::firefox manifest asks for no sidePanel permission`
 - planned: CI `extensions` job (`.github/workflows/ci.yml`): `exo check --strict`, build and `exo zip` for chrome and firefox, both zips uploaded
 - planned: `docs/firefox-smoke.md` (manual Firefox smoke checklist)

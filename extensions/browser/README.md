@@ -77,12 +77,12 @@ exo emits the service worker as `background.scripts` for Firefox.
 
 Firefox is built, zipped, checked and manifest-tested. The toolbar button,
 the keyboard shortcuts and the server grant run on Exo's panel and
-per-target host-pattern primitives, one code path on both browsers. Not yet
-at parity: `sidePanel` stays in the Firefox install set, because a matrix
-build leaks the Chrome pass's derived `sidePanel` permission into the
-Firefox manifest and `permissions.exclude` cannot remove a raw-hatch entry.
-Both are Exo gaps raised upstream, with no workaround in the app. That is a
-release blocker: until it is gone, the Firefox zip is for sideloading only.
+per-target host-pattern primitives, one code path on both browsers. The
+Firefox manifest carries no `sidePanel` permission: the `targets.firefox`
+overlay excludes it (`permissions.exclude` wins over the raw hatch, and
+each target builds from its own copy of the hatch). Firefox stays
+build-only, for sideloading, until it passes the
+[smoke checklist](docs/firefox-smoke.md).
 `make check-browser-ext` runs `exo check --strict` on every declared
 browser. Chrome is covered by `pnpm e2e`; Firefox by the manual
 [smoke checklist](docs/firefox-smoke.md).
@@ -96,7 +96,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 | Grant | When | Why |
 |---|---|---|
 | `storage` | install | server address and defaults on this device; the token in memory until the browser closes |
-| `sidePanel` | install | the side panel |
+| `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts |
 | `contextMenus` | install | right-click clip items |
@@ -109,10 +109,11 @@ pattern; it covers both page capture and any server. Chrome exempts a granted
 origin from CORS, so the server needs no rule for the extension origin.
 
 The install-time set is pinned in the raw manifest hatch of `exo.config.ts`;
-none of the five shows an install warning. Five permissions trip exo's
+Firefox drops `sidePanel` through its overlay's `permissions.exclude`, so it
+gets four. None shows an install warning. Chrome's five trip exo's
 `permission-count` rule, so the config waives that rule (and only that rule).
 `src/manifest.build.test.ts` builds production for both browsers and checks
-each emitted `manifest.json` against the exact set, so adding a permission or a required
+each emitted `manifest.json` against its exact set, so adding a permission or a required
 host fails `pnpm test`. Justifications live in `exo.config.ts`; `exo zip`
 writes them to `.exo/permissions.md` for store review.
 
@@ -177,11 +178,15 @@ exo's `modes` doc.
 `<browser>` is `chrome` or `firefox`; each build and zip command writes both.
 Select one with `exo build firefox` or `exo zip chrome`.
 
-Modes change only the name, the badge and the default server; the user can
+Modes change only the env values (`MODE`, `EXO_PUBLIC_*`), the name, the
+badge and the default server; the user can
 point any build at another server in options. A missing or invalid
 `EXO_PUBLIC_CTXT_SERVER_URL` fails the build and `exo check`. Distinct names
 and output dirs let the three builds install side by side; dev and staging
-show a badge in the side panel and options page.
+show a badge in the side panel and options page. `exo build` and `exo zip`
+always bundle with `NODE_ENV=production`, whatever the mode or the shell's
+`NODE_ENV`, so every zip, dev included, has React's production runtime;
+only `pnpm dev` runs React's development build.
 
 Setting values. `EXO_PUBLIC_CTXT_SERVER_URL` reaches the bundle (exo only
 exposes `EXO_PUBLIC_*`, so it is public by design; the config reads it from
@@ -343,12 +348,24 @@ copyright holder, its entry marked "licence text reconstructed from
 package.json (no LICENSE file shipped)" on lines that name the package
 (`grep 'licence text reconstructed'` lists them). `src/zip.build.test.ts`
 unzips each artifact and checks both files; in CI,
-`make check-browser-ext-zips` fails a browser zip missing either. The Firefox
-sources archive does not carry them yet: `exo zip` cannot add files to it.
+`make check-browser-ext-zips` fails a browser zip missing either. When
+`public/LICENSE` is already in a target's output, exo does not copy its own,
+so each zip has one `LICENSE`.
 
-The list is read from the declared tree, not measured from the bundle: exo
-strips its sourcemaps before anything else can read them and offers no
-bundler hook, so there is no module graph to check against. The substrate
+exo also writes its own notices per target: `THIRD_PARTY_NOTICES` (no
+extension) in each zip, and `modules.json` in each dist only. Both list just
+the third-party packages that reached the bundle, so a zip carries two
+notices files. `THIRD_PARTY_NOTICES.txt` is the complete one: exo's file
+leaves out the linked `@exo/*` packages (it counts them as workspace
+packages) and every declared dependency the bundle does not reach yet, and
+gives no licence text for `wxt` and `@wxt-dev/browser`, which ship none.
+`src/zip.build.test.ts` checks that `THIRD_PARTY_NOTICES.txt` names every
+package exo's file names. The Firefox sources archive carries `LICENSE` and
+exo's `THIRD_PARTY_NOTICES`, not `THIRD_PARTY_NOTICES.txt`; it is not
+published in v1.
+
+`THIRD_PARTY_NOTICES.txt` is read from the declared tree, not measured from
+the bundle; exo's list is its measured floor. The substrate
 packages are a hand-kept mirror of `SUBSTRATE_RUNTIME_SPECIFIERS` in
 `@exo/cli` `src/toolchain/aliases.ts` (cited with the Exo commit in the
 script). On every Exo or wxt bump, diff that constant and the `wxt/browser`
@@ -375,9 +392,8 @@ no signing or add-on store listing happens in v1.
 Published zips are production builds (ADR-092 rule 24). CI does not make
 them; the owner runs this step by hand, with no automated building or
 publishing of release zips in v1.
-Run it with `NODE_ENV` unset or set to `production`: until the next Exo bump,
-`NODE_ENV=development` in the environment makes even `zip:prod` bundle React's
-development runtime (`jsxDEV`).
+`NODE_ENV` in the shell does not change the zips: exo builds them with
+`NODE_ENV=production` in every mode.
 
 ```sh
 cd extensions/browser
@@ -393,11 +409,13 @@ pnpm run zip:prod
 The zips land in `.exo/`: `ctxt-browser-<version>-chrome.zip` and
 `ctxt-browser-<version>-firefox.zip` (plus `ctxt-browser-<version>-sources.zip`,
 the Firefox sources archive, which is not published in v1). Then check that
-neither zip bundles React's development JSX runtime; each line must end in `0`:
+neither zip bundles React's development JSX runtime; each line must end in `0`
+(`grep -c` exits 1 on a zero count, so the count is captured first):
 
 ```sh
 for z in .exo/ctxt-browser-*-chrome.zip .exo/ctxt-browser-*-firefox.zip; do
-  printf '%s ' "$z"; unzip -p "$z" '*.js' | grep -cE 'jsxDEV|jsx-dev-runtime'
+  n=$(unzip -p "$z" '*.js' | grep -cE 'jsxDEV|jsx-dev-runtime')
+  echo "$z $n"
 done
 ```
 
@@ -527,8 +545,8 @@ is a dev dependency (types only).
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
-- The Firefox sources archive lacks `LICENSE` and `THIRD_PARTY_NOTICES.txt`
-  (see Licence and notices).
+- The Firefox sources archive carries exo's `THIRD_PARTY_NOTICES`, not
+  `THIRD_PARTY_NOTICES.txt` (see Licence and notices).
 
 ## License
 
