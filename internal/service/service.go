@@ -434,31 +434,12 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 // because it bypasses the pipeline entirely and persists the object
 // directly.
 func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
-	llmTimeout, err := s.validateSubmission(req)
+	req, llmTimeout, err := s.prepareSubmission(ctx, req)
 	if err != nil {
-		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
-	}
-	req, err = decodeContent(req)
-	if err != nil {
-		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
-	}
-	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
 	now := time.Now().Truncate(time.Second)
-	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
-
-	// Auto-detect type if it's "text" but content looks like a URL;
-	// supplied content stays text under its source whatever it holds.
-	detectedType := req.Type
-	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) && !req.SuppliedContent {
-		detectedType = "url"
-	}
-
-	jobSource := req.Source
-	if detectedType == "url" && !req.SuppliedContent {
-		jobSource = strings.TrimSpace(req.Content)
-	}
+	detectedType, jobSource := analyzeTarget(req)
 
 	// Raw mode: bypass pipeline entirely; persist as-is.
 	if req.Raw {
@@ -483,32 +464,10 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		return AnalyzeResult{}, err
 	}
 
-	// A capture that sends the content an object it sees already holds
-	// under its source key costs no job, whatever the duplicates policy:
-	// what it carries is applied to that object here.
-	if existing, err := s.keyedRepeat(ctx, req, jobSource); err != nil {
-		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
-	} else if existing != nil {
-		if err := s.applyRepeat(ctx, req, existing, req.submission(ctx), true); err != nil {
-			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
-		}
-		return AnalyzeResult{ObjectID: existing.ID}, nil
-	}
-
-	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
-	// A submission that carries a source key, a note or data is an update
-	// of what is stored, never a duplicate to drop: the worker applies it.
-	// A capture's link and sitting do not stop the drop: they are applied
-	// to the stored object here, with no job.
-	if !req.Force && !req.updatesStored() {
-		if existing, drop, err := s.analyzeDuplicate(ctx, req, jobSource); err != nil {
-			return AnalyzeResult{}, err
-		} else if drop {
-			if err := s.applyRepeat(ctx, req, existing, storageutil.Submission{SittingID: req.SittingID}, false); err != nil {
-				return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
-			}
-			return AnalyzeResult{ObjectID: existing.ID}, nil
-		}
+	if objectID, settled, err := s.settleOnStored(ctx, req, jobSource); err != nil {
+		return AnalyzeResult{}, err
+	} else if settled {
+		return AnalyzeResult{ObjectID: objectID}, nil
 	}
 
 	wantEncrypt, encryptScope, err := s.resolveAnalyzeEncryption(req)
@@ -570,6 +529,75 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	}
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicJobEnqueued, "service.analyze", job))
 	return AnalyzeResult{JobID: job.ID}, nil
+}
+
+// prepareSubmission checks req before anything is looked up or stored:
+// limits and the LLM timeout (returned), content decoding, the stance a
+// restricted principal may not set. The idempotency key is scoped to the
+// submitting principal.
+func (s *Service) prepareSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeRequest, time.Duration, error) {
+	llmTimeout, err := s.validateSubmission(req)
+	if err != nil {
+		return req, 0, err
+	}
+	req, err = decodeContent(req)
+	if err != nil {
+		return req, 0, err
+	}
+	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
+		return req, 0, err
+	}
+	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
+	return req, llmTimeout, nil
+}
+
+// analyzeTarget is the content type and source req is ingested as. Text
+// that is a URL is promoted to type url, sourced at the URL; supplied
+// content stays text under its source whatever it holds.
+func analyzeTarget(req AnalyzeRequest) (detectedType, jobSource string) {
+	detectedType = req.Type
+	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) && !req.SuppliedContent {
+		detectedType = "url"
+	}
+	jobSource = req.Source
+	if detectedType == "url" && !req.SuppliedContent {
+		jobSource = strings.TrimSpace(req.Content)
+	}
+	return detectedType, jobSource
+}
+
+// settleOnStored settles req on an object already stored, with no job:
+// a keyed repeat, or a duplicate the policy drops. It returns the
+// object's ID and true when it did; the error is ready to return.
+func (s *Service) settleOnStored(ctx context.Context, req AnalyzeRequest, jobSource string) (string, bool, error) {
+	// A capture that sends the content an object it sees already holds
+	// under its source key costs no job, whatever the duplicates policy:
+	// what it carries is applied to that object here.
+	if existing, err := s.keyedRepeat(ctx, req, jobSource); err != nil {
+		return "", false, fmt.Errorf("analyze: %w", err)
+	} else if existing != nil {
+		if err := s.applyRepeat(ctx, req, existing, req.submission(ctx), true); err != nil {
+			return "", false, fmt.Errorf("analyze: %w", err)
+		}
+		return existing.ID, true, nil
+	}
+
+	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
+	// A submission that carries a source key, a note or data is an update
+	// of what is stored, never a duplicate to drop: the worker applies it.
+	// A capture's link and sitting do not stop the drop: they are applied
+	// to the stored object here, with no job.
+	if req.Force || req.updatesStored() {
+		return "", false, nil
+	}
+	existing, drop, err := s.analyzeDuplicate(ctx, req, jobSource)
+	if err != nil || !drop {
+		return "", false, err
+	}
+	if err := s.applyRepeat(ctx, req, existing, storageutil.Submission{SittingID: req.SittingID}, false); err != nil {
+		return "", false, fmt.Errorf("analyze: %w", err)
+	}
+	return existing.ID, true, nil
 }
 
 func (s *Service) resolveAnalyzePipeline(ctx context.Context, req AnalyzeRequest, jobSource string) (string, error) {
