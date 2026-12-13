@@ -949,6 +949,15 @@ The header over every sidebar screen, the form and every route view
   area. The options default stays unless "Make default" is chosen, which
   saves the active profile as `defaultProfile` through the settings service.
   With nothing picked this session, the options default is the active profile.
+- A pick is bound to the server it was picked on, as the token is: it is
+  kept with that server's origin, read only while the server in effect is
+  on that origin, and dropped when options save a server on another origin
+  (with or without a new token). From then on captures, notes and
+  profile-scoped reads use the options default, or no profile. A slug often
+  names a client; it never goes to another server. The options default is
+  not bound yet and survives a server change.
+- The pick also sets where a command or menu capture goes, and those show
+  no target before sending.
 - After a switch, search and this page are read again with the new profile,
   the form's footer names it, and captures and notes sent from then on use
   it, including those started by a command or menu. Tag and mention
