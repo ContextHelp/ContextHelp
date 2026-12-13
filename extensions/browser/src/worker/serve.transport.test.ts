@@ -117,6 +117,8 @@ function stores(
     lookupsEnabled: store(false),
     redactEnabled: store(true),
     redactCustom: store<string[]>([]),
+    defaultHighlightStance: store<'neutral' | null>('neutral'),
+    defaultStance: store(null),
     ...given,
   };
 }

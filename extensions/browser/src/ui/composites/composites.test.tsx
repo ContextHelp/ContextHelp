@@ -42,7 +42,9 @@ const PROFILES: Profile[] = [
 const SAMPLES: Array<[name: string, el: () => ReactElement]> = [
   ['StancePicker', () => <StancePicker value="neutral" onChange={() => {}} />],
   ['StancePicker compact', () => <StancePicker value={null} onChange={() => {}} size="compact" />],
+  ['StancePicker toolbar', () => <StancePicker value="agree" onChange={() => {}} size="toolbar" />],
   ['StanceBadge', () => <StanceBadge stance="agree" />],
+  ['StanceBadge with note', () => <StanceBadge stance="agree" note="Strong evidence in section 3" />],
   ['StanceBar', () => <StanceBar counts={{ agree: 3, neutral: 1 }} />],
   [
     'ProfileSwitcher',
@@ -82,10 +84,17 @@ describe('composites fit any container', () => {
 });
 
 describe('StancePicker', () => {
-  function Harness({ onChange }: { onChange?: (s: Stance | null) => void }) {
+  function Harness({
+    onChange,
+    size,
+  }: {
+    onChange?: (s: Stance | null) => void;
+    size?: 'full' | 'compact' | 'toolbar';
+  }) {
     const [v, setV] = useState<Stance | null>(null);
     return (
       <StancePicker
+        size={size}
         value={v}
         onChange={(s) => {
           setV(s);
@@ -100,6 +109,55 @@ describe('StancePicker', () => {
     for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) {
       expect(screen.getByRole('radio', { name: l })).toBeTruthy();
     }
+  });
+
+  it('is a labelled radiogroup whose picked swatch is the checked radio', () => {
+    render(<Harness />);
+    const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    const checked = () =>
+      within(group)
+        .getAllByRole('radio')
+        .filter((r) => r.getAttribute('aria-checked') === 'true')
+        .map((r) => r.getAttribute('aria-label'));
+    expect(checked()).toEqual([]);
+    fireEvent.click(within(group).getByRole('radio', { name: 'Lean agree' }));
+    expect(checked()).toEqual(['Lean agree']);
+  });
+
+  it('takes its name from a visible label when given one', () => {
+    render(
+      <>
+        <span id="hl">Default stance for highlights</span>
+        <StancePicker value={null} onChange={() => {}} labelledBy="hl" />
+      </>,
+    );
+    expect(screen.getByRole('radiogroup', { name: 'Default stance for highlights' })).toBeTruthy();
+  });
+
+  it('compact: faded and says it is optional until a stance is picked', () => {
+    render(<Harness size="compact" />);
+    const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    expect(group.getAttribute('data-unset')).toBe('true');
+    expect(screen.getByText('optional · none set')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Neutral' }));
+    expect(group.getAttribute('data-unset')).toBeNull();
+    expect(screen.queryByText('optional · none set')).toBeNull();
+  });
+
+  it('full: no optional hint even while unset', () => {
+    render(<Harness />);
+    expect(screen.queryByText('optional · none set')).toBeNull();
+  });
+
+  it('toolbar: swatches only, each still labelled, keys still pick', () => {
+    const seen: Array<Stance | null> = [];
+    render(<Harness size="toolbar" onChange={(s) => seen.push(s)} />);
+    expect(screen.queryByText('Agree')).toBeNull();
+    for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) {
+      expect(screen.getByRole('radio', { name: l })).toBeTruthy();
+    }
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Agree' }), { key: '4' });
+    expect(seen).toEqual(['lean-disagree']);
   });
 
   it('picks on click and unsets when the same swatch is picked again', () => {
@@ -132,6 +190,17 @@ describe('StancePicker', () => {
 });
 
 describe('StanceBadge and StanceBar', () => {
+  it('shows the note beside the stance', () => {
+    const { container } = render(<StanceBadge stance="disagree" note="Cherry-picked data" />);
+    expect(container.textContent).toBe('DisagreeCherry-picked data');
+    expect(screen.getByText('Cherry-picked data')).toBeTruthy();
+  });
+
+  it('shows only the stance without a note', () => {
+    const { container } = render(<StanceBadge stance="agree" note="" />);
+    expect(container.textContent).toBe('Agree');
+  });
+
   it('names an unset stance', () => {
     render(<StanceBadge stance={null} />);
     expect(screen.getByText('No stance')).toBeTruthy();

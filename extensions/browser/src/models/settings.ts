@@ -1,4 +1,5 @@
 import { checkServerUrl, isLoopbackHost } from '../env/server-url';
+import { isStanceValue, type Stance } from './captures';
 
 /**
  * The FR-13 settings besides the server and instance name. Kept per key in
@@ -18,6 +19,10 @@ export interface Settings {
   redactEnabled: boolean;
   /** Exact text to redact, matched literally (src/redact userRules). */
   redactCustom: string[];
+  /** Stance a new highlight starts with (FR-16); null = none. */
+  defaultHighlightStance: Stance | null;
+  /** Stance page, element and note captures start with; null = none. */
+  defaultStance: Stance | null;
 }
 
 export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
@@ -28,6 +33,8 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
   lookupsEnabled: false,
   redactEnabled: true,
   redactCustom: [],
+  defaultHighlightStance: 'neutral',
+  defaultStance: null,
 });
 
 /** Whether `serverUrl` points at this computer (loopback host); false if it does not parse. */
@@ -138,6 +145,12 @@ export function checkSettingsPatch(patch: SettingsFieldsPatch): SettingsPatchChe
     const v = patch.redactCustom;
     if (!Array.isArray(v) || v.some((e) => typeof e !== 'string')) return bad('redactCustom', 'not a list of text');
     out.redactCustom = dedupe(v);
+  }
+  for (const field of ['defaultHighlightStance', 'defaultStance'] as const) {
+    const v = patch[field];
+    if (v === undefined) continue;
+    if (v !== null && !isStanceValue(v)) return bad(field, 'not a stance');
+    out[field] = v;
   }
   return { ok: true, patch: out };
 }

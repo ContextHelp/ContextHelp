@@ -4,14 +4,16 @@ import { STANCE_FILL, STANCE_ICON, STANCE_LABEL, type Stance } from '../stance';
 
 export interface StanceBadgeProps {
   stance: Stance | null;
+  /** The reader's note, shown beside the stance (FR-16); empty shows none. */
+  note?: string;
   className?: string;
 }
 
-/** A stance as swatch, icon and label; null shows the gray "No stance". */
-export function StanceBadge({ stance, className }: StanceBadgeProps) {
+/** A stance as swatch, icon and label, with its note beside it; null shows the gray "No stance". */
+export function StanceBadge({ stance, note, className }: StanceBadgeProps) {
   const Icon = stance ? STANCE_ICON[stance] : null;
-  return (
-    <Badge variant="outline" className={cn('gap-1.5', className)} data-stance={stance ?? 'none'}>
+  const badge = (
+    <Badge variant="outline" className={cn('gap-1.5', !note && className)} data-stance={stance ?? 'none'}>
       <span
         aria-hidden
         className={cn(
@@ -23,5 +25,12 @@ export function StanceBadge({ stance, className }: StanceBadgeProps) {
       </span>
       {stance ? STANCE_LABEL[stance] : 'No stance'}
     </Badge>
+  );
+  if (!note) return badge;
+  return (
+    <span className={cn('inline-flex min-w-0 items-baseline gap-2', className)}>
+      {badge}
+      <span className="min-w-0 text-xs break-words text-muted-foreground">{note}</span>
+    </span>
   );
 }

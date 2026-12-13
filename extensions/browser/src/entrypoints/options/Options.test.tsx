@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { BoundToken } from '../../server-change';
 import type { Profile } from '../../api/types';
+import type { Stance } from '../../models/captures';
 import { SettingsService, type ConnectionClient, type Store } from '../../worker/settings';
 import { installDomShims } from '../../ui/testing/dom';
 
@@ -59,6 +60,8 @@ const mockService = new SettingsService(
     lookupsEnabled: value('lookupsEnabled', false),
     redactEnabled: value('redactEnabled', true),
     redactCustom: value<string[]>('redactCustom', []),
+    defaultHighlightStance: value<Stance | null>('defaultHighlightStance', 'neutral'),
+    defaultStance: value<Stance | null>('defaultStance', null),
     token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
   },
   { connect: async () => mockClient },
@@ -356,6 +359,57 @@ describe('Options', () => {
     fireEvent.change(field('Default profile (optional)'), { target: { value: 'typed' } });
     await click('Save');
     expect(mockStore.get('defaultProfile')).toBe('typed');
+  });
+
+  describe('Stance defaults', () => {
+    const group = (name: string) => screen.getByRole('radiogroup', { name });
+    const checked = (name: string) =>
+      within(group(name))
+        .getAllByRole('radio')
+        .filter((r) => r.getAttribute('aria-checked') === 'true')
+        .map((r) => r.getAttribute('aria-label'));
+    const HIGHLIGHT = 'Default stance for highlights';
+    const OTHER = 'Default stance for other captures';
+
+    it('starts highlights at neutral and other captures at no stance', async () => {
+      render(<Options />);
+      await hydrated();
+
+      expect(checked(HIGHLIGHT)).toEqual(['Neutral']);
+      expect(checked(OTHER)).toEqual([]);
+    });
+
+    it('shows the saved defaults', async () => {
+      mockValues.set('defaultHighlightStance', null);
+      mockValues.set('defaultStance', 'lean-agree');
+      render(<Options />);
+      await hydrated();
+
+      expect(checked(HIGHLIGHT)).toEqual([]);
+      expect(checked(OTHER)).toEqual(['Lean agree']);
+    });
+
+    it('saves a picked default and an unset one', async () => {
+      render(<Options />);
+      await hydrated();
+
+      fireEvent.click(within(group(OTHER)).getByRole('radio', { name: 'Disagree' }));
+      // Picking the checked swatch again clears it.
+      fireEvent.click(within(group(HIGHLIGHT)).getByRole('radio', { name: 'Neutral' }));
+      await click('Save');
+
+      expect(mockValues.get('defaultStance')).toBe('disagree');
+      expect(mockValues.get('defaultHighlightStance')).toBeNull();
+      expect(screen.getByRole('status').textContent).toBe('Saved.');
+    });
+
+    it('picks with keys 1–5 inside a picker', async () => {
+      render(<Options />);
+      await hydrated();
+
+      fireEvent.keyDown(within(group(HIGHLIGHT)).getByRole('radio', { name: 'Agree' }), { key: '1' });
+      expect(checked(HIGHLIGHT)).toEqual(['Agree']);
+    });
   });
 
   describe('Test connection', () => {
