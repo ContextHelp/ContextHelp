@@ -87,6 +87,7 @@ Common error codes:
 - `INSUFFICIENT_SCOPE` (403)
 - `CREDENTIAL_FOR_OTHER_PRINCIPAL` (403: a key, sign-in link, invite or identity for another principal, asked for by anyone but the owner)
 - `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`, or asked for an entity's stance spread; `details.field` names it; nothing is stored or counted)
+- `PRINCIPAL_REQUIRED` (403: a restricted caller with no principal sent an item capture; it has no list of its own; nothing is stored)
 - `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
 
@@ -565,8 +566,13 @@ per list. The browser extension sends one per picked item.
   the item's own object only, as on the other capture endpoints: they
   seal or expire its content (body, summaries, note), and with `encrypt`
   or `encrypt_scope` its fields are not stored (above). The item's
-  `source` (its `source_key`) is stored in clear, as every capture's
-  source key is. They do not reach the list object (below).
+  `source_key` is stored in clear, as every capture's source key is.
+  For an item sent without `source` that key is derived from the
+  plaintext content (`list.url` + `#item:` + the first 16 hex digits of
+  its unsalted SHA-256, above), so anyone who can read the row can
+  confirm a guess at short or predictable content. Send `source` to key
+  an encrypted item on its link instead. They do not reach the list
+  object (below).
 - `source_key` and `attach_to` are refused (`400 INVALID_REQUEST`): an
   item's key is its `source`, and it is linked to its list.
 
@@ -578,8 +584,8 @@ One list object exists per (`list.url`, `list.query`) in the capture's
 `profile`, for the owner and for each restricted principal apart:
 `type: "list"`, `source` the list URL, `source_key` the list URL +
 `#list` (+ `:` and the first 16 hex digits of SHA-256 of the query,
-when there is one; + `@` and the principal's id for a restricted
-principal), `metadata.list` holding `{url, query, pages}`, the query as
+when there is one; + `@` and the principal's id, query-escaped, for a
+restricted principal), `metadata.list` holding `{url, query, pages}`, the query as
 its summary, no body. The first item creates it
 when the capture is accepted, before the item's job runs; later items
 reuse it and add the pages it does not record yet (at most 100). Each
@@ -591,7 +597,10 @@ not linked `part-of` a page object.
 A restricted principal's list is its own: it never adds items or pages
 to the owner's list or another principal's, even one it sees through a
 share, and its answer is the same whether or not someone else captured
-the same list. The list object is looked up as the caller sees the
+the same list. Nor can it link an object into one: `POST /edges`
+refuses `contains` and `contained-in`. A restricted caller with no
+principal (it has no list of its own) is refused `403
+PRINCIPAL_REQUIRED`, and nothing is stored. The list object is looked up as the caller sees the
 store; a restricted principal whose shares do not show list objects
 cannot read the list it created, so a later item of that list is
 captured and linked to nothing, and the answer has no `list_id`.
@@ -650,6 +659,7 @@ Errors are those of the other capture endpoints (above), plus:
 | `400` | `BAD_REQUEST` | body not JSON, or a field of the wrong type (`fields.authors` as an array) |
 | `400` | `MISSING_CONTENT` | `content` empty |
 | `400` | `MISSING_LIST` | `list` or `list.url` missing |
+| `403` | `PRINCIPAL_REQUIRED` | a restricted caller with no principal; nothing stored, not even the list object |
 | `400` | `INVALID_REQUEST` | `source_key` or `attach_to` sent; `source` over 512 bytes; `list.url` too long to key (the list key is at most 512 bytes); more than 100 `list.pages`, or one over 512 bytes; nothing stored |
 | `413` | `PAYLOAD_TOO_LARGE` | body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing stored |
 
@@ -1213,7 +1223,7 @@ Stores a typed link between two objects and, unless the type is symmetric, its i
 {"source": "o-a", "target": "o-b", "type": "extends", "context": "newer research"}
 ```
 
-`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, `contains`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`, `contained-in`). Captures write `part-of` themselves, and item captures `contains` from their list (see Capture). The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
+`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`). Captures write `part-of` themselves. `contains` and its inverse `contained-in` are written only by item captures, from a list to its items (see Capture): `POST /edges` refuses them for every caller, the owner included, so a list holds only what was captured into it. The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
 
 ```json
 {"data": [
@@ -1222,7 +1232,7 @@ Stores a typed link between two objects and, unless the type is symmetric, its i
 ]}
 ```
 
-Errors, with nothing stored: 400 `INVALID_REQUEST` for a missing `source`, `target` or `type`, an unknown type, an unknown field or a body that isn't JSON; 404 `NOT_FOUND` when either object is missing.
+Errors, with nothing stored: 400 `INVALID_REQUEST` for a missing `source`, `target` or `type`, an unknown type, `contains` or `contained-in`, an unknown field or a body that isn't JSON; 404 `NOT_FOUND` when either object is missing.
 
 ### `GET /objects/{id}/edges`
 
@@ -1255,7 +1265,7 @@ Deletes the links between two objects in both directions, each link together wit
 | `target` | object ID, required |
 | `type` | a link type, optional |
 
-With `type`, only `source -[type]-> target` and `target -[inverse]-> source` go. Without it, every link either way between the two. Object edges that are not links (mentions, alternatives) stay. The response is 200 with the number of edges deleted, 0 when there were none:
+With `type`, only `source -[type]-> target` and `target -[inverse]-> source` go. Without it, every link either way between the two, a list's `contains` and `contained-in` included. Object edges that are not links (mentions, alternatives) stay. The response is 200 with the number of edges deleted, 0 when there were none:
 
 ```json
 {"deleted": 2}
