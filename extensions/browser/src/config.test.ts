@@ -10,11 +10,21 @@ const STAGING = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://staging.example.test' };
 const PROD = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
 
 describe('exo.config', () => {
-  it('targets Chrome and Firefox, diverging only in the firefox overlay', async () => {
+  it('targets Chrome and Firefox, diverging only in the per-target overlays', async () => {
     const c = await resolve('production', PROD);
     expect(c.browsers).toEqual(['chrome', 'firefox']);
     expect(c.browser).toBeUndefined();
-    expect(c.targets).toEqual({ firefox: { extensionId: 'ctxt-browser@context.help' } });
+    expect(Object.keys(c.targets ?? {}).sort()).toEqual(['chrome', 'firefox']);
+    expect(Object.keys(c.targets?.chrome ?? {})).toEqual(['manifest']);
+    expect(Object.keys(c.targets?.chrome?.manifest ?? {})).toEqual(['key']);
+    expect(c.targets?.firefox).toEqual({
+      manifest: {
+        browser_specific_settings: {
+          gecko: { id: 'ctxt-browser@context.help', strict_min_version: '140.0' },
+          gecko_android: { strict_min_version: '142.0' },
+        },
+      },
+    });
   });
 
   it('pins the full install-time set in the raw hatch', async () => {
