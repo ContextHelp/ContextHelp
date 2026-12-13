@@ -196,6 +196,29 @@ describe('worker start: the in-page card', () => {
     expect((await sidebar.forTab(3))?.captures).toHaveLength(2);
   });
 
+  it("Whole page holds the page's ingest preview in its tab; Discard all takes it off; nothing is sent", async () => {
+    // The tab's content script: the readable page for an extract, and the preview it is asked to show.
+    const asked: Array<{ type: string; data: unknown }> = [];
+    fake.chrome.tabs.sendMessage.mockImplementation((async (_tabId: number, m: { type: string; data: unknown }) => {
+      asked.push({ type: m.type, data: m.data });
+      if (m.type === 'content.extract') {
+        return { ok: true, res: { kind: 'page', url: 'https://example.com/a', title: 'A', content: 'the article' } };
+      }
+      if (m.type === 'content.preview') return { ok: true, res: { shown: (m.data as { show: string }).show !== 'none' } };
+      return { ok: true, res: { removed: 0 } };
+    }) as never);
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await card.stagePage({ stance: 'agree' });
+    await new Promise((r) => setTimeout(r, 20));
+    const previews = () => asked.filter((x) => x.type === 'content.preview').map((x) => x.data);
+    expect(previews()).toEqual([{ show: 'page' }]);
+    const sidebar = pendingService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
+    await sidebar.discardAll((await sidebar.forTab(3))!.sittingId);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(previews()).toEqual([{ show: 'page' }, { show: 'none' }]);
+    expect(fetched).toEqual([]);
+  });
+
   it('answers the card its defaults: the highlight stance set in options and the owner flag, and only that', async () => {
     const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
     // The server cannot be reached: the worker cannot confirm the owner, so the card gets the restricted note notice.

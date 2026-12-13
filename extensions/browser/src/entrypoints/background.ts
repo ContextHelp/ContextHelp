@@ -138,10 +138,21 @@ export default defineBackground(() => {
   // opens; once a gesture's fallback ran, its card never opens.
   const cardGestures = new CardGestures();
   const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
+  // The ingest preview on a tab the form or a pending page capture holds.
+  // A code-host page is dry-run (S-17) after the same refusals and domain
+  // lists as a capture, only to a server on this computer, on the
+  // repository root and pipeline only, once per root (IngestPreviews).
+  const previews = new IngestPreviews({
+    tabInfo,
+    settings: captureSettings,
+    content,
+    dryRun: async (req) => (await streamConnection(apiDeps)).api.capturePreview(req),
+  });
   // Pending captures of a page visit (capture mode). Their target profile is
   // the worker's rule over the capture settings (the session's pick on the
   // server in effect, else the options default; FR-22). × and Discard all
-  // clear the captures' marks in the sitting's tab.
+  // clear the captures' marks in the sitting's tab. A pending page capture
+  // holds its tab's ingest preview until ×, Discard all or Capture N.
   const pending = new PendingWorker({
     captures,
     sittings,
@@ -149,6 +160,7 @@ export default defineBackground(() => {
     tabInfo,
     settings: captureSettings,
     content,
+    previews,
   });
   // A tab that leaves a page or closes ends its sitting there: its pending
   // captures are kept 24 h. Only the tab id is used; the page is read again
@@ -232,21 +244,12 @@ export default defineBackground(() => {
     // The sidebar's source for its note hint (FR-16).
     isOwner: () => api.isOwner(),
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
+    staged: (c, tabId) => pending.staged(c, tabId),
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
   // tab whose URL is withheld is refused.
   const inbox = new InboxWorker({ captures, jobs, tabInfo, settings: captureSettings });
-  // The ingest preview on a tab the form (or, later, a pending capture)
-  // holds. A code-host page is dry-run (S-17) after the same refusals and
-  // domain lists as a capture, only to a server on this computer, on the
-  // repository root and pipeline only, once per root (IngestPreviews).
-  const previews = new IngestPreviews({
-    tabInfo,
-    settings: captureSettings,
-    content,
-    dryRun: async (req) => (await streamConnection(apiDeps)).api.capturePreview(req),
-  });
 
   // One panel path for both browsers: Exo maps it to Chrome's side panel
   // and Firefox's sidebar. Listeners register on every start; the menus

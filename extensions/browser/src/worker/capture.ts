@@ -185,6 +185,12 @@ export interface CaptureWorkerDeps {
    * outside any sitting.
    */
   sittingFor?: (url: string, tabId: number) => Promise<string>;
+  /**
+   * Told of each capture written by a stage, with the tab it came from
+   * (`PendingWorker.staged`: a page capture holds its ingest preview). Not
+   * told of a duplicate answered with an earlier capture.
+   */
+  staged?: (capture: Capture, tabId: number) => void;
   /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
   ownerTimeoutMs?: number;
   now?: () => number;
@@ -546,7 +552,9 @@ export class CaptureWorker implements CaptureService {
     ).length;
     if (waiting >= PENDING_CAPTURE_LIMIT) throw new StagingFull();
     const sittingId = this.deps.sittingFor ? await this.deps.sittingFor(input.url, tabId) : '';
-    return { captureId: (await this.deps.captures.stage({ ...input, sittingId }, body)).id };
+    const staged = await this.deps.captures.stage({ ...input, sittingId }, body);
+    this.deps.staged?.(staged, tabId);
+    return { captureId: staged.id };
   }
 
   async submit(captureIds: string[]): Promise<void> {

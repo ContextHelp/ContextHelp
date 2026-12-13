@@ -7,6 +7,7 @@ import type { CarryInput, PendingCapture, PendingService, PendingView } from '..
 import { isCapturable, normalizeUrl } from '../url/normalize';
 import { profileOf, type CaptureSettings, type TabInfo } from './capture';
 import type { ContentTabs } from './content';
+import { CAPTURE_HOLDER, type IngestPreviews } from './preview';
 
 export interface PendingWorkerDeps {
   captures: CaptureStore;
@@ -21,6 +22,17 @@ export interface PendingWorkerDeps {
   settings: () => Promise<Pick<CaptureSettings, 'profile' | 'defaultProfile'>>;
   /** Clears marks in a tab (× and Discard all). Absent: none are cleared. */
   content?: Pick<ContentTabs, 'unmark'>;
+  /**
+   * The ingest preview (FR-23): a pending page capture holds its tab's
+   * preview while it waits. Absent: no preview is held.
+   */
+  previews?: Pick<IngestPreviews, 'hold' | 'release'>;
+}
+
+/** Where a pending page capture holds the preview: its tab, on its page. */
+interface Hold {
+  tabId: number;
+  page: string;
 }
 
 const union = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])];
@@ -52,7 +64,23 @@ const itemOf = (c: Capture): PendingCapture => ({
  * batch is counted, then queues them, each its own submit job.
  */
 export class PendingWorker implements PendingService {
+  /** The preview holds of pending page captures, by capture id; as long-lived as the previews themselves. */
+  private readonly holds = new Map<string, Hold>();
+
   constructor(private readonly deps: PendingWorkerDeps) {}
+
+  /**
+   * A stage wrote `capture` from `tabId`: a pending page capture in a
+   * sitting holds the tab's ingest preview as `capture:<id>` until it is
+   * removed, discarded or captured, or the tab leaves its page.
+   */
+  staged(capture: Capture, tabId: number): void {
+    const { previews } = this.deps;
+    if (!previews || capture.kind !== 'page' || capture.state !== 'pending' || !capture.sittingId) return;
+    if (!isCapturable(capture.url)) return;
+    this.holds.set(capture.id, { tabId, page: normalizeUrl(capture.url) });
+    void previews.hold(tabId, `${CAPTURE_HOLDER}:${capture.id}`).catch(() => undefined);
+  }
 
   /** The sitting a capture staged now from `url` in `tabId` joins; opened when there is none. */
   async sittingFor(url: string, tabId: number): Promise<string> {
@@ -109,6 +137,7 @@ export class PendingWorker implements PendingService {
       },
     });
     if (!r.ok) throw new LimitReached(r);
+    this.letGo(ids);
     // The sitting stays open: later gestures on this visit join it.
     return { count: ids.length };
   }
@@ -116,13 +145,26 @@ export class PendingWorker implements PendingService {
   async remove(sittingId: string, captureId: string): Promise<void> {
     if (!(await this.pendingOf(sittingId)).some((c) => c.id === captureId)) return;
     await this.deps.captures.discard(captureId);
+    this.letGo([captureId]);
     await this.unmark(sittingId, [captureId]);
   }
 
   async discardAll(sittingId: string): Promise<void> {
     const ids = (await this.pendingOf(sittingId)).map((c) => c.id);
     for (const id of ids) await this.deps.captures.discard(id);
+    this.letGo(ids);
     await this.unmark(sittingId, ids);
+  }
+
+  /** Release the preview holds of `ids`; ids that hold nothing are skipped. */
+  private letGo(ids: Iterable<string>): void {
+    const { previews } = this.deps;
+    for (const id of ids) {
+      const hold = this.holds.get(id);
+      if (!hold || !previews) continue;
+      this.holds.delete(id);
+      void previews.release(hold.tabId, `${CAPTURE_HOLDER}:${id}`).catch(() => undefined);
+    }
   }
 
   /** The target profile: the worker's rule over the capture settings, no caller's. */
@@ -145,7 +187,8 @@ export class PendingWorker implements PendingService {
 
   /**
    * The page in `tabId` changed or the tab closed: end its sittings on any
-   * other page (their pending captures are kept 24 h from now).
+   * other page (their pending captures are kept 24 h from now) and release
+   * the preview holds of captures of any other page there.
    */
   async tabChanged(tabId: number): Promise<void> {
     let page: string | null = null;
@@ -155,6 +198,8 @@ export class PendingWorker implements PendingService {
     } catch {
       // The tab is gone.
     }
+    const left = [...this.holds].filter(([, h]) => h.tabId === tabId && h.page !== page).map(([id]) => id);
+    this.letGo(left);
     await this.deps.sittings.leave(tabId, page);
   }
 
@@ -169,7 +214,9 @@ export class PendingWorker implements PendingService {
   private async purge(): Promise<void> {
     const { sittings, captures, tabInfo } = this.deps;
     for (const s of await sittings.expired()) {
-      for (const c of await this.pendingOf(s.id)) await captures.discard(c.id);
+      const dropped = (await this.pendingOf(s.id)).map((c) => c.id);
+      for (const id of dropped) await captures.discard(id);
+      this.letGo(dropped);
       await sittings.delete(s.id);
     }
     for (const s of (await sittings.list()).filter((x: Sitting) => x.endedAt === undefined)) {
