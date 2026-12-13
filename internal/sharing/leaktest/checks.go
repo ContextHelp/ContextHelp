@@ -41,6 +41,7 @@ func DefaultCheck(t testing.TB, f *Fixture, p Principal, r Result) {
 	AssertNoLeak(t, f, p, route, r)
 	assertTotals(t, f, p, route, r)
 	assertSuggestions(t, f, p, route, r)
+	assertRelated(t, f, p, route, r)
 }
 
 // routeOf names the route r answered: the case's key, which Run

@@ -112,6 +112,8 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// Search
 		{Method: get, Pattern: "/search", Scope: authn.ScopeReadObjects, Handler: Search(svc)},
 		{Method: post, Pattern: "/find", Scope: authn.ScopeReadObjects, Handler: Find(svc, rc.Semantic)},
+		// Related objects for a capture draft; the draft rides in the body.
+		{Method: post, Pattern: "/related", Scope: authn.ScopeReadObjects, Handler: RelatedDraft(svc, rc.Semantic)},
 		{Method: get, Pattern: "/search/graph", Scope: authn.ScopeReadObjects,
 			Handler: SearchGraph(svc, rc.Semantic, GateEntityVisibility(rc.Entitlements))},
 
