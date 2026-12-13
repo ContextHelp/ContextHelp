@@ -55,6 +55,23 @@ export function lookupUrl(raw: string): string | null {
   }
 }
 
+/**
+ * The search a URL lookup sends for a canonical URL: objects whose source
+ * is that URL, or whose source key is (RSQL `,` is OR). Extension
+ * captures post the tab URL as is with the canonical URL as source key,
+ * so a page captured from a URL with tracking keys or a fragment is found
+ * through the key; a selection's key (`<url>#sel:<hash>`) matches
+ * neither term. `url` comes from `lookupUrl`: no quote, no backslash.
+ */
+export function lookupQuery(url: string): string {
+  return `source=="${url}",source_key=="${url}"`;
+}
+
+/** The values a lookup query asks for, in term order. */
+export function lookupTerms(q: string): string[] {
+  return [...q.matchAll(/=="([^"]*)"/g)].map((m) => m[1]);
+}
+
 function canonical(raw: string): string | null {
   try {
     return normalizeUrl(raw);
@@ -205,7 +222,7 @@ export class LookupWorker implements LookupService {
     if (originOf(ctx.serverUrl) !== scope.serverOrigin || ctx.profile !== scope.profile) return null;
     let res: LookupResponse;
     try {
-      res = await ctx.api.lookup(`source=="${url}"`, {
+      res = await ctx.api.lookup(lookupQuery(url), {
         limit: LOOKUP_LIMIT,
         ...(scope.profile ? { profile: scope.profile } : {}),
       });
