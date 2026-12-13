@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { BoundToken } from '../../server-change';
+import type { BoundToken, PickedProfile } from '../../server-change';
 import type { Profile } from '../../api/types';
 import type { Stance } from '../../models/captures';
 import { SettingsService, type ConnectionClient, type Store } from '../../worker/settings';
@@ -63,6 +63,7 @@ const mockService = new SettingsService(
     defaultHighlightStance: value<Stance | null>('defaultHighlightStance', 'neutral'),
     defaultStance: value<Stance | null>('defaultStance', null),
     token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
+    activeProfile: value<PickedProfile | null>('activeProfile', null),
   },
   { connect: async () => mockClient },
 );

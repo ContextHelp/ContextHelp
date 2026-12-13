@@ -82,6 +82,8 @@ function world() {
   const settings: CaptureSettings = {
     serverUrl: `${SERVER}/`,
     profile: '',
+    // Named by a gesture, kept: it is the options default.
+    defaultProfile: 'work',
     defaultPipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
@@ -312,13 +314,14 @@ describe('capture request: one body per kind, as posted', () => {
 });
 
 describe('capture request: settings', () => {
-  it("profile defaults to the session's (else the one set in options); the gesture overrides it", async () => {
+  it("profile defaults to the session's (else the one set in options); a gesture may name either, nothing else", async () => {
     const w = world();
     w.settings.profile = 'research';
     const a = await w.request(ARTICLE);
     const b = await w.request(SEL_A, { profile: 'work' });
-    await w.send(a, b);
-    expect(w.calls.map((c) => c.body.profile)).toEqual(['research', 'work']);
+    const c = await w.request(SEL_B, { profile: 'client-acme' });
+    await w.send(a, b, c);
+    expect(w.calls.map((x) => x.body.profile)).toEqual(['research', 'work', 'research']);
   });
 
   it('the default pipeline from options wins over host routing, for every kind', async () => {
@@ -646,13 +649,15 @@ describe('readCaptureSettings', () => {
       readCaptureSettings({
         serverUrl: store('https://kb.example/'),
         defaultServerUrl: 'http://localhost:8080',
-        defaultProfile: store('work'),
+        defaultProfile: store(' work '),
+        activeProfile: store<PickedProfile | null>(null),
         defaultPipeline: store(''),
         rules,
       }),
     ).resolves.toEqual({
       serverUrl: 'https://kb.example',
-      profile: 'work',
+      profile: ' work ',
+      defaultProfile: 'work',
       defaultPipeline: '',
       rules: { domainAllow: [], domainDeny: ['x.test'], redactEnabled: true, redactCustom: [] },
     });
@@ -693,6 +698,7 @@ describe('readCaptureSettings', () => {
       serverUrl: store('javascript:alert(1)'),
       defaultServerUrl: 'http://localhost:8080',
       defaultProfile: store(''),
+      activeProfile: store<PickedProfile | null>(null),
       defaultPipeline: store(''),
       rules,
     });
@@ -911,11 +917,20 @@ describe('stageSelection: staging from the in-page card', () => {
     expect(w.calls[0].body).not.toHaveProperty('stance');
   });
 
-  it('profile from options; the card picks none', async () => {
+  it('profile as for clips (the session pick, else the options default); the card picks none', async () => {
     const w = world();
     w.settings.profile = 'research';
     at(w, 'https://example.com/post');
     const { captureId } = await w.worker.stageSelection(FROM, DRAFT);
+    expect((await w.captures.get(captureId))?.profile).toBe('research');
+  });
+
+  it('a profile in the draft is dropped, the options default included', async () => {
+    const w = world();
+    w.settings.profile = 'research';
+    at(w, 'https://example.com/post');
+    const named = { ...DRAFT, profile: 'work' } as unknown as SelectionDraft;
+    const { captureId } = await w.worker.stageSelection(FROM, named);
     expect((await w.captures.get(captureId))?.profile).toBe('research');
   });
 
@@ -1231,6 +1246,16 @@ describe('staging cap: pending captures per profile and server', () => {
     await expect(w.request(SEL_A)).resolves.toEqual(expect.any(String));
     w.settings.profile = '';
     await expect(w.request(SEL_B)).rejects.toBeInstanceOf(StagingFull);
+  });
+
+  it("the card counts against the profile it stages into, the clips' rule", async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT, { profile: 'research' });
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    w.settings.profile = 'research';
+    await expect(w.worker.stageSelection(FROM, DRAFT)).rejects.toBeInstanceOf(StagingFull);
+    w.settings.profile = '';
+    await expect(w.worker.stageSelection(FROM, DRAFT)).resolves.toEqual({ captureId: expect.any(String) });
   });
 
   it('counts per server: captures waiting for another server do not count', async () => {

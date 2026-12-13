@@ -4,7 +4,7 @@ import { MAX_MARKDOWN_BYTES } from '../models/markdown';
 import { CaptureRefused, checkDomain } from '../models/outbound';
 import { LimitReached } from '../services/contracts';
 import type { InboxNote, InboxService } from '../services/inbox';
-import { capturableUrl, checkedMentions, checkedStance, type CaptureSettings, type TabFacts, type TabInfo } from './capture';
+import { capturableUrl, checkedMentions, checkedStance, profileOf, type CaptureSettings, type TabFacts, type TabInfo } from './capture';
 
 export interface InboxWorkerDeps {
   captures: CaptureStore;
@@ -49,7 +49,7 @@ export class InboxWorker implements InboxService {
     const serverOrigin = originOf(s.serverUrl);
     const mentions = checkedMentions(input);
     const stance = checkedStance(input);
-    const profile = (input.profile ?? s.profile).trim();
+    const profile = profileOf(input.profile, s);
     const note = input.note?.trim() ?? '';
     const hints = [...(input.hints ?? [])];
     checkSize(content, note, hints);

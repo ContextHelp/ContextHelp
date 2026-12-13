@@ -9,6 +9,7 @@ import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
 import { inboxService } from '../../services/inbox';
 import { SWITCH_PROFILE } from '../../commands';
+import { defaultProfile, serverUrl } from '../../settings';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { Sidebar } from './Sidebar';
 
@@ -18,8 +19,9 @@ declare const chrome: {
   commands: { getAll(): Promise<Array<{ name?: string; shortcut?: string }>> };
 };
 
-// Knowledge reads go to the worker over RPC; the page holds no token.
-const source = createWorkerSource();
+// Knowledge reads go to the worker over RPC; the page holds no token. A
+// server or default changed in options re-reads the session's profile.
+const source = createWorkerSource([serverUrl, defaultProfile]);
 // Live updates: while this port is open the worker holds the server's
 // event stream and relays each event's kind here.
 const events = createPortFeed({ connect: () => chrome.runtime.connect({ name: EVENT_STREAM_PORT }) });

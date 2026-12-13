@@ -123,6 +123,8 @@ export interface CaptureSettings {
   serverUrl: string;
   /** The profile a capture that names none goes into: the session's (FR-22), else the options default. */
   profile: string;
+  /** The options default profile, trimmed; empty when none. */
+  defaultProfile: string;
   defaultPipeline: string;
   rules: OutboundRules;
 }
@@ -132,8 +134,8 @@ export interface CaptureSettingsStores {
   /** Used when the saved server URL does not pass the check. */
   defaultServerUrl: string;
   defaultProfile: Store<string>;
-  /** The session's active profile (src/models/session.ts); absent, null or picked on another server: the options default. */
-  activeProfile?: Store<PickedProfile | null>;
+  /** The session's active profile (src/models/session.ts); null or picked on another server: the options default. */
+  activeProfile: Store<PickedProfile | null>;
   defaultPipeline: Store<string>;
   rules: ApiServiceDeps['rules'];
 }
@@ -151,11 +153,12 @@ export async function readHighlightStance(store: Store<Stance | null>): Promise<
 /** The capture settings in `stores`, read once each, after they load. */
 export async function readCaptureSettings(stores: CaptureSettingsStores): Promise<CaptureSettings> {
   const { serverUrl, defaultServerUrl, defaultProfile, activeProfile, defaultPipeline } = stores;
-  await Promise.all([serverUrl.ready, defaultProfile.ready, defaultPipeline.ready, activeProfile?.ready]);
+  await Promise.all([serverUrl.ready, defaultProfile.ready, defaultPipeline.ready, activeProfile.ready]);
   const server = effectiveServer(serverUrl.get(), defaultServerUrl);
   return {
     serverUrl: server,
-    profile: profileFor(activeProfile?.get(), server) ?? defaultProfile.get(),
+    profile: profileFor(activeProfile.get(), server) ?? defaultProfile.get(),
+    defaultProfile: defaultProfile.get().trim(),
     defaultPipeline: defaultPipeline.get(),
     rules: await readRules(stores.rules),
   };
@@ -223,6 +226,18 @@ async function fingerprintOf(input: NewCapture, body: string, rules: OutboundRul
 
 const originOfPage = (url: string): string => new URL(url).origin;
 
+/**
+ * The profile a capture or note goes into. A profile the page names is
+ * kept only when it is the session's on the server in effect or the
+ * options default; any other (a sidebar still showing a pick made on
+ * another server) is dropped, as if none was named (FR-22).
+ */
+export function profileOf(named: string | undefined, s: Pick<CaptureSettings, 'profile' | 'defaultProfile'>): string {
+  const fallback = s.profile.trim();
+  const n = named?.trim() ?? '';
+  return n !== '' && (n === fallback || n === s.defaultProfile) ? n : fallback;
+}
+
 /** The gesture's mentions; one that is not `@ns.name` is refused before anything is stored. */
 export function checkedMentions(meta: Pick<CaptureMeta, 'mentions'>): string[] {
   const mentions = [...(meta.mentions ?? [])];
@@ -239,9 +254,12 @@ export function checkedStance(meta: Pick<CaptureMeta, 'stance'>): Pick<CaptureMe
 
 type Common = Pick<NewCapture, 'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'sittingId' | 'serverOrigin'>;
 
-/** What every capture of a gesture carries besides the page itself. */
-function commonOf(meta: CaptureMeta, fallbackProfile: string, serverOrigin: string): Common {
-  const profile = (meta.profile ?? fallbackProfile).trim();
+/**
+ * What every capture of a gesture carries besides the page itself; the
+ * profile by `profileOf`, the same rule on every path.
+ */
+function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile' | 'defaultProfile'>, serverOrigin: string): Common {
+  const profile = profileOf(meta.profile, s);
   const note = meta.note?.trim() ?? '';
   return {
     hints: [...(meta.hints ?? [])],
@@ -387,7 +405,7 @@ export class CaptureWorker implements CaptureService {
     const s = await this.deps.settings();
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
-    const common = commonOf(meta, s.profile, serverOrigin);
+    const common = commonOf(meta, s, serverOrigin);
 
     // The page URL is the browser's, never the content script's.
     const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
@@ -432,7 +450,7 @@ export class CaptureWorker implements CaptureService {
       selection: d.selection,
       ...(d.anchor ? { anchor: d.anchor } : {}),
     };
-    return this.stage(r, url, commonOf(meta, s.profile, serverOrigin), s);
+    return this.stage(r, url, commonOf(meta, s, serverOrigin), s);
   }
 
   /**

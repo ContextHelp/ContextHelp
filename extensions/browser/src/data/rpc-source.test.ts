@@ -4,7 +4,7 @@
 import type { Capture } from '../models/captures';
 import type { CaptureService } from '../services/contracts';
 import type { KnowledgeService } from '../services/knowledge';
-import { createRpcSource } from './rpc-source';
+import { createRpcSource, onAnyChange } from './rpc-source';
 
 function knowledge(calls: string[]): KnowledgeService {
   const rec = <T>(name: string, value: T) => (...args: unknown[]) => {
@@ -154,5 +154,23 @@ describe('worker RPC knowledge source', () => {
     const s = createRpcSource(deps());
     await expect(s.session.get()).resolves.toEqual({ activeProfile: null });
     await expect(s.session.setActiveProfile('work')).rejects.toMatchObject({ name: 'NotImplemented' });
+  });
+
+  it('a server or default change reaches subscribers as a session change, until they leave', () => {
+    const server = new Set<() => void>();
+    const fallback = new Set<() => void>();
+    const watch = (set: Set<() => void>) => ({ subscribe: (fn: () => void) => (set.add(fn), () => void set.delete(fn)) });
+    const s = createRpcSource({ ...deps(), settingsChanged: onAnyChange([watch(server), watch(fallback)]) });
+    const got: unknown[] = [];
+    const off = s.subscribe!((c) => got.push(c));
+    server.forEach((fn) => fn());
+    fallback.forEach((fn) => fn());
+    expect(got).toEqual([{ kind: 'session' }, { kind: 'session' }]);
+    off();
+    expect(server.size + fallback.size).toBe(0);
+  });
+
+  it('without a settings watch there is nothing to subscribe to', () => {
+    expect(createRpcSource(deps()).subscribe).toBeUndefined();
   });
 });

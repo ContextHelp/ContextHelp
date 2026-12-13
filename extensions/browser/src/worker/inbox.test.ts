@@ -36,6 +36,8 @@ function world() {
   const settings: CaptureSettings = {
     serverUrl: `${SERVER}/`,
     profile: '',
+    // Named by a gesture, kept: it is the options default.
+    defaultProfile: 'work',
     defaultPipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };

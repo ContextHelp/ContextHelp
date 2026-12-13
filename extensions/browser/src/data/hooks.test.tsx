@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { EventFeed, RelayedEvent } from './events';
 import { useCaptures, useEntity, useJobs, useObject, useProfiles, useSearch, useSession } from './hooks';
 import { DataProvider } from './provider';
+import { createRpcSource } from './rpc-source';
 import { fakeSource, object, type FakeSource } from './testing/fake-source';
 import type { Job } from '../api/types';
 
@@ -220,6 +221,32 @@ describe('other hooks', () => {
     await act(() => source.session.setActiveProfile('research'));
     act(() => source.emit({ kind: 'session' }));
     await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('research'));
+  });
+
+  it('useSession re-reads the worker session after the server changes in options (FR-22)', async () => {
+    // The worker's view: the pick holds on server A only.
+    let server = 'A';
+    let reads = 0;
+    const listeners = new Set<() => void>();
+    const source = createRpcSource({
+      knowledge: {} as never,
+      capture: {} as never,
+      profiles: async () => [],
+      session: {
+        get: async () => (reads++, { activeProfile: server === 'A' ? 'client-acme' : 'work', defaultProfile: 'work' }),
+        setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),
+      },
+      settingsChanged: (l) => (listeners.add(l), () => void listeners.delete(l)),
+    });
+    function V() {
+      return <p data-testid="v">{useSession().activeProfile}</p>;
+    }
+    render(<DataProvider source={source}><V /></DataProvider>);
+    await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('client-acme'));
+    server = 'B';
+    act(() => listeners.forEach((l) => l()));
+    await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('work'));
+    expect(reads).toBe(2);
   });
 
   it('useJobs pages by cursor', async () => {
