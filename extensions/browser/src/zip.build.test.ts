@@ -282,8 +282,8 @@ describe('zip artifacts', () => {
   // Pending: exo adds LICENSE and notices to the sources archive only with
   // its own notices on, and notices.includeSources is part of that config,
   // so `notices: false` drops both (exo @exo/cli src/config.ts:362,
-  // src/toolchain/notices/settings.ts:80-81, archive/package.ts:131-137 at
-  // 532fac5).
+  // src/toolchain/notices/settings.ts:80-81, archive/package.ts:126-132 at
+  // f188b7d).
   it.todo('carry LICENSE and THIRD_PARTY_NOTICES.txt in the sources archive (blocked: exo adds files to it only with its notices on)');
 
   it("bundle no development JSX runtime though the shell's NODE_ENV is development", () => {

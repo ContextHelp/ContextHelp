@@ -599,7 +599,7 @@ func TestCheckToolchainPins_ExoRef(t *testing.T) {
 		t.Skip("bash not on PATH")
 	}
 	mise := readMise(t)
-	sha := "532fac5f0faea352a41dacea9130a50d93873cfd"
+	sha := "f188b7dd240c1c56fe076d8b7eb450dd5a5f0018"
 	wf := func(ref string) string {
 		return "name: t\non: push\nenv:\n  EXO_REF: " + ref + "\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
 	}
