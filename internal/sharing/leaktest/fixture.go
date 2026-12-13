@@ -79,12 +79,20 @@ type options struct {
 	visibleTo string
 	authority *bosaccess.Peer
 	stewards  bool
+	embed     *http.Client
 }
 
 // WithAuthority gives the instance the access state of an external
 // authority (record-level reads).
 func WithAuthority(p *bosaccess.Peer) Option {
 	return func(o *options) { o.authority = p }
+}
+
+// WithEmbeddingHTTPClient carries the instance's embedding requests
+// over c (dpkmstest.WithEmbeddingHTTPClient): a registered model then
+// resolves to its own provider instead of the stub.
+func WithEmbeddingHTTPClient(c *http.Client) Option {
+	return func(o *options) { o.embed = c }
 }
 
 // WithoutHiddenFor seeds only what principal (by name: "colleague",
@@ -146,9 +154,14 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Fixture 
 	for _, opt := range opts {
 		opt(&o)
 	}
-	dopts := []dpkmstest.Option{dpkmstest.WithKeys()}
+	// The suite sweeps every read route as each principal: what a
+	// principal sees is under test, not its read rate.
+	dopts := []dpkmstest.Option{dpkmstest.WithKeys(), dpkmstest.WithoutReadRate()}
 	if o.authority != nil {
 		dopts = append(dopts, dpkmstest.WithAuthority(o.authority))
+	}
+	if o.embed != nil {
+		dopts = append(dopts, dpkmstest.WithEmbeddingHTTPClient(o.embed))
 	}
 	var stewards *stewardAuth
 	if o.stewards {

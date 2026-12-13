@@ -298,3 +298,37 @@ func TestSearchRelated(t *testing.T) {
 		}
 	}
 }
+
+// SearchNodeAs runs a built AST, never parsed, with the filter's order
+// and limit; a value that would not survive RSQL quoting is matched as
+// is. Total counts every match, not the page.
+func TestSearchNodeAs_BuiltNodeOrderAndLimit(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	engine := NewEngine(driver)
+	ctx := context.Background()
+
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	odd := `ent"ity;x==y`
+	for i, id := range []string{"old", "mid", "new"} {
+		require.NoError(t, driver.Objects().Create(ctx, &storage.KnowledgeObject{
+			ID: id, Type: "note", CreatedAt: base.Add(time.Duration(i) * time.Hour), UpdatedAt: base,
+		}))
+		require.NoError(t, driver.Edges().Create(ctx, &storage.Edge{
+			ID: "e-" + id, FromType: "object", FromID: id, ToType: "entity", ToID: odd,
+			EdgeType: "mentions", Weight: 1, CreatedAt: base,
+		}))
+	}
+	seedObject(t, driver, "other", "note", nil)
+
+	node := OrNode{Children: []Node{
+		ComparisonNode{Field: "mention", Operator: OpEq, Value: odd},
+		ComparisonNode{Field: "mention", Operator: OpEq, Value: "nobody"},
+	}}
+	got, total, err := engine.SearchNodeAs(ctx, nil, driver.Objects(), node,
+		storage.ObjectFilter{Limit: 2, Sort: "created_at", Dir: "desc"})
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	require.Len(t, got, 2)
+	assert.Equal(t, "new", got[0].ID)
+	assert.Equal(t, "mid", got[1].ID)
+}

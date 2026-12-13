@@ -80,15 +80,21 @@ func (e *Engine) SearchAs(ctx context.Context, v storage.Viewer, objects storage
 	if err != nil {
 		return nil, 0, &invalidQuery{stage: "parse", cause: err}
 	}
+	return e.SearchNodeAs(ctx, v, objects, ast, storage.ObjectFilter{Limit: limit, Offset: offset})
+}
 
+// SearchNodeAs is SearchAs over an AST the caller built, so values it
+// takes from a request are bound as they are, never quoted into a
+// query string. filter supplies the page and order (Limit, Offset,
+// Sort, Dir); total counts every match.
+func (e *Engine) SearchNodeAs(ctx context.Context, v storage.Viewer, objects storage.ObjectStore, node Node, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
 	var scope *storage.Scope
 	if sc, ok := storage.ViewerScope(v, e.dialectName()); ok {
 		scope = &sc
 	}
-	where, args, err := CompileScoped(e.dialect, ast, scope)
+	where, args, err := CompileScoped(e.dialect, node, scope)
 	if err != nil {
 		return nil, 0, &invalidQuery{stage: "compile", cause: err}
 	}
-
-	return objects.ListBySQL(ctx, where, args, storage.ObjectFilter{Limit: limit, Offset: offset})
+	return objects.ListBySQL(ctx, where, args, filter)
 }
