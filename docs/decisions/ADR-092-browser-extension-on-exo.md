@@ -227,7 +227,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
       anyone else's object the stance is treated as absent, so a viewer cannot probe a hidden
       stance one value at a time.
 
-    The history is stored with the object and deleted with it.
+    The history is stored with the object and deleted with it. A capture's note is part of
+    the captured object's content: sharing the object shares its note, as with any other field.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them.
@@ -309,6 +310,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
 - **Draft content reaches the server before submit.** With lookups enabled, suggest, related
   and seen-before send redacted draft content for pages the user may never capture, and an
   LLM provider configured on the server may see it (rule 8).
+- **URL lookups reveal browsing on allowed domains.** URL and page-captures lookups use the
+  existing search route with the URL in the query string, so a server or proxy access log can
+  record visited URLs. They are opt-in against remote servers and limited by the domain
+  allow/deny list; moving them to request bodies is left for when the search route gains one.
 - **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
   security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
