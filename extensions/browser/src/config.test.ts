@@ -17,18 +17,13 @@ describe('exo.config', () => {
     expect(Object.keys(c.targets ?? {}).sort()).toEqual(['chrome', 'firefox']);
     expect(Object.keys(c.targets?.chrome ?? {})).toEqual(['manifest']);
     expect(Object.keys(c.targets?.chrome?.manifest ?? {})).toEqual(['key']);
+    // Typed gecko settings, no raw hatch: a raw value would shadow them.
     expect(c.targets?.firefox).toEqual({
-      manifest: {
-        browser_specific_settings: {
-          gecko: {
-            id: 'ctxt-browser@ideacrafters.com',
-            strict_min_version: '140.0',
-            data_collection_permissions: {
-              required: ['authenticationInfo', 'browsingActivity', 'websiteContent'],
-              optional: ['technicalAndInteraction'],
-            },
-          },
-        },
+      extensionId: 'ctxt-browser@ideacrafters.com',
+      strictMinVersion: '140.0',
+      dataCollection: {
+        required: ['authenticationInfo', 'browsingActivity', 'websiteContent'],
+        optional: ['technicalAndInteraction'],
       },
     });
   });

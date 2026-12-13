@@ -2,14 +2,15 @@ import { defineConfig } from '@exo/cli';
 import { SERVER_URL_VAR, parseMode, resolveMode } from './src/env/definitions.ts';
 
 /**
- * Firefox add-on id (browser_specific_settings.gecko.id): the add-on's
- * permanent identity once signed. Email-style, not a mailbox.
+ * Firefox add-on id (emitted as browser_specific_settings.gecko.id): the
+ * add-on's permanent identity once signed. Email-style, not a mailbox.
  */
 const GECKO_ID = 'ctxt-browser@ideacrafters.com';
 
 /**
  * Lowest Firefox version the add-on installs on: the built-in data consent
- * experience needs it. Desktop only: no gecko_android, so the add-on is
+ * experience needs it (exo derives the same floor from the data collection
+ * declaration and refuses anything lower). Desktop only: no gecko_android, so the add-on is
  * not offered on Firefox for Android, which has no sidebar.
  */
 const FIREFOX_MIN_VERSION = '140.0';
@@ -53,16 +54,13 @@ export default defineConfig(({ mode, publicEnv }) => {
     browsers: ['chrome', 'firefox'],
     targets: {
       chrome: { manifest: { key: CHROME_PUBLIC_KEY } },
+      // Typed gecko settings: exo emits them under
+      // browser_specific_settings.gecko and checks them against its derived
+      // floor and Mozilla's data types.
       firefox: {
-        manifest: {
-          browser_specific_settings: {
-            gecko: {
-              id: GECKO_ID,
-              strict_min_version: FIREFOX_MIN_VERSION,
-              data_collection_permissions: DATA_COLLECTION,
-            },
-          },
-        },
+        extensionId: GECKO_ID,
+        strictMinVersion: FIREFOX_MIN_VERSION,
+        dataCollection: DATA_COLLECTION,
       },
     },
 
