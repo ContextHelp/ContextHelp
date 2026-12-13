@@ -30,15 +30,16 @@ catalog.json         contribution catalog entry (.github/catalog.schema.json)
 public/icon/         toolbar and store icons (16, 32, 48, 128)
 src/entrypoints/     background.ts, content.ts, sidepanel/, options/
 src/ui/              tokens, shadcn primitives, ctxt composites (any page)
-src/data/            DataProvider, hooks, event feed (any page)
+src/data/            DataProvider, hooks, event feed, worker RPC source (any page)
+src/routes/          route targets, memory/hash history, route components (any surface)
 src/models/          readable-page model, html to markdown, payload cap; captures outbox (IndexedDB),
                      capture state machine, daily capture limit
 src/content/         content-script side: extract, selection anchor, element picker
 src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/worker/          worker-only: API token store, settings, api and capture services, content client,
-                     lookup/knowledge stubs
-src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts),
-                     pipeline routing by host
+                     navigator, lookup/knowledge stubs
+src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts;
+                     navigate.ts), pipeline routing by host
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
@@ -50,6 +51,13 @@ scripts/             Exo link overlay, third-party notices generator
 exo derives the manifest from `src/entrypoints/`: `sidepanel/index.html`
 becomes `side_panel` (Firefox: `sidebar_action`), `options/index.html` becomes
 `options_ui`. Do not add a `popup/` entrypoint.
+
+Entrypoints are additive: any other page under `src/entrypoints/` (e.g.
+`dashboard/index.html`) builds with no config change and no manifest change:
+no new permission (opening it with `chrome.tabs.create(runtime.getURL(...))`
+needs none), the same CSP, and `src/ui/styles.css` scans all of `src/`.
+`src/entrypoints.build.test.ts` proves it on a throwaway page in a temp copy
+of the project.
 
 ## Browsers
 
@@ -311,7 +319,8 @@ event-stream port. The relay onto the port is not built yet.
 
 `src/ui` and `src/data` serve every extension page (side panel, options, a
 later full-tab page) and in-page UI. They never import from
-`src/entrypoints/`; `pnpm lint` checks it and the test suite runs the check.
+`src/entrypoints/`; `pnpm lint` checks it and the test suite runs the check
+(`src/lint.test.ts`, which also lints `src/routes`).
 
 - Tokens: `src/ui/tokens.css` holds every color, radius and font under shadcn
   names (`--background`, `--primary`, `--border`, `--ring`, `--radius`, ...)
@@ -345,7 +354,11 @@ later full-tab page) and in-page UI. They never import from
   built stylesheet as a string (`import css from '../ui/styles.css?inline'`).
 - Data: wrap a page in `<DataProvider source={...} events={...}>` and read
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
-  `useJobs`, `useSession`. Cache keys carry the active profile. A source
+  `useJobs`, `useSession`, `useList`, `useThisPage`. A page builds its
+  source with `createWorkerSource()` (`src/data/rpc-source.ts`): knowledge
+  reads over the worker's knowledge service; the this-page read is absent
+  until the worker serves it (hidden), and the session has no active
+  profile until the profile switcher lands. Cache keys carry the active profile. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
   hide the feature. Multi-row reads come in pages (`{ items, cursor? }`):
   `useSearch` and `useEntity(...).backlinks` expose `hasMore` and
@@ -357,6 +370,38 @@ later full-tab page) and in-page UI. They never import from
   a history revision straight to `objects.patch(id, patch, { ifMatch })`.
   Object history and lists are provisional (no server side yet). `createEventFeed({ open })` reads `/api/v1/events` with
   fetch; one feed can serve several providers on a page.
+
+## Routes and navigation
+
+One navigation model for every surface (spec DR-4):
+
+- Targets and paths (`src/routes/targets.ts`): home `/` (the surface's
+  start view; the sidebar's capture form), `/objects/:id`,
+  `/entities/:slug`, `/browse?q=`, `/lists/:id`, `/page` (this page). An id or
+  slug is one encoded segment: `../settings` stays an object id.
+- History (`src/routes/history.ts`): the sidebar runs the routes in memory;
+  a full-tab page runs the same ones in the location hash
+  (`createHashHistory(window)`). No router dependency: Exo and the installed
+  packages have none, and the grammar is five routes.
+- Route components (`src/routes/views/`, mounted by
+  `<RouteRoot history home>`): built on `src/ui` composites, read data only
+  through `src/data` hooks (lint refuses services, the API client, worker
+  modules and `fetch` under `src/routes`), take their width from the
+  container. `RouteRoot` brings `src/ui/styles.css`.
+- `navigate(target, at?)`: the worker's one way to open a view (menus,
+  commands, later the omnibox and "open" links; pages call it over
+  `navigateService`, extension pages only). It opens the sidebar today: the
+  panel opens first, synchronously inside the gesture, through the Exo panel
+  primitive (Chrome side panel, Firefox sidebar), then the route is left in
+  `storage.session` (memory only, not readable by content scripts) for that
+  window's sidebar, which takes and clears it. A later surface (the
+  dashboard) calls `navigator.register(surface, matcher)` in the worker to
+  claim targets. A call over RPC carries no gesture: it moves an open
+  sidebar but cannot open a closed one.
+- Side panel stylesheets: until the capture form moves to `src/ui`, the side
+  panel loads `src/ui.css` (layered, element rules only inside `<main>`, the
+  capture form) beside `src/ui/styles.css`; see
+  `src/entrypoints/sidepanel/sidepanel.css`.
 
 ## Develop
 
