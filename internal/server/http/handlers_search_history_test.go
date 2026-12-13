@@ -154,3 +154,74 @@ func TestFindHandler_RecordsHistory(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "fts", got[0].StrategiesUsed)
 }
+
+// history=false: GET /search answers and records nothing; history=true
+// records as the default does.
+func TestSearch_HistoryOptOut(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	for _, q := range []string{"history=false", "history=true"} {
+		resp, err := http.Get(ts.URL + "/api/v1/search?q=type==article&profile=prof_opt&" + q)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, q)
+	}
+
+	got, err := ts.svc.ListSearchHistory(ownerCtx(), storage.SearchHistoryFilter{ProfileID: "prof_opt"})
+	require.NoError(t, err)
+	require.Len(t, got, 1, "only the history=true search is recorded")
+}
+
+// A history value that is not a boolean is 400, and nothing runs or records.
+func TestSearch_HistoryInvalid(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	for _, q := range []string{"history=nope", "history="} {
+		resp, err := http.Get(ts.URL + "/api/v1/search?q=type==article&profile=prof_bad&" + q)
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
+	}
+
+	got, err := ts.svc.ListSearchHistory(ownerCtx(), storage.SearchHistoryFilter{ProfileID: "prof_bad"})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+// "history": false in the POST /find body records nothing; true records.
+func TestFindHandler_HistoryOptOut(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	for _, h := range []string{"false", "true"} {
+		body := strings.NewReader(`{"query":"hello","mode":"fts","profile":"prof_fopt","history":` + h + `}`)
+		resp, err := http.Post(ts.URL+"/api/v1/find", "application/json", body)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, h)
+	}
+
+	got, err := ts.svc.ListSearchHistory(ownerCtx(), storage.SearchHistoryFilter{ProfileID: "prof_fopt"})
+	require.NoError(t, err)
+	require.Len(t, got, 1, "only the history:true search is recorded")
+}
+
+// A non-boolean history in the POST /find body is 400 and records nothing.
+func TestFindHandler_HistoryInvalid(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	for _, h := range []string{`"false"`, `0`, `null`} {
+		body := strings.NewReader(`{"query":"hello","mode":"fts","profile":"prof_fbad","history":` + h + `}`)
+		resp, err := http.Post(ts.URL+"/api/v1/find", "application/json", body)
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, h)
+	}
+
+	got, err := ts.svc.ListSearchHistory(ownerCtx(), storage.SearchHistoryFilter{ProfileID: "prof_fbad"})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}

@@ -24,9 +24,15 @@ const maxFindBody = 1 << 20
 // SEMANTIC_UNAVAILABLE, naming the status and model in details. With the
 // fallback on (the default) the search answers full-text only and says
 // why in diagnostics.semantic.
+//
+// The search is recorded in the caller's search history unless the body
+// sets "history": false; a history that is not a boolean is 400.
 func Find(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req service.FindRequest
+		var body struct {
+			service.FindRequest
+			History json.RawMessage `json:"history"`
+		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFindBody))
 		if err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body: "+err.Error())
@@ -34,9 +40,19 @@ func Find(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil {
+		if err := dec.Decode(&body); err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body: "+err.Error())
 			return
+		}
+		req := body.FindRequest
+		// a person's search is recorded unless it opts out; the MCP tool
+		// never sets it
+		req.RecordHistory = true
+		if body.History != nil {
+			if string(body.History) == "null" || json.Unmarshal(body.History, &req.RecordHistory) != nil {
+				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "history must be true or false")
+				return
+			}
 		}
 		// A present but empty filter.tagged is an error, as on GET /objects
 		// and in MCP; the decoded string cannot tell it from an absent key.
@@ -50,7 +66,6 @@ func Find(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 			return
 		}
 
-		req.RecordHistory = true // a person's search; the MCP tool does not set it
 		res, err := svc.Find(r.Context(), req, sem)
 		var unavailable *service.SemanticUnavailableError
 		switch {
