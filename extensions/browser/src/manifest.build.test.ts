@@ -37,8 +37,9 @@ const DIST = {
 };
 
 /**
- * The exact install-time set per target; the permission-count waiver relies
- * on it. Firefox has no sidePanel permission (the panel is sidebar_action).
+ * The exact install-time set per target. The permission-count waiver in
+ * exo.config.ts applies to every target and relies on both sets staying
+ * exact. Firefox has no sidePanel permission (the panel is sidebar_action).
  */
 const INSTALL_SET = {
   chrome: ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'],

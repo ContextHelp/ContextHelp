@@ -3,7 +3,8 @@
  */
 // Runs the `zip:prod` script on a copy of the project in a temp dir and
 // reads every archive it leaves in .exo/: each must carry the extension
-// LICENSE and THIRD_PARTY_NOTICES.txt naming every bundled package.
+// LICENSE and THIRD_PARTY_NOTICES.txt naming every bundled package, and no
+// development JSX runtime, though the shell exports NODE_ENV=development.
 // Hermetic: fixture server URL, a throwaway HOME, no network; the copy keeps
 // the build away from this tree's .exo/ and public/.
 
@@ -47,6 +48,8 @@ const ROOT = resolve(__dirname, '..');
 const SKIP = new Set(['node_modules', '.exo', 'test-results', 'playwright-report']);
 // Generated into public/ by the build; a stale copy must not mask a miss.
 const GENERATED = new Set(['LICENSE', 'THIRD_PARTY_NOTICES.txt']);
+// React's development JSX runtime; the Release check in the README greps the same.
+const DEV_JSX = /jsxDEV|jsx-dev-runtime/;
 
 /** Entries of a zip archive in order, duplicates kept (stored or deflated). */
 function readZip(file: string): [string, string][] {
@@ -99,6 +102,8 @@ beforeAll(() => {
         PATH: `${join(work, 'node_modules', '.bin')}:${process.env.PATH ?? ''}`,
         HOME: home,
         CI: '1',
+        // A shell's NODE_ENV must not reach the bundle (README, Release).
+        NODE_ENV: 'development',
         EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test',
       },
     });
@@ -190,6 +195,15 @@ describe('zip artifacts', () => {
   // way to add files to it, so LICENSE and THIRD_PARTY_NOTICES.txt cannot be
   // placed at its root yet.
   it.todo('carry LICENSE and THIRD_PARTY_NOTICES.txt in the sources archive (blocked: exo zip cannot add files to it)');
+
+  it("bundle no development JSX runtime though the shell's NODE_ENV is development", () => {
+    for (const [zip, entries] of zips) {
+      const dev = [...entries]
+        .filter(([n, body]) => n.endsWith('.js') && DEV_JSX.test(body))
+        .map(([n]) => `${zip}:${n}`);
+      expect(dev).toEqual([]);
+    }
+  });
 
   it('carry the Exo licence text for every @exo package', () => {
     for (const entries of zips.values()) {

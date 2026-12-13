@@ -10,11 +10,15 @@
  *   other opener disconnected before a single message;
  * - the worker bus's own event ports (exo-events:*), gated by the
  *   transport's allowPeers: a refused peer gets one terminal refusal, is
- *   closed, is never fanned out to, and what it publishes is dropped.
+ *   closed, is never fanned out to, and what it publishes is dropped. The
+ *   content script's own bus, opening that port as the app builds it, takes
+ *   the refusal as final: no reconnect, no open port left on either end.
  */
 import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, PortLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
+import { CONTENT_NAMESPACE } from '../content/protocol';
+import type { ContentProtocol } from '../content/protocol';
 import { EVENT_STREAM_PORT, acceptPagePorts } from './ports';
 import { workerBus } from './serve';
 
@@ -111,7 +115,54 @@ function worker(base: string) {
       return undefined;
     },
   });
-  return { open, accepted, off, bus, oneShotFrom };
+  /**
+   * A context's runtime whose connect() opens a port pair into the worker,
+   * stamped with `sender`. Delivery is async, as in the browser; a side's
+   * disconnect() fires onDisconnect on the other side only.
+   */
+  const connectFrom = (sender: PlatformSenderLike) => {
+    const ends: { client: FakePort; server: FakePort }[] = [];
+    const runtime: RuntimeLike = {
+      id: EXT_ID,
+      onMessage: new Event<Listener>(),
+      sendMessage: () => Promise.resolve(undefined),
+      connect: ({ name } = {}) => {
+        const client = port(name ?? '', {});
+        const server = port(name ?? '', sender);
+        const link = (from: FakePort, to: FakePort) => {
+          from.postMessage = (m: unknown) => {
+            if (from.disconnected) throw new Error('Attempting to use a disconnected port object');
+            from.posted.push(JSON.parse(JSON.stringify(m)));
+            const wire = JSON.parse(JSON.stringify(m)) as unknown;
+            void Promise.resolve().then(() => {
+              if (!to.disconnected) for (const fn of to.onMessage.fns) fn(wire);
+            });
+          };
+          from.disconnect = () => {
+            if (from.disconnected) return;
+            from.disconnected = true;
+            void Promise.resolve().then(() => {
+              if (to.disconnected) return;
+              to.disconnected = true;
+              for (const fn of (to.onDisconnect as Event<(p?: PortLike) => void>).fns) fn(to);
+            });
+          };
+        };
+        link(client, server);
+        link(server, client);
+        ends.push({ client, server });
+        for (const fn of onConnect.fns) fn(server);
+        return client;
+      },
+    };
+    return { runtime, ends };
+  };
+  return { open, accepted, off, bus, oneShotFrom, connectFrom };
+}
+
+/** Let async port deliveries settle. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
 describe('event-stream port on Chrome', () => {
@@ -257,5 +308,53 @@ describe('worker bus event ports (exo-events:*)', () => {
     await cs.broadcast('forged', { n: 1 });
     expect(seen).toEqual([]);
     expect(pagePort.posted).toEqual([]);
+  });
+});
+
+describe("the content script's own bus port", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** The content script's bus as src/entrypoints/content.ts builds it, on `runtime`. */
+  const contentBus = (runtime: RuntimeLike) =>
+    defineMessages<ContentProtocol>({ context: 'content-script', namespace: CONTENT_NAMESPACE, runtime });
+
+  it.each([
+    ['Chrome', CHROME_ORIGIN, SENDERS.chromeContentScript],
+    ['Firefox', FIREFOX_ORIGIN, SENDERS.firefoxContentScript],
+  ])('%s: is refused once, closed on both ends, and never reopened', async (_, base, sender) => {
+    const w = worker(base);
+    const cs = w.connectFrom(sender);
+    contentBus(cs.runtime);
+    await settle();
+    expect(cs.ends).toHaveLength(1);
+    const [{ client, server }] = cs.ends;
+    expect(server.posted).toEqual([REFUSED]);
+    expect([server.disconnected, client.disconnected]).toEqual([true, true]);
+
+    // Well past every reconnect backoff, the quiet one included.
+    jest.advanceTimersByTime(30 * 60_000);
+    await settle();
+    expect(cs.ends).toHaveLength(1);
+
+    // Nothing the worker broadcasts reaches the closed port.
+    await (w.bus as unknown as MessageBus<Events>).broadcast('server-event', { n: 1 });
+    await settle();
+    expect(server.posted).toEqual([REFUSED]);
+  });
+
+  it('control: a page bus opened the same way keeps its port and gets broadcasts', async () => {
+    const w = worker(CHROME_ORIGIN);
+    const page = w.connectFrom(SENDERS.chromeSidePanel);
+    defineMessages({ context: 'sidepanel', runtime: page.runtime });
+    await settle();
+    await (w.bus as unknown as MessageBus<Events>).broadcast('server-event', { n: 1 });
+    await settle();
+    jest.advanceTimersByTime(30 * 60_000);
+    await settle();
+    expect(page.ends).toHaveLength(1);
+    const [{ client, server }] = page.ends;
+    expect([server.disconnected, client.disconnected]).toEqual([false, false]);
+    expect(names(server)).toEqual([expect.stringContaining('server-event')]);
   });
 });
