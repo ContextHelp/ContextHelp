@@ -108,7 +108,9 @@ beforeAll(() => {
   zips = new Map(
     fs
       .readdirSync(out)
-      .filter((f) => f.endsWith('.zip'))
+      // The Firefox sources archive is checked separately (todo below): it is
+      // not published in v1 and exo zip cannot add files to it yet.
+      .filter((f) => f.endsWith('.zip') && !f.endsWith('-sources.zip'))
       .map((f) => [f, readZip(join(out, f))]),
   );
 }, 180_000);
@@ -120,6 +122,10 @@ afterAll(() => {
 describe('zip artifacts', () => {
   it('produces the chrome archive', () => {
     expect([...zips.keys()]).toContain('ctxt-browser-0.1.0-chrome.zip');
+  });
+
+  it('produces the firefox archive', () => {
+    expect([...zips.keys()]).toContain('ctxt-browser-0.1.0-firefox.zip');
   });
 
   it('carry the extension LICENSE in every archive', () => {
@@ -134,8 +140,18 @@ describe('zip artifacts', () => {
       dependencies: Record<string, string>;
     };
     // Runtime deps (all @exo/* included), the substrate runtime @exo/cli
-    // bundles, and transitive deps such as react-dom's scheduler.
-    const expected = [...Object.keys(pkg.dependencies), 'wxt', '@wxt-dev/browser', 'scheduler'];
+    // bundles (every package the hand-kept substrate list names), transitive
+    // deps such as react-dom's scheduler, and every package whose licence
+    // text is reconstructed. Exo exposes no module graph, so this pins the
+    // declared tree, not the measured bundle.
+    const expected = [
+      ...Object.keys(pkg.dependencies),
+      'wxt',
+      '@wxt-dev/browser',
+      '@webext-core/match-patterns',
+      'scheduler',
+      'react-remove-scroll-bar',
+    ];
     for (const [name, entries] of zips) {
       const notices = entries.get('THIRD_PARTY_NOTICES.txt');
       expect([name, typeof notices]).toEqual([name, 'string']);
