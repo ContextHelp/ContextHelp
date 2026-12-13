@@ -1901,6 +1901,7 @@ func objectSnippet(obj *storage.KnowledgeObject) string {
 // NodeAwareFilter constraints (NodeTypes / EdgeTypes). Storage does not yet
 // expose native node-type filtering, so the filtering happens in-process.
 // When filter is nil or empty, behaviour is identical to SearchObjects.
+// The query runs as the caller's viewer, as SearchObjects does.
 func (s *Service) SearchObjectsNodeAware(ctx context.Context, query string, limit, offset int, filter *storage.NodeAwareFilter) ([]*storage.KnowledgeObject, int, error) {
 	// Fetch a wider candidate pool when node filtering is active so the final
 	// page still has enough results after the in-process filter.
@@ -1914,7 +1915,7 @@ func (s *Service) SearchObjectsNodeAware(ctx context.Context, query string, limi
 		fetchOffset = 0
 	}
 
-	all, _, err := s.Search.Search(ctx, s.Store(ctx).Objects(), query, fetchLimit, fetchOffset)
+	all, _, err := s.Search.SearchAs(ctx, s.viewer(ctx), s.Store(ctx).Objects(), query, fetchLimit, fetchOffset)
 	if err != nil {
 		return nil, 0, err
 	}

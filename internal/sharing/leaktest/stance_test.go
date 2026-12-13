@@ -10,7 +10,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 
+	pb "github.com/ideacrafterslabs/ctxt/internal/server/grpc/pb"
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -172,4 +175,93 @@ func TestStanceFacetAndSortAreOwnerPrivate(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, string(r.Body), `"version"`)
 	})
+}
+
+// Over gRPC the RSQL searches refuse a restricted viewer's stance
+// selection as GET /search does: InvalidArgument (HTTP 400) naming the
+// owner-private field, and no object. The owner's selection runs.
+func TestStanceSelectRefusedOverGRPC(t *testing.T) {
+	f := Start(t, storageutil.NewTestDriver(t))
+	p := perObjectPrincipal(t, f)
+	_, err := f.Server.Driver.Objects().SetStance(context.Background(), perObjectShared, storage.StanceUpdate{
+		Next: storage.StancePtr(storage.StanceAgree), At: time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+
+	type call func(ctx context.Context, f *Fixture, p Principal, q string) (Result, error)
+	rpcs := []struct {
+		name string
+		call call
+	}{
+		{"Search", func(ctx context.Context, f *Fixture, p Principal, q string) (Result, error) {
+			return rpc(pb.NewQueryServiceClient(f.Conn).Search(f.RPCContext(ctx, p), &pb.SearchRequest{Query: q}))
+		}},
+		{"NodeAwareSearch", func(ctx context.Context, f *Fixture, p Principal, q string) (Result, error) {
+			return rpc(pb.NewQueryServiceClient(f.Conn).NodeAwareSearch(f.RPCContext(ctx, p), &pb.NodeAwareSearchRequest{Query: q}))
+		}},
+		{"NodeAwareSearch node filter", func(ctx context.Context, f *Fixture, p Principal, q string) (Result, error) {
+			return rpc(pb.NewQueryServiceClient(f.Conn).NodeAwareSearch(f.RPCContext(ctx, p), &pb.NodeAwareSearchRequest{
+				Query: q, Filter: &pb.NodeAwareFilter{NodeTypes: []string{"paragraph"}},
+			}))
+		}},
+	}
+	for _, r := range rpcs {
+		for _, q := range []string{"stance==agree", "stance=in=(agree,disagree)"} {
+			t.Run(r.name+" "+q, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+				defer cancel()
+				res, err := r.call(ctx, f, p, q)
+				require.NoError(t, err)
+				assert.Equal(t, codes.InvalidArgument, res.Code, "%s", excerpt(res.Body))
+				assert.Contains(t, string(res.Body), "owner-private")
+				assert.NotContains(t, string(res.Body), perObjectShared)
+			})
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+	res, err := rpcs[1].call(ctx, f, f.Principal(NameOwner), "stance==agree")
+	require.NoError(t, err)
+	require.Equal(t, codes.OK, res.Code, "%s", excerpt(res.Body))
+	assert.Contains(t, string(res.Body), perObjectShared)
+}
+
+// The gRPC object carries no stance, stance history or version: its
+// message declares no such field, so no read RPC can project one, and
+// the read RPCs answer a viewer none of the three, the history's
+// principal included.
+func TestGRPCObjectCarriesNoStance(t *testing.T) {
+	for _, m := range []proto.Message{&pb.KnowledgeObject{}, &pb.NodeAwareResult{}, &pb.DocumentProjection{}} {
+		fields := m.ProtoReflect().Descriptor().Fields()
+		for i := 0; i < fields.Len(); i++ {
+			name := string(fields.Get(i).Name())
+			assert.NotContains(t, name, "stance", "%T declares %s", m, name)
+			assert.NotContains(t, name, "version", "%T declares %s", m, name)
+			assert.NotContains(t, name, "history", "%T declares %s", m, name)
+		}
+	}
+
+	f := Start(t, storageutil.NewTestDriver(t))
+	p := perObjectPrincipal(t, f)
+	const by = "POB-GRPC-STANCE-HISTORY-CANARY"
+	_, err := f.Server.Driver.Objects().SetStance(context.Background(), perObjectShared, storage.StanceUpdate{
+		Next: storage.StancePtr(storage.StanceAgree), By: by, At: time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	for _, read := range perObjectReads() {
+		if read.titled {
+			continue // the HTTP reads: TestStanceIsOwnerPrivate
+		}
+		t.Run(read.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+			defer cancel()
+			r, err := read.call(ctx, f, p)
+			require.NoError(t, err)
+			require.Equal(t, codes.OK, r.Code, "%s", excerpt(r.Body))
+			for _, s := range []string{"stance", "version", "history", "agree", by} {
+				assert.NotContains(t, string(r.Body), s)
+			}
+		})
+	}
 }
