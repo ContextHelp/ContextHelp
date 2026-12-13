@@ -4,7 +4,7 @@
 import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
 import { Rejected, ServerError, Unauthorized, Unreachable } from '../api/errors';
 import type { Profile } from '../api/types';
-import { NO_TOKEN, type BoundToken } from '../server-change';
+import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
 import { settingsService } from '../services/settings';
 import type { Stance } from '../models/captures';
 import { SettingsService, type ConnectionClient, type Store } from './settings';
@@ -42,6 +42,7 @@ function setup(
     defaultHighlightStance: store<Stance | null>('neutral'),
     defaultStance: store<Stance | null>(null),
     token: store(token),
+    activeProfile: store<PickedProfile | null>({ slug: 'client-acme', serverOrigin: ORIGIN }),
   };
   const onTokenSaved = jest.fn(async () => {});
   const connect = jest.fn(async () => ({
@@ -196,6 +197,28 @@ describe('SettingsService.update', () => {
     const res = await service.update({ serverUrl: 'https://other.example.test' });
     expect(stores.token.value).toEqual(NO_TOKEN);
     expect(res).toEqual({ settings: expect.objectContaining({ hasToken: false }), tokenCleared: true });
+  });
+
+  it("drops the session's picked profile when the server origin changes, token or not (FR-22)", async () => {
+    const { stores, service } = setup(ORIGIN, NO_TOKEN);
+    stores.defaultProfile.value = 'work';
+    await service.update({ serverUrl: 'https://other.example.test' });
+    expect(stores.activeProfile.value).toBeNull();
+    // The options default is left as it is (the settings redesign handles it).
+    expect(stores.defaultProfile.value).toBe('work');
+  });
+
+  it("keeps the session's picked profile while the origin stays", async () => {
+    const { stores, service } = setup();
+    await service.update({ serverUrl: 'https://ctxt.example.test/prefix' });
+    await service.update({ instanceName: 'work', defaultProfile: 'work' });
+    expect(stores.activeProfile.value).toEqual({ slug: 'client-acme', serverOrigin: ORIGIN });
+  });
+
+  it('drops a picked profile with a new token for a new server too', async () => {
+    const { stores, service } = setup();
+    await service.update({ serverUrl: 'https://other.example.test', token: 'new-token' });
+    expect(stores.activeProfile.value).toBeNull();
   });
 
   it('saves a token given together with a new server', async () => {

@@ -114,7 +114,8 @@ export default defineConfig(({ mode, publicEnv }) => {
     // yet emitted into the built manifest. Alt+Shift (Option+Shift on mac):
     // Ctrl/Command+Shift+C is the DevTools inspect shortcut, and
     // Ctrl/Command+Shift+P opens a private window in Firefox. Chrome takes
-    // at most four suggested keys; three are used.
+    // at most four suggested keys; three are used
+    // (https://developer.chrome.com/docs/extensions/reference/api/commands).
     manifest: {
       action: { default_title: 'ctxt' },
       permissions: ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'],

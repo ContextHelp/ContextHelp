@@ -1,8 +1,13 @@
 /**
  * @jest-environment node
  */
+import type { PickedProfile } from '../server-change';
 import { SessionWorker, type SessionStores } from './session';
 import type { Store } from './settings';
+
+const A = 'https://a.example.test';
+const B = 'https://b.example.test';
+const on = (slug: string, serverOrigin = A): PickedProfile => ({ slug, serverOrigin });
 
 function store<T>(value: T): Store<T> & { writes: T[] } {
   let v = value;
@@ -18,10 +23,20 @@ function store<T>(value: T): Store<T> & { writes: T[] } {
   };
 }
 
-function stores(active: string | null = null, defaultProfile = ''): SessionStores & {
-  activeProfile: ReturnType<typeof store<string | null>>;
+function stores(
+  active: PickedProfile | null = null,
+  defaultProfile = '',
+  serverUrl = `${A}/`,
+): SessionStores & {
+  activeProfile: ReturnType<typeof store<PickedProfile | null>>;
+  serverUrl: ReturnType<typeof store<string>>;
 } {
-  return { activeProfile: store<string | null>(active), defaultProfile: store(defaultProfile) };
+  return {
+    activeProfile: store<PickedProfile | null>(active),
+    defaultProfile: store(defaultProfile),
+    serverUrl: store(serverUrl),
+    defaultServerUrl: 'http://localhost:8080',
+  };
 }
 
 describe('session service (FR-22)', () => {
@@ -43,13 +58,13 @@ describe('session service (FR-22)', () => {
       activeProfile: 'research',
       defaultProfile: 'work',
     });
-    expect(s.activeProfile.writes).toEqual(['research']);
+    expect(s.activeProfile.writes).toEqual([on('research')]);
     expect(s.defaultProfile.get()).toBe('work');
     await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'research' });
   });
 
   it('null goes back to the options default', async () => {
-    const s = stores('research', 'work');
+    const s = stores(on('research'), 'work');
     await expect(new SessionWorker(s).setActiveProfile(null)).resolves.toEqual({
       activeProfile: 'work',
       defaultProfile: 'work',
@@ -58,7 +73,7 @@ describe('session service (FR-22)', () => {
   });
 
   it.each([[''], ['  '], [42], [{}], ['x'.repeat(201)], ['a\nb']])('refuses %p, nothing written', async (bad) => {
-    const s = stores('research', 'work');
+    const s = stores(on('research'), 'work');
     await expect(new SessionWorker(s).setActiveProfile(bad as string)).rejects.toThrow(/session: profile/);
     expect(s.activeProfile.writes).toEqual([]);
   });
@@ -66,6 +81,38 @@ describe('session service (FR-22)', () => {
   it('trims the slug it keeps', async () => {
     const s = stores();
     await new SessionWorker(s).setActiveProfile('  work ');
-    expect(s.activeProfile.writes).toEqual(['work']);
+    expect(s.activeProfile.writes).toEqual([on('work')]);
   });
+
+  it('binds the pick to the server it was made on: another server ignores it and falls back to the options default', async () => {
+    const s = stores(null, 'work');
+    await new SessionWorker(s).setActiveProfile('client-acme');
+    await s.serverUrl.set(`${B}/`);
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await s.defaultProfile.set('');
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: null });
+    // Back on the server it was picked on, the pick holds again.
+    await s.serverUrl.set(A);
+    await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'client-acme' });
+  });
+
+  it('a path change on the same origin keeps the pick', async () => {
+    const s = stores(on('research'), 'work');
+    await s.serverUrl.set(`${A}/ctxt`);
+    await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'research' });
+  });
+
+  it('binds to the server in effect: the build default when the saved URL is unusable', async () => {
+    const s = stores(null, '', 'javascript:alert(1)');
+    await new SessionWorker(s).setActiveProfile('work');
+    expect(s.activeProfile.writes).toEqual([on('work', 'http://localhost:8080')]);
+  });
+
+  it.each([['research'], [{ slug: 'research' }], [{ slug: 42, serverOrigin: A }], [{ slug: '', serverOrigin: A }]])(
+    'ignores a kept value without a server origin or slug: %p',
+    async (kept) => {
+      const s = stores(kept as unknown as PickedProfile, 'work');
+      await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'work' });
+    },
+  );
 });

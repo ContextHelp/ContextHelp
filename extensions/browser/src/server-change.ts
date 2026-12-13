@@ -48,3 +48,25 @@ export function bindToken(
   }
   return { bound: NO_TOKEN, cleared: saved.token !== '' };
 }
+
+/** A profile picked in the sidebar (FR-22), and the origin of the server it was picked on. */
+export interface PickedProfile {
+  slug: string;
+  serverOrigin: string;
+}
+
+/** `slug` picked on `serverUrl`'s server, to keep as the session's profile. */
+export function pickOn(slug: string, serverUrl: string): PickedProfile {
+  return { slug, serverOrigin: originOf(serverUrl) };
+}
+
+/**
+ * The picked slug when `serverUrl` is on the origin it was picked on, else
+ * null (the options default applies): like the token, a pick never goes to
+ * another server. Anything kept without a slug and an origin is no pick.
+ */
+export function profileFor(picked: unknown, serverUrl: string): string | null {
+  const { slug, serverOrigin } = (picked ?? {}) as Partial<Record<keyof PickedProfile, unknown>>;
+  if (typeof slug !== 'string' || slug === '' || typeof serverOrigin !== 'string' || serverOrigin === '') return null;
+  return originOf(serverUrl) === serverOrigin ? slug : null;
+}

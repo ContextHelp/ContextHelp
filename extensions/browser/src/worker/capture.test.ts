@@ -12,6 +12,7 @@ import { createCaptureJobs, type CaptureJobs } from '../jobs/registry';
 import { createCaptureStore, GRANT_DENIED, type CaptureStore, type Stance } from '../models/captures';
 import { createDailyLimit, DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
+import type { PickedProfile } from '../server-change';
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
 import { fingerprint, sourceKey } from '../url/normalize';
 import {
@@ -665,12 +666,26 @@ describe('readCaptureSettings', () => {
       defaultPipeline: store(''),
       rules,
     };
-    await expect(readCaptureSettings({ ...base, activeProfile: store<string | null>('research') })).resolves.toMatchObject({
-      profile: 'research',
-    });
-    await expect(readCaptureSettings({ ...base, activeProfile: store<string | null>(null) })).resolves.toMatchObject({
+    const picked = (slug: string, serverOrigin: string) => store<PickedProfile | null>({ slug, serverOrigin });
+    await expect(
+      readCaptureSettings({ ...base, activeProfile: picked('research', 'https://kb.example') }),
+    ).resolves.toMatchObject({ profile: 'research' });
+    await expect(readCaptureSettings({ ...base, activeProfile: store<PickedProfile | null>(null) })).resolves.toMatchObject({
       profile: 'work',
     });
+  });
+
+  it('ignores a session profile picked on another server: the options default applies', async () => {
+    await expect(
+      readCaptureSettings({
+        serverUrl: store('https://kb.example/'),
+        defaultServerUrl: 'http://localhost:8080',
+        defaultProfile: store('work'),
+        activeProfile: store<PickedProfile | null>({ slug: 'client-acme', serverOrigin: 'https://other.example' }),
+        defaultPipeline: store(''),
+        rules,
+      }),
+    ).resolves.toMatchObject({ profile: 'work' });
   });
 
   it('falls back to the build default for an unusable saved server URL', async () => {
