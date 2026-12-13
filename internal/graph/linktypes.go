@@ -3,6 +3,7 @@ package graph
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
@@ -63,9 +64,9 @@ func MemberLinks(parentType string) (up, down LinkType) {
 	return LinkPartOf, LinkHasPart
 }
 
-// AllLinkTypes returns the set of valid link types for user-facing commands.
-// Excludes inverse-only types (extended-by, contradicted-by, etc.) that are
-// created automatically.
+// UserLinkTypes are the forward link types a user creates (POST
+// /api/v1/edges, ctxt link create), each with its inverse. Inverse-only
+// types (extended-by, contradicted-by, etc.) are created automatically.
 var UserLinkTypes = []LinkType{
 	LinkExtends,
 	LinkContradicts,
@@ -74,7 +75,27 @@ var UserLinkTypes = []LinkType{
 	LinkRelatedTo,
 	LinkDerivedFrom,
 	LinkPartOf,
+}
+
+// CaptureLinkTypes are the forward link types only captures write: a
+// list's contains edge to each item captured from it. No user request
+// creates one or its inverse, so a list holds only what was captured
+// into it.
+var CaptureLinkTypes = []LinkType{
 	LinkContains,
+}
+
+// IsForward reports whether lt is a forward link type, a user or a
+// capture one; its inverse is not.
+func IsForward(lt LinkType) bool {
+	return slices.Contains(UserLinkTypes, lt) || slices.Contains(CaptureLinkTypes, lt)
+}
+
+// IsUserLinkType reports whether a user may create lt: a user link type
+// or the inverse of one.
+func IsUserLinkType(lt LinkType) bool {
+	inv, ok := inverseMap[lt]
+	return ok && (slices.Contains(UserLinkTypes, lt) || slices.Contains(UserLinkTypes, inv))
 }
 
 // ValidLinkType returns true if lt is a known link type (including inverses).

@@ -410,6 +410,23 @@ func TestCaptureItem_RestrictedStanceIsForbidden(t *testing.T) {
 	assert.Empty(t, lists)
 }
 
+// A restricted caller with no principal is refused 403
+// PRINCIPAL_REQUIRED: it has no list of its own. Nothing is stored: no
+// list, no job.
+func TestCaptureItem_UnresolvedPrincipalIsForbidden(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	rr := serveCaptureAs(t, sharing.Viewer{}, CaptureItem(ts.svc), "/api/v1/capture/item", itemBody("https://papers.example.com/p/1", "otters"))
+	var e ErrorEnvelope
+	_ = json.Unmarshal(rr.Body.Bytes(), &e)
+	assert.Equal(t, http.StatusForbidden, rr.Code, "%s", rr.Body)
+	assert.Equal(t, CodePrincipalRequired, e.Error.Code)
+	assert.Equal(t, 0, countJobs(t, ts))
+	lists, _, err := ts.svc.Store(ownerCtx()).Objects().List(ownerCtx(), storage.ObjectFilter{Type: "list"})
+	require.NoError(t, err)
+	assert.Empty(t, lists)
+}
+
 // An item replayed with its idempotency key before its job ran resolves
 // to the first job.
 func testCaptureItemIdempotentReplay(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
