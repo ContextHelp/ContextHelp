@@ -273,8 +273,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
       draft content, runs only if the operator sets an explicit server flag (default off).
       The one flag covers both kinds. Local backends are allowed by default.
     - **User opt-in per server, per kind.** When either kind is `hosted`, the user opts in for
-      that server before the calls that use that kind receive draft content: draft content
-      goes to suggest only after opt-in when `model` is `hosted`, and to related and
+      that server in one prompt that names every hosted kind; a kind that becomes `hosted`
+      later asks again. Until then the calls that use that kind receive no draft content:
+      draft content goes to suggest only after opt-in when `model` is `hosted`, and to related and
       seen-before only after opt-in when `embedding` is `hosted`. Without the flag or the
       opt-in, related and seen-before fall back to same source and shared mentions.
     - **Match-only suggest calls no model.** Until the user opts in to a hosted suggest model,
@@ -342,9 +343,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
     - "All across pages" stops at 20 pages and 200 items, and the panel asks for confirmation
       before submitting more than 50 items in one batch. The confirmation shows the item
       count and the server's reported `embedding` kind.
-    - Per-day limits, per server: at most 5 "all across pages" walks and 500 captured items
-      a day. Options can lower these limits, not raise them. Above a limit the extension
-      refuses and says why.
+    - Per-day limits, per server, per local calendar day: at most 5 "all across pages" walks
+      and 500 captures (every submitted capture counts). Options can lower these limits, not
+      raise them. A walk or batch that would pass a limit is refused whole before anything
+      is sent, and the extension says why and what is left today.
     - Retries are bounded: at most 8 attempts, exponential backoff with each delay capped at
       1 h. After that the capture stays in the outbox marked failed, for the user to retry or
       discard. Nothing retries automatically beyond that. The idempotency key keeps a retried
