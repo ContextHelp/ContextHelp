@@ -19,3 +19,12 @@ func (s *stubEmbeddingProvider) Dimensions() int { return 0 }
 func (s *stubEmbeddingProvider) Embed(_ context.Context, _ string) ([]float32, error) {
 	return nil, nil
 }
+
+// EmbeddingUsable reports whether p embeds: neither nil nor the stub.
+func EmbeddingUsable(p EmbeddingProvider) bool {
+	if p == nil {
+		return false
+	}
+	_, stub := p.(*stubEmbeddingProvider)
+	return !stub
+}

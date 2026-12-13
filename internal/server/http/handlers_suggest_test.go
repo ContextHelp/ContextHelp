@@ -127,7 +127,7 @@ func TestSuggestWithoutProviderIsMatchOnlyNotError(t *testing.T) {
 	for _, kind := range []string{"tags", "mentions"} {
 		code, body := env.do(t, http.MethodPost, "/api/v1/suggest/"+kind, map[string]any{"content": "nothing stored is named here"})
 		require.Equal(t, http.StatusOK, code, "%s", body)
-		assert.JSONEq(t, `{"data":[],"model":"none"}`, string(body))
+		assert.JSONEq(t, `{"data":[],"model":"none","embedding":"none"}`, string(body))
 	}
 }
 

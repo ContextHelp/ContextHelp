@@ -267,3 +267,52 @@ func TestSuggestDraftModelForCaller(t *testing.T) {
 
 	assert.Empty(t, llm.sent(), "asking which model never calls it")
 }
+
+// embedderReport is a SuggestEmbedder answering ok and hosted, counting
+// its calls.
+func embedderReport(ok, hosted bool, calls *int) SuggestEmbedder {
+	return func(context.Context) (bool, bool) {
+		*calls++
+		return ok, hosted
+	}
+}
+
+// The embedding kind is the embedder related and seen-before would use
+// on a draft from the caller: owner only, and a hosted one only with
+// providers.suggest.allow_hosted, the flag the suggest model shares.
+func TestSuggestDraftEmbeddingForCaller(t *testing.T) {
+	svc := newTestService(t)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(ownerCtx()), "no embedder configured")
+
+	var calls int
+	WithSuggestEmbedder(embedderReport(false, false, &calls))(svc)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(ownerCtx()), "no usable embedder")
+
+	WithSuggestEmbedder(embedderReport(true, false, &calls))(svc)
+	assert.Equal(t, SuggestModelLocal, svc.SuggestDraftEmbedding(ownerCtx()), "owner, local")
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(restrictedCtx()), "restricted caller")
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(context.Background()), "no viewer")
+
+	WithSuggestEmbedder(embedderReport(true, true, &calls))(svc)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(ownerCtx()), "hosted without allow_hosted")
+	svc.Cfg.Providers.Suggest.AllowHosted = true
+	assert.Equal(t, SuggestModelHosted, svc.SuggestDraftEmbedding(ownerCtx()), "hosted with allow_hosted")
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(restrictedCtx()), "restricted caller, hosted")
+	assert.Positive(t, calls)
+}
+
+// The two kinds are judged apart: a local model beside a hosted
+// embedder, and the other way round.
+func TestSuggestKindsReportedApart(t *testing.T) {
+	svc := newTestService(t)
+	var calls int
+	WithSuggestModel(&recordLLM{reply: "Go"}, false)(svc)
+	WithSuggestEmbedder(embedderReport(true, true, &calls))(svc)
+	assert.Equal(t, SuggestModelLocal, svc.SuggestDraftModel(ownerCtx()))
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftEmbedding(ownerCtx()))
+
+	WithSuggestModel(&recordLLM{reply: "Go"}, true)(svc)
+	WithSuggestEmbedder(embedderReport(true, false, &calls))(svc)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(ownerCtx()))
+	assert.Equal(t, SuggestModelLocal, svc.SuggestDraftEmbedding(ownerCtx()))
+}

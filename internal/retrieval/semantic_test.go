@@ -364,3 +364,35 @@ func TestSemanticSearch_IndexMissingNoticeAdvice(t *testing.T) {
 		})
 	}
 }
+
+// Embedder is the provider the default model embeds text with, built
+// without a call; nil when there is no default model to embed with.
+func TestSemanticEmbedder(t *testing.T) {
+	ctx := context.Background()
+	f := newQueryPathFixture(t)
+	before := len(f.calls.URLs())
+	p := f.source().Embedder(ctx)
+	if p == nil {
+		t.Fatal("default model has no embedder")
+	}
+	e, ok := p.(interface{ Endpoint() string })
+	if !ok || e.Endpoint() != endpointA {
+		t.Fatalf("embedder %T is not the default model's (want endpoint %s)", p, endpointA)
+	}
+	if n := len(f.calls.URLs()) - before; n != 0 {
+		t.Fatalf("Embedder made %d calls", n)
+	}
+
+	if (retrieval.SemanticSource{}).Embedder(ctx) != nil {
+		t.Fatal("no registry, yet an embedder")
+	}
+	if (retrieval.SemanticSource{Models: f.reg}).Embedder(ctx) != nil {
+		t.Fatal("no resolver, yet an embedder")
+	}
+	if _, err := f.db.Exec(`UPDATE embedding_models SET is_default = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if f.source().Embedder(ctx) != nil {
+		t.Fatal("no default model, yet an embedder")
+	}
+}
