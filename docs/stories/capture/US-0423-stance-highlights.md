@@ -60,6 +60,7 @@ Paper. No stance field exists on objects yet, and the extension has no stance pi
 - [ ] Objects carry a nullable stance field limited to the five values; capture bodies and `POST /api/v1/inbox` accept it; any other value is rejected with 400
 - [ ] `PATCH` on an object changes its stance and keeps the history (previous value and time); objects carry a `version`, and a `PATCH` with a stale `If-Match` returns 412
 - [ ] RSQL `stance==<value>` and `stance=in=(<values>)` filter search results on the caller's own objects only; for an object owned by someone else the stance counts as absent, so the filters match it for no stance value and reveal nothing about the owner's stance
+- [ ] Facet counts and sorting by stance use only the caller's own objects, so neither reveals another owner's stance
 - [ ] A page-captures lookup returns the highlight captures for a normalized URL with their text-quote anchors (`exact`, `prefix`, `suffix`) and notes; stance and stance history are returned only on the caller's own captures
 - [ ] Stance spread for a mention returns counts by stance over the caller's own captures carrying that mention; objects owned by others contribute nothing
 - [ ] A restricted or shared viewer of an object owned by someone else gets no stance and no stance history on any read: object, search, page-captures lookup, related and seen-before
@@ -147,6 +148,7 @@ Stance and its history are owner-private (ADR-080): the server returns them only
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_PatchKeepsHistoryAndHonoursIfMatch`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_RSQLStanceFilters`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_RSQLStanceFiltersRevealNothingToViewer`
+- planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_StanceFacetAndSortOwnOnly`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_PageCapturesLookupReturnsAnchors`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_PageCapturesLookupOnlyOwnStance`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_StanceSpreadPerMention`
