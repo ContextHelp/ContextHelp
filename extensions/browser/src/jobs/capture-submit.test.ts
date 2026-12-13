@@ -11,7 +11,7 @@ import {
 } from '@exo/testing';
 import { createApiClient } from '../api/client';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { createDailyLimit, type DailyLimit } from '../models/daily-limit';
 import { CAPTURE_SUBMIT, CaptureSubmit, captureRequest } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
@@ -75,6 +75,9 @@ interface World {
   events: { e: JobLifecycleEvent; at: number }[];
   server: ReturnType<typeof fakeServer>['server'];
   connect: ReturnType<typeof fakeServer>['connect'];
+  /** The daily limit set in options. */
+  dailyLimit: number;
+  limit: DailyLimit;
   /** A new worker over the same storage, as after eviction. */
   respawn(): void;
 }
@@ -84,17 +87,15 @@ function world(): World {
   const adapter = createMemoryStorageAdapter();
   const { server, connect } = fakeServer();
   const events: World['events'] = [];
-  const w = { clock, adapter, events, server, connect } as World;
+  const w = { clock, adapter, events, server, connect, dailyLimit: 500 } as World;
   w.respawn = () => {
     w.alarms = createFakeAlarms(clock);
-    w.captures = createCaptureStore({
-      adapter,
-      limit: createDailyLimit({ adapter, now: clock.now }),
-      now: clock.now,
-    });
+    w.captures = createCaptureStore({ adapter, now: clock.now });
+    w.limit = createDailyLimit({ adapter, now: clock.now, limit: () => w.dailyLimit });
     w.jobs = createCaptureJobs({
       adapter,
       captures: w.captures,
+      limit: w.limit,
       connect,
       alarms: w.alarms,
       now: clock.now,
@@ -130,7 +131,7 @@ describe('CaptureSubmit policy', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     for (let i = 0; i < 10; i++) await advance(w, HOUR);
     const gaps = w.events.flatMap(({ e, at }) =>
@@ -146,7 +147,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.state).toBe('queued');
     expect((await w.captures.get(c.id))?.error).toMatch(/unreachable/);
@@ -171,7 +172,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 500;
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.error).toBe('boom');
     w.server.mode = 'up';
@@ -184,7 +185,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect(w.alarms.pending()).toHaveLength(1);
 
@@ -210,7 +211,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     for (let i = 0; i < 20; i++) await advance(w, HOUR);
     expect(posts(w)).toHaveLength(8);
@@ -224,7 +225,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     for (let i = 0; i < 10; i++) await advance(w, HOUR);
     expect((await w.captures.get(c.id))?.state).toBe('failed');
 
@@ -249,7 +250,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 401;
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     for (let i = 0; i < 10; i++) await advance(w, HOUR);
     expect(posts(w)).toHaveLength(1);
@@ -262,8 +263,8 @@ describe('capture submit', () => {
     w.server.mode = 401;
     const a = await staged(w);
     const b = await staged(w, { ...SELECTION, sourceKey: 'other' }, 'other text');
-    await w.jobs.submit(a.id);
-    await w.jobs.submit(b.id);
+    await w.jobs.submit([a.id]);
+    await w.jobs.submit([b.id]);
     await w.jobs.settled();
 
     w.server.mode = 'up';
@@ -279,7 +280,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 400;
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     for (let i = 0; i < 5; i++) await advance(w, HOUR);
     expect(posts(w)).toHaveLength(1);
@@ -294,7 +295,7 @@ describe('capture submit', () => {
   it('a re-run of an already sent capture posts nothing', async () => {
     const w = world();
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect(posts(w)).toHaveLength(1);
     // At-least-once: the same job may run again (crash after the POST).
@@ -317,7 +318,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     for (let i = 0; i < 10; i++) await advance(w, HOUR);
     // Simulate losing the failed-state write: put the capture back to queued.
     const raw = (await w.captures.get(c.id))!;
@@ -333,7 +334,7 @@ describe('capture submit', () => {
     const w = world();
     const c = await staged(w);
     await w.adapter.remove(`model:capturePayloads:${c.id}`);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect(posts(w)).toHaveLength(0);
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'failed', error: 'capture body missing' });
@@ -343,7 +344,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     for (let i = 0; i < 10; i++) await advance(w, HOUR);
     await w.captures.discard(c.id);
     await w.jobs.drain();
@@ -353,7 +354,7 @@ describe('capture submit', () => {
   it('note: stored through the inbox, state done with the object id', async () => {
     const w = world();
     const c = await staged(w, { ...SELECTION, kind: 'note', note: undefined, mentions: ['ctxt://entity/go'] }, 'a note');
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'done', objectId: 'obj-1' });
     expect(w.server.calls[0]).toEqual({
@@ -374,7 +375,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 500;
     const c = await staged(w, { ...SELECTION, kind: 'note' }, 'a note');
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     await advance(w, HOUR);
     w.server.mode = 'up';
@@ -389,7 +390,7 @@ describe('capture submit', () => {
     const w = world();
     const c = await staged(w);
     w.server.url = 'https://other.example';
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     for (let i = 0; i < 3; i++) await advance(w, HOUR);
     expect(w.server.calls).toHaveLength(0);
@@ -405,7 +406,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 'down';
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect(posts(w)).toHaveLength(1);
     w.server.url = 'https://other.example';
@@ -419,7 +420,7 @@ describe('capture submit', () => {
     const w = world();
     const c = await staged(w);
     w.server.url = 'http://h:1/';
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.state).toBe('sent');
   });
@@ -428,7 +429,7 @@ describe('capture submit', () => {
     const w = world();
     w.server.mode = 401;
     const c = await staged(w);
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     w.server.mode = 'up';
     w.server.url = 'https://other.example';
@@ -442,7 +443,7 @@ describe('capture submit', () => {
     const w = world();
     const c = await staged(w);
     w.server.url = 'https://other.example';
-    await w.jobs.submit(c.id);
+    await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.state).toBe('held');
 
@@ -459,8 +460,140 @@ describe('capture submit', () => {
   it('submit from anything but pending throws', async () => {
     const w = world();
     const c = await staged(w);
-    await w.jobs.submit(c.id);
-    await expect(w.jobs.submit(c.id)).rejects.toThrow(/invalid transition/);
+    await w.jobs.submit([c.id]);
+    await expect(w.jobs.submit([c.id])).rejects.toThrow(/invalid transition/);
+  });
+});
+
+describe('daily capture limit', () => {
+  const B = { ...SELECTION, url: 'https://example.com/b' };
+
+  async function stagedN(w: World, n: number) {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(await staged(w, { ...SELECTION, url: `https://example.com/${i}` }));
+    return out;
+  }
+
+  it('staging never counts; discarding never counts', async () => {
+    const w = world();
+    w.dailyLimit = 2;
+    const cs = await stagedN(w, 5);
+    expect(await w.limit.used('http://h:1')).toBe(0);
+    await w.captures.discard(cs[0].id);
+    await w.captures.discard(cs[1].id);
+    expect(await w.limit.used('http://h:1')).toBe(0);
+    await expect(w.jobs.submit([cs[2].id, cs[3].id])).resolves.toEqual({ ok: true });
+    expect(await w.limit.used('http://h:1')).toBe(2);
+  });
+
+  it('a batch under the limit: every capture counted, then sent', async () => {
+    const w = world();
+    w.dailyLimit = 3;
+    const cs = await stagedN(w, 3);
+    await expect(w.jobs.submit(cs.map((c) => c.id))).resolves.toEqual({ ok: true });
+    await w.jobs.settled();
+    expect(await w.limit.used('http://h:1')).toBe(3);
+    expect(posts(w)).toHaveLength(3);
+  });
+
+  it('a batch that would pass the limit is refused whole: nothing sent, all still pending', async () => {
+    const w = world();
+    w.dailyLimit = 3;
+    const [first] = await stagedN(w, 1);
+    await w.jobs.submit([first.id]);
+    await w.jobs.settled();
+    const cs = await stagedN(w, 3);
+    const r = await w.jobs.submit(cs.map((c) => c.id));
+    expect(r).toEqual({ ok: false, reason: 'daily-limit', origin: 'http://h:1', limit: 3, left: 2 });
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(1);
+    expect(await w.jobs.queue.depth()).toBe(0);
+    for (const c of cs) expect((await w.captures.get(c.id))?.state).toBe('pending');
+    expect(await w.limit.used('http://h:1')).toBe(1);
+    await expect(w.jobs.submit(cs.slice(0, 2).map((c) => c.id))).resolves.toEqual({ ok: true });
+  });
+
+  it('options lower the limit, never raise it', async () => {
+    const w = world();
+    w.dailyLimit = 10_000;
+    await w.limit.take({ 'http://h:1': 500 });
+    const [c] = await stagedN(w, 1);
+    await expect(w.jobs.submit([c.id])).resolves.toMatchObject({ ok: false, limit: 500, left: 0 });
+  });
+
+  it('every kind counts', async () => {
+    const w = world();
+    w.dailyLimit = 2;
+    const sel = await staged(w);
+    const note = await staged(w, { ...B, kind: 'note' });
+    await expect(w.jobs.submit([sel.id, note.id])).resolves.toEqual({ ok: true });
+    const page = await staged(w, { ...B, kind: 'page' });
+    await expect(w.jobs.submit([page.id])).resolves.toMatchObject({ ok: false, left: 0 });
+  });
+
+  it('a capture not pending fails the batch before anything is counted', async () => {
+    const w = world();
+    const [a, b] = await stagedN(w, 2);
+    await w.jobs.submit([a.id]);
+    await expect(w.jobs.submit([a.id, b.id])).rejects.toThrow(/invalid transition/);
+    expect(await w.limit.used('http://h:1')).toBe(1);
+    expect((await w.captures.get(b.id))?.state).toBe('pending');
+  });
+
+  it('retries and requeue to the same server do not count again', async () => {
+    const w = world();
+    w.dailyLimit = 1;
+    w.server.mode = 400;
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('rejected');
+    w.server.mode = 401;
+    await w.jobs.retry(c.id);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('unauthorized');
+    w.server.mode = 'up';
+    await w.jobs.requeueUnauthorized();
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(await w.limit.used('http://h:1')).toBe(1);
+  });
+
+  it('resend after a server change counts against the new server', async () => {
+    const w = world();
+    const c = await staged(w);
+    w.server.url = 'https://other.example';
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('held');
+    await expect(w.jobs.resend(c.id)).resolves.toEqual({ ok: true });
+    expect(await w.limit.used('https://other.example')).toBe(1);
+  });
+
+  it('resend above the new server limit is refused: still held, nothing sent', async () => {
+    const w = world();
+    w.dailyLimit = 1;
+    const c = await staged(w);
+    w.server.url = 'https://other.example';
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    await w.limit.take({ 'https://other.example': 1 });
+    const r = await w.jobs.resend(c.id);
+    expect(r).toEqual({ ok: false, reason: 'daily-limit', origin: 'https://other.example', limit: 1, left: 0 });
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(0);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'held', serverOrigin: 'http://h:1' });
+  });
+
+  it('the day key is the local day: a refused batch goes through after local midnight', async () => {
+    const w = world();
+    w.dailyLimit = 1;
+    w.clock.set(new Date(2026, 11, 12, 23, 59).getTime());
+    const [a, b] = await stagedN(w, 2);
+    await w.jobs.submit([a.id]);
+    await expect(w.jobs.submit([b.id])).resolves.toMatchObject({ ok: false, left: 0 });
+    w.clock.set(new Date(2026, 11, 13, 0, 1).getTime());
+    await expect(w.jobs.submit([b.id])).resolves.toEqual({ ok: true });
   });
 });
 
