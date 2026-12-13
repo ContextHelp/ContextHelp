@@ -1143,7 +1143,8 @@ sidebar form. The form asks the worker's suggest service
   capture is sent.
 - Nothing is sent about a tab the capture paths refuse (private window,
   not http(s), the server's own pages), a page the domain lists refuse, or
-  anything when the server is not loopback and lookups are off.
+  anything when the server is not on this computer (the lookups setting
+  does not change that).
 - Every answer reports `model` and `embedding` (`none`, `local`,
   `hosted`). The worker keeps them per server: a `GET` tells what a draft
   would reach, a match-only `POST` only what it used. While the suggest
@@ -1286,9 +1287,9 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 
 - Suggestions and completion need the server's `/api/v1/suggest/*`
   routes; without them the form shows no chips and completion offers only
-  "Create … as new". Against a non-loopback server they stay off until
-  lookups are on, and options offer lookups only for a loopback server, so
-  for now they work against a local server only.
+  "Create … as new". They go only to a server on this computer; the
+  lookups setting does not change that, and a server elsewhere gets
+  nothing until a per-server opt-in exists.
 - Suggest is match-only for every server (no hosted opt-in yet): page URL
   and title, never page content.
 - Clips stop at the content script: nothing registers it in a tab yet, so a
