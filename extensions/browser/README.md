@@ -105,7 +105,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 | `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts |
-| `contextMenus` | install | right-click clip items |
+| `contextMenus` | install | the five menu items above: clip page, selection and element; quick note; open sidebar |
 | `tabs` | runtime, when page lookups are turned on | read the active tab URL for lookups |
 | `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites, never the server |
 | server origin (`<all_urls>`) | runtime, when the user saves or tests the connection | send captures |
@@ -325,7 +325,15 @@ later full-tab page) and in-page UI. They never import from
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
   `useJobs`, `useSession`. Cache keys carry the active profile. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
-  hide the feature. `createEventFeed({ open })` reads `/api/v1/events` with
+  hide the feature. Multi-row reads come in pages (`{ items, cursor? }`):
+  `useSearch` and `useEntity(...).backlinks` expose `hasMore` and
+  `fetchMore()`.
+- Knowledge contract (`src/services/knowledge.ts`): every multi-row read
+  takes `{ cursor? }` and returns a page (search, backlinks, object history,
+  list items, jobs). An object's `version` is a number, the one the server
+  sends on reads and takes back as If-Match; pass it from `objects.get()` or
+  a history revision straight to `objects.patch(id, patch, { ifMatch })`.
+  Object history and lists are provisional (no server side yet). `createEventFeed({ open })` reads `/api/v1/events` with
   fetch; one feed can serve several providers on a page.
 
 ## Develop
