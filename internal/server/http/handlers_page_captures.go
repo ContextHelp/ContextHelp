@@ -17,18 +17,18 @@ const maxPageSourceBytes = 8 << 10
 const pageCaptureKindSelection = "selection"
 
 // pageCapture is one highlight of GET /captures as a caller other than
-// the owner gets it: no stance key, no stance history key.
+// the owner gets it: no note key, no stance key, no stance history key.
 type pageCapture struct {
 	ObjectID  string              `json:"object_id"`
 	Anchor    storage.QuoteAnchor `json:"anchor"`
-	Note      string              `json:"note"`
 	CreatedAt time.Time           `json:"created_at"`
 }
 
-// ownerPageCapture is a highlight as the owner gets it: the stance and
-// its history always present (null and [] when none).
+// ownerPageCapture is a highlight as the owner gets it: the note, the
+// stance and its history always present ("", null and [] when none).
 type ownerPageCapture struct {
 	pageCapture
+	Note          string                 `json:"note"`
 	Stance        *storage.Stance        `json:"stance"`
 	StanceHistory []storage.StanceChange `json:"stance_history"`
 }
@@ -70,13 +70,13 @@ func PageCaptures(svc *service.Service) http.HandlerFunc {
 		w.Header().Set(HeaderSearchHistory, "off")
 		data := make([]any, 0, len(hs))
 		for _, h := range hs {
-			pc := pageCapture{ObjectID: h.ObjectID, Anchor: h.Anchor, Note: h.Note, CreatedAt: h.CreatedAt.UTC()}
+			pc := pageCapture{ObjectID: h.ObjectID, Anchor: h.Anchor, CreatedAt: h.CreatedAt.UTC()}
 			if h.Owner {
 				hist := h.StanceHistory
 				if hist == nil {
 					hist = []storage.StanceChange{}
 				}
-				data = append(data, ownerPageCapture{pageCapture: pc, Stance: h.Stance, StanceHistory: hist})
+				data = append(data, ownerPageCapture{pageCapture: pc, Note: h.Note, Stance: h.Stance, StanceHistory: hist})
 				continue
 			}
 			data = append(data, pc)

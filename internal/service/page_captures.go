@@ -13,10 +13,10 @@ import (
 const MaxPageHighlights = 500
 
 // PageHighlight is one highlight capture of a page: the object, the
-// text-quote anchor a client repaints it by, the note and when it was
-// captured. Stance and StanceHistory are the owner's alone: Owner
-// reports whether they were read at all, and for any other caller both
-// are nil.
+// text-quote anchor a client repaints it by and when it was captured.
+// Note, Stance and StanceHistory are the owner's alone: Owner reports
+// whether they were read at all, and for any other caller they are
+// empty.
 type PageHighlight struct {
 	ObjectID      string
 	Anchor        storage.QuoteAnchor
@@ -33,8 +33,8 @@ type PageHighlight struct {
 // highlight is an object carrying an anchor (storage.MetadataAnchor) the
 // caller's view renders: a restricted viewer whose grant hides the
 // content gets no anchor, so not the highlight. Rows come from the
-// caller's scoped store; the stance and its history are read for the
-// owner only.
+// caller's scoped store; the note, the stance and its history are read
+// for the owner only, whatever the scoped row carries.
 func (s *Service) PageHighlights(ctx context.Context, source string) ([]PageHighlight, bool, error) {
 	return s.pageHighlights(ctx, source, MaxPageHighlights)
 }
@@ -64,8 +64,9 @@ func (s *Service) pageHighlights(ctx context.Context, source string, limit int) 
 				return nil, false, fmt.Errorf("page highlights: %w", err)
 			}
 		}
-		h := PageHighlight{ObjectID: o.ID, Anchor: a, Note: o.InboxNote, CreatedAt: o.CreatedAt, Owner: owner}
+		h := PageHighlight{ObjectID: o.ID, Anchor: a, CreatedAt: o.CreatedAt, Owner: owner}
 		if owner {
+			h.Note = o.InboxNote
 			h.Stance = o.Stance
 			if h.StanceHistory, err = objs.StanceHistory(ctx, o.ID); err != nil {
 				return nil, false, fmt.Errorf("page highlights: stance history %s: %w", o.ID, err)
