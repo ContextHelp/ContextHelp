@@ -4,6 +4,7 @@ package scripts
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -342,11 +343,12 @@ func TestPrereqExo(t *testing.T) {
 	}
 }
 
-// check-browser-ext-zips reads exo zip --json: every declared target zipped,
-// under a name its upload glob matches, with LICENSE and
-// THIRD_PARTY_NOTICES.txt at the zip root, chrome always among them, and no
-// target the workflow has no upload for. GITHUB_OUTPUT gets <browser>=true
-// or false for each uploaded browser.
+// check-browser-ext-zips reads exo zip --json and exo check --json: every
+// declared target zipped, under a name its upload glob matches, with LICENSE
+// and THIRD_PARTY_NOTICES.txt at the zip root, and passed exo check
+// --strict; chrome always among them, and no target the workflow has no
+// upload for. GITHUB_OUTPUT gets <browser>=true or false for each uploaded
+// browser.
 func TestBrowserExtZips(t *testing.T) {
 	for _, tool := range []string{"jq", "unzip"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -365,28 +367,42 @@ func TestBrowserExtZips(t *testing.T) {
 		return f
 	}
 
+	both := []zipTarget{chrome, firefox}
+	edge := zipTarget{"edge", "ctxt-browser-0.1.0-edge.zip", true, true, nil}
+
 	t.Run("chrome only", func(t *testing.T) {
-		checkBrowserExtZipsPass(t, script, []zipTarget{chrome}, "chrome=true\n", "firefox=false\n")
+		out := checkBrowserExtZipsPass(t, script, []zipTarget{chrome}, checksOf(chrome), "chrome=true\n", "firefox=false\n")
+		if !strings.Contains(out, "ok: chrome checked (strict)") {
+			t.Errorf("no per-target check line:\n%s", out)
+		}
 	})
 	t.Run("chrome and firefox", func(t *testing.T) {
-		checkBrowserExtZipsPass(t, script, []zipTarget{chrome, firefox}, "chrome=true\n", "firefox=true\n")
+		out := checkBrowserExtZipsPass(t, script, both, checksOf(both...), "chrome=true\n", "firefox=true\n")
+		if !strings.Contains(out, "ok: firefox checked (strict)") {
+			t.Errorf("no per-target check line:\n%s", out)
+		}
 	})
 	for name, tc := range map[string]struct {
 		targets []zipTarget
+		checks  []zipCheck
 		want    string
 	}{
-		"firefox failed":       {[]zipTarget{chrome, {"firefox", "x.zip", false, false, nil}}, "firefox"},
-		"firefox zip missing":  {[]zipTarget{chrome, {"firefox", firefox.file, true, false, nil}}, "firefox"},
-		"name misses the glob": {[]zipTarget{chrome, {"firefox", "ctxt-browser-0.1.0-ff.zip", true, true, nil}}, "ctxt-browser-*-firefox*.zip"},
-		"no chrome":            {[]zipTarget{firefox}, "chrome"},
-		"no upload for target": {[]zipTarget{chrome, {"edge", "ctxt-browser-0.1.0-edge.zip", true, true, nil}}, "edge"},
-		"no targets":           {nil, "no targets"},
-		"no LICENSE":           {[]zipTarget{chrome, firefoxWith("manifest.json", "THIRD_PARTY_NOTICES.txt")}, "firefox zip lacks LICENSE"},
-		"no notices":           {[]zipTarget{chrome, firefoxWith("manifest.json", "LICENSE")}, "firefox zip lacks THIRD_PARTY_NOTICES.txt"},
-		"LICENSE not at root":  {[]zipTarget{chrome, firefoxWith("manifest.json", "public/LICENSE", "THIRD_PARTY_NOTICES.txt")}, "firefox zip lacks LICENSE"},
-		"not a zip":            {[]zipTarget{chrome, firefoxWith([]string{}...)}, "not a readable zip"},
+		"firefox failed":       {[]zipTarget{chrome, {"firefox", "x.zip", false, false, nil}}, checksOf(both...), "firefox"},
+		"firefox zip missing":  {[]zipTarget{chrome, {"firefox", firefox.file, true, false, nil}}, checksOf(both...), "firefox"},
+		"name misses the glob": {[]zipTarget{chrome, {"firefox", "ctxt-browser-0.1.0-ff.zip", true, true, nil}}, checksOf(both...), "ctxt-browser-*-firefox*.zip"},
+		"no chrome":            {[]zipTarget{firefox}, checksOf(firefox), "chrome"},
+		"no upload for target": {[]zipTarget{chrome, edge}, checksOf(chrome, edge), "edge"},
+		"no targets":           {nil, []zipCheck{}, "no targets"},
+		"no LICENSE":           {[]zipTarget{chrome, firefoxWith("manifest.json", "THIRD_PARTY_NOTICES.txt")}, checksOf(both...), "firefox zip lacks LICENSE"},
+		"no notices":           {[]zipTarget{chrome, firefoxWith("manifest.json", "LICENSE")}, checksOf(both...), "firefox zip lacks THIRD_PARTY_NOTICES.txt"},
+		"LICENSE not at root":  {[]zipTarget{chrome, firefoxWith("manifest.json", "public/LICENSE", "THIRD_PARTY_NOTICES.txt")}, checksOf(both...), "firefox zip lacks LICENSE"},
+		"not a zip":            {[]zipTarget{chrome, firefoxWith([]string{}...)}, checksOf(both...), "not a readable zip"},
+		"firefox not checked":  {both, checksOf(chrome), "firefox was not checked"},
+		"firefox check failed": {both, []zipCheck{{"chrome", true, true}, {"firefox", false, true}}, "firefox failed exo check"},
+		"check not strict":     {both, []zipCheck{{"chrome", true, true}, {"firefox", true, false}}, "firefox was not checked with --strict"},
+		"no check report":      {both, nil, "check.json not found"},
 	} {
-		t.Run(name, func(t *testing.T) { checkBrowserExtZipsFail(t, script, tc.targets, tc.want) })
+		t.Run(name, func(t *testing.T) { checkBrowserExtZipsFail(t, script, tc.targets, tc.checks, tc.want) })
 	}
 	t.Run("bad input", func(t *testing.T) { checkBrowserExtZipsBadInput(t, script) })
 }
@@ -400,9 +416,25 @@ type zipTarget struct {
 	files []string
 }
 
-// runBrowserExtZips writes targets' zips and their exo zip --json, runs
-// script on it, and returns its output and what it wrote to GITHUB_OUTPUT.
-func runBrowserExtZips(t *testing.T, script string, targets []zipTarget) (string, string, error) {
+// zipCheck is one entry of exo check --json.
+type zipCheck struct {
+	browser    string
+	ok, strict bool
+}
+
+// checksOf reports every target checked, passed and strict.
+func checksOf(targets ...zipTarget) []zipCheck {
+	cs := make([]zipCheck, 0, len(targets))
+	for _, tg := range targets {
+		cs = append(cs, zipCheck{tg.browser, true, true})
+	}
+	return cs
+}
+
+// runBrowserExtZips writes targets' zips and their exo zip --json, and
+// checks as exo check --json unless nil, runs script on both, and returns
+// its output and what it wrote to GITHUB_OUTPUT.
+func runBrowserExtZips(t *testing.T, script string, targets []zipTarget, checks []zipCheck) (string, string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	entries := make([]string, 0, len(targets))
@@ -413,8 +445,12 @@ func runBrowserExtZips(t *testing.T, script string, targets []zipTarget) (string
 	if err := os.WriteFile(js, []byte("["+strings.Join(entries, ",")+"]"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	cj := filepath.Join(dir, "check.json")
+	if checks != nil {
+		writeCheckReport(t, cj, checks)
+	}
 	gho := filepath.Join(dir, "github_output")
-	out, err := runIn(t, dir, "", []string{"GITHUB_OUTPUT=" + gho}, script, js)
+	out, err := runIn(t, dir, "", []string{"GITHUB_OUTPUT=" + gho}, script, js, cj)
 	got, _ := os.ReadFile(gho)
 	return out, string(got), err
 }
@@ -440,23 +476,39 @@ func writeZipTarget(t *testing.T, dir string, tg zipTarget) string {
 	return e + "}"
 }
 
-func checkBrowserExtZipsPass(t *testing.T, script string, targets []zipTarget, wantLines ...string) {
+// writeCheckReport writes checks as exo check --json at path.
+func writeCheckReport(t *testing.T, path string, checks []zipCheck) {
 	t.Helper()
-	out, gho, err := runBrowserExtZips(t, script, targets)
+	entries := make([]string, 0, len(checks))
+	for _, c := range checks {
+		entries = append(entries, `{"target":"`+c.browser+`-mv3-development","browser":"`+c.browser+`","ok":`+
+			strconv.FormatBool(c.ok)+`,"strict":`+strconv.FormatBool(c.strict)+`,"errors":[],"warnings":[]}`)
+	}
+	if err := os.WriteFile(path, []byte("["+strings.Join(entries, ",")+"]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkBrowserExtZipsPass runs the script, wants it to pass with every
+// wantLines line in GITHUB_OUTPUT, and returns its output.
+func checkBrowserExtZipsPass(t *testing.T, script string, targets []zipTarget, checks []zipCheck, wantLines ...string) string {
+	t.Helper()
+	out, gho, err := runBrowserExtZips(t, script, targets, checks)
 	if err != nil {
 		t.Fatalf("refused: %v\n%s", err, out)
 	}
 	for _, line := range wantLines {
 		if !strings.Contains(gho, line) {
 			t.Errorf("GITHUB_OUTPUT = %q", gho)
-			return
+			break
 		}
 	}
+	return out
 }
 
-func checkBrowserExtZipsFail(t *testing.T, script string, targets []zipTarget, want string) {
+func checkBrowserExtZipsFail(t *testing.T, script string, targets []zipTarget, checks []zipCheck, want string) {
 	t.Helper()
-	out, _, err := runBrowserExtZips(t, script, targets)
+	out, _, err := runBrowserExtZips(t, script, targets, checks)
 	if err == nil {
 		t.Fatalf("passed:\n%s", out)
 	}
@@ -465,22 +517,84 @@ func checkBrowserExtZipsFail(t *testing.T, script string, targets []zipTarget, w
 	}
 }
 
-// An absent or malformed zip.json, or none at all, fails the script.
+// An absent or malformed zip.json or check.json, or a missing argument,
+// fails the script.
 func checkBrowserExtZipsBadInput(t *testing.T, script string) {
 	t.Helper()
 	dir := t.TempDir()
-	if out, err := runIn(t, dir, "", nil, script, filepath.Join(dir, "absent.json")); err == nil {
-		t.Errorf("absent zip.json passed:\n%s", out)
+	zj := filepath.Join(dir, "zip.json")
+	chrome := writeZipTarget(t, dir, zipTarget{"chrome", "ctxt-browser-0.1.0-chrome-development.zip", true, true, nil})
+	if err := os.WriteFile(zj, []byte("["+chrome+"]"), 0o644); err != nil {
+		t.Fatal(err)
 	}
+	cj := filepath.Join(dir, "check.json")
+	writeCheckReport(t, cj, []zipCheck{{"chrome", true, true}})
 	bad := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(bad, []byte("- Preparing...\n["), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runIn(t, dir, "", nil, script, bad); err == nil {
-		t.Errorf("malformed zip.json passed:\n%s", out)
+	absent := filepath.Join(dir, "absent.json")
+	for name, args := range map[string][]string{
+		"absent zip.json":    {absent, cj},
+		"malformed zip.json": {bad, cj},
+		"malformed check":    {zj, bad},
+		"zip.json only":      {zj},
+		"no arguments":       nil,
+	} {
+		if out, err := runIn(t, dir, "", nil, append([]string{script}, args...)...); err == nil {
+			t.Errorf("%s passed:\n%s", name, out)
+		}
 	}
-	if out, err := runIn(t, dir, "", nil, script); err == nil {
-		t.Errorf("no arguments passed:\n%s", out)
+	if out, err := runIn(t, dir, "", nil, script, zj, cj); err != nil {
+		t.Errorf("well-formed input refused: %v\n%s", err, out)
+	}
+}
+
+// exo check runs over every exo.config.ts target in every mode (package
+// scripts name no browser), always --strict; CI's check step keeps the
+// per-target report for check-browser-ext-zips and checks firefox by name.
+func TestBrowserExtCheckScripts(t *testing.T) {
+	var pkg struct {
+		Scripts map[string]string `json:"scripts"`
+	}
+	if err := json.Unmarshal([]byte(readRepoFile(t, "extensions/browser/package.json")), &pkg); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"check":         "exo check --strict --mode development",
+		"check:dev":     "exo check --strict --mode development",
+		"check:staging": "exo check --strict --mode staging",
+		"check:prod":    "exo check --strict --mode production",
+	} {
+		if got := pkg.Scripts[name]; got != want {
+			t.Errorf("package.json scripts.%s = %q, want %q", name, got, want)
+		}
+	}
+
+	mk := readRepoFile(t, "Makefile")
+	recipe := func(target string) string {
+		m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(target) + `:.*\n((?:\t.*\n)+)`).FindStringSubmatch(mk)
+		if m == nil {
+			t.Fatalf("Makefile has no recipe for %s", target)
+		}
+		return m[1]
+	}
+	check := recipe("check-browser-ext")
+	for _, want := range []string{"run --silent check --json >.exo/check.json", "exec exo check firefox --strict --mode development"} {
+		if !strings.Contains(check, want) {
+			t.Errorf("check-browser-ext recipe does not run %q:\n%s", want, check)
+		}
+	}
+	if zips := recipe("check-browser-ext-zips"); !strings.Contains(zips, "/.exo/zip.json $(BROWSER_EXT)/.exo/check.json") {
+		t.Errorf("check-browser-ext-zips does not pass zip.json and check.json:\n%s", zips)
+	}
+
+	wf, _ := readWorkflow(t, ".github/workflows/ci.yml")
+	ext := wf.Jobs["extensions"]
+	ci, c := ext.step(t, "Check browser extension")
+	ti, _ := ext.step(t, "Test browser extension")
+	if c.Run != "make check-browser-ext" || ci > ti {
+		t.Errorf("check step must run make check-browser-ext before the tests: %+v", c)
 	}
 }
 
