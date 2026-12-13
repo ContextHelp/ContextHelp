@@ -1,0 +1,25 @@
+{
+  "pipeline": "url.generic",
+  "strategy": "url_fetcher",
+  "fetched": {
+    "source": "https://example.com/notes",
+    "title": "Field Notes",
+    "type": "url",
+    "subtype": "short",
+    "content_type": "text/html",
+    "steps": [
+      "url_fetcher",
+      "content_type_router",
+      "html_cleaner",
+      "typedetect",
+      "pdf_extractor",
+      "text_cleaner"
+    ],
+    "metadata": {
+      "content_type": "text/html; charset=utf-8",
+      "final_url": "https://example.com/notes",
+      "title": "Field Notes"
+    }
+  },
+  "word_estimate": 11
+}

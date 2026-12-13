@@ -332,6 +332,8 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/aliases/{alias}",
 	"GET /api/v1/capture/recent",
 	"GET /api/v1/profiles",
+	// read:objects: the capture dry run stores nothing; owner-only.
+	"POST /api/v1/capture/preview",
 	"GET /api/v1/saved-searches",
 	"GET /api/v1/saved-searches/{name}",
 	"GET /api/v1/search-history",

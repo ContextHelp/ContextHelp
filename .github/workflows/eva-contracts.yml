@@ -10,6 +10,7 @@ name: Eva Contracts
 #   - contracts/healthz.eva.yaml
 #   - contracts/search-staleness.eva.yaml
 #   - contracts/embeddings-list.eva.yaml
+#   - contracts/capture-preview.eva.yaml
 #
 # Adding a new contract: drop a contracts/<name>.eva.yaml and one or
 # more test/integration/testdata/eva-fixtures/<name>*.json files; this
@@ -37,6 +38,8 @@ on:
       - 'internal/service/types.go'
       - 'cmd/ctxt/cmd/upgrade*.go'
       - 'cmd/ctxt/cmd/embeddings*.go'
+      - 'internal/service/capture_preview.go'
+      - 'internal/server/http/handlers_capture.go'
   push:
     branches:
       - main
