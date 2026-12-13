@@ -1,4 +1,5 @@
 import { createMemoryStorageAdapter } from '@exo/testing';
+import { lookupsOnDisk as onDisk } from '../worker/testing/lookups-on-disk';
 import { LOOKUP_TTL_MS, createLookupStore, type LookupEntry } from './lookups';
 
 const URL_A = 'https://example.com/a';
@@ -57,5 +58,51 @@ describe('lookups store', () => {
   it('refuses an entry without a URL', async () => {
     const store = createLookupStore({ adapter: createMemoryStorageAdapter() });
     await expect(store.put(entry({ urlNormalized: '' }))).rejects.toThrow(/urlNormalized/);
+  });
+
+  describe('retention', () => {
+    it('deletes expired entries when an answer is written, not only ignores them', async () => {
+      let t = 1000;
+      const adapter = createMemoryStorageAdapter();
+      const store = createLookupStore({ adapter, now: () => t });
+      await store.put(entry());
+      t = 1000 + LOOKUP_TTL_MS;
+      await store.put(entry({ urlNormalized: 'https://example.com/b', fetchedAt: t }));
+      await expect(onDisk(adapter)).resolves.toEqual(['https://example.com/b']);
+    });
+
+    it('deletes expired entries on prune (worker start)', async () => {
+      const adapter = createMemoryStorageAdapter();
+      await createLookupStore({ adapter, now: () => 1000 }).put(entry());
+      await createLookupStore({ adapter, now: () => 1000 }).put(entry({ urlNormalized: 'https://example.com/b', fetchedAt: 5000 }));
+      const restarted = createLookupStore({ adapter, now: () => 1000 + LOOKUP_TTL_MS });
+      await restarted.prune();
+      await expect(onDisk(adapter)).resolves.toEqual(['https://example.com/b']);
+    });
+
+    it('keeps a negative answer (total 0) in memory only', async () => {
+      const adapter = createMemoryStorageAdapter();
+      const store = createLookupStore({ adapter, now: () => 1000 });
+      await store.put(entry());
+      // The page's objects are gone: the disk entry goes with them.
+      await store.put(entry({ total: 0, objectIds: [] }));
+      await expect(store.fresh(URL_A, SCOPE)).resolves.toMatchObject({ total: 0 });
+      await expect(onDisk(adapter)).resolves.toEqual([]);
+      // A new worker never sees it.
+      await expect(createLookupStore({ adapter, now: () => 1000 }).fresh(URL_A, SCOPE)).resolves.toBeNull();
+    });
+
+    it('clears disk and memory, and invalidates a negative answer too', async () => {
+      const adapter = createMemoryStorageAdapter();
+      const store = createLookupStore({ adapter, now: () => 1000 });
+      await store.put(entry());
+      await store.put(entry({ urlNormalized: 'https://example.com/z', total: 0, objectIds: [] }));
+      await expect(store.invalidate('https://example.com/z')).resolves.toBe(true);
+      await expect(store.fresh('https://example.com/z', SCOPE)).resolves.toBeNull();
+      await store.put(entry({ urlNormalized: 'https://example.com/z', total: 0, objectIds: [] }));
+      await store.clear();
+      await expect(onDisk(adapter)).resolves.toEqual([]);
+      await expect(store.fresh('https://example.com/z', SCOPE)).resolves.toBeNull();
+    });
   });
 });

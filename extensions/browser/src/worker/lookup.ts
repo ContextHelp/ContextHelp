@@ -29,6 +29,8 @@ export interface LookupContext {
 export interface LookupWorkerDeps {
   store: LookupStore;
   context(): Promise<LookupContext>;
+  /** Whether the runtime `tabs` grant is held: no URL is looked up without it. */
+  tabsGranted(): Promise<boolean>;
   /** The history probe's random part. */
   nonce?: () => string;
 }
@@ -73,13 +75,21 @@ const warn = (what: string, err: unknown) =>
  * URL lookups (FR-10): what the server knows about a page, from the
  * `lookups` cache while fresh, else from GET /search with history=false.
  *
- * Gated at the point of sending, on settings read afresh: lookups on and
- * the server local (`lookupsAllowed`), the page's domain allowed, the URL
- * neither credential-shaped nor anything but http(s). Before the first URL
- * goes to a server, and again after a server change, one search for a
- * random nonce checks that the server honours history=false; URLs go only
- * to a server that confirmed with `X-Search-History: off`. A later answer
- * without the header turns lookups off for that server.
+ * Gated on settings read afresh, and read again right before the URL is
+ * sent: lookups on and the server local (`lookupsAllowed`), the `tabs`
+ * grant held, the page's domain allowed, the URL neither credential-shaped
+ * nor anything but http(s). Before the first URL goes to a server, and
+ * again after a server change, one search for a random nonce checks that
+ * the server honours history=false; URLs go only to a server that
+ * confirmed with `X-Search-History: off`. A later answer without the
+ * header turns lookups off for that server. The probe answer is kept in
+ * memory: one probe per server per worker lifetime.
+ *
+ * Answers are kept only while lookups are in effect: `forget` (lookups
+ * turned off, the domain lists or the `tabs` grant changed) and
+ * `serverChanged` clear the cache and drop answers still in flight;
+ * `sweep` (worker start) prunes expired entries, or clears all when
+ * lookups are not in effect.
  *
  * Served to extension pages only; content scripts never reach it.
  */
@@ -107,8 +117,8 @@ export class LookupWorker implements LookupService {
   async forUrl(raw: string): Promise<Lookup | null> {
     const url = lookupUrl(raw);
     if (!url) return null;
-    const ctx = await this.deps.context();
-    if (!inEffect(ctx) || !domainAllowed(new URL(url).hostname, ctx.domainAllow, ctx.domainDeny)) return null;
+    const ctx = await this.allowed(url);
+    if (!ctx) return null;
     const scope: LookupScope = { serverOrigin: originOf(ctx.serverUrl), profile: ctx.profile };
     const hit = await this.deps.store.fresh(url, scope);
     if (hit) return { url, total: hit.total };
@@ -116,7 +126,9 @@ export class LookupWorker implements LookupService {
     const key = JSON.stringify([scope.serverOrigin, scope.profile, url]);
     const pending = this.inflight.get(key);
     if (pending) return pending;
-    const p = this.fetch(url, scope, ctx).finally(() => this.inflight.delete(key));
+    const p = this.fetch(url, scope, ctx).finally(() => {
+      if (this.inflight.get(key) === p) this.inflight.delete(key);
+    });
     this.inflight.set(key, p);
     return p;
   }
@@ -144,16 +156,53 @@ export class LookupWorker implements LookupService {
     return [...dropped];
   }
 
-  /** The server changed: probe again before the next URL lookup. */
-  serverChanged(): void {
+  /**
+   * Lookups turned off, the domain lists or the `tabs` grant changed: every
+   * kept answer is deleted, and answers still in flight are not kept.
+   */
+  async forget(): Promise<void> {
     this.epoch++;
-    this.probes.clear();
-    this.probing.clear();
+    this.inflight.clear();
+    await this.deps.store.clear();
   }
 
-  private async fetch(url: string, scope: LookupScope, ctx: LookupContext): Promise<Lookup | null> {
+  /** The server changed: its cache is deleted, and it is probed again before the next URL lookup. */
+  async serverChanged(): Promise<void> {
+    this.probes.clear();
+    this.probing.clear();
+    await this.forget();
+  }
+
+  /**
+   * On worker start: expired entries are deleted; everything is, when
+   * lookups are not in effect, the `tabs` grant is not held, or the
+   * settings cannot be read.
+   */
+  async sweep(): Promise<void> {
+    let keep = false;
+    try {
+      keep = inEffect(await this.deps.context()) && (await this.deps.tabsGranted());
+    } catch {
+      // Unknown settings: nothing is kept.
+    }
+    await (keep ? this.deps.store.prune() : this.forget());
+  }
+
+  /** The settings, when `url` may be looked up under them now; else null. */
+  private async allowed(url: string): Promise<LookupContext | null> {
+    const ctx = await this.deps.context();
+    if (!inEffect(ctx) || !domainAllowed(new URL(url).hostname, ctx.domainAllow, ctx.domainDeny)) return null;
+    return (await this.deps.tabsGranted()) ? ctx : null;
+  }
+
+  private async fetch(url: string, scope: LookupScope, first: LookupContext): Promise<Lookup | null> {
     const epoch = this.epoch;
-    if ((await this.probe(scope.serverOrigin, ctx)) !== 'confirmed') return null;
+    if ((await this.probe(scope.serverOrigin, first)) !== 'confirmed') return null;
+    // The probe took a round trip: the settings are read again, and the
+    // URL goes only if it may still go to the same server, same profile.
+    const ctx = await this.allowed(url);
+    if (!ctx || epoch !== this.epoch) return null;
+    if (originOf(ctx.serverUrl) !== scope.serverOrigin || ctx.profile !== scope.profile) return null;
     let res: LookupResponse;
     try {
       res = await ctx.api.lookup(`source=="${url}"`, {
@@ -175,6 +224,11 @@ export class LookupWorker implements LookupService {
       objectIds: res.data.map((o) => o.id),
       ...scope,
     });
+    // Wiped while it was being written: not kept either.
+    if (epoch !== this.epoch) {
+      await this.deps.store.invalidate(url);
+      return null;
+    }
     return { url, total: res.total };
   }
 

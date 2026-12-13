@@ -14,7 +14,8 @@ import { createDailyLimit, DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
 import type { PickedProfile } from '../server-change';
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
-import { fingerprint, sourceKey } from '../url/normalize';
+import { fingerprint, normalizeUrl, sourceKey } from '../url/normalize';
+import { lookupUrl } from './lookup';
 import {
   MAX_ANCHOR_EXACT_BYTES,
   MAX_NOTE_BYTES,
@@ -219,6 +220,20 @@ describe('capture request: one body per kind, as posted', () => {
         },
       },
     ]);
+  });
+
+  it('page from a URL with tracking keys and a fragment: url as posted, source_key the form a URL lookup sends', async () => {
+    const w = world();
+    const raw = 'https://Example.com/post/?utm_source=feed&id=7#comments';
+    w.tabFacts.set(1, { url: raw, incognito: false });
+    const id = await w.request({ ...ARTICLE, url: normalizeUrl(raw) });
+    await w.send(id);
+    const body = w.calls[0].body;
+    // A capture keeps the URL the browser reported (ADR-092 rule 8)...
+    expect(body.url).toBe(raw);
+    // ...and keys it by the canonical URL, the one a lookup asks for.
+    expect(body.source_key).toBe('https://example.com/post?id=7');
+    expect(body.source_key).toBe(lookupUrl(raw));
   });
 
   it('page on a code host: pipeline url.repo, URL and title only, no page content', async () => {

@@ -54,27 +54,57 @@ export interface LookupStoreOptions {
   now?: () => number;
 }
 
-/** The `lookups` cache (IndexedDB): one entry per canonical URL, used for ten minutes. */
+/**
+ * The `lookups` cache: one entry per canonical URL, used for ten minutes.
+ * A known page (total > 0) is kept in IndexedDB, so a cache hit survives
+ * the worker's eviction; an unknown page (total 0) only in memory. Expired
+ * entries are deleted on every write and on `prune` (worker start), never
+ * only ignored. The worker clears it all when lookups go out of effect.
+ */
 export function createLookupStore({ adapter, now = Date.now }: LookupStoreOptions) {
   const lookups = defineModel({ name: 'lookups', schema: lookupSchema, adapter, key: (e) => e.urlNormalized });
+  const unknown = new Map<string, LookupEntry>();
+
+  const expired = (e: LookupEntry) => {
+    const age = now() - e.fetchedAt;
+    return !(age >= 0 && age < LOOKUP_TTL_MS);
+  };
+
+  async function prune(): Promise<void> {
+    for (const [url, e] of unknown) if (expired(e)) unknown.delete(url);
+    for (const e of await lookups.all()) if (expired(e)) await lookups.delete(e.urlNormalized);
+  }
 
   return {
     /** The entry for `url` asked of this server with this profile, while fresh; else null. */
     async fresh(url: string, { serverOrigin, profile }: LookupScope): Promise<LookupEntry | null> {
-      const e = await lookups.find(url);
+      const e = unknown.get(url) ?? (await lookups.find(url));
       if (!e || e.serverOrigin !== serverOrigin || e.profile !== profile) return null;
-      const age = now() - e.fetchedAt;
-      return age >= 0 && age < LOOKUP_TTL_MS ? e : null;
+      return expired(e) ? null : e;
     },
 
-    /** Store an answer; `fetchedAt` defaults to now. */
+    /** Store an answer; `fetchedAt` defaults to now. Expired entries go first. */
     async put(entry: Omit<LookupEntry, 'fetchedAt'> & { fetchedAt?: number }): Promise<void> {
-      await lookups.save({ ...entry, fetchedAt: entry.fetchedAt ?? now() });
+      const e: LookupEntry = { ...entry, fetchedAt: entry.fetchedAt ?? now() };
+      await prune();
+      if (e.total > 0) {
+        unknown.delete(e.urlNormalized);
+        await lookups.save(e);
+        return;
+      }
+      const checked = await lookupSchema['~standard'].validate(e);
+      if (checked.issues) throw new TypeError(`lookups: ${checked.issues.map((i) => i.message).join(', ')}`);
+      unknown.set(e.urlNormalized, e);
+      if (await lookups.find(e.urlNormalized)) await lookups.delete(e.urlNormalized);
     },
+
+    /** Delete every expired entry (on worker start). */
+    prune,
 
     /** Drop the entry for `url`; resolves whether there was one. */
     async invalidate(url: string): Promise<boolean> {
-      if (!(await lookups.find(url))) return false;
+      const had = unknown.delete(url);
+      if (!(await lookups.find(url))) return had;
       await lookups.delete(url);
       return true;
     },
@@ -86,7 +116,9 @@ export function createLookupStore({ adapter, now = Date.now }: LookupStoreOption
       return hit.map((e) => e.urlNormalized);
     },
 
+    /** Delete every entry, on disk and in memory. */
     async clear(): Promise<void> {
+      unknown.clear();
       for (const e of await lookups.all()) await lookups.delete(e.urlNormalized);
     },
   };
