@@ -455,8 +455,8 @@ jobs:
       - name: Install browser extension dependencies (Exo linked)
         run: make install-browser-ext
 
-      # Chrome only: exo check covers the first configured browser. Build
-      # and zip cover every one.
+      # exo check --strict over every configured browser (report kept for
+      # the zips step), then firefox by name; build and zip cover every one.
       - name: Check browser extension
         run: make check-browser-ext
 

@@ -474,14 +474,17 @@ build-exo:
 install-browser-ext:
 	cd $(BROWSER_EXT) && EXO_LOCAL=$(EXO_LOCAL) $(CI_TOOLS) node,pnpm -- scripts/link-exo.sh
 
-## check-browser-ext: Run exo check --strict on the browser extension
+## check-browser-ext: Run exo check --strict on every browser extension target
 ##
-## Like build-browser-ext and zip-browser-ext, runs the package.json script,
-## which names the exo mode (development): a production build needs
-## EXO_PUBLIC_CTXT_SERVER_URL. exo check covers only the first browser in
-## exo.config.ts (chrome); the Firefox manifest is asserted in the unit tests.
+## Like build-browser-ext and zip-browser-ext, runs the package.json scripts,
+## which name the exo mode (development): a production build needs
+## EXO_PUBLIC_CTXT_SERVER_URL. exo check covers every browser exo.config.ts
+## declares; its per-target report lands in .exo/check.json for
+## check-browser-ext-zips, and is printed. Firefox is then checked once more
+## by name, here rather than in package.json, whose scripts name no browser.
 check-browser-ext:
-	cd $(BROWSER_EXT) && $(PNPM) run check
+	cd $(BROWSER_EXT) && mkdir -p .exo && { $(PNPM) run --silent check --json >.exo/check.json; s=$$?; cat .exo/check.json; exit $$s; }
+	cd $(BROWSER_EXT) && $(PNPM) exec exo check firefox --strict --mode development
 
 ## test-browser-ext: Run the browser extension's unit tests
 test-browser-ext:
@@ -499,13 +502,14 @@ build-browser-ext:
 zip-browser-ext:
 	cd $(BROWSER_EXT) && { $(PNPM) run --silent zip --json >.exo/zip.json; s=$$?; cat .exo/zip.json; exit $$s; }
 
-## check-browser-ext-zips: Check every declared target zipped with its licence files; publish the browsers CI uploads
+## check-browser-ext-zips: Check every declared target checked and zipped with its licence files; publish the browsers CI uploads
 ##
-## scripts/ci/browser-ext-zips.sh over .exo/zip.json: each zip carries LICENSE
-## and THIRD_PARTY_NOTICES.txt at its root. In CI it writes
-## chrome=/firefox= step outputs the upload steps read.
+## scripts/ci/browser-ext-zips.sh over .exo/zip.json and .exo/check.json:
+## each target passed exo check --strict, and its zip carries LICENSE and
+## THIRD_PARTY_NOTICES.txt at its root. In CI it writes chrome=/firefox=
+## step outputs the upload steps read.
 check-browser-ext-zips:
-	scripts/ci/browser-ext-zips.sh $(BROWSER_EXT)/.exo/zip.json
+	scripts/ci/browser-ext-zips.sh $(BROWSER_EXT)/.exo/zip.json $(BROWSER_EXT)/.exo/check.json
 
 ## install-raycast-ext: Install the Raycast extension from its lockfile
 install-raycast-ext:
