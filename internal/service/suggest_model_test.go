@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 )
 
 // recordLLM records every prompt and answers with reply, or fails with
@@ -241,4 +242,28 @@ func TestSuggestLogsNoDraft(t *testing.T) {
 		}
 	}
 	assert.NotContains(t, buf.String(), canary)
+}
+
+// SuggestDraftModel is the model a draft from this caller would be sent
+// to, told before any draft is sent; asking it never calls the model.
+func TestSuggestDraftModelForCaller(t *testing.T) {
+	svc := newTestService(t)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(ownerCtx()), "no model configured")
+
+	WithSuggestModel(providers.NewStubLLMProvider(), false)(svc)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(ownerCtx()), "stub is no model")
+
+	llm := &recordLLM{reply: "Go"}
+	WithSuggestModel(llm, false)(svc)
+	assert.Equal(t, SuggestModelLocal, svc.SuggestDraftModel(ownerCtx()), "owner, local")
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(restrictedCtx()), "restricted caller")
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(context.Background()), "no viewer")
+
+	WithSuggestModel(llm, true)(svc)
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(ownerCtx()), "hosted without allow_hosted")
+	svc.Cfg.Providers.Suggest.AllowHosted = true
+	assert.Equal(t, SuggestModelHosted, svc.SuggestDraftModel(ownerCtx()), "hosted with allow_hosted")
+	assert.Equal(t, SuggestModelNone, svc.SuggestDraftModel(restrictedCtx()), "restricted caller, hosted")
+
+	assert.Empty(t, llm.sent(), "asking which model never calls it")
 }
