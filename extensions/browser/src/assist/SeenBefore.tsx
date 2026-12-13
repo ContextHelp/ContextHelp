@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { LABEL } from '../entrypoints/sidepanel/capture/field';
+import { cn } from '../ui/lib/cn';
 import { ToggleGroup, ToggleGroupItem } from '../ui/primitives/toggle-group';
 import type { SeenBefore as Seen } from './related';
 
@@ -13,6 +14,16 @@ function day(iso: string): string {
 export function seenText(seen: Seen): string {
   return `You captured this page on ${day(seen.capturedAt)} · ${seen.count} ${seen.count === 1 ? 'capture' : 'captures'}`;
 }
+
+/**
+ * The chosen item, marked as the stance picker marks its picked one: the
+ * toggle's --accent fill sits under 3:1 from the card (1.08:1 light), so
+ * no fill; the ring and a foreground bar carry it.
+ */
+const CHOSEN = cn(
+  'relative data-[state=on]:bg-transparent data-[state=on]:ring-2 data-[state=on]:ring-ring',
+  'data-[state=on]:after:absolute data-[state=on]:after:inset-x-1.5 data-[state=on]:after:bottom-0.5 data-[state=on]:after:h-0.5 data-[state=on]:after:rounded-full data-[state=on]:after:bg-foreground',
+);
 
 export interface SeenBeforeProps {
   seen: Seen;
@@ -47,8 +58,12 @@ export function SeenBefore({ seen, attached, onChange }: SeenBeforeProps) {
         onValueChange={(v) => v && onChange(v === 'attach')}
         className="flex-wrap"
       >
-        <ToggleGroupItem value="attach">Add to it</ToggleGroupItem>
-        <ToggleGroupItem value="new">New capture</ToggleGroupItem>
+        <ToggleGroupItem value="attach" className={CHOSEN}>
+          Add to it
+        </ToggleGroupItem>
+        <ToggleGroupItem value="new" className={CHOSEN}>
+          New capture
+        </ToggleGroupItem>
       </ToggleGroup>
     </section>
   );
