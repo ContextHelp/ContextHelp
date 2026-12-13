@@ -1,0 +1,160 @@
+import { Job, type BackoffPolicy, type JobConstructor } from '@exo/jobs';
+import type { ApiClient } from '../api/client';
+import { Rejected, Unauthorized } from '../api/errors';
+import type {
+  CaptureBase,
+  CaptureElementRequest,
+  CapturePageRequest,
+  CaptureSelectionRequest,
+  InboxRequest,
+} from '../api/types';
+import type { Capture, CaptureStore } from '../models/captures';
+
+/** Registry and queue key. Set as the class name too, so minified builds keep it. */
+export const CAPTURE_SUBMIT = 'capture.submit';
+
+export interface CaptureSubmitPayload {
+  captureId: string;
+}
+
+export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'inbox'>;
+
+export interface CaptureSubmitDeps {
+  captures: CaptureStore;
+  /** Resolved per attempt, so a changed server URL or token applies to the next try. */
+  client: () => CaptureClient | Promise<CaptureClient>;
+}
+
+export type CaptureRequest =
+  | { method: 'capturePage'; body: CapturePageRequest }
+  | { method: 'captureSelection'; body: CaptureSelectionRequest }
+  | { method: 'captureElement'; body: CaptureElementRequest }
+  | { method: 'inbox'; body: InboxRequest };
+
+/** The API call a capture maps to; empty optional fields are omitted. */
+export function captureRequest(c: Capture, body: string): CaptureRequest {
+  const hints = c.hints.length ? { hints: c.hints } : {};
+  const profile = c.profile ? { profile: c.profile } : {};
+  if (c.kind === 'note') {
+    return {
+      method: 'inbox',
+      body: {
+        content: body,
+        source: c.url,
+        ...(c.note ? { inbox_note: c.note } : {}),
+        ...hints,
+        ...(c.mentions.length ? { mentions: c.mentions } : {}),
+        ...profile,
+      },
+    };
+  }
+  const base: CaptureBase = {
+    url: c.url,
+    title: c.title,
+    ...hints,
+    ...(c.note ? { note: c.note } : {}),
+    ...profile,
+    source_key: c.sourceKey,
+    idempotency_key: c.idempotencyKey,
+  };
+  switch (c.kind) {
+    case 'page':
+      return { method: 'capturePage', body: { ...base, content: body } };
+    case 'selection':
+      return { method: 'captureSelection', body: { ...base, selection: body } };
+    case 'element':
+      return { method: 'captureElement', body: { ...base, selector: c.selector ?? '', content: body } };
+  }
+}
+
+/**
+ * One submit attempt. Unreachable, 5xx and anything unexpected are rethrown
+ * so the job runtime retries; 401 and other 4xx settle the capture and
+ * return. A capture that is no longer queued (sent by an earlier run of an
+ * at-least-once job, discarded, requeued elsewhere) is left alone.
+ */
+export async function submitCapture({ captures, client }: CaptureSubmitDeps, captureId: string): Promise<void> {
+  const capture = await captures.get(captureId);
+  if (capture?.state !== 'queued') return;
+  const body = await captures.body(captureId);
+  if (body === null) {
+    await captures.transition(captureId, 'failed', { error: 'capture body missing' });
+    return;
+  }
+
+  const req = captureRequest(capture, body);
+  const api = await client();
+  try {
+    if (req.method === 'inbox') {
+      const obj = await api.inbox(req.body);
+      await captures.transition(captureId, 'done', { objectId: obj.id, error: undefined });
+      return;
+    }
+    const { job_id } = await callCapture(api, req);
+    await captures.transition(captureId, 'sent', { jobId: job_id, error: undefined });
+  } catch (e) {
+    if (e instanceof Unauthorized) {
+      await captures.transition(captureId, 'unauthorized', { error: e.message });
+      return;
+    }
+    if (e instanceof Rejected) {
+      await captures.transition(captureId, 'rejected', { error: e.message });
+      return;
+    }
+    // Kept for the outbox: why the capture is still waiting, and why it failed.
+    await captures.recordError(captureId, e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+}
+
+function callCapture(api: CaptureClient, req: Exclude<CaptureRequest, { method: 'inbox' }>) {
+  switch (req.method) {
+    case 'capturePage':
+      return api.capturePage(req.body);
+    case 'captureSelection':
+      return api.captureSelection(req.body);
+    case 'captureElement':
+      return api.captureElement(req.body);
+  }
+}
+
+/**
+ * Submit one capture. ADR-092 rule 27: at most 8 attempts, exponential
+ * backoff from 1 s (1 s … 64 s between the 8 attempts, inside the 1 h cap).
+ * When the attempts run out the runtime parks the job as failed and the
+ * capture is marked failed (see registry.ts).
+ */
+export abstract class CaptureSubmit extends Job {
+  static readonly tries: number = 8;
+  static readonly backoff: BackoffPolicy = { strategy: 'exponential', base: '1s' };
+
+  constructor(readonly payload: CaptureSubmitPayload) {
+    super(payload);
+  }
+
+  protected abstract deps(): CaptureSubmitDeps;
+
+  handle(): Promise<void> {
+    return submitCapture(this.deps(), this.payload.captureId);
+  }
+}
+
+export type CaptureSubmitClass = JobConstructor<CaptureSubmit> & (new (payload: CaptureSubmitPayload) => CaptureSubmit);
+
+/** The job class bound to its dependencies, named `capture.submit`. */
+export function captureSubmitJob(deps: CaptureSubmitDeps): CaptureSubmitClass {
+  class BoundCaptureSubmit extends CaptureSubmit {
+    protected deps(): CaptureSubmitDeps {
+      return deps;
+    }
+  }
+  Object.defineProperty(BoundCaptureSubmit, 'name', { value: CAPTURE_SUBMIT });
+  return BoundCaptureSubmit;
+}
+
+/** The capture a queued job record is about, if it is a capture.submit record. */
+export function captureIdOf(record: { class: string; args: readonly unknown[] }): string | undefined {
+  if (record.class !== CAPTURE_SUBMIT) return undefined;
+  const id = (record.args[0] as Partial<CaptureSubmitPayload> | undefined)?.captureId;
+  return typeof id === 'string' ? id : undefined;
+}
