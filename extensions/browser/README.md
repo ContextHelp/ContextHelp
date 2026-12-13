@@ -59,6 +59,12 @@ overlays, one constant per value in `exo.config.ts`:
   Firefox 140 (`FIREFOX_MIN_VERSION`), which Firefox's built-in data
   consent needs. Firefox for desktop only: there is no `gecko_android`, so
   the add-on is not offered on Firefox for Android, which has no sidebar.
+- Data collection (Firefox, `DATA_COLLECTION`, `data_collection_permissions`):
+  required `authenticationInfo`, `browsingActivity`, `websiteContent`
+  (the token, page URLs and page content sent to the configured server);
+  optional `technicalAndInteraction` (suggestion feedback). Never `none`:
+  a server the user runs is still outside the add-on. Neither build sends
+  suggestion feedback until Exo can report that grant.
 
 exo emits the service worker as `background.scripts` for Firefox.
 

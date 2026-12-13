@@ -34,6 +34,7 @@ step yet. Record the result anyway; do not patch around it in app code.
 | 9 | With a token saved (step 7), quit Firefox, start it again (load the temporary add-on again if needed), open options | Options says no API token is saved: the token lives in session storage, so the user enters it again after a browser restart | Depends on 7 |
 | 10 | In options, change the server URL to another origin, Save | The page says the old API token was removed; captures go out without a token until one is entered | Depends on 7 |
 | 11 | Remove the add-on, load it again | Fresh state, no leftover grants | |
+| 12 | Install the zip through the install prompt: Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`, `about:addons` → gear → Install Add-on From File (a temporary add-on skips the prompt) | The prompt lists authentication information, browsing activity and website content as required, and offers technical and interaction data as an optional choice; nothing else | |
 
 ## Also open in Exo
 
