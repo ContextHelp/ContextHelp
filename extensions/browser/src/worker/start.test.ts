@@ -8,11 +8,12 @@
  * widens an area with setAccessLevel: the session area's default, closed
  * to content scripts, is the boundary.
  */
-import { defineMessages } from '@exo/messaging';
+import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { settingsService } from '../services/settings';
-import { EVENT_STREAM_PORT } from './sender';
+import { apiService } from '../services/api';
+import { EVENT_STREAM_PORT } from './ports';
 
 jest.mock('@exo/cli/env', () => ({
   mode: 'development',
@@ -125,17 +126,25 @@ afterEach(() => {
   delete (globalThis as { chrome?: unknown }).chrome;
 });
 
-const optionsPage = () =>
-  settingsService.get({
-    bus: defineMessages({
-      context: 'options',
-      runtime: fake.from({ id: EXT_ID, url: `${BASE}/options.html`, origin: BASE, tab: { id: 7 } }),
-      streams: false,
-      defaultTimeoutMs: 500,
-      defaultMaxReplays: 0,
-    }) as unknown as MessageBus,
-    timeoutMs: 500,
-  });
+const OPTIONS_PAGE: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/options.html`, origin: BASE, tab: { id: 7 } };
+const CONTENT_SCRIPT: PlatformSenderLike = {
+  id: EXT_ID,
+  tab: { id: 3 },
+  url: 'https://example.com/a',
+  origin: 'https://example.com',
+  frameId: 0,
+};
+
+const busFrom = (sender: PlatformSenderLike, context: 'options' | 'content-script') =>
+  defineMessages({
+    context,
+    runtime: fake.from(sender),
+    streams: false,
+    defaultTimeoutMs: 500,
+    defaultMaxReplays: 0,
+  }) as unknown as MessageBus;
+
+const optionsPage = () => settingsService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
 
 const setAccessLevelCalls = () =>
   (['local', 'session', 'sync'] as const).flatMap((a) => fake.storage[a].setAccessLevel.mock.calls.map(() => a));
@@ -169,10 +178,23 @@ describe('worker start', () => {
   });
 });
 
-describe('worker start: event-stream port', () => {
-  const open = (sender: PlatformSenderLike) => {
+describe('worker start: services', () => {
+  it('refuses a content script on both token services, reads and writes alike', async () => {
+    const settings = settingsService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    const api = apiService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(settings.get()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(settings.update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN })).rejects.toBeInstanceOf(
+      SenderNotAllowed,
+    );
+    await expect(api.tags('a', 5)).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+  });
+});
+
+describe('worker start: ports', () => {
+  const open = (sender: PlatformSenderLike, name = EVENT_STREAM_PORT) => {
     const port = {
-      name: EVENT_STREAM_PORT,
+      name,
       sender,
       postMessage: jest.fn(),
       disconnect: jest.fn(),
@@ -192,5 +214,13 @@ describe('worker start: event-stream port', () => {
   it('keeps a port from the side panel', () => {
     const port = open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE });
     expect(port.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("leaves a content script's bus port inert: none of its messages reach a page", () => {
+    const page = open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE }, 'exo-events:page');
+    const cs = open(CONTENT_SCRIPT, 'exo-events:cs');
+    expect(cs.onMessage.fns.size).toBe(0);
+    expect(cs.onDisconnect.fns.size).toBe(0);
+    expect(page.onMessage.fns.size).toBe(1);
   });
 });
