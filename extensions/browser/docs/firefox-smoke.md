@@ -38,10 +38,4 @@ step yet. Record the result anyway; do not patch around it in app code.
 
 ## Also open in Exo
 
-- `exo check` checks only the first browser in the matrix and takes no
-  browser argument, so CI cannot run `exo check --strict` on the Firefox
-  target. It passes when Firefox is put first locally.
 - `optional_host_permissions` support on Firefox is unproven in Exo.
-- `exo build` and `exo zip` print "The exo toolchain reported an
-  unexpected internal message" on the Firefox target; the build still
-  succeeds.
