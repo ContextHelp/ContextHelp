@@ -1,0 +1,158 @@
+/**
+ * @jest-environment node
+ */
+// Runs the `zip:prod` script on a copy of the project in a temp dir and
+// reads every archive it leaves in .exo/: each must carry the extension
+// LICENSE and THIRD_PARTY_NOTICES.txt naming every bundled package.
+// Hermetic: fixture server URL, a throwaway HOME, no network; the copy keeps
+// the build away from this tree's .exo/ and public/.
+
+// Jest runs this on Node; the project types target the extension runtime
+// (no Node typings), so the Node calls used here are typed locally.
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+declare const process: { env: Record<string, string | undefined> };
+type Bytes = {
+  length: number;
+  readUInt16LE(offset: number): number;
+  readUInt32LE(offset: number): number;
+  subarray(start: number, end?: number): Bytes;
+  toString(enc: 'utf8', start?: number, end?: number): string;
+};
+const { execFileSync } = require('node:child_process') as {
+  execFileSync(
+    file: string,
+    args: string[],
+    opts: { cwd: string; stdio: 'pipe'; env: Record<string, string | undefined> },
+  ): unknown;
+};
+const fs = require('node:fs') as {
+  cpSync(src: string, dest: string, opts: { recursive: boolean; filter(src: string): boolean }): void;
+  mkdtempSync(prefix: string): string;
+  readdirSync(p: string): string[];
+  readFileSync(p: string): Bytes;
+  readFileSync(p: string, enc: 'utf8'): string;
+  rmSync(p: string, opts: { recursive: boolean; force: boolean }): void;
+  symlinkSync(target: string, p: string): void;
+};
+const { inflateRawSync } = require('node:zlib') as { inflateRawSync(b: Bytes): Bytes };
+const { tmpdir } = require('node:os') as { tmpdir(): string };
+const { basename, join, resolve } = require('node:path') as {
+  basename(p: string): string;
+  join(...parts: string[]): string;
+  resolve(...parts: string[]): string;
+};
+
+const ROOT = resolve(__dirname, '..');
+const SKIP = new Set(['node_modules', '.exo', 'test-results', 'playwright-report']);
+// Generated into public/ by the build; a stale copy must not mask a miss.
+const GENERATED = new Set(['LICENSE', 'THIRD_PARTY_NOTICES.txt']);
+
+/** Entries of a zip archive by name (stored or deflated). */
+function readZip(file: string): Map<string, string> {
+  const buf = fs.readFileSync(file);
+  let eocd = buf.length - 22;
+  while (eocd >= 0 && buf.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+  if (eocd < 0) throw new Error(`${file}: not a zip archive`);
+  const count = buf.readUInt16LE(eocd + 10);
+  let at = buf.readUInt32LE(eocd + 16);
+  const entries = new Map<string, string>();
+  for (let i = 0; i < count; i++) {
+    const method = buf.readUInt16LE(at + 10);
+    const size = buf.readUInt32LE(at + 20);
+    const nameLen = buf.readUInt16LE(at + 28);
+    const extraLen = buf.readUInt16LE(at + 30);
+    const commentLen = buf.readUInt16LE(at + 32);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.toString('utf8', at + 46, at + 46 + nameLen);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + size);
+    entries.set(name, (method === 8 ? inflateRawSync(raw) : raw).toString('utf8'));
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+let work: string;
+let zips: Map<string, Map<string, string>>;
+
+beforeAll(() => {
+  work = fs.mkdtempSync(join(tmpdir(), 'exo-zip-'));
+  const home = fs.mkdtempSync(join(tmpdir(), 'exo-home-'));
+  try {
+    fs.cpSync(ROOT, work, {
+      recursive: true,
+      filter: (src) => {
+        const rel = src.slice(ROOT.length + 1);
+        if (rel === '') return true;
+        if (SKIP.has(rel.split('/')[0])) return false;
+        return !(rel.startsWith('public/') && GENERATED.has(basename(rel)));
+      },
+    });
+    fs.symlinkSync(join(ROOT, 'node_modules'), join(work, 'node_modules'));
+    const pkg = JSON.parse(fs.readFileSync(join(work, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+    execFileSync('/bin/sh', ['-c', pkg.scripts['zip:prod']], {
+      cwd: work,
+      stdio: 'pipe',
+      env: {
+        PATH: `${join(work, 'node_modules', '.bin')}:${process.env.PATH ?? ''}`,
+        HOME: home,
+        CI: '1',
+        EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test',
+      },
+    });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+  const out = join(work, '.exo');
+  zips = new Map(
+    fs
+      .readdirSync(out)
+      .filter((f) => f.endsWith('.zip'))
+      .map((f) => [f, readZip(join(out, f))]),
+  );
+}, 180_000);
+
+afterAll(() => {
+  fs.rmSync(work, { recursive: true, force: true });
+});
+
+describe('zip artifacts', () => {
+  it('produces the chrome archive', () => {
+    expect([...zips.keys()]).toContain('ctxt-browser-0.1.0-chrome.zip');
+  });
+
+  it('carry the extension LICENSE in every archive', () => {
+    const license = fs.readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+    for (const [name, entries] of zips) {
+      expect([name, entries.get('LICENSE')]).toEqual([name, license]);
+    }
+  });
+
+  it('name every bundled package in THIRD_PARTY_NOTICES.txt of every archive', () => {
+    const pkg = JSON.parse(fs.readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    // Runtime deps (all @exo/* included), the substrate runtime @exo/cli
+    // bundles, and transitive deps such as react-dom's scheduler.
+    const expected = [...Object.keys(pkg.dependencies), 'wxt', '@wxt-dev/browser', 'scheduler'];
+    for (const [name, entries] of zips) {
+      const notices = entries.get('THIRD_PARTY_NOTICES.txt');
+      expect([name, typeof notices]).toEqual([name, 'string']);
+      const listed = new Set([...(notices ?? '').matchAll(/^- (\S+) \S+ \(/gm)].map((m) => m[1]));
+      expect(expected.filter((dep) => !listed.has(dep))).toEqual([]);
+    }
+  });
+
+  it('carry the Exo licence text for every @exo package', () => {
+    for (const entries of zips.values()) {
+      const notices = entries.get('THIRD_PARTY_NOTICES.txt') ?? '';
+      const sections = notices.split(/^={78}$/m);
+      const exo = sections.flatMap((s, i) => (/^\n@exo\/\S+ \S+\n/.test(s) ? [sections[i + 1]] : []));
+      expect(exo.length).toBeGreaterThan(0);
+      for (const text of exo) expect(text).toContain('Idea Crafters LLC');
+    }
+  });
+});
+
+export {};

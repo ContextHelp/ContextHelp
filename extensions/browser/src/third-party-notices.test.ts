@@ -1,0 +1,162 @@
+/**
+ * @jest-environment node
+ */
+// scripts/third-party-notices.mjs against fixture install trees in a temp
+// dir: which packages it lists, which licence text it uses, when it fails.
+
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+declare const process: { execPath: string };
+const { spawnSync } = require('node:child_process') as {
+  spawnSync(
+    file: string,
+    args: string[],
+    opts: { encoding: 'utf8' },
+  ): { status: number | null; stdout: string; stderr: string };
+};
+const fs = require('node:fs') as {
+  mkdtempSync(prefix: string): string;
+  mkdirSync(p: string, opts: { recursive: boolean }): void;
+  writeFileSync(p: string, data: string): void;
+  readFileSync(p: string, enc: 'utf8'): string;
+  rmSync(p: string, opts: { recursive: boolean; force: boolean }): void;
+};
+const { tmpdir } = require('node:os') as { tmpdir(): string };
+const { join, resolve } = require('node:path') as {
+  join(...parts: string[]): string;
+  resolve(...parts: string[]): string;
+};
+
+const SCRIPT = resolve(__dirname, '..', 'scripts', 'third-party-notices.mjs');
+
+type Pkg = {
+  name: string;
+  version?: string;
+  license?: string;
+  author?: string | { name: string; email?: string };
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+};
+
+let root: string;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(join(tmpdir(), 'notices-'));
+  fs.writeFileSync(join(root, 'LICENSE'), 'OWN AGPL TEXT\n');
+});
+
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+/** Install `pkg` under `<dir>/node_modules`, with a licence file unless null. */
+function install(dir: string, pkg: Pkg, licenseText: string | null = `${pkg.name} LICENSE TEXT`): string {
+  const pkgDir = join(dir, 'node_modules', ...pkg.name.split('/'));
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ version: '1.0.0', license: 'MIT', ...pkg }));
+  if (licenseText !== null) fs.writeFileSync(join(pkgDir, 'LICENSE'), licenseText);
+  return pkgDir;
+}
+
+function project(dependencies: Record<string, string>): void {
+  fs.writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fixture-ext', dependencies }));
+}
+
+function run() {
+  return spawnSync(process.execPath, [SCRIPT, root], { encoding: 'utf8' });
+}
+
+function notices(): string {
+  return fs.readFileSync(join(root, 'public', 'THIRD_PARTY_NOTICES.txt'), 'utf8');
+}
+
+describe('third-party notices', () => {
+  it('copies the extension licence into public/', () => {
+    project({});
+    expect(run().status).toBe(0);
+    expect(fs.readFileSync(join(root, 'public', 'LICENSE'), 'utf8')).toBe('OWN AGPL TEXT\n');
+  });
+
+  it('lists runtime deps and their dependencies with licence texts, skipping types and absent optionals', () => {
+    project({ a: '1.0.0' });
+    install(root, {
+      name: 'a',
+      dependencies: { b: '1', '@types/b': '1' },
+      optionalDependencies: { 'not-installed': '1' },
+    });
+    const bDir = install(root, { name: 'b', version: '2.3.4', license: 'ISC', dependencies: { c: '1' } });
+    install(bDir, { name: 'c', license: 'BSD-2-Clause' });
+    install(root, { name: '@types/b' });
+
+    const res = run();
+    expect(res.stderr).toBe('');
+    expect(res.status).toBe(0);
+    const text = notices();
+    expect(text).toContain('- a 1.0.0 (MIT)');
+    expect(text).toContain('- b 2.3.4 (ISC)');
+    expect(text).toContain('- c 1.0.0 (BSD-2-Clause)');
+    expect(text).toContain('b LICENSE TEXT');
+    expect(text).toContain('c LICENSE TEXT');
+    expect(text).not.toContain('@types/b');
+    expect(text).not.toContain('not-installed');
+  });
+
+  it('lists each name@version once', () => {
+    project({ a: '1', b: '1' });
+    const aDir = install(root, { name: 'a', dependencies: { shared: '1' } });
+    const bDir = install(root, { name: 'b', dependencies: { shared: '1' } });
+    install(aDir, { name: 'shared' });
+    install(bDir, { name: 'shared' });
+    expect(run().status).toBe(0);
+    expect(notices().match(/^- shared 1\.0\.0/gm)).toHaveLength(1);
+  });
+
+  it('lists @exo/cli and the substrate runtime it bundles, not its build tooling', () => {
+    project({ '@exo/cli': '0.1.0' });
+    const cliDir = install(root, { name: '@exo/cli', version: '0.1.0', dependencies: { wxt: '1', commander: '1' } });
+    install(cliDir, { name: 'commander' });
+    const wxtDir = install(cliDir, {
+      name: 'wxt',
+      dependencies: { vite: '1', '@wxt-dev/browser': '1', '@webext-core/match-patterns': '1' },
+    });
+    install(wxtDir, { name: 'vite' });
+    install(wxtDir, { name: '@wxt-dev/browser' });
+    install(wxtDir, { name: '@webext-core/match-patterns' });
+
+    const res = run();
+    expect(res.stderr).toBe('');
+    const text = notices();
+    for (const name of ['@exo/cli', 'wxt', '@wxt-dev/browser', '@webext-core/match-patterns']) {
+      expect(text).toContain(`- ${name} `);
+    }
+    expect(text).not.toContain('commander');
+    expect(text).not.toContain('vite');
+  });
+
+  it('states the MIT text for an MIT package that ships no licence file, without contact details', () => {
+    project({ bare: '1' });
+    install(root, { name: 'bare', author: 'Jane Doe <jane@example.test> (https://example.test)' }, null);
+    expect(run().status).toBe(0);
+    const text = notices();
+    expect(text).toContain('Copyright (c) Jane Doe\n');
+    expect(text).toContain('Permission is hereby granted, free of charge');
+    expect(text).not.toContain('jane@example.test');
+  });
+
+  it('fails on a non-MIT package that ships no licence file', () => {
+    project({ bare: '1' });
+    install(root, { name: 'bare', license: 'Apache-2.0' }, null);
+    const res = run();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('bare@1.0.0 (Apache-2.0)');
+  });
+
+  it('fails when a runtime dependency is not installed', () => {
+    project({ ghost: '1' });
+    const res = run();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('ghost is not installed');
+  });
+});
+
+export {};

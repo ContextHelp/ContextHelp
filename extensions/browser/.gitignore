@@ -10,3 +10,6 @@ playwright-report/
 !.env.development
 # The repo-wide `data/` rule is for database directories; this one is source.
 !src/data/
+# Written by scripts/third-party-notices.mjs on every build and zip.
+/public/LICENSE
+/public/THIRD_PARTY_NOTICES.txt
