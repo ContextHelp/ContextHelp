@@ -40,19 +40,24 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 |---|---|---|
 | `storage` | install | server address, token and defaults on this device |
 | `sidePanel` | install | the side panel |
-| `activeTab` | install (pinned in the raw hatch) | the page under a toolbar click or shortcut |
+| `activeTab` | install | the page under a toolbar click or shortcut |
+| `alarms` | install | retry captures across worker restarts |
+| `contextMenus` | install | right-click clip items |
 | `tabs` | runtime, when page lookups are turned on | read the active tab URL for lookups |
-| `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites only |
+| `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites, never the server |
 | server origin (`<all_urls>`) | runtime, when the user saves or tests the connection | send captures |
 
 No host is granted at install. `<all_urls>` is the only optional host
 pattern; it covers both page capture and any server. Chrome exempts a granted
 origin from CORS, so the server needs no rule for the extension origin.
 
-`alarms` and `contextMenus` join the install-time set once the worker uses
-them: exo derives grants from the code, and `exo check --strict` rejects a
-grant no code uses. Justifications live in `exo.config.ts`; `exo zip` writes
-them to `.exo/permissions.md` for store review.
+The install-time set is pinned in the raw manifest hatch of `exo.config.ts`;
+none of the five shows an install warning. Five permissions trip exo's
+`permission-count` rule, so the config waives that rule (and only that rule).
+`src/manifest.build.test.ts` builds production and checks the emitted
+`manifest.json` against the exact set, so adding a permission or a required
+host fails `pnpm test`. Justifications live in `exo.config.ts`; `exo zip`
+writes them to `.exo/permissions.md` for store review.
 
 ## Setup
 
@@ -119,7 +124,7 @@ pnpm zip:dev | zip:staging | zip:prod
 
 Server URLs, the build default and the saved setting alike, must be https;
 plain http is allowed only for loopback hosts (`localhost`, `*.localhost`,
-`127.0.0.0/8`, `[::1]`). A saved URL that fails this check is ignored and the
+`127.0.0.0/8`, `[::1]`). A URL with a user name or password is rejected. A saved URL that fails this check is ignored and the
 build default is used.
 
 The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
@@ -130,7 +135,7 @@ URL and token can be overridden.
 
 ```sh
 pnpm dev                 # exo dev (development mode)
-pnpm test                # unit tests
+pnpm test                # unit tests, plus a production build to check its manifest
 pnpm typecheck
 pnpm check               # exo check --strict (development)
 pnpm build               # development -> .exo/dist-chrome-mv3-development/
@@ -152,7 +157,8 @@ Open the extension options:
 - Server URL: the mode default (see Modes). https, or plain http on
   localhost. Save asks the browser for access to that origin.
 - API token: sent as `Authorization: Bearer <token>`. Stored unencrypted in
-  the browser profile.
+  the browser profile. Saving a server URL with a different origin removes
+  the saved token; enter the token for the new server.
 - Default profile: optional; sent as `profile`.
 
 ## Hints
@@ -174,6 +180,4 @@ dismiss).
   shows no tag suggestions.
 - Capture only: no inbox, selection or element clips, profile picker, or
   history. The side panel reads the active tab once, when it opens.
-- The toolbar button does not open the side panel yet; use a shortcut or
-  Chrome's side panel menu.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
