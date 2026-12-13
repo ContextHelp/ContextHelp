@@ -237,3 +237,55 @@ func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 		WriteJSON(w, http.StatusOK, map[string]any{"items": jobs, "total": len(jobs)})
 	}
 }
+
+// capturePreviewRequest is the body for POST /api/v1/capture/preview: a
+// URL only. Content is never accepted (unknown fields are refused).
+type capturePreviewRequest struct {
+	URL      string `json:"url"`
+	Pipeline string `json:"pipeline,omitempty"`
+}
+
+// CapturePreview handles POST /api/v1/capture/preview: a dry run of the
+// server-side fetch a page capture without content would make. Answers
+// 200 with the pipeline, the fetch strategy, what would be kept and a
+// word estimate; stores no job and no object.
+func CapturePreview(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req capturePreviewRequest
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body (url and pipeline only): "+err.Error())
+			return
+		}
+		if req.URL == "" {
+			WriteError(w, http.StatusBadRequest, "MISSING_URL", "url is required")
+			return
+		}
+		preview, err := svc.PreviewCapture(r.Context(), req.URL, req.Pipeline)
+		if err != nil {
+			writePreviewError(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, preview)
+	}
+}
+
+func writePreviewError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidURL):
+		WriteError(w, http.StatusBadRequest, "INVALID_URL", err.Error())
+	case errors.Is(err, service.ErrPipelineNotFound):
+		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrPipelineArchived):
+		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
+	case errors.Is(err, service.ErrPipelineNotFetching):
+		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FETCHING", err.Error())
+	case errors.Is(err, service.ErrFetchBlocked):
+		WriteError(w, http.StatusUnprocessableEntity, "FETCH_BLOCKED", err.Error())
+	case errors.Is(err, service.ErrFetchFailed):
+		WriteError(w, http.StatusBadGateway, "FETCH_FAILED", err.Error())
+	default:
+		WriteError(w, http.StatusInternalServerError, "PREVIEW_FAILED", err.Error())
+	}
+}

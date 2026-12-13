@@ -1,0 +1,67 @@
+# `POST /api/v1/capture/preview` response contract — Tier-1 deterministic.
+#
+# Locks the JSON shape of the capture dry run (mirrors
+# internal/service.CapturePreview): what a page capture without content
+# would make the server fetch and keep, computed without storing a job,
+# an object or an embedding.
+#
+#   - pipeline       the pipeline routing picks for the URL (or the one
+#                    named in the request)
+#   - strategy       the step that fetches the source, e.g. url_fetcher,
+#                    github_repo_fetcher
+#   - fetched        the extracted result: source (as posted or as a step
+#                    canonicalized it), optional title / type / subtype /
+#                    content_type, the steps the dry run ran, and the
+#                    metadata they produced (pipeline-specific, open)
+#   - word_estimate  words in the extracted content; 0 when binary
+#
+# Pass condition: a JSON object with the four required keys and
+# conformant inner shapes.
+#
+# Fixtures: capture-preview-{github-repo,generic}.json are recorded from
+# the handler (internal/server/http/handlers_capture_preview_test.go
+# setups, local test servers); the generic one's loopback URL is replaced
+# with example.com.
+name: ctxt-capture-preview-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [pipeline, strategy, fetched, word_estimate]
+      additionalProperties: false
+      properties:
+        pipeline:
+          type: string
+          minLength: 1
+        strategy:
+          type: string
+          minLength: 1
+        fetched:
+          type: object
+          required: [source, steps]
+          additionalProperties: false
+          properties:
+            source:
+              type: string
+              pattern: '^https?://'
+            title:
+              type: string
+            type:
+              type: string
+            subtype:
+              type: string
+            content_type:
+              type: string
+            steps:
+              type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1
+            metadata:
+              type: object
+        word_estimate:
+          type: integer
+          minimum: 0

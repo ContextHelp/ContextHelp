@@ -1,0 +1,132 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
+)
+
+// Capture preview errors. Match them with errors.Is.
+var (
+	// ErrInvalidURL marks a preview URL that is not an absolute http or
+	// https URL with a host.
+	ErrInvalidURL = errors.New("url must be an absolute http or https URL")
+	// ErrPipelineNotFetching marks a preview of a pipeline that does not
+	// fetch its source: there is nothing for the server to dry-run.
+	ErrPipelineNotFetching = errors.New("pipeline does not fetch its source")
+	// ErrFetchBlocked marks a preview whose fetch the fetch policy
+	// refused (a private-network address or a non-http redirect).
+	ErrFetchBlocked = errors.New("fetch refused by the fetch policy")
+	// ErrFetchFailed marks a preview whose fetch or extraction failed.
+	ErrFetchFailed = errors.New("fetch failed")
+)
+
+// CapturePreview is what a URL capture would fetch and keep: the
+// pipeline routing picks, the step that fetches, the extracted result
+// and its size.
+type CapturePreview struct {
+	Pipeline string `json:"pipeline"`
+	// Strategy is the step that fetches the source, e.g. url_fetcher or
+	// github_repo_fetcher.
+	Strategy string         `json:"strategy"`
+	Fetched  CaptureFetched `json:"fetched"`
+	// WordEstimate counts the words of the extracted content; 0 when it
+	// is binary.
+	WordEstimate int `json:"word_estimate"`
+}
+
+// CaptureFetched describes the extracted result a capture would keep.
+type CaptureFetched struct {
+	// Source is the object's source after extraction: the URL as posted,
+	// or the canonical URL a step settled on.
+	Source      string `json:"source"`
+	Title       string `json:"title,omitempty"`
+	Type        string `json:"type,omitempty"`
+	Subtype     string `json:"subtype,omitempty"`
+	ContentType string `json:"content_type,omitempty"`
+	// Steps are the steps the preview ran: the fetch and extraction
+	// steps before the pipeline's first model call.
+	Steps []string `json:"steps"`
+	// Metadata is the metadata those steps produced.
+	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+// PreviewCapture dry-runs a server-fetched capture of rawURL: it routes
+// the URL as a capture without content would be routed (pipelineName,
+// when set, overrides routing), then runs that pipeline's fetch stage
+// (pipeline.FetchStage) through the pipeline's own fetch steps, so the
+// fetch policy (fetch.*) applies as on a capture. Nothing is stored: no
+// job, no object, no model call, no embedding.
+func (s *Service) PreviewCapture(ctx context.Context, rawURL, pipelineName string) (CapturePreview, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return CapturePreview{}, fmt.Errorf("preview: %w", ErrInvalidURL)
+	}
+	name, err := s.resolveAnalyzePipeline(ctx, AnalyzeRequest{
+		Content: rawURL, Type: taxonomy.TypeURL, Pipeline: pipelineName, Source: rawURL,
+	}, rawURL)
+	if err != nil {
+		return CapturePreview{}, fmt.Errorf("preview: %w", err)
+	}
+	pipe, err := s.Pipes.Get(name)
+	if err != nil {
+		return CapturePreview{}, fmt.Errorf("preview: %w: pipeline=%q", ErrPipelineNotFound, name)
+	}
+	stage, fetchStep := pipeline.FetchStage(pipe)
+	if stage == nil {
+		return CapturePreview{}, fmt.Errorf("preview: %w: pipeline=%q", ErrPipelineNotFetching, name)
+	}
+
+	draft := &storage.KnowledgeObject{
+		ID:         uuid.New().String(),
+		Type:       taxonomy.TypeURL,
+		RawContent: rawURL,
+		Pipeline:   name,
+		Source:     rawURL,
+		CreatedAt:  time.Now(),
+	}
+	draft, err = pipeline.RunSteps(ctx, stage, draft)
+	if err != nil {
+		if safefetch.IsBlocked(err) {
+			return CapturePreview{}, fmt.Errorf("preview: %w: %w", ErrFetchBlocked, err)
+		}
+		return CapturePreview{}, fmt.Errorf("preview: %w: %w", ErrFetchFailed, err)
+	}
+	return capturePreviewOf(name, fetchStep, stage, draft), nil
+}
+
+func capturePreviewOf(name, fetchStep string, stage *pipeline.Pipeline, draft *storage.KnowledgeObject) CapturePreview {
+	steps := make([]string, len(stage.Steps))
+	for i, st := range stage.Steps {
+		steps[i] = st.Name()
+	}
+	title, _ := draft.Metadata["title"].(string)
+	words := 0
+	if !pipeline.HoldsBinary(draft) {
+		words = len(strings.Fields(pipeline.ContentBytes(draft)))
+	}
+	return CapturePreview{
+		Pipeline: name,
+		Strategy: fetchStep,
+		Fetched: CaptureFetched{
+			Source:      draft.Source,
+			Title:       strings.TrimSpace(title),
+			Type:        draft.Type,
+			Subtype:     draft.Subtype,
+			ContentType: draft.ContentType,
+			Steps:       steps,
+			Metadata:    draft.Metadata,
+		},
+		WordEstimate: words,
+	}
+}
