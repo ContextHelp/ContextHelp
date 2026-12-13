@@ -33,6 +33,8 @@ export interface CaptureMeta {
   stance?: Stance;
   /** Accept/dismiss decisions on suggested tags and mentions, sent with the capture only. */
   suggestionsFeedback?: SuggestionFeedback[];
+  /** Object id the capture becomes part of ("Add to it", FR-19); absent = a new capture. */
+  attachTo?: string;
 }
 
 export interface CaptureRequest {

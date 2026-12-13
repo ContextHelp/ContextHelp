@@ -191,6 +191,7 @@ describe('page capture service over the extension transport', () => {
         knowledge: record('knowledge', new KnowledgeWorker({ connect: () => Promise.reject(new Error('no server')), profile: async () => '' })),
         navigate: record('navigate', { navigate: async () => undefined }),
         inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),
+        related: record('related', { forDraft: async () => ({ status: 'off' as const, reason: 'lookups' as const }) }),
         session: record('session', {
           get: async () => ({ activeProfile: null, defaultProfile: null }),
           setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),

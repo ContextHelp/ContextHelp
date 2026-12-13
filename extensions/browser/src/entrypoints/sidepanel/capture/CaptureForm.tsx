@@ -1,6 +1,12 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
 import { describeError } from '../../../api/errors';
+import { useFormDraft, type FormDraftStore } from '../../../assist/related-draft';
+import { useRelated } from '../../../assist/related-hooks';
+import { RelatedSection } from '../../../assist/RelatedList';
+import { SeenBefore } from '../../../assist/SeenBefore';
+import { parseHint } from '../../../hint';
+import { useNavigate } from '../../../routes/router';
 import { useIsOwner } from '../../../data/capture-hooks';
 import { useActiveProfile } from '../../../data/hooks';
 import type { CaptureKind, Stance } from '../../../models/captures';
@@ -21,6 +27,7 @@ import type { Backends, SuggestService } from '../../../assist/suggest';
 import { Autocomplete } from '../../../ui/composites/Autocomplete';
 import { TagChips } from '../../../ui/composites/TagChips';
 import { useActivePage } from './active-page';
+import { Field, Help, LABEL } from './field';
 import { HintField } from './HintField';
 import { NothingToSend, Refused, send, type Senders } from './send';
 
@@ -71,15 +78,6 @@ const DONE: Record<CaptureKind, string> = {
 };
 
 type Status = { kind: 'idle' } | { kind: 'sending' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
-
-/** A label, its control and help text, stacked (as Options writes fields). */
-const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
-const LABEL = 'font-medium';
-const Help = ({ id, children }: { id?: string; children: ReactNode }) => (
-  <p id={id} className="text-xs text-muted-foreground">
-    {children}
-  </p>
-);
 
 /** `text` with `token` appended as its own hint, unless it already holds it (case-insensitive). */
 function withToken(text: string, token: string): string {
@@ -166,18 +164,31 @@ const Refusal = ({ text }: { text: string }) => (
  * it before sending; after a send the next capture starts from the defaults
  * again.
  */
-export function CaptureForm({ services }: { services: FormServices }) {
+export function CaptureForm({ services, draft: draftStore }: { services: FormServices; draft?: FormDraftStore }) {
   const ids = useId();
   const [savedStance] = usePersisted(defaultStance);
   const [savedHighlightStance] = usePersisted(defaultHighlightStance);
   const owner = useIsOwner();
   const page = useActivePage(services);
 
-  const [kind, setKind] = useState<CaptureKind>('page');
-  const [pickedStance, setPickedStance] = useState<Partial<Record<CaptureKind, Stance | null>>>({});
-  const [hint, setHint] = useState('');
-  const [note, setNote] = useState('');
-  const [text, setText] = useState('');
+  // Kept outside the form: opening a related object and coming back keeps it (FR-19).
+  const [draft, updateDraft] = useFormDraft(draftStore);
+  const { kind, pickedStance, hint, note, text } = draft;
+  const setKind = (v: CaptureKind) => updateDraft({ kind: v });
+  const setPickedStance = (v: Partial<Record<CaptureKind, Stance | null>>) => updateDraft({ pickedStance: v });
+  const setHint = (v: string) => updateDraft({ hint: v });
+  const setNote = (v: string) => updateDraft({ note: v });
+  const setText = (v: string) => updateDraft({ text: v });
+  const navigate = useNavigate();
+  const related = useRelated({
+    tabId: page?.captureUrl ? page.tabId : undefined,
+    url: page?.url ?? '',
+    mentions: parseHint(hint).mentions,
+    content: [kind === 'note' ? text : '', note].map((t) => t.trim()).filter(Boolean).join('\n\n'),
+  });
+  const seen = related.answer?.status === 'ok' ? related.answer.seenBefore : null;
+  // An inbox note has no attach_to; "Add to it" holds only while the page still has that seen-before.
+  const attachTo = kind !== 'note' && seen && draft.attachTo === seen.objectId ? seen.objectId : undefined;
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
@@ -218,12 +229,9 @@ export function CaptureForm({ services }: { services: FormServices }) {
     // Feedback is the owner's: the server refuses a capture carrying another caller's.
     const feedback = owner ? suggestions.feedback() : [];
     try {
-      await send({ kind, tabId: page?.tabId, text, hint, note, profile, stance, feedback }, services);
+      await send({ kind, tabId: page?.tabId, text, hint, note, profile, stance, feedback, attachTo }, services);
       setStatus({ kind: 'done', text: DONE[kind] });
-      setHint('');
-      setNote('');
-      setText('');
-      setPickedStance({});
+      updateDraft({ hint: '', note: '', text: '', pickedStance: {}, attachTo: null });
       suggestions.reset();
       created.reset();
       setSubmitted(false);
@@ -282,6 +290,13 @@ export function CaptureForm({ services }: { services: FormServices }) {
               </TabsContent>
             ))}
           </Tabs>
+          {seen && kind !== 'note' && (
+            <SeenBefore
+              seen={seen}
+              attached={attachTo !== undefined}
+              onChange={(attach) => edit((v: string | null) => updateDraft({ attachTo: v }))(attach ? seen.objectId : null)}
+            />
+          )}
           <Field>
             <HintField
               value={hint}
@@ -326,6 +341,11 @@ export function CaptureForm({ services }: { services: FormServices }) {
               onChange={(v) => edit(setPickedStance)({ ...pickedStance, [kind]: v })}
             />
           </Field>
+          <RelatedSection
+            answer={related.answer}
+            isLoading={related.isLoading}
+            onOpen={(id) => navigate({ kind: 'object', id })}
+          />
         </CardContent>
         <CardFooter className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate text-xs text-muted-foreground">
