@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models/selection-draft';
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { quoteAnchor } from '../selection';
@@ -11,7 +12,13 @@ import type { Box } from './place';
  */
 export const TOP_Z = '2147483647';
 
-/** Events that stop at the card's host, so typing in the card never reaches page handlers. */
+/**
+ * Events that stop at the card's host, so they never reach the page's
+ * bubbling handlers. Page listeners in the capture phase on `window` or
+ * `document` run before the host and still see these events, keys typed in
+ * the note included: the closed shadow root hides the card's DOM, not its
+ * input.
+ */
 const CONTAINED = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'input'];
 
 export interface CardDeps {
@@ -25,14 +32,23 @@ export interface CardDeps {
   doc?: Document;
   /** A range's bounds and line boxes in viewport coordinates; the browser's by default. */
   rectsOf?: (range: Range) => { bounds: Box; rects: Box[] };
+  /**
+   * Whether a selection release came from the user; the browser's
+   * `isTrusted` by default. A page script can select text and dispatch a
+   * release, never a trusted one.
+   */
+  isTrusted?: (e: Event) => boolean;
 }
 
 export interface CardController {
   /**
    * Open the card for the current selection; false when there is none or
    * the worker refuses the page (its defaults answer with the refusal).
+   * With the worker's `gesture` (a command or menu click), the card claims
+   * it through its defaults, takes focus and captures on Enter at once; a
+   * gesture the worker no longer holds opens nothing.
    */
-  open(): Promise<boolean>;
+  open(request?: { gesture?: string }): Promise<boolean>;
   /** Remove the card and its preview. */
   close(): void;
   /** Stop listening for selection releases and close. */
@@ -51,15 +67,25 @@ function isEditing(node: Node | null): boolean {
   return !!el && (el.closest('input, textarea') !== null || (el as HTMLElement).isContentEditable === true);
 }
 
+/** The page title, cut to the worker's limit: a long title never costs the capture. */
+const titleOf = (doc: Document): string => Array.from(doc.title).slice(0, MAX_TITLE_CHARS).join('');
+
 /**
- * The in-page card, mounted by the content script: on a selection release
- * (mouse or keyboard), or when the worker asks (`open`), it opens a card
- * under the selection in a closed shadow root. It reads no storage: the
+ * The in-page card, mounted by the content script: on a trusted selection
+ * release (mouse or keyboard), or when the worker asks (`open`), it opens a
+ * card under the selection in a closed shadow root. It reads no storage: the
  * worker answers its defaults. It stages through `service` and sends
- * nothing; stance and note stay inside the root (ADR-092 rule 15). A page
- * the worker refuses gets no card.
+ * nothing. Page styles do not reach the card and the page cannot query its
+ * DOM; page listeners in the capture phase still see its input events (see
+ * `CONTAINED`). A page the worker refuses gets no card.
  */
-export function startCard({ service, css, doc = document, rectsOf = browserRects }: CardDeps): CardController {
+export function startCard({
+  service,
+  css,
+  doc = document,
+  rectsOf = browserRects,
+  isTrusted = (e) => e.isTrusted,
+}: CardDeps): CardController {
   const view = doc.defaultView ?? window;
   let current: { host: HTMLElement; mount: ShadowMount } | null = null;
   let opening = 0;
@@ -71,24 +97,26 @@ export function startCard({ service, css, doc = document, rectsOf = browserRects
     current = null;
   }
 
-  async function open(): Promise<boolean> {
+  async function open({ gesture }: { gesture?: string } = {}): Promise<boolean> {
     const sel = doc.getSelection();
     const text = sel && sel.rangeCount > 0 && !sel.isCollapsed ? sel.toString().trim() : '';
     if (!sel || !text || isEditing(sel.anchorNode)) return false;
     const range = sel.getRangeAt(0).cloneRange();
+    // An anchor past the worker's limit is left out: the quote is still captured.
+    const anchor = quoteAnchor(range);
     const draft: Omit<SelectionDraft, 'stance' | 'note'> = {
       selection: text,
-      title: doc.title,
-      anchor: quoteAnchor(range),
-      hints: [],
+      title: titleOf(doc),
+      ...(utf8Bytes(anchor.exact) <= MAX_ANCHOR_EXACT_BYTES ? { anchor } : {}),
     };
     const { bounds, rects } = rectsOf(range);
     const ticket = ++opening;
-    let initialStance: SelectionDefaults['stance'];
+    let defaults: SelectionDefaults;
     try {
-      ({ stance: initialStance } = await service.defaults());
+      defaults = await service.defaults(gesture === undefined ? {} : { gesture });
     } catch {
-      // A refused page, or no worker: no card, nothing to stage with.
+      // A refused page, a gesture the worker gave up on, or no worker: no
+      // card, nothing to stage with.
       return false;
     }
     // A newer release won while the defaults were read.
@@ -121,7 +149,9 @@ export function startCard({ service, css, doc = document, rectsOf = browserRects
         rects,
         scroll: { x: view.scrollX, y: view.scrollY },
         viewport: { width: view.innerWidth, height: view.innerHeight },
-        initialStance,
+        initialStance: defaults.stance,
+        owner: defaults.owner === true,
+        requested: gesture !== undefined,
         onCapture,
         onCancel: close,
       }),
@@ -129,14 +159,16 @@ export function startCard({ service, css, doc = document, rectsOf = browserRects
     return true;
   }
 
-  // The selection settles after the release; read it on the next task.
-  const onRelease = () => {
+  // The selection settles after the release; read it on the next task. A
+  // release the browser did not see from the user opens nothing.
+  const onRelease = (e: Event) => {
+    if (!isTrusted(e)) return;
     view.setTimeout(() => {
       open().catch(() => undefined);
     }, 0);
   };
   const onKeyUp = (e: KeyboardEvent) => {
-    if (e.shiftKey || e.key === 'Shift') onRelease();
+    if (e.shiftKey || e.key === 'Shift') onRelease(e);
   };
   doc.addEventListener('mouseup', onRelease);
   doc.addEventListener('keyup', onKeyUp);

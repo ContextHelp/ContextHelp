@@ -15,8 +15,16 @@ import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbou
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
 import { fingerprint, sourceKey } from '../url/normalize';
 import {
+  MAX_ANCHOR_EXACT_BYTES,
+  MAX_NOTE_BYTES,
+  MAX_SELECTION_BYTES,
+  MAX_TITLE_CHARS,
+} from '../models/selection-draft';
+import { MAX_MARKDOWN_BYTES } from '../models/markdown';
+import {
   CaptureWorker,
   DEDUPE_WINDOW_MS,
+  DraftTooLarge,
   GrantDenied,
   PENDING_CAPTURE_LIMIT,
   StagingFull,
@@ -80,6 +88,9 @@ function world() {
   /** The options default a highlight starts with, as the worker reads it. */
   let highlightStance: Stance | null = 'neutral';
   let highlightReads = 0;
+  /** Whether the stored token is the owner's, as the worker's api answers it. */
+  let isOwner: () => Promise<boolean> = async () => true;
+  let ownerAsks = 0;
   const fetchImpl = async (url: string, init: RequestInit) => {
     calls.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
     const text = JSON.stringify({ job_id: `job-${calls.length}` });
@@ -139,6 +150,11 @@ function world() {
       highlightReads++;
       return highlightStance;
     },
+    isOwner: () => {
+      ownerAsks++;
+      return isOwner();
+    },
+    ownerTimeoutMs: 20,
     now: clock.now,
   });
 
@@ -158,6 +174,8 @@ function world() {
     setDailyLimit: (n: number) => (dailyLimit = n),
     setHighlightStance: (v: typeof highlightStance) => (highlightStance = v),
     highlightReads: () => highlightReads,
+    setIsOwner: (f: () => Promise<boolean>) => (isOwner = f),
+    ownerAsks: () => ownerAsks,
     /** Stage a capture of `page` in tab 1 and return its id. */
     async request(page: ExtractResult, meta: CaptureMeta = {}, tabId = 1) {
       pages.set(tabId, page);
@@ -747,14 +765,13 @@ describe('stageSelection: staging from the in-page card', () => {
     anchor: { exact: 'first quote', prefix: 'before ', suffix: ' after' },
     stance: 'lean-agree',
     note: '  my note  ',
-    hints: ['go'],
   };
 
   function at(w: World, url: string | undefined, incognito = false, tabId = FROM.tabId) {
     w.tabFacts.set(tabId, { url, incognito });
   }
 
-  it('stages a pending selection bound to the server: URL from the tab, typed stance, note, hints, anchor', async () => {
+  it('stages a pending selection bound to the server: URL from the tab, typed stance, note, anchor', async () => {
     const w = world();
     at(w, 'https://example.com/post?id=7');
     const { captureId } = await w.worker.stageSelection(FROM, DRAFT);
@@ -766,7 +783,7 @@ describe('stageSelection: staging from the in-page card', () => {
       title: 'A post',
       stance: 'lean-agree',
       note: 'my note',
-      hints: ['go'],
+      hints: [],
       anchor: DRAFT.anchor,
       serverOrigin: SERVER,
       sourceKey: await sourceKey('selection', 'https://example.com/post?id=7', 'first quote'),
@@ -792,7 +809,6 @@ describe('stageSelection: staging from the in-page card', () => {
           url: 'https://example.com/post',
           title: 'A post',
           selection: 'first quote',
-          hints: ['go'],
           note: 'my note',
           stance: 'lean-agree',
           auth_state: 'unknown',
@@ -815,6 +831,33 @@ describe('stageSelection: staging from the in-page card', () => {
     expect(isLimitReached(err)).toBe(true);
     await w.jobs.settled();
     expect(w.calls).toEqual([]);
+  });
+
+  it('hints a page sends never reach the stored capture or the outbound request', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    const planted = { ...DRAFT, hints: ['planted-tag', 'other'] } as SelectionDraft;
+    const { captureId } = await w.worker.stageSelection(FROM, planted);
+    expect((await w.captures.get(captureId))?.hints).toEqual([]);
+    await w.send(captureId);
+    expect(w.calls[0].body).not.toHaveProperty('hints');
+    expect(JSON.stringify(w.calls)).not.toContain('planted-tag');
+  });
+
+  it('a card stage and a gesture stage of the same passage share one source key: the server keeps one object', async () => {
+    // Server side, a keyed repeat lands on the stored object without a new
+    // run: internal/server/http/handlers_capture_repeat_test.go
+    // (TestCapture_KeyedRepeatAppliesSubmission, TestCapture_KeyedRepeatAppliesStance).
+    const w = world();
+    at(w, SEL_A.url);
+    const card = (await w.worker.stageSelection(FROM, { ...DRAFT, selection: SEL_A.selection!, stance: 'agree' })).captureId;
+    w.pages.set(FROM.tabId, SEL_A);
+    const gesture = (await w.worker.request({ kind: 'selection', tabId: FROM.tabId, meta: {} })).captureId;
+    expect(gesture).not.toBe(card);
+    const [a, b] = [(await w.captures.get(card))!, (await w.captures.get(gesture))!];
+    expect(a.sourceKey).toBe(b.sourceKey);
+    await w.send(card, gesture);
+    expect(w.calls.map((c) => c.body.source_key)).toEqual([a.sourceKey, a.sourceKey]);
   });
 
   it('a tab or URL inside the draft is never read', async () => {
@@ -909,7 +952,6 @@ describe('stageSelection: staging from the in-page card', () => {
       ['an empty selection', { ...DRAFT, selection: '   ' }],
       ['a selection that is not text', { ...DRAFT, selection: 7 }],
       ['a stance outside the five', { ...DRAFT, stance: 'maybe' }],
-      ['hints that are not text', { ...DRAFT, hints: [1] }],
       ['a note that is not text', { ...DRAFT, note: {} }],
       ['a title that is not text', { ...DRAFT, title: null }],
       ['an anchor with a missing side', { ...DRAFT, anchor: { exact: 'a', prefix: 'b' } }],
@@ -923,19 +965,106 @@ describe('stageSelection: staging from the in-page card', () => {
   });
 });
 
+describe('stageSelection: size limits, checked in the worker', () => {
+  const FROM = { tabId: 3, url: 'https://example.com/post' };
+  const DRAFT: SelectionDraft = { selection: 'first quote', title: 'A post', stance: null };
+  /** `n` UTF-8 bytes of text: two-byte characters, so bytes are counted, not characters. */
+  const bytes = (n: number) => 'é'.repeat(Math.floor(n / 2)) + (n % 2 ? 'a' : '');
+
+  it('reuses the payload and anchor limits it shares with the rest of the extension and the server', () => {
+    expect(MAX_SELECTION_BYTES).toBe(MAX_MARKDOWN_BYTES);
+    expect(MAX_SELECTION_BYTES).toBe(512 * 1024);
+    // The server's analyze note limit and stored anchor limit (internal/service, internal/storage).
+    expect(MAX_NOTE_BYTES).toBe(2 * 1024 * 1024);
+    expect(MAX_ANCHOR_EXACT_BYTES).toBe(16 * 1024);
+    expect(MAX_TITLE_CHARS).toBe(1024);
+  });
+
+  it('a draft at every limit stages', async () => {
+    const w = world();
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    const at = {
+      selection: bytes(MAX_SELECTION_BYTES),
+      title: 't'.repeat(MAX_TITLE_CHARS),
+      note: bytes(MAX_NOTE_BYTES),
+      anchor: { exact: bytes(MAX_ANCHOR_EXACT_BYTES), prefix: 'p', suffix: 's' },
+      stance: null,
+    };
+    await expect(w.worker.stageSelection(FROM, at)).resolves.toEqual({ captureId: expect.any(String) });
+  });
+
+  it.each<[string, string, Partial<SelectionDraft>]>([
+    ['a selection past 512 KiB', 'selection', { selection: bytes(MAX_SELECTION_BYTES + 1) }],
+    ['a title past the limit', 'title', { title: 't'.repeat(MAX_TITLE_CHARS + 1) }],
+    ['a note past the limit', 'note', { note: bytes(MAX_NOTE_BYTES + 1) }],
+    [
+      'an anchor quote past the limit',
+      'anchor',
+      { anchor: { exact: bytes(MAX_ANCHOR_EXACT_BYTES + 1), prefix: 'p', suffix: 's' } },
+    ],
+  ])('%s: DraftTooLarge, nothing stored, nothing sent', async (_, field, part) => {
+    const w = world();
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    const err = await w.worker.stageSelection(FROM, { ...DRAFT, ...part }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DraftTooLarge);
+    expect(err).toMatchObject({ name: 'DraftTooLarge', field });
+    expect((err as Error).message).not.toMatch(/é|ttt/);
+    expect(await w.captures.list()).toEqual([]);
+    await w.jobs.settled();
+    expect(w.calls).toEqual([]);
+  });
+
+  it('checked before the page is admitted: no setting read for an oversized draft', async () => {
+    const w = world();
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    await expect(w.worker.stageSelection(FROM, { ...DRAFT, selection: bytes(MAX_SELECTION_BYTES + 1) })).rejects.toBeInstanceOf(
+      DraftTooLarge,
+    );
+    expect(w.highlightReads()).toBe(0);
+  });
+});
+
 describe('selectionDefaults: what the in-page card opens with', () => {
   const FROM = { tabId: 3, url: 'https://example.com/post#intro' };
   const at = (w: World, url: string | undefined, incognito = false) => w.tabFacts.set(FROM.tabId, { url, incognito });
 
-  it('answers the highlight stance from options, and nothing else', async () => {
+  it('answers the highlight stance from options and whether the caller is the owner, and nothing else', async () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setHighlightStance('lean-disagree');
     const d = await w.worker.selectionDefaults(FROM);
-    expect(d).toStrictEqual({ stance: 'lean-disagree' });
-    expect(Object.keys(d)).toEqual(['stance']);
+    expect(d).toStrictEqual({ stance: 'lean-disagree', owner: true });
+    expect(Object.keys(d).sort()).toEqual(['owner', 'stance']);
     w.setHighlightStance(null);
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null, owner: true });
+  });
+
+  it('owner from the same source the sidebar uses: a restricted principal is not the owner', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setIsOwner(async () => false);
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+  });
+
+  it('owner unknown (the server cannot say) answers not the owner', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setIsOwner(async () => Promise.reject(new Error('whoami: 503')));
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+  });
+
+  it('owner not answered in time answers not the owner: the card does not wait on the server', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setIsOwner(() => new Promise<boolean>(() => undefined));
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+  });
+
+  it('only a strict true is the owner', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setIsOwner(async () => 'yes' as unknown as boolean);
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ owner: false });
   });
 
   it('stores nothing, touches no tab, sends nothing', async () => {
@@ -952,6 +1081,7 @@ describe('selectionDefaults: what the in-page card opens with', () => {
     async function refused(w: World, from = FROM) {
       const err = await w.worker.selectionDefaults(from).catch((e: unknown) => e);
       expect(w.highlightReads()).toBe(0);
+      expect(w.ownerAsks()).toBe(0);
       return err;
     }
 
@@ -1085,6 +1215,62 @@ describe('staging cap: pending captures per profile and server', () => {
     await expect(w.request(SEL_B)).rejects.toBeInstanceOf(StagingFull);
     await w.send(a);
     await expect(w.request(SEL_B)).resolves.toEqual(expect.any(String));
+  });
+
+  /**
+   * The store holds each list answer until `n` reads wait (or 50 ms pass),
+   * as a slow IndexedDB can: unserialized parallel stages all read before
+   * any of them writes.
+   */
+  function slowList(w: World, n: number) {
+    const list = w.captures.list.bind(w.captures);
+    let waiting: (() => void)[] = [];
+    const release = () => {
+      const go = waiting;
+      waiting = [];
+      for (const f of go) f();
+    };
+    w.captures.list = () =>
+      new Promise((r) => {
+        waiting.push(() => r(list()));
+        if (waiting.length >= n) release();
+        else setTimeout(release, 50);
+      });
+  }
+
+  it('parallel stages cannot pass the cap: staging is one at a time per profile and server', async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT - 2);
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    slowList(w, 6);
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, (_, i) => w.worker.stageSelection(FROM, { ...DRAFT, selection: `parallel quote ${i}` })),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    const refused = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(refused).toHaveLength(4);
+    for (const r of refused) expect(r.reason).toBeInstanceOf(StagingFull);
+    expect((await w.captures.list()).filter((c) => c.state === 'pending')).toHaveLength(PENDING_CAPTURE_LIMIT);
+  });
+
+  it('parallel stages of the same passage stage it once', async () => {
+    const w = world();
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    slowList(w, 3);
+    const ids = await Promise.all([1, 2, 3].map(() => w.worker.stageSelection(FROM, DRAFT)));
+    expect(new Set(ids.map((r) => r.captureId)).size).toBe(1);
+    expect(await w.captures.list()).toHaveLength(1);
+  });
+
+  it('a refused stage does not hold up the next one', async () => {
+    const w = world();
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    const [bad, good] = await Promise.allSettled([
+      w.worker.stageSelection(FROM, { ...DRAFT, selection: 'x'.repeat(MAX_SELECTION_BYTES + 1) }),
+      w.worker.stageSelection(FROM, DRAFT),
+    ]);
+    expect(bad.status).toBe('rejected');
+    expect(good.status).toBe('fulfilled');
   });
 
   it('a re-clip within the dedupe window still answers the earlier capture at the cap', async () => {

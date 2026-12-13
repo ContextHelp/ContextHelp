@@ -5,6 +5,7 @@
  */
 import { act, fireEvent, within } from '@testing-library/react';
 import type { SelectionDraft } from '../../services/page-capture';
+import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS } from '../../models/selection-draft';
 import { classesIn, installDomShims } from '../../ui/testing/dom';
 import type { Stance } from '../../ui/stance';
 import { startCard, type CardController } from './mount';
@@ -35,14 +36,24 @@ function select(text = 'first quote') {
   sel.addRange(range);
 }
 
-function world(initial: Stance | null = 'neutral') {
+interface WorldOptions {
+  /** `browser`: the real `isTrusted` check (jsdom events are untrusted); `test`: every event trusted. */
+  trust?: 'browser' | 'test';
+  /** What the worker answers for `owner`; `missing` answers without it. */
+  owner?: boolean | 'missing';
+}
+
+function world(initial: Stance | null = 'neutral', { trust = 'test', owner = true }: WorldOptions = {}) {
   const staged: SelectionDraft[] = [];
   const state = {
     stance: initial,
+    owner,
     refuse: undefined as Error | undefined,
     /** The worker refuses the page: defaults answer with the refusal. */
     refuseDefaults: undefined as Error | undefined,
     defaultsAsked: 0,
+    /** What each defaults() call carried. */
+    defaultsArgs: [] as unknown[],
   };
   const service = {
     async stageSelection(d: SelectionDraft) {
@@ -50,10 +61,13 @@ function world(initial: Stance | null = 'neutral') {
       staged.push(d);
       return { captureId: `c${staged.length}` };
     },
-    async defaults() {
+    async defaults(...args: unknown[]) {
       state.defaultsAsked++;
+      state.defaultsArgs.push(...args);
       if (state.refuseDefaults) throw state.refuseDefaults;
-      return { stance: state.stance };
+      return state.owner === 'missing'
+        ? ({ stance: state.stance } as { stance: Stance | null; owner: boolean })
+        : { stance: state.stance, owner: state.owner };
     },
   };
   let shadow: ShadowRoot | null = null;
@@ -66,6 +80,7 @@ function world(initial: Stance | null = 'neutral') {
     service,
     css: '',
     rectsOf: () => ({ bounds: BOUNDS, rects: LINES }),
+    ...(trust === 'test' ? { isTrusted: () => true } : {}),
   });
   return {
     staged,
@@ -82,6 +97,21 @@ async function release(target: Element = document.getElementById('p')!) {
   await act(async () => {
     fireEvent.mouseUp(target);
     await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+/** The user reaches into the card (a press inside it), as a click or Tab into it does. */
+async function touch(root: HTMLElement) {
+  await act(async () => {
+    fireEvent.pointerDown(dialog(root));
+  });
+}
+
+/** Enter on `el`, after the user reached into the card. */
+async function enter(root: HTMLElement, el: Element = dialog(root)) {
+  await touch(root);
+  await act(async () => {
+    fireEvent.keyDown(el, { key: 'Enter' });
   });
 }
 
@@ -181,10 +211,12 @@ describe('opening', () => {
     }
   });
 
-  it('focus starts on the picked stance', async () => {
+  it('opened by a gesture (command, menu), focus starts on the picked stance', async () => {
     w = world('neutral');
     select();
-    await release();
+    await act(async () => {
+      await w.card.open({ gesture: 'g-1' });
+    });
     expect((w.root().getRootNode() as unknown as ShadowRoot).activeElement ?? null).toBe(radio(w.root(), 'Neutral'));
   });
 
@@ -204,6 +236,181 @@ describe('opening', () => {
     const host = w.host()!;
     expect(host.getAttributeNames().filter((n) => n !== 'style')).toEqual([]);
     expect(document.documentElement.outerHTML).not.toMatch(/disagree|secret note|stance/i);
+  });
+});
+
+describe('a page cannot open or drive the card', () => {
+  const active = () => document.activeElement;
+
+  it('an untrusted mouse release opens no card, and the worker is not asked', async () => {
+    w = world('neutral', { trust: 'browser' });
+    select();
+    await release();
+    expect(w.host()).toBeNull();
+    expect(w.state.defaultsAsked).toBe(0);
+  });
+
+  it('an untrusted Shift release opens no card', async () => {
+    w = world('neutral', { trust: 'browser' });
+    select();
+    await act(async () => {
+      fireEvent.keyUp(document.body, { key: 'Shift' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(w.host()).toBeNull();
+    expect(w.state.defaultsAsked).toBe(0);
+  });
+
+  it('a card opened by a selection release does not take focus', async () => {
+    w = world('neutral');
+    const t = document.getElementById('t') as HTMLTextAreaElement;
+    t.focus();
+    select();
+    await release();
+    expect(w.host()).not.toBeNull();
+    expect(active()).toBe(t);
+    expect((w.root().getRootNode() as unknown as ShadowRoot).activeElement ?? null).toBeNull();
+  });
+
+  it('Enter before the user reaches into a release-opened card does nothing', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    await act(async () => {
+      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
+      fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Enter' });
+    });
+    expect(w.staged).toEqual([]);
+    expect(w.host()?.isConnected).toBe(true);
+  });
+
+  it('once the user clicks into the card, Enter captures', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    await enter(w.root());
+    expect(w.staged.map((d) => d.selection)).toEqual(['first quote']);
+  });
+
+  it('once focus enters the card (Tab into it), Enter captures', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    await act(async () => {
+      radio(w.root(), 'Neutral').focus();
+    });
+    await act(async () => {
+      fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Enter' });
+    });
+    expect(w.staged).toHaveLength(1);
+  });
+
+  it('a card the worker asked for (a gesture) captures on Enter at once: the gesture was the user', async () => {
+    w = world('neutral');
+    select();
+    await act(async () => {
+      await w.card.open({ gesture: 'g-1' });
+    });
+    await act(async () => {
+      fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Enter' });
+    });
+    expect(w.staged).toHaveLength(1);
+  });
+
+  it('a gesture card hands the gesture to the worker; a release card hands none', async () => {
+    w = world();
+    select();
+    await act(async () => {
+      await w.card.open({ gesture: 'g-7' });
+    });
+    select();
+    await release();
+    expect(w.state.defaultsArgs).toEqual([{ gesture: 'g-7' }, {}]);
+  });
+
+  it('a gesture the worker no longer holds (its fallback ran) opens no card', async () => {
+    w = world();
+    w.state.refuseDefaults = Object.assign(new Error('The selection was already clipped.'), { name: 'CardTooLate' });
+    select();
+    let opened = true;
+    await act(async () => {
+      opened = await w.card.open({ gesture: 'g-late' });
+    });
+    expect(opened).toBe(false);
+    expect(w.host()).toBeNull();
+  });
+});
+
+describe('what the card sends: no hints, bounded fields', () => {
+  it('the draft carries no hints', async () => {
+    w = world();
+    select();
+    await release();
+    await enter(w.root());
+    expect(w.staged[0]).not.toHaveProperty('hints');
+  });
+
+  it('a page title past the limit is clipped to it', async () => {
+    w = world();
+    document.title = 'T'.repeat(MAX_TITLE_CHARS + 50);
+    select();
+    await release();
+    await enter(w.root());
+    expect(Array.from(w.staged[0].title)).toHaveLength(MAX_TITLE_CHARS);
+  });
+
+  it('a quote past the anchor limit is staged without an anchor', async () => {
+    w = world();
+    const long = 'w'.repeat(MAX_ANCHOR_EXACT_BYTES + 1);
+    document.getElementById('p')!.textContent = `Before ${long} after.`;
+    select(long);
+    await release();
+    await enter(w.root());
+    expect(w.staged[0].selection).toBe(long);
+    expect(w.staged[0]).not.toHaveProperty('anchor');
+  });
+
+  it('a selection too large for the worker: its refusal stays in the card, as its fixed text', async () => {
+    w = world();
+    select();
+    await release();
+    w.state.refuse = Object.assign(new Error('This selection is too large to capture.'), { name: 'DraftTooLarge' });
+    await enter(w.root());
+    expect(within(w.root()).getByRole('alert').textContent).toBe('This selection is too large to capture.');
+  });
+});
+
+describe('the note notice (FR-16)', () => {
+  const OWNER = 'notes are private to you';
+  const RESTRICTED = "the server owner can read your notes; people they share with cannot. you won't see it again";
+
+  const notice = (root: HTMLElement) => {
+    const note = within(root).getByLabelText('Note (optional)');
+    const id = note.getAttribute('aria-describedby') ?? '';
+    return root.querySelector(`[id="${id}"]`)?.textContent ?? null;
+  };
+
+  it('the owner reads that notes are private to them, next to the note', async () => {
+    w = world('neutral', { owner: true });
+    select();
+    await release();
+    expect(notice(w.root())).toBe(OWNER);
+    expect(w.root().textContent).not.toContain(RESTRICTED);
+  });
+
+  it('anyone else reads the restricted wording', async () => {
+    w = world('neutral', { owner: false });
+    select();
+    await release();
+    expect(notice(w.root())).toBe(RESTRICTED);
+    expect(w.root().textContent).not.toContain(OWNER);
+  });
+
+  it('an answer without owner (unknown) reads the restricted wording', async () => {
+    w = world('neutral', { owner: 'missing' });
+    select();
+    await release();
+    expect(notice(w.root())).toBe(RESTRICTED);
   });
 });
 
@@ -252,16 +459,13 @@ describe('capture', () => {
     await release();
     const note = within(w.root()).getByLabelText('Note (optional)');
     fireEvent.change(note, { target: { value: '  worth a reread  ' } });
-    await act(async () => {
-      fireEvent.keyDown(note, { key: 'Enter' });
-    });
+    await enter(w.root(), note);
     expect(w.staged).toEqual([
       {
         selection: 'first quote',
         title: 'A post',
         // Range text, as the selection helper reads it (no break between blocks).
         anchor: { exact: 'first quote', prefix: 'IntroBefore the ', suffix: ' and after it.typed text' },
-        hints: [],
         stance: 'neutral',
         note: 'worth a reread',
       },
@@ -287,9 +491,7 @@ describe('capture', () => {
     await release();
     const group = within(w.root()).getByRole('radiogroup');
     fireEvent.keyDown(group, { key: '5' });
-    await act(async () => {
-      fireEvent.keyDown(radio(w.root(), 'Disagree'), { key: 'Enter' });
-    });
+    await enter(w.root(), radio(w.root(), 'Disagree'));
     expect(w.staged.map((d) => d.stance)).toEqual(['disagree']);
   });
 
@@ -297,9 +499,7 @@ describe('capture', () => {
     w = world(null);
     select();
     await release();
-    await act(async () => {
-      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
-    });
+    await enter(w.root());
     expect(w.staged.map((d) => d.stance)).toEqual([null]);
   });
 
@@ -320,9 +520,7 @@ describe('capture', () => {
     select();
     await release();
     expect(radio(w.root(), 'Agree').getAttribute('aria-checked')).toBe('true');
-    await act(async () => {
-      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
-    });
+    await enter(w.root());
     expect(w.staged.map((d) => d.stance)).toEqual(['agree']);
   });
 
@@ -331,9 +529,7 @@ describe('capture', () => {
     select();
     await release();
     w.state.refuse = Object.assign(new Error('Private windows are not captured.'), { name: 'CaptureRefused' });
-    await act(async () => {
-      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
-    });
+    await enter(w.root());
     expect(within(w.root()).getByRole('alert').textContent).toBe('Private windows are not captured.');
     expect(w.staged).toEqual([]);
     expect(w.host()?.isConnected).toBe(true);
@@ -347,9 +543,7 @@ describe('capture', () => {
       new Error('500 captures are already waiting. Capture or discard some, then clip again.'),
       { name: 'StagingFull' },
     );
-    await act(async () => {
-      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
-    });
+    await enter(w.root());
     expect(within(w.root()).getByRole('alert').textContent).toBe(
       '500 captures are already waiting. Capture or discard some, then clip again.',
     );
@@ -361,9 +555,7 @@ describe('capture', () => {
     select();
     await release();
     w.state.refuse = new Error('Service not found: "capture.page" http://kb.test');
-    await act(async () => {
-      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
-    });
+    await enter(w.root());
     expect(within(w.root()).getByRole('alert').textContent).toBe('Nothing was captured. Try again.');
   });
 });
@@ -421,9 +613,7 @@ describe('focus and the page', () => {
     w = world('agree');
     select();
     await release();
-    await act(async () => {
-      fireEvent.keyDown(radio(w.root(), 'Agree'), { key: 'Enter' });
-    });
+    await enter(w.root(), radio(w.root(), 'Agree'));
     expect(w.staged.map((d) => d.stance)).toEqual(['agree']);
   });
 
@@ -452,9 +642,7 @@ describe('focus and the page', () => {
     await release();
     expect(first.isConnected).toBe(false);
     expect(w.host()?.isConnected).toBe(true);
-    await act(async () => {
-      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
-    });
+    await enter(w.root());
     expect(w.staged.map((d) => d.selection)).toEqual(['after it']);
   });
 

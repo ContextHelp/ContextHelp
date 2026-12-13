@@ -14,6 +14,7 @@
 @source '../../ui/shadow.tsx';
 @source '../../ui/portal.tsx';
 @source '../../ui/lib/cn.ts';
+@source '../../ui/note-notice.ts';
 @source '../../ui/composites/StancePicker.tsx';
 @source '../../ui/primitives/alert.tsx';
 @source '../../ui/primitives/button.tsx';
