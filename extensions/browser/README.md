@@ -11,9 +11,14 @@ only.
 - Options: server URL, API token, default profile.
 - Keyboard commands: `clip-page` (Alt+Shift+C) and `clip-selection`
   (Alt+Shift+S); Option+Shift on macOS. Ctrl/Command+Shift+C is taken by
-  DevTools inspect. Both open the side panel for now. Change them at
+  DevTools inspect. Both open the side panel and ask the worker for a
+  capture of the tab, which is not built yet. Change them at
   `chrome://extensions/shortcuts` (Firefox: `about:addons` → gear →
   Manage Extension Shortcuts).
+- Context menus: "Clip page to ctxt" (page), "Clip selection to ctxt"
+  (selection), "Clip element to ctxt" (everywhere), "Quick note to inbox"
+  (toolbar button), "Open sidebar" (toolbar button and page). Each opens the
+  side panel; the clip items also ask for a capture, not built yet.
 - Only `http` and `https` pages can be captured. `utm_*` parameters and the
   URL fragment are removed before sending.
 
@@ -30,9 +35,10 @@ src/models/          readable-page model, html to markdown, payload cap; capture
                      capture state machine, daily capture limit
 src/content/         content-script side: extract, selection anchor, element picker
 src/jobs/            capture.submit job: retries, backoff, outbox repair
-src/worker/          worker-only: API token store, settings and api services
-src/services/        service handles pages call (settings, api)
-src/                 shared modules (api, env, hint, url, redact, settings, commands)
+src/worker/          worker-only: API token store, settings and api services, capture/lookup/knowledge stubs
+src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts)
+src/permissions/     content script registration (runtime, granted origins)
+src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
 e2e/                 Playwright specs (exo test:e2e)
 docs/                firefox-smoke.md: manual Firefox checklist
