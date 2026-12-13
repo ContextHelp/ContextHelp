@@ -225,3 +225,34 @@ func TestFindHandler_HistoryInvalid(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
+
+// A search served without recording because the caller asked says so in
+// X-Search-History: off; a recorded search sends no such header.
+func TestSearch_HistoryOffHeader(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	for q, want := range map[string]string{"history=false": "off", "history=true": "", "": ""} {
+		resp, err := http.Get(ts.URL + "/api/v1/search?q=type==article&profile=prof_hdr&" + q)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, q)
+		assert.Equal(t, want, resp.Header.Get(HeaderSearchHistory), q)
+	}
+}
+
+// POST /find with "history": false answers with X-Search-History: off;
+// the default and "history": true send no such header.
+func TestFindHandler_HistoryOffHeader(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	for h, want := range map[string]string{`,"history":false`: "off", `,"history":true`: "", "": ""} {
+		body := strings.NewReader(`{"query":"hello","mode":"fts","profile":"prof_fhdr"` + h + `}`)
+		resp, err := http.Post(ts.URL+"/api/v1/find", "application/json", body)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, h)
+		assert.Equal(t, want, resp.Header.Get(HeaderSearchHistory), h)
+	}
+}

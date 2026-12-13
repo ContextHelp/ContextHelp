@@ -26,7 +26,8 @@ const maxFindBody = 1 << 20
 // why in diagnostics.semantic.
 //
 // The search is recorded in the caller's search history unless the body
-// sets "history": false; a history that is not a boolean is 400.
+// sets "history": false, which the response confirms with
+// X-Search-History: off; a history that is not a boolean is 400.
 func Find(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -70,6 +71,9 @@ func Find(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 		var unavailable *service.SemanticUnavailableError
 		switch {
 		case err == nil:
+			if !req.RecordHistory {
+				w.Header().Set(HeaderSearchHistory, "off")
+			}
 			WriteJSON(w, http.StatusOK, res)
 		case errors.Is(err, service.ErrInvalidFind):
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
