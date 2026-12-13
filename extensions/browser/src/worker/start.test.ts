@@ -12,6 +12,7 @@ import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { settingsService } from '../services/settings';
+import { EVENT_STREAM_PORT } from './sender';
 
 jest.mock('@exo/cli/env', () => ({
   mode: 'development',
@@ -165,5 +166,31 @@ describe('worker start', () => {
     const res = await page.update({ serverUrl: 'https://other.example.test' });
     expect(res).toMatchObject({ tokenCleared: true, settings: { hasToken: false } });
     expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+  });
+});
+
+describe('worker start: event-stream port', () => {
+  const open = (sender: PlatformSenderLike) => {
+    const port = {
+      name: EVENT_STREAM_PORT,
+      sender,
+      postMessage: jest.fn(),
+      disconnect: jest.fn(),
+      onMessage: new Event(),
+      onDisconnect: new Event(),
+    };
+    for (const fn of fake.chrome.runtime.onConnect.fns) (fn as (p: unknown) => void)(port);
+    return port;
+  };
+
+  it('disconnects a content script unanswered', () => {
+    const port = open({ id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/a', origin: 'https://example.com' });
+    expect(port.disconnect).toHaveBeenCalledTimes(1);
+    expect(port.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps a port from the side panel', () => {
+    const port = open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE });
+    expect(port.disconnect).not.toHaveBeenCalled();
   });
 });

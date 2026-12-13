@@ -11,7 +11,10 @@ export interface CaptureInput {
 
 /**
  * Build the analyze body; empty optional fields are omitted.
- * No suggestions_feedback from any build: its consent (Firefox technicalAndInteraction) is unreadable until Exo exposes a grant check.
+ * No suggestion feedback path exists: the server's `suggestions_feedback`
+ * field is never sent, since its Firefox consent (technicalAndInteraction)
+ * is unreadable until Exo exposes a grant check. The wire body is pinned in
+ * capture.test.ts.
  */
 export function buildAnalyzeRequest(i: CaptureInput, key: string): AnalyzeRequest {
   const { hints, mentions } = parseHint(i.hint);

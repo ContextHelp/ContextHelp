@@ -1,9 +1,11 @@
 /**
  * Shared consumer for GET /api/v1/events. The stream is read with fetch and a
  * streamed body (EventSource cannot send the bearer header); the caller's
- * `open` adds the header, so the feed runs in the worker, which holds the
- * token and relays events to pages over a port; pages and content scripts
- * never open the stream (src/token-isolation.test.ts). Any number of
+ * `open` adds the header, so the feed is meant to run in the worker, which
+ * holds the token; pages and content scripts never open the stream
+ * (src/token-isolation.test.ts). Nothing starts it yet: the worker accepts
+ * the event-stream port from extension pages only (src/worker/sender.ts),
+ * but the relay onto that port is not built. Any number of
  * subscribers: it connects on the first and closes after the last. Nothing
  * here is global.
  */
