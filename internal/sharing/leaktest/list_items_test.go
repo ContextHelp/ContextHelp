@@ -3,15 +3,18 @@ package leaktest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
@@ -208,12 +211,63 @@ func listItemsRevealOnlyVisibleItems(t *testing.T, newDriver driverFunc) {
 	}
 }
 
-// An item capture's list tells a restricted principal nothing: posting an
-// item into the hidden list's key answers exactly as posting into a list
-// never seen, and neither enqueues a job, creates a list or links anything
-// to the hidden list. (The fixture's viewers hold no write scope, so both
-// answer the scope refusal; a writer whose list key is held by a hidden
-// object gets no link and no list_id, pinned in the service.)
+// listWriter is a restricted principal holding write:objects (role
+// writer) that sees the shared list and no corpus row.
+const (
+	listWriterName = "list-writer"
+	listWriterID   = "prn_leaktest_list_writer"
+)
+
+// seedListWriter creates the list writer, grants it the shared list's
+// policy and mints its key.
+func seedListWriter(t *testing.T, f *Fixture) Principal {
+	t.Helper()
+	ctx := context.Background()
+	driver := f.Server.Driver
+	sharingtest.EnsurePrincipal(t, driver, listWriterID, storage.PrincipalKindPerson, authn.RoleWriter)
+	require.NoError(t, driver.Entitlements().Upsert(ctx, &storage.RegistryEntitlement{
+		Kind: storage.EntitlementInbound, RegistryName: listWriterID, Plan: "inbound", Namespaces: []string{"*"}, FetchedAt: time.Now(),
+	}))
+	sharingtest.Grant(t, driver, sharedLists(), listWriterID)
+	secret, _, err := authn.NewKeysOver(driver.Auth(), nil).Mint(ctx, authn.MintKey{PrincipalID: listWriterID, Name: "leaktest " + listWriterName})
+	require.NoError(t, err)
+	v, err := sharing.CompileFor(ctx, driver.Sharing(), listWriterID, "", time.Now())
+	require.NoError(t, err)
+	return Principal{Name: listWriterName, ID: listWriterID, Token: secret, viewer: v}
+}
+
+// itemCaptureBody is an item capture of source into the list at listURL.
+func itemCaptureBody(listURL, source string) map[string]any {
+	return map[string]any{
+		"content": "an item " + source, "source": source, "pipeline": "text.short",
+		"fields": map[string]any{"title": "An item", "link": source},
+		"list":   map[string]any{"url": listURL, "pages": []string{listURL + "?page=2"}},
+	}
+}
+
+// withoutIDs is body with every per-request id it names (job_id,
+// list_id, object_id) replaced by a placeholder.
+func withoutIDs(t *testing.T, body []byte) string {
+	t.Helper()
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(body, &m), "%s", body)
+	out := string(body)
+	for _, k := range []string{"job_id", "list_id", "object_id"} {
+		if id, ok := m[k].(string); ok && id != "" {
+			out = strings.ReplaceAll(out, `"`+id+`"`, `"<id>"`)
+		}
+	}
+	return out
+}
+
+// An item capture's list tells a restricted principal nothing. A
+// principal without write scope posting into the hidden list's key is
+// answered exactly as posting into a list never seen (the scope
+// refusal), and nothing is enqueued, created or linked. A restricted
+// writer posting into the key of the hidden list, of the shared list it
+// sees, and of a list never seen gets one answer, byte for byte apart
+// from its ids: a list of its own each time, never an owner's list, which
+// gain no item, edge or page.
 func TestCaptureItemListRevealsNothing(t *testing.T) {
 	captureItemListRevealsNothing(t, storageutil.NewTestDriver)
 }
@@ -228,34 +282,69 @@ func captureItemListRevealsNothing(t *testing.T, newDriver driverFunc) {
 	listsBefore, _, err := driver.Objects().List(ctx, storage.ObjectFilter{Type: taxonomy.TypeList, Limit: 100})
 	require.NoError(t, err)
 
-	body := func(listURL string) map[string]any {
-		return map[string]any{
-			"content": "an item", "source": "https://leak.example/item/posted",
-			"fields": map[string]any{"title": "An item", "link": "https://leak.example/item/posted"},
-			"list":   map[string]any{"url": listURL, "pages": []string{listURL}},
-		}
-	}
+	hiddenURL, sharedURL, freshURL := "https://leak.example/"+listHidden, "https://leak.example/"+listShared, "https://leak.example/never-listed"
 	for _, p := range f.Restricted() {
 		answers := map[string]Result{}
-		for _, listURL := range []string{"https://leak.example/" + listHidden, "https://leak.example/never-listed"} {
-			r, err := f.HTTP(ctx, p, http.MethodPost, "/capture/item", body(listURL))
+		for _, listURL := range []string{hiddenURL, freshURL} {
+			r, err := f.HTTP(ctx, p, http.MethodPost, "/capture/item", itemCaptureBody(listURL, "https://leak.example/item/posted"))
 			require.NoError(t, err)
 			answers[listURL] = r
 		}
-		hidden, fresh := answers["https://leak.example/"+listHidden], answers["https://leak.example/never-listed"]
+		hidden, fresh := answers[hiddenURL], answers[freshURL]
 		assert.Equal(t, fresh.Status, hidden.Status, "%s: hidden and fresh list keys answer differently", p.Name)
 		assert.Equal(t, string(fresh.Body), string(hidden.Body), "%s", p.Name)
 		assert.GreaterOrEqual(t, hidden.Status, http.StatusBadRequest, "%s: item capture accepted", p.Name)
 		assert.NotContains(t, string(hidden.Body), listHidden, p.Name)
 	}
-
 	jobsAfter, _, err := driver.Jobs().List(ctx, storage.JobFilter{Limit: 100})
 	require.NoError(t, err)
 	assert.Len(t, jobsAfter, len(jobsBefore), "a restricted item capture enqueued a job")
 	listsAfter, _, err := driver.Objects().List(ctx, storage.ObjectFilter{Type: taxonomy.TypeList, Limit: 100})
 	require.NoError(t, err)
 	assert.Len(t, listsAfter, len(listsBefore), "a restricted item capture created a list")
-	out, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, listHidden)
-	require.NoError(t, err)
-	assert.Len(t, out, len(listMembers[listHidden]), "a restricted item capture linked into the hidden list")
+
+	writer := seedListWriter(t, f)
+	route := HTTPKey(http.MethodPost, "/capture/item")
+	answers := map[string]Result{}
+	listIDs := map[string]string{}
+	for i, listURL := range []string{hiddenURL, sharedURL, freshURL} {
+		r, err := f.HTTP(ctx, writer, http.MethodPost, "/capture/item", itemCaptureBody(listURL, fmt.Sprintf("https://leak.example/item/w%d", i)))
+		require.NoError(t, err)
+		r.route = route
+		AssertNoLeak(t, f, writer, route, r)
+		answers[listURL] = r
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(r.Body, &got), "%s", r.Body)
+		listIDs[listURL], _ = got["list_id"].(string)
+	}
+	fresh := answers[freshURL]
+	assert.Equal(t, http.StatusAccepted, fresh.Status, "%s", fresh.Body)
+	for _, listURL := range []string{hiddenURL, sharedURL} {
+		r := answers[listURL]
+		assert.Equal(t, fresh.Status, r.Status, "%s: answers unlike a list never seen", listURL)
+		assert.Equal(t, withoutIDs(t, fresh.Body), withoutIDs(t, r.Body), "%s", listURL)
+		assert.NotContains(t, string(r.Body), listHidden, listURL)
+		assert.NotContains(t, string(r.Body), listShared, listURL)
+	}
+	for listURL, id := range listIDs {
+		assert.NotEmpty(t, id, "%s: no list of its own", listURL)
+	}
+	assert.Len(t, uniq(listIDs), len(listIDs), "the writer's lists of different URLs share an id")
+	for list, rows := range listMembers {
+		out, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, list)
+		require.NoError(t, err)
+		assert.Len(t, out, len(rows), "%s: a restricted writer linked into an owner's list", list)
+		o, err := driver.Objects().Get(ctx, list)
+		require.NoError(t, err)
+		m, _ := o.Metadata["list"].(map[string]any)
+		assert.Nil(t, m["pages"], "%s: a restricted writer added pages to an owner's list", list)
+	}
+}
+
+func uniq(m map[string]string) map[string]bool {
+	out := map[string]bool{}
+	for _, v := range m {
+		out[v] = true
+	}
+	return out
 }

@@ -123,6 +123,11 @@ type AnalyzeRequest struct {
 	// metadata storage.MetadataAnchor on the result. Capture-only, like
 	// the link fields. The zero value is none.
 	Anchor storage.QuoteAnchor `json:"-"`
+	// listOf is the list object an item capture links its result into
+	// (CaptureItem): one the caller sees, or the one it just created
+	// under its own list key. It is recorded on the job as is; the worker
+	// links only while the caller sees it.
+	listOf string
 }
 
 // CreatePipelineRequest represents a request to create a custom pipeline.

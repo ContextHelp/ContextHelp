@@ -185,3 +185,20 @@ func TestEdgesErrors(t *testing.T) {
 	}
 	assert.Empty(t, storedLinks(t, driver), "a refused request stored edges")
 }
+
+// contains is a user link type: POST /edges writes it with its
+// contained-in reverse, as an item capture links an item into its list.
+func TestEdgesAcceptContains(t *testing.T) {
+	ts, driver := edgeServer(t)
+	resp, body := roleDo(t, http.MethodPost, ts.URL+"/api/v1/edges", "tok-writer-fixture-0123456789abcdef0123456789",
+		map[string]string{"source": "a", "target": "b", "type": "contains"})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var created struct {
+		Data []storage.Edge `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(body, &created))
+	require.Len(t, created.Data, 2)
+	assert.Equal(t, "contains", created.Data[0].EdgeType)
+	assert.Equal(t, "contained-in", created.Data[1].EdgeType)
+	assert.Equal(t, []string{"a contains b", "b contained-in a"}, storedLinks(t, driver))
+}

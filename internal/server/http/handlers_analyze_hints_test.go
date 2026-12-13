@@ -59,6 +59,9 @@ func runWorkerUntilDone(t *testing.T, ts *testServerBundle, jobID string) *stora
 	}
 	pool.SetJobScope(ts.svc.JobScope(asSystem))
 	pool.SetReplaceBody(ts.svc.ReplaceBodyHook(asSystem))
+	if ts.keys != nil {
+		pool.SetKeyProvider(ts.keys, nil)
+	}
 	go func() {
 		for {
 			got, _ := ts.svc.Queue.Get(ctx, jobID)

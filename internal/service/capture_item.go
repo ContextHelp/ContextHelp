@@ -77,8 +77,10 @@ type ItemCapture struct {
 
 // ItemResult is what an item capture settled as. Existing is true when
 // the item was already stored (AnalyzeResult.ObjectID names it and no
-// job was enqueued). ListID is the list object the item is linked to, ""
-// when the list's key is held by an object the caller cannot see.
+// job was enqueued). ListID is the caller's list object the item is
+// linked to; "" only when the caller's own list key is held by an object
+// it cannot see (a restricted caller whose shares do not show the list
+// it created on an earlier item).
 type ItemResult struct {
 	AnalyzeResult
 	ListID   string
@@ -92,13 +94,21 @@ func shortHash(s string) string {
 	return hex.EncodeToString(h[:8])
 }
 
-// ListSourceKey is the source key of the list object of (url, query):
-// url + "#list", with ":" and the short hash of query when there is one.
-func ListSourceKey(url, query string) string {
-	if query == "" {
-		return url + "#list"
+// ListSourceKey is the source key of the list object of (url, query)
+// kept for principal: url + "#list", with ":" and the short hash of
+// query when there is one, and "@" + principal for a restricted
+// principal ("" for the owner). A principal id holds no "@", so a
+// restricted principal's key never equals the owner's or another
+// principal's.
+func ListSourceKey(url, query, principal string) string {
+	key := url + "#list"
+	if query != "" {
+		key += ":" + shortHash(query)
 	}
-	return url + "#list:" + shortHash(query)
+	if principal != "" {
+		key += "@" + principal
+	}
+	return key
 }
 
 // ItemSource is the source key of an item: its source when the client
@@ -111,13 +121,22 @@ func ItemSource(source, listURL, content string) string {
 	return listURL + "#item:" + shortHash(content)
 }
 
+// listPrincipal is the principal whose list an item capture by the
+// caller of ctx lands in: "" for the owner (and the system), the
+// caller's principal for a restricted caller
+// (storage.JobPrincipalUnresolved when it has none).
+func listPrincipal(ctx context.Context) string {
+	principal, _ := submittingPrincipal(ctx)
+	return principal
+}
+
 // validateItem refuses an item capture whose list or source cannot be
-// keyed.
-func validateItem(item ItemCapture) error {
+// keyed. principal is the list's (listPrincipal).
+func validateItem(item ItemCapture, principal string) error {
 	switch {
 	case strings.TrimSpace(item.List.URL) == "":
 		return fmt.Errorf("%w: list.url is required", ErrInvalidSubmission)
-	case len(ListSourceKey(item.List.URL, item.List.Query)) > MaxAnalyzeKeyBytes:
+	case len(ListSourceKey(item.List.URL, item.List.Query, principal)) > MaxAnalyzeKeyBytes:
 		return fmt.Errorf("%w: list.url is too long (a list key is at most %d bytes)", ErrInvalidSubmission, MaxAnalyzeKeyBytes)
 	case len(item.Source) > MaxAnalyzeKeyBytes:
 		return fmt.Errorf("%w: source is %d bytes, the limit is %d", ErrInvalidSubmission, len(item.Source), MaxAnalyzeKeyBytes)
@@ -148,11 +167,21 @@ func (f ItemFields) data() map[string]any {
 // request (supplied content, its source and title); item adds its
 // source, fields and list.
 //
-// The list object of (list URL, query) in req's profile is looked up as
-// the caller sees the store, and created on the first item (type list,
-// the list under metadata.list, pages merged on later items). When its
-// key is held by an object the caller cannot see, nothing is linked:
-// neither that object nor its existence reaches the caller.
+// The caller's list object of (list URL, query) in req's profile is
+// looked up as the caller sees the store, and created on the first item
+// (type list, the list under metadata.list, pages merged on later
+// items). A restricted caller's list is its own: its key carries the
+// caller's principal (ListSourceKey), so it never meets the owner's list
+// or another principal's, and what the caller is answered does not
+// depend on whether someone else captured the same list. When the
+// caller's own key is held by an object it cannot see, nothing is
+// linked.
+//
+// An item with encrypt or encrypt_scope keeps no fields: they would be
+// stored in clear (metadata is not sealed), so they are dropped and the
+// item's display source is the list URL, not fields.link. Its content
+// is sealed as on any capture; its source key is stored in clear, as
+// every capture's is.
 //
 // An item the caller already sees under its source key (ItemSource) is
 // not stored again: it is linked to the list and its ID returned with
@@ -160,18 +189,23 @@ func (f ItemFields) data() map[string]any {
 // keyed on its source, and the worker links it into the list (contains,
 // contained-in back) once stored.
 func (s *Service) CaptureItem(ctx context.Context, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
-	if err := validateItem(item); err != nil {
+	principal := listPrincipal(ctx)
+	if err := validateItem(item, principal); err != nil {
 		return ItemResult{}, fmt.Errorf("capture item: %w", err)
 	}
 	req.SourceKey = ItemSource(item.Source, item.List.URL, req.Content)
-	req.Data = item.Fields.data()
+	if req.Encrypt || strings.TrimSpace(req.EncryptScope) != "" {
+		req.Data, req.SourceTitle, req.Source = nil, "", item.List.URL
+	} else {
+		req.Data = item.Fields.data()
+	}
 	// Checked before the list is written: a refused submission (a stance
 	// from a restricted principal, a hint the tag rule refuses) creates
 	// no list.
 	if _, _, err := s.prepareSubmission(ctx, req); err != nil {
 		return ItemResult{}, fmt.Errorf("capture item: %w", err)
 	}
-	listID, err := s.itemList(ctx, item.List, req.Profile)
+	listID, err := s.itemList(ctx, item.List, principal, req.Profile)
 	if err != nil {
 		return ItemResult{}, err
 	}
@@ -187,7 +221,7 @@ func (s *Service) CaptureItem(ctx context.Context, req AnalyzeRequest, item Item
 		}
 		return ItemResult{AnalyzeResult: AnalyzeResult{ObjectID: existing}, ListID: listID, Existing: true}, nil
 	}
-	req.AttachTo = listID
+	req.listOf = listID
 	res, err := s.AnalyzeSubmission(ctx, req)
 	if err != nil {
 		return ItemResult{}, err
@@ -214,12 +248,12 @@ func (s *Service) linkIntoList(ctx context.Context, list, item string) error {
 	return nil
 }
 
-// itemList is the ID of the list object of l in profile the caller sees,
-// a new one when its key is free, or "" when an object the caller cannot
-// see holds the key. The pages of l the list object does not record yet
-// are added to it.
-func (s *Service) itemList(ctx context.Context, l ItemList, profile string) (string, error) {
-	key := ListSourceKey(l.URL, l.Query)
+// itemList is the ID of principal's list object of l in profile the
+// caller sees, a new one when its key is free, or "" when an object the
+// caller cannot see holds the key. The pages of l the list object does
+// not record yet are added to it.
+func (s *Service) itemList(ctx context.Context, l ItemList, principal, profile string) (string, error) {
+	key := ListSourceKey(l.URL, l.Query, principal)
 	objs := s.Store(ctx).Objects()
 	obj, err := objs.GetBySourceKey(ctx, key, profile)
 	switch {
