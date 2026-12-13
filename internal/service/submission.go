@@ -98,6 +98,8 @@ func validateSubmission(req AnalyzeRequest) error {
 		"ambient_source": req.AmbientSource,
 		"fingerprint":    req.Fingerprint,
 		"session_id":     req.SessionID,
+		"attach_to":      req.AttachTo,
+		"sitting_id":     req.SittingID,
 	} {
 		if len(v) > MaxAnalyzeAmbientIDBytes {
 			return fmt.Errorf("%w: %s is %d bytes, the limit is %d", ErrInvalidSubmission, name, len(v), MaxAnalyzeAmbientIDBytes)
@@ -132,8 +134,7 @@ func (r AnalyzeRequest) ambientContext() *storage.AmbientContext {
 // already stored rather than a new capture to drop as a duplicate: it
 // names a source key or carries a note or data to apply.
 func (r AnalyzeRequest) updatesStored() bool {
-	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0 ||
-		r.AttachTo != "" || r.PageSource != "" || r.SittingID != ""
+	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0
 }
 
 // AnalyzeBodyLimit is the largest analyze or enqueue request body the

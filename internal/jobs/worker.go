@@ -753,13 +753,8 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	// job; the object has already been persisted but no edges exist yet,
 	// so the job is retryable and a subsequent run will re-create the
 	// object (content-hash dedup) and re-attempt edge writes.
-	if err := storage.EnsureMentionEntities(ctx, p.store.Entities(), draft.Mentions, time.Now().UTC()); err != nil {
-		p.markFailed(ctx, job.ID, fmt.Sprintf("entity write: mentions: %s", err), draft.ID)
-		return
-	}
-	edges := storage.MentionEdges(draft, draft.Mentions, false, time.Now())
-	if _, err := p.store.Edges().CreateMissing(ctx, edges); err != nil {
-		p.markFailed(ctx, job.ID, fmt.Sprintf("edge write: mentions: %s", err), draft.ID)
+	if err := p.writeMentionEdges(ctx, draft); err != nil {
+		p.markFailed(ctx, job.ID, err.Error(), draft.ID)
 		return
 	}
 
@@ -896,7 +891,78 @@ func (p *WorkerPool) updateBySourceKey(ctx context.Context, job *storage.Job, dr
 	if p.refuseNonText(ctx, job, draft, writeSourceKeyUpdate) {
 		return true
 	}
+	if isPageStub(stored) && p.fillStub(sctx, st, job, stored, draft, durationMs) {
+		return true
+	}
 	p.updateStored(sctx, st, job, stored, durationMs)
+	return true
+}
+
+// isPageStub reports whether obj is a stub page object: one a selection
+// or element capture created for its URL, with no body yet.
+func isPageStub(obj *storage.KnowledgeObject) bool {
+	stub, _ := obj.Metadata[storage.MetadataPageStub].(bool)
+	return stub
+}
+
+// fillStub settles job, whose pipeline fetched its content (a page
+// capture with no content, keyed on the stub's URL), by writing draft
+// onto stub in place: the stub's ID, creation time and links stay, the
+// body and everything derived from it are the draft's, the stub mark is
+// gone, the submission is applied and the object reinforced. A content
+// hash another object holds is not taken: the filled stub stores none,
+// as a body replacement does. It reports whether it settled the job;
+// false (a draft that stages items) leaves the stub to updateStored. The
+// row is written through st, as the submitting principal sees the store,
+// only while the stub is unchanged since it was loaded.
+func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job *storage.Job, stub, draft *storage.KnowledgeObject, durationMs int64) bool {
+	staged, md, err := storageutil.TakeStagedItems(draft.Metadata)
+	if err != nil || len(staged) > 0 {
+		return false
+	}
+	draft.Metadata = md
+	storage.DropInvalidTags(draft)
+	submission(job).Apply(draft)
+	delete(draft.Metadata, storage.MetadataPageStub)
+	draft.ID = stub.ID
+	draft.CreatedAt = stub.CreatedAt
+	draft.ReinforcementCount = stub.ReinforcementCount + 1
+	now := time.Now()
+	draft.LastReinforcedAt = &now
+	draft.UpdatedAt = now
+	if draft.ContentHash != "" {
+		other, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
+		if err != nil {
+			p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("fill stub page object: check content hash: %s", err), stub.ID)
+			return true
+		}
+		if other != nil && other.ID != stub.ID {
+			draft.ContentHash = ""
+		}
+	}
+	uctx, upEv := p.announceUpdated(ctx, draft, []string{"raw_content", "text_content", "content_hash", "metadata", "pipeline"})
+	if err := st.Objects().UpdateUnchanged(uctx, draft, stub.ChangeSeq); err != nil {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("fill stub page object: %s", err), stub.ID)
+		return true
+	}
+	if err := blob.Ensure(ctx, p.store.Blobs(), draft); err != nil {
+		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("fill stub page object: %s", err), draft.ID)
+		return true
+	}
+	p.putVectors(ctx, draft.ID, draft)
+	if err := p.writeMentionEdges(ctx, draft); err != nil {
+		p.markFailed(ctx, job.ID, err.Error(), draft.ID)
+		return true
+	}
+	p.publishAfter(ctx, upEv)
+	p.markCompleted(ctx, job, draft.ID, durationMs)
+	if p.fanOut != nil && !strings.HasSuffix(job.Type, ":nofanout") {
+		p.logPanic("fan-out enrichment", job.ID, func() {
+			if err := p.fanOut(ctx, draft.ID); err != nil {
+				slog.Warn("jobs: fan-out enrichment failed", "object", draft.ID, "err", err)
+			}
+		})
+	}
 	return true
 }
 
@@ -999,12 +1065,12 @@ func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver,
 	p.markCompleted(ctx, job, stored.ID, durationMs)
 }
 
-// applySubmission applies the job's note, data, hints and mentions to the
-// stored object id after a content-hash reinforce. Failures are logged:
+// applySubmission applies the job's note, data, hints, mentions and
+// sitting to the stored object id after a content-hash reinforce. Failures are logged:
 // the reinforce already succeeded and the job must not fail for it.
 func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id string) {
 	sub := submission(job)
-	if sub.Note == "" && len(sub.Data) == 0 {
+	if sub.Note == "" && len(sub.Data) == 0 && sub.SittingID == "" {
 		return
 	}
 	stored, err := p.store.Objects().Get(ctx, id)
@@ -1023,6 +1089,19 @@ func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id s
 		return
 	}
 	p.publishAfter(ctx, upEv)
+}
+
+// writeMentionEdges writes the entity rows and the mention edges of the
+// stored draft's mentions. The store keeps an edge already there.
+func (p *WorkerPool) writeMentionEdges(ctx context.Context, draft *storage.KnowledgeObject) error {
+	if err := storage.EnsureMentionEntities(ctx, p.store.Entities(), draft.Mentions, time.Now().UTC()); err != nil {
+		return fmt.Errorf("entity write: mentions: %w", err)
+	}
+	edges := storage.MentionEdges(draft, draft.Mentions, false, time.Now())
+	if _, err := p.store.Edges().CreateMissing(ctx, edges); err != nil {
+		return fmt.Errorf("edge write: mentions: %w", err)
+	}
+	return nil
 }
 
 // writeSubmissionEdges writes the mention edges for the mentions the job
