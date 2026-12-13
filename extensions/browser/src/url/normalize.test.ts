@@ -3,7 +3,15 @@
  */
 // Node environment: Node's global WebCrypto provides crypto.subtle, the
 // API the extension runtime uses; jsdom ships none.
-import { fingerprint, isCapturable, normalizeUrl, sourceKey } from './normalize';
+import {
+  TRACKING_QUERY_KEYS,
+  fingerprint,
+  hasCredentialQueryKey,
+  isCapturable,
+  isCredentialQueryKey,
+  normalizeUrl,
+  sourceKey,
+} from './normalize';
 
 // Reference SHA-256 hex digests (UTF-8 input), computed outside the code
 // under test.
@@ -76,8 +84,38 @@ describe('normalizeUrl', () => {
     ['IDN host becomes punycode', 'https://BÜCHER.example/ä', 'https://xn--bcher-kva.example/%C3%A4'],
     ['punycode host is stable', 'https://xn--bcher-kva.example/', 'https://xn--bcher-kva.example/'],
     ['leaves a clean URL alone', 'https://a.test/p?x=1', 'https://a.test/p?x=1'],
+    ['drops user and password', 'https://u:p@example.com/a?x=1#f', 'https://example.com/a?x=1'],
+    ['drops a bare user', 'https://alice@a.test/doc', 'https://a.test/doc'],
+    ['drops an empty user with a password', 'https://:secret@a.test/', 'https://a.test/'],
+    ['drops the host trailing dot', 'https://Example.COM./p', 'https://example.com/p'],
+    ['drops the trailing dot before a port', 'http://a.test.:8080/p', 'http://a.test:8080/p'],
   ])('%s', (_name, input, want) => {
     expect(normalizeUrl(input)).toBe(want);
+  });
+
+  it('tracking list is the ADR-081 list', () => {
+    expect([...TRACKING_QUERY_KEYS]).toEqual([
+      'utm_*',
+      'fbclid',
+      'gclid',
+      'dclid',
+      'msclkid',
+      'mc_cid',
+      'mc_eid',
+      'igshid',
+      '_hsenc',
+      '_hsmi',
+      'ref_src',
+    ]);
+  });
+
+  it.each(TRACKING_QUERY_KEYS.map((k) => k.replace('*', 'source')))('strips %s', (key) => {
+    expect(normalizeUrl(`https://a.test/p?a=1&${key}=v&b=2`)).toBe('https://a.test/p?a=1&b=2');
+    expect(normalizeUrl(`https://a.test/p?${key.toUpperCase()}=v`)).toBe('https://a.test/p');
+  });
+
+  it.each(['token=t', 'sig=s', 'code=c', 'X-Amz-Signature=x'])('keeps credential-shaped %s', (pair) => {
+    expect(normalizeUrl(`https://a.test/p?${pair}&utm_source=x`)).toBe(`https://a.test/p?${pair}`);
   });
 
   it('is idempotent', () => {
@@ -131,6 +169,12 @@ describe('sourceKey', () => {
     expect(a).toBe(b);
   });
 
+  it.each(['page', 'selection', 'element'] as const)('%s key carries no userinfo', async (kind) => {
+    const key = await sourceKey(kind, 'https://u:p@a.test/p?id=1', 'd');
+    expect(key.startsWith('https://a.test/p?id=1')).toBe(true);
+    expect(key).not.toMatch(/u:p|@/);
+  });
+
   it('pins a known value', async () => {
     // SHA-256("abc") = ba7816bf8f01cfea…
     await expect(sourceKey('element', 'https://a.test/', 'abc')).resolves.toBe(
@@ -149,5 +193,60 @@ describe('sourceKey', () => {
 
   it.each(['selection', 'element'] as const)('%s requires a discriminator', async (kind) => {
     await expect(sourceKey(kind, url)).rejects.toThrow(/discriminator/);
+  });
+});
+
+describe('isCredentialQueryKey', () => {
+  it.each([
+    'token',
+    'key',
+    'code',
+    'session',
+    'sig',
+    'password',
+    'auth',
+    'X-Amz-Signature',
+    'X-Amz-Credential',
+    'X-Amz-Security-Token',
+    'x-amz-date',
+    'TOKEN',
+    'Sig',
+    'PassWord',
+  ])('flags %s', (k) => {
+    expect(isCredentialQueryKey(k)).toBe(true);
+  });
+
+  it.each(['', 'q', 'id', 'tokens', 'apikey', 'keyword', 'author', 'signal', 'X-Amz', 'x-amzdate', 'utm_source'])(
+    'passes %s',
+    (k) => {
+      expect(isCredentialQueryKey(k)).toBe(false);
+    },
+  );
+});
+
+describe('hasCredentialQueryKey', () => {
+  it.each([
+    'https://a.test/p?token=abc',
+    'https://a.test/p?q=1&Session=s',
+    'https://a.test/p?x=1&code',
+    'https://a.test/p?%73ig=v',
+    'https://bucket.s3.amazonaws.com/o?X-Amz-Algorithm=AWS4&X-Amz-Signature=f',
+    'https://a.test/p?auth=1#frag',
+  ])('flags %s', (u) => {
+    expect(hasCredentialQueryKey(u)).toBe(true);
+  });
+
+  it.each([
+    'https://a.test/p',
+    'https://a.test/p?q=token',
+    'https://a.test/p?id=7&utm_source=x',
+    'https://a.test/p#token=abc',
+    'https://u:p@a.test/p',
+  ])('passes %s', (u) => {
+    expect(hasCredentialQueryKey(u)).toBe(false);
+  });
+
+  it('throws on an unparsable URL', () => {
+    expect(() => hasCredentialQueryKey('not a url')).toThrow();
   });
 });
