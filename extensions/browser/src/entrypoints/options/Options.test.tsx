@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { BoundToken } from '../../server-change';
-import { SettingsService, type Store } from '../../worker/settings';
+import type { Profile } from '../../api/types';
+import { SettingsService, type ConnectionClient, type Store } from '../../worker/settings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,20 +19,58 @@ function memory(key: string): Store<string> {
   };
 }
 
+const mockValues = new Map<string, unknown>();
+
+function value<T>(key: string, initial: T): Store<T> {
+  return {
+    ready: Promise.resolve(),
+    get: () => (mockValues.has(key) ? (mockValues.get(key) as T) : initial),
+    set: async (v: T) => void mockValues.set(key, v),
+  };
+}
+
+const REDACT_LABEL = 'Redact secret-shaped text before sending (best effort)';
+
 let mockToken: BoundToken = { origin: '', token: '' };
 
-const mockService = new SettingsService({
-  instanceName: memory('instanceName'),
-  serverUrl: memory('serverUrl'),
-  defaultProfile: memory('defaultProfile'),
-  token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
+// What the server answers to the connection test and the profile list.
+let mockClient: ConnectionClient;
+const healthy = (): ConnectionClient => ({
+  health: async () => ({ health: 'healthy' }),
+  profiles: async (): Promise<Profile[]> => [
+    { slug: 'work', description: 'Work notes', tags: [], default: true },
+    { slug: 'home', description: '', tags: [], default: false },
+  ],
 });
+const fail = (e: unknown) => async () => {
+  throw e;
+};
+
+const mockService = new SettingsService(
+  {
+    instanceName: memory('instanceName'),
+    serverUrl: memory('serverUrl'),
+    defaultProfile: memory('defaultProfile'),
+    defaultPipeline: value('defaultPipeline', ''),
+    domainAllow: value<string[]>('domainAllow', []),
+    domainDeny: value<string[]>('domainDeny', []),
+    lookupsEnabled: value('lookupsEnabled', false),
+    redactEnabled: value('redactEnabled', true),
+    redactCustom: value<string[]>('redactCustom', []),
+    token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
+  },
+  { connect: async () => mockClient },
+);
 
 /** The saved token, if it would be sent to the saved server. */
 const savedToken = () => (mockToken.origin === new URL(mockStore.get('serverUrl') ?? '').origin ? mockToken.token : '');
 
 jest.mock('../../services/settings', () => ({
   settingsService: { get: () => mockService },
+}));
+
+jest.mock('../../services/api', () => ({
+  apiService: { get: () => ({ profiles: () => mockClient.profiles() }) },
 }));
 
 jest.mock('../../settings', () => ({
@@ -49,6 +88,7 @@ const field = (label: string) => screen.getByLabelText(label) as HTMLInputElemen
 
 function seed(url: string, token: string) {
   mockStore.clear();
+  mockValues.clear();
   mockStore.set('instanceName', 'default');
   mockStore.set('serverUrl', url);
   mockToken = { origin: new URL(url).origin, token };
@@ -61,11 +101,12 @@ async function click(name: string) {
   });
 }
 
-async function hydrated() {
-  await waitFor(() => expect(field('Server URL').value).toBe('https://ctxt.example.test'));
+async function hydrated(url = 'https://ctxt.example.test') {
+  await waitFor(() => expect(field('Server URL').value).toBe(url));
 }
 
 beforeEach(() => {
+  mockClient = healthy();
   mockEnsureAccess.mockReset().mockResolvedValue(true);
   seed('https://ctxt.example.test', 'old-token');
 });
@@ -159,6 +200,170 @@ describe('Options', () => {
     expect(mockEnsureAccess).not.toHaveBeenCalled();
     expect(mockStore.get('serverUrl')).toBe('https://ctxt.example.test');
     expect(savedToken()).toBe('old-token');
-    expect(screen.getByRole('status').textContent).toMatch(/user name or password/);
+    expect(screen.getByRole('alert').textContent).toMatch(/user name or password/);
+  });
+  it('saves the pipeline, domain lists and redaction settings', async () => {
+    render(<Options />);
+    await hydrated();
+
+    fireEvent.change(field('Default pipeline (optional)'), { target: { value: 'quick' } });
+    fireEvent.change(field('Only capture on these domains'), { target: { value: '*.Example.com\n\ndocs.test' } });
+    fireEvent.change(field('Never capture on these domains'), { target: { value: 'ads.example.com' } });
+    fireEvent.click(field(REDACT_LABEL));
+    fireEvent.change(field('Also redact this exact text'), { target: { value: 'ACME-[0-9]\nproject x' } });
+    await click('Save');
+
+    expect(mockValues.get('defaultPipeline')).toBe('quick');
+    expect(mockValues.get('domainAllow')).toEqual(['*.example.com', 'docs.test']);
+    expect(mockValues.get('domainDeny')).toEqual(['ads.example.com']);
+    expect(mockValues.get('redactEnabled')).toBe(false);
+    expect(mockValues.get('redactCustom')).toEqual(['ACME-[0-9]', 'project x']);
+    expect(screen.getByRole('status').textContent).toBe('Saved.');
+  });
+
+  it('shows the saved lists one entry per line', async () => {
+    mockValues.set('domainDeny', ['ads.example.com', '*.tracker.test']);
+    render(<Options />);
+    await hydrated();
+
+    expect(field('Never capture on these domains').value).toBe('ads.example.com\n*.tracker.test');
+  });
+
+  it('describes redaction as best-effort secret masking, naming each rule family', async () => {
+    render(<Options />);
+    await hydrated();
+
+    expect(field(REDACT_LABEL).type).toBe('checkbox');
+    const help = screen.getByText(/^Best effort/).textContent ?? '';
+    for (const family of ['AWS', 'GitHub', 'OpenAI-style sk- keys', 'bearer tokens', 'US social security numbers', 'Luhn-checked card numbers']) {
+      expect(help).toContain(family);
+    }
+    expect(help).toMatch(/names, emails and other personal data are not removed/i);
+    expect(help).not.toMatch(/sensitive data/i);
+  });
+
+  it('says deny *. covers the bare domain and allow *. does not', async () => {
+    render(<Options />);
+    await hydrated();
+
+    expect(screen.getByText(/for its subdomains only/).textContent).toMatch(/not example\.com itself/);
+    expect(screen.getByText(/also blocks example\.com itself/).textContent).toMatch(/A domain on both lists is never captured/);
+  });
+
+  it('keeps the token out of the password manager', async () => {
+    render(<Options />);
+    await hydrated();
+
+    expect(field('API token').getAttribute('autocomplete')).toBe('new-password');
+  });
+
+  it('says custom redaction matches exact text, not patterns', async () => {
+    render(<Options />);
+    await hydrated();
+
+    const hint = screen.getByText(/letter for letter/).textContent ?? '';
+    expect(hint).toMatch(/exact text/i);
+    expect(hint).not.toMatch(/regex|regular expression|pattern/i);
+  });
+
+  it('rejects an invalid domain entry and saves nothing', async () => {
+    render(<Options />);
+    await hydrated();
+
+    fireEvent.change(field('Never capture on these domains'), { target: { value: 'https://ads.example.com' } });
+    await click('Save');
+
+    expect(mockValues.has('domainDeny')).toBe(false);
+    expect(mockEnsureAccess).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toMatch(/https:\/\/ads\.example\.com/);
+  });
+
+  it('turns lookups off, with the reason, while the server is not local', async () => {
+    render(<Options />);
+    await hydrated();
+
+    const toggle = field('Look up the page you are on');
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/only with a server on this computer/)).toBeTruthy();
+
+    fireEvent.change(field('Server URL'), { target: { value: 'http://localhost:8080' } });
+    expect(field('Look up the page you are on').disabled).toBe(false);
+  });
+
+  it('saves lookups for a local server', async () => {
+    seed('http://localhost:8080', '');
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+
+    fireEvent.click(field('Look up the page you are on'));
+    await click('Save');
+
+    expect(mockValues.get('lookupsEnabled')).toBe(true);
+  });
+
+  it('offers the server profiles as suggestions for the default profile', async () => {
+    const { container } = render(<Options />);
+    await hydrated();
+
+    await waitFor(() => expect(container.querySelectorAll('#profiles option')).toHaveLength(2));
+    expect(field('Default profile (optional)').getAttribute('list')).toBe('profiles');
+    expect([...container.querySelectorAll('#profiles option')].map((o) => (o as HTMLOptionElement).value)).toEqual([
+      'work',
+      'home',
+    ]);
+  });
+
+  it('keeps the default profile free text when profiles cannot be loaded', async () => {
+    mockClient = { ...healthy(), profiles: fail({ kind: 'unreachable', reason: 'network' }) };
+    render(<Options />);
+    await hydrated();
+
+    await waitFor(() => expect(screen.getByText(/Could not load the server's profiles/)).toBeTruthy());
+    fireEvent.change(field('Default profile (optional)'), { target: { value: 'typed' } });
+    await click('Save');
+    expect(mockStore.get('defaultProfile')).toBe('typed');
+  });
+
+  describe('Test connection', () => {
+    it('shows connected', async () => {
+      render(<Options />);
+      await hydrated();
+
+      await click('Test connection');
+
+      expect(mockEnsureAccess).toHaveBeenCalledWith('https://ctxt.example.test/*');
+      expect(screen.getByRole('status').textContent).toMatch(/^Connected/);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('shows unreachable', async () => {
+      mockClient = { ...healthy(), health: fail({ kind: 'unreachable', reason: 'network' }) };
+      render(<Options />);
+      await hydrated();
+
+      await click('Test connection');
+
+      expect(screen.getByRole('alert').textContent).toMatch(/^Unreachable: .*server is running/);
+    });
+
+    it('shows unauthorized', async () => {
+      mockClient = { ...healthy(), profiles: fail({ kind: 'unauthorized', status: 401 }) };
+      render(<Options />);
+      await hydrated();
+
+      await click('Test connection');
+
+      expect(screen.getByRole('alert').textContent).toMatch(/^Unauthorized: .*API token/);
+    });
+
+    it('tests the saved server and says so while the form has another one', async () => {
+      render(<Options />);
+      await hydrated();
+
+      fireEvent.change(field('Server URL'), { target: { value: 'https://other.example.test' } });
+
+      expect(screen.getByText(/Save first to test the new server/)).toBeTruthy();
+    });
   });
 });

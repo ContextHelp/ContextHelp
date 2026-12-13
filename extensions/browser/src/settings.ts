@@ -1,5 +1,6 @@
 import { createChromeStorageAdapter, persisted } from '@exo/storage';
 import { BUILD } from './env/build.ts';
+import { SETTINGS_DEFAULTS as D } from './models/settings.ts';
 
 const adapter = createChromeStorageAdapter('local');
 
@@ -14,5 +15,11 @@ export const DEFAULT_INSTANCE_NAME = BUILD.mode === 'production' ? 'default' : B
 
 export const instanceName = persisted('instanceName', DEFAULT_INSTANCE_NAME, { adapter });
 export const serverUrl = persisted('serverUrl', DEFAULT_SERVER_URL, { adapter });
-export const defaultProfile = persisted('defaultProfile', '', { adapter });
+export const defaultProfile = persisted('defaultProfile', D.defaultProfile, { adapter });
+export const defaultPipeline = persisted('defaultPipeline', D.defaultPipeline, { adapter });
+export const domainAllow = persisted<string[]>('domainAllow', [...D.domainAllow], { adapter });
+export const domainDeny = persisted<string[]>('domainDeny', [...D.domainDeny], { adapter });
+export const lookupsEnabled = persisted('lookupsEnabled', D.lookupsEnabled, { adapter });
+export const redactEnabled = persisted('redactEnabled', D.redactEnabled, { adapter });
+export const redactCustom = persisted<string[]>('redactCustom', [...D.redactCustom], { adapter });
 

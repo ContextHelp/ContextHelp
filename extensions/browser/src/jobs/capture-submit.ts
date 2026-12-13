@@ -10,6 +10,7 @@ import type {
 } from '../api/types';
 import { sameOrigin } from '../env/server-url.ts';
 import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
+import { CAPTURE_OFF, CaptureOff, checkDomain, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';
@@ -20,10 +21,12 @@ export interface CaptureSubmitPayload {
 
 export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'inbox'>;
 
-/** The configured server and a client for it, read together. */
+/** The configured server, a client for it and the outbound rules, read together. */
 export interface CaptureConnection {
   serverUrl: string;
   api: CaptureClient;
+  /** Domain lists and redaction, applied to every attempt. */
+  rules: OutboundRules;
 }
 
 export interface CaptureSubmitDeps {
@@ -79,11 +82,23 @@ export function captureRequest(c: Capture, body: string): CaptureRequest {
 }
 
 /**
+ * The request checked and redacted for sending: `CaptureOff` when the
+ * domain lists refuse the page, then title, note, hints, mentions and the
+ * captured text redacted. URLs are checked, not redacted.
+ */
+export function outboundCapture(c: Capture, body: string, rules: OutboundRules): CaptureRequest {
+  checkDomain(c.url, rules);
+  const req = captureRequest(c, body);
+  return { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, redactor(rules)) } as CaptureRequest;
+}
+
+/**
  * One submit attempt. Unreachable, 5xx and anything unexpected are rethrown
  * so the job runtime retries; 401 and other 4xx settle the capture and
  * return. A capture that is no longer queued (sent by an earlier run of an
  * at-least-once job, discarded, requeued elsewhere) is left alone. One
  * staged for another server than the configured one is held, not sent.
+ * One from a page the domain lists refuse is rejected, not sent.
  */
 export async function submitCapture({ captures, connect }: CaptureSubmitDeps, captureId: string): Promise<void> {
   const capture = await captures.get(captureId);
@@ -94,13 +109,20 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
     return;
   }
 
-  const { serverUrl, api } = await connect();
+  const { serverUrl, api, rules } = await connect();
   if (!sameOrigin(capture.serverOrigin, serverUrl)) {
     await captures.transition(captureId, 'held', { error: SERVER_CHANGED });
     return;
   }
 
-  const req = captureRequest(capture, body);
+  let req: CaptureRequest;
+  try {
+    req = outboundCapture(capture, body, rules);
+  } catch (e) {
+    if (!(e instanceof CaptureOff)) throw e;
+    await captures.transition(captureId, 'rejected', { error: CAPTURE_OFF });
+    return;
+  }
   try {
     if (req.method === 'inbox') {
       const obj = await api.inbox(req.body);
