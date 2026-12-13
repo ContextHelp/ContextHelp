@@ -678,7 +678,9 @@ cookie.**
       > failure: a re-run that fails may be replayed again. Never more than one run in flight,
       > never a second completed run; a pending, running or completed job is never re-run, and
       > the replay answers it as it is. Retry in Recent captures therefore covers server-failed
-      > captures too, with the same key.
+      > captures too, with the same key. A Retry of a server-failed capture counts against the
+      > daily capture limit (one capture, per server origin) and is refused whole when none is
+      > left; a Retry of a capture that never reached the server is not counted again.
 
     A server-wide spend cap is not a dpkms requirement (owner decision, 2026-12-12) and is out
     of scope; the bounds above are the extension's whole spend control.
