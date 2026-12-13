@@ -6,7 +6,9 @@
  * and storage, over a fake `chrome` whose storage areas record every call.
  * The token lands in the session area only, and nothing (app code or Exo)
  * widens an area with setAccessLevel: the session area's default, closed
- * to content scripts, is the boundary.
+ * to content scripts, is the boundary. The Firefox shape exposes `browser`
+ * and `chrome` over the same areas, without setAccessLevel; Exo's seams
+ * prefer `browser`, app code calls `chrome`, and the token rules hold.
  */
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
@@ -15,14 +17,16 @@ import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
 import { EVENT_STREAM_PORT } from './ports';
 
+const mockTarget = { browser: 'chrome', manifestVersion: 3 };
 jest.mock('@exo/cli/env', () => ({
-  target: { browser: 'chrome', manifestVersion: 3 },
+  target: mockTarget,
   mode: 'development',
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const BASE = `chrome-extension://${EXT_ID}`;
+const FIREFOX_BASE = 'moz-extension://2f6c2a4e-6f0b-4c7e-9a51-0d3b8c1e5a77';
 const TOKEN = 'test-token';
 
 type Fn = (...a: never[]) => unknown;
@@ -69,7 +73,7 @@ function area(onChanged: Event, name: string) {
   };
 }
 
-function fakeChrome() {
+function fakeChrome(base = BASE) {
   const onChanged = new Event();
   const toWorker = new Event<Listener>();
   const deliver = async (message: unknown, sender: PlatformSenderLike) => {
@@ -89,7 +93,7 @@ function fakeChrome() {
   const chrome = {
     runtime: {
       id: EXT_ID,
-      getURL: (p: string) => `${BASE}/${p}`,
+      getURL: (p: string) => `${base}/${p}`,
       onMessage: toWorker,
       sendMessage: (m: unknown) => deliver(m, {}),
       onConnect: new Event(),
@@ -115,17 +119,21 @@ let fake: ReturnType<typeof fakeChrome>;
 beforeEach(async () => {
   fake = fakeChrome();
   (globalThis as { chrome?: unknown }).chrome = fake.chrome;
+  await startWorker();
+});
+
+afterEach(() => {
+  delete (globalThis as { chrome?: unknown }).chrome;
+});
+
+async function startWorker() {
   let entry: { main?: () => void } | undefined;
   jest.isolateModules(() => {
     entry = (require('../entrypoints/background') as { default: { main?: () => void } }).default;
   });
   entry?.main?.();
   await new Promise((r) => setTimeout(r, 0));
-});
-
-afterEach(() => {
-  delete (globalThis as { chrome?: unknown }).chrome;
-});
+}
 
 const OPTIONS_PAGE: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/options.html`, origin: BASE, tab: { id: 7 } };
 const CONTENT_SCRIPT: PlatformSenderLike = {
@@ -217,11 +225,76 @@ describe('worker start: ports', () => {
     expect(port.disconnect).not.toHaveBeenCalled();
   });
 
-  it("leaves a content script's bus port inert: none of its messages reach a page", () => {
+  it("refuses a content script's bus port and closes it: none of its messages reach a page", () => {
     const page = open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE }, 'exo-events:page');
     const cs = open(CONTENT_SCRIPT, 'exo-events:cs');
+    expect(cs.postMessage.mock.calls).toEqual([
+      [{ proto: 'exo-msg/1', type: 'exo:refused', reason: 'sender-not-allowed' }],
+    ]);
+    expect(cs.disconnect).toHaveBeenCalledTimes(1);
     expect(cs.onMessage.fns.size).toBe(0);
-    expect(cs.onDisconnect.fns.size).toBe(0);
     expect(page.onMessage.fns.size).toBe(1);
+    expect(page.disconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe('worker start on Firefox', () => {
+  /** Firefox, as the extension sees it: the same areas under both names, no setAccessLevel. */
+  function firefox() {
+    const f = fakeChrome(FIREFOX_BASE);
+    for (const a of ['local', 'session', 'sync'] as const) {
+      delete (f.storage[a] as { setAccessLevel?: unknown }).setAccessLevel;
+    }
+    const { sidePanel: _, ...rest } = f.chrome;
+    const ns = {
+      ...rest,
+      sidebarAction: { open: jest.fn(async () => undefined), close: jest.fn(async () => undefined) },
+      action: { onClicked: new Event() },
+    };
+    return { ...f, ns };
+  }
+  let ff: ReturnType<typeof firefox>;
+  const OPTIONS: PlatformSenderLike = { id: EXT_ID, url: `${FIREFOX_BASE}/options.html`, tab: { id: 7 } };
+  const CS: PlatformSenderLike = { id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/a', frameId: 0 };
+  const ffBus = (sender: PlatformSenderLike, context: 'options' | 'content-script') =>
+    defineMessages({
+      context,
+      runtime: ff.from(sender),
+      streams: false,
+      defaultTimeoutMs: 500,
+      defaultMaxReplays: 0,
+    }) as unknown as MessageBus;
+
+  beforeEach(async () => {
+    mockTarget.browser = 'firefox';
+    ff = firefox();
+    const g = globalThis as { chrome?: unknown; browser?: unknown };
+    g.chrome = ff.ns;
+    g.browser = ff.ns;
+    await startWorker();
+  });
+
+  afterEach(() => {
+    mockTarget.browser = 'chrome';
+    delete (globalThis as { browser?: unknown }).browser;
+  });
+
+  it('keeps a saved token in the session area only, bound to its server', async () => {
+    const page = settingsService.get({ bus: ffBus(OPTIONS, 'options'), timeoutMs: 500 });
+    const res = await page.update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    expect(res.settings.hasToken).toBe(true);
+    expect([...ff.storage.session.data.values()]).toContainEqual({
+      v: { origin: 'http://127.0.0.1:8080', token: TOKEN },
+    });
+    expect(JSON.stringify([...ff.storage.local.data])).not.toContain(TOKEN);
+    expect(ff.storage.sync.data.size).toBe(0);
+    expect((await page.get()).hasToken).toBe(true);
+  });
+
+  it('refuses a content script on both token services', async () => {
+    const settings = settingsService.get({ bus: ffBus(CS, 'content-script'), timeoutMs: 500 });
+    const api = apiService.get({ bus: ffBus(CS, 'content-script'), timeoutMs: 500 });
+    await expect(settings.get()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(api.tags('a', 5)).rejects.toBeInstanceOf(SenderNotAllowed);
   });
 });

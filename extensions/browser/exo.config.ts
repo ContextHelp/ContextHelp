@@ -131,7 +131,10 @@ export default defineConfig(({ mode, publicEnv }) => {
 
     // Five install-time permissions on chrome trip permission-count (>= 5;
     // firefox has four). The waiver covers that rule only; it also matches
-    // the required-host count, which the manifest test keeps at zero.
+    // the required-host count, which the manifest test keeps at zero. Exo
+    // applies it to every target, firefox included, so it is safe only while
+    // src/manifest.build.test.ts pins the exact install set of both targets:
+    // keep both exact-set tests.
     compliance: {
       waive: [
         {
