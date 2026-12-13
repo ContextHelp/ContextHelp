@@ -698,6 +698,7 @@ func Build(in Inputs) (*Stack, error) {
 		AuditLog:             in.Driver.AuditLog(),
 		Approvals:            s.Approvals,
 		Stewards:             s.Stewards,
+		Profiles:             cfg.Profile,
 	}
 	applyAuthorityRoutes(&rcfg, s.Authority, cfg.Sharing.Authority)
 	s.Router = httpserver.NewRouterWithConfig(s.Service, rcfg)
