@@ -1,8 +1,8 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
@@ -25,7 +25,7 @@ func Search(svc *service.Service) http.HandlerFunc {
 		}
 		record := true
 		if params := r.URL.Query(); params.Has("history") {
-			b, err := strconv.ParseBool(params.Get("history"))
+			b, err := parseHistoryParam(params.Get("history"))
 			if err != nil {
 				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "history must be true or false")
 				return
@@ -53,4 +53,15 @@ func Search(svc *service.Service) http.HandlerFunc {
 			"total": total,
 		})
 	}
+}
+
+// parseHistoryParam accepts exactly true, false, 1 and 0.
+func parseHistoryParam(v string) (bool, error) {
+	switch v {
+	case "true", "1":
+		return true, nil
+	case "false", "0":
+		return false, nil
+	}
+	return false, fmt.Errorf("invalid history value %q", v)
 }
