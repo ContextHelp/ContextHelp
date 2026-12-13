@@ -524,6 +524,23 @@ describe('staging and submit', () => {
     expect(w.calls[0].body.idempotency_key).toBe(await keyOf(w, id));
   });
 
+  it('retry of a capture the server failed, with no capture left today, is refused with LimitReached', async () => {
+    const w = world();
+    w.setDailyLimit(1);
+    const id = await w.request(ARTICLE);
+    await w.send(id);
+    const jobId = (await w.captures.get(id))!.jobId!;
+    await w.captures.settleJob(SERVER, jobId, { status: 'failed', error: 'pipeline broke' });
+    const err = await w.worker.retry(id).catch((e: unknown) => e);
+    expect(isLimitReached(err)).toBe(true);
+    expect((err as Error).message).toBe(
+      `Daily capture limit reached for ${SERVER}: 0 of 1 left today. Nothing was sent.`,
+    );
+    await w.jobs.settled();
+    expect(w.calls).toHaveLength(1);
+    expect((await w.captures.get(id))?.state).toBe('failed');
+  });
+
   it('list answers every capture, oldest first', async () => {
     const w = world();
     const a = await w.request(ARTICLE);

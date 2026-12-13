@@ -166,10 +166,25 @@ export function createCaptureJobs({
       return taken;
     },
 
-    /** User retry of a failed or rejected capture: same key, new round of tries, not counted again. */
-    async retry(captureId: string): Promise<void> {
+    /**
+     * User retry of a failed or rejected capture: same key, new round of
+     * tries. A capture the server failed (it has a job id: only a 202 sets
+     * one) is re-run by the server on replay, so it takes one from its
+     * server's daily limit; refused -> still failed, nothing sent. One that
+     * never reached the server is not counted again.
+     */
+    async retry(captureId: string): Promise<DailyLimitResult> {
+      const c = await captures.get(captureId);
+      if (!c) throw new Error(`capture: ${captureId} not found`);
+      if (c.state !== 'failed' && c.state !== 'rejected') throw new InvalidTransition(c.state, 'queued');
+      let taken: DailyLimitResult = { ok: true };
+      if (c.state === 'failed' && c.jobId) {
+        taken = await limit.take({ [c.serverOrigin]: 1 });
+        if (!taken.ok) return taken;
+      }
       await captures.retry(captureId);
       await enqueue(captureId);
+      return taken;
     },
 
     /**

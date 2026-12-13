@@ -582,8 +582,9 @@ export class CaptureWorker implements CaptureService {
     if (!r.ok) throw new LimitReached(r);
   }
 
-  retry(captureId: string): Promise<void> {
-    return this.deps.jobs.retry(captureId);
+  async retry(captureId: string): Promise<void> {
+    const r = await this.deps.jobs.retry(captureId);
+    if (!r.ok) throw new LimitReached(r);
   }
 
   async resend(captureId: string): Promise<void> {

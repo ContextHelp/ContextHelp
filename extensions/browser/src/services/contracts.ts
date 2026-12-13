@@ -60,7 +60,11 @@ export interface CaptureService {
    * `LimitReached`; the captures stay pending.
    */
   submit(captureIds: string[]): Promise<void>;
-  /** A failed or rejected capture, sent again with the same idempotency key. */
+  /**
+   * A failed or rejected capture, sent again with the same idempotency key.
+   * One the server failed is counted against its daily limit (the server
+   * re-runs it); refused with `LimitReached`, still failed.
+   */
   retry(captureId: string): Promise<void>;
   /**
    * A held capture, sent to the server now configured with the same key
