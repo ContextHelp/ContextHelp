@@ -376,6 +376,7 @@ type SubmissionKeys =
   | 'profile'
   | 'source_key'
   | 'idempotency_key'
+  | 'sitting_id'
   | 'stance'
   | 'suggestions_feedback';
 // Fields every capture*Request struct declares besides its own.

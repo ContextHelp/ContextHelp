@@ -163,6 +163,25 @@ describe('capture store', () => {
     await expect(store().transition('nope', 'queued')).rejects.toThrow(/nope/);
   });
 
+  it('retarget: a pending capture takes the sitting carry and target profile; key and body stay', async () => {
+    const s = store();
+    const c = await s.stage(NEW, 'body');
+    const r = await s.retarget(c.id, { hints: ['go', 'db'], mentions: ['@acme.widgets'], profile: 'work' });
+    expect(r).toMatchObject({ hints: ['go', 'db'], mentions: ['@acme.widgets'], profile: 'work', state: 'pending' });
+    expect(r.idempotencyKey).toBe(c.idempotencyKey);
+    expect(await s.body(c.id)).toBe('body');
+    // An empty profile is the server's default: no field.
+    expect(await s.retarget(c.id, { hints: [], mentions: [], profile: '' })).not.toHaveProperty('profile');
+  });
+
+  it('retarget refuses a capture that is no longer pending, and a malformed mention', async () => {
+    const s = store();
+    const c = await s.stage(NEW, 'body');
+    await expect(s.retarget(c.id, { hints: [], mentions: ['@nope'], profile: '' })).rejects.toThrow(/mention/);
+    await s.transition(c.id, 'queued');
+    await expect(s.retarget(c.id, { hints: [], mentions: [], profile: '' })).rejects.toThrow(InvalidTransition);
+  });
+
   it('retry: failed -> queued keeps the idempotency key and clears the error', async () => {
     const s = store();
     const c = await s.stage(NEW, 'x');

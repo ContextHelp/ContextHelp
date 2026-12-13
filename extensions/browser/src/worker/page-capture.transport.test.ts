@@ -15,6 +15,7 @@ import { NO_TOKEN, type PickedProfile } from '../server-change';
 import { apiService } from '../services/api';
 import { captureService, lookupService } from '../services/contracts';
 import { inboxService } from '../services/inbox';
+import { pendingService } from '../services/pending';
 import { knowledgeService } from '../services/knowledge';
 import { navigateService } from '../services/navigate';
 import { pageCaptureService } from '../services/page-capture';
@@ -178,6 +179,12 @@ describe('page capture service over the extension transport', () => {
         session: record('session', {
           get: async () => ({ activeProfile: null, defaultProfile: null }),
           setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),
+        }),
+        pending: record('pending', {
+          forTab: async () => null,
+          carry: async () => undefined,
+          capture: async () => ({ count: 0 }),
+          discardAll: async () => undefined,
         }),
       }),
       serveTokenServices(bus, {
@@ -356,6 +363,9 @@ describe('page capture service over the extension transport', () => {
     ['inbox', 'send', (bus) => inboxService.get({ bus, timeoutMs: 200 }) as never],
     ['session', 'get', (bus) => sessionService.get({ bus, timeoutMs: 200 }) as never],
     ['session', 'setActiveProfile', (bus) => sessionService.get({ bus, timeoutMs: 200 }) as never],
+    ['pending', 'forTab', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
+    ['pending', 'capture', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
+    ['pending', 'discardAll', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],

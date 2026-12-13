@@ -1,6 +1,7 @@
 import type { EntitySummary, Job, JobStatus, KnowledgeObject, Profile } from '../api/types';
 import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
+import type { PendingService } from '../services/pending';
 
 /**
  * What the data layer reads, as a port. The worker's knowledge service
@@ -46,6 +47,12 @@ export interface KnowledgeSource {
      */
     makeDefault?(slug: string): Promise<void>;
   };
+  /**
+   * Pending captures of the page in a tab (capture mode): list, carry,
+   * "Capture N", discard all; one is removed with `captures.discard`.
+   * Optional: absent, the sidebar shows no pending list.
+   */
+  pending?: PendingService;
   /**
    * The saved server and token as the connection test finds them (FR-15).
    * Optional: absent, the page shows no health.

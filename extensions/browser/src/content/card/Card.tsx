@@ -58,7 +58,7 @@ function pickerEntry(root: HTMLElement | null): HTMLElement | null {
 const REFUSALS = new Set(['CaptureRefused', 'CaptureOff', 'StagingFull', 'DraftTooLarge']);
 
 /** The page-facing text of a refusal: worker refusals carry fixed, URL-free text. */
-function refusalText(e: unknown): string {
+export function refusalText(e: unknown): string {
   const name = typeof e === 'object' && e !== null ? (e as { name?: unknown }).name : undefined;
   if (REFUSALS.has(name as string) && e instanceof Error) return e.message;
   return 'Nothing was captured. Try again.';

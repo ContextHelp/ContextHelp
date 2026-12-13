@@ -8,6 +8,7 @@ const mockServeCardOpener = jest.fn(() => () => {});
 const mockDefineMessages = jest.fn((opts: unknown) => ({ opts }));
 const mockSetLevel = jest.fn();
 const mockStartCard = jest.fn();
+const mockStartCaptureMode = jest.fn((_: unknown) => ({ mode: true }));
 const mockGetService = jest.fn();
 const mockServePreview = jest.fn(() => () => {});
 const mockShowPreview = jest.fn();
@@ -19,6 +20,7 @@ jest.mock('@exo/messaging', () => ({
   defineService: (key: string) => ({ key, get: (o: unknown) => mockGetService(o) }),
 }));
 jest.mock('./card/mount', () => ({ startCard: (d: unknown) => mockStartCard(d) }));
+jest.mock('./mode/mode', () => ({ startCaptureMode: (d: unknown) => mockStartCaptureMode(d) }));
 jest.mock('./card/card.css?inline', () => ({ __esModule: true, default: '.shipped{}' }), { virtual: true });
 jest.mock('./preview/preview.css?inline', () => ({ __esModule: true, default: '.preview{}' }), { virtual: true });
 jest.mock('./preview/overlay', () => ({
@@ -116,6 +118,16 @@ describe('content entrypoint', () => {
     expect(mockHidePreview).toHaveBeenCalledTimes(1);
   });
 
+  it('starts capture mode with the same service and stylesheet, and hands it to the card', () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    def.main();
+    const modeDeps = mockStartCaptureMode.mock.calls.at(-1)![0] as { service: unknown; css: string };
+    const cardDeps = mockStartCard.mock.calls.at(-1)![0] as { service: unknown; mode: unknown };
+    expect(modeDeps.css).toBe('.shipped{}');
+    expect(modeDeps.service).toBe(cardDeps.service);
+    expect(cardDeps.mode).toEqual({ mode: true });
+  });
+
   describe('the content script, walked from its entrypoint through every module it imports', () => {
     const { existsSync } = require('node:fs') as { existsSync(p: string): boolean };
     const { dirname, relative } = require('node:path') as {
@@ -162,6 +174,9 @@ describe('content entrypoint', () => {
         expect.arrayContaining([
           'content/card/Card.tsx',
           'content/card/mount.ts',
+          'content/mode/mode.ts',
+          'content/mode/Toolbar.tsx',
+          'content/mode/marks.ts',
           'content/selection.ts',
           'content/preview/overlay.ts',
           'content/preview/serve.ts',

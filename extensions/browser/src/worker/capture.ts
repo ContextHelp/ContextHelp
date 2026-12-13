@@ -186,6 +186,12 @@ export interface CaptureWorkerDeps {
    * service (`ApiService.isOwner`), the source the sidebar's note hint uses.
    */
   isOwner: () => Promise<boolean>;
+  /**
+   * The sitting (page visit, FR-20) a capture staged now from `url` in
+   * `tabId` joins (`PendingWorker.sittingFor`). Absent: captures are staged
+   * outside any sitting.
+   */
+  sittingFor?: (url: string, tabId: number) => Promise<string>;
   /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
   ownerTimeoutMs?: number;
   now?: () => number;
@@ -221,7 +227,8 @@ function pipelineOf(kind: ExtractKind, url: string, defaultPipeline: string): st
 async function fingerprintOf(input: NewCapture, body: string, rules: OutboundRules): Promise<string> {
   const draft: Capture = { ...input, id: '', idempotencyKey: '', state: 'pending', createdAt: 0, updatedAt: 0 };
   const req = outboundCapture(draft, body, rules, { anchors: true });
-  const { idempotency_key: _, ...rest } = req.body as { idempotency_key?: string };
+  // Neither the key nor the sitting: a re-clip on another visit is the same content.
+  const { idempotency_key: _, sitting_id: _s, ...rest } = req.body as { idempotency_key?: string; sitting_id?: string };
   return fingerprint(JSON.stringify({ method: req.method, body: rest }));
 }
 
@@ -280,7 +287,7 @@ function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile' | 'defau
     ...(note ? { note } : {}),
     ...checkedStance(meta),
     ...checkedFeedback(meta),
-    // Sittings (capture mode) are not built yet.
+    // Set when staged (`sittingFor`).
     sittingId: '',
     serverOrigin,
   };
@@ -438,7 +445,7 @@ export class CaptureWorker implements CaptureService {
 
     const r = await content.extract(tabId, kind);
     if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
-    return this.stage({ ...r, kind }, url, common, s);
+    return this.stage({ ...r, kind }, url, common, s, tabId);
   }
 
   /**
@@ -463,7 +470,7 @@ export class CaptureWorker implements CaptureService {
       selection: d.selection,
       ...(d.anchor ? { anchor: d.anchor } : {}),
     };
-    return this.stage(r, url, commonOf(meta, s, serverOrigin), s);
+    return this.stage(r, url, commonOf(meta, s, serverOrigin), s, from.tabId);
   }
 
   /**
@@ -501,8 +508,14 @@ export class CaptureWorker implements CaptureService {
     return { s, serverOrigin, url };
   }
 
-  /** Stage `r` from the page at `url`, or answer a recent duplicate. */
-  private async stage(r: ExtractResult, url: string, common: Common, s: CaptureSettings): Promise<{ captureId: string }> {
+  /** Stage `r` from the page at `url` in `tabId`, or answer a recent duplicate. */
+  private async stage(
+    r: ExtractResult,
+    url: string,
+    common: Common,
+    s: CaptureSettings,
+    tabId: number,
+  ): Promise<{ captureId: string }> {
     const { kind } = r;
     const pipeline = pipelineOf(kind, url, s.defaultPipeline);
     const body = bodyOf(r, pipeline);
@@ -521,7 +534,7 @@ export class CaptureWorker implements CaptureService {
     // Throws CaptureOff, before anything is stored, for a page the lists refuse.
     input.fingerprint = await fingerprintOf(input, body, s.rules);
     const profile = input.profile ?? '';
-    return this.serially(`${common.serverOrigin}\n${profile}`, () => this.stageChecked(input, body, profile));
+    return this.serially(`${common.serverOrigin}\n${profile}`, () => this.stageChecked(input, body, profile, tabId));
   }
 
   /** Run `fn` after every earlier stage for `key` settled, whatever their outcome. */
@@ -535,8 +548,12 @@ export class CaptureWorker implements CaptureService {
     return run;
   }
 
-  /** The dedupe answer, the cap and the write, for one stage at a time per profile and server. */
-  private async stageChecked(input: NewCapture, body: string, profile: string): Promise<{ captureId: string }> {
+  /**
+   * The dedupe answer, the cap and the write, for one stage at a time per
+   * profile and server. The sitting is joined (or opened) only for a
+   * capture actually written.
+   */
+  private async stageChecked(input: NewCapture, body: string, profile: string, tabId: number): Promise<{ captureId: string }> {
     const all = await this.deps.captures.list();
     const since = this.now() - DEDUPE_WINDOW_MS;
     const recent = all.find(
@@ -547,7 +564,8 @@ export class CaptureWorker implements CaptureService {
       (c) => c.state === 'pending' && c.serverOrigin === input.serverOrigin && (c.profile ?? '') === profile,
     ).length;
     if (waiting >= PENDING_CAPTURE_LIMIT) throw new StagingFull();
-    return { captureId: (await this.deps.captures.stage(input, body)).id };
+    const sittingId = this.deps.sittingFor ? await this.deps.sittingFor(input.url, tabId) : '';
+    return { captureId: (await this.deps.captures.stage({ ...input, sittingId }, body)).id };
   }
 
   async submit(captureIds: string[]): Promise<void> {

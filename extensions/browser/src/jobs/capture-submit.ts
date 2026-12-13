@@ -113,6 +113,7 @@ export function captureRequest(
     auth_state: AUTH_STATE,
     source_key: c.sourceKey,
     idempotency_key: c.idempotencyKey,
+    ...(c.sittingId ? { sitting_id: c.sittingId } : {}),
   };
   switch (c.kind) {
     case 'page':

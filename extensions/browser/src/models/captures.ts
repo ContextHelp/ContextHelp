@@ -1,6 +1,7 @@
 import { defineModel } from '@exo/storage';
 import type { SuggestionFeedback } from '../api/types';
 import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
+import { isValidMention } from '../hint';
 
 /** The reader's stance on a capture (ADR-092 rule 16). */
 export type Stance = 'agree' | 'lean-agree' | 'neutral' | 'lean-disagree' | 'disagree';
@@ -332,6 +333,29 @@ export function createCaptureStore({
     list: listAll,
 
     transition: move,
+
+    /**
+     * A pending capture's hints, mentions and profile, set from its
+     * sitting's carry and the target profile before "Capture N" queues it;
+     * key, body and fingerprint stay. An empty profile is the server's
+     * default. Only while pending; a malformed mention is refused.
+     */
+    async retarget(id: string, to: Pick<Capture, 'hints' | 'mentions'> & { profile: string }): Promise<Capture> {
+      const c = await load(id);
+      if (c.state !== 'pending') throw new InvalidTransition(c.state, 'queued');
+      for (const m of to.mentions) if (!isValidMention(m)) throw new Error('capture: invalid mention');
+      const { profile: _, ...rest } = c;
+      const next: Capture = {
+        ...rest,
+        hints: [...to.hints],
+        mentions: [...to.mentions],
+        ...(to.profile ? { profile: to.profile } : {}),
+        updatedAt: now(),
+      };
+      assertValid(next);
+      await captures.save(next);
+      return next;
+    },
 
     /** Why a queued capture is still waiting (last failed attempt); state unchanged. */
     async recordError(id: string, error: string): Promise<Capture> {

@@ -9,6 +9,7 @@ import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { navigateService, type NavigateService } from '../services/navigate';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
 import { sessionService, type SessionService } from '../services/session';
+import { pendingService, type PendingService } from '../services/pending';
 import { settingsService } from '../services/settings';
 import type { ApiService } from './api';
 import type { SettingsService } from './settings';
@@ -84,21 +85,23 @@ export interface PageServices {
   navigate: NavigateService;
   inbox: InboxService;
   session: SessionService;
+  pending: PendingService;
 }
 
 /**
- * Serve capture, note to inbox, lookups, knowledge, navigation and the
- * session's profile on `bus`, to extension pages only, like the token
- * services: they read the token or the captures of every page, send what
- * the user wrote, navigation moves the sidebar, and the session's profile
- * stays out of content scripts' reach. Content scripts get a
+ * Serve capture, pending captures, note to inbox, lookups, knowledge,
+ * navigation and the session's profile on `bus`, to extension pages only,
+ * like the token services: they read the token or the captures of every
+ * page, send what the user wrote, navigation moves the sidebar, and the
+ * session's profile stays out of content scripts' reach. Content scripts get a
  * narrower service of their own when capture staging needs one.
  */
 export function servePageServices(
   bus: MessageBus,
-  { capture, lookup, knowledge, navigate, inbox, session }: PageServices,
+  { capture, lookup, knowledge, navigate, inbox, session, pending }: PageServices,
 ): Unsubscribe {
   const offs = [
+    pendingService.serve(pending, { bus, allow: PAGES_ONLY }),
     captureService.serve(capture, { bus, allow: PAGES_ONLY }),
     inboxService.serve(inbox, { bus, allow: PAGES_ONLY }),
     lookupService.serve(lookup, { bus, allow: PAGES_ONLY }),

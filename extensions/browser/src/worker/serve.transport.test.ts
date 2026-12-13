@@ -17,6 +17,7 @@ import { settingsService } from '../services/settings';
 import { createMemoryStorageAdapter } from '@exo/testing';
 import { createCaptureStore } from '../models/captures';
 import { inboxService } from '../services/inbox';
+import { pendingService, type PendingService } from '../services/pending';
 import { ApiService } from './api';
 import type { TabFacts } from './capture';
 import { InboxWorker } from './inbox';
@@ -311,7 +312,7 @@ describe('note to inbox over the extension transport', () => {
       }),
     });
     const unused = {} as never;
-    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox, session: unused };
+    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox, session: unused, pending: unused };
     const off = servePageServices(workerBus(rt.worker()), services);
     return { off, captures, submitted, tab, deny, setLeft: (n: number) => (left = n) };
   }
@@ -361,5 +362,54 @@ describe('note to inbox over the extension transport', () => {
       'Daily capture limit reached: 0 of 500 left today. Nothing was sent.',
     ]);
     expect(w.submitted).toEqual([]);
+  });
+});
+
+describe('pending captures over the extension transport', () => {
+  function servePending(rt: ReturnType<typeof fakeRuntime>) {
+    const calls: string[] = [];
+    const pending: PendingService = {
+      forTab: async () => {
+        calls.push('forTab');
+        return null;
+      },
+      carry: async () => void calls.push('carry'),
+      capture: async () => {
+        calls.push('capture');
+        return { count: 0 };
+      },
+      discardAll: async () => void calls.push('discardAll'),
+    };
+    const unused = {} as never;
+    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox: unused, session: unused, pending };
+    return { off: servePageServices(workerBus(rt.worker()), services), calls };
+  }
+
+  let rt: ReturnType<typeof fakeRuntime>;
+  let w: ReturnType<typeof servePending>;
+  beforeEach(() => {
+    rt = fakeRuntime();
+    w = servePending(rt);
+  });
+  afterEach(() => w.off());
+
+  const from = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'sidepanel') =>
+    pendingService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
+
+  it('serves the side panel', async () => {
+    await expect(from(rt.sidePanel()).forTab(1)).resolves.toBeNull();
+    expect(w.calls).toEqual(['forTab']);
+  });
+
+  it.each([
+    ['a content script', 'contentScript'],
+    ['a content script in an about:blank frame', 'blankFrame'],
+    ['another extension', 'otherExtension'],
+  ] as const satisfies readonly (readonly [string, Caller])[])('refuses %s before any method runs', async (_, who) => {
+    const p = from(rt[who](), 'content-script');
+    await expect(p.forTab(1)).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(p.capture('s')).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(p.discardAll('s')).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(w.calls).toEqual([]);
   });
 });

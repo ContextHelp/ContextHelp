@@ -19,6 +19,7 @@ import { MATCH_ONLY_HOSTED, SuggestedChips, useSuggestedChips } from '../../../a
 import type { Backends, SuggestService } from '../../../assist/suggest';
 import { Autocomplete } from '../../../ui/composites/Autocomplete';
 import { TagChips } from '../../../ui/composites/TagChips';
+import { useActivePage } from './active-page';
 import { HintField } from './HintField';
 import { NothingToSend, Refused, send, type Senders } from './send';
 
@@ -91,26 +92,6 @@ function messageOf(e: unknown): string {
   if (e instanceof Refused) return e.message;
   if (e instanceof NothingToSend) return 'Nothing to send.';
   return describeError(e);
-}
-
-/** The active tab, read again whenever another tab becomes active or the page changes. */
-function useActivePage(s: Pick<FormServices, 'activePage' | 'watchActivePage'>): Page | null {
-  const [page, setPage] = useState<Page | null>(null);
-  useEffect(() => {
-    let live = true;
-    const read = () =>
-      void s.activePage().then(
-        (p) => live && setPage(p),
-        () => live && setPage({ title: '', url: '' }),
-      );
-    read();
-    const off = s.watchActivePage(read);
-    return () => {
-      live = false;
-      off();
-    };
-  }, [s]);
-  return page;
 }
 
 /**
