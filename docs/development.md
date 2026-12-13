@@ -301,6 +301,18 @@ make eva
 make check
 ```
 
+`make eva` requires the `eva` CLI on PATH (below). Without it, the Go
+test `TestEvaContractFixtures` (`scripts/eva_contracts_test.go`, part of
+`go test ./...`) runs the same check: it compiles each contract's
+`json_schema_valid` schema and validates every fixture against it, and
+fails when a contract has no fixture or a fixture matches no contract.
+`TestEvaContractRejects` in the same file feeds the capture and profiles
+contracts bodies that break their floor and wants each refused:
+
+```bash
+go test ./scripts/ -run TestEvaContract -v
+```
+
 Requires the `eva` CLI on PATH. Install via `pipx install eva` (once a
 version with `eva run --contract` ships) or from source per the pinned
 ref in `.github/workflows/eva-contracts.yml`. Override the binary with
@@ -316,8 +328,10 @@ ref in `.github/workflows/eva-contracts.yml`. Override the binary with
    the live CLI, or record the handler's output from a test, when the
    surface exists (replace loopback or private values with example.com); synthesize from the spec when it
    doesn't (and tighten on land).
-3. The CI workflow (`.github/workflows/eva-contracts.yml`) and `make eva`
-   pick the new contract up automatically — no further wiring required.
+3. The CI workflow (`.github/workflows/eva-contracts.yml`), `make eva`
+   and `TestEvaContractFixtures` pick the new contract up automatically —
+   no further wiring required. Add rejection cases to
+   `TestEvaContractRejects` for the fields the contract exists to lock.
 
 **Why eva specifically, not a hand-rolled JSON-Schema test?** eva ships a
 single-source-of-truth dispatcher that's shared with the eva gateway, so a
