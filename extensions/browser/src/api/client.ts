@@ -4,6 +4,8 @@ import type {
   AnalyzeResponse,
   CaptureElementRequest,
   CapturePageRequest,
+  CapturePreviewRequest,
+  CapturePreviewResponse,
   CaptureResponse,
   CaptureSelectionRequest,
   EntitySummary,
@@ -135,6 +137,9 @@ export function createApiClient({
 
     capturePage: (req: CapturePageRequest): Promise<CaptureResponse> =>
       request('POST', '/api/v1/capture/page', { body: req }),
+
+    capturePreview: (req: CapturePreviewRequest): Promise<CapturePreviewResponse> =>
+      request('POST', '/api/v1/capture/preview', { body: { url: req.url, ...(req.pipeline ? { pipeline: req.pipeline } : {}) } }),
 
     captureSelection: (req: CaptureSelectionRequest): Promise<CaptureResponse> =>
       request('POST', '/api/v1/capture/selection', { body: req }),

@@ -1,0 +1,289 @@
+/**
+ * The ingest preview, as the content script draws it: the kept root
+ * outlined with the label, dropped blocks dimmed, include anyway through
+ * its seam; a server-fetched pipeline gets the dry-run label and no
+ * outline. Nothing leaves the page.
+ */
+import { act, fireEvent, within } from '@testing-library/react';
+import type { CapturePreviewResponse } from '../../api/types';
+import { capMarkdown, htmlToMarkdown } from '../../models/markdown';
+import { countWords, readablePage } from '../../models/readable-page';
+import { installDomShims } from '../../ui/testing/dom';
+import type { Box } from '../card/place';
+import { extract } from '../extract';
+import { showPreview, type IncludeAnyway, type PreviewController } from './overlay';
+
+installDomShims();
+
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+const { readFileSync, readdirSync } = require('node:fs') as {
+  readFileSync(p: string, enc: 'utf8'): string;
+  readdirSync(p: string): string[];
+};
+const { join } = require('node:path') as { join(...parts: string[]): string };
+
+function load(name: string) {
+  const html = readFileSync(join(__dirname, '../../../tests/fixtures', name), 'utf8');
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  document.documentElement.innerHTML = parsed.documentElement.innerHTML;
+}
+
+/** A distinct box per element, so a box names the element it was drawn on. */
+const boxes = new WeakMap<Element, Box>();
+let next = 0;
+function boxOf(el: Element): Box {
+  let b = boxes.get(el);
+  if (!b) {
+    next += 1;
+    b = { top: next * 10, left: next, width: 100 + next, height: 20 + next };
+    boxes.set(el, b);
+  }
+  return b;
+}
+
+const placed = (el: HTMLElement): Box => ({
+  top: parseFloat(el.style.top),
+  left: parseFloat(el.style.left),
+  width: parseFloat(el.style.width),
+  height: parseFloat(el.style.height),
+});
+
+let shadow: ShadowRoot | null = null;
+let current: PreviewController | null = null;
+const attach = Element.prototype.attachShadow;
+
+beforeEach(() => {
+  shadow = null;
+  jest.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
+    shadow = attach.call(this, init);
+    return shadow;
+  });
+});
+
+afterEach(() => {
+  act(() => current?.remove());
+  current = null;
+  jest.restoreAllMocks();
+});
+
+const root = () => shadow as unknown as HTMLElement;
+const outline = () => root().querySelector<HTMLElement>('[data-outline]');
+const dimmed = () => Array.from(root().querySelectorAll<HTMLElement>('[data-dropped]'));
+const label = () => root().querySelector<HTMLElement>('[data-label]')!.textContent;
+
+function show(...args: Parameters<typeof showPreview>): PreviewController {
+  act(() => {
+    current = showPreview(...args);
+  });
+  return current!;
+}
+
+const PAGE = { kind: 'page' } as const;
+const DEPS = { css: '', boxOf };
+
+describe('outline = the region whose markdown is posted', () => {
+  it.each(['article.html', 'article-chrome.html', 'docs-page.html', 'github-repo.html'])('%s', async (name) => {
+    load(name);
+    const posted = (await extract('page', { href: 'https://e.test/post' })).content!;
+    const preview = show(PAGE, DEPS);
+    expect(shadow?.mode).toBe('closed');
+    expect(preview.kept).not.toBeNull();
+    expect(capMarkdown(htmlToMarkdown(preview.kept!.outerHTML).trim()).markdown).toBe(posted);
+    expect(placed(outline()!)).toEqual(boxOf(preview.kept!));
+    expect(outline()!.className).toContain('border-dashed');
+    expect(outline()!.className).toContain('border-ingest');
+    expect(label()).toBe(`Will be ingested · default pipeline · selector · ~${countWords(posted)} words`);
+  });
+
+  it('names the pipeline the capture carries', () => {
+    load('article.html');
+    show({ kind: 'page', pipeline: 'text.long' }, DEPS);
+    expect(label()).toMatch(/^Will be ingested · text\.long · selector · ~\d+ words$/);
+  });
+
+  it('readability rebuilt the region: the label alone, nothing outlined or dimmed', () => {
+    load('table.html');
+    const preview = show(PAGE, DEPS);
+    expect(preview.kept).toBeNull();
+    expect(outline()).toBeNull();
+    expect(dimmed()).toEqual([]);
+    expect(label()).toMatch(/^Will be ingested · default pipeline · readability · ~\d+ words$/);
+  });
+});
+
+describe('dropped blocks', () => {
+  it('each is dimmed in place with its reason', () => {
+    load('article-chrome.html');
+    show(PAGE, DEPS);
+    const blocks = dimmed();
+    expect(blocks.map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'ad', 'signup', 'nav']);
+    const ad = document.querySelector('div.ad-slot')!;
+    expect(placed(blocks[3])).toEqual(boxOf(ad));
+    for (const b of blocks) {
+      expect(b.className).toMatch(/\bbg-background\/\d+\b/);
+      expect(b.className).toContain('pointer-events-none');
+    }
+    expect(within(blocks[2]).getByText('Skipped: related')).toBeTruthy();
+    expect(within(blocks[0]).getByText('Skipped: navigation')).toBeTruthy();
+  });
+
+  it('without the include seam there is no include anyway action', () => {
+    load('article-chrome.html');
+    show(PAGE, DEPS);
+    expect(within(root()).queryAllByRole('button')).toEqual([]);
+  });
+});
+
+describe('include anyway', () => {
+  function world(answer: 'ok' | 'fail' = 'ok') {
+    const calls: Array<Parameters<IncludeAnyway>[0]> = [];
+    const includeAnyway: IncludeAnyway = async (block) => {
+      calls.push(block);
+      if (answer === 'fail') throw new Error('StagingFull');
+    };
+    return { calls, deps: { ...DEPS, includeAnyway, isTrusted: () => true } };
+  }
+
+  const adButton = () => within(dimmed()[3]).getByRole('button', { name: 'include anyway' });
+
+  it('hands over the block selector and the new body, then stops dimming the block', async () => {
+    load('article-chrome.html');
+    const before = readablePage(document).markdown;
+    const { calls, deps } = world();
+    show(PAGE, deps);
+    const words = label();
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(calls).toHaveLength(1);
+    const [{ selector, body }] = calls;
+    expect(document.querySelectorAll(selector)).toHaveLength(1);
+    expect(document.querySelector(selector)?.className).toBe('ad-slot');
+    expect(body).not.toBe(before);
+    expect(body).toContain('Sponsored: waterproof jackets at half price this week.');
+    expect(body).toBe(readablePage(document, { include: [selector] }).markdown);
+    expect(dimmed().map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'signup', 'nav']);
+    expect(label()).not.toBe(words);
+    expect(label()).toBe(`Will be ingested · default pipeline · selector · ~${countWords(body)} words`);
+  });
+
+  it('each include anyway is described by the reason beside it', () => {
+    load('article-chrome.html');
+    show(PAGE, world().deps);
+    const button = adButton();
+    expect(button.className).not.toMatch(/\bp-0\b|\bh-auto\b/);
+    const reason = root().querySelector(`[id="${button.getAttribute('aria-describedby')}"]`);
+    expect(reason?.textContent).toBe('Skipped: ad');
+  });
+
+  it('starts from the blocks the pending capture already includes', () => {
+    load('article-chrome.html');
+    show({ kind: 'page', include: ['div.ad-slot'] }, world().deps);
+    expect(dimmed().map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'signup', 'nav']);
+  });
+
+  it('a refused include leaves the block dimmed and the label as it was', async () => {
+    load('article-chrome.html');
+    const { calls, deps } = world('fail');
+    show(PAGE, deps);
+    const words = label();
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(calls).toHaveLength(1);
+    expect(dimmed()).toHaveLength(6);
+    expect(label()).toBe(words);
+  });
+
+  it('a click the browser did not see from the user includes nothing', async () => {
+    load('article-chrome.html');
+    const { calls, deps } = world();
+    show(PAGE, { ...deps, isTrusted: undefined });
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(calls).toEqual([]);
+    expect(dimmed()).toHaveLength(6);
+  });
+});
+
+describe('server-fetched pipeline (S-17)', () => {
+  const answer: CapturePreviewResponse = {
+    pipeline: 'url.repo',
+    strategy: 'github_repo_fetcher',
+    fetched: { source: 'https://github.com/octo-labs/splitbrain', title: 'octo-labs/splitbrain', steps: ['github_repo_fetcher'] },
+    word_estimate: 312,
+  };
+
+  it('shows the dry-run label and draws no outline and no dimming', () => {
+    load('github-repo.html');
+    const preview = show({ kind: 'server', preview: answer }, DEPS);
+    expect(preview.kept).toBeNull();
+    expect(outline()).toBeNull();
+    expect(dimmed()).toEqual([]);
+    expect(label()).toBe(
+      'Will be ingested · url.repo · github_repo_fetcher · ~312 words · fetched by the server: octo-labs/splitbrain',
+    );
+  });
+});
+
+describe('label placement', () => {
+  it('above the outline, or inside it when the region starts at the page top', () => {
+    load('article.html');
+    show(PAGE, { css: '', boxOf: () => ({ top: 200, left: 0, width: 10, height: 10 }) });
+    expect(root().querySelector('[data-label]')!.className).toContain('bottom-full');
+    show(PAGE, { css: '', boxOf: () => ({ top: 0, left: 0, width: 10, height: 10 }) });
+    expect(root().querySelector('[data-label]')!.className).toContain('top-1');
+  });
+});
+
+describe('lifecycle', () => {
+  it('one preview per page: a new one replaces the old; remove takes it off the page', () => {
+    load('article.html');
+    show(PAGE, DEPS);
+    const first = shadow!.host;
+    const preview = show(PAGE, DEPS);
+    expect(first.isConnected).toBe(false);
+    const host = shadow!.host;
+    expect(host.isConnected).toBe(true);
+    act(() => preview.remove());
+    expect(host.isConnected).toBe(false);
+  });
+});
+
+describe('no content leaves the page before submit', () => {
+  it('drawing, dimming, including and the server label make no request', async () => {
+    const fetchSpy = jest.fn();
+    const original = globalThis.fetch;
+    (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+    const open = jest.spyOn(XMLHttpRequest.prototype, 'open');
+    const beacon = jest.fn();
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
+    try {
+      load('article-chrome.html');
+      show(PAGE, { ...DEPS, includeAnyway: async () => undefined, isTrusted: () => true });
+      await act(async () => {
+        fireEvent.click(within(dimmed()[3]).getByRole('button', { name: 'include anyway' }));
+      });
+      show(
+        { kind: 'server', preview: { pipeline: 'url.repo', strategy: 's', fetched: { source: 'u', steps: [] }, word_estimate: 1 } },
+        DEPS,
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+      expect(beacon).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as { fetch?: unknown }).fetch = original;
+    }
+  });
+
+  it('the preview code reaches no messaging, service or HTTP client', () => {
+    for (const f of readdirSync(__dirname).filter((n) => /\.tsx?$/.test(n) && !/\.test\./.test(n))) {
+      const src = readFileSync(join(__dirname, f), 'utf8');
+      const imports = Array.from(src.matchAll(/^import (?!type )[^;]*?from '([^']+)'/gm), (m) => m[1]);
+      expect(imports.filter((i) => /@exo\/messaging|\/services\/|\/api\/|\/worker\//.test(i))).toEqual([]);
+      expect(src).not.toMatch(/\bfetch\(|XMLHttpRequest|sendBeacon|runtime\.sendMessage/);
+    }
+  });
+});

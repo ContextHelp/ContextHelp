@@ -35,6 +35,36 @@ export interface CaptureBase extends Retention {
 /** POST /api/v1/capture/page */
 export type CapturePageRequest = CaptureBase & { content: string };
 
+/**
+ * POST /api/v1/capture/preview (S-17): a dry run of a server-fetched
+ * capture. The URL and an optional pipeline only; the server refuses any
+ * other field, so no page content can ride along.
+ */
+export interface CapturePreviewRequest {
+  url: string;
+  pipeline?: string;
+}
+
+/** What a server-fetched capture would fetch and keep (internal/service CaptureFetched). */
+export interface CaptureFetched {
+  source: string;
+  title?: string;
+  type?: string;
+  subtype?: string;
+  content_type?: string;
+  steps: string[];
+  metadata?: Record<string, unknown>;
+}
+
+/** The dry run's answer: no object, no job. */
+export interface CapturePreviewResponse {
+  pipeline: string;
+  /** The step that fetches the source, e.g. github_repo_fetcher. */
+  strategy: string;
+  fetched: CaptureFetched;
+  word_estimate: number;
+}
+
 /** A selection's text-quote anchor (internal/storage QuoteAnchor). */
 export interface QuoteAnchorBody {
   exact: string;

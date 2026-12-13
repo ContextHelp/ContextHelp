@@ -58,6 +58,23 @@ describe('request headers', () => {
     expect(JSON.parse(init.body as string)).toEqual(page);
   });
 
+  it('capture preview (S-17) sends the URL and the pipeline only: no title, no page content', async () => {
+    const answer = {
+      pipeline: 'url.repo',
+      strategy: 'github_repo_fetcher',
+      fetched: { source: 'https://github.com/o/r', title: 'o/r', steps: ['github_repo_fetcher'] },
+      word_estimate: 312,
+    };
+    const f = fakeFetch(respond(200, answer));
+    await expect(client(f).capturePreview({ url: 'https://github.com/o/r', pipeline: 'url.repo' })).resolves.toEqual(answer);
+    const [url, init] = call(f);
+    expect(url).toBe('http://h:1/api/v1/capture/preview');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ url: 'https://github.com/o/r', pipeline: 'url.repo' });
+    await client(f).capturePreview({ url: 'https://github.com/o/r' });
+    expect(JSON.parse(call(f, 1)[1].body as string)).toEqual({ url: 'https://github.com/o/r' });
+  });
+
   it('omits Authorization when the token is empty', async () => {
     const f = fakeFetch(respond(200, { data: [], total: 0 }));
     await client(f, { token: '' }).search('x');
@@ -78,6 +95,7 @@ describe('cookies', () => {
     ['profiles', (c) => c.profiles()],
     ['whoami', (c) => c.whoami()],
     ['capturePage', (c) => c.capturePage(page)],
+    ['capturePreview', (c) => c.capturePreview({ url: 'u' })],
     ['captureSelection', (c) => c.captureSelection({ url: 'u', title: 't', selection: 's' })],
     ['captureElement', (c) => c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' })],
     ['inbox', (c) => c.inbox({ content: 'c' })],

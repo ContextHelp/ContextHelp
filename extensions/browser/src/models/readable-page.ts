@@ -4,11 +4,12 @@
  * Order: the selector fallback chain (a model-data change when a site
  * renames its markup), then Mozilla Readability over a copy of the
  * document, then a text-density heuristic, then `body`. The chosen region
- * is reported for the ingest preview.
+ * and the blocks left out of it are reported for the ingest preview
+ * (FR-23): the preview outlines exactly the region whose markdown is posted.
  */
 import { Extract, Page } from '@exo/splice';
 import { Readability, isProbablyReaderable } from '@mozilla/readability';
-import { capMarkdown, htmlToMarkdown } from './markdown';
+import { capMarkdown, htmlToMarkdown, isDroppedElement } from './markdown';
 
 export class ReadablePage extends Page {
   static route = '(.*)';
@@ -113,9 +114,132 @@ function chosen(doc: Document): { html: string; via: ReadableVia; region: Elemen
   return { html: doc.body?.outerHTML ?? '', via: 'body', region: doc.body };
 }
 
-/** The page's content as capped markdown. */
-export function readablePage(doc: Document = document): ReadableResult {
-  const { html, via, region } = chosen(doc);
-  const { markdown, truncated } = capMarkdown(htmlToMarkdown(html).trim());
-  return { markdown, truncated, via, region };
+export interface ReadableOptions {
+  /**
+   * Selectors of blocks the user chose to include anyway (a pending page
+   * capture's `include[]`). Each one that matches exactly one element adds
+   * that element's markdown after the region's, in page order; one
+   * that matches nothing, several elements, or does not parse adds nothing
+   * (the page changed since).
+   */
+  include?: readonly string[];
+}
+
+/** The one element `selector` matches in `doc`, else null. */
+function only(doc: Document, selector: string): Element | null {
+  try {
+    const hits = doc.querySelectorAll(selector);
+    return hits.length === 1 ? hits[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A block's own markdown: its content, so a block whose tag the conversion
+ * drops (an `aside`, a `nav`) still yields its text once included.
+ */
+const blockMarkdown = (el: Element): string => htmlToMarkdown(el.innerHTML).trim();
+
+interface Body {
+  chosen: ReturnType<typeof chosen>;
+  included: Element[];
+  markdown: string;
+  truncated: boolean;
+}
+
+function body(doc: Document, options: ReadableOptions): Body {
+  const picked = chosen(doc);
+  const included: Element[] = [];
+  for (const selector of options.include ?? []) {
+    const el = only(doc, selector);
+    if (el && !included.includes(el)) included.push(el);
+  }
+  included.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const parts = [htmlToMarkdown(picked.html).trim(), ...included.map(blockMarkdown)].filter((p) => p.length > 0);
+  return { chosen: picked, included, ...capMarkdown(parts.join('\n\n')) };
+}
+
+/** The page's content as capped markdown, with any blocks included anyway. */
+export function readablePage(doc: Document = document, options: ReadableOptions = {}): ReadableResult {
+  const { chosen: picked, markdown, truncated } = body(doc, options);
+  return { markdown, truncated, via: picked.via, region: picked.region };
+}
+
+/** Why a block on the page is not in the posted markdown. */
+export type DropReason = 'nav' | 'aside' | 'related' | 'ad' | 'signup';
+
+export interface DroppedBlock {
+  element: Element;
+  reason: DropReason;
+}
+
+export interface ReadableReport extends ReadableResult {
+  /** Words in the posted markdown, as the label shows them. */
+  words: number;
+  /**
+   * Blocks the markdown leaves out, outermost only, in page order. Empty
+   * when Readability rebuilt the region: what it kept is not a page element.
+   */
+  dropped: DroppedBlock[];
+}
+
+/** Class or id tokens, lower case. */
+function tokens(el: Element): string[] {
+  return `${el.id} ${typeof el.className === 'string' ? el.className : ''}`.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+const SIGNUP = /newsletter|signup|sign-up|subscribe/;
+const AD = /^(ad|ads|advert|advertisement|advertising|sponsor|sponsored)([-_].*)?$|[-_](ad|ads)$/;
+const RELATED = /related|recommend|read-next|more-stories/;
+
+/** The most specific reason a block is page chrome, or null. */
+function reasonOf(el: Element): DropReason | null {
+  const t = tokens(el);
+  if (t.some((x) => SIGNUP.test(x)) || (el.localName === 'form' && el.querySelector('input[type="email"]'))) {
+    return 'signup';
+  }
+  if (t.some((x) => AD.test(x)) || /advertisement/i.test(el.getAttribute('aria-label') ?? '')) return 'ad';
+  if (t.some((x) => RELATED.test(x))) return 'related';
+  const role = el.getAttribute('role');
+  if (el.localName === 'aside' || role === 'complementary') return 'aside';
+  if (el.localName === 'nav' || role === 'navigation') return 'nav';
+  return null;
+}
+
+/** Whether `el`, inside the kept root, is left out of its markdown. */
+function droppedWithin(el: Element, root: Element): boolean {
+  for (let n: Element | null = el; n && n !== root; n = n.parentElement) {
+    if (isDroppedElement(n)) return true;
+  }
+  return false;
+}
+
+function droppedBlocks(doc: Document, root: Element, included: Element[]): DroppedBlock[] {
+  const out: DroppedBlock[] = [];
+  for (const el of Array.from(doc.body?.querySelectorAll('*') ?? [])) {
+    if (el.contains(root) || out.some((d) => d.element.contains(el))) continue;
+    const reason = reasonOf(el);
+    if (!reason || !hasText(el)) continue;
+    if (root.contains(el) && !droppedWithin(el, root)) continue;
+    if (included.includes(el)) continue;
+    out.push({ element: el, reason });
+  }
+  return out;
+}
+
+/** Words in markdown: tokens holding a letter or a digit. */
+export function countWords(markdown: string): number {
+  return markdown.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t)).length;
+}
+
+/**
+ * The page's content with what the preview needs: the kept root (the
+ * region the markdown came from), the blocks left out with a reason, and
+ * the word count of the posted markdown.
+ */
+export function readableReport(doc: Document = document, options: ReadableOptions = {}): ReadableReport {
+  const { chosen: picked, included, markdown, truncated } = body(doc, options);
+  const dropped = picked.region ? droppedBlocks(doc, picked.region, included) : [];
+  return { markdown, truncated, via: picked.via, region: picked.region, words: countWords(markdown), dropped };
 }
