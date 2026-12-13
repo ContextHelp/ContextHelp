@@ -3,6 +3,7 @@
 package scripts
 
 import (
+	"archive/zip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -312,12 +313,15 @@ func TestPrereqExo(t *testing.T) {
 }
 
 // check-browser-ext-zips reads exo zip --json: every declared target zipped,
-// under a name its upload glob matches, chrome always among them, and no
+// under a name its upload glob matches, with LICENSE and
+// THIRD_PARTY_NOTICES.txt at the zip root, chrome always among them, and no
 // target the workflow has no upload for. GITHUB_OUTPUT gets <browser>=true
 // or false for each uploaded browser.
 func TestBrowserExtZips(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("jq not on PATH")
+	for _, tool := range []string{"jq", "unzip"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not on PATH")
+		}
 	}
 	script, err := filepath.Abs(filepath.Join("ci", "browser-ext-zips.sh"))
 	if err != nil {
@@ -326,7 +330,10 @@ func TestBrowserExtZips(t *testing.T) {
 	type target struct {
 		browser, file string
 		ok, write     bool
+		// Zip entries; nil means the full set a build ships.
+		files []string
 	}
+	shipped := []string{"manifest.json", "LICENSE", "THIRD_PARTY_NOTICES.txt"}
 	run := func(t *testing.T, targets []target) (string, string, error) {
 		t.Helper()
 		dir := t.TempDir()
@@ -334,9 +341,11 @@ func TestBrowserExtZips(t *testing.T) {
 		for _, tg := range targets {
 			zip := filepath.Join(dir, tg.file)
 			if tg.write {
-				if err := os.WriteFile(zip, []byte("PK"), 0o644); err != nil {
-					t.Fatal(err)
+				files := tg.files
+				if files == nil {
+					files = shipped
 				}
+				writeZip(t, zip, files)
 			}
 			e := `{"target":"` + tg.browser + `-mv3-development","browser":"` + tg.browser + `","ok":` + strconv.FormatBool(tg.ok)
 			if tg.ok {
@@ -355,8 +364,13 @@ func TestBrowserExtZips(t *testing.T) {
 		got, _ := os.ReadFile(gho)
 		return out, string(got), err
 	}
-	chrome := target{"chrome", "ctxt-browser-0.1.0-chrome-development.zip", true, true}
-	firefox := target{"firefox", "ctxt-browser-0.1.0-firefox-development.zip", true, true}
+	chrome := target{"chrome", "ctxt-browser-0.1.0-chrome-development.zip", true, true, nil}
+	firefox := target{"firefox", "ctxt-browser-0.1.0-firefox-development.zip", true, true, nil}
+	firefoxWith := func(files ...string) target {
+		f := firefox
+		f.files = files
+		return f
+	}
 
 	t.Run("chrome only", func(t *testing.T) {
 		out, gho, err := run(t, []target{chrome})
@@ -380,12 +394,16 @@ func TestBrowserExtZips(t *testing.T) {
 		targets []target
 		want    string
 	}{
-		"firefox failed":       {[]target{chrome, {"firefox", "x.zip", false, false}}, "firefox"},
-		"firefox zip missing":  {[]target{chrome, {"firefox", firefox.file, true, false}}, "firefox"},
-		"name misses the glob": {[]target{chrome, {"firefox", "ctxt-browser-0.1.0-ff.zip", true, true}}, "ctxt-browser-*-firefox*.zip"},
+		"firefox failed":       {[]target{chrome, {"firefox", "x.zip", false, false, nil}}, "firefox"},
+		"firefox zip missing":  {[]target{chrome, {"firefox", firefox.file, true, false, nil}}, "firefox"},
+		"name misses the glob": {[]target{chrome, {"firefox", "ctxt-browser-0.1.0-ff.zip", true, true, nil}}, "ctxt-browser-*-firefox*.zip"},
 		"no chrome":            {[]target{firefox}, "chrome"},
-		"no upload for target": {[]target{chrome, {"edge", "ctxt-browser-0.1.0-edge.zip", true, true}}, "edge"},
+		"no upload for target": {[]target{chrome, {"edge", "ctxt-browser-0.1.0-edge.zip", true, true, nil}}, "edge"},
 		"no targets":           {nil, "no targets"},
+		"no LICENSE":           {[]target{chrome, firefoxWith("manifest.json", "THIRD_PARTY_NOTICES.txt")}, "firefox zip lacks LICENSE"},
+		"no notices":           {[]target{chrome, firefoxWith("manifest.json", "LICENSE")}, "firefox zip lacks THIRD_PARTY_NOTICES.txt"},
+		"LICENSE not at root":  {[]target{chrome, firefoxWith("manifest.json", "public/LICENSE", "THIRD_PARTY_NOTICES.txt")}, "firefox zip lacks LICENSE"},
+		"not a zip":            {[]target{chrome, firefoxWith([]string{}...)}, "not a readable zip"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, _, err := run(t, tc.targets)
@@ -411,5 +429,37 @@ func TestBrowserExtZips(t *testing.T) {
 	}
 	if out, err := runIn(t, dir, "", nil, script); err == nil {
 		t.Errorf("no arguments passed:\n%s", out)
+	}
+}
+
+// writeZip writes a zip at path holding one small entry per name; an empty
+// list writes a file that is not a zip.
+func writeZip(t *testing.T, path string, names []string) {
+	t.Helper()
+	if len(names) == 0 {
+		if err := os.WriteFile(path, []byte("PK"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	for _, n := range names {
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(n + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

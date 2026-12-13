@@ -499,9 +499,10 @@ build-browser-ext:
 zip-browser-ext:
 	cd $(BROWSER_EXT) && { $(PNPM) run --silent zip --json >.exo/zip.json; s=$$?; cat .exo/zip.json; exit $$s; }
 
-## check-browser-ext-zips: Check every declared target zipped; publish the browsers CI uploads
+## check-browser-ext-zips: Check every declared target zipped with its licence files; publish the browsers CI uploads
 ##
-## scripts/ci/browser-ext-zips.sh over .exo/zip.json; in CI it writes
+## scripts/ci/browser-ext-zips.sh over .exo/zip.json: each zip carries LICENSE
+## and THIRD_PARTY_NOTICES.txt at its root. In CI it writes
 ## chrome=/firefox= step outputs the upload steps read.
 check-browser-ext-zips:
 	scripts/ci/browser-ext-zips.sh $(BROWSER_EXT)/.exo/zip.json
