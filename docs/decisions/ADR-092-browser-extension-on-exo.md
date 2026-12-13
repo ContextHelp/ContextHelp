@@ -2,7 +2,7 @@
 
 > **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
-> with the Exo `699ad51` bump)
+> with the Exo `699ad51` bump; rule 7 updated as built with the Exo `7cfc22f` bump)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -165,7 +165,9 @@ cookie.**
    fails if either built manifest declares either key.
    The checks use Exo's messaging guards: the token and settings services are served with
    `allow: 'extension-pages'` (refused calls reject before any member runs), and the worker's
-   transport sets `allowPeers: 'extension-pages'`, which also gates its event-port connects.
+   transport sets `allowPeers: 'extension-pages'`, which also gates its event-port connects:
+   a refused event port gets one terminal refusal and is closed, so it neither reconnects nor
+   keeps the worker alive (test-pinned).
    `allowPeers` covers only Exo's own bus ports, so the app's event-stream port keeps a connect
    check, made with Exo's sender classification and the same policy. The sender kind comes
    from browser-reported fields only.
