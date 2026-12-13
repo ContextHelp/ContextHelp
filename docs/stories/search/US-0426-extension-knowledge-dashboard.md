@@ -61,7 +61,7 @@ Paper. Neither the readiness layers nor the dashboard page exist. The extension 
 ### Other clients and the web UI (remaining)
 
 - [ ] The future of the overlapping web UI pages (retire, keep as a fallback for browsers without the extension, or reduce `web/ui` to sign-in, invite, shared views and admin) is recorded in its own decision record; until then the web UI knowledge pages are frozen, not extended (`manual-only`)
-- [ ] Firefox and Safari users keep the web UI knowledge pages until the extension is ported to their browser (`manual-only`)
+- [ ] The dashboard page ships for Chrome and Firefox from the same codebase as the sidebar (side panel on Chrome, sidebar on Firefox); Safari users keep the web UI knowledge pages until the extension is ported to Safari (`manual-only`)
 
 ---
 
@@ -89,7 +89,7 @@ The sidebar runs the same routes with in-memory history; the dashboard runs them
 ## Open Questions
 
 - What happens to the overlapping dpkms web UI pages (home, objects, object detail, search, jobs): retire, keep as a fallback for browsers without the extension, or reduce `web/ui` to sign-in, invite, shared views and admin. This touches `web/ui`, `ctxt ui` and [webui.md](../../ctxt/webui.md) and needs its own decision record.
-- Firefox and Safari users have no dashboard until the extension is ported; this weighs on the web UI decision above.
+- Safari users have no dashboard until the extension is ported to Safari; this weighs on the web UI decision above.
 
 ---
 
