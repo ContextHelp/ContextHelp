@@ -374,7 +374,7 @@ The six optional submission fields mean what they mean on `POST /analyze`:
 - `hints`: tags added to the object (`Tag{source: user}`); the job carries them as `user_hints`. A hint the tag rule refuses: `400 INVALID_REQUEST`.
 - `note`: stored as the object's `inbox_note` (at most 2 MiB; over it: `400 INVALID_REQUEST`).
 - `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
-- `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
+- `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`); one of the reserved list-key form (`…#list`, see [The list object](#the-list-object)) is `400 INVALID_REQUEST`. A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
 - `stance`: the owner's stance, one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; absent or `null` is none. Another value: `400 INVALID_REQUEST`, naming the allowed set. The same passage captured again under its `source_key` with a new stance updates the stored object's stance and appends to its history; no duplicate is created. A capture without a stance leaves a stored one alone. From a restricted principal: `403 OWNER_ONLY_FIELD`, nothing stored.
 - `anchor` (`/capture/selection` only): the selection's text-quote anchor, `{ "exact": "…", "prefix": "…", "suffix": "…" }`, kept so a client can find and repaint the highlight when the page is visited again (`GET /captures`). `exact` is the quoted text and is required (not blank); `prefix` and `suffix` are the text just before and after it and may be empty. Limits: `exact` at most 16 KiB; `prefix` and `suffix` at most 64 characters (Unicode code points) each, enough for a client keeping 32 per side and too little to carry page text the user did not select; all valid UTF-8 without NUL. An anchor that breaks a limit, an empty `{}`, or an anchor on a capture with `encrypt` or `encrypt_scope` (the anchor is stored in clear and quotes the content) is `400 INVALID_REQUEST` naming the anchor; nothing is enqueued. The anchor is stored as the object's `metadata.anchor` and replaced by a later capture that updates or repeats the object. An anchor is never stored on an encrypted object: it is refused on an encrypted capture (above), and dropped, the rest of the capture applied, when a capture updates or repeats an object that is encrypted; such an object is never returned as a highlight. The server does not redact the anchor. Clients are expected to redact it as they do the note; the browser extension does not send anchors until it does. A viewer of a shared object sees it only when the share shows the object's content; a scoped expiry redaction removes it, and deleting the object clears it from the job.
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
@@ -427,9 +427,10 @@ completes:
 - Without `attach_to`, a selection or element with a `url` is linked to
   the page object of that URL: the object stored under the `url` as
   source key, in the capture's `profile`. A page object under the URL
-  that the caller cannot see is neither linked nor shadowed by a stub,
-  and a `url` that is a list's source key (`…#list`) is linked to
-  nothing: a list is not a page object. A
+  that the caller cannot see is neither linked nor shadowed by a stub.
+  A `url` of the reserved list-key form (see [The list
+  object](#the-list-object)) is refused `400 INVALID_REQUEST` for every
+  caller, nothing stored or enqueued: the stub would take a list's key. A
   `url` longer than 512 bytes (the source key limit) names no page
   object: the capture is stored, with no stub and no link.
 - An item (`POST /capture/item`) is linked into its list object with a
@@ -616,6 +617,22 @@ the same list. Every path into a list is closed to it:
   a repeat or dropped duplicate is refused the same way. The worker
   writes `contains` only for an item capture's job, so no other job
   adds its result to a list.
+- The list key itself: its form is reserved to item captures. A key
+  that ends in `#list`, optionally followed by `:` and 16 lowercase hex
+  digits, optionally followed by `@` and a part holding no `#` or `@`
+  (the form above, with or without the query and principal parts), is
+  refused `400 INVALID_REQUEST` for every caller, the owner included,
+  with nothing stored or enqueued, when it is sent as a `source_key`
+  (`POST /analyze`, `/pipelines/enqueue`, `/capture/page`,
+  `/capture/selection`, `/capture/element`), as an item's `source`, or
+  as the `url` of a selection or element without `attach_to` (the key
+  its stub page object would take: a `url` equal to a list key is
+  refused, never linked). Only `POST /capture/item` writes such a key,
+  for its list object, so no other object can take the key of a list,
+  the owner's or anyone's, before its first item. An object under a list
+  key that is not a list (one stored past these checks) is never taken
+  for the list: the item is captured and linked to nothing, the object
+  gains no edge or page, and the answer has no `list_id`.
 
 A restricted caller with no
 principal (it has no list of its own) is refused `403
@@ -679,7 +696,7 @@ Errors are those of the other capture endpoints (above), plus:
 | `400` | `MISSING_CONTENT` | `content` empty |
 | `400` | `MISSING_LIST` | `list` or `list.url` missing |
 | `403` | `PRINCIPAL_REQUIRED` | a restricted caller with no principal; nothing stored, not even the list object |
-| `400` | `INVALID_REQUEST` | `source_key` or `attach_to` sent; `source` over 512 bytes; `list.url` too long to key (the list key is at most 512 bytes); more than 100 `list.pages`, or one over 512 bytes; nothing stored |
+| `400` | `INVALID_REQUEST` | `source_key` or `attach_to` sent; `source` over 512 bytes or of the reserved list-key form; `list.url` too long to key (the list key is at most 512 bytes); more than 100 `list.pages`, or one over 512 bytes; nothing stored |
 | `413` | `PAYLOAD_TOO_LARGE` | body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing stored |
 
 ### `POST /capture/preview`
