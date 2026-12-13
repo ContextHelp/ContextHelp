@@ -2,6 +2,8 @@ import { createBus, createExtensionTransport } from '@exo/messaging';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import type { MessageBus, ServiceAllow, Unsubscribe } from '@exo/types';
 import { apiService } from '../services/api';
+import { captureService, lookupService, type CaptureService, type LookupService } from '../services/contracts';
+import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { settingsService } from '../services/settings';
 import type { ApiService } from './api';
 import type { SettingsService } from './settings';
@@ -47,6 +49,29 @@ export function serveTokenServices(bus: MessageBus, { api, settings }: TokenServ
   const offs = [
     settingsService.serve(settings, { bus, allow: PAGES_ONLY }),
     apiService.serve(api, { bus, allow: PAGES_ONLY }),
+  ];
+  return () => {
+    for (const off of offs) off();
+  };
+}
+
+export interface PageServices {
+  capture: CaptureService;
+  lookup: LookupService;
+  knowledge: KnowledgeService;
+}
+
+/**
+ * Serve capture, lookups and knowledge on `bus`, to extension pages only,
+ * like the token services: they read the token or the captures of every
+ * page. Content scripts get a narrower service of their own when capture
+ * staging needs one.
+ */
+export function servePageServices(bus: MessageBus, { capture, lookup, knowledge }: PageServices): Unsubscribe {
+  const offs = [
+    captureService.serve(capture, { bus, allow: PAGES_ONLY }),
+    lookupService.serve(lookup, { bus, allow: PAGES_ONLY }),
+    knowledgeService.serve(knowledge, { bus, allow: PAGES_ONLY }),
   ];
   return () => {
     for (const off of offs) off();

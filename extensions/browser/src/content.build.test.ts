@@ -11,6 +11,8 @@
 // Hermetic: fixture server URL, a throwaway HOME, no untracked env files, no
 // network, a stub runtime.
 
+import { CONTENT_SCRIPT } from './permissions/register';
+
 // Jest runs this on Node; the project types target the extension runtime
 // (no Node typings), so the Node calls used here are typed locally.
 declare const require: (id: string) => unknown;
@@ -97,7 +99,8 @@ beforeAll(() => {
     fs.rmSync(home, { recursive: true, force: true });
   }
   for (const [name, dir] of Object.entries(BUNDLES)) {
-    sources.set(name, fs.readFileSync(join(work, dir, 'content-scripts', 'content.js'), 'utf8'));
+    // The path the worker registers: a build that moves the script fails here.
+    sources.set(name, fs.readFileSync(join(work, dir, ...CONTENT_SCRIPT.js[0].split('/')), 'utf8'));
   }
 }, 240_000);
 

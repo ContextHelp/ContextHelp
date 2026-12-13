@@ -1,0 +1,192 @@
+/**
+ * @jest-environment node
+ */
+/**
+ * The worker as the browser starts it, on Chrome and on Firefox: the real
+ * entrypoint over a fake `chrome`. Menus are created once per install,
+ * commands and menu clicks open the panel inside the gesture and route
+ * captures to the capture service, and the skeleton services answer
+ * extension pages only.
+ */
+import { SenderNotAllowed, defineMessages } from '@exo/messaging';
+import type { PlatformSenderLike } from '@exo/messaging';
+import type { MessageBus } from '@exo/types';
+import { MENUS } from '../menus';
+import { captureService, knowledgeService, lookupService, type CaptureRequest } from '../services/contracts';
+import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
+
+const mockTarget = { browser: 'chrome', manifestVersion: 3 };
+jest.mock('@exo/cli/env', () => ({
+  target: mockTarget,
+  mode: 'development',
+  env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
+}));
+
+// Observe the capture service the worker serves and routes gestures to.
+const mockRequests: CaptureRequest[] = [];
+jest.mock('./stubs', () => {
+  const actual = jest.requireActual<typeof import('./stubs')>('./stubs');
+  class RecordingCapture extends actual.CaptureStub {
+    override request(input: CaptureRequest) {
+      mockRequests.push(input);
+      return super.request(input);
+    }
+  }
+  return { ...actual, CaptureStub: RecordingCapture };
+});
+
+type Fake = ReturnType<typeof fakeChrome>;
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function chromeWorld() {
+  const f = fakeChrome();
+  (globalThis as { chrome?: unknown }).chrome = f.chrome;
+  return f;
+}
+
+/** Firefox: no sidePanel; the sidebar and the toolbar action instead. */
+function firefoxWorld() {
+  const f = fakeChrome(FIREFOX_BASE);
+  const { sidePanel: _, ...rest } = f.chrome;
+  const ns = {
+    ...rest,
+    sidebarAction: { open: jest.fn(async () => undefined), close: jest.fn(async () => undefined), toggle: jest.fn(async () => undefined) },
+    action: { onClicked: new Event() },
+  };
+  const g = globalThis as { chrome?: unknown; browser?: unknown };
+  g.chrome = ns;
+  g.browser = ns;
+  return { ...f, ns };
+}
+
+beforeEach(() => {
+  mockRequests.length = 0;
+  mockTarget.browser = 'chrome';
+});
+
+afterEach(() => {
+  delete (globalThis as { chrome?: unknown }).chrome;
+  delete (globalThis as { browser?: unknown }).browser;
+});
+
+describe('worker skeleton on Chrome', () => {
+  let fake: Fake;
+  beforeEach(async () => {
+    fake = chromeWorld();
+    fake.chrome.tabs.query.mockResolvedValue([{ id: 11 }]);
+    await startWorker();
+  });
+
+  it('makes the toolbar click open the side panel on every start', () => {
+    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
+  });
+
+  it('creates the menus once per install, not on start', async () => {
+    expect(fake.chrome.contextMenus.create).not.toHaveBeenCalled();
+    fake.chrome.runtime.onInstalled.fire({ reason: 'install' });
+    await flush();
+    expect(fake.chrome.contextMenus.removeAll).toHaveBeenCalledTimes(1);
+    expect(fake.chrome.contextMenus.create.mock.calls.map(([m]) => (m as { id: string }).id)).toEqual(
+      MENUS.map((m) => m.id),
+    );
+  });
+
+  it("routes the clip-page command to the capture service with the tab's id", async () => {
+    fake.chrome.commands.onCommand.fire('clip-page', { id: 5, windowId: 2 });
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ windowId: 2 });
+    await flush();
+    expect(mockRequests).toEqual([{ kind: 'page', tabId: 5, meta: {} }]);
+  });
+
+  it('routes a command without a tab to the active tab', async () => {
+    fake.chrome.commands.onCommand.fire('clip-page', undefined);
+    await flush();
+    expect(fake.chrome.tabs.query).toHaveBeenCalledWith({ active: true, lastFocusedWindow: true });
+    expect(mockRequests).toEqual([{ kind: 'page', tabId: 11, meta: {} }]);
+  });
+
+  it('opens the side panel on the clicked tab from the open-panel menu, inside the click', () => {
+    fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ tabId: 6 });
+  });
+});
+
+describe('worker skeleton on Firefox', () => {
+  let ff: ReturnType<typeof firefoxWorld>;
+  beforeEach(async () => {
+    mockTarget.browser = 'firefox';
+    ff = firefoxWorld();
+    await startWorker();
+  });
+
+  it('makes the toolbar click toggle the sidebar', () => {
+    expect(ff.ns.action.onClicked.fns.size).toBe(1);
+  });
+
+  it('opens the sidebar from the open-panel menu, inside the click', () => {
+    ff.ns.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6 });
+    expect(ff.ns.sidebarAction.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the sidebar and routes clip-selection to the capture service', async () => {
+    ff.ns.commands.onCommand.fire('clip-selection', { id: 5 });
+    expect(ff.ns.sidebarAction.open).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(mockRequests).toEqual([{ kind: 'selection', tabId: 5, meta: {} }]);
+  });
+
+  it('creates the same menus on install', async () => {
+    ff.ns.runtime.onInstalled.fire({ reason: 'install' });
+    await flush();
+    expect(ff.ns.contextMenus.create).toHaveBeenCalledTimes(MENUS.length);
+  });
+});
+
+describe('worker skeleton services', () => {
+  let fake: Fake;
+  beforeEach(async () => {
+    fake = chromeWorld();
+    await startWorker();
+  });
+
+  const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE };
+  const CONTENT_SCRIPT: PlatformSenderLike = {
+    id: EXT_ID,
+    tab: { id: 3 },
+    url: 'https://example.com/a',
+    origin: 'https://example.com',
+    frameId: 0,
+  };
+  const bus = (sender: PlatformSenderLike, context: 'sidepanel' | 'content-script') =>
+    defineMessages({
+      context,
+      runtime: fake.from(sender),
+      streams: false,
+      defaultTimeoutMs: 500,
+      defaultMaxReplays: 0,
+    }) as unknown as MessageBus;
+  const opts = (sender: PlatformSenderLike, context: 'sidepanel' | 'content-script') => ({
+    bus: bus(sender, context),
+    timeoutMs: 500,
+  });
+
+  it('answers the side panel: not built yet, or not supported by the server', async () => {
+    const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
+    const lookup = lookupService.get(opts(SIDE_PANEL, 'sidepanel'));
+    const knowledge = knowledgeService.get(opts(SIDE_PANEL, 'sidepanel'));
+    await expect(capture.list()).rejects.toMatchObject({ name: 'NotImplemented' });
+    await expect(lookup.forUrl('https://example.com/')).rejects.toMatchObject({ name: 'NotImplemented' });
+    await expect(knowledge.objects.get('o1')).rejects.toMatchObject({ name: 'NotImplemented' });
+    await expect(knowledge.objects.history('o1')).rejects.toMatchObject({ name: 'NotSupported' });
+    await expect(knowledge.lists.get('l1')).rejects.toMatchObject({ name: 'NotSupported' });
+  });
+
+  it('refuses a content script on every skeleton service', async () => {
+    const o = () => opts(CONTENT_SCRIPT, 'content-script');
+    await expect(captureService.get(o()).list()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(lookupService.get(o()).forUrl('https://example.com/')).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(knowledgeService.get(o()).search('q', { profile: null, limit: 5 })).rejects.toBeInstanceOf(
+      SenderNotAllowed,
+    );
+  });
+});
