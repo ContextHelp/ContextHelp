@@ -30,6 +30,15 @@ export interface CaptureBase extends Retention {
   source_key?: string;
   /** Replays carrying the same key resolve to the first job. */
   idempotency_key?: string;
+  /** Accept/dismiss decisions on suggested tags and mentions; owner only. */
+  suggestions_feedback?: SuggestionFeedback[];
+}
+
+/** One accept/dismiss decision on a suggestion: a tag label or an `@ns.name` mention. */
+export interface SuggestionFeedback {
+  value: string;
+  kind: 'tag' | 'mention';
+  accepted: boolean;
 }
 
 /** POST /api/v1/capture/page */
@@ -250,4 +259,33 @@ export interface EntitySummary {
 export interface TagSummary {
   label: string;
   count?: number;
+}
+
+/** Which backend a draft would reach: suggest `model`, or the related/seen-before `embedding`. */
+export type BackendKind = 'none' | 'local' | 'hosted';
+
+/** POST /api/v1/suggest/{tags,mentions}; no `content` sent is match-only. */
+export interface SuggestDraftRequest {
+  content?: string;
+  url?: string;
+  title?: string;
+  profile?: string;
+  limit?: number;
+}
+
+/** One suggestion: a tag label as stored, or `@ns.name`. */
+export interface SuggestionRow {
+  value: string;
+  kind: 'tag' | 'mention';
+  existing: boolean;
+  score?: number;
+  count?: number;
+}
+
+/** Answer of GET and POST /api/v1/suggest/{tags,mentions}. */
+export interface SuggestResponse {
+  data: SuggestionRow[];
+  /** Unknown values (an older server) arrive as sent; readers check them. */
+  model?: string;
+  embedding?: string;
 }

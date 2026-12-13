@@ -14,11 +14,17 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../u
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
 import { Textarea } from '../../../ui/primitives/textarea';
+import { usePrefixCompletions } from '../../../assist/Autocomplete';
+import { MATCH_ONLY_HOSTED, SuggestedChips, useSuggestedChips } from '../../../assist/SuggestedChips';
+import type { Backends, SuggestService } from '../../../assist/suggest';
+import { Autocomplete } from '../../../ui/composites/Autocomplete';
 import { HintField } from './HintField';
 import { NothingToSend, Refused, send, type Senders } from './send';
 
 /** What the form calls: the worker's services and the browser's active tab. */
 export interface FormServices extends Senders {
+  /** Suggested chips and `#`/`@` completion, asked through the worker (FR-17, FR-18). */
+  suggest: Pick<SuggestService, 'draft' | 'prefix'>;
   activePage(): Promise<Page>;
   /** Calls back when the active tab changes; returns the unsubscribe. */
   watchActivePage(onChange: () => void): () => void;
@@ -71,6 +77,14 @@ const Help = ({ id, children }: { id?: string; children: ReactNode }) => (
     {children}
   </p>
 );
+
+/** `text` with `token` appended as its own hint, unless it already holds it (case-insensitive). */
+function withToken(text: string, token: string): string {
+  const has = text.split(/[\s,]+/).some((t) => t.toLowerCase() === token.toLowerCase());
+  if (has) return text;
+  const head = text.trimEnd();
+  return head ? `${head} ${token}` : token;
+}
 
 function messageOf(e: unknown): string {
   if (e instanceof Refused) return e.message;
@@ -185,6 +199,12 @@ export function CaptureForm({ services }: { services: FormServices }) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
   const { profile } = useActiveProfile();
+  // What the server reported a draft would reach; a hosted model keeps suggest match-only.
+  const [backends, setBackends] = useState<Backends>({ model: null, embedding: null });
+  const about = { tabId: page?.captureUrl ? page.tabId : undefined, profile };
+  const suggestions = useSuggestedChips(services.suggest, { ...about, url: page?.url ?? '' }, setBackends);
+  const hintCompletions = usePrefixCompletions(services.suggest, about, setBackends);
+  const noteCompletions = usePrefixCompletions(services.suggest, about, setBackends);
   const fallbackStance = (kind === 'selection' ? savedHighlightStance : savedStance) ?? null;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
@@ -208,13 +228,16 @@ export function CaptureForm({ services }: { services: FormServices }) {
     setSubmitted(true);
     if (!ready || sending) return;
     setStatus({ kind: 'sending' });
+    // Feedback is the owner's: the server refuses a capture carrying another caller's.
+    const feedback = owner ? suggestions.feedback() : [];
     try {
-      await send({ kind, tabId: page?.tabId, text, hint, note, profile, stance }, services);
+      await send({ kind, tabId: page?.tabId, text, hint, note, profile, stance, feedback }, services);
       setStatus({ kind: 'done', text: DONE[kind] });
       setHint('');
       setNote('');
       setText('');
       setPickedStance({});
+      suggestions.reset();
       setSubmitted(false);
     } catch (e) {
       setStatus({ kind: 'error', text: messageOf(e) });
@@ -271,17 +294,27 @@ export function CaptureForm({ services }: { services: FormServices }) {
               </TabsContent>
             ))}
           </Tabs>
-          <HintField value={hint} onChange={edit(setHint)} forceValidate={submitted} />
           <Field>
-            <label className={LABEL} htmlFor={`${ids}-note`}>
-              Note (optional)
-            </label>
-            <Textarea
-              id={`${ids}-note`}
-              rows={2}
+            <HintField value={hint} onChange={edit(setHint)} forceValidate={submitted} completions={hintCompletions} />
+            <SuggestedChips
+              chips={suggestions.chips}
+              onAccept={(value) => {
+                const row = suggestions.accept(value);
+                if (row) edit(setHint)(withToken(hint, row.value));
+              }}
+              onDismiss={suggestions.dismiss}
+            />
+            {backends.model === 'hosted' && <Help>{MATCH_ONLY_HOSTED}</Help>}
+          </Field>
+          <Field>
+            <Autocomplete
+              label="Note (optional)"
+              multiline
               value={note}
-              aria-describedby={`${ids}-note-hint`}
-              onChange={(e) => edit(setNote)(e.target.value)}
+              describedBy={`${ids}-note-hint`}
+              onChange={edit(setNote)}
+              items={noteCompletions.items}
+              onQuery={noteCompletions.onQuery}
             />
             <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
           </Field>

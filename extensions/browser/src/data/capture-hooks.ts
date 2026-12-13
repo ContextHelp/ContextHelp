@@ -1,7 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import type { EntitySummary, TagSummary } from '../api/types';
-import { normalizeQuery, rank, slugToMention, type ActiveToken } from '../hint';
 import { keys } from './keys';
 import { useData } from './provider';
 import { NotSupported, type ConnectionState } from './source';
@@ -9,9 +6,6 @@ import type { Loadable } from './hooks';
 
 /** How long a connection test answers for (FR-15 header). */
 export const CONNECTION_TTL_MS = 30_000;
-/** Typing pause before a completion request. */
-export const COMPLETION_DEBOUNCE_MS = 150;
-const COMPLETION_LIMIT = 8;
 
 function loadable<T>(q: { data: T | undefined; isLoading: boolean; error: unknown }, supported: boolean): Loadable<T> {
   return { data: q.data, isLoading: supported && q.isLoading, error: supported ? q.error : null, supported };
@@ -54,67 +48,4 @@ export function useIsOwner(): boolean {
     client,
   );
   return q.data === true;
-}
-
-/** A completion for the token at the caret: `@ns.name` or `#tag`. */
-export interface Completion {
-  value: string;
-  /** How many objects use a tag. */
-  count?: number;
-  /** An entity's title. */
-  detail?: string;
-}
-
-async function ranked(
-  suggest: NonNullable<ReturnType<typeof useData>['source']['suggest']>,
-  sigil: '@' | '#',
-  query: string,
-): Promise<Completion[]> {
-  const q = normalizeQuery(sigil, query);
-  if (sigil === '@') {
-    const es: EntitySummary[] = await suggest.entities(query, COMPLETION_LIMIT);
-    return rank(
-      es.map((e) => ({ text: slugToMention(e.slug).slice(1), title: e.title })),
-      q,
-    ).map((r) => ({ value: `@${r.text}`, ...(r.title ? { detail: r.title } : {}) }));
-  }
-  const ts: TagSummary[] = await suggest.tags(query, COMPLETION_LIMIT);
-  return rank(
-    // a label with whitespace or a comma cannot be typed as one `#token`
-    ts.filter((t) => !/[\s,]/.test(t.label)).map((t) => ({ text: t.label, count: t.count })),
-    q,
-  ).map((r) => ({ value: `#${r.text}`, ...(r.count ? { count: r.count } : {}) }));
-}
-
-/**
- * Completions for the `#`/`@` token at the caret, ranked prefix-first,
- * fetched 150 ms after typing pauses and cached per sigil and prefix. No
- * token, no completion source or a failed read: none.
- */
-export function useCompletions(token: ActiveToken | null): Completion[] {
-  const { source, client } = useData();
-  const typed = token ? { sigil: token.sigil, query: token.query } : null;
-  const [settled, setSettled] = useState<{ sigil: '@' | '#'; query: string } | null>(null);
-  const key = typed ? `${typed.sigil}${typed.query}` : '';
-  useEffect(() => {
-    if (!typed) {
-      setSettled(null);
-      return;
-    }
-    const t = setTimeout(() => setSettled(typed), COMPLETION_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-    // Keyed on the token's text: the object is rebuilt every render.
-  }, [key]);
-  const current = settled && typed && settled.sigil === typed.sigil && settled.query === typed.query ? settled : null;
-  const q = useQuery(
-    {
-      queryKey: keys.suggest(current?.sigil ?? '#', current?.query ?? ''),
-      queryFn: () => ranked(source.suggest!, current!.sigil, current!.query),
-      enabled: !!current && !!source.suggest,
-      retry: false,
-      staleTime: Infinity,
-    },
-    client,
-  );
-  return current && q.data ? q.data : [];
 }

@@ -1,0 +1,188 @@
+/**
+ * @jest-environment node
+ */
+import { createApiClient } from '../api/client';
+import type { OutboundRules } from '../models/outbound';
+import { SuggestWorker, type SuggestTab } from './suggest-worker';
+
+type Call = { method: string; url: string; body?: unknown; auth?: string };
+
+function setup({
+  server = 'http://localhost:8080',
+  rules = {},
+  lookups = false,
+  tab = { url: 'https://example.com/post?utm_source=x#top', title: 'A post', incognito: false },
+  reply = (_c: Call): { status?: number; body: unknown } => ({ body: { data: [], model: 'local', embedding: 'none' } }),
+}: {
+  server?: string;
+  rules?: Partial<OutboundRules>;
+  lookups?: boolean;
+  tab?: SuggestTab | null;
+  reply?: (c: Call) => { status?: number; body: unknown };
+} = {}) {
+  const calls: Call[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const c: Call = {
+      method: init?.method ?? 'GET',
+      url: String(input),
+      ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      auth: headers.Authorization,
+    };
+    calls.push(c);
+    const r = reply(c);
+    return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
+  }) as typeof fetch;
+  const worker = new SuggestWorker({
+    connect: async () => ({ serverUrl: server, api: createApiClient({ baseUrl: server, token: 't1', fetchImpl }) }),
+    rules: async () => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [], ...rules }),
+    lookupsEnabled: async () => lookups,
+    tab: async () => {
+      if (tab === null) throw new Error('No tab with id');
+      return tab;
+    },
+  });
+  return { worker, calls };
+}
+
+const rowsReply = (c: Call) =>
+  c.url.includes('/suggest/tags')
+    ? { body: { data: [{ value: 'go', kind: 'tag', existing: true, count: 3 }, { value: 'two words', kind: 'tag', existing: true }], model: 'none', embedding: 'local' } }
+    : { body: { data: [{ value: '@person.ada', kind: 'mention', existing: false, count: 0 }], model: 'none', embedding: 'local' } };
+
+describe('suggest worker: draft (FR-17, match-only)', () => {
+  it('POSTs URL and title as JSON to both suggest endpoints, no content, nothing in the query string', async () => {
+    const { worker, calls } = setup({ reply: rowsReply });
+    const answer = await worker.draft({ tabId: 5, profile: 'work' });
+    expect(calls.map((c) => [c.method, c.url])).toEqual([
+      ['POST', 'http://localhost:8080/api/v1/suggest/tags'],
+      ['POST', 'http://localhost:8080/api/v1/suggest/mentions'],
+    ]);
+    for (const c of calls) {
+      expect(c.body).toEqual({ url: 'https://example.com/post', title: 'A post', profile: 'work', limit: 8 });
+      expect(c.body).not.toHaveProperty('content');
+    }
+    // Tag rows get their sigil; a label that cannot be typed as one token is left out.
+    expect(answer?.rows).toEqual([
+      { value: '#go', kind: 'tag', existing: true, count: 3 },
+      { value: '@person.ada', kind: 'mention', existing: false, count: 0 },
+    ]);
+  });
+
+  it('match-only even when the model is hosted: no draft content in the body', async () => {
+    const { worker, calls } = setup({
+      reply: (c) => ({ body: { data: [], model: c.method === 'GET' ? 'hosted' : 'none', embedding: 'hosted' } }),
+    });
+    await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });
+    const answer = await worker.draft({ tabId: 5 });
+    for (const c of calls.filter((x) => x.method === 'POST')) expect(Object.keys(c.body as object).sort()).toEqual(['limit', 'title', 'url']);
+    // The POST's "none" is what it used; the GET said what a draft would reach.
+    expect(answer?.backends).toEqual({ model: 'hosted', embedding: 'hosted' });
+  });
+
+  it('redacts the title whatever the redaction setting, and canonicalises the URL', async () => {
+    const { worker, calls } = setup({
+      rules: { redactEnabled: false, redactCustom: ['Secret Project'] },
+      tab: { url: 'https://example.com/a/#x', title: 'Secret Project ' + 'AKIA' + 'IOSFODNN7EXAMPLE', incognito: false },
+    });
+    await worker.draft({ tabId: 5 });
+    const body = calls[0].body as { title: string; url: string };
+    expect(body.url).toBe('https://example.com/a');
+    expect(body.title).not.toContain('Secret Project');
+    expect(body.title).not.toContain('' + 'AKIA' + 'IOSFODNN7EXAMPLE');
+  });
+
+  it('leaves out a URL with a credential-shaped query key, keeping the title', async () => {
+    const { worker, calls } = setup({ tab: { url: 'https://example.com/a?token=abc', title: 'A', incognito: false } });
+    await worker.draft({ tabId: 5 });
+    expect(calls[0].body).toEqual({ title: 'A', limit: 8 });
+  });
+
+  it.each([
+    ['a page the domain lists deny', { rules: { domainDeny: ['example.com'] } }],
+    ['a page outside the allow list', { rules: { domainAllow: ['other.test'] } }],
+    ['a non-loopback server without lookups', { server: 'https://ctxt.example.test' }],
+    ['an incognito tab', { tab: { url: 'https://example.com/', title: 'A', incognito: true } }],
+    ['a page that is not http(s)', { tab: { url: 'chrome://settings', title: 'S', incognito: false } }],
+    ["a page of the server itself", { tab: { url: 'http://localhost:8080/ui', title: 'S', incognito: false } }],
+    ['a closed tab', { tab: null }],
+  ])('sends nothing for %s', async (_name, opts) => {
+    const { worker, calls } = setup(opts as Parameters<typeof setup>[0]);
+    expect(await worker.draft({ tabId: 5 })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('asks a non-loopback server once lookups are on', async () => {
+    const { worker, calls } = setup({ server: 'https://ctxt.example.test', lookups: true });
+    expect(await worker.draft({ tabId: 5 })).not.toBeNull();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a refused half (non-owner, 403) gives the other half; both refused rejects', async () => {
+    const half = setup({ reply: (c) => (c.url.includes('mentions') ? { status: 403, body: { error: { code: 'NOT_SHARED' } } } : rowsReply(c)) });
+    expect((await half.worker.draft({ tabId: 5 }))?.rows.map((r) => r.value)).toEqual(['#go']);
+    const none = setup({ reply: () => ({ status: 403, body: { error: { code: 'NOT_SHARED' } } }) });
+    await expect(none.worker.draft({ tabId: 5 })).rejects.toBeTruthy();
+  });
+});
+
+describe('suggest worker: prefix (FR-18, NFR-1)', () => {
+  it('GETs the typed token as q, tags without the sigil, and reads both backends', async () => {
+    const { worker, calls } = setup({ reply: () => ({ body: { data: [{ value: 'go', kind: 'tag', existing: true, count: 2 }], model: 'local', embedding: 'hosted' } }) });
+    const answer = await worker.prefix({ tabId: 5, sigil: '#', query: 'go', profile: 'work' });
+    expect(calls).toEqual([
+      { method: 'GET', url: 'http://localhost:8080/api/v1/suggest/tags?q=go&profile=work&limit=8', auth: 'Bearer t1' },
+    ]);
+    expect(answer).toEqual({ rows: [{ value: '#go', kind: 'tag', existing: true, count: 2 }], backends: { model: 'local', embedding: 'hosted' } });
+  });
+
+  it('a dotted mention is sent in mention form; a bare one as typed', async () => {
+    const { worker, calls } = setup();
+    await worker.prefix({ tabId: 5, sigil: '@', query: 'person/ad' });
+    await worker.prefix({ tabId: 5, sigil: '@', query: 'ada' });
+    expect(calls.map((c) => c.url)).toEqual([
+      'http://localhost:8080/api/v1/suggest/mentions?q=%40person.ad&limit=8',
+      'http://localhost:8080/api/v1/suggest/mentions?q=ada&limit=8',
+    ]);
+  });
+
+  it(`sends a token of 64 characters, not one of 65`, async () => {
+    const { worker, calls } = setup();
+    expect(await worker.prefix({ tabId: 5, sigil: '#', query: 'é'.repeat(64) })).not.toBeNull();
+    expect(await worker.prefix({ tabId: 5, sigil: '#', query: 'a'.repeat(65) })).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('sends no prefix GET for a page the domain lists deny, or an empty token', async () => {
+    const { worker, calls } = setup({ rules: { domainDeny: ['example.com'] } });
+    expect(await worker.prefix({ tabId: 5, sigil: '#', query: 'go' })).toBeNull();
+    const open = setup();
+    expect(await open.worker.prefix({ tabId: 5, sigil: '#', query: '' })).toBeNull();
+    expect([...calls, ...open.calls]).toEqual([]);
+  });
+
+  it('refuses a malformed request before anything is read', async () => {
+    const { worker, calls } = setup();
+    await expect(worker.prefix({ tabId: 5, sigil: '!' as '#', query: 'go' })).rejects.toBeInstanceOf(TypeError);
+    await expect(worker.draft({ tabId: 'x' as unknown as number })).rejects.toBeInstanceOf(TypeError);
+    expect(calls).toEqual([]);
+  });
+
+  it('remembers backends per server: another server starts unknown', async () => {
+    let server = 'http://localhost:8080';
+    const fetchImpl = (async () => new Response(JSON.stringify({ data: [], model: 'hosted', embedding: 'local' }))) as typeof fetch;
+    const silent = (async () => new Response(JSON.stringify({ data: [] }))) as typeof fetch;
+    let impl = fetchImpl;
+    const worker = new SuggestWorker({
+      connect: async () => ({ serverUrl: server, api: createApiClient({ baseUrl: server, fetchImpl: (i, n) => impl(i, n) }) }),
+      rules: async () => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] }),
+      lookupsEnabled: async () => false,
+      tab: async () => ({ url: 'https://example.com/', title: 'A', incognito: false }),
+    });
+    await worker.prefix({ tabId: 1, sigil: '#', query: 'a' });
+    impl = silent;
+    expect((await worker.prefix({ tabId: 1, sigil: '#', query: 'b' }))?.backends).toEqual({ model: 'hosted', embedding: 'local' });
+    server = 'http://127.0.0.1:9090';
+    expect((await worker.prefix({ tabId: 1, sigil: '#', query: 'b' }))?.backends).toEqual({ model: null, embedding: null });
+  });
+});

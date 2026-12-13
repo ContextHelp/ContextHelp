@@ -1,4 +1,4 @@
-import type { EntitySummary, Job, JobStatus, KnowledgeObject, Profile, TagSummary } from '../api/types';
+import type { EntitySummary, Job, JobStatus, KnowledgeObject, Profile } from '../api/types';
 import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
 
@@ -56,11 +56,6 @@ export interface KnowledgeSource {
    * failing, pages take the caller as not the owner.
    */
   caller?: { isOwner(): Promise<boolean> };
-  /** Tag and entity names for `#`/`@` completion. Optional: absent, no completion. */
-  suggest?: {
-    tags(prefix: string, limit: number): Promise<TagSummary[]>;
-    entities(q: string, limit: number): Promise<EntitySummary[]>;
-  };
   /**
    * Changes made elsewhere (another extension page, the worker): session
    * switched, captures moved state. Optional; without it only the event

@@ -21,7 +21,6 @@ import {
 import { buildCss, schemeRules, schemeVars } from '../../../ui/testing/tailwind';
 import { HintField } from './HintField';
 
-jest.mock('../../../data/capture-hooks', () => ({ useCompletions: () => [] }));
 
 installDomShims();
 
@@ -42,7 +41,7 @@ describe('hints field mention warning', () => {
       const { container, getByRole, getByTestId, unmount } = render(
         <Card data-testid="card">
           <CardContent>
-            <HintField value="@bad" onChange={() => {}} forceValidate />
+            <HintField value="@bad" onChange={() => {}} forceValidate completions={{ items: [], onQuery: () => {} }} />
           </CardContent>
         </Card>,
       );

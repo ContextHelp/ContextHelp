@@ -1,4 +1,5 @@
 import { defineModel } from '@exo/storage';
+import type { SuggestionFeedback } from '../api/types';
 import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
 
 /** The reader's stance on a capture (ADR-092 rule 16). */
@@ -60,6 +61,8 @@ export interface Capture {
   mentions: string[];
   note?: string;
   stance?: Stance;
+  /** Decisions on suggestions made while drafting; posted with the capture body only. */
+  suggestionsFeedback?: SuggestionFeedback[];
   anchor?: QuoteAnchor;
   /** CSS selector of a captured element. */
   selector?: string;
@@ -166,6 +169,25 @@ const anchor = (v: unknown) =>
     v !== null &&
     ['exact', 'prefix', 'suffix'].every((k) => str((v as Record<string, unknown>)[k])));
 
+/** At most 100 decisions, each a non-empty value, a tag or mention kind and a decision (server rule). */
+export function isFeedbackList(v: unknown): v is SuggestionFeedback[] {
+  return (
+    Array.isArray(v) &&
+    v.length <= 100 &&
+    v.every((f: unknown) => {
+      const o = f as Record<string, unknown> | null;
+      return (
+        typeof o === 'object' &&
+        o !== null &&
+        typeof o.value === 'string' &&
+        o.value !== '' &&
+        (o.kind === 'tag' || o.kind === 'mention') &&
+        typeof o.accepted === 'boolean'
+      );
+    })
+  );
+}
+
 const captureSchema = schema<Capture>((c) => {
   const bad: string[] = [];
   for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId', 'serverOrigin'])
@@ -178,6 +200,7 @@ const captureSchema = schema<Capture>((c) => {
   if (!STATES.includes(c.state as string)) bad.push('state');
   if (c.stance !== undefined && !isStanceValue(c.stance)) bad.push('stance');
   if (!anchor(c.anchor)) bad.push('anchor');
+  if (c.suggestionsFeedback !== undefined && !isFeedbackList(c.suggestionsFeedback)) bad.push('suggestionsFeedback');
   return bad;
 });
 

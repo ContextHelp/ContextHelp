@@ -3,6 +3,8 @@ import { panel } from '@exo/cli/panel';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import { permissions } from '@exo/permissions';
 import { createChromeStorageAdapter, createIndexedDbAdapter } from '@exo/storage';
+import { suggestService } from '../assist/suggest';
+import { SuggestWorker } from '../assist/suggest-worker';
 import type { Opening, Target } from '../services/navigate';
 import { BadgeController, type BadgeAction, type BadgeTab } from '../badge/badge';
 import { registerCommands } from '../commands';
@@ -31,7 +33,7 @@ import {
   serverUrl,
 } from '../settings';
 import { NotImplemented } from '../services/contracts';
-import { ApiService, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
+import { ApiService, readRules, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
 import { CaptureWorker, readCaptureSettings, readHighlightStance, type TabAccess, type TabInfo } from '../worker/capture';
 import { CardGestures } from '../worker/card-gestures';
 import { contentClient } from '../worker/content';
@@ -41,7 +43,7 @@ import { Navigator, sidebarSurface, sidebarSwitcher } from '../worker/navigate';
 import { EVENT_STREAM_PORT, PREVIEW_PORT, acceptPagePorts } from '../worker/ports';
 import { PageCaptureWorker } from '../worker/page-capture';
 import { IngestPreviews, formHolds } from '../worker/preview';
-import { contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
+import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
 import { LookupWorker } from '../worker/lookup';
@@ -51,7 +53,7 @@ import { apiToken } from '../worker/token';
 declare const chrome: {
   runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
   tabs: TabsLike & {
-    get(tabId: number): Promise<{ url?: string; incognito: boolean }>;
+    get(tabId: number): Promise<{ url?: string; title?: string; incognito: boolean }>;
     query(q: { active?: boolean }): Promise<BadgeTab[]>;
     onUpdated: { addListener(fn: (tabId: number, change: { status?: string }, tab: BadgeTab) => void): void };
     onActivated: { addListener(fn: (info: { tabId: number }) => void): void };
@@ -265,6 +267,25 @@ export default defineBackground(() => {
     inbox,
     session,
   });
+  // Suggested chips and #/@ completion for the sidebar's form (FR-17, FR-18):
+  // extension pages only. Each request names the form's tab; the worker
+  // reads its URL and title and applies the domain lists, the lookups
+  // opt-in for a non-loopback server and pre-submit redaction (NFR-1).
+  suggestService.serve(
+    new SuggestWorker({
+      connect: () => streamConnection(apiDeps),
+      rules: () => readRules(apiDeps.rules),
+      lookupsEnabled: async () => {
+        await lookupsEnabled.ready;
+        return lookupsEnabled.get();
+      },
+      tab: async (tabId) => {
+        const { url, title, incognito } = await chrome.tabs.get(tabId);
+        return { url, title, incognito };
+      },
+    }),
+    { bus, allow: PAGES_ONLY },
+  );
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
   servePageCapture(bus, new PageCaptureWorker(capture, cardGestures));

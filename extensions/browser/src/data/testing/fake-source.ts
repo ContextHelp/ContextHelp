@@ -1,4 +1,4 @@
-import type { EntitySummary, Job, KnowledgeObject, Profile, TagSummary } from '../../api/types';
+import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
 import type { CaptureSummary, ConnectionState, KnowledgeSource, SearchParams, ServerCapture, SourceChange } from '../source';
 
 export interface FakeList {
@@ -48,9 +48,6 @@ export interface FakeData {
   connection?: ConnectionState;
   /** Whether the caller is the owner; absent: the source cannot tell. */
   owner?: boolean;
-  /** Tags and entities offered for completion; both absent: no completion. */
-  tags?: TagSummary[];
-  mentionable?: EntitySummary[];
   /** Methods that throw NotSupported, by name (`search`, `entities.backlinks`, …). */
   unsupported?: string[];
   /** Methods that reject with the given error, by name (`captures.recent`, …). */
@@ -156,20 +153,6 @@ export function fakeSource(data: FakeData = {}): FakeSource {
       ? { connection: { test: () => call('connection.test', '', () => data.connection!) } }
       : {}),
     ...(data.owner !== undefined ? { caller: { isOwner: () => call('caller.isOwner', '', () => data.owner!) } } : {}),
-    ...(data.tags || data.mentionable
-      ? {
-          suggest: {
-            tags: (prefix: string, limit: number) =>
-              call('suggest.tags', `${prefix} ${limit}`, () =>
-                (data.tags ?? []).filter((t) => t.label.toLowerCase().includes(prefix.toLowerCase())),
-              ),
-            entities: (q: string, limit: number) =>
-              call('suggest.entities', `${q} ${limit}`, () =>
-                (data.mentionable ?? []).filter((e) => e.slug.toLowerCase().includes(q.toLowerCase())),
-              ),
-          },
-        }
-      : {}),
     subscribe(l) {
       listeners.add(l);
       return () => listeners.delete(l);

@@ -53,20 +53,37 @@ export type CaptureRequest =
  */
 export const SEND_ANCHORS = false;
 
+/**
+ * Whether capture bodies carry `suggestions_feedback`. Off: on Firefox the
+ * decisions are `technicalAndInteraction` data, sent only while the user
+ * has granted that optional type, and Exo cannot report the grant yet
+ * (ADR-092 rule 29); until it can, neither build sends them. Decisions are
+ * still staged with the capture. This constant is the only switch.
+ */
+export const SEND_SUGGESTIONS_FEEDBACK = false;
+
 /** auth_state of every capture: the extension cannot tell a page's sign-in state (no cookies). */
 export const AUTH_STATE = 'unknown';
 
 export interface CaptureRequestOptions {
   /** Defaults to SEND_ANCHORS. */
   anchors?: boolean;
+  /** Defaults to SEND_SUGGESTIONS_FEEDBACK. */
+  suggestionsFeedback?: boolean;
 }
 
 /** The API call a capture maps to; empty optional fields are omitted. */
-export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHORS }: CaptureRequestOptions = {}): CaptureRequest {
+export function captureRequest(
+  c: Capture,
+  body: string,
+  { anchors = SEND_ANCHORS, suggestionsFeedback = SEND_SUGGESTIONS_FEEDBACK }: CaptureRequestOptions = {},
+): CaptureRequest {
   const hints = c.hints.length ? { hints: c.hints } : {};
   const mentions = c.mentions.length ? { mentions: c.mentions } : {};
   const profile = c.profile ? { profile: c.profile } : {};
   const stance = c.stance ? { stance: c.stance } : {};
+  // The inbox takes no feedback: a note's decisions are not reported.
+  const feedback = suggestionsFeedback && c.suggestionsFeedback?.length ? { suggestions_feedback: c.suggestionsFeedback } : {};
   if (c.kind === 'note') {
     return {
       method: 'inbox',
@@ -92,6 +109,7 @@ export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHOR
     ...profile,
     ...stance,
     ...(c.pipeline ? { pipeline: c.pipeline } : {}),
+    ...feedback,
     auth_state: AUTH_STATE,
     source_key: c.sourceKey,
     idempotency_key: c.idempotencyKey,

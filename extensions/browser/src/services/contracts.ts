@@ -9,6 +9,7 @@ import type { ServerCapture } from '../data/source';
 import type { Capture, Stance } from '../models/captures';
 import type { DailyLimitRefusal } from '../models/daily-limit';
 import type { ExtractKind } from '../content/protocol';
+import type { SuggestionFeedback } from '../api/types';
 
 export { apiService } from './api';
 export { inboxService } from './inbox';
@@ -30,6 +31,8 @@ export interface CaptureMeta {
   note?: string;
   /** Only when the user picked one (a default shows in the form, preselected); absent = none. */
   stance?: Stance;
+  /** Accept/dismiss decisions on suggested tags and mentions, sent with the capture only. */
+  suggestionsFeedback?: SuggestionFeedback[];
 }
 
 export interface CaptureRequest {

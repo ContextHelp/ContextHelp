@@ -7,6 +7,7 @@ import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import {
   GRANT_DENIED,
+  isFeedbackList,
   isStanceValue,
   originOf,
   type Capture,
@@ -252,7 +253,18 @@ export function checkedStance(meta: Pick<CaptureMeta, 'stance'>): Pick<CaptureMe
   return { stance: meta.stance };
 }
 
-type Common = Pick<NewCapture, 'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'sittingId' | 'serverOrigin'>;
+type Common = Pick<
+  NewCapture,
+  'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'suggestionsFeedback' | 'sittingId' | 'serverOrigin'
+>;
+
+/** The gesture's suggestions feedback, copied; a malformed list is refused before anything is stored. */
+function checkedFeedback(meta: Pick<CaptureMeta, 'suggestionsFeedback'>): Pick<CaptureMeta, 'suggestionsFeedback'> {
+  const fb = meta.suggestionsFeedback;
+  if (fb === undefined) return {};
+  if (!isFeedbackList(fb)) throw new TypeError('capture: invalid suggestions feedback');
+  return fb.length ? { suggestionsFeedback: fb.map(({ value, kind, accepted }) => ({ value, kind, accepted })) } : {};
+}
 
 /**
  * What every capture of a gesture carries besides the page itself; the
@@ -267,6 +279,7 @@ function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile' | 'defau
     ...(profile ? { profile } : {}),
     ...(note ? { note } : {}),
     ...checkedStance(meta),
+    ...checkedFeedback(meta),
     // Sittings (capture mode) are not built yet.
     sittingId: '',
     serverOrigin,

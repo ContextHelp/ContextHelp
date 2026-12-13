@@ -21,6 +21,7 @@ import { apiService } from '../services/api';
 import { captureService } from '../services/contracts';
 import { pageCaptureService } from '../services/page-capture';
 import { sessionService } from '../services/session';
+import { suggestService } from '../assist/suggest';
 import { EVENT_STREAM_PORT } from './ports';
 import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
 
@@ -145,6 +146,19 @@ describe('worker start: services', () => {
     );
     await expect(api.tags('a', 5)).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+  });
+
+  it('refuses a content script on the suggest service: a page cannot ask about any tab', async () => {
+    const suggest = suggestService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(suggest.draft({ tabId: 3 })).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(suggest.prefix({ tabId: 3, sigil: '#', query: 'go' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(fake.chrome.tabs.get).not.toHaveBeenCalled();
+  });
+
+  it('serves the suggest service to an extension page', async () => {
+    const suggest = suggestService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
+    // Answered by the worker itself: an empty token is never sent.
+    await expect(suggest.prefix({ tabId: 3, sigil: '#', query: '' })).resolves.toBeNull();
   });
 });
 

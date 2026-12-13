@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { useCompletions } from '../../../data/capture-hooks';
+import type { Completions } from '../../../assist/Autocomplete';
 import { committedInvalidMentions, type ActiveToken } from '../../../hint';
 import { Autocomplete } from '../../../ui/composites/Autocomplete';
 
@@ -8,6 +8,8 @@ interface Props {
   onChange: (next: string) => void;
   /** Check every token whatever the focus and caret (set on submit). */
   forceValidate?: boolean;
+  /** Completion for the token at the caret (the form's prefix lookup). */
+  completions: Completions;
 }
 
 /**
@@ -16,11 +18,10 @@ interface Props {
  * flagged once committed (a separator follows it, the field loses focus, or
  * submit) and is sent as a plain hint.
  */
-export function HintField({ value, onChange, forceValidate = false }: Props) {
+export function HintField({ value, onChange, forceValidate = false, completions }: Props) {
   const id = useId();
   const [token, setToken] = useState<ActiveToken | null>(null);
   const [focused, setFocused] = useState(false);
-  const items = useCompletions(token);
   // The token the caret is in is the one still being typed; with none, every token is committed.
   const invalid = committedInvalidMentions(value, { caret: token?.end ?? -1, focused, force: forceValidate });
 
@@ -31,8 +32,11 @@ export function HintField({ value, onChange, forceValidate = false }: Props) {
         placeholder="@project.name #tag keywords"
         value={value}
         onChange={onChange}
-        items={items}
-        onQuery={setToken}
+        items={completions.items}
+        onQuery={(t) => {
+          setToken(t);
+          completions.onQuery(t);
+        }}
         ghost
         invalid={invalid.length > 0}
         describedBy={invalid.length > 0 ? `${id}-help ${id}-warn` : `${id}-help`}

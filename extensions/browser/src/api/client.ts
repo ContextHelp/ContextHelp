@@ -17,6 +17,8 @@ import type {
   RecentCapturesResponse,
   SearchOptions,
   SearchResponse,
+  SuggestDraftRequest,
+  SuggestResponse,
   TagSummary,
   Whoami,
 } from './types';
@@ -194,6 +196,25 @@ export function createApiClient({
         signal,
       });
       return res.data ?? [];
+    },
+
+    /** Suggestions for a draft; its body never goes in the query string. */
+    async suggestDraft(kind: 'tags' | 'mentions', body: SuggestDraftRequest): Promise<SuggestResponse> {
+      const res = await request<Nullable<SuggestResponse, 'data'>>('POST', `/api/v1/suggest/${kind}`, { body });
+      return { ...res, data: res.data ?? [] };
+    },
+
+    /** Existing tags or entities for a typed `#`/`@` token (`q`): autocomplete. */
+    async suggestQuery(
+      kind: 'tags' | 'mentions',
+      q: string,
+      { profile, limit }: { profile?: string; limit?: number } = {},
+    ): Promise<SuggestResponse> {
+      const res = await request<Nullable<SuggestResponse, 'data'>>(
+        'GET',
+        `/api/v1/suggest/${kind}${query({ q, profile, limit })}`,
+      );
+      return { ...res, data: res.data ?? [] };
     },
 
     /**

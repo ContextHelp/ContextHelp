@@ -108,6 +108,8 @@ describe('cookies', () => {
     ['analyze', (c) => c.analyze({ content: 'u', type: 'url', source: 's', idempotency_key: 'k' })],
     ['entities', (c) => c.entities('a')],
     ['tags', (c) => c.tags('a')],
+    ['suggestDraft', (c) => c.suggestDraft('tags', { title: 't' })],
+    ['suggestQuery', (c) => c.suggestQuery('mentions', 'a')],
   ];
 
   it('covers every client method', () => {
@@ -367,7 +369,15 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const same = <A, B>(ok: Same<A, B>) => ok;
 
 // captureSubmission, shared by every capture body.
-type SubmissionKeys = 'hints' | 'mentions' | 'note' | 'profile' | 'source_key' | 'idempotency_key' | 'stance';
+type SubmissionKeys =
+  | 'hints'
+  | 'mentions'
+  | 'note'
+  | 'profile'
+  | 'source_key'
+  | 'idempotency_key'
+  | 'stance'
+  | 'suggestions_feedback';
 // Fields every capture*Request struct declares besides its own.
 type CaptureCommonKeys =
   | 'url'

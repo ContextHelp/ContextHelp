@@ -19,12 +19,9 @@ export {
   type SessionState,
 } from './hooks';
 export {
-  COMPLETION_DEBOUNCE_MS,
   CONNECTION_TTL_MS,
-  useCompletions,
   useConnection,
   useIsOwner,
-  type Completion,
 } from './capture-hooks';
 export { keys } from './keys';
 export { RECENT_LIMIT, mergeRecent, type RecentRow } from './recent';
