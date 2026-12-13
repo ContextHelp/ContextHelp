@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" data-color-mode="auto">
+<head>
+<meta charset="utf-8">
+<title>octo-labs/splitbrain: Split large log files by time window</title>
+<meta name="description" content="Split large log files by time window. Contribute to octo-labs/splitbrain development by creating an account on GitHub.">
+<meta property="og:title" content="GitHub - octo-labs/splitbrain: Split large log files by time window">
+<meta property="og:url" content="https://github.com/octo-labs/splitbrain">
+</head>
+<body class="logged-out env-production page-responsive">
+<div class="position-relative js-header-wrapper">
+  <a href="#start-of-content" class="px-2 py-4 show-on-focus">Skip to content</a>
+  <header class="HeaderMktg header-logged-out" role="banner">
+    <nav aria-label="Global">
+      <ul>
+        <li><a href="/features">Product</a></li>
+        <li><a href="/solutions">Solutions</a></li>
+        <li><a href="/resources">Resources</a></li>
+        <li><a href="/pricing">Pricing</a></li>
+      </ul>
+    </nav>
+    <a href="/login">Sign in</a> <a href="/signup">Sign up</a>
+  </header>
+</div>
+<div class="application-main" data-commit-hovercards-enabled>
+  <main id="js-repo-pjax-container">
+    <div id="repository-container-header" class="pt-3 hide-full-screen">
+      <div class="d-flex flex-nowrap flex-justify-end mb-3 px-3 px-lg-5">
+        <div class="flex-auto min-width-0 width-fit">
+          <strong class="mr-2 flex-self-stretch"><a href="/octo-labs">octo-labs</a></strong>
+          <span>/</span>
+          <strong itemprop="name"><a href="/octo-labs/splitbrain">splitbrain</a></strong>
+          <span class="Label Label--secondary">Public</span>
+        </div>
+        <ul class="pagehead-actions">
+          <li><a href="/login?return_to=%2Focto-labs%2Fsplitbrain">Notifications</a></li>
+          <li><a href="/login?return_to=%2Focto-labs%2Fsplitbrain">Fork 41</a></li>
+          <li><a href="/login?return_to=%2Focto-labs%2Fsplitbrain">Star 612</a></li>
+        </ul>
+      </div>
+      <nav aria-label="Repository" class="js-repo-nav UnderlineNav px-3 px-md-4 px-lg-5">
+        <ul class="UnderlineNav-body list-style-none">
+          <li><a href="/octo-labs/splitbrain" aria-current="page">Code</a></li>
+          <li><a href="/octo-labs/splitbrain/issues">Issues 7</a></li>
+          <li><a href="/octo-labs/splitbrain/pulls">Pull requests 2</a></li>
+          <li><a href="/octo-labs/splitbrain/actions">Actions</a></li>
+          <li><a href="/octo-labs/splitbrain/security">Security</a></li>
+        </ul>
+      </nav>
+    </div>
+    <turbo-frame id="repo-content-turbo-frame" target="_top">
+      <div id="repo-content-pjax-container" class="repository-content">
+        <div class="Layout Layout--flowRow-until-md">
+          <div class="Layout-main">
+            <div class="Box mb-3">
+              <div class="Box-header">
+                <a href="/octo-labs/splitbrain/commits/main">mira-d</a>
+                <span>Handle rotated gzip inputs</span>
+                <a href="/octo-labs/splitbrain/commits/main">214 Commits</a>
+              </div>
+              <table aria-labelledby="folders-and-files" class="Table__StyledTable">
+                <thead><tr><th>Name</th><th>Last commit message</th><th>Last commit date</th></tr></thead>
+                <tbody>
+                  <tr><td><a href="/octo-labs/splitbrain/tree/main/cmd">cmd</a></td><td>Add --dry-run flag</td><td>last week</td></tr>
+                  <tr><td><a href="/octo-labs/splitbrain/tree/main/internal">internal</a></td><td>Handle rotated gzip inputs</td><td>3 days ago</td></tr>
+                  <tr><td><a href="/octo-labs/splitbrain/blob/main/README.md">README.md</a></td><td>Document window syntax</td><td>last month</td></tr>
+                  <tr><td><a href="/octo-labs/splitbrain/blob/main/go.mod">go.mod</a></td><td>Bump toolchain</td><td>2 months ago</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="readme" class="Box md js-code-block-container">
+              <div class="Box-header"><h2 class="Box-title">README</h2></div>
+              <div class="Box-body px-5 pb-5">
+                <article class="markdown-body entry-content container-lg" itemprop="text">
+                  <div class="markdown-heading"><h1 class="heading-element">splitbrain</h1></div>
+                  <p>Splitbrain is a tiny command-line tool for splitting large log files by time window. It reads plain or gzip-compressed input and writes one file per window.</p>
+                  <div class="markdown-heading"><h2 class="heading-element">Install</h2></div>
+                  <div class="highlight highlight-source-shell"><pre>go install github.com/octo-labs/splitbrain/cmd/splitbrain@latest</pre></div>
+                  <div class="markdown-heading"><h2 class="heading-element">Usage</h2></div>
+                  <div class="highlight highlight-source-shell"><pre>splitbrain --window 1h --out ./chunks app.log</pre></div>
+                  <p>Windows are aligned to the clock, so <code>--window 1h</code> always cuts at the top of the hour regardless of when the log starts.</p>
+                  <div class="markdown-heading"><h2 class="heading-element">License</h2></div>
+                  <p>MIT</p>
+                </article>
+              </div>
+            </div>
+          </div>
+          <div class="Layout-sidebar">
+            <div class="BorderGrid about-margin">
+              <h2 class="mb-3 h4">About</h2>
+              <p class="f4 my-3">Split large log files by time window</p>
+              <a href="/octo-labs/splitbrain/stargazers">612 stars</a>
+              <a href="/octo-labs/splitbrain/watchers">9 watching</a>
+              <a href="/octo-labs/splitbrain/forks">41 forks</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </turbo-frame>
+  </main>
+</div>
+<footer class="footer pt-8 pb-6 f6 color-fg-muted p-responsive" role="contentinfo">
+  <ul><li>&copy; 2026 GitHub, Inc.</li><li><a href="/site/terms">Terms</a></li><li><a href="/site/privacy">Privacy</a></li></ul>
+</footer>
+</body>
+</html>

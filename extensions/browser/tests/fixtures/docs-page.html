@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Retries and backoff - Courier SDK documentation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/_static/theme.css">
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/">Courier SDK</a>
+  <form class="search" action="/search"><input type="search" name="q" placeholder="Search docs"></form>
+  <a href="https://example.invalid/courier">Source</a>
+</div>
+<div class="layout">
+  <nav class="sidebar" aria-label="Documentation">
+    <p class="caption">Guides</p>
+    <ul>
+      <li><a href="/guides/install">Installation</a></li>
+      <li><a href="/guides/quickstart">Quickstart</a></li>
+      <li class="current"><a href="/guides/retries">Retries and backoff</a></li>
+      <li><a href="/guides/timeouts">Timeouts</a></li>
+    </ul>
+    <p class="caption">Reference</p>
+    <ul>
+      <li><a href="/ref/client">Client</a></li>
+      <li><a href="/ref/errors">Errors</a></li>
+    </ul>
+  </nav>
+  <div role="main" class="document">
+    <div class="breadcrumbs"><a href="/">Docs</a> &raquo; <a href="/guides">Guides</a> &raquo; Retries and backoff</div>
+    <div class="body">
+      <h1 id="retries-and-backoff">Retries and backoff</h1>
+      <p>The client retries idempotent requests that fail with a transport error or a 5xx status. Non-idempotent requests are retried only when you pass an idempotency key.</p>
+      <h2 id="retry-budget">Retry budget</h2>
+      <p>Each client holds a retry budget shared by all requests. The retry budget resets whenever a request completes without a transport error.</p>
+      <p>When the budget is exhausted the client fails fast instead of retrying, which keeps a struggling server from being flooded.</p>
+      <h2 id="backoff">Backoff</h2>
+      <p>Delays grow exponentially from <code>base_delay</code> with full jitter:</p>
+      <pre><code class="language-python">client = Client(base_delay=0.2, max_delay=10, max_retries=5)
+</code></pre>
+      <dl>
+        <dt><code>base_delay</code></dt><dd>First delay, in seconds. Default 0.1.</dd>
+        <dt><code>max_delay</code></dt><dd>Upper bound for a single delay. Default 20.</dd>
+      </dl>
+      <div class="admonition note"><p class="admonition-title">Note</p><p>A <code>Retry-After</code> header from the server overrides the computed delay.</p></div>
+    </div>
+    <div class="prev-next"><a href="/guides/quickstart">&laquo; Quickstart</a> <a href="/guides/timeouts">Timeouts &raquo;</a></div>
+  </div>
+</div>
+<footer class="site-footer"><p>Built with a static site generator. Last updated 2026-09-14.</p></footer>
+</body>
+</html>
