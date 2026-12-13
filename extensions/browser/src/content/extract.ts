@@ -1,7 +1,7 @@
 /** extract(kind): the content script's answer for each capture kind. */
 import { normalizeUrl } from '../url/normalize';
 import { readablePage } from '../models/readable-page';
-import { startPicker } from './picker';
+import { elementMarkdown, startPicker } from './picker';
 import type { ExtractKind, ExtractResult } from './protocol';
 import { nearestHeading, quoteAnchor, selectionRange, selectionText } from './selection';
 
@@ -9,7 +9,32 @@ export interface PageLocation {
   href: string;
 }
 
-export async function extract(kind: ExtractKind, loc: PageLocation = location): Promise<ExtractResult> {
+/** The selector names no element, several, or is not a selector. Matched by name. */
+export class ElementNotFound extends Error {
+  override readonly name = 'ElementNotFound';
+  constructor() {
+    super('This element is no longer on the page.');
+  }
+}
+
+/** The one element `selector` names, else `ElementNotFound`. */
+function elementBy(selector: string): Element {
+  let hits: NodeListOf<Element>;
+  try {
+    hits = document.querySelectorAll(selector);
+  } catch {
+    throw new ElementNotFound();
+  }
+  if (hits.length !== 1) throw new ElementNotFound();
+  return hits[0];
+}
+
+export interface ExtractOptions {
+  /** Element only: read this element instead of starting the picker. */
+  selector?: string;
+}
+
+export async function extract(kind: ExtractKind, loc: PageLocation = location, opts: ExtractOptions = {}): Promise<ExtractResult> {
   const base = { kind, url: normalizeUrl(loc.href), title: document.title };
   switch (kind) {
     case 'page': {
@@ -23,6 +48,10 @@ export async function extract(kind: ExtractKind, loc: PageLocation = location): 
       return { ...base, selection, ...(heading ? { heading } : {}), anchor: quoteAnchor(range) };
     }
     case 'element': {
+      if (opts.selector !== undefined) {
+        const { markdown, truncated } = elementMarkdown(elementBy(opts.selector));
+        return { ...base, selector: opts.selector, content: markdown, truncated };
+      }
       const { selector, markdown, truncated } = await startPicker();
       return { ...base, selector, content: markdown, truncated };
     }

@@ -1,0 +1,145 @@
+/**
+ * The capture worker's test world: real capture store, job runtime and API
+ * client against a fake server that records every body; tabs, their
+ * content scripts and the browser's tab facts are fakes the test sets.
+ */
+import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type FakeClock } from '@exo/testing';
+import { createApiClient } from '../../api/client';
+import type { ExtractKind, ExtractResult } from '../../content/protocol';
+import { createCaptureJobs, type CaptureJobs } from '../../jobs/registry';
+import { createCaptureStore, type CaptureStore, type Stance } from '../../models/captures';
+import { createDailyLimit } from '../../models/daily-limit';
+import type { OutboundRules } from '../../models/outbound';
+import type { CaptureMeta } from '../../services/contracts';
+import { CaptureWorker, type CaptureSettings, type ExtractOptions, type GrantDenied, type TabFacts } from '../capture';
+
+export const SERVER = 'http://kb.test:8080';
+
+export interface Call {
+  path: string;
+  body: Record<string, unknown>;
+}
+
+export function world() {
+  const clock: FakeClock = createFakeClock({ start: 1_000_000 });
+  const adapter = createMemoryStorageAdapter();
+  const calls: Call[] = [];
+  const settings: CaptureSettings = {
+    serverUrl: `${SERVER}/`,
+    profile: '',
+    // Named by a gesture, kept: it is the options default.
+    defaultProfile: 'work',
+    defaultPipeline: '',
+    rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
+  };
+  let dailyLimit = 500;
+  /** The options default a highlight starts with, as the worker reads it. */
+  let highlightStance: Stance | null = 'neutral';
+  let highlightReads = 0;
+  /** Whether the stored token is the owner's, as the worker's api answers it. */
+  let isOwner: () => Promise<boolean> = async () => true;
+  let ownerAsks = 0;
+  const fetchImpl = async (url: string, init: RequestInit) => {
+    calls.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    const text = JSON.stringify({ job_id: `job-${calls.length}` });
+    return { status: 202, ok: true, text: async () => text } as Response;
+  };
+  const connect = () => ({
+    serverUrl: settings.serverUrl,
+    rules: settings.rules,
+    api: createApiClient({ baseUrl: settings.serverUrl, token: 'tok', fetchImpl: fetchImpl as unknown as typeof fetch }),
+  });
+  const captures: CaptureStore = createCaptureStore({ adapter, now: clock.now });
+  const limit = createDailyLimit({ adapter, now: clock.now, limit: () => dailyLimit });
+  const jobs: CaptureJobs = createCaptureJobs({
+    adapter,
+    captures,
+    limit,
+    connect,
+    alarms: createFakeAlarms(clock),
+    now: clock.now,
+  });
+
+  /** What the content script of each tab answers. */
+  const pages = new Map<number, ExtractResult>();
+  /** What the browser reports for each tab; defaults to the page's URL, not incognito. */
+  const tabFacts = new Map<number, TabFacts>();
+  const tabInfo = {
+    async get(tabId: number): Promise<TabFacts> {
+      return tabFacts.get(tabId) ?? { url: pages.get(tabId)?.url, incognito: false };
+    },
+  };
+  const ensured: number[] = [];
+  const extracted: { tabId: number; kind: ExtractKind; opts?: ExtractOptions }[] = [];
+  const tabs = {
+    deny: undefined as GrantDenied | undefined,
+    async ensure(tabId: number) {
+      ensured.push(tabId);
+      if (tabs.deny) throw tabs.deny;
+    },
+  };
+  /** Set: what every content script answers, as is (kind included). */
+  let answer: ((tabId: number, kind: ExtractKind, opts?: ExtractOptions) => ExtractResult) | undefined;
+  const content = {
+    async extract(tabId: number, kind: ExtractKind, opts?: ExtractOptions): Promise<ExtractResult> {
+      extracted.push({ tabId, kind, ...(opts ? { opts } : {}) });
+      if (answer) return answer(tabId, kind, opts);
+      const r = pages.get(tabId);
+      if (!r) throw new Error('no content script in tab');
+      return { ...r, kind };
+    },
+  };
+  const worker = new CaptureWorker({
+    captures,
+    jobs,
+    tabs,
+    tabInfo,
+    content,
+    settings: async () => settings,
+    server: async () => connect(),
+    highlightStance: async () => {
+      highlightReads++;
+      return highlightStance;
+    },
+    isOwner: () => {
+      ownerAsks++;
+      return isOwner();
+    },
+    ownerTimeoutMs: 20,
+    now: clock.now,
+  });
+
+  return {
+    clock,
+    calls,
+    settings,
+    captures,
+    jobs,
+    limit,
+    pages,
+    tabs,
+    tabFacts,
+    ensured,
+    extracted,
+    worker,
+    setDailyLimit: (n: number) => (dailyLimit = n),
+    /** Answer every extract with `fn`'s result, unchecked. */
+    setAnswer: (fn: typeof answer) => (answer = fn),
+    setHighlightStance: (v: typeof highlightStance) => (highlightStance = v),
+    highlightReads: () => highlightReads,
+    setIsOwner: (f: () => Promise<boolean>) => (isOwner = f),
+    ownerAsks: () => ownerAsks,
+    /** Stage a capture of `page` in tab 1 and return its id. */
+    async request(page: ExtractResult, meta: CaptureMeta = {}, tabId = 1) {
+      pages.set(tabId, page);
+      return (await worker.request({ kind: page.kind, tabId, meta })).captureId;
+    },
+    /** "Capture N" and wait for the sends. */
+    async send(...ids: string[]) {
+      await worker.submit(ids);
+      await jobs.settled();
+    },
+  };
+}
+
+export type World = ReturnType<typeof world>;

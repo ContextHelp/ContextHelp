@@ -1,13 +1,15 @@
 import { currentSender } from '@exo/messaging';
 import { CaptureRefused } from '../models/outbound';
 import type { DefaultsRequest, PageCaptureService } from '../services/page-capture';
-import type { CaptureWorker, PageSender, SelectionDefaults, SelectionDraft } from './capture';
+import type { CaptureWorker } from './capture';
+import type { ElementDraft, NoteDraft, PageDraft, PageSender, SelectionDefaults, SelectionDraft } from './page-staging';
 import { CardTooLate, MAX_GESTURE_ID, type CardGestures } from './card-gestures';
 
 /**
- * The in-page card's service. Identity is the browser-stamped sender: its
- * tab and document URL, read before the first await. A sender outside a
- * tab's top frame is refused: the card lives in the top frame. The draft is
+ * The in-page card's and the capture-mode toolbar's service. Identity is
+ * the browser-stamped sender: its tab and document URL, read before the
+ * first await. A sender outside a tab's top frame is refused: the card and
+ * the toolbar live in the top frame. The draft is
  * passed on as data; any tab or URL in it is never read. A card opened for
  * a gesture claims the gesture through its defaults: once the worker stopped
  * waiting for it (its fallback staged the selection), the claim is refused
@@ -15,7 +17,10 @@ import { CardTooLate, MAX_GESTURE_ID, type CardGestures } from './card-gestures'
  */
 export class PageCaptureWorker implements PageCaptureService {
   constructor(
-    private readonly capture: Pick<CaptureWorker, 'stageSelection' | 'selectionDefaults'>,
+    private readonly capture: Pick<
+      CaptureWorker,
+      'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote' | 'selectionDefaults'
+    >,
     private readonly gestures: Pick<CardGestures, 'claim'>,
   ) {}
 
@@ -29,14 +34,31 @@ export class PageCaptureWorker implements PageCaptureService {
   }
 
   stageSelection(draft: SelectionDraft): Promise<{ captureId: string }> {
-    let from: PageSender;
-    try {
-      from = sender();
-    } catch (e) {
-      return Promise.reject(e);
-    }
-    return this.capture.stageSelection(from, draft);
+    return fromSender((from) => this.capture.stageSelection(from, draft));
   }
+
+  stageElement(draft: ElementDraft): Promise<{ captureId: string }> {
+    return fromSender((from) => this.capture.stageElement(from, draft));
+  }
+
+  stagePage(draft: PageDraft): Promise<{ captureId: string }> {
+    return fromSender((from) => this.capture.stagePage(from, draft));
+  }
+
+  stageNote(draft: NoteDraft): Promise<{ captureId: string }> {
+    return fromSender((from) => this.capture.stageNote(from, draft));
+  }
+}
+
+/** `run` for the stamped sender, read now (before any await); a refused sender rejects. */
+function fromSender<T>(run: (from: PageSender) => Promise<T>): Promise<T> {
+  let from: PageSender;
+  try {
+    from = sender();
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  return run(from);
 }
 
 /** The gesture a defaults request names, checked: it comes from a script that shares the page's process. */

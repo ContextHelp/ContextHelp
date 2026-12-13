@@ -28,7 +28,8 @@ describe('pending marks', () => {
     marks.add('c1', a);
     marks.add('c2', b);
     expect(registry.get(MARK_NAME)?.ranges).toEqual([a, b]);
-    marks.remove('c1');
+    expect(marks.remove('c1')).toBe(true);
+    expect(marks.remove('c1')).toBe(false);
     expect(registry.get(MARK_NAME)?.ranges).toEqual([b]);
     marks.clear();
     expect(registry.has(MARK_NAME)).toBe(false);

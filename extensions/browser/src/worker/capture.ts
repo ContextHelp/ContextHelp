@@ -2,7 +2,6 @@ import type { ApiClient } from '../api/client';
 import type { ExtractKind, ExtractResult } from '../content/protocol';
 import type { ServerCapture } from '../data/source';
 import { outcomeOf } from '../jobs/job-poll';
-import { ANCHOR_CONTEXT, type QuoteAnchor } from '../content/selection';
 import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import {
@@ -16,14 +15,6 @@ import {
   type Stance,
 } from '../models/captures';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
-import {
-  MAX_ANCHOR_EXACT_BYTES,
-  MAX_NOTE_BYTES,
-  MAX_SELECTION_BYTES,
-  MAX_TITLE_CHARS,
-  codePoints,
-  utf8Bytes,
-} from '../models/selection-draft';
 import { effectiveServer } from '../env/server-url';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
 import { SETTINGS_DEFAULTS } from '../models/settings';
@@ -33,6 +24,18 @@ import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
 import { readRules, type ApiServiceDeps } from './api';
+import {
+  checkElementDraft,
+  checkNoteDraft,
+  checkPageDraft,
+  checkSelectionDraft,
+  type ElementDraft,
+  type NoteDraft,
+  type PageDraft,
+  type PageSender,
+  type SelectionDefaults,
+  type SelectionDraft,
+} from './page-staging';
 import type { Store } from './settings';
 
 /** A re-clip of the same content within this window answers the earlier capture. */
@@ -64,28 +67,6 @@ export class StagingFull extends Error {
   }
 }
 
-/** A draft field the worker bounds. */
-export type DraftField = 'selection' | 'title' | 'note' | 'anchor';
-
-const TOO_LARGE_TEXT: Record<DraftField, string> = {
-  selection: 'This selection is too large to capture.',
-  title: 'The page title is too long to capture.',
-  note: 'The note is too long to capture.',
-  anchor: 'This selection is too large to capture.',
-};
-
-/**
- * A selection draft past a size limit (`models/selection-draft`). Nothing
- * was stored. Matched by name: it crosses RPC as plain data; the message is
- * fixed per field and never carries the draft.
- */
-export class DraftTooLarge extends Error {
-  override readonly name = 'DraftTooLarge';
-  constructor(readonly field: DraftField) {
-    super(TOO_LARGE_TEXT[field]);
-  }
-}
-
 /** How long the card's defaults wait for the server to say whether the caller is the owner. */
 export const OWNER_CHECK_TIMEOUT_MS = 1_000;
 
@@ -93,6 +74,8 @@ export const OWNER_CHECK_TIMEOUT_MS = 1_000;
 export interface TabFacts {
   url?: string;
   incognito: boolean;
+  /** The tab's title as the browser reports it; withheld like the URL. */
+  title?: string;
 }
 
 /** Reads a tab's facts from the browser, never from its page. */
@@ -113,9 +96,19 @@ export interface TabAccess {
   ensure(tabId: number): Promise<void>;
 }
 
+/**
+ * How an extract is aimed: `selector` names the element to read instead of
+ * starting the picker (capture mode's Pick element already picked it);
+ * `frameId` limits the request to one frame (0: the top frame).
+ */
+export interface ExtractOptions {
+  selector?: string;
+  frameId?: number;
+}
+
 /** The content script protocol, as the worker calls it per tab. */
 export interface ContentClient {
-  extract(tabId: number, kind: ExtractKind): Promise<ExtractResult>;
+  extract(tabId: number, kind: ExtractKind, opts?: ExtractOptions): Promise<ExtractResult>;
 }
 
 /** The settings a capture is staged with, read once per request. */
@@ -293,6 +286,11 @@ function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile' | 'defau
   };
 }
 
+/** A page draft's note and stance, as gesture meta. */
+function metaOf(d: { stance: Stance | null; note?: string }): CaptureMeta {
+  return { ...(d.note !== undefined ? { note: d.note } : {}), ...(d.stance ? { stance: d.stance } : {}) };
+}
+
 /**
  * The tab's URL, or `CaptureRefused` for a tab never captured: incognito,
  * not http(s) (or withheld), or on the configured server. Every path that
@@ -303,76 +301,6 @@ export function capturableUrl(tab: TabFacts, serverOrigin: string): string {
   if (!isCapturable(tab.url)) throw new CaptureRefused('scheme');
   if (originOfPage(tab.url) === serverOrigin) throw new CaptureRefused('server');
   return tab.url;
-}
-
-/**
- * Who asked to stage from a page, as the browser stamped the message:
- * the sender's tab and its document URL. Never taken from the message.
- */
-export interface PageSender {
-  tabId: number;
-  url: string;
-}
-
-/**
- * What the in-page card opens with: the highlight stance from options, and
- * whether the caller is the server owner (which note notice it shows,
- * FR-16; false when unknown). Nothing else.
- */
-// Type alias, not an interface: it crosses the message bus.
-export type SelectionDefaults = { stance: Stance | null; owner: boolean };
-
-/**
- * A selection the in-page card stages. The page URL and the tab are not in
- * it: they come from the sender. `stance` is null when none is picked. No
- * hints: the card has none to give, and a page must not add fields the
- * user never typed. Each field is bounded (`models/selection-draft`).
- */
-// Type alias, not an interface: it crosses the message bus.
-export type SelectionDraft = {
-  selection: string;
-  title: string;
-  anchor?: QuoteAnchor;
-  stance: Stance | null;
-  note?: string;
-};
-
-const isText = (v: unknown): v is string => typeof v === 'string';
-
-function invalid(what: string): never {
-  throw new TypeError(`capture: invalid selection draft (${what})`);
-}
-
-/**
- * The draft's fields, checked, bounded and copied: it comes from a script
- * that shares the page's process. Unknown fields (hints included) are
- * dropped; a field past its limit is `DraftTooLarge`.
- */
-function checkDraft(d: unknown): SelectionDraft {
-  if (typeof d !== 'object' || d === null) invalid('not an object');
-  const v = d as Record<string, unknown>;
-  if (!isText(v.selection) || !v.selection.trim()) invalid('selection');
-  if (!isText(v.title)) invalid('title');
-  if (v.note !== undefined && !isText(v.note)) invalid('note');
-  if (v.stance !== null && !isStanceValue(v.stance)) invalid('stance');
-  let anchor: QuoteAnchor | undefined;
-  if (v.anchor !== undefined) {
-    const a = v.anchor as Record<string, unknown> | null;
-    if (typeof a !== 'object' || a === null || !isText(a.exact) || !isText(a.prefix) || !isText(a.suffix)) invalid('anchor');
-    if (codePoints(a.prefix) > ANCHOR_CONTEXT || codePoints(a.suffix) > ANCHOR_CONTEXT) invalid('anchor context');
-    if (utf8Bytes(a.exact) > MAX_ANCHOR_EXACT_BYTES) throw new DraftTooLarge('anchor');
-    anchor = { exact: a.exact, prefix: a.prefix, suffix: a.suffix };
-  }
-  if (utf8Bytes(v.selection) > MAX_SELECTION_BYTES) throw new DraftTooLarge('selection');
-  if (codePoints(v.title) > MAX_TITLE_CHARS) throw new DraftTooLarge('title');
-  if (v.note !== undefined && utf8Bytes(v.note) > MAX_NOTE_BYTES) throw new DraftTooLarge('note');
-  return {
-    selection: v.selection,
-    title: v.title,
-    stance: v.stance,
-    ...(anchor ? { anchor } : {}),
-    ...(v.note !== undefined ? { note: v.note } : {}),
-  };
 }
 
 /** `p`, or `fallback` when it rejects or takes longer than `ms`. */
@@ -457,12 +385,8 @@ export class CaptureWorker implements CaptureService {
    * stored; nothing is sent.
    */
   async stageSelection(from: PageSender, draft: SelectionDraft): Promise<{ captureId: string }> {
-    const d = checkDraft(draft);
+    const d = checkSelectionDraft(draft);
     const { s, serverOrigin, url } = await this.admit(from);
-    const meta: CaptureMeta = {
-      ...(d.note !== undefined ? { note: d.note } : {}),
-      ...(d.stance ? { stance: d.stance } : {}),
-    };
     const r: ExtractResult = {
       kind: 'selection',
       url,
@@ -470,7 +394,52 @@ export class CaptureWorker implements CaptureService {
       selection: d.selection,
       ...(d.anchor ? { anchor: d.anchor } : {}),
     };
-    return this.stage(r, url, commonOf(meta, s, serverOrigin), s, from.tabId);
+    return this.stage(r, url, commonOf(metaOf(d), s, serverOrigin), s, from.tabId);
+  }
+
+  /**
+   * Capture mode's Pick element: stage the element `draft.selector` names
+   * in the sender's tab. The draft is checked first; then the sender is
+   * admitted as for `stageSelection`, and the worker reads the element
+   * itself from the tab's top frame through the content extract path, so
+   * the element's text never arrives as a field of the request. An answer
+   * for another kind, element or origin is `CaptureRefused`.
+   */
+  async stageElement(from: PageSender, draft: ElementDraft): Promise<{ captureId: string }> {
+    const d = checkElementDraft(draft);
+    const { s, serverOrigin, url } = await this.admit(from);
+    const r = await this.deps.content.extract(from.tabId, 'element', { selector: d.selector, frameId: 0 });
+    if (r.kind !== 'element' || r.selector !== d.selector) throw new CaptureRefused('origin');
+    return this.stageRead(r, url, commonOf(metaOf(d), s, serverOrigin), s, from.tabId);
+  }
+
+  /** Capture mode's Whole page: as `stageElement`, for the readable page. */
+  async stagePage(from: PageSender, draft: PageDraft): Promise<{ captureId: string }> {
+    const d = checkPageDraft(draft);
+    const { s, serverOrigin, url } = await this.admit(from);
+    const r = await this.deps.content.extract(from.tabId, 'page', { frameId: 0 });
+    if (r.kind !== 'page') throw new CaptureRefused('origin');
+    return this.stageRead(r, url, commonOf(metaOf(d), s, serverOrigin), s, from.tabId);
+  }
+
+  /**
+   * Capture mode's Note: stage the typed text as a pending note of the
+   * sender's page (sent to the inbox at "Capture N", the tab URL as its
+   * source). The title is the tab's, as the browser reports it; nothing is
+   * read from the page.
+   */
+  async stageNote(from: PageSender, draft: NoteDraft): Promise<{ captureId: string }> {
+    const d = checkNoteDraft(draft);
+    const { s, serverOrigin, url, title } = await this.admit(from);
+    const input: NewCapture = {
+      ...commonOf(metaOf(d), s, serverOrigin),
+      kind: 'note',
+      url,
+      title,
+      sourceKey: '',
+      fingerprint: '',
+    };
+    return this.stageInput(input, d.text, s, from.tabId);
   }
 
   /**
@@ -499,13 +468,20 @@ export class CaptureWorker implements CaptureService {
    * `CaptureRefused` or `CaptureOff`; reads nothing from the page and
    * stores nothing.
    */
-  private async admit(from: PageSender): Promise<{ s: CaptureSettings; serverOrigin: string; url: string }> {
+  private async admit(from: PageSender): Promise<{ s: CaptureSettings; serverOrigin: string; url: string; title: string }> {
     const s = await this.deps.settings();
     const serverOrigin = originOf(s.serverUrl);
-    const url = capturableUrl(await this.deps.tabInfo.get(from.tabId), serverOrigin);
+    const tab = await this.deps.tabInfo.get(from.tabId);
+    const url = capturableUrl(tab, serverOrigin);
     if (!isCapturable(from.url) || originOfPage(from.url) !== originOfPage(url)) throw new CaptureRefused('origin');
     checkDomain(url, s.rules);
-    return { s, serverOrigin, url };
+    return { s, serverOrigin, url, title: tab.title ?? '' };
+  }
+
+  /** Stage what the content script of the page at `url` answered; an answer from another origin is refused. */
+  private stageRead(r: ExtractResult, url: string, common: Common, s: CaptureSettings, tabId: number) {
+    if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+    return this.stage(r, url, common, s, tabId);
   }
 
   /** Stage `r` from the page at `url` in `tabId`, or answer a recent duplicate. */
@@ -531,10 +507,15 @@ export class CaptureWorker implements CaptureService {
       ...(kind === 'selection' && r.anchor ? { anchor: { ...r.anchor } } : {}),
       ...(kind === 'element' && r.selector ? { selector: r.selector } : {}),
     };
+    return this.stageInput(input, body, s, tabId);
+  }
+
+  /** Fingerprint `input`, then the dedupe, the cap and the write, one at a time per profile and server. */
+  private async stageInput(input: NewCapture, body: string, s: CaptureSettings, tabId: number): Promise<{ captureId: string }> {
     // Throws CaptureOff, before anything is stored, for a page the lists refuse.
     input.fingerprint = await fingerprintOf(input, body, s.rules);
     const profile = input.profile ?? '';
-    return this.serially(`${common.serverOrigin}\n${profile}`, () => this.stageChecked(input, body, profile, tabId));
+    return this.serially(`${input.serverOrigin}\n${profile}`, () => this.stageChecked(input, body, profile, tabId));
   }
 
   /** Run `fn` after every earlier stage for `key` settled, whatever their outcome. */

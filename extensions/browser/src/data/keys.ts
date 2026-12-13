@@ -23,8 +23,11 @@ export const keys = {
   /** The server's recent capture jobs; under captures, so invalidating captures refreshes it. */
   recentCaptures: () => [ROOT, 'captures', 'recent'] as const,
   jobs: () => [ROOT, 'jobs'] as const,
-  /** A tab's pending captures; under captures, so invalidating captures refreshes it. */
-  pending: (tabId: number) => [ROOT, 'captures', 'pending', tabId] as const,
+  /**
+   * A tab's pending captures, per session profile (their target follows
+   * it); under captures, so invalidating captures refreshes it.
+   */
+  pending: (tabId: number, profile: string | null) => [ROOT, 'captures', 'pending', tabId, profile ?? ''] as const,
 };
 
 /** Keys holding knowledge read from the server (all profiles). */

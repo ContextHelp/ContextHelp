@@ -106,6 +106,11 @@ export interface PickerOptions {
   /** Aborting cancels the picker like Esc. */
   signal?: AbortSignal;
   doc?: Document;
+  /**
+   * Elements the picker leaves alone (capture mode's toolbar): a click or
+   * hover on them is neither a pick nor swallowed.
+   */
+  exclude?: readonly Element[];
 }
 
 /**
@@ -126,7 +131,8 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
   return new Promise<PickResult>((resolve, reject) => {
     const target = (e: Event): Element | null => {
       const t = e.target;
-      return t instanceof Element && t !== host && t !== doc.documentElement ? t : null;
+      if (!(t instanceof Element) || t === host || t === doc.documentElement) return null;
+      return options.exclude?.some((x) => x.contains(t)) ? null : t;
     };
 
     const onOver = (e: Event) => {
@@ -156,7 +162,7 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
       cleanup();
       try {
         const selector = buildSelector(el);
-        resolve({ selector, ...capped(el) });
+        resolve({ selector, ...elementMarkdown(el) });
       } catch (err) {
         reject(err);
       }
@@ -213,6 +219,7 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
   });
 }
 
-function capped(el: Element): { markdown: string; truncated: boolean } {
+/** `el` as markdown, capped (NFR-4): what a pick or a named element yields. */
+export function elementMarkdown(el: Element): { markdown: string; truncated: boolean } {
   return capMarkdown(htmlToMarkdown(el.outerHTML).trim());
 }

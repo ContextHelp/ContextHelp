@@ -1,10 +1,10 @@
 /** @jest-environment node */
 import type { MessageBus } from '@exo/types';
-import { CONTENT_EXTRACT, CONTENT_PREVIEW, type ContentProtocol, type ExtractResult } from '../content/protocol';
+import { CONTENT_EXTRACT, CONTENT_PREVIEW, CONTENT_UNMARK, type ContentProtocol, type ExtractResult } from '../content/protocol';
 import { CardGestures } from './card-gestures';
 import { PICK_TIMEOUT_MS, PREVIEW_TIMEOUT_MS, contentClient } from './content';
 
-function fakeBus(answer: ExtractResult) {
+function fakeBus(answer: unknown) {
   const sent: { type: string; data: unknown; options: unknown }[] = [];
   const bus = {
     send: async (type: string, data: unknown, options: unknown) => {
@@ -28,6 +28,33 @@ describe('contentClient', () => {
     const { bus, sent } = fakeBus({ ...PAGE, kind: 'element', selector: 'main' });
     await contentClient(bus, new CardGestures()).extract(4, 'element');
     expect(sent[0].options).toEqual({ target: { tabId: 4 }, maxReplays: 0, timeoutMs: PICK_TIMEOUT_MS });
+  });
+
+  it('capture mode: an element by selector, in the top frame, with no pick wait', async () => {
+    const { bus, sent } = fakeBus({ ...PAGE, kind: 'element', selector: 'main' });
+    await contentClient(bus, new CardGestures()).extract(4, 'element', { selector: 'main', frameId: 0 });
+    expect(sent).toEqual([
+      { type: CONTENT_EXTRACT, data: { kind: 'element', selector: 'main' }, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0 } },
+    ]);
+  });
+
+  it('capture mode: the page, in the top frame', async () => {
+    const { bus, sent } = fakeBus(PAGE);
+    await contentClient(bus, new CardGestures()).extract(4, 'page', { frameId: 0 });
+    expect(sent[0]).toEqual({ type: CONTENT_EXTRACT, data: { kind: 'page' }, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0 } });
+  });
+
+  it('unmark: asks the top frame of the tab to clear the marks of exactly those captures', async () => {
+    const { bus, sent } = fakeBus({ removed: 2 });
+    await expect(contentClient(bus, new CardGestures()).unmark(4, ['c1', 'c2'])).resolves.toBe(2);
+    expect(sent).toEqual([
+      { type: CONTENT_UNMARK, data: { captureIds: ['c1', 'c2'] }, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0, timeoutMs: expect.any(Number) } },
+    ]);
+  });
+
+  it('unmark: no content script in the tab (closed, navigated) is 0, not an error', async () => {
+    const bus = { send: async () => Promise.reject(new Error('Receiving end does not exist.')) } as unknown as MessageBus<ContentProtocol>;
+    await expect(contentClient(bus, new CardGestures()).unmark(4, ['c1'])).resolves.toBe(0);
   });
 
   it('refuses an answer for another kind than asked', async () => {

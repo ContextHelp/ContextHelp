@@ -18,3 +18,9 @@ export const RESTRICTED_NOTE_NOTICE =
 
 /** The notice for a caller the worker did or did not confirm as the owner. */
 export const noteNotice = (owner: boolean): string => (owner ? OWNER_NOTE_NOTICE : RESTRICTED_NOTE_NOTICE);
+
+/**
+ * Under a note typed as an inbox item (the panel's Note tab, the
+ * capture-mode toolbar's Note): it is the item, shared as the item is.
+ */
+export const INBOX_TEXT_NOTICE = 'Saved as the inbox item; people it is shared with can read it.';

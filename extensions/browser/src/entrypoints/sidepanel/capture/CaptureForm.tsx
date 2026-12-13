@@ -13,6 +13,7 @@ import { Button } from '../../../ui/primitives/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../ui/primitives/card';
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
+import { INBOX_TEXT_NOTICE } from '../../../ui/note-notice';
 import { Textarea } from '../../../ui/primitives/textarea';
 import { usePrefixCompletions, useCreatedValues } from '../../../assist/Autocomplete';
 import { MATCH_ONLY_HOSTED, SuggestedChips, useSuggestedChips } from '../../../assist/SuggestedChips';
@@ -48,7 +49,7 @@ export const RESTRICTED_NOTE_HINT =
 /** Under the URL in the Note tab's Source section: that URL goes with the text. */
 export const NOTE_SOURCE = "This page's URL is sent with the text.";
 /** Under the Note tab's text: it becomes the inbox item, shared as the item is. */
-export const NOTE_TEXT_HINT = 'Saved as the inbox item; people it is shared with can read it.';
+export const NOTE_TEXT_HINT = INBOX_TEXT_NOTICE;
 /** The Note tab's refusal for a page that is not http(s); fixed, no URL. */
 export const NOTE_REFUSED = 'Notes can only be sent from an http or https page.';
 /** The other tabs' refusal for the same page. */

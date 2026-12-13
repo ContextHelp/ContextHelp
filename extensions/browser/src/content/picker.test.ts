@@ -156,6 +156,20 @@ describe('startPicker', () => {
     await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
   });
 
+  it('an excluded element (the capture-mode toolbar) is neither picked nor swallowed', async () => {
+    const bar = document.createElement('div');
+    document.documentElement.append(bar);
+    let reached = false;
+    bar.addEventListener('click', () => (reached = true));
+    const picked = pick({ exclude: [bar] });
+    userClick(bar);
+    expect(reached).toBe(true);
+    expect(await settled(picked)).toBe(false);
+    userClick(document.querySelector('h1')!);
+    await expect(picked).resolves.toMatchObject({ selector: 'h1' });
+    bar.remove();
+  });
+
   it('a second picker cancels the first', async () => {
     const first = pick();
     const second = pick();

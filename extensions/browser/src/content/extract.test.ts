@@ -1,8 +1,8 @@
 import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
 import { userClick } from '../../tests/user-event';
 import { NoSelection } from './selection';
-import { extract } from './extract';
-import { CONTENT_EXTRACT, UntrustedSender, serveContent } from './protocol';
+import { ElementNotFound, extract } from './extract';
+import { CONTENT_EXTRACT, MAX_SELECTOR_BYTES, UntrustedSender, serveContent } from './protocol';
 import type { ContentProtocol } from './protocol';
 
 declare const require: (id: string) => unknown;
@@ -73,6 +73,26 @@ describe('extract', () => {
     expect(r.content).toContain('| Harrow Fell | 412 | 198 | 240 | 655 |');
   });
 
+  it('element by selector (capture mode): no picker; the one element it names, as markdown', async () => {
+    load('table.html');
+    const before = document.documentElement.children.length;
+    const r = await extract('element', { href: PAGE_URL }, { selector: '#rainfall' });
+    expect(document.documentElement.children.length).toBe(before);
+    expect(r).toMatchObject({ kind: 'element', selector: '#rainfall', title: document.title, truncated: false });
+    expect(r.content).toContain('| Harrow Fell | 412 | 198 | 240 | 655 |');
+  });
+
+  it.each([
+    ['names no element', '#nowhere'],
+    ['names several elements', 'td'],
+    ['is not a selector', 'table[[['],
+  ])('element by a selector that %s: ElementNotFound, no picker', async (_, selector) => {
+    load('table.html');
+    const before = document.documentElement.children.length;
+    await expect(extract('element', { href: PAGE_URL }, { selector })).rejects.toBeInstanceOf(ElementNotFound);
+    expect(document.documentElement.children.length).toBe(before);
+  });
+
   it('rejects an unknown kind', async () => {
     await expect(extract('bogus' as never, { href: PAGE_URL })).rejects.toThrow(/unknown extract kind/);
   });
@@ -111,5 +131,17 @@ describe('serveContent', () => {
     await expect(call({ context: 'content-script', trusted: true, tabId: 4 })).rejects.toBeInstanceOf(UntrustedSender);
     await expect(call({ context: 'background', trusted: false })).rejects.toBeInstanceOf(UntrustedSender);
     await expect(call({ context: 'background', trusted: true })).resolves.toMatchObject({ kind: 'page' });
+  });
+
+  it('passes a selector on for an element; one that is not text or over the cap is refused', async () => {
+    load('table.html');
+    const handlers: Array<(m: unknown) => Promise<unknown>> = [];
+    const bus = { onMessage: (_t: string, h: (m: unknown) => Promise<unknown>) => (handlers.push(h), () => {}) };
+    serveContent(bus as never, { href: PAGE_URL });
+    const worker = { context: 'background', trusted: true };
+    const call = (data: object) => handlers[0]({ data, sender: worker });
+    await expect(call({ kind: 'element', selector: '#rainfall' })).resolves.toMatchObject({ selector: '#rainfall' });
+    await expect(call({ kind: 'element', selector: 7 })).rejects.toBeInstanceOf(TypeError);
+    await expect(call({ kind: 'element', selector: 'a'.repeat(MAX_SELECTOR_BYTES + 1) })).rejects.toBeInstanceOf(TypeError);
   });
 });

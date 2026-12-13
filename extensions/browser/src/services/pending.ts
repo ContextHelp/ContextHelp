@@ -46,7 +46,13 @@ export interface PendingService {
    * with `LimitReached`; the captures stay pending.
    */
   capture(sittingId: string): Promise<{ count: number }>;
-  /** Drop every pending capture of the sitting; nothing is sent. */
+  /**
+   * × on one capture: drop it if it is still pending in this sitting, and
+   * clear its mark on the page while the sitting's tab still shows it.
+   * Nothing is sent.
+   */
+  remove(sittingId: string, captureId: string): Promise<void>;
+  /** Drop every pending capture of the sitting and clear their marks the same way; nothing is sent. */
   discardAll(sittingId: string): Promise<void>;
 }
 

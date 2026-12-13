@@ -121,8 +121,8 @@ export default defineBackground(() => {
   // or activeTab, and a capture of a tab whose URL is withheld is refused.
   const tabInfo: TabInfo = {
     get: async (tabId) => {
-      const { url, incognito } = await chrome.tabs.get(tabId);
-      return { url, incognito };
+      const { url, incognito, title } = await chrome.tabs.get(tabId);
+      return { url, incognito, ...(title !== undefined ? { title } : {}) };
     },
   };
   const captureSettings = () =>
@@ -134,25 +134,27 @@ export default defineBackground(() => {
       defaultPipeline,
       rules: apiDeps.rules,
     });
+  // Open-card requests in flight: a card claims its gesture before it
+  // opens; once a gesture's fallback ran, its card never opens.
+  const cardGestures = new CardGestures();
+  const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
   // Pending captures of a page visit (capture mode). Their target profile is
-  // the options default read with the capture settings; the session's active
-  // profile replaces it here once the profile switcher sets one (FR-22).
+  // the worker's rule over the capture settings (the session's pick on the
+  // server in effect, else the options default; FR-22). × and Discard all
+  // clear the captures' marks in the sitting's tab.
   const pending = new PendingWorker({
     captures,
     sittings,
     jobs,
     tabInfo,
-    targetProfile: async () => (await captureSettings()).defaultProfile,
+    settings: captureSettings,
+    content,
   });
   // A tab that leaves a page or closes ends its sitting there: its pending
   // captures are kept 24 h. Only the tab id is used; the page is read again
   // by id. Called from the tab listeners below, beside the badge's.
   const leftPage = (tabId: number) =>
     void pending.tabChanged(tabId).catch((err: unknown) => console.error('capture: sitting:', err));
-  // Open-card requests in flight: a card claims its gesture before it
-  // opens; once a gesture's fallback ran, its card never opens.
-  const cardGestures = new CardGestures();
-  const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
   // URL lookups (FR-10), cached in IndexedDB. Each lookup reads afresh the
   // server and its token, the profile captures go into (the session's pick
   // on that very server, else the options default; FR-22), the lookups

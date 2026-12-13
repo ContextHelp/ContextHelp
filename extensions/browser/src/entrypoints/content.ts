@@ -6,7 +6,7 @@ import { startCard } from '../content/card/mount';
 import { startCaptureMode } from '../content/mode/mode';
 import { hidePreview, showPreview } from '../content/preview/overlay';
 import { servePreview } from '../content/preview/serve';
-import { CONTENT_NAMESPACE, serveCardOpener, serveContent } from '../content/protocol';
+import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveUnmark } from '../content/protocol';
 import type { ContentProtocol } from '../content/protocol';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
 import css from '../content/card/card.css?inline';
@@ -25,6 +25,9 @@ function pageCapture(): PageCaptureService {
   return {
     defaults: (request) => get().defaults(request),
     stageSelection: (draft) => get().stageSelection(draft),
+    stageElement: (draft) => get().stageElement(draft),
+    stagePage: (draft) => get().stagePage(draft),
+    stageNote: (draft) => get().stageNote(draft),
   };
 }
 
@@ -33,9 +36,10 @@ function pageCapture(): PageCaptureService {
 // capture card, which opens on a selection release
 // or when the worker asks (a command or menu click), and gets its defaults
 // and stages through the one worker service content scripts reach; after
-// its first capture, capture mode stages each further selection the same way. It
-// never calls the server, never reads extension storage and never sees the
-// token.
+// its first capture, capture mode stages each further selection, a picked
+// element, the whole page or a note the same way (the worker reads an
+// element or the page itself). It never calls the server, never reads
+// extension storage and never sees the token.
 // Not in the manifest and not registered yet, so nothing injects it: the
 // worker registers it at runtime for granted origins (see
 // src/entrypoints/background.ts). `matches` is only the build input.
@@ -55,5 +59,7 @@ export default defineContentScript({
     serveCardOpener(bus, { open: (request) => card.open(request) });
     // Include anyway is hidden until pending captures keep include[].
     servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss }), remove: hidePreview });
+    // The worker's word that pending captures left (×, Discard all): their marks go.
+    serveUnmark(bus, { remove: (captureId) => mode.unmark(captureId) });
   },
 });
