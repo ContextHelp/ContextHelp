@@ -19,7 +19,7 @@ As a knowledge worker or researcher, I want the capture form to suggest labels, 
 
 Labeling after the fact rarely happens; labeling at capture time works only when it costs a click. Capture assist covers six parts, all on every capture kind (page, selection, element, list item, note):
 
-- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted draft content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture. The server reports which kind of model computes them: `none`, `local` or `hosted`. When it is `hosted`, the extension sends draft content only after the user opts in for that server; until then suggest is match-only. Like every request sent before submit (see Privacy), suggest is off against a server that is not on loopback until the user turns lookups on.
+- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted draft content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture. The server reports which kind of model computes them: `none`, `local` or `hosted`. When it is `hosted`, the extension sends draft content only after the user opts in for that server; until then suggest is match-only. Match-only suggest still sends the URL and title to that server, which matches them against existing tags and entities without calling a model. Like every request sent before submit (see Privacy), suggest is off against a server that is not on loopback until the user turns lookups on.
 - **(b) Autocomplete.** Typing `#` or `@` in the note or hints field completes over existing tags or entities, with usage counts and case variants merged, and a last row to create a new value.
 - **(c) Related and seen-before.** The form shows up to five related objects (same source, then shared mentions, then similar content), and, when the page is already known, offers to add the new capture to the existing object instead of creating another.
 - **(d) Capture more (pending captures).** After the first gesture on a page, capture mode stays on: each further gesture (highlight, element, items, note, whole page) stages a pending capture. No pending capture is sent to the server until the user presses "Capture N"; one or all can be removed before.
@@ -48,6 +48,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] The server does not persist or log suggestion input unless it is captured
 - [ ] Every suggest response, the autocomplete prefix lookup included, reports the model kind (`none`, `local` or `hosted`)
 - [ ] When the model kind is `hosted`, no draft content is sent to suggest, related or seen-before until the user opts in for that server; until then suggest is match-only (URL, title and typed prefixes matched against existing tags and entities) and the form says why
+- [ ] Match-only suggest sends the URL and title to a server whose model kind is `hosted`; the server matches them against existing tags and entities and calls no model
 - [ ] The opt-in names the server and says that draft content reaches a hosted model; it applies to that server only, and changing the server URL or a model kind change to `hosted` asks again
 
 ### (b) Autocomplete
@@ -56,6 +57,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] Case variants are merged (`Go` and `go` appear once, with one combined count) in tag counts and prefix search
 - [ ] The dropdown is keyboard driven (arrows move, Enter or Tab accepts, Esc closes) and appears within 150 ms after a 150 ms debounce on localhost
 - [ ] An uncommitted unknown value is never sent; a committed new value is marked new; a mention is validated when its token is committed
+- [ ] The prefix lookup sends `q` of at most 64 characters; a longer token is not sent and the dropdown shows no server matches for it
 
 ### (c) Related and seen-before
 
@@ -72,6 +74,9 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] Carry-over chips (hints, mentions) apply to every pending capture; the footer shows the target profile and "Capture N"
 - [ ] "Capture N" submits every pending capture as its own capture body in one batch sharing one sitting id; each becomes its own object linked to the page object
 - [ ] Pending captures survive closing the sidebar and worker eviction; after the tab navigates away they are kept 24 h and offered on return
+- [ ] A submitted capture that cannot be delivered (server unreachable or 5xx) is retried with exponential backoff, each delay capped at 1 h, for at most 8 attempts; retries survive worker eviction (`unit-only` for the delay schedule)
+- [ ] After the 8th failed attempt the capture stays in the outbox marked failed and is not retried again; the user can retry it (a new round of at most 8 attempts, same idempotency key) or discard it
+- [ ] A retried capture that already reached the server is not ingested a second time (same idempotency key)
 - [ ] Esc exits capture mode and disarms the picker without discarding pending captures
 
 ### (e) Ingest preview
@@ -85,12 +90,14 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 
 ### Requests before submit
 
-- [ ] Before "Capture N" the extension sends only these requests: suggest, related and seen-before for an open draft (redacted draft content, URL, title); URL lookups for the badge and "this page" and the page-captures lookup for repaint (URL only); the ingest dry run for pipelines that fetch on the server (URL only). Any other request before submit fails the test
+- [ ] Before "Capture N" the extension sends only these requests: suggest, related and seen-before for an open draft (redacted draft content, URL, title); the autocomplete prefix lookup (the typed `#` or `@` token as `q`, at most 64 characters); the search-history probe (a random nonce); URL lookups for the badge and "this page" and the page-captures lookup for repaint (URL only); the ingest dry run for pipelines that fetch on the server (URL only). Any other request before submit fails the test
 - [ ] Every request sent before submit is redacted, also when redaction is turned off for captures in options
 - [ ] All of them obey the domain allow and deny list in options; deny wins
 - [ ] Against a server that is not on loopback, none of them is sent until the user turns lookups on in options
 - [ ] dpkms does not persist or log the draft content in suggest, related and seen-before request bodies
-- [ ] URL lookups and page-captures lookups send `history=false`; when a lookup response does not carry `X-Search-History: off`, the extension turns lookups off for that server and options and the sidebar say why (the server would keep visited URLs in search history)
+- [ ] Before the first URL lookup to a server, and after any change of server, the extension sends one `GET /api/v1/search` for a random nonce with `history=false`; URL lookups for that server start only if the response carries `X-Search-History: off`, so a server that ignores `history=false` records only the nonce, never a URL
+- [ ] URL lookups and page-captures lookups send `history=false`; when the probe or a lookup response does not carry `X-Search-History: off`, the extension turns lookups off for that server and options and the sidebar say why (the server would keep visited URLs in search history)
+- [ ] Before any lookup the URL is canonicalised: fragment dropped, tracking keys stripped, and credential query params stripped (`token`, `code`, `sig`, `key`, `password`, `auth`, `session` and similar keys, plus signed-URL params such as `X-Amz-*`); no stripped key or value appears in any lookup request
 
 ### (f) Profile switch
 
@@ -126,7 +133,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 
 ### Capture states
 
-A capture moves `pending → queued → sent → done | failed`, plus `rejected` (4xx) and `unauthorized` (401, retries stop). `pending` is staged in the browser and never sent; pending captures are stored in IndexedDB.
+A capture moves `pending → queued → sent → done | failed`, plus `rejected` (4xx) and `unauthorized` (401, retries stop). `pending` is staged in the browser and never sent; pending captures are stored in IndexedDB. A `queued` capture that the server does not accept (unreachable or 5xx) is retried with exponential backoff, each delay capped at 1 h, for at most 8 attempts; then it stays in the outbox as `failed` until the user retries or discards it. The idempotency key stays the same across retries, so the server ingests it once.
 
 ### Capture body additions
 
@@ -142,12 +149,18 @@ A capture moves `pending → queued → sent → done | failed`, plus `rejected`
 No capture and no pending item leaves the browser before "Capture N". Before that, the extension sends only:
 
 - suggest, related and seen-before for an open draft: redacted draft content, URL and title, as a `POST` with a JSON body;
+- the autocomplete prefix lookup: the typed `#` or `@` token as `q`, at most 64 characters (a longer token is not sent), nothing else from the draft;
+- the search-history probe: one search for a random nonce, before the first URL lookup to a server and after any server change;
 - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
 - the ingest dry run for pipelines that fetch on the server: URL only.
 
-These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log the draft content sent to suggest, related and seen-before (request bodies). URL lookups use the search route with the URL in the query string, so a server or proxy access log can record visited URLs on allowed domains; that is a recorded risk, limited by the opt-in and the domain list. Lookups send `history=false`, and the server confirms with `X-Search-History: off`; a server that does not confirm would keep visited URLs in search history, so the extension turns lookups off for it and says why.
+These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log the draft content sent to suggest, related and seen-before (request bodies). URL lookups use the search route with the URL in the query string, so a server or proxy access log can record visited URLs on allowed domains; that is a recorded risk, limited by the opt-in and the domain list. Lookups send `history=false`, and the server confirms with `X-Search-History: off`; a server that does not confirm would keep visited URLs in search history, so the extension turns lookups off for it and says why. The nonce probe settles this before the first URL leaves the browser: an older server that ignores `history=false` records only the nonce. Lookup URLs are canonicalised first: fragment dropped, tracking keys stripped, and credential query params stripped (`token`, `code`, `sig`, `key`, `password`, `auth`, `session` and similar, plus signed-URL params such as `X-Amz-*`), so magic links, reset links, OAuth codes and signed URLs do not reach access logs.
 
-Suggest runs only on the owner's key, and the server redacts its input before any model sees it. A hosted model is used only when the operator turns it on explicitly. Every suggest response reports the model kind (`none`, `local`, `hosted`); when it is `hosted`, draft content leaves the browser only after the user opts in for that server, and until then suggest is match-only. Accept and dismiss feedback travels with the submitted capture, never with a suggest request.
+Suggest runs only on the owner's key, and the server redacts its input before any model sees it. A hosted model is used only when the operator turns it on explicitly. Every suggest response reports the model kind (`none`, `local`, `hosted`); when it is `hosted`, draft content leaves the browser only after the user opts in for that server, and until then suggest is match-only. Match-only suggest still sends the URL and title to that server; the server matches them against existing tags and entities and calls no model. Accept and dismiss feedback travels with the submitted capture, never with a suggest request.
+
+### Spend
+
+Extension-initiated model spend is bounded by the spend rule of ADR-092: hosted suggest is off by default, capture pipelines run on the server's configured providers like any other capture, across-pages collection has page and item caps and a confirmation above 50 items ([US-0425](./US-0425-list-item-capture.md)), and retries are limited to 8 attempts with one idempotency key. dpkms has no server-wide spend cap, so v1 has no budget-exhausted error or state.
 
 On repository hosts (GitHub, GitLab, Bitbucket) no page content is sent: the capture and the dry run carry the URL, and the server fetches the repository.
 
@@ -195,6 +208,7 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 - planned: `extensions/browser/e2e/assist.spec.ts::autocompleteMergesCaseVariants`
 - planned: `extensions/browser/e2e/assist.spec.ts::autocompleteKeyboardOnly`
 - planned: `extensions/browser/e2e/assist.spec.ts::uncommittedUnknownValueNeverSent`
+- planned: `extensions/browser/e2e/assist.spec.ts::prefixOver64CharsNotSent`
 - planned: `extensions/browser/e2e/assist.spec.ts::relatedRowsOrderedWithReasonAndOwnStance`
 - planned: `extensions/browser/e2e/assist.spec.ts::seenBeforeShowsDateAndCount`
 - planned: `extensions/browser/e2e/assist.spec.ts::addToItAttachesNoNewPageObject`
@@ -206,6 +220,9 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 - planned: `extensions/browser/e2e/pending.spec.ts::captureNPostsBatchSharingSitting`
 - planned: `extensions/browser/e2e/pending.spec.ts::pendingSurvivesCloseEvictionAndNavigation`
 - planned: `extensions/browser/e2e/pending.spec.ts::escExitsWithoutDiscarding`
+- planned: `extensions/browser/src/jobs/capture-submit.test.ts::backoffExponentialCappedAtOneHour`
+- planned: `extensions/browser/e2e/pending.spec.ts::failedAfterEightAttemptsRetryOrDiscard`
+- planned: `extensions/browser/e2e/pending.spec.ts::retryNotIngestedTwice`
 - planned: `extensions/browser/e2e/preview.spec.ts::outlineEqualsPostedMarkdown`
 - planned: `extensions/browser/e2e/preview.spec.ts::skippedBlocksDimmedIncludeAnyway`
 - planned: `extensions/browser/e2e/preview.spec.ts::listItemFieldsOutlined`
@@ -216,7 +233,11 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 - planned: `extensions/browser/e2e/presubmit.spec.ts::presubmitRedactedWithRedactionOff`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::denyListBlocksPresubmitRequests`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::remoteServerOffUntilOptIn`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::historyProbeBeforeFirstLookup`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::probeRepeatedAfterServerChange`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::lookupsOffWithoutHistoryOffHeader`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::lookupUrlStripsCredentialParams`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::matchOnlySuggestSendsUrlAndTitle`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::modelKindReadFromSuggestAndPrefix`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::hostedModelNoDraftUntilOptIn`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::hostedOptInPerServerAskedAgain`
