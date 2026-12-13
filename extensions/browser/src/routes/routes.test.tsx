@@ -50,7 +50,8 @@ describe.each(histories)('route components under %s history', (_, make) => {
 
   it('object: title, type, tags and source', async () => {
     mount(make('/objects/o1'));
-    expect(await screen.findByRole('heading', { name: 'First object' })).toBeTruthy();
+    const title = await screen.findByRole('heading', { name: 'First object', level: 2 });
+    expect(title.tagName).toBe('H2');
     expect(screen.getByRole('list', { name: 'Tags' }).textContent).toContain('#reading');
     expect(screen.getByRole('link', { name: 'https://example.test/a' }).getAttribute('rel')).toContain('noreferrer');
   });

@@ -289,7 +289,9 @@ describe('ObjectRow and RelatedList', () => {
 
   it('shows loading, then the empty state', () => {
     const { rerender } = render(<RelatedList label="Related" items={[]} loading />);
-    expect(screen.getByRole('status').textContent).toBe('Loading…');
+    const status = screen.getByRole('status', { name: 'Loading' });
+    expect(status.getAttribute('data-slot')).toBe('skeleton');
+    expect(status.textContent).toBe('');
     rerender(<RelatedList label="Related" items={[]} empty="No related objects." />);
     expect(screen.getByText('No related objects.')).toBeTruthy();
   });
@@ -404,6 +406,53 @@ describe('Autocomplete', () => {
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.getByRole('listbox', { hidden: true }).hidden).toBe(true);
     expect(field.value).toBe('#go');
+  });
+
+  it('shows an item detail beside its value', () => {
+    function Detail() {
+      const [v, setV] = useState('');
+      return (
+        <Autocomplete label="Note" value={v} onChange={setV} items={[{ value: '@project.ctxt', detail: 'ctxt' }]} onQuery={() => {}} />
+      );
+    }
+    render(<Detail />);
+    type('@proj');
+    expect(screen.getAllByRole('option')[0].textContent).toBe('@project.ctxtctxt');
+  });
+
+  it('marks the field invalid and ties its description, when asked', () => {
+    render(
+      <>
+        <p id="why">why</p>
+        <Autocomplete label="Note" value="" onChange={() => {}} items={[]} onQuery={() => {}} invalid describedBy="why" />
+      </>,
+    );
+    const field = screen.getByRole('combobox', { name: 'Note' });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.getAttribute('aria-describedby')).toBe('why');
+  });
+
+  describe('ghost completion', () => {
+    function Ghost() {
+      const [v, setV] = useState('');
+      const items = [{ value: '#golang', count: 1 }, { value: '#go', count: 3 }];
+      return <Autocomplete label="Note" value={v} onChange={setV} items={items} onQuery={() => {}} ghost />;
+    }
+    const ghostText = () => document.querySelector('[data-ghost]')?.textContent ?? null;
+
+    it('shows the rest of the highlighted entry when it is a case-exact prefix match; ArrowRight accepts it', () => {
+      render(<Ghost />);
+      const field = type('#gol');
+      expect(ghostText()).toBe('ang');
+      fireEvent.keyDown(field, { key: 'ArrowRight' });
+      expect(field.value).toBe('#golang ');
+    });
+
+    it('none for a highlighted entry that is not a prefix match', () => {
+      render(<Ghost />);
+      type('#lang');
+      expect(ghostText()).toBeNull();
+    });
   });
 
   it('marks a value committed through the create row as new', () => {
