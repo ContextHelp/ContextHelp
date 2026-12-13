@@ -5,9 +5,11 @@ captures pages into a ctxt server, from one codebase. Built on
 [Exo](https://github.com/ExoFramework/exo). Talks to `dpkms serve` over HTTP
 only.
 
-- Side panel: the only extension surface (there is no popup). Today it holds
-  the capture form: active tab title and URL, a hint field with
-  `@mention` / `#tag` autocomplete, an optional note, and a Capture button.
+- Side panel: the only extension surface (there is no popup). Its start
+  view is the capture form: a header with the profile picker and the
+  connection health, kind tabs Page / Highlight / Element / Note, hints with
+  `@mention` / `#tag` completion, an optional note, the stance, and a footer
+  naming the target profile beside the submit button (see Capture form).
 - Options: server URL, API token, default profile.
 - Keyboard commands: `clip-page` (Alt+Shift+C) and `clip-selection`
   (Alt+Shift+S); Option+Shift on macOS. Ctrl/Command+Shift+C is taken by
@@ -234,8 +236,8 @@ Besides the server, options hold the default profile (suggested from the
 server's profiles, free text when they cannot be loaded), a default pipeline,
 the domain lists, lookups, redaction and the two stance default settings
 (`neutral` for highlights, none for other captures; clearing a pick saves
-none). The options page stores them; the capture form and the in-page card
-apply them when those land. They live in the `local` storage area,
+none). The options page stores them; the capture form applies them to the
+next capture (the in-page card will too). They live in the `local` storage area,
 one key each (`src/settings.ts`, defaults and rules in `src/models/settings.ts`);
 the token is not among them.
 
@@ -256,12 +258,12 @@ the token is not among them.
   letter for letter, never read as patterns, and applied only while
   redaction is on.
 - The worker enforces both before sending anything about a page, whichever
-  page asked (`src/models/outbound.ts`): the `api` service's `analyze` and the
-  `capture.submit` job check the page host against the domain lists, then
+  page asked (`src/models/outbound.ts`): capture staging, note to inbox and
+  the `capture.submit` job check the page host against the domain lists, then
   redact title, note, hints, mentions and captured text. A refused page sends
-  nothing: `analyze` rejects with `kind: 'capture-off'` and the side panel
-  shows "Capture is off for this site in Options."; a queued capture is
-  marked rejected with that text. Page URLs are checked, not redacted (the
+  nothing: the request rejects with `CaptureOff` and the side panel shows
+  "Capture is off for this site in Options."; a queued capture is marked
+  rejected with that text. Page URLs are checked, not redacted (the
   AWS secret rule matches common URL paths). The custom list itself is never
   sent to the server. With redaction on, text matching an entry is replaced
   before sending; with it off, captured text goes out as written.
@@ -275,8 +277,8 @@ the token is not among them.
 (anything else: no answer, a server error, an old server).
 
 The API token stays in the worker. The side panel and the options page never
-read it: they call the worker's `settings` and `api` services
-(`src/services/`), and the settings they get back say only whether a token is
+read it: they call the worker's `settings`, `api`, `capture` and `inbox`
+services (`src/services/`), and the settings they get back say only whether a token is
 saved (`src/token-isolation.test.ts`). The worker keeps it in the `session`
 storage area on both browsers, never `local` or `sync`: held in memory,
 closed to content scripts by default, and kept while the browser stops and
@@ -347,16 +349,24 @@ later full-tab page) and in-page UI. They never import from
   picked (opacity and item fill included); test titles and output carry the
   ratios. The unset state never fades the swatches. Hover grounds
   (`--accent`, `--muted`) are transient and are not measured.
-- Pages: the options page loads `src/ui/styles.css` and is built from the
-  primitives; the side panel still loads `src/ui.css` until it is rewritten.
+- Pages: the options page and the side panel load `src/ui/styles.css` only
+  and are built from the primitives and composites.
+- Headings: a view's title (`ViewTitle`) is an `h2` with the card title's
+  look (`CardTitle asChild`). Loading shows `Skeleton` (`role="status"`,
+  named "Loading"), never loading text.
 - In-page UI: `mountInShadow(host, { css })` mounts React in a closed shadow
   root with the stylesheet and the portal container inside it. Pass the
   built stylesheet as a string (`import css from '../ui/styles.css?inline'`).
 - Data: wrap a page in `<DataProvider source={...} events={...}>` and read
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
-  `useJobs`, `useSession`, `useList`, `useThisPage`. A page builds its
-  source with `createWorkerSource()` (`src/data/rpc-source.ts`): knowledge
-  reads over the worker's knowledge service; the this-page read is absent
+  `useJobs`, `useSession`, `useList`, `useThisPage`, and for the capture
+  form `useConnection` (the connection test, at most once per 30 s),
+  `useIsOwner` (false until known or when the check fails) and
+  `useCompletions` (`#`/`@` completions, 150 ms after typing pauses, cached
+  per prefix). A page builds its source with `createWorkerSource()`
+  (`src/data/rpc-source.ts`): knowledge reads over the worker's knowledge
+  service, the connection test over the settings service, the owner check
+  and completions over the api service; the this-page read is absent
   until the worker serves it (hidden), and the session has no active
   profile until the profile switcher lands. Cache keys carry the active profile. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
@@ -405,10 +415,11 @@ One navigation model for every surface (spec DR-4):
   call over RPC carries no gesture: with `at.windowId` it moves that
   window's open sidebar but cannot open a closed one. `at.tabId` and
   `at.windowId` must be positive integers, else `InvalidRoute`.
-- Side panel stylesheets: until the capture form moves to `src/ui`, the side
-  panel loads `src/ui.css` (layered, element rules only inside `<main>`, the
-  capture form) beside `src/ui/styles.css`; see
-  `src/entrypoints/sidepanel/sidepanel.css`.
+- Gestures: a menu click or command from a context with no tab or window
+  carries id -1 (`tabs.TAB_ID_NONE`, `windows.WINDOW_ID_NONE`); the worker
+  treats it as absent before calling `navigate()`, which refuses -1, and a
+  clip then takes the focused window's active tab (`gestureTab` in
+  `src/gestures.ts`).
 
 ## Develop
 
@@ -682,13 +693,70 @@ submits the pending captures, counted against the daily limit, and the
   title, note, hints, the captured text, and a selection's anchor
   (`exact`, `prefix`, `suffix`). Anchors are staged with the capture but
   sent with none yet (`SEND_ANCHORS` in `src/jobs/capture-submit.ts`).
+- `stance` is sent only when the user picked one, as the typed value
+  (`agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`); any
+  other value is refused before anything is stored. The stance is part of
+  the fingerprint, so a re-clip of the same page with a new stance is a new
+  capture with the same `source_key`, and the server updates the existing
+  object (no duplicate).
+- `mentions` are kept on the staged capture; capture bodies carry none,
+  since the capture routes have no such field (the inbox has).
+
+### Capture form
+
+The side panel's start view (`src/entrypoints/sidepanel/capture/`).
+
+- Header: the profile picker (`ProfileSwitcher`: the server's profiles, the
+  default from options preselected; picking one sets this capture's profile
+  only) with the connection health from the settings service's connection
+  test, run at most once per 30 s: connected, server unreachable, or not
+  authorized. Unreachable and unauthorized also say so under the header,
+  with a way to options.
+- Kind tabs Page / Highlight / Element / Note. A clip asks the capture
+  service to stage a capture of the active tab, then submits exactly that
+  capture on the same action: the form's submit is "Capture 1". A re-clip
+  answered with an already submitted capture counts as sent.
+- Stance: the picker starts at the default from options (highlights: their
+  own default, `neutral` unless changed; other kinds: none unless set),
+  shown picked and changeable or clearable before sending; after a send the
+  next capture starts from the defaults again. A default only fills the
+  field of a capture the user started; it never starts one.
+- The note hint reads "notes are private to you" for the owner's token and
+  the restricted wording otherwise (also while unknown).
+- Refusals show their fixed reason, never a URL: daily limit reached (what
+  is left today), capture off for the site, private window, a page of the
+  ctxt server, a page that cannot be captured.
+- Keyboard: profile, kind tabs (arrow keys), the body, hints, note, stance
+  (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
+  first accepts an open completion).
+
+### Note to inbox
+
+The Note tab sends its text through the worker's `inbox` service
+(`src/services/inbox.ts`, extension pages only): `POST /api/v1/inbox` with
+`content` (the text), `source` (the active tab's URL), `inbox_note` (the
+note field), `hints`, `mentions`, `profile` and `stance` when set.
+
+- The worker reads the source from the focused window's active tab itself,
+  never from the caller, and refuses it as a capture refuses a tab
+  (`CaptureRefused`: incognito, the configured server, not http(s) or
+  withheld), then by the domain lists (`CaptureOff`), before anything is
+  stored or sent.
+- The note is stored as a `note` capture and submitted at once: it counts
+  against the daily limit before any server call (`LimitReached`, nothing
+  sent, nothing kept), and the `capture.submit` job redacts it and posts it
+  with the token, keeping one idempotency key across retries.
 
 ## Known limits
 
 - `#tag` suggestions need `GET /api/v1/tags`; without it the field simply
   shows no tag suggestions.
-- Capture only: no inbox, selection or element clips, profile picker, or
-  history. The side panel reads the active tab once, when it opens.
+- Clips stop at the content script: nothing registers it in a tab yet, so a
+  clip from the form answers "This browser cannot capture from the page
+  yet." Note to inbox works for a tab whose URL the browser reports to the
+  worker (activeTab after a toolbar click, or host access).
+- No pending list or "Capture N" over several captures yet, and no profile
+  switching beyond the form's own pick.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
