@@ -306,6 +306,8 @@ server answers CORS for Chrome and Firefox extension origins
 (`chrome-extension://`, `moz-extension://`) and, with `--dev`, the Vite
 dev server origins; other origins, including `safari-web-extension://`,
 get no CORS headers.
+Allowed origins can read `X-Request-ID` and `X-Search-History`
+(`Access-Control-Expose-Headers`).
 `Access-Control-Allow-Credentials` is never sent: authenticate with the
 `Authorization` header, not cookies.
 
