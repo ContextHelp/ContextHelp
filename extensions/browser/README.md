@@ -373,7 +373,8 @@ no signing or add-on store listing happens in v1.
 ## Release
 
 Published zips are production builds (ADR-092 rule 24). CI does not make
-them; the owner runs this step by hand, there is no release automation in v1.
+them; the owner runs this step by hand, with no automated building or
+publishing of release zips in v1.
 Run it with `NODE_ENV` unset or set to `production`: until the next Exo bump,
 `NODE_ENV=development` in the environment makes even `zip:prod` bundle React's
 development runtime (`jsxDEV`).
@@ -398,6 +399,56 @@ neither zip bundles React's development JSX runtime; each line must end in `0`:
 for z in .exo/ctxt-browser-*-chrome.zip .exo/ctxt-browser-*-firefox.zip; do
   printf '%s ' "$z"; unzip -p "$z" '*.js' | grep -cE 'jsxDEV|jsx-dev-runtime'
 done
+```
+
+Unpack both zips for the remaining checks:
+
+```sh
+rm -rf .exo/release-check
+for t in chrome firefox; do
+  mkdir -p .exo/release-check/$t
+  unzip -q .exo/ctxt-browser-*-$t.zip -d .exo/release-check/$t
+done
+```
+
+Each zip carries `LICENSE` and `THIRD_PARTY_NOTICES.txt` at its root; every
+line must start with `ok`:
+
+```sh
+for t in chrome firefox; do
+  for f in LICENSE THIRD_PARTY_NOTICES.txt; do
+    test -s ".exo/release-check/$t/$f" && echo "ok $t/$f" || echo "MISSING $t/$f"
+  done
+done
+```
+
+Neither zip is a development build: the dev default server
+(`127.0.0.1`) appears in no file, and no manifest is named `ctxt (dev)`.
+Both counts must be `0`. `localhost` and `(dev)` elsewhere in the bundle are
+expected: the server URL check and the options page mention localhost, and
+the mode table names every mode.
+
+```sh
+grep -rlF '127.0.0.1' .exo/release-check | wc -l
+grep -lF '(dev)' .exo/release-check/*/manifest.json | wc -l
+```
+
+Scan the unpacked zips for secrets. The Chrome manifest `key` is the public
+key that fixes the extension id (ADR-092) and gitleaks reports it as
+`generic-api-key`; any other finding must be `0`:
+
+```sh
+gitleaks dir .exo/release-check --no-banner --log-level error --exit-code 0 \
+  --report-format json --report-path .exo/gitleaks.json
+jq --slurpfile m .exo/release-check/chrome/manifest.json \
+  '[.[] | select(.Secret != $m[0].key)] | length' .exo/gitleaks.json
+```
+
+Record both checksums in the release notes, so mirrored and sideloaded
+copies can be checked against them:
+
+```sh
+shasum -a 256 .exo/ctxt-browser-*-chrome.zip .exo/ctxt-browser-*-firefox.zip
 ```
 
 ## Configure
