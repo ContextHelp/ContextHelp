@@ -88,7 +88,8 @@ export default defineConfig(({ mode, publicEnv }) => {
         'reads the page the user is on when they click the toolbar button or press a clip shortcut',
       alarms:
         'retries captures that could not reach the server, even after the browser stops the extension, ' +
-        'and asks the server about sent captures while no extension page is open',
+        'asks the server about sent captures while no extension page is open, ' +
+        'and deletes unsent pending captures 24 h after the visit ends',
       contextMenus:
         'adds five menu items: clip page, clip selection and clip element on the page right-click menu; ' +
         'quick note to inbox and open sidebar on the toolbar button menu, open sidebar also on the page menu',
@@ -106,7 +107,7 @@ export default defineConfig(({ mode, publicEnv }) => {
     // there is no popup entrypoint, and the worker sets the toolbar click to
     // open the panel (src/panel.ts). Install-time permissions, all without
     // an install warning: activeTab (toolbar click and commands grant the
-    // current tab), alarms (capture retry, sent-capture job poll),
+    // current tab), alarms (capture retry, sent-capture job poll, pending sweep),
     // contextMenus (right-click clips), sidePanel (chrome only, see
     // targets), storage. `tabs` and `scripting` are declared optional so
     // they exist before code first requests them.

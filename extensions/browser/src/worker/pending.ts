@@ -59,13 +59,18 @@ const itemOf = (c: Capture): PendingCapture => ({
  * one visit of a page: the first capture staged there opens it, every later
  * one joins it. When its tab leaves the page (or closes) the sitting ends;
  * its pending captures are kept 24 h and a capture staged on return joins
- * it again. After 24 h they are dropped, never sent. "Capture N" applies the
+ * it again. They are deleted 24 h after the visit ends, never sent, whether
+ * or not the page is visited again: `purge` checks when the worker starts
+ * and every 15 minutes (`SWEEP_MINUTES`, jobs/pending-sweep.ts), and also
+ * before every stage and when the sidebar reads a page. "Capture N" applies the
  * sitting's carry and the target profile to every pending capture once the
  * batch is counted, then queues them, each its own submit job.
  */
 export class PendingWorker implements PendingService {
   /** The preview holds of pending page captures, by capture id; as long-lived as the previews themselves. */
   private readonly holds = new Map<string, Hold>();
+  /** The sweep in progress, if any: one at a time. */
+  private sweeping: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: PendingWorkerDeps) {}
 
@@ -86,7 +91,6 @@ export class PendingWorker implements PendingService {
   async sittingFor(url: string, tabId: number): Promise<string> {
     const { sittings } = this.deps;
     const page = normalizeUrl(url);
-    await this.purge();
     const s = await sittings.latest(page);
     if (s && s.endedAt === undefined) {
       return (s.tabId === tabId ? s : await sittings.resume(s.id, tabId)).id;
@@ -191,13 +195,7 @@ export class PendingWorker implements PendingService {
    * the preview holds of captures of any other page there.
    */
   async tabChanged(tabId: number): Promise<void> {
-    let page: string | null = null;
-    try {
-      const { url } = await this.deps.tabInfo.get(tabId);
-      page = isCapturable(url) ? normalizeUrl(url) : null;
-    } catch {
-      // The tab is gone.
-    }
+    const page = await this.pageIn(tabId);
     const left = [...this.holds].filter(([, h]) => h.tabId === tabId && h.page !== page).map(([id]) => id);
     this.letGo(left);
     await this.deps.sittings.leave(tabId, page);
@@ -207,20 +205,46 @@ export class PendingWorker implements PendingService {
     return (await this.deps.captures.list()).filter((c) => c.state === 'pending' && c.sittingId === sittingId);
   }
 
+  /** The page `tabId` shows now; null when withheld, not capturable or the tab is gone. */
+  private async pageIn(tabId: number): Promise<string | null> {
+    try {
+      const { url } = await this.deps.tabInfo.get(tabId);
+      return isCapturable(url) ? normalizeUrl(url) : null;
+    } catch {
+      return null; // The tab is gone.
+    }
+  }
+
   /**
-   * Drop the pending captures of sittings that ended more than 24 h ago, and
-   * those sittings; end an open sitting whose tab is gone.
+   * The sweep: end every open sitting whose tab is gone or shows another
+   * page now (a change the worker missed while it was not running); delete
+   * the pending captures (records and payloads) of sittings that ended more
+   * than 24 h ago, and those sittings; delete every ended sitting with no
+   * pending capture left. One sweep at a time: a call during one runs after it.
    */
-  private async purge(): Promise<void> {
-    const { sittings, captures, tabInfo } = this.deps;
+  purge(): Promise<void> {
+    const run = this.sweeping.then(
+      () => this.sweep(),
+      () => this.sweep(),
+    );
+    this.sweeping = run.catch(() => undefined);
+    return run;
+  }
+
+  private async sweep(): Promise<void> {
+    const { sittings, captures } = this.deps;
+    for (const s of (await sittings.list()).filter((x: Sitting) => x.endedAt === undefined)) {
+      if ((await this.pageIn(s.tabId)) !== s.urlNormalized) await sittings.end(s.id);
+    }
     for (const s of await sittings.expired()) {
       const dropped = (await this.pendingOf(s.id)).map((c) => c.id);
       for (const id of dropped) await captures.discard(id);
       this.letGo(dropped);
       await sittings.delete(s.id);
     }
-    for (const s of (await sittings.list()).filter((x: Sitting) => x.endedAt === undefined)) {
-      await tabInfo.get(s.tabId).catch(() => sittings.end(s.id));
+    const waiting = new Set((await captures.list()).filter((c) => c.state === 'pending').map((c) => c.sittingId));
+    for (const s of await sittings.list()) {
+      if (s.endedAt !== undefined && !waiting.has(s.id)) await sittings.delete(s.id);
     }
   }
 }

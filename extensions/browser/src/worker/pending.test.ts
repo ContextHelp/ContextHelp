@@ -16,7 +16,7 @@ import { createDailyLimit } from '../models/daily-limit';
 import type { OutboundRules } from '../models/outbound';
 import { SITTING_RETENTION_MS, createSittingStore } from '../models/sittings';
 import { isLimitReached, type CaptureMeta } from '../services/contracts';
-import { CaptureWorker, type CaptureSettings, type TabFacts } from './capture';
+import { CaptureWorker, PENDING_CAPTURE_LIMIT, type CaptureSettings, type TabFacts } from './capture';
 import type { SelectionDraft } from './page-staging';
 import { PendingWorker } from './pending';
 import { FORM_HOLDER, IngestPreviews } from './preview';
@@ -124,6 +124,7 @@ function world() {
     isOwner: async () => true,
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),
+    purge: () => pending.purge(),
     now: clock.now,
   });
   const stage = async (text: string, tabId = 1) =>
@@ -142,6 +143,7 @@ function world() {
   return {
     adapter,
     tabInfo,
+    sittings,
     request,
     clock,
     calls,
@@ -390,6 +392,131 @@ describe('pending captures of a page visit', () => {
     expect(await w.pending.forTab(1)).toBeNull();
     w.tabs.set(1, { url: 'chrome://settings', incognito: false });
     expect(await w.pending.forTab(1)).toBeNull();
+  });
+});
+
+describe('deleted 24 h after the visit ends, whether or not anyone comes back', () => {
+  /** Leave the page in tab 1: its sitting ends now. */
+  const leave = async (w: ReturnType<typeof world>) => {
+    w.tabs.set(1, { url: OTHER, incognito: false });
+    await w.pending.tabChanged(1);
+  };
+
+  it('the sweep alone drops a sitting ended over 24 h ago: captures, payloads and the sitting record gone', async () => {
+    const w = world();
+    const id = await w.stagePage();
+    const sittingId = (await w.captures.get(id))!.sittingId!;
+    await leave(w);
+    w.clock.advance(SITTING_RETENTION_MS - 1);
+    await w.pending.purge();
+    expect(await w.captures.get(id)).not.toBeNull();
+    w.clock.advance(2);
+    await w.pending.purge();
+    expect(await w.captures.list()).toEqual([]);
+    expect(await w.captures.body(id)).toBeNull();
+    expect(await w.sittings.get(sittingId)).toBeNull();
+    expect(w.calls).toEqual([]);
+  });
+
+  it('the sweep deletes an ended sitting with no pending captures left at once (Discard all, then leave)', async () => {
+    const w = world();
+    await w.stage('one');
+    const sittingId = (await w.pending.forTab(1))!.sittingId;
+    await w.pending.discardAll(sittingId);
+    await leave(w);
+    await w.pending.purge();
+    expect(await w.sittings.list()).toEqual([]);
+  });
+
+  it('the sweep deletes an ended sitting whose captures all went with Capture N', async () => {
+    const w = world();
+    await w.stage('one');
+    const sittingId = (await w.pending.forTab(1))!.sittingId;
+    await w.pending.capture(sittingId);
+    await leave(w);
+    await w.pending.purge();
+    expect(await w.sittings.get(sittingId)).toBeNull();
+  });
+
+  it('the sweep keeps an open sitting with no pending captures: later gestures on the visit join it', async () => {
+    const w = world();
+    await w.stage('one');
+    const sittingId = (await w.pending.forTab(1))!.sittingId;
+    await w.pending.capture(sittingId);
+    await w.pending.purge();
+    expect(await w.sittings.get(sittingId)).not.toBeNull();
+  });
+
+  it('an open sitting whose tab is gone is ended by the sweep, then dropped 24 h later', async () => {
+    const w = world();
+    await w.stage('one');
+    const sittingId = (await w.pending.forTab(1))!.sittingId;
+    w.tabs.delete(1);
+    await w.pending.purge();
+    expect((await w.sittings.get(sittingId))?.endedAt).toBe(w.clock.now());
+    w.clock.advance(SITTING_RETENTION_MS + 1);
+    await w.pending.purge();
+    expect(await w.sittings.get(sittingId)).toBeNull();
+    expect(await w.captures.list()).toEqual([]);
+  });
+
+  it('an open sitting whose tab now shows another page is ended by the sweep, then dropped 24 h later', async () => {
+    const w = world();
+    await w.stage('one');
+    const sittingId = (await w.pending.forTab(1))!.sittingId;
+    // The worker missed the navigation (it was not running).
+    w.tabs.set(1, { url: OTHER, incognito: false });
+    await w.pending.purge();
+    expect((await w.sittings.get(sittingId))?.endedAt).toBe(w.clock.now());
+    w.clock.advance(SITTING_RETENTION_MS + 1);
+    await w.pending.purge();
+    expect(await w.captures.list()).toEqual([]);
+  });
+
+  it('an open sitting whose tab still shows its page is left open', async () => {
+    const w = world();
+    await w.stage('one');
+    const sittingId = (await w.pending.forTab(1))!.sittingId;
+    w.clock.advance(SITTING_RETENTION_MS + 1);
+    await w.pending.purge();
+    expect((await w.sittings.get(sittingId))?.endedAt).toBeUndefined();
+    expect(await w.captures.list()).toHaveLength(1);
+  });
+
+  it('expired pending captures do not count toward the 500 cap: the next stage purges first', async () => {
+    const w = world();
+    const s = await w.sittings.create('https://example.com/old', 7, 'work');
+    for (let i = 0; i < PENDING_CAPTURE_LIMIT; i++) {
+      await w.captures.stage(
+        {
+          kind: 'selection',
+          url: 'https://example.com/old',
+          title: 'Old',
+          sourceKey: `sk-${i}`,
+          fingerprint: `fp-${i}`,
+          hints: [],
+          mentions: [],
+          profile: 'work',
+          sittingId: s.id,
+          serverOrigin: SERVER,
+        },
+        `q${i}`,
+      );
+    }
+    await w.sittings.end(s.id);
+    w.clock.advance(SITTING_RETENTION_MS + 1);
+    await expect(w.stage('fresh')).resolves.toEqual(expect.any(String));
+    expect((await w.captures.list()).map((c) => c.anchor?.exact)).toEqual(['fresh']);
+  });
+
+  it('concurrent sweeps drop each capture once', async () => {
+    const w = world();
+    await w.stage('one');
+    await leave(w);
+    w.clock.advance(SITTING_RETENTION_MS + 1);
+    await expect(Promise.all([w.pending.purge(), w.pending.purge(), w.pending.purge()])).resolves.toBeDefined();
+    expect(await w.captures.list()).toEqual([]);
+    expect(await w.sittings.list()).toEqual([]);
   });
 });
 

@@ -191,6 +191,11 @@ export interface CaptureWorkerDeps {
    * told of a duplicate answered with an earlier capture.
    */
   staged?: (capture: Capture, tabId: number) => void;
+  /**
+   * The pending sweep (`PendingWorker.purge`), run before each stage counts
+   * the pending cap, so expired captures never count. Absent: no sweep.
+   */
+  purge?: () => Promise<void>;
   /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
   ownerTimeoutMs?: number;
   now?: () => number;
@@ -541,6 +546,8 @@ export class CaptureWorker implements CaptureService {
    * capture actually written.
    */
   private async stageChecked(input: NewCapture, body: string, profile: string, tabId: number): Promise<{ captureId: string }> {
+    // Expired pending captures go first: they never count toward the cap.
+    await this.deps.purge?.();
     const all = await this.deps.captures.list();
     const since = this.now() - DEDUPE_WINDOW_MS;
     const recent = all.find(

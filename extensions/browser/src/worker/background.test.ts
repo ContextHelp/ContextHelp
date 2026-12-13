@@ -11,7 +11,11 @@
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike } from '@exo/messaging';
 import type { MessageBus, StorageAdapter } from '@exo/types';
+import { createMemoryStorageAdapter } from '@exo/testing';
+import { PENDING_SWEEP, SWEEP_MINUTES } from '../jobs/pending-sweep';
+import { createCaptureStore } from '../models/captures';
 import { createLookupStore } from '../models/lookups';
+import { SITTING_RETENTION_MS, createSittingStore } from '../models/sittings';
 import { MENUS } from '../menus';
 import {
   captureService,
@@ -395,5 +399,91 @@ describe('worker skeleton services', () => {
     const nav = navigateService.get(opts(SIDE_PANEL, 'sidepanel'));
     await expect(nav.navigate({ kind: 'object', id: '../settings' })).rejects.toBeDefined();
     expect(fake.chrome.storage.session.data.get('state:sidebarRoute')).toEqual({ v: { path: '/objects/..%2Fsettings' } });
+  });
+});
+
+describe('pending captures are deleted 24 h after the visit ends, with nobody using the extension', () => {
+  const PAGE = 'https://example.com/a';
+  let fake: Fake;
+  let alarms: { create: jest.Mock; clear: jest.Mock; onAlarm: Event<(a: { name: string }) => void> };
+  let db: StorageAdapter;
+  beforeEach(() => {
+    fake = chromeWorld();
+    alarms = { create: jest.fn(async () => undefined), clear: jest.fn(async () => true), onAlarm: new Event() };
+    (fake.chrome as unknown as { alarms: typeof alarms }).alarms = alarms;
+    db = createMemoryStorageAdapter();
+    mockDatabases.set('ctxt-captures', db);
+  });
+
+  /** A visit of PAGE in `tabId` with one pending page capture; ended `endedAgo` ms ago, open when absent. */
+  async function seedVisit(tabId: number, endedAgo?: number) {
+    const at = Date.now() - (endedAgo ?? 0);
+    const sittings = createSittingStore({ adapter: db, now: () => at });
+    const captures = createCaptureStore({ adapter: db, now: () => at });
+    const s = await sittings.create(PAGE, tabId, '');
+    if (endedAgo !== undefined) await sittings.end(s.id);
+    const c = await captures.stage(
+      {
+        kind: 'page',
+        url: PAGE,
+        title: 'A',
+        sourceKey: `sk-${s.id}`,
+        fingerprint: `fp-${s.id}`,
+        hints: [],
+        mentions: [],
+        sittingId: s.id,
+        serverOrigin: 'http://localhost:8080',
+      },
+      'the whole page text',
+    );
+    return { sittingId: s.id, captureId: c.id };
+  }
+  const stores = () => ({ sittings: createSittingStore({ adapter: db }), captures: createCaptureStore({ adapter: db }) });
+  async function expectGone({ sittingId, captureId }: { sittingId: string; captureId: string }) {
+    const { sittings, captures } = stores();
+    expect(await captures.get(captureId)).toBeNull();
+    expect(await captures.body(captureId)).toBeNull();
+    expect(await sittings.get(sittingId)).toBeNull();
+  }
+  const settled = async () => {
+    for (let i = 0; i < 5; i++) await flush();
+  };
+
+  it('on worker start: a visit ended over 24 h ago is gone; one ended under 24 h ago is kept', async () => {
+    const old = await seedVisit(9, SITTING_RETENTION_MS + 60_000);
+    const recent = await seedVisit(8, 60_000);
+    await startWorker();
+    await settled();
+    await expectGone(old);
+    expect(await stores().captures.get(recent.captureId)).not.toBeNull();
+  });
+
+  it(`on the ${PENDING_SWEEP} alarm, every ${SWEEP_MINUTES} minutes: a visit that expired since start is gone`, async () => {
+    await startWorker();
+    await settled();
+    expect(alarms.create).toHaveBeenCalledWith(PENDING_SWEEP, { periodInMinutes: SWEEP_MINUTES });
+    const old = await seedVisit(9, SITTING_RETENTION_MS + 60_000);
+    alarms.onAlarm.fire({ name: 'some.other.alarm' });
+    await settled();
+    expect(await stores().captures.get(old.captureId)).not.toBeNull();
+    alarms.onAlarm.fire({ name: PENDING_SWEEP });
+    await settled();
+    await expectGone(old);
+  });
+
+  it('on worker start: an open visit whose tab is gone, or shows another page, is ended', async () => {
+    const gone = await seedVisit(9);
+    const moved = await seedVisit(8);
+    const still = await seedVisit(7);
+    fake.chrome.tabs.get.mockImplementation(async (id: number) => {
+      if (id === 9) throw new Error('No tab with id: 9');
+      return { id, url: id === 8 ? 'https://example.com/elsewhere' : PAGE, incognito: false };
+    });
+    await startWorker();
+    await settled();
+    const { sittings } = stores();
+    expect((await sittings.get(gone.sittingId))?.endedAt).toEqual(expect.any(Number));
+    expect((await sittings.get(moved.sittingId))?.endedAt).toEqual(expect.any(Number));
+    expect((await sittings.get(still.sittingId))?.endedAt).toBeUndefined();
   });
 });
