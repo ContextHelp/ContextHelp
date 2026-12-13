@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -255,4 +256,26 @@ func TestFindHandler_HistoryOffHeader(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode, h)
 		assert.Equal(t, want, resp.Header.Get(HeaderSearchHistory), h)
 	}
+}
+
+// parseHistoryParam takes exactly true/1 and false/0; every other spelling
+// (case variants, ParseBool short forms, empty) is an error.
+func TestParseHistoryParam(t *testing.T) {
+	for v, want := range map[string]bool{"true": true, "1": true, "false": false, "0": false} {
+		got, err := parseHistoryParam(v)
+		require.NoError(t, err, v)
+		assert.Equal(t, want, got, v)
+	}
+	for _, v := range []string{"", "t", "T", "TRUE", "True", "f", "F", "FALSE", "yes", " true"} {
+		_, err := parseHistoryParam(v)
+		assert.Error(t, err, v)
+	}
+}
+
+// flagParam is on only for the exact lower-case "true".
+func TestFlagParam(t *testing.T) {
+	for v, want := range map[string]bool{"true": true, "": false, "1": false, "TRUE": false, "t": false} {
+		assert.Equal(t, want, flagParam(url.Values{"f": {v}}, "f"), v)
+	}
+	assert.False(t, flagParam(url.Values{}, "f"), "absent")
 }

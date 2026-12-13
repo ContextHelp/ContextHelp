@@ -315,3 +315,20 @@ func TestPeer_KeyAuthenticatesFederationPush(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, errBody(t, resp))
 	assert.Equal(t, 1, decodeBody[map[string]int](t, resp)["accepted"])
 }
+
+// GET /self/sessions lists ended sessions only for all=1 or all=true;
+// other spellings keep the default active-only listing.
+func TestSelf_ListOwnSessionsAllParam(t *testing.T) {
+	f := newCeremonyFixture(t)
+	ended := f.signIn()
+	live := f.signIn()
+	endedWho := decodeBody[whoamiResponse](t, f.do(http.MethodGet, "/api/v1/whoami", nil, withCookie(ended), fromUI))
+	resp := f.do(http.MethodDelete, "/api/v1/self/sessions/"+endedWho.Session.ID, nil, withCookie(live), fromUI)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, errBody(t, resp))
+
+	for query, want := range map[string]int{"": 1, "?all=1": 2, "?all=true": 2, "?all=TRUE": 1, "?all=t": 1, "?all=0": 1} {
+		resp := f.do(http.MethodGet, "/api/v1/self/sessions"+query, nil, withCookie(live), fromUI)
+		require.Equal(t, http.StatusOK, resp.StatusCode, query)
+		assert.Len(t, decodeBody[listOf[ownSession]](t, resp).Data, want, query)
+	}
+}

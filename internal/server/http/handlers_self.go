@@ -136,7 +136,7 @@ func (g *registryRoutes) ListOwnSessions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	p := caller(r)
-	all := r.URL.Query().Get("all") == "1" || r.URL.Query().Get("all") == "true"
+	all := r.URL.Query().Get("all") == "1" || r.URL.Query().Get("all") == queryTrue
 	list, err := g.sessions.ListByPrincipal(r.Context(), p.ID, all)
 	if err != nil {
 		writeRegistryError(w, err, "list sessions")
