@@ -6,6 +6,7 @@
  */
 import { defineService } from '@exo/messaging';
 import type { Capture } from '../models/captures';
+import type { DailyLimitRefusal } from '../models/daily-limit';
 import type { ExtractKind } from '../content/protocol';
 
 export { apiService } from './api';
@@ -27,9 +28,20 @@ export interface CaptureRequest {
   meta: CaptureMeta;
 }
 
-/** Stages, retries and lists captures; the worker submits them. */
+/** Stages, submits, retries and lists captures; the worker sends them. */
 export interface CaptureService {
+  /**
+   * Stage a capture of the tab: pending, nothing sent. A re-clip of the
+   * same content within a minute answers the earlier capture's id.
+   */
   request(input: CaptureRequest): Promise<{ captureId: string }>;
+  /**
+   * "Capture N": count the pending captures against the daily limit and
+   * send them. A batch that would pass the limit is refused whole with
+   * `LimitReached`; the captures stay pending.
+   */
+  submit(captureIds: string[]): Promise<void>;
+  /** A failed or rejected capture, sent again with the same idempotency key. */
   retry(captureId: string): Promise<void>;
   list(): Promise<Capture[]>;
 }
@@ -64,4 +76,22 @@ export class NotImplemented extends Error {
 
 export function isNotImplemented(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'NotImplemented';
+}
+
+/**
+ * A batch refused whole by the daily capture limit (ADR-092 rule 27):
+ * nothing was counted or sent. Matched by name: it crosses RPC as plain
+ * data, and the message says what is left today.
+ */
+export class LimitReached extends Error {
+  override readonly name = 'LimitReached';
+  constructor(readonly refusal: DailyLimitRefusal) {
+    super(
+      `Daily capture limit reached for ${refusal.origin}: ${refusal.left} of ${refusal.limit} left today. Nothing was sent.`,
+    );
+  }
+}
+
+export function isLimitReached(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'LimitReached';
 }

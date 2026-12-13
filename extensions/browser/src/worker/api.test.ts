@@ -5,7 +5,7 @@ import { describeError } from '../api/errors';
 import type { AnalyzeRequest } from '../api/types';
 import { CAPTURE_OFF, CaptureOff, type OutboundRules } from '../models/outbound';
 import type { BoundToken } from '../server-change';
-import { ApiService } from './api';
+import { ApiService, serverConnection } from './api';
 import type { Store } from './settings';
 
 function store<T>(value: T): Store<T> & { value: T } {
@@ -81,6 +81,38 @@ describe('ApiService', () => {
     const { api, calls } = setup();
     expect(await api.profiles()).toEqual([]);
     expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/profiles', auth: 'Bearer t1' }]);
+  });
+});
+
+describe('serverConnection', () => {
+  it('reads server, token and outbound rules together, for the capture jobs', async () => {
+    const calls: { url: string; auth?: string }[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), auth: ((init?.headers ?? {}) as Record<string, string>).Authorization });
+      return new Response(JSON.stringify({ job_id: 'j' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+    const rules = { ...noRules(), domainDeny: store(['x.test']), redactEnabled: store(true) };
+    const c = await serverConnection({
+      serverUrl: store('https://ctxt.example.test/'),
+      token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
+      defaultServerUrl: 'https://default.example.test',
+      fetchImpl,
+      rules,
+    });
+    expect(c.serverUrl).toBe('https://ctxt.example.test');
+    expect(c.rules).toEqual({ domainAllow: [], domainDeny: ['x.test'], redactEnabled: true, redactCustom: [] });
+    await c.api.capturePage({ url: 'https://a.test/', title: 'a', content: 'x' });
+    expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/capture/page', auth: 'Bearer t1' }]);
+  });
+
+  it('falls back to the build default, without the token, for an unusable saved URL', async () => {
+    const c = await serverConnection({
+      serverUrl: store('ftp://nope'),
+      token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
+      defaultServerUrl: 'https://default.example.test',
+      rules: noRules(),
+    });
+    expect(c.serverUrl).toBe('https://default.example.test');
   });
 });
 

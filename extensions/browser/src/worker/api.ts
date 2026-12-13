@@ -1,6 +1,7 @@
 import { createApiClient } from '../api/client';
 import { OWNER_PRINCIPAL, type AnalyzeRequest, type AnalyzeResponse, type EntitySummary, type Profile, type TagSummary } from '../api/types';
 import { effectiveServer } from '../env/server-url';
+import type { CaptureConnection } from '../jobs/capture-submit';
 import { outboundAnalyze, type OutboundRules } from '../models/outbound';
 import { tokenFor, type BoundToken } from '../server-change';
 import type { Store } from './settings';
@@ -25,6 +26,19 @@ export async function readRules(stores: ApiServiceDeps['rules']): Promise<Outbou
     redactEnabled: redactEnabled.get(),
     redactCustom: redactCustom.get(),
   };
+}
+
+/**
+ * The server in effect, a client for it with the token saved for its
+ * origin, and the outbound rules, read together: what each capture submit
+ * attempt runs with.
+ */
+export async function serverConnection(deps: ApiServiceDeps): Promise<CaptureConnection> {
+  const { serverUrl, token, defaultServerUrl, fetchImpl } = deps;
+  await Promise.all([serverUrl.ready, token.ready]);
+  const baseUrl = effectiveServer(serverUrl.get(), defaultServerUrl);
+  const api = createApiClient({ baseUrl, token: tokenFor(token.get(), baseUrl), fetchImpl });
+  return { serverUrl: baseUrl, api, rules: await readRules(deps.rules) };
 }
 
 /**

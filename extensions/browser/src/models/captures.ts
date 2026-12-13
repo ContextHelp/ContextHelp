@@ -34,6 +34,12 @@ export type CaptureState =
 /** `error` of a held capture. */
 export const SERVER_CHANGED = 'server-changed';
 
+/**
+ * `error` of a capture refused before it had content: the user did not
+ * grant access to the page's site. Fixed text, shown as is.
+ */
+export const GRANT_DENIED = 'Access to this site was not granted, so nothing was captured. Allow access and clip again.';
+
 export interface Capture {
   id: string;
   /** Client-generated per capture; stable across retries so the server dedupes replays. */
@@ -51,6 +57,8 @@ export interface Capture {
   anchor?: QuoteAnchor;
   /** CSS selector of a captured element. */
   selector?: string;
+  /** Server pipeline named at staging; absent = the server's default for the kind. */
+  pipeline?: string;
   attachTo?: string;
   sittingId: string;
   /** Origin of the server the capture was staged for; it is sent there or nowhere. */
@@ -156,7 +164,7 @@ const captureSchema = schema<Capture>((c) => {
   const bad: string[] = [];
   for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId', 'serverOrigin'])
     if (!str(c[k])) bad.push(k);
-  for (const k of ['profile', 'note', 'selector', 'attachTo', 'jobId', 'objectId', 'error'])
+  for (const k of ['profile', 'note', 'selector', 'pipeline', 'attachTo', 'jobId', 'objectId', 'error'])
     if (!optStr(c[k])) bad.push(k);
   for (const k of ['hints', 'mentions']) if (!strList(c[k])) bad.push(k);
   for (const k of ['createdAt', 'updatedAt']) if (!num(c[k])) bad.push(k);
@@ -225,6 +233,8 @@ export function createCaptureStore({
   async function requeue(id: string, from: readonly CaptureState[]): Promise<Capture> {
     const c = await load(id);
     if (!from.includes(c.state)) throw new InvalidTransition(c.state, 'queued');
+    // Refused before it had content: there is nothing to send.
+    if (c.error === GRANT_DENIED) throw new Error(`capture: ${GRANT_DENIED}`);
     return move(id, 'queued', { error: undefined });
   }
 
@@ -248,6 +258,30 @@ export function createCaptureStore({
       };
       assertValid(c);
       await payloads.save({ id, body });
+      await captures.save(c);
+      return c;
+    },
+
+    /**
+     * Record a capture refused before it got its content (`error` says
+     * why) as rejected, with an empty body, so the outbox shows the
+     * refusal. It is never retried; the user discards it.
+     */
+    async refuse(input: NewCapture, error: string): Promise<Capture> {
+      const t = now();
+      const id = newId();
+      const c: Capture = {
+        ...input,
+        serverOrigin: originOf(input.serverOrigin),
+        id,
+        idempotencyKey: newKey(),
+        state: 'rejected',
+        error,
+        createdAt: t,
+        updatedAt: t,
+      };
+      assertValid(c);
+      await payloads.save({ id, body: '' });
       await captures.save(c);
       return c;
     },

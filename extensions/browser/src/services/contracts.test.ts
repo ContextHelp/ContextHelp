@@ -6,9 +6,11 @@ import type { KnowledgeObject } from '../api/types';
 import type { KnowledgeSource } from '../data/source';
 import type { ObjectRevision, PatchOptions } from './knowledge';
 import {
+  LimitReached,
   NotImplemented,
   apiService,
   captureService,
+  isLimitReached,
   isNotImplemented,
   knowledgeService,
   lookupService,
@@ -29,6 +31,15 @@ describe('service contracts', () => {
     expect(isNotImplemented(undefined)).toBe(false);
     expect(isNotSupported(new NotImplemented('x'))).toBe(false);
     expect(new NotImplemented('capture.request').message).toBe('capture.request is not implemented yet');
+  });
+
+  it('LimitReached is recognised by name and says what is left today', () => {
+    const e = new LimitReached({ ok: false, reason: 'daily-limit', origin: 'https://kb.example', limit: 500, left: 2 });
+    expect(isLimitReached(e)).toBe(true);
+    expect(isLimitReached({ name: 'LimitReached', message: 'x' })).toBe(true);
+    expect(isLimitReached(new NotImplemented('x'))).toBe(false);
+    expect(isNotImplemented(e)).toBe(false);
+    expect(e.message).toBe('Daily capture limit reached for https://kb.example: 2 of 500 left today. Nothing was sent.');
   });
 
   it('the knowledge service covers what the data layer reads, with the same signatures', () => {

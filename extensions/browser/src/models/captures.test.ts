@@ -4,6 +4,7 @@ import {
   type CaptureState,
   type NewCapture,
   createCaptureStore,
+  GRANT_DENIED,
   InvalidTransition,
   SERVER_CHANGED,
   transition,
@@ -308,5 +309,33 @@ describe('capture store', () => {
     await s.discard(c.id);
     expect(await s.get(c.id)).toBeNull();
     expect(await s.body(c.id)).toBeNull();
+  });
+
+  it('refuse records a capture that never got its content as rejected, with the reason', async () => {
+    const s = store();
+    const c = await s.refuse({ ...NEW, title: '', sourceKey: '', fingerprint: '' }, GRANT_DENIED);
+    expect(c).toMatchObject({ state: 'rejected', error: GRANT_DENIED, idempotencyKey: 'key-1' });
+    expect(await s.get(c.id)).toEqual(c);
+    expect(await s.body(c.id)).toBe('');
+  });
+
+  it('a refused capture is not retried: it has nothing to send', async () => {
+    const s = store();
+    const c = await s.refuse(NEW, GRANT_DENIED);
+    await expect(s.retry(c.id)).rejects.toThrow(GRANT_DENIED);
+    expect(await s.get(c.id)).toMatchObject({ state: 'rejected' });
+  });
+
+  it('a refused capture can be discarded', async () => {
+    const s = store();
+    const c = await s.refuse(NEW, GRANT_DENIED);
+    await s.discard(c.id);
+    expect(await s.get(c.id)).toBeNull();
+  });
+
+  it('keeps the pipeline named at staging', async () => {
+    const s = store();
+    const c = await s.stage({ ...NEW, kind: 'page', pipeline: 'url.repo' }, '');
+    expect((await s.get(c.id))?.pipeline).toBe('url.repo');
   });
 });

@@ -13,7 +13,7 @@ import { createApiClient } from '../api/client';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
 import { createDailyLimit, type DailyLimit } from '../models/daily-limit';
 import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
-import { CAPTURE_SUBMIT, CaptureSubmit, captureRequest } from './capture-submit';
+import { CAPTURE_SUBMIT, CaptureSubmit, SEND_ANCHORS, captureRequest, outboundCapture } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
 type Mode = 'up' | 'down' | 500 | 401 | 400;
@@ -600,6 +600,8 @@ describe('daily capture limit', () => {
   });
 });
 
+const w0rules = (): OutboundRules => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] });
+
 describe('outbound rules on every attempt', () => {
   const CUSTOM = 'Project Nightjar';
   const GH = 'ghp_' + 'b'.repeat(36);
@@ -656,6 +658,31 @@ describe('outbound rules on every attempt', () => {
     expect(JSON.stringify(w.server.calls)).not.toContain(GH);
   });
 
+  it('a selection anchor never reaches the server, whatever it holds', async () => {
+    const w = world();
+    const anchor = { exact: `quote ${GH}`, prefix: `${CUSTOM} `, suffix: ' 123-45-6789' };
+    w.server.rules.redactCustom = [CUSTOM];
+    const c = await staged(w, { ...SELECTION, anchor }, `quote ${GH}`);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(w.server.calls).toHaveLength(1);
+    const sent = JSON.stringify(w.server.calls[0].body);
+    expect(w.server.calls[0].body).not.toHaveProperty('anchor');
+    for (const k of ['exact', 'prefix', 'suffix']) expect(sent).not.toContain(`"${k}"`);
+    expect(sent).not.toContain(CUSTOM);
+  });
+
+  it('anchor exact, prefix and suffix pass the outbound redaction once anchors are sent', () => {
+    const anchor = { exact: `quote ${GH}`, prefix: `${CUSTOM} `, suffix: ' 123-45-6789' };
+    const c = { ...SELECTION, anchor, id: 'c', idempotencyKey: 'k', state: 'queued' as const, createdAt: 1, updatedAt: 1 };
+    const rules = { ...w0rules(), redactCustom: [CUSTOM] };
+    const req = outboundCapture(c, 'quote', rules, { anchors: true });
+    expect(req.body).toMatchObject({
+      anchor: { exact: 'quote [GITHUB_PAT_REDACTED]', prefix: '[REDACTED] ', suffix: ' [SSN_REDACTED]' },
+    });
+    expect(c.anchor.prefix).toBe(`${CUSTOM} `);
+  });
+
   it('redacts nothing when redaction is off', async () => {
     const w = world();
     Object.assign(w.server.rules, { redactEnabled: false, redactCustom: [CUSTOM] });
@@ -674,6 +701,8 @@ describe('outbound rules on every attempt', () => {
     expect((await w.captures.get(c.id))?.error).toBe(CAPTURE_OFF);
   });
 });
+
+const ANCHOR = { exact: 'the quote', prefix: 'before ', suffix: ' after' };
 
 describe('captureRequest', () => {
   const base = {
@@ -695,6 +724,7 @@ describe('captureRequest', () => {
         hints: ['go'],
         note: 'why',
         profile: 'work',
+        auth_state: 'unknown',
         source_key: base.sourceKey,
         idempotency_key: 'k',
       },
@@ -709,10 +739,24 @@ describe('captureRequest', () => {
         url: 'https://example.com/a',
         title: 'A',
         content: '# md',
+        auth_state: 'unknown',
         source_key: base.sourceKey,
         idempotency_key: 'k',
       },
     });
+  });
+
+  it('carries the pipeline the capture was staged with', () => {
+    expect(captureRequest({ ...base, kind: 'page', pipeline: 'url.repo' }, '')).toMatchObject({
+      method: 'capturePage',
+      body: { pipeline: 'url.repo', content: '' },
+    });
+  });
+
+  it('note carries no auth_state and no pipeline: the inbox takes neither', () => {
+    const { body } = captureRequest({ ...base, kind: 'note', pipeline: 'x' }, 'body');
+    expect(body).not.toHaveProperty('auth_state');
+    expect(body).not.toHaveProperty('pipeline');
   });
 
   it('element carries the selector', () => {
@@ -720,6 +764,17 @@ describe('captureRequest', () => {
       method: 'captureElement',
       body: { selector: 'main > table', content: '| a |' },
     });
+  });
+
+  it('anchors are held back: a selection with an anchor sends no anchor field', () => {
+    expect(SEND_ANCHORS).toBe(false);
+    const { body } = captureRequest({ ...base, anchor: ANCHOR }, 'text');
+    expect(body).not.toHaveProperty('anchor');
+    for (const k of ['exact', 'prefix', 'suffix']) expect(JSON.stringify(body)).not.toContain(`"${k}"`);
+  });
+
+  it('once anchors are sent, a selection carries them', () => {
+    expect(captureRequest({ ...base, anchor: ANCHOR }, 'text', { anchors: true }).body).toMatchObject({ anchor: ANCHOR });
   });
 
   it('note carries the capture note as inbox_note and the idempotency key', () => {

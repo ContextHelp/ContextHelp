@@ -44,8 +44,24 @@ export type CaptureRequest =
   | { method: 'captureElement'; body: CaptureElementRequest }
   | { method: 'inbox'; body: InboxRequest };
 
+/**
+ * Whether a selection's text-quote anchor goes into its request body. Off:
+ * anchors are staged and pass the outbound redaction, but no request
+ * carries them until the server's anchor policy is settled. This constant
+ * is the only switch.
+ */
+export const SEND_ANCHORS = false;
+
+/** auth_state of every capture: the extension cannot tell a page's sign-in state (no cookies). */
+export const AUTH_STATE = 'unknown';
+
+export interface CaptureRequestOptions {
+  /** Defaults to SEND_ANCHORS. */
+  anchors?: boolean;
+}
+
 /** The API call a capture maps to; empty optional fields are omitted. */
-export function captureRequest(c: Capture, body: string): CaptureRequest {
+export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHORS }: CaptureRequestOptions = {}): CaptureRequest {
   const hints = c.hints.length ? { hints: c.hints } : {};
   const profile = c.profile ? { profile: c.profile } : {};
   if (c.kind === 'note') {
@@ -68,14 +84,18 @@ export function captureRequest(c: Capture, body: string): CaptureRequest {
     ...hints,
     ...(c.note ? { note: c.note } : {}),
     ...profile,
+    ...(c.pipeline ? { pipeline: c.pipeline } : {}),
+    auth_state: AUTH_STATE,
     source_key: c.sourceKey,
     idempotency_key: c.idempotencyKey,
   };
   switch (c.kind) {
     case 'page':
       return { method: 'capturePage', body: { ...base, content: body } };
-    case 'selection':
-      return { method: 'captureSelection', body: { ...base, selection: body } };
+    case 'selection': {
+      const anchor = anchors && c.anchor ? { anchor: { ...c.anchor } } : {};
+      return { method: 'captureSelection', body: { ...base, selection: body, ...anchor } };
+    }
     case 'element':
       return { method: 'captureElement', body: { ...base, selector: c.selector ?? '', content: body } };
   }
@@ -83,12 +103,17 @@ export function captureRequest(c: Capture, body: string): CaptureRequest {
 
 /**
  * The request checked and redacted for sending: `CaptureOff` when the
- * domain lists refuse the page, then title, note, hints, mentions and the
- * captured text redacted. URLs are checked, not redacted.
+ * domain lists refuse the page, then title, note, hints, mentions, the
+ * captured text and an anchor redacted. URLs are checked, not redacted.
  */
-export function outboundCapture(c: Capture, body: string, rules: OutboundRules): CaptureRequest {
+export function outboundCapture(
+  c: Capture,
+  body: string,
+  rules: OutboundRules,
+  opts: CaptureRequestOptions = {},
+): CaptureRequest {
   checkDomain(c.url, rules);
-  const req = captureRequest(c, body);
+  const req = captureRequest(c, body, opts);
   return { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, redactor(rules)) } as CaptureRequest;
 }
 

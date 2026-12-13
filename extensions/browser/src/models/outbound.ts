@@ -46,7 +46,11 @@ export function redactor(rules: OutboundRules): (text: string) => string {
   return (text) => redact(text, all).text;
 }
 
-/** Redacts the named text and list fields of `body`; other fields pass as they are. */
+/**
+ * Redacts the named text and list fields of `body`; other fields pass as
+ * they are. A text field `a.b` names text field `b` of object field `a`,
+ * which is copied, never changed in place.
+ */
 export function redactFields<T extends object>(
   body: T,
   text: readonly string[],
@@ -54,13 +58,38 @@ export function redactFields<T extends object>(
   r: (text: string) => string,
 ): T {
   const out = { ...body } as Record<string, unknown>;
-  for (const k of text) if (typeof out[k] === 'string') out[k] = r(out[k] as string);
+  for (const path of text) {
+    const [k, sub] = path.split('.', 2);
+    if (sub === undefined) {
+      if (typeof out[k] === 'string') out[k] = r(out[k] as string);
+      continue;
+    }
+    const inner = out[k];
+    if (typeof inner !== 'object' || inner === null) continue;
+    const copy = { ...(inner as Record<string, unknown>) };
+    if (typeof copy[sub] === 'string') copy[sub] = r(copy[sub] as string);
+    out[k] = copy;
+  }
   for (const k of lists) if (Array.isArray(out[k])) out[k] = (out[k] as unknown[]).map((v) => (typeof v === 'string' ? r(v) : v));
   return out as T;
 }
 
-/** Text and list fields of a request body that hold page or user text; URLs are not among them. */
-export const REDACTED_TEXT = ['source_title', 'title', 'note', 'inbox_note', 'content', 'selection'] as const;
+/**
+ * Text and list fields of a request body that hold page or user text; URLs
+ * are not among them. A selection's text-quote anchor is page text too:
+ * the server stores it as sent.
+ */
+export const REDACTED_TEXT = [
+  'source_title',
+  'title',
+  'note',
+  'inbox_note',
+  'content',
+  'selection',
+  'anchor.exact',
+  'anchor.prefix',
+  'anchor.suffix',
+] as const;
 export const REDACTED_LISTS = ['hints', 'mentions'] as const;
 
 /**

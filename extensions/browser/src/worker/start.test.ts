@@ -27,6 +27,13 @@ jest.mock('@exo/cli/env', () => ({
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
 
+// No IndexedDB on Node: captures and jobs go to memory.
+jest.mock('@exo/storage', () => {
+  const actual = jest.requireActual<typeof import('@exo/storage')>('@exo/storage');
+  const { createMemoryStorageAdapter } = jest.requireActual<typeof import('@exo/testing')>('@exo/testing');
+  return { ...actual, createIndexedDbAdapter: () => createMemoryStorageAdapter() };
+});
+
 const TOKEN = 'test-token';
 
 let fake: ReturnType<typeof fakeChrome>;
