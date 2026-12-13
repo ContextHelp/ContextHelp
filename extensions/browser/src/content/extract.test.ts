@@ -1,0 +1,114 @@
+import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
+import { NoSelection } from './selection';
+import { extract } from './extract';
+import { CONTENT_EXTRACT, UntrustedSender, serveContent } from './protocol';
+import type { ContentProtocol } from './protocol';
+
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
+const { join } = require('node:path') as { join(...parts: string[]): string };
+
+function load(name: string): void {
+  const html = readFileSync(join(__dirname, '../../tests/fixtures', name), 'utf8');
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  document.title = doc.title;
+  document.body.innerHTML = doc.body.innerHTML;
+}
+
+const PAGE_URL = 'https://Example.com/posts/tide-pools/?utm_source=x&id=7#comments';
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
+afterEach(() => {
+  document.getSelection()?.removeAllRanges();
+  document.body.innerHTML = '';
+});
+
+describe('extract', () => {
+  it("page: normalised url, document title, markdown content", async () => {
+    load('article.html');
+    const r = await extract('page', { href: PAGE_URL });
+    expect(r.kind).toBe('page');
+    expect(r.url).toBe('https://example.com/posts/tide-pools?id=7');
+    expect(r.title).toBe('What tide pools teach about patience | Field Notes');
+    expect(r.content).toContain('Tide pools reward the patient observer');
+    expect(r.truncated).toBe(false);
+  });
+
+  it('selection: text, nearest heading and quote anchor', async () => {
+    load('docs-page.html');
+    const p = Array.from(document.querySelectorAll('p')).find((e) => e.textContent!.includes('retry budget resets'))!;
+    const text = p.firstChild as Text;
+    const start = text.data.indexOf('The retry budget');
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + 'The retry budget resets'.length);
+    document.getSelection()!.addRange(range);
+
+    const r = await extract('selection', { href: PAGE_URL });
+    expect(r.selection).toBe('The retry budget resets');
+    expect(r.heading).toBe('Retry budget');
+    expect(r.anchor?.exact).toBe('The retry budget resets');
+    expect(r.anchor?.prefix.endsWith('shared by all requests. ')).toBe(true);
+    expect(r.anchor?.suffix.startsWith(' whenever a request')).toBe(true);
+    expect(r.content).toBeUndefined();
+  });
+
+  it('selection with nothing selected rejects NoSelection', async () => {
+    load('article.html');
+    await expect(extract('selection', { href: PAGE_URL })).rejects.toBeInstanceOf(NoSelection);
+  });
+
+  it('element: runs the picker, returns selector and element markdown', async () => {
+    load('table.html');
+    const pending = extract('element', { href: PAGE_URL });
+    const table = document.getElementById('rainfall')!;
+    table.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const r = await pending;
+    expect(document.querySelector(r.selector!)).toBe(table);
+    expect(r.content).toContain('| Harrow Fell | 412 | 198 | 240 | 655 |');
+  });
+
+  it('rejects an unknown kind', async () => {
+    await expect(extract('bogus' as never, { href: PAGE_URL })).rejects.toThrow(/unknown extract kind/);
+  });
+});
+
+describe('serveContent', () => {
+  // jsdom has no structuredClone; the bus probes payloads with it. The
+  // payloads here are plain JSON.
+  const g = globalThis as { structuredClone?: (v: unknown) => unknown };
+  const had = g.structuredClone;
+  beforeAll(() => {
+    g.structuredClone ??= (v) => JSON.parse(JSON.stringify(v));
+  });
+  afterAll(() => {
+    g.structuredClone = had;
+  });
+
+  it('answers content.extract over the bus', async () => {
+    load('article.html');
+    const hub = createMemoryHub();
+    const content = createBus<ContentProtocol>({ transport: createMemoryTransport({ hub }), context: 'content-script' });
+    const background = createBus<ContentProtocol>({ transport: createMemoryTransport({ hub }), context: 'background' });
+    const off = serveContent(content, { href: PAGE_URL });
+    const r = await background.send(CONTENT_EXTRACT, { kind: 'page' });
+    expect(r.url).toBe('https://example.com/posts/tide-pools?id=7');
+    expect(r.content).toContain('Tide pools reward');
+    off();
+  });
+
+  it('refuses senders that are not the worker', async () => {
+    load('article.html');
+    const handlers: Array<(m: unknown) => unknown> = [];
+    const bus = { onMessage: (_t: string, h: (m: unknown) => unknown) => (handlers.push(h), () => {}) };
+    serveContent(bus as never, { href: PAGE_URL });
+    const call = (sender: object) => handlers[0]({ data: { kind: 'page' }, sender });
+    await expect(call({ context: 'content-script', trusted: true, tabId: 4 })).rejects.toBeInstanceOf(UntrustedSender);
+    await expect(call({ context: 'background', trusted: false })).rejects.toBeInstanceOf(UntrustedSender);
+    await expect(call({ context: 'background', trusted: true })).resolves.toMatchObject({ kind: 'page' });
+  });
+});
