@@ -1,4 +1,4 @@
-import { isCapturable, sanitizeUrl } from './url';
+import { isCapturable, normalizeUrl } from './url/normalize';
 
 // Minimal typing for the one extension API used here.
 declare const chrome: {
@@ -22,6 +22,6 @@ export async function activePage(): Promise<Page> {
   return {
     title: tab?.title ?? '',
     url,
-    captureUrl: isCapturable(url) ? sanitizeUrl(url) : undefined,
+    captureUrl: isCapturable(url) ? normalizeUrl(url) : undefined,
   };
 }
