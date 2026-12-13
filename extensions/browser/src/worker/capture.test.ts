@@ -1269,3 +1269,32 @@ describe('staging cap: pending captures per profile and server', () => {
     await expect(w.request(SEL_A)).resolves.toBe(a);
   });
 });
+
+describe('capture request: attach_to (FR-19, S-13)', () => {
+  it('"Add to it": the object id is kept on the staged capture and sent as attach_to', async () => {
+    const w = world();
+    const a = await w.request(SEL_A, { attachTo: 'o9' });
+    expect((await w.captures.get(a))!.attachTo).toBe('o9');
+    await w.send(a);
+    expect(w.calls[0].body).toMatchObject({ attach_to: 'o9' });
+  });
+
+  it('"New capture": no attach_to staged or sent', async () => {
+    const w = world();
+    const a = await w.request(ARTICLE);
+    expect(await w.captures.get(a)).not.toHaveProperty('attachTo');
+    await w.send(a);
+    expect(w.calls[0].body).not.toHaveProperty('attach_to');
+  });
+
+  it.each([
+    ['not text', 7],
+    ['empty', ''],
+    ['over 512 bytes', 'é'.repeat(257)],
+  ])('an attach_to that is %s: refused, nothing staged', async (_, attachTo) => {
+    const w = world();
+    const err = await w.request(ARTICLE, { attachTo: attachTo as never }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect(await w.captures.list()).toHaveLength(0);
+  });
+});

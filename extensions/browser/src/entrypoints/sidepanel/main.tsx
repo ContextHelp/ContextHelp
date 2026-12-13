@@ -16,6 +16,7 @@ import { suggestService } from '../../assist/suggest';
 import { SWITCH_PROFILE } from '../../commands';
 import { PREVIEW_PORT } from '../../services/preview';
 import { defaultProfile, serverUrl } from '../../settings';
+import { createFormDraft } from '../../assist/related-draft';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
 import { Sidebar } from './Sidebar';
@@ -40,6 +41,9 @@ const services: FormServices = {
   // The ingest preview is held over a port: closing the panel lets go of it.
   preview: createPreviewHolds({ connect: () => chrome.runtime.connect({ name: PREVIEW_PORT }) }),
 };
+// The form's draft lives as long as the panel page: opening a related
+// object and coming back keeps it (FR-19).
+const draft = createFormDraft();
 const openOptions = () => void chrome.runtime.openOptionsPage();
 
 // Routes are handed over per window; with the window unknown, take any.
@@ -82,7 +86,7 @@ void Promise.all([windowId, shortcut]).then(([id, keys]) => {
           {/* Pending captures of the shown page (capture mode) above the form. */}
           <div className="flex min-w-0 flex-col gap-3">
             <ActivePending services={services} />
-            <CaptureForm services={services} />
+            <CaptureForm services={services} draft={draft} />
           </div>
           <ThisPageSections />
         </>

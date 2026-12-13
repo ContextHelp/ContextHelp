@@ -17,6 +17,8 @@ export interface Draft {
   stance: Stance | null;
   /** Decisions on suggested chips; clips only (the inbox takes none). */
   feedback?: SuggestionFeedback[];
+  /** "Add to it": the object a clip becomes part of (FR-19); never on a note. */
+  attachTo?: string;
 }
 
 export interface Senders {
@@ -66,10 +68,11 @@ export async function send(d: Draft, s: Senders): Promise<void> {
   }
   if (d.tabId === undefined) throw new NothingToSend('no tab');
   const feedback = d.feedback?.length ? { suggestionsFeedback: d.feedback } : {};
+  const attach = d.attachTo ? { attachTo: d.attachTo } : {};
   const { captureId } = await s.capture.request({
     kind: d.kind as ExtractKind,
     tabId: d.tabId,
-    meta: { ...metaOf(d), ...feedback },
+    meta: { ...metaOf(d), ...feedback, ...attach },
   });
   try {
     await s.capture.submit([captureId]);

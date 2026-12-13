@@ -2,6 +2,7 @@ import { createBus, createExtensionTransport } from '@exo/messaging';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import type { MessageBus, ServiceAllow, Unsubscribe } from '@exo/types';
 import { CONTENT_NAMESPACE, type ContentProtocol } from '../content/protocol';
+import { relatedService, type RelatedService } from '../assist/related';
 import { apiService } from '../services/api';
 import { captureService, lookupService, type CaptureService, type LookupService } from '../services/contracts';
 import { inboxService, type InboxService } from '../services/inbox';
@@ -85,6 +86,8 @@ export interface PageServices {
   knowledge: KnowledgeService;
   navigate: NavigateService;
   inbox: InboxService;
+  /** Related objects and seen-before for a draft (FR-19). */
+  related: RelatedService;
   session: SessionService;
   pending: PendingService;
   page: PageService;
@@ -92,23 +95,24 @@ export interface PageServices {
 }
 
 /**
- * Serve capture, pending captures, note to inbox, lookups, knowledge, the
- * sidebar's page sections, navigation and the session's profile on `bus`,
- * to extension pages only, like the token services: they read the token or
- * the captures of every page, send what the user wrote, navigation moves
- * the sidebar, and the session's profile stays out of content scripts'
- * reach. Content scripts get a
+ * Serve capture, pending captures, note to inbox, lookups, related,
+ * knowledge, the sidebar's page sections, navigation and the session's
+ * profile on `bus`, to extension pages only, like the token services: they
+ * read the token or the captures of every page, send what the user wrote,
+ * navigation moves the sidebar, and the session's profile stays out of
+ * content scripts' reach. Content scripts get a
  * narrower service of their own when capture staging needs one.
  */
 export function servePageServices(
   bus: MessageBus,
-  { capture, lookup, knowledge, navigate, inbox, session, pending, page, sidepanel }: PageServices,
+  { capture, lookup, knowledge, navigate, inbox, related, session, pending, page, sidepanel }: PageServices,
 ): Unsubscribe {
   const offs = [
     pendingService.serve(pending, { bus, allow: PAGES_ONLY }),
     captureService.serve(capture, { bus, allow: PAGES_ONLY }),
     inboxService.serve(inbox, { bus, allow: PAGES_ONLY }),
     lookupService.serve(lookup, { bus, allow: PAGES_ONLY }),
+    relatedService.serve(related, { bus, allow: PAGES_ONLY }),
     knowledgeService.serve(knowledge, { bus, allow: PAGES_ONLY }),
     navigateService.serve(navigate, { bus, allow: PAGES_ONLY }),
     sessionService.serve(session, { bus, allow: PAGES_ONLY }),

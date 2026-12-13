@@ -111,6 +111,7 @@ export function captureRequest(
     ...(c.pipeline ? { pipeline: c.pipeline } : {}),
     ...feedback,
     auth_state: AUTH_STATE,
+    ...(c.attachTo ? { attach_to: c.attachTo } : {}),
     source_key: c.sourceKey,
     idempotency_key: c.idempotencyKey,
     ...(c.sittingId ? { sitting_id: c.sittingId } : {}),
@@ -141,6 +142,20 @@ export function outboundCapture(
   checkDomain(c.url, rules);
   const req = captureRequest(c, body, opts);
   return { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, redactor(rules)) } as CaptureRequest;
+}
+
+/** `error` of a capture whose `attach_to` names an object the caller cannot see, or none. */
+export const ATTACH_NOT_FOUND =
+  'The capture you chose to add to is gone or not shared with you, so nothing was saved. Clip again as a new capture.';
+/** `error` of a capture whose `attach_to` names a list object (S-18: lists gain members only by item capture). */
+export const ATTACH_LIST = 'A list cannot take this capture, so nothing was saved. Clip again as a new capture.';
+
+/** What a rejected capture records: the attach refusals in words, else the server message. */
+function rejectionText(c: Capture, e: Rejected): string {
+  if (!c.attachTo) return e.message;
+  if (e.status === 404) return ATTACH_NOT_FOUND;
+  if (e.status === 400 && e.code === 'INVALID_REQUEST' && /attach_to names a list/.test(e.message)) return ATTACH_LIST;
+  return e.message;
 }
 
 /**
@@ -188,7 +203,7 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
       return;
     }
     if (e instanceof Rejected) {
-      await captures.transition(captureId, 'rejected', { error: e.message });
+      await captures.transition(captureId, 'rejected', { error: rejectionText(capture, e) });
       return;
     }
     // Kept for the outbox: why the capture is still waiting, and why it failed.

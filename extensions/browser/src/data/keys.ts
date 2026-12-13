@@ -23,6 +23,8 @@ export const keys = {
     [...keys.pages(), profile ?? '', 'related', objectId ?? ''] as const,
   /** The server's UI link: probed once per page session. */
   uiLink: () => [ROOT, 'ui-link'] as const,
+  /** Related for a draft: the tab and page it shows, its mentions and typed text. */
+  related: (profile: string | null, draft: object) => [...keys.scoped(profile), 'related', draft] as const,
   captures: () => [ROOT, 'captures'] as const,
   connection: () => [ROOT, 'connection'] as const,
   owner: () => [ROOT, 'owner'] as const,

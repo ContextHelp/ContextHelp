@@ -14,6 +14,8 @@ import { createCaptureStore, type CaptureStore, type NewCapture } from '../model
 import { createDailyLimit, type DailyLimit } from '../models/daily-limit';
 import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
 import {
+  ATTACH_LIST,
+  ATTACH_NOT_FOUND,
   CAPTURE_SUBMIT,
   CaptureSubmit,
   SEND_ANCHORS,
@@ -23,7 +25,7 @@ import {
 } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
-type Mode = 'up' | 'down' | 500 | 401 | 400;
+type Mode = 'up' | 'down' | 500 | 401 | 400 | 'attach-gone' | 'attach-list';
 
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
@@ -46,6 +48,16 @@ function fakeServer() {
         return respond(401, { error: { code: 'unauthorized', message: 'bad token' } });
       case 400:
         return respond(400, { error: { code: 'invalid', message: 'url is required' } });
+      // As dpkms answers an attach_to it refuses (handlers_capture.go writeCaptureError).
+      case 'attach-gone':
+        return respond(404, { error: { code: 'NOT_FOUND', message: 'attach target: not found' } });
+      case 'attach-list':
+        return respond(400, {
+          error: {
+            code: 'INVALID_REQUEST',
+            message: 'invalid submission: attach_to names a list: a list gains members only through an item capture',
+          },
+        });
       default:
         return path === '/api/v1/inbox'
           ? respond(201, { id: 'obj-1', type: 'note', created_at: '', updated_at: '' })
@@ -862,5 +874,48 @@ describe('captureRequest', () => {
       method: 'inbox',
       body: { content: 'body', inbox_note: 'why', idempotency_key: 'k' },
     });
+  });
+});
+
+describe('capture submit: attach_to (FR-19, S-13)', () => {
+  it('a capture added to an earlier one sends attach_to; one without sends none', async () => {
+    const w = world();
+    const a = await staged(w, { ...SELECTION, attachTo: 'o9' });
+    const b = await staged(w, { ...SELECTION, sourceKey: `${SELECTION.sourceKey}-b` }, 'other text');
+    await w.jobs.submit([a.id, b.id]);
+    await w.jobs.settled();
+    const [first, second] = posts(w);
+    expect(first.body.attach_to).toBe('o9');
+    expect(second.body).not.toHaveProperty('attach_to');
+  });
+
+  it.each([
+    ['the object is gone or not visible (404)', 'attach-gone' as const, (): string => ATTACH_NOT_FOUND],
+    ['the object is a list (400)', 'attach-list' as const, (): string => ATTACH_LIST],
+  ])('refused because %s: rejected with a clear message, no retry', async (_, mode, text) => {
+    const w = world();
+    w.server.mode = mode;
+    const c = await staged(w, { ...SELECTION, attachTo: 'o9' });
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(1);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: text() });
+  });
+
+  it('copy, word for word', () => {
+    expect(ATTACH_NOT_FOUND).toBe(
+      'The capture you chose to add to is gone or not shared with you, so nothing was saved. Clip again as a new capture.',
+    );
+    expect(ATTACH_LIST).toBe('A list cannot take this capture, so nothing was saved. Clip again as a new capture.');
+  });
+
+  it('another 400 on a capture with attach_to keeps the server message', async () => {
+    const w = world();
+    w.server.mode = 400;
+    const c = await staged(w, { ...SELECTION, attachTo: 'o9' });
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: 'url is required' });
   });
 });

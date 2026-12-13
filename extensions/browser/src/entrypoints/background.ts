@@ -46,6 +46,7 @@ import { EVENT_STREAM_PORT, PREVIEW_PORT, acceptPagePorts } from '../worker/port
 import { PageCaptureWorker } from '../worker/page-capture';
 import { PendingWorker } from '../worker/pending';
 import { IngestPreviews, formHolds } from '../worker/preview';
+import { EmbeddingKinds, RelatedWorker } from '../worker/related';
 import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
@@ -308,8 +309,28 @@ export default defineBackground(() => {
     knowledge,
     uiProbe: async () => probeUi((await streamConnection(apiDeps)).serverUrl, (input, init) => fetch(input, init)),
   });
+  // Related and seen-before for the sidebar's draft (FR-19): lookups rules,
+  // and the draft only to an embedder known not to be hosted.
+  const related = new RelatedWorker({
+    connect: async () => {
+      const { serverUrl: url, api: client } = await streamConnection(apiDeps);
+      return { serverUrl: url, api: client, rules: await readRules(apiDeps.rules) };
+    },
+    lookupsEnabled: async () => {
+      await lookupsEnabled.ready;
+      return lookupsEnabled.get();
+    },
+    tabInfo: {
+      get: async (tabId) => {
+        const { url, incognito, title } = await chrome.tabs.get(tabId);
+        return { url, incognito, title };
+      },
+    },
+    embeddings: new EmbeddingKinds(),
+  });
   servePageServices(bus, {
     capture,
+    related,
     lookup: lookups,
     knowledge,
     navigate: navigator,

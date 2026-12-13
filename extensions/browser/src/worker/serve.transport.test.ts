@@ -18,6 +18,7 @@ import { createMemoryStorageAdapter } from '@exo/testing';
 import { createCaptureStore } from '../models/captures';
 import { inboxService } from '../services/inbox';
 import { pendingService, type PendingService } from '../services/pending';
+import { relatedService, type RelatedRequest } from '../assist/related';
 import { ApiService } from './api';
 import type { TabFacts } from './capture';
 import { InboxWorker } from './inbox';
@@ -318,6 +319,7 @@ describe('note to inbox over the extension transport', () => {
       knowledge: unused,
       navigate: unused,
       inbox,
+      related: unused,
       session: unused,
       pending: unused,
       page: unused,
@@ -398,6 +400,7 @@ describe('pending captures over the extension transport', () => {
       knowledge: unused,
       navigate: unused,
       inbox: unused,
+      related: unused,
       session: unused,
       pending,
       page: unused,
@@ -433,5 +436,51 @@ describe('pending captures over the extension transport', () => {
     await expect(p.discardAll('s')).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(p.remove('s', 'c1')).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(w.calls).toEqual([]);
+  });
+});
+
+describe('related over the extension transport', () => {
+  let rt: ReturnType<typeof fakeRuntime>;
+  let asked: RelatedRequest[];
+  let off: () => void;
+  beforeEach(() => {
+    rt = fakeRuntime();
+    asked = [];
+    const unused = {} as never;
+    off = servePageServices(workerBus(rt.worker()), {
+      capture: unused,
+      lookup: unused,
+      knowledge: unused,
+      navigate: unused,
+      inbox: unused,
+      session: unused,
+      pending: unused,
+      page: unused,
+      sidepanel: unused,
+      related: {
+        forDraft: async (r) => {
+          asked.push(r);
+          return { status: 'ok', rows: [], seenBefore: null, embedding: 'none', draftSent: false, withheld: 'unknown' };
+        },
+      },
+    });
+  });
+  afterEach(() => off());
+
+  const relatedFrom = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'sidepanel') =>
+    relatedService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
+
+  it('serves the side panel', async () => {
+    await expect(relatedFrom(rt.sidePanel()).forDraft({ tabId: 1 })).resolves.toMatchObject({ status: 'ok' });
+    expect(asked).toEqual([{ tabId: 1 }]);
+  });
+
+  it.each([
+    ['a content script', 'contentScript'],
+    ['a content script in an about:blank frame', 'blankFrame'],
+    ['another extension', 'otherExtension'],
+  ] as const satisfies readonly (readonly [string, Caller])[])('refuses %s before the worker reads anything', async (_, who) => {
+    await expect(relatedFrom(rt[who](), 'content-script').forDraft({ tabId: 1 })).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(asked).toEqual([]);
   });
 });

@@ -264,9 +264,21 @@ export function checkedStance(meta: Pick<CaptureMeta, 'stance'>): Pick<CaptureMe
   return { stance: meta.stance };
 }
 
+/** Longest `attach_to` the server takes, in UTF-8 bytes. */
+const MAX_ATTACH_BYTES = 512;
+
+/** The object to attach to, as a field to spread; anything but a 1-512 byte string is refused. */
+export function checkedAttachTo(meta: Pick<CaptureMeta, 'attachTo'>): Pick<CaptureMeta, 'attachTo'> {
+  const v: unknown = meta.attachTo;
+  if (v === undefined) return {};
+  if (typeof v !== 'string' || v === '' || new TextEncoder().encode(v).length > MAX_ATTACH_BYTES)
+    throw new TypeError('capture: invalid attach_to');
+  return { attachTo: v };
+}
+
 type Common = Pick<
   NewCapture,
-  'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'suggestionsFeedback' | 'sittingId' | 'serverOrigin'
+  'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'suggestionsFeedback' | 'attachTo' | 'sittingId' | 'serverOrigin'
 >;
 
 /** The gesture's suggestions feedback, copied; a malformed list is refused before anything is stored. */
@@ -291,6 +303,7 @@ function commonOf(meta: CaptureMeta, s: Pick<CaptureSettings, 'profile' | 'defau
     ...(note ? { note } : {}),
     ...checkedStance(meta),
     ...checkedFeedback(meta),
+    ...checkedAttachTo(meta),
     // Set when staged (`sittingFor`).
     sittingId: '',
     serverOrigin,

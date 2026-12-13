@@ -44,7 +44,7 @@ describe('sidebar page sections (FR-11)', () => {
   it('a known page renders its object (title, tags, status, profile) and related by its mentions', async () => {
     const { source } = mount({
       page: { title: 'Tab title', total: 1, object: KNOWN },
-      related: { o1: { items: [object('r1', { summaries: ['Related one'] })] } },
+      pageRelated: { o1: { items: [object('r1', { summaries: ['Related one'] })] } },
     });
     const page = await section('This page');
     expect(await within(page).findByText('Known article')).toBeTruthy();
@@ -89,14 +89,14 @@ describe('sidebar page sections (FR-11)', () => {
   });
 
   it('related refused by the worker: its reason in the Related section, no rows', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, related: { o1: { blocked: 'history-recorded' } } });
+    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageRelated: { o1: { blocked: 'history-recorded' } } });
     const related = await section('Related');
     expect(await within(related).findByText(BLOCK_REASON['history-recorded'])).toBeTruthy();
     expect(within(related).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('empty states for each section', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, related: { o1: { items: [] } } });
+    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageRelated: { o1: { items: [] } } });
     expect(await within(await section('Related')).findByText('Nothing related yet.')).toBeTruthy();
   });
 
@@ -118,7 +118,7 @@ describe('sidebar page sections (FR-11)', () => {
   it('a result opens its object in the panel', async () => {
     const { history } = mount({
       page: { title: 'T', total: 1, object: KNOWN },
-      related: { o1: { items: [object('r1', { summaries: ['Related one'] })] } },
+      pageRelated: { o1: { items: [object('r1', { summaries: ['Related one'] })] } },
     });
     fireEvent.click(await within(await section('Related')).findByRole('button', { name: 'Related one' }));
     await waitFor(() => expect(history.location()).toBe('/objects/r1'));

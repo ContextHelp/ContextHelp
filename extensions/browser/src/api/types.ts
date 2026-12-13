@@ -30,6 +30,8 @@ export interface CaptureBase extends Retention {
   source_key?: string;
   /** Replays carrying the same key resolve to the first job. */
   idempotency_key?: string;
+  /** Object the capture becomes part of, instead of the page object (S-13). */
+  attach_to?: string;
   /** Accept/dismiss decisions on suggested tags and mentions; owner only. */
   suggestions_feedback?: SuggestionFeedback[];
   /** The page visit a "Capture N" batch came from; shared by the batch. */
@@ -263,6 +265,16 @@ export interface TagSummary {
   count?: number;
 }
 
+/** POST /api/v1/related: a draft's URL, mentions and, when allowed, title and content (S-12). */
+export interface RelatedDraftRequest {
+  url: string;
+  title?: string;
+  content?: string;
+  mentions?: string[];
+  profile?: string;
+  limit?: number;
+}
+
 /** Which backend a draft would reach: suggest `model`, or the related/seen-before `embedding`. */
 export type BackendKind = 'none' | 'local' | 'hosted';
 
@@ -273,6 +285,22 @@ export interface SuggestDraftRequest {
   title?: string;
   profile?: string;
   limit?: number;
+}
+
+export interface RelatedDraftRow {
+  object_id: string;
+  title: string;
+  type: string;
+  created_at: string;
+  reason: 'same_source' | 'shared_mention' | 'similar';
+  /** The owner's own stance, null when none; absent on a restricted caller's rows. */
+  stance?: Stance | null;
+}
+
+export interface RelatedDraftResponse {
+  data: RelatedDraftRow[];
+  seen_before: { object_id: string; captured_at: string; count: number } | null;
+  embedding: BackendKind;
 }
 
 /** One suggestion: a tag label as stored, or `@ns.name`. */
