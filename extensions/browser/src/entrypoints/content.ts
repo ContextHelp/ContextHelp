@@ -5,9 +5,10 @@ import { CONTENT_NAMESPACE, serveContent } from '../content/protocol';
 import type { ContentProtocol } from '../content/protocol';
 
 // Page extraction, selection helper and element picker, served to the
-// worker. Host access is a runtime grant (see exo.config.ts), so the
-// script runs only on origins the user has granted. It never calls the
-// server and never sees the token.
+// worker. It never calls the server and never sees the token.
+// Not in the manifest and not registered yet, so nothing injects it: the
+// worker registers it at runtime for granted origins (see
+// src/entrypoints/background.ts). `matches` is only the build input.
 export default defineContentScript({
   matches: ['<all_urls>'],
   main() {

@@ -174,17 +174,29 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
       reject(new PickerCancelled());
     };
 
+    // Only real user input counts. A page script can find the host and
+    // dispatch its own events; those are untrusted, so a page can neither
+    // pick an element, move the outline nor cancel the picker.
+    const userOnly =
+      <E extends Event>(fn: (e: E) => void) =>
+      (e: E) => {
+        if (e.isTrusted) fn(e);
+      };
+
     const listeners: Array<[string, (e: never) => void]> = [
-      ['mouseover', onOver],
-      ['pointerdown', swallow],
-      ['pointerup', swallow],
-      ['mousedown', swallow],
-      ['mouseup', swallow],
-      ['click', onClick],
-      ['keydown', onKey],
+      ['mouseover', userOnly(onOver)],
+      ['pointerdown', userOnly(swallow)],
+      ['pointerup', userOnly(swallow)],
+      ['mousedown', userOnly(swallow)],
+      ['mouseup', userOnly(swallow)],
+      ['click', userOnly(onClick)],
+      ['keydown', userOnly(onKey)],
     ];
 
-    // Capture phase on the window runs before any page listener.
+    // Capture phase on the window: these run before the target's own and
+    // bubble listeners. A page capture listener on window added earlier
+    // still runs first and can stop the event, so a page can block a pick;
+    // it cannot forge one (see userOnly).
     const view: EventTarget = doc.defaultView ?? doc;
 
     function cleanup() {
