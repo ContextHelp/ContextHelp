@@ -258,8 +258,9 @@ test/
 
 Operator-facing JSON shapes — `ctxt upgrade status` output, the `/healthz`
 envelope, the `staleness_warning` field on search responses, `ctxt
-embeddings list` output, the browser-capture endpoints and the profile
-list — are locked by **Tier-1 deterministic contracts**
+embeddings list` output, the browser-capture endpoints, the profile
+list, and the stance, suggest, related and page-capture answers — are
+locked by **Tier-1 deterministic contracts**
 authored against [`hop.top/eva`](https://github.com/hop-top/eva). The
 contract files live at:
 
@@ -269,6 +270,12 @@ contracts/
 ├── healthz.eva.yaml             # /healthz envelope (ADR-070 §5)
 ├── search-staleness.eva.yaml    # staleness_warning field on search responses
 ├── embeddings-list.eva.yaml     # ctxt embeddings list output (ADR-071)
+├── objects-patch.eva.yaml       # PATCH /api/v1/objects/{id}: stance + stance_history
+├── suggest-tags.eva.yaml        # GET/POST /api/v1/suggest/tags
+├── suggest-mentions.eva.yaml    # GET/POST /api/v1/suggest/mentions
+├── related.eva.yaml             # POST /api/v1/related (owner / non-owner rows)
+├── page-captures.eva.yaml       # GET /api/v1/captures (owner / non-owner rows)
+├── entity-stance.eva.yaml       # GET /api/v1/entities/{slug}/stance
 ├── capture-page.eva.yaml        # POST /api/v1/capture/page 202 body
 ├── capture-selection.eva.yaml   # POST /api/v1/capture/selection 202 body
 ├── capture-element.eva.yaml     # POST /api/v1/capture/element 202 body

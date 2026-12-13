@@ -641,7 +641,7 @@ history probe on `GET /search`) can rely on it here.
       "created_at": "2026-11-03T09:01:00Z",
       "stance": "lean-agree",
       "stance_history": [
-        { "previous": null, "next": "lean-agree", "changed_at": "2026-11-03T10:00:00Z", "principal": "prn_owner" }
+        { "previous": null, "next": "lean-agree", "changed_at": "2026-11-03T10:00:00Z", "principal": "owner" }
       ]
     }
   ],
@@ -821,7 +821,7 @@ Every object read carries `version`: 1 when the object is created, one more on e
 }
 ```
 
-A `previous` of `null` is a first stance, a `next` of `null` a cleared one; `principal` is who changed it: the caller of a `PATCH` or a raw `POST /analyze`, the submitting principal of a queued capture; absent when a queued capture made the change for the owner (its job records no principal). Setting the stance it already has adds no entry. The history is deleted with the object. Lists and searches carry `stance` but not the history.
+A `previous` of `null` is a first stance, a `next` of `null` a cleared one; `principal` is who changed it: the caller of a `PATCH` or a raw `POST /analyze`, the submitting principal of a queued capture; absent when no principal is known: a queued capture made the change for the owner (its job records no principal), or the instance runs without authentication (a private instance, where the caller is the owner but no principal is named). Setting the stance it already has adds no entry. The history is deleted with the object. Lists and searches carry `stance` but not the history.
 
 The stance and its history are owner-private: a share-policy viewer never gets them, whatever fields its policy shows (`"*"` included), cannot set them, and cannot query by stance (`stance==` in its `/search` is `400 INVALID_REQUEST`; over gRPC `NodeAwareSearch`, `InvalidArgument`); a share policy cannot filter by it either. A restricted principal that sends a `stance` (a capture, `POST /analyze`, `POST /pipelines/enqueue`, `POST /inbox`, or `PATCH /objects/{id}`, where a `null` stance counts too) is refused with `403 OWNER_ONLY_FIELD`, `details.field` `"stance"`, before anything is stored; without a `stance` the same request goes through.
 
@@ -975,6 +975,7 @@ Errors, with nothing written:
 
 - 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, a field of the wrong type, no field, `title` together with `summary` (both set the first summary), a `stance` outside the set (the message names it), or an `If-Match` that names no version.
 - 400 `INVALID_MENTION`: a mention that doesn't parse.
+- 403 `OWNER_ONLY_FIELD`: a `stance` (`null` included) from a restricted principal; `details.field` is `stance`.
 - 404 `NOT_FOUND`: no object with that ID.
 - 412 `PRECONDITION_FAILED`: `If-Match` names a version the object no longer has.
 
@@ -1239,7 +1240,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 - `title` and `content` are optional; the similar-content leg reads them.
 - `mentions` are the draft's entities, `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`, at most 50. Ones that don't parse are skipped.
 - `profile` is the caller's focus profile, a lens as on `POST /find`: it never filters.
-- `limit` is 1 to 20. It defaults to 5.
+- `limit` is 1 to 20. It defaults to 5; `0` counts as absent.
 - An unknown field, or any query parameter, is a 400.
 
 #### Response
@@ -1276,6 +1277,7 @@ Every row and `seen_before` cover only the objects the caller's viewer sees (ADR
 | 401 | `UNAUTHORIZED` | The token is missing or invalid (protected and public instances) |
 | 403 | `INSUFFICIENT_SCOPE` | The token lacks `read:objects` |
 | 413 | `PAYLOAD_TOO_LARGE` | The body is over 576 KiB |
+| 500 | `INTERNAL_ERROR` | Anything else |
 
 ### `GET /search/graph`
 
@@ -1573,6 +1575,7 @@ The stance is owner-private, so the spread counts only the owner's own objects. 
 |---|---|---|
 | 403 | `OWNER_ONLY_FIELD` | A restricted principal; nothing is counted |
 | 404 | `NOT_FOUND` | The owner names an entity the store does not hold |
+| 500 | `INTERNAL_ERROR` | Anything else |
 
 ### Registry approval queue
 
@@ -1729,9 +1732,9 @@ Suggestions for content. Scope: `read:objects`.
 | `url` | the page URL; its host and path words count as weak evidence |
 | `title` | the page title; a match in it weighs more than one in `content` |
 | `profile` | a configured profile name: its `tags` and `schema.topic_vocabulary` join the tag vocabulary and rank higher; its `mention_namespaces` keep mentions to those namespaces |
-| `limit` | 1 to 50, default 10 |
+| `limit` | 1 to 50, default 10; `0` counts as absent |
 
-At least one of `content`, `title` and `url` is required. An unknown field, an unknown `profile` or a `limit` out of range is 400 `INVALID_REQUEST`; a body over 1 MiB is 413 `PAYLOAD_TOO_LARGE`.
+At least one of `content`, `title` and `url` is required. An unknown field, an unknown `profile` or a `limit` out of range is 400 `INVALID_REQUEST`; a body over 1 MiB is 413 `PAYLOAD_TOO_LARGE`. Any other failure, on either method, is 500 `INTERNAL_ERROR`.
 
 Tags: an existing tag is offered when its label appears in the title, content or URL as whole words, ignoring case and joiners (`machine-learning` matches "Machine learning"). Prefixed tags (`lang:go`), stop words and one-character labels are never matched from text. Mentions: an entity is offered when its title, an alias or its name appears the same way, or when the content holds it as a literal `@namespace.name`. With a model, its tags and `@namespace.name` mentions are added: one equal to an existing tag (compared as `GET /tags` compares labels) or resolving to a visible entity is existing, the others are new.
 
