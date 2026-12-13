@@ -10,6 +10,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -64,6 +65,10 @@ type RelatedRequest struct {
 type RelatedHit struct {
 	Object *storage.KnowledgeObject
 	Reason string
+	// Stance is the caller's own stance on Object, nil for none. It is
+	// set for the owner only (RelatedResult.Owner), whatever the row
+	// carries.
+	Stance *storage.Stance
 }
 
 // SeenBefore says the caller can see captures of the draft's URL: the
@@ -87,6 +92,10 @@ type RelatedResult struct {
 	// request: SuggestModelLocal or SuggestModelHosted, or
 	// SuggestModelNone when the similar leg did not run.
 	Embedding string
+	// Owner reports the caller is the owner, so each hit's Stance was
+	// read; for any other caller the stance is owner-private and every
+	// Stance is nil.
+	Owner bool
 }
 
 // RelatedToDraft finds the objects related to a capture draft, as the
@@ -96,7 +105,9 @@ type RelatedResult struct {
 // caller (an owner, and a hosted embedder only with
 // providers.suggest.allow_hosted); otherwise it is skipped silently and
 // the draft's text reaches no embedder. The server redacts secret shapes
-// from the text before embedding, whatever the client redacted.
+// from the text before embedding, whatever the client redacted. The
+// owner's hits carry their stance from the rows the legs read, so it
+// costs no read per row; no other caller's hits carry one.
 func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem retrieval.SemanticSource) (*RelatedResult, error) {
 	url := strings.TrimSpace(req.URL)
 	switch {
@@ -113,7 +124,8 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 	}
 	// req.Profile is a lens: it narrows no leg.
 
-	res := &RelatedResult{Embedding: SuggestModelNone}
+	v, ok := sharing.FromContext(ctx)
+	res := &RelatedResult{Embedding: SuggestModelNone, Owner: ok && v.IsUnrestricted()}
 	seen := map[string]bool{}
 	add := func(objs []*storage.KnowledgeObject, reason string) {
 		for _, o := range objs {
@@ -124,7 +136,11 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 				continue
 			}
 			seen[o.ID] = true
-			res.Hits = append(res.Hits, RelatedHit{Object: o, Reason: reason})
+			h := RelatedHit{Object: o, Reason: reason}
+			if res.Owner {
+				h.Stance = o.Stance
+			}
+			res.Hits = append(res.Hits, h)
 		}
 	}
 	newest := storage.ObjectFilter{Sort: "created_at", Dir: "desc"}
