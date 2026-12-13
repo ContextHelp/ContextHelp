@@ -149,6 +149,11 @@ cookie.**
    opened in a tab (options, a later dashboard) passes; a content script, whose sender URL is
    the web page, does not. The event-stream port (rule 6) passes the same check at
    `runtime.onConnect`; a port opened by a content script is disconnected unanswered.
+   Writes are limited the same way: saving the token and changing `serverUrl` or any other
+   setting are accepted only from extension pages, so a hostile page cannot point the worker
+   at another origin (test duty: a content-script sender is refused). The token is bound to
+   the server origin it was saved for; changing the server clears it, and the user enters it
+   again for the new server.
    Content scripts, which run inside untrusted pages, reach only capture
    staging and page lookups. The manifest declares no `externally_connectable`, so no web page
    or other extension can message the worker, and lists no extension HTML page in
@@ -204,7 +209,10 @@ cookie.**
     over RPC (rules 5 and 7). The options page hands a token the user types to the worker
     once, to save, and never reads it back; it shows only whether a token is set. Content
     scripts that need non-secret state get it from the worker over RPC. Nothing calls
-    `setAccessLevel` on the session area: its default is the boundary.
+    `setAccessLevel` on the session area: its default is the boundary. Non-secret session
+    state reaches content scripts only over RPC, never by widening the area. Test duty: a
+    spy on the browser's own `storage.session.setAccessLevel` (so calls from Exo are caught
+    too) records no call.
 
     **Requirements.** (R1) No content script or page script can read the token, on either
     browser. (R2) Only the worker reads it. (R3) It survives the browser stopping and
@@ -491,7 +499,7 @@ cookie.**
     recommends, at most 80 characters), set by the `targets.firefox` overlay as the raw
     manifest key `browser_specific_settings.gecko.id`. It is an identifier, not a mailbox.
     Code duty before any signing step: the overlay constant and the manifest assertion carry
-    this value; the implementation still carries an interim id. Test duty: a manifest
+    this value. Test duty: a manifest
     assertion test checks that the Chrome build carries the `key`, that the id derived from
     it equals the recorded id, that the Firefox build has no `key`, and that its gecko id
     equals the value above.
@@ -535,7 +543,9 @@ cookie.**
     - Per-day limits, per server, per local calendar day: at most 5 "all across pages" walks
       and 500 captures (every submitted capture counts). Options can lower these limits, not
       raise them. A walk or batch that would pass a limit is refused whole before anything
-      is sent, and the extension says why and what is left today.
+      is sent, and the extension says why and what is left today. The day counters live in
+      `storage.local`, not the session area of rule 10, so a browser restart, reload or
+      update never resets a limit (test duty).
     - Hosted calls before submit are limited too: at most 300 a day per server (same day and
       lowering rules) of suggest, related and seen-before requests that send draft content to
       a kind the server reports as `hosted`. Past that, suggest stays match-only and related
@@ -590,8 +600,9 @@ cookie.**
     the browser, so the extension transmits data and does not declare `none`.
 
     **What is transmitted, by type.** The extension sends this only to the server the user
-    configures. When that server is one the project operates (the context.help cloud), the
-    project is the organisation collecting it, and its privacy policy applies.
+    configures. Whoever operates that server is the organisation collecting the data, and that
+    operator's privacy terms apply; that includes this project's maintainers for any server they
+    run for others.
     - `browsingActivity`, required: page URLs in submitted captures, and URLs in the opt-in
       lookups before submit (badge, "this page", repaint, ingest dry run; rule 8).
     - `websiteContent`, required: page, selection, element and list-item content, page titles
@@ -638,8 +649,7 @@ cookie.**
     **Privacy framing.** The install prompt is Mozilla's consent step for the add-on, not a
     privacy notice. Québec's private-sector privacy law, as amended by Law 25, sets consent and
     transparency duties for organisations that collect personal information; how they apply to
-    this project, including as operator of the context.help cloud, and to other server
-    operators is for counsel, who reviews the README and any listing
+    this project and to server operators is for counsel, who reviews the README and any listing
     text describing what is sent and where.
 
 ---
