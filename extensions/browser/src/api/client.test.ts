@@ -1,67 +1,286 @@
-import { createClient, describeError } from './client';
-import { ApiError } from './types';
+import { createApiClient, type ApiClientConfig } from './client';
+import {
+  ApiError,
+  describeError,
+  Rejected,
+  ServerError,
+  Unauthorized,
+  Unreachable,
+} from './errors';
 
-function mockFetch(res: Partial<Response> | Error) {
-  const fn = jest.fn(async () => {
-    if (res instanceof Error) throw res;
-    return res as Response;
-  });
-  (globalThis as { fetch: unknown }).fetch = fn;
-  return fn;
+type Call = [string, RequestInit];
+
+function respond(status: number, body: unknown = {}): Response {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  // jsdom has no Response; the client reads only status, ok and text().
+  return { status, ok: status >= 200 && status < 300, text: async () => text } as Response;
 }
-const ok = (body: unknown, status = 200) =>
-  ({ ok: true, status, json: async () => body, text: async () => '' }) as Partial<Response>;
-const fail = (status: number, text = '') =>
-  ({ ok: false, status, text: async () => text }) as Partial<Response>;
 
-const req = { content: 'u', type: 'url', source: 's', idempotency_key: 'k' } as const;
+/** Fake fetch answering every call with `res` (a Response, an Error to reject with, or a factory). */
+function fakeFetch(res: Response | Error | ((url: string, init: RequestInit) => Promise<Response>)) {
+  return jest.fn(async (url: string, init: RequestInit) => {
+    if (typeof res === 'function') return res(url, init);
+    if (res instanceof Error) throw res;
+    return res;
+  });
+}
 
-describe('client', () => {
-  it('posts JSON with a bearer token', async () => {
-    const f = mockFetch(ok({ job_id: 'j1' }, 202));
-    const c = createClient({ serverUrl: 'http://h:1/', apiToken: 'tok' });
-    await expect(c.analyze(req)).resolves.toEqual({ job_id: 'j1' });
-    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://h:1/api/v1/analyze');
+function client(fetchImpl: ReturnType<typeof fakeFetch>, extra: Partial<ApiClientConfig> = {}) {
+  return createApiClient({
+    baseUrl: 'http://h:1/',
+    token: 'tok',
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+    ...extra,
+  });
+}
+
+const call = (f: ReturnType<typeof fakeFetch>, i = 0) => f.mock.calls[i] as unknown as Call;
+
+const page = { url: 'https://e.x/a', title: 'A', content: 'body' };
+
+describe('request headers', () => {
+  it('sends the bearer token and JSON content type', async () => {
+    const f = fakeFetch(respond(202, { job_id: 'j1' }));
+    await expect(client(f).capturePage(page)).resolves.toEqual({ job_id: 'j1' });
+    const [url, init] = call(f);
+    expect(url).toBe('http://h:1/api/v1/capture/page');
+    expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' });
+    expect(JSON.parse(init.body as string)).toEqual(page);
   });
-  it('omits Authorization without a token', async () => {
-    const f = mockFetch(ok({ job_id: 'j' }));
-    await createClient({ serverUrl: 'http://h' }).analyze(req);
-    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
+
+  it('omits Authorization when the token is empty', async () => {
+    const f = fakeFetch(respond(200, { data: [], total: 0 }));
+    await client(f, { token: '' }).search('x');
+    expect(call(f)[1].headers).toEqual({ 'Content-Type': 'application/json' });
   });
-  it.each([
-    [401, 'unauthorized'],
-    [400, 'bad-request'],
-    [404, 'not-found'],
-    [500, 'server'],
-  ])('maps HTTP %i to %s', async (status, kind) => {
-    mockFetch(fail(status));
-    await expect(createClient({ serverUrl: 'http://h' }).analyze(req)).rejects.toMatchObject({ kind });
+
+  it('passes an abort signal on every call', async () => {
+    const f = fakeFetch(respond(200, {}));
+    await client(f).health();
+    expect(call(f)[1].signal).toBeInstanceOf(AbortSignal);
   });
-  it('maps fetch rejection to network', async () => {
-    mockFetch(new TypeError('Failed to fetch'));
-    await expect(createClient({ serverUrl: 'http://h' }).analyze(req)).rejects.toMatchObject({
-      kind: 'network',
-    });
+});
+
+describe('error mapping', () => {
+  it('maps 401 to Unauthorized', async () => {
+    const f = fakeFetch(respond(401, { error: { code: 'UNAUTHORIZED', message: 'bad token' } }));
+    const err = await client(f).job('j').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Unauthorized);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ kind: 'unauthorized', status: 401 });
   });
-  it('tags() degrades to [] on 404', async () => {
-    mockFetch(fail(404));
-    await expect(createClient({ serverUrl: 'http://h' }).tags('a')).resolves.toEqual([]);
+
+  it('maps 422 to Rejected carrying status and body', async () => {
+    const body = { error: { code: 'INVALID_REQUEST', message: 'url is required', details: {} } };
+    const f = fakeFetch(respond(422, body));
+    const err = await client(f).capturePage(page).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Rejected);
+    expect(err).toMatchObject({ kind: 'rejected', status: 422, body, code: 'INVALID_REQUEST' });
+    expect((err as Rejected).message).toBe('url is required');
   });
-  it('tags() reads {label,count} rows', async () => {
-    mockFetch(ok({ data: [{ label: 'x', count: 2 }] }));
-    await expect(createClient({ serverUrl: 'http://h' }).tags('')).resolves.toEqual([{ label: 'x', count: 2 }]);
+
+  it.each([400, 403, 404, 409])('maps %i to Rejected', async (status) => {
+    const f = fakeFetch(respond(status, 'plain text'));
+    const err = await client(f).object('o').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Rejected);
+    expect(err).toMatchObject({ status, body: 'plain text' });
   });
-  it('entities() reads data rows', async () => {
-    const f = mockFetch(ok({ data: [{ slug: 'a.b' }] }));
-    await expect(createClient({ serverUrl: 'http://h' }).entities('a b')).resolves.toEqual([{ slug: 'a.b' }]);
-    expect((f.mock.calls[0] as unknown as [string])[0]).toBe('http://h/api/v1/entities?q=a%20b&limit=8');
+
+  it.each([500, 502, 503])('maps %i to ServerError', async (status) => {
+    const f = fakeFetch(respond(status, { error: { code: 'X', message: 'boom' } }));
+    const err = await client(f).object('o').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ServerError);
+    expect(err).toMatchObject({ kind: 'server', status });
   });
-  it('describeError is friendly per kind', () => {
-    for (const kind of ['unauthorized', 'bad-request', 'not-found', 'server', 'network'] as const) {
-      expect(describeError(new ApiError(kind, 'm', 500))).not.toMatch(/ApiError|undefined/);
-    }
+
+  it('maps a network failure to Unreachable, never a raw TypeError', async () => {
+    const f = fakeFetch(new TypeError('Failed to fetch'));
+    const err = await client(f).capturePage(page).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Unreachable);
+    expect(err).not.toBeInstanceOf(TypeError);
+    expect(err).toMatchObject({ kind: 'unreachable', reason: 'network' });
+  });
+
+  it('maps an unparseable success body to ServerError', async () => {
+    const f = fakeFetch(respond(200, '<html>proxy</html>'));
+    const err = await client(f).job('j').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ServerError);
+    expect(err).toMatchObject({ status: 200 });
+  });
+});
+
+describe('timeouts', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** A fetch that never answers and rejects like the platform once aborted. */
+  const hanging = () =>
+    fakeFetch(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation was aborted.', 'AbortError')),
+          );
+        }),
+    );
+
+  it('aborts after timeoutMs and rejects with Unreachable(timeout)', async () => {
+    const f = hanging();
+    const p = client(f, { timeoutMs: 500 }).health();
+    const settled = p.catch((e: unknown) => e);
+    jest.advanceTimersByTime(499);
+    expect(call(f)[1].signal?.aborted).toBe(false);
+    jest.advanceTimersByTime(1);
+    const err = await settled;
+    expect(err).toBeInstanceOf(Unreachable);
+    expect(err).toMatchObject({ reason: 'timeout' });
+  });
+
+  it('defaults to a 10s timeout', async () => {
+    const f = hanging();
+    const settled = client(f).health().catch((e: unknown) => e);
+    jest.advanceTimersByTime(9_999);
+    expect(call(f)[1].signal?.aborted).toBe(false);
+    jest.advanceTimersByTime(1);
+    await expect(settled).resolves.toMatchObject({ reason: 'timeout' });
+  });
+
+  it('clears the timer once the call settles', async () => {
+    const f = fakeFetch(respond(200, {}));
+    await client(f).health();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('reports a caller abort as Unreachable(aborted)', async () => {
+    const f = hanging();
+    const ctrl = new AbortController();
+    const settled = client(f).entities('a', 8, ctrl.signal).catch((e: unknown) => e);
+    ctrl.abort();
+    await expect(settled).resolves.toMatchObject({ kind: 'unreachable', reason: 'aborted' });
+  });
+});
+
+describe('endpoints', () => {
+  it('captureSelection and captureElement post to their routes', async () => {
+    const f = fakeFetch(() => Promise.resolve(respond(202, { job_id: 'j' })));
+    const c = client(f);
+    await c.captureSelection({ url: 'u', title: 't', selection: 's', hints: ['a'], idempotency_key: 'k' });
+    await c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' });
+    expect(call(f, 0)[0]).toBe('http://h:1/api/v1/capture/selection');
+    expect(JSON.parse(call(f, 0)[1].body as string)).toMatchObject({ selection: 's', idempotency_key: 'k' });
+    expect(call(f, 1)[0]).toBe('http://h:1/api/v1/capture/element');
+  });
+
+  it('inbox posts and returns the stored object', async () => {
+    const obj = { id: 'o1', type: 'text', status: 'inbox' };
+    const f = fakeFetch(respond(201, obj));
+    await expect(client(f).inbox({ content: 'c', inbox_note: 'later' })).resolves.toEqual(obj);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/inbox');
+    expect(call(f)[1].method).toBe('POST');
+  });
+
+  it('health reads /healthz', async () => {
+    const f = fakeFetch(respond(200, { health: 'healthy', version: 'v1' }));
+    await expect(client(f).health()).resolves.toMatchObject({ health: 'healthy' });
+    expect(call(f)[0]).toBe('http://h:1/healthz');
+    expect(call(f)[1].method).toBe('GET');
+  });
+
+  it('profiles reads the profile list', async () => {
+    const rows = [{ slug: 'work', description: 'w', tags: ['a'], default: true }];
+    const f = fakeFetch(respond(200, rows));
+    await expect(client(f).profiles()).resolves.toEqual(rows);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/profiles');
+  });
+
+  it('recentCaptures reads items', async () => {
+    const jobs = [{ id: 'j', status: 'completed', pipeline: 'url.generic', source: 'u' }];
+    const f = fakeFetch(respond(200, { items: jobs, total: 1 }));
+    await expect(client(f).recentCaptures()).resolves.toEqual({ items: jobs, total: 1 });
+    expect(call(f)[0]).toBe('http://h:1/api/v1/capture/recent');
+  });
+
+  it('job and object escape their id', async () => {
+    const f = fakeFetch(() => Promise.resolve(respond(200, { id: 'x' })));
+    await client(f).job('a/b');
+    await client(f).object('c d');
+    expect(call(f, 0)[0]).toBe('http://h:1/api/v1/jobs/a%2Fb');
+    expect(call(f, 1)[0]).toBe('http://h:1/api/v1/objects/c%20d');
+  });
+
+  it('search encodes the RSQL query exactly once', async () => {
+    const f = fakeFetch(respond(200, { data: [], total: 0 }));
+    await expect(client(f).search('source==""')).resolves.toEqual({ data: [], total: 0 });
+    const url = call(f)[0];
+    expect(url).toBe('http://h:1/api/v1/search?q=source%3D%3D%22%22');
+    expect(url).not.toContain('%25');
+    expect(new URL(url).searchParams.get('q')).toBe('source==""');
+  });
+
+  it('search forwards limit, offset and profile', async () => {
+    const f = fakeFetch(respond(200, { data: [], total: 0 }));
+    await client(f).search('tags=in=(a b)', { limit: 5, offset: 10, profile: 'work' });
+    const u = new URL(call(f)[0]);
+    expect(u.searchParams.get('q')).toBe('tags=in=(a b)');
+    expect(u.searchParams.get('limit')).toBe('5');
+    expect(u.searchParams.get('offset')).toBe('10');
+    expect(u.searchParams.get('profile')).toBe('work');
+  });
+
+  it('backlinks returns the data rows', async () => {
+    const f = fakeFetch(respond(200, { data: [{ id: 'o' }] }));
+    await expect(client(f).backlinks('proj.foo')).resolves.toEqual([{ id: 'o' }]);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/entities/proj.foo/backlinks');
+  });
+
+  it('analyze posts to /analyze', async () => {
+    const f = fakeFetch(respond(202, { job_id: 'j1' }));
+    const req = { content: 'u', type: 'url', source: 's', idempotency_key: 'k' } as const;
+    await expect(client(f).analyze(req)).resolves.toEqual({ job_id: 'j1' });
+    expect(call(f)[0]).toBe('http://h:1/api/v1/analyze');
+  });
+
+  it('entities reads data rows', async () => {
+    const f = fakeFetch(respond(200, { data: [{ slug: 'a.b' }] }));
+    await expect(client(f).entities('a b')).resolves.toEqual([{ slug: 'a.b' }]);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/entities?q=a%20b&limit=8');
+  });
+
+  it('tags degrades to [] on 404', async () => {
+    const f = fakeFetch(respond(404, ''));
+    await expect(client(f).tags('a')).resolves.toEqual([]);
+  });
+
+  it('tags reads {label,count} rows', async () => {
+    const f = fakeFetch(respond(200, { data: [{ label: 'x', count: 2 }, 'y'] }));
+    await expect(client(f).tags('')).resolves.toEqual([{ label: 'x', count: 2 }, { label: 'y' }]);
+  });
+});
+
+describe('describeError', () => {
+  it('is friendly for every error class', () => {
+    const errors = [
+      new Unreachable('network'),
+      new Unreachable('timeout'),
+      new Unauthorized(),
+      new Rejected(400, { error: { code: 'X', message: 'nope' } }),
+      new Rejected(403, ''),
+      new Rejected(404, ''),
+      new ServerError(500, ''),
+      new Error('raw'),
+    ];
+    for (const e of errors) expect(describeError(e)).not.toMatch(/ApiError|undefined|\[object/);
+  });
+
+  it('includes the server message for a rejection', () => {
+    expect(describeError(new Rejected(422, { error: { code: 'X', message: 'url is required' } }))).toContain(
+      'url is required',
+    );
+  });
+
+  it('reads a structured-cloned error by kind', () => {
+    const cloned = { ...new ServerError(502, ''), kind: 'server', status: 502 };
+    expect(describeError(cloned)).toContain('502');
   });
 });

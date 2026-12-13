@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Client } from '../../api/client';
+import type { ApiClient } from '../../api/client';
 import { normalizeQuery, rank, slugToMention, type ActiveToken } from '../../hint';
 
 export const DEBOUNCE_MS = 150;
@@ -13,7 +13,7 @@ export interface Suggestion {
 }
 
 async function fetchRanked(
-  client: Client,
+  client: ApiClient,
   sigil: '@' | '#',
   query: string,
   signal: AbortSignal,
@@ -39,9 +39,9 @@ async function fetchRanked(
  * prefix-first. Stale requests are aborted and recent results are cached per
  * sigil+prefix; failures yield an empty list.
  */
-export function useSuggestions(client: Client | null, token: ActiveToken | null): Suggestion[] {
+export function useSuggestions(client: ApiClient | null, token: ActiveToken | null): Suggestion[] {
   const [items, setItems] = useState<Suggestion[]>([]);
-  const cache = useRef<{ client: Client | null; map: Map<string, Suggestion[]> }>({
+  const cache = useRef<{ client: ApiClient | null; map: Map<string, Suggestion[]> }>({
     client: null,
     map: new Map(),
   });

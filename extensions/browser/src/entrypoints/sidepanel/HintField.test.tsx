@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { Client } from '../../api/client';
+import type { ApiClient } from '../../api/client';
 import { HintField } from './HintField';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const entities = jest.fn();
 const tags = jest.fn();
-const client = { entities, tags } as unknown as Client;
+const client = { entities, tags } as unknown as ApiClient;
 
 function Harness({ force = false }: { force?: boolean }) {
   const [v, setV] = useState('');

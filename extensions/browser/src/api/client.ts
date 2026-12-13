@@ -1,74 +1,145 @@
-import {
-  ApiError,
-  type AnalyzeRequest,
-  type AnalyzeResponse,
-  type EntitySummary,
-  type TagSummary,
+import { Rejected, ServerError, Unauthorized, Unreachable } from './errors';
+import type {
+  AnalyzeRequest,
+  AnalyzeResponse,
+  CaptureElementRequest,
+  CapturePageRequest,
+  CaptureResponse,
+  CaptureSelectionRequest,
+  EntitySummary,
+  Health,
+  InboxRequest,
+  Job,
+  KnowledgeObject,
+  Profile,
+  RecentCapturesResponse,
+  SearchOptions,
+  SearchResponse,
+  TagSummary,
 } from './types';
 
-export interface ClientConfig {
-  serverUrl: string;
-  apiToken?: string;
+export interface ApiClientConfig {
+  baseUrl: string;
+  /** Bearer token; empty or absent sends no Authorization header. */
+  token?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }
 
-/** Friendly, user-facing text per failure. */
-export function describeError(e: unknown): string {
-  if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
-  switch (e.kind) {
-    case 'unauthorized':
-      return 'The server rejected the API token. Check it in the extension options.';
-    case 'bad-request':
-      return `The server rejected this capture${e.message ? `: ${e.message}` : '.'}`;
-    case 'not-found':
-      return 'The server does not support this request (is it up to date?).';
-    case 'server':
-      return `The server failed (HTTP ${e.status}). Try again shortly.`;
-    case 'network':
-      return 'Cannot reach the server. Check the URL in the extension options, that the server is running, and that this extension is allowed to access it (CORS or host permission).';
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** `?k=v&…` with each value URI-encoded once; undefined values are skipped. */
+function query(params: Record<string, string | number | undefined>): string {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+async function readBody(res: Response): Promise<unknown> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
   }
 }
 
-export function createClient({ serverUrl, apiToken }: ClientConfig) {
-  const base = serverUrl.replace(/\/+$/, '');
+export function createApiClient({
+  baseUrl,
+  token,
+  fetchImpl = (input, init) => globalThis.fetch(input, init),
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+}: ApiClientConfig) {
+  const base = baseUrl.replace(/\/+$/, '');
 
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const headers: Record<string, string> = {};
-    if (init?.body) headers['Content-Type'] = 'application/json';
-    if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
+  async function request<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+  ): Promise<T> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
 
-    let res: Response;
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, timeoutMs);
+    const onAbort = () => ctrl.abort();
+    if (signal?.aborted) ctrl.abort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+
+    // Anything thrown before a status is known (fetch rejecting, an abort
+    // while the body streams) means the server was not reached.
+    const unreachable = (cause: unknown) =>
+      new Unreachable(timedOut ? 'timeout' : signal?.aborted ? 'aborted' : 'network', { cause });
+
     try {
-      res = await fetch(`${base}${path}`, { ...init, headers });
-    } catch {
-      // fetch rejects with TypeError for refused connections, DNS, CORS.
-      throw new ApiError('network', 'network error');
+      let res: Response;
+      let data: unknown;
+      try {
+        res = await fetchImpl(`${base}${path}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        data = await readBody(res);
+      } catch (e) {
+        throw unreachable(e);
+      }
+      if (res.status === 401) throw new Unauthorized(data);
+      if (res.status >= 400 && res.status < 500) throw new Rejected(res.status, data);
+      if (!res.ok) throw new ServerError(res.status, data);
+      if (typeof data !== 'object' || data === null) throw new ServerError(res.status, data);
+      return data as T;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
     }
-    if (!res.ok) {
-      const body = (await res.text().catch(() => '')).slice(0, 200);
-      if (res.status === 401 || res.status === 403)
-        throw new ApiError('unauthorized', body, res.status);
-      if (res.status === 400 || res.status === 422)
-        throw new ApiError('bad-request', body, res.status);
-      if (res.status === 404) throw new ApiError('not-found', body, res.status);
-      throw new ApiError('server', body, res.status);
-    }
-    return (await res.json()) as T;
   }
+
+  const id = encodeURIComponent;
 
   return {
-    analyze(req: AnalyzeRequest): Promise<AnalyzeResponse> {
-      return request('/api/v1/analyze', {
-        method: 'POST',
-        body: JSON.stringify(req),
-      });
+    health: (): Promise<Health> => request('GET', '/healthz'),
+
+    profiles: (): Promise<Profile[]> => request('GET', '/api/v1/profiles'),
+
+    capturePage: (req: CapturePageRequest): Promise<CaptureResponse> =>
+      request('POST', '/api/v1/capture/page', { body: req }),
+
+    captureSelection: (req: CaptureSelectionRequest): Promise<CaptureResponse> =>
+      request('POST', '/api/v1/capture/selection', { body: req }),
+
+    captureElement: (req: CaptureElementRequest): Promise<CaptureResponse> =>
+      request('POST', '/api/v1/capture/element', { body: req }),
+
+    inbox: (req: InboxRequest): Promise<KnowledgeObject> => request('POST', '/api/v1/inbox', { body: req }),
+
+    recentCaptures: (): Promise<RecentCapturesResponse> => request('GET', '/api/v1/capture/recent'),
+
+    job: (jobId: string): Promise<Job> => request('GET', `/api/v1/jobs/${id(jobId)}`),
+
+    search: (q: string, { limit, offset, profile }: SearchOptions = {}): Promise<SearchResponse> =>
+      request('GET', `/api/v1/search${query({ q, limit, offset, profile })}`),
+
+    object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
+
+    async backlinks(slug: string): Promise<KnowledgeObject[]> {
+      const res = await request<{ data?: KnowledgeObject[] }>('GET', `/api/v1/entities/${id(slug)}/backlinks`);
+      return res.data ?? [];
     },
 
+    analyze: (req: AnalyzeRequest): Promise<AnalyzeResponse> => request('POST', '/api/v1/analyze', { body: req }),
+
     async entities(q: string, limit = 8, signal?: AbortSignal): Promise<EntitySummary[]> {
-      const body = await request<{ data?: EntitySummary[] }>(
-        `/api/v1/entities?q=${encodeURIComponent(q)}&limit=${limit}`,
-        { signal },
-      );
-      return body.data ?? [];
+      const res = await request<{ data?: EntitySummary[] }>('GET', `/api/v1/entities${query({ q, limit })}`, {
+        signal,
+      });
+      return res.data ?? [];
     },
 
     /**
@@ -77,11 +148,12 @@ export function createClient({ serverUrl, apiToken }: ClientConfig) {
      */
     async tags(prefix: string, limit = 8, signal?: AbortSignal): Promise<TagSummary[]> {
       try {
-        const body = await request<{ data?: Array<TagSummary | string> }>(
-          `/api/v1/tags?prefix=${encodeURIComponent(prefix)}&limit=${limit}`,
+        const res = await request<{ data?: Array<TagSummary | string> }>(
+          'GET',
+          `/api/v1/tags${query({ prefix, limit })}`,
           { signal },
         );
-        return (body.data ?? []).map((t) => (typeof t === 'string' ? { label: t } : t));
+        return (res.data ?? []).map((t) => (typeof t === 'string' ? { label: t } : t));
       } catch {
         return [];
       }
@@ -89,4 +161,4 @@ export function createClient({ serverUrl, apiToken }: ClientConfig) {
   };
 }
 
-export type Client = ReturnType<typeof createClient>;
+export type ApiClient = ReturnType<typeof createApiClient>;

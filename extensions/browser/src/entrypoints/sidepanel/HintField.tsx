@@ -1,12 +1,12 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import type { Client } from '../../api/client';
+import type { ApiClient } from '../../api/client';
 import { activeToken, applySuggestion, committedInvalidMentions, ghostRemainder } from '../../hint';
 import { useSuggestions } from './useSuggestions';
 
 interface Props {
   value: string;
   onChange: (next: string) => void;
-  client: Client | null;
+  client: ApiClient | null;
   /** Validate every token regardless of focus/caret (set on submit). */
   forceValidate?: boolean;
 }
