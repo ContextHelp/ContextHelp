@@ -13,16 +13,28 @@ export const EVENT_KINDS = ['job.completed', 'job.failed', 'object.ingested', 'o
 
 export type EventKind = (typeof EVENT_KINDS)[number];
 
+/**
+ * Not a server event: the server could not resume the stream, so events
+ * may have been missed. The worker has settled what it could; pages
+ * refetch everything the stream would have refreshed.
+ */
+export const RESYNC = 'resync';
+
+/** What a page may be told: a server event's kind, or a resync. */
+export type RelayedKind = EventKind | typeof RESYNC;
+
 /** One relayed event: its kind and nothing else. */
 export interface RelayedEvent {
-  kind: EventKind;
+  kind: RelayedKind;
 }
+
+const RELAYED_KINDS: readonly unknown[] = [...EVENT_KINDS, RESYNC];
 
 export function isRelayedEvent(m: unknown): m is RelayedEvent {
   return (
     typeof m === 'object' &&
     m !== null &&
     Object.keys(m).length === 1 &&
-    (EVENT_KINDS as readonly unknown[]).includes((m as { kind?: unknown }).kind)
+    RELAYED_KINDS.includes((m as { kind?: unknown }).kind)
   );
 }

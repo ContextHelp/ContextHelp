@@ -2,7 +2,10 @@ import type { JobStatus } from '../api/types';
 import { GRANT_DENIED, SERVER_CHANGED } from '../models/captures';
 import type { CaptureState, CaptureSummary, ServerCapture } from './source';
 
-/** What a row offers: retry for failed or refused, resend and discard for held. */
+/**
+ * What a row offers: retry for client-side failures and refusals, discard
+ * for refusals and server failures, resend and discard for held.
+ */
 export type RecentAction = 'retry' | 'resend' | 'discard';
 
 /** Rows the Recent view shows. */
@@ -22,18 +25,28 @@ export interface RecentRow {
   serverOrigin?: string;
   /** Why it failed or was refused, to show; a held row says its server instead. */
   error?: string;
+  /**
+   * The server accepted it and its job failed. The server answers a
+   * replayed idempotency key with that failed job, so a retry would run
+   * nothing: no retry until the server re-runs failed jobs on replay.
+   */
+  serverFailed?: boolean;
   /** When it was captured (RFC 3339). */
   at: string;
   actions: RecentAction[];
 }
 
 /**
- * Local captures only. A capture refused before it had content (site
- * access not granted) has nothing to send, so no retry.
+ * Local captures only. A capture the server failed cannot be re-run with
+ * its key (see `serverFailed`): discard only. One that failed before the
+ * server accepted it (out of attempts) is retried. A refused one is
+ * retried or discarded; refused before it had content (site access not
+ * granted), it has nothing to send: discard only.
  */
-function actionsOf(c: CaptureSummary, state: CaptureState): RecentAction[] {
-  if (state === 'held') return ['resend', 'discard'];
-  if ((state === 'failed' || state === 'rejected') && c.error !== GRANT_DENIED) return ['retry'];
+function actionsOf(c: CaptureSummary, row: RecentRow): RecentAction[] {
+  if (row.state === 'held') return ['resend', 'discard'];
+  if (row.state === 'failed') return row.serverFailed ? ['discard'] : ['retry'];
+  if (row.state === 'rejected') return c.error === GRANT_DENIED ? ['discard'] : ['retry', 'discard'];
   return [];
 }
 
@@ -82,7 +95,9 @@ export function mergeRecent(local: CaptureSummary[], server: ServerCapture[], li
       if (j.objectId) row.objectId = j.objectId;
       if (j.error) row.error = j.error;
     }
-    row.actions = actionsOf(c, row.state);
+    // A failed capture with a job id failed on the server: only a 202 sets it.
+    if (row.state === 'failed' && c.jobId) row.serverFailed = true;
+    row.actions = actionsOf(c, row);
     return row;
   });
   for (const j of server) {
@@ -95,6 +110,7 @@ export function mergeRecent(local: CaptureSummary[], server: ServerCapture[], li
       at: j.createdAt,
       ...(j.objectId ? { objectId: j.objectId } : {}),
       ...(j.error ? { error: j.error } : {}),
+      ...(stateOf(j.status) === 'failed' ? { serverFailed: true } : {}),
       actions: [],
     });
   }

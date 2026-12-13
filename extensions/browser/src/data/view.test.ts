@@ -25,6 +25,7 @@ describe('invalidationFor', () => {
     ['object.updated', [knowledgeKey]],
     ['job.completed', [keys.jobs(), keys.captures()]],
     ['job.failed', [keys.jobs(), keys.captures()]],
+    ['resync', [knowledgeKey, keys.jobs(), keys.captures()]],
   ] as const)('%s', (kind, expected) => {
     expect(invalidationFor({ kind })).toEqual(expected);
   });

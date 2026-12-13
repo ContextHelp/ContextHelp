@@ -30,13 +30,14 @@ interface Opened {
 function setup(captures: CaptureStore = createCaptureStore({ adapter: createMemoryStorageAdapter() })) {
   const opened: Opened[] = [];
   const pageCounts: number[] = [];
-  const conn = { serverUrl: SERVER, token: 'tok', jobs: new Map<string, Partial<Job>>(), jobCalls: [] as string[] };
+  const conn = { serverUrl: SERVER, token: 'tok', jobs: new Map<string, Partial<Job>>(), jobCalls: [] as string[], down: false };
   const connect = async (): Promise<StreamConnection> => ({
     serverUrl: conn.serverUrl,
     token: conn.token,
     api: {
       job: async (id: string) => {
         conn.jobCalls.push(id);
+        if (conn.down) throw new Error('unreachable');
         return { id, status: 'completed', result_id: '', ...conn.jobs.get(id) } as Job;
       },
     },
@@ -150,6 +151,38 @@ describe('EventRelay', () => {
     await s.emit('ctxt.runtime.job.failed', { job_id: 'j1', error: 'pipeline broke' });
     expect(await s.captures.get(c.id)).toMatchObject({ state: 'failed', error: 'pipeline broke' });
     expect(s.conn.jobCalls).toEqual([]);
+  });
+
+  it('a refused resume settles waiting captures from GET /jobs/{id} and tells pages to refetch everything', async () => {
+    const s = setup();
+    const done = await sentCapture(s.captures, 'j1');
+    const failed = await sentCapture(s.captures, 'j2');
+    const running = await sentCapture(s.captures, 'j3');
+    const other = await sentCapture(s.captures, 'j4', 'https://old.example.test');
+    s.conn.jobs.set('j1', { status: 'completed', result_id: 'obj-1' });
+    s.conn.jobs.set('j2', { status: 'failed', error: 'pipeline broke' });
+    s.conn.jobs.set('j3', { status: 'running' });
+    const p = s.page();
+    await flush();
+    s.opened.at(-1)!.opts.onResync!();
+    await s.relay.idle();
+    expect(s.conn.jobCalls.sort()).toEqual(['j1', 'j2', 'j3']);
+    expect(await s.captures.get(done.id)).toMatchObject({ state: 'done', objectId: 'obj-1' });
+    expect(await s.captures.get(failed.id)).toMatchObject({ state: 'failed', error: 'pipeline broke' });
+    expect(await s.captures.get(running.id)).toMatchObject({ state: 'sent' });
+    expect(await s.captures.get(other.id)).toMatchObject({ state: 'sent' });
+    expect(p.worker.posted).toEqual([{ kind: 'resync' }]);
+  });
+
+  it('a resync whose job lookups fail still tells pages to refetch', async () => {
+    const s = setup();
+    await sentCapture(s.captures, 'j1');
+    const p = s.page();
+    await flush();
+    s.conn.down = true;
+    s.opened.at(-1)!.opts.onResync!();
+    await s.relay.idle();
+    expect(p.worker.posted).toEqual([{ kind: 'resync' }]);
   });
 
   it("events from the current server leave another server's captures alone, same job id or not", async () => {

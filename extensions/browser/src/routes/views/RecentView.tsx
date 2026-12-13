@@ -22,6 +22,9 @@ const STATE_LABEL: Record<CaptureState, string> = {
   held: 'Held',
 };
 
+/** The badge of a failed row whose job the server ran and failed. */
+const SERVER_FAILED_LABEL = 'Failed on the server';
+
 function badgeVariant(state: CaptureState): 'secondary' | 'destructive' | 'outline' {
   if (state === 'done') return 'secondary';
   if (state === 'failed' || state === 'rejected' || state === 'unauthorized') return 'destructive';
@@ -38,7 +41,7 @@ function Row({ row, recent }: { row: RecentRow; recent: RecentState }) {
     <li className="flex min-w-0 flex-col gap-1 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <Badge variant={badgeVariant(row.state)} className="shrink-0">
-          {STATE_LABEL[row.state]}
+          {row.serverFailed ? SERVER_FAILED_LABEL : STATE_LABEL[row.state]}
         </Badge>
         {row.objectId ? (
           <Button
@@ -83,9 +86,11 @@ function Row({ row, recent }: { row: RecentRow; recent: RecentState }) {
 
 /**
  * Recent captures (`#/recent`): local captures merged with the server's
- * recent capture jobs, newest first, each with its state. Failed and
- * refused captures can be retried (same idempotency key); held ones say
- * which server they were staged for and can be resent or discarded.
+ * recent capture jobs, newest first, each with its state. Captures that
+ * failed before the server accepted them, and refused ones, can be
+ * retried (same idempotency key); refused ones and those the server
+ * failed can be discarded; held ones say which server they were staged
+ * for and can be resent or discarded.
  * Live: the worker's relayed job events refresh it.
  */
 export function RecentView() {

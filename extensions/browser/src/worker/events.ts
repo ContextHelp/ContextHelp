@@ -2,7 +2,8 @@ import type { PortLike } from '@exo/messaging';
 import type { ApiClient } from '../api/client';
 import { eventKind, openEvents, type EventStream, type OpenEventsOptions, type ServerEvent } from '../api/sse';
 import { originOf, type CaptureStore, type JobOutcome } from '../models/captures';
-import type { EventKind, RelayedEvent } from '../services/events';
+import { outcomeOf } from '../jobs/job-poll';
+import { RESYNC, type EventKind, type RelayedEvent } from '../services/events';
 
 /** The configured server, the token bound to it and a client: what a stream starts with. */
 export interface StreamConnection {
@@ -44,6 +45,10 @@ function errorOf(e: ServerEvent): string | undefined {
  * bound to the server the stream reads: done (with the object the job
  * made) or failed. Pages then get the event's kind, nothing more: no
  * token, no server payload.
+ *
+ * When the server cannot resume the stream (events may be lost), each
+ * sent capture bound to that server is settled from GET /jobs/{id}, and
+ * pages are told to resync: they refetch everything.
  */
 export class EventRelay {
   private readonly ports = new Set<PortLike>();
@@ -105,6 +110,10 @@ export class EventRelay {
         if (generation !== this.generation) return;
         this.queue = this.queue.then(() => this.handle(e, generation, origin, conn.api));
       },
+      onResync: () => {
+        if (generation !== this.generation) return;
+        this.queue = this.queue.then(() => this.resync(generation, origin, conn.api));
+      },
     });
   }
 
@@ -123,6 +132,22 @@ export class EventRelay {
       console.warn('event stream: apply:', err instanceof Error ? err.message : String(err));
     }
     this.relay({ kind });
+  }
+
+  private async resync(generation: number, origin: string, api: StreamConnection['api']): Promise<void> {
+    if (generation !== this.generation) return;
+    const { captures } = this.deps;
+    try {
+      for (const c of await captures.waiting(origin)) {
+        if (generation !== this.generation) return;
+        const outcome = outcomeOf(await api.job(c.jobId!));
+        if (outcome) await captures.settleJob(origin, c.jobId!, outcome);
+      }
+    } catch (err) {
+      // The poll or the next resync settles the rest.
+      console.warn('event stream: resync:', err instanceof Error ? err.message : String(err));
+    }
+    this.relay({ kind: RESYNC });
   }
 
   private async apply(kind: EventKind, e: ServerEvent, origin: string, api: StreamConnection['api']): Promise<void> {

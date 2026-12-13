@@ -141,6 +141,13 @@ export interface OpenEventsOptions {
   token?: string;
   onEvent(e: ServerEvent): void;
   onStatus?(s: StreamStatus): void;
+  /**
+   * The server could not resume after the last event id (410
+   * EVENT_ID_EXPIRED, or 400 INVALID_EVENT_ID): events in between are
+   * lost. Called before the stream reconnects without an id; the caller
+   * resyncs from the API.
+   */
+  onResync?(): void;
   fetchImpl?: typeof fetch;
   /** Delay before reconnect attempt `n` (0-based). Default: 1 s doubling, capped at 30 s. */
   backoff?(attempt: number): number;
@@ -160,15 +167,26 @@ const defaultSchedule = (fn: () => void, ms: number) => {
 };
 
 /**
+ * Statuses the server answers a Last-Event-ID it cannot resume from
+ * (internal/server/http/handlers_events.go): 410 EVENT_ID_EXPIRED, 400
+ * INVALID_EVENT_ID. Matched on a request that sent an id only; the
+ * status is enough, so a proxy's body cannot keep a dead id alive.
+ */
+const RESUME_REFUSED = [400, 410];
+
+/**
  * Read the server's events until close(): reconnects after a drop or a
  * refused attempt with backoff, resuming after the last event id seen.
- * A 401 or 403 ends it: a new token starts a new stream.
+ * A resume the server refuses drops the id, calls onResync and
+ * reconnects at once without one. A 401 or 403 ends it: a new token
+ * starts a new stream.
  */
 export function openEvents({
   baseUrl,
   token,
   onEvent,
   onStatus,
+  onResync,
   fetchImpl = (input, init) => globalThis.fetch(input, init),
   backoff = defaultBackoff,
   schedule = defaultSchedule,
@@ -188,16 +206,24 @@ export function openEvents({
 
   async function run() {
     setStatus(attempt === 0 ? 'connecting' : 'retrying');
+    let delay: number | null = null;
     try {
       const headers: Record<string, string> = { Accept: 'text/event-stream' };
       if (token) headers.Authorization = `Bearer ${token}`;
-      if (lastEventId) headers['Last-Event-ID'] = lastEventId;
+      const resumedFrom = lastEventId;
+      if (resumedFrom) headers['Last-Event-ID'] = resumedFrom;
       // A dpkms session cookie would widen what the bearer token may do.
       const res = await fetchImpl(url, { method: 'GET', headers, signal: ctrl.signal, credentials: 'omit', cache: 'no-store' });
       if (closed()) return;
       if (res.status === 401 || res.status === 403) {
         setStatus('unauthorized');
         return;
+      }
+      if (resumedFrom && RESUME_REFUSED.includes(res.status)) {
+        lastEventId = undefined;
+        delay = 0;
+        onResync?.();
+        throw new Error(`event stream: resume refused, HTTP ${res.status}`);
       }
       if (!res.ok || !res.body) throw new Error(`event stream: HTTP ${res.status}`);
       attempt = 0;
@@ -223,7 +249,7 @@ export function openEvents({
     cancelRetry = schedule(() => {
       cancelRetry = null;
       if (!closed()) void run();
-    }, backoff(attempt++));
+    }, delay ?? backoff(attempt++));
   }
 
   void run();
