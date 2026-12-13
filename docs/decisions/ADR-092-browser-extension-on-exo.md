@@ -256,9 +256,9 @@ cookie.**
     ([user actions][mdn-user-actions]), so the grant request comes before any wait; the smoke
     checklist covers it.
 
-    **Minimum Firefox (interim, pending the owner's decision).** Firefox's built-in data
+    **Minimum Firefox (owner decision, 2026-12-12).** Firefox's built-in data
     consent (rule 29) works in Firefox for desktop 140 and Firefox for Android 142 and later
-    ([built-in data consent][ew-consent]), so those are the interim minimums; they also cover
+    ([built-in data consent][ew-consent]), so those are the minimums; they also cover
     `optional_host_permissions`, which Firefox supports from 128, MV3 only
     ([optional_host_permissions][mdn-optional-host]). The `targets.firefox` overlay sets
     `strict_min_version: "140.0"` in `browser_specific_settings.gecko` and `"142.0"` in
@@ -419,8 +419,8 @@ cookie.**
     key, first 32 hex digits mapped `0-f` to `a-p`). The private key is held by the owner
     outside the repository and never enters a commit; losing it means a new id for packed
     builds signed with a new key. Firefox: the `targets.firefox` overlay sets
-    `extensionId: 'ctxt-browser@context.help'`, an interim value pending the owner's decision
-    (which also confirms control of that domain); the code uses the same constant. It is an
+    `extensionId: 'ctxt-browser@ideacrafters.com'` (owner decision, 2026-12-12: email-style
+    as Mozilla recommends, at most 80 characters); the code uses the same constant. It is an
     identifier, not a mailbox. Test duty: a manifest assertion test checks that the Chrome
     build carries the `key`, that the id derived from it equals the recorded id, and that the
     Firefox build has no `key`.
@@ -496,7 +496,9 @@ cookie.**
     state in `browser_specific_settings.gecko.data_collection_permissions` what data it
     collects or transmits, and shows that at install ([built-in data consent][ew-consent]).
     The declaration lives only in the `targets.firefox` overlay, as raw manifest, never in app
-    code or the Chrome build.
+    code or the Chrome build. Exo is adding a typed setting for it, defaulting to `required:
+    ["none"]` (extensions that transmit data must override); when the pinned Exo commit moves to
+    that release, the same categories move onto the typed setting unchanged.
 
     **Mozilla's terms.** Data types are personal (`personallyIdentifyingInfo`, `healthInfo`,
     `financialAndPaymentInfo`, `authenticationInfo`, `personalCommunications`, `locationInfo`,
