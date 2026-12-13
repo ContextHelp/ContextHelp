@@ -1,4 +1,4 @@
-# ADR-092 – Browser Extension on Exo: Chrome MV3 Side Panel, Worker-Only HTTP
+# ADR-092 – Browser Extension on Exo: Chrome and Firefox MV3, One Panel, Worker-Only HTTP
 
 > **Status:** Proposed
 > **Date:** 2026-12-12
@@ -74,27 +74,44 @@ permission-count gate. `@exo/*` is not published to a registry yet.
 
 ## Decision
 
-**ctxt ships a Chrome MV3 extension built on the Exo framework tier. Its only surface is one
-full-height side panel; the service worker owns HTTP except the event stream, which extension
-pages read with the same bearer token; extraction and redaction happen in the browser; stance
-is a typed server-side field; suggestions and related objects are computed by the server. The
-extension is a self-contained package under `extensions/browser/` that talks to dpkms only
-over `/api/v1`, with a bearer token and never a cookie.**
+**ctxt ships one MV3 extension for Chrome and Firefox, built from one codebase on the Exo
+framework tier; Safari and Edge are out of v1 and there is no MV2 build. Its only surface is
+one full-height panel (Chrome side panel, Firefox sidebar); the service worker owns HTTP
+except the event stream, which extension pages read with the same bearer token; extraction and
+redaction happen in the browser; stance is a typed server-side field; suggestions and related
+objects are computed by the server. The extension is a self-contained package under
+`extensions/browser/` that talks to dpkms only over `/api/v1`, with a bearer token and never a
+cookie.**
 
 ### Framework and target
 
 1. **Exo framework tier.** Scaffold, build, gates (`exo check --strict`) and runtime primitives
    come from Exo. App code stays bundler-portable: no `@exo/cli` imports at runtime, so a move
    to the library tier on WXT is a build change, not a rewrite.
-2. **Chrome MV3 only.** Firefox, Safari and Edge are out of v1. No MV2 build.
+2. **Chrome and Firefox MV3 from one codebase.** `exo.config.ts` declares
+   `browsers: ['chrome', 'firefox']`; one `exo build` emits one extension per browser
+   (`.exo/dist-chrome-mv3/`, `.exo/dist-firefox-mv3/`), each manifest derived for its own
+   target, never a union manifest. App code stays in the browsers' shared surface. Firefox-only
+   divergence lives only in the `targets.firefox` overlay: `extensionId` (the gecko id) and
+   permission adjustments. App code never branches on `target.browser`. A surface Exo does not
+   cover on both browsers is an Exo framework issue, escalated to the owner, never worked
+   around in the extension (owner decision, 2026-12-12). Exo maps the background service
+   worker to a Firefox background script; "worker" in these rules means either. Safari and
+   Edge are out of v1. No MV2 build: both targets are MV3.
 
 ### Surface
 
-3. **One side panel, no popup.** The toolbar button opens the Chrome side panel
-   (`openPanelOnActionClick: true`). The panel holds the capture form for every kind, pending
-   captures, "this page" (existing captures, stance filter, backlinks) and search. In-page UI is
-   limited to the selection card, the capture-mode toolbar, highlights with their hover card and
-   the ingest preview outline.
+3. **One panel, no popup.** The panel is the Chrome side panel and, on Firefox, the sidebar
+   (`sidebar_action`); Exo maps the manifest's `side_panel` entry to `sidebar_action` in the
+   Firefox build. On Chrome the toolbar button opens it (`openPanelOnActionClick: true`) and
+   commands open it (`sidePanel.open`). Firefox has `sidebarAction.open()` and `toggle()` and no
+   `setPanelBehavior`, and Exo has no cross-browser panel API, so shared app code cannot open
+   the panel on Firefox. Opening it from the toolbar or a command on Firefox depends on an Exo
+   panel primitive (open, open-on-action) mapped to `sidePanel` and `sidebarAction`; until Exo
+   ships it, Firefox has no toolbar or command path to the panel. The panel holds the capture
+   form for every kind, pending captures, "this page" (existing captures, stance filter,
+   backlinks) and search. In-page UI is limited to the selection card, the capture-mode
+   toolbar, highlights with their hover card and the ingest preview outline.
 4. **Stage, then submit.** Capture gestures stage pending captures in IndexedDB. No capture and
    no pending item is sent to the server until the user submits ("Capture N"); pending captures
    survive panel close and worker eviction. What the extension does send before submit is
@@ -180,19 +197,37 @@ over `/api/v1`, with a bearer token and never a cookie.**
     Chrome 102). The token is written only after that call resolves; if it fails, the extension
     refuses to store the token. An e2e test checks that a content script reading the token gets
     nothing. Content scripts that need non-secret state get it from the worker over RPC.
+    `setAccessLevel` is Chrome-only: Firefox has no way to hide `storage.local` from content
+    scripts through this API. The rule does not bend for Firefox: the call fails there, so the
+    Firefox build refuses to store the token and cannot connect to a server until Exo offers a
+    trusted-contexts-only storage option or a documented Firefox equivalent. The token is not
+    moved to another store as a local workaround.
 11. **Server access by runtime host grant, no CORS widening.** When the user saves or tests
     the connection, the extension requests the configured server origin as an optional host
     permission (`optional_host_permissions`, granted from that click, as
-    [`permissions.request()`][chrome-permissions] requires a user gesture). Chrome lets the
-    service worker and extension pages make cross-origin `fetch()` calls to origins the
+    [`permissions.request()`][chrome-permissions] requires a user gesture). Chrome and Firefox
+    let the worker and extension pages make cross-origin `fetch()` calls to origins the
     extension holds host permissions for; content scripts stay under the page's CORS rules
     ([cross-origin network requests][chrome-network]). Therefore dpkms does **not** widen CORS
-    for remote hosts. On localhost, CORS answers only `chrome-extension://` origins (owner
-    decision, 2026-12-12); `moz-extension://` and `safari-web-extension://` are dropped.
+    for remote hosts. On localhost, CORS answers only extension origins, `chrome-extension://`
+    and `moz-extension://` (owner decision, 2026-12-12, superseding the earlier Chrome-only
+    localhost rule); `safari-web-extension://` stays dropped.
     `Access-Control-Allow-Credentials` is never sent; extension calls are bearer-only and the
     session-cookie path is never used by the extension.
-12. **Runtime grants elsewhere.** Install-time permissions stay at `storage`, `alarms`,
-    `contextMenus`, `sidePanel`. `tabs` is granted when the user enables page lookups;
+
+    **Firefox host grant.** Firefox match patterns carry no port, so the grant for
+    `http://localhost:8080` is `http://localhost/*` and covers every port on that host. The
+    runtime grant builds its pattern from `serverUrl`; normalising that pattern per target is
+    asked of Exo (a permissions helper), not hand-built in app code. `optional_host_permissions`
+    exists in Firefox MV3 from version 128, so 128 is the minimum Firefox; Exo has not yet
+    proven its parity there, and confirming it is asked of Exo.
+12. **Runtime grants elsewhere.** Install-time permissions are set per target. Chrome:
+    `storage`, `alarms`, `contextMenus`, `sidePanel`. Firefox: `storage`, `alarms`,
+    `contextMenus`; Firefox has no `sidePanel` permission and its sidebar needs none. The
+    Firefox overlay drops it with `permissions.exclude: ['sidePanel']`, which Exo accepts only
+    once shared code holds no unguarded `chrome.sidePanel` call, so it lands with the panel
+    primitive (rule 3); until then the Firefox manifest carries an unknown-permission warning.
+    `tabs` is granted when the user enables page lookups;
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
     against a remote server.
@@ -303,7 +338,7 @@ over `/api/v1`, with a bearer token and never a cookie.**
 22. **Dashboard-ready layering.** UI primitives, data hooks, worker contracts and routes are
     page-agnostic, so a later full-tab dashboard page mounts them without new permissions or
     contract changes. The dashboard will need more key scopes than rule 9 lists (inbox,
-    activity), so it widens the recommended key; "without new permissions" means Chrome
+    activity), so it widens the recommended key; "without new permissions" means browser
     permissions.
 
 ### Distribution
@@ -312,14 +347,19 @@ over `/api/v1`, with a bearer token and never a cookie.**
     README and `catalog.json` (schema `.github/catalog.schema.json`, see `docs/catalog-spec.md`),
     beside `extensions/raycast/`. It imports nothing from outside its directory and reaches the
     server only over HTTP. A lockfile is committed once `@exo/*` resolves from a registry.
-24. **Marketplace-shaped, no store listing.** CI builds a sideload zip
-    (`ctxt-browser-<version>-chrome.zip`) as an artifact. The package is a release-please
+24. **Marketplace-shaped, no store listing.** CI builds both targets in a build matrix and
+    keeps two sideload zips per release as artifacts: `ctxt-browser-<version>-chrome.zip` and
+    `ctxt-browser-<version>-firefox.zip`. The package is a release-please
     component with its own tag prefix, `ctxt-browser-v`, so its releases never collide with
     ctxt or dpkms tags, and it is mirrored to a read-only repository on tagged releases. No
-    Chrome Web Store listing in v1. Publishing outside the repository is an owner-approved
-    action: creating the mirror repository, the first mirrored push, every tagged release push
-    and any future store listing each need the owner's explicit sign-off. Automation may
-    prepare them (the release-please PR, the built zip) but does not push without it.
+    Chrome Web Store listing and no addons.mozilla.org (AMO) listing in v1. Publishing outside
+    the repository is an owner-approved action: creating the mirror repository, the first
+    mirrored push, every tagged release push, AMO signing (listed or unlisted) and any future
+    store listing each need the owner's explicit sign-off. Automation may prepare them (the
+    release-please PR, the built zips) but does not push without it. Firefox needs a gecko id
+    to sign an MV3 extension: the `targets.firefox` overlay sets
+    `extensionId: 'ctxt-browser@context.help'`, an identifier on the project's own domain, not
+    a mailbox. Until AMO signs it, release Firefox loads the zip only as a temporary add-on.
 25. **Licensing.** The package is AGPL-3.0-only, like the repository (owner decision,
     2026-12-12): it has its own `LICENSE` file and `"license": "AGPL-3.0-only"` in
     `package.json`, and the `LICENSE` names the same copyright holders as the root one. The
@@ -334,7 +374,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
     local Exo checkout without touching a lockfile. CI uses the same overlay against Exo
     checked out at a pinned commit (`EXO_REF`, a full SHA in the workflow, bumped by PR) with
-    a read-only token, built, then linked (owner decision, 2026-12-12). This is interim until
+    a read-only token, built, then linked (owner decision, 2026-12-12). CI builds both the
+    Chrome and the Firefox target from that same pinned commit. This is interim until
     Exo 0.1.0 is on a registry; then CI installs from the registry with a committed lockfile
     and the overlay goes back to dev-only. Publishing `@exo/*`, and to which registry, is the
     Exo owner's decision. Until then
@@ -365,6 +406,15 @@ over `/api/v1`, with a bearer token and never a cookie.**
 
     A server-wide spend cap is not a dpkms requirement (owner decision, 2026-12-12) and is out
     of scope; the bounds above are the extension's whole spend control.
+
+### Testing
+
+28. **Chrome end to end, Firefox built and smoke-checked.** Chrome gets the full e2e suite
+    (`@exo/e2e`). `@exo/e2e` runs Chromium only, so Firefox gets a build, a zip, assertions
+    on its derived manifest (gecko id present, `sidebar_action` in place of `side_panel`,
+    `background.scripts`, install set per rule 12, no Chrome-only key) and a manual smoke
+    checklist kept with the package, scripted where Exo allows. A Firefox e2e runner is asked
+    of Exo; the checklist stays until one exists.
 
 ---
 
@@ -427,12 +477,22 @@ over `/api/v1`, with a bearer token and never a cookie.**
   providers, and dpkms has no server-wide spend cap (not a requirement, owner decision
   2026-12-12). The daily limits count per browser profile, not per tenant: two browsers or
   profiles against one server each get the full limits.
-- **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
-  security fixes reach users only when they install a new zip by hand.
+- **No automatic updates.** A sideloaded zip needs developer mode (Chrome) or loads as a
+  temporary add-on that is removed on restart (release Firefox, unsigned), and never
+  auto-updates, so security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
   secret keys, which can alter captures from code hosts and break highlight anchors.
-- **Chrome only.** Firefox and Safari users get no extension in v1. The current draft README
-  and `catalog.json`, which name Firefox, must be brought in line.
+- **Firefox parity depends on Exo.** The Firefox build is produced, zipped and checked from
+  day one, but functional parity waits on Exo framework work: a cross-browser panel primitive
+  (rule 3), per-target cleanup of the `sidePanel` permission (rule 12), trusted-contexts-only
+  token storage (rule 10), port-free host-grant patterns and `optional_host_permissions`
+  parity (rule 11), and a Firefox e2e runner (rule 28). Until then the Firefox panel has no
+  toolbar or command path and the Firefox build cannot store a token. Each gap is raised with
+  the owner as an Exo issue, not patched in the extension.
+- **Firefox gets less test coverage.** Firefox is covered by manifest assertions and a manual
+  checklist, not by e2e tests, so a Firefox-only regression can reach a release.
+- **Safari and Edge users get no extension in v1.** The README and `catalog.json` name Chrome
+  and Firefox and describe sideloading for both.
 - **Two knowledge UIs for a while.** The dpkms web UI and the extension overlap until a
   separate decision settles the web UI's future.
 
@@ -442,8 +502,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
   US-0207" above); the story is updated from what ships.
 - The planned server CORS change shrinks: remote hosts need no CORS widening, because the
   extension reaches them through a host grant. On localhost the extension-origin rule stays,
-  narrowed to Chrome extension origins, and a test asserts `Access-Control-Allow-Credentials`
-  is never sent (owner decision, 2026-12-12).
+  limited to Chrome and Firefox extension origins, and a test asserts
+  `Access-Control-Allow-Credentials` is never sent (owner decision, 2026-12-12).
 - `auth_state` stays in the wire format, fixed to `unknown`, ready for a cookie bridge.
 
 ---
@@ -463,6 +523,10 @@ development until publish.
 **PWA share target only.** Rejected: the share target already sends a URL or text to the inbox,
 but it cannot read the rendered page, pick elements or items, repaint highlights, show a badge
 or stage several captures. It stays as the mobile path.
+
+**Firefox divergence in app code.** Rejected: guarding Firefox paths with `target.browser`
+branches, or hand-rolled shims for panel, storage and permission APIs, would fork the app code
+and hide framework gaps. Divergence stays in the `targets.firefox` overlay, and gaps go to Exo.
 
 **Popup plus side panel.** Rejected: two surfaces split the capture form and
 "this page" across contexts, and the popup closes on focus loss, losing in-progress work.
