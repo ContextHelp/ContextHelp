@@ -303,8 +303,8 @@ covers every write too: saving the token and changing the server URL or any
 other setting. A content script runs alongside the page, so whatever it
 could ask for, the page could too. Content-script flows that need the worker
 get their own narrow service (see Content script service below). The
-capture, lookup and knowledge services are served to extension pages only,
-the same way.
+capture, lookup, knowledge and navigate services are served to extension
+pages only, the same way.
 
 The server's event stream takes the token too, so only the worker may open
 it; no page or content script does (test-pinned). Pages are to receive its
@@ -653,14 +653,17 @@ Page and element markdown is capped at 512 KiB, ending with
 
 When a selection is released (mouse up, or Shift up after a keyboard
 selection), the content script opens a card under it
-(`src/content/card/`). The card sits in a closed shadow root with the
-shared stylesheet (`src/ui/styles.css`, Tailwind and tokens) inlined, so
+(`src/content/card/`). The keyboard command and the "Clip selection to
+ctxt" menu item open it too (see below). The card sits in a closed shadow
+root with its own stylesheet inlined (`src/content/card/card.css`), so
 the page's styles do not reach it and the page cannot read the stance or
 the note. It goes below the selection, or above when it does not fit
 below, and never covers it.
 
 - Stance: the full picker, opening on the highlight default from options
   (`defaultHighlightStance`), which the user can change before capturing.
+  The card shows nothing about the profile: a staged capture takes its
+  profile at "Capture N" in the panel.
   Keys 1-5 pick while the picker has focus. The selection is previewed in
   the active stance colour; gray while none is picked.
 - Note: a plain text field (`#`/`@` autocomplete comes later).
@@ -669,27 +672,47 @@ below, and never covers it.
   the note. Tab stays inside the card. Keys and clicks inside the card do
   not reach the page's own handlers.
 - A selection inside a text field or an editable region opens no card.
-- A refusal from the worker shows in the card, which stays open.
+- A refusal from the worker when capturing shows in the card, which stays
+  open.
 
-The card reads one setting itself, read-only: `defaultHighlightStance`
-from the local storage area, when it opens, so a change in options applies
-to the next card. It reads no other setting and never the session area.
-The keyboard command and the context menu still stage directly, without
-the card.
+The content script reads no extension storage. Each time the card opens
+it asks the worker for its defaults (`defaults`, below), so a change in
+options applies to the next card. A page the worker refuses gets the
+refusal instead of the defaults, and no card opens on it.
+
+The keyboard command for a selection and the "Clip selection to ctxt"
+menu item open the panel inside the gesture, as every gesture does, then
+ask the tab's top frame to open the card (`content.openCard` in
+`src/content/protocol.ts`). The request carries no data: the content
+script reads its own selection. Only the worker may send it. When no card
+opens (nothing selected, no content script in the tab, a refused page, no
+answer within 2 s), the worker captures the selection directly, as
+before. Page, element and note gestures do not involve the card.
+
+The card's stylesheet builds on the same tokens and theme as the
+extension pages (`src/ui/tokens.css`, `src/ui/theme.css`), but scans for
+classes only in the card and the `src/ui` files it renders, not in every
+page. A `src/ui` file the card starts to use is listed in `card.css`;
+`card-css.test.ts` fails until it is.
 
 ### Content script service
 
 Content scripts reach exactly one worker service: `capture.page`
 (`src/services/page-capture.ts`), served with Exo's
-`allow: 'content-scripts'` (`src/worker/serve.ts`). It has one method,
-`stageSelection`, which stages a selection as a pending capture. Nothing
-is sent until "Capture N" in the panel.
+`allow: 'content-scripts'` (`src/worker/serve.ts`). It has two methods:
+
+- `defaults` answers what the card opens with: `{ stance }`, the
+  highlight stance from options, and no other setting.
+- `stageSelection` stages a selection as a pending capture. Nothing is
+  sent until "Capture N" in the panel.
+
+Both methods:
 
 - Identity comes from the sender the browser stamps: its tab id and its
   document URL. A tab id or URL inside the message is never read. A
   sender outside a tab's top frame is refused.
-- The worker refuses, before storing anything, the same pages as the
-  extension-page path (`CaptureWorker` in `src/worker/capture.ts`):
+- The worker refuses the same pages as the extension-page path, before
+  storing anything or reading any setting (`CaptureWorker` in `src/worker/capture.ts`):
   incognito tabs, pages on the configured server, pages that are not
   http(s) or whose URL the browser withholds, a sender document on another
   origin than its tab, and pages the domain lists refuse.
@@ -701,8 +724,12 @@ is sent until "Capture N" in the panel.
   against that server's daily limit when it is submitted. The anchor is
   staged with it and not sent (`SEND_ANCHORS`).
 - No list, no retry, no submit, no settings, no token: the capture,
-  lookup, knowledge, settings and api services refuse content scripts with
-  `SenderNotAllowed` (test-pinned).
+  lookup, knowledge, navigate, settings and api services refuse content
+  scripts with `SenderNotAllowed` (test-pinned).
+
+Firefox lets content scripts read `storage.local` (ADR-092 rule 10), so
+"reads no storage" is a property of this extension's content script code,
+pinned by a test. Firefox does not enforce it.
 
 ### Third-party runtime dependencies
 
@@ -730,6 +757,12 @@ submits the pending captures, counted against the daily limit, and the
 - The capture is bound to the server configured in options when it is
   staged; the worker takes the server from its settings, never from the
   caller.
+- At most 500 captures (the daily limit) wait per profile and server.
+  Staging one more, from a gesture or from the in-page card, is refused
+  with `StagingFull` ("500 captures are already waiting. Capture or
+  discard some, then clip again.") and nothing is stored. A re-clip that
+  answers an earlier capture is not refused. Sent captures no longer
+  count.
 - `profile` is the one picked in the panel, else the default from options.
   `auth_state` is always `unknown`.
 - `stance` is sent as the typed value (`agree`, `lean-agree`, `neutral`,
