@@ -161,9 +161,10 @@ cookie.**
    operations.
    The checks use Exo's messaging guards: the token and settings services are served with
    `allow: 'extension-pages'` (refused calls reject before any member runs), and the worker's
-   transport sets `allowPeers: 'extension-pages'`, which also gates event-port connects. The
-   sender kind comes from browser-reported fields only. A temporary app-code shim did the same
-   before Exo shipped these guards; it is removed with the Exo bump.
+   transport sets `allowPeers: 'extension-pages'`, which also gates its event-port connects.
+   `allowPeers` covers only Exo's own bus ports, so the app's event-stream port keeps a connect
+   check, made with Exo's sender classification and the same policy. The sender kind comes
+   from browser-reported fields only.
 8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
    - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
    - suggest autocomplete while a `#` tag or `@` mention is typed: `GET` with that short
@@ -339,9 +340,9 @@ cookie.**
     (rule 29) works in Firefox for desktop 140 and later ([built-in data
     consent][ew-consent]), so 140 is the minimum; it also covers `optional_host_permissions`,
     which Firefox supports from 128, MV3 only ([optional_host_permissions][mdn-optional-host]).
-    The `targets.firefox` overlay sets `strict_min_version: "140.0"` in
-    `browser_specific_settings.gecko`, so an older Firefox does not install or run the
-    extension ([browser_specific_settings][mdn-bss]); rule 28 asserts it. Exo has not yet
+    The `targets.firefox` overlay sets the typed `strictMinVersion: "140.0"`, emitted as
+    `strict_min_version` in `browser_specific_settings.gecko`, so an older Firefox does not
+    install or run the extension ([browser_specific_settings][mdn-bss]); rule 28 asserts it. Exo has not yet
     proven `optional_host_permissions` parity on Firefox, and confirming it is asked of Exo.
 
     **Firefox for Android is out of v1 (owner decision, 2026-12-12).** It has no sidebar
@@ -591,10 +592,9 @@ cookie.**
 29. **Declared in the Firefox overlay, `none` never used.** Firefox asks every new add-on to
     state in `browser_specific_settings.gecko.data_collection_permissions` what data it
     collects or transmits, and shows that at install ([built-in data consent][ew-consent]).
-    The declaration lives only in the `targets.firefox` overlay, as raw manifest, never in app
-    code or the Chrome build. Exo is adding a typed setting for it, defaulting to `required:
-    ["none"]` (extensions that transmit data must override); when the pinned Exo commit moves to
-    that release, the same categories move onto the typed setting unchanged.
+    The declaration lives only in the `targets.firefox` overlay, as Exo's typed
+    `dataCollection` setting, never in app code or the Chrome build. Exo defaults it to
+    `required: ["none"]` (extensions that transmit data must override).
 
     **Mozilla's terms.** Data types are personal (`personallyIdentifyingInfo`, `healthInfo`,
     `financialAndPaymentInfo`, `authenticationInfo`, `personalCommunications`, `locationInfo`,
