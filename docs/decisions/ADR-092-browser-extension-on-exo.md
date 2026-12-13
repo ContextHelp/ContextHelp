@@ -4,7 +4,8 @@
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
 > with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
 > built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`;
-> rule 19 amended 2026-12-13 by capture gate decision with the anchor policy as built)
+> rule 19 amended 2026-12-13 by capture gate decision with the anchor policy as built;
+> rule 15 amended 2026-12-13 by revisit gate decision: highlights drawn in the closed root)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -441,8 +442,13 @@ cookie.**
     inside the extension's closed shadow root, as boxes placed from the range's client rects;
     nothing is registered on the document, and no document-level style differs by stance.
     Residual risk, accepted: a page can detect that injected UI exists, and may infer from
-    layout or timing that some passages are marked. Stance and note values stay out of the
-    page.
+    layout or timing that some passages are marked. To paint and show the hover card, the
+    content script holds each painted highlight's stance and note in plain text, sent when
+    the page loads (at most 500 highlights and 1 MiB per message, notes capped at the stored
+    limit); the content script runs in the page's renderer process, so a compromised renderer
+    could read them. Accepted because the hover card must show them without a round trip,
+    and the values are never written into the page's DOM, styles or registries. Stance and
+    note values stay out of the page.
 
 ### Data and server responsibilities
 
