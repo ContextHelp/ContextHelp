@@ -45,10 +45,10 @@ export type CaptureRequest =
   | { method: 'inbox'; body: InboxRequest };
 
 /**
- * Whether a selection's text-quote anchor goes into its request body. Off:
- * anchors are staged and pass the outbound redaction, but no request
- * carries them until the server's anchor policy is settled. This constant
- * is the only switch.
+ * Whether a selection's text-quote anchor goes into its request body. Off
+ * until selection capture with anchors ships (ADR-092 rule 19): anchors are
+ * staged and pass the outbound redaction, but no request carries them.
+ * Turning it on needs its own gate. This constant is the only switch.
  */
 export const SEND_ANCHORS = false;
 

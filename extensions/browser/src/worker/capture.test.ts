@@ -14,7 +14,15 @@ import { createDailyLimit } from '../models/daily-limit';
 import { CaptureOff, type OutboundRules } from '../models/outbound';
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
 import { fingerprint, sourceKey } from '../url/normalize';
-import { CaptureWorker, DEDUPE_WINDOW_MS, GrantDenied, readCaptureSettings, type CaptureSettings } from './capture';
+import {
+  CaptureRefused,
+  CaptureWorker,
+  DEDUPE_WINDOW_MS,
+  GrantDenied,
+  readCaptureSettings,
+  type CaptureSettings,
+  type TabFacts,
+} from './capture';
 import type { Store } from './settings';
 
 const SERVER = 'http://kb.test:8080';
@@ -89,6 +97,13 @@ function world() {
 
   /** What the content script of each tab answers. */
   const pages = new Map<number, ExtractResult>();
+  /** What the browser reports for each tab; defaults to the page's URL, not incognito. */
+  const tabFacts = new Map<number, TabFacts>();
+  const tabInfo = {
+    async get(tabId: number): Promise<TabFacts> {
+      return tabFacts.get(tabId) ?? { url: pages.get(tabId)?.url, incognito: false };
+    },
+  };
   const ensured: number[] = [];
   const extracted: { tabId: number; kind: ExtractKind }[] = [];
   const tabs = {
@@ -110,6 +125,7 @@ function world() {
     captures,
     jobs,
     tabs,
+    tabInfo,
     content,
     settings: async () => settings,
     now: clock.now,
@@ -124,6 +140,7 @@ function world() {
     limit,
     pages,
     tabs,
+    tabFacts,
     ensured,
     extracted,
     worker,
@@ -373,16 +390,103 @@ describe('local dedupe', () => {
   });
 });
 
-describe('grant denied', () => {
-  it('records the capture as rejected with a clear reason; no extraction, nothing sent', async () => {
+describe('refused before the tab is touched', () => {
+  /** Nothing made ready, extracted, stored or sent. */
+  async function expectUntouched(w: World) {
+    expect(w.ensured).toEqual([]);
+    expect(w.extracted).toEqual([]);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.calls).toEqual([]);
+  }
+
+  async function refusal(w: World, page: ExtractResult = ARTICLE) {
+    const err = await w.request(page).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CaptureRefused);
+    expect((err as Error).name).toBe('CaptureRefused');
+    return err as CaptureRefused;
+  }
+
+  it('an incognito tab: CaptureRefused, nothing stored, nothing sent', async () => {
     const w = world();
-    w.tabs.deny = new GrantDenied('https://example.com/post');
+    w.tabFacts.set(1, { url: ARTICLE.url, incognito: true });
+    expect((await refusal(w)).reason).toBe('incognito');
+    await expectUntouched(w);
+  });
+
+  it('a page on the configured server: CaptureRefused, nothing stored, nothing sent', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: `${SERVER}/s/abc123`, incognito: false });
+    expect((await refusal(w, { ...ARTICLE, url: `${SERVER}/s/abc123` })).reason).toBe('server');
+    await expectUntouched(w);
+  });
+
+  it.each([['chrome://settings/'], ['file:///home/me/notes.txt'], ['about:blank'], [undefined]])(
+    'a tab at %s (not http/https, or not readable): CaptureRefused, nothing stored, nothing sent',
+    async (url) => {
+      const w = world();
+      w.tabFacts.set(1, { url, incognito: false });
+      expect((await refusal(w)).reason).toBe('scheme');
+      await expectUntouched(w);
+    },
+  );
+
+  it('the refusal message names no URL', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: `${SERVER}/s/secret-share`, incognito: false });
+    expect((await refusal(w)).message).not.toMatch(/secret-share|kb\.test/);
+  });
+});
+
+describe('the page URL comes from the tab, not the content answer', () => {
+  it('stages the URL the browser reports for the tab', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: 'https://example.com/post?id=7', incognito: false });
+    const id = await w.request(ARTICLE);
+    const c = await w.captures.get(id);
+    expect(c?.url).toBe('https://example.com/post?id=7');
+    expect(c?.sourceKey).toBe(await sourceKey('page', 'https://example.com/post?id=7'));
+  });
+
+  it('a content answer from another origin: CaptureRefused, nothing staged, nothing sent', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: 'https://example.com/post', incognito: false });
+    const err = await w.request({ ...ARTICLE, url: 'https://other.test/post' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CaptureRefused);
+    expect((err as CaptureRefused).reason).toBe('origin');
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.calls).toEqual([]);
+  });
+
+  it('a page the domain lists refuse, by the tab URL: CaptureOff before the tab is made ready', async () => {
+    const w = world();
+    w.settings.rules.domainDeny = ['blocked.test'];
+    w.tabFacts.set(1, { url: 'https://blocked.test/post', incognito: false });
+    await expect(w.request(ARTICLE)).rejects.toBeInstanceOf(CaptureOff);
+    expect(w.ensured).toEqual([]);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.calls).toEqual([]);
+  });
+});
+
+describe('grant denied', () => {
+  it('a denied page the domain lists refuse: CaptureOff, no record stored', async () => {
+    const w = world();
+    w.settings.rules.domainDeny = ['example.com'];
+    w.tabs.deny = new GrantDenied();
+    await expect(w.request(ARTICLE)).rejects.toBeInstanceOf(CaptureOff);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.calls).toEqual([]);
+  });
+
+  it('records the capture as rejected with a clear reason, keeping only the origin; no extraction, nothing sent', async () => {
+    const w = world();
+    w.tabs.deny = new GrantDenied();
     const id = await w.request(ARTICLE, { profile: 'work', note: 'n' });
     expect(await w.captures.get(id)).toMatchObject({
       state: 'rejected',
       error: GRANT_DENIED,
       kind: 'page',
-      url: 'https://example.com/post',
+      url: 'https://example.com',
       serverOrigin: SERVER,
     });
     expect(GRANT_DENIED).toMatch(/not granted/);
@@ -481,7 +585,7 @@ describe('the exact redaction text never leaves the worker', () => {
       w.settings.rules.domainDeny = ['example.com'];
       errors.push(await w.request({ ...SEL_B, selection: `${CUSTOM} again` }).catch((e: unknown) => e));
       w.settings.rules.domainDeny = [];
-      w.tabs.deny = new GrantDenied('https://example.com/post');
+      w.tabs.deny = new GrantDenied();
       const denied = await w.request({ ...SEL_B, selection: CUSTOM }, { note: CUSTOM });
 
       const errorText = errors.map((e) => `${(e as Error).name}: ${(e as Error).message}`).join('\n');
