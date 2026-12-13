@@ -23,9 +23,11 @@
   --accent: #eceae4;
   --accent-foreground: #1a2332;
   --destructive: #ff5c5c;
-  /* Destructive text (an alert and the links and buttons in it): the
-     destructive hue at >= 4.5:1 on --card and on what an outline button
-     paints there. --destructive stays for fills and marks. */
+  /* Destructive text (an alert and the links and buttons in it, the hints
+     field's warning, a destructive menu item): the destructive hue at
+     >= 4.5:1 on --card, on what an outline button paints there, on
+     --popover and on the destructive tint a focused menu item paints.
+     --destructive stays for fills and marks. */
   --destructive-text: #c42b2b;
   --success: #3dd68c;
   --warning: #ffc247;
@@ -73,7 +75,7 @@
     --muted-foreground: #8b93a3;
     --accent: #1e2840;
     --accent-foreground: #eef2ff;
-    --destructive-text: #ff5c5c;
+    --destructive-text: #ff6b6b;
     --border: #2a3448;
     --input: #2a3448;
     --stance-none: #6b7280;

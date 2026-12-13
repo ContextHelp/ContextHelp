@@ -41,7 +41,7 @@ export function HintField({ value, onChange, forceValidate = false }: Props) {
         @ns.name mentions an entity; #tag or a word is a hint; \@text sends a literal @.
       </p>
       {invalid.length > 0 && (
-        <p id={`${id}-warn`} role="alert" className="text-xs text-destructive">
+        <p id={`${id}-warn`} role="alert" className="text-xs text-destructive-text">
           Not a valid mention (sent as a plain hint): {invalid.join(', ')}. Prefix with <code>\</code> to send a literal @.
         </p>
       )}
