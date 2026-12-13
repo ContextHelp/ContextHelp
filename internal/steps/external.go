@@ -552,3 +552,8 @@ func MergeStepOutput(in *storage.KnowledgeObject, raw json.RawMessage) (*storage
 // UsesUnknownProviders marks the step as one that may call any provider
 // and reports none (see pipeline.OpaqueStep).
 func (s *ExternalStep) UsesUnknownProviders() {}
+
+// Installed marks the step as installed (see pipeline.InstalledStep).
+func (s *ExternalStep) Installed() {}
+
+var _ pipeline.InstalledStep = (*ExternalStep)(nil)
