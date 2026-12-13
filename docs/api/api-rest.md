@@ -118,6 +118,10 @@ Core endpoints:
 
 - `GET /health`
 - `POST /analyze`
+- `POST /capture/page`
+- `POST /capture/selection`
+- `POST /capture/element`
+- `GET /capture/recent`
 - `GET /jobs`
 - `GET /jobs/{id}`
 - `POST /jobs/{id}/retry`
@@ -261,6 +265,78 @@ stored object.
 ```
 
 Poll `GET /jobs/{job_id}` only for a `job_id`.
+
+---
+
+## Capture
+
+Browser capture endpoints: each turns a page, a text selection or one
+element into an `/analyze` submission. They take `write:objects`; the
+captured page's URL becomes the job's `source`.
+
+| Endpoint | Scope | Required | Captures |
+| --- | --- | --- | --- |
+| `POST /capture/page` | `write:objects` | `url` | `content` (the page text), or the URL alone when `content` is empty |
+| `POST /capture/selection` | `write:objects` | `selection` | the selected text |
+| `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
+| `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
+
+### `POST /capture/page`, `/capture/selection`, `/capture/element`
+
+#### Request
+
+```json
+{
+  "url": "https://example.com/article",
+  "title": "Example Article",
+  "content": "The article body text.",
+  "pipeline": "url.generic",
+  "hints": ["research", "later"],
+  "note": "client kickoff",
+  "profile": "founder",
+  "source_key": "ext:example.com/article",
+  "idempotency_key": "<client-generated uuid>"
+}
+```
+
+`/capture/selection` sends `selection` in place of `content`;
+`/capture/element` adds `selector`. Every body also takes `auth_state`,
+`expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope`, as `POST
+/analyze` does. An empty `pipeline` picks the endpoint's default.
+
+The five optional submission fields mean what they mean on `POST /analyze`:
+
+- `hints`: tags added to the object (`Tag{source: user}`); the job carries them as `user_hints`. A hint the tag rule refuses: `400 INVALID_REQUEST`.
+- `note`: stored as the object's `inbox_note` (at most 2 MiB; over it: `400 INVALID_REQUEST`).
+- `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
+- `source_key`: external dedup key. A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
+- `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry). A replay carrying a key already on a job answers `202` with that job's `job_id` and enqueues nothing; two concurrent replays resolve to one job. Replay applies to the owner: a restricted principal cannot read jobs, so its replay enqueues a new job.
+
+A note or a source key makes the capture an update of what is stored,
+so `duplicates.policy: drop` does not drop it.
+
+#### Response
+
+`202 Accepted`, `{ "job_id": "…" }`. A duplicate that `duplicates.policy:
+drop` resolves answers the stored object's ID in `job_id`.
+
+Errors: `400 BAD_REQUEST` (body not JSON), `400 MISSING_URL`,
+`MISSING_SELECTION` or `MISSING_CONTENT` (the endpoint's required field is
+empty), `400 INVALID_REQUEST` (a submission field refused), `409 CONFLICT`
+(the pipeline is archived), `500 ANALYZE_FAILED` (anything else, an
+unknown pipeline included).
+
+### `GET /capture/recent`
+
+The last 10 jobs whose `source` starts with `http`, newest first: URL
+captures from any surface, not only the browser extension. A job with no
+source (plain text) or a `file://` source is not listed. Owner-only.
+
+```json
+{ "items": [ { "id": "…", "type": "ingest:url", "source": "https://example.com/article", "status": "pending" } ], "total": 1 }
+```
+
+`total` is the number of items returned, not of matching jobs.
 
 ---
 
