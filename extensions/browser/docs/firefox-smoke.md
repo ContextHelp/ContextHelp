@@ -10,7 +10,9 @@ step yet. Record the result anyway; do not patch around it in app code.
 
 ## Setup
 
-- Firefox 140 or later (the manifest's `strict_min_version`).
+- Firefox for desktop, 140 or later (the manifest's `strict_min_version`).
+  Firefox for Android is not supported: the manifest has no
+  `gecko_android`.
 - A local server: `dpkms serve` (default `http://127.0.0.1:8080`) and an
   API token for it.
 - `pnpm build` (development), or `pnpm zip` for the archive.
@@ -21,7 +23,7 @@ step yet. Record the result anyway; do not patch around it in app code.
 
 | # | Step | Expected | Status |
 |---|---|---|---|
-| 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@context.help` | |
+| 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@ideacrafters.com` | |
 | 2 | Read the load warnings on `about:debugging` | No warnings | **blocked on Exo**: `sidePanel` is in the install set (unknown permission in Firefox) until Exo has a panel API |
 | 3 | View → Sidebar → ctxt (or the sidebar switcher) | Side panel opens with the capture form, title and URL of the active tab | |
 | 4 | Click the ctxt toolbar button | Side panel opens | **blocked on Exo**: Firefox has no `setPanelBehavior`; needs an Exo panel primitive |
