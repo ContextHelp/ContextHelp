@@ -204,8 +204,9 @@ export default defineBackground(() => {
   // tab whose URL is withheld is refused.
   const inbox = new InboxWorker({ captures, jobs, tabInfo, settings: captureSettings });
   // The ingest preview on a tab the form (or, later, a pending capture)
-  // holds. A server-fetched page is dry-run on its URL (S-17): the URL and
-  // pipeline only, after the same refusals and domain lists as a capture.
+  // holds. A code-host page is dry-run (S-17) after the same refusals and
+  // domain lists as a capture, only to a server on this computer, on the
+  // repository root and pipeline only, once per root (IngestPreviews).
   const previews = new IngestPreviews({
     tabInfo,
     settings: captureSettings,

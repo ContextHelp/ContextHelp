@@ -26,8 +26,9 @@ export const MAX_PREVIEW_LABEL = 512;
 
 /**
  * What the worker asks the preview to show. Labels and selectors only: a
- * page preview is drawn from the page itself, a server-fetched one is the
- * dry-run label (S-17) and no outline, `none` takes it off.
+ * page preview is drawn from the page itself, a server-fetched one is a
+ * label (the dry run's, S-17, when one was sent) and no outline, `none`
+ * takes it off.
  */
 // Type alias, not an interface: it crosses the message bus.
 export type PreviewRequest =

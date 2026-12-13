@@ -3,7 +3,7 @@
  * from one table; a name not in it is shown as the server or model gave it.
  */
 import type { CapturePreviewResponse } from '../../api/types';
-import { DEFAULT_PIPELINE, MAX_FETCHED_CHARS, STRATEGY_WORDS, ingestLabel, serverLabel, strategyWords } from './label-text';
+import { DEFAULT_PIPELINE, MAX_FETCHED_CHARS, STRATEGY_WORDS, ingestLabel, serverLabel, serverLabelUnchecked, strategyWords } from './label-text';
 
 describe('strategy words', () => {
   it('names every tier the readable-page model reports and every fetch step a dry run can name', () => {
@@ -64,5 +64,11 @@ describe('serverLabel', () => {
   it('a long title is cut with an ellipsis', () => {
     const label = serverLabel(dryRun({ title: 'x'.repeat(1000) }));
     expect(label.endsWith(`: ${'x'.repeat(MAX_FETCHED_CHARS - 1)}…`)).toBe(true);
+  });
+});
+
+describe('serverLabelUnchecked', () => {
+  it('no dry run sent: the pipeline and that the server fetches the page, nothing it would have reported', () => {
+    expect(serverLabelUnchecked('url.repo')).toBe('Will be ingested · url.repo · fetched by the server');
   });
 });
