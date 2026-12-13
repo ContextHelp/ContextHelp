@@ -312,6 +312,57 @@ describe('worker skeleton services', () => {
     });
   });
 
+  describe('lookups ask with the profile captures go into', () => {
+    const LOCAL = 'http://localhost:8080';
+    let fetchSpy: jest.Mock;
+    beforeEach(async () => {
+      fetchSpy = jest.fn(
+        async () =>
+          new Response(JSON.stringify({ data: [], total: 1 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'X-Search-History': 'off' },
+          }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+      fake.chrome.permissions.contains.mockResolvedValue(true);
+      fake.chrome.permissions.onAdded.fire({ permissions: ['tabs'] });
+      await fake.storage.local.set({ 'state:lookupsEnabled': { v: true }, 'state:defaultProfile': { v: 'home' } });
+      await flush();
+    });
+    afterEach(() => {
+      delete (globalThis as { fetch?: unknown }).fetch;
+    });
+    const profileSent = async (page: string) => {
+      fetchSpy.mockClear();
+      await lookupService.get(opts(SIDE_PANEL, 'sidepanel')).forUrl(page);
+      const urls = fetchSpy.mock.calls.map(([u]) => new URL(String(u))).filter((u) => u.searchParams.get('q')?.includes(page));
+      expect(urls).toHaveLength(1);
+      return urls[0].searchParams.get('profile');
+    };
+    const pick = (slug: string, serverOrigin: string) =>
+      fake.storage.session.set({ 'state:activeProfile': { v: { slug, serverOrigin } } });
+
+    it("the session's pick on the server in effect, else the options default", async () => {
+      await expect(profileSent('https://example.com/a')).resolves.toBe('home');
+      await pick('work', LOCAL);
+      await flush();
+      await expect(profileSent('https://example.com/b')).resolves.toBe('work');
+      // A pick made on another server never applies here.
+      await pick('client', 'http://127.0.0.1:9000');
+      await flush();
+      await expect(profileSent('https://example.com/c')).resolves.toBe('home');
+    });
+
+    it('a new session pick refreshes the badges', async () => {
+      fake.chrome.tabs.query.mockResolvedValue([{ id: 4 }]);
+      fake.chrome.action.setBadgeText.mockClear();
+      await pick('work', LOCAL);
+      await flush();
+      await flush();
+      expect(fake.chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 4, text: '' });
+    });
+  });
+
   it('answers the side panel: not built yet, or not supported by the server', async () => {
     const knowledge = knowledgeService.get(opts(SIDE_PANEL, 'sidepanel'));
     await expect(knowledge.objects.get('o1')).rejects.toMatchObject({ name: 'NotImplemented' });
