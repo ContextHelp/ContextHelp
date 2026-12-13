@@ -170,3 +170,94 @@ func TestCaptureInbox_KeyOfAnotherSubmissionConflicts(t *testing.T) {
 		t.Errorf("conflicting post stored %d items", n)
 	}
 }
+
+// A replay carrying a stance is answered from the record like any other
+// replay: a valid stance returns the first note unchanged, with no stance
+// set and no history appended; the stance is still validated first, so an
+// invalid value is a 400 and a restricted caller's stance a 403.
+func TestCaptureInbox_ReplayWithStance(t *testing.T) {
+	t.Run("valid stance is not applied", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		h := CaptureInbox(ts.svc)
+		body := map[string]any{"content": "a note to replay", "idempotency_key": "note-st"}
+		first := inboxID(t, serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body))
+
+		body["stance"] = "agree"
+		rr := serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body)
+		if again := inboxID(t, rr); again != first {
+			t.Fatalf("replay stored a new note %q, want %q", again, first)
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if s, ok := resp["stance"]; ok && s != nil && s != "" {
+			t.Errorf("replay answered stance %v, want the first note's (none)", s)
+		}
+		obj, err := ts.svc.GetObject(ownerCtx(), first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if obj.Stance != nil {
+			t.Errorf("replay applied stance %q", *obj.Stance)
+		}
+		if len(obj.StanceHistory) != 0 {
+			t.Errorf("replay appended stance history: %+v", obj.StanceHistory)
+		}
+		if n := inboxTotal(t, ts); n != 1 {
+			t.Errorf("inbox holds %d items, want 1", n)
+		}
+	})
+
+	t.Run("invalid stance is 400", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		h := CaptureInbox(ts.svc)
+		body := map[string]any{"content": "a note to replay", "idempotency_key": "note-bad"}
+		first := inboxID(t, serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body))
+
+		body["stance"] = "mostly"
+		rr := serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+		}
+		if !strings.Contains(rr.Body.String(), storage.StanceNames()) {
+			t.Errorf("error does not name the allowed set: %s", rr.Body.String())
+		}
+		obj, err := ts.svc.GetObject(ownerCtx(), first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if obj.Stance != nil || len(obj.StanceHistory) != 0 {
+			t.Errorf("refused replay touched the stance: %v %+v", obj.Stance, obj.StanceHistory)
+		}
+	})
+
+	t.Run("restricted caller is 403", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		h := CaptureInbox(ts.svc)
+		alice := principalViewer(t, "prn_alice")
+		body := map[string]any{"content": "alice's note to replay", "idempotency_key": "note-r"}
+		first := inboxID(t, serveCaptureAs(t, alice, h, "/api/v1/inbox", body))
+
+		body["stance"] = "agree"
+		rr := serveCaptureAs(t, alice, h, "/api/v1/inbox", body)
+		var e ErrorEnvelope
+		_ = json.Unmarshal(rr.Body.Bytes(), &e)
+		if rr.Code != http.StatusForbidden || e.Error.Code != CodeOwnerOnlyField {
+			t.Fatalf("got %d %q, want 403 %s: %s", rr.Code, e.Error.Code, CodeOwnerOnlyField, rr.Body.String())
+		}
+		obj, err := ts.svc.GetObject(ownerCtx(), first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if obj.Stance != nil || len(obj.StanceHistory) != 0 {
+			t.Errorf("refused replay touched the stance: %v %+v", obj.Stance, obj.StanceHistory)
+		}
+		if n := inboxTotal(t, ts); n != 1 {
+			t.Errorf("inbox holds %d items, want 1", n)
+		}
+	})
+}
