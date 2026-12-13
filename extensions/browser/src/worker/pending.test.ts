@@ -42,8 +42,7 @@ function world() {
     serverUrl: SERVER,
     // The worker's rule: the session's pick on this server, else the options default.
     profile: 'work',
-    defaultProfile: 'work',
-    defaultPipeline: '',
+    pipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;
@@ -181,7 +180,6 @@ describe('pending captures of a page visit', () => {
   it("the target is the worker's profile rule: the session pick on this server, else the options default (FR-22)", async () => {
     const w = world();
     const id = await w.stage('one');
-    w.settings.defaultProfile = 'work';
     w.settings.profile = 'client-b';
     const { sittingId, profile } = (await w.pending.forTab(1))!;
     expect(profile).toBe('client-b');
@@ -189,6 +187,17 @@ describe('pending captures of a page visit', () => {
     await w.jobs.settled();
     expect((await w.captures.get(id))?.profile).toBe('client-b');
     expect(w.calls[0].body.profile).toBe('client-b');
+  });
+
+  it('a target profile that cannot be known: Capture N refuses before anything is counted or sent', async () => {
+    const w = world();
+    const id = await w.stage('one');
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.settings.profile = null;
+    await expect(w.pending.capture(sittingId)).rejects.toMatchObject({ name: 'SettingsUnavailable' });
+    await w.jobs.settled();
+    expect((await w.captures.get(id))?.state).toBe('pending');
+    expect(w.calls).toEqual([]);
   });
 
   it('the footer target is the target profile; a switch shows the new one', async () => {

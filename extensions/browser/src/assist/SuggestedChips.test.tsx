@@ -77,6 +77,10 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
     activePage: async () => PAGE,
     watchActivePage: () => () => undefined,
     preview: { hold: () => undefined, release: () => undefined },
+    settings: {
+      get: async () => ({ defaultStance: { status: 'ok' as const, value: null }, defaultHighlightStance: { status: 'ok' as const, value: null } }),
+    },
+    watchSettings: () => () => undefined,
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', owner: true, ...data });
   render(

@@ -2,13 +2,20 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { serverPattern } from '../../origin';
 import { AccessState, ensureAccess, ensureTabsAccess, revokeTabsAccess } from '../../access';
 import type { Profile } from '../../api/types';
-import { checkServerUrl } from '../../env/server-url';
-import { checkSettingsPatch, isLocalhost, parseList, type SettingsFieldsPatch } from '../../models/settings';
+import {
+  UNAVAILABLE_TEXT,
+  checkSettingsPatch,
+  isLocalhost,
+  parseList,
+  type FieldCause,
+  type SettingsFieldsPatch,
+  type StoredSettings,
+} from '../../models/settings';
 import { apiService } from '../../services/api';
 import { lookupService, type LookupStatus } from '../../services/contracts';
 import { settingsService } from '../../services/settings';
 import { BUILD } from '../../settings';
-import type { ConnectionState } from '../../worker/settings';
+import type { ConnectionState, SettingsView } from '../../worker/settings';
 import type { Stance } from '../../models/captures';
 import { StancePicker } from '../../ui/composites/StancePicker';
 import { Alert } from '../../ui/primitives/alert';
@@ -54,6 +61,42 @@ const TABS_DENIED = 'Lookups stay off: the browser did not allow reading the add
 const HISTORY_RECORDED =
   'Lookups are off for this server: it does not confirm that it skips search history for them. Update the server.';
 
+type FieldName = keyof StoredSettings;
+
+/** The fixed message for a setting the worker could not read. */
+function unreadableText(f: FieldName): string {
+  switch (f) {
+    case 'domainAllow':
+    case 'domainDeny':
+      return UNAVAILABLE_TEXT.domainLists;
+    case 'serverUrl':
+      return UNAVAILABLE_TEXT.serverUrl;
+    case 'redactEnabled':
+    case 'redactCustom':
+      return UNAVAILABLE_TEXT.redaction;
+    case 'defaultProfile':
+      return UNAVAILABLE_TEXT.defaultProfile;
+    case 'defaultPipeline':
+      return UNAVAILABLE_TEXT.defaultPipeline;
+    default:
+      return 'This setting could not be read.';
+  }
+}
+
+/** Scheme, host and port of `url`; empty if it does not parse. */
+function originOf(url: string): string {
+  try {
+    const { origin } = new URL(url.trim());
+    return origin === 'null' ? '' : origin;
+  } catch {
+    return '';
+  }
+}
+
+const SAVE_SERVER_FIRST = 'Save the server address first.';
+const ORIGIN_HELP = (what: 'profile' | 'pipeline') =>
+  `Changing the server clears the default ${what}. Enter one for the new server, or leave it empty to use that server's default.`;
+
 /** A label, its control and help text, stacked. */
 const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
 /** A field's label weight, as the shared field writes it (Autocomplete). */
@@ -96,25 +139,50 @@ export function Options() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profilesFailed, setProfilesFailed] = useState(false);
   const [message, setMessage] = useState<Message>(null);
+  // Settings the worker could not read: shown empty, with no value to send back.
+  const [failed, setFailed] = useState<Partial<Record<FieldName, FieldCause>>>({});
+  // Failed settings the user chose to enter again ("Enter a new value", "Use default server").
+  const [entered, setEntered] = useState<ReadonlySet<FieldName>>(new Set());
+  // Profile and pipeline typed after the server's origin changed; null: untouched.
+  const [newProfile, setNewProfile] = useState<string | null>(null);
+  const [newPipeline, setNewPipeline] = useState<string | null>(null);
+
+  /** Fill the form from the worker's view: only the settings it could read. */
+  function seed(view: SettingsView) {
+    const causes: Partial<Record<FieldName, FieldCause>> = {};
+    const value = <K extends FieldName>(f: K, fallback: StoredSettings[K]): StoredSettings[K] => {
+      const v = view[f];
+      if (v.status === 'ok') return v.value as StoredSettings[K];
+      causes[f] = v.status;
+      return fallback;
+    };
+    setName(value('instanceName', ''));
+    const server = value('serverUrl', '');
+    setUrl(server);
+    setSavedUrl(server);
+    setProfile(value('defaultProfile', ''));
+    setPipeline(value('defaultPipeline', ''));
+    setAllow(lines(value('domainAllow', [])));
+    setDeny(lines(value('domainDeny', [])));
+    // Lookups read as failed while the server does; the server's message covers both.
+    const lookupsView = view.lookupsEnabled;
+    setLookups(lookupsView.status === 'ok' && lookupsView.value);
+    if (lookupsView.status !== 'ok' && view.serverUrl.status === 'ok') causes.lookupsEnabled = lookupsView.status;
+    setRedact(value('redactEnabled', true));
+    setRedactCustom(lines(value('redactCustom', [])));
+    setHighlightStance(value('defaultHighlightStance', null));
+    setOtherStance(value('defaultStance', null));
+    setHasToken(view.hasToken);
+    setFailed(causes);
+    setEntered(new Set());
+    setNewProfile(null);
+    setNewPipeline(null);
+  }
 
   useEffect(() => {
     // Seed the form once, from the worker.
     void settings.get().then((view) => {
-      setName(view.instanceName);
-      // A saved URL that no longer passes the check shows as the default.
-      const shown = checkServerUrl(view.serverUrl).ok ? view.serverUrl : BUILD.serverUrl;
-      setUrl(shown);
-      setSavedUrl(shown);
-      setProfile(view.defaultProfile);
-      setPipeline(view.defaultPipeline);
-      setAllow(lines(view.domainAllow));
-      setDeny(lines(view.domainDeny));
-      setLookups(view.lookupsEnabled);
-      setRedact(view.redactEnabled);
-      setRedactCustom(lines(view.redactCustom));
-      setHighlightStance(view.defaultHighlightStance);
-      setOtherStance(view.defaultStance);
-      setHasToken(view.hasToken);
+      seed(view);
       setHydrated(true);
     });
     // Suggestions only: the field stays free text when the list fails.
@@ -131,39 +199,74 @@ export function Options() {
 
   if (!hydrated) return null;
 
+  /** A setting the form may show and send: read by the worker, or entered again. */
+  const live = (f: FieldName) => failed[f] === undefined || entered.has(f);
+  const enter = (f: FieldName) => setEntered((prev) => new Set(prev).add(f));
+  const serverLive = live('serverUrl');
+  // The typed server is on another origin than the saved one (an unreadable saved one counts).
+  const originChanged = serverLive && (failed.serverUrl !== undefined || originOf(url) !== originOf(savedUrl));
+  const shownProfile = originChanged ? (newProfile ?? '') : live('defaultProfile') ? profile : '';
+  const shownPipeline = originChanged ? (newPipeline ?? '') : live('defaultPipeline') ? pipeline : '';
+
+  function changeUrl(next: string) {
+    setUrl(next);
+    // Back on the saved origin: the loaded profile and pipeline again.
+    if (failed.serverUrl === undefined && originOf(next) === originOf(savedUrl)) {
+      setNewProfile(null);
+      setNewPipeline(null);
+    }
+  }
+
+  /** The note under a setting the worker could not read, and the way to enter it again. */
+  const unreadable = (field: FieldName, label: string) =>
+    live(field) ? null : (
+      <>
+        <Alert variant="destructive">{unreadableText(field)}</Alert>
+        <Actions>
+          <Button type="button" variant="outline" size="sm" aria-label={`Enter a new value: ${label}`} onClick={() => enter(field)}>
+            Enter a new value
+          </Button>
+        </Actions>
+      </>
+    );
+
   async function save(e: FormEvent) {
     e.preventDefault();
-    const checked = checkSettingsPatch({
-      serverUrl: url,
-      defaultProfile: profile,
-      defaultPipeline: pipeline,
-      domainAllow: parseList(allow),
-      domainDeny: parseList(deny),
+    // Only what the form can show goes in: a setting the worker could not
+    // read is left out until the user enters it again.
+    const fields: SettingsFieldsPatch = {
+      ...(serverLive ? { serverUrl: url } : {}),
+      ...(originChanged
+        ? { ...(newProfile !== null ? { defaultProfile: newProfile } : {}), ...(newPipeline !== null ? { defaultPipeline: newPipeline } : {}) }
+        : { ...(live('defaultProfile') ? { defaultProfile: profile } : {}), ...(live('defaultPipeline') ? { defaultPipeline: pipeline } : {}) }),
+      ...(live('domainAllow') ? { domainAllow: parseList(allow) } : {}),
+      ...(live('domainDeny') ? { domainDeny: parseList(deny) } : {}),
       // Off while the server is not local (FR-13).
-      lookupsEnabled: local && lookups,
-      redactEnabled: redact,
-      redactCustom: parseList(redactCustom),
-      defaultHighlightStance: highlightStance,
-      defaultStance: otherStance,
-    });
-    if (!checked.ok || !pattern) {
+      ...(serverLive && live('lookupsEnabled') ? { lookupsEnabled: local && lookups } : {}),
+      ...(live('redactEnabled') ? { redactEnabled: redact } : {}),
+      ...(live('redactCustom') ? { redactCustom: parseList(redactCustom) } : {}),
+      ...(live('defaultHighlightStance') ? { defaultHighlightStance: highlightStance } : {}),
+      ...(live('defaultStance') ? { defaultStance: otherStance } : {}),
+    };
+    const checked = checkSettingsPatch(fields);
+    if (!checked.ok || (serverLive && !pattern)) {
       const reason = checked.ok ? 'not a valid http(s) URL' : checked.reason;
       setMessage({ kind: 'error', text: `${LABELS[checked.ok ? 'serverUrl' : checked.field]}: ${reason}.` });
       return;
     }
     // Request first, directly in the click handler: an earlier await can
     // lose the user gesture the browser requires.
-    const allowed = await ensureAccess(pattern);
+    const allowed = serverLive && pattern ? await ensureAccess(pattern) : true;
     try {
       // A blank token field keeps the saved token (unless the origin changes).
       const res = await settings.update({
         ...checked.patch,
-        instanceName: name.trim() || BUILD.badge || 'default',
-        ...(token ? { token } : {}),
+        ...(live('instanceName') ? { instanceName: name.trim() || BUILD.badge || 'default' } : {}),
+        ...(token && serverLive ? { token } : {}),
       });
+      // Lookups not saved on (off, or unreadable: off in effect) need no tabs grant.
       if (!checked.patch.lookupsEnabled) giveTabsBack();
-      setHasToken(res.settings.hasToken);
-      setSavedUrl(res.settings.serverUrl);
+      seed(res.settings);
       setToken('');
       const notes = [
         allowed
@@ -234,18 +337,36 @@ export function Options() {
           <CardContent className="flex flex-col gap-4">
             <Field>
               <label className={LABEL} htmlFor="instanceName">Instance name</label>
-              <Input id="instanceName" value={name} onChange={(e) => setName(e.target.value)} />
+              <Input id="instanceName" value={name} disabled={!live('instanceName')} onChange={(e) => setName(e.target.value)} />
+              {unreadable('instanceName', LABELS.instanceName)}
             </Field>
             <Field>
               <label className={LABEL} htmlFor="serverUrl">Server URL</label>
-              <Input id="serverUrl" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
+              <Input
+                id="serverUrl"
+                type="url"
+                required
+                value={url}
+                disabled={!serverLive}
+                onChange={(e) => changeUrl(e.target.value)}
+              />
+              {unreadable('serverUrl', LABELS.serverUrl)}
               <Help>
-                {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
+                {serverLive && (pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />)}
                 {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server. In Firefox, that access covers every port on the server's host.`}
               </Help>
               {url !== BUILD.serverUrl && (
                 <Actions>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setUrl(BUILD.serverUrl)}>
+                  {/* An explicit choice: it enters an unreadable server again. */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      enter('serverUrl');
+                      changeUrl(BUILD.serverUrl);
+                    }}
+                  >
                     Use default server
                   </Button>
                 </Actions>
@@ -259,8 +380,10 @@ export function Options() {
                 type="password"
                 autoComplete="new-password"
                 value={token}
+                disabled={!serverLive}
                 onChange={(e) => setToken(e.target.value)}
               />
+              {!serverLive && <Help>{SAVE_SERVER_FIRST}</Help>}
               <Help>
                 {hasToken && 'An API token is saved. Leave blank to keep it. '}
                 Kept in memory until the browser closes: enter it again after a restart. Tied to this server:
@@ -285,7 +408,14 @@ export function Options() {
             <Separator />
             <Field>
               <label className={LABEL} htmlFor="defaultProfile">Default profile (optional)</label>
-              <Input id="defaultProfile" list="profiles" value={profile} onChange={(e) => setProfile(e.target.value)} />
+              <Input
+                id="defaultProfile"
+                list="profiles"
+                value={shownProfile}
+                disabled={!originChanged && !live('defaultProfile')}
+                placeholder="Server default"
+                onChange={(e) => (originChanged ? setNewProfile(e.target.value) : setProfile(e.target.value))}
+              />
               <datalist id="profiles">
                 {profiles.map((p) => (
                   <option key={p.slug} value={p.slug}>
@@ -293,16 +423,32 @@ export function Options() {
                   </option>
                 ))}
               </datalist>
+              {!originChanged && unreadable('defaultProfile', LABELS.defaultProfile)}
+              {originChanged && <Help>{ORIGIN_HELP('profile')}</Help>}
               {profilesFailed && <Help>Could not load the server's profiles: type the profile name.</Help>}
             </Field>
             <Field>
               <label className={LABEL} htmlFor="defaultPipeline">Default pipeline (optional)</label>
-              <Input id="defaultPipeline" value={pipeline} onChange={(e) => setPipeline(e.target.value)} />
-              <Help>Leave blank to use the server's default.</Help>
+              <Input
+                id="defaultPipeline"
+                value={shownPipeline}
+                disabled={!originChanged && !live('defaultPipeline')}
+                placeholder="Server default"
+                onChange={(e) => (originChanged ? setNewPipeline(e.target.value) : setPipeline(e.target.value))}
+              />
+              {!originChanged && unreadable('defaultPipeline', LABELS.defaultPipeline)}
+              <Help>{originChanged ? ORIGIN_HELP('pipeline') : "Leave blank to use the server's default."}</Help>
             </Field>
             <Field>
               <label className={LABEL} htmlFor="domainAllow">Only capture on these domains</label>
-              <Textarea id="domainAllow" rows={3} value={allow} onChange={(e) => setAllow(e.target.value)} />
+              <Textarea
+                id="domainAllow"
+                rows={3}
+                value={allow}
+                disabled={!live('domainAllow')}
+                onChange={(e) => setAllow(e.target.value)}
+              />
+              {unreadable('domainAllow', LABELS.domainAllow)}
               <Help>
                 One per line: example.com for that site only, *.example.com for its subdomains only (not
                 example.com itself). Leave empty to allow every domain.
@@ -310,7 +456,14 @@ export function Options() {
             </Field>
             <Field>
               <label className={LABEL} htmlFor="domainDeny">Never capture on these domains</label>
-              <Textarea id="domainDeny" rows={3} value={deny} onChange={(e) => setDeny(e.target.value)} />
+              <Textarea
+                id="domainDeny"
+                rows={3}
+                value={deny}
+                disabled={!live('domainDeny')}
+                onChange={(e) => setDeny(e.target.value)}
+              />
+              {unreadable('domainDeny', LABELS.domainDeny)}
               <Help>
                 Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
                 captured. Checked before anything about the page is sent.
@@ -319,12 +472,24 @@ export function Options() {
             <Separator />
             <Field>
               <span id="defaultHighlightStance" className={LABEL}>{LABELS.defaultHighlightStance}</span>
-              <StancePicker value={highlightStance} onChange={setHighlightStance} labelledBy="defaultHighlightStance" />
+              <StancePicker
+                value={highlightStance}
+                onChange={setHighlightStance}
+                labelledBy="defaultHighlightStance"
+                disabled={!live('defaultHighlightStance')}
+              />
+              {unreadable('defaultHighlightStance', LABELS.defaultHighlightStance)}
               <Help>Each new highlight starts with this stance. Pick the selected one again for none.</Help>
             </Field>
             <Field>
               <span id="defaultStance" className={LABEL}>{LABELS.defaultStance}</span>
-              <StancePicker value={otherStance} onChange={setOtherStance} labelledBy="defaultStance" />
+              <StancePicker
+                value={otherStance}
+                onChange={setOtherStance}
+                labelledBy="defaultStance"
+                disabled={!live('defaultStance')}
+              />
+              {unreadable('defaultStance', LABELS.defaultStance)}
               <Help>Page, element and note captures start with this stance. Pick the selected one again for none.</Help>
             </Field>
             <Separator />
@@ -333,11 +498,12 @@ export function Options() {
                 <Checkbox
                   id="lookupsEnabled"
                   checked={local && lookups}
-                  disabled={!local}
+                  disabled={!local || !live('lookupsEnabled')}
                   onCheckedChange={(v) => void toggleLookups(v === true)}
                 />
                 <label className={LABEL} htmlFor="lookupsEnabled">Look up the page you are on</label>
               </Check>
+              {unreadable('lookupsEnabled', LABELS.lookupsEnabled)}
               <Help>
                 {local
                   ? 'Sends the address of each page you visit to the server to show what you already know about it.'
@@ -348,9 +514,15 @@ export function Options() {
             </Field>
             <Field>
               <Check>
-                <Checkbox id="redactEnabled" checked={redact} onCheckedChange={(v) => setRedact(v === true)} />
+                <Checkbox
+                  id="redactEnabled"
+                  checked={redact}
+                  disabled={!live('redactEnabled')}
+                  onCheckedChange={(v) => setRedact(v === true)}
+                />
                 <label className={LABEL} htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
               </Check>
+              {unreadable('redactEnabled', LABELS.redactEnabled)}
               <Help>
                 Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
                 US social security numbers and Luhn-checked card numbers, plus your exact text below, in the
@@ -365,8 +537,10 @@ export function Options() {
                 id="redactCustom"
                 rows={3}
                 value={redactCustom}
+                disabled={!live('redactCustom')}
                 onChange={(e) => setRedactCustom(e.target.value)}
               />
+              {unreadable('redactCustom', LABELS.redactCustom)}
               <Help>
                 One entry per line. Each line is matched as exact text, letter for letter. Applied only while
                 redaction is on; never sent to the server.

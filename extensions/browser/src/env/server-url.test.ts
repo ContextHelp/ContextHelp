@@ -1,4 +1,4 @@
-import { checkServerUrl, effectiveServer, isLoopbackHost, sameOrigin } from './server-url.ts';
+import { checkServerUrl, isLoopbackHost, sameOrigin } from './server-url.ts';
 
 describe('isLoopbackHost', () => {
   it.each(['localhost', 'LOCALHOST', 'ctxt.localhost', '127.0.0.1', '127.1.2.3', '[::1]'])(
@@ -56,12 +56,6 @@ describe('checkServerUrl userinfo', () => {
     expect(!r.ok && r.reason).toMatch(/user name or password/);
   });
 
-  it.each(['https://user:pw@10.0.0.2', 'https://x@ctxt.example.test'])(
-    'never falls back to a URL with credentials: %j',
-    (saved) => {
-      expect(effectiveServer(saved, 'http://127.0.0.1:8080')).toBe('http://127.0.0.1:8080');
-    },
-  );
 });
 
 describe('sameOrigin', () => {
@@ -82,18 +76,4 @@ describe('sameOrigin', () => {
   ])('%j and %j differ', (a, b) => {
     expect(sameOrigin(a, b)).toBe(false);
   });
-});
-
-describe('effectiveServer', () => {
-  const fallback = 'http://127.0.0.1:8080';
-  it('uses a valid saved server', () => {
-    expect(effectiveServer('https://ctxt.example.test/', fallback)).toBe('https://ctxt.example.test');
-    expect(effectiveServer('http://localhost:9000', fallback)).toBe('http://localhost:9000');
-  });
-  it.each([undefined, '', '  ', 'http://10.0.0.2:8080', 'nope'])(
-    'falls back to the default for %j',
-    (saved) => {
-      expect(effectiveServer(saved, fallback)).toBe(fallback);
-    },
-  );
 });

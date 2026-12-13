@@ -15,7 +15,6 @@ export interface InboxNote {
   hints?: string[];
   /** `@ns.name` entity mentions. */
   mentions?: string[];
-  profile?: string;
   /** Only when the user picked one. */
   stance?: Stance;
 }

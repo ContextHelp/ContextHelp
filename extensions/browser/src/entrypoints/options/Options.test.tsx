@@ -1,40 +1,56 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryStorageAdapter } from '@exo/testing';
+import type { StorageAdapter } from '@exo/types';
 import type { BoundToken, PickedProfile } from '../../server-change';
 import type { Profile } from '../../api/types';
-import type { Stance } from '../../models/captures';
-import { SettingsService, type ConnectionClient, type Store } from '../../worker/settings';
+import { SettingsService, type ConnectionClient, type SettingsPatch } from '../../worker/settings';
+import { createSettingsStores } from '../../worker/settings-store';
 import { installDomShims } from '../../ui/testing/dom';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 installDomShims();
 
-// The worker's settings service runs in-process over in-memory stores; build
-// info and host access are faked. The page reaches the token only through
-// the service, which never returns it.
+// The worker's settings service runs in-process over the real settings
+// store, on an adapter backed by these maps (text fields in mockStore, the
+// rest in mockValues, `meta` in mockMeta); build info and host access are
+// faked. The page reaches the token only through the service, which never
+// returns it. A field in mockBroken reads as invalid or unreadable.
 const mockStore = new Map<string, string>();
-const mockEnsureAccess = jest.fn<Promise<boolean>, [string]>();
-
-function memory(key: string): Store<string> {
-  return {
-    ready: Promise.resolve(),
-    get: () => mockStore.get(key) ?? '',
-    set: async (v: string) => void mockStore.set(key, v),
-  };
-}
-
 const mockValues = new Map<string, unknown>();
+const mockMeta = new Map<string, unknown>();
+const mockBroken = new Map<string, 'invalid' | 'unreadable'>();
+const mockUpdates: SettingsPatch[] = [];
+const mockEnsureAccess = jest.fn<Promise<boolean>, [string]>();
+const TEXT = new Set(['instanceName', 'serverUrl', 'defaultProfile']);
 
-function value<T>(key: string, initial: T): Store<T> {
-  return {
-    ready: Promise.resolve(),
-    get: () => (mockValues.has(key) ? (mockValues.get(key) as T) : initial),
-    set: async (v: T) => void mockValues.set(key, v),
-  };
-}
+const mapOf = (field: string) => (field === 'meta' ? mockMeta : TEXT.has(field) ? mockStore : mockValues);
+const fieldOf = (key: string) => key.replace(/^state:/, '');
+const mockDb: StorageAdapter = {
+  name: 'memory',
+  capabilities: createMemoryStorageAdapter().capabilities,
+  async get<T>(key: string) {
+    const f = fieldOf(key);
+    if (mockBroken.get(f) === 'unreadable') throw new Error('unreadable');
+    if (mockBroken.get(f) === 'invalid') return { not: 'a setting' } as T;
+    const m = mapOf(f);
+    return (m.has(f) ? m.get(f) : undefined) as T | undefined;
+  },
+  async set<T>(key: string, v: T) {
+    const f = fieldOf(key);
+    mockBroken.delete(f);
+    (mapOf(f) as Map<string, unknown>).set(f, v);
+  },
+  async remove(key: string) {
+    mapOf(fieldOf(key)).delete(fieldOf(key));
+  },
+  async clear() {},
+  watch: () => () => undefined,
+};
 
 const REDACT_LABEL = 'Redact secret-shaped text before sending (best effort)';
 
 let mockToken: BoundToken = { origin: '', token: '' };
+let mockActive: PickedProfile | null = null;
 
 // What the server answers to the connection test and the profile list.
 let mockClient: ConnectionClient;
@@ -49,30 +65,29 @@ const fail = (e: unknown) => async () => {
   throw e;
 };
 
-const mockService = new SettingsService(
-  {
-    instanceName: memory('instanceName'),
-    serverUrl: memory('serverUrl'),
-    defaultProfile: memory('defaultProfile'),
-    defaultPipeline: value('defaultPipeline', ''),
-    domainAllow: value<string[]>('domainAllow', []),
-    domainDeny: value<string[]>('domainDeny', []),
-    lookupsEnabled: value('lookupsEnabled', false),
-    redactEnabled: value('redactEnabled', true),
-    redactCustom: value<string[]>('redactCustom', []),
-    defaultHighlightStance: value<Stance | null>('defaultHighlightStance', 'neutral'),
-    defaultStance: value<Stance | null>('defaultStance', null),
-    token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
-    activeProfile: value<PickedProfile | null>('activeProfile', null),
-  },
-  { connect: async () => mockClient },
-);
+/** A fresh worker service per page load: the stores hydrate from the maps as they are now. */
+function mockService() {
+  const service = new SettingsService(
+    {
+      settings: createSettingsStores({ adapter: mockDb }),
+      token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
+      activeProfile: { ready: Promise.resolve(), get: () => mockActive, set: async (v) => void (mockActive = v) },
+    },
+    { connect: async () => mockClient },
+  );
+  const update = service.update.bind(service);
+  service.update = (patch: SettingsPatch) => {
+    mockUpdates.push(patch);
+    return update(patch);
+  };
+  return service;
+}
 
 /** The saved token, if it would be sent to the saved server. */
 const savedToken = () => (mockToken.origin === new URL(mockStore.get('serverUrl') ?? '').origin ? mockToken.token : '');
 
 jest.mock('../../services/settings', () => ({
-  settingsService: { get: () => mockService },
+  settingsService: { get: () => mockService() },
 }));
 
 jest.mock('../../services/api', () => ({
@@ -114,10 +129,23 @@ const field = (label: string) => screen.getByLabelText(label) as HTMLInputElemen
 function seed(url: string, token: string) {
   mockStore.clear();
   mockValues.clear();
+  mockMeta.clear();
+  mockBroken.clear();
+  mockUpdates.length = 0;
+  mockActive = null;
   mockStore.set('instanceName', 'default');
   mockStore.set('serverUrl', url);
   mockToken = { origin: new URL(url).origin, token };
   mockStore.set('defaultProfile', '');
+  mockValues.set('defaultPipeline', '');
+  mockValues.set('domainAllow', []);
+  mockValues.set('domainDeny', []);
+  mockValues.set('lookupsEnabled', false);
+  mockValues.set('redactEnabled', true);
+  mockValues.set('redactCustom', []);
+  mockValues.set('defaultHighlightStance', 'neutral');
+  mockValues.set('defaultStance', null);
+  mockMeta.set('meta', { seeded: true });
 }
 
 async function click(name: string) {
@@ -324,7 +352,8 @@ describe('Options', () => {
     fireEvent.change(field('Never capture on these domains'), { target: { value: 'https://ads.example.com' } });
     await click('Save');
 
-    expect(mockValues.has('domainDeny')).toBe(false);
+    expect(mockValues.get('domainDeny')).toEqual([]);
+    expect(mockUpdates).toEqual([]);
     expect(mockEnsureAccess).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toMatch(/https:\/\/ads\.example\.com/);
   });
@@ -555,6 +584,150 @@ describe('Options', () => {
       fireEvent.change(field('Server URL'), { target: { value: 'https://other.example.test' } });
 
       expect(screen.getByText(/Save first to test the new server/)).toBeTruthy();
+    });
+  });
+
+  describe('a setting the worker could not read', () => {
+    const last = () => mockUpdates.at(-1)!;
+    const enter = (label: string) => click(`Enter a new value: ${label}`);
+
+    it('6a: an unreadable deny list stays out of a save of another field; meta is not written', async () => {
+      mockBroken.set('domainDeny', 'unreadable');
+      mockMeta.clear();
+      render(<Options />);
+      await hydrated();
+      fireEvent.click(field(REDACT_LABEL));
+      await click('Save');
+      expect(last()).not.toHaveProperty('domainDeny');
+      expect(last()).toMatchObject({ redactEnabled: false });
+      expect(mockMeta.has('meta')).toBe(false);
+    });
+
+    it('6b: with the server unreadable, a save asks no access and sends no server', async () => {
+      mockBroken.set('serverUrl', 'unreadable');
+      mockMeta.clear();
+      render(<Options />);
+      await waitFor(() => expect(field('Instance name').value).toBe('default'));
+      expect(field('Server URL').value).toBe('');
+      expect(field('Server URL').disabled).toBe(true);
+      fireEvent.change(field('Instance name'), { target: { value: 'work' } });
+      await click('Save');
+      expect(mockEnsureAccess).not.toHaveBeenCalled();
+      expect(last()).not.toHaveProperty('serverUrl');
+      expect(last()).not.toHaveProperty('lookupsEnabled');
+      expect(mockStore.get('instanceName')).toBe('work');
+      expect(mockMeta.has('meta')).toBe(false);
+    });
+
+    it('6c: renders empty and disabled with the message; "Enter a new value" puts it in the save, an empty list too', async () => {
+      mockBroken.set('domainAllow', 'invalid');
+      render(<Options />);
+      await hydrated();
+      const allow = field('Only capture on these domains');
+      expect(allow.value).toBe('');
+      expect(allow.disabled).toBe(true);
+      expect(screen.getByText('Domain lists unreadable: captures and lookups are off. Save the domain lists again in options.')).toBeTruthy();
+      await click('Save');
+      expect(last()).not.toHaveProperty('domainAllow');
+      await enter('Only capture on these domains');
+      expect(field('Only capture on these domains').disabled).toBe(false);
+      await click('Save');
+      expect(last()).toMatchObject({ domainAllow: [] });
+      expect(mockValues.get('domainAllow')).toEqual([]);
+    });
+
+    it('6d: the build default is never shown or sent for a failed server unless "Use default server" is clicked', async () => {
+      mockBroken.set('serverUrl', 'invalid');
+      const { container } = render(<Options />);
+      await waitFor(() => expect(field('Instance name').value).toBe('default'));
+      expect(field('Server URL').value).toBe('');
+      expect(container.querySelector('input[value="https://ctxt.example.test"]')).toBeNull();
+      expect(screen.getByText('Server setting unreadable, re-save in options.')).toBeTruthy();
+      await click('Save');
+      expect(JSON.stringify(mockUpdates)).not.toContain('https://ctxt.example.test');
+      await click('Use default server');
+      expect(field('Server URL').value).toBe('https://ctxt.example.test');
+      await click('Save');
+      expect(last()).toMatchObject({ serverUrl: 'https://ctxt.example.test' });
+    });
+
+    it('6e: a failed instance name is not replaced by the badge or the default', async () => {
+      mockBroken.set('instanceName', 'invalid');
+      render(<Options />);
+      await hydrated();
+      expect(field('Instance name').value).toBe('');
+      await click('Save');
+      expect(last()).not.toHaveProperty('instanceName');
+    });
+
+    it('6f: every failed field entered again writes meta', async () => {
+      mockBroken.set('serverUrl', 'invalid');
+      mockBroken.set('domainDeny', 'unreadable');
+      mockMeta.clear();
+      render(<Options />);
+      await waitFor(() => expect(field('Instance name').value).toBe('default'));
+      await enter('Server URL');
+      fireEvent.change(field('Server URL'), { target: { value: 'https://ctxt.example.test' } });
+      await enter('Never capture on these domains');
+      await click('Save');
+      expect(mockMeta.has('meta')).toBe(true);
+    });
+
+    it('7: the token waits for the server address', async () => {
+      mockBroken.set('serverUrl', 'unreadable');
+      render(<Options />);
+      await waitFor(() => expect(field('Instance name').value).toBe('default'));
+      expect(field('API token').disabled).toBe(true);
+      expect(screen.getByText('Save the server address first.')).toBeTruthy();
+    });
+  });
+
+  describe('19h: a server on another origin', () => {
+    const PROFILE_HELP = "Changing the server clears the default profile. Enter one for the new server, or leave it empty to use that server's default.";
+    const PIPELINE_HELP = "Changing the server clears the default pipeline. Enter one for the new server, or leave it empty to use that server's default.";
+
+    beforeEach(() => {
+      mockStore.set('defaultProfile', 'acme-matter');
+      mockValues.set('defaultPipeline', 'a-pipe');
+    });
+
+    it('empties profile and pipeline with a help line; the saved origin again restores them', async () => {
+      render(<Options />);
+      await hydrated();
+      expect(field('Default profile (optional)').value).toBe('acme-matter');
+      fireEvent.change(field('Server URL'), { target: { value: 'https://other.example.test' } });
+      expect(field('Default profile (optional)').value).toBe('');
+      expect(field('Default pipeline (optional)').value).toBe('');
+      expect(field('Default profile (optional)').placeholder).toBe('Server default');
+      expect(screen.getByText(PROFILE_HELP)).toBeTruthy();
+      expect(screen.getByText(PIPELINE_HELP)).toBeTruthy();
+      fireEvent.change(field('Server URL'), { target: { value: 'https://ctxt.example.test/other-path' } });
+      expect(field('Default profile (optional)').value).toBe('acme-matter');
+      expect(field('Default pipeline (optional)').value).toBe('a-pipe');
+      expect(screen.queryByText(PROFILE_HELP)).toBeNull();
+    });
+
+    it('a save leaves them out; the worker clears them; the fields show the placeholder', async () => {
+      render(<Options />);
+      await hydrated();
+      fireEvent.change(field('Server URL'), { target: { value: 'https://other.example.test' } });
+      await click('Save');
+      expect(mockUpdates.at(-1)).not.toHaveProperty('defaultProfile');
+      expect(mockUpdates.at(-1)).not.toHaveProperty('defaultPipeline');
+      expect(mockStore.get('defaultProfile')).toBe('');
+      expect(mockValues.get('defaultPipeline')).toBe('');
+      expect(field('Default profile (optional)').value).toBe('');
+      expect(field('Default profile (optional)').placeholder).toBe('Server default');
+    });
+
+    it('a profile typed after the change is saved for the new server', async () => {
+      render(<Options />);
+      await hydrated();
+      fireEvent.change(field('Server URL'), { target: { value: 'https://other.example.test' } });
+      fireEvent.change(field('Default profile (optional)'), { target: { value: 'beta' } });
+      await click('Save');
+      expect(mockUpdates.at(-1)).toMatchObject({ defaultProfile: 'beta' });
+      expect(mockStore.get('defaultProfile')).toBe('beta');
     });
   });
 });

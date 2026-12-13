@@ -41,6 +41,8 @@ export interface SessionState {
   activeProfile: string | null;
   /** The options default, when the source knows it. */
   defaultProfile: string | null;
+  /** The options default could not be read (no value to show). */
+  defaultUnreadable: boolean;
   /** True until the session is read; profile-scoped hooks wait for it. */
   isLoading: boolean;
   setActiveProfile(slug: string | null): Promise<void>;
@@ -73,7 +75,7 @@ export function useSession(): SessionState {
     {
       mutationFn: (slug: string) => source.session.makeDefault!(slug),
       onSuccess: (_, slug) => {
-        client.setQueryData<Session>(keys.session(), (old) => ({ activeProfile: null, ...old, defaultProfile: slug }));
+        client.setQueryData<Session>(keys.session(), (old) => ({ activeProfile: null, ...old, defaultProfile: slug, defaultUnreadable: false }));
         void reread();
       },
     },
@@ -82,6 +84,7 @@ export function useSession(): SessionState {
   return {
     activeProfile: q.data?.activeProfile ?? null,
     defaultProfile: q.data?.defaultProfile ?? null,
+    defaultUnreadable: q.data?.defaultUnreadable === true,
     isLoading: q.isLoading,
     setActiveProfile: async (slug) => void (await set.mutateAsync(slug)),
     ...(makeDefault ? { makeDefault: (slug: string) => saveDefault.mutateAsync(slug) } : {}),
@@ -93,9 +96,9 @@ export function useSession(): SessionState {
  * footer, a pending list): the session's active profile; null when neither
  * a session pick nor an options default exists (the server's default).
  */
-export function useActiveProfile(): { profile: string | null; isLoading: boolean } {
+export function useActiveProfile(): { profile: string | null; unreadable: boolean; isLoading: boolean } {
   const s = useSession();
-  return { profile: s.activeProfile, isLoading: s.isLoading };
+  return { profile: s.activeProfile, unreadable: s.activeProfile === null && s.defaultUnreadable, isLoading: s.isLoading };
 }
 
 /** Explicit profile, else the session's; `ready` false while the session loads. */

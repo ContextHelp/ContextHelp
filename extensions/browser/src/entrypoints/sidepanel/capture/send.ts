@@ -13,7 +13,6 @@ export interface Draft {
   text: string;
   hint: string;
   note: string;
-  profile: string | null;
   stance: Stance | null;
   /** Decisions on suggested chips; clips only (the inbox takes none). */
   feedback?: SuggestionFeedback[];
@@ -36,7 +35,10 @@ export class Refused extends Error {
   override readonly name = 'Refused';
 }
 
-/** The request fields every kind shares; empty ones are left out. */
+/**
+ * The request fields every kind shares; empty ones are left out. No
+ * profile: the worker stamps it.
+ */
 function metaOf(d: Draft) {
   const { hints, mentions } = parseHint(d.hint);
   const note = d.note.trim();
@@ -44,7 +46,6 @@ function metaOf(d: Draft) {
     ...(hints.length ? { hints } : {}),
     ...(mentions.length ? { mentions } : {}),
     ...(note ? { note } : {}),
-    ...(d.profile ? { profile: d.profile } : {}),
     ...(d.stance ? { stance: d.stance } : {}),
   };
 }

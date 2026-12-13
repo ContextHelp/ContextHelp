@@ -87,7 +87,9 @@ export class IngestPreviews {
       serverUrl = s.serverUrl;
       url = capturableUrl(await this.deps.tabInfo.get(tabId), originOf(serverUrl));
       checkDomain(url, s.rules);
-      pipeline = s.defaultPipeline || routePipeline(url);
+      // An unreadable default pipeline shows nothing: a capture would be refused.
+      if (s.pipeline === null) return null;
+      pipeline = s.pipeline || routePipeline(url);
     } catch {
       return null;
     }

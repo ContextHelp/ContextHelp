@@ -1,7 +1,8 @@
 import { defineModel } from '@exo/storage';
 import type { SuggestionFeedback } from '../api/types';
-import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
+import type { StorageAdapter } from '@exo/types';
 import { isValidMention } from '../hint';
+import { objectSchema } from './schema';
 
 /** The reader's stance on a capture (ADR-092 rule 16). */
 export type Stance = 'agree' | 'lean-agree' | 'neutral' | 'lean-disagree' | 'disagree';
@@ -53,6 +54,33 @@ export type JobOutcome =
  * grant access to the page's site. Fixed text, shown as is.
  */
 export const GRANT_DENIED = 'Access to this site was not granted, so nothing was captured. Allow access and clip again.';
+
+/** Why a Resend to another server was refused: the stored body was made for the other kind of pipeline. */
+export const NEEDS_RECAPTURE = 'This capture was made for another pipeline. Clip the page again.';
+
+/**
+ * Resend refused: on the new server the page would go to a repository
+ * pipeline when it was stored for a text one, or the reverse, and the
+ * stored body cannot be rebuilt. The capture stays held. `kind` survives
+ * extension messaging; the message is fixed.
+ */
+export class ResendNeedsRecapture extends Error {
+  readonly kind = 'resend-needs-recapture' as const;
+  constructor() {
+    super(NEEDS_RECAPTURE);
+    this.name = 'ResendNeedsRecapture';
+  }
+}
+
+/** What a Resend to the server now in effect stamps on a held capture. */
+export interface ResendStamp {
+  serverUrl: string;
+  /** Absent: no profile field (the server's default). */
+  profile?: string;
+  /** Absent: the server's default pipeline for the kind. */
+  pipeline?: string;
+  fingerprint: string;
+}
 
 export interface Capture {
   id: string;
@@ -149,24 +177,6 @@ export function isStanceValue(v: unknown): v is Stance {
   return typeof v === 'string' && STANCES.includes(v);
 }
 
-type Check = (v: Record<string, unknown>) => string[];
-
-function schema<T>(check: Check): StandardSchemaV1<T> {
-  return {
-    '~standard': {
-      version: 1,
-      vendor: 'ctxt',
-      validate(value) {
-        if (typeof value !== 'object' || value === null) return { issues: [{ message: 'not an object' }] };
-        const issues = check(value as Record<string, unknown>);
-        return issues.length
-          ? { issues: issues.map((path) => ({ message: `invalid ${path}`, path: [path] })) }
-          : { value: value as T };
-      },
-    },
-  };
-}
-
 const str = (v: unknown) => typeof v === 'string';
 const optStr = (v: unknown) => v === undefined || str(v);
 const strList = (v: unknown) => Array.isArray(v) && v.every(str);
@@ -196,7 +206,7 @@ export function isFeedbackList(v: unknown): v is SuggestionFeedback[] {
   );
 }
 
-const captureSchema = schema<Capture>((c) => {
+const captureSchema = objectSchema<Capture>((c) => {
   const bad: string[] = [];
   for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId', 'serverOrigin'])
     if (!str(c[k])) bad.push(k);
@@ -212,7 +222,7 @@ const captureSchema = schema<Capture>((c) => {
   return bad;
 });
 
-const payloadSchema = schema<CapturePayload>((p) => (str(p.id) && str(p.body) ? [] : ['body']));
+const payloadSchema = objectSchema<CapturePayload>((p) => (str(p.id) && str(p.body) ? [] : ['body']));
 
 // --- store ---
 
@@ -377,12 +387,22 @@ export function createCaptureStore({
     /** After the token changed: same key, the server dedupes a replay. */
     requeueUnauthorized: (id: string) => requeue(id, ['unauthorized']),
 
-    /** Bind a held capture to the server now configured and queue it: same key. */
-    async resend(id: string, serverUrl: string): Promise<Capture> {
+    /**
+     * Bind a held capture to the server now configured and queue it, same
+     * key, with the profile, pipeline and fingerprint stamped for that
+     * server (never the staged ones copied to another origin), in one save.
+     */
+    async resend(id: string, stamp: ResendStamp): Promise<Capture> {
       const c = await load(id);
       if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
-      const serverOrigin = originOf(serverUrl);
-      const next = { ...transition(c, 'queued', { error: undefined }, now()), serverOrigin };
+      const { profile: _p, pipeline: _l, ...rest } = transition(c, 'queued', { error: undefined }, now());
+      const next: Capture = {
+        ...rest,
+        serverOrigin: originOf(stamp.serverUrl),
+        fingerprint: stamp.fingerprint,
+        ...(stamp.profile ? { profile: stamp.profile } : {}),
+        ...(stamp.pipeline ? { pipeline: stamp.pipeline } : {}),
+      };
       await captures.save(next);
       return next;
     },

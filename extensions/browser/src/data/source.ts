@@ -139,8 +139,10 @@ export type BacklinksPage = Page<KnowledgeObject>;
 export interface Session {
   /** The profile captures and reads use: picked this session, else the options default; null: neither. */
   activeProfile: string | null;
-  /** The options default, when the source knows it; null: none set. */
+  /** The options default, when the source knows it; null: none set (or unreadable). */
   defaultProfile?: string | null;
+  /** The options default could not be read by the worker. */
+  defaultUnreadable?: boolean;
 }
 
 /** Where a capture is (src/models/captures.ts). */

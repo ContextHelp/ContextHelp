@@ -141,9 +141,16 @@ export class LookupWorker implements LookupService {
 
   constructor(private readonly deps: LookupWorkerDeps) {}
 
-  /** Whether lookups are in effect for the configured server (on, and the server local). */
+  /**
+   * Whether lookups are in effect for the configured server (on, and the
+   * server local); not while a setting cannot be read.
+   */
   async active(): Promise<boolean> {
-    return inEffect(await this.deps.context());
+    try {
+      return inEffect(await this.deps.context());
+    } catch {
+      return false;
+    }
   }
 
   async status(): Promise<LookupStatus> {

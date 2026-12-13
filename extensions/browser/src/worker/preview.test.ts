@@ -44,8 +44,7 @@ function world({
     settings: async () => ({
       serverUrl: SERVER,
       profile: '',
-      defaultProfile: '',
-      defaultPipeline: '',
+      pipeline: '',
       rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] },
       ...settings,
     }),
@@ -75,7 +74,7 @@ describe('shown while held', () => {
   });
 
   it('the pipeline named in options is the one on the label', async () => {
-    const w = world({ settings: { defaultPipeline: 'text.long' } });
+    const w = world({ settings: { pipeline: 'text.long' } });
     await w.previews.hold(4, FORM_HOLDER);
     expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'page', pipeline: 'text.long' } }]);
   });
@@ -86,6 +85,13 @@ describe('shown while held', () => {
     expect(w.dryRuns).toStrictEqual([{ url: REPO, pipeline: 'url.repo' }]);
     expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'server', label: serverLabel(DRY_RUN) } }]);
     expect(w.sent[0].request).not.toHaveProperty('pipeline');
+  });
+
+  it('a default pipeline that cannot be read shows nothing and asks no dry run', async () => {
+    const w = world({ tab: { url: REPO, incognito: false }, settings: { serverUrl: LOCAL, pipeline: null } });
+    await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(false);
+    expect(w.dryRuns).toEqual([]);
+    expect(w.sent).toEqual([]);
   });
 
   it('a failed dry run shows nothing', async () => {
@@ -161,7 +167,7 @@ describe('the dry run: URL only, to a local server, once per repository', () => 
   });
 
   it("url.repo as the options' default on a host that is not a code host: no dry run, no preview", async () => {
-    const w = world({ tab: repoTab('https://intranet.example.com/wiki/page'), settings: { serverUrl: LOCAL, defaultPipeline: 'url.repo' } });
+    const w = world({ tab: repoTab('https://intranet.example.com/wiki/page'), settings: { serverUrl: LOCAL, pipeline: 'url.repo' } });
     await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(false);
     expect(w.dryRuns).toEqual([]);
     expect(w.sent).toEqual([]);

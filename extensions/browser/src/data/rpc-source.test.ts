@@ -4,7 +4,11 @@
 import type { Capture } from '../models/captures';
 import type { CaptureService } from '../services/contracts';
 import type { KnowledgeService } from '../services/knowledge';
-import { createRpcSource, watchActiveTab, onAnyChange } from './rpc-source';
+import { createRpcSource, watchActiveTab } from './rpc-source';
+
+const never = (): never => {
+  throw new Error('unused');
+};
 
 function knowledge(calls: string[]): KnowledgeService {
   const rec = <T>(name: string, value: T) => (...args: unknown[]) => {
@@ -163,10 +167,10 @@ describe('worker RPC knowledge source', () => {
     const s = createRpcSource({
       ...deps(),
       session: {
-        get: async () => (calls.push('session.get'), { activeProfile: 'work', defaultProfile: 'work' }),
+        get: async () => (calls.push('session.get'), { activeProfile: 'work', defaultProfile: { status: 'ok' as const, value: 'work' } }),
         setActiveProfile: async (slug) => (
           calls.push(`session.setActiveProfile ${String(slug)}`),
-          { activeProfile: slug, defaultProfile: 'work' }
+          { activeProfile: slug, defaultProfile: { status: 'ok' as const, value: 'work' } }
         ),
       },
     });
@@ -195,18 +199,23 @@ describe('worker RPC knowledge source', () => {
     await expect(s.session.setActiveProfile('work')).rejects.toMatchObject({ name: 'NotImplemented' });
   });
 
-  it('a server or default change reaches subscribers as a session change, until they leave', () => {
-    const server = new Set<() => void>();
-    const fallback = new Set<() => void>();
-    const watch = (set: Set<() => void>) => ({ subscribe: (fn: () => void) => (set.add(fn), () => void set.delete(fn)) });
-    const s = createRpcSource({ ...deps(), settingsChanged: onAnyChange([watch(server), watch(fallback)]) });
+  it('an unreadable default reaches pages as no value, flagged', async () => {
+    const s = createRpcSource({
+      ...deps(),
+      session: { get: async () => ({ activeProfile: null, defaultProfile: { status: 'invalid' as const } }), setActiveProfile: async () => never() },
+    });
+    await expect(s.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: null, defaultUnreadable: true });
+  });
+
+  it('a settings change reaches subscribers as a session change, until they leave', () => {
+    const listeners = new Set<() => void>();
+    const s = createRpcSource({ ...deps(), settingsChanged: (fn) => (listeners.add(fn), () => void listeners.delete(fn)) });
     const got: unknown[] = [];
     const off = s.subscribe!((c) => got.push(c));
-    server.forEach((fn) => fn());
-    fallback.forEach((fn) => fn());
-    expect(got).toEqual([{ kind: 'session' }, { kind: 'session' }]);
+    listeners.forEach((fn) => fn());
+    expect(got).toEqual([{ kind: 'session' }]);
     off();
-    expect(server.size + fallback.size).toBe(0);
+    expect(listeners.size).toBe(0);
   });
 
   it('without a settings watch there is nothing to subscribe to', () => {

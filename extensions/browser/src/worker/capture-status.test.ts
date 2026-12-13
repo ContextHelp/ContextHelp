@@ -84,7 +84,7 @@ function world() {
     tabs: { ensure: async () => undefined },
     tabInfo: { get: async () => ({ url: 'https://example.com/a', incognito: false }) },
     content: { extract: async () => ({ kind: 'page', url: 'https://example.com/a', title: 'A', content: 'x' }) },
-    settings: async () => ({ serverUrl: server.url, profile: '', defaultProfile: '', defaultPipeline: '', rules: connect().rules }),
+    settings: async () => ({ serverUrl: server.url, profile: '', pipeline: '', rules: connect().rules }),
     server: async () => connect(),
     highlightStance: async () => null,
     isOwner: async () => true,

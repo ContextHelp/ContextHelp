@@ -22,9 +22,12 @@ export { settingsService } from './settings';
 export { EVENT_STREAM_PORT, type EventKind, type RelayedEvent } from './events';
 export type { ContentProtocol, ExtractKind, ExtractResult } from '../content/protocol';
 
-/** What a capture gesture carries besides the page itself. */
+/**
+ * What a capture gesture carries besides the page itself. No profile: the
+ * worker stamps it (the session pick on the saved server, else the options
+ * default), never the caller.
+ */
 export interface CaptureMeta {
-  profile?: string;
   hints?: string[];
   /** `@ns.name` entity mentions. */
   mentions?: string[];

@@ -10,7 +10,7 @@ import {
   type QueueRecord,
 } from '@exo/jobs';
 import type { StorageAdapter } from '@exo/types';
-import { InvalidTransition, originOf, type CaptureStore } from '../models/captures';
+import { InvalidTransition, originOf, type CaptureStore, type ResendStamp } from '../models/captures';
 import type { DailyLimit, DailyLimitResult } from '../models/daily-limit';
 import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
 import { CAPTURE_POLL, createCapturePoll, scheduleStore } from './job-poll';
@@ -188,17 +188,18 @@ export function createCaptureJobs({
     },
 
     /**
-     * A held capture, to the server now configured: counted against that
-     * server's daily limit. Refused -> still held, nothing sent.
+     * A held capture, to the server the caller stamped it for (the capture
+     * worker reads the settings and stamps profile, pipeline and
+     * fingerprint): counted against that server's daily limit. Refused ->
+     * still held, nothing sent.
      */
-    async resend(captureId: string): Promise<DailyLimitResult> {
+    async resend(captureId: string, stamp: ResendStamp): Promise<DailyLimitResult> {
       const c = await captures.get(captureId);
       if (!c) throw new Error(`capture: ${captureId} not found`);
       if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
-      const { serverUrl } = await connect();
-      const taken = await limit.take({ [originOf(serverUrl)]: 1 });
+      const taken = await limit.take({ [originOf(stamp.serverUrl)]: 1 });
       if (!taken.ok) return taken;
-      await captures.resend(captureId, serverUrl);
+      await captures.resend(captureId, stamp);
       await enqueue(captureId);
       return taken;
     },

@@ -26,10 +26,9 @@ export function world() {
   const calls: Call[] = [];
   const settings: CaptureSettings = {
     serverUrl: `${SERVER}/`,
+    // Stamped by the worker: the session's pick on this server, else the options default.
     profile: '',
-    // Named by a gesture, kept: it is the options default.
-    defaultProfile: 'work',
-    defaultPipeline: '',
+    pipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;

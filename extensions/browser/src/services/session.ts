@@ -1,18 +1,25 @@
 import { defineService } from '@exo/messaging';
+import type { FieldView } from '../models/settings';
 
 /** The session's profile as pages see it. */
-export interface SessionView {
-  /** The profile captures and reads use: the one picked this session, else the options default; null: neither. */
+// Type alias, not an interface: it crosses the message bus.
+export type SessionView = {
+  /**
+   * The profile captures use: the one picked this session on the saved
+   * server, else the options default when it can be read and is set; null:
+   * neither (also while the server setting cannot be read).
+   */
   activeProfile: string | null;
-  /** The options default; null: none set. */
-  defaultProfile: string | null;
-}
+  /** The options default as saved (empty: none set); no value when it cannot be read. */
+  defaultProfile: FieldView<string>;
+};
 
 /**
  * The sidebar's active profile (FR-22), served by the worker to extension
  * pages only. Switching never changes the options default ("make default"
  * goes through the settings service). `setActiveProfile(null)` goes back to
- * the options default. Rejects a slug that is not a short single-line string.
+ * the options default. Rejects a slug that is not a short single-line string,
+ * and any pick while the server setting cannot be read (`SettingsUnavailable`).
  */
 export interface SessionService {
   get(): Promise<SessionView>;

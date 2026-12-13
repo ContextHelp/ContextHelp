@@ -27,7 +27,8 @@ import type { ElementDraft, NoteDraft, PageDraft, PageSender, SelectionDraft } f
 import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
-import { SettingsService, type SettingsStores, type Store } from './settings';
+import { SettingsService, type Store } from './settings';
+import { memoryGuarded, memorySettings } from './testing/storage';
 import { KnowledgeWorker } from './knowledge';
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -155,21 +156,11 @@ describe('page capture service over the extension transport', () => {
           };
         },
       });
-    const settingsStores = {
-      instanceName: store(''),
-      serverUrl: store('http://kb.test'),
-      defaultProfile: store(''),
-      defaultPipeline: store(''),
-      domainAllow: store<string[]>([]),
-      domainDeny: store<string[]>([]),
-      lookupsEnabled: store(false),
-      redactEnabled: store(true),
-      redactCustom: store<string[]>([]),
-      defaultHighlightStance: store<'neutral' | null>('neutral'),
-      defaultStance: store(null),
+    const settings = new SettingsService({
+      settings: memorySettings({ serverUrl: 'http://kb.test' }),
       token: store(NO_TOKEN),
       activeProfile: store<PickedProfile | null>(null),
-    } satisfies SettingsStores;
+    });
     const pageCapture = {
       request: async () => ({ captureId: 'x' }),
       submit: async () => undefined,
@@ -193,8 +184,8 @@ describe('page capture service over the extension transport', () => {
         inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),
         related: record('related', { forDraft: async () => ({ status: 'off' as const, reason: 'lookups' as const }) }),
         session: record('session', {
-          get: async () => ({ activeProfile: null, defaultProfile: null }),
-          setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),
+          get: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' } }),
+          setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' } }),
         }),
         pending: record('pending', {
           forTab: async () => null,
@@ -211,18 +202,17 @@ describe('page capture service over the extension transport', () => {
         sidepanel: record('sidepanel', { showSearch: async () => undefined }),
       }),
       serveTokenServices(bus, {
-        settings: record('settings', new SettingsService(settingsStores)),
+        settings: record('settings', settings),
         api: record(
           'api',
           new ApiService({
-            serverUrl: store('http://kb.test'),
+            serverUrl: memoryGuarded('serverUrl', 'http://kb.test'),
             token: store(NO_TOKEN),
-            defaultServerUrl: '',
             rules: {
-              domainAllow: store<string[]>([]),
-              domainDeny: store<string[]>([]),
-              redactEnabled: store(true),
-              redactCustom: store<string[]>([]),
+              domainAllow: memoryGuarded<string[]>('domainAllow', []),
+              domainDeny: memoryGuarded<string[]>('domainDeny', []),
+              redactEnabled: memoryGuarded('redactEnabled', true),
+              redactCustom: memoryGuarded<string[]>('redactCustom', []),
             },
           }),
         ),

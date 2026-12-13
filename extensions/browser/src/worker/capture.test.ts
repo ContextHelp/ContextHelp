@@ -37,6 +37,12 @@ import {
 import { DraftTooLarge, type SelectionDraft } from './page-staging';
 import type { Store } from './settings';
 import { SERVER, world, type World } from './testing/capture-world';
+import { memoryGuarded } from './testing/storage';
+
+function memoryStore<T>(initial: T): Store<T> & { value: T } {
+  const s = { value: initial, ready: Promise.resolve(), get: () => s.value, set: async (v: T) => void (s.value = v) };
+  return s;
+}
 
 const CUSTOM = 'Project Nightjar';
 const GH = 'ghp_' + 'c'.repeat(36);
@@ -78,7 +84,8 @@ async function keyOf(w: World, id: string) {
 describe('capture request: one body per kind, as posted', () => {
   it('page: markdown and title from the readable page, no pipeline, auth_state unknown', async () => {
     const w = world();
-    const id = await w.request(ARTICLE, { profile: 'work', hints: ['go'], note: 'read later' });
+    w.settings.profile = 'work';
+    const id = await w.request(ARTICLE, { hints: ['go'], note: 'read later' });
     await w.send(id);
     expect(w.calls).toEqual([
       {
@@ -221,19 +228,29 @@ describe('capture request: one body per kind, as posted', () => {
 });
 
 describe('capture request: settings', () => {
-  it("profile defaults to the session's (else the one set in options); a gesture may name either, nothing else", async () => {
+  it('the profile is the one the worker stamps; one the caller names is ignored', async () => {
     const w = world();
     w.settings.profile = 'research';
     const a = await w.request(ARTICLE);
-    const b = await w.request(SEL_A, { profile: 'work' });
-    const c = await w.request(SEL_B, { profile: 'client-acme' });
-    await w.send(a, b, c);
-    expect(w.calls.map((x) => x.body.profile)).toEqual(['research', 'work', 'research']);
+    const b = await w.request(SEL_A, { profile: 'work' } as CaptureMeta);
+    await w.send(a, b);
+    expect(w.calls.map((x) => x.body.profile)).toEqual(['research', 'research']);
+  });
+
+  it('refuses before the tab is touched while the profile or the pipeline cannot be known', async () => {
+    const w = world();
+    w.settings.profile = null;
+    await expect(w.request(ARTICLE)).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'defaultProfile' });
+    w.settings.profile = '';
+    w.settings.pipeline = null;
+    await expect(w.request(SEL_A)).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'defaultPipeline' });
+    expect(w.ensured).toEqual([]);
+    expect(await w.captures.list()).toEqual([]);
   });
 
   it('the default pipeline from options wins over host routing, for every kind', async () => {
     const w = world();
-    w.settings.defaultPipeline = 'text.custom';
+    w.settings.pipeline = 'text.custom';
     const a = await w.request(REPO);
     const b = await w.request(SEL_A);
     await w.send(a, b);
@@ -449,7 +466,8 @@ describe('grant denied', () => {
   it('records the capture as rejected with a clear reason, keeping only the origin; no extraction, nothing sent', async () => {
     const w = world();
     w.tabs.deny = new GrantDenied();
-    const id = await w.request(ARTICLE, { profile: 'work', note: 'n' });
+    w.settings.profile = 'work';
+    const id = await w.request(ARTICLE, { note: 'n' });
     expect(await w.captures.get(id)).toMatchObject({
       state: 'rejected',
       error: GRANT_DENIED,
@@ -586,73 +604,54 @@ describe('the exact redaction text never leaves the worker', () => {
 });
 
 describe('readCaptureSettings', () => {
-  const store = <T>(value: T): Store<T> => ({ ready: Promise.resolve(), get: () => value, set: async () => undefined });
-  const rules = {
-    domainAllow: store<string[]>([]),
-    domainDeny: store(['x.test']),
-    redactEnabled: store(true),
-    redactCustom: store<string[]>([]),
-  };
+  const stores = (over: Partial<Record<'serverUrl' | 'defaultProfile' | 'defaultPipeline', string>> = {}, picked: PickedProfile | null = null) => ({
+    serverUrl: memoryGuarded('serverUrl', over.serverUrl ?? 'https://kb.example'),
+    defaultProfile: memoryGuarded('defaultProfile', over.defaultProfile ?? 'work'),
+    defaultPipeline: memoryGuarded('defaultPipeline', over.defaultPipeline ?? ''),
+    activeProfile: memoryStore<PickedProfile | null>(picked),
+    rules: {
+      domainAllow: memoryGuarded<string[]>('domainAllow', []),
+      domainDeny: memoryGuarded('domainDeny', ['x.test']),
+      redactEnabled: memoryGuarded('redactEnabled', true),
+      redactCustom: memoryGuarded<string[]>('redactCustom', []),
+    },
+  });
 
-  it('reads the server in effect, the defaults and the outbound rules', async () => {
-    await expect(
-      readCaptureSettings({
-        serverUrl: store('https://kb.example/'),
-        defaultServerUrl: 'http://localhost:8080',
-        defaultProfile: store(' work '),
-        activeProfile: store<PickedProfile | null>(null),
-        defaultPipeline: store(''),
-        rules,
-      }),
-    ).resolves.toEqual({
+  it('reads the saved server, the stamped profile, the default pipeline and the outbound rules', async () => {
+    await expect(readCaptureSettings(stores({ defaultProfile: ' work ' }))).resolves.toEqual({
       serverUrl: 'https://kb.example',
-      profile: ' work ',
-      defaultProfile: 'work',
-      defaultPipeline: '',
+      profile: 'work',
+      pipeline: '',
       rules: { domainAllow: [], domainDeny: ['x.test'], redactEnabled: true, redactCustom: [] },
     });
   });
 
-  it("takes the session's active profile over the options default (FR-22)", async () => {
-    const base = {
-      serverUrl: store('https://kb.example/'),
-      defaultServerUrl: 'http://localhost:8080',
-      defaultProfile: store('work'),
-      defaultPipeline: store(''),
-      rules,
-    };
-    const picked = (slug: string, serverOrigin: string) => store<PickedProfile | null>({ slug, serverOrigin });
-    await expect(
-      readCaptureSettings({ ...base, activeProfile: picked('research', 'https://kb.example') }),
-    ).resolves.toMatchObject({ profile: 'research' });
-    await expect(readCaptureSettings({ ...base, activeProfile: store<PickedProfile | null>(null) })).resolves.toMatchObject({
-      profile: 'work',
+  it("takes the session's pick on this server over the options default (FR-22)", async () => {
+    await expect(readCaptureSettings(stores({}, { slug: 'research', serverOrigin: 'https://kb.example' }))).resolves.toMatchObject({
+      profile: 'research',
     });
+    await expect(readCaptureSettings(stores())).resolves.toMatchObject({ profile: 'work' });
   });
 
   it('ignores a session profile picked on another server: the options default applies', async () => {
     await expect(
-      readCaptureSettings({
-        serverUrl: store('https://kb.example/'),
-        defaultServerUrl: 'http://localhost:8080',
-        defaultProfile: store('work'),
-        activeProfile: store<PickedProfile | null>({ slug: 'client-acme', serverOrigin: 'https://other.example' }),
-        defaultPipeline: store(''),
-        rules,
-      }),
+      readCaptureSettings(stores({}, { slug: 'client-acme', serverOrigin: 'https://other.example' })),
     ).resolves.toMatchObject({ profile: 'work' });
   });
 
-  it('falls back to the build default for an unusable saved server URL', async () => {
-    const s = await readCaptureSettings({
-      serverUrl: store('javascript:alert(1)'),
-      defaultServerUrl: 'http://localhost:8080',
-      defaultProfile: store(''),
-      activeProfile: store<PickedProfile | null>(null),
-      defaultPipeline: store(''),
-      rules,
-    });
-    expect(s.serverUrl).toBe('http://localhost:8080');
+  it('refuses while the server setting cannot be read: never a build default', async () => {
+    const s = stores();
+    s.serverUrl.cause = 'invalid';
+    await expect(readCaptureSettings(s)).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'serverUrl' });
+  });
+
+  it('gives no profile or pipeline (null) for an unreadable default, so the stamp refuses; a pick still stands', async () => {
+    const s = stores();
+    s.defaultProfile.cause = 'unreadable';
+    s.defaultPipeline.cause = 'invalid';
+    await expect(readCaptureSettings(s)).resolves.toMatchObject({ profile: null, pipeline: null });
+    s.activeProfile.value = { slug: 'research', serverOrigin: 'https://kb.example' };
+    await expect(readCaptureSettings(s)).resolves.toMatchObject({ profile: 'research' });
   });
 });
 
@@ -1115,15 +1114,15 @@ describe('selectionDefaults: what the in-page card opens with', () => {
 });
 
 describe('readHighlightStance', () => {
-  const store = <T>(v: T): Store<T> => ({ ready: Promise.resolve(), get: () => v, set: async () => undefined });
-
   it('reads the saved value, null included', async () => {
-    await expect(readHighlightStance(store<Stance | null>('agree'))).resolves.toBe('agree');
-    await expect(readHighlightStance(store<Stance | null>(null))).resolves.toBeNull();
+    await expect(readHighlightStance(memoryGuarded<Stance | null>('defaultHighlightStance', 'agree'))).resolves.toBe('agree');
+    await expect(readHighlightStance(memoryGuarded<Stance | null>('defaultHighlightStance', null))).resolves.toBeNull();
   });
 
-  it('a stored value outside the five reads as the default', async () => {
-    await expect(readHighlightStance(store('maybe' as Stance))).resolves.toBe('neutral');
+  it('a value that cannot be read is the default', async () => {
+    const store = memoryGuarded<Stance | null>('defaultHighlightStance', 'agree');
+    store.cause = 'invalid';
+    await expect(readHighlightStance(store)).resolves.toBe('neutral');
   });
 });
 

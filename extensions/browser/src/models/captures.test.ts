@@ -298,8 +298,8 @@ describe('capture store', () => {
     expect(await s.list()).toEqual([]);
   });
 
-  async function held(s: ReturnType<typeof store>) {
-    const c = await s.stage(NEW, 'x');
+  async function held(s: ReturnType<typeof store>, input: NewCapture = NEW) {
+    const c = await s.stage(input, 'x');
     await s.transition(c.id, 'queued');
     return s.transition(c.id, 'held', { error: SERVER_CHANGED });
   }
@@ -310,19 +310,36 @@ describe('capture store', () => {
     expect(c).toMatchObject({ state: 'held', error: 'server-changed', serverOrigin: 'https://a.example' });
   });
 
-  it('resend: held -> queued, bound to the new server, same key, reason cleared', async () => {
+  it('resend: held -> queued, bound to the new server with what was stamped for it, same key, reason cleared', async () => {
     const s = store();
     const c = await held(s);
-    const next = await s.resend(c.id, 'https://b.example/');
-    expect(next).toMatchObject({ state: 'queued', serverOrigin: 'https://b.example', idempotencyKey: c.idempotencyKey });
+    const next = await s.resend(c.id, { serverUrl: 'https://b.example/', profile: 'beta', pipeline: 'b-pipe', fingerprint: 'fp-b' });
+    expect(next).toMatchObject({
+      state: 'queued',
+      serverOrigin: 'https://b.example',
+      idempotencyKey: c.idempotencyKey,
+      profile: 'beta',
+      pipeline: 'b-pipe',
+      fingerprint: 'fp-b',
+    });
     expect(next).not.toHaveProperty('error');
     expect(await s.get(c.id)).toEqual(next);
+  });
+
+  it('resend never keeps a staged profile or pipeline the stamp leaves out', async () => {
+    const s = store();
+    const c = await held(s, { ...NEW, profile: 'acme-matter', pipeline: 'a-pipe' });
+    expect(c).toMatchObject({ profile: 'acme-matter', pipeline: 'a-pipe' });
+    await s.resend(c.id, { serverUrl: 'https://b.example', fingerprint: 'fp-b' });
+    const next = (await s.get(c.id))!;
+    expect(next).not.toHaveProperty('profile');
+    expect(next).not.toHaveProperty('pipeline');
   });
 
   it('resend from any other state throws', async () => {
     const s = store();
     const c = await s.stage(NEW, 'x');
-    await expect(s.resend(c.id, 'https://b.example')).rejects.toThrow(InvalidTransition);
+    await expect(s.resend(c.id, { serverUrl: 'https://b.example', fingerprint: 'f' })).rejects.toThrow(InvalidTransition);
   });
 
   it('a held capture can be discarded', async () => {

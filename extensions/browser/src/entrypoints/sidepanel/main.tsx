@@ -15,8 +15,9 @@ import { inboxService } from '../../services/inbox';
 import { suggestService } from '../../assist/suggest';
 import { SWITCH_PROFILE } from '../../commands';
 import { PREVIEW_PORT } from '../../services/preview';
-import { defaultProfile, serverUrl } from '../../settings';
 import { createFormDraft } from '../../assist/related-draft';
+import { watchSettingsChanged } from '../../data/settings-events';
+import { settingsService } from '../../services/settings';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
 import { Sidebar } from './Sidebar';
@@ -40,6 +41,8 @@ const services: FormServices = {
   watchActivePage,
   // The ingest preview is held over a port: closing the panel lets go of it.
   preview: createPreviewHolds({ connect: () => chrome.runtime.connect({ name: PREVIEW_PORT }) }),
+  settings: settingsService.get(),
+  watchSettings: (onChange) => watchSettingsChanged(onChange),
 };
 // The form's draft lives as long as the panel page: opening a related
 // object and coming back keeps it (FR-19).
@@ -68,10 +71,13 @@ const bus = createBus<PageEvents>({
 }) as unknown as MessageBus<PageEvents>;
 
 void Promise.all([windowId, shortcut]).then(([id, keys]) => {
-  // Knowledge reads go to the worker over RPC; the page holds no token. A
-  // server or default changed in options re-reads the session's profile;
-  // page reads are about this window's active tab, resolved in the worker.
-  const source = createWorkerSource([serverUrl, defaultProfile], { windowId: id, tabChanged: watchActiveTab(bus, id) });
+  // Knowledge reads go to the worker over RPC; the page holds no token. Any
+  // settings write (the worker's settings:changed) re-reads the session's
+  // profile; page reads are about this window's active tab, resolved in the worker.
+  const source = createWorkerSource((listener) => watchSettingsChanged(listener), {
+    windowId: id,
+    tabChanged: watchActiveTab(bus, id),
+  });
   createRoot(document.getElementById('root')!).render(
     <Sidebar
       source={source}

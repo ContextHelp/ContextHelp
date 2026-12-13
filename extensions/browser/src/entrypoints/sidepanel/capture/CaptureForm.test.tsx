@@ -11,15 +11,12 @@ import type { InboxNote } from '../../../services/inbox';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 installDomShims();
 
-// Settings are Exo persisted containers, live across pages; faked per name.
+// The stance defaults come from the worker's settings view (never from a
+// storage area a content script can write); a failed field has no value.
 const mockSaved: Record<string, unknown> = {};
-jest.mock('@exo/adapter-react/storage', () => ({
-  usePersisted: (c: { name: string }) => [mockSaved[c.name], () => undefined],
-}));
+const mockFailed = new Set<string>();
 jest.mock('../../../settings', () => ({
   BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
-  defaultStance: { name: 'defaultStance' },
-  defaultHighlightStance: { name: 'defaultHighlightStance' },
 }));
 
 import { Sidebar } from '../Sidebar';
@@ -31,9 +28,13 @@ const PROFILES = [
   { slug: 'work', description: '', tags: [], default: false },
 ];
 
+/** The calls that send, without the settings reads. */
+const sends = (calls: string[]) => calls.filter((c) => c !== 'settings.get');
+
 function setup(data: FakeData = {}, first: Page = PAGE) {
   let page = first;
   let changed = () => undefined as void;
+  let settingsChanged = () => undefined as void;
   const calls: string[] = [];
   const requests: CaptureRequest[] = [];
   const notes: InboxNote[] = [];
@@ -69,6 +70,17 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       hold: (tabId) => void previews.push(`hold ${tabId}`),
       release: (tabId) => void previews.push(`release ${tabId}`),
     },
+    settings: {
+      get: async () => {
+        calls.push('settings.get');
+        const view = (k: string) => (mockFailed.has(k) ? { status: 'invalid' as const } : { status: 'ok' as const, value: mockSaved[k] });
+        return { defaultStance: view('defaultStance'), defaultHighlightStance: view('defaultHighlightStance') } as never;
+      },
+    },
+    watchSettings: (onChange) => {
+      settingsChanged = onChange;
+      return () => undefined;
+    },
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
   // As the panel mounts it: under the sidebar's header (profile and health).
@@ -88,7 +100,12 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       page = p;
       changed();
     });
-  return { calls, requests, notes, options, previews, source, switchTo, unmount: view.unmount, failWith: (e: unknown) => (fail = e) };
+  /** A settings save in options, as the worker announces it. */
+  const settingsSaved = () =>
+    act(async () => {
+      settingsChanged();
+    });
+  return { calls, requests, notes, options, previews, source, switchTo, settingsSaved, unmount: view.unmount, failWith: (e: unknown) => (fail = e) };
 }
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
@@ -107,6 +124,7 @@ async function ready() {
 
 beforeEach(() => {
   for (const k of Object.keys(mockSaved)) delete mockSaved[k];
+  mockFailed.clear();
   mockSaved.defaultStance = null;
   mockSaved.defaultHighlightStance = 'neutral';
 });
@@ -114,25 +132,31 @@ beforeEach(() => {
 describe('capture form: profile (FR-22)', () => {
   const footer = (name: string) => screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === `into ${name}`);
 
-  it("the footer names the session's profile, and a clip is sent into it", async () => {
+  it("the footer names the session's profile; the clip names none (the worker stamps it)", async () => {
     const w = setup({ activeProfile: 'work' });
     await ready();
     await waitFor(() => expect(footer('work')).toBeTruthy());
     fireEvent.click(submitButton('Clip page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
-    expect(w.requests[0].meta.profile).toBe('work');
+    expect(w.requests[0].meta).not.toHaveProperty('profile');
   });
 
-  it('with none set, the footer says the default profile and no profile is sent', async () => {
+  it("with none set, the footer says the server's default profile", async () => {
     const w = setup();
     await ready();
-    expect(screen.getByText('default profile')).toBeTruthy();
+    expect(screen.getByText("the server's default profile")).toBeTruthy();
     fireEvent.click(submitButton('Clip page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('profile');
   });
 
-  it('after a switch in the header: the footer shows the new target, and the next clip and note carry it', async () => {
+  it('with the default profile unreadable and no pick, the footer says so', async () => {
+    setup({ defaultUnreadable: true });
+    await ready();
+    expect(screen.getByText('Default profile setting unreadable, re-save in options.')).toBeTruthy();
+  });
+
+  it('after a switch in the header: the footer shows the new target; neither clip nor note names a profile', async () => {
     const w = setup({ activeProfile: 'personal' });
     await ready();
     await waitFor(() => expect(footer('personal')).toBeTruthy());
@@ -141,13 +165,13 @@ describe('capture form: profile (FR-22)', () => {
     await waitFor(() => expect(footer('work')).toBeTruthy());
     fireEvent.click(submitButton('Clip page'));
     await screen.findByText('Captured.');
-    expect(w.requests[0].meta.profile).toBe('work');
+    expect(w.requests[0].meta).not.toHaveProperty('profile');
 
     pickTab('Note');
     fireEvent.change(await screen.findByLabelText('Text'), { target: { value: 'a thought' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
     await screen.findByText('Note captured.');
-    expect(w.notes[0].profile).toBe('work');
+    expect(w.notes[0]).not.toHaveProperty('profile');
   });
 });
 
@@ -157,7 +181,7 @@ describe('capture form: clip', () => {
     await ready();
     fireEvent.click(submitButton('Clip page'));
     await screen.findByText('Captured.');
-    expect(w.calls).toEqual(['request page tab=5', 'submit c1']);
+    expect(sends(w.calls)).toEqual(['request page tab=5', 'submit c1']);
   });
 
   it('Enter in the hints field submits the form', async () => {
@@ -178,7 +202,7 @@ describe('capture form: clip', () => {
     await ready();
     pickTab(name);
     fireEvent.click(await screen.findByRole('button', { name: button }));
-    await waitFor(() => expect(w.calls).toEqual([`request ${kind} tab=5`, 'submit c1']));
+    await waitFor(() => expect(sends(w.calls)).toEqual([`request ${kind} tab=5`, 'submit c1']));
   });
 
   it('a page that cannot be captured: says so, submit off', async () => {
@@ -215,7 +239,7 @@ describe('capture form: note to inbox', () => {
     fireEvent.click(send);
     await screen.findByText('Note captured.');
     expect(w.notes).toEqual([
-      { tabId: 5, content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'], profile: 'work' },
+      { tabId: 5, content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'] },
     ]);
     expect(w.requests).toEqual([]);
   });
@@ -302,6 +326,30 @@ describe('capture form: note to inbox', () => {
 });
 
 describe('capture form: stance (FR-16)', () => {
+  it("reads the defaults from the worker's settings view, and again after a settings save", async () => {
+    mockSaved.defaultStance = 'agree';
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(stanceRadio('Agree').getAttribute('aria-checked')).toBe('true'));
+    expect(w.calls).toContain('settings.get');
+    mockSaved.defaultStance = 'disagree';
+    await w.settingsSaved();
+    await waitFor(() => expect(stanceRadio('Disagree').getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('a stance default the worker could not read prefills nothing', async () => {
+    mockSaved.defaultHighlightStance = 'agree';
+    mockFailed.add('defaultHighlightStance');
+    setup();
+    await ready();
+    pickTab('Highlight');
+    await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Stance' })).toBeTruthy());
+    const checked = within(screen.getByRole('radiogroup', { name: 'Stance' }))
+      .getAllByRole('radio')
+      .filter((r) => r.getAttribute('aria-checked') === 'true');
+    expect(checked).toEqual([]);
+  });
+
   it('unset on page, element and note unless picked: nothing sent', async () => {
     const w = setup();
     await ready();
@@ -339,8 +387,8 @@ describe('capture form: stance (FR-16)', () => {
     const w = setup();
     await ready();
     mockSaved.defaultStance = 'agree';
-    // A live settings change re-renders the form, as the persisted container does.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: 'x' } });
+    // Saved in options: the worker announces it and the form reads the view again.
+    await w.settingsSaved();
     await waitFor(() => expect(stanceRadio('Agree').getAttribute('aria-checked')).toBe('true'));
     fireEvent.click(stanceRadio('Disagree'));
     fireEvent.click(submitButton('Clip page'));

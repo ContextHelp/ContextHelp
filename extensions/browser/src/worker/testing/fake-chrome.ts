@@ -145,3 +145,32 @@ export async function startWorker(): Promise<void> {
   entry?.main?.();
   await new Promise((r) => setTimeout(r, 0));
 }
+
+/**
+ * End the running worker the way the browser does: every listener it
+ * registered on `chrome` is gone. Storage and the fakes' records stay.
+ */
+export function stopWorker(chrome: object): void {
+  const seen = new Set<object>();
+  const visit = (o: object) => {
+    if (seen.has(o)) return;
+    seen.add(o);
+    if (o instanceof Event) {
+      o.fns.clear();
+      return;
+    }
+    for (const v of Object.values(o)) if (typeof v === 'object' && v !== null) visit(v as object);
+  };
+  visit(chrome);
+}
+
+/**
+ * Start the worker as a fresh install: the install event fires and the
+ * settings are seeded with the build defaults before this resolves.
+ */
+export async function startInstalledWorker(chrome: { runtime: { onInstalled: Event<InstalledListener> } }): Promise<void> {
+  await startWorker();
+  chrome.runtime.onInstalled.fire({ reason: 'install' });
+  // Seeding runs on in-memory storage: it settles within these turns.
+  for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
+}

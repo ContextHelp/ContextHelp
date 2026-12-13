@@ -12,7 +12,7 @@ import { activeTabId } from '../gestures';
 import { createPendingSweep } from '../jobs/pending-sweep';
 import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
-import { createCaptureStore } from '../models/captures';
+import { createCaptureStore, originOf } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
 import { createLookupStore } from '../models/lookups';
 import { PageCapturesCache } from '../models/page-captures';
@@ -21,23 +21,12 @@ import { createSittingStore } from '../models/sittings';
 import { registerPanelBehavior } from '../panel';
 import { pendingRoute, pendingSwitcher } from '../routes/pending';
 import { profileFor } from '../server-change';
-import {
-  BUILD,
-  defaultHighlightStance,
-  defaultPipeline,
-  defaultProfile,
-  defaultStance,
-  domainAllow,
-  domainDeny,
-  instanceName,
-  lookupsEnabled,
-  redactCustom,
-  redactEnabled,
-  serverUrl,
-} from '../settings';
+import { SETTINGS_CHANGED } from '../data/settings-events';
+import { SETTINGS_DEFAULTS, SettingsUnavailable, type StoredSettings } from '../models/settings';
+import { DEFAULT_INSTANCE_NAME, DEFAULT_SERVER_URL } from '../settings';
 import { NotImplemented } from '../services/contracts';
 import { ApiService, readRules, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
-import { CaptureWorker, readCaptureSettings, readHighlightStance, type TabAccess, type TabInfo } from '../worker/capture';
+import { CaptureWorker, readCaptureSettings, readHighlightStance, stampedProfile, type TabAccess, type TabInfo } from '../worker/capture';
 import { CardGestures } from '../worker/card-gestures';
 import { contentClient } from '../worker/content';
 import { InboxWorker } from '../worker/inbox';
@@ -55,10 +44,16 @@ import { LookupWorker } from '../worker/lookup';
 import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
+import { SETTINGS_DATABASE, createSettingsStores, removeLegacySettings, seedSettings } from '../worker/settings-store';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
-  runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
+  runtime: RuntimeLike & {
+    id: string;
+    getURL(path: string): string;
+    onConnect: NonNullable<RuntimeLike['onConnect']>;
+    onInstalled: { addListener(cb: (details: { reason: string }) => void): void };
+  };
   tabs: TabsLike & {
     get(tabId: number): Promise<{ url?: string; title?: string; incognito: boolean; windowId?: number; active?: boolean }>;
     query(q: { active?: boolean; windowId?: number; lastFocusedWindow?: boolean }): Promise<BadgeTab[]>;
@@ -82,14 +77,56 @@ declare const chrome: {
 // highlight repaint, and the services extension pages call, the sidebar's
 // knowledge and page sections among them (NotSupported where the server has
 // no such feature).
+/** What a fresh install starts with: the build's server and name, the documented defaults. */
+const INSTALL_DEFAULTS: StoredSettings = {
+  ...SETTINGS_DEFAULTS,
+  domainAllow: [...SETTINGS_DEFAULTS.domainAllow],
+  domainDeny: [...SETTINGS_DEFAULTS.domainDeny],
+  redactCustom: [...SETTINGS_DEFAULTS.redactCustom],
+  instanceName: DEFAULT_INSTANCE_NAME,
+  serverUrl: DEFAULT_SERVER_URL,
+};
+
 export default defineBackground(() => {
+  // The settings live in the extension's own database, which only the
+  // extension origin opens: content scripts can write storage.local and
+  // storage.sync, never this. A setting that cannot be read fails closed.
+  const settingsSet = createSettingsStores({ adapter: createIndexedDbAdapter({ database: SETTINGS_DATABASE }) });
+  const stored = settingsSet.stores;
+  // The token is read only here; extension pages get settings and server
+  // calls over these services, and content scripts are refused. One bus
+  // carries both services; its event hub admits extension pages only.
+  const bus = workerBus(chrome.runtime, chrome.tabs);
+  /** Tell extension pages to read the settings again; carries nothing. */
+  const settingsChanged = () =>
+    void (bus as unknown as { broadcast(type: string, data: object): Promise<void> })
+      .broadcast(SETTINGS_CHANGED, {})
+      .catch(() => undefined);
+  // Seeded on install only: an update or a restart never fills a field
+  // that cannot be read.
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason !== 'install') return;
+    seedSettings(settingsSet, INSTALL_DEFAULTS)
+      .then(settingsChanged)
+      .catch((err: unknown) => console.error('settings: seeding:', err instanceof Error ? err.message : String(err)));
+  });
+  // An earlier build kept the settings in storage.local; dropped, not carried over.
+  removeLegacySettings(settingsSet).catch((err: unknown) =>
+    console.error('settings: legacy removal:', err instanceof Error ? err.message : String(err)),
+  );
+  askPersistentStorage();
+
   // Every request about a page passes the domain lists and redaction in
   // the worker, whichever page sent it.
   const apiDeps: ApiServiceDeps = {
-    serverUrl,
+    serverUrl: stored.serverUrl,
     token: apiToken,
-    defaultServerUrl: BUILD.serverUrl,
-    rules: { domainAllow, domainDeny, redactEnabled, redactCustom },
+    rules: {
+      domainAllow: stored.domainAllow,
+      domainDeny: stored.domainDeny,
+      redactEnabled: stored.redactEnabled,
+      redactCustom: stored.redactCustom,
+    },
   };
   const api = new ApiService(apiDeps);
 
@@ -139,11 +176,10 @@ export default defineBackground(() => {
   };
   const captureSettings = () =>
     readCaptureSettings({
-      serverUrl,
-      defaultServerUrl: BUILD.serverUrl,
-      defaultProfile,
+      serverUrl: stored.serverUrl,
+      defaultProfile: stored.defaultProfile,
       activeProfile,
-      defaultPipeline,
+      defaultPipeline: stored.defaultPipeline,
       rules: apiDeps.rules,
     });
   // Open-card requests in flight: a card claims its gesture before it
@@ -195,18 +231,31 @@ export default defineBackground(() => {
   const tabsGrant = permissions.api('tabs');
   // The profile reads use on a server: the session's pick made on it, else
   // the options default (one rule for lookups, search and the page sections).
+  // No pick and an unreadable default: refused, never read without a profile.
   const profileOn = async (server: string) => {
-    await Promise.all([activeProfile.ready, defaultProfile.ready]);
-    return (profileFor(activeProfile.get(), server) ?? defaultProfile.get()).trim();
+    await activeProfile.ready;
+    const picked = profileFor(activeProfile.get(), server);
+    if (picked !== null) return picked.trim();
+    const saved = await stored.defaultProfile.read();
+    if (!saved.ok) throw new SettingsUnavailable('defaultProfile');
+    return saved.value.trim();
   };
   const lookups = new LookupWorker({
     store: createLookupStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-lookups' }) }),
     context: async () => {
-      const [s, conn] = await Promise.all([captureSettings(), streamConnection(apiDeps), lookupsEnabled.ready]);
+      const [s, conn, enabled] = await Promise.all([
+        captureSettings(),
+        streamConnection(apiDeps),
+        stored.lookupsEnabled.read(),
+      ]);
+      // Both reads on one server, else no lookup this time (a save in between).
+      if (originOf(s.serverUrl) !== originOf(conn.serverUrl)) throw new SettingsUnavailable('serverUrl', true);
       return {
         serverUrl: conn.serverUrl,
-        profile: await profileOn(conn.serverUrl),
-        lookupsEnabled: lookupsEnabled.get(),
+        // Unknown while the default profile cannot be read: no lookup then.
+        profile: stampedProfile(s),
+        // An unreadable switch is off.
+        lookupsEnabled: enabled.ok && enabled.value,
         domainAllow: s.rules.domainAllow,
         domainDeny: s.rules.domainDeny,
         api: conn.api,
@@ -243,8 +292,9 @@ export default defineBackground(() => {
     await Promise.all([badge.refresh(), revisit.refresh()]);
   };
   void lookups.sweep().catch((err: unknown) => console.warn('lookups: sweep:', (err as Error)?.name ?? 'error'));
-  for (const store of [lookupsEnabled, domainAllow, domainDeny]) store.subscribe(() => void forgetLookups());
-  for (const store of [defaultProfile, activeProfile]) store.subscribe(() => void badge.refresh());
+  // Settings are written only by the settings service (onWritten below);
+  // the session pick is the one store watched here.
+  activeProfile.subscribe(() => void badge.refresh());
   tabsGrant.granted$.subscribe((held) => {
     if (!held) void forgetLookups();
   });
@@ -260,7 +310,7 @@ export default defineBackground(() => {
       const { serverUrl: url, api: client } = await streamConnection(apiDeps);
       return { serverUrl: url, api: client };
     },
-    highlightStance: () => readHighlightStance(defaultHighlightStance),
+    highlightStance: () => readHighlightStance(stored.defaultHighlightStance),
     // The sidebar's source for its note hint (FR-16).
     isOwner: () => api.isOwner(),
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
@@ -288,33 +338,31 @@ export default defineBackground(() => {
   registerCommands({ ...gestures, openSwitcher: sidebarSwitcher(panel, pendingSwitcher) });
   registerMenus(gestures);
 
-  // The token is read only here; extension pages get settings and server
-  // calls over these services, and content scripts are refused. One bus
-  // carries both services; its event hub admits extension pages only.
-  const bus = workerBus(chrome.runtime, chrome.tabs);
-  // A new token resends the captures parked as unauthorized, same keys.
+  // A new token resends the captures parked as unauthorized, same keys. A
+  // new server or token: an open stream starts over on what is saved now
+  // (changing the server clears the token, rule 7).
   const settings = new SettingsService(
+    { settings: settingsSet, token: apiToken, activeProfile },
     {
-      instanceName,
-      serverUrl,
-      defaultProfile,
-      defaultPipeline,
-      domainAllow,
-      domainDeny,
-      lookupsEnabled,
-      redactEnabled,
-      redactCustom,
-      defaultHighlightStance,
-      defaultStance,
-      token: apiToken,
-      activeProfile,
+      connect: () => api.connect(),
+      onTokenSaved: () => jobs.requeueUnauthorized(),
+      onServerChanged: () => relay.restart(),
+      onChanged: settingsChanged,
+      onWritten: (written) => {
+        // A new server: the lookups cache is deleted, the server is probed
+        // again before any URL goes to it, and its badges start empty.
+        if (written.has('serverUrl'))
+          void lookups.serverChanged().then(() => Promise.all([badge.refresh(), revisit.refresh()]));
+        else if (['lookupsEnabled', 'domainAllow', 'domainDeny'].some((f) => written.has(f as keyof StoredSettings)))
+          void forgetLookups();
+        else if (written.has('defaultProfile')) void badge.refresh();
+      },
     },
-    { connect: () => api.connect(), onTokenSaved: () => jobs.requeueUnauthorized() },
   );
   serveTokenServices(bus, { settings, api });
   // The sidebar's active profile (FR-22): session area, worker only, bound
   // to the server it was picked on.
-  const session = new SessionWorker({ activeProfile, defaultProfile, serverUrl, defaultServerUrl: BUILD.serverUrl });
+  const session = new SessionWorker({ activeProfile, defaultProfile: stored.defaultProfile, serverUrl: stored.serverUrl });
   // Knowledge reads with the token; search reads the profile here, never
   // from the page. The page sections read the window's active tab here and
   // ask about it only through the lookup gate.
@@ -336,9 +384,10 @@ export default defineBackground(() => {
       const { serverUrl: url, api: client } = await streamConnection(apiDeps);
       return { serverUrl: url, api: client, rules: await readRules(apiDeps.rules) };
     },
+    // An unreadable switch is off.
     lookupsEnabled: async () => {
-      await lookupsEnabled.ready;
-      return lookupsEnabled.get();
+      const r = await stored.lookupsEnabled.read();
+      return r.ok && r.value;
     },
     tabInfo: {
       get: async (tabId) => {
@@ -368,9 +417,10 @@ export default defineBackground(() => {
     new SuggestWorker({
       connect: () => streamConnection(apiDeps),
       rules: () => readRules(apiDeps.rules),
+      // An unreadable switch is off.
       lookupsEnabled: async () => {
-        await lookupsEnabled.ready;
-        return lookupsEnabled.get();
+        const r = await stored.lookupsEnabled.read();
+        return r.ok && r.value;
       },
       tab: async (tabId) => {
         const { url, title, incognito } = await chrome.tabs.get(tabId);
@@ -408,15 +458,9 @@ export default defineBackground(() => {
   // The side panel holds the ingest preview over a port of its own; the
   // holds go with it when it closes.
   acceptPagePorts(chrome.runtime, PREVIEW_PORT, formHolds(previews));
-  // A new server or token: an open stream starts over on what is saved now
-  // (changing the server clears the token, rule 7).
-  // A new server: the lookups cache is deleted, the server is probed again
-  // before any URL goes to it, and its badges start empty.
-  serverUrl.subscribe(() => {
-    relay.restart();
-    void lookups.serverChanged().then(() => Promise.all([badge.refresh(), revisit.refresh()]));
-  });
-  // The highlights are the caller's view of the store: another token may see others.
+  // A new token, through the settings service or not: the stream starts
+  // over, and the highlights go (they are the caller's view of the store:
+  // another token may see others).
   apiToken.subscribe(() => {
     relay.restart();
     void revisit.forget();
@@ -431,3 +475,16 @@ export default defineBackground(() => {
   // the capture script into the server's own pages. Exo's registrar has no
   // way to leave one origin out yet. Test the server origin excluded.
 });
+
+/**
+ * Ask the browser to keep the extension's storage under pressure; the
+ * answer is logged, nothing depends on it.
+ */
+function askPersistentStorage(): void {
+  const storage = (globalThis as { navigator?: { storage?: { persist?: () => Promise<boolean> } } }).navigator?.storage;
+  if (typeof storage?.persist !== 'function') return;
+  storage
+    .persist()
+    .then((granted) => console.info('settings: persistent storage', granted ? 'granted' : 'not granted'))
+    .catch(() => undefined);
+}

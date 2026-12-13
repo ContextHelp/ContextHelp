@@ -25,7 +25,7 @@ import { sessionService } from '../services/session';
 import { relatedService } from '../assist/related';
 import { suggestService } from '../assist/suggest';
 import { EVENT_STREAM_PORT } from './ports';
-import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
+import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startInstalledWorker, startWorker } from './testing/fake-chrome';
 
 const mockTarget = { browser: 'chrome', manifestVersion: 3 };
 jest.mock('@exo/cli/env', () => ({
@@ -38,8 +38,16 @@ jest.mock('@exo/cli/env', () => ({
 jest.mock('@exo/storage', () => {
   const actual = jest.requireActual<typeof import('@exo/storage')>('@exo/storage');
   const { createMemoryStorageAdapter } = jest.requireActual<typeof import('@exo/testing')>('@exo/testing');
-  return { ...actual, createIndexedDbAdapter: () => createMemoryStorageAdapter() };
+  return {
+    ...actual,
+    // One store per database name, kept across worker starts within a test.
+    createIndexedDbAdapter: ({ database }: { database: string }) => {
+      if (!mockDbs.has(database)) mockDbs.set(database, createMemoryStorageAdapter());
+      return mockDbs.get(database)!;
+    },
+  };
 });
+const mockDbs = new Map<string, unknown>();
 
 const TOKEN = 'test-token';
 
@@ -84,7 +92,8 @@ beforeEach(async () => {
   }) as typeof fetch;
   fake = fakeChrome();
   (globalThis as { chrome?: unknown }).chrome = fake.chrome;
-await startWorker();
+  mockDbs.clear();
+  await startInstalledWorker(fake.chrome);
 });
 
 afterEach(() => {
@@ -295,12 +304,15 @@ describe('worker start: the in-page card', () => {
     const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
     // The server cannot be reached: the worker cannot confirm the owner, so the card gets the restricted note notice.
     await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
-    // Options' side: the same setting, written through Exo storage.
-    const options = persisted<string | null>('defaultHighlightStance', 'neutral', {
+    // A write to storage.local (a content script can make one) changes nothing.
+    const local = persisted<string | null>('defaultHighlightStance', 'neutral', {
       adapter: createChromeStorageAdapter('local'),
     });
-    await options.ready;
-    await options.set('lean-disagree');
+    await local.ready;
+    await local.set('agree');
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    // Options' side: saved through the settings service.
+    await optionsPage().update({ defaultHighlightStance: 'lean-disagree' });
     await expect(card.defaults()).resolves.toStrictEqual({ stance: 'lean-disagree', owner: false });
   });
 
@@ -336,32 +348,33 @@ describe('worker start: the in-page card', () => {
 });
 
 const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE };
+const ok = (value: string) => ({ status: 'ok', value });
 const sidePanel = () => sessionService.get({ bus: busFrom(SIDE_PANEL, 'options'), timeoutMs: 500 });
 
 describe('worker start: session (FR-22)', () => {
   it("keeps the panel's active profile in the session area only; a reopened panel reads it back", async () => {
     await optionsPage().update({ defaultProfile: 'work' });
-    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work') });
     await expect(sidePanel().setActiveProfile('research')).resolves.toEqual({
       activeProfile: 'research',
-      defaultProfile: 'work',
+      defaultProfile: ok('work'),
     });
     expect(fake.storage.session.data.get('state:activeProfile')).toEqual({
       v: { slug: 'research', serverOrigin: 'http://localhost:8080' },
     });
     expect(JSON.stringify([...fake.storage.local.data])).not.toContain('research');
     // A second panel (the sidebar closed and opened again) on a fresh bus.
-    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'research', defaultProfile: 'work' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'research', defaultProfile: ok('work') });
     // The options default is unchanged.
-    await expect(optionsPage().get()).resolves.toMatchObject({ defaultProfile: 'work' });
+    await expect(optionsPage().get()).resolves.toMatchObject({ defaultProfile: ok('work') });
     expect(setAccessLevelCalls()).toEqual([]);
   });
 
-  it('a server change in options drops the pick: the panel falls back to the options default', async () => {
+  it('a server change in options drops the pick and the options default: the panel has no profile', async () => {
     await optionsPage().update({ defaultProfile: 'work' });
     await sidePanel().setActiveProfile('client-acme');
     await optionsPage().update({ serverUrl: 'https://other.example.test' });
-    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok('') });
     expect(JSON.stringify([...fake.storage.session.data])).not.toContain('client-acme');
   });
 
