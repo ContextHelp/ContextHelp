@@ -74,7 +74,9 @@ type captureElementRequest struct {
 }
 
 // CapturePage handles POST /api/v1/capture/page.
-// Captures the full text of a web page.
+// With content, the client-extracted page text is ingested as is under
+// the URL as source, routed by its shape (never refetched); without, the
+// server fetches the URL on the url.* pipeline routing picks for it.
 func CapturePage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req capturePageRequest
@@ -87,13 +89,9 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		content := req.Content
-		if content == "" {
-			content = req.URL
-		}
-		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
-			Content:      content,
-			Type:         "url",
+		ar := service.AnalyzeRequest{
+			Content:      req.Content,
+			Type:         "text",
 			Pipeline:     req.Pipeline,
 			Source:       req.URL,
 			SourceTitle:  req.Title,
@@ -102,7 +100,12 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
-		}), "url.generic")
+		}
+		if req.Content == "" {
+			ar.Content = req.URL
+			ar.Type = "url"
+		}
+		enqueueCapture(w, r, svc, req.apply(ar))
 	}
 }
 
@@ -131,7 +134,7 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
-		}), "text.default")
+		}))
 	}
 }
 
@@ -160,18 +163,20 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
-		}), "text.default")
+		}))
 	}
 }
 
 // enqueueCapture runs a browser capture through Analyze and answers 202
-// with the job ID; an empty req.Pipeline falls back to defaultPipeline.
-func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest, defaultPipeline string) {
-	if req.Pipeline == "" {
-		req.Pipeline = defaultPipeline
-	}
+// with the job ID; an empty req.Pipeline is routed by the service as on
+// /analyze.
+func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest) {
 	jobID, err := svc.Analyze(r.Context(), req)
 	if err != nil {
+		if errors.Is(err, service.ErrPipelineNotFound) {
+			WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
+			return
+		}
 		if errors.Is(err, service.ErrPipelineArchived) {
 			WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 			return
@@ -188,7 +193,8 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 }
 
 // ListRecentCaptures handles GET /api/v1/capture/recent.
-// Returns the last 10 URL-sourced jobs (source starting with "http").
+// Returns the last 10 URL-sourced jobs (source starting with "http"):
+// page captures with or without content, selections and elements.
 func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jobs, _, err := svc.ListJobs(r.Context(), storage.JobFilter{
