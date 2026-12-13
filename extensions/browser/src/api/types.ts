@@ -1,7 +1,21 @@
 /** Wire types for the ctxt REST API (docs/api/api-rest.md). */
 
-/** Fields every browser capture body shares. */
-export interface CaptureBase {
+/**
+ * Expiry and encryption a capture or inbox body may ask for; the server
+ * persists them on the resulting object.
+ */
+export interface Retention {
+  /** RFC 3339 timestamp. */
+  expires_at?: string;
+  /** What to expire at expires_at, in plain words; absent = everything. */
+  expiry_scope?: string;
+  encrypt?: boolean;
+  /** What to encrypt, in plain words; absent = the whole content. */
+  encrypt_scope?: string;
+}
+
+/** Fields every browser capture body shares (handlers_capture.go). */
+export interface CaptureBase extends Retention {
   url: string;
   title: string;
   pipeline?: string;
@@ -10,6 +24,7 @@ export interface CaptureBase {
   note?: string;
   profile?: string;
   source_key?: string;
+  /** Replays carrying the same key resolve to the first job. */
   idempotency_key?: string;
 }
 
@@ -28,7 +43,7 @@ export interface CaptureResponse {
 }
 
 /** POST /api/v1/inbox; answered 201 with the stored KnowledgeObject. */
-export interface InboxRequest {
+export interface InboxRequest extends Retention {
   content: string;
   type?: string;
   source?: string;
@@ -55,19 +70,23 @@ export type AnalyzeResponse = CaptureResponse;
 
 export type JobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 
-/** GET /api/v1/jobs/{id} (subset). */
+/** GET /api/v1/jobs/{id} (storage.Job, subset). */
 export interface Job {
   id: string;
+  type: string;
   status: JobStatus;
   pipeline: string;
   source: string;
+  /** Object the job produced; empty until completed. */
+  result_id: string;
   /** Empty unless the job failed. */
-  error?: string;
-  type?: string;
-  /** Object the job produced, once completed. */
-  result_id?: string;
-  created_at?: string;
-  updated_at?: string;
+  error: string;
+  retry_count: number;
+  max_retries: number;
+  created_at: string;
+  updated_at: string;
+  started_at?: string;
+  completed_at?: string;
 }
 
 /** GET /api/v1/capture/recent */
@@ -105,12 +124,15 @@ export interface ObjectGraph {
   edges?: GraphEdge[];
 }
 
-/** A knowledge object (subset). The server omits empty fields. */
+/** A knowledge object (storage.KnowledgeObject, subset). The server omits empty fields. */
 export interface KnowledgeObject {
   id: string;
   type: string;
   subtype?: string;
   source?: string;
+  source_key?: string;
+  pipeline?: string;
+  inbox_note?: string;
   tags?: Tag[];
   summaries?: string[];
   status?: string;
@@ -119,8 +141,8 @@ export interface KnowledgeObject {
   /** Entity URIs, e.g. `ctxt://entity/...`. */
   mentions?: string[];
   graph?: ObjectGraph;
-  created_at?: string;
-  updated_at?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 /** GET /api/v1/search */

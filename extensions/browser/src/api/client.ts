@@ -28,6 +28,9 @@ export interface ApiClientConfig {
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+/** T with key K as the server may send it: null instead of an empty list. */
+type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null };
+
 /** `?k=v&…` with each value URI-encoded once; undefined values are skipped. */
 function query(params: Record<string, string | number | undefined>): string {
   const parts = Object.entries(params)
@@ -85,6 +88,8 @@ export function createApiClient({
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: ctrl.signal,
+          // A dpkms session cookie would widen what the bearer token may do.
+          credentials: 'omit',
         });
         data = await readBody(res);
       } catch (e) {
@@ -119,12 +124,21 @@ export function createApiClient({
 
     inbox: (req: InboxRequest): Promise<KnowledgeObject> => request('POST', '/api/v1/inbox', { body: req }),
 
-    recentCaptures: (): Promise<RecentCapturesResponse> => request('GET', '/api/v1/capture/recent'),
+    // Both lists arrive as null when nothing matches.
+    async recentCaptures(): Promise<RecentCapturesResponse> {
+      const res = await request<Nullable<RecentCapturesResponse, 'items'>>('GET', '/api/v1/capture/recent');
+      return { ...res, items: res.items ?? [] };
+    },
 
     job: (jobId: string): Promise<Job> => request('GET', `/api/v1/jobs/${id(jobId)}`),
 
-    search: (q: string, { limit, offset, profile }: SearchOptions = {}): Promise<SearchResponse> =>
-      request('GET', `/api/v1/search${query({ q, limit, offset, profile })}`),
+    async search(q: string, { limit, offset, profile }: SearchOptions = {}): Promise<SearchResponse> {
+      const res = await request<Nullable<SearchResponse, 'data'>>(
+        'GET',
+        `/api/v1/search${query({ q, limit, offset, profile })}`,
+      );
+      return { ...res, data: res.data ?? [] };
+    },
 
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
 
