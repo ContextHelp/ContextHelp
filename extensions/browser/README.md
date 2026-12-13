@@ -378,7 +378,9 @@ One navigation model for every surface (spec DR-4):
 - Targets and paths (`src/routes/targets.ts`): home `/` (the surface's
   start view; the sidebar's capture form), `/objects/:id`,
   `/entities/:slug`, `/browse?q=`, `/lists/:id`, `/page` (this page). An id or
-  slug is one encoded segment: `../settings` stays an object id.
+  slug is one encoded segment: `../settings` stays an object id. An id, slug
+  or browse query is a string of at most 512 chars; anything else is refused
+  with `InvalidRoute` (`kind: 'invalid-route'`), never coerced.
 - History (`src/routes/history.ts`): the sidebar runs the routes in memory;
   a full-tab page runs the same ones in the location hash
   (`createHashHistory(window)`). No router dependency: Exo and the installed
@@ -387,17 +389,22 @@ One navigation model for every surface (spec DR-4):
   `<RouteRoot history home>`): built on `src/ui` composites, read data only
   through `src/data` hooks (lint refuses services, the API client, worker
   modules and `fetch` under `src/routes`), take their width from the
-  container. `RouteRoot` brings `src/ui/styles.css`.
+  container. `RouteRoot` brings `src/ui/styles.css`. An object's source is
+  server data: it shows as a link only for an http(s) URL, as text otherwise.
 - `navigate(target, at?)`: the worker's one way to open a view (menus,
   commands, later the omnibox and "open" links; pages call it over
   `navigateService`, extension pages only). It opens the sidebar today: the
   panel opens first, synchronously inside the gesture, through the Exo panel
   primitive (Chrome side panel, Firefox sidebar), then the route is left in
   `storage.session` (memory only, not readable by content scripts) for that
-  window's sidebar, which takes and clears it. A later surface (the
-  dashboard) calls `navigator.register(surface, matcher)` in the worker to
-  claim targets. A call over RPC carries no gesture: it moves an open
-  sidebar but cannot open a closed one.
+  window's sidebar, which takes and clears it. A route opens only in the
+  sidebar whose window id equals its own (both unknown included); a route
+  with no window that reaches a sidebar knowing its window is cleared
+  unopened. A later surface (the dashboard) calls
+  `navigator.register(surface, matcher)` in the worker to claim targets. A
+  call over RPC carries no gesture: with `at.windowId` it moves that
+  window's open sidebar but cannot open a closed one. `at.tabId` and
+  `at.windowId` must be positive integers, else `InvalidRoute`.
 - Side panel stylesheets: until the capture form moves to `src/ui`, the side
   panel loads `src/ui.css` (layered, element rules only inside `<main>`, the
   capture form) beside `src/ui/styles.css`; see
