@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { serverPattern } from '../../origin';
 import { AccessState, ensureAccess } from '../../access';
 import type { Profile } from '../../api/types';
@@ -8,6 +8,14 @@ import { apiService } from '../../services/api';
 import { settingsService } from '../../services/settings';
 import { BUILD } from '../../settings';
 import type { ConnectionState } from '../../worker/settings';
+import { Alert } from '../../ui/primitives/alert';
+import { Badge } from '../../ui/primitives/badge';
+import { Button } from '../../ui/primitives/button';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../ui/primitives/card';
+import { Checkbox } from '../../ui/primitives/checkbox';
+import { Input } from '../../ui/primitives/input';
+import { Separator } from '../../ui/primitives/separator';
+import { Textarea } from '../../ui/primitives/textarea';
 
 /** Field names as the form labels them, for validation messages. */
 const LABELS: Record<keyof SettingsFieldsPatch, string> = {
@@ -33,6 +41,15 @@ const CONNECTION: Record<ConnectionState, string> = {
 };
 
 type Message = { kind: 'ok' | 'error'; text: string } | null;
+
+/** A label, its control and help text, stacked. */
+const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
+/** Help under a field. */
+const Help = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>;
+/** A checkbox and its label on one line. */
+const Check = ({ children }: { children: ReactNode }) => <div className="flex items-center gap-2">{children}</div>;
+/** Buttons acting on a field. */
+const Actions = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap gap-2">{children}</div>;
 
 const lines = (list: readonly string[]) => list.join('\n');
 
@@ -159,146 +176,154 @@ export function Options() {
   }
 
   return (
-    <main className="wide">
-      <h1>
-        ctxt options{BUILD.badge && <span className="badge"> {BUILD.badge}</span>}
-      </h1>
+    <main className="mx-auto flex max-w-lg flex-col gap-4 p-4">
       <form onSubmit={(e) => void save(e)}>
-        <div className="field">
-          <label htmlFor="instanceName">Instance name</label>
-          <input id="instanceName" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="serverUrl">Server URL</label>
-          <input
-            id="serverUrl"
-            type="url"
-            required
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <small>
-            {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
-            {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server. In Firefox, that access covers every port on the server's host.`}
-          </small>
-          {url !== BUILD.serverUrl && (
-            <button type="button" onClick={() => setUrl(BUILD.serverUrl)}>
-              Use default server
-            </button>
-          )}
-        </div>
-        <div className="field">
-          {/* id is not the storage key: page code never names where the token is kept. */}
-          <label htmlFor="token">API token</label>
-          <input
-            id="token"
-            type="password"
-            autoComplete="new-password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-          <small>
-            {hasToken && 'An API token is saved. Leave blank to keep it. '}
-            Kept in memory until the browser closes: enter it again after a restart. Tied to this server:
-            changing the server removes it.
-          </small>
-          {hasToken && (
-            <button type="button" onClick={() => void removeToken()}>
-              Remove saved API token
-            </button>
-          )}
-          <button type="button" onClick={() => void testConnection()}>
-            Test connection
-          </button>
-          <small>
-            {url.trim() === savedUrl
-              ? 'Checks that the saved server answers and accepts the saved API token.'
-              : 'Tests the saved server. Save first to test the new server.'}
-          </small>
-        </div>
-        <div className="field">
-          <label htmlFor="defaultProfile">Default profile (optional)</label>
-          <input
-            id="defaultProfile"
-            list="profiles"
-            value={profile}
-            onChange={(e) => setProfile(e.target.value)}
-          />
-          <datalist id="profiles">
-            {profiles.map((p) => (
-              <option key={p.slug} value={p.slug}>
-                {p.description}
-              </option>
-            ))}
-          </datalist>
-          {profilesFailed && <small>Could not load the server's profiles: type the profile name.</small>}
-        </div>
-        <div className="field">
-          <label htmlFor="defaultPipeline">Default pipeline (optional)</label>
-          <input id="defaultPipeline" value={pipeline} onChange={(e) => setPipeline(e.target.value)} />
-          <small>Leave blank to use the server's default.</small>
-        </div>
-        <div className="field">
-          <label htmlFor="domainAllow">Only capture on these domains</label>
-          <textarea id="domainAllow" rows={3} value={allow} onChange={(e) => setAllow(e.target.value)} />
-          <small>
-            One per line: example.com for that site only, *.example.com for its subdomains only (not
-            example.com itself). Leave empty to allow every domain.
-          </small>
-        </div>
-        <div className="field">
-          <label htmlFor="domainDeny">Never capture on these domains</label>
-          <textarea id="domainDeny" rows={3} value={deny} onChange={(e) => setDeny(e.target.value)} />
-          <small>
-            Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
-            captured. Checked before anything about the page is sent.
-          </small>
-        </div>
-        <div className="field">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={local && lookups}
-              disabled={!local}
-              onChange={(e) => setLookups(e.target.checked)}
-            />
-            Look up the page you are on
-          </label>
-          <small>
-            {local
-              ? 'Sends the address of each page you visit to the server to show what you already know about it.'
-              : 'Available only with a server on this computer (localhost): lookups send the address of each page you visit.'}
-          </small>
-        </div>
-        <div className="field">
-          <label className="check">
-            <input type="checkbox" checked={redact} onChange={(e) => setRedact(e.target.checked)} />
-            Redact secret-shaped text before sending (best effort)
-          </label>
-          <small>
-            Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
-            US social security numbers and Luhn-checked card numbers, plus your exact text below, in the
-            title, note, hints and captured text this extension sends. Not a personal-data filter: names,
-            emails and other personal data are not removed. Page addresses are sent as they are, and pages
-            the server fetches itself are not covered.
-          </small>
-        </div>
-        <div className="field">
-          <label htmlFor="redactCustom">Also redact this exact text</label>
-          <textarea
-            id="redactCustom"
-            rows={3}
-            value={redactCustom}
-            onChange={(e) => setRedactCustom(e.target.value)}
-          />
-          <small>
-            One entry per line. Each line is matched as exact text, letter for letter. Applied only while
-            redaction is on; never sent to the server.
-          </small>
-        </div>
-        <button type="submit">Save</button>
+        <Card className="gap-4">
+          <CardHeader>
+            <CardTitle role="heading" aria-level={1} className="flex items-center gap-2">
+              ctxt options
+              {BUILD.badge && <Badge variant="secondary">{BUILD.badge}</Badge>}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <Field>
+              <label htmlFor="instanceName">Instance name</label>
+              <Input id="instanceName" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field>
+              <label htmlFor="serverUrl">Server URL</label>
+              <Input id="serverUrl" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
+              <Help>
+                {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
+                {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server. In Firefox, that access covers every port on the server's host.`}
+              </Help>
+              {url !== BUILD.serverUrl && (
+                <Actions>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setUrl(BUILD.serverUrl)}>
+                    Use default server
+                  </Button>
+                </Actions>
+              )}
+            </Field>
+            <Field>
+              {/* id is not the storage key: page code never names where the token is kept. */}
+              <label htmlFor="token">API token</label>
+              <Input
+                id="token"
+                type="password"
+                autoComplete="new-password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+              <Help>
+                {hasToken && 'An API token is saved. Leave blank to keep it. '}
+                Kept in memory until the browser closes: enter it again after a restart. Tied to this server:
+                changing the server removes it.
+              </Help>
+              <Actions>
+                {hasToken && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => void removeToken()}>
+                    Remove saved API token
+                  </Button>
+                )}
+                <Button type="button" variant="outline" size="sm" onClick={() => void testConnection()}>
+                  Test connection
+                </Button>
+              </Actions>
+              <Help>
+                {url.trim() === savedUrl
+                  ? 'Checks that the saved server answers and accepts the saved API token.'
+                  : 'Tests the saved server. Save first to test the new server.'}
+              </Help>
+            </Field>
+            <Separator />
+            <Field>
+              <label htmlFor="defaultProfile">Default profile (optional)</label>
+              <Input id="defaultProfile" list="profiles" value={profile} onChange={(e) => setProfile(e.target.value)} />
+              <datalist id="profiles">
+                {profiles.map((p) => (
+                  <option key={p.slug} value={p.slug}>
+                    {p.description}
+                  </option>
+                ))}
+              </datalist>
+              {profilesFailed && <Help>Could not load the server's profiles: type the profile name.</Help>}
+            </Field>
+            <Field>
+              <label htmlFor="defaultPipeline">Default pipeline (optional)</label>
+              <Input id="defaultPipeline" value={pipeline} onChange={(e) => setPipeline(e.target.value)} />
+              <Help>Leave blank to use the server's default.</Help>
+            </Field>
+            <Field>
+              <label htmlFor="domainAllow">Only capture on these domains</label>
+              <Textarea id="domainAllow" rows={3} value={allow} onChange={(e) => setAllow(e.target.value)} />
+              <Help>
+                One per line: example.com for that site only, *.example.com for its subdomains only (not
+                example.com itself). Leave empty to allow every domain.
+              </Help>
+            </Field>
+            <Field>
+              <label htmlFor="domainDeny">Never capture on these domains</label>
+              <Textarea id="domainDeny" rows={3} value={deny} onChange={(e) => setDeny(e.target.value)} />
+              <Help>
+                Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
+                captured. Checked before anything about the page is sent.
+              </Help>
+            </Field>
+            <Separator />
+            <Field>
+              <Check>
+                <Checkbox
+                  id="lookupsEnabled"
+                  checked={local && lookups}
+                  disabled={!local}
+                  onCheckedChange={(v) => setLookups(v === true)}
+                />
+                <label htmlFor="lookupsEnabled">Look up the page you are on</label>
+              </Check>
+              <Help>
+                {local
+                  ? 'Sends the address of each page you visit to the server to show what you already know about it.'
+                  : 'Available only with a server on this computer (localhost): lookups send the address of each page you visit.'}
+              </Help>
+            </Field>
+            <Field>
+              <Check>
+                <Checkbox id="redactEnabled" checked={redact} onCheckedChange={(v) => setRedact(v === true)} />
+                <label htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
+              </Check>
+              <Help>
+                Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
+                US social security numbers and Luhn-checked card numbers, plus your exact text below, in the
+                title, note, hints and captured text this extension sends. Not a personal-data filter: names,
+                emails and other personal data are not removed. Page addresses are sent as they are, and pages
+                the server fetches itself are not covered.
+              </Help>
+            </Field>
+            <Field>
+              <label htmlFor="redactCustom">Also redact this exact text</label>
+              <Textarea
+                id="redactCustom"
+                rows={3}
+                value={redactCustom}
+                onChange={(e) => setRedactCustom(e.target.value)}
+              />
+              <Help>
+                One entry per line. Each line is matched as exact text, letter for letter. Applied only while
+                redaction is on; never sent to the server.
+              </Help>
+            </Field>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit">Save</Button>
+          </CardFooter>
+        </Card>
       </form>
-      {message && <p role={message.kind === 'ok' ? 'status' : 'alert'}>{message.text}</p>}
+      {message && (
+        <Alert role={message.kind === 'ok' ? 'status' : 'alert'} variant={message.kind === 'ok' ? 'default' : 'destructive'}>
+          {message.text}
+        </Alert>
+      )}
     </main>
   );
 }
