@@ -1,6 +1,6 @@
 # ctxt browser extension (early draft)
 
-Chrome and Firefox (Manifest V3; Chrome 116+, Firefox 140+, Firefox for Android 142+) extension that
+Chrome and Firefox for desktop (Manifest V3; Chrome 116+, Firefox 140+) extension that
 captures pages into a ctxt server, from one codebase. Built on
 [Exo](https://github.com/ExoFramework/exo). Talks to `dpkms serve` over HTTP
 only.
@@ -55,10 +55,10 @@ overlays, one constant per value in `exo.config.ts`:
   Only the public key is in the repo; builds need nothing else. The Firefox
   build carries no `key`.
 - `targets.firefox`: `browser_specific_settings` with the add-on id
-  (`ctxt-browser@context.help`, `GECKO_ID`) and the minimum versions,
-  Firefox 140 (`FIREFOX_MIN_VERSION`) and Firefox for Android 142
-  (`FIREFOX_ANDROID_MIN_VERSION`): the versions Firefox's built-in data
-  consent needs. Interim, pending the owner.
+  (`ctxt-browser@ideacrafters.com`, `GECKO_ID`) and the minimum version,
+  Firefox 140 (`FIREFOX_MIN_VERSION`), which Firefox's built-in data
+  consent needs. Firefox for desktop only: there is no `gecko_android`, so
+  the add-on is not offered on Firefox for Android, which has no sidebar.
 
 exo emits the service worker as `background.scripts` for Firefox.
 
@@ -194,6 +194,17 @@ read it: they call the worker's `settings` and `api` services
 (`src/services/`), and the settings they get back say only whether a token is
 saved. Firefox lets any extension context read `storage.local`, so the
 boundary is the code path, pinned by `src/token-isolation.test.ts`.
+
+The worker answers `settings` and `api` calls from extension pages of this
+extension only (`src/worker/sender.ts`): a call from a content script or
+another extension is refused before it reaches the service. A content
+script runs alongside the page, so whatever it could ask for, the page
+could too. Content-script flows that need the worker get their own narrow
+service.
+
+The server's event stream takes the token too, so the worker holds it and
+relays events to pages over a port; no page or content script opens it
+(test-pinned). The relay is not built yet.
 
 ## UI and data layers
 
