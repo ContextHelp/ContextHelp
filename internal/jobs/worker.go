@@ -1280,17 +1280,23 @@ func (p *WorkerPool) markCompleted(ctx context.Context, job *storage.Job, result
 	p.logPanic("job.completed event", job.ID, func() { p.emitCompleted(ctx, job.ID, durationMs) })
 }
 
-// linkPartOf links resultID to the object the job names (Job.UserPartOf)
-// by the member link its type takes (graph.MemberLinks: part-of, or
-// contained-in for a list object), with the inverse back, before the job
-// is settled, so a client that sees it completed sees the link. The link
-// is written only while the submitting principal still sees that object:
-// access lost since the enqueue leaves the result unlinked. A result that
-// is the object itself (a page capture that updated the page it is
-// attached to) links nothing. A failure is logged: the result is stored
-// and the job does not fail for its link.
+// linkPartOf links resultID to the object the job names, with the
+// inverse back, before the job is settled, so a client that sees it
+// completed sees the link: an item job's list (Job.UserListOf) contains
+// it and it is contained-in the list; any other job's object
+// (Job.UserPartOf) has it as a part and it is part-of the object. Only an
+// item job puts its result into a list: a UserPartOf that is a list, or a
+// UserListOf that is not, links nothing. The link is written only while
+// the submitting principal still sees that object: access lost since the
+// enqueue leaves the result unlinked. A result that is the object itself
+// (a page capture that updated the page it is attached to) links nothing.
+// A failure is logged: the result is stored and the job does not fail
+// for its link.
 func (p *WorkerPool) linkPartOf(ctx context.Context, job *storage.Job, resultID string) {
-	parent := job.UserPartOf
+	parent, item := job.UserPartOf, false
+	if job.UserListOf != "" {
+		parent, item = job.UserListOf, true
+	}
 	if parent == "" || resultID == "" || resultID == parent {
 		return
 	}
@@ -1307,7 +1313,14 @@ func (p *WorkerPool) linkPartOf(ctx context.Context, job *storage.Job, resultID 
 		slog.Warn("jobs: part-of link: object not visible to the submitting principal; not linked", "job", job.ID, "object", parent, "err", err)
 		return
 	}
-	up, down := graph.MemberLinks(whole.Type)
+	up, down := graph.LinkPartOf, graph.LinkHasPart
+	if item {
+		up, down = graph.LinkContainedIn, graph.LinkContains
+	}
+	if item != (whole.Type == taxonomy.TypeList) {
+		slog.Warn("jobs: part-of link: only an item job joins a list; not linked", "job", job.ID, "object", parent, "item_job", item)
+		return
+	}
 	now := time.Now().UTC()
 	edge := func(from string, typ graph.LinkType, to string) *storage.Edge {
 		return &storage.Edge{

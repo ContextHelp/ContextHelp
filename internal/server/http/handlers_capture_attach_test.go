@@ -13,6 +13,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
 
 // captureDone posts body to a capture endpoint, expects 202 and runs the
@@ -114,6 +115,37 @@ func TestCapture_AttachToMissingIs404(t *testing.T) {
 			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
 			require.NoError(t, err)
 			assert.Empty(t, jobs)
+		})
+	}
+}
+
+// attach_to naming a list is refused for every capture that takes it, the
+// owner included: 400 INVALID_REQUEST, nothing enqueued, no edge on the
+// list. A list gains members only through POST /capture/item.
+func TestCapture_AttachToListIs400(t *testing.T) {
+	for _, path := range []string{"/api/v1/capture/page", "/api/v1/capture/selection", "/api/v1/capture/element"} {
+		t.Run(path, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			now := time.Now().UTC().Truncate(time.Second)
+			require.NoError(t, ts.svc.Store(ownerCtx()).Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+				ID: "list-target", Type: taxonomy.TypeList, Source: "https://example.com/l", SourceKey: "https://example.com/l#list",
+				Status: storage.ObjectStatusActive, ContentHash: "sha256:list-target", CreatedAt: now, UpdatedAt: now,
+			}))
+			code, resp := postCapture(t, ts, path, map[string]any{
+				"url": "https://example.com/x", "selection": "s", "content": "c", "selector": "#c",
+				"pipeline": "text.short", "attach_to": "list-target",
+			})
+			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
+			assert.Contains(t, resp["raw"], `"code":"INVALID_REQUEST"`)
+			assert.Contains(t, resp["raw"], "list")
+			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
+			require.NoError(t, err)
+			assert.Empty(t, jobs)
+			edges := ts.svc.Store(ownerCtx()).Edges()
+			out, err := edges.ListFrom(ownerCtx(), storage.EdgeEndpointObject, "list-target")
+			require.NoError(t, err)
+			assert.Empty(t, out)
 		})
 	}
 }

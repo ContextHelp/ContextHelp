@@ -88,24 +88,6 @@ func TestInverseSymmetry(t *testing.T) {
 	}
 }
 
-// A capture's result belongs to a list object by contained-in (contains
-// back), to anything else by part-of (has-part back).
-func TestMemberLinks(t *testing.T) {
-	for _, c := range []struct {
-		parent   string
-		up, down LinkType
-	}{
-		{"list", LinkContainedIn, LinkContains},
-		{"url", LinkPartOf, LinkHasPart},
-		{"", LinkPartOf, LinkHasPart},
-	} {
-		up, down := MemberLinks(c.parent)
-		if up != c.up || down != c.down {
-			t.Errorf("MemberLinks(%q) = %q, %q; want %q, %q", c.parent, up, down, c.up, c.down)
-		}
-	}
-}
-
 // A user creates every user link type and its inverse, never a capture
 // link type or its inverse; contains stays a forward type, so a list's
 // contains/contained-in pair keeps its list -> item direction.

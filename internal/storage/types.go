@@ -536,11 +536,17 @@ type Job struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	// UserPartOf is the object the job's result is linked part-of once
 	// stored: the object a capture named in attach_to, or the page object
-	// of the URL a selection or element was captured from. The worker
-	// writes the part-of edge (and its has-part inverse) when the job
-	// completes, while the submitting principal still sees the object.
+	// of the URL a selection or element was captured from; never a list
+	// (UserListOf). The worker writes the part-of edge (and its has-part
+	// inverse) when the job completes, while the submitting principal
+	// still sees the object, and links nothing when the object is a list.
 	// Empty links nothing.
 	UserPartOf string `json:"user_part_of,omitempty"`
+	// UserListOf is the list object an item capture's result is linked
+	// into (contains from the list, contained-in back) once stored: set
+	// only by POST /capture/item, the one way a list gains a member.
+	// Empty links nothing.
+	UserListOf string `json:"user_list_of,omitempty"`
 	// UserSittingID is the opaque id of the sitting (one visit of a page)
 	// the capture was taken in. The worker stores it as
 	// Metadata[MetadataSittingID] on the result. Empty sets nothing.

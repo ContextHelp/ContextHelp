@@ -781,6 +781,9 @@ var pgMigrations = []pgMigration{
 	{Version: 61, Name: "jobs.user_anchor", Statements: []string{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_anchor TEXT NOT NULL DEFAULT ''`,
 	}},
+	{Version: 62, Name: "jobs.user_list_of", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_list_of TEXT NOT NULL DEFAULT ''`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the
