@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	neturl "net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -81,7 +82,7 @@ type ItemCapture struct {
 // job was enqueued). ListID is the caller's list object the item is
 // linked to; "" only when the caller's own list key is held by an object
 // it cannot see (a restricted caller whose shares do not show the list
-// it created on an earlier item).
+// it created on an earlier item) or by an object that is not a list.
 type ItemResult struct {
 	AnalyzeResult
 	ListID   string
@@ -117,6 +118,23 @@ func ListSourceKey(url, query, principal string) string {
 	return key
 }
 
+// ErrReservedListKey is a capture whose source key, or the URL a stub
+// page object would be keyed on, has the form of a list's source key
+// (IsListSourceKey). It wraps ErrInvalidSubmission.
+var ErrReservedListKey = fmt.Errorf("%w: reserved list key", ErrInvalidSubmission)
+
+// listKeySuffix is the tail ListSourceKey writes after the list URL:
+// "#list", ":" and 16 hex digits with a query, "@" and the escaped
+// principal (no "#" or "@") for a restricted principal.
+var listKeySuffix = regexp.MustCompile(`#list(:[0-9a-f]{16})?(@[^#@]*)?$`)
+
+// IsListSourceKey reports whether key has the form ListSourceKey writes,
+// with or without the query and principal parts. Only an item capture
+// stores an object under such a key (its list); any other capture
+// naming one, as source_key or as the URL a stub page object would be
+// keyed on, is refused (ErrReservedListKey).
+func IsListSourceKey(key string) bool { return listKeySuffix.MatchString(key) }
+
 // ItemSource is the source key of an item: its source when the client
 // sent one (the item's normalized link), else the list URL + "#item:" +
 // the short hash of the item's content.
@@ -147,6 +165,8 @@ func validateItem(item ItemCapture, principal string) error {
 		return fmt.Errorf("%w: list.url is too long (a list key is at most %d bytes)", ErrInvalidSubmission, MaxAnalyzeKeyBytes)
 	case len(item.Source) > MaxAnalyzeKeyBytes:
 		return fmt.Errorf("%w: source is %d bytes, the limit is %d", ErrInvalidSubmission, len(item.Source), MaxAnalyzeKeyBytes)
+	case IsListSourceKey(item.Source):
+		return fmt.Errorf("%w: source has the form of a list's source key (…#list)", ErrReservedListKey)
 	case len(item.List.Pages) > MaxListPages:
 		return fmt.Errorf("%w: list.pages names %d pages, the limit is %d", ErrInvalidSubmission, len(item.List.Pages), MaxListPages)
 	}
@@ -181,8 +201,9 @@ func (f ItemFields) data() map[string]any {
 // caller's principal (ListSourceKey), so it never meets the owner's list
 // or another principal's, and what the caller is answered does not
 // depend on whether someone else captured the same list. When the
-// caller's own key is held by an object it cannot see, nothing is
-// linked.
+// caller's own key is held by an object it cannot see, or by one that is
+// not a list, nothing is linked. An item source of the list-key form is
+// refused (ErrReservedListKey).
 //
 // An item with encrypt or encrypt_scope keeps no fields: they would be
 // stored in clear (metadata is not sealed), so they are dropped and the
@@ -240,8 +261,17 @@ func (s *Service) CaptureItem(ctx context.Context, req AnalyzeRequest, item Item
 }
 
 // linkIntoList links item into list: contains, and contained-in back.
-// Edges already there are kept.
+// A list that is not a list object links nothing, as in the worker: only
+// a list contains. Edges already there are kept.
 func (s *Service) linkIntoList(ctx context.Context, list, item string) error {
+	obj, err := s.Store(ctx).Objects().Get(ctx, list)
+	if err != nil {
+		return fmt.Errorf("capture item: list link: %w", err)
+	}
+	if obj.Type != taxonomy.TypeList {
+		slog.WarnContext(ctx, "capture item: list link: not a list; not linked", "object", list)
+		return nil
+	}
 	now := time.Now().UTC()
 	edge := func(from string, typ graph.LinkType, to string) *storage.Edge {
 		return &storage.Edge{
@@ -259,35 +289,36 @@ func (s *Service) linkIntoList(ctx context.Context, list, item string) error {
 }
 
 // itemList is the ID of principal's list object of l in profile the
-// caller sees, a new one when its key is free, or "" when an object the
-// caller cannot see holds the key. The pages of l the list object does
-// not record yet are added to it.
+// caller sees, a new one when its key is free, or "" when the key is
+// held by an object the caller cannot see or by one that is not a list
+// (a list key is reserved to item captures, IsListSourceKey; an object
+// that got there anyway is never taken for the list). The pages of l the
+// list object does not record yet are added to it.
 func (s *Service) itemList(ctx context.Context, l ItemList, principal, profile string) (string, error) {
 	key := ListSourceKey(l.URL, l.Query, principal)
-	objs := s.Store(ctx).Objects()
-	obj, err := objs.GetBySourceKey(ctx, key, profile)
-	switch {
-	case errors.Is(err, storage.ErrNotFound) || (err == nil && obj == nil):
+	obj, err := s.visibleObjectBySourceKey(ctx, key, profile)
+	if err != nil {
+		return "", fmt.Errorf("capture item: list: %w", err)
+	}
+	if obj == nil {
 		id, created, err := s.createList(ctx, l, key, profile)
-		if err != nil || created {
+		if err != nil || created || id == "" {
 			return id, err
 		}
-		if id == "" {
-			return "", nil
-		}
-		if obj, err = objs.Get(ctx, id); err != nil {
+		if obj, err = s.Store(ctx).Objects().Get(ctx, id); err != nil {
 			return "", fmt.Errorf("capture item: list %q: %w", key, err)
 		}
-	case err != nil:
-		return "", fmt.Errorf("capture item: list %q: %w", key, err)
+	}
+	if obj.Type != taxonomy.TypeList {
+		return "", nil
 	}
 	s.mergeListPages(ctx, obj, l.Pages)
 	return obj.ID, nil
 }
 
 // createList stores the list object of l under key. created is false
-// when another capture stored it first (its ID is returned when the
-// caller sees it, else "").
+// when the key is taken (the list's ID is returned when the caller sees
+// it and it is a list, else "").
 func (s *Service) createList(ctx context.Context, l ItemList, key, profile string) (id string, created bool, err error) {
 	now := time.Now().UTC().Truncate(time.Second)
 	list := &storage.KnowledgeObject{
@@ -310,8 +341,11 @@ func (s *Service) createList(ctx context.Context, l ItemList, key, profile strin
 	})
 	err = s.Store(cctx).Objects().Create(cctx, list)
 	if errors.Is(err, storage.ErrAlreadyExists) {
-		id, err = s.visibleBySourceKey(ctx, key, profile)
-		return id, false, err
+		held, err := s.visibleObjectBySourceKey(ctx, key, profile)
+		if err != nil || held == nil || held.Type != taxonomy.TypeList {
+			return "", false, err
+		}
+		return held.ID, false, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("capture item: list object: %w", err)

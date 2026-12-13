@@ -168,3 +168,7 @@ func TestEdgesCannotWriteListMembership_Postgres(t *testing.T) {
 func TestCaptureAttachToListRefused_Postgres(t *testing.T) {
 	captureAttachToListRefused(t, freshPostgres)
 }
+
+func TestListKeyCannotBeSquatted_Postgres(t *testing.T) {
+	listKeyCannotBeSquatted(t, freshPostgres)
+}

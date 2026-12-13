@@ -16,6 +16,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -483,4 +484,106 @@ func captureAttachToListRefused(t *testing.T, newDriver driverFunc) {
 	require.NoError(t, err)
 	assert.Len(t, out, len(listMembers[listShared]), "a restricted writer linked into the owner's list")
 	assert.Equal(t, before, items(), "the owner's list items changed")
+}
+
+// squatListURL is the list URL whose owner's list key the list writer
+// tries to take.
+const squatListURL = "https://leak.example/squatted-list"
+
+// A list's source key is reserved: no capture but an item capture writes
+// one. The restricted list writer tries to take the owner's list key of
+// squatListURL (plain, with a query, with a principal) through a page and
+// a selection source_key, an item source, and a selection or element url
+// that would create a stub page object under it: every one is refused
+// 400 INVALID_REQUEST and nothing is enqueued or stored. Then a non-list
+// object is seeded under the key directly, as one that got past the
+// captures: the owner's item captures into that list, a new item and one
+// already stored, link nothing to it, leave its metadata as it was and
+// never answer it as the list; GET /lists/{id}/items on it is the 404 an
+// unknown id gets, and the stored item lists no list.
+func TestListKeyCannotBeSquatted(t *testing.T) {
+	listKeyCannotBeSquatted(t, storageutil.NewTestDriver)
+}
+
+func listKeyCannotBeSquatted(t *testing.T, newDriver driverFunc) {
+	f := Start(t, newDriver(t))
+	seedLists(t, f)
+	writer := seedListWriter(t, f)
+	driver := f.Server.Driver
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+	count := func() (jobs, objects int) {
+		j, _, err := driver.Jobs().List(ctx, storage.JobFilter{Limit: 1000})
+		require.NoError(t, err)
+		o, _, err := driver.Objects().List(ctx, storage.ObjectFilter{Limit: 1000})
+		require.NoError(t, err)
+		return len(j), len(o)
+	}
+	jobsBefore, objectsBefore := count()
+	ownerKey := service.ListSourceKey(squatListURL, "", "")
+	for _, key := range []string{ownerKey, service.ListSourceKey(squatListURL, "q", ""), service.ListSourceKey(squatListURL, "", "prn_someone")} {
+		for _, c := range []struct {
+			path string
+			body map[string]any
+		}{
+			{"/capture/page", map[string]any{"url": squatListURL, "content": "a squatting page", "pipeline": "text.short", "source_key": key}},
+			{"/capture/selection", map[string]any{"url": squatListURL, "selection": "a squatting passage", "pipeline": "text.short", "source_key": key}},
+			{"/capture/selection", map[string]any{"url": key, "selection": "a squatting passage", "pipeline": "text.short"}},
+			{"/capture/element", map[string]any{"url": key, "selector": "p", "content": "a squatting element", "pipeline": "text.short"}},
+			{"/capture/item", itemCaptureBody("https://leak.example/writer-list", key)},
+		} {
+			r, err := f.HTTP(ctx, writer, http.MethodPost, c.path, c.body)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusBadRequest, r.Status, "%s %q: %s", c.path, key, r.Body)
+			assert.Contains(t, string(r.Body), "INVALID_REQUEST", "%s %q", c.path, key)
+		}
+		held, _, err := driver.Objects().List(ctx, storage.ObjectFilter{SourceKey: key, Limit: 10})
+		require.NoError(t, err)
+		assert.Empty(t, held, "%q: an object was stored under a list key", key)
+	}
+	jobsAfter, objectsAfter := count()
+	assert.Equal(t, jobsBefore, jobsAfter, "a refused capture enqueued a job")
+	assert.Equal(t, objectsBefore, objectsAfter, "a refused capture stored an object")
+
+	// Belt and braces: a non-list object under the owner's list key.
+	const squat, existingSource = "leak-squat", "https://leak.example/item/already-stored"
+	at := time.Date(2026, 10, 15, 15, 0, 0, 0, time.UTC)
+	f.create(t, &storage.KnowledgeObject{
+		ID: squat, Type: "text", Status: storage.ObjectStatusActive, RawContent: "squat", ContentHash: "sha256:" + squat,
+		Source: squatListURL, SourceKey: ownerKey, Metadata: map[string]any{"squat": "yes"}, CreatedAt: at, UpdatedAt: at,
+	})
+	f.create(t, &storage.KnowledgeObject{
+		ID: "leak-already-stored", Type: "text", Status: storage.ObjectStatusActive, RawContent: "stored", ContentHash: "sha256:leak-already-stored",
+		Source: existingSource, SourceKey: existingSource, CreatedAt: at, UpdatedAt: at,
+	})
+	squatBefore, err := driver.Objects().Get(ctx, squat)
+	require.NoError(t, err)
+	owner := f.Principal(NameOwner)
+	for source, status := range map[string]int{"https://leak.example/item/new": http.StatusAccepted, existingSource: http.StatusOK} {
+		r, err := f.HTTP(ctx, owner, http.MethodPost, "/capture/item", itemCaptureBody(squatListURL, source))
+		require.NoError(t, err)
+		require.Equal(t, status, r.Status, "%s: %s", source, r.Body)
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(r.Body, &got), "%s", r.Body)
+		assert.NotEqual(t, squat, got["list_id"], "%s: the squatting object answered as the owner's list", source)
+		assert.NotContains(t, string(r.Body), squat, source)
+	}
+	for _, id := range []string{squat, "leak-already-stored"} {
+		from, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, id)
+		require.NoError(t, err)
+		to, err := driver.Edges().ListTo(ctx, storage.EdgeEndpointObject, id)
+		require.NoError(t, err)
+		assert.Empty(t, append(from, to...), "%s: linked to the squatting object", id)
+	}
+	squatAfter, err := driver.Objects().Get(ctx, squat)
+	require.NoError(t, err)
+	assert.Equal(t, squatBefore.Metadata, squatAfter.Metadata, "list metadata written on the squatting object")
+	assert.True(t, squatBefore.UpdatedAt.Equal(squatAfter.UpdatedAt), "the squatting object was updated")
+
+	unknown, err := f.HTTP(ctx, owner, http.MethodGet, "/lists/"+none+"/items", nil)
+	require.NoError(t, err)
+	items, err := f.HTTP(ctx, owner, http.MethodGet, "/lists/"+squat+"/items", nil)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, items.Status, "%s", items.Body)
+	assert.Equal(t, strings.ReplaceAll(string(unknown.Body), `"`+none+`"`, `"<id>"`), strings.ReplaceAll(string(items.Body), `"`+squat+`"`, `"<id>"`))
 }

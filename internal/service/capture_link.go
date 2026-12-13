@@ -46,8 +46,9 @@ const stubPageType = "url"
 //     is created (storage.MetadataPageStub) for a later page capture keyed
 //     on the URL to fill. When the key is taken by an object the caller
 //     cannot see, nothing is linked: neither the object nor its existence
-//     reaches the caller. Nor when the key is a list's: a list is not a
-//     page object. A URL longer than a source key may be
+//     reaches the caller. A URL of the list-key form is refused before
+//     this (ErrReservedListKey); should a list hold the key all the same,
+//     nothing is linked: a list is not a page object. A URL longer than a source key may be
 //     (MaxAnalyzeKeyBytes) names no page object: no stub, no link.
 //   - neither: "".
 func (s *Service) capturePartOf(ctx context.Context, req AnalyzeRequest) (string, error) {

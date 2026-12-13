@@ -96,6 +96,15 @@ func validateSubmission(req AnalyzeRequest) error {
 			return fmt.Errorf("%w: data is %d bytes encoded, the limit is %d", ErrInvalidSubmission, len(b), MaxAnalyzeDataBytes)
 		}
 	}
+	// A list's source key is written by an item capture only: a source
+	// key, or a URL a stub page object would be keyed on, of that form
+	// is refused, so no other object can take a list's key.
+	if IsListSourceKey(req.SourceKey) {
+		return fmt.Errorf("%w: source_key has the form of a list's source key (…#list)", ErrReservedListKey)
+	}
+	if IsListSourceKey(req.PageSource) {
+		return fmt.Errorf("%w: url has the form of a list's source key (…#list)", ErrReservedListKey)
+	}
 	for name, v := range map[string]string{
 		"idempotency_key": req.IdempotencyKey,
 		"source_key":      req.SourceKey,

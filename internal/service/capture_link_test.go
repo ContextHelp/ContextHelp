@@ -209,19 +209,17 @@ func TestAnalyze_RepeatAttachedToListRefused(t *testing.T) {
 	}
 }
 
-// A selection whose URL is a list's source key does not land in the list:
-// the list is not a page object, so the capture is linked to nothing and
-// no stub shadows it.
-func TestAnalyze_PageSourceNamingAListLinksNothing(t *testing.T) {
+// A selection whose URL is a list's source key is refused (the key form
+// is reserved: TestCapture_ListKeyFormRefused). Should the page lookup
+// meet a list all the same, the list is not a page object: nothing is
+// linked and no stub shadows it.
+func TestPageObject_ListLinksNothing(t *testing.T) {
 	svc, driver := jpEnv(t)
 	seedList(t, driver, "jp-list", "https://example.com/list")
 	key := ListSourceKey("https://example.com/list", "", "")
-	res, err := svc.AnalyzeSubmission(ownerCtx(), AnalyzeRequest{Content: "a selection", Type: "text", Pipeline: "regr", PageSource: key})
+	id, err := svc.pageObject(ownerCtx(), AnalyzeRequest{Content: "a selection", Type: "text", Pipeline: "regr", PageSource: key})
 	require.NoError(t, err)
-	job, err := svc.Queue.Get(context.Background(), res.JobID)
-	require.NoError(t, err)
-	assert.Empty(t, job.UserPartOf)
-	assert.Empty(t, job.UserListOf)
+	assert.Empty(t, id)
 	stub, err := driver.Objects().GetBySourceKey(ownerCtx(), key, "")
 	require.NoError(t, err)
 	assert.Equal(t, "jp-list", stub.ID)
