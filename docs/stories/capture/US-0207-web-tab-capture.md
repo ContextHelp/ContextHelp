@@ -71,7 +71,7 @@ Firefox:
 - [ ] The Firefox smoke checklist (`docs/firefox-smoke.md`) passes on a temporary add-on against a local server (`manual-only`):
   - [ ] The sidebar opens from the toolbar button and from `Alt+Shift+C` (depends on the Exo panel primitive: Exo has no cross-browser panel API yet, so shared app code cannot open the Firefox sidebar)
   - [ ] Capture page from the sidebar sends the page and returns a job ID (depends on the Exo panel primitive, through the sidebar)
-  - [ ] Options save the server URL and token, and the server host grant for `http://localhost` is asked for and granted
+  - [ ] Options save the server URL and token, and the server host grant for `http://localhost` is asked for and granted (depends on Exo trusted-contexts storage and its per-target host pattern helper: Firefox match patterns drop the port)
 
 ---
 
