@@ -258,7 +258,8 @@ test/
 
 Operator-facing JSON shapes — `ctxt upgrade status` output, the `/healthz`
 envelope, the `staleness_warning` field on search responses, `ctxt
-embeddings list` output — are locked by **Tier-1 deterministic contracts**
+embeddings list` output, the browser-capture endpoints and the profile
+list — are locked by **Tier-1 deterministic contracts**
 authored against [`hop.top/eva`](https://github.com/hop-top/eva). The
 contract files live at:
 
@@ -267,7 +268,12 @@ contracts/
 ├── upgrade-status.eva.yaml      # ctxt upgrade status JSON shape (ADR-070 §5)
 ├── healthz.eva.yaml             # /healthz envelope (ADR-070 §5)
 ├── search-staleness.eva.yaml    # staleness_warning field on search responses
-└── embeddings-list.eva.yaml     # ctxt embeddings list output (ADR-071)
+├── embeddings-list.eva.yaml     # ctxt embeddings list output (ADR-071)
+├── capture-page.eva.yaml        # POST /api/v1/capture/page 202 body
+├── capture-selection.eva.yaml   # POST /api/v1/capture/selection 202 body
+├── capture-element.eva.yaml     # POST /api/v1/capture/element 202 body
+├── capture-recent.eva.yaml      # GET /api/v1/capture/recent listing
+└── profiles.eva.yaml            # GET /api/v1/profiles array
 ```
 
 Each contract is paired with one or more JSON fixtures under
@@ -307,7 +313,8 @@ ref in `.github/workflows/eva-contracts.yml`. Override the binary with
    …) when the shape encodes free-text fields with a known invariant.
 2. Record one or more fixtures at
    `test/integration/testdata/eva-fixtures/<name>*.json`. Capture against
-   the live CLI when the surface exists; synthesize from the spec when it
+   the live CLI, or record the handler's output from a test, when the
+   surface exists (replace loopback or private values with example.com); synthesize from the spec when it
    doesn't (and tighten on land).
 3. The CI workflow (`.github/workflows/eva-contracts.yml`) and `make eva`
    pick the new contract up automatically — no further wiring required.
