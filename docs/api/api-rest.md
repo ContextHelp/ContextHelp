@@ -623,6 +623,10 @@ GET /api/v1/captures?source=https%3A%2F%2Fexample.com%2Farticle&kind=selection&h
 | `kind` | no | `selection`, the only kind answered |
 | `history` | no | `true`, `false`, `1` or `0`, as on `GET /search`. The lookup never records search history, whatever the value |
 
+The owner gets each row as below. A restricted or shared viewer gets
+`object_id`, `anchor` and `created_at` only: no `note`, `stance` or
+`stance_history` key.
+
 The answer always carries `X-Search-History: off`: a client that turns
 URL lookups off when a lookup response lacks the header (as after a
 history probe on `GET /search`) can rely on it here.
@@ -659,10 +663,10 @@ history probe on `GET /search`) can rely on it here.
   (`null` when none) and `stance_history` (`[]` when none), oldest
   first, as on `GET /objects/{id}`. A restricted or shared viewer's rows
   carry neither key, on any object.
-- **Note is the owner's.** `note` is the object's `inbox_note`, as the
-  caller's view renders it. Notes are owner-only: a restricted or shared
-  viewer's view never carries another owner's note, so its rows have
-  `note: ""`.
+- **Note is the owner's.** The owner's rows always carry `note`, the
+  object's `inbox_note` (`""` when none). A restricted or shared
+  viewer's rows carry no `note` key, on any object: notes are
+  owner-only.
 
 Errors:
 
