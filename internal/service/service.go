@@ -489,7 +489,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if existing, err := s.keyedRepeat(ctx, req, jobSource); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if existing != nil {
-		if err := s.applyRepeat(ctx, req, existing, req.submission(), true); err != nil {
+		if err := s.applyRepeat(ctx, req, existing, req.submission(ctx), true); err != nil {
 			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 		}
 		return AnalyzeResult{ObjectID: existing.ID}, nil
