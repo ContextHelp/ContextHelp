@@ -1,10 +1,12 @@
 import type { ApiClient } from '../api/client';
 import type { SuggestResponse } from '../api/types';
+import { originOf } from '../models/captures';
 import { domainAllowed, isLocalhost } from '../models/settings';
 import type { OutboundRules } from '../models/outbound';
 import { DEFAULT_RULES, redact, userRules } from '../redact/redact';
 import { hasCredentialQueryKey, normalizeUrl } from '../url/normalize';
 import { capturableUrl } from '../worker/capture';
+import type { EmbeddingKinds } from '../worker/related';
 import {
   PREFIX_MAX_CHARS,
   SUGGEST_LIMIT,
@@ -35,9 +37,10 @@ export interface SuggestWorkerDeps {
   lookupsEnabled(): Promise<boolean>;
   /** The tab's URL, title and window kind, from the browser. Rejects for a closed tab. */
   tab(tabId: number): Promise<SuggestTab>;
+  /** The embedder kind per server, shared with the related worker: every answer sets it. */
+  embeddings: EmbeddingKinds;
 }
 
-const UNKNOWN: Backends = { model: null, embedding: null };
 
 function checkTabId(v: unknown): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new TypeError('suggest: invalid tab');
@@ -79,11 +82,13 @@ function mentionQuery(query: string): string {
  * page the domain lists refuse, or a server not on this computer sends
  * nothing (NFR-1, ADR-092 rule 8). Suggest is
  * match-only (URL and title, no draft content) for every server, whatever
- * suggest model it reports. The backends each answer reports are kept per
- * server so a page can say why.
+ * suggest model it reports. The model each `GET` reports is kept per
+ * server so a page can say why; the embedder each answer reports goes to
+ * the EmbeddingKinds shared with the related worker, which decides from it
+ * whether a draft's title and typed text are sent to related.
  */
 export class SuggestWorker implements SuggestService {
-  private readonly backends = new Map<string, Backends>();
+  private readonly models = new Map<string, Backends['model']>();
 
   constructor(private readonly deps: SuggestWorkerDeps) {}
 
@@ -103,8 +108,8 @@ export class SuggestWorker implements SuggestService {
     const answers = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
     if (answers.length === 0) throw (settled[0] as PromiseRejectedResult).reason;
     // A POST's `model` is the model it used (none: no content); keep what a GET said a draft would reach.
-    const known = this.remember(serverUrl, { embedding: backendOf(answers[0].embedding) });
-    return { rows: answers.flatMap(rowsOf), backends: known };
+    for (const a of answers) this.deps.embeddings.fromSuggest(originOf(serverUrl), a);
+    return { rows: answers.flatMap(rowsOf), backends: this.remember(serverUrl, null) };
   }
 
   async prefix(request: PrefixRequest): Promise<SuggestAnswer | null> {
@@ -118,8 +123,8 @@ export class SuggestWorker implements SuggestService {
     const ctx = await this.allowed(tabId);
     if (!ctx) return null;
     const res = await ctx.api.suggestQuery(sigil === '#' ? 'tags' : 'mentions', q, { profile, limit: SUGGEST_LIMIT });
-    const known = this.remember(ctx.serverUrl, { model: backendOf(res.model), embedding: backendOf(res.embedding) });
-    return { rows: rowsOf(res), backends: known };
+    this.deps.embeddings.fromSuggest(originOf(ctx.serverUrl), res);
+    return { rows: rowsOf(res), backends: this.remember(ctx.serverUrl, backendOf(res.model)) };
   }
 
   /** The tab, rules and server when a request about the tab may go out; else null. */
@@ -139,15 +144,13 @@ export class SuggestWorker implements SuggestService {
     return { tab, rules, serverUrl, api };
   }
 
-  /** Backends reported now for the server, over what it reported before; what it was silent on stays. */
-  private remember(serverUrl: string, reported: Partial<Backends>): Backends {
-    const key = new URL(serverUrl).origin;
-    const before = this.backends.get(key) ?? UNKNOWN;
-    const next: Backends = {
-      model: reported.model ?? before.model,
-      embedding: reported.embedding ?? before.embedding,
-    };
-    this.backends.set(key, next);
-    return next;
+  /**
+   * The server's backends: the model it reports now, else the one it
+   * reported before (a silent answer keeps it), and the shared embedder kind.
+   */
+  private remember(serverUrl: string, model: Backends['model']): Backends {
+    const key = originOf(serverUrl);
+    if (model !== null) this.models.set(key, model);
+    return { model: this.models.get(key) ?? null, embedding: this.deps.embeddings.get(key) ?? null };
   }
 }

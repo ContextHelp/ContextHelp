@@ -3,6 +3,7 @@
  */
 import { createApiClient } from '../api/client';
 import type { OutboundRules } from '../models/outbound';
+import { EmbeddingKinds } from '../worker/related';
 import { SuggestWorker, type SuggestTab } from './suggest-worker';
 
 // Assembled at runtime so secret scanners do not flag this file.
@@ -16,12 +17,14 @@ function setup({
   lookups = false,
   tab = { url: 'https://example.com/post?utm_source=x#top', title: 'A post', incognito: false },
   reply = (_c: Call): { status?: number; body: unknown } => ({ body: { data: [], model: 'local', embedding: 'none' } }),
+  embeddings = new EmbeddingKinds(),
 }: {
   server?: string;
   rules?: Partial<OutboundRules>;
   lookups?: boolean;
   tab?: SuggestTab | null;
   reply?: (c: Call) => { status?: number; body: unknown };
+  embeddings?: EmbeddingKinds;
 } = {}) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,8 +47,9 @@ function setup({
       if (tab === null) throw new Error('No tab with id');
       return tab;
     },
+    embeddings,
   });
-  return { worker, calls };
+  return { worker, calls, embeddings };
 }
 
 const rowsReply = (c: Call) =>
@@ -182,11 +186,47 @@ describe('suggest worker: prefix (FR-18, NFR-1)', () => {
       rules: async () => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] }),
       lookupsEnabled: async () => false,
       tab: async () => ({ url: 'https://example.com/', title: 'A', incognito: false }),
+      embeddings: new EmbeddingKinds(),
     });
     await worker.prefix({ tabId: 1, sigil: '#', query: 'a' });
     impl = silent;
     expect((await worker.prefix({ tabId: 1, sigil: '#', query: 'b' }))?.backends).toEqual({ model: 'hosted', embedding: 'local' });
     server = 'http://127.0.0.1:9090';
     expect((await worker.prefix({ tabId: 1, sigil: '#', query: 'b' }))?.backends).toEqual({ model: null, embedding: null });
+  });
+});
+
+describe('suggest worker: the embedder kind shared with related (ADR-092 rule 18)', () => {
+  const ORIGIN = 'http://localhost:8080';
+
+  it("every answer, GET or POST, sets the server's kind in the shared EmbeddingKinds", async () => {
+    let embedding = 'hosted';
+    const { worker, embeddings } = setup({ reply: () => ({ body: { data: [], model: 'none', embedding } }) });
+    await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });
+    expect(embeddings.get(ORIGIN)).toBe('hosted');
+    embedding = 'local';
+    await worker.draft({ tabId: 5 });
+    expect(embeddings.get(ORIGIN)).toBe('local');
+    embedding = 'none';
+    await worker.prefix({ tabId: 5, sigil: '@', query: 'ada' });
+    expect(embeddings.get(ORIGIN)).toBe('none');
+  });
+
+  it('an answer silent on the kind, or naming an unknown one, leaves it; the backends show the shared kind', async () => {
+    const embeddings = new EmbeddingKinds();
+    embeddings.note(ORIGIN, 'hosted');
+    let body: Record<string, unknown> = { data: [], model: 'local' };
+    const { worker } = setup({ embeddings, reply: () => ({ body }) });
+    expect((await worker.prefix({ tabId: 5, sigil: '#', query: 'go' }))?.backends).toEqual({ model: 'local', embedding: 'hosted' });
+    body = { data: [], model: 'local', embedding: 'cloud' };
+    expect((await worker.prefix({ tabId: 5, sigil: '#', query: 'go' }))?.backends).toEqual({ model: 'local', embedding: 'hosted' });
+    expect(embeddings.get(ORIGIN)).toBe('hosted');
+  });
+
+  it('nothing sent, nothing learned: a refused page leaves the kind as it was', async () => {
+    const { worker, embeddings } = setup({ rules: { domainDeny: ['example.com'] }, reply: () => ({ body: { data: [], embedding: 'local' } }) });
+    await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });
+    await worker.draft({ tabId: 5 });
+    expect(embeddings.get(ORIGIN)).toBeUndefined();
   });
 });

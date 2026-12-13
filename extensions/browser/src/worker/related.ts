@@ -16,10 +16,11 @@ export const PROBE_QUERY = 'a';
 
 /**
  * The embedder each server would use on draft content, per server origin
- * (ADR-092 rule 18): from the kind probe (a suggest `GET ?q` before any
- * draft is sent) and from related answers that report the one they used.
- * No other suggest answer feeds it yet: the chips path keeps its own. In
- * memory, learned once per worker lifetime, so it can be stale: it only
+ * (ADR-092 rule 18). One instance serves the worker: every suggest answer
+ * (`GET ?q` and `POST`, the suggest worker's and the kind probe before any
+ * draft is sent) and every related answer set it, each naming the
+ * server's embedder whether or not that request embedded anything. In
+ * memory, forgotten when the worker stops, so it can be stale: it only
  * decides whether the title and typed text are sent, and every related
  * request also asks the server to run no hosted embedder on them. A value
  * that is not a known kind is ignored, so the server is taken as possibly
@@ -37,7 +38,7 @@ export class EmbeddingKinds {
     if (KINDS.has(kind)) this.kinds.set(origin, kind as Embedding);
   }
 
-  /** A suggest answer from `origin` (today: the probe's): its `embedding` replaces what was known. */
+  /** A suggest answer from `origin`, `GET ?q` or `POST`: its `embedding` replaces what was known. */
   fromSuggest(origin: string, answer: Pick<SuggestResponse, 'embedding'>): void {
     this.note(origin, answer.embedding);
   }
@@ -139,10 +140,9 @@ export class RelatedWorker implements RelatedService {
       no_hosted_embedding: true,
     };
     const res = await api.related(body);
-    // `none` only says this request's text reached no embedder (none sent, or the flag refused a hosted
-    // one), not the server's kind, so it is skipped; local or hosted, the one used, replaces the kind.
-    // With hosted known no text is sent, the server answers none, and hosted stays for the worker's lifetime.
-    if (res.embedding !== 'none') embeddings.note(origin, res.embedding);
+    // The answer names the server's embedder whether or not this request embedded (no text sent, or the
+    // flag refused a hosted one): it replaces the kind, so hosted stays known while no text goes out.
+    embeddings.note(origin, res.embedding);
 
     return {
       status: 'ok',

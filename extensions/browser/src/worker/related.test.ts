@@ -35,8 +35,9 @@ function world(
 ) {
   const posted: Array<{ path: string; search: string; body: Record<string, unknown> }> = [];
   const probes: Array<{ origin: string; path: string; search: string; method: string; body: unknown }> = [];
-  let answer = opts.answer ?? ANSWER;
   const probe: Probe = opts.probe ?? 'missing';
+  // A related answer names the same embedder the probe did, as one server does.
+  let answer = opts.answer ?? { ...ANSWER, embedding: probe === 'local' || probe === 'hosted' ? probe : 'none' };
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const u = new URL(url);
     if (u.pathname === '/api/v1/suggest/tags') {
@@ -128,14 +129,14 @@ describe('related worker: what is sent', () => {
     expect(w.embeddings.get(w.serverOrigin)).toBe('hosted');
   });
 
-  it('a related answer naming local replaces a cached hosted (none is skipped)', async () => {
-    const w = world({ answer: { ...ANSWER, embedding: 'none' } });
+  it("a related answer's embedding is the server's kind: it replaces the cached one, none included", async () => {
+    const w = world({ answer: { ...ANSWER, embedding: 'local' } });
     w.embeddings.note(w.serverOrigin, 'hosted');
     await w.worker.forDraft(DRAFT);
-    expect(w.embeddings.get(w.serverOrigin)).toBe('hosted');
-    w.setAnswer({ ...ANSWER, embedding: 'local' });
-    await w.worker.forDraft(DRAFT);
     expect(w.embeddings.get(w.serverOrigin)).toBe('local');
+    w.setAnswer({ ...ANSWER, embedding: 'none' });
+    await w.worker.forDraft(DRAFT);
+    expect(w.embeddings.get(w.serverOrigin)).toBe('none');
   });
 
   it('the embedder is known per server: another origin starts unknown', async () => {
@@ -163,7 +164,8 @@ describe('related worker: the server refuses a hosted embedder too (FR-19 amendm
 
   /**
    * A server double that honours the flag as dpkms does: a hosted
-   * embedder embeds the draft only when the body does not refuse it.
+   * embedder embeds the draft only when the body does not refuse it, and
+   * every answer names the server's embedder, embedded or not.
    */
   function switchingServer() {
     let embedder: 'local' | 'hosted' = 'local';
@@ -179,7 +181,7 @@ describe('related worker: the server refuses a hosted embedder too (FR-19 amendm
       const runs = text !== '' && (embedder === 'local' || body.no_hosted_embedding !== true);
       if (runs) embedded.push(`${embedder}:${text}`);
       const similar = { object_id: 's1', title: 'Similar', type: 'note', created_at: '2026-11-02T09:00:00Z', reason: 'similar', stance: null };
-      return new Response(JSON.stringify({ data: runs ? [similar] : [], seen_before: null, embedding: runs ? embedder : 'none' }), {
+      return new Response(JSON.stringify({ data: runs ? [similar] : [], seen_before: null, embedding: embedder }), {
         status: 200,
       });
     }) as unknown as typeof fetch;
@@ -197,18 +199,31 @@ describe('related worker: the server refuses a hosted embedder too (FR-19 amendm
     return { worker, embeddings, embedded, posted, switchTo: (k: 'local' | 'hosted') => (embedder = k) };
   }
 
-  it('probe said local, then the server switched to hosted: the next request carries the flag and no draft reaches the hosted embedder', async () => {
+  it('probe said local, then the server switched to hosted: the flag keeps the draft from it, the answer says hosted, and the next request carries no title and no typed text', async () => {
     const s = switchingServer();
     const first = await s.worker.forDraft(DRAFT);
     expect(first).toMatchObject({ status: 'ok', embedding: 'local', draftSent: true });
     expect(s.embedded).toHaveLength(1);
 
     s.switchTo('hosted');
-    const next = await s.worker.forDraft(DRAFT);
+    const switched = await s.worker.forDraft(DRAFT);
     // The worker's kind is stale (local): it still sends title and text, with the flag.
-    expect(s.posted[1]).toMatchObject({ title: 'Orbital', no_hosted_embedding: true });
+    expect(s.posted[1]).toMatchObject({ title: 'Orbital', content: expect.stringContaining('my note'), no_hosted_embedding: true });
     expect(s.embedded.filter((e) => e.startsWith('hosted:'))).toEqual([]);
-    expect(next).toMatchObject({ status: 'ok', embedding: 'none', rows: [] });
+    expect(switched).toMatchObject({ status: 'ok', embedding: 'hosted', rows: [] });
+    expect(s.embeddings.get(LOCAL)).toBe('hosted');
+
+    // Hosted learned: no title, no typed text; the textless answer still says hosted, so it stays.
+    const next = await s.worker.forDraft(DRAFT);
+    const after = await s.worker.forDraft(DRAFT);
+    for (const body of s.posted.slice(2)) {
+      expect(body).not.toHaveProperty('title');
+      expect(body).not.toHaveProperty('content');
+      expect(body.no_hosted_embedding).toBe(true);
+    }
+    expect(next).toMatchObject({ status: 'ok', embedding: 'hosted', draftSent: false, withheld: 'hosted' });
+    expect(after).toMatchObject({ draftSent: false, withheld: 'hosted' });
+    expect(s.embedded).toHaveLength(1);
   });
 });
 
@@ -261,12 +276,13 @@ describe('related worker: learning the embedder (ADR-092 rule 18)', () => {
     expect(w.probes).toHaveLength(1);
   });
 
-  it('a failed probe (an older server) leaves the kind unknown, is not retried, and the draft stays home', async () => {
-    const w = world({ probe: 'missing' });
+  it('a failed probe (an older server) leaves the kind unknown and is not retried: the draft stays home until an answer names it', async () => {
+    const w = world({ probe: 'missing', answer: { ...ANSWER, embedding: 'hosted' } });
     const a = await w.worker.forDraft(DRAFT);
-    await w.worker.forDraft(DRAFT);
+    const b = await w.worker.forDraft(DRAFT);
     expect(w.probes).toHaveLength(1);
     expect(a).toMatchObject({ status: 'ok', draftSent: false, withheld: 'unknown' });
+    expect(b).toMatchObject({ status: 'ok', draftSent: false, withheld: 'hosted' });
     for (const p of w.posted) {
       expect(p.body).not.toHaveProperty('title');
       expect(p.body).not.toHaveProperty('content');
@@ -309,7 +325,7 @@ describe('related worker: learning the embedder (ADR-092 rule 18)', () => {
     expect(a).toMatchObject({ draftSent: false, withheld: 'unknown' });
   });
 
-  it('EmbeddingKinds.fromSuggest replaces the kind (the probe path; no other suggest answer feeds it yet)', async () => {
+  it('EmbeddingKinds.fromSuggest replaces the kind (the probe, and every suggest answer the suggest worker gets)', async () => {
     const w = world({ probe: 'hosted' });
     await w.worker.forDraft(DRAFT);
     const later: SuggestResponse = { data: [], model: 'none', embedding: 'local' };

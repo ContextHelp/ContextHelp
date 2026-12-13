@@ -309,6 +309,10 @@ export default defineBackground(() => {
     knowledge,
     uiProbe: async () => probeUi((await streamConnection(apiDeps)).serverUrl, (input, init) => fetch(input, init)),
   });
+  // The embedder kind per server (ADR-092 rule 18), one for both workers:
+  // every suggest answer, the related kind probe and every related answer
+  // set it; related reads it to decide whether the draft's text goes out.
+  const embeddings = new EmbeddingKinds();
   // Related and seen-before for the sidebar's draft (FR-19): lookups rules,
   // and the draft only to an embedder known not to be hosted.
   const related = new RelatedWorker({
@@ -326,7 +330,7 @@ export default defineBackground(() => {
         return { url, incognito, title };
       },
     },
-    embeddings: new EmbeddingKinds(),
+    embeddings,
   });
   servePageServices(bus, {
     capture,
@@ -356,6 +360,7 @@ export default defineBackground(() => {
         const { url, title, incognito } = await chrome.tabs.get(tabId);
         return { url, title, incognito };
       },
+      embeddings,
     }),
     { bus, allow: PAGES_ONLY },
   );
