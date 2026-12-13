@@ -75,7 +75,7 @@ The across-pages walk runs as a background job in the extension: open the next p
 
 ### Spend bounds
 
-Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk (options may lower both, never raise them), confirmation above 50 items before "Capture N" sends anything, and no automatic retries of failed pages.
+Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk (options may lower both, never raise them), confirmation above 50 items before "Capture N" sends anything, and no automatic retries of failed pages. Submitted items that fail to deliver are retried at most 8 times with one idempotency key each (see [US-0424](./US-0424-capture-assist.md)). These bounds are the spend rule of ADR-092. dpkms has no server-wide spend cap, so v1 has no budget-exhausted error or state; a large confirmed batch runs like any other set of captures.
 
 ### Risk
 
