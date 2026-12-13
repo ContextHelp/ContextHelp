@@ -3,8 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -50,14 +50,15 @@ func (s *SuggestFeedbackStore) Tallies(ctx context.Context, principal, kind stri
 	if len(keys) == 0 {
 		return out, nil
 	}
-	args := make([]any, 0, len(keys)+2)
-	args = append(args, storage.PrincipalOrOwner(principal), kind)
-	for _, k := range keys {
-		args = append(args, k)
+	keyList, err := json.Marshal(keys)
+	if err != nil {
+		return nil, fmt.Errorf("suggest_feedback tallies: %w", err)
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT value_key, accepted, dismissed FROM suggest_feedback
-		WHERE owner_principal = ? AND kind = ? AND value_key IN (`+placeholders(len(keys))+`)`, args...)
+		WHERE owner_principal = ? AND kind = ?
+		AND value_key IN (SELECT value FROM json_each(?))`,
+		storage.PrincipalOrOwner(principal), kind, string(keyList))
 	if err != nil {
 		return nil, fmt.Errorf("suggest_feedback tallies: %w", err)
 	}
@@ -74,8 +75,4 @@ func (s *SuggestFeedbackStore) Tallies(ctx context.Context, principal, kind stri
 		return nil, fmt.Errorf("suggest_feedback tallies: %w", err)
 	}
 	return out, nil
-}
-
-func placeholders(n int) string {
-	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
