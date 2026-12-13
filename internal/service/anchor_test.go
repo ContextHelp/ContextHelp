@@ -35,7 +35,7 @@ func TestAnalyze_AnchorRefusals(t *testing.T) {
 	for name, req := range map[string]AnalyzeRequest{
 		"no exact":    {Anchor: storage.QuoteAnchor{Prefix: "p"}},
 		"long exact":  {Anchor: storage.QuoteAnchor{Exact: strings.Repeat("x", storage.MaxAnchorExactBytes+1)}},
-		"long prefix": {Anchor: storage.QuoteAnchor{Exact: "x", Prefix: strings.Repeat("p", storage.MaxAnchorContextBytes+1)}},
+		"long prefix": {Anchor: storage.QuoteAnchor{Exact: "x", Prefix: strings.Repeat("p", 65)}},
 		"nul suffix":  {Anchor: storage.QuoteAnchor{Exact: "x", Suffix: "a\x00"}},
 		"encrypt":     {Anchor: testAnchor, Encrypt: true},
 		"scope":       {Anchor: testAnchor, EncryptScope: "names"},

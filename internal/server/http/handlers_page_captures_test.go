@@ -31,7 +31,7 @@ func TestCaptureSelection_InvalidAnchorIsBadRequest(t *testing.T) {
 	for name, anchor := range map[string]any{
 		"no exact":    map[string]any{"prefix": "p"},
 		"long exact":  map[string]any{"exact": strings.Repeat("x", storage.MaxAnchorExactBytes+1)},
-		"long suffix": map[string]any{"exact": "x", "suffix": strings.Repeat("s", storage.MaxAnchorContextBytes+1)},
+		"long suffix": map[string]any{"exact": "x", "suffix": strings.Repeat("s", 65)},
 		"empty":       map[string]any{},
 	} {
 		t.Run(name, func(t *testing.T) {
