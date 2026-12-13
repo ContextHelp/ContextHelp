@@ -29,6 +29,10 @@
      --popover and on the destructive tint a focused menu item paints.
      --destructive stays for fills and marks. */
   --destructive-text: #c42b2b;
+  /* Text on the destructive fill (a destructive button or badge): >= 4.5:1
+     on --destructive here, and in the dark theme on the --destructive @60
+     blend those paint over --background or --card. */
+  --destructive-foreground: #1a2332;
   --success: #3dd68c;
   --warning: #ffc247;
   --border: #dedad3;
@@ -76,6 +80,7 @@
     --accent: #1e2840;
     --accent-foreground: #eef2ff;
     --destructive-text: #ff6b6b;
+    --destructive-foreground: #ffffff;
     --border: #2a3448;
     --input: #2a3448;
     --stance-none: #6b7280;
