@@ -407,10 +407,18 @@ cookie.**
       related and seen-before;
     - stance spread and stance bars count only the caller's own objects, never another owner's
       stance on an object the caller can see;
-    - RSQL stance filters (`stance==`, `stance=in=(...)`) match only the caller's own objects; for
-      anyone else's object the stance is treated as absent, so a viewer cannot probe a hidden
-      stance one value at a time;
-    - facet counts and sorting by stance use only the caller's own objects, for the same reason.
+    - RSQL stance filters (`stance==`, `stance=in=(...)`) are the owner's alone: a restricted
+      viewer's query naming stance is refused (400 `INVALID_QUERY`), because which objects a
+      stance selects would tell the stance, one value at a time;
+    - sorting by stance is the owner's alone: a restricted viewer's `sort=stance` is refused
+      (400 `OWNER_ONLY_SORT`), and nothing is listed;
+    - stance facet counts cover only the owner's own objects; a restricted viewer's facets
+      answer has no stance key;
+    - a restricted caller cannot set a stance (403 `OWNER_ONLY_FIELD`).
+
+    Refusing, rather than treating another owner's stance as absent, is the stricter choice:
+    an absent-but-silent answer would still differ from the owner's answer and needs care at
+    every route; a refusal reveals nothing and is simple to test.
 
     The history is stored with the object and deleted with it. A capture's note is part of
     the captured object's content: sharing the object shares its note, as with any other field.
