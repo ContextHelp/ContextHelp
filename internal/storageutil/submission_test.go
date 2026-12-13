@@ -133,3 +133,14 @@ func TestSubmissionApplySharedCases(t *testing.T) {
 		})
 	}
 }
+
+// The sitting a re-submission was taken in replaces the stored one.
+func TestSubmission_SittingIDApplied(t *testing.T) {
+	obj := &storage.KnowledgeObject{Metadata: map[string]any{storage.MetadataSittingID: "old"}}
+	fields := Submission{SittingID: "new"}.Apply(obj)
+	assert.Equal(t, "new", obj.Metadata[storage.MetadataSittingID])
+	assert.Equal(t, []string{"metadata"}, fields)
+	assert.Empty(t, Submission{SittingID: "new"}.Apply(obj), "the same sitting changed nothing")
+	assert.Empty(t, Submission{}.Apply(obj), "no sitting changed the stored one")
+	assert.Equal(t, "new", obj.Metadata[storage.MetadataSittingID])
+}

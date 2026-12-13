@@ -481,6 +481,11 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		return AnalyzeResult{}, err
 	}
 
+	partOf, err := s.capturePartOf(ctx, req)
+	if err != nil {
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+	}
+
 	payload, encoding := jobs.Payload(req.Content)
 	principal, identity := submittingPrincipal(ctx)
 	jobType := "ingest:" + detectedType
@@ -514,6 +519,8 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserIdentity:     identity,
 		UserLLMTimeout:   storage.CallTimeout(llmTimeout), // validated above; the worker bounds each model call with it.
 		IdempotencyKey:   req.IdempotencyKey,
+		UserPartOf:       partOf,        // the worker links the result part-of it.
+		UserSittingID:    req.SittingID, // forwarded to draft.Metadata["sitting_id"] in worker.
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {

@@ -132,7 +132,8 @@ func (r AnalyzeRequest) ambientContext() *storage.AmbientContext {
 // already stored rather than a new capture to drop as a duplicate: it
 // names a source key or carries a note or data to apply.
 func (r AnalyzeRequest) updatesStored() bool {
-	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0
+	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0 ||
+		r.AttachTo != "" || r.PageSource != "" || r.SittingID != ""
 }
 
 // AnalyzeBodyLimit is the largest analyze or enqueue request body the

@@ -2,6 +2,7 @@ package storageutil
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -23,6 +24,9 @@ type Submission struct {
 	Data     map[string]any
 	Hints    []storage.Tag
 	Mentions []uri.URI
+	// SittingID is the sitting the capture was taken in; non-empty, it
+	// replaces metadata[storage.MetadataSittingID].
+	SittingID string
 }
 
 // Apply merges s into obj and returns the object fields it changed, in
@@ -42,6 +46,15 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 		}
 		obj.Metadata[MetadataDataKey] = s.Data
 		fields = append(fields, "metadata")
+	}
+	if s.SittingID != "" && obj.Metadata[storage.MetadataSittingID] != s.SittingID {
+		if obj.Metadata == nil {
+			obj.Metadata = map[string]any{}
+		}
+		obj.Metadata[storage.MetadataSittingID] = s.SittingID
+		if !slices.Contains(fields, "metadata") {
+			fields = append(fields, "metadata")
+		}
 	}
 	if tags, grew := unionTags(obj.Tags, s.Hints); grew {
 		obj.Tags = tags

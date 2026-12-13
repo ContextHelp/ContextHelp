@@ -19,6 +19,8 @@ type captureSubmission struct {
 	Profile        string   `json:"profile,omitempty"`
 	SourceKey      string   `json:"source_key,omitempty"`
 	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+	AttachTo       string   `json:"attach_to,omitempty"`
+	SittingID      string   `json:"sitting_id,omitempty"`
 }
 
 // apply copies the shared submission fields onto req.
@@ -28,6 +30,17 @@ func (c captureSubmission) apply(req service.AnalyzeRequest) service.AnalyzeRequ
 	req.Profile = c.Profile
 	req.SourceKey = c.SourceKey
 	req.IdempotencyKey = c.IdempotencyKey
+	req.AttachTo = c.AttachTo
+	req.SittingID = c.SittingID
+	return req
+}
+
+// partOfPage links a selection or element captured from url to the page
+// object of url, unless the body attaches it elsewhere.
+func (c captureSubmission) partOfPage(req service.AnalyzeRequest, url string) service.AnalyzeRequest {
+	if c.AttachTo == "" {
+		req.PageSource = url
+	}
 	return req
 }
 
@@ -78,7 +91,8 @@ type captureElementRequest struct {
 // With content, the client-extracted page text is ingested as is, type
 // text under the URL as source, whatever it looks like (never fetched);
 // without, the server fetches the URL on the url.* pipeline routing picks
-// for it.
+// for it. Without source_key or attach_to, the URL is the source key: the
+// page object of the URL is updated in place, a stub filled.
 func CapturePage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req capturePageRequest
@@ -109,12 +123,20 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 			ar.Type = "url"
 			ar.SuppliedContent = false
 		}
-		enqueueCapture(w, r, svc, req.apply(ar))
+		ar = req.apply(ar)
+		// The page object of a URL is the one stored under it as source
+		// key: a re-capture updates it, and fills the stub a selection or
+		// element captured from it before created.
+		if ar.SourceKey == "" && ar.AttachTo == "" {
+			ar.SourceKey = req.URL
+		}
+		enqueueCapture(w, r, svc, ar)
 	}
 }
 
 // CaptureSelection handles POST /api/v1/capture/selection.
-// Captures selected text from a web page.
+// Captures selected text from a web page, linked part-of the page object
+// of its URL (a stub when none) or of the object attach_to names.
 func CaptureSelection(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req captureSelectionRequest
@@ -127,7 +149,7 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
+		enqueueCapture(w, r, svc, req.partOfPage(req.apply(service.AnalyzeRequest{
 			Content:         req.Selection,
 			Type:            "text",
 			SuppliedContent: true,
@@ -139,12 +161,13 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:     req.ExpiryScope,
 			Encrypt:         req.Encrypt,
 			EncryptScope:    req.EncryptScope,
-		}))
+		}), req.URL))
 	}
 }
 
 // CaptureElement handles POST /api/v1/capture/element.
-// Captures the text content of a specific DOM element.
+// Captures the text content of a specific DOM element, linked as a
+// selection is.
 func CaptureElement(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req captureElementRequest
@@ -157,7 +180,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
+		enqueueCapture(w, r, svc, req.partOfPage(req.apply(service.AnalyzeRequest{
 			Content:         req.Content,
 			Type:            "text",
 			SuppliedContent: true,
@@ -169,7 +192,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:     req.ExpiryScope,
 			Encrypt:         req.Encrypt,
 			EncryptScope:    req.EncryptScope,
-		}))
+		}), req.URL))
 	}
 }
 
@@ -212,6 +235,9 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 		case errors.Is(err, service.ErrInvalidSubmission):
 			// a hint the tag rule refuses, a note or key over its limit.
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		case errors.Is(err, service.ErrAttachTargetNotFound):
+			// attach_to names an object the caller cannot see (or none).
+			WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())
 		default:
 			captureServerError(w, r, codeAnalyzeFailed, err)
 		}

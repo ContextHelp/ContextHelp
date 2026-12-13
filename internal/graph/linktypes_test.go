@@ -8,7 +8,7 @@ func TestValidLinkType(t *testing.T) {
 	for _, lt := range []LinkType{
 		LinkExtends, LinkExtendedBy, LinkContradicts, LinkContradictedBy,
 		LinkSupersedes, LinkSupersededBy, LinkSupports, LinkSupportedBy,
-		LinkRelatedTo, LinkDerivedFrom, LinkDerivedTo,
+		LinkRelatedTo, LinkDerivedFrom, LinkDerivedTo, LinkPartOf, LinkHasPart,
 	} {
 		if !ValidLinkType(lt) {
 			t.Errorf("expected %q to be valid", lt)
@@ -33,6 +33,8 @@ func TestInverseLinkType(t *testing.T) {
 		{LinkRelatedTo, LinkRelatedTo},
 		{LinkDerivedFrom, LinkDerivedTo},
 		{LinkDerivedTo, LinkDerivedFrom},
+		{LinkPartOf, LinkHasPart},
+		{LinkHasPart, LinkPartOf},
 	}
 	for _, tc := range cases {
 		got, err := InverseLinkType(tc.input)

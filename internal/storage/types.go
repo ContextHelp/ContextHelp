@@ -228,6 +228,18 @@ type Entity struct {
 	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
+// MetadataSittingID is the object metadata key holding the sitting (one
+// visit of a page) a capture was taken in: an opaque client id, filterable
+// as metadata.sitting_id.
+const MetadataSittingID = "sitting_id"
+
+// MetadataPageStub is the object metadata key that marks a stub page
+// object: created, empty, for the URL a selection or element was captured
+// from when no page object held it, so the captures have a page to be
+// part of. A later page capture of the URL fills it in place and the
+// mark goes.
+const MetadataPageStub = "page_stub"
+
 // EdgeEndpointEntity is the Edge.FromType / Edge.ToType value for an
 // endpoint that is an entity rather than an object.
 const EdgeEndpointEntity = "entity"
@@ -475,6 +487,17 @@ type Job struct {
 	// can be safely retried against the same queue. Empty = no dedupe
 	// (legacy callers); enforced unique for non-empty values.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// UserPartOf is the object the job's result is linked part-of once
+	// stored: the object a capture named in attach_to, or the page object
+	// of the URL a selection or element was captured from. The worker
+	// writes the part-of edge (and its has-part inverse) when the job
+	// completes, while the submitting principal still sees the object.
+	// Empty links nothing.
+	UserPartOf string `json:"user_part_of,omitempty"`
+	// UserSittingID is the opaque id of the sitting (one visit of a page)
+	// the capture was taken in. The worker stores it as
+	// Metadata[MetadataSittingID] on the result. Empty sets nothing.
+	UserSittingID string `json:"user_sitting_id,omitempty"`
 	// Claim is the token AcquireNext stamps on the row it claims; a new
 	// acquisition mints a new one. Lease calls must present it, so a
 	// worker whose job was requeued and claimed again cannot renew or

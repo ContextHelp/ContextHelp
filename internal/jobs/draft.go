@@ -136,6 +136,7 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 	// The first pipeline names the object (draft.Pipeline); hops are not part of its signature.
 	draft.DerivationSig = pipe.Signature
 	storageutil.ApplyAmbient(draft, job.UserAmbient)
+	storageutil.Submission{SittingID: job.UserSittingID}.Apply(draft)
 	draft.ContentHash = storageutil.DraftContentHash(pipeline.ContentBytes(draft), draft.Source, draft.Metadata)
 	return draft, nil
 }
