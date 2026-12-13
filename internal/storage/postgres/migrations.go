@@ -715,6 +715,13 @@ var pgMigrations = []pgMigration{
 	{Version: 56, Name: "objects.source index", Statements: []string{
 		`CREATE INDEX IF NOT EXISTS idx_objects_source ON objects (source)`,
 	}},
+	// Migration 57 (mirrors SQLite 076): idempotency keys are unique per
+	// submitting principal, no longer across all principals.
+	{Version: 57, Name: "jobs idempotency key per principal", Statements: []string{
+		`DROP INDEX IF EXISTS idx_jobs_idempotency_key`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_principal_idempotency_key
+			ON jobs(user_principal, idempotency_key) WHERE idempotency_key != ''`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the
