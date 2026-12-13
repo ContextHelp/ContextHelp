@@ -59,8 +59,10 @@ permission-count gate. `@exo/*` is not published to a registry yet.
   markdown plus a stable CSS selector, no screenshot: markdown is what pipelines ingest, and a
   screenshot adds a binary upload path and blob size for little search value.
 - **Pipelines.** The story names `web.page`, `web.selection`, `web.element`. Here captures use
-  generic pipelines (`url.generic`, `text.default`, `url.repo` for code hosts): extraction runs
-  in the browser on the rendered page, so the server needs no web-specific pipelines.
+  generic pipelines and the server needs no web-specific ones. Content extracted in the browser
+  always routes to a text pipeline (`text.default`). For hosts routed to a server-fetching
+  pipeline (`url.repo` for `github.com`, `gitlab.com`, `bitbucket.org`), the extension sends the
+  URL and no content, and the server fetches it.
 - **`auth_state`.** The story reports the session's auth state. Here the field is wired and
   fixed to `unknown`: cookies are never sent, and detecting auth state reliably needs a cookie
   bridge, which is out of scope.
@@ -127,21 +129,33 @@ over `/api/v1`, with a bearer token and never a cookie.**
    cannot frame a page that holds the token.
 8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
    - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
+   - suggest autocomplete while a `#` tag or `@` mention is typed: `GET` with that short
+     token, prefix included, as `?q`, and nothing else from the draft;
    - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
    - the ingest dry run for pipelines that fetch server-side: URL only, fetched through the
      same private-address guard as URL pipelines (`internal/safefetch`).
 
    All of them obey the domain allow/deny list in options (deny wins). Against a non-loopback
    server they stay off until the user enables lookups, the same opt-in as the badge.
-   URL and page-captures lookups never write the user's search history: they call search with
-   history recording turned off, so visited URLs are not kept in the server's database.
-   Suggest, related and seen-before carry draft content, so they are `POST` requests with the
-   content, URL and title in the body, never in a query string: a query string lands in server,
-   reverse-proxy and proxy access logs, the same leak rule 6 avoids for the token. dpkms does
-   not persist that input unless it is captured, and does not log request bodies for these
-   routes. If the server has an LLM provider configured, draft content may reach that provider
-   while suggestions are computed; options and the first-run screen say so. No capture or
-   pending item is sent before submit.
+
+   **Lookup URLs** are canonicalised as ADR-081 does before they leave the browser: fragment
+   dropped, tracking keys stripped. A URL with a credential-shaped query key (ADR-081
+   `credential_query_key`) is not looked up at all.
+
+   **Lookups and search history.** URL lookups use the search route; the page-captures lookup
+   is its own read route. Every lookup sends `history=false`, and a server that honours it
+   confirms with the response header `X-Search-History: off`. If a lookup response lacks that
+   header (an older server), the extension turns lookups off for that server and tells the
+   user why. The extension claims nothing about search history beyond this.
+
+   **Draft content stays out of URLs.** Suggest, related and seen-before carry draft content,
+   so they are `POST` requests with the content, URL and title in the body, never in a query
+   string: a query string lands in server, reverse-proxy and proxy access logs, the same leak
+   rule 6 avoids for the token. dpkms does not persist that input unless it is captured, and
+   does not log request bodies for these routes. The autocomplete `?q` token is the one
+   exception: it is a typed prefix, not page content. The server leaves it out of its access
+   digest, but a reverse proxy may still log it (recorded risk). Whether draft content reaches
+   a model is decided in rule 18. No capture or pending item is sent before submit.
 9. **Transport security.** A non-loopback `serverUrl` must be `https:`; options refuse to save a
    plain `http:` URL unless the host is loopback (`localhost`, `127.0.0.0/8`, `::1`). The
    recommended credential is a least-privilege key limited to the scopes the extension uses
@@ -235,7 +249,22 @@ over `/api/v1`, with a bearer token and never a cookie.**
     The capture form says so next to the note, because a note can explain a private stance.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
-    same answers. The extension renders them and never blocks a capture on them.
+    same answers. The extension renders them and never blocks a capture on them. Draft content
+    reaches a model only under these rules:
+    - **Owner only.** Draft text goes to a model only for a caller holding the owner's own key.
+      Restricted and shared callers get match-only suggestions.
+    - **Server redaction.** The server applies its own secret redaction before any model call,
+      whatever the client already redacted.
+    - **Hosted models off by default.** Suggest uses a hosted model backend only if the
+      operator sets an explicit server flag (default off). Local backends are allowed by
+      default.
+    - **Model kind reported first.** Every suggest response reports the model kind the server
+      uses (`none | local | hosted`), including the `GET ?q` autocomplete, which carries no
+      draft content, so the extension learns it before sending any. When it is `hosted`, the
+      extension sends draft content to suggest only after the user opts in for that server;
+      until then suggest stays match-only (prefix `GET` only).
+    - **Feedback travels with the capture.** Accepted and dismissed suggestions are reported
+      only inside submitted capture bodies, never as a separate request before submit.
 19. **Text-quote anchors for repaint.** A highlight carries `exact`, `prefix` and `suffix`.
     On revisit the extension repaints by anchor; an anchor that no longer resolves is listed
     as missing, never painted elsewhere.
@@ -245,8 +274,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
     pending captures. "All across pages" is user-initiated and walks the list's pager on the
     list's own origin only; a pager link to another origin asks for that host grant or stops.
     Pages load one at a time in a background tab with the user's session, with a short delay
-    between pages, up to a page cap (default 20, set in options). The user can cancel at any
-    time and keeps the items staged so far. Failed pages are listed for a manual retry and the
+    between pages, up to the caps in rule 27. The user can cancel at any time and keeps the
+    items staged so far. Starting the walk shows a one-line notice that the user is
+    responsible for respecting the site's terms. Failed pages are listed for a manual retry and the
     walk moves on; nothing is retried in a loop. Risk: walking a site's pages under the
     user's session may break that site's terms of service or trip its rate limits or bot
     checks; the cap, the delay and the explicit start keep it a user action, not a crawler.
@@ -266,14 +296,32 @@ over `/api/v1`, with a bearer token and never a cookie.**
     (`ctxt-browser-<version>-chrome.zip`) as an artifact. The package is a release-please
     component with its own tag prefix, `ctxt-browser-v`, so its releases never collide with
     ctxt or dpkms tags, and it is mirrored to a read-only repository on tagged releases. No
-    Chrome Web Store listing in v1.
+    Chrome Web Store listing in v1. Publishing outside the repository is an owner-approved
+    action: creating the mirror repository, the first mirrored push, every tagged release push
+    and any future store listing each need the owner's explicit sign-off. Automation may
+    prepare them (the release-please PR, the built zip) but does not push without it.
 25. **Licensing.** The package is AGPL-3.0, like the repository, and gets its own `LICENSE` file
-    and a `license` field before the first mirrored release. Its dependencies are compatible:
-    `@exo/*` is MIT, and the UI kit (shadcn/ui, Radix, Tailwind CSS) is MIT.
+    and a `license` field before the first mirrored release; the `LICENSE` names the same
+    copyright holders as the root one. The sideload zip ships the `LICENSE` and a link to the
+    mirror as its corresponding source. Its dependencies are compatible: the UI kit
+    (shadcn/ui, Radix, Tailwind CSS) is MIT, and `@exo/*` is expected to be MIT; its licence is
+    confirmed from the published packages before the first mirrored release.
 26. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
     local Exo checkout without touching a lockfile. The overlay is dev-only and never runs in
     CI. Publishing `@exo/*`, and to which registry, is the Exo owner's decision.
+
+### Spend
+
+27. **Extension-initiated model spend is bounded by design.**
+    - Hosted suggest is off by default (rule 18), so default suggest spend is zero.
+    - Capture pipelines run on the server's configured providers, as any other capture does.
+    - "All across pages" stops at 20 pages and 200 items, and the panel asks for confirmation
+      before submitting more than 50 items in one batch.
+    - Nothing retries in a loop: 5xx retries use backoff with a ceiling, and the idempotency
+      key keeps a retried capture from being ingested twice.
+
+    A server-wide spend cap does not exist in dpkms today and is out of scope here.
 
 ---
 
@@ -303,21 +351,33 @@ over `/api/v1`, with a bearer token and never a cookie.**
   the externalization threshold become blob references, which travel less well between
   instances than inline content. Very long pages lose their tail.
 - **Server work first.** Capture bodies need hints, note, profile, source key, idempotency
-  key, stance, attach target and sitting id; stance storage, suggest, related, page-capture
-  lookup, URL dry run, item and list objects, a `source` index, `POST` suggest and related
-  routes that neither retain nor log their bodies, owner-only stance reads and filters, and SSE
-  heartbeats are new dpkms work. No CORS change for remote hosts is needed (rule 11).
+  key, stance, attach target, sitting id and suggestion feedback. New dpkms work: stance
+  storage, suggest, related, the page-captures lookup route, URL dry run, item and list
+  objects, a `source` index, `POST` suggest and related routes that neither retain nor log
+  their bodies, owner-only stance reads and filters, SSE heartbeats, a per-request
+  `history=false` on search and the page-captures lookup answered with `X-Search-History: off`,
+  owner-only model use with server-side redaction for suggest, the hosted-suggest server flag,
+  the model kind on suggest responses, and the `?q` token kept out of the access digest. No
+  CORS change for remote hosts is needed (rule 11).
 - **Private page content leaves the browser.** Captures from logged-in pages (mail,
   intranets, banking) send private page content to the configured server, which may be
   remote. Redaction only tags secret-shaped strings and can be turned off; it does not remove
   personal data. The ingest preview and the explicit gesture are the control, not a filter.
 - **Draft content reaches the server before submit.** With lookups enabled, suggest, related
-  and seen-before send redacted draft content for pages the user may never capture, and an
-  LLM provider configured on the server may see it (rule 8).
-- **URL lookups reveal browsing on allowed domains.** URL and page-captures lookups put the URL
-  in the search query string, so a server or proxy access log can record visited URLs. Search
-  history is not written for them (rule 8). They are opt-in against remote servers and limited
-  by the domain allow/deny list.
+  and seen-before send redacted draft content for pages the user may never capture. A model
+  sees it only for the owner's key, after server redaction, and a hosted model only when the
+  operator enabled it and the user opted in for that server (rule 18). Redaction tags secrets;
+  it does not remove personal data, so an opted-in hosted model can see personal data.
+- **URL lookups reveal browsing on allowed domains.** Lookups put the canonical URL in the
+  query string, so a server or proxy access log can record visited URLs, and the server's
+  access digest hashes it, so someone holding the digest can confirm a guessed URL. Search
+  history is skipped only on servers that confirm it (rule 8). Lookups are opt-in against
+  remote servers and limited by the domain allow/deny list.
+- **Autocomplete tokens can reach proxy logs.** The `#`/`@` token travels as `?q`. The server
+  keeps it out of its access digest, but a reverse proxy may log it.
+- **Spend is bounded, not capped.** Rule 27 keeps extension-initiated model spend small by
+  default, but captures still run the server's configured providers, and dpkms has no
+  server-wide spend cap to stop a large batch.
 - **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
   security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
