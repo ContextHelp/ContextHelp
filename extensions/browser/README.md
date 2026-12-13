@@ -377,13 +377,15 @@ later full-tab page) and in-page UI. They never import from
   form `useConnection` (the connection test, at most once per 30 s),
   `useIsOwner` (false until known or when the check fails) and
   `useCompletions` (`#`/`@` completions, 150 ms after typing pauses, cached
-  per prefix). A page builds its source with `createWorkerSource()`
+  per prefix). A page builds its source with `createWorkerSource(watched)`
   (`src/data/rpc-source.ts`): knowledge reads over the worker's knowledge
   service, recent captures over the capture service, the connection test
   over the settings service, the owner check and completions over the api
   service, the active profile over the session service and "make default"
   over the settings service; the this-page read is absent until the worker
-  serves it (hidden). Cache keys carry the active profile, and
+  serves it (hidden). A change to any `watched` setting (the sidebar
+  passes the saved server and options default) re-reads the session.
+  Cache keys carry the active profile, and
   profile-scoped reads (search, this page) send it. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
   hide the feature. Multi-row reads come in pages (`{ items, cursor? }`):
@@ -689,8 +691,9 @@ and Enter captures at once: the gesture was the user's.
 
 - Stance: the full picker, opening on the highlight default from options
   (`defaultHighlightStance`), which the user can change before capturing.
-  The card shows nothing about the profile: a staged capture takes its
-  profile at "Capture N" in the panel.
+  The card shows nothing about the profile: a staged selection goes into
+  the sidebar's active profile when it is staged, as a clip does (the
+  session pick on the server in effect, else the options default).
   Keys 1-5 pick while the picker has focus. The selection is previewed in
   the active stance colour; gray while none is picked.
 - Note: a plain text field (`#`/`@` autocomplete comes later). Under it
@@ -849,8 +852,12 @@ submits the pending captures, counted against the daily limit, and the
   discard some, then clip again.") and nothing is stored. A re-clip that
   answers an earlier capture is not refused. Sent captures no longer
   count.
-- `profile` is the one the gesture names (the form sends the session's),
-  else the session's active profile, else the default from options.
+- `profile` is the session's active profile, else the default from
+  options. A profile the gesture names (the form sends the session's) is
+  kept only when it is one of those two; any other is dropped as if none
+  was named, so a sidebar still showing a pick from another server never
+  sends it. The in-page card names none: its selections go to the
+  same profile, and count against its 500.
   `auth_state` is always `unknown`.
 - `stance` is sent as the typed value (`agree`, `lean-agree`, `neutral`,
   `lean-disagree`, `disagree`) when the gesture carries one, and left out
@@ -953,7 +960,9 @@ The header over every sidebar screen, the form and every route view
   kept with that server's origin, read only while the server in effect is
   on that origin, and dropped when options save a server on another origin
   (with or without a new token). From then on captures, notes and
-  profile-scoped reads use the options default, or no profile. A slug often
+  profile-scoped reads use the options default, or no profile. An open
+  sidebar re-reads the session when the saved server or options default
+  changes. A slug often
   names a client; it never goes to another server. The options default is
   not bound yet and survives a server change.
 - The pick also sets where a command or menu capture goes, and those show
