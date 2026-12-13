@@ -5,7 +5,8 @@
 > with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
 > built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`;
 > rule 19 amended 2026-12-13 by capture gate decision with the anchor policy as built;
-> rule 15 amended 2026-12-13 by revisit gate decision: highlights drawn in the closed root)
+> rule 15 amended 2026-12-13 by revisit gate decision: highlights drawn in the closed root;
+> rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -667,8 +668,17 @@ cookie.**
       and seen-before skip the embedding, and the extension says why.
     - Retries are bounded: at most 8 attempts, exponential backoff with each delay capped at
       1 h. After that the capture stays in the outbox marked failed, for the user to retry or
-      discard. Nothing retries automatically beyond that. The idempotency key keeps a retried
-      capture from being ingested twice.
+      discard. Nothing retries automatically beyond that. The idempotency key is stable across
+      retries, so the server never runs a capture twice to completion; a replay of a failed job
+      re-runs it.
+
+      > *Amended 2026-12-13 (owner decision).* A replayed key whose job failed re-enqueues that
+      > job under the same key and answers its job ID. The failed -> pending move is one
+      > conditional update, so concurrent replays of one key enqueue exactly one run. Once per
+      > failure: a re-run that fails may be replayed again. Never more than one run in flight,
+      > never a second completed run; a pending, running or completed job is never re-run, and
+      > the replay answers it as it is. Retry in Recent captures therefore covers server-failed
+      > captures too, with the same key.
 
     A server-wide spend cap is not a dpkms requirement (owner decision, 2026-12-12) and is out
     of scope; the bounds above are the extension's whole spend control.
