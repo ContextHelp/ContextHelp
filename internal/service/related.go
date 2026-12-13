@@ -59,6 +59,12 @@ type RelatedRequest struct {
 	Profile string
 	// Limit caps the rows; 0 means RelatedDefaultLimit.
 	Limit int
+	// NoHostedEmbedding keeps Title and Content from a hosted embedder
+	// whatever the server allows: when SuggestDraftEmbedding names a
+	// hosted one, the similar leg is skipped as for a draft without
+	// text. A client that has no user opt-in for a hosted embedder sets
+	// it, so a kind it learned earlier and is now stale fails closed.
+	NoHostedEmbedding bool
 }
 
 // RelatedHit is one related object and why it is related.
@@ -105,7 +111,8 @@ type RelatedResult struct {
 // similar content through sem's default embedding model. The similar
 // leg runs only when SuggestDraftEmbedding names an embedder for the
 // caller (an owner, and a hosted embedder only with
-// providers.suggest.allow_hosted); otherwise it is skipped silently and
+// providers.suggest.allow_hosted and without req.NoHostedEmbedding);
+// otherwise it is skipped silently and
 // the draft's text reaches no embedder. The server redacts secret shapes
 // from the text before embedding, whatever the client redacted. The
 // owner's hits carry their stance from the rows the legs read, so it
@@ -176,6 +183,9 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 	}
 
 	emb := s.SuggestDraftEmbedding(ctx)
+	if emb == SuggestModelHosted && req.NoHostedEmbedding {
+		emb = SuggestModelNone
+	}
 	if text := relatedText(req.Title, req.Content); text != "" && emb != SuggestModelNone && len(res.Hits) < limit {
 		res.Embedding = emb
 		objs, rep, err := sem.Search(ctx, s.Store(ctx), text, storage.ObjectFilter{Limit: limit + len(res.Hits)})
