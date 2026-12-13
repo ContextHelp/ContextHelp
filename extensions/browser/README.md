@@ -1282,9 +1282,11 @@ Related never blocks the capture: a failed read shows nothing.
   embedder kind per server origin in memory.
   Before the first related request to a server it asks the kind once, under
   the same lookups and local-server rules: `GET /api/v1/suggest/tags?q=a&limit=1`,
-  a fixed letter, no page data. After that only a related answer naming
-  `local` or `hosted` changes it; the form's suggest chips and autocomplete
-  answers do not (they keep their own). A probe that fails (an older server
+  a fixed letter, no page data. The worker holds one kind per server for
+  both suggest and related: every suggest answer (the chips' `POST`s,
+  autocomplete's `GET`s) and every related answer replace it, so a kind
+  learned from the chips needs no probe. Each answer names the server's
+  embedder whether or not that request embedded anything. A probe that fails (an older server
   without suggest, a key that is not the owner's) is not repeated while the
   worker runs, and the kind stays unknown; so does any value that is not
   `none`, `local` or `hosted`. Page content is never read for related.
@@ -1292,7 +1294,8 @@ Related never blocks the capture: a failed read shows nothing.
   probe said `local` still gets the title and typed text. Every related
   request therefore carries `no_hosted_embedding: true`, and the server
   then runs no hosted embedder on them: the similar leg is skipped and the
-  answer says `none`.
+  answer says `hosted`. From then on the worker sends no title and no typed
+  text to that server; the answers to those requests still say `hosted`.
 - Up to 5 rows, same page first, then shared mention, then similar; each
   with type, title, reason, date and the caller's own stance bar (gray
   when none; a restricted caller's rows carry no stance). Opening a row
@@ -1356,8 +1359,10 @@ sidebar form. The form asks the worker's suggest service
   anything when the server is not on this computer (the lookups setting
   does not change that).
 - Every answer reports `model` and `embedding` (`none`, `local`,
-  `hosted`). The worker keeps them per server: a `GET` tells what a draft
-  would reach, a match-only `POST` only what it used. While the suggest
+  `hosted`). The worker keeps them per server: a `GET`'s `model` tells what
+  a draft would reach, a match-only `POST`'s only what it used, so only a
+  `GET` changes it. `embedding`, from either, goes to the one embedder kind
+  related reads (see Related and seen-before). While the suggest
   model is reported `hosted`, the form says "Suggestions use this page's
   URL and title only: this server's suggest model is hosted."
 - Decisions on chips are kept with the staged capture; the body does not
@@ -1572,9 +1577,10 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - `content.unmark` (like `content.extract`) also accepts the side panel:
   see Content script.
 - The embedder kind is forgotten when the browser stops the worker; the
-  next related request asks again. While the worker runs it is not asked
-  again: a server that switches embedders is caught by
-  `no_hosted_embedding`, not by the kind. The in-page card has no related strip
+  next suggest or related answer sets it again, and a related request with
+  no kind yet asks first. While the worker runs it is not probed again: a
+  server that switches embedders is caught by `no_hosted_embedding` and by
+  the next answer, not by a probe. The in-page card has no related strip
   yet.
 - An `attach_to` refusal shows in Recent captures, not in the form, which
   has already said "Captured." when the job is refused.
