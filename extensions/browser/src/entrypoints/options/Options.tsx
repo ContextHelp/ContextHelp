@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
 import { serverPattern } from '../../origin';
 import { AccessState, ensureAccess } from '../../access';
-import { isAllowedServer } from '../../env/definitions';
+import { checkServerUrl } from '../../env/server-url';
 import { apiToken, BUILD, defaultProfile, instanceName, serverUrl } from '../../settings';
 
 export function Options() {
@@ -23,8 +23,8 @@ export function Options() {
   useEffect(() => {
     if (!hydrated) return;
     setName(savedName);
-    // A saved URL this build no longer allows shows as the default.
-    setUrl(isAllowedServer(savedUrl, BUILD) ? savedUrl : BUILD.serverUrl);
+    // A saved URL that no longer passes the check shows as the default.
+    setUrl(checkServerUrl(savedUrl).ok ? savedUrl : BUILD.serverUrl);
     setToken(savedToken);
     setProfile(savedProfile);
     // Seed the form once, when storage has hydrated.
@@ -37,19 +37,16 @@ export function Options() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!pattern) {
-      setMessage('Enter a valid http or https server URL.');
-      return;
-    }
-    if (!isAllowedServer(url, BUILD)) {
-      setMessage(`This build only talks to ${BUILD.serverUrl}.`);
+    const checked = checkServerUrl(url);
+    if (!checked.ok || !pattern) {
+      setMessage(`Server URL: ${checked.ok ? 'not a valid http(s) URL' : checked.reason}.`);
       return;
     }
     // Request first, directly in the click handler: an earlier await can
     // lose the user gesture the browser requires.
     const allowed = await ensureAccess(pattern);
     await setSavedName(name.trim() || BUILD.badge || 'default');
-    await setSavedUrl(url.trim());
+    await setSavedUrl(checked.url);
     await setSavedToken(token);
     await setSavedProfile(profile.trim());
     setMessage(
@@ -76,16 +73,13 @@ export function Options() {
             type="url"
             required
             value={url}
-            readOnly={!BUILD.customServer}
             onChange={(e) => setUrl(e.target.value)}
           />
           <small>
             {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
-            {BUILD.customServer
-              ? ` Default for this build: ${BUILD.serverUrl}. Another server asks for browser access when you save.`
-              : ' This build only talks to its own server.'}
+            {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server.`}
           </small>
-          {BUILD.customServer && url !== BUILD.serverUrl && (
+          {url !== BUILD.serverUrl && (
             <button type="button" onClick={() => setUrl(BUILD.serverUrl)}>
               Use default server
             </button>
