@@ -1,4 +1,13 @@
 import { createApiClient, type ApiClientConfig } from './client';
+import type {
+  CaptureElementRequest,
+  CapturePageRequest,
+  CaptureSelectionRequest,
+  InboxRequest,
+  Job,
+  KnowledgeObject,
+  Profile,
+} from './types';
 import {
   ApiError,
   describeError,
@@ -59,6 +68,38 @@ describe('request headers', () => {
     const f = fakeFetch(respond(200, {}));
     await client(f).health();
     expect(call(f)[1].signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe('cookies', () => {
+  // Every method, so a new one that skips request() is caught here.
+  const calls: Array<[string, (c: ReturnType<typeof client>) => Promise<unknown>]> = [
+    ['health', (c) => c.health()],
+    ['profiles', (c) => c.profiles()],
+    ['capturePage', (c) => c.capturePage(page)],
+    ['captureSelection', (c) => c.captureSelection({ url: 'u', title: 't', selection: 's' })],
+    ['captureElement', (c) => c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' })],
+    ['inbox', (c) => c.inbox({ content: 'c' })],
+    ['recentCaptures', (c) => c.recentCaptures()],
+    ['job', (c) => c.job('j')],
+    ['search', (c) => c.search('x')],
+    ['object', (c) => c.object('o')],
+    ['backlinks', (c) => c.backlinks('a.b')],
+    ['analyze', (c) => c.analyze({ content: 'u', type: 'url', source: 's', idempotency_key: 'k' })],
+    ['entities', (c) => c.entities('a')],
+    ['tags', (c) => c.tags('a')],
+  ];
+
+  it('covers every client method', () => {
+    const f = fakeFetch(respond(200, {}));
+    expect(calls.map(([name]) => name).sort()).toEqual(Object.keys(client(f)).sort());
+  });
+
+  it.each(calls)('%s sends credentials: omit', async (_name, run) => {
+    const f = fakeFetch(respond(200, { data: [], items: [], total: 0, job_id: 'j' }));
+    await run(client(f));
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(call(f)[1].credentials).toBe('omit');
   });
 });
 
@@ -255,6 +296,136 @@ describe('endpoints', () => {
   it('tags reads {label,count} rows', async () => {
     const f = fakeFetch(respond(200, { data: [{ label: 'x', count: 2 }, 'y'] }));
     await expect(client(f).tags('')).resolves.toEqual([{ label: 'x', count: 2 }, { label: 'y' }]);
+  });
+});
+
+/**
+ * Wire shapes pinned to the Go handlers. Each key list is the struct's json
+ * tags; a type that drifts from it fails tsc. Fixtures are the bodies the Go
+ * handler tests post.
+ */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const same = <A, B>(ok: Same<A, B>) => ok;
+
+// captureSubmission, shared by every capture body.
+type SubmissionKeys = 'hints' | 'note' | 'profile' | 'source_key' | 'idempotency_key';
+// Fields every capture*Request struct declares besides its own.
+type CaptureCommonKeys =
+  | 'url'
+  | 'title'
+  | 'pipeline'
+  | 'auth_state'
+  | 'expires_at'
+  | 'expiry_scope'
+  | 'encrypt'
+  | 'encrypt_scope'
+  | SubmissionKeys;
+
+describe('wire types', () => {
+  it('capture bodies carry exactly the handler fields', () => {
+    expect(same<keyof CapturePageRequest, CaptureCommonKeys | 'content'>(true)).toBe(true);
+    expect(same<keyof CaptureSelectionRequest, CaptureCommonKeys | 'selection'>(true)).toBe(true);
+    expect(same<keyof CaptureElementRequest, CaptureCommonKeys | 'selector' | 'content'>(true)).toBe(true);
+  });
+
+  it('inbox body carries exactly the handler fields', () => {
+    type InboxKeys =
+      | 'content'
+      | 'type'
+      | 'source'
+      | 'inbox_note'
+      | 'hints'
+      | 'mentions'
+      | 'profile'
+      | 'expires_at'
+      | 'expiry_scope'
+      | 'encrypt'
+      | 'encrypt_scope';
+    expect(same<keyof InboxRequest, InboxKeys>(true)).toBe(true);
+  });
+
+  it('profile row matches profileDTO', () => {
+    expect(same<keyof Profile, 'slug' | 'description' | 'tags' | 'default'>(true)).toBe(true);
+  });
+
+  it('job and object require the fields the server always sends', () => {
+    type JobAlways =
+      | 'id'
+      | 'type'
+      | 'status'
+      | 'pipeline'
+      | 'source'
+      | 'result_id'
+      | 'error'
+      | 'retry_count'
+      | 'max_retries'
+      | 'created_at'
+      | 'updated_at';
+    type Required<T> = { [K in keyof T]-?: undefined extends T[K] ? never : K }[keyof T];
+    expect(same<Required<Job>, JobAlways>(true)).toBe(true);
+    expect(same<Required<KnowledgeObject>, 'id' | 'type' | 'created_at' | 'updated_at'>(true)).toBe(true);
+  });
+
+  // TestCapture_PassesThroughSubmissionFields (handlers_capture_test.go).
+  const submission = (name: string) => ({
+    hints: ['research', 'later'],
+    note: 'kickoff notes',
+    profile: 'founder',
+    source_key: `ext:${name}`,
+    idempotency_key: `idem-${name}`,
+  });
+
+  it('posts the page fixture verbatim', async () => {
+    const body: CapturePageRequest = {
+      url: 'https://example.com/p',
+      title: 'P',
+      content: 'page body',
+      ...submission('page'),
+    };
+    const f = fakeFetch(respond(202, { job_id: 'j' }));
+    await client(f).capturePage(body);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/capture/page');
+    expect(JSON.parse(call(f)[1].body as string)).toEqual(body);
+  });
+
+  it('posts the selection fixture verbatim', async () => {
+    const body: CaptureSelectionRequest = {
+      url: 'https://example.com/s',
+      title: 'S',
+      selection: 'selected text',
+      pipeline: 'text.short',
+      ...submission('selection'),
+    };
+    const f = fakeFetch(respond(202, { job_id: 'j' }));
+    await client(f).captureSelection(body);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/capture/selection');
+    expect(JSON.parse(call(f)[1].body as string)).toEqual(body);
+  });
+
+  it('posts the element fixture verbatim', async () => {
+    const body: CaptureElementRequest = {
+      url: 'https://example.com/e',
+      title: 'E',
+      selector: '#main',
+      content: 'element text',
+      pipeline: 'text.short',
+      ...submission('element'),
+    };
+    const f = fakeFetch(respond(202, { job_id: 'j' }));
+    await client(f).captureElement(body);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/capture/element');
+    expect(JSON.parse(call(f)[1].body as string)).toEqual(body);
+  });
+
+  // The handlers encode a nil slice as null when nothing matches.
+  it('recentCaptures reads null items as []', async () => {
+    const f = fakeFetch(respond(200, { items: null, total: 0 }));
+    await expect(client(f).recentCaptures()).resolves.toEqual({ items: [], total: 0 });
+  });
+
+  it('search reads null data as []', async () => {
+    const f = fakeFetch(respond(200, { data: null, total: 0 }));
+    await expect(client(f).search('x')).resolves.toEqual({ data: [], total: 0 });
   });
 });
 
