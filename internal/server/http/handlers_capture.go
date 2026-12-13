@@ -64,11 +64,11 @@ type capturePageRequest struct {
 	captureSubmission
 }
 
-// captureSelectionRequest is the body for POST /api/v1/capture/selection.
-type captureSelectionRequest struct {
+// captureFragment carries the fields a selection and an element body
+// share: the page they were taken from and how the capture is kept.
+type captureFragment struct {
 	URL          string     `json:"url"`
 	Title        string     `json:"title"`
-	Selection    string     `json:"selection"`
 	Pipeline     string     `json:"pipeline,omitempty"`
 	AuthState    string     `json:"auth_state,omitempty"`
 	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
@@ -78,19 +78,35 @@ type captureSelectionRequest struct {
 	captureSubmission
 }
 
+// enqueue captures content, supplied text under the URL as source,
+// linked part-of the page object of the URL unless attached elsewhere.
+func (f captureFragment) enqueue(w http.ResponseWriter, r *http.Request, svc *service.Service, content string) {
+	enqueueCapture(w, r, svc, f.partOfPage(f.apply(service.AnalyzeRequest{
+		Content:         content,
+		Type:            "text",
+		SuppliedContent: true,
+		Pipeline:        f.Pipeline,
+		Source:          f.URL,
+		SourceTitle:     f.Title,
+		AuthState:       f.AuthState,
+		ExpiresAt:       f.ExpiresAt,
+		ExpiryScope:     f.ExpiryScope,
+		Encrypt:         f.Encrypt,
+		EncryptScope:    f.EncryptScope,
+	}), f.URL), f.SuggestionsFeedback)
+}
+
+// captureSelectionRequest is the body for POST /api/v1/capture/selection.
+type captureSelectionRequest struct {
+	Selection string `json:"selection"`
+	captureFragment
+}
+
 // captureElementRequest is the body for POST /api/v1/capture/element.
 type captureElementRequest struct {
-	URL          string     `json:"url"`
-	Title        string     `json:"title"`
-	Selector     string     `json:"selector"`
-	Content      string     `json:"content"`
-	Pipeline     string     `json:"pipeline,omitempty"`
-	AuthState    string     `json:"auth_state,omitempty"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	ExpiryScope  string     `json:"expiry_scope,omitempty"`
-	Encrypt      bool       `json:"encrypt,omitempty"`
-	EncryptScope string     `json:"encrypt_scope,omitempty"`
-	captureSubmission
+	Selector string `json:"selector"`
+	Content  string `json:"content"`
+	captureFragment
 }
 
 // CapturePage handles POST /api/v1/capture/page.
@@ -149,19 +165,7 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		enqueueCapture(w, r, svc, req.partOfPage(req.apply(service.AnalyzeRequest{
-			Content:         req.Selection,
-			Type:            "text",
-			SuppliedContent: true,
-			Pipeline:        req.Pipeline,
-			Source:          req.URL,
-			SourceTitle:     req.Title,
-			AuthState:       req.AuthState,
-			ExpiresAt:       req.ExpiresAt,
-			ExpiryScope:     req.ExpiryScope,
-			Encrypt:         req.Encrypt,
-			EncryptScope:    req.EncryptScope,
-		}), req.URL), req.SuggestionsFeedback)
+		req.enqueue(w, r, svc, req.Selection)
 	}
 }
 
@@ -180,19 +184,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		enqueueCapture(w, r, svc, req.partOfPage(req.apply(service.AnalyzeRequest{
-			Content:         req.Content,
-			Type:            "text",
-			SuppliedContent: true,
-			Pipeline:        req.Pipeline,
-			Source:          req.URL,
-			SourceTitle:     req.Title,
-			AuthState:       req.AuthState,
-			ExpiresAt:       req.ExpiresAt,
-			ExpiryScope:     req.ExpiryScope,
-			Encrypt:         req.Encrypt,
-			EncryptScope:    req.EncryptScope,
-		}), req.URL), req.SuggestionsFeedback)
+		req.enqueue(w, r, svc, req.Content)
 	}
 }
 
