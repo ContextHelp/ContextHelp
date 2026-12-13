@@ -1,7 +1,8 @@
 // The mode this bundle was built for. `mode` and `env` are build-time
 // literals (see exo.config.ts, which resolves the same values for the
 // manifest).
-import { env, mode } from '@exo/cli/env';
+import { env, mode, target } from '@exo/cli/env';
+import type { OriginTarget } from '@exo/permissions';
 import { MODES, type BuildInfo, type ModeName } from './definitions.ts';
 
 declare module '@exo/cli/env' {
@@ -17,3 +18,6 @@ export const BUILD: BuildInfo = {
   badge: spec.badge,
   serverUrl: env.EXO_PUBLIC_CTXT_SERVER_URL.replace(/\/+$/, ''),
 };
+
+/** The browser this bundle was built for; selects per-browser grant patterns. */
+export const BROWSER: OriginTarget = target.browser;

@@ -1,29 +1,22 @@
 // Toolbar behaviour: there is no popup, so a click on the toolbar button
-// opens the side panel. Chrome keeps the setting, but it is applied again on
-// install and on every browser start so a reset profile or an update never
-// leaves the button doing nothing.
+// opens the panel. Exo's panel primitive maps this per browser: Chrome keeps
+// a side panel behaviour, Firefox needs an action click listener that
+// toggles the sidebar. Firefox drops listeners each time its background
+// script unloads, so this runs on every worker start, not only on install.
 
-declare const chrome: {
-  sidePanel: { setPanelBehavior(behavior: { openPanelOnActionClick?: boolean }): Promise<void> };
-  runtime: {
-    onInstalled: { addListener(cb: () => void): void };
-    onStartup: { addListener(cb: () => void): void };
-  };
-};
-
-/** Make the toolbar click open the side panel. */
-export function openPanelOnActionClick(): Promise<void> {
-  return chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+/**
+ * The part of Exo's panel primitive the worker uses. The worker
+ * entrypoint passes the live one, so app code stays free of CLI imports.
+ */
+export interface PanelLike {
+  /** Chrome needs a window or tab; Firefox opens in the current window. */
+  open(target?: { tabId?: number; windowId?: number }): Promise<void>;
+  openOnActionClick(enabled?: boolean): Promise<void>;
 }
 
-function apply(): void {
-  openPanelOnActionClick().catch((err: unknown) => {
-    console.error('side panel: set action-click behaviour:', err);
+/** Make the toolbar click open the panel; call at the worker's top level. */
+export function registerPanelBehavior(panel: PanelLike): void {
+  panel.openOnActionClick().catch((err: unknown) => {
+    console.error('panel: set action-click behaviour:', err);
   });
-}
-
-/** Register the install and startup listeners; call at the worker's top level. */
-export function registerPanelBehavior(): void {
-  chrome.runtime.onInstalled.addListener(apply);
-  chrome.runtime.onStartup.addListener(apply);
 }

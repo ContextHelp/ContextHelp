@@ -1,7 +1,7 @@
 // Build environments. Pure and dependency-light: loaded by Node (native
 // type stripping) from exo.config.ts, and by the unit tests. Keep this file
 // to erasable TypeScript and explicit `.ts` import specifiers.
-import { originMatchPattern } from '@exo/permissions';
+import { originMatchPattern, type OriginTarget } from '@exo/permissions';
 import { checkServerUrl } from './server-url.ts';
 
 export type ModeName = 'development' | 'staging' | 'production';
@@ -61,7 +61,11 @@ export function resolveMode(mode: ModeName, vars: Vars): ResolvedMode {
   return { mode, displayName: spec.displayName, badge: spec.badge, serverUrl: r.url };
 }
 
-/** Host match pattern for a server URL (keeps a non-default port). */
-export function hostPattern(url: string): string {
-  return originMatchPattern(url);
+/**
+ * Host match pattern for a server URL on a build target. Chrome keeps a
+ * non-default port; Firefox match patterns carry none, so its pattern
+ * covers every port on the host.
+ */
+export function hostPattern(url: string, target: OriginTarget): string {
+  return originMatchPattern(url, { target });
 }

@@ -1,4 +1,5 @@
 import { defineBackground } from '@exo/cli';
+import { panel } from '@exo/cli/panel';
 import type { PortLike, RuntimeLike, TabsLike } from '@exo/messaging';
 import { registerCommands } from '../commands';
 import { registerPanelBehavior } from '../panel';
@@ -28,8 +29,10 @@ declare const chrome: {
 // Service worker. Context menus, the HTTP client and the capture jobs land
 // here.
 export default defineBackground(() => {
-  registerPanelBehavior();
-  registerCommands();
+  // One panel path for both browsers: Exo maps it to Chrome's side panel
+  // and Firefox's sidebar.
+  registerPanelBehavior(panel);
+  registerCommands(panel);
 
   // The token is read only here; extension pages get settings and server
   // calls over these services, and content scripts are refused. One bus

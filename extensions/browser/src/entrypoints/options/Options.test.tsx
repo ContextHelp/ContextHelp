@@ -77,6 +77,14 @@ jest.mock('../../settings', () => ({
   BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
 }));
 
+// The browser the bundle was built for; picks the grant pattern.
+let mockBrowser: 'chrome' | 'firefox' = 'chrome';
+jest.mock('../../env/build', () => ({
+  get BROWSER() {
+    return mockBrowser;
+  },
+}));
+
 jest.mock('../../access', () => ({
   AccessState: () => null,
   ensureAccess: (pattern: string) => mockEnsureAccess(pattern),
@@ -108,6 +116,7 @@ async function hydrated(url = 'https://ctxt.example.test') {
 beforeEach(() => {
   mockClient = healthy();
   mockEnsureAccess.mockReset().mockResolvedValue(true);
+  mockBrowser = 'chrome';
   seed('https://ctxt.example.test', 'old-token');
 });
 
@@ -154,6 +163,28 @@ describe('Options', () => {
     expect(savedToken()).toBe('');
     expect(screen.queryByText(/An API token is saved/)).toBeNull();
     expect(screen.getByRole('status').textContent).toMatch(/enter the API token for the new server/);
+  });
+
+  it.each([
+    ['chrome', 'http://127.0.0.1:8080/*'],
+    ['firefox', 'http://127.0.0.1/*'],
+  ] as const)('%s: Save asks for access to the server as that browser matches it', async (browser, pattern) => {
+    mockBrowser = browser;
+    render(<Options />);
+    await hydrated();
+
+    fireEvent.change(field('Server URL'), { target: { value: 'http://127.0.0.1:8080' } });
+    await click('Save');
+
+    expect(mockEnsureAccess).toHaveBeenCalledWith(pattern);
+    expect(mockStore.get('serverUrl')).toBe('http://127.0.0.1:8080');
+  });
+
+  it('says the Firefox server access covers every port on the host', async () => {
+    render(<Options />);
+    await hydrated();
+
+    expect(screen.getByText(/In Firefox, that access covers every port on the server's host\./)).toBeTruthy();
   });
 
   it('keeps the token when only the path changes', async () => {
