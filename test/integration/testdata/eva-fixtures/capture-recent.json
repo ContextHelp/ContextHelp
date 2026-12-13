@@ -1,0 +1,82 @@
+{
+  "items": [
+    {
+      "created_at": "2026-12-13T02:22:19Z",
+      "error": "",
+      "id": "18d8ab7e-1776-4a6d-8eae-5a1ad875de63",
+      "max_retries": 3,
+      "payload": "https://example.com/articles/field-notes",
+      "pipeline": "url.generic",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/field-notes",
+      "status": "pending",
+      "type": "ingest:url",
+      "updated_at": "2026-12-13T02:22:19Z"
+    },
+    {
+      "created_at": "2026-12-13T02:22:19Z",
+      "error": "",
+      "id": "972465b6-9e97-4bfd-ad6b-b5f97073f567",
+      "max_retries": 3,
+      "payload": "Three books on distributed systems worth reading this winter.",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/reading-list",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-12-13T02:22:19Z",
+      "user_hints": [
+        "reading"
+      ],
+      "user_note": "from the newsletter",
+      "user_profile": "work"
+    },
+    {
+      "created_at": "2026-12-13T02:22:19Z",
+      "error": "",
+      "id": "365183b4-c0b6-4bff-8c93-039ecae4b606",
+      "idempotency_key": "capture-retry-1",
+      "max_retries": 3,
+      "payload": "A capture whose response was lost and is posted again.",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/retry",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-12-13T02:22:19Z"
+    },
+    {
+      "created_at": "2026-12-13T02:22:19Z",
+      "error": "",
+      "id": "fc648b7c-8ee2-4731-9317-3af5a4104a06",
+      "max_retries": 3,
+      "payload": "Measure twice, cut once.",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/field-notes",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-12-13T02:22:19Z",
+      "user_source_key": "example:field-notes#quote"
+    },
+    {
+      "created_at": "2026-12-13T02:22:19Z",
+      "error": "",
+      "id": "61caf0b8-6c6b-44f3-b148-700cc1eb1d53",
+      "max_retries": 3,
+      "payload": "Tool | Use\nSaw | Cut\nPlane | Smooth",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/field-notes",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-12-13T02:22:19Z"
+    }
+  ],
+  "total": 5
+}

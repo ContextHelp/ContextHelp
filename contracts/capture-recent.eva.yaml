@@ -1,0 +1,133 @@
+# `GET /api/v1/capture/recent` response contract — Tier-1 deterministic.
+#
+# Locks the JSON shape of the recent-captures listing: the last 10 jobs
+# whose source is a URL (page captures with or without content,
+# selections, elements), as internal/server/http.ListRecentCaptures
+# writes them. Each item mirrors internal/storage.Job. Owner-only: a
+# restricted principal is answered 403 NOT_SHARED (shared error envelope,
+# not covered here).
+#
+#   - items   zero to ten jobs; [] (never null) when there are none
+#   - total   the number of items returned
+#
+# Per item, the always-present floor: id, type (e.g. ingest:url,
+# ingest:text), status, payload (the URL for a URL-only page capture,
+# else the captured text), pipeline, source (the page URL), result_id,
+# error, retry_count, max_retries, created_at, updated_at. The user_*
+# fields and idempotency_key appear only when the capture set them.
+#
+# The envelope and items are INTENTIONALLY EXTENSIBLE: new fields are
+# tolerated as additions (Job grows fields); this contract enforces the
+# floor (required keys + value types) without forbidding future unknowns.
+#
+# Pass condition: a JSON object with an items array of conformant jobs
+# and an integer total.
+#
+# Fixtures: capture-recent{,-empty}.json are recorded from the handler
+# (internal/server/http test server bundle): before any capture, and
+# after one page capture of each form, a replayed page capture, a
+# selection and an element.
+name: ctxt-capture-recent-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+              - id
+              - type
+              - status
+              - payload
+              - pipeline
+              - source
+              - result_id
+              - error
+              - retry_count
+              - max_retries
+              - created_at
+              - updated_at
+            properties:
+              id:
+                type: string
+                minLength: 1
+              type:
+                type: string
+                minLength: 1
+              status:
+                type: string
+                enum: [pending, running, completed, failed, cancelled]
+              payload:
+                type: string
+              payload_encoding:
+                type: string
+                enum: [base64]
+              pipeline:
+                type: string
+              source:
+                type: string
+                pattern: '^http'
+              result_id:
+                type: string
+              error:
+                type: string
+              retry_count:
+                type: integer
+                minimum: 0
+              max_retries:
+                type: integer
+                minimum: 0
+              created_at:
+                type: string
+              updated_at:
+                type: string
+              started_at:
+                type: string
+              completed_at:
+                type: string
+              user_mentions:
+                type: array
+                items:
+                  type: string
+              user_hints:
+                type: array
+                items:
+                  type: string
+              user_profile:
+                type: string
+              user_note:
+                type: string
+              user_data:
+                type: object
+              user_source_key:
+                type: string
+              user_expires_at:
+                type: string
+              user_expiry_scope:
+                type: string
+              user_encrypt:
+                type: boolean
+              user_encrypt_scope:
+                type: string
+              user_principal:
+                type: string
+              user_identity:
+                type: string
+              user_llm_timeout:
+                # a Go duration string, e.g. "10m0s"
+                type: string
+              user_ambient:
+                type: object
+              idempotency_key:
+                type: string
+        total:
+          type: integer
+          minimum: 0
+          maximum: 10
