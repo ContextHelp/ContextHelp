@@ -589,7 +589,15 @@ An item that an object the caller sees already holds under the same
 `source` (in the capture's `profile`) is not stored again, whatever its
 `content` now says: the answer is `200` with that object's ID, no job is
 enqueued, and the object is linked into the list (so an item collected
-from a second list belongs to both). Its other fields are not applied.
+from a second list belongs to both). Nothing else in the new body
+reaches the stored item: its `content`, `fields`, `hints`, `note`,
+`stance`, `expires_at`/`expiry_scope` and `encrypt`/`encrypt_scope` are
+not applied, and the stored object is not reinforced. This differs from
+a keyed submission on the other capture endpoints, which updates the
+stored object; to change an item, `PATCH /objects/{id}` (stance
+included, see [Stance and version](#stance-and-version)). The body is
+still checked first, so a refusal (a `stance` from a restricted
+principal, a hint the tag rule refuses) answers as for a new item. The list's `pages` are still recorded.
 Feedback in `suggestions_feedback` is not recorded for such an item.
 An item under a source held by an object the caller cannot see is
 enqueued as any capture is.
