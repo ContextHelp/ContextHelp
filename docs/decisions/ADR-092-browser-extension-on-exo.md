@@ -130,7 +130,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
 8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
    - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
    - suggest autocomplete while a `#` tag or `@` mention is typed: `GET` with that short
-     token, prefix included, as `?q`, and nothing else from the draft;
+     token, prefix included, as `?q` (at most 64 characters, else not sent), and nothing
+     else from the draft;
    - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
    - the ingest dry run for pipelines that fetch server-side: URL only, fetched through the
      same private-address guard as URL pipelines (`internal/safefetch`).
@@ -146,7 +147,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
    is its own read route. Every lookup sends `history=false`, and a server that honours it
    confirms with the response header `X-Search-History: off`. If a lookup response lacks that
    header (an older server), the extension turns lookups off for that server and tells the
-   user why. The extension claims nothing about search history beyond this.
+   user why. Before the first URL lookup to a server, and after any server change, the
+   extension sends one search for a random nonce with `history=false`; URL lookups start only
+   if that response confirms. An older server so records a meaningless nonce, never a URL.
+   The extension claims nothing about search history beyond this.
 
    **Draft content stays out of URLs.** Suggest, related and seen-before carry draft content,
    so they are `POST` requests with the content, URL and title in the body, never in a query
