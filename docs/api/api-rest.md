@@ -288,6 +288,15 @@ same page captured twice carries the same `source`.
 | `POST /capture/preview` | `write:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
 
+**CORS.** A remote server sends no CORS headers and needs none: the
+extension reaches it through a host permission the user grants at
+runtime. On localhost (`Host` is `localhost`, `127.0.0.1` or `::1`) the
+server answers CORS for Chrome extension origins (`chrome-extension://`)
+and, with `--dev`, the Vite dev server origins; other origins, including
+`moz-extension://` and `safari-web-extension://`, get no CORS headers.
+`Access-Control-Allow-Credentials` is never sent: authenticate with the
+`Authorization` header, not cookies.
+
 ### `POST /capture/page`, `/capture/selection`, `/capture/element`
 
 #### Request
