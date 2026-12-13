@@ -283,6 +283,8 @@ func writePreviewError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FETCHING", err.Error())
 	case errors.Is(err, service.ErrFetchBlocked):
 		WriteError(w, http.StatusUnprocessableEntity, "FETCH_BLOCKED", err.Error())
+	case errors.Is(err, service.ErrFetchTooLarge):
+		WriteError(w, http.StatusUnprocessableEntity, "FETCH_TOO_LARGE", err.Error())
 	case errors.Is(err, service.ErrFetchFailed):
 		WriteError(w, http.StatusBadGateway, "FETCH_FAILED", err.Error())
 	default:

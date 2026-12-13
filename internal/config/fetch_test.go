@@ -74,3 +74,29 @@ func TestFetchAllowlistMalformedRejected(t *testing.T) {
 		assert.True(t, found, "Validate reports fetch.allowed_cidrs[0]: %v", errs)
 	}
 }
+
+func TestFetchMaxResponseBytes(t *testing.T) {
+	cfg, err := loadFromYAML(t, "storage:\n  type: sqlite\n")
+	require.NoError(t, err)
+	assert.Equal(t, safefetch.DefaultMaxResponseBytes, FetchGuard(cfg).MaxResponseBytes())
+	assert.Equal(t, safefetch.DefaultMaxResponseBytes, FetchGuard(nil).MaxResponseBytes())
+
+	cfg, err = loadFromYAML(t, "fetch:\n  max_response_bytes: 2048\n")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2048), cfg.Fetch.MaxResponseBytes)
+	assert.Equal(t, int64(2048), FetchGuard(cfg).MaxResponseBytes())
+
+	_, err = loadFromYAML(t, "fetch:\n  max_response_bytes: -1\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "fetch.max_response_bytes")
+
+	c := &Config{}
+	c.Fetch.MaxResponseBytes = -1
+	var found bool
+	for _, e := range Validate(c) {
+		if e.Field == "fetch.max_response_bytes" {
+			found = true
+		}
+	}
+	assert.True(t, found, "Validate reports fetch.max_response_bytes")
+}

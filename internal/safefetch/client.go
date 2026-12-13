@@ -18,6 +18,9 @@ import (
 // DefaultMaxRedirects caps how many redirects one fetch follows.
 const DefaultMaxRedirects = 10
 
+// DefaultMaxResponseBytes caps the body one fetch reads: 10 MiB.
+const DefaultMaxResponseBytes int64 = 10 << 20
+
 // Resolver looks up the addresses of a host name. *net.Resolver
 // satisfies it; tests substitute a fixed table.
 type Resolver interface {
@@ -36,6 +39,9 @@ type Options struct {
 	MaxRedirects int
 	// DialTimeout bounds each connection attempt. Zero uses 30s.
 	DialTimeout time.Duration
+	// MaxResponseBytes caps the body a fetcher reads (see ReadLimited).
+	// Zero or less uses DefaultMaxResponseBytes.
+	MaxResponseBytes int64
 }
 
 // Guard dials, and builds HTTP clients, under a Policy.
@@ -44,6 +50,7 @@ type Guard struct {
 	resolver     Resolver
 	maxRedirects int
 	dialTimeout  time.Duration
+	maxBytes     int64
 	// ranges is the blocked-range table; defaultBlocked outside tests.
 	ranges []blockedRange
 }
@@ -55,6 +62,7 @@ func New(opts Options) *Guard {
 		resolver:     opts.Resolver,
 		maxRedirects: opts.MaxRedirects,
 		dialTimeout:  opts.DialTimeout,
+		maxBytes:     opts.MaxResponseBytes,
 		ranges:       defaultBlocked,
 	}
 	if g.resolver == nil {
@@ -66,8 +74,14 @@ func New(opts Options) *Guard {
 	if g.dialTimeout <= 0 {
 		g.dialTimeout = 30 * time.Second
 	}
+	if g.maxBytes <= 0 {
+		g.maxBytes = DefaultMaxResponseBytes
+	}
 	return g
 }
+
+// MaxResponseBytes is the body cap fetchers through g read under.
+func (g *Guard) MaxResponseBytes() int64 { return g.maxBytes }
 
 // Default returns a Guard with the default policy: every private range
 // blocked, nothing allowlisted.

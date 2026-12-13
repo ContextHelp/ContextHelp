@@ -2,8 +2,8 @@ package steps
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -19,6 +19,8 @@ import (
 type URLFetcher struct {
 	pipeline.BaseContract
 	bridge *ClientBridge
+	// maxBytes caps the body read (fetch.max_response_bytes).
+	maxBytes int64
 }
 
 // URLFetcherOption configures a URLFetcher.
@@ -35,10 +37,22 @@ func WithURLHTTPClient(c *http.Client) URLFetcherOption {
 }
 
 // WithURLFetchGuard makes the fetcher dial through g, the guard built
-// from the fetch.* config. Without it the default guard applies.
+// from the fetch.* config, and read bodies under its cap. Without it the
+// default guard applies.
 func WithURLFetchGuard(g *safefetch.Guard) URLFetcherOption {
 	return func(f *URLFetcher) {
 		f.bridge = NewClientBridge(WithBridgeFetchGuard(g))
+		f.maxBytes = g.MaxResponseBytes()
+	}
+}
+
+// WithURLMaxBytes caps the body the fetcher reads; n <= 0 keeps the
+// current cap.
+func WithURLMaxBytes(n int64) URLFetcherOption {
+	return func(f *URLFetcher) {
+		if n > 0 {
+			f.maxBytes = n
+		}
 	}
 }
 
@@ -55,7 +69,8 @@ func NewURLFetcher(opts ...URLFetcherOption) *URLFetcher {
 			Produces:  []string{"RawContent", "Metadata"},
 			Resources: []string{pipeline.ResourceNetwork},
 		}),
-		bridge: NewClientBridge(),
+		bridge:   NewClientBridge(),
+		maxBytes: safefetch.DefaultMaxResponseBytes,
 	}
 	for _, opt := range opts {
 		opt(f)
@@ -129,7 +144,16 @@ func (s *URLFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 		return nil, err
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	// Over the cap is the page itself, not the host: permanent, and no
+	// FetchError (the host answered). A declared length fails before
+	// reading; otherwise the read stops one byte past the cap.
+	if resp.ContentLength > s.maxBytes {
+		return nil, pipeline.Permanent(fmt.Errorf("url_fetcher: fetch %s: %w", rawURL, &safefetch.TooLargeError{Limit: s.maxBytes}))
+	}
+	body, err := safefetch.ReadLimited(resp.Body, s.maxBytes)
+	if errors.Is(err, safefetch.ErrTooLarge) {
+		return nil, pipeline.Permanent(fmt.Errorf("url_fetcher: fetch %s: %w", rawURL, err))
+	}
 	if err != nil {
 		// The connection broke mid-answer: no answer, as far as the host goes.
 		return nil, &pipeline.FetchError{Host: pipeline.FetchHost(rawURL), Err: fmt.Errorf("url_fetcher: read body: %w", err)}
