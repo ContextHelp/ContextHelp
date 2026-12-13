@@ -28,12 +28,12 @@ func (hiddenObjects) Get(context.Context, string) (*storage.KnowledgeObject, err
 	return nil, storage.ErrNotFound
 }
 
-// partOfEnv is a pool over a store holding a list and an item.
+// partOfEnv is a pool over a store holding a list, a page and an item.
 func partOfEnv(t *testing.T) (*WorkerPool, storage.StorageDriver) {
 	t.Helper()
 	driver := storageutil.NewTestDriver(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	for _, o := range []struct{ id, typ string }{{"po-list", taxonomy.TypeList}, {"po-item", "text"}} {
+	for _, o := range []struct{ id, typ string }{{"po-list", taxonomy.TypeList}, {"po-page", "url"}, {"po-item", "text"}} {
 		require.NoError(t, driver.Objects().Create(context.Background(), &storage.KnowledgeObject{
 			ID: o.id, Type: o.typ, Status: storage.ObjectStatusActive, ContentHash: "sha256:" + o.id, CreatedAt: now, UpdatedAt: now,
 		}))
@@ -56,18 +56,48 @@ func linksOf(t *testing.T, driver storage.StorageDriver, ids ...string) []string
 	return out
 }
 
-// A job no principal submitted links its result to the parent it names,
-// typed by the parent: a list contains its item.
-func TestLinkPartOf_NoPrincipalLinksByParentType(t *testing.T) {
+// An item job no principal submitted links its result into the list it
+// names: the list contains its item.
+func TestLinkPartOf_NoPrincipalItemJobJoinsItsList(t *testing.T) {
 	pool, driver := partOfEnv(t)
-	pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserPartOf: "po-list"}, "po-item")
+	pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserListOf: "po-list"}, "po-item")
 	assert.Equal(t, []string{"po-item contained-in po-list", "po-list contains po-item"}, linksOf(t, driver, "po-list", "po-item"))
+}
+
+// A job attached to an object that is not a list links its result
+// part-of it, has-part back.
+func TestLinkPartOf_AttachedJobIsPartOf(t *testing.T) {
+	pool, driver := partOfEnv(t)
+	pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserPartOf: "po-page"}, "po-item")
+	assert.Equal(t, []string{"po-item part-of po-page", "po-page has-part po-item"}, linksOf(t, driver, "po-page", "po-item"))
+}
+
+// Only an item job puts its result into a list. A job that is not one
+// whose part-of object is a list links nothing (no contains, no part-of),
+// and an item job whose list-of object is not a list links nothing
+// either: a job that reaches the worker past the service's refusal still
+// cannot add a member to a list.
+func TestLinkPartOf_OnlyItemJobsJoinAList(t *testing.T) {
+	for name, job := range map[string]*storage.Job{
+		"attached to a list":      {ID: "j1", UserPartOf: "po-list"},
+		"attached to a list, prn": {ID: "j1", UserPartOf: "po-list", UserPrincipal: "prn_w"},
+		"list of a non-list":      {ID: "j1", UserListOf: "po-page"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, driver := partOfEnv(t)
+			pool.SetJobScope(func(ctx context.Context, _ *storage.Job) (context.Context, storage.StorageDriver, error) {
+				return ctx, driver, nil
+			})
+			pool.linkPartOf(context.Background(), job, "po-item")
+			assert.Empty(t, linksOf(t, driver, "po-list", "po-page", "po-item"))
+		})
+	}
 }
 
 // A job no principal submitted whose parent is gone links nothing.
 func TestLinkPartOf_NoPrincipalMissingParentLinksNothing(t *testing.T) {
 	pool, driver := partOfEnv(t)
-	pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserPartOf: "po-gone"}, "po-item")
+	pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserListOf: "po-gone"}, "po-item")
 	assert.Empty(t, linksOf(t, driver, "po-list", "po-item", "po-gone"))
 }
 
@@ -89,7 +119,7 @@ func TestLinkPartOf_ParentUnreadableLinksNothing(t *testing.T) {
 				ctx, _, err := scope(ctx, job)
 				return ctx, hiddenObjectsDriver{driver}, err
 			})
-			pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserPartOf: "po-list", UserPrincipal: "prn_w"}, "po-item")
+			pool.linkPartOf(context.Background(), &storage.Job{ID: "j1", UserListOf: "po-list", UserPrincipal: "prn_w"}, "po-item")
 			assert.Empty(t, linksOf(t, driver, "po-list", "po-item"))
 		})
 	}

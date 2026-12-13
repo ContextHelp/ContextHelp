@@ -164,3 +164,7 @@ func TestCaptureItemListRevealsNothing_Postgres(t *testing.T) {
 func TestEdgesCannotWriteListMembership_Postgres(t *testing.T) {
 	edgesCannotWriteListMembership(t, freshPostgres)
 }
+
+func TestCaptureAttachToListRefused_Postgres(t *testing.T) {
+	captureAttachToListRefused(t, freshPostgres)
+}

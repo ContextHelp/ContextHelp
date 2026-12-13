@@ -515,6 +515,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserLLMTimeout:   storage.CallTimeout(llmTimeout), // validated above; the worker bounds each model call with it.
 		IdempotencyKey:   req.IdempotencyKey,
 		UserPartOf:       partOf,        // the worker links the result part-of it.
+		UserListOf:       req.listOf,    // an item capture's list: the worker links the result into it.
 		UserSittingID:    req.SittingID, // forwarded to draft.Metadata["sitting_id"] in worker.
 		UserAnchor:       req.Anchor,    // forwarded to draft.Metadata["anchor"] in worker.
 	}

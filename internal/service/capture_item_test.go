@@ -130,7 +130,8 @@ func TestCaptureItem_RestrictedWriterGetsItsOwnList(t *testing.T) {
 			assert.NotEqual(t, "jp-list", res.ListID)
 			job, err := svc.Queue.Get(context.Background(), res.JobID)
 			require.NoError(t, err)
-			assert.Equal(t, res.ListID, job.UserPartOf)
+			assert.Equal(t, res.ListID, job.UserListOf, "an item job names its list")
+			assert.Empty(t, job.UserPartOf, "an item job is not attached")
 
 			own, err := driver.Objects().Get(ownerCtx(), res.ListID)
 			require.NoError(t, err)

@@ -125,8 +125,9 @@ type AnalyzeRequest struct {
 	Anchor storage.QuoteAnchor `json:"-"`
 	// listOf is the list object an item capture links its result into
 	// (CaptureItem): one the caller sees, or the one it just created
-	// under its own list key. It is recorded on the job as is; the worker
-	// links only while the caller sees it.
+	// under its own list key. It is recorded on the job as UserListOf,
+	// the one way a job puts its result into a list; the worker links
+	// only while the caller sees it.
 	listOf string
 }
 

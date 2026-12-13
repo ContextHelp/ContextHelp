@@ -4,8 +4,6 @@ package graph
 import (
 	"fmt"
 	"slices"
-
-	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
 
 // LinkType is a typed relationship between two knowledge objects.
@@ -53,17 +51,6 @@ var inverseMap = map[LinkType]LinkType{
 	LinkContainedIn:    LinkContains,
 }
 
-// MemberLinks is the link a capture's result takes to the object it
-// belongs to (up, from the result) and its inverse (down, from that
-// object): contained-in and contains for a list object, part-of and
-// has-part for anything else (a page object, an attach target).
-func MemberLinks(parentType string) (up, down LinkType) {
-	if parentType == taxonomy.TypeList {
-		return LinkContainedIn, LinkContains
-	}
-	return LinkPartOf, LinkHasPart
-}
-
 // UserLinkTypes are the forward link types a user creates (POST
 // /api/v1/edges, ctxt link create), each with its inverse. Inverse-only
 // types (extended-by, contradicted-by, etc.) are created automatically.
@@ -77,10 +64,11 @@ var UserLinkTypes = []LinkType{
 	LinkPartOf,
 }
 
-// CaptureLinkTypes are the forward link types only captures write: a
-// list's contains edge to each item captured from it. No user request
-// creates one or its inverse, so a list holds only what was captured
-// into it.
+// CaptureLinkTypes are the forward link types only item captures (POST
+// /capture/item) write: a list's contains edge to each item captured
+// from it. No user request creates one or its inverse, and no other
+// capture does (attach_to refuses a list), so a list holds only what was
+// captured into it.
 var CaptureLinkTypes = []LinkType{
 	LinkContains,
 }

@@ -422,3 +422,65 @@ func edgesCannotWriteListMembership(t *testing.T, newDriver driverFunc) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusCreated, r.Status, "the writer cannot link the two objects at all: %s", r.Body)
 }
+
+// attach_to never puts an object into a list. The restricted writer that
+// sees the owner's shared list sends POST /capture/selection and POST
+// /capture/page attached to it: both are refused as an invalid request,
+// nothing is enqueued or stored, the list gains no edge, and the owner's
+// GET /lists/{id}/items, all and by the capture's URL, answers byte for
+// byte as before.
+func TestCaptureAttachToListRefused(t *testing.T) {
+	captureAttachToListRefused(t, storageutil.NewTestDriver)
+}
+
+func captureAttachToListRefused(t *testing.T, newDriver driverFunc) {
+	f := Start(t, newDriver(t))
+	seedLists(t, f)
+	writer := seedListWriter(t, f)
+	driver := f.Server.Driver
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+	const captured = "https://leak.example/attached-page"
+
+	owner := f.Principal(NameOwner)
+	items := func() map[string]string {
+		out := map[string]string{}
+		for _, source := range []string{"", captured} {
+			path := "/lists/" + listShared + "/items"
+			if source != "" {
+				path += "?source=" + url.QueryEscape(source)
+			}
+			r, err := f.HTTP(ctx, owner, http.MethodGet, path, nil)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, r.Status, "%q: %s", source, r.Body)
+			out[source] = string(r.Body)
+		}
+		return out
+	}
+	count := func() (jobs, objects int) {
+		j, _, err := driver.Jobs().List(ctx, storage.JobFilter{Limit: 1000})
+		require.NoError(t, err)
+		o, _, err := driver.Objects().List(ctx, storage.ObjectFilter{Limit: 1000})
+		require.NoError(t, err)
+		return len(j), len(o)
+	}
+	before := items()
+	jobsBefore, objectsBefore := count()
+
+	for path, body := range map[string]map[string]any{
+		"/capture/selection": {"url": captured, "selection": "a passage the writer selected", "pipeline": "text.short", "attach_to": listShared},
+		"/capture/page":      {"url": captured, "content": "a page the writer captured", "pipeline": "text.short", "attach_to": listShared},
+	} {
+		r, err := f.HTTP(ctx, writer, http.MethodPost, path, body)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, r.Status, "%s: %s", path, r.Body)
+		assert.Contains(t, string(r.Body), "INVALID_REQUEST", path)
+	}
+	jobsAfter, objectsAfter := count()
+	assert.Equal(t, jobsBefore, jobsAfter, "a refused capture enqueued a job")
+	assert.Equal(t, objectsBefore, objectsAfter, "a refused capture stored an object")
+	out, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, listShared)
+	require.NoError(t, err)
+	assert.Len(t, out, len(listMembers[listShared]), "a restricted writer linked into the owner's list")
+	assert.Equal(t, before, items(), "the owner's list items changed")
+}

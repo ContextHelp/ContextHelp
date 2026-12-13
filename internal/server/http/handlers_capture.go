@@ -157,7 +157,8 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 
 // CaptureSelection handles POST /api/v1/capture/selection.
 // Captures selected text from a web page, linked part-of the page object
-// of its URL (a stub when none) or of the object attach_to names.
+// of its URL (a stub when none) or of the object attach_to names (never a
+// list: 400 INVALID_REQUEST).
 func CaptureSelection(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req captureSelectionRequest
@@ -288,7 +289,8 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, service.ErrInvalidSubmission):
 		// a hint the tag rule refuses, a note or key over its limit, a
-		// stance outside the set.
+		// stance outside the set, an attach_to naming a list
+		// (service.ErrAttachTargetIsList).
 		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 	case errors.Is(err, service.ErrItemNoPrincipal):
 		WriteError(w, http.StatusForbidden, CodePrincipalRequired, err.Error())

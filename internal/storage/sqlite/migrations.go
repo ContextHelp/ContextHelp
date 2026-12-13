@@ -421,6 +421,9 @@ var migrations = []migration{
 	// Migration 080: jobs.user_anchor, a selection capture's text-quote
 	// anchor on its way to the worker.
 	{Version: 80, fn: migrate080JobAnchor},
+	// Migration 081: jobs.user_list_of, the list an item capture's result
+	// joins: the one way a job puts its result into a list.
+	{Version: 81, fn: migrate081JobListOf},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key
