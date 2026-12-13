@@ -6,7 +6,7 @@ import (
 )
 
 // The objects(source) index mirrors SQLite 075: a plain, replay-safe
-// index in the latest migration so source = $1 lookups use it.
+// index in migration 56 so source = $1 lookups use it.
 func TestSourceIndexMigration(t *testing.T) {
 	const want = `CREATE INDEX IF NOT EXISTS idx_objects_source ON objects (source)`
 	for _, m := range pgMigrations {
@@ -17,8 +17,8 @@ func TestSourceIndexMigration(t *testing.T) {
 			if stmt != want {
 				t.Errorf("migration %d statement %q, want %q", m.Version, stmt, want)
 			}
-			if latest := pgMigrations[len(pgMigrations)-1].Version; m.Version != latest {
-				t.Errorf("idx_objects_source in migration %d, want latest %d", m.Version, latest)
+			if m.Version != 56 {
+				t.Errorf("idx_objects_source in migration %d, want 56", m.Version)
 			}
 			return
 		}
