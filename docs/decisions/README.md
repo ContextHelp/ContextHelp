@@ -594,6 +594,15 @@ Assistant sessions (Claude Code, Codex, Gemini CLI, OpenCode) are ingested by th
 - **Privacy.** Opt-in include roots, deny list that always wins (a session touching a denied path is skipped whole), secrets scrubbed before anything is sent (fail closed), owner-only by default.
 - **Paths.** Backfill and scheduled sweep from a per-session cursor; nerv hooks are an optional trigger only.
 
+### **ADR-092 – Browser Extension on Exo: Chrome MV3 Side Panel, Worker-Only HTTP (Proposed)**
+A Chrome MV3 extension on the Exo framework tier, self-contained under `extensions/browser/`,
+talking to dpkms only over `/api/v1`. Supersedes the March WXT plan.
+- **Surface.** One full-height side panel, no popup; captures staged locally until submit.
+- **Transport.** Worker is the only HTTP caller; open pages own SSE; redaction in the browser.
+- **Data.** Stance is a typed five-value field; suggestions and related computed server-side.
+- **Distribution.** Own package and version, released separately; `@exo/*` via a dev-only
+  link overlay until published.
+
 ---
 
 ## Purpose of This Directory
