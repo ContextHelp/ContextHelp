@@ -1,7 +1,8 @@
 # ADR-092 – Browser Extension on Exo: Chrome and Firefox MV3, One Panel, Worker-Only HTTP
 
 > **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
-> and 29 updated as built with the 2026-12-13 Exo bump)
+> and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
+> with the Exo `699ad51` bump)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -311,6 +312,12 @@ cookie.**
     > native enforcement is an Exo gap raised upstream (Consequences); the app carries no
     > workaround.
 
+    > *As built at Exo `699ad51`.* Exo now enforces trusted-contexts per area: on an engine
+    > without `setAccessLevel` (Firefox), `requireNativeEnforcement` no longer throws for
+    > `session`, which the browser already closes to content scripts. The amendment stands
+    > (owner decision): the mode still adds no boundary for `session`, and on Chrome it still
+    > calls `setAccessLevel`. The token stays on `createChromeStorageAdapter("session")`.
+
     **What the user sees.** The token is gone after every browser restart and after the
     extension is reloaded, updated, disabled or reinstalled. The panel and options then show
     the server as not connected and ask for the API key again; pending captures stay staged
@@ -370,13 +377,11 @@ cookie.**
     no README, `catalog.json` or listing text offers Firefox for Android.
 12. **Runtime grants elsewhere.** Install-time permissions are set per target, as the code
     pins them. Chrome: `activeTab`, `alarms`, `contextMenus`, `sidePanel`, `storage`. Firefox:
-    the same minus `sidePanel`, once Exo allows it; Firefox has no `sidePanel` permission
-    ([compatibility data][mdn-bcd]) and its sidebar needs none. Shared code no longer calls
-    `chrome.sidePanel` (rule 3), but a matrix build still gives the Firefox manifest
-    `sidePanel`: Exo shares the raw hatch's permission list between targets and the Chrome
-    pass appends `sidePanel` to it, and `permissions.exclude` cannot remove a raw-hatch entry.
-    Until Exo builds each target from its own copy, the Firefox manifest carries an
-    unknown-permission warning (an Exo gap, Consequences).
+    the same minus `sidePanel`; Firefox has no `sidePanel` permission
+    ([compatibility data][mdn-bcd]) and its sidebar needs none. The raw hatch lists the Chrome
+    set and the `targets.firefox` overlay drops `sidePanel` with `permissions.exclude`, which
+    Exo applies over hatch and derived grants; each target builds from its own copy of the
+    hatch, so Chrome's derived `sidePanel` stays out of the Firefox manifest.
     `tabs` is granted when the user enables page lookups;
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
@@ -536,11 +541,12 @@ cookie.**
     development builds (`exo zip --mode development`: name `ctxt (dev)`, loopback default
     server), a development aid that is never published. Release zips come from a separate,
     owner-run production step: `pnpm run zip:prod` with `EXO_PUBLIC_CTXT_SERVER_URL` set and
-    `NODE_ENV` unset or `production`, then the checks in the extension README's Release
-    section. No automated building or publishing of release zips in v1. An upcoming Exo bump
-    makes `exo build` and `exo zip` use production framework runtimes whatever the `--mode`;
-    the mode then changes only the env values (`MODE`, `EXO_PUBLIC_*`), the name and the
-    default server URL.
+    then the checks in the extension README's Release
+    section. No automated building or publishing of release zips in v1. `exo build` and
+    `exo zip` bundle with `NODE_ENV=production` whatever the `--mode` or the shell's
+    `NODE_ENV`, so every zip, the development ones included, has production framework
+    runtimes (no React `jsxDEV`); the mode changes only the env values (`MODE`,
+    `EXO_PUBLIC_*`), the name and the default server URL.
 
     **Extension ids.** Chrome: the id is fixed by a public key set as the manifest `key`
     ([manifest key][chrome-key]) in the `targets.chrome` overlay only; the Firefox build never
@@ -772,13 +778,11 @@ cookie.**
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
   secret keys, which can alter captures from code hosts and break highlight anchors.
 - **Firefox parity depends on Exo.** The Firefox build is produced, zipped and checked from day
-  one, but functional parity waits on Exo framework work: per-target cleanup of the
-  `sidePanel` permission (rule 12: a matrix build leaks the Chrome pass's `sidePanel` into
-  the Firefox manifest, and `permissions.exclude` cannot remove a raw-hatch entry),
-  `optional_host_permissions` parity (rule 11), `requireNativeEnforcement` per storage area
-  (rule 10), a data-collection grant check (rule 29) and a Firefox e2e runner (rule 28). The panel
-  primitive (rule 3) and port-free host-grant patterns (rule 11) have landed in Exo and the
-  app uses them. Each gap is raised
+  one, but functional parity waits on Exo framework work: `optional_host_permissions` parity
+  (rule 11), a data-collection grant check (rule 29) and a Firefox e2e runner (rule 28). The
+  panel primitive (rule 3), port-free host-grant patterns (rule 11), per-target permission
+  exclusion (rule 12) and per-area storage enforcement (rule 10) have landed in Exo; the app
+  uses the first three and, by owner decision, not the last. Each gap is raised
   with the owner as an Exo issue, not patched in the extension. The gaps are fixed upstream in
   Exo, outside this project, and the pinned Exo commit is bumped when they land (owner decision,
   2026-12-12; rule 26).
