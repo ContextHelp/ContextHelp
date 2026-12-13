@@ -98,6 +98,22 @@ describe('Recent view (#/recent)', () => {
     await waitFor(() => expect(source.calls).toContain('captures.discard y'));
   });
 
+  it('a capture the server cancelled says so and offers Discard, no Retry', async () => {
+    const { source } = mount({
+      captures: [local('x', 2, { state: 'cancelled', jobId: 'j1' })],
+      recent: [job('j9', 1, { status: 'cancelled' })],
+    });
+    const r = await row('Page x');
+    expect(within(r).getByText('Cancelled on the server')).toBeTruthy();
+    expect(within(r).queryByText('Failed on the server')).toBeNull();
+    expect(within(r).queryByRole('button', { name: 'Retry' })).toBeNull();
+    const other = await row('https://example.test/j9');
+    expect(within(other).getByText('Cancelled on the server')).toBeTruthy();
+    expect(within(other).queryByRole('button')).toBeNull();
+    fireEvent.click(within(r).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(source.calls).toContain('captures.discard x'));
+  });
+
   it('a capture that failed before the server accepted it keeps Retry', async () => {
     mount({ captures: [local('n', 1, { state: 'failed', error: 'network down' })] });
     const r = await row('Page n');

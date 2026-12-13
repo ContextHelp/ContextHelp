@@ -171,6 +171,16 @@ describe('capture.poll', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'failed', error: 'pipeline broke' });
   });
 
+  it('a cancelled job settles the capture cancelled, not failed', async () => {
+    const w = world();
+    const c = await sent(w);
+    await settle(w);
+    w.server.jobs.set(c.jobId!, { status: 'cancelled' });
+    w.alarms.tick();
+    await settle(w);
+    expect((await w.captures.get(c.id))?.state).toBe('cancelled');
+  });
+
   it('keeps polling while the job runs, and while the server is down', async () => {
     const w = world();
     const c = await sent(w);

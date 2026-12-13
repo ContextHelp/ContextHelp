@@ -22,6 +22,9 @@ export type CaptureKind = 'page' | 'selection' | 'element' | 'note';
  * unauthorized: 401, no further attempts until the token changes.
  * held: the configured server is not the one the capture was staged for;
  * nothing is sent until the user resends it to the new server or discards it.
+ * cancelled: the server cancelled the job; a replay of its key would not
+ * re-run it (the server re-runs failed jobs only), so it is discarded, never
+ * retried.
  */
 export type CaptureState =
   | 'pending'
@@ -31,7 +34,8 @@ export type CaptureState =
   | 'failed'
   | 'rejected'
   | 'unauthorized'
-  | 'held';
+  | 'held'
+  | 'cancelled';
 
 /** `error` of a held capture. */
 export const SERVER_CHANGED = 'server-changed';
@@ -40,7 +44,9 @@ export const SERVER_CHANGED = 'server-changed';
 export const JOB_FAILED = 'The server could not process this capture.';
 
 /** How a server job ended, as the event stream or a job poll reports it. */
-export type JobOutcome = { status: 'completed'; objectId?: string } | { status: 'failed'; error?: string };
+export type JobOutcome =
+  | { status: 'completed'; objectId?: string }
+  | { status: 'failed' | 'cancelled'; error?: string };
 
 /**
  * `error` of a capture refused before it had content: the user did not
@@ -97,12 +103,13 @@ const EDGES: Record<CaptureState, readonly CaptureState[]> = {
   pending: ['queued'],
   // done straight from queued: an inbox note is stored synchronously (201).
   queued: ['sent', 'done', 'failed', 'rejected', 'unauthorized', 'held'],
-  sent: ['done', 'failed'],
+  sent: ['done', 'failed', 'cancelled'],
   done: [],
   failed: ['queued'],
   rejected: ['queued'],
   unauthorized: ['queued'],
   held: ['queued'],
+  cancelled: [],
 };
 
 export class InvalidTransition extends Error {
@@ -388,8 +395,9 @@ export function createCaptureStore({
 
     /**
      * A server job's outcome, applied to the sent captures that carry its id
-     * and are bound to the server that reported it: done with the object, or
-     * failed with the reason. Any other capture, another server's included,
+     * and are bound to the server that reported it: done with the object,
+     * failed with the reason, or cancelled (with the reason the server gave,
+     * if any). Any other capture, another server's included,
      * is left alone. Worker only: pages never report outcomes. Answers the
      * ids it moved.
      */
@@ -399,6 +407,8 @@ export function createCaptureStore({
         if (c.jobId !== jobId) continue;
         if (outcome.status === 'completed') {
           await move(c.id, 'done', { error: undefined, ...(outcome.objectId ? { objectId: outcome.objectId } : {}) });
+        } else if (outcome.status === 'cancelled') {
+          await move(c.id, 'cancelled', { error: outcome.error || undefined });
         } else {
           await move(c.id, 'failed', { error: outcome.error || JOB_FAILED });
         }

@@ -40,7 +40,7 @@ export function outcomeOf(job: { status: JobStatus; result_id?: string; error?: 
       return { status: 'completed', ...(job.result_id ? { objectId: job.result_id } : {}) };
     case 'failed':
     case 'cancelled':
-      return { status: 'failed', ...(job.error ? { error: job.error } : {}) };
+      return { status: job.status, ...(job.error ? { error: job.error } : {}) };
     default:
       return null;
   }

@@ -38,13 +38,13 @@ describe('mergeRecent', () => {
     expect(rows).toEqual([expect.objectContaining({ captureId: 'c1', state: 'done', objectId: 'o1', title: 'Page c1' })]);
   });
 
-  it('a failed or cancelled server job shows its local capture failed, with the reason', () => {
+  it('a failed server job shows its local capture failed with the reason; a cancelled one shows it cancelled', () => {
     const rows = mergeRecent(
       [local('c1', 1, { state: 'sent', jobId: 'j1' }), local('c2', 2, { state: 'sent', jobId: 'j2' })],
       [job('j1', 1, { status: 'failed', error: 'pipeline broke' }), job('j2', 2, { status: 'cancelled' })],
     );
     expect(rows.map((r) => [r.captureId, r.state, r.error])).toEqual([
-      ['c2', 'failed', undefined],
+      ['c2', 'cancelled', undefined],
       ['c1', 'failed', 'pipeline broke'],
     ]);
   });
@@ -108,6 +108,22 @@ describe('mergeRecent', () => {
       ['settled', 'failed', true, ['retry', 'discard']],
       ['s', 'failed', true, []],
       ['job:j9', 'failed', true, []],
+    ]);
+  });
+
+  it('a capture whose server job was cancelled offers discard only, and is not a server failure', () => {
+    const rows = mergeRecent(
+      [
+        local('settled', 3, { state: 'cancelled', jobId: 'j1' }),
+        local('s', 2, { state: 'sent', jobId: 'j2' }),
+      ],
+      [job('j2', 2, { status: 'cancelled' }), job('j9', 1, { status: 'cancelled' })],
+    );
+    // 's' is still sent locally until the worker settles it: nothing to act on yet.
+    expect(rows.map((r) => [r.key, r.state, r.serverFailed, r.actions])).toEqual([
+      ['settled', 'cancelled', undefined, ['discard']],
+      ['s', 'cancelled', undefined, []],
+      ['job:j9', 'cancelled', undefined, []],
     ]);
   });
 

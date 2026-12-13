@@ -4,7 +4,8 @@ import type { CaptureState, CaptureSummary, ServerCapture } from './source';
 
 /**
  * What a row offers: retry for failures and refusals, discard for
- * refusals and server failures, resend and discard for held.
+ * refusals, server failures and server cancellations, resend and discard
+ * for held.
  */
 export type RecentAction = 'retry' | 'resend' | 'discard';
 
@@ -39,14 +40,17 @@ export interface RecentRow {
  * Local captures only, by their local state. A capture the server failed
  * is retried with its key (the server re-runs it) or discarded. One that
  * failed before the server accepted it (out of attempts) is retried. A
- * capture still sent locally whose job the server list shows failed has
- * nothing to act on until the worker settles it. A refused one is retried
- * or discarded; refused before it had content (site access not granted),
- * it has nothing to send: discard only.
+ * capture still sent locally whose job the server list shows finished has
+ * nothing to act on until the worker settles it. One the server cancelled
+ * is discarded only: the server re-runs failed jobs on replay, not
+ * cancelled ones. A refused one is retried or discarded; refused before it
+ * had content (site access not granted), it has nothing to send: discard
+ * only.
  */
 function actionsOf(c: CaptureSummary, row: RecentRow): RecentAction[] {
   if (row.state === 'held') return ['resend', 'discard'];
-  if (row.state === 'failed' && c.state !== 'failed') return [];
+  if (row.state !== c.state) return [];
+  if (row.state === 'cancelled') return ['discard'];
   if (row.state === 'failed') return row.serverFailed ? ['retry', 'discard'] : ['retry'];
   if (row.state === 'rejected') return c.error === GRANT_DENIED ? ['discard'] : ['retry', 'discard'];
   return [];
@@ -58,8 +62,9 @@ function stateOf(status: JobStatus): CaptureState {
     case 'completed':
       return 'done';
     case 'failed':
-    case 'cancelled':
       return 'failed';
+    case 'cancelled':
+      return 'cancelled';
     default:
       return 'sent';
   }
