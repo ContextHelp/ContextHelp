@@ -7,9 +7,9 @@ package servicetest
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"io"
 	"sort"
 	"sync"
 	"sync/atomic"
