@@ -11,6 +11,7 @@
 import { render } from '@testing-library/react';
 import { StancePicker } from './composites/StancePicker';
 import { STANCES, STANCE_ICON, STANCE_LABEL } from './stance';
+import { contrast, over, ratio, rgb } from './testing/contrast';
 import { classesIn, installDomShims } from './testing/dom';
 import { buildCss, rules, schemeVars, type Rule } from './testing/tailwind';
 
@@ -29,35 +30,6 @@ const GROUNDS = ['--background', '--card', '--popover'] as const;
 const PICKED_GROUND = '--accent';
 const SIZES = ['full', 'compact', 'toolbar'] as const;
 const MIN = 3;
-
-function rgb(hex: string): [number, number, number] {
-  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) throw new Error(`not a #rrggbb color: ${hex}`);
-  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-}
-
-/** WCAG relative luminance of an sRGB triple (0-255). */
-function luminance([r, g, b]: [number, number, number]): number {
-  const lin = (v: number) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-}
-
-/** `fg` painted at `alpha` over `bg` (sRGB source-over), as the browser composites it. */
-function over(fg: string, bg: string, alpha: number): [number, number, number] {
-  const f = rgb(fg);
-  const b = rgb(bg);
-  return [0, 1, 2].map((i) => alpha * f[i] + (1 - alpha) * b[i]) as [number, number, number];
-}
-
-function contrast(a: [number, number, number], b: [number, number, number]): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-const ratio = (r: number) => `${r.toFixed(2)}:1`;
 
 function opacityOf(value: string): number {
   return value.endsWith('%') ? parseFloat(value) / 100 : parseFloat(value);

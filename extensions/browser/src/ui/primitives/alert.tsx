@@ -2,14 +2,19 @@ import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/cn';
 
+/*
+ * The variant sets the text color once, on the alert; title, description,
+ * icon and the links and buttons inside inherit it (a link button drops its
+ * own color and is underlined instead), so every text in an alert is drawn
+ * in the one pairing src/ui/alert.contrast.test.tsx measures.
+ */
 const alertVariants = cva(
-  'relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
+  'relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current [&_[data-slot=button][data-variant=link]]:text-current [&_[data-slot=button][data-variant=link]]:underline',
   {
     variants: {
       variant: {
         default: 'bg-card text-card-foreground',
-        destructive:
-          'bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 [&>svg]:text-current',
+        destructive: 'bg-card text-destructive-text',
       },
     },
     defaultVariants: {
@@ -18,18 +23,22 @@ const alertVariants = cva(
   },
 );
 
+/** Text alone (no elements) is set as the description, so it lands in the text column. */
+function isBareText(children: React.ReactNode): boolean {
+  const all = React.Children.toArray(children);
+  return all.length > 0 && all.every((c) => typeof c === 'string' || typeof c === 'number');
+}
+
 function Alert({
   className,
   variant,
+  children,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
   return (
-    <div
-      data-slot="alert"
-      role="alert"
-      className={cn(alertVariants({ variant }), className)}
-      {...props}
-    />
+    <div data-slot="alert" role="alert" className={cn(alertVariants({ variant }), className)} {...props}>
+      {isBareText(children) ? <AlertDescription>{children}</AlertDescription> : children}
+    </div>
   );
 }
 
@@ -48,7 +57,7 @@ function AlertDescription({ className, ...props }: React.ComponentProps<'div'>) 
     <div
       data-slot="alert-description"
       className={cn(
-        'col-start-2 grid justify-items-start gap-1 text-sm text-muted-foreground [&_p]:leading-relaxed',
+        'col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed',
         className,
       )}
       {...props}
