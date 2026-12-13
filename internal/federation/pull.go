@@ -174,6 +174,9 @@ func (p *PullSyncer) fetch(ctx context.Context, cursor int64) ([]storage.Knowled
 // is updated.
 func (p *PullSyncer) store(ctx context.Context, obj *storage.KnowledgeObject) (bool, error) {
 	objs := p.dst.Objects()
+	// A publisher's stance is never taken (a private publisher answers
+	// it to its owner): the stance is owner-private to each store.
+	*obj = storage.WithoutOwnerPrivate(*obj)
 	remoteID := obj.ID
 	obj.ProfileID = "" // the publisher's profile means nothing here
 	if obj.Status == "" {

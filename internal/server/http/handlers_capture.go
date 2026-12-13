@@ -234,6 +234,9 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 	}
 	res, err := svc.AnalyzeSubmission(r.Context(), req)
 	if err != nil {
+		if writeOwnerOnlyField(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, service.ErrPipelineNotFound):
 			WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())

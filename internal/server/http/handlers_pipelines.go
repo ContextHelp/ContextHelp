@@ -227,6 +227,9 @@ func Enqueue(svc *service.Service) http.HandlerFunc {
 
 		jobID, err := svc.Enqueue(r.Context(), req)
 		if err != nil {
+			if writeOwnerOnlyField(w, err) {
+				return
+			}
 			if errors.Is(err, service.ErrInvalidContentEncoding) {
 				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 				return

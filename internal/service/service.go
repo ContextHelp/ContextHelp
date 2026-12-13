@@ -442,7 +442,9 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
-	req.Stance = ownerStance(ctx, req.Stance)
+	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+	}
 	now := time.Now().Truncate(time.Second)
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
@@ -1289,7 +1291,9 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
 	}
-	req.Stance = ownerStance(ctx, req.Stance)
+	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
+		return "", fmt.Errorf("enqueue: %w", err)
+	}
 	now := time.Now().Truncate(time.Second)
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 

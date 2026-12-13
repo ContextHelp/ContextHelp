@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -37,50 +36,12 @@ type ObjectPatch struct {
 	Mentions *[]string `json:"mentions,omitempty"`
 	// Stance sets the stance (one of storage.Stances); null clears it.
 	// A change is kept in the stance history.
-	Stance OptionalStance `json:"stance,omitzero"`
+	Stance storage.OptionalStance `json:"stance,omitzero"`
 	// IfVersion, when positive, applies the patch only while the object's
 	// version is still IfVersion (the If-Match header); otherwise
 	// *VersionMismatchError and nothing is written.
 	IfVersion int64 `json:"-"`
 }
-
-// OptionalStance is a stance field a JSON body may leave out (Set false),
-// send as null (Set, Value nil: clear) or as a stance value.
-type OptionalStance struct {
-	Set   bool
-	Value *storage.Stance
-}
-
-// UnmarshalJSON reads null or a stance value; any other value is an
-// error naming the allowed set.
-func (o *OptionalStance) UnmarshalJSON(b []byte) error {
-	o.Set = true
-	if string(b) == "null" {
-		o.Value = nil
-		return nil
-	}
-	var raw string
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return fmt.Errorf("stance: want null or one of %s", storage.StanceNames())
-	}
-	v, err := storage.ParseStance(raw)
-	if err != nil {
-		return err
-	}
-	o.Value = &v
-	return nil
-}
-
-// MarshalJSON writes the value, null when unset or cleared.
-func (o OptionalStance) MarshalJSON() ([]byte, error) {
-	if o.Value == nil {
-		return []byte("null"), nil
-	}
-	return json.Marshal(string(*o.Value))
-}
-
-// IsZero reports an absent field, for omitzero.
-func (o OptionalStance) IsZero() bool { return !o.Set }
 
 // VersionMismatchError is a conditional patch (ObjectPatch.IfVersion)
 // refused because the object is at another version. It wraps
@@ -106,14 +67,18 @@ var (
 
 // PatchObject applies p to the object id and stores it, bumping
 // updated_at. storage.ErrNotFound when the object is missing;
-// ErrInvalidPatch or ErrInvalidMention when p cannot be applied, in which
-// case nothing is written.
+// ErrInvalidPatch or ErrInvalidMention when p cannot be applied, and
+// ErrOwnerOnlyField when a restricted principal sets the stance; in
+// either case nothing is written.
 func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*storage.KnowledgeObject, error) {
 	fields := p
-	fields.IfVersion, fields.Stance = 0, OptionalStance{}
+	fields.IfVersion, fields.Stance = 0, storage.OptionalStance{}
 	metadata := fields != (ObjectPatch{})
 	if !metadata && !p.Stance.Set {
 		return nil, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags, mentions or stance", ErrInvalidPatch)
+	}
+	if err := refuseRestrictedStance(ctx, p.Stance.Set); err != nil {
+		return nil, err
 	}
 	if p.Title != nil && p.Summary != nil {
 		return nil, fmt.Errorf("%w: title and summary both set the first summary; send one", ErrInvalidPatch)

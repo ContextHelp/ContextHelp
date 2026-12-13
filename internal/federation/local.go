@@ -74,7 +74,9 @@ func copyBlobs(ctx context.Context, src, dst storage.BlobStore, obj *storage.Kno
 // second copy finds the row and puts it back (blob.Ensure has the same
 // contract on ingest).
 func writeObject(ctx context.Context, objs storage.ObjectStore, src, dst storage.BlobStore, obj *storage.KnowledgeObject) error {
-	obj, err := dropLostOriginal(ctx, src, dst, obj)
+	// The stance is owner-private: it stays on the source.
+	stripped := storage.WithoutOwnerPrivate(*obj)
+	obj, err := dropLostOriginal(ctx, src, dst, &stripped)
 	if err != nil {
 		return err
 	}

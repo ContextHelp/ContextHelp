@@ -43,6 +43,9 @@ func (s *Service) FederationAccept(
 	insertedEdges := make(map[string]bool)
 
 	for i := range objects {
+		// A peer's stance is never taken: the stance is the owner's of
+		// each store, set here only by this store's owner.
+		objects[i] = storage.WithoutOwnerPrivate(objects[i])
 		obj := &objects[i]
 		if obj.ContentHash != "" {
 			existing, _ := objs.GetByContentHash(ctx, obj.ContentHash, obj.ProfileID)

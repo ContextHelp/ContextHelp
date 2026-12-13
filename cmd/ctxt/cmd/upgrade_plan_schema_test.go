@@ -34,14 +34,16 @@ func ledgerVersion(t *testing.T, db *testDB) int {
 
 // rollBackLedger makes the test database look one migration behind:
 // the newest ledger row goes, so the next normal open re-applies that
-// (idempotent) migration and records it again.
-func rollBackLedger(t *testing.T, db *testDB) int {
+// (idempotent) migration and records it again. It returns the latest
+// version and the one now current, the newest left in the ledger
+// (versions need not be contiguous).
+func rollBackLedger(t *testing.T, db *testDB) (latest, prev int) {
 	t.Helper()
-	latest := sqlite.LatestSchemaVersion()
+	latest = sqlite.LatestSchemaVersion()
 	if _, err := sqlDB(t, db).Exec(`DELETE FROM schema_version WHERE version = ?`, latest); err != nil {
 		t.Fatalf("roll back ledger: %v", err)
 	}
-	return latest
+	return latest, ledgerVersion(t, db)
 }
 
 // testDBPath is the database file setupTestDB's config points at.
@@ -51,22 +53,22 @@ func testDBPath(db *testDB) string {
 
 func TestUpgradePlan_PendingSchemaReportedWithoutMigrating(t *testing.T) {
 	db := setupTestDB(t)
-	latest := rollBackLedger(t, db)
+	latest, prev := rollBackLedger(t, db)
 	backups := sqlite.SnapshotDir(testDBPath(db))
 
 	out, err := db.exec("upgrade", "plan")
 	if err != nil {
 		t.Fatalf("upgrade plan: %v\n%s", err, out)
 	}
-	want := fmt.Sprintf("v%d → v%d pending; next open will snapshot to %s", latest-1, latest, backups)
+	want := fmt.Sprintf("v%d → v%d pending; next open will snapshot to %s", prev, latest, backups)
 	if !strings.Contains(out, want) {
 		t.Errorf("plan output missing %q\nfull output:\n%s", want, out)
 	}
 	if !strings.Contains(out, "not computed until the schema migration runs") {
 		t.Errorf("plan output should say the buckets wait for the migration\nfull output:\n%s", out)
 	}
-	if v := ledgerVersion(t, db); v != latest-1 {
-		t.Errorf("schema at v%d after plan, want v%d: plan migrated the store", v, latest-1)
+	if v := ledgerVersion(t, db); v != prev {
+		t.Errorf("schema at v%d after plan, want v%d: plan migrated the store", v, prev)
 	}
 	if _, err := os.Stat(backups); !os.IsNotExist(err) {
 		t.Errorf("plan created %s (stat err %v): it snapshotted the store", backups, err)
@@ -75,7 +77,7 @@ func TestUpgradePlan_PendingSchemaReportedWithoutMigrating(t *testing.T) {
 
 func TestUpgradePlan_PendingSchemaSnapshotDisabled(t *testing.T) {
 	db := setupTestDB(t)
-	latest := rollBackLedger(t, db)
+	latest, prev := rollBackLedger(t, db)
 	f, err := os.OpenFile(db.ConfigPath, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -91,18 +93,18 @@ func TestUpgradePlan_PendingSchemaSnapshotDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade plan: %v\n%s", err, out)
 	}
-	want := fmt.Sprintf("v%d → v%d pending; next open migrates without a snapshot (storage.migrate_snapshot=false)", latest-1, latest)
+	want := fmt.Sprintf("v%d → v%d pending; next open migrates without a snapshot (storage.migrate_snapshot=false)", prev, latest)
 	if !strings.Contains(out, want) {
 		t.Errorf("plan output missing %q\nfull output:\n%s", want, out)
 	}
-	if v := ledgerVersion(t, db); v != latest-1 {
-		t.Errorf("schema at v%d after plan, want v%d", v, latest-1)
+	if v := ledgerVersion(t, db); v != prev {
+		t.Errorf("schema at v%d after plan, want v%d", v, prev)
 	}
 }
 
 func TestUpgradePlan_PendingSchemaJSON(t *testing.T) {
 	db := setupTestDB(t)
-	latest := rollBackLedger(t, db)
+	latest, prev := rollBackLedger(t, db)
 
 	out, err := db.exec("upgrade", "plan", "--format", "json")
 	if err != nil {
@@ -122,12 +124,12 @@ func TestUpgradePlan_PendingSchemaJSON(t *testing.T) {
 		t.Fatalf("decode %q: %v", out, err)
 	}
 	s := got.Schema
-	if s.Backend != "sqlite" || s.Current != latest-1 || s.Latest != latest || s.Target != latest ||
+	if s.Backend != "sqlite" || s.Current != prev || s.Latest != latest || s.Target != latest ||
 		!s.Pending || s.SnapshotDir != sqlite.SnapshotDir(testDBPath(db)) {
-		t.Errorf("schema = %+v, want sqlite v%d -> v%d pending into %s", s, latest-1, latest, sqlite.SnapshotDir(testDBPath(db)))
+		t.Errorf("schema = %+v, want sqlite v%d -> v%d pending into %s", s, prev, latest, sqlite.SnapshotDir(testDBPath(db)))
 	}
-	if v := ledgerVersion(t, db); v != latest-1 {
-		t.Errorf("schema at v%d after plan, want v%d", v, latest-1)
+	if v := ledgerVersion(t, db); v != prev {
+		t.Errorf("schema at v%d after plan, want v%d", v, prev)
 	}
 }
 
