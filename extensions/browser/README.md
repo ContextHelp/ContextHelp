@@ -468,9 +468,11 @@ tab (FR-11), and a search box above it.
 - Related: objects sharing the object's first three mentions
   (`related=="<mention>"`, OR-chained with RSQL `,`), the object itself left
   out; built from server data, nothing about the page. A page not captured
-  yet shows its title and "Not captured yet.", nothing related: its title
-  is not sent before a capture. Draft text in the capture form is never
-  sent.
+  yet shows its title and "Not captured yet."; its Related section has no
+  rows and says "Nothing related until this page is captured: its title is
+  not sent to find others." Its title is not sent
+  before a capture; there is no similar-by-title fallback. Draft text in
+  the capture form is never sent.
 - Each section has its own loading, empty and error state; a result opens
   in the sidebar.
 - What reaches the server about the page: its URL, and only as a lookup.
