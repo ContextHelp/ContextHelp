@@ -33,7 +33,8 @@ import { InboxWorker } from '../worker/inbox';
 import { EventRelay } from '../worker/events';
 import { Navigator, sidebarSurface } from '../worker/navigate';
 import { acceptPagePorts } from '../worker/ports';
-import { contentBus, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
+import { PageCaptureWorker } from '../worker/page-capture';
+import { contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SettingsService } from '../worker/settings';
 import { KnowledgeStub, LookupStub } from '../worker/stubs';
 import { apiToken } from '../worker/token';
@@ -155,6 +156,9 @@ export default defineBackground(() => {
   );
   serveTokenServices(bus, { settings, api });
   servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator, inbox });
+  // The one service content scripts reach: the in-page card stages a
+  // selection of its own tab, nothing else.
+  servePageCapture(bus, new PageCaptureWorker(capture));
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected before the relay sees it.

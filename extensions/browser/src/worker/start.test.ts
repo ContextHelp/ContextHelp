@@ -17,6 +17,8 @@ import type { PlatformSenderLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
+import { captureService } from '../services/contracts';
+import { pageCaptureService } from '../services/page-capture';
 import { EVENT_STREAM_PORT } from './ports';
 import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
 
@@ -129,6 +131,36 @@ describe('worker start: services', () => {
     );
     await expect(api.tags('a', 5)).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+  });
+});
+
+describe('worker start: the in-page card', () => {
+  const DRAFT = { selection: 'a quote', title: 'A', stance: 'agree' as const, note: 'mine' };
+
+  it('stages a selection for a content script, in its own tab, and sends nothing', async () => {
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    const { captureId } = await card.stageSelection(DRAFT);
+    expect(captureId).toEqual(expect.any(String));
+    expect(fake.chrome.tabs.get).toHaveBeenCalledWith(3);
+    const list = await captureService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 }).list();
+    expect(list).toEqual([
+      expect.objectContaining({ id: captureId, kind: 'selection', state: 'pending', stance: 'agree', url: 'https://example.com/a' }),
+    ]);
+  });
+
+  it('refuses a content script on the capture service: no list, no retry, no submit', async () => {
+    const capture = captureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(capture.list()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(capture.retry('x')).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(capture.submit(['x'])).rejects.toBeInstanceOf(SenderNotAllowed);
+  });
+
+  it('refuses an incognito tab: nothing staged', async () => {
+    fake.chrome.tabs.get.mockResolvedValueOnce({ id: 3, url: 'https://example.com/a', incognito: true });
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(card.stageSelection(DRAFT)).rejects.toMatchObject({ name: 'CaptureRefused' });
+    const list = await captureService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 }).list();
+    expect(list).toEqual([]);
   });
 });
 

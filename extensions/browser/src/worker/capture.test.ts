@@ -20,6 +20,7 @@ import {
   GrantDenied,
   readCaptureSettings,
   type CaptureSettings,
+  type SelectionDraft,
   type TabFacts,
 } from './capture';
 import type { Store } from './settings';
@@ -688,5 +689,224 @@ describe('capture request: stance and mentions (FR-5, FR-16)', () => {
     const err = await w.request(ARTICLE, { mentions: ['@Nope'] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(await w.captures.list()).toHaveLength(0);
+  });
+});
+
+describe('stance (FR-16)', () => {
+  it('is sent as the typed value, on every kind', async () => {
+    const w = world();
+    const a = await w.request(ARTICLE, { stance: 'lean-disagree' });
+    const b = await w.request(SEL_A, { stance: 'agree' });
+    const c = await w.request(ELEMENT, { stance: 'neutral' });
+    await w.send(a, b, c);
+    expect(w.calls.map((x) => x.body.stance)).toEqual(['lean-disagree', 'agree', 'neutral']);
+  });
+
+  it('unset unless the gesture carries one: no stance key, whatever the kind', async () => {
+    const w = world();
+    const ids = [await w.request(ARTICLE), await w.request(SEL_A), await w.request(ELEMENT)];
+    await w.send(...ids);
+    for (const call of w.calls) expect(call.body).not.toHaveProperty('stance');
+    for (const id of ids) expect((await w.captures.get(id))?.stance).toBeUndefined();
+  });
+
+  it('a value outside the five: refused, nothing staged', async () => {
+    const w = world();
+    await expect(w.request(ARTICLE, { stance: 'maybe' } as unknown as CaptureMeta)).rejects.toThrow(TypeError);
+    expect(await w.captures.list()).toEqual([]);
+  });
+
+  it('the same passage re-captured with a new stance: same source_key, a new capture, no local dedupe', async () => {
+    const w = world();
+    const a = await w.request(SEL_A, { stance: 'agree' });
+    const b = await w.request(SEL_A, { stance: 'disagree' });
+    expect(b).not.toBe(a);
+    await w.send(a, b);
+    expect(w.calls.map((x) => x.body.stance)).toEqual(['agree', 'disagree']);
+    expect(w.calls[1].body.source_key).toBe(w.calls[0].body.source_key);
+  });
+});
+
+describe('stageSelection: staging from the in-page card', () => {
+  const FROM = { tabId: 3, url: 'https://example.com/post#intro' };
+  const DRAFT: SelectionDraft = {
+    selection: 'first quote',
+    title: 'A post',
+    anchor: { exact: 'first quote', prefix: 'before ', suffix: ' after' },
+    stance: 'lean-agree',
+    note: '  my note  ',
+    hints: ['go'],
+  };
+
+  function at(w: World, url: string | undefined, incognito = false, tabId = FROM.tabId) {
+    w.tabFacts.set(tabId, { url, incognito });
+  }
+
+  it('stages a pending selection bound to the server: URL from the tab, typed stance, note, hints, anchor', async () => {
+    const w = world();
+    at(w, 'https://example.com/post?id=7');
+    const { captureId } = await w.worker.stageSelection(FROM, DRAFT);
+    const c = (await w.captures.get(captureId))!;
+    expect(c).toMatchObject({
+      kind: 'selection',
+      state: 'pending',
+      url: 'https://example.com/post?id=7',
+      title: 'A post',
+      stance: 'lean-agree',
+      note: 'my note',
+      hints: ['go'],
+      anchor: DRAFT.anchor,
+      serverOrigin: SERVER,
+      sourceKey: await sourceKey('selection', 'https://example.com/post?id=7', 'first quote'),
+    });
+    expect(await w.captures.body(captureId)).toBe('first quote');
+    // Staging never touches the tab or its content script.
+    expect(w.ensured).toEqual([]);
+    expect(w.extracted).toEqual([]);
+  });
+
+  it('sends nothing and counts nothing until Capture N; then the typed stance, no anchor', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    const { captureId } = await w.worker.stageSelection(FROM, DRAFT);
+    await w.jobs.settled();
+    expect(w.calls).toEqual([]);
+    expect(await w.limit.used(SERVER)).toBe(0);
+    await w.send(captureId);
+    expect(w.calls).toEqual([
+      {
+        path: '/api/v1/capture/selection',
+        body: {
+          url: 'https://example.com/post',
+          title: 'A post',
+          selection: 'first quote',
+          hints: ['go'],
+          note: 'my note',
+          stance: 'lean-agree',
+          auth_state: 'unknown',
+          source_key: await sourceKey('selection', 'https://example.com/post', 'first quote'),
+          idempotency_key: await keyOf(w, captureId),
+        },
+      },
+    ]);
+    for (const k of ['anchor', 'exact', 'prefix', 'suffix']) expect(JSON.stringify(w.calls)).not.toContain(`"${k}"`);
+    expect(await w.limit.used(SERVER)).toBe(1);
+  });
+
+  it('counted against the same daily limit per server origin: a batch past it is refused whole', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setDailyLimit(1);
+    const a = (await w.worker.stageSelection(FROM, DRAFT)).captureId;
+    const b = (await w.worker.stageSelection(FROM, { ...DRAFT, selection: 'second quote' })).captureId;
+    const err = await w.worker.submit([a, b]).catch((e: unknown) => e);
+    expect(isLimitReached(err)).toBe(true);
+    await w.jobs.settled();
+    expect(w.calls).toEqual([]);
+  });
+
+  it('a tab or URL inside the draft is never read', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    at(w, 'https://bank.example/account', false, 99);
+    const spoofed = { ...DRAFT, tabId: 99, url: 'https://bank.example/account' } as SelectionDraft;
+    const { captureId } = await w.worker.stageSelection(FROM, spoofed);
+    const c = (await w.captures.get(captureId))!;
+    expect(c.url).toBe('https://example.com/post');
+    expect(JSON.stringify(c)).not.toContain('bank.example');
+  });
+
+  it('no stance picked: none staged, none sent', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    const { captureId } = await w.worker.stageSelection(FROM, { ...DRAFT, stance: null });
+    expect((await w.captures.get(captureId))?.stance).toBeUndefined();
+    await w.send(captureId);
+    expect(w.calls[0].body).not.toHaveProperty('stance');
+  });
+
+  it('profile from options; the card picks none', async () => {
+    const w = world();
+    w.settings.defaultProfile = 'research';
+    at(w, 'https://example.com/post');
+    const { captureId } = await w.worker.stageSelection(FROM, DRAFT);
+    expect((await w.captures.get(captureId))?.profile).toBe('research');
+  });
+
+  it('re-staged with a new stance: same source key, another capture', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    const a = (await w.worker.stageSelection(FROM, DRAFT)).captureId;
+    const b = (await w.worker.stageSelection(FROM, { ...DRAFT, stance: 'disagree' })).captureId;
+    const same = (await w.worker.stageSelection(FROM, { ...DRAFT, stance: 'disagree' })).captureId;
+    expect(b).not.toBe(a);
+    expect(same).toBe(b);
+    expect((await w.captures.get(b))?.sourceKey).toBe((await w.captures.get(a))?.sourceKey);
+  });
+
+  describe('refusals stage nothing', () => {
+    async function refused(w: World, from = FROM, draft: SelectionDraft = DRAFT) {
+      const err = await w.worker.stageSelection(from, draft).catch((e: unknown) => e);
+      expect(await w.captures.list()).toEqual([]);
+      expect(w.calls).toEqual([]);
+      return err;
+    }
+
+    it('an incognito tab', async () => {
+      const w = world();
+      at(w, 'https://example.com/post', true);
+      expect(((await refused(w)) as CaptureRefused).reason).toBe('incognito');
+    });
+
+    it('a page on the configured server', async () => {
+      const w = world();
+      at(w, `${SERVER}/s/abc`);
+      expect(((await refused(w, { tabId: 3, url: `${SERVER}/s/abc` })) as CaptureRefused).reason).toBe('server');
+    });
+
+    it.each([['chrome://settings/'], ['file:///home/me/a.txt'], ['about:blank'], [undefined]])(
+      'a tab at %s',
+      async (url) => {
+        const w = world();
+        at(w, url);
+        expect(((await refused(w)) as CaptureRefused).reason).toBe('scheme');
+      },
+    );
+
+    it('a sender document on another origin than its tab', async () => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      const err = await refused(w, { tabId: 3, url: 'https://ads.other.test/frame' });
+      expect((err as CaptureRefused).reason).toBe('origin');
+    });
+
+    it.each([['about:blank'], ['about:srcdoc'], ['data:text/html,x']])('a sender document at %s', async (url) => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      expect(((await refused(w, { tabId: 3, url })) as CaptureRefused).reason).toBe('origin');
+    });
+
+    it('a page the domain lists refuse', async () => {
+      const w = world();
+      w.settings.rules.domainDeny = ['example.com'];
+      at(w, 'https://example.com/post');
+      expect(await refused(w)).toBeInstanceOf(CaptureOff);
+    });
+
+    it.each<[string, unknown]>([
+      ['an empty selection', { ...DRAFT, selection: '   ' }],
+      ['a selection that is not text', { ...DRAFT, selection: 7 }],
+      ['a stance outside the five', { ...DRAFT, stance: 'maybe' }],
+      ['hints that are not text', { ...DRAFT, hints: [1] }],
+      ['a note that is not text', { ...DRAFT, note: {} }],
+      ['a title that is not text', { ...DRAFT, title: null }],
+      ['an anchor with a missing side', { ...DRAFT, anchor: { exact: 'a', prefix: 'b' } }],
+      ['an anchor with more context than the card keeps', { ...DRAFT, anchor: { ...DRAFT.anchor, prefix: 'p'.repeat(33) } }],
+      ['no draft at all', null],
+    ])('%s', async (_, draft) => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      expect(await refused(w, FROM, draft as SelectionDraft)).toBeInstanceOf(TypeError);
+    });
   });
 });

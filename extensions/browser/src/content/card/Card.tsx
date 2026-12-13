@@ -1,0 +1,189 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { StancePicker } from '../../ui/composites/StancePicker';
+import { cn } from '../../ui/lib/cn';
+import { Alert, AlertDescription } from '../../ui/primitives/alert';
+import { Button } from '../../ui/primitives/button';
+import { Card, CardContent, CardFooter } from '../../ui/primitives/card';
+import { Textarea } from '../../ui/primitives/textarea';
+import { STANCE_FILL, type Stance } from '../../ui/stance';
+import { placeCard, type Box } from './place';
+
+/** What the card hands over on Capture; the page and tab are the worker's to know. */
+export interface CardSubmit {
+  stance: Stance | null;
+  note: string;
+}
+
+export interface CaptureCardProps {
+  /** The selection's bounds, in viewport coordinates when the card opened. */
+  bounds: Box;
+  /** The selection's line boxes, in viewport coordinates, for the preview. */
+  rects: Box[];
+  /** Page scroll when the card opened; card and preview scroll with the page. */
+  scroll: { x: number; y: number };
+  viewport: { width: number; height: number };
+  /** The stance the card opens with (the options default for a highlight). */
+  initialStance: Stance | null;
+  /** Stage the capture; a rejection is shown in the card, which stays open. */
+  onCapture: (v: CardSubmit) => Promise<void>;
+  onCancel: () => void;
+  /** Slots for suggested chips and the related strip (later tasks); empty now. */
+  chips?: ReactNode;
+  related?: ReactNode;
+}
+
+/** Tab stops after the picker; the picker is one stop (roving focus, as a radiogroup). */
+const AFTER_PICKER = 'textarea:not([disabled]), button:not([disabled]):not([role="radio"])';
+
+/** Where focus enters the picker: the picked swatch, else the first. */
+function pickerEntry(root: HTMLElement | null): HTMLElement | null {
+  return (
+    root?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+    root?.querySelector<HTMLElement>('[role="radio"]') ??
+    null
+  );
+}
+
+/** The page-facing text of a refusal: worker refusals carry fixed, URL-free text. */
+function refusalText(e: unknown): string {
+  const name = typeof e === 'object' && e !== null ? (e as { name?: unknown }).name : undefined;
+  if ((name === 'CaptureRefused' || name === 'CaptureOff') && e instanceof Error) return e.message;
+  return 'Nothing was captured. Try again.';
+}
+
+/**
+ * The in-page capture card: stance (full picker), note, Capture / Cancel,
+ * drawn under the released selection and never over it, with the
+ * selection previewed in the active stance colour. Enter captures (Shift+Enter
+ * is a new line in the note), Esc cancels, Tab stays inside the card.
+ */
+export function CaptureCard({
+  bounds,
+  rects,
+  scroll,
+  viewport,
+  initialStance,
+  onCapture,
+  onCancel,
+  chips,
+  related,
+}: CaptureCardProps) {
+  const [stance, setStance] = useState<Stance | null>(initialStance);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+  const root = useRef<HTMLDivElement>(null);
+  const stanceLabel = useId();
+  const noteId = useId();
+
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (el) setSize({ width: el.offsetWidth, height: el.offsetHeight });
+  }, [error]);
+
+  useEffect(() => {
+    pickerEntry(root.current)?.focus();
+  }, []);
+
+  async function capture() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onCapture({ stance, note: note.trim() });
+    } catch (e) {
+      setError(refusalText(e));
+      setBusy(false);
+    }
+  }
+
+  function trapTab(e: KeyboardEvent) {
+    const el = root.current;
+    const items = Array.from(el?.querySelectorAll<HTMLElement>(AFTER_PICKER) ?? []);
+    const last = items[items.length - 1];
+    const active = e.target as HTMLElement;
+    const inPicker = active.closest('[role="radiogroup"]') !== null;
+    if (e.shiftKey && inPicker && last) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      pickerEntry(el)?.focus();
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onCancel();
+    } else if (e.key === 'Tab') {
+      trapTab(e);
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      // Cancel and Capture answer Enter themselves; on a swatch, Enter
+      // captures instead of toggling it off.
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'BUTTON' && t.getAttribute('role') !== 'radio') return;
+      e.preventDefault();
+      void capture();
+    }
+  }
+
+  const at = placeCard(bounds, size, viewport);
+  const fill = STANCE_FILL[stance ?? 'none'];
+
+  return (
+    <>
+      {rects.map((r, i) => (
+        <div
+          key={i}
+          aria-hidden
+          data-preview=""
+          className={cn('pointer-events-none absolute rounded-sm opacity-40', fill)}
+          style={{ top: r.top + scroll.y, left: r.left + scroll.x, width: r.width, height: r.height }}
+        />
+      ))}
+      <div
+        ref={root}
+        role="dialog"
+        aria-label="Capture selection"
+        data-side={at.side}
+        onKeyDown={onKeyDown}
+        className="absolute w-96 max-w-[calc(100vw-1rem)]"
+        style={{ top: at.top + scroll.y, left: at.left + scroll.x }}
+      >
+        <Card className="gap-3 py-3 shadow-lg">
+          <CardContent className="flex flex-col gap-3 px-3">
+            <div className="flex flex-col gap-1.5">
+              <span id={stanceLabel} className="text-sm font-medium">
+                Stance
+              </span>
+              <StancePicker size="full" value={stance} onChange={setStance} labelledBy={stanceLabel} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={noteId} className="text-sm font-medium">
+                Note (optional)
+              </label>
+              <Textarea id={noteId} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-12" />
+            </div>
+            {chips}
+            {related}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </CardContent>
+          <CardFooter className="justify-end gap-2 px-3">
+            <Button variant="ghost" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={() => void capture()} disabled={busy}>
+              Capture
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    </>
+  );
+}
