@@ -323,10 +323,20 @@ licence and licence text. exo copies `public/` into each target, so both files
 sit at the root of every browser zip. A bundled package with no licence text
 fails the build, except MIT: the MIT text with the `package.json` author as
 copyright holder, its entry marked "licence text reconstructed from
-package.json (no LICENSE file shipped)". `src/zip.build.test.ts` unzips each
-artifact and checks both files; in CI, `make check-browser-ext-zips` fails a
-browser zip missing either. The Firefox sources archive does not carry them
-yet: `exo zip` cannot add files to it.
+package.json (no LICENSE file shipped)" on lines that name the package
+(`grep 'licence text reconstructed'` lists them). `src/zip.build.test.ts`
+unzips each artifact and checks both files; in CI,
+`make check-browser-ext-zips` fails a browser zip missing either. The Firefox
+sources archive does not carry them yet: `exo zip` cannot add files to it.
+
+The list is read from the declared tree, not measured from the bundle: exo
+strips its sourcemaps before anything else can read them and offers no
+bundler hook, so there is no module graph to check against. The substrate
+packages are a hand-kept mirror of `SUBSTRATE_RUNTIME_SPECIFIERS` in
+`@exo/cli` `src/toolchain/aliases.ts` (cited with the Exo commit in the
+script). On every Exo or wxt bump, diff that constant and the `wxt/browser`
+and `wxt/utils/*` imports against `EXO_SUBSTRATE_RUNTIME_DEPS` in
+`scripts/third-party-notices.mjs`, and update the citation.
 
 ## Sideload
 
