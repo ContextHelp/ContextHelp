@@ -8,6 +8,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // maxRelatedBody caps a related request body: the extension's page
@@ -26,7 +27,8 @@ type relatedBody struct {
 	Limit    int      `json:"limit"`
 }
 
-// relatedRow is one row of the POST /related answer.
+// relatedRow is one row of the POST /related answer as a caller other
+// than the owner gets it: no stance key.
 type relatedRow struct {
 	ObjectID  string    `json:"object_id"`
 	Title     string    `json:"title"`
@@ -35,12 +37,19 @@ type relatedRow struct {
 	Reason    string    `json:"reason"`
 }
 
+// ownerRelatedRow is a row as the owner gets it: their own stance
+// always present, null when none.
+type ownerRelatedRow struct {
+	relatedRow
+	Stance *storage.Stance `json:"stance"`
+}
+
 // relatedAnswer is the POST /related answer. SeenBefore encodes as
 // null when the caller sees no capture of the URL. Embedding names the
 // embedder the draft's text was sent to for this request (none, local
 // or hosted).
 type relatedAnswer struct {
-	Data       []relatedRow        `json:"data"`
+	Data       []any               `json:"data"`
 	SeenBefore *service.SeenBefore `json:"seen_before"`
 	Embedding  string              `json:"embedding"`
 }
@@ -48,7 +57,8 @@ type relatedAnswer struct {
 // RelatedDraft handles POST /api/v1/related: objects related to a
 // capture draft (same source, shared mentions, similar content through
 // sem when the service allows an embedder for the caller's draft) and whether the caller has
-// captured the URL before. Every row is one the caller's viewer sees.
+// captured the URL before. Every row is one the caller's viewer sees;
+// the owner's rows carry their stance, nobody else's carry the key.
 // A query string is refused: draft content travels only in the body.
 func RelatedDraft(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -73,12 +83,17 @@ func RelatedDraft(svc *service.Service, sem retrieval.SemanticSource) http.Handl
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		out := relatedAnswer{Data: make([]relatedRow, len(res.Hits)), SeenBefore: res.SeenBefore, Embedding: res.Embedding}
+		out := relatedAnswer{Data: make([]any, len(res.Hits)), SeenBefore: res.SeenBefore, Embedding: res.Embedding}
 		for i, h := range res.Hits {
-			out.Data[i] = relatedRow{
+			row := relatedRow{
 				ObjectID: h.Object.ID, Title: objectTitle(h.Object), Type: h.Object.Type,
 				CreatedAt: h.Object.CreatedAt, Reason: h.Reason,
 			}
+			if res.Owner {
+				out.Data[i] = ownerRelatedRow{relatedRow: row, Stance: h.Stance}
+				continue
+			}
+			out.Data[i] = row
 		}
 		WriteJSON(w, http.StatusOK, out)
 	}

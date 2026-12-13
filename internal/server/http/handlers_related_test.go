@@ -68,7 +68,8 @@ func postRelated(t *testing.T, url, body string) (int, []byte) {
 
 // The draft goes in the body; the answer lists rows with id, title,
 // type, date and reason, same source first, and seen-before for the URL.
-// No row carries content or stance it has none of.
+// No row carries content; the owner's rows carry a stance, null when
+// none.
 func TestRelatedDraft_RowsAndSeenBefore(t *testing.T) {
 	ts, _ := newRelatedServer(t)
 	status, body := postRelated(t, ts.URL+"/api/v1/related", `{
@@ -88,7 +89,7 @@ func TestRelatedDraft_RowsAndSeenBefore(t *testing.T) {
 	require.Len(t, out.Data, 3)
 	assert.Equal(t, map[string]any{
 		"object_id": "page-2", "title": "Second capture", "type": "note",
-		"created_at": "2026-11-02T09:00:00Z", "reason": service.RelatedSameSource,
+		"created_at": "2026-11-02T09:00:00Z", "reason": service.RelatedSameSource, "stance": nil,
 	}, out.Data[0])
 	assert.Equal(t, "page-1", out.Data[1]["object_id"])
 	assert.Equal(t, "ada-note", out.Data[2]["object_id"])
@@ -174,4 +175,47 @@ func TestRelatedDraft_RecordsNoHistory(t *testing.T) {
 	got, err := f.Svc.ListSearchHistory(ctx, storage.SearchHistoryFilter{Limit: 10})
 	require.NoError(t, err)
 	assert.Empty(t, got)
+}
+
+// The owner's rows carry their own stance, null when none; a restricted
+// caller's rows carry no stance key at all, even on an object the owner
+// holds a stance on.
+func TestRelatedDraft_StanceOwnerOnly(t *testing.T) {
+	ts, f := newRelatedServer(t)
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	_, err := f.Drv.Objects().SetStance(ctx, "page-2", storage.StanceUpdate{
+		Next: storage.StancePtr(storage.StanceLeanAgree), By: storage.OwnerPrincipal, At: time.Now(),
+	})
+	require.NoError(t, err)
+	draft := `{"url":"` + relatedPage + `","mentions":["@person.ada"]}`
+
+	status, body := postRelated(t, ts.URL+"/api/v1/related", draft)
+	require.Equal(t, http.StatusOK, status, string(body))
+	var out struct {
+		Data []map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(body, &out))
+	require.Len(t, out.Data, 3)
+	got := map[string]any{}
+	for _, row := range out.Data {
+		require.Contains(t, row, "stance", row["object_id"])
+		got[row["object_id"].(string)] = row["stance"]
+	}
+	assert.Equal(t, map[string]any{"page-2": "lean-agree", "page-1": nil, "ada-note": nil}, got)
+
+	p := sharing.Policy{Name: "all", Data: "type==note", Fields: map[string][]string{"*": {"*"}}}
+	v, err := sharing.Compile(sharing.Input{PrincipalID: "prn-colleague", Grants: []sharing.Grant{{ID: "g", Audience: "a", Policy: p}}})
+	require.NoError(t, err)
+	req := httptest.NewRequestWithContext(sharing.WithViewer(context.Background(), v), http.MethodPost, "/api/v1/related", strings.NewReader(draft))
+	rr := httptest.NewRecorder()
+	RelatedDraft(f.Svc, f.Sem).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	body = rr.Body.Bytes()
+	out.Data = nil
+	require.NoError(t, json.Unmarshal(body, &out))
+	require.Len(t, out.Data, 3)
+	for _, row := range out.Data {
+		assert.NotContains(t, row, "stance", row["object_id"])
+	}
+	assert.NotContains(t, string(body), "lean-agree")
 }

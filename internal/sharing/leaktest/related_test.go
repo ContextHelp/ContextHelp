@@ -153,3 +153,51 @@ func toServer(t *testing.T, base string) *http.Client {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// relatedStances posts the related case's draft as p and returns, per
+// row, the stance key: present reports whether the row carries it.
+func relatedStances(t *testing.T, f *Fixture, p Principal) (stance map[string]any, present map[string]bool) {
+	t.Helper()
+	draft := maps.Clone(relatedDraft)
+	draft["limit"] = relatedMaxRows
+	r, err := f.HTTP(context.Background(), p, http.MethodPost, "/related", draft)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.Status, "%s: %s", p.Name, excerpt(r.Body))
+	var out struct {
+		Data []map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(r.Body, &out))
+	stance, present = map[string]any{}, map[string]bool{}
+	for _, row := range out.Data {
+		id, _ := row["object_id"].(string)
+		stance[id], present[id] = row["stance"]
+	}
+	return stance, present
+}
+
+// The owner's related rows carry the owner's stance (null when none);
+// every other principal gets the rows it sees and no stance key, even
+// on the contact the owner holds a stance on.
+func TestRelatedDraftStanceOwnerOnly(t *testing.T) {
+	f := Start(t, storageutil.NewTestDriver(t))
+
+	stance, present := relatedStances(t, f, f.Owner())
+	require.True(t, present[ContactSarah], "the contact is not an owner row")
+	assert.Equal(t, string(storage.StanceLeanDisagree), stance[ContactSarah])
+	for id, ok := range present {
+		assert.True(t, ok, "owner row %s has no stance key", id)
+	}
+
+	for _, p := range f.Restricted() {
+		if p.Revoked {
+			continue
+		}
+		_, present := relatedStances(t, f, p)
+		if slices.Contains(f.VisibleObjects(p), ContactSarah) {
+			assert.Contains(t, present, ContactSarah, p.Name)
+		}
+		for id, ok := range present {
+			assert.False(t, ok, "%s: row %s carries a stance", p.Name, id)
+		}
+	}
+}
