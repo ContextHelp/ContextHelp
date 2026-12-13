@@ -164,6 +164,8 @@ var routeAccessTable = map[string]routeAccess{
 	"POST /watches/{id}/resume": routeOwnerOnly,
 	"GET /watches/{id}/files":   routeOwnerOnly,
 
+	// A fresh post answers the caller's own submission; a keyed replay
+	// reads the note through the caller's scoped, rendered store.
 	"POST /inbox":              routeNone,
 	"GET /inbox":               routeOwnerOnly,
 	"GET /inbox/queue":         routeOwnerOnly,

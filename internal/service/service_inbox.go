@@ -125,7 +125,8 @@ const inboxRecordType = "inbox"
 
 // ErrIdempotencyKeyConflict marks an inbox capture whose key cannot be
 // answered: the principal spent it on another kind of submission, or the
-// note it stored has since been deleted. Surfaces map it to HTTP 409.
+// caller cannot read the note it stored (deleted, or outside what it may
+// see now). Surfaces map it to HTTP 409.
 var ErrIdempotencyKeyConflict = errors.New("idempotency key conflict")
 
 // recordInboxKey records that the caller's principal stored note id
@@ -152,10 +153,13 @@ func (s *Service) recordInboxKey(ctx context.Context, key, id string, now time.T
 }
 
 // inboxReplay resolves key to the note the caller's principal stored
-// under it, as stored now. hit reports whether one was found; the empty
-// key never matches. Like dedupeOnIdempotencyKey it reads the unscoped
-// store, bounded to the principal the record names: a caller only ever
-// resolves to a note it stored.
+// under it, read as GET /objects/{id} reads it: through the caller's
+// scoped, rendered store. hit reports whether one was found; the empty
+// key never matches. Like dedupeOnIdempotencyKey the record lookup reads
+// the unscoped jobs store, bounded to the principal the record names: a
+// caller only ever resolves to a note it stored. A note the caller
+// cannot read, deleted or outside what it may see now, answers one
+// conflict that tells neither apart.
 func (s *Service) inboxReplay(ctx context.Context, key string) (*storage.KnowledgeObject, bool, error) {
 	if key == "" {
 		return nil, false, nil
@@ -171,9 +175,9 @@ func (s *Service) inboxReplay(ctx context.Context, key string) (*storage.Knowled
 	if rec.Type != inboxRecordType || rec.ResultID == "" {
 		return nil, false, fmt.Errorf("%w: idempotency_key names another submission", ErrIdempotencyKeyConflict)
 	}
-	obj, err := s.store.Objects().Get(ctx, rec.ResultID)
+	obj, err := s.GetObject(ctx, rec.ResultID)
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, false, fmt.Errorf("%w: the note stored under idempotency_key was deleted", ErrIdempotencyKeyConflict)
+		return nil, false, fmt.Errorf("%w: the note stored under idempotency_key cannot be answered", ErrIdempotencyKeyConflict)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("idempotency lookup: %w", err)
