@@ -507,7 +507,7 @@ service EntityService {
 }
 ```
 
-Entity search (`GET /api/v1/entities?q=`) and mention resolution (`GET /api/v1/entities/resolve`) are REST only. `ListEntitiesRequest` has no query field, and there is no resolve method.
+Entity search (`GET /api/v1/entities?q=`) and mention resolution (`GET /api/v1/entities/resolve`) are REST only. `ListEntitiesRequest` has no query field, and there is no resolve method. The stance spread (`GET /api/v1/entities/{slug}/stance`) is REST only too: no `EntityService` method counts stances, and no gRPC message carries a stance.
 
 ### SuggestionService (Optional)
 
