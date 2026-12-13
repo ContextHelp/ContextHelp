@@ -4,7 +4,7 @@ import { fakeSource, object, type FakeData } from '../../data/testing/fake-sourc
 import { PAGE_BLOCKS } from '../../services/page';
 import { createMemoryHistory } from '../history';
 import { RouteRoot } from '../RouteRoot';
-import { BLOCK_REASON, PageSearch, ThisPageSections } from './PageSections';
+import { BLOCK_REASON, PageSearch, ThisPageSections, UNCAPTURED_RELATED } from './PageSections';
 
 const KNOWN = object('o1', {
   summaries: ['Known article'],
@@ -56,12 +56,15 @@ describe('sidebar page sections (FR-11)', () => {
     expect(source.calls).toContain('thisPage.related o1 profile=');
   });
 
-  it('an unknown page shows its title and sends nothing about it: no related, no title search', async () => {
+  it('an unknown page shows its title and no related rows, saying why; sends nothing about it, no title search', async () => {
     const { source } = mount({ page: { title: 'Rust book', total: 0 } });
     const page = await section('This page');
     expect(await within(page).findByText('Not captured yet.')).toBeTruthy();
     expect(within(page).getByText('Rust book')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Related' })).toBeNull();
+    const related = await section('Related');
+    expect(within(related).getByText(UNCAPTURED_RELATED)).toBeTruthy();
+    expect(within(related).queryAllByRole('button')).toHaveLength(0);
+    expect(UNCAPTURED_RELATED).toMatch(/until this page is captured/i);
     expect(source.calls.some((c) => c.startsWith('thisPage.related') || c.startsWith('search'))).toBe(false);
   });
 
