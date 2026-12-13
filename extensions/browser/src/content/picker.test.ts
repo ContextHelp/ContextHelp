@@ -1,12 +1,24 @@
+import { userClick, userDispatch, userKey } from '../../tests/user-event';
 import { PickerCancelled, buildSelector, startPicker } from './picker';
 
 afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function click(el: Element): boolean {
+/** What a page script can do: an untrusted, synthetic click. */
+function syntheticClick(el: Element): boolean {
   return el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
 }
+
+const settled = async (p: Promise<unknown>): Promise<boolean> => {
+  let done = false;
+  p.then(
+    () => (done = true),
+    () => (done = true),
+  );
+  await new Promise((r) => setTimeout(r, 0));
+  return done;
+};
 
 describe('buildSelector', () => {
   it('uses tag#id when the id is unique', () => {
@@ -50,6 +62,13 @@ describe('buildSelector', () => {
   });
 });
 
+/** startPicker, with rejections marked handled so a failing test cannot crash the run. */
+function pick(...args: Parameters<typeof startPicker>): ReturnType<typeof startPicker> {
+  const p = startPicker(...args);
+  p.catch(() => undefined);
+  return p;
+}
+
 describe('startPicker', () => {
   beforeEach(() => {
     document.body.innerHTML = `<h1>Report</h1>
@@ -58,11 +77,11 @@ describe('startPicker', () => {
   });
 
   it('click picks the element: selector resolves to it, markdown is the element', async () => {
-    const picked = startPicker();
+    const picked = pick();
     const td = document.querySelector('td')!;
     const table = document.getElementById('rainfall')!;
-    td.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    expect(click(table)).toBe(false);
+    userDispatch(td, new MouseEvent('mouseover', { bubbles: true }));
+    expect(userClick(table)).toBe(false);
     const { selector, markdown } = await picked;
     expect(document.querySelector(selector)).toBe(table);
     expect(markdown).toContain('| Station | Q1 |');
@@ -72,38 +91,76 @@ describe('startPicker', () => {
 
   it('overlay is one attribute-free host with a closed shadow root, removed after pick', async () => {
     const before = document.documentElement.childElementCount;
-    const picked = startPicker();
+    const picked = pick();
     expect(document.documentElement.childElementCount).toBe(before + 1);
     const host = document.documentElement.lastElementChild as HTMLElement;
     expect(host.attributes).toHaveLength(0);
     expect(host.shadowRoot).toBeNull();
-    click(document.querySelector('h1')!);
+    userClick(document.querySelector('h1')!);
     await picked;
     expect(document.documentElement.childElementCount).toBe(before);
   });
 
   it('Esc rejects with PickerCancelled and removes the overlay', async () => {
     const before = document.documentElement.childElementCount;
-    const picked = startPicker();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const picked = pick();
+    userKey(document, 'Escape');
     await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
     expect(document.documentElement.childElementCount).toBe(before);
     // Listeners are gone: a later click is not swallowed.
-    expect(click(document.querySelector('h1')!)).toBe(true);
+    expect(userClick(document.querySelector('h1')!)).toBe(true);
+  });
+
+  it("a synthetic click selects nothing; the user's click still picks", async () => {
+    const picked = pick();
+    const table = document.getElementById('rainfall')!;
+    // Not swallowed either: the page's own synthetic events pass through.
+    expect(syntheticClick(table)).toBe(true);
+    expect(await settled(picked)).toBe(false);
+    userClick(document.querySelector('h1')!);
+    await expect(picked).resolves.toMatchObject({ selector: 'h1' });
+  });
+
+  it('a synthetic Esc does not cancel', async () => {
+    const picked = pick();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(await settled(picked)).toBe(false);
+    userKey(document, 'Escape');
+    await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
+  });
+
+  it('a synthetic mouseover does not move the outline', async () => {
+    const shadows: ShadowRoot[] = [];
+    const attach = Element.prototype.attachShadow;
+    const spy = jest.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
+      const root = attach.call(this, init);
+      shadows.push(root);
+      return root;
+    });
+    const picked = pick();
+    spy.mockRestore();
+    const outline = shadows[0].querySelector('div')!;
+    const td = document.querySelector('td')!;
+    td.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(outline.style.display).toBe('');
+    userDispatch(td, new MouseEvent('mouseover', { bubbles: true }));
+    expect(outline.style.display).toBe('block');
+    userKey(document, 'Escape');
+    await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
   });
 
   it('abort signal cancels like Esc', async () => {
     const ctl = new AbortController();
-    const picked = startPicker({ signal: ctl.signal });
+    const picked = pick({ signal: ctl.signal });
     ctl.abort();
     await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
   });
 
   it('a second picker cancels the first', async () => {
-    const first = startPicker();
-    const second = startPicker();
+    const first = pick();
+    const second = pick();
     await expect(first).rejects.toBeInstanceOf(PickerCancelled);
-    click(document.querySelector('h1')!);
+    userClick(document.querySelector('h1')!);
     await expect(second).resolves.toMatchObject({ selector: 'h1' });
   });
 });

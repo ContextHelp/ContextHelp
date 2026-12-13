@@ -1,0 +1,193 @@
+/**
+ * The sender check, end to end over the real @exo/messaging extension
+ * transport. A minimal chrome.runtime / chrome.tabs fake stamps platform
+ * senders the way Chrome does; the transport derives `trusted` and `tabId`
+ * from them, and serveContent decides.
+ */
+import { defineMessages } from '@exo/messaging';
+import type { PlatformSenderLike, RuntimeLike, TabsLike } from '@exo/messaging';
+import { CONTENT_EXTRACT, CONTENT_NAMESPACE, serveContent } from './protocol';
+import type { ContentProtocol } from './protocol';
+
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
+const { join } = require('node:path') as { join(...parts: string[]): string };
+
+const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
+const EXT_ORIGIN = `chrome-extension://${EXT_ID}`;
+const PAGE_TAB = 3;
+
+type Listener = (message: unknown, sender: PlatformSenderLike) => Promise<unknown> | undefined | void;
+
+class Event<F> {
+  readonly fns = new Set<F>();
+  addListener(fn: F) {
+    this.fns.add(fn);
+  }
+  removeListener(fn: F) {
+    this.fns.delete(fn);
+  }
+}
+
+/** First listener that answers wins, as with Chrome's one-shot messaging. */
+async function deliver(to: Event<Listener>, message: unknown, sender: PlatformSenderLike): Promise<unknown> {
+  // Messages cross a process boundary: no shared references.
+  const wire = JSON.parse(JSON.stringify(message)) as unknown;
+  for (const fn of to.fns) {
+    const answer = fn(wire, sender);
+    if (answer !== undefined) return answer;
+  }
+  throw new Error('Could not establish connection. Receiving end does not exist.');
+}
+
+/**
+ * Chrome's routing: runtime.sendMessage reaches extension contexts (worker,
+ * pages), never content scripts; tabs.sendMessage reaches one tab's content
+ * scripts and only exists in extension contexts. The receiver sees the
+ * sender Chrome stamps, never one the caller chose.
+ */
+function fakeChrome() {
+  const extension = new Event<Listener>();
+  const tabListeners = new Map<number, Event<Listener>>();
+  const inTab = (tabId: number) => {
+    let ev = tabListeners.get(tabId);
+    if (!ev) tabListeners.set(tabId, (ev = new Event<Listener>()));
+    return ev;
+  };
+  const extensionContext = (sender: PlatformSenderLike, id = EXT_ID): { runtime: RuntimeLike; tabs: TabsLike } => ({
+    runtime: { id, onMessage: extension, sendMessage: (m) => deliver(extension, m, sender) },
+    tabs: { sendMessage: (tabId, m) => deliver(inTab(tabId), m, sender) },
+  });
+  return {
+    /** A content script in `tabId`: runtime only, no chrome.tabs. */
+    contentScript: (tabId: number): RuntimeLike => ({
+      id: EXT_ID,
+      onMessage: inTab(tabId),
+      sendMessage: (m) =>
+        deliver(extension, m, { id: EXT_ID, tab: { id: tabId }, url: `https://tab-${tabId}.test/`, frameId: 0 }),
+    }),
+    worker: () => extensionContext({ id: EXT_ID, url: `${EXT_ORIGIN}/background.js`, origin: EXT_ORIGIN }),
+    /** Side panel, popup: an extension page outside any tab. */
+    pageOutsideTab: () => extensionContext({ id: EXT_ID, url: `${EXT_ORIGIN}/sidepanel.html`, origin: EXT_ORIGIN }),
+    /** Options page opened in a tab: Chrome stamps sender.tab. */
+    pageInTab: (tabId: number) =>
+      extensionContext({ id: EXT_ID, url: `${EXT_ORIGIN}/options.html`, origin: EXT_ORIGIN, tab: { id: tabId } }),
+    /** Another extension holding chrome.tabs. */
+    otherExtension: () =>
+      extensionContext({ id: 'zyxwvutsrqponmlkzyxwvutsrqponmlk', url: 'chrome-extension://other/bg.js' }),
+    /** Raw delivery into a tab with a given platform sender. */
+    deliverToTab: (tabId: number, m: unknown, sender: PlatformSenderLike) => deliver(inTab(tabId), m, sender),
+  };
+}
+
+const bus = (opts: { context: 'background' | 'content-script' | 'sidepanel'; runtime: RuntimeLike; tabs?: TabsLike }) =>
+  defineMessages<ContentProtocol>({
+    ...opts,
+    namespace: CONTENT_NAMESPACE,
+    streams: false,
+    defaultTimeoutMs: 500,
+    defaultMaxReplays: 0,
+  });
+
+describe('serveContent over the extension transport', () => {
+  const g = globalThis as { structuredClone?: (v: unknown) => unknown };
+  const had = g.structuredClone;
+  let served = 0;
+  let chrome: ReturnType<typeof fakeChrome>;
+  let off: () => void;
+
+  beforeAll(() => {
+    g.structuredClone ??= (v) => JSON.parse(JSON.stringify(v));
+  });
+  afterAll(() => {
+    g.structuredClone = had;
+  });
+
+  beforeEach(() => {
+    document.documentElement.innerHTML = readFileSync(join(__dirname, '../../tests/fixtures/article.html'), 'utf8');
+    served = 0;
+    chrome = fakeChrome();
+    const loc = {
+      get href() {
+        served += 1;
+        return 'https://example.com/posts/tide-pools';
+      },
+    };
+    off = serveContent(bus({ context: 'content-script', runtime: chrome.contentScript(PAGE_TAB) }), loc);
+  });
+  afterEach(() => off());
+
+  it('accepts the worker', async () => {
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    const r = await worker.send(CONTENT_EXTRACT, { kind: 'page' }, { target: { tabId: PAGE_TAB } });
+    expect(r.content).toContain('Tide pools reward');
+    expect(served).toBe(1);
+  });
+
+  it('refuses an extension page that lives in a tab', async () => {
+    const page = bus({ context: 'sidepanel', ...chrome.pageInTab(9) });
+    await expect(page.send(CONTENT_EXTRACT, { kind: 'page' }, { target: { tabId: PAGE_TAB } })).rejects.toThrow(
+      /extension worker only/,
+    );
+    expect(served).toBe(0);
+  });
+
+  it('refuses another extension', async () => {
+    const other = bus({ context: 'background', ...chrome.otherExtension() });
+    await expect(other.send(CONTENT_EXTRACT, { kind: 'page' }, { target: { tabId: PAGE_TAB } })).rejects.toThrow(
+      /extension worker only/,
+    );
+    expect(served).toBe(0);
+  });
+
+  it("another tab's content script cannot reach this tab", async () => {
+    const other = bus({ context: 'content-script', runtime: chrome.contentScript(7) });
+    // No chrome.tabs in a content script: tab targeting is unavailable.
+    await expect(other.send(CONTENT_EXTRACT, { kind: 'page' }, { target: { tabId: PAGE_TAB } })).rejects.toThrow(
+      /tabs API/,
+    );
+    // runtime.sendMessage reaches extension contexts only, not tab 3.
+    await expect(other.send(CONTENT_EXTRACT, { kind: 'page' })).rejects.toThrow();
+    expect(served).toBe(0);
+  });
+
+  it('refuses a request stamped with a content-script sender', async () => {
+    // Were a content script's request ever relayed into this tab, Chrome
+    // would stamp its tab: the tabId alone refuses it.
+    const envelope = await captureEnvelope();
+    const answer = (await chrome.deliverToTab(PAGE_TAB, envelope, {
+      id: EXT_ID,
+      tab: { id: 7 },
+      url: 'https://tab-7.test/',
+      frameId: 0,
+    })) as { ok: boolean; err?: { message: string } };
+    expect(answer.ok).toBe(false);
+    expect(answer.err?.message).toMatch(/extension worker only/);
+    expect(served).toBe(0);
+  });
+
+  it('ignores page postMessage carrying a wire envelope', async () => {
+    const envelope = await captureEnvelope();
+    window.postMessage(envelope, '*');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(served).toBe(0);
+  });
+
+  /** A genuine request envelope, as the worker's bus puts it on the wire. */
+  async function captureEnvelope(): Promise<unknown> {
+    let seen: unknown;
+    const tap = bus({
+      context: 'background',
+      runtime: { id: EXT_ID, onMessage: new Event<Listener>(), sendMessage: async () => undefined },
+      tabs: {
+        sendMessage: async (_tab, m) => {
+          seen = m;
+          throw new Error('captured');
+        },
+      },
+    });
+    await tap.send(CONTENT_EXTRACT, { kind: 'page' }, { target: { tabId: PAGE_TAB } }).catch(() => undefined);
+    return seen;
+  }
+});

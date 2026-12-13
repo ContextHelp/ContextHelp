@@ -1,4 +1,5 @@
 import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
+import { userClick } from '../../tests/user-event';
 import { NoSelection } from './selection';
 import { extract } from './extract';
 import { CONTENT_EXTRACT, UntrustedSender, serveContent } from './protocol';
@@ -66,7 +67,7 @@ describe('extract', () => {
     load('table.html');
     const pending = extract('element', { href: PAGE_URL });
     const table = document.getElementById('rainfall')!;
-    table.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    userClick(table);
     const r = await pending;
     expect(document.querySelector(r.selector!)).toBe(table);
     expect(r.content).toContain('| Harrow Fell | 412 | 198 | 240 | 655 |');
