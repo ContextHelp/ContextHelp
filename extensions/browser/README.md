@@ -40,7 +40,8 @@ src/data/            DataProvider, hooks, event feed, worker RPC source (any pag
 src/routes/          route targets, memory/hash history, route components (any surface)
 src/models/          readable-page model, html to markdown, payload cap; captures outbox (IndexedDB),
                      capture state machine, daily capture limit; lookups cache (IndexedDB)
-src/content/         content-script side: extract, selection anchor, element picker
+src/content/         content-script side: extract, selection anchor, element picker, in-page card,
+                     ingest preview
 src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/worker/          worker-only: API token store, settings, api and capture services, content client,
                      navigator, URL lookups, knowledge stub
@@ -853,6 +854,58 @@ that the page passes the user's domain lists (a refused page gets no
 card). A script in the content-script world also gets the refusal by name
 (`CaptureRefused`, `CaptureOff`) from `defaults`. Both are accepted for a
 visible in-page card.
+
+### Ingest preview
+
+Before submit, the preview shows what a page capture would send. It is
+drawn in a closed shadow root over the page, under the same rules as the
+card: page styles do not reach it and the page cannot read it.
+
+- **Kept region.** A dashed outline in the ingest colour marks the region
+  the extraction kept, with the label "Will be ingested · <pipeline> ·
+  <strategy> · ~N words". The kept root and the posted markdown come from
+  one call to the readable-page model, so the outline is what is sent.
+  `<pipeline>` is the one the capture names. When it names none, the label
+  says "default pipeline": the server picks a pipeline from the content,
+  and the extension cannot know which. `<strategy>` is the tier that found
+  the region (`selector`, `readability`, `density`, `body`). N counts the
+  words of the posted markdown.
+- **Dropped blocks.** Each block the markdown leaves out is dimmed with
+  "Skipped: <reason>". The reasons are navigation, aside, related, ad and
+  signup. Outside the kept region every such block counts. Inside it, only
+  what the markdown conversion drops counts (a `nav`, `aside` or `form`):
+  a "related" div inside the article is posted, so it is not dimmed. Only
+  the outermost block is reported.
+- **Readability.** When Readability rebuilt the region, there is no page
+  element to outline. The label shows alone, pinned to the top right, and
+  nothing is dimmed.
+- **Include anyway.** A dimmed block can offer "include anyway". The block
+  gets a selector that matches it alone. Every included block's markdown
+  follows the region's in page order, and the whole body stays capped at
+  512 KiB. On the extension side, an included block is stored as a
+  selector in the pending capture's `include[]`. A selector that no longer
+  matches exactly one element adds nothing. Only a click the browser saw
+  from the user counts. If staging refuses, the block stays dimmed.
+- **Server-fetched pipelines.** For a pipeline that fetches the page on
+  the server (`url.repo`), the label comes from the dry run,
+  `POST /api/v1/capture/preview`: "Will be ingested · url.repo ·
+  <fetch step> · ~N words · fetched by the server: <title or URL>". Nothing
+  is outlined. The worker sends the URL and the pipeline only, and the
+  server refuses any other field.
+- **No requests.** Drawing the preview, dimming blocks and including one
+  send nothing. The preview has no service, message bus or HTTP client;
+  page content leaves only on submit.
+
+Not wired yet. Nothing shows the preview on a page, and include anyway
+has nothing to store into:
+
+- The worker has no message that asks a tab to show or remove the
+  preview.
+- Pending captures have no `include[]`.
+- The content script has no service method to add to `include[]`.
+
+Each is a change to a cross-context contract and waits on its own
+decision. List items (FR-24) wait for the item picker.
 
 ### Third-party runtime dependencies
 
