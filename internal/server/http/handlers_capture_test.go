@@ -2,7 +2,9 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 func TestCapturePage_MissingURL(t *testing.T) {
@@ -443,5 +450,246 @@ func TestListRecentCaptures_IncludesPageWithAndWithoutContent(t *testing.T) {
 		if id == "" || !got[id] {
 			t.Errorf("capture %q not listed; items %v", id, got)
 		}
+	}
+}
+
+// A capture that supplies content keeps it as text under the posted URL
+// even when the content is itself a URL: no type flip to url, no source
+// replacement, no pipeline that fetches.
+func TestCapture_URLShapedContentStaysText(t *testing.T) {
+	const page = "https://example.com/article"
+	const link = "https://other.example/x"
+	cases := []struct {
+		name, path string
+		body       map[string]any
+	}{
+		{"page", "/api/v1/capture/page", map[string]any{"url": page, "title": "A", "content": link}},
+		{"selection", "/api/v1/capture/selection", map[string]any{"url": page, "title": "A", "selection": link}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": page, "title": "A", "selector": "a", "content": "  " + link + "\n"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			code, resp := postCapture(t, ts, tc.path, tc.body)
+			if code != http.StatusAccepted {
+				t.Fatalf("expected 202, got %d: %v", code, resp)
+			}
+			job, err := ts.svc.Store(ownerCtx()).Jobs().Get(ownerCtx(), resp["job_id"])
+			if err != nil || job == nil {
+				t.Fatalf("job %q: %v", resp["job_id"], err)
+			}
+			if job.Type != "ingest:text" {
+				t.Errorf("Type = %q, want ingest:text", job.Type)
+			}
+			if job.Source != page {
+				t.Errorf("Source = %q, want the posted url %q", job.Source, page)
+			}
+			if !strings.Contains(job.Payload, link) {
+				t.Errorf("Payload = %q, want the posted content", job.Payload)
+			}
+			if strings.HasPrefix(job.Pipeline, "url.") || fetchesSource(t, ts.svc, job.Pipeline) {
+				t.Errorf("Pipeline = %q, want a pipeline without a fetch", job.Pipeline)
+			}
+		})
+	}
+}
+
+// Supplied content with an explicit pipeline that fetches the source is
+// refused with 422 PIPELINE_CONTENT_CONFLICT before anything is
+// enqueued; the same pipeline on a page without content is accepted.
+func TestCapture_ContentWithFetchingPipelineIs422(t *testing.T) {
+	const src = "https://github.com/ideacrafterslabs/ctxt"
+	cases := []struct {
+		name, path string
+		body       map[string]any
+	}{
+		{"page", "/api/v1/capture/page", map[string]any{"url": src, "content": "readme text", "pipeline": "url.generic"}},
+		{"selection", "/api/v1/capture/selection", map[string]any{"url": src, "selection": "words", "pipeline": "url.repo"}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": src, "selector": "#x", "content": "words", "pipeline": "url.github.repo"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			raw, _ := json.Marshal(tc.body)
+			resp, err := http.Post(ts.URL+tc.path, "application/json", bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var e ErrorEnvelope
+			_ = json.NewDecoder(resp.Body).Decode(&e)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusUnprocessableEntity || e.Error.Code != "PIPELINE_CONTENT_CONFLICT" {
+				t.Fatalf("got %d %q, want 422 PIPELINE_CONTENT_CONFLICT", resp.StatusCode, e.Error.Code)
+			}
+			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 {
+				t.Errorf("%d job(s) enqueued, want none", len(jobs))
+			}
+		})
+	}
+
+	job := postedJob(t, "/api/v1/capture/page", map[string]any{"url": src, "pipeline": "url.generic"})
+	if job.Pipeline != "url.generic" || job.Type != "ingest:url" {
+		t.Errorf("page without content: %q %q, want url.generic ingest:url", job.Pipeline, job.Type)
+	}
+}
+
+// principalViewer is a restricted viewer for principal id.
+func principalViewer(t *testing.T, id string) sharing.Viewer {
+	t.Helper()
+	tpl, _ := sharing.Template(sharing.TemplateColleagues)
+	v, err := sharing.Compile(sharing.Input{PrincipalID: id, Grants: []sharing.Grant{{ID: "g-" + id, Audience: "a", Policy: tpl}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// serveCaptureAs runs handler on body as viewer and returns the recorder.
+func serveCaptureAs(t *testing.T, v sharing.Viewer, handler http.HandlerFunc, path string, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req := httptest.NewRequestWithContext(sharing.WithViewer(context.Background(), v), http.MethodPost, path, bytes.NewReader(raw))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	return rr
+}
+
+// Idempotency keys are scoped to the submitting principal: a restricted
+// principal's replay resolves to its own first job, never a 5xx; another
+// principal, or the owner, reusing the key gets a job of its own.
+func TestCapture_RestrictedIdempotentReplay(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	h := CapturePage(ts.svc)
+	body := map[string]any{
+		"url": "https://example.com/r", "title": "R", "content": "replayed body", "idempotency_key": "shared-key",
+	}
+	jobID := func(rr *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rr.Code != http.StatusAccepted {
+			t.Fatalf("expected 202, got %d: %s", rr.Code, rr.Body.String())
+		}
+		var out map[string]string
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil || out["job_id"] == "" {
+			t.Fatalf("no job_id in %s", rr.Body.String())
+		}
+		return out["job_id"]
+	}
+
+	alice, bob := principalViewer(t, "prn_alice"), principalViewer(t, "prn_bob")
+	a1 := jobID(serveCaptureAs(t, alice, h, "/api/v1/capture/page", body))
+	a2 := jobID(serveCaptureAs(t, alice, h, "/api/v1/capture/page", body))
+	if a1 != a2 {
+		t.Errorf("restricted replay: job ids differ: %q vs %q", a1, a2)
+	}
+	b1 := jobID(serveCaptureAs(t, bob, h, "/api/v1/capture/page", body))
+	if b1 == a1 {
+		t.Error("another principal's key reuse resolved to the first principal's job")
+	}
+	o1 := jobID(serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/capture/page", body))
+	o2 := jobID(serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/capture/page", body))
+	if o1 == a1 || o1 == b1 {
+		t.Error("the owner's key reuse resolved to a restricted principal's job")
+	}
+	if o1 != o2 {
+		t.Errorf("owner replay: job ids differ: %q vs %q", o1, o2)
+	}
+}
+
+// failingJobs is a JobStore whose Create and List fail with internal
+// driver text.
+type failingJobs struct{ storage.JobStore }
+
+const internalErrText = "UNIQUE constraint failed: jobs.secret_internal_column"
+
+func (failingJobs) Create(context.Context, *storage.Job) error {
+	return errors.New(internalErrText)
+}
+
+func (failingJobs) List(context.Context, storage.JobFilter) ([]*storage.Job, int, error) {
+	return nil, 0, errors.New(internalErrText)
+}
+
+// failingJobsDriver is a driver whose job store is failingJobs.
+type failingJobsDriver struct{ storage.StorageDriver }
+
+func (d failingJobsDriver) Jobs() storage.JobStore { return failingJobs{d.StorageDriver.Jobs()} }
+
+// A 5xx on a capture endpoint carries a generic message and its code,
+// never the internal error text.
+func TestCapture_ServerErrorsDoNotEchoInternals(t *testing.T) {
+	driver := failingJobsDriver{storageutil.NewTestDriver(t)}
+	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil)
+
+	rr := serveCaptureAs(t, sharing.Unrestricted, CaptureSelection(svc), "/api/v1/capture/selection",
+		map[string]any{"url": "https://example.com/x", "selection": "words"})
+	assertGeneric5xx(t, rr, "ANALYZE_FAILED")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/capture/recent", nil).WithContext(ownerCtx())
+	rr = httptest.NewRecorder()
+	ListRecentCaptures(svc).ServeHTTP(rr, req)
+	assertGeneric5xx(t, rr, "LIST_FAILED")
+}
+
+func assertGeneric5xx(t *testing.T, rr *httptest.ResponseRecorder, code string) {
+	t.Helper()
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var e ErrorEnvelope
+	if err := json.Unmarshal(rr.Body.Bytes(), &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Error.Code != code {
+		t.Errorf("code = %q, want %q", e.Error.Code, code)
+	}
+	if strings.Contains(rr.Body.String(), "secret_internal_column") || strings.Contains(rr.Body.String(), "UNIQUE") {
+		t.Errorf("body echoes internal error text: %s", rr.Body.String())
+	}
+}
+
+// /capture/recent is owner-only: a restricted principal is answered 403
+// NOT_SHARED, not a server error.
+func TestListRecentCaptures_RestrictedIsForbidden(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	req := httptest.NewRequestWithContext(sharing.WithViewer(context.Background(), principalViewer(t, "prn_alice")),
+		http.MethodGet, "/api/v1/capture/recent", nil)
+	rr := httptest.NewRecorder()
+	ListRecentCaptures(ts.svc).ServeHTTP(rr, req)
+	var e ErrorEnvelope
+	_ = json.Unmarshal(rr.Body.Bytes(), &e)
+	if rr.Code != http.StatusForbidden || e.Error.Code != CodeNotShared {
+		t.Errorf("got %d %q, want 403 %s", rr.Code, e.Error.Code, CodeNotShared)
+	}
+}
+
+// idempotency_key and source_key over 512 bytes are refused with 400.
+func TestCapture_KeyLengthLimits(t *testing.T) {
+	long := strings.Repeat("k", service.MaxAnalyzeKeyBytes+1)
+	for _, field := range []string{"idempotency_key", "source_key"} {
+		ts := newTestServerBundle(t)
+		code, resp := postCapture(t, ts, "/api/v1/capture/selection", map[string]any{
+			"url": "https://example.com/x", "selection": "words", field: long,
+		})
+		ts.Close()
+		if code != http.StatusBadRequest {
+			t.Errorf("%s over limit: got %d %v, want 400", field, code, resp)
+		}
+	}
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	ok := strings.Repeat("k", service.MaxAnalyzeKeyBytes)
+	code, resp := postCapture(t, ts, "/api/v1/capture/selection", map[string]any{
+		"url": "https://example.com/x", "selection": "words", "idempotency_key": ok, "source_key": ok,
+	})
+	if code != http.StatusAccepted {
+		t.Errorf("keys at the limit: got %d %v, want 202", code, resp)
 	}
 }

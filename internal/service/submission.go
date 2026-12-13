@@ -28,6 +28,9 @@ const (
 	// MaxAnalyzeAmbientIDBytes bounds ambient_source, fingerprint and
 	// session_id: short identifiers, not payloads.
 	MaxAnalyzeAmbientIDBytes = 512
+	// MaxAnalyzeKeyBytes bounds idempotency_key and source_key, stored in
+	// indexed columns: identifiers, like the ambient ids.
+	MaxAnalyzeKeyBytes = MaxAnalyzeAmbientIDBytes
 )
 
 // ErrInvalidSubmission marks an analyze or enqueue request whose note or
@@ -81,6 +84,14 @@ func validateSubmission(req AnalyzeRequest) error {
 		}
 		if len(b) > MaxAnalyzeDataBytes {
 			return fmt.Errorf("%w: data is %d bytes encoded, the limit is %d", ErrInvalidSubmission, len(b), MaxAnalyzeDataBytes)
+		}
+	}
+	for name, v := range map[string]string{
+		"idempotency_key": req.IdempotencyKey,
+		"source_key":      req.SourceKey,
+	} {
+		if len(v) > MaxAnalyzeKeyBytes {
+			return fmt.Errorf("%w: %s is %d bytes, the limit is %d", ErrInvalidSubmission, name, len(v), MaxAnalyzeKeyBytes)
 		}
 	}
 	for name, v := range map[string]string{

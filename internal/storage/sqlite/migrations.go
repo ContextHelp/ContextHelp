@@ -395,6 +395,25 @@ var migrations = []migration{
 	{Version: 74, fn: migrate074TagKeys},
 	// Migration 075: objects(source) index for exact-URL lookups.
 	{Version: 75, SQL: migration075},
+	// Migration 076: idempotency keys are unique per submitting principal
+	// (user_principal, idempotency_key), no longer across all principals,
+	// so one principal's key never collides with or reveals another's.
+	{Version: 76, fn: func(ctx context.Context, d *Driver) error {
+		for _, stmt := range jobsPrincipalIdempotencyStatements {
+			if _, err := d.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("jobs principal idempotency index: %w", err)
+			}
+		}
+		return nil
+	}},
+}
+
+// jobsPrincipalIdempotencyStatements replace the global idempotency key
+// index with one per submitting principal. A replay is a no-op.
+var jobsPrincipalIdempotencyStatements = []string{
+	`DROP INDEX IF EXISTS idx_jobs_idempotency_key`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_principal_idempotency_key
+		ON jobs(user_principal, idempotency_key) WHERE idempotency_key != ''`,
 }
 
 // migrate013EntityThinSync adds content_status, version_hash, registry_url to entities,

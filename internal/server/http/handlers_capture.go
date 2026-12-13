@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -74,9 +75,10 @@ type captureElementRequest struct {
 }
 
 // CapturePage handles POST /api/v1/capture/page.
-// With content, the client-extracted page text is ingested as is under
-// the URL as source, routed by its shape (never refetched); without, the
-// server fetches the URL on the url.* pipeline routing picks for it.
+// With content, the client-extracted page text is ingested as is, type
+// text under the URL as source, whatever it looks like (never fetched);
+// without, the server fetches the URL on the url.* pipeline routing picks
+// for it.
 func CapturePage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req capturePageRequest
@@ -90,20 +92,22 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 		}
 
 		ar := service.AnalyzeRequest{
-			Content:      req.Content,
-			Type:         "text",
-			Pipeline:     req.Pipeline,
-			Source:       req.URL,
-			SourceTitle:  req.Title,
-			AuthState:    req.AuthState,
-			ExpiresAt:    req.ExpiresAt,
-			ExpiryScope:  req.ExpiryScope,
-			Encrypt:      req.Encrypt,
-			EncryptScope: req.EncryptScope,
+			Content:         req.Content,
+			Type:            "text",
+			SuppliedContent: true,
+			Pipeline:        req.Pipeline,
+			Source:          req.URL,
+			SourceTitle:     req.Title,
+			AuthState:       req.AuthState,
+			ExpiresAt:       req.ExpiresAt,
+			ExpiryScope:     req.ExpiryScope,
+			Encrypt:         req.Encrypt,
+			EncryptScope:    req.EncryptScope,
 		}
 		if req.Content == "" {
 			ar.Content = req.URL
 			ar.Type = "url"
+			ar.SuppliedContent = false
 		}
 		enqueueCapture(w, r, svc, req.apply(ar))
 	}
@@ -124,16 +128,17 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 		}
 
 		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
-			Content:      req.Selection,
-			Type:         "text",
-			Pipeline:     req.Pipeline,
-			Source:       req.URL,
-			SourceTitle:  req.Title,
-			AuthState:    req.AuthState,
-			ExpiresAt:    req.ExpiresAt,
-			ExpiryScope:  req.ExpiryScope,
-			Encrypt:      req.Encrypt,
-			EncryptScope: req.EncryptScope,
+			Content:         req.Selection,
+			Type:            "text",
+			SuppliedContent: true,
+			Pipeline:        req.Pipeline,
+			Source:          req.URL,
+			SourceTitle:     req.Title,
+			AuthState:       req.AuthState,
+			ExpiresAt:       req.ExpiresAt,
+			ExpiryScope:     req.ExpiryScope,
+			Encrypt:         req.Encrypt,
+			EncryptScope:    req.EncryptScope,
 		}))
 	}
 }
@@ -153,18 +158,41 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 		}
 
 		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
-			Content:      req.Content,
-			Type:         "text",
-			Pipeline:     req.Pipeline,
-			Source:       req.URL,
-			SourceTitle:  req.Title,
-			AuthState:    req.AuthState,
-			ExpiresAt:    req.ExpiresAt,
-			ExpiryScope:  req.ExpiryScope,
-			Encrypt:      req.Encrypt,
-			EncryptScope: req.EncryptScope,
+			Content:         req.Content,
+			Type:            "text",
+			SuppliedContent: true,
+			Pipeline:        req.Pipeline,
+			Source:          req.URL,
+			SourceTitle:     req.Title,
+			AuthState:       req.AuthState,
+			ExpiresAt:       req.ExpiresAt,
+			ExpiryScope:     req.ExpiryScope,
+			Encrypt:         req.Encrypt,
+			EncryptScope:    req.EncryptScope,
 		}))
 	}
+}
+
+// Error codes of the capture endpoints beside the shared ones.
+const (
+	// CodePipelineContentConflict: the body supplies content and names a
+	// pipeline that fetches the source, which would replace it (422).
+	CodePipelineContentConflict = "PIPELINE_CONTENT_CONFLICT"
+	// codeAnalyzeFailed and codeListFailed are the capture endpoints' 500s.
+	codeAnalyzeFailed = "ANALYZE_FAILED"
+	codeListFailed    = "LIST_FAILED"
+)
+
+// captureServerError answers a capture endpoint's server-side failure: a
+// refused owner-only read is 403 NOT_SHARED; anything else is a 500 with
+// code and a generic message, the error itself logged, never echoed.
+func captureServerError(w http.ResponseWriter, r *http.Request, code string, err error) {
+	if errors.Is(err, storage.ErrRestrictedViewer) && !errors.Is(err, storage.ErrNoViewer) {
+		WriteError(w, http.StatusForbidden, CodeNotShared, notSharedMessage)
+		return
+	}
+	slog.ErrorContext(r.Context(), "capture failed", "route", r.Method+" "+r.URL.Path, "code", code, "err", err)
+	WriteError(w, http.StatusInternalServerError, code, "internal error")
 }
 
 // enqueueCapture runs a browser capture through Analyze and answers 202
@@ -173,20 +201,20 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest) {
 	jobID, err := svc.Analyze(r.Context(), req)
 	if err != nil {
-		if errors.Is(err, service.ErrPipelineNotFound) {
+		switch {
+		case errors.Is(err, service.ErrPipelineNotFound):
 			WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
-			return
-		}
-		if errors.Is(err, service.ErrPipelineArchived) {
+		case errors.Is(err, service.ErrPipelineContentConflict):
+			WriteError(w, http.StatusUnprocessableEntity, CodePipelineContentConflict,
+				"content was supplied: omit pipeline, or name one that does not fetch the url")
+		case errors.Is(err, service.ErrPipelineArchived):
 			WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-			return
-		}
-		// a hint the tag rule refuses or a note over its limit.
-		if errors.Is(err, service.ErrInvalidSubmission) {
+		case errors.Is(err, service.ErrInvalidSubmission):
+			// a hint the tag rule refuses, a note or key over its limit.
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-			return
+		default:
+			captureServerError(w, r, codeAnalyzeFailed, err)
 		}
-		WriteError(w, http.StatusInternalServerError, "ANALYZE_FAILED", err.Error())
 		return
 	}
 	WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
@@ -194,7 +222,8 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 
 // ListRecentCaptures handles GET /api/v1/capture/recent.
 // Returns the last 10 URL-sourced jobs (source starting with "http"):
-// page captures with or without content, selections and elements.
+// page captures with or without content, selections and elements. Jobs
+// are owner-only: a restricted principal is answered 403 NOT_SHARED.
 func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jobs, _, err := svc.ListJobs(r.Context(), storage.JobFilter{
@@ -202,7 +231,7 @@ func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 			Limit:        10,
 		})
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "LIST_FAILED", err.Error())
+			captureServerError(w, r, codeListFailed, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{"items": jobs, "total": len(jobs)})

@@ -300,6 +300,41 @@ var ErrPipelineNotFound = errors.New("pipeline not found")
 // disabled (US-0105); callers surface this as 409 Conflict.
 var ErrPipelineArchived = errors.New("pipeline is archived")
 
+// ErrPipelineContentConflict is returned by Analyze when the request
+// supplies its content (AnalyzeRequest.SuppliedContent) and names a
+// pipeline that fetches the source, which would replace that content
+// with what the server fetched. Callers surface it as 422.
+var ErrPipelineContentConflict = errors.New("pipeline fetches the source but content was supplied")
+
+// pipelineFetches reports whether the named pipeline fetches its content
+// from outside the store: a url.* pipeline, or one with a network step.
+func (s *Service) pipelineFetches(ctx context.Context, name string) bool {
+	if strings.HasPrefix(name, "url.") {
+		return true
+	}
+	if p, err := s.Pipes.Get(name); err == nil {
+		for _, st := range p.Steps {
+			if IsNetworkStep(st.Name()) {
+				return true
+			}
+		}
+		return false
+	}
+	if s.store == nil {
+		return false
+	}
+	p, err := s.Store(ctx).Pipelines().Get(ctx, name)
+	if err != nil || p == nil {
+		return false
+	}
+	for _, st := range p.Steps {
+		if IsNetworkStep(st.Name) {
+			return true
+		}
+	}
+	return false
+}
+
 // pipelineArchived reports whether name resolves to an archived
 // store-backed pipeline. Registry built-ins are never archived, so a
 // registry hit short-circuits to false.
@@ -393,15 +428,17 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
 	now := time.Now().Truncate(time.Second)
+	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
-	// Auto-detect type if it's "text" but content looks like a URL.
+	// Auto-detect type if it's "text" but content looks like a URL;
+	// supplied content stays text under its source whatever it holds.
 	detectedType := req.Type
-	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) {
+	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) && !req.SuppliedContent {
 		detectedType = "url"
 	}
 
 	jobSource := req.Source
-	if detectedType == "url" {
+	if detectedType == "url" && !req.SuppliedContent {
 		jobSource = strings.TrimSpace(req.Content)
 	}
 
@@ -495,7 +532,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 func (s *Service) resolveAnalyzePipeline(ctx context.Context, req AnalyzeRequest, jobSource string) (string, error) {
 	pipelineName := req.Pipeline
 	if pipelineName == "" {
-		pipelineName = s.detectPipeline(jobSource, req.Type, req.Content)
+		pipelineName = s.detectAnalyzePipeline(ctx, req, jobSource)
 	}
 	if !s.pipelineExists(ctx, pipelineName) {
 		return "", s.pipelineNotFoundError("analyze", req.Type, pipelineName)
@@ -503,7 +540,28 @@ func (s *Service) resolveAnalyzePipeline(ctx context.Context, req AnalyzeRequest
 	if s.pipelineArchived(ctx, pipelineName) {
 		return "", fmt.Errorf("analyze: %w: pipeline=%q", ErrPipelineArchived, pipelineName)
 	}
+	if req.SuppliedContent && s.pipelineFetches(ctx, pipelineName) {
+		return "", fmt.Errorf("analyze: %w: pipeline=%q", ErrPipelineContentConflict, pipelineName)
+	}
 	return pipelineName, nil
+}
+
+// detectAnalyzePipeline routes a request that named no pipeline. Supplied
+// content routes by the content alone, the source never consulted; should
+// a configured content rule still pick a pipeline that fetches, the
+// built-in text pipeline for its length is used instead.
+func (s *Service) detectAnalyzePipeline(ctx context.Context, req AnalyzeRequest, jobSource string) string {
+	if !req.SuppliedContent {
+		return s.detectPipeline(jobSource, req.Type, req.Content)
+	}
+	name := s.Pipes.Detect(pipeline.DetectInput{ContentType: taxonomy.TypeText, Content: req.Content})
+	if s.pipelineFetches(ctx, name) {
+		if len(req.Content) < 500 {
+			return pipeline.TextShort
+		}
+		return pipeline.TextLong
+	}
+	return name
 }
 
 func (s *Service) resolveAnalyzeEncryption(req AnalyzeRequest) (bool, string, error) {
@@ -1112,20 +1170,33 @@ func (s *Service) UnarchivePipeline(ctx context.Context, name string) error {
 }
 
 // dedupeOnIdempotencyKey resolves a client-generated idempotency key to the
-// job that already carries it. hit reports whether a job was found; the empty
-// key never matches (legacy keyless submissions keep minting fresh jobs).
+// job the caller's own principal submitted with it. hit reports whether a
+// job was found; the empty key never matches (keyless submissions keep
+// minting fresh jobs).
+//
+// Jobs are owner-only (ADR-080 §6), so the scoped store refuses a
+// restricted caller's job reads. The lookup reads the unscoped store
+// instead, bounded to the submitting principal the job records: a caller
+// only ever resolves to a job it submitted, and another principal's use of
+// the same key is neither matched nor revealed (keys are unique per
+// principal, not across them).
+// idempotencyKeyOf is the key a submission dedupes and is stored under:
+// key itself, or "" for a restricted caller whose principal is unresolved.
+// Such callers share one recorded principal, so a key of theirs would
+// match one another's jobs; they get no replay dedupe instead.
+func idempotencyKeyOf(ctx context.Context, key string) string {
+	if principal, _ := submittingPrincipal(ctx); principal == storage.JobPrincipalUnresolved {
+		return ""
+	}
+	return key
+}
+
 func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID string, hit bool, err error) {
 	if key == "" {
 		return "", false, nil
 	}
-	existing, err := s.Store(ctx).Jobs().GetByIdempotencyKey(ctx, key)
-	if errors.Is(err, storage.ErrRestrictedViewer) && !errors.Is(err, storage.ErrNoViewer) {
-		// Jobs are owner-only (ADR-080 §6), so a restricted caller cannot
-		// look its key up: its submission is enqueued as new, which can
-		// duplicate a replay but never shows it another caller's job.
-		// Idempotency for restricted writers needs per-principal jobs.
-		return "", false, nil
-	}
+	principal, _ := submittingPrincipal(ctx)
+	existing, err := s.store.Jobs().GetByIdempotencyKey(ctx, principal, key)
 	if err != nil {
 		return "", false, fmt.Errorf("idempotency lookup: %w", err)
 	}
@@ -1145,6 +1216,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		return "", fmt.Errorf("enqueue: %w", err)
 	}
 	now := time.Now().Truncate(time.Second)
+	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
 	// Same replay contract as Analyze: a key already enqueued wins.
 	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
