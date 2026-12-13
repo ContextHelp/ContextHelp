@@ -6,7 +6,7 @@ import { SERVER_URL_VAR, parseMode, resolveMode } from './src/env/definitions.ts
  * permanent identity once signed. Interim value, pending the owner's choice;
  * change it before any signing.
  */
-const GECKO_ID = 'ctxt-browser@ideacrafters.com';
+const GECKO_ID = 'ctxt-browser@context.help';
 
 // One codebase, three modes (development | staging | production) chosen with
 // `exo build --mode <name>`; see the README. The same mode and the same
