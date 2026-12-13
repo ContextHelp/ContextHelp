@@ -613,9 +613,16 @@ submits the pending captures, counted against the daily limit, and the
 - A re-clip of the same content (same redacted body) within 60 seconds,
   to the same server, answers the earlier capture instead of staging a
   new one.
+- Never captured, refused with `CaptureRefused` before the tab is made
+  ready, its content read or anything stored: incognito tabs, pages on the
+  configured server, and pages that are not http(s) or whose URL the
+  browser withholds. These refusals apply to this extension-page path, not
+  only to a later in-page one. The page URL is the one the browser reports
+  for the tab; a content answer from another origin is refused.
 - A page the domain lists refuse is not staged. When the user refuses
-  host access, the capture is kept as rejected with the reason, for the
-  user to discard; it is never retried.
+  host access, the capture is kept as rejected with the reason and the
+  site's origin only (not the page URL), for the user to discard; it is
+  never retried.
 - A batch that would pass the daily limit is refused whole with
   `LimitReached`, saying what is left today; the captures stay pending.
   A retry of a failed or rejected capture keeps its idempotency key.
