@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { rank, type ActiveToken } from '../hint';
 import { mergeVariants, type AutocompleteItem } from '../ui/composites/Autocomplete';
+import type { Chip } from '../ui/composites/TagChips';
 import { PREFIX_DEBOUNCE_MS, type Backends, type SuggestService } from './suggest';
 
 /** What a field's completions are about: the tab the form shows and the capture's profile. */
@@ -67,3 +68,31 @@ function ranked(rows: Array<{ value: string; count: number }>, query: string): A
     q,
   ).map((r) => ({ value: r.value, ...(r.count ? { count: r.count } : {}) }));
 }
+
+/** Values committed through "Create … as new", shown as new until the capture is sent (FR-18). */
+export interface CreatedValues {
+  /** Hand to the composite's `onCreate`. */
+  onCreate: (value: string) => void;
+  /** The created values `text` still holds, as accepted chips marked new. */
+  chipsIn: (text: string) => Chip[];
+  /** After a send: none. */
+  reset: () => void;
+}
+
+export function useCreatedValues(): CreatedValues {
+  const [created, setCreated] = useState<readonly string[]>([]);
+  const onCreate = useCallback(
+    (value: string) => setCreated((c) => (c.some((v) => same(v, value)) ? c : [...c, value])),
+    [],
+  );
+  const reset = useCallback(() => setCreated([]), []);
+  const chipsIn = (text: string): Chip[] => {
+    const tokens = text.split(/[\s,]+/);
+    return created
+      .filter((v) => tokens.some((t) => same(t, v)))
+      .map((value) => ({ value, state: 'accepted', isNew: true }));
+  };
+  return { onCreate, chipsIn, reset };
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

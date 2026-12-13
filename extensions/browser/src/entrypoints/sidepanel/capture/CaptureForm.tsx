@@ -14,10 +14,11 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../u
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
 import { Textarea } from '../../../ui/primitives/textarea';
-import { usePrefixCompletions } from '../../../assist/Autocomplete';
+import { usePrefixCompletions, useCreatedValues } from '../../../assist/Autocomplete';
 import { MATCH_ONLY_HOSTED, SuggestedChips, useSuggestedChips } from '../../../assist/SuggestedChips';
 import type { Backends, SuggestService } from '../../../assist/suggest';
 import { Autocomplete } from '../../../ui/composites/Autocomplete';
+import { TagChips } from '../../../ui/composites/TagChips';
 import { HintField } from './HintField';
 import { NothingToSend, Refused, send, type Senders } from './send';
 
@@ -205,6 +206,10 @@ export function CaptureForm({ services }: { services: FormServices }) {
   const suggestions = useSuggestedChips(services.suggest, { ...about, url: page?.url ?? '' }, setBackends);
   const hintCompletions = usePrefixCompletions(services.suggest, about, setBackends);
   const noteCompletions = usePrefixCompletions(services.suggest, about, setBackends);
+  // "Create … as new" picks, marked new while their field holds them, until sent.
+  const created = useCreatedValues();
+  const shown = new Set(suggestions.chips.map((c) => c.value.toLowerCase()));
+  const newInHints = created.chipsIn(hint).filter((c) => !shown.has(c.value.toLowerCase()));
   const fallbackStance = (kind === 'selection' ? savedHighlightStance : savedStance) ?? null;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
@@ -238,6 +243,7 @@ export function CaptureForm({ services }: { services: FormServices }) {
       setText('');
       setPickedStance({});
       suggestions.reset();
+      created.reset();
       setSubmitted(false);
     } catch (e) {
       setStatus({ kind: 'error', text: messageOf(e) });
@@ -295,7 +301,14 @@ export function CaptureForm({ services }: { services: FormServices }) {
             ))}
           </Tabs>
           <Field>
-            <HintField value={hint} onChange={edit(setHint)} forceValidate={submitted} completions={hintCompletions} />
+            <HintField
+              value={hint}
+              onChange={edit(setHint)}
+              forceValidate={submitted}
+              completions={hintCompletions}
+              onCreate={created.onCreate}
+            />
+            <TagChips chips={newInHints} label="New" />
             <SuggestedChips
               chips={suggestions.chips}
               onAccept={(value) => {
@@ -315,7 +328,9 @@ export function CaptureForm({ services }: { services: FormServices }) {
               onChange={edit(setNote)}
               items={noteCompletions.items}
               onQuery={noteCompletions.onQuery}
+              onCreate={created.onCreate}
             />
+            <TagChips chips={created.chipsIn(note)} label="New in note" />
             <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
           </Field>
           <Field>
