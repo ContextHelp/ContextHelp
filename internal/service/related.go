@@ -93,8 +93,10 @@ type RelatedResult struct {
 	// SuggestModelNone when the similar leg did not run.
 	Embedding string
 	// Owner reports the caller is the owner, so each hit's Stance was
-	// read; for any other caller the stance is owner-private and every
-	// Stance is nil.
+	// read. For any other caller the stance is owner-private: each hit's
+	// Stance is nil, and so are its Object's Stance and StanceHistory,
+	// whatever the store returned, so a surface that serializes the
+	// Object hands no stance on.
 	Owner bool
 }
 
@@ -107,7 +109,8 @@ type RelatedResult struct {
 // the draft's text reaches no embedder. The server redacts secret shapes
 // from the text before embedding, whatever the client redacted. The
 // owner's hits carry their stance from the rows the legs read, so it
-// costs no read per row; no other caller's hits carry one.
+// costs no read per row; no other caller's hits carry one, on the hit
+// or on its Object.
 func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem retrieval.SemanticSource) (*RelatedResult, error) {
 	url := strings.TrimSpace(req.URL)
 	switch {
@@ -139,6 +142,10 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 			h := RelatedHit{Object: o, Reason: reason}
 			if res.Owner {
 				h.Stance = o.Stance
+			} else {
+				// Defence in depth: the restricted render drops the
+				// stance already; blank it here too.
+				o.Stance, o.StanceHistory = nil, nil
 			}
 			res.Hits = append(res.Hits, h)
 		}
