@@ -98,6 +98,7 @@ func TestPageHighlights_RestrictedViewer(t *testing.T) {
 		assert.False(t, h.Owner)
 		assert.Nil(t, h.Stance)
 		assert.Nil(t, h.StanceHistory)
+		assert.Empty(t, h.Note, "the note is the owner's")
 		assert.NotEmpty(t, h.Anchor.Exact)
 	}
 }

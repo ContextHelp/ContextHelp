@@ -15,11 +15,12 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
-// The page captures lookup is owner-private on the stance: a viewer whose
-// grant shows every field of a highlight gets the highlight, its anchor
-// included, with no stance and no stance history key; a highlight whose
-// content its grant hides comes back not at all (the anchor quotes the
-// content). The owner gets both highlights with stance and history.
+// The page captures lookup is owner-private on the stance and the note:
+// a viewer whose grant shows every field of a highlight gets the
+// highlight, its anchor included, with no stance, no stance history and
+// no note key; a highlight whose content its grant hides comes back not
+// at all (the anchor quotes the content). The owner gets both highlights
+// with stance, history and note.
 func TestPageCapturesStanceIsOwnerPrivate(t *testing.T) {
 	f := Start(t, storageutil.NewTestDriver(t))
 	p := perObjectPrincipal(t, f)
@@ -27,6 +28,7 @@ func TestPageCapturesStanceIsOwnerPrivate(t *testing.T) {
 		page       = "https://example.com/highlighted"
 		by         = "POB-PAGE-STANCE-CANARY"
 		hiddenText = "POB-HIDDEN-ANCHOR-CANARY"
+		noteText   = "POB-PAGE-NOTE-CANARY"
 	)
 	ctx := context.Background()
 	objs := f.Server.Driver.Objects()
@@ -34,6 +36,7 @@ func TestPageCapturesStanceIsOwnerPrivate(t *testing.T) {
 		o, err := objs.Get(ctx, id)
 		require.NoError(t, err)
 		o.Source = page
+		o.InboxNote = noteText
 		storage.QuoteAnchor{Exact: exact, Prefix: "before ", Suffix: " after"}.SetOn(&o.Metadata)
 		require.NoError(t, objs.Update(ctx, o))
 		_, err = objs.SetStance(ctx, id, storage.StanceUpdate{
@@ -59,6 +62,8 @@ func TestPageCapturesStanceIsOwnerPrivate(t *testing.T) {
 	assert.Contains(t, string(h["anchor"]), perObjectShown)
 	assert.NotContains(t, h, "stance")
 	assert.NotContains(t, h, "stance_history")
+	assert.NotContains(t, h, "note")
+	assert.NotContains(t, string(r.Body), noteText)
 	assert.NotContains(t, string(r.Body), `"stance`)
 	assert.NotContains(t, string(r.Body), by)
 	assert.NotContains(t, string(r.Body), hiddenText)
@@ -73,5 +78,6 @@ func TestPageCapturesStanceIsOwnerPrivate(t *testing.T) {
 	for _, h := range got.Data {
 		assert.JSONEq(t, `"lean-disagree"`, string(h["stance"]))
 		assert.Contains(t, string(h["stance_history"]), by)
+		assert.JSONEq(t, `"`+noteText+`"`, string(h["note"]))
 	}
 }
