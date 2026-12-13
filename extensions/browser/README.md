@@ -8,9 +8,10 @@ server. Built on [Exo](https://github.com/ExoFramework/exo). Talks to
   the capture form: active tab title and URL, a hint field with
   `@mention` / `#tag` autocomplete, an optional note, and a Capture button.
 - Options: server URL, API token, default profile.
-- Keyboard commands: `clip-page` (Ctrl+Shift+C, Command+Shift+C on macOS) and
-  `clip-selection` (Ctrl+Shift+S). Both open the side panel for now. Change
-  them at `chrome://extensions/shortcuts`.
+- Keyboard commands: `clip-page` (Alt+Shift+C) and `clip-selection`
+  (Alt+Shift+S); Option+Shift on macOS. Ctrl/Command+Shift+C is taken by
+  DevTools inspect. Both open the side panel for now. Change them at
+  `chrome://extensions/shortcuts`.
 - Only `http` and `https` pages can be captured. `utm_*` parameters and the
   URL fragment are removed before sending.
 
@@ -29,6 +30,10 @@ exo derives the manifest from `src/entrypoints/`: `sidepanel/index.html`
 becomes `side_panel`, `options/index.html` becomes `options_ui`. Do not add a
 `popup/` entrypoint.
 
+App code stays bundler-portable: `@exo/cli` is imported only by
+`src/entrypoints/*` (`defineBackground`, `defineContentScript`) and by
+`src/env/build.ts`, the one build env adapter. A unit test enforces it.
+
 ## Permissions
 
 | Grant | When | Why |
@@ -36,10 +41,13 @@ becomes `side_panel`, `options/index.html` becomes `options_ui`. Do not add a
 | `storage` | install | server address, token and defaults on this device |
 | `sidePanel` | install | the side panel |
 | `activeTab` | install (pinned in the raw hatch) | the page under a toolbar click or shortcut |
-| this build's server origin | install | send captures |
 | `tabs` | runtime, when page lookups are turned on | read the active tab URL for lookups |
 | `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites only |
-| `http://*/*`, `https://*/*` | runtime, development and staging only | a custom server entered in options |
+| server origin (`<all_urls>`) | runtime, when the user saves or tests the connection | send captures |
+
+No host is granted at install. `<all_urls>` is the only optional host
+pattern; it covers both page capture and any server. Chrome exempts a granted
+origin from CORS, so the server needs no rule for the extension origin.
 
 `alarms` and `contextMenus` join the install-time set once the worker uses
 them: exo derives grants from the code, and `exo check --strict` rejects a
@@ -76,19 +84,19 @@ can be committed.
 One codebase, three exo build modes: `development` (default for `exo dev`),
 `staging`, `production`. Pick one with `--mode`; `exo.config.ts` is a
 `defineConfig(({ mode, env, publicEnv }) => ...)` function, and the bundle
-reads `mode` and `env` from `@exo/cli/env`. See exo's `modes` doc.
+reads `mode` and `env` from `@exo/cli/env` in `src/env/build.ts` only. See
+exo's `modes` doc.
 
 | | development | staging | production |
 |---|---|---|---|
 | Name | `ctxt (dev)` | `ctxt (staging)` | `ctxt` |
-| Server origin | `EXO_PUBLIC_CTXT_SERVER_URL`, committed in `.env.development` (`http://127.0.0.1:8080`) | `EXO_PUBLIC_CTXT_SERVER_URL` (required, https) | `EXO_PUBLIC_CTXT_SERVER_URL` (required, https) |
-| Required hosts | that server only | that server only | that server only |
-| Optional hosts | any `http://*/*`, `https://*/*` | any `http://*/*`, `https://*/*` | none |
-| Custom server in options | yes | yes | no (read-only URL) |
+| Default server | `EXO_PUBLIC_CTXT_SERVER_URL`, committed in `.env.development` (`http://127.0.0.1:8080`) | `EXO_PUBLIC_CTXT_SERVER_URL` (required) | `EXO_PUBLIC_CTXT_SERVER_URL` (required) |
 | Output dir | `.exo/dist-chrome-mv3-development` | `.exo/dist-chrome-mv3-staging` | `.exo/dist-chrome-mv3` |
 | Zip | `ctxt-browser-0.1.0-chrome-development.zip` | `ctxt-browser-0.1.0-chrome-staging.zip` | `ctxt-browser-0.1.0-chrome.zip` |
 
-A missing required variable fails the build and `exo check`. Distinct names
+Modes change only the name, the badge and the default server; the user can
+point any build at another server in options. A missing or invalid
+`EXO_PUBLIC_CTXT_SERVER_URL` fails the build and `exo check`. Distinct names
 and output dirs let the three builds install side by side; dev and staging
 show a badge in the side panel and options page.
 
@@ -109,21 +117,14 @@ pnpm check:dev | check:staging | check:prod   # exo check --strict --mode <mode>
 pnpm zip:dev | zip:staging | zip:prod
 ```
 
-Permission model: the manifest asks for the mode's own server origin only. A
-match pattern cannot name an origin that is unknown at build time, so a
-user-chosen server needs the broad optional `http(s)://*/*` hosts; that is the
-trade-off. Development and staging accept it (LAN and tunnel servers,
-requested at runtime when the user saves). Production does not: it declares no
-optional hosts, the options page cannot change the server URL, and a saved URL
-other than the build's origin is ignored. To use another server, build with a
-different `EXO_PUBLIC_CTXT_SERVER_URL` (or use a staging build). The runtime
-`permissions.host(...)` call lives in a component rendered only when
-`mode !== 'production'`; exo folds that branch and skips the helper, so it is
-absent from the production bundle and needs no declaration there.
+Server URLs, the build default and the saved setting alike, must be https;
+plain http is allowed only for loopback hosts (`localhost`, `*.localhost`,
+`127.0.0.0/8`, `[::1]`). A saved URL that fails this check is ignored and the
+build default is used.
 
 The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
 `token`): it is pre-filled with the mode's default instance, and the
-URL (where allowed) and token can be overridden.
+URL and token can be overridden.
 
 ## Develop
 
@@ -148,8 +149,8 @@ pnpm e2e                 # side panel and options smoke (needs Playwright Chromi
 Open the extension options:
 
 - Instance name: label only.
-- Server URL: the mode default (see Modes). Where a custom
-  server is allowed, Save asks the browser for access to that origin.
+- Server URL: the mode default (see Modes). https, or plain http on
+  localhost. Save asks the browser for access to that origin.
 - API token: sent as `Authorization: Bearer <token>`. Stored unencrypted in
   the browser profile.
 - Default profile: optional; sent as `profile`.
@@ -169,8 +170,6 @@ dismiss).
 
 ## Known limits
 
-- CORS: the server must allow the extension origin for non-loopback hosts; a
-  server-side fix is pending, so use a localhost server for now.
 - `#tag` suggestions need `GET /api/v1/tags`; without it the field simply
   shows no tag suggestions.
 - Capture only: no inbox, selection or element clips, profile picker, or
