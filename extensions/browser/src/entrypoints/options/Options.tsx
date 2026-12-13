@@ -1,36 +1,33 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { usePersisted } from '@exo/adapter-react/storage';
 import { serverPattern } from '../../origin';
 import { AccessState, ensureAccess } from '../../access';
 import { checkServerUrl } from '../../env/server-url';
-import { tokenToSave } from '../../server-change';
-import { apiToken, BUILD, defaultProfile, instanceName, serverUrl } from '../../settings';
+import { settingsService } from '../../services/settings';
+import { BUILD } from '../../settings';
 
+// Settings go through the worker, which alone holds the API token: the page
+// learns only whether one is saved, and sends a new one write-only.
 export function Options() {
-  const [savedName, setSavedName] = usePersisted(instanceName);
-  const [savedUrl, setSavedUrl] = usePersisted(serverUrl);
-  const [savedToken, setSavedToken] = usePersisted(apiToken);
-  const [savedProfile, setSavedProfile] = usePersisted(defaultProfile);
-
+  const settings = useMemo(() => settingsService.get(), []);
+  const [hydrated, setHydrated] = useState(false);
+  const [hasToken, setHasToken] = useState(false);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [profile, setProfile] = useState('');
   const [message, setMessage] = useState('');
-  const hydrated =
-    savedName !== undefined &&
-    savedUrl !== undefined && savedToken !== undefined && savedProfile !== undefined;
 
   useEffect(() => {
-    if (!hydrated) return;
-    setName(savedName);
-    // A saved URL that no longer passes the check shows as the default.
-    setUrl(checkServerUrl(savedUrl).ok ? savedUrl : BUILD.serverUrl);
-    setToken(savedToken);
-    setProfile(savedProfile);
-    // Seed the form once, when storage has hydrated.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated]);
+    // Seed the form once, from the worker.
+    void settings.get().then((view) => {
+      setName(view.instanceName);
+      // A saved URL that no longer passes the check shows as the default.
+      setUrl(checkServerUrl(view.serverUrl).ok ? view.serverUrl : BUILD.serverUrl);
+      setProfile(view.defaultProfile);
+      setHasToken(view.hasToken);
+      setHydrated(true);
+    });
+  }, [settings]);
 
   const pattern = useMemo(() => serverPattern(url), [url]);
 
@@ -46,21 +43,31 @@ export function Options() {
     // Request first, directly in the click handler: an earlier await can
     // lose the user gesture the browser requires.
     const allowed = await ensureAccess(pattern);
-    const next = tokenToSave({ url: savedUrl ?? '', token: savedToken ?? '' }, { url: checked.url, token });
-    await setSavedName(name.trim() || BUILD.badge || 'default');
-    await setSavedUrl(checked.url);
-    await setSavedToken(next.token);
-    await setSavedProfile(profile.trim());
-    setToken(next.token);
+    // A blank token field keeps the saved token (unless the origin changes).
+    const res = await settings.update({
+      instanceName: name.trim() || BUILD.badge || 'default',
+      serverUrl: checked.url,
+      defaultProfile: profile.trim(),
+      ...(token ? { token } : {}),
+    });
+    setHasToken(res.settings.hasToken);
+    setToken('');
     const notes = [
       allowed
         ? 'Saved.'
         : 'Saved, but access to the server was not granted. Captures will fail until you allow it.',
     ];
-    if (next.cleared) {
+    if (res.tokenCleared) {
       notes.push('The server changed, so its old API token was removed: enter the API token for the new server.');
     }
     setMessage(notes.join(' '));
+  }
+
+  async function removeToken() {
+    const res = await settings.update({ token: '' });
+    setHasToken(res.settings.hasToken);
+    setToken('');
+    setMessage('API token removed.');
   }
 
   return (
@@ -93,15 +100,24 @@ export function Options() {
           )}
         </div>
         <div className="field">
-          <label htmlFor="apiToken">API token</label>
+          {/* id is not the storage key: page code never names where the token is kept. */}
+          <label htmlFor="token">API token</label>
           <input
-            id="apiToken"
+            id="token"
             type="password"
             autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
           />
-          <small>Stored unencrypted in this browser profile.</small>
+          <small>
+            {hasToken && 'An API token is saved. Leave blank to keep it. '}
+            Stored unencrypted in this browser profile.
+          </small>
+          {hasToken && (
+            <button type="button" onClick={() => void removeToken()}>
+              Remove saved API token
+            </button>
+          )}
         </div>
         <div className="field">
           <label htmlFor="defaultProfile">Default profile (optional)</label>

@@ -1,0 +1,129 @@
+/**
+ * The API token lives only in the worker. Content scripts and extension
+ * pages never read it: they reach the server and the settings through
+ * worker services (src/services/). Static check over the import graph:
+ * type-only imports are erased from the bundle and are not followed.
+ */
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+const { existsSync, readFileSync, readdirSync, statSync } = require('node:fs') as {
+  existsSync(p: string): boolean;
+  readFileSync(p: string, enc: 'utf8'): string;
+  readdirSync(p: string): string[];
+  statSync(p: string): { isDirectory(): boolean };
+};
+const { dirname, join, relative, sep } = require('node:path') as {
+  dirname(p: string): string;
+  join(...parts: string[]): string;
+  relative(from: string, to: string): string;
+  sep: string;
+};
+
+const src = __dirname;
+const rel = (p: string) => relative(src, p).split(sep).join('/');
+
+/** The token store and the storage key it persists under. */
+const TOKEN_MODULE = 'worker/token.ts';
+const TOKEN_KEY = /['"`]apiToken['"`]/;
+
+const WORKER_ENTRY = 'entrypoints/background.ts';
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+}
+
+const appFiles = walk(src)
+  .map(rel)
+  .filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\.tsx?$/.test(p) && !p.includes('/testing/'));
+
+/** Value imports (and re-exports) of relative modules; `import type` skipped. */
+export function valueImports(code: string): string[] {
+  const out: string[] = [];
+  const re = /^\s*(?:import|export)\s+(type\s+)?(?:[^'"`;]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm;
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    if (!m[1]) out.push(m[2]);
+  }
+  for (const m of code.matchAll(/\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) out.push(m[1]);
+  return out;
+}
+
+function resolveImport(from: string, spec: string): string | undefined {
+  const base = join(src, dirname(from), spec);
+  const tries = [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')];
+  const hit = tries.find((p) => /\.(ts|tsx)$/.test(p) && existsSync(p) && !statSync(p).isDirectory());
+  return hit && rel(hit);
+}
+
+/** Every app module `entry` loads at runtime, itself included. */
+function reach(entry: string): Set<string> {
+  const seen = new Set<string>();
+  const stack = [entry];
+  while (stack.length) {
+    const f = stack.pop() as string;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    for (const spec of valueImports(readFileSync(join(src, f), 'utf8'))) {
+      const r = resolveImport(f, spec);
+      if (r) stack.push(r);
+    }
+  }
+  return seen;
+}
+
+const readsToken = (f: string) => f === TOKEN_MODULE || TOKEN_KEY.test(readFileSync(join(src, f), 'utf8'));
+
+/** Every module under entrypoints/ except the worker: pages and content scripts. */
+const nonWorkerEntries = appFiles.filter((p) => p.startsWith('entrypoints/') && p !== WORKER_ENTRY);
+
+describe('token isolation', () => {
+  it('finds the page and content-script entrypoints', () => {
+    expect(nonWorkerEntries).toEqual(
+      expect.arrayContaining(['entrypoints/content.ts', 'entrypoints/sidepanel/main.tsx', 'entrypoints/options/main.tsx']),
+    );
+  });
+
+  it('the token store exists and the worker loads it', () => {
+    expect(appFiles).toContain(TOKEN_MODULE);
+    expect([...reach(WORKER_ENTRY)]).toContain(TOKEN_MODULE);
+  });
+
+  it.each(['entrypoints/content.ts', 'entrypoints/sidepanel/main.tsx', 'entrypoints/options/main.tsx'])(
+    '%s loads no module that reads the token',
+    (entry) => {
+      expect([...reach(entry)].filter(readsToken)).toEqual([]);
+    },
+  );
+
+  it('no extension page or content script loads a token reader', () => {
+    const offenders = nonWorkerEntries.flatMap((e) => [...reach(e)].filter(readsToken).map((f) => `${e} -> ${f}`));
+    expect(offenders).toEqual([]);
+  });
+
+  it('only worker modules name the token key or import the token store', () => {
+    const outside = appFiles.filter((p) => !p.startsWith('worker/') && p !== WORKER_ENTRY);
+    const offenders = outside.filter(
+      (p) =>
+        TOKEN_KEY.test(readFileSync(join(src, p), 'utf8')) ||
+        valueImports(readFileSync(join(src, p), 'utf8')).some((s) => resolveImport(p, s) === TOKEN_MODULE),
+    );
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('valueImports', () => {
+  it('follows value imports and re-exports, skips type-only ones', () => {
+    const code = [
+      "import { a } from './a';",
+      "import type { B } from './b';",
+      "export { c } from '../c';",
+      "export type { D } from './d';",
+      "import './side-effect';",
+      "import x from '@exo/storage';",
+      "const l = import('./lazy');",
+    ].join('\n');
+    expect(valueImports(code).sort()).toEqual(['../c', './a', './lazy', './side-effect']);
+  });
+});
