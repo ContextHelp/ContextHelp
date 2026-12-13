@@ -33,6 +33,7 @@ func CaptureInbox(svc *service.Service) http.HandlerFunc {
 			// IdempotencyKey dedupes a retried note as on the capture
 			// bodies: a replay answers the first note, 201 again.
 			IdempotencyKey string `json:"idempotency_key,omitempty"`
+			Stance         string `json:"stance,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body")
@@ -63,6 +64,7 @@ func CaptureInbox(svc *service.Service) http.HandlerFunc {
 			EncryptScope: req.EncryptScope,
 
 			IdempotencyKey: req.IdempotencyKey,
+			Stance:         req.Stance,
 		}
 		obj, err := svc.CaptureToInbox(r.Context(), captureReq)
 		if err != nil {

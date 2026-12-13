@@ -136,6 +136,12 @@ func (m *mockObjectStore) SetExpiry(_ context.Context, _ string, _ time.Time, _ 
 	return nil
 }
 func (m *mockObjectStore) ClearExpiry(_ context.Context, _ string) error { return nil }
+func (m *mockObjectStore) SetStance(_ context.Context, _ string, _ StanceUpdate) (bool, error) {
+	return false, nil
+}
+func (m *mockObjectStore) StanceHistory(_ context.Context, _ string) ([]StanceChange, error) {
+	return nil, nil
+}
 func (m *mockObjectStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*KnowledgeObject, error) {
 	return nil, nil
 }

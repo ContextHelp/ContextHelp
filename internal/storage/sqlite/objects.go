@@ -84,8 +84,8 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, profile_id, graph_json, projected_fts_body, source_key,
-		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		obj.ID, obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
 		f.metadata, f.summaries, f.sections, f.tags, f.mentions,
 		f.decisions, f.tasks, obj.Pipeline, obj.Source,
@@ -93,7 +93,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		obj.CreatedAt.Format(time.RFC3339), obj.UpdatedAt.Format(time.RFC3339),
 		boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
 		f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
-		indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys,
+		indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance),
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -145,7 +145,7 @@ func (s *ObjectStore) Get(ctx context.Context, id string) (*storage.KnowledgeObj
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
 	FROM objects WHERE id = ?`+s.andScope(), append([]any{id}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
 	if err != nil {
@@ -201,7 +201,7 @@ func (s *ObjectStore) GetByContentHash(ctx context.Context, hash, profileID stri
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
 	FROM objects WHERE content_hash = ? AND profile_id = ?`+s.andScope()+` LIMIT 1`,
 		append([]any{hash, profileID}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
@@ -222,7 +222,7 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
 	FROM objects WHERE source_key = ? AND profile_id = ?`+s.andScope()+` LIMIT 1`, append([]any{key, profileID}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
 	if errors.Is(err, errObjectNotFound) {
@@ -271,7 +271,7 @@ func objectListSQL(filter storage.ObjectFilter, scope *storage.Scope) (countSQL,
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
 	FROM objects%s ORDER BY %s`, whereClause(pageConditions), order)
 	if filter.Limit > 0 {
 		pageSQL += fmt.Sprintf(" LIMIT %d", filter.Limit)
@@ -589,7 +589,7 @@ func purgeObjectSecondaryTx(ctx context.Context, tx *sql.Tx, id string) error {
 		{"DELETE FROM feed_items WHERE object_id = ?", []any{id}},
 		{"DELETE FROM aliases WHERE object_id = ?", []any{id}},
 		{"DELETE FROM jobs WHERE result_id = ? AND status IN ('pending', 'queued')", []any{id}},
-		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL WHERE result_id = ?", []any{id}},
+		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL, user_stance = '' WHERE result_id = ?", []any{id}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.query, st.args...); err != nil {
@@ -780,7 +780,7 @@ func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, f
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
 	FROM objects` + whereClause(pageConditions) + " ORDER BY " + order
 	pageArgs := append(append([]any(nil), args...), orderArgs...)
 	if filter.Limit > 0 {
@@ -843,6 +843,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullString
 		graphJSON                                           sql.NullString
 		sourceKey, sessionID, expiryScope, encryptScope     sql.NullString
+		stance                                              sql.NullString
 	)
 
 	err := row.Scan(
@@ -851,7 +852,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 		&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
-		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &sourceKey, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &encryptedInt, &encryptScope,
+		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &sourceKey, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &obj.Version,
 	)
 	if err != nil {
 		return nil, err
@@ -886,6 +887,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 	if encryptScope.Valid {
 		obj.EncryptScope = encryptScope.String
 	}
+	obj.Stance = nullStance(stance)
 	return &obj, nil
 }
 
@@ -1258,7 +1260,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 		       o.decisions, o.tasks, o.pipeline, o.source,
 		       o.registry_influences, o.content_hash, o.reinforcement_count, o.last_reinforced_at,
 		       o.created_at, o.updated_at, o.fts_indexed, o.status, o.inbox_note,
-		       o.remind_at, o.reminded_at, o.profile_id, o.graph_json, o.expires_at, o.expiry_scope, o.encrypted, o.encrypt_scope,
+		       o.remind_at, o.reminded_at, o.profile_id, o.graph_json, o.expires_at, o.expiry_scope, o.encrypted, o.encrypt_scope, o.stance, o.version,
 		       bm25(%[1]s) AS score
 		FROM %[1]s
 		JOIN objects o ON %[1]s.id = o.id
@@ -1336,7 +1338,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 			createdAt, updatedAt                                string
 			ftsIndexed, encryptedInt                            int
 			lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullString
-			graphJSON, expiryScope, encryptScope                sql.NullString
+			graphJSON, expiryScope, encryptScope, stance        sql.NullString
 			score                                               float64
 		)
 		err := rows.Scan(
@@ -1345,7 +1347,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 			&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 			&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 			&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
-			&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &expiresAt, &expiryScope, &encryptedInt, &encryptScope,
+			&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &obj.Version,
 			&score,
 		)
 		if err != nil {
@@ -1364,6 +1366,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 		if encryptScope.Valid {
 			obj.EncryptScope = encryptScope.String
 		}
+		obj.Stance = nullStance(stance)
 		if graphJSON.Valid {
 			g, err := unmarshalGraph(graphJSON.String)
 			if err != nil {

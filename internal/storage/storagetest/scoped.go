@@ -96,6 +96,10 @@ func ScopedDriverConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("restricted viewer fails every owner-only write closed", func(t *testing.T) {
 		restrictedReadsFailClosed(t, storage.ScopedDriver(viewerNothing, drv), storage.RestrictedWrites())
 	})
+	t.Run("restricted and nil viewers fail every owner-private write closed", func(t *testing.T) {
+		restrictedReadsFailClosed(t, storage.ScopedDriver(nil, drv), storage.OwnerPrivateWrites())
+		restrictedReadsFailClosed(t, storage.ScopedDriver(viewerNothing, drv), storage.OwnerPrivateWrites())
+	})
 	t.Run("restricted viewer writes reach the driver", func(t *testing.T) {
 		scopedRestrictedWritesLand(t, drv, now)
 	})

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,6 +64,9 @@ func decodeContent(req AnalyzeRequest) (AnalyzeRequest, error) {
 // limits, and the hints by the tag rule (taglabel.Parse).
 func validateSubmission(req AnalyzeRequest) error {
 	if err := validateHints(req.Hints); err != nil {
+		return err
+	}
+	if _, err := parseSubmissionStance(req.Stance); err != nil {
 		return err
 	}
 	if _, err := req.llmTimeout(); err != nil {
@@ -134,9 +138,34 @@ func (r AnalyzeRequest) ambientContext() *storage.AmbientContext {
 
 // updatesStored reports whether the request is an update of an object
 // already stored rather than a new capture to drop as a duplicate: it
-// names a source key or carries a note or data to apply.
+// names a source key or carries a note, data or stance to apply.
 func (r AnalyzeRequest) updatesStored() bool {
-	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0
+	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0 || r.Stance != ""
+}
+
+// ownerStance is the stance a submission by the caller of ctx carries:
+// s for the owner (an unrestricted viewer), none for a restricted
+// principal, whose stance is dropped and the capture kept: the stance is
+// owner-private. s is validated before.
+func ownerStance(ctx context.Context, s string) string {
+	if principal, _ := submittingPrincipal(ctx); principal != "" {
+		return ""
+	}
+	return s
+}
+
+// parseSubmissionStance returns a submission's stance: nil for "", an
+// error wrapping ErrInvalidSubmission that names the allowed set for a
+// value outside it.
+func parseSubmissionStance(s string) (*storage.Stance, error) {
+	if s == "" {
+		return nil, nil
+	}
+	v, err := storage.ParseStance(s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: stance: %w", ErrInvalidSubmission, err)
+	}
+	return &v, nil
 }
 
 // submission is what r writes onto the stored object it updates, as the

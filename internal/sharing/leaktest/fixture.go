@@ -401,7 +401,11 @@ const (
 	EntityAcme         = "org.acme-registry"
 	CanaryNote         = "SARAH-PRIVATE-NOTE-CANARY"
 	CanaryCoMention    = "SARAH-COMENTION-CANARY"
-	SharedContentHash  = "sha256:leak-shared-contact-content"
+	// CanaryStanceBy is the principal the history of the visible
+	// contact's stance records: the stance and its history are
+	// owner-private, so no restricted answer may carry it.
+	CanaryStanceBy    = "SARAH-STANCE-HISTORY-CANARY"
+	SharedContentHash = "sha256:leak-shared-contact-content"
 )
 
 // Contact field values of the seeded contacts, for tests that assert
@@ -548,7 +552,16 @@ func (f *Fixture) seed(t testing.TB) {
 			f.create(t, o)
 		}
 	}
-	c.canaries = []string{CanaryNote, CanaryCoMention}
+	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy}
+	// The owner's stance on the contact every principal sees, with a
+	// history entry: owner-private, never rendered (sharing.Render).
+	if f.seeds(seen[ContactSarah]) {
+		if _, err := driver.Objects().SetStance(ctx, ContactSarah, storage.StanceUpdate{
+			Next: storage.StancePtr(storage.StanceLeanDisagree), By: CanaryStanceBy, At: at(1),
+		}); err != nil {
+			t.Fatalf("leaktest: seed stance: %v", err)
+		}
+	}
 
 	// Entities: a placeholder the visible contact mentions, a placeholder
 	// only hidden notes mention, and a registry-served one.

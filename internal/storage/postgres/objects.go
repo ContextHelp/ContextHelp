@@ -77,7 +77,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, graph_json, source_key, projected_fts_body,
-		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys
+		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance
 	) VALUES (
 		$1, $2, $3, $4, $5, $6,
 		$7, $8, $9, $10, $11,
@@ -85,7 +85,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		$16, $17, $18, $19,
 		$20, $21, $22, $23, $24,
 		$25, $26, $27, $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40
+		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41
 	)`,
 		obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 		w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -93,7 +93,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
 		obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
 		f.remindAt, f.remindedAt, w.graphJSON, obj.SourceKey, w.ftsBody,
-		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys,
+		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance),
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -482,7 +482,7 @@ func purgeObjectSecondaryTx(ctx context.Context, tx *sql.Tx, id string) error {
 		{"DELETE FROM feed_items WHERE object_id = $1", []any{id}},
 		{"DELETE FROM aliases WHERE object_id = $1", []any{id}},
 		{"DELETE FROM jobs WHERE result_id = $1 AND status IN ('pending', 'queued')", []any{id}},
-		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL WHERE result_id = $1", []any{id}},
+		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL, user_stance = '' WHERE result_id = $1", []any{id}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.query, st.args...); err != nil {
@@ -1099,7 +1099,7 @@ const objectSelectCols = `SELECT
 	decisions, tasks, pipeline, source,
 	registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 	created_at, updated_at, fts_indexed, status, inbox_note,
-	remind_at, reminded_at, graph_json, source_key, profile_id, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope`
+	remind_at, reminded_at, graph_json, source_key, profile_id, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version`
 
 func (s *ObjectStore) scanRow(ctx context.Context, row *sql.Row) (*storage.KnowledgeObject, error) {
 	obj, err := scanObjectColumnsWithEnc(ctx, s.enc, row, nil)
@@ -1164,6 +1164,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullTime
 		graphJSON                                           []byte
 		sourceKey, sessionID, expiryScope, encryptScope     sql.NullString
+		stance                                              sql.NullString
 	)
 	dest := []any{
 		&obj.ID, &obj.Type, &obj.Subtype, &obj.RawContent, &obj.ContentType, &obj.TextContent,
@@ -1171,7 +1172,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 		&obj.CreatedAt, &obj.UpdatedAt, &obj.FTSIndexed, &obj.Status, &obj.InboxNote,
-		&remindAt, &remindedAt, &graphJSON, &sourceKey, &obj.ProfileID, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &obj.Encrypted, &encryptScope,
+		&remindAt, &remindedAt, &graphJSON, &sourceKey, &obj.ProfileID, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &obj.Encrypted, &encryptScope, &stance, &obj.Version,
 	}
 	if score != nil {
 		dest = append(dest, score)
@@ -1210,6 +1211,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 	if encryptScope.Valid {
 		obj.EncryptScope = encryptScope.String
 	}
+	obj.Stance = nullStance(stance)
 	return &obj, nil
 }
 

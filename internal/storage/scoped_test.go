@@ -309,7 +309,7 @@ func TestRestrictedStoresFailClosedAndPassScopedWrites(t *testing.T) {
 			default:
 				assertZeroResults(t, accessor, store, m)
 			}
-		case slices.Contains(restrictedWrites[accessor], m.Name):
+		case slices.Contains(restrictedWrites[accessor], m.Name), slices.Contains(ownerPrivateWrites[accessor], m.Name):
 			switch {
 			case reached:
 				t.Errorf("%s.%s: listed as an owner-only write but reached the store", accessor, m.Name)
@@ -340,7 +340,8 @@ func TestNilViewerFailsEveryReadClosed(t *testing.T) {
 	scoped := ScopedDriver(nil, nilDriver{})
 	restrictedStoreMethods(t, scoped, func(accessor string, m reflect.Method, reached bool, err error) {
 		ownerOnly := slices.Contains(restrictedReads[accessor], m.Name) ||
-			slices.Contains(restrictedWrites[accessor], m.Name)
+			slices.Contains(restrictedWrites[accessor], m.Name) ||
+			slices.Contains(ownerPrivateWrites[accessor], m.Name)
 		viewerless := slices.Contains(scopedReads[accessor], m.Name) ||
 			slices.Contains(principalReads[accessor], m.Name) ||
 			slices.Contains(principalWrites[accessor], m.Name)

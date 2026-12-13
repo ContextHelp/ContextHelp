@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -22,8 +23,35 @@ func GetObject(svc *service.Service) http.HandlerFunc {
 			writeObjectError(w, err)
 			return
 		}
+		setVersionETag(w, obj.Version)
 		WriteJSON(w, http.StatusOK, obj)
 	}
+}
+
+// setVersionETag sets the ETag header to the object version, quoted: the
+// value a conditional PATCH sends back as If-Match.
+func setVersionETag(w http.ResponseWriter, version int64) {
+	if version > 0 {
+		w.Header().Set("ETag", strconv.Quote(strconv.FormatInt(version, 10)))
+	}
+}
+
+// parseIfMatch reads the If-Match header as an object version: a
+// version, quoted as the ETag carries it or bare. Absent or "*" is no
+// condition (0); anything else is an error.
+func parseIfMatch(r *http.Request) (int64, error) {
+	h := strings.TrimSpace(r.Header.Get("If-Match"))
+	if h == "" || h == "*" {
+		return 0, nil
+	}
+	if uq, err := strconv.Unquote(h); err == nil {
+		h = uq
+	}
+	v, err := strconv.ParseInt(h, 10, 64)
+	if err != nil || v <= 0 {
+		return 0, errors.New(`If-Match: want an object version, as the ETag carries it ("3") or bare (3)`)
+	}
+	return v, nil
 }
 
 // writeObjectError answers a failed object operation: 404 for a missing
@@ -59,17 +87,36 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 // UpdateObject handles PATCH /api/v1/objects/{id}: a partial update of
-// type, subtype, title, summary, tags and mentions (service.ObjectPatch).
-// An unknown field, no field, or title together with summary is a 400.
+// type, subtype, title, summary, tags, mentions and stance
+// (service.ObjectPatch). An unknown field, no field, a stance outside
+// the set, or title together with summary is a 400. With If-Match (the
+// version the GET's ETag carries), a patch of an object at another
+// version is a 412 naming the current one, and nothing is written.
 func UpdateObject(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
+		ifVersion, err := parseIfMatch(r)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
 		var patch service.ObjectPatch
 		if !decodeStrict(w, r, &patch) {
 			return
 		}
+		patch.IfVersion = ifVersion
 		obj, err := svc.PatchObject(r.Context(), id, patch)
+		var mismatch *service.VersionMismatchError
 		switch {
+		case errors.As(err, &mismatch):
+			setVersionETag(w, mismatch.Current)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPreconditionFailed)
+			_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
+				Code: "PRECONDITION_FAILED", Message: mismatch.Error(),
+				Details: map[string]any{"version": mismatch.Current},
+			}})
+			return
 		case errors.Is(err, service.ErrInvalidMention):
 			WriteError(w, http.StatusBadRequest, "INVALID_MENTION", err.Error())
 			return
@@ -80,6 +127,7 @@ func UpdateObject(svc *service.Service) http.HandlerFunc {
 			writeObjectError(w, err)
 			return
 		}
+		setVersionETag(w, obj.Version)
 		WriteJSON(w, http.StatusOK, obj)
 	}
 }
