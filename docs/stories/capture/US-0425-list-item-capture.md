@@ -52,7 +52,7 @@ Paper. The extension has no item picker, field map, scope bar or pager walk; the
 - [ ] A failed page is never retried automatically; each retry is one user click and loads that page once
 - [ ] "Capture N" with more than 50 items asks for confirmation, showing the item count and the server's reported `embedding` kind (`none`, `local` or `hosted`), before anything is sent; declining sends nothing and keeps the items staged
 - [ ] Per server, at most 5 "all across pages" walks a day: a sixth walk is refused before any background tab opens, and the sidebar says the daily walk limit is reached
-- [ ] Per server, at most 500 captured items a day: "Capture N" sends items only up to the limit; the rest are not sent, stay staged, and the sidebar says the daily item limit is reached
+- [ ] Per server, at most 500 captures a day (every submitted capture counts, any kind; the day is the local calendar day): a "Capture N" batch that would pass the limit is refused whole before anything is sent, stays staged, and the sidebar says how many captures are left today
 - [ ] Options can lower the daily walk and item limits, never raise them
 - [ ] Against a fake provider that counts calls, with confirmations accepted: the first walk of a 312-item list stages 200 (the per-walk item limit) and its batch makes 200 calls; a second walk of that list stages the remaining 112 (312 calls); a walk of a second 312-item list stages 200, of which 188 are sent and 12 stay staged (500 calls, the daily item limit); a further "Capture N" that day sends nothing; the fourth and fifth walks run and the sixth is refused; the provider never counts more than 500 calls
 - [ ] Pages load one at a time with a delay between page loads; no two pages of a walk load at once
