@@ -36,6 +36,7 @@ src/                 shared modules (api, env, hint, url, redact, settings, comm
 tests/fixtures/      HTML pages the extraction tests run on
 e2e/                 Playwright specs (exo test:e2e)
 docs/                firefox-smoke.md: manual Firefox checklist
+scripts/             Exo link overlay, third-party notices generator
 ```
 
 exo derives the manifest from `src/entrypoints/`: `sidepanel/index.html`
@@ -310,6 +311,18 @@ pnpm build               # development -> .exo/dist-{chrome,firefox}-mv3-develop
 pnpm zip                 # both zips in .exo/
 pnpm e2e                 # side panel and options smoke, Chrome (needs Playwright Chromium)
 ```
+
+## Licence and notices
+
+The extension is AGPL-3.0 (`LICENSE`). `pnpm build*`, `pnpm zip*` and
+`pnpm dev` first run `scripts/third-party-notices.mjs` (`pnpm notices`), which
+writes `public/LICENSE` and `public/THIRD_PARTY_NOTICES.txt` (gitignored):
+every package bundled into the build (the `@exo/*` packages, the substrate
+runtime `@exo/cli` bundles, and all runtime npm dependencies) with its version,
+licence and licence text. exo copies `public/` into each target, so both files
+sit at the root of every zip. A bundled package with no licence text fails the
+build, except MIT, whose text is stated from its `package.json`.
+`src/zip.build.test.ts` unzips each artifact and checks both files.
 
 ## Sideload
 
