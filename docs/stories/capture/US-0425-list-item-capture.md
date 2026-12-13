@@ -48,6 +48,7 @@ Paper. The extension has no item picker, field map, scope bar or pager walk; the
 - [ ] Cancel at page 5 keeps the items staged from pages 1–5
 - [ ] A page that fails (500 on page 7) is listed with a retry, and pages 8–13 are still collected
 - [ ] The walk stops at the page limit (default 20, set in options) and says so
+- [ ] Pages load one at a time with a delay between page loads; no two pages of a walk load at once
 - [ ] A next link to another origin either asks for that origin's host access first or stops; no background tab opens on an origin without access
 - [ ] A list that grows by "load more" is driven in place in the current tab
 - [ ] No item content is sent to the server before "Capture N", and no cookies are ever sent
@@ -68,6 +69,10 @@ No remaining lines: item detection needs the live page and the browser session. 
 ### Collection job
 
 The across-pages walk runs as a background job in the extension: open the next page in a background tab, wait for load, apply the item pattern and field map, stage items as pending, follow the next pager. Pages are visited one at a time with a small delay. Failed pages are listed, never retried in a loop. The job state (pattern, field map, pager, page limit, pages done, items found, failed pages) survives worker eviction.
+
+### Risk
+
+Walking a site's pages in the user's session may break that site's terms of service or trip its rate limits or bot checks. The page limit, the delay between pages and the explicit start keep the walk a user action, not a crawler.
 
 ### Permissions
 
@@ -111,6 +116,7 @@ Background tabs open on the list's own origin only, reusing that origin's host a
 - planned: `extensions/browser/e2e/items.spec.ts::cancelKeepsStagedItems`
 - planned: `extensions/browser/e2e/items.spec.ts::failedPageListedWalkContinues`
 - planned: `extensions/browser/e2e/items.spec.ts::pageLimitStopsWithNote`
+- planned: `extensions/browser/e2e/items.spec.ts::pagesLoadOneAtATimeWithDelay`
 - planned: `extensions/browser/e2e/items.spec.ts::crossOriginNextAsksOrStops`
 - planned: `extensions/browser/e2e/items.spec.ts::loadMoreDrivenInPlace`
 - planned: `extensions/browser/e2e/items.spec.ts::nothingSentBeforeCaptureN`
