@@ -124,8 +124,10 @@ Core endpoints:
 - `POST /capture/page`
 - `POST /capture/selection`
 - `POST /capture/element`
+- `POST /capture/item`
 - `POST /capture/preview`
 - `GET /capture/recent`
+- `GET /lists/{id}/items`
 - `GET /jobs`
 - `GET /jobs/{id}`
 - `POST /jobs/{id}/retry`
@@ -290,9 +292,11 @@ same page captured twice carries the same `source`.
 | `POST /capture/page` | `write:objects` | `url` | `content` (the page text the client extracted), or, when `content` is empty, the page the server fetches from `url` |
 | `POST /capture/selection` | `write:objects` | `selection` | the selected text |
 | `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
+| `POST /capture/item` | `write:objects` | `content`, `list.url` | one item of a list or grid, as its own object linked into the list object |
 | `POST /capture/preview` | `write:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
 | `GET /captures` | `read:objects` | `source` | nothing: the highlight captures of a page, for repaint |
+| `GET /lists/{id}/items` | `read:objects` | | nothing: the items of a list object, to skip items already captured |
 
 **CORS.** A remote server sends no CORS headers and needs none: the
 extension reaches it through a host permission the user grants at
@@ -422,6 +426,8 @@ completes:
   that the caller cannot see is neither linked nor shadowed by a stub. A
   `url` longer than 512 bytes (the source key limit) names no page
   object: the capture is stored, with no stub and no link.
+- An item (`POST /capture/item`) is linked into its list object with a
+  `contains` edge instead, never `part-of` a page object (see below).
 - A page capture is linked to nothing without `attach_to`. It is keyed
   only on the `source_key` it sends: with none it is an object of its
   own, not an update of the page object of its `url`. A client that
@@ -496,6 +502,127 @@ Errors:
 
 A `500` body carries the code and the generic message `internal error`,
 never the underlying error; the server logs the detail.
+
+### `POST /capture/item`
+
+One item of a list or grid (a search result, a card, a paper in a
+listing), captured as its own object and linked into one list object
+per list. The browser extension sends one per picked item.
+
+#### Request
+
+```json
+{
+  "content": "Otters use tools to open shellfish. A. Lutra, 2026.",
+  "source": "https://papers.example.com/p/1",
+  "fields": {
+    "title": "Tool use in sea otters",
+    "link": "https://papers.example.com/p/1",
+    "authors": "A. Lutra",
+    "date": "2026-03-01",
+    "summary": "Sea otters crack shellfish on rocks."
+  },
+  "list": {
+    "url": "https://papers.example.com/search?q=otters",
+    "query": "otters",
+    "pages": ["https://papers.example.com/search?q=otters", "https://papers.example.com/search?q=otters&page=2"]
+  },
+  "hints": ["otters"],
+  "profile": "research",
+  "idempotency_key": "<client-generated uuid>",
+  "sitting_id": "s-1736700000-ab12",
+  "stance": "lean-agree"
+}
+```
+
+- `content` (required): the item's text as the client extracted it. It
+  is submitted as `type: "text"`, never fetched, routed as supplied
+  content is on the other capture endpoints (a fetching `pipeline` is
+  `422 PIPELINE_CONTENT_CONFLICT`).
+- `source`: the item's own source, its link normalized by the client.
+  It is the item's `source_key` (at most 512 bytes). Without one the
+  server keys the item on the list and its content: `list.url` +
+  `#item:` + the first 16 hex digits of SHA-256 of `content`, so the
+  same item collected again without a link is still the same item.
+- `fields`: what the client mapped out of the item, each a string,
+  each optional: `title`, `link`, `authors`, `date`, `summary`. They are
+  stored as the object's `metadata.data.item`; `title` is also the
+  object's title and `link` its `source` (the item's `source` is
+  `list.url` when it has no link).
+- `list` (required): the list the item was taken from. `url` (required)
+  is the list page's URL as the client normalized it; `query` the query
+  the page showed, when it is a search; `pages` the list pages the items
+  were collected over (at most 100 entries, each at most 512 bytes).
+- `hints`, `note`, `profile`, `idempotency_key`, `sitting_id`, `stance`,
+  `suggestions_feedback`, `pipeline`, `auth_state`, `expires_at`,
+  `expiry_scope`, `encrypt` and `encrypt_scope` mean what they mean on
+  the other capture endpoints (above). `stance` from a restricted
+  principal is `403 OWNER_ONLY_FIELD`, and nothing is stored, not even
+  the list object.
+- `source_key` and `attach_to` are refused (`400 INVALID_REQUEST`): an
+  item's key is its `source`, and it is linked to its list.
+
+The server does not normalize `source`, `fields.link` or `list.url`.
+
+#### The list object
+
+One list object exists per (`list.url`, `list.query`) in the capture's
+`profile`: `type: "list"`, `source` the list URL, `source_key` the list
+URL + `#list` (+ `:` and the first 16 hex digits of SHA-256 of the
+query, when there is one), `metadata.list` holding `{url, query,
+pages}`, the query as its summary, no body. The first item creates it
+when the capture is accepted, before the item's job runs; later items
+reuse it and add the pages it does not record yet (at most 100). Each
+item is linked into it with a `contains` edge from the list to the item
+(and its inverse `contained-in`, see `POST /edges`), written when the
+item's job completes, or at once for an item already stored. An item is
+not linked `part-of` a page object.
+
+The list object is looked up as the caller sees the store. When its key
+is held by an object the caller cannot see, the item is captured and
+linked to nothing, and the answer has no `list_id`: neither that object
+nor its existence reaches the caller.
+
+#### Collecting a list again
+
+An item that an object the caller sees already holds under the same
+`source` (in the capture's `profile`) is not stored again, whatever its
+`content` now says: the answer is `200` with that object's ID, no job is
+enqueued, and the object is linked into the list (so an item collected
+from a second list belongs to both). Its other fields are not applied.
+Feedback in `suggestions_feedback` is not recorded for such an item.
+An item under a source held by an object the caller cannot see is
+enqueued as any capture is.
+
+A replay of an `idempotency_key` resolves to the first job while that
+job has not stored the item; after, the item is already stored and the
+answer is the `200` above.
+
+#### Response
+
+A new item: `202 Accepted`.
+
+```json
+{ "job_id": "…", "list_id": "…" }
+```
+
+An item already stored: `200 OK`.
+
+```json
+{ "object_id": "…", "list_id": "…" }
+```
+
+`list_id` is the list object (`GET /lists/{id}/items`); absent when the
+list's key is held by an object the caller cannot see.
+
+Errors are those of the other capture endpoints (above), plus:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `BAD_REQUEST` | body not JSON, or a field of the wrong type (`fields.authors` as an array) |
+| `400` | `MISSING_CONTENT` | `content` empty |
+| `400` | `MISSING_LIST` | `list` or `list.url` missing |
+| `400` | `INVALID_REQUEST` | `source_key` or `attach_to` sent; `source` over 512 bytes; `list.url` too long to key (the list key is at most 512 bytes); more than 100 `list.pages`, or one over 512 bytes; nothing stored |
 
 ### `POST /capture/preview`
 
@@ -673,6 +800,52 @@ Errors:
 | Status | Code | Meaning |
 | --- | --- | --- |
 | `400` | `INVALID_PARAM` | `source` missing, empty or over 8 KiB; `kind` other than `selection`; `history` not a boolean. `details.param` names it |
+| `500` | `LIST_FAILED` | anything else; the message is `internal error` |
+
+### `GET /lists/{id}/items`
+
+The items of a list object (`POST /capture/item`) the caller sees, so a
+client collecting the list again skips items it already captured.
+Scope `read:objects`.
+
+```
+GET /api/v1/lists/9d2e…/items?source=https%3A%2F%2Fpapers.example.com%2Fp%2F1
+```
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `source` | no | keeps only the item stored under this source: what the item capture sent as `source` (or the key the server derived without one), matched exactly (at most 8 KiB) |
+| `limit` | no | 1 to 500, default 100 |
+| `cursor` | no | the `next_cursor` of the previous page |
+
+```json
+{
+  "data": [
+    { "object_id": "3f0c8e2a-…", "source": "https://papers.example.com/p/1", "created_at": "2026-11-03T09:01:00Z" }
+  ],
+  "next_cursor": null
+}
+```
+
+- **Order and pages.** Oldest first (`created_at`, then `object_id`).
+  `next_cursor` is an opaque string while more items follow, `null` on
+  the last page; pass it back as `cursor` with the same `source`.
+- **Rows.** `object_id`, `source` (the item's source key) and
+  `created_at` only: no content, note or stance. Fetch an item on `GET
+  /objects/{id}`, where stance and notes follow their owner-only rules.
+- **Visibility.** A list the caller cannot see is `404 NOT_FOUND`,
+  the same answer, byte for byte, as an id no object has or an object
+  that is not a list: a viewer cannot learn that a list, or an item in
+  it, exists. In a list it sees, an item it cannot see is not listed, so
+  a `source` lookup of a hidden item answers as for an item never
+  captured. Active items only.
+
+Errors:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `INVALID_PARAM` | `source` over 8 KiB; `limit` outside 1–500; a `cursor` the server did not hand out. `details.param` names it |
+| `404` | `NOT_FOUND` | no list by that id the caller sees (message `list not found`) |
 | `500` | `LIST_FAILED` | anything else; the message is `internal error` |
 
 ---
@@ -1011,7 +1184,7 @@ Stores a typed link between two objects and, unless the type is symmetric, its i
 {"source": "o-a", "target": "o-b", "type": "extends", "context": "newer research"}
 ```
 
-`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`). Captures write `part-of` themselves (see Capture). The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
+`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, `contains`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`, `contained-in`). Captures write `part-of` themselves, and item captures `contains` from their list (see Capture). The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
 
 ```json
 {"data": [
