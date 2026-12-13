@@ -455,6 +455,8 @@ jobs:
       - name: Install browser extension dependencies (Exo linked)
         run: make install-browser-ext
 
+      # Chrome only: exo check covers the first configured browser. Build
+      # and zip cover every one.
       - name: Check browser extension
         run: make check-browser-ext
 
@@ -467,12 +469,29 @@ jobs:
       - name: Zip browser extension
         run: make zip-browser-ext
 
-      # exo zip names it ctxt-browser-<version>-chrome[-<mode>].zip.
-      - name: Upload browser extension zip
+      # One zip per browser exo.config.ts declares; this step fails when a
+      # declared target has no zip and sets chrome/firefox outputs.
+      - name: List browser extension zips
+        id: zips
+        run: make check-browser-ext-zips
+
+      # exo zip names them ctxt-browser-<version>-<browser>[-<mode>].zip.
+      - name: Upload browser extension zip (chrome)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ctxt-browser-chrome
           path: extensions/browser/.exo/ctxt-browser-*-chrome*.zip
+          retention-days: 14
+          if-no-files-found: error
+
+      # Skipped until the config declares firefox; from then a missing zip
+      # fails the job.
+      - name: Upload browser extension zip (firefox)
+        if: steps.zips.outputs.firefox == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ctxt-browser-firefox
+          path: extensions/browser/.exo/ctxt-browser-*-firefox*.zip
           retention-days: 14
           if-no-files-found: error
 

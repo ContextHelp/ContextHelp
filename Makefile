@@ -478,7 +478,8 @@ install-browser-ext:
 ##
 ## Like build-browser-ext and zip-browser-ext, runs the package.json script,
 ## which names the exo mode (development): a production build needs
-## EXO_PUBLIC_CTXT_SERVER_URL.
+## EXO_PUBLIC_CTXT_SERVER_URL. exo check covers only the first browser in
+## exo.config.ts (chrome); the Firefox manifest is asserted in the unit tests.
 check-browser-ext:
 	cd $(BROWSER_EXT) && $(PNPM) run check
 
@@ -486,19 +487,30 @@ check-browser-ext:
 test-browser-ext:
 	cd $(BROWSER_EXT) && $(PNPM) test
 
-## build-browser-ext: Build the browser extension into extensions/browser/.exo
+## build-browser-ext: Build the browser extension for every exo.config.ts target into extensions/browser/.exo
 build-browser-ext:
 	cd $(BROWSER_EXT) && $(PNPM) run build
 
-## zip-browser-ext: Zip the built browser extension (.exo/ctxt-browser-<version>-chrome.zip)
+## zip-browser-ext: Zip the browser extension for every exo.config.ts target
+##
+## One .exo/ctxt-browser-<version>-<browser>[-<mode>].zip per browser the
+## config declares. exo zip --json's per-target report lands in
+## .exo/zip.json for check-browser-ext-zips, and is printed.
 zip-browser-ext:
-	cd $(BROWSER_EXT) && $(PNPM) run zip
+	cd $(BROWSER_EXT) && { $(PNPM) run --silent zip --json >.exo/zip.json; s=$$?; cat .exo/zip.json; exit $$s; }
+
+## check-browser-ext-zips: Check every declared target zipped; publish the browsers CI uploads
+##
+## scripts/ci/browser-ext-zips.sh over .exo/zip.json; in CI it writes
+## chrome=/firefox= step outputs the upload steps read.
+check-browser-ext-zips:
+	scripts/ci/browser-ext-zips.sh $(BROWSER_EXT)/.exo/zip.json
 
 ## install-raycast-ext: Install the Raycast extension from its lockfile
 install-raycast-ext:
 	cd $(RAYCAST_EXT) && $(PNPM) install --frozen-lockfile
 
-.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext install-raycast-ext
+.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-raycast-ext
 
 ## check-searchgraph-viewer-dist: Rebuild the viewer; fail if the committed bundle drifts
 ##
@@ -849,6 +861,7 @@ ci-extensions:
 	$(CI_STEP) test-browser-ext
 	$(CI_STEP) build-browser-ext
 	$(CI_STEP) zip-browser-ext
+	$(CI_STEP) check-browser-ext-zips
 	$(CI_STEP) install-raycast-ext
 
 # Postgres the integration job's service runs. Credentials default to the
