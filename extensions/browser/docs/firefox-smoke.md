@@ -4,9 +4,16 @@ Manual, until Exo's e2e runner supports Firefox (it drives Chromium only).
 Chrome is covered by `pnpm e2e`. Run this checklist on the Firefox build
 before a release and when `exo.config.ts` or the Exo pin changes.
 
-Steps marked **blocked on Exo** fail today by design: the app code stays
-in the browsers' shared surface and Exo has no cross-browser API for that
-step yet. Record the result anyway; do not patch around it in app code.
+Status column:
+
+- **Covered by tests** names the unit tests that exercise the step's code
+  path on both browsers; the step still needs a manual run on Firefox.
+- **To run manually** has not been run on a real Firefox yet. Record the
+  date, Firefox version and result when it is.
+- **Exo gap** is a known difference caused by Exo itself, raised upstream;
+  record the result anyway and do not patch around it in app code.
+
+Not yet run on a real Firefox: every step is to run manually.
 
 ## Setup
 
@@ -23,19 +30,22 @@ step yet. Record the result anyway; do not patch around it in app code.
 
 | # | Step | Expected | Status |
 |---|---|---|---|
-| 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@ideacrafters.com` | |
-| 2 | Read the load warnings on `about:debugging` | No warnings | **blocked on Exo**: `sidePanel` is in the install set (unknown permission in Firefox) until Exo has a panel API |
-| 3 | View → Sidebar → ctxt (or the sidebar switcher) | Side panel opens with the capture form, title and URL of the active tab | |
-| 4 | Click the ctxt toolbar button | Side panel opens | **blocked on Exo**: Firefox has no `setPanelBehavior`; needs an Exo panel primitive |
-| 5 | Alt+Shift+C, then Alt+Shift+S (Option+Shift on macOS) | Each opens the side panel | **blocked on Exo**: `sidePanel.open` has no Firefox mapping in Exo |
-| 6 | Shortcuts listed at `about:addons` → gear → Manage Extension Shortcuts | `clip-page` Alt+Shift+C, `clip-selection` Alt+Shift+S | |
-| 7 | Options (`about:addons` → ctxt → Preferences): enter `http://127.0.0.1:8080` and the token, Save | Firefox asks for access to the server; after allowing, the page says access is allowed and the settings persist across a reload | **blocked on Exo**: Firefox match patterns carry no port, and the grant pattern is built from the URL with its port; needs an Exo per-target origin pattern helper |
-| 8 | Open an `https` page, open the sidebar (step 3), Capture | The capture reaches the local server and shows up in `ctxt` | Depends on 7 |
-| 9 | With a token saved (step 7), quit Firefox, start it again (load the temporary add-on again if needed), open options | Options says no API token is saved: the token lives in session storage, so the user enters it again after a browser restart | Depends on 7 |
-| 10 | In options, change the server URL to another origin, Save | The page says the old API token was removed; captures go out without a token until one is entered | Depends on 7 |
-| 11 | Remove the add-on, load it again | Fresh state, no leftover grants | |
-| 12 | Install the zip through the install prompt: Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`, `about:addons` → gear → Install Add-on From File (a temporary add-on skips the prompt) | The prompt lists authentication information, browsing activity and website content as required, and offers technical and interaction data as an optional choice; nothing else | |
+| 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@ideacrafters.com` | To run manually |
+| 2 | Read the load warnings on `about:debugging` | One warning: unknown permission `sidePanel`. Nothing else | **Exo gap**: shared code no longer calls `sidePanel`, but in a matrix build Exo shares the raw hatch's permission list between targets and the Chrome pass appends `sidePanel` to it, so the Firefox manifest still carries it (`exo build firefox` alone does not). To run manually |
+| 3 | View → Sidebar → ctxt (or the sidebar switcher) | Side panel opens with the capture form, title and URL of the active tab | To run manually |
+| 4 | Click the ctxt toolbar button, then click it again | The sidebar opens, then closes | Covered by tests: `src/panel.test.ts` (Exo panel primitive, Firefox toggles the sidebar on click). To run manually |
+| 5 | Close the sidebar, press Alt+Shift+C; close it, press Alt+Shift+S (Option+Shift on macOS) | Each opens the sidebar | Covered by tests: `src/commands.test.ts` (Exo panel primitive, `sidebarAction.open` inside the command). To run manually |
+| 6 | Shortcuts listed at `about:addons` → gear → Manage Extension Shortcuts | `clip-page` Alt+Shift+C, `clip-selection` Alt+Shift+S | To run manually |
+| 7 | Options (`about:addons` → ctxt → Preferences): enter `http://127.0.0.1:8080` and the token, Save | Firefox asks for access to `127.0.0.1` (every port); after allowing, the page says access is allowed, says the Firefox access covers every port on the host, and the settings persist across a reload | Covered by tests: `src/env/definitions.test.ts`, `src/origin.test.ts`, `src/entrypoints/options/Options.test.tsx` (port-less pattern `http://127.0.0.1/*` on Firefox). To run manually |
+| 8 | Open an `https` page, open the sidebar (step 3), Capture | The capture reaches the local server and shows up in `ctxt` | To run manually, after 7 |
+| 9 | With a token saved (step 7), quit Firefox, start it again (load the temporary add-on again if needed), open options | Options says no API token is saved: the token lives in session storage, so the user enters it again after a browser restart | To run manually, after 7 |
+| 10 | In options, change the server URL to another origin, Save | The page says the old API token was removed; captures go out without a token until one is entered | To run manually, after 7 |
+| 11 | Remove the add-on, load it again | Fresh state, no leftover grants | To run manually |
+| 12 | Install the zip through the install prompt: Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`, `about:addons` → gear → Install Add-on From File (a temporary add-on skips the prompt) | The prompt lists authentication information, browsing activity and website content as required, and offers technical and interaction data as an optional choice; nothing else | To run manually |
 
 ## Also open in Exo
 
 - `optional_host_permissions` support on Firefox is unproven in Exo.
+- A matrix build leaks the Chrome pass's derived `sidePanel` permission into
+  the Firefox manifest, and `permissions.exclude` cannot remove a raw-hatch
+  entry (step 2).
