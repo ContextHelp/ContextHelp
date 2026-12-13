@@ -77,7 +77,9 @@ func CORS(devCORS bool) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID")
-				w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID")
+				// X-Search-History: the extension starts URL lookups only
+				// once a server confirms it skips search history for them.
+				w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, "+HeaderSearchHistory)
 				w.Header().Set("Vary", "Origin")
 			}
 
