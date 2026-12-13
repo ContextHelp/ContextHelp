@@ -30,6 +30,9 @@ func CaptureInbox(svc *service.Service) http.HandlerFunc {
 			ExpiryScope  string     `json:"expiry_scope,omitempty"`
 			Encrypt      bool       `json:"encrypt,omitempty"`
 			EncryptScope string     `json:"encrypt_scope,omitempty"`
+			// IdempotencyKey dedupes a retried note as on the capture
+			// bodies: a replay answers the first note, 201 again.
+			IdempotencyKey string `json:"idempotency_key,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body")
@@ -58,11 +61,17 @@ func CaptureInbox(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
+
+			IdempotencyKey: req.IdempotencyKey,
 		}
 		obj, err := svc.CaptureToInbox(r.Context(), captureReq)
 		if err != nil {
 			if errors.Is(err, service.ErrInvalidSubmission) {
 				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+				return
+			}
+			if errors.Is(err, service.ErrIdempotencyKeyConflict) {
+				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 				return
 			}
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())

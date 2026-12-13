@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -34,6 +35,19 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	}
 	if err := validateHints(req.Hints); err != nil {
 		return nil, err
+	}
+	if len(req.IdempotencyKey) > MaxAnalyzeKeyBytes {
+		return nil, fmt.Errorf("%w: idempotency_key is %d bytes, the limit is %d",
+			ErrInvalidSubmission, len(req.IdempotencyKey), MaxAnalyzeKeyBytes)
+	}
+	key := idempotencyKeyOf(ctx, req.IdempotencyKey)
+	// A replayed note (same key, same principal) answers the note the
+	// first attempt stored: a response lost in transit after the store
+	// would otherwise duplicate it.
+	if prev, hit, err := s.inboxReplay(ctx, key); err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
+	} else if hit {
+		return prev, nil
 	}
 	now := time.Now().Truncate(time.Second)
 	id := uuid.New().String()
@@ -76,11 +90,95 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	}
 
 	if err := s.Store(ctx).Objects().Create(ctx, obj); err != nil {
+		// A concurrent replay stored the same note first (same content,
+		// so the object collides): its note is the answer.
+		if prev, hit, lerr := s.inboxReplay(ctx, key); lerr == nil && hit {
+			return prev, nil
+		}
 		return nil, fmt.Errorf("capture to inbox: %w", err)
+	}
+	if key != "" {
+		if err := s.recordInboxKey(ctx, key, id, now); err != nil {
+			// The note is withdrawn either way, so the key never names a
+			// note it was not recorded for. Lost the race against a
+			// concurrent replay: the surviving note is the answer.
+			// Otherwise the caller retries with the same key.
+			if derr := s.store.Objects().Delete(ctx, id); derr != nil {
+				return nil, fmt.Errorf("capture to inbox: %w (withdraw note: %w)", err, derr)
+			}
+			if prev, hit, lerr := s.inboxReplay(ctx, key); lerr == nil && hit {
+				return prev, nil
+			}
+			return nil, fmt.Errorf("capture to inbox: %w", err)
+		}
 	}
 
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicInboxCaptured, "service.inbox", obj))
 	return obj, nil
+}
+
+// inboxRecordType is the Job.Type of a keyed note's idempotency record:
+// a job settled at creation, never run, whose ResultID is the note. It
+// holds the key under the jobs table's per-principal unique index, the
+// one analyze submissions dedupe on.
+const inboxRecordType = "inbox"
+
+// ErrIdempotencyKeyConflict marks an inbox capture whose key cannot be
+// answered: the principal spent it on another kind of submission, or the
+// note it stored has since been deleted. Surfaces map it to HTTP 409.
+var ErrIdempotencyKeyConflict = errors.New("idempotency key conflict")
+
+// recordInboxKey records that the caller's principal stored note id
+// under key. A key already recorded for the principal fails on the
+// unique index.
+func (s *Service) recordInboxKey(ctx context.Context, key, id string, now time.Time) error {
+	principal, identity := submittingPrincipal(ctx)
+	err := s.store.Jobs().Create(ctx, &storage.Job{
+		ID:             uuid.New().String(),
+		Type:           inboxRecordType,
+		Status:         storage.JobCompleted,
+		ResultID:       id,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+		CompletedAt:    &now,
+		UserPrincipal:  principal,
+		UserIdentity:   identity,
+		IdempotencyKey: key,
+	})
+	if err != nil {
+		return fmt.Errorf("record idempotency key: %w", err)
+	}
+	return nil
+}
+
+// inboxReplay resolves key to the note the caller's principal stored
+// under it, as stored now. hit reports whether one was found; the empty
+// key never matches. Like dedupeOnIdempotencyKey it reads the unscoped
+// store, bounded to the principal the record names: a caller only ever
+// resolves to a note it stored.
+func (s *Service) inboxReplay(ctx context.Context, key string) (*storage.KnowledgeObject, bool, error) {
+	if key == "" {
+		return nil, false, nil
+	}
+	principal, _ := submittingPrincipal(ctx)
+	rec, err := s.store.Jobs().GetByIdempotencyKey(ctx, principal, key)
+	if err != nil {
+		return nil, false, fmt.Errorf("idempotency lookup: %w", err)
+	}
+	if rec == nil {
+		return nil, false, nil
+	}
+	if rec.Type != inboxRecordType || rec.ResultID == "" {
+		return nil, false, fmt.Errorf("%w: idempotency_key names another submission", ErrIdempotencyKeyConflict)
+	}
+	obj, err := s.store.Objects().Get(ctx, rec.ResultID)
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil, false, fmt.Errorf("%w: the note stored under idempotency_key was deleted", ErrIdempotencyKeyConflict)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("idempotency lookup: %w", err)
+	}
+	return obj, true, nil
 }
 
 // ListInbox returns inbox items matching the filter.
