@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import type { RelatedDraftRequest } from '../api/types';
+import type { RelatedDraftRequest, SuggestResponse } from '../api/types';
 import type { Embedding, RelatedAnswer, RelatedRequest, RelatedService, Withheld } from '../assist/related';
 import { MAX_RELATED } from '../assist/related';
 import { isValidMention } from '../hint';
@@ -9,27 +9,59 @@ import { isLocalhost } from '../models/settings';
 import { hasCredentialQueryKey } from '../url/normalize';
 import { capturableUrl, type TabFacts } from './capture';
 
+const KINDS: ReadonlySet<unknown> = new Set<Embedding>(['none', 'local', 'hosted']);
+
+/** The fixed token of the kind probe: one letter, no page data. */
+export const PROBE_QUERY = 'a';
+
 /**
- * The embedder each server would use on draft content, per server origin,
- * as its answers report it (related here; suggest answers report it too,
- * ADR-092 rule 18). In memory: a worker restart forgets it, which only
- * withholds the draft until the server says again.
+ * The embedder each server would use on draft content, per server origin
+ * (ADR-092 rule 18): from suggest answers (`GET ?q` and `POST`), which
+ * name it before any draft is sent, and from related answers that report
+ * it used. In memory: a worker restart forgets it, which only withholds
+ * the draft until the server says again. A value that is not a known kind
+ * is ignored, so the server is taken as possibly hosted.
  */
 export class EmbeddingKinds {
   private readonly kinds = new Map<string, Embedding>();
+  private readonly probes = new Map<string, Promise<void>>();
 
   get(origin: string): Embedding | undefined {
     return this.kinds.get(origin);
   }
 
-  note(origin: string, kind: Embedding): void {
-    this.kinds.set(origin, kind);
+  note(origin: string, kind: unknown): void {
+    if (KINDS.has(kind)) this.kinds.set(origin, kind as Embedding);
+  }
+
+  /** A suggest answer from `origin`, `GET ?q` or `POST`: its `embedding` replaces what was known. */
+  fromSuggest(origin: string, answer: Pick<SuggestResponse, 'embedding'>): void {
+    this.note(origin, answer.embedding);
+  }
+
+  /**
+   * Ask `origin` its kind with `ask` when it is not known, once per origin
+   * for the worker's lifetime: a probe in flight is shared, and one that
+   * failed (an older server without suggest, a refused key) is not
+   * repeated; the kind then stays unknown.
+   */
+  async probe(origin: string, ask: () => Promise<Pick<SuggestResponse, 'embedding'>>): Promise<void> {
+    if (this.kinds.has(origin)) return;
+    let running = this.probes.get(origin);
+    if (!running) {
+      running = ask().then(
+        (answer) => this.fromSuggest(origin, answer),
+        () => undefined,
+      );
+      this.probes.set(origin, running);
+    }
+    await running;
   }
 }
 
 export interface RelatedWorkerDeps {
   /** The server in effect, a client for it and the outbound rules (`serverConnection`). */
-  connect(): Promise<{ serverUrl: string; api: Pick<ApiClient, 'related'>; rules: OutboundRules }>;
+  connect(): Promise<{ serverUrl: string; api: Pick<ApiClient, 'related' | 'suggestQuery'>; rules: OutboundRules }>;
   /** The saved lookups choice (options). */
   lookupsEnabled(): Promise<boolean>;
   /** The tab's facts from the browser, title included. */
@@ -61,6 +93,8 @@ function checkRequest(r: RelatedRequest): void {
  * typed text go out, redacted, only when the server's embedder is known
  * not to be hosted: no hosted opt-in exists yet, so a hosted or unknown
  * embedder gets URL and mentions only (same source and shared mentions).
+ * An unknown kind is asked first, once per server, with a suggest `GET ?q`
+ * of one fixed letter (no page data).
  */
 export class RelatedWorker implements RelatedService {
   constructor(private readonly deps: RelatedWorkerDeps) {}
@@ -84,6 +118,7 @@ export class RelatedWorker implements RelatedService {
       return { status: 'off', reason: 'page' };
     }
 
+    await embeddings.probe(origin, () => api.suggestQuery('tags', PROBE_QUERY, { limit: 1 }));
     const kind = embeddings.get(origin);
     const withheld: Withheld | undefined = kind === undefined ? 'unknown' : kind === 'hosted' ? 'hosted' : undefined;
     const r = redactor(rules);
@@ -98,7 +133,8 @@ export class RelatedWorker implements RelatedService {
       limit: MAX_RELATED,
     };
     const res = await api.related(body);
-    // A server that says hosted is never sent the draft again (until it says otherwise in a suggest answer).
+    // `none` here only says this request's text reached no embedder (none was sent, say), not the
+    // server's kind; local or hosted is the one it used. Hosted: no draft again until a suggest answer says otherwise.
     if (res.embedding !== 'none') embeddings.note(origin, res.embedding);
 
     return {
