@@ -75,6 +75,11 @@ pnpm install && pnpm --filter @exo/cli... build
 EXO_LOCAL=/path/to/exo scripts/link-exo.sh
 ```
 
+`.npmrc` points the `@exo` scope at a registry that never resolves, so a plain
+`pnpm install` fails instead of fetching look-alike packages from npm. It
+changes to the real registry once `@exo/*` is published.
+
+
 `EXO_LOCAL` is the Exo working tree (the directory containing `packages/`).
 `scripts/link-exo.sh` runs `pnpm install` with `scripts/local-exo.pnpmfile.cjs`,
 which rewrites every `@exo/*` dependency to a `link:` path under `EXO_LOCAL`.
