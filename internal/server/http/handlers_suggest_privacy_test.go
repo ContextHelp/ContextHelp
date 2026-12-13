@@ -126,8 +126,22 @@ func TestSuggestPostLeavesNoTrace(t *testing.T) {
 // tablesHolding lists the tables with a text value containing needle.
 func tablesHolding(t *testing.T, db *sql.DB, needle string) []string {
 	t.Helper()
+	tables := sqliteTables(t, db)
+	require.NotEmpty(t, tables)
+	var hits []string
+	for _, table := range tables {
+		if tableHolds(t, db, table, needle) {
+			hits = append(hits, table)
+		}
+	}
+	return hits
+}
+
+func sqliteTables(t *testing.T, db *sql.DB) []string {
+	t.Helper()
 	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
 	require.NoError(t, err)
+	defer rows.Close()
 	var tables []string
 	for rows.Next() {
 		var name string
@@ -135,39 +149,39 @@ func tablesHolding(t *testing.T, db *sql.DB, needle string) []string {
 		tables = append(tables, name)
 	}
 	require.NoError(t, rows.Err())
-	require.NoError(t, rows.Close())
-	require.NotEmpty(t, tables)
-	var hits []string
-	for _, table := range tables {
-		rs, err := db.Query(`SELECT * FROM "` + table + `"`)
-		if err != nil {
-			continue // virtual-table shadows that refuse a plain read
-		}
-		cols, err := rs.Columns()
-		require.NoError(t, err)
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		for rs.Next() {
-			require.NoError(t, rs.Scan(ptrs...))
-			for _, v := range vals {
-				var s string
-				switch x := v.(type) {
-				case string:
-					s = x
-				case []byte:
-					s = string(x)
-				}
-				if strings.Contains(s, needle) {
-					hits = append(hits, table)
-				}
+	return tables
+}
+
+// tableHolds reports whether a text value of table contains needle.
+// Virtual-table shadows that refuse a plain read hold nothing.
+func tableHolds(t *testing.T, db *sql.DB, table, needle string) bool {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM "` + table + `"`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	require.NoError(t, err)
+	vals := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	found := false
+	for rows.Next() {
+		require.NoError(t, rows.Scan(ptrs...))
+		for _, v := range vals {
+			switch x := v.(type) {
+			case string:
+				found = found || strings.Contains(x, needle)
+			case []byte:
+				found = found || strings.Contains(string(x), needle)
 			}
 		}
-		require.NoError(t, rs.Close())
 	}
-	return hits
+	require.NoError(t, rows.Err())
+	return found
 }
 
 // GET /suggest/* names the model a POST from the same caller would send
