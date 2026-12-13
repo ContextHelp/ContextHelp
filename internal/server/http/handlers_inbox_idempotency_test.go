@@ -68,8 +68,9 @@ func TestCaptureInbox_IdempotentReplay(t *testing.T) {
 }
 
 // Keys are scoped to the submitting principal: a restricted principal's
-// replay resolves to its own note; another principal, or the owner,
-// reusing the key gets a note of its own.
+// replay resolves to its own note, which it cannot read while it is in
+// the inbox (409, nothing stored again); another principal, or the
+// owner, reusing the key gets a note of its own.
 func TestCaptureInbox_IdempotencyKeyScopedToPrincipal(t *testing.T) {
 	ts := newTestServerBundle(t)
 	defer ts.Close()
@@ -81,9 +82,8 @@ func TestCaptureInbox_IdempotencyKeyScopedToPrincipal(t *testing.T) {
 
 	alice, bob := principalViewer(t, "prn_alice"), principalViewer(t, "prn_bob")
 	a1 := inboxID(t, serveCaptureAs(t, alice, h, "/api/v1/inbox", note("alice's note")))
-	a2 := inboxID(t, serveCaptureAs(t, alice, h, "/api/v1/inbox", note("alice's note")))
-	if a1 != a2 {
-		t.Errorf("restricted replay: ids differ: %q vs %q", a1, a2)
+	if rr := serveCaptureAs(t, alice, h, "/api/v1/inbox", note("alice's note")); rr.Code != http.StatusConflict {
+		t.Errorf("restricted replay of an inbox note: expected 409, got %d: %s", rr.Code, rr.Body.String())
 	}
 	b1 := inboxID(t, serveCaptureAs(t, bob, h, "/api/v1/inbox", note("bob's note")))
 	if b1 == a1 {
