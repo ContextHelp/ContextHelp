@@ -315,7 +315,9 @@ refusal message and is closed, is never sent an event, and what it
 publishes is dropped, never relayed to a page. A refused port does not
 reconnect. That
 covers only the bus's own ports, hence the separate check on the
-event-stream port. The relay onto the port is not built yet.
+event-stream port. The worker relays the server's events onto that port
+(`src/worker/events.ts`, see Capture status): each event's kind, or a
+resync, never a token or a server payload.
 
 ## UI and data layers
 
@@ -777,10 +779,16 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   Refused, Token refused or Held. A done capture with an object opens it.
   A server job no local capture sent (another device, an earlier install)
   is a row of its own, with no actions.
-- Retry on failed and refused captures sends them again with the same
-  idempotency key, as a new round of up to 8 attempts, not counted against
-  the daily limit again. A capture refused because site access was not
-  granted has nothing to send and offers no retry.
+- Retry on a capture that failed before the server accepted it (out of
+  attempts) or was refused sends it again with the same idempotency key,
+  as a new round of up to 8 attempts, not counted against the daily limit
+  again. A refused capture also offers Discard; one refused because site
+  access was not granted has nothing to send and offers Discard only.
+- A capture the server accepted and whose job then failed shows "Failed
+  on the server" with the server's reason and offers Discard, no Retry:
+  the server answers a replayed key with the failed job, so a retry would
+  run nothing (see Known limits). A server job no local capture sent shows
+  the same label when it failed.
 - A held capture says which server it was staged for (origin only).
   Resend sends it to the server now configured, same key, counted against
   that server's daily limit (refused whole with `LimitReached`, saying
@@ -789,13 +797,19 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   worker reads `GET /api/v1/events` (`src/api/sse.ts`: fetch and a
   streamed body with the bearer header; heartbeats skipped; lines over
   64 KiB or events over 256 KiB dropped; reconnect after 1 s doubling to
-  30 s, resuming after the last event id; a 401 or 403 stops it). The
+  30 s, resuming after the last event id; a 401 or 403 stops it; a resume
+  the server refuses, 410 `EVENT_ID_EXPIRED` or 400 `INVALID_EVENT_ID`,
+  drops the id and reconnects at once without one, after a resync). The
   first page opens it on the configured server, the last to leave closes
   it, and a new server or token restarts it. A job event moves the sent
   captures with that job id bound to that server only: done (with the
   object the job made, read from `GET /api/v1/jobs/{id}`) or failed with
   the server's reason. Event types match by suffix, so the short
   `object.updated` counts. The worker then posts pages the event's kind.
+  On a resync (events may be lost) the worker settles each sent capture
+  bound to that server from `GET /api/v1/jobs/{id}`, then posts pages
+  `resync`, and they refetch captures, jobs and what the knowledge base
+  knows.
 - With no page open, `capture.poll` (an Exo schedule, alarm
   `exo:sched:capture.poll`, every minute) asks `GET /api/v1/jobs/{id}` for
   each sent capture bound to the configured server, and turns itself off
@@ -806,10 +820,12 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 
 ## Known limits
 
-- Retrying a capture whose server job failed sends the same idempotency
-  key, and the server answers a replayed key with the job it first
-  created: the failed job comes back and nothing runs again. Retry helps
-  captures that never reached the server (out of attempts, refused).
+- A capture whose server job failed cannot be retried: the server answers
+  a replayed idempotency key with the job it first created, so a retry
+  would bring the failed job back and run nothing. Such rows say "Failed
+  on the server" and offer Discard only, until the server re-runs failed
+  jobs on replay. Retry stays for captures that never reached the server
+  (out of attempts) and refused ones.
 
 - `#tag` suggestions need `GET /api/v1/tags`; without it the field simply
   shows no tag suggestions.
