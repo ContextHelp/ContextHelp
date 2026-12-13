@@ -188,11 +188,12 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 }
 
 // ListRecentCaptures handles GET /api/v1/capture/recent.
-// Returns the last 10 jobs whose source originates from the extension.
+// Returns the last 10 URL-sourced jobs (source starting with "http").
 func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jobs, _, err := svc.ListJobs(r.Context(), storage.JobFilter{
-			Limit: 10,
+			SourcePrefix: "http",
+			Limit:        10,
 		})
 		if err != nil {
 			WriteError(w, http.StatusInternalServerError, "LIST_FAILED", err.Error())

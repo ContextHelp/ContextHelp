@@ -214,3 +214,51 @@ func TestCapture_InvalidHintIsBadRequest(t *testing.T) {
 		t.Errorf("expected 400, got %d: %v", code, resp)
 	}
 }
+
+// /capture/recent lists URL-sourced jobs only: a text job with no source
+// is left out, an http job and a URL-only page capture are listed.
+func TestListRecentCaptures_URLSourcedOnly(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	now := time.Now().Truncate(time.Second)
+	for id, source := range map[string]string{"recent-text": "", "recent-http": "https://example.com/x"} {
+		if err := ts.svc.Store(ownerCtx()).Jobs().Create(ownerCtx(), &storage.Job{
+			ID: id, Type: "ingest:text", Status: storage.JobPending, Payload: "p", Pipeline: "text.short",
+			Source: source, MaxRetries: 1, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, page := postCapture(t, ts, "/api/v1/capture/page", map[string]any{
+		"url": "https://example.com/page", "title": "P",
+	})
+	if code != http.StatusAccepted {
+		t.Fatalf("capture page: %d %v", code, page)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/capture/recent", nil).WithContext(ownerCtx())
+	rr := httptest.NewRecorder()
+	ListRecentCaptures(ts.svc).ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	var resp struct {
+		Items []storage.Job `json:"items"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, j := range resp.Items {
+		got[j.ID] = true
+	}
+	if got["recent-text"] {
+		t.Error("text job with empty source listed")
+	}
+	if !got["recent-http"] {
+		t.Error("http job not listed")
+	}
+	if !got[page["job_id"]] {
+		t.Errorf("page capture %q not listed; items %v", page["job_id"], got)
+	}
+}

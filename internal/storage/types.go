@@ -500,8 +500,11 @@ func (c *AmbientContext) Empty() bool {
 type JobFilter struct {
 	Status JobStatus
 	Type   string
-	Limit  int
-	Offset int
+	// SourcePrefix keeps jobs whose source starts with it, literally
+	// (LIKE wildcards in it match themselves). Empty = any source.
+	SourcePrefix string
+	Limit        int
+	Offset       int
 }
 
 // Pipeline represents an ingestion pipeline configuration.
