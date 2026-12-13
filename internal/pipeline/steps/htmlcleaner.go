@@ -9,6 +9,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -88,7 +89,7 @@ const (
 	fallbackRatio  = 20
 )
 
-func (s *HTMLCleaner) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+func (s *HTMLCleaner) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	if !strings.Contains(strings.ToLower(draft.ContentType), "html") && !strings.HasPrefix(strings.TrimSpace(draft.RawContent), "<!") {
 		return draft, nil
 	}
@@ -99,7 +100,7 @@ func (s *HTMLCleaner) Run(_ context.Context, draft *storage.KnowledgeObject) (*s
 		// html.Parse rejects documents nested more than 512 elements deep.
 		// Malformed input must never fail the job, so fall back to the
 		// tokenizer, which has no depth limit.
-		slog.Warn("html_cleaner: parse failed; using tokenizer text pass", "source", draft.Source, "err", err)
+		slog.Warn("html_cleaner: parse failed; using tokenizer text pass", "source", safefetch.LogURL(ctx, draft.Source), "err", err)
 		title, text = tokenizeText(draft.RawContent)
 	} else {
 		title = findTitle(doc)

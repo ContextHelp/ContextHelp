@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 )
 
 const (
 	apiVersion      = "2022-11-28"
-	maxBodyBytes    = 16 << 20
 	defaultRetries  = 3
 	defaultBackoff  = 500 * time.Millisecond
 	secondaryWait   = 60 * time.Second // GitHub: wait at least a minute when no Retry-After
@@ -38,6 +38,8 @@ type Client struct {
 	maxRetries int
 	maxWait    time.Duration
 	backoff    time.Duration
+	// maxBytes caps the body one answer may carry (fetch.max_response_bytes).
+	maxBytes int64
 
 	// Test seams.
 	sleep func(ctx context.Context, d time.Duration) error
@@ -82,6 +84,17 @@ func WithMaxWait(d time.Duration) Option { return func(c *Client) { c.maxWait = 
 // retried (default 3).
 func WithMaxRetries(n int) Option { return func(c *Client) { c.maxRetries = n } }
 
+// WithMaxResponseBytes caps the body one answer may carry; a larger one
+// fails with safefetch.ErrTooLarge. n <= 0 keeps
+// safefetch.DefaultMaxResponseBytes.
+func WithMaxResponseBytes(n int64) Option {
+	return func(c *Client) {
+		if n > 0 {
+			c.maxBytes = n
+		}
+	}
+}
+
 // WithUserAgent sets the User-Agent header.
 func WithUserAgent(ua string) Option { return func(c *Client) { c.userAgent = ua } }
 
@@ -101,6 +114,7 @@ func NewClient(opts ...Option) *Client {
 		maxRetries: defaultRetries,
 		maxWait:    config.DefaultGitHubMaxWait,
 		backoff:    defaultBackoff,
+		maxBytes:   safefetch.DefaultMaxResponseBytes,
 		sleep:      sleepCtx,
 		now:        time.Now,
 		cache:      newETagCache(etagCacheMaxLen),
@@ -151,7 +165,11 @@ func (c *Client) get(ctx context.Context, owner, path, accept string) ([]byte, e
 
 // do performs one request on behalf of owner with the rate-limit and
 // retry handling every call shares. Only GET answers are ETag-cached.
+// An answer over the response cap fails with safefetch.ErrTooLarge.
+// Under safefetch.WithHostOnlyLogs, errors and logs name the API host
+// only, not the path (which names the repository).
 func (c *Client) do(ctx context.Context, method, target, owner, accept string, payload []byte) ([]byte, error) {
+	shown := safefetch.LogURL(ctx, target)
 	token, err := c.tokens.Token(ctx, owner)
 	if err != nil {
 		return nil, err
@@ -170,12 +188,12 @@ func (c *Client) do(ctx context.Context, method, target, owner, accept string, p
 
 		resp, err := c.hc.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("github: %s %s: %w", method, target, err)
+			return nil, fmt.Errorf("github: %s %s: %w", method, shown, safefetch.RedactURLError(ctx, err))
 		}
-		body, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+		body, rerr := safefetch.ReadLimited(resp.Body, c.maxBytes)
 		resp.Body.Close()
 		if rerr != nil {
-			return nil, fmt.Errorf("github: read %s: %w", target, rerr)
+			return nil, fmt.Errorf("github: read %s: %w", shown, safefetch.RedactURLError(ctx, rerr))
 		}
 
 		switch {
@@ -192,7 +210,7 @@ func (c *Client) do(ctx context.Context, method, target, owner, accept string, p
 			return body, nil
 		}
 
-		wait, retry, err := c.failure(resp, method, body, target, attempt)
+		wait, retry, err := c.failure(resp, method, body, shown, attempt)
 		if !retry {
 			return nil, err
 		}

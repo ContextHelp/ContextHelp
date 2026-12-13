@@ -2,8 +2,8 @@ package steps
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
@@ -15,6 +15,8 @@ import (
 type FeedFetcher struct {
 	pipeline.BaseContract
 	bridge *ClientBridge
+	// maxBytes caps the body read (fetch.max_response_bytes).
+	maxBytes int64
 }
 
 // FeedFetcherOption configures a FeedFetcher.
@@ -31,10 +33,12 @@ func WithHTTPClient(c *http.Client) FeedFetcherOption {
 }
 
 // WithFeedFetchGuard makes the fetcher dial through g, the guard built
-// from the fetch.* config. Without it the default guard applies.
+// from the fetch.* config, and read bodies under its cap. Without it the
+// default guard applies.
 func WithFeedFetchGuard(g *safefetch.Guard) FeedFetcherOption {
 	return func(f *FeedFetcher) {
 		f.bridge = NewClientBridge(WithBridgeFetchGuard(g))
+		f.maxBytes = g.MaxResponseBytes()
 	}
 }
 
@@ -51,7 +55,8 @@ func NewFeedFetcher(opts ...FeedFetcherOption) *FeedFetcher {
 			Produces:  []string{"RawContent", "Metadata"},
 			Resources: []string{pipeline.ResourceNetwork},
 		}),
-		bridge: NewClientBridge(),
+		bridge:   NewClientBridge(),
+		maxBytes: safefetch.DefaultMaxResponseBytes,
 	}
 	for _, opt := range opts {
 		opt(f)
@@ -85,9 +90,12 @@ func (s *FeedFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (
 		req.Header.Set("If-Modified-Since", lm)
 	}
 
+	// shown is the URL as reported: the host only under
+	// safefetch.WithHostOnlyLogs (a capture preview).
+	shown := safefetch.LogURL(ctx, rawURL)
 	resp, err := s.bridge.Do(req)
 	if err != nil {
-		wrapped := fmt.Errorf("feed_fetcher: fetch %s: %w", rawURL, err)
+		wrapped := fmt.Errorf("feed_fetcher: fetch %s: %w", shown, safefetch.RedactURLError(ctx, err))
 		if safefetch.IsBlocked(err) {
 			return nil, pipeline.Permanent(wrapped)
 		}
@@ -105,12 +113,20 @@ func (s *FeedFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("feed_fetcher: unexpected status %d for %s", resp.StatusCode, rawURL)
+		return nil, fmt.Errorf("feed_fetcher: unexpected status %d for %s", resp.StatusCode, shown)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	// Over the cap is the feed itself: permanent. A declared length fails
+	// before reading; otherwise the read stops one byte past the cap.
+	if resp.ContentLength > s.maxBytes {
+		return nil, pipeline.Permanent(fmt.Errorf("feed_fetcher: fetch %s: %w", shown, &safefetch.TooLargeError{Limit: s.maxBytes}))
+	}
+	body, err := safefetch.ReadLimited(resp.Body, s.maxBytes)
+	if errors.Is(err, safefetch.ErrTooLarge) {
+		return nil, pipeline.Permanent(fmt.Errorf("feed_fetcher: fetch %s: %w", shown, err))
+	}
 	if err != nil {
-		return nil, fmt.Errorf("feed_fetcher: read body: %w", err)
+		return nil, fmt.Errorf("feed_fetcher: read body: %w", safefetch.RedactURLError(ctx, err))
 	}
 
 	draft.RawContent = string(body)

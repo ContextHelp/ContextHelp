@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 )
 
 func fixture(t *testing.T, name string) []byte {
@@ -361,5 +363,28 @@ func TestContextCancelStopsRateLimitWait(t *testing.T) {
 	}))
 	if _, err := c.FetchRepo(ctx, "o", "r"); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
+// An answer over the response cap fails with safefetch.ErrTooLarge
+// instead of being cut short; at most cap+1 bytes are read.
+func TestResponseOverCap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for range 64 {
+			_, _ = w.Write(bytes.Repeat([]byte("x"), 512))
+			w.(http.Flusher).Flush()
+		}
+	}))
+	defer srv.Close()
+	var slept []time.Duration
+	c := newTestClient(srv, &slept, WithMaxResponseBytes(1024))
+	if _, err := c.get(context.Background(), "acme", "/repos/acme/widget", ""); !errors.Is(err, safefetch.ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	if NewClient().maxBytes != safefetch.DefaultMaxResponseBytes {
+		t.Error("default client: want the default cap")
+	}
+	if NewClient(WithMaxResponseBytes(0)).maxBytes != safefetch.DefaultMaxResponseBytes {
+		t.Error("zero cap: want the default cap")
 	}
 }

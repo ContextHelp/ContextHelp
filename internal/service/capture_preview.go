@@ -21,9 +21,11 @@ var (
 	// ErrInvalidURL marks a preview URL that is not an absolute http or
 	// https URL with a host.
 	ErrInvalidURL = errors.New("url must be an absolute http or https URL")
-	// ErrPipelineNotFetching marks a preview of a pipeline that does not
-	// fetch its source: there is nothing for the server to dry-run.
-	ErrPipelineNotFetching = errors.New("pipeline does not fetch its source")
+	// ErrPipelineNotPreviewable marks a preview of a pipeline with no
+	// preview-safe fetch step before its first step a preview may not run
+	// (see pipeline.FetchStage): a browser fetch, a model call, an
+	// installed step, or a pipeline that fetches nothing.
+	ErrPipelineNotPreviewable = errors.New("pipeline has no previewable fetch step")
 	// ErrFetchBlocked marks a preview whose fetch the fetch policy
 	// refused (a private-network address or a non-http redirect).
 	ErrFetchBlocked = errors.New("fetch refused by the fetch policy")
@@ -57,9 +59,8 @@ type CaptureFetched struct {
 	Type        string `json:"type,omitempty"`
 	Subtype     string `json:"subtype,omitempty"`
 	ContentType string `json:"content_type,omitempty"`
-	// Steps are the steps the preview ran: the built-in fetch and
-	// extraction steps before the pipeline's first model call or
-	// installed step.
+	// Steps are the steps the preview ran: the leading preview-safe
+	// steps (pipeline.FetchStage).
 	Steps []string `json:"steps"`
 	// Metadata is the metadata those steps produced.
 	Metadata map[string]any `json:"metadata,omitempty"`
@@ -68,9 +69,11 @@ type CaptureFetched struct {
 // PreviewCapture dry-runs a server-fetched capture of rawURL: it routes
 // the URL as a capture without content would be routed (pipelineName,
 // when set, overrides routing), then runs that pipeline's fetch stage
-// (pipeline.FetchStage) through the pipeline's own fetch steps, so the
-// fetch policy (fetch.*) applies as on a capture. Nothing is stored: no
-// job, no object, no model call, no embedding.
+// (pipeline.FetchStage): only steps marked preview-safe, whose fetches go
+// through the fetch guard and size cap (fetch.*) as on a capture.
+// Nothing is stored: no job, no object, no model call, no embedding. The
+// user has not chosen to keep the page yet, so the steps run under
+// safefetch.WithHostOnlyLogs: logs and errors name the host only.
 func (s *Service) PreviewCapture(ctx context.Context, rawURL, pipelineName string) (CapturePreview, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -88,7 +91,7 @@ func (s *Service) PreviewCapture(ctx context.Context, rawURL, pipelineName strin
 	}
 	stage, fetchStep := pipeline.FetchStage(pipe)
 	if stage == nil {
-		return CapturePreview{}, fmt.Errorf("preview: %w: pipeline=%q", ErrPipelineNotFetching, name)
+		return CapturePreview{}, fmt.Errorf("preview: %w: pipeline=%q", ErrPipelineNotPreviewable, name)
 	}
 
 	draft := &storage.KnowledgeObject{
@@ -99,7 +102,7 @@ func (s *Service) PreviewCapture(ctx context.Context, rawURL, pipelineName strin
 		Source:     rawURL,
 		CreatedAt:  time.Now(),
 	}
-	draft, err = pipeline.RunSteps(ctx, stage, draft)
+	draft, err = pipeline.RunSteps(safefetch.WithHostOnlyLogs(ctx), stage, draft)
 	if err != nil {
 		if safefetch.IsBlocked(err) {
 			return CapturePreview{}, fmt.Errorf("preview: %w: %w", ErrFetchBlocked, err)

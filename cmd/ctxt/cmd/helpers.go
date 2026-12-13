@@ -369,10 +369,11 @@ func githubClientWith(store secret.Store) *github.Client {
 	if cfg == nil {
 		return nil
 	}
+	capped := github.WithMaxResponseBytes(cfg.Fetch.MaxResponseBytes)
 	if store == nil {
-		return github.NewClientFromConfig(cfg.GitHub, nil)
+		return github.NewClientFromConfig(cfg.GitHub, nil, capped)
 	}
-	return github.NewClientFromConfig(cfg.GitHub, secrets.Getter(store))
+	return github.NewClientFromConfig(cfg.GitHub, secrets.Getter(store), capped)
 }
 
 // embeddingBuildOpts wires the embedding write path into the pipeline
