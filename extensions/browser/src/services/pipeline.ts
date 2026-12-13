@@ -1,3 +1,5 @@
+import { hasCredentialQueryKey } from '../url/normalize';
+
 /** The server pipeline that fetches a repository itself; its captures carry no page content (FR-6). */
 export const REPO_PIPELINE = 'url.repo';
 
@@ -16,4 +18,25 @@ export function routePipeline(url: string): string | undefined {
     return undefined;
   }
   return REPO_HOSTS.some((h) => host.endsWith(h)) ? REPO_PIPELINE : undefined;
+}
+
+/**
+ * The repository root of a code-host URL, `https://host/owner/repo`: no
+ * query, fragment, credentials, port or deeper path. Null when `url` is
+ * not on a code host, names no repository, or is credential-shaped (a
+ * user name or password, a credential query key): such a URL is not
+ * sent at all.
+ */
+export function repoRoot(url: string): string | null {
+  if (routePipeline(url) !== REPO_PIPELINE) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+    if (u.username !== '' || u.password !== '' || hasCredentialQueryKey(url)) return null;
+  } catch {
+    return null;
+  }
+  const [owner, repo] = u.pathname.split('/').filter((p) => p !== '');
+  if (!owner || !repo) return null;
+  return `https://${u.hostname.toLowerCase()}/${owner}/${repo}`;
 }

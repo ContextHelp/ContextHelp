@@ -1,10 +1,11 @@
 import type { PortLike } from '@exo/messaging';
 import type { CapturePreviewRequest, CapturePreviewResponse } from '../api/types';
-import { serverLabel } from '../content/preview/label-text';
+import { serverLabel, serverLabelUnchecked } from '../content/preview/label-text';
 import type { PreviewRequest } from '../content/protocol';
 import { originOf } from '../models/captures';
 import { checkDomain } from '../models/outbound';
-import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
+import { isLocalhost } from '../models/settings';
+import { REPO_PIPELINE, repoRoot, routePipeline } from '../services/pipeline';
 import { isHoldMessage } from '../services/preview';
 import { capturableUrl, type CaptureSettings, type TabInfo } from './capture';
 import type { ContentTabs } from './content';
@@ -28,8 +29,12 @@ export interface IngestPreviewDeps {
  * discard). A tab is previewed only where a page capture would be staged:
  * the refusals and domain lists of `CaptureWorker` apply first. The
  * pipeline is the one a page capture gets; one that fetches the page on
- * the server is dry-run on the URL first, and the content script gets its
- * label and draws no outline. Requests for one tab run in order, so a
+ * the server gets a label and no outline. Its label comes from a dry run
+ * (S-17) only on a code host, to a server on this computer, with the URL
+ * cut to the repository root, never for a credential-shaped URL, and at
+ * most once per server and root while the worker lives (a failure is
+ * kept too); otherwise the label is shown without a request. `url.repo`
+ * on any other host shows nothing. Requests for one tab run in order, so a
  * release always lands after the hold before it. The content script gets
  * labels and selectors, never page content.
  *
@@ -40,6 +45,8 @@ export interface IngestPreviewDeps {
 export class IngestPreviews {
   private readonly holders = new Map<number, Set<string>>();
   private readonly queue = new Map<number, Promise<unknown>>();
+  /** Dry-run labels by server origin and repository root; null = the dry run failed. */
+  private readonly labels = new Map<string, Promise<string | null>>();
 
   constructor(private readonly deps: IngestPreviewDeps) {}
 
@@ -72,22 +79,37 @@ export class IngestPreviews {
   private async requestFor(tabId: number): Promise<PreviewRequest | null> {
     let url: string;
     let pipeline: string | undefined;
+    let serverUrl: string;
     try {
       const s = await this.deps.settings();
-      url = capturableUrl(await this.deps.tabInfo.get(tabId), originOf(s.serverUrl));
+      serverUrl = s.serverUrl;
+      url = capturableUrl(await this.deps.tabInfo.get(tabId), originOf(serverUrl));
       checkDomain(url, s.rules);
       pipeline = s.defaultPipeline || routePipeline(url);
     } catch {
       return null;
     }
     if (pipeline !== REPO_PIPELINE) return { show: 'page', ...(pipeline ? { pipeline } : {}) };
-    try {
-      return { show: 'server', label: serverLabel(await this.deps.dryRun({ url, pipeline })) };
-    } catch {
-      // Nothing known to show; a preview from an earlier page comes off.
-      await this.deps.content.preview(tabId, { show: 'none' });
-      return null;
+    // The server fetches only code hosts; the options' default does not widen that.
+    if (routePipeline(url) !== REPO_PIPELINE) return null;
+    const root = repoRoot(url);
+    if (root === null || !isLocalhost(serverUrl)) return { show: 'server', label: serverLabelUnchecked(pipeline) };
+    const label = await this.dryRunLabel(originOf(serverUrl), root, pipeline);
+    if (label !== null) return { show: 'server', label };
+    // Nothing known to show; a preview from an earlier page comes off.
+    await this.deps.content.preview(tabId, { show: 'none' });
+    return null;
+  }
+
+  /** The dry run's label for `root`, asked once per server and root; null when it failed. */
+  private dryRunLabel(origin: string, root: string, pipeline: string): Promise<string | null> {
+    const key = `${origin} ${root}`;
+    let label = this.labels.get(key);
+    if (!label) {
+      label = this.deps.dryRun({ url: root, pipeline }).then(serverLabel, () => null);
+      this.labels.set(key, label);
     }
+    return label;
   }
 
   /** Run `fn` after every earlier request for `tabId` settled. */

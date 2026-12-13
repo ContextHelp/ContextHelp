@@ -46,3 +46,8 @@ export function serverLabel(preview: CapturePreviewResponse): string {
   const what = clip(preview.fetched.title || preview.fetched.source, MAX_FETCHED_CHARS);
   return `Will be ingested · ${preview.pipeline} · ${strategyWords(preview.strategy)} · ${wordCount(preview.word_estimate)} · fetched by the server: ${what}`;
 }
+
+/** The label for a pipeline that fetches the page itself when no dry run is sent (server not on this computer, URL not sent). */
+export function serverLabelUnchecked(pipeline: string): string {
+  return `Will be ingested · ${pipeline} · fetched by the server`;
+}

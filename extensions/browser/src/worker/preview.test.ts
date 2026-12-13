@@ -7,7 +7,7 @@
  * selectors only, never page content.
  */
 import type { CapturePreviewRequest, CapturePreviewResponse } from '../api/types';
-import { serverLabel } from '../content/preview/label-text';
+import { serverLabel, serverLabelUnchecked } from '../content/preview/label-text';
 import type { PreviewRequest } from '../content/protocol';
 import { CaptureOff } from '../models/outbound';
 import type { CaptureSettings, TabFacts } from './capture';
@@ -17,6 +17,8 @@ import { FORM_HOLDER, IngestPreviews, formHolds } from './preview';
 import { portPair, type FakePortEnd } from './testing/port-pair';
 
 const SERVER = 'https://ctxt.example.test';
+/** A server on this computer: the only kind the dry run goes to. */
+const LOCAL = 'http://127.0.0.1:8484';
 const ARTICLE = 'https://news.example.com/post';
 const REPO = 'https://github.com/octo-labs/splitbrain';
 const PANEL = { id: 'ext', url: 'chrome-extension://ext/sidepanel.html' };
@@ -79,7 +81,7 @@ describe('shown while held', () => {
   });
 
   it('a server-fetched URL: the dry run first, URL and pipeline only; then the S-17 label and no outline', async () => {
-    const w = world({ tab: { url: REPO, incognito: false } });
+    const w = world({ tab: { url: REPO, incognito: false }, settings: { serverUrl: LOCAL } });
     await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(true);
     expect(w.dryRuns).toStrictEqual([{ url: REPO, pipeline: 'url.repo' }]);
     expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'server', label: serverLabel(DRY_RUN) } }]);
@@ -89,6 +91,7 @@ describe('shown while held', () => {
   it('a failed dry run shows nothing', async () => {
     const w = world({
       tab: { url: REPO, incognito: false },
+      settings: { serverUrl: LOCAL },
       dryRun: async () => {
         throw new Error('fetch refused');
       },
@@ -127,7 +130,7 @@ describe('shown while held', () => {
   });
 
   it('every request carries labels and selectors only', async () => {
-    const w = world();
+    const w = world({ settings: { serverUrl: LOCAL } });
     await w.previews.hold(4, FORM_HOLDER);
     w.tabs.set(4, { url: REPO, incognito: false });
     await w.previews.hold(4, 'capture:c1');
@@ -138,6 +141,97 @@ describe('shown while held', () => {
     }
     const server = w.sent.find((s) => s.request.show === 'server')!.request as { label: string };
     expect(server.label).not.toContain('planted');
+  });
+});
+
+describe('the dry run: URL only, to a local server, once per repository', () => {
+  const repoTab = (url: string): TabFacts => ({ url, incognito: false });
+
+  it('a server not on this computer: no dry run; the label is shown without one', async () => {
+    const w = world({ tab: repoTab(REPO) });
+    await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(true);
+    expect(w.dryRuns).toEqual([]);
+    expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'server', label: serverLabelUnchecked('url.repo') } }]);
+  });
+
+  it.each(['http://localhost:8484', 'http://127.0.0.1:8484', 'http://[::1]:8484'])('a server on this computer (%s) gets the dry run', async (serverUrl) => {
+    const w = world({ tab: repoTab(REPO), settings: { serverUrl } });
+    await w.previews.hold(4, FORM_HOLDER);
+    expect(w.dryRuns).toStrictEqual([{ url: REPO, pipeline: 'url.repo' }]);
+  });
+
+  it("url.repo as the options' default on a host that is not a code host: no dry run, no preview", async () => {
+    const w = world({ tab: repoTab('https://intranet.example.com/wiki/page'), settings: { serverUrl: LOCAL, defaultPipeline: 'url.repo' } });
+    await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(false);
+    expect(w.dryRuns).toEqual([]);
+    expect(w.sent).toEqual([]);
+  });
+
+  it.each([
+    ['a GitLab URL with ?private_token=', 'https://gitlab.com/acme/widgets/-/tree/main?private_token=glpat-SECRET#readme', 'https://gitlab.com/acme/widgets'],
+    ['a deep GitHub blob URL', 'https://github.com/octo-labs/splitbrain/blob/main/src/a.go?plain=1#L10', 'https://github.com/octo-labs/splitbrain'],
+    ['a GitHub pull request URL', 'https://github.com/octo-labs/splitbrain/pull/42/files', 'https://github.com/octo-labs/splitbrain'],
+    ['an http URL with a port and a trailing slash', 'http://GitHub.com:80/octo-labs/splitbrain/', 'https://github.com/octo-labs/splitbrain'],
+  ])('%s goes out as the repository root only', async (_, url, root) => {
+    const w = world({ tab: repoTab(url), settings: { serverUrl: LOCAL } });
+    await w.previews.hold(4, FORM_HOLDER);
+    expect(w.dryRuns).toStrictEqual([{ url: root, pipeline: 'url.repo' }]);
+  });
+
+  it.each([
+    ['a credential in the query', 'https://github.com/octo-labs/splitbrain?token=ghp_SECRET'],
+    ['a signed-URL key', 'https://gitlab.com/acme/widgets/-/raw/main/a?X-Amz-Signature=abc'],
+    ['a user name and password', 'https://me:hunter2@github.com/octo-labs/splitbrain'],
+    ['a user name only', 'https://ghp_SECRET@github.com/octo-labs/splitbrain'],
+  ])('a credential-shaped URL (%s) is never sent; the label is shown without a dry run', async (_, url) => {
+    const w = world({ tab: repoTab(url), settings: { serverUrl: LOCAL } });
+    await w.previews.hold(4, FORM_HOLDER);
+    expect(w.dryRuns).toEqual([]);
+    expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'server', label: serverLabelUnchecked('url.repo') } }]);
+  });
+
+  it('a code host page outside any repository: no dry run, the label without one', async () => {
+    const w = world({ tab: repoTab('https://github.com/settings'), settings: { serverUrl: LOCAL } });
+    await w.previews.hold(4, FORM_HOLDER);
+    expect(w.dryRuns).toEqual([]);
+    expect(w.sent.map((s) => s.request)).toStrictEqual([{ show: 'server', label: serverLabelUnchecked('url.repo') }]);
+  });
+
+  it('several navigations within one repository, on two tabs and holders: one dry run, the same label each time', async () => {
+    const w = world({ tab: repoTab(REPO), settings: { serverUrl: LOCAL } });
+    w.tabs.set(6, repoTab(`${REPO}/issues/7`));
+    await w.previews.hold(4, FORM_HOLDER);
+    for (const path of ['/blob/main/README.md', '/pull/42', '/tree/dev?x=1#top', '']) {
+      w.tabs.set(4, repoTab(`${REPO}${path}`));
+      await w.previews.hold(4, FORM_HOLDER);
+    }
+    await Promise.all([w.previews.hold(6, FORM_HOLDER), w.previews.hold(6, 'capture:c1')]);
+    expect(w.dryRuns).toHaveLength(1);
+    const labels = new Set(w.sent.map((s) => (s.request as { label: string }).label));
+    expect(labels).toStrictEqual(new Set([serverLabel(DRY_RUN)]));
+  });
+
+  it('a failed dry run is not repeated for that repository: later holds show nothing without a request', async () => {
+    const w = world({
+      tab: repoTab(REPO),
+      settings: { serverUrl: LOCAL },
+      dryRun: async () => {
+        throw new Error('fetch refused');
+      },
+    });
+    await w.previews.hold(4, FORM_HOLDER);
+    w.tabs.set(4, repoTab(`${REPO}/pull/1`));
+    await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(false);
+    expect(w.dryRuns).toHaveLength(1);
+    expect(w.sent.map((s) => s.request)).toStrictEqual([{ show: 'none' }, { show: 'none' }]);
+  });
+
+  it('another repository gets its own dry run', async () => {
+    const w = world({ tab: repoTab(REPO), settings: { serverUrl: LOCAL } });
+    await w.previews.hold(4, FORM_HOLDER);
+    w.tabs.set(4, repoTab('https://github.com/octo-labs/other'));
+    await w.previews.hold(4, FORM_HOLDER);
+    expect(w.dryRuns.map((r) => r.url)).toEqual([REPO, 'https://github.com/octo-labs/other']);
   });
 });
 
@@ -169,6 +263,7 @@ describe('removed when released', () => {
     let finish = (): void => undefined;
     const w = world({
       tab: { url: REPO, incognito: false },
+      settings: { serverUrl: LOCAL },
       dryRun: () => new Promise((resolve) => (finish = () => resolve(DRY_RUN))),
     });
     const held = w.previews.hold(4, FORM_HOLDER);
