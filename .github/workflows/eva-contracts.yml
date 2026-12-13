@@ -40,6 +40,7 @@ on:
       - 'cmd/ctxt/cmd/embeddings*.go'
       - 'internal/service/capture_preview.go'
       - 'internal/server/http/handlers_capture.go'
+      - 'internal/pipeline/fetch_stage.go'
   push:
     branches:
       - main

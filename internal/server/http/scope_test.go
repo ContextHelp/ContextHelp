@@ -293,6 +293,19 @@ func TestFederationPushRequiresWriteObjects(t *testing.T) {
 	}
 }
 
+// The capture dry run makes the server fetch a URL, as a capture does:
+// it takes write:objects, which a reader lacks.
+func TestCapturePreviewRequiresWriteObjects(t *testing.T) {
+	ts := roleServer(t)
+	body := map[string]string{"url": "https://example.com/a", "pipeline": "text.short"}
+
+	resp, out := roleDo(t, http.MethodPost, ts.URL+"/api/v1/capture/preview", "tok-reader-fixture-0123456789abcdef0123456789", body)
+	assertScopeDenied(t, resp, out, authn.ScopeWriteObjects)
+
+	resp, out = roleDo(t, http.MethodPost, ts.URL+"/api/v1/capture/preview", "tok-admin-fixture-0123456789abcdef0123456789", body)
+	assert.NotEqual(t, CodeInsufficientScope, errorCode(t, out), "admin: %d %s", resp.StatusCode, out)
+}
+
 // uiSessionRoutes is every route a web UI browser session can reach:
 // the routes whose scope is in authn.UISessionScopes. Pinned here so a
 // new route declaring a ui-set scope, or a change to the set, fails
@@ -332,8 +345,6 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/aliases/{alias}",
 	"GET /api/v1/capture/recent",
 	"GET /api/v1/profiles",
-	// read:objects: the capture dry run stores nothing; owner-only.
-	"POST /api/v1/capture/preview",
 	"GET /api/v1/saved-searches",
 	"GET /api/v1/saved-searches/{name}",
 	"GET /api/v1/search-history",
@@ -409,7 +420,7 @@ func TestUISessionRouteSetPinned(t *testing.T) {
 		"POST /api/v1/pipelines/enqueue", "POST /api/v1/steps/install",
 		"POST /api/v1/steps/registries/fetch", "POST /api/v1/entities/registry-sync",
 		"DELETE /api/v1/aliases/{alias}", "DELETE /api/v1/saved-searches/{name}", "DELETE /api/v1/search-history",
-		"PATCH /api/v1/objects/{id}", "POST /api/v1/analyze",
+		"PATCH /api/v1/objects/{id}", "POST /api/v1/analyze", "POST /api/v1/capture/preview",
 		"POST /api/v1/edges", "DELETE /api/v1/edges",
 		"POST /api/v1/pages/{slug}/refresh", "POST /api/v1/topic-index",
 	} {

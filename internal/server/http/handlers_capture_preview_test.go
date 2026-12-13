@@ -3,12 +3,18 @@ package http
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/ideacrafterslabs/ctxt/internal/browser"
 	"github.com/ideacrafterslabs/ctxt/internal/github"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
@@ -193,7 +199,7 @@ func TestCapturePreview_BadRequests(t *testing.T) {
 		{"file url", map[string]any{"url": "file:///etc/passwd"}, http.StatusBadRequest, "INVALID_URL"},
 		{"no host", map[string]any{"url": "https:///path"}, http.StatusBadRequest, "INVALID_URL"},
 		{"unknown pipeline", map[string]any{"url": "https://example.com/a", "pipeline": "no.such"}, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND"},
-		{"pipeline without fetch", map[string]any{"url": "https://example.com/a", "pipeline": "text.short"}, http.StatusUnprocessableEntity, "PIPELINE_NOT_FETCHING"},
+		{"pipeline without fetch", map[string]any{"url": "https://example.com/a", "pipeline": "text.short"}, http.StatusUnprocessableEntity, "PIPELINE_NOT_PREVIEWABLE"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -262,4 +268,181 @@ func TestCapturePreview_FetchTooLarge(t *testing.T) {
 		t.Errorf("got %d %s, want 422 FETCH_TOO_LARGE", code, data)
 	}
 	assertNothingStored(t, ts)
+}
+
+// A pipeline that starts with a browser fetch hands the URL to another
+// process, which may call a model: not previewable, and neither the
+// browser daemon nor the page is contacted.
+func TestCapturePreview_BrowserPipelineNotPreviewable(t *testing.T) {
+	var browserHits, pageHits atomic.Int32
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		browserHits.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer daemon.Close()
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		pageHits.Add(1)
+		_, _ = w.Write([]byte("<html><body>secret</body></html>"))
+	}))
+	defer page.Close()
+	ts := newPreviewServer(t, builtins.BuildOpts{FetchGuard: loopbackGuard(), BrowserClient: browser.NewClient(daemon.URL, "")})
+
+	for _, name := range []string{"url.authenticated", "url.interactive"} {
+		code, data := postPreview(t, ts, map[string]any{"url": page.URL + "/inbox", "pipeline": name})
+		if code != http.StatusUnprocessableEntity || errorCode(t, data) != "PIPELINE_NOT_PREVIEWABLE" {
+			t.Errorf("%s: got %d %s, want 422 PIPELINE_NOT_PREVIEWABLE", name, code, data)
+		}
+	}
+	if browserHits.Load() != 0 || pageHits.Load() != 0 {
+		t.Errorf("browser contacted %d times, page %d times; want neither", browserHits.Load(), pageHits.Load())
+	}
+	assertNothingStored(t, ts)
+}
+
+// A feed previews through feed_fetcher and feed_parser only: the steps
+// that deduplicate and enqueue items never run, so no job is stored.
+func TestCapturePreview_FeedStopsBeforeEnqueue(t *testing.T) {
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>Field Notes</title>` +
+			`<item><title>One</title><link>https://example.com/1</link></item>` +
+			`<item><title>Two</title><link>https://example.com/2</link></item></channel></rss>`))
+	}))
+	defer feed.Close()
+	ts := newPreviewServer(t, builtins.BuildOpts{FetchGuard: loopbackGuard()})
+
+	code, data := postPreview(t, ts, map[string]any{"url": feed.URL + "/rss", "pipeline": "feed.sync"})
+	if code != http.StatusOK {
+		t.Fatalf("status %d: %s", code, data)
+	}
+	var got previewResponse
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	steps, _ := got.Fetched["steps"].([]any)
+	if got.Strategy != "feed_fetcher" || fmt.Sprint(steps) != "[feed_fetcher feed_parser]" {
+		t.Errorf("strategy/steps = %q/%v, want feed_fetcher/[feed_fetcher feed_parser]", got.Strategy, steps)
+	}
+	assertNothingStored(t, ts)
+}
+
+// The feed and repository fetchers read under fetch.max_response_bytes
+// too: 422 FETCH_TOO_LARGE.
+func TestCapturePreview_FeedAndRepoTooLarge(t *testing.T) {
+	big := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"description":"` + strings.Repeat("x", 8192) + `"}`))
+	}
+	src := httptest.NewServer(http.HandlerFunc(big))
+	defer src.Close()
+	guard := safefetch.New(safefetch.Options{
+		Policy:           safefetch.Policy{AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}},
+		MaxResponseBytes: 4096,
+	})
+	ts := newPreviewServer(t, builtins.BuildOpts{
+		FetchGuard: guard,
+		GitHub:     github.NewClient(github.WithBaseURL(src.URL), github.WithMaxResponseBytes(4096)),
+	})
+	for name, body := range map[string]map[string]any{
+		"feed": {"url": src.URL + "/rss", "pipeline": "feed.sync"},
+		"repo": {"url": "https://github.com/acme/widget"},
+	} {
+		code, data := postPreview(t, ts, body)
+		if code != http.StatusUnprocessableEntity || errorCode(t, data) != "FETCH_TOO_LARGE" {
+			t.Errorf("%s: got %d %s, want 422 FETCH_TOO_LARGE", name, code, data)
+		}
+	}
+	assertNothingStored(t, ts)
+}
+
+// syncBuffer is a bytes.Buffer safe for the concurrent writes of the
+// log and slog defaults.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLogs routes the log and slog defaults, at every level, into a
+// buffer until the test ends.
+func captureLogs(t *testing.T) *syncBuffer {
+	t.Helper()
+	buf := &syncBuffer{}
+	prevOut, prevFlags, prevSlog := log.Writer(), log.Flags(), slog.Default()
+	log.SetOutput(buf)
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetFlags(prevFlags)
+		slog.SetDefault(prevSlog)
+	})
+	return buf
+}
+
+// A preview logs the host it fetched only, on success or failure, and
+// names only the host in an error answer: never the path, query or
+// fragment of the URL. (A successful answer returns the source the
+// caller posted.)
+func TestCapturePreview_LogsHostOnly(t *testing.T) {
+	const canary = "canary-7f3a"
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/ok"):
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html><head><title>T</title></head><body><p>one two</p></body></html>"))
+		case strings.HasPrefix(r.URL.Path, "/odd"):
+			w.Header().Set("Content-Type", "application/x-unknown")
+			_, _ = w.Write([]byte("blob"))
+		case strings.HasPrefix(r.URL.Path, "/redirect"):
+			http.Redirect(w, r, "ftp://files.example/"+canary+"-target", http.StatusFound)
+		case strings.HasPrefix(r.URL.Path, "/huge"):
+			_, _ = w.Write(bytes.Repeat([]byte("x"), 8192))
+		case strings.HasPrefix(r.URL.Path, "/repos/"):
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer page.Close()
+	guard := safefetch.New(safefetch.Options{
+		Policy:           safefetch.Policy{AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}},
+		MaxResponseBytes: 4096,
+	})
+	ts := newPreviewServer(t, builtins.BuildOpts{FetchGuard: guard, GitHub: github.NewClient(github.WithBaseURL(page.URL))})
+	logs := captureLogs(t)
+
+	suffix := "/" + canary + "-path?token=" + canary + "-query#" + canary + "-fragment"
+	cases := map[string]map[string]any{
+		"fetched":    {"url": page.URL + "/ok" + suffix},
+		"unknown":    {"url": page.URL + "/odd" + suffix},
+		"not found":  {"url": page.URL + "/gone" + suffix},
+		"redirect":   {"url": page.URL + "/redirect" + suffix},
+		"too large":  {"url": page.URL + "/huge" + suffix},
+		"feed":       {"url": page.URL + "/gone" + suffix, "pipeline": "feed.sync"},
+		"repository": {"url": "https://github.com/" + canary + "-owner/" + canary + "-repo"},
+	}
+	for name, body := range cases {
+		code, data := postPreview(t, ts, body)
+		if code != http.StatusOK && strings.Contains(string(data), canary) {
+			t.Errorf("%s: error answer (%d) carries the URL: %s", name, code, data)
+		}
+	}
+	got := logs.String()
+	if strings.Contains(got, canary) {
+		t.Errorf("logs carry the URL:\n%s", got)
+	}
+	host := strings.TrimPrefix(page.URL, "http://")
+	if !strings.Contains(got, host) {
+		t.Errorf("logs do not name the host %s:\n%s", host, got)
+	}
 }

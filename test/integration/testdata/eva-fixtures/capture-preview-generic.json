@@ -11,9 +11,7 @@
       "url_fetcher",
       "content_type_router",
       "html_cleaner",
-      "typedetect",
-      "pdf_extractor",
-      "text_cleaner"
+      "typedetect"
     ],
     "metadata": {
       "content_type": "text/html; charset=utf-8",

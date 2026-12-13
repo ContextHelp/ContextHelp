@@ -298,7 +298,7 @@ func RegistryBuildOpts(in RegistryInputs) builtins.BuildOpts {
 	if in.Secrets != nil {
 		tokens = secrets.Getter(in.Secrets)
 	}
-	opts.GitHub = github.NewClientFromConfig(cfg.GitHub, tokens)
+	opts.GitHub = github.NewClientFromConfig(cfg.GitHub, tokens, github.WithMaxResponseBytes(cfg.Fetch.MaxResponseBytes))
 	// ADR-080 §3, §7: on protected and public instances every pipeline
 	// runs content_classes with the configured class rules and the
 	// embedding step writes the masked variant; a private instance
