@@ -209,6 +209,17 @@ are exact names: no scheme, port or wildcard. These fetches ignore
 `HTTP_PROXY` / `HTTPS_PROXY`. Calls to configured endpoints (providers,
 registries, federation peers) are not affected.
 
+A page fetched for a capture (the `url_fetcher` step) is read up to
+`fetch.max_response_bytes`, 10 MiB by default. A larger page fails the
+job with `response body exceeds <n> bytes` and is not retried; the limit
+holds while the body streams, so a page with no declared length is cut
+off at the cap rather than read whole:
+
+```yaml
+fetch:
+  max_response_bytes: 33554432   # 32 MiB
+```
+
 ### Call the GitHub API
 
 Repository URLs (`url.github.repo`) are read through the GitHub REST API. Without a token the API answers within the reduced anonymous rate budget. Tokens are never written in the config: each key names a secret in the configured [secrets backend](../../ctxt/configuration.md) (with the default `env` backend, the name is the environment variable).

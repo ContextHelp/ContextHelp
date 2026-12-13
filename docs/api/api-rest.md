@@ -395,12 +395,18 @@ page content reaches the server before a capture.
 
 The URL routes exactly as a page capture without `content` does
 (`url.generic`, `url.github.repo`, `url.repo`, ...); a named `pipeline` is
-used as named. The server then runs that pipeline's leading steps up to
-its first model call (LLM, embedding, vision): the step that fetches the
-source and the extraction steps after it. The fetch goes through the
+used as named. The server then runs that pipeline's leading built-in steps up
+to its first model call (LLM, embedding, vision) or its first installed
+step (`dpkms pipeline step install`, inserted by `pipelines.overrides`),
+whichever comes first: the step that fetches the source and the
+extraction steps after it. Installed steps never run in a preview; a
+pipeline whose first step is installed is `422 PIPELINE_NOT_FETCHING`.
+The fetch goes through the
 pipeline's own fetch step, under the same `fetch.*` policy as a capture:
 private-network addresses (loopback, RFC 1918, link-local including cloud
-metadata, ...), non-http schemes and redirects to either are refused.
+metadata, ...), non-http schemes and redirects to either are refused,
+and a page body over `fetch.max_response_bytes` (default 10 MiB) is cut
+off while it streams.
 
 #### Response
 
@@ -441,7 +447,8 @@ https URL), `422 PIPELINE_NOT_FOUND` (no pipeline by the `pipeline`
 name), `409 CONFLICT` (the pipeline is archived), `422
 PIPELINE_NOT_FETCHING` (the pipeline does not fetch its source, e.g. a
 `text.*` pipeline), `422 FETCH_BLOCKED` (the fetch policy refused the
-destination), `502 FETCH_FAILED` (the source answered with an error or
+destination), `422 FETCH_TOO_LARGE` (the fetched body exceeds
+`fetch.max_response_bytes`), `502 FETCH_FAILED` (the source answered with an error or
 could not be reached or extracted), `500 PREVIEW_FAILED` (anything else).
 
 ### `GET /capture/recent`
