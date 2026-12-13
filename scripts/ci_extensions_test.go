@@ -241,6 +241,8 @@ func checkZipUploadWith(t *testing.T, browser string, up ciStep) {
 		"path":              "extensions/browser/.exo/ctxt-browser-*-" + browser + "*.zip",
 		"retention-days":    "14",
 		"if-no-files-found": "error",
+		// .exo/ is hidden; without this the glob matches nothing.
+		"include-hidden-files": "true",
 	} {
 		if up.With[k] != v {
 			t.Errorf("%s upload with.%s = %q, want %q", browser, k, up.With[k], v)
