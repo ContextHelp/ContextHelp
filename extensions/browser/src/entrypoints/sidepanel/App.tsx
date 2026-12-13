@@ -24,7 +24,7 @@ export function App() {
   const [submitted, setSubmitted] = useState(false);
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
-  // One key per popup session: a retry after a lost response is idempotent.
+  // One key per form session: a retry after a lost response is idempotent.
   const key = useRef(crypto.randomUUID());
 
   useEffect(() => {
