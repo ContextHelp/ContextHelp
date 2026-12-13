@@ -108,11 +108,12 @@ cookie.**
    commands open it (`sidePanel.open`). Firefox has `sidebarAction.open()` and `toggle()`
    ([sidebarAction][mdn-sidebar]) and no `sidePanel` API, so no `setPanelBehavior`
    ([compatibility data][mdn-bcd]). Both Firefox calls need a user action, which a handler loses
-   once it waits on a promise ([user actions][mdn-user-actions]). Exo has no cross-browser panel
-   API, so shared app code cannot open the panel on Firefox. Opening it from the toolbar or a
-   command on Firefox depends on an Exo panel primitive (open, open-on-action) mapped to
-   `sidePanel` and `sidebarAction`; until Exo ships it, Firefox has no toolbar or command path
-   to the panel. The panel holds the capture form for every kind, pending captures, "this
+   once it waits on a promise ([user actions][mdn-user-actions]). Shared app code opens the
+   panel through Exo's panel primitive (`@exo/cli/panel`: `open`, `openOnActionClick`), which
+   maps to `sidePanel` on Chrome and `sidebarAction` on Firefox. The worker sets the toolbar
+   behaviour on every start, since a Firefox event page drops its click listener when it
+   unloads, and a command opens the panel synchronously with the window it came from, which
+   Chrome requires and Firefox ignores. The panel holds the capture form for every kind, pending captures, "this
    page" (existing captures, stance filter, backlinks) and search. In-page UI is limited to the
    selection card, the capture-mode toolbar, highlights with their hover card and the ingest
    preview outline.
@@ -158,7 +159,8 @@ cookie.**
    staging and page lookups. The manifest declares no `externally_connectable`, so no web page
    or other extension can message the worker, and lists no extension HTML page in
    `web_accessible_resources`, so a hostile page cannot frame a page that asks the worker for
-   operations.
+   operations. The `extension-pages` guard below depends on both absences, so a manifest test
+   fails if either built manifest declares either key.
    The checks use Exo's messaging guards: the token and settings services are served with
    `allow: 'extension-pages'` (refused calls reject before any member runs), and the worker's
    transport sets `allowPeers: 'extension-pages'`, which also gates its event-port connects.
@@ -323,8 +325,8 @@ cookie.**
     **Firefox host grant.** Firefox does not support a port in match patterns
     ([match patterns][mdn-match-patterns]), so on Firefox the grant drops the port: for
     `http://localhost:8080` it is `http://localhost/*` and covers every port on that host. The
-    runtime grant builds its pattern from `serverUrl`; normalising that pattern per target is
-    asked of Exo (a permissions helper), not hand-built in app code. The wider grant does not
+    runtime grant builds its pattern from `serverUrl` with Exo's `originMatchPattern(url,
+    { target })`, given the build-time browser, not hand-built in app code. The wider grant does not
     widen where the token goes: the worker's HTTP layer attaches the bearer token only to a
     request whose origin (scheme, host and port) equals the configured server origin exactly,
     the event-stream reader in the worker included, and a unit test pins
@@ -353,11 +355,12 @@ cookie.**
 12. **Runtime grants elsewhere.** Install-time permissions are set per target, as the code
     pins them. Chrome: `activeTab`, `alarms`, `contextMenus`, `sidePanel`, `storage`. Firefox:
     the same minus `sidePanel`, once Exo allows it; Firefox has no `sidePanel` permission
-    ([compatibility data][mdn-bcd]) and its sidebar needs none. The Firefox overlay drops it
-    with `permissions.exclude: ['sidePanel']`, which Exo accepts only once shared code holds no
-    unguarded `chrome.sidePanel` call, so it lands with the panel primitive (rule 3). Until
-    then Exo emits `sidePanel` in the Firefox manifest, which carries an unknown-permission
-    warning (an Exo gap, Consequences).
+    ([compatibility data][mdn-bcd]) and its sidebar needs none. Shared code no longer calls
+    `chrome.sidePanel` (rule 3), but a matrix build still gives the Firefox manifest
+    `sidePanel`: Exo shares the raw hatch's permission list between targets and the Chrome
+    pass appends `sidePanel` to it, and `permissions.exclude` cannot remove a raw-hatch entry.
+    Until Exo builds each target from its own copy, the Firefox manifest carries an
+    unknown-permission warning (an Exo gap, Consequences).
     `tabs` is granted when the user enables page lookups;
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
@@ -734,11 +737,11 @@ cookie.**
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
   secret keys, which can alter captures from code hosts and break highlight anchors.
 - **Firefox parity depends on Exo.** The Firefox build is produced, zipped and checked from day
-  one, but functional parity waits on Exo framework work: a cross-browser panel primitive (rule
-  3), per-target cleanup of the `sidePanel` permission (rule 12), port-free host-grant patterns
-  and `optional_host_permissions` parity (rule 11), a data-collection grant check (rule 29) and
-  a Firefox e2e runner (rule 28). Until then the Firefox panel has no toolbar or command path.
-  Each gap is raised
+  one, but functional parity waits on Exo framework work: per-target cleanup of the
+  `sidePanel` permission (rule 12), `optional_host_permissions` parity (rule 11), a
+  data-collection grant check (rule 29) and a Firefox e2e runner (rule 28). The panel
+  primitive (rule 3) and port-free host-grant patterns (rule 11) have landed in Exo and the
+  app uses them. Each gap is raised
   with the owner as an Exo issue, not patched in the extension. The gaps are fixed upstream in
   Exo, outside this project, and the pinned Exo commit is bumped when they land (owner decision,
   2026-12-12; rule 26).
