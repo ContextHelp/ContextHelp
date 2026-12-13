@@ -26,7 +26,9 @@ type suggestBody struct {
 
 // SuggestQuery handles GET /api/v1/suggest/{tags,mentions}: existing
 // tags starting with q, or visible entities containing it, for
-// autocomplete. The model is never asked.
+// autocomplete. The model is never asked; beside the rows, "model" names
+// the model a POST draft from this caller would be sent to ("none",
+// "local" or "hosted"), for the client to disclose before sending one.
 func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -56,7 +58,9 @@ func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate)
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": rowsOrEmpty(res.Rows)})
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"data": rowsOrEmpty(res.Rows), "model": svc.SuggestDraftModel(r.Context()),
+		})
 	}
 }
 
