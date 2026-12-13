@@ -6,9 +6,11 @@
  * and storage, over a fake `chrome` whose storage areas record every call.
  * The token lands in the session area only, and nothing (app code or Exo)
  * widens an area with setAccessLevel: the session area's default, closed
- * to content scripts, is the boundary. The Firefox shape exposes `browser`
- * and `chrome` over the same areas, without setAccessLevel; Exo's seams
- * prefer `browser`, app code calls `chrome`, and the token rules hold.
+ * to content scripts, is the boundary. The Firefox shape exposes the areas,
+ * without setAccessLevel, under `browser` only; `chrome` is a distinct object
+ * whose storage is a trap, so the token rules hold through Exo's `browser`
+ * seam and any read of `chrome.storage` fails the test. App code calls
+ * `chrome` for everything else.
  */
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
@@ -239,7 +241,12 @@ describe('worker start: ports', () => {
 });
 
 describe('worker start on Firefox', () => {
-  /** Firefox, as the extension sees it: the same areas under both names, no setAccessLevel. */
+  /**
+   * Firefox, as the extension sees it, no setAccessLevel. `browser` carries
+   * the storage areas; `chrome` is a separate object with the same
+   * non-storage members and a trap for storage: touching it is recorded,
+   * and every area call rejects.
+   */
   function firefox() {
     const f = fakeChrome(FIREFOX_BASE);
     for (const a of ['local', 'session', 'sync'] as const) {
@@ -251,7 +258,31 @@ describe('worker start on Firefox', () => {
       sidebarAction: { open: jest.fn(async () => undefined), close: jest.fn(async () => undefined) },
       action: { onClicked: new Event() },
     };
-    return { ...f, ns };
+    const chromeStorageUses: string[] = [];
+    const trapArea = (name: string) =>
+      new Proxy(
+        {},
+        {
+          get: (_t, prop) => {
+            chromeStorageUses.push(`${name}.${String(prop)}`);
+            return () => Promise.reject(new Error(`chrome.storage.${name}.${String(prop)} used`));
+          },
+        },
+      );
+    const { storage: _storage, ...chromeRest } = ns;
+    const chromeNs = {
+      ...chromeRest,
+      get storage() {
+        chromeStorageUses.push('storage');
+        return {
+          local: trapArea('local'),
+          session: trapArea('session'),
+          sync: trapArea('sync'),
+          onChanged: new Event(),
+        };
+      },
+    };
+    return { ...f, ns, chromeNs, chromeStorageUses };
   }
   let ff: ReturnType<typeof firefox>;
   const OPTIONS: PlatformSenderLike = { id: EXT_ID, url: `${FIREFOX_BASE}/options.html`, tab: { id: 7 } };
@@ -269,12 +300,13 @@ describe('worker start on Firefox', () => {
     mockTarget.browser = 'firefox';
     ff = firefox();
     const g = globalThis as { chrome?: unknown; browser?: unknown };
-    g.chrome = ff.ns;
+    g.chrome = ff.chromeNs;
     g.browser = ff.ns;
     await startWorker();
   });
 
   afterEach(() => {
+    expect(ff.chromeStorageUses).toEqual([]);
     mockTarget.browser = 'chrome';
     delete (globalThis as { browser?: unknown }).browser;
   });
