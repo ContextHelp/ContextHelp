@@ -172,7 +172,7 @@ func TestCapture_PageCaptureFillsStub(t *testing.T) {
 	require.NotNil(t, stub)
 
 	page := captureDone(t, ts, "/api/v1/capture/page", map[string]any{
-		"url": u, "title": "Filled", "content": "the whole page about kingfishers and their nests",
+		"url": u, "source_key": u, "title": "Filled", "content": "the whole page about kingfishers and their nests",
 	})
 	assert.Equal(t, stub.ID, page.ResultID, "the page capture made a new object")
 	filled, err := ts.svc.GetObject(ownerCtx(), stub.ID)

@@ -468,11 +468,16 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
 	// A submission that carries a source key, a note or data is an update
 	// of what is stored, never a duplicate to drop: the worker applies it.
+	// A capture's link and sitting do not stop the drop: they are applied
+	// to the stored object here, with no job.
 	if !req.Force && !req.updatesStored() {
-		if existingID, drop, err := s.analyzeDuplicate(ctx, req, jobSource); err != nil {
+		if existing, drop, err := s.analyzeDuplicate(ctx, req, jobSource); err != nil {
 			return AnalyzeResult{}, err
 		} else if drop {
-			return AnalyzeResult{ObjectID: existingID}, nil
+			if err := s.linkDropped(ctx, req, existing); err != nil {
+				return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+			}
+			return AnalyzeResult{ObjectID: existing.ID}, nil
 		}
 	}
 
@@ -678,22 +683,22 @@ func (s *Service) updateRawBySourceKey(ctx context.Context, stored *storage.Know
 
 // analyzeDuplicate runs Analyze's exact-match duplicate check. drop
 // reports that the duplicates policy drops the submission, whose answer
-// is then the existing object's ID; otherwise Analyze goes on and
+// is then existing, the stored object; otherwise Analyze goes on and
 // enqueues it.
-func (s *Service) analyzeDuplicate(ctx context.Context, req AnalyzeRequest, jobSource string) (existingID string, drop bool, err error) {
+func (s *Service) analyzeDuplicate(ctx context.Context, req AnalyzeRequest, jobSource string) (existing *storage.KnowledgeObject, drop bool, err error) {
 	hashForDedup := req.KnownHash
 	if hashForDedup == "" && s.Cfg.Duplicates.CheckExact {
 		hashForDedup = storageutil.ContentHash(req.Content, jobSource)
 	}
 	dup, err := s.checkDuplicates(ctx, hashForDedup, req.SourceKey, req.Profile, storage.VectorQuery{}, s.Cfg.Duplicates)
 	if err != nil {
-		return "", false, fmt.Errorf("analyze: duplicate check: %w", err)
+		return nil, false, fmt.Errorf("analyze: duplicate check: %w", err)
 	}
 	if dup != nil {
 		s.logDedupDecision(ctx, dup, s.Cfg.Duplicates.Policy)
 		switch s.Cfg.Duplicates.Policy {
 		case "drop":
-			return dup.Existing.ID, true, nil
+			return dup.Existing, true, nil
 		case "warn":
 			fmt.Fprintf(os.Stderr, "warning: duplicate detected (%s): existing object %s\n",
 				dup.Kind, dup.Existing.ID)
@@ -701,7 +706,7 @@ func (s *Service) analyzeDuplicate(ctx context.Context, req AnalyzeRequest, jobS
 			// Fall through silently.
 		}
 	}
-	return "", false, nil
+	return nil, false, nil
 }
 
 // userHintsToTags converts caller-asserted hint strings to the
