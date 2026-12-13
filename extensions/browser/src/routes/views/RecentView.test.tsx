@@ -82,14 +82,20 @@ describe('Recent view (#/recent)', () => {
     }
   });
 
-  it('a capture the server failed says so and offers Discard, no Retry', async () => {
-    const { source } = mount({ captures: [local('x', 1, { state: 'failed', jobId: 'j1', error: 'pipeline broke' })] });
+  it('a capture the server failed says so and offers Retry and Discard', async () => {
+    const { source } = mount({
+      captures: [
+        local('x', 2, { state: 'failed', jobId: 'j1', error: 'pipeline broke' }),
+        local('y', 1, { state: 'failed', jobId: 'j2', error: 'pipeline broke' }),
+      ],
+    });
     const r = await row('Page x');
     expect(within(r).getByText('Failed on the server')).toBeTruthy();
     expect(within(r).getByText('pipeline broke')).toBeTruthy();
-    expect(within(r).queryByRole('button', { name: 'Retry' })).toBeNull();
-    fireEvent.click(within(r).getByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(source.calls).toContain('captures.discard x'));
+    fireEvent.click(within(r).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(source.calls).toContain('captures.retry x'));
+    fireEvent.click(within(await row('Page y')).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(source.calls).toContain('captures.discard y'));
   });
 
   it('a capture that failed before the server accepted it keeps Retry', async () => {

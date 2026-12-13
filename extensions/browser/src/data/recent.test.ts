@@ -95,7 +95,7 @@ describe('mergeRecent', () => {
     expect(rows.some((r) => r.serverFailed)).toBe(false);
   });
 
-  it('a capture whose server job failed offers discard, no retry, and says the server failed it', () => {
+  it('a capture whose server job failed offers retry and discard, and says the server failed it', () => {
     const rows = mergeRecent(
       [
         local('settled', 3, { state: 'failed', jobId: 'j1', error: 'pipeline broke' }),
@@ -103,9 +103,10 @@ describe('mergeRecent', () => {
       ],
       [job('j2', 2, { status: 'failed' }), job('j9', 1, { status: 'failed' })],
     );
+    // 's' is still sent locally until the worker settles it: nothing to act on yet.
     expect(rows.map((r) => [r.key, r.state, r.serverFailed, r.actions])).toEqual([
-      ['settled', 'failed', true, ['discard']],
-      ['s', 'failed', true, ['discard']],
+      ['settled', 'failed', true, ['retry', 'discard']],
+      ['s', 'failed', true, []],
       ['job:j9', 'failed', true, []],
     ]);
   });

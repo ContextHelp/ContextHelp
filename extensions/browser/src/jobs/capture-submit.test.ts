@@ -289,6 +289,26 @@ describe('capture submit', () => {
     expect(await w.jobs.queue.depth()).toBe(0);
   });
 
+  it('retry after the server failed the job: resent once with the same key, sent again', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const sent = await w.captures.get(c.id);
+    expect(sent?.state).toBe('sent');
+    await w.captures.settleJob('http://h:1', sent!.jobId!, { status: 'failed', error: 'pipeline broke' });
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'failed', jobId: sent!.jobId });
+
+    await w.jobs.retry(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(2);
+    expect(posts(w).map((p) => p.body.idempotency_key)).toEqual([c.idempotencyKey, c.idempotencyKey]);
+    const again = await w.captures.get(c.id);
+    expect(again?.state).toBe('sent');
+    expect(again?.error).toBeUndefined();
+    expect(await w.jobs.queue.depth()).toBe(0);
+  });
+
   it('401: state unauthorized and zero further attempts', async () => {
     const w = world();
     w.server.mode = 401;

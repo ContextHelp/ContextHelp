@@ -86,11 +86,11 @@ function Row({ row, recent }: { row: RecentRow; recent: RecentState }) {
 
 /**
  * Recent captures (`#/recent`): local captures merged with the server's
- * recent capture jobs, newest first, each with its state. Captures that
- * failed before the server accepted them, and refused ones, can be
- * retried (same idempotency key); refused ones and those the server
- * failed can be discarded; held ones say which server they were staged
- * for and can be resent or discarded.
+ * recent capture jobs, newest first, each with its state. Failed and
+ * refused captures can be retried (same idempotency key; the server
+ * re-runs a job it failed); refused ones and those the server failed can
+ * be discarded; held ones say which server they were staged for and can
+ * be resent or discarded.
  * Live: the worker's relayed job events refresh it.
  */
 export function RecentView() {
