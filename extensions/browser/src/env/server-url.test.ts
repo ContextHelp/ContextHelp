@@ -1,4 +1,4 @@
-import { checkServerUrl, effectiveServer, isLoopbackHost } from './server-url.ts';
+import { checkServerUrl, effectiveServer, isLoopbackHost, sameOrigin } from './server-url.ts';
 
 describe('isLoopbackHost', () => {
   it.each(['localhost', 'LOCALHOST', 'ctxt.localhost', '127.0.0.1', '127.1.2.3', '[::1]'])(
@@ -42,6 +42,46 @@ describe('checkServerUrl', () => {
       expect(checkServerUrl(raw).ok).toBe(false);
     },
   );
+});
+
+describe('checkServerUrl userinfo', () => {
+  it.each([
+    'https://user:pw@ctxt.example.test',
+    'https://user@ctxt.example.test',
+    'https://:pw@ctxt.example.test',
+    'http://user:pw@127.0.0.1:8080',
+  ])('rejects credentials in the URL: %j', (raw) => {
+    const r = checkServerUrl(raw);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toMatch(/user name or password/);
+  });
+
+  it.each(['https://user:pw@10.0.0.2', 'https://x@ctxt.example.test'])(
+    'never falls back to a URL with credentials: %j',
+    (saved) => {
+      expect(effectiveServer(saved, 'http://127.0.0.1:8080')).toBe('http://127.0.0.1:8080');
+    },
+  );
+});
+
+describe('sameOrigin', () => {
+  it.each([
+    ['https://ctxt.example.test', 'https://ctxt.example.test/'],
+    ['https://ctxt.example.test/a', 'https://CTXT.example.test/b'],
+    ['https://ctxt.example.test:443', 'https://ctxt.example.test'],
+  ])('%j and %j are one origin', (a, b) => {
+    expect(sameOrigin(a, b)).toBe(true);
+  });
+
+  it.each([
+    ['https://ctxt.example.test', 'https://other.example.test'],
+    ['https://ctxt.example.test', 'https://ctxt.example.test:8443'],
+    ['http://localhost:8080', 'https://localhost:8080'],
+    ['https://ctxt.example.test', 'nope'],
+    ['nope', 'nope'],
+  ])('%j and %j differ', (a, b) => {
+    expect(sameOrigin(a, b)).toBe(false);
+  });
 });
 
 describe('effectiveServer', () => {
