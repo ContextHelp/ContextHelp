@@ -319,6 +319,7 @@ get no CORS headers.
   "title": "Example Article",
   "content": "The article body text.",
   "hints": ["research", "later"],
+  "mentions": ["@client.acme"],
   "note": "client kickoff",
   "profile": "founder",
   "source_key": "ext:example.com/article",
@@ -369,9 +370,10 @@ pipeline) and the server fetches. A clip that sends extracted content
 repository's structure, README or metadata. Naming a repository pipeline
 alongside content is `422 PIPELINE_CONTENT_CONFLICT`.
 
-The six optional submission fields mean what they mean on `POST /analyze`:
+The seven optional submission fields mean what they mean on `POST /analyze`:
 
 - `hints`: tags added to the object (`Tag{source: user}`); the job carries them as `user_hints`. A hint the tag rule refuses: `400 INVALID_REQUEST`.
+- `mentions`: entities the capture names, each `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`, taken as `POST /inbox` takes them: an empty or unparseable one is dropped; there is no count limit. The job carries them as sent (`user_mentions`); the stored object holds them as `ctxt://entity/…` URIs (`mentions`), each with a `mentions` edge to the entity, and an entity not recorded yet gets a placeholder (thin) row. A capture that updates a stored object under its `source_key` adds them. A restricted principal may send them, as on the inbox; the answer is the same whether or not the entity exists or is mentioned by objects the caller cannot see.
 - `note`: stored as the object's `inbox_note` (at most 2 MiB; over it: `400 INVALID_REQUEST`).
 - `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`); one of the reserved list-key form (`…#list`, see [The list object](#the-list-object)) is `400 INVALID_REQUEST`. A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
@@ -565,7 +567,7 @@ per list. The browser extension sends one per picked item.
   is the list page's URL as the client normalized it; `query` the query
   the page showed, when it is a search; `pages` the list pages the items
   were collected over (at most 100 entries, each at most 512 bytes).
-- `hints`, `note`, `profile`, `idempotency_key`, `sitting_id`, `stance`,
+- `hints`, `mentions`, `note`, `profile`, `idempotency_key`, `sitting_id`, `stance`,
   `suggestions_feedback`, `pipeline` and `auth_state` mean what they mean
   on the other capture endpoints (above). `stance` from a restricted
   principal is `403 OWNER_ONLY_FIELD`, and nothing is stored, not even
