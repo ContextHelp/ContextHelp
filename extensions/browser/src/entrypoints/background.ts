@@ -1,15 +1,18 @@
 import { defineBackground } from '@exo/cli';
 import { defineMessages } from '@exo/messaging';
+import type { PortLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { registerCommands } from '../commands';
 import { registerPanelBehavior } from '../panel';
 import { BUILD, defaultProfile, instanceName, serverUrl } from '../settings';
 import { ApiService } from '../worker/api';
-import { serveWorkerServices } from '../worker/sender';
+import { acceptPagePorts, serveWorkerServices } from '../worker/sender';
 import { SettingsService } from '../worker/settings';
 import { apiToken } from '../worker/token';
 
-declare const chrome: { runtime: { getURL(path: string): string } };
+declare const chrome: {
+  runtime: { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
+};
 
 // Service worker. Context menus, the HTTP client and the capture jobs land
 // here.
@@ -24,6 +27,19 @@ export default defineBackground(() => {
     settings: new SettingsService({ instanceName, serverUrl, defaultProfile, token: apiToken }),
     api: new ApiService({ serverUrl, token: apiToken, defaultServerUrl: BUILD.serverUrl }),
   });
+
+  // The server's event stream reaches pages over this port, from extension
+  // pages only; any other opener is disconnected. The relay that posts
+  // events to these ports is not built yet.
+  const eventPorts = new Set<PortLike>();
+  acceptPagePorts(
+    chrome.runtime.onConnect,
+    { runtimeId: chrome.runtime.id, extensionBase: chrome.runtime.getURL('') },
+    (port) => {
+      eventPorts.add(port);
+      port.onDisconnect.addListener(() => eventPorts.delete(port));
+    },
+  );
 
   // Not wired yet: nothing registers the content script, so it runs on no
   // page. Registration comes with capture orchestration (captureService in

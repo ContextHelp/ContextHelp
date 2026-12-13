@@ -1,4 +1,5 @@
 import { MiddlewareRejection, createServiceProxy } from '@exo/messaging';
+import type { PlatformSenderLike, PortLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus, MessageSender, Unsubscribe } from '@exo/types';
 import { apiService } from '../services/api';
 import { settingsService } from '../services/settings';
@@ -17,12 +18,14 @@ const GUARD = 'extension-pages-only';
 
 /**
  * True when the sender is an extension page of this extension: the
- * transport verified the extension id, and the browser-stamped origin (URL
- * on Firefox) is this extension's base URL. Content scripts carry the
- * page's origin; a `tab` alone says nothing, since options opened in a tab
- * carry one too.
+ * transport verified the extension id, and the browser-stamped origin is
+ * this extension's base URL. Firefox stamps no `origin`; the @exo/messaging
+ * extension transport then maps the sender's URL into `origin` (its
+ * `mapSender`), which this check relies on: recheck it on an Exo bump.
+ * Content scripts carry the page's origin; a `tab` alone says nothing,
+ * since options opened in a tab carry one too.
  */
-export function fromExtensionPage(sender: MessageSender, extensionBase: string): boolean {
+export function fromExtensionPage(sender: Pick<MessageSender, 'trusted' | 'origin'>, extensionBase: string): boolean {
   const base = extensionBase.replace(/\/+$/, '');
   const origin = sender.origin;
   return sender.trusted && origin !== undefined && (origin === base || origin.startsWith(`${base}/`));
@@ -47,6 +50,47 @@ export function refuseNonPages(bus: MessageBus, extensionBase: string): Unsubscr
     }
     return next();
   });
+}
+
+/** Port name pages open to receive the server's event stream from the worker. */
+export const EVENT_STREAM_PORT = 'ctxt-server-events';
+
+export interface PagePortOptions {
+  /** `runtime.id`: a port from another extension is never ours. */
+  runtimeId: string;
+  /** `runtime.getURL('')`. */
+  extensionBase: string;
+}
+
+/** A platform port sender read the way the extension transport reads one. */
+function portSender(sender: PlatformSenderLike | undefined, runtimeId: string): Pick<MessageSender, 'trusted' | 'origin'> {
+  return {
+    trusted: sender?.id !== undefined && sender.id === runtimeId,
+    origin: sender?.origin ?? sender?.url,
+  };
+}
+
+/**
+ * Accept {@link EVENT_STREAM_PORT} connections from extension pages only
+ * ({@link fromExtensionPage}); any other opener is disconnected before
+ * anything is posted to it. Ports of other names are left alone (the
+ * worker's message bus has its own). `onConnect` is `runtime.onConnect`.
+ */
+export function acceptPagePorts(
+  onConnect: NonNullable<RuntimeLike['onConnect']>,
+  { runtimeId, extensionBase }: PagePortOptions,
+  accept: (port: PortLike) => void,
+): Unsubscribe {
+  const listener = (port: PortLike) => {
+    if (port.name !== EVENT_STREAM_PORT) return;
+    if (!fromExtensionPage(portSender(port.sender, runtimeId), extensionBase)) {
+      port.disconnect();
+      return;
+    }
+    accept(port);
+  };
+  onConnect.addListener(listener);
+  return () => onConnect.removeListener(listener);
 }
 
 export interface WorkerServices {
