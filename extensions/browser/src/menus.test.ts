@@ -20,17 +20,24 @@ const create = jest.fn<void, [object]>();
 const removeAll = jest.fn<Promise<void>, []>();
 const onClicked = jest.fn<void, [ClickListener]>();
 const onInstalled = jest.fn<void, [InstalledListener]>();
+const openCard = jest.fn<Promise<boolean>, [number]>();
 
 let routes: Array<PendingRoute | null> = [];
 const gestures = (panel = chromePanel): Gestures => {
   const { navigator, store } = sidebarNavigator(panel);
   routes = store.writes;
-  return { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId: async () => 99 };
+  return {
+    navigate: (t, at) => navigator.navigate(t, at),
+    capture: { request },
+    activeTabId: async () => 99,
+    card: { open: openCard },
+  };
 };
 
 beforeEach(() => {
   for (const f of [sideOpen, sidebarOpen]) f.mockReset().mockResolvedValue(undefined);
   request.mockReset().mockResolvedValue({ captureId: 'c1' });
+  openCard.mockReset().mockResolvedValue(false);
   create.mockReset();
   removeAll.mockReset().mockResolvedValue(undefined);
   onClicked.mockReset();
@@ -118,6 +125,20 @@ describe('context menus', () => {
     await handleMenuClick('clip-page', { id: -1, windowId: 2 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 2 });
     expect(request).toHaveBeenCalledWith({ kind: 'page', tabId: 99, meta: {} });
+  });
+
+  it('clip-selection opens the card in the clicked tab; the card stages, so no request', async () => {
+    openCard.mockResolvedValue(true);
+    await handleMenuClick('clip-selection', { id: 4 }, gestures());
+    expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 });
+    expect(openCard).toHaveBeenCalledWith(4);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([['clip-page'], ['clip-element'], ['note'], ['open-panel']])('%s never asks for the card', async (id) => {
+    openCard.mockResolvedValue(true);
+    await handleMenuClick(id, { id: 4 }, gestures());
+    expect(openCard).not.toHaveBeenCalled();
   });
 
   it('opens the panel synchronously, inside the click', () => {

@@ -27,7 +27,7 @@ import {
 } from '../settings';
 import { NotImplemented } from '../services/contracts';
 import { ApiService, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
-import { CaptureWorker, readCaptureSettings, type TabAccess, type TabInfo } from '../worker/capture';
+import { CaptureWorker, readCaptureSettings, readHighlightStance, type TabAccess, type TabInfo } from '../worker/capture';
 import { contentClient } from '../worker/content';
 import { InboxWorker } from '../worker/inbox';
 import { EventRelay } from '../worker/events';
@@ -104,17 +104,19 @@ export default defineBackground(() => {
       defaultPipeline,
       rules: apiDeps.rules,
     });
+  const content = contentClient(contentBus(chrome.runtime, chrome.tabs));
   const capture = new CaptureWorker({
     captures,
     jobs,
     tabs,
     tabInfo,
-    content: contentClient(contentBus(chrome.runtime, chrome.tabs)),
+    content,
     settings: captureSettings,
     server: async () => {
       const { serverUrl: url, api: client } = await streamConnection(apiDeps);
       return { serverUrl: url, api: client };
     },
+    highlightStance: () => readHighlightStance(defaultHighlightStance),
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
@@ -128,7 +130,12 @@ export default defineBackground(() => {
   // claims targets with navigator.register later.
   registerPanelBehavior(panel);
   const navigator = new Navigator(sidebarSurface(panel, pendingRoute));
-  const gestures = { navigate: (t: Target, at?: Opening) => navigator.navigate(t, at), capture, activeTabId };
+  const gestures = {
+    navigate: (t: Target, at?: Opening) => navigator.navigate(t, at),
+    capture,
+    activeTabId,
+    card: { open: (tabId: number) => content.openCard(tabId) },
+  };
   registerCommands(gestures);
   registerMenus(gestures);
 
@@ -156,8 +163,8 @@ export default defineBackground(() => {
   );
   serveTokenServices(bus, { settings, api });
   servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator, inbox });
-  // The one service content scripts reach: the in-page card stages a
-  // selection of its own tab, nothing else.
+  // The one service content scripts reach: the in-page card reads its
+  // defaults and stages a selection of its own tab, nothing else.
   servePageCapture(bus, new PageCaptureWorker(capture));
 
   // The server's event stream reaches pages over this port, from extension

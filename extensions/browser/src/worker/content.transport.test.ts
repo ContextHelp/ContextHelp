@@ -4,7 +4,7 @@
  */
 import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike, TabsLike } from '@exo/messaging';
-import { CONTENT_NAMESPACE, serveContent, type ContentProtocol } from '../content/protocol';
+import { CONTENT_NAMESPACE, serveCardOpener, serveContent, type ContentProtocol } from '../content/protocol';
 import { contentClient } from './content';
 import { contentBus } from './serve';
 
@@ -65,5 +65,63 @@ describe('contentClient over the extension transport', () => {
     } finally {
       off();
     }
+  });
+
+  describe('openCard: the gesture asks the tab to open the card for its selection', () => {
+    const worker: PlatformSenderLike = { id: EXT_ID, url: `${ORIGIN}/background.js`, origin: ORIGIN };
+
+    function world(open: () => Promise<boolean>) {
+      const extension = new Event<Listener>();
+      const tab = new Event<Listener>();
+      const sent: { tabId: number; frameId?: number; message: unknown }[] = [];
+      const runtime: RuntimeLike = { id: EXT_ID, onMessage: extension, sendMessage: (m) => deliver(extension, m, worker) };
+      const tabs: TabsLike = {
+        sendMessage: (tabId, m, o) => {
+          sent.push({ tabId, frameId: o?.frameId, message: m });
+          return tabId === 9 ? deliver(tab, m, worker) : Promise.reject(new Error('no tab'));
+        },
+      };
+      const inTab: RuntimeLike = {
+        id: EXT_ID,
+        onMessage: tab,
+        sendMessage: (m) => deliver(extension, m, { id: EXT_ID, tab: { id: 9 }, url: 'https://example.com/', frameId: 0 }),
+      };
+      const off = serveCardOpener(
+        defineMessages<ContentProtocol>({ context: 'content-script', runtime: inTab, namespace: CONTENT_NAMESPACE, streams: false }),
+        { open },
+      );
+      return { client: contentClient(contentBus(runtime, tabs)), sent, off };
+    }
+
+    it.each([true, false])("answers the tab's own answer (%s), from its top frame only", async (opened) => {
+      const open = jest.fn(async () => opened);
+      const w = world(open);
+      try {
+        await expect(w.client.openCard(9)).resolves.toBe(opened);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(w.sent.map(({ tabId, frameId }) => ({ tabId, frameId }))).toEqual([{ tabId: 9, frameId: 0 }]);
+      } finally {
+        w.off();
+      }
+    });
+
+    it('carries no page data from the worker', async () => {
+      const w = world(async () => true);
+      try {
+        await w.client.openCard(9);
+        expect(JSON.stringify(w.sent[0].message)).not.toMatch(/selection|stance|url|note/i);
+      } finally {
+        w.off();
+      }
+    });
+
+    it('a tab with no content script is no card: false, never a rejection', async () => {
+      const w = world(async () => true);
+      try {
+        await expect(w.client.openCard(5)).resolves.toBe(false);
+      } finally {
+        w.off();
+      }
+    });
   });
 });

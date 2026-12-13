@@ -25,9 +25,6 @@ export interface Settings {
   defaultStance: Stance | null;
 }
 
-/** Storage key of `defaultHighlightStance`; the in-page card reads it too. */
-export const HIGHLIGHT_STANCE_KEY = 'defaultHighlightStance';
-
 export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
   defaultProfile: '',
   defaultPipeline: '',

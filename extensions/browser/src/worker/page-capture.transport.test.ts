@@ -2,8 +2,8 @@
  * @jest-environment node
  */
 /**
- * The one worker service a content script reaches: staging a selection
- * from the in-page card. End to end over the real @exo/messaging extension
+ * The one worker service a content script reaches: the in-page card's
+ * defaults and staging a selection from it. End to end over the real @exo/messaging extension
  * transport, with a runtime fake that stamps senders the way the browser
  * does. Identity comes from the stamped sender only; every other worker
  * service refuses a content script.
@@ -99,6 +99,7 @@ const DRAFT: SelectionDraft = {
 describe('page capture service over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
   let staged: { from: PageSender; draft: SelectionDraft }[];
+  let asked: PageSender[];
   let refuse: Error | undefined;
   /** Every call any page or token service received. */
   let reached: string[];
@@ -107,6 +108,7 @@ describe('page capture service over the extension transport', () => {
   beforeEach(() => {
     rt = fakeRuntime();
     staged = [];
+    asked = [];
     refuse = undefined;
     reached = [];
     const bus = workerBus(rt.worker());
@@ -115,6 +117,12 @@ describe('page capture service over the extension transport', () => {
         if (refuse) throw refuse;
         staged.push({ from, draft });
         return { captureId: `c${staged.length}` };
+      },
+      async selectionDefaults(from: PageSender) {
+        if (refuse) throw refuse;
+        asked.push(from);
+        // More than the card may see: the service must pass on the stance only.
+        return { stance: 'lean-agree' as const, serverUrl: 'http://kb.test', domainDeny: ['x.test'] };
       },
     };
     const record = <T extends object>(name: string, impl: T): T =>
@@ -232,12 +240,43 @@ describe('page capture service over the extension transport', () => {
     expect(staged).toEqual([]);
   });
 
-  it('has one method: anything else is refused like a missing one', async () => {
+  it('defaults: the highlight stance only, for the sender', async () => {
+    const d = await pageCaptureFrom(rt.contentScript()).defaults();
+    expect(d).toStrictEqual({ stance: 'lean-agree' });
+    expect(asked).toEqual([{ tabId: 3, url: `${PAGE}#intro` }]);
+  });
+
+  it('defaults: a refused page gets the refusal by name, not the defaults', async () => {
+    refuse = new CaptureRefused('incognito');
+    const err = await pageCaptureFrom(rt.contentScript()).defaults().catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'CaptureRefused', message: 'Private windows are not captured.' });
+    expect(err).not.toHaveProperty('stance');
+  });
+
+  it.each([
+    ['a content script in a child frame', 'childFrame'],
+    ['a content script in an about:blank frame', 'blankFrame'],
+  ] as const)('defaults: refuses %s and asks nothing', async (_, who) => {
+    const err = await pageCaptureFrom(rt[who]()).defaults().catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'CaptureRefused' });
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ['the side panel', 'sidePanel', 'sidepanel'],
+    ['another extension', 'otherExtension', 'content-script'],
+  ] as const)('defaults: refuses %s; nothing answered', async (_, who, ctx) => {
+    await expect(pageCaptureFrom(rt[who](), ctx).defaults()).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(asked).toEqual([]);
+  });
+
+  it('has two methods: anything else is refused like a missing one', async () => {
     const proxy = pageCaptureFrom(rt.contentScript()) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
-    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'constructor']) {
+    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'constructor']) {
       await expect(proxy[m]()).rejects.toBeTruthy();
     }
     expect(staged).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
   const OTHER: [string, string, (bus: MessageBus) => Record<string, (...a: unknown[]) => Promise<unknown>>][] = [

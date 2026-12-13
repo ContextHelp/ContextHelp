@@ -14,8 +14,10 @@ import {
   type NewCapture,
   type Stance,
 } from '../models/captures';
+import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { effectiveServer } from '../env/server-url';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
+import { SETTINGS_DEFAULTS } from '../models/settings';
 import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
@@ -31,6 +33,24 @@ export class GrantDenied extends Error {
   override readonly name = 'GrantDenied';
   constructor() {
     super(GRANT_DENIED);
+  }
+}
+
+/**
+ * Pending captures kept per profile and server origin: the daily limit, so
+ * one day's worth (a long list page included) always fits.
+ */
+export const PENDING_CAPTURE_LIMIT = DAILY_CAPTURE_LIMIT;
+
+/**
+ * Staging refused: `PENDING_CAPTURE_LIMIT` captures already wait for this
+ * profile and server. Nothing was stored. Matched by name: it crosses RPC
+ * as plain data; the message is fixed.
+ */
+export class StagingFull extends Error {
+  override readonly name = 'StagingFull';
+  constructor() {
+    super(`${PENDING_CAPTURE_LIMIT} captures are already waiting. Capture or discard some, then clip again.`);
   }
 }
 
@@ -81,6 +101,16 @@ export interface CaptureSettingsStores {
   rules: ApiServiceDeps['rules'];
 }
 
+/**
+ * The stance a new highlight starts with, as set in options; a stored value
+ * outside the five reads as the default.
+ */
+export async function readHighlightStance(store: Store<Stance | null>): Promise<Stance | null> {
+  await store.ready;
+  const v: unknown = store.get();
+  return v === null || isStanceValue(v) ? v : SETTINGS_DEFAULTS.defaultHighlightStance;
+}
+
 /** The capture settings in `stores`, read once each, after they load. */
 export async function readCaptureSettings(stores: CaptureSettingsStores): Promise<CaptureSettings> {
   const { serverUrl, defaultServerUrl, defaultProfile, defaultPipeline } = stores;
@@ -107,6 +137,8 @@ export interface CaptureWorkerDeps {
   tabInfo: TabInfo;
   content: ContentClient;
   settings: () => Promise<CaptureSettings>;
+  /** The options default a highlight starts with (`readHighlightStance`). */
+  highlightStance: () => Promise<Stance | null>;
   now?: () => number;
 }
 
@@ -199,6 +231,10 @@ export interface PageSender {
   url: string;
 }
 
+/** What the in-page card opens with: the highlight stance from options, nothing else. */
+// Type alias, not an interface: it crosses the message bus.
+export type SelectionDefaults = { stance: Stance | null };
+
 /**
  * A selection the in-page card stages. The page URL and the tab are not in
  * it: they come from the sender. `stance` is null when none is picked.
@@ -260,7 +296,10 @@ function checkDraft(d: unknown): SelectionDraft {
  * (`submit`), which counts against the daily limit (ADR-092 rules 4, 27).
  * The domain lists and redaction apply when staging (the fingerprint) and
  * again on every send. `stageSelection` is the in-page card's way in: the
- * same refusals and staging, for a selection the card already holds.
+ * same refusals and staging, for a selection the card already holds;
+ * `selectionDefaults` answers what the card opens with, behind the same
+ * refusals. At most `PENDING_CAPTURE_LIMIT` captures wait per profile and
+ * server; one more is refused with `StagingFull`, on every path.
  */
 export class CaptureWorker implements CaptureService {
   private readonly now: () => number;
@@ -306,11 +345,7 @@ export class CaptureWorker implements CaptureService {
    */
   async stageSelection(from: PageSender, draft: SelectionDraft): Promise<{ captureId: string }> {
     const d = checkDraft(draft);
-    const s = await this.deps.settings();
-    const serverOrigin = originOf(s.serverUrl);
-    const url = capturableUrl(await this.deps.tabInfo.get(from.tabId), serverOrigin);
-    if (!isCapturable(from.url) || originOfPage(from.url) !== originOfPage(url)) throw new CaptureRefused('origin');
-    checkDomain(url, s.rules);
+    const { s, serverOrigin, url } = await this.admit(from);
     const meta: CaptureMeta = {
       ...(d.note !== undefined ? { note: d.note } : {}),
       ...(d.hints ? { hints: d.hints } : {}),
@@ -324,6 +359,30 @@ export class CaptureWorker implements CaptureService {
       ...(d.anchor ? { anchor: d.anchor } : {}),
     };
     return this.stage(r, url, commonOf(meta, s.defaultProfile, serverOrigin), s);
+  }
+
+  /**
+   * What the in-page card in the sender's tab opens with. A page refused
+   * for staging is refused here too, the same way, before any setting is
+   * read: a refused page gets the refusal, not the defaults.
+   */
+  async selectionDefaults(from: PageSender): Promise<SelectionDefaults> {
+    await this.admit(from);
+    return { stance: await this.deps.highlightStance() };
+  }
+
+  /**
+   * The sender's page, if it may be captured: the tab's facts from the
+   * browser, the sending document on the tab's origin, the domain lists.
+   * Throws `CaptureRefused` or `CaptureOff`; reads nothing from the page.
+   */
+  private async admit(from: PageSender): Promise<{ s: CaptureSettings; serverOrigin: string; url: string }> {
+    const s = await this.deps.settings();
+    const serverOrigin = originOf(s.serverUrl);
+    const url = capturableUrl(await this.deps.tabInfo.get(from.tabId), serverOrigin);
+    if (!isCapturable(from.url) || originOfPage(from.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+    checkDomain(url, s.rules);
+    return { s, serverOrigin, url };
   }
 
   /** Stage `r` from the page at `url`, or answer a recent duplicate. */
@@ -346,16 +405,18 @@ export class CaptureWorker implements CaptureService {
     // Throws CaptureOff, before anything is stored, for a page the lists refuse.
     input.fingerprint = await fingerprintOf(input, body, s.rules);
 
-    const recent = await this.recentDuplicate(input.fingerprint, common.serverOrigin);
-    if (recent) return { captureId: recent.id };
-    return { captureId: (await this.deps.captures.stage(input, body)).id };
-  }
-
-  private async recentDuplicate(fp: string, serverOrigin: string): Promise<Capture | undefined> {
+    const all = await this.deps.captures.list();
     const since = this.now() - DEDUPE_WINDOW_MS;
-    return (await this.deps.captures.list()).find(
-      (c) => c.fingerprint === fp && c.serverOrigin === serverOrigin && c.createdAt > since,
+    const recent = all.find(
+      (c) => c.fingerprint === input.fingerprint && c.serverOrigin === common.serverOrigin && c.createdAt > since,
     );
+    if (recent) return { captureId: recent.id };
+    const profile = input.profile ?? '';
+    const waiting = all.filter(
+      (c) => c.state === 'pending' && c.serverOrigin === common.serverOrigin && (c.profile ?? '') === profile,
+    ).length;
+    if (waiting >= PENDING_CAPTURE_LIMIT) throw new StagingFull();
+    return { captureId: (await this.deps.captures.stage(input, body)).id };
   }
 
   async submit(captureIds: string[]): Promise<void> {

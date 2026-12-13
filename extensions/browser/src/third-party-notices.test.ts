@@ -235,10 +235,13 @@ describe('stylesheet packages', () => {
     expect(stylesheetPackages(css)).toEqual(['@tailwindcss/typography', 'tailwindcss', 'tw-animate-css']);
   });
 
-  it('every package src/ui/styles.css inlines is listed for the notices', () => {
-    const { INLINED_STYLESHEETS } = require(SCRIPT) as { INLINED_STYLESHEETS: string[] };
-    const used = stylesheetPackages(fs.readFileSync(resolve(__dirname, 'ui', 'styles.css'), 'utf8'));
-    expect(used).toContain('tailwindcss');
-    expect(used.filter((p) => !INLINED_STYLESHEETS.includes(p))).toEqual([]);
-  });
+  it.each([['ui/styles.css'], ['ui/theme.css'], ['content/card/card.css']])(
+    'every package src/%s inlines is listed for the notices',
+    (sheet) => {
+      const { INLINED_STYLESHEETS } = require(SCRIPT) as { INLINED_STYLESHEETS: string[] };
+      const used = stylesheetPackages(fs.readFileSync(resolve(__dirname, sheet), 'utf8'));
+      if (sheet !== 'ui/theme.css') expect(used).toContain('tailwindcss');
+      expect(used.filter((p) => !INLINED_STYLESHEETS.includes(p))).toEqual([]);
+    },
+  );
 });
