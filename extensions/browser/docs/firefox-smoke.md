@@ -31,7 +31,9 @@ step yet. Record the result anyway; do not patch around it in app code.
 | 6 | Shortcuts listed at `about:addons` → gear → Manage Extension Shortcuts | `clip-page` Alt+Shift+C, `clip-selection` Alt+Shift+S | |
 | 7 | Options (`about:addons` → ctxt → Preferences): enter `http://127.0.0.1:8080` and the token, Save | Firefox asks for access to the server; after allowing, the page says access is allowed and the settings persist across a reload | **blocked on Exo**: Firefox match patterns carry no port, and the grant pattern is built from the URL with its port; needs an Exo per-target origin pattern helper |
 | 8 | Open an `https` page, open the sidebar (step 3), Capture | The capture reaches the local server and shows up in `ctxt` | Depends on 7 |
-| 9 | Remove the add-on, load it again | Fresh state, no leftover grants | |
+| 9 | With a token saved (step 7), quit Firefox, start it again (load the temporary add-on again if needed), open options | Options says no API token is saved: the token lives in session storage, so the user enters it again after a browser restart | Depends on 7 |
+| 10 | In options, change the server URL to another origin, Save | The page says the old API token was removed; captures go out without a token until one is entered | Depends on 7 |
+| 11 | Remove the add-on, load it again | Fresh state, no leftover grants | |
 
 ## Also open in Exo
 
@@ -39,9 +41,6 @@ step yet. Record the result anyway; do not patch around it in app code.
   browser argument, so CI cannot run `exo check --strict` on the Firefox
   target. It passes when Firefox is put first locally.
 - `optional_host_permissions` support on Firefox is unproven in Exo.
-- Firefox has no `storage.local.setAccessLevel`, so any extension context
-  can read `storage.local`. The token is kept safe by code path instead: only
-  the worker reads it (see the README, Options).
 - `exo build` and `exo zip` print "The exo toolchain reported an
   unexpected internal message" on the Firefox target; the build still
   succeeds.
