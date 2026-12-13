@@ -30,9 +30,11 @@ const OWNER_NOTE_HINT = 'notes are private to you';
 /**
  * The note hint for any other credential, and while the caller is unknown:
  * true for every caller, since the owner reads notes a restricted principal
- * writes and the people the owner shares with do not.
+ * writes, the people the owner shares with do not, and the writer does not get
+ * the note back.
  */
-const RESTRICTED_NOTE_HINT = 'the server owner can read your notes; people they share with cannot';
+const RESTRICTED_NOTE_HINT =
+  "the server owner can read your notes; people they share with cannot. you won't see it again";
 
 export function App() {
   const [url] = usePersisted(serverUrl);

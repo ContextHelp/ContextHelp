@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const OWNER_HINT = 'notes are private to you';
-const RESTRICTED_HINT = 'the server owner can read your notes; people they share with cannot';
+const RESTRICTED_HINT = "the server owner can read your notes; people they share with cannot. you won't see it again";
 
 // The panel reads its settings through Exo storage, the page through the
 // tabs API and the caller through the worker's api service; all are faked
