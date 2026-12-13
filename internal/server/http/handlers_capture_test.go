@@ -693,3 +693,26 @@ func TestCapture_KeyLengthLimits(t *testing.T) {
 		t.Errorf("keys at the limit: got %d %v, want 202", code, resp)
 	}
 }
+
+// With no URL-sourced jobs /capture/recent answers an empty items array,
+// never null, so a client can iterate it without a guard.
+func TestListRecentCaptures_EmptyIsArray(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/capture/recent", nil).WithContext(ownerCtx())
+	rr := httptest.NewRecorder()
+	ListRecentCaptures(ts.svc).ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	var resp map[string]json.RawMessage
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(resp["items"]); got != "[]" {
+		t.Errorf("items = %s, want []", got)
+	}
+	if got := string(resp["total"]); got != "0" {
+		t.Errorf("total = %s, want 0", got)
+	}
+}

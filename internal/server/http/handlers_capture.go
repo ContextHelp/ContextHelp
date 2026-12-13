@@ -254,6 +254,9 @@ func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 			captureServerError(w, r, codeListFailed, err)
 			return
 		}
+		if jobs == nil {
+			jobs = []*storage.Job{}
+		}
 		WriteJSON(w, http.StatusOK, map[string]any{"items": jobs, "total": len(jobs)})
 	}
 }
