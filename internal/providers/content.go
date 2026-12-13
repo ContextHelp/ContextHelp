@@ -26,11 +26,14 @@ type ContentProvider struct {
 	ContextChars int
 }
 
-// Usable reports whether the model can generate: one is configured, and
-// it is neither the stub (the role is unavailable) nor a backend that
-// cannot run.
-func (c ContentProvider) Usable() bool {
-	return c.LLM != nil && !IsStub(c.LLM) && !IsFailed(c.LLM) && !IsFailed(unwrapLLM(c.LLM))
+// Usable reports whether the model can generate (LLMUsable).
+func (c ContentProvider) Usable() bool { return LLMUsable(c.LLM) }
+
+// LLMUsable reports whether p can generate: one is configured, and it
+// is neither the stub (the role is unavailable) nor a backend that
+// cannot run, looking through wrappers.
+func LLMUsable(p LLMProvider) bool {
+	return p != nil && !IsStub(p) && !IsFailed(p) && !IsFailed(unwrapLLM(p))
 }
 
 // unwrapLLM looks through wrappers that expose the provider they wrap.

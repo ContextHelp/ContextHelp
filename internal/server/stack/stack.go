@@ -627,6 +627,9 @@ func Build(in Inputs) (*Stack, error) {
 		contentProvider = *in.ContentProvider
 	}
 	svcOpts = append(svcOpts, service.WithContentProvider(contentProvider))
+	// Suggestions ask the model ingest tags with (providers.llm); unset,
+	// it is the stub and suggestions are existing values only.
+	svcOpts = append(svcOpts, service.WithSuggestModel(s.Providers.LLM()))
 	s.Service = service.NewWithOptions(
 		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
 	)
