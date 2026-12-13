@@ -1589,10 +1589,14 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   again. A refused capture also offers Discard; one refused because site
   access was not granted has nothing to send and offers Discard only.
 - A capture the server accepted and whose job then failed shows "Failed
-  on the server" with the server's reason and offers Discard, no Retry:
-  the server answers a replayed key with the failed job, so a retry would
-  run nothing (see Known limits). A server job no local capture sent shows
-  the same label when it failed.
+  on the server" with the server's reason and offers Retry and Discard.
+  Retry sends it again with the same idempotency key; the server re-runs
+  a failed job on replay (once per failure, one run at a time) and answers
+  the same job, which the row follows as Processing again. Until the
+  worker has settled such a capture (it is still sent locally while the
+  server's list already shows the job failed) the row offers nothing. A
+  server job no local capture sent shows the same label when it failed,
+  with no actions.
 - A held capture says which server it was staged for (origin only).
   Resend sends it to the server now configured, same key, counted against
   that server's daily limit (refused whole with `LimitReached`, saying
@@ -1627,12 +1631,9 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - Highlight repaint is not scoped to the active profile: the page-captures
   lookup sends no profile and its cache is keyed by server and URL, so a
   profile switch does not repaint.
-- A capture whose server job failed cannot be retried: the server answers
-  a replayed idempotency key with the job it first created, so a retry
-  would bring the failed job back and run nothing. Such rows say "Failed
-  on the server" and offer Discard only, until the server re-runs failed
-  jobs on replay. Retry stays for captures that never reached the server
-  (out of attempts) and refused ones.
+- A job the server cancelled shows as failed on the server too, but the
+  server re-runs only failed jobs on replay: Retry on it brings the
+  cancelled job back and runs nothing. Discard it instead.
 
 - Suggestions and completion need the server's `/api/v1/suggest/*`
   routes; without them the form shows no chips and completion offers only
