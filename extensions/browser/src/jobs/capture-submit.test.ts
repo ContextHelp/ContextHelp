@@ -12,6 +12,7 @@ import {
 import { createApiClient } from '../api/client';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
 import { createDailyLimit, type DailyLimit } from '../models/daily-limit';
+import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
 import { CAPTURE_SUBMIT, CaptureSubmit, captureRequest } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
@@ -20,7 +21,8 @@ type Mode = 'up' | 'down' | 500 | 401 | 400;
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
   const calls: { origin: string; path: string; body: Record<string, unknown> }[] = [];
-  const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1' };
+  const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] };
+  const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1', rules };
   const respond = (status: number, body: unknown) => {
     const text = JSON.stringify(body);
     return { status, ok: status >= 200 && status < 300, text: async () => text } as Response;
@@ -43,9 +45,10 @@ function fakeServer() {
           : respond(202, { job_id: `job-${calls.length}` });
     }
   };
-  // The configured server and a client for it, read together.
+  // The configured server, a client for it and the outbound rules, read together.
   const connect = () => ({
     serverUrl: server.url,
+    rules: server.rules,
     api: createApiClient({ baseUrl: server.url, token: server.token, fetchImpl: fetchImpl as unknown as typeof fetch }),
   });
   return { server, connect };
@@ -594,6 +597,81 @@ describe('daily capture limit', () => {
     await expect(w.jobs.submit([b.id])).resolves.toMatchObject({ ok: false, left: 0 });
     w.clock.set(new Date(2026, 11, 13, 0, 1).getTime());
     await expect(w.jobs.submit([b.id])).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('outbound rules on every attempt', () => {
+  const CUSTOM = 'Project Nightjar';
+  const GH = 'ghp_' + 'b'.repeat(36);
+
+  it.each([
+    ['a denied host', { domainDeny: ['example.com'] }],
+    ['the bare domain of a denied *. entry', { domainDeny: ['*.example.com'] }],
+    ['a host off the allow list', { domainAllow: ['docs.test'] }],
+    ['the bare domain of an allowed *. entry', { domainAllow: ['*.example.com'] }],
+  ])('%s: rejected as capture off, nothing sent', async (_, rules) => {
+    const w = world();
+    Object.assign(w.server.rules, rules);
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
+    expect(w.server.calls).toEqual([]);
+  });
+
+  it('a list changed after queueing applies to the next attempt', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    w.server.rules.domainDeny = ['*.example.com'];
+    await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(1);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
+  });
+
+  it.each([
+    ['selection', { kind: 'selection' as const }, 'selection'],
+    ['page', { kind: 'page' as const }, 'content'],
+    ['element', { kind: 'element' as const, selector: 'main' }, 'content'],
+    ['note', { kind: 'note' as const }, 'content'],
+  ])('%s: text fields redacted with the bundled rules and the exact text', async (_, kind, field) => {
+    const w = world();
+    w.server.rules.redactCustom = [CUSTOM];
+    const c = await staged(
+      w,
+      { ...SELECTION, ...kind, title: `${CUSTOM} memo`, note: `token ${GH}`, hints: [CUSTOM], mentions: [] },
+      `text with ${CUSTOM} and 123-45-6789`,
+    );
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const { body } = w.server.calls[0];
+    expect(body[field]).toBe('text with [REDACTED] and [SSN_REDACTED]');
+    expect(body.hints).toEqual(['[REDACTED]']);
+    expect(body[kind.kind === 'note' ? 'inbox_note' : 'note']).toBe('token [GITHUB_PAT_REDACTED]');
+    if (kind.kind !== 'note') expect(body.title).toBe('[REDACTED] memo');
+    expect(body[kind.kind === 'note' ? 'source' : 'url']).toBe('https://example.com/a');
+    expect(JSON.stringify(w.server.calls)).not.toContain(CUSTOM);
+    expect(JSON.stringify(w.server.calls)).not.toContain(GH);
+  });
+
+  it('redacts nothing when redaction is off', async () => {
+    const w = world();
+    Object.assign(w.server.rules, { redactEnabled: false, redactCustom: [CUSTOM] });
+    const c = await staged(w, { ...SELECTION, title: CUSTOM }, `${CUSTOM} ${GH}`);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(w.server.calls[0].body).toMatchObject({ title: CUSTOM, selection: `${CUSTOM} ${GH}` });
+  });
+
+  it('keeps the exact text out of the stored error of a refused capture', async () => {
+    const w = world();
+    Object.assign(w.server.rules, { domainDeny: ['example.com'], redactCustom: [CUSTOM] });
+    const c = await staged(w, { ...SELECTION, title: CUSTOM, note: CUSTOM }, CUSTOM);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.error).toBe(CAPTURE_OFF);
   });
 });
 

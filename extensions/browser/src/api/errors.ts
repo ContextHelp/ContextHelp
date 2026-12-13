@@ -5,6 +5,8 @@
  * prototype) can still be told apart.
  */
 
+import { CAPTURE_OFF } from '../models/outbound';
+
 export type ApiErrorKind = 'unreachable' | 'unauthorized' | 'rejected' | 'server';
 
 export abstract class ApiError extends Error {
@@ -80,7 +82,7 @@ export class ServerError extends ApiError {
   }
 }
 
-/** Friendly, user-facing text per failure. */
+/** Friendly, user-facing text per failure, including the worker's `CaptureOff` refusal. */
 export function describeError(e: unknown): string {
   const kind = (e as { kind?: unknown } | null)?.kind;
   const status = (e as { status?: unknown } | null)?.status;
@@ -98,6 +100,8 @@ export function describeError(e: unknown): string {
       return typeof message === 'string' && message
         ? `The server rejected this request: ${message}`
         : 'The server rejected this request.';
+    case 'capture-off':
+      return CAPTURE_OFF;
     case 'server':
       return `The server failed (HTTP ${typeof status === 'number' ? status : '?'}). Try again shortly.`;
     default:

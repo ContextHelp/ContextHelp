@@ -10,13 +10,14 @@
 import { MiddlewareRejection, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
+import { describeError } from '../api/errors';
 import { NO_TOKEN, type BoundToken } from '../server-change';
 import { apiService } from '../services/api';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
 import { PAGE_ONLY_SERVICES, fromExtensionPage, serveWorkerServices } from './sender';
 import { SettingsService } from './settings';
-import type { Store } from './settings';
+import type { SettingsStores, Store } from './settings';
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const CHROME_ORIGIN = `chrome-extension://${EXT_ID}`;
@@ -93,12 +94,28 @@ function store<T>(initial: T): Store<T> & { value: T } {
   return s;
 }
 
+/** The given stores, with the remaining settings at their defaults. */
+function stores(
+  given: Pick<SettingsStores, 'instanceName' | 'serverUrl' | 'defaultProfile' | 'token'>,
+): SettingsStores {
+  return {
+    defaultPipeline: store(''),
+    domainAllow: store<string[]>([]),
+    domainDeny: store<string[]>([]),
+    lookupsEnabled: store(false),
+    redactEnabled: store(true),
+    redactCustom: store<string[]>([]),
+    ...given,
+  };
+}
+
 describe('worker services over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
   let token: ReturnType<typeof store<BoundToken>>;
   let serverUrl: ReturnType<typeof store<string>>;
   let instanceName: ReturnType<typeof store<string>>;
   let defaultProfile: ReturnType<typeof store<string>>;
+  let domainDeny: ReturnType<typeof store<string[]>>;
   let fetched: string[];
   const offs: (() => void)[] = [];
 
@@ -109,6 +126,7 @@ describe('worker services over the extension transport', () => {
     serverUrl = store(SERVER);
     instanceName = store('');
     defaultProfile = store('');
+    domainDeny = store<string[]>([]);
     const fetchImpl = (async (input: string) => {
       fetched.push(String(input));
       return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
@@ -116,8 +134,14 @@ describe('worker services over the extension transport', () => {
     const worker = bus('background', rt.worker());
     offs.push(
       serveWorkerServices(worker, CHROME_ORIGIN, {
-        settings: new SettingsService({ instanceName, serverUrl, defaultProfile, token }),
-        api: new ApiService({ serverUrl, token, defaultServerUrl: '', fetchImpl }),
+        settings: new SettingsService(stores({ instanceName, serverUrl, defaultProfile, token })),
+        api: new ApiService({
+          serverUrl,
+          token,
+          defaultServerUrl: '',
+          fetchImpl,
+          rules: { domainAllow: store<string[]>([]), domainDeny, redactEnabled: store(true), redactCustom: store<string[]>([]) },
+        }),
       }),
     );
   });
@@ -188,6 +212,16 @@ describe('worker services over the extension transport', () => {
     expect(token.value).toEqual(NO_TOKEN);
   });
 
+  it('refuses a capture from a denied site in the worker; the side panel reads why', async () => {
+    domainDeny.value = ['*.bank.example'];
+    const err = await apiFrom(rt.sidePanel())
+      .analyze({ content: 'https://bank.example/a', type: 'url', source: 'browser-extension', idempotency_key: 'k' })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: 'capture-off' });
+    expect(describeError(err)).toBe('Capture is off for this site in Options.');
+    expect(fetched).toEqual([]);
+  });
+
   it('a content script cannot pass for a page by the context it claims', async () => {
     await expect(settingsFrom(rt.contentScript(), 'sidepanel').get()).rejects.toBeInstanceOf(MiddlewareRejection);
   });
@@ -198,13 +232,15 @@ describe('serveWorkerServices on Firefox', () => {
     const rt = fakeRuntime();
     const worker = bus('background', rt.worker());
     const off = serveWorkerServices(worker, `${FIREFOX_ORIGIN}/`, {
-      settings: new SettingsService({
-        instanceName: store(''),
+      settings: new SettingsService(
+        stores({ instanceName: store(''), serverUrl: store(''), defaultProfile: store(''), token: store(NO_TOKEN) }),
+      ),
+      api: new ApiService({
         serverUrl: store(''),
-        defaultProfile: store(''),
         token: store(NO_TOKEN),
+        defaultServerUrl: '',
+        rules: { domainAllow: store<string[]>([]), domainDeny: store<string[]>([]), redactEnabled: store(true), redactCustom: store<string[]>([]) },
       }),
-      api: new ApiService({ serverUrl: store(''), token: store(NO_TOKEN), defaultServerUrl: '' }),
     });
     try {
       const page = settingsService.get({ bus: bus('sidepanel', rt.firefoxSidebar()), timeoutMs: 200 });

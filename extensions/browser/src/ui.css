@@ -10,6 +10,8 @@ p { margin: 0 0 8px; }
 [role='alert'] { color: #b91c1c; }
 .field { position: relative; display: grid; gap: 4px; margin-bottom: 12px; }
 input, textarea { font: inherit; padding: 6px; box-sizing: border-box; width: 100%; }
+input[type='checkbox'] { width: auto; margin: 0; }
+.check { display: flex; gap: 8px; align-items: center; }
 button { font: inherit; padding: 6px 12px; cursor: pointer; }
 .ghost-wrap { position: relative; background: Field; }
 .ghost-mirror {

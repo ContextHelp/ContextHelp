@@ -4,7 +4,18 @@ import type { PortLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { registerCommands } from '../commands';
 import { registerPanelBehavior } from '../panel';
-import { BUILD, defaultProfile, instanceName, serverUrl } from '../settings';
+import {
+  BUILD,
+  defaultPipeline,
+  defaultProfile,
+  domainAllow,
+  domainDeny,
+  instanceName,
+  lookupsEnabled,
+  redactCustom,
+  redactEnabled,
+  serverUrl,
+} from '../settings';
 import { ApiService } from '../worker/api';
 import { acceptPagePorts, serveWorkerServices } from '../worker/sender';
 import { SettingsService } from '../worker/settings';
@@ -23,10 +34,32 @@ export default defineBackground(() => {
   // The token is read only here; extension pages get settings and server
   // calls over these services, and content scripts are refused.
   const bus = defineMessages({ context: 'background' }) as unknown as MessageBus;
-  serveWorkerServices(bus, chrome.runtime.getURL(''), {
-    settings: new SettingsService({ instanceName, serverUrl, defaultProfile, token: apiToken }),
-    api: new ApiService({ serverUrl, token: apiToken, defaultServerUrl: BUILD.serverUrl }),
+  // Every request about a page passes the domain lists and redaction in
+  // ApiService, whichever page sent it.
+  const api = new ApiService({
+    serverUrl,
+    token: apiToken,
+    defaultServerUrl: BUILD.serverUrl,
+    rules: { domainAllow, domainDeny, redactEnabled, redactCustom },
   });
+  // Not wired yet: onTokenSaved (retry captures parked as unauthorized)
+  // comes with the capture jobs in the worker.
+  const settings = new SettingsService(
+    {
+      instanceName,
+      serverUrl,
+      defaultProfile,
+      defaultPipeline,
+      domainAllow,
+      domainDeny,
+      lookupsEnabled,
+      redactEnabled,
+      redactCustom,
+      token: apiToken,
+    },
+    { connect: () => api.connect() },
+  );
+  serveWorkerServices(bus, chrome.runtime.getURL(''), { settings, api });
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected. The relay that posts
