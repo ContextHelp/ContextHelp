@@ -4,7 +4,7 @@
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
 > with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
 > built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`;
-> rule 19 amended 2026-12-13 with the anchor policy as built)
+> rule 19 amended 2026-12-13 by capture gate decision with the anchor policy as built)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -516,11 +516,11 @@ cookie.**
     On revisit the extension repaints by anchor; an anchor that no longer resolves is listed
     as missing, never painted elsewhere.
 
-    > *Amended 2026-12-13 (anchor policy, as built).* An anchor is page text the user selected
+    > *Amended 2026-12-13 (capture gate decision; anchor policy, as built).* An anchor is page text the user selected
     > and the text around it, so it is handled like the captured content:
     > - **Worker redaction.** The worker redacts `exact`, `prefix` and `suffix` with the outbound
     >   rules of rule 14, like every other text field of a capture body
-    >   (`extensions/browser/src/models/outbound.ts:82-92`). The server does not redact them.
+    >   (`extensions/browser/src/models/outbound.ts:82-92`).
     > - **Server limits on every capture.** The server refuses an anchor whose `prefix` or
     >   `suffix` is longer than 64 characters (runes), or whose `exact` is longer than 16 KiB,
     >   with 400 and stores nothing (`internal/storage/anchor.go:24-25`, `:46-64`;
