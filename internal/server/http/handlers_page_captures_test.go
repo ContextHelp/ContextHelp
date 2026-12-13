@@ -126,6 +126,39 @@ func TestPageCaptures_Owner(t *testing.T) {
 	assert.JSONEq(t, `{"data":[],"total":0,"truncated":false}`, string(body))
 }
 
+// A selection posted from a tab URL with tracking keys and a fragment
+// keeps that URL as its source and is keyed <canonical>#sel:<hash>; the
+// lookup by the canonical URL finds it through the key. A key of another
+// page sharing the prefix is not matched.
+func TestPageCaptures_FindsSelectionByItsKey(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+
+	const raw = "https://Example.com/post/?utm_source=feed&id=7#comments"
+	const canonical = "https://example.com/post?id=7"
+	post := func(key, quote string) string {
+		t.Helper()
+		code, resp := postCapture(t, ts, "/api/v1/capture/selection", map[string]any{
+			"url": raw, "source_key": key, "title": "A post", "selection": quote, "pipeline": "text.short",
+			"anchor": map[string]any{"exact": quote, "prefix": "", "suffix": ""},
+		})
+		require.Equal(t, http.StatusAccepted, code, "%v", resp)
+		done := runWorkerUntilDone(t, ts, resp["job_id"])
+		require.Equal(t, storage.JobCompleted, done.Status, done.Error)
+		return done.ResultID
+	}
+	sel := post(canonical+"#sel:0123456789abcdef", "a quote")
+	post("https://example.com/post?id=77#sel:fedcba9876543210", "another page")
+
+	resp, body := getPageCaptures(t, ts, "source="+url.QueryEscape(canonical)+"&kind=selection&history=false")
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var got pageCapturesBody
+	require.NoError(t, json.Unmarshal(body, &got), string(body))
+	require.Len(t, got.Data, 1, string(body))
+	assert.JSONEq(t, `"`+sel+`"`, string(got.Data[0]["object_id"]))
+	assert.JSONEq(t, `{"exact":"a quote","prefix":"","suffix":""}`, string(got.Data[0]["anchor"]))
+}
+
 // source is required and bounded; kind is selection only; history is a
 // boolean.
 func TestPageCaptures_BadParams(t *testing.T) {

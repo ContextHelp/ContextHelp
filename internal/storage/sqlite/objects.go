@@ -357,6 +357,10 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 		conditions = append(conditions, "source = ?")
 		args = append(args, filter.Source)
 	}
+	if filter.PageSource != "" {
+		conditions = append(conditions, `(source = ? OR source_key = ? OR source_key LIKE ? ESCAPE '\')`)
+		args = append(args, filter.PageSource, filter.PageSource, likePrefix(filter.PageSource+storage.SelectionKeyMark))
+	}
 	if len(filter.IDs) > 0 {
 		conditions = append(conditions, "id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(filter.IDs)), ",")+")")
 		for _, id := range filter.IDs {

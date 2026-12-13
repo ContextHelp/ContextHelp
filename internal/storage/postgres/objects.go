@@ -272,6 +272,12 @@ func objectListConditionsPG(filter storage.ObjectFilter, start int, scope *stora
 		args = append(args, filter.Source)
 		idx++
 	}
+	if filter.PageSource != "" {
+		conditions = append(conditions, fmt.Sprintf(
+			"(source = $%d OR source_key = $%d OR starts_with(source_key, $%d))", idx, idx, idx+1))
+		args = append(args, filter.PageSource, filter.PageSource+storage.SelectionKeyMark)
+		idx += 2
+	}
 	if len(filter.IDs) > 0 {
 		holders := make([]string, len(filter.IDs))
 		for i, id := range filter.IDs {

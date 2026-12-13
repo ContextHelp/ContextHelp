@@ -12,13 +12,16 @@ import (
 // Job.UserAnchor is stored with the job and comes back on every read,
 // the worker's claim included ("" reads back as none); an ObjectFilter
 // with HasAnchor keeps only the objects of a source whose metadata
-// carries an anchor; and deleting an object scrubs the anchor from the
-// finished job that produced it, as the job's other user content.
+// carries an anchor, and with PageSource the highlights of a page whose
+// source is the tab URL as it was, found by their selection key; and
+// deleting an object scrubs the anchor from the finished job that
+// produced it, as the job's other user content.
 func AnchorConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	anchor := storage.QuoteAnchor{Exact: "the quote", Prefix: "before ", Suffix: " after"}
 	anchorJobs(t, drv, anchor)
 	anchorFilter(t, drv, anchor)
+	anchorPageSource(t, drv, anchor)
 	anchorScrub(t, drv, anchor)
 }
 
@@ -97,6 +100,51 @@ func anchorFilter(t *testing.T, drv storage.StorageDriver, anchor storage.QuoteA
 	}
 	if a, ok := storage.AnchorOf(got[0].Metadata); !ok || a != anchor {
 		t.Errorf("stored anchor %+v (%v), want %+v", a, ok, anchor)
+	}
+}
+
+// anchorPageSource: a page's highlights by its canonical URL, whatever
+// tab URL they were captured from (source), by the selection key
+// <canonical>#sel:<hash>, or by a key equal to the URL; LIKE wildcards in
+// the URL are literal, and a key of another page sharing the prefix is
+// not matched.
+func anchorPageSource(t *testing.T, drv storage.StorageDriver, anchor storage.QuoteAnchor) {
+	t.Helper()
+	ctx := context.Background()
+	now := fixtureTime()
+	const page = "https://example.com/p_1?id=7&q=a%20b"
+	objs := drv.Objects()
+	mk := func(id, source, key string, at time.Time, anchored bool) {
+		t.Helper()
+		meta := map[string]any{"title": id}
+		if anchored {
+			anchor.SetOn(&meta)
+		}
+		if err := objs.Create(ctx, &storage.KnowledgeObject{
+			ID: id, Type: "text", RawContent: id, Source: source, SourceKey: key, ContentHash: "sha256:" + id,
+			Status: storage.ObjectStatusActive, Metadata: meta, CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatalf("Create object %s: %v", id, err)
+		}
+	}
+	mk("pgs-tab", "https://example.com/p_1?utm_source=feed&id=7&q=a%20b#comments", page+"#sel:0123456789abcdef", now.Add(time.Minute), true)
+	mk("pgs-src", page, "", now.Add(2*time.Minute), true)
+	mk("pgs-key", "https://example.com/elsewhere", page, now.Add(3*time.Minute), true)
+	mk("pgs-plain", page, page+"#sel:1111111111111111", now.Add(4*time.Minute), false)
+	mk("pgs-near", "https://example.com/p_1?id=77", "https://example.com/p_1?id=7&q=a%20bc#sel:2222222222222222", now, true)
+	mk("pgs-wild", "https://example.com/pX1?id=7&q=aXX20b", "https://example.com/pX1?id=7&q=aXX20b#sel:3333333333333333", now, true)
+
+	got, total, err := objs.List(ctx, storage.ObjectFilter{PageSource: page, HasAnchor: true, Sort: "created_at", Dir: "asc", Limit: 10})
+	if err != nil {
+		t.Fatalf("List objects: %v", err)
+	}
+	ids := make([]string, 0, len(got))
+	for _, o := range got {
+		ids = append(ids, o.ID)
+	}
+	want := []string{"pgs-tab", "pgs-src", "pgs-key"}
+	if total != len(want) || len(ids) != len(want) || ids[0] != want[0] || ids[1] != want[1] || ids[2] != want[2] {
+		t.Fatalf("List PageSource: %v (total %d), want %v", ids, total, want)
 	}
 }
 
