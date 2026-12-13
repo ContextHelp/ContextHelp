@@ -279,6 +279,11 @@
 #  local_hosts:
 #    - ollama
 #    - .lan
+# Capture suggestions may send draft text to the llm model when it is
+# local; a hosted one (openai, anthropic, a non-local endpoint) only
+# with allow_hosted.
+#  suggest:
+#    allow_hosted: false
 
 # Per-pipeline overrides (dpkms serve). Pipeline names: dpkms pipeline list.
 #pipelines:

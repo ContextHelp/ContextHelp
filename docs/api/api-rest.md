@@ -172,7 +172,6 @@ Core endpoints:
 - `GET /stats`
 - `GET|POST /suggest/tags`
 - `GET|POST /suggest/mentions`
-- `POST /suggest/feedback`
 - `GET /whoami`
 - `GET|POST /principals`, `GET /principals/{id}`, `POST /principals/{id}/suspend`, `POST /principals/{id}/revoke`, `POST /principals/{id}/links`
 - `GET|POST /principals/{id}/identities`, `DELETE /principals/{id}/identities/{identity}`
@@ -1446,9 +1445,21 @@ Get registry details and capabilities.
 
 ## Suggestions
 
-Tags and mentions to offer while a capture is being written: chips when a capture form opens, and the `#`/`@` autocomplete while typing. Both endpoints answer the same shape. Existing values come first: tags in use (and the profile's vocabulary) and entities the viewer may list. A value nothing existing fits is offered only when a model proposed it, flagged `existing: false`. Without a model (`providers.llm` unset, the stub, or a backend that cannot run) only existing values are offered; it is never an error. A model that fails or takes longer than 1 second is treated as no model.
+Tags and mentions to offer while a capture is being written: chips when a capture form opens, and the `#`/`@` autocomplete while typing. Both endpoints answer the same shape. Existing values come first: tags in use (and the profile's vocabulary) and entities the viewer may list. A value nothing existing fits is offered only when a model proposed it, flagged `existing: false`.
 
-The request content is read to rank and is then dropped: it is not stored, logged or queued, and no object or job is created. When a model is configured, at most the first 2,000 characters are sent to it, as an ingest would. Clients redact content before sending it.
+The request content is read to rank and is then dropped: it is not stored, logged or queued, and no object or job is created. The `GET` token `q` is also left out of the access-log digest; it does travel in the URL, so a reverse proxy in front of the server may log it.
+
+**Model egress.** A `POST` may send part of the draft to the `providers.llm` model, the one ingest tags with:
+
+- With `providers.llm.backend` unset or `auto`, that model is Ollama at `providers.llm.endpoint` (default `http://localhost:11434`). The endpoint may be another machine.
+- A local backend is asked by default. Local means loopback, the private network, or a host listed in `providers.local_hosts`.
+- A hosted backend is asked only when `providers.suggest.allow_hosted` is `true` (default `false`). Hosted means `openai`, `anthropic`, or an `ollama` or `openai-compatible` endpoint that is not local. Without the flag, a hosted backend gives existing values only.
+- Only the owner's requests reach the model. A restricted viewer (a shared principal or its keys) gets existing values only.
+- Before any model call, the server redacts secret shapes from the title and content. It uses the bundled source-redaction rules: AWS key shapes, GitHub tokens, `sk-` API keys, bearer tokens, US SSNs and card numbers. Clients redact as well.
+- What is sent is the title, a blank line, then the content. The URL is never sent. The tag call sends the first 1,000 bytes of that text, and only when the text is at least 100 bytes long. The mention call sends the first 2,000 bytes, and only when the text is at least 50 bytes long. Each cut falls on a UTF-8 character boundary. Each call also carries a fixed instruction.
+- Each request makes at most one model call. A call is cut off after 1 second, and a model that fails or is cut off is treated as no model. A call that is cut off has still sent its text.
+
+Without a model (`providers.llm.backend: stub`, a backend that cannot run, or none of the above allowing a call) only existing values are offered; it is never an error. Each `POST` answer names the model its draft was sent to (see Response).
 
 ### `GET /suggest/tags`, `GET /suggest/mentions`
 
@@ -1460,7 +1471,7 @@ Query-only lookup, for autocomplete. Scope: `read:objects`.
 | `profile` | a configured profile name | none |
 | `limit` | 1 to 50 | 10 |
 
-The model is never asked: every row is existing. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
+The model is never asked: every row is existing, and the answer carries no `model` field. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
 
 ### `POST /suggest/tags`, `POST /suggest/mentions`
 
@@ -1489,8 +1500,10 @@ Tags: an existing tag is offered when its label appears in the title, content or
   {"value": "go", "kind": "tag", "existing": true, "score": 0.82, "count": 14},
   {"value": "concurrency", "kind": "tag", "existing": true, "score": 0.41, "count": 3},
   {"value": "goroutine leaks", "kind": "tag", "existing": false, "score": 0.25, "count": 0}
-]}
+], "model": "local"}
 ```
+
+`model` (on `POST` answers only) is the model the draft was sent to, so a client can disclose it: `none` (nothing was sent), `local` or `hosted`, as defined under Model egress.
 
 | Field | Notes |
 |---|---|
@@ -1500,17 +1513,19 @@ Tags: an existing tag is offered when its label appears in the title, content or
 | `score` | 0 to 1: how well the value fits (matches, weighted by where they occur), how much it is used, and the caller's earlier accept/dismiss decisions for it |
 | `count` | objects carrying the tag, or objects mentioning the entity, among those the viewer may see; `0` when new |
 
-Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns `{"data": []}`. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does. A restricted viewer needs the `entities` capability for mention suggestions, as for `GET /entities` (403 `NOT_SHARED` without it); tag suggestions are open to it.
+Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns an empty `data` array. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does. A restricted viewer needs the `entities` capability for mention suggestions, as for `GET /entities` (403 `NOT_SHARED` without it); tag suggestions are open to it.
 
-### `POST /suggest/feedback`
+### Feedback
 
-Records whether the caller accepted or dismissed one suggestion. Scope: `write:self`.
+There is no feedback endpoint. Accept and dismiss decisions travel on the capture body as `suggestions_feedback`, an array of at most 100 items:
 
 ```json
-{"value": "go", "kind": "tag", "accepted": true}
+"suggestions_feedback": [{"value": "go", "kind": "tag", "accepted": true}, {"value": "@person.ada", "kind": "mention", "accepted": false}]
 ```
 
-`value` is a tag label or an `@namespace.name` mention, `kind` is `tag` or `mention`, `accepted` is required. Answers `204 No Content`. Stored per principal: the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the same principal rank an accepted value higher and a dismissed one lower; other principals' decisions do not count. An invalid tag or mention, an unknown `kind`, a missing `accepted` or an unknown field is 400 `INVALID_REQUEST`. A caller with no principal (a key no principal holds) is 403 `NOT_SHARED`: its decisions are never recorded as the owner's.
+`value` is a tag label or an `@namespace.name` mention, and `kind` is `tag` or `mention`. Decisions are recorded only when the capture is accepted, so a draft that is never submitted leaves nothing behind. A bad item fails the whole array.
+
+Decisions are stored per principal: the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the same principal rank an accepted value higher and a dismissed one lower; other principals' decisions do not count. A caller with no principal (a key no principal holds) records nothing: its decisions never count as the owner's. Revoking a principal (`POST /principals/{id}/revoke`) deletes its decisions.
 
 ---
 
