@@ -23,8 +23,11 @@
 #
 # The response is INTENTIONALLY EXTENSIBLE: new top-level fields are
 # tolerated as additions; this contract enforces the floor (job_id, a
-# non-empty string). Error answers (400/409/422/500) use the shared error
-# envelope and are not covered here.
+# non-empty string). Error answers (400/403/404/409/422/500) use the
+# shared error envelope and are not covered here: among them 403
+# OWNER_ONLY_FIELD for a stance and 403 NOT_SHARED for
+# suggestions_feedback from a restricted principal, and 404 NOT_FOUND for
+# an attach_to the caller cannot see, each with nothing enqueued.
 #
 # Pass condition: a JSON object carrying a non-empty string job_id.
 #
@@ -39,6 +42,10 @@
 # answers now (normalised: jobs dated from a fixed UTC clock, UUIDs
 # replaced by fixed ones numbered jobs first, served in-process on host
 # example.com).
+# capture-page-{stance,attach,feedback}.json are recorded by
+# TestEvaStanceFixtures (same normalisation, -run TestEvaStanceFixtures):
+# a content capture with stance, source_key and sitting_id, one with
+# attach_to and sitting_id, and one carrying suggestions_feedback.
 name: ctxt-capture-page-0.1
 provider: dpkms
 evaluators:

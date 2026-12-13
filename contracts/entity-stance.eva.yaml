@@ -1,0 +1,47 @@
+# `GET /api/v1/entities/{slug}/stance` response contract — Tier-1
+# deterministic.
+#
+# The stance spread of an entity: how the owner's active objects that
+# mention it divide by stance (mirrors internal/service.StanceSpread).
+#
+#   - total      the number of objects counted
+#   - by_stance  a count per stance, every one named (0 when no object
+#                holds it): agree, lean-agree, neutral, lean-disagree,
+#                disagree, and none for the objects without a stance
+#
+# total is the sum of by_stance; this contract pins the wire shape, not
+# that sum. Owner-only: a restricted principal is answered 403
+# OWNER_ONLY_FIELD and no counts, and an entity the store does not hold
+# 404 NOT_FOUND (shared error envelope, not covered here).
+#
+# The envelope is INTENTIONALLY EXTENSIBLE: new fields are tolerated as
+# additions; this contract enforces the floor (the keys + value types).
+#
+# Pass condition: a JSON object with an integer total and a by_stance
+# object naming the six counts as integers.
+#
+# Fixtures: entity-stance-{spread,none}.json are recorded by
+# TestEvaStanceFixtures from the handler through the router dpkms serve
+# builds: an entity two objects mention (one disagree, one without a
+# stance), and an entity nothing mentions. Re-record with EVA_RECORD=1 go
+# test -tags fts5 ./internal/server/http/ -run TestEvaStanceFixtures;
+# without the flag that test fails when a committed fixture differs from
+# what the handler answers now.
+name: ctxt-entity-stance-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [total, by_stance]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        by_stance:
+          type: object
+          required: [agree, lean-agree, neutral, lean-disagree, disagree, none]
+          additionalProperties:
+            type: integer
+            minimum: 0

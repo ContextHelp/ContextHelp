@@ -1,0 +1,108 @@
+# `POST /api/v1/related` response contract — Tier-1 deterministic.
+#
+# Objects related to a capture draft, whether the caller captured the
+# page before, and the embedder the draft went to (mirrors
+# internal/server/http.relatedAnswer). Every row and seen_before cover
+# only what the caller's viewer sees.
+#
+#   - data         at most limit (1 to 20) rows; [] (never null) when
+#                  nothing is related. Per row: object_id, title (the
+#                  metadata title, else the first summary, else ""),
+#                  type, created_at, reason (same_source, shared_mention
+#                  or similar).
+#   - seen_before  {object_id, captured_at, count} of the newest object
+#                  whose source is the draft URL, count >= 1; null when
+#                  there is none.
+#   - embedding    none, local or hosted: the embedder this request sent
+#                  (or tried to send) the redacted draft to.
+#
+# Stance is the owner's (ADR-092 rule 17). The answer takes one of two
+# shapes, never a mix:
+#
+#   - owner        every row carries stance: one of agree, lean-agree,
+#                  neutral, lean-disagree, disagree, or null when none.
+#   - any other    no row carries a stance key at all, not even null,
+#     caller       and embedding is none (a restricted caller's draft
+#                  reaches no embedder).
+#
+# An empty answer fits both. Error answers (400/401/403/413/500) use the
+# shared error envelope and are not covered here.
+#
+# Rows and the envelope are INTENTIONALLY EXTENSIBLE: new fields are
+# tolerated as additions; this contract enforces the floor (required
+# keys + value types) and the owner-only stance rule.
+#
+# Fixtures: related-{owner,unseen,restricted}.json are recorded by
+# TestEvaStanceFixtures from the handler: the owner's draft through the
+# router dpkms serve builds (same_source, shared_mention and similar
+# rows, a local embedder), a draft of a URL nobody captured, and the
+# same draft as a principal with a share grant (served as RequireAuth
+# attaches it). Re-record with EVA_RECORD=1 go test -tags fts5
+# ./internal/server/http/ -run TestEvaStanceFixtures; without the flag
+# that test fails when a committed fixture differs from what the handler
+# answers now (normalised as capture-page.eva.yaml says, plus
+# timestamps stamped during the recording replaced by a fixed one).
+name: ctxt-related-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [data, seen_before, embedding]
+      properties:
+        data:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [object_id, title, type, created_at, reason]
+            properties:
+              object_id:
+                type: string
+                minLength: 1
+              title:
+                type: string
+              type:
+                type: string
+              created_at:
+                type: string
+                minLength: 1
+              reason:
+                type: string
+                enum: [same_source, shared_mention, similar]
+        seen_before:
+          anyOf:
+            - type: 'null'
+            - type: object
+              required: [object_id, captured_at, count]
+              properties:
+                object_id:
+                  type: string
+                  minLength: 1
+                captured_at:
+                  type: string
+                  minLength: 1
+                count:
+                  type: integer
+                  minimum: 1
+        embedding:
+          type: string
+          enum: [none, local, hosted]
+      anyOf:
+        # The owner: every row carries the stance key.
+        - properties:
+            data:
+              items:
+                required: [stance]
+                properties:
+                  stance:
+                    enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
+        # Any other caller: no row carries it, and no embedder.
+        - properties:
+            data:
+              items:
+                not:
+                  required: [stance]
+            embedding:
+              const: none

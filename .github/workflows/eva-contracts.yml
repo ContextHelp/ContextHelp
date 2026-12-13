@@ -10,6 +10,12 @@ name: Eva Contracts
 #   - contracts/healthz.eva.yaml
 #   - contracts/search-staleness.eva.yaml
 #   - contracts/embeddings-list.eva.yaml
+#   - contracts/objects-patch.eva.yaml
+#   - contracts/suggest-tags.eva.yaml
+#   - contracts/suggest-mentions.eva.yaml
+#   - contracts/related.eva.yaml
+#   - contracts/page-captures.eva.yaml
+#   - contracts/entity-stance.eva.yaml
 #   - contracts/capture-preview.eva.yaml
 #   - contracts/capture-page.eva.yaml
 #   - contracts/capture-selection.eva.yaml
@@ -39,6 +45,19 @@ on:
       # shape regression in code that forgets to update the fixture is
       # caught early.
       - 'internal/upgrade/**'
+      - 'internal/server/http/handlers_objects.go'
+      - 'internal/server/http/handlers_suggest.go'
+      - 'internal/server/http/handlers_related.go'
+      - 'internal/server/http/handlers_page_captures.go'
+      - 'internal/server/http/handlers_entities.go'
+      - 'internal/server/http/eva_stance_fixtures_test.go'
+      - 'internal/service/objects_write.go'
+      - 'internal/service/suggest.go'
+      - 'internal/service/related.go'
+      - 'internal/service/page_captures.go'
+      - 'internal/service/stance_spread.go'
+      - 'internal/storage/stance.go'
+      - 'internal/storage/anchor.go'
       - 'internal/server/http/handlers_healthz.go'
       - 'internal/service/types.go'
       - 'cmd/ctxt/cmd/upgrade*.go'

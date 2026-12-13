@@ -1,0 +1,74 @@
+{
+  "items": [
+    {
+      "created_at": "2026-01-01T09:03:00Z",
+      "error": "",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "max_retries": 3,
+      "payload": "the burn is short",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/burns",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-01-01T09:03:00Z",
+      "user_anchor": {
+        "exact": "the burn is short",
+        "prefix": "In practice ",
+        "suffix": " and precise."
+      },
+      "user_part_of": "00000000-0000-4000-8000-000000000005",
+      "user_sitting_id": "sitting-4",
+      "user_stance": "agree"
+    },
+    {
+      "created_at": "2026-01-01T09:02:00Z",
+      "error": "",
+      "id": "00000000-0000-4000-8000-000000000003",
+      "max_retries": 3,
+      "payload": "Two burns, one ellipse.",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/hohmann",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-01-01T09:02:00Z"
+    },
+    {
+      "created_at": "2026-01-01T09:01:00Z",
+      "error": "",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "max_retries": 3,
+      "payload": "Tables of delta-v.",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/orbital#appendix",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-01-01T09:01:00Z",
+      "user_part_of": "page-second",
+      "user_sitting_id": "sitting-3"
+    },
+    {
+      "created_at": "2026-01-01T09:00:00Z",
+      "error": "",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "max_retries": 3,
+      "payload": "Transfer orbits and short burns.",
+      "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/orbital",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-01-01T09:00:00Z",
+      "user_sitting_id": "sitting-3",
+      "user_source_key": "https://example.com/articles/orbital",
+      "user_stance": "lean-agree"
+    }
+  ],
+  "total": 4
+}

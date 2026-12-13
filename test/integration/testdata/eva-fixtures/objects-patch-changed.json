@@ -1,0 +1,28 @@
+{
+  "content_hash": "sha256:patch-target",
+  "created_at": "2026-01-02T14:00:00Z",
+  "fts_indexed": true,
+  "id": "patch-target",
+  "metadata": {
+    "title": "Launch windows"
+  },
+  "raw_content": "seed patch-target",
+  "stance": "agree",
+  "stance_history": [
+    {
+      "changed_at": "2030-01-01T00:00:00Z",
+      "next": "lean-agree",
+      "previous": null
+    },
+    {
+      "changed_at": "2030-01-01T00:00:00Z",
+      "next": "agree",
+      "previous": "lean-agree"
+    }
+  ],
+  "status": "active",
+  "text_content": "seed patch-target",
+  "type": "note",
+  "updated_at": "2030-01-01T00:00:00Z",
+  "version": 3
+}

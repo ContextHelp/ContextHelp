@@ -1,0 +1,113 @@
+# `GET /api/v1/captures` response contract — Tier-1 deterministic.
+#
+# The highlight captures of one page (the selections captured from it
+# with an anchor), as the caller sees them, oldest first (mirrors
+# internal/server/http.PageCaptures).
+#
+#   - data       at most 500 rows; [] (never null) when none. Per row:
+#                object_id, anchor {exact (never empty), prefix,
+#                suffix}, created_at.
+#   - total      the number of rows in data
+#   - truncated  true when more highlights exist than were returned
+#
+# Note and stance are the owner's (ADR-092 rule 17). The answer takes
+# one of two shapes, never a mix:
+#
+#   - owner        every row carries note ("" when none), stance (one
+#                  of agree, lean-agree, neutral, lean-disagree,
+#                  disagree, or null when none) and stance_history
+#                  ([] when none, oldest first; each change previous,
+#                  next, changed_at and, when known, principal).
+#   - any other    no row carries a note, stance or stance_history key.
+#     caller
+#
+# An empty answer fits both. Error answers (400 INVALID_PARAM, 500
+# LIST_FAILED) use the shared error envelope and are not covered here.
+#
+# Rows and the envelope are INTENTIONALLY EXTENSIBLE: new fields are
+# tolerated as additions; this contract enforces the floor (required
+# keys + value types) and the owner-only rule.
+#
+# Fixtures: page-captures-{owner,empty,restricted}.json are recorded by
+# TestEvaStanceFixtures from the handler: the owner's lookup through the
+# router dpkms serve builds (a highlight with note, stance and history,
+# one with none), a page with no highlight, and the owner's page as a
+# principal with a share grant (served as RequireAuth attaches it).
+# Re-record with EVA_RECORD=1 go test -tags fts5 ./internal/server/http/
+# -run TestEvaStanceFixtures; without the flag that test fails when a
+# committed fixture differs from what the handler answers now.
+name: ctxt-page-captures-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [data, total, truncated]
+      properties:
+        data:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [object_id, anchor, created_at]
+            properties:
+              object_id:
+                type: string
+                minLength: 1
+              anchor:
+                type: object
+                required: [exact, prefix, suffix]
+                properties:
+                  exact:
+                    type: string
+                    minLength: 1
+                  prefix:
+                    type: string
+                  suffix:
+                    type: string
+              created_at:
+                type: string
+                minLength: 1
+        total:
+          type: integer
+          minimum: 0
+          maximum: 500
+        truncated:
+          type: boolean
+      anyOf:
+        # The owner: note, stance and stance history on every row.
+        - properties:
+            data:
+              items:
+                required: [note, stance, stance_history]
+                properties:
+                  note:
+                    type: string
+                  stance:
+                    enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
+                  stance_history:
+                    type: array
+                    items:
+                      type: object
+                      required: [previous, next, changed_at]
+                      properties:
+                        previous:
+                          enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
+                        next:
+                          enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
+                        changed_at:
+                          type: string
+                          minLength: 1
+                        principal:
+                          type: string
+                          minLength: 1
+        # Any other caller: none of the three keys.
+        - properties:
+            data:
+              items:
+                not:
+                  anyOf:
+                    - required: [note]
+                    - required: [stance]
+                    - required: [stance_history]
