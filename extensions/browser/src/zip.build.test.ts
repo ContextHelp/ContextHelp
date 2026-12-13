@@ -5,6 +5,7 @@
 // reads every archive it leaves in .exo/: each must carry the extension
 // LICENSE and THIRD_PARTY_NOTICES.txt naming every bundled package, and no
 // development JSX runtime, though the shell exports NODE_ENV=development.
+// The script runs twice; every archive must come out byte-identical.
 // Hermetic: fixture server URL, a throwaway HOME, no network; the copy keeps
 // the build away from this tree's .exo/ and public/.
 
@@ -35,6 +36,9 @@ const fs = require('node:fs') as {
   readFileSync(p: string, enc: 'utf8'): string;
   rmSync(p: string, opts: { recursive: boolean; force: boolean }): void;
   symlinkSync(target: string, p: string): void;
+};
+const { createHash } = require('node:crypto') as {
+  createHash(alg: 'sha256'): { update(b: Bytes): { digest(enc: 'hex'): string } };
 };
 const { inflateRawSync } = require('node:zlib') as { inflateRawSync(b: Bytes): Bytes };
 const { tmpdir } = require('node:os') as { tmpdir(): string };
@@ -79,6 +83,8 @@ function readZip(file: string): [string, string][] {
 let work: string;
 let zips: Map<string, Map<string, string>>;
 let names: Map<string, string[]>;
+// sha256 of every archive in .exo/ (sources included) after each run.
+let digests: [Map<string, string>, Map<string, string>];
 
 beforeAll(() => {
   work = fs.mkdtempSync(join(tmpdir(), 'exo-zip-'));
@@ -95,18 +101,28 @@ beforeAll(() => {
     });
     fs.symlinkSync(join(ROOT, 'node_modules'), join(work, 'node_modules'));
     const pkg = JSON.parse(fs.readFileSync(join(work, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
-    execFileSync('/bin/sh', ['-c', pkg.scripts['zip:prod']], {
-      cwd: work,
-      stdio: 'pipe',
-      env: {
-        PATH: `${join(work, 'node_modules', '.bin')}:${process.env.PATH ?? ''}`,
-        HOME: home,
-        CI: '1',
-        // A shell's NODE_ENV must not reach the bundle (README, Release).
-        NODE_ENV: 'development',
-        EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test',
-      },
-    });
+    const zipProd = () => {
+      execFileSync('/bin/sh', ['-c', pkg.scripts['zip:prod']], {
+        cwd: work,
+        stdio: 'pipe',
+        env: {
+          PATH: `${join(work, 'node_modules', '.bin')}:${process.env.PATH ?? ''}`,
+          HOME: home,
+          CI: '1',
+          // A shell's NODE_ENV must not reach the bundle (README, Release).
+          NODE_ENV: 'development',
+          EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test',
+        },
+      });
+      const out = join(work, '.exo');
+      return new Map(
+        fs
+          .readdirSync(out)
+          .filter((f) => f.endsWith('.zip'))
+          .map((f) => [f, createHash('sha256').update(fs.readFileSync(join(out, f))).digest('hex')] as const),
+      );
+    };
+    digests = [zipProd(), zipProd()];
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -119,7 +135,7 @@ beforeAll(() => {
     .map((f) => [f, readZip(join(out, f))] as const);
   zips = new Map(raw.map(([f, entries]) => [f, new Map(entries)]));
   names = new Map(raw.map(([f, entries]) => [f, entries.map(([n]) => n)]));
-}, 180_000);
+}, 300_000);
 
 afterAll(() => {
   fs.rmSync(work, { recursive: true, force: true });
@@ -132,6 +148,14 @@ describe('zip artifacts', () => {
 
   it('produces the firefox archive', () => {
     expect([...zips.keys()]).toContain('ctxt-browser-0.1.0-firefox.zip');
+  });
+
+  // No SOURCE_DATE_EPOCH in the env: same tree, same bytes, release after
+  // release, so a published archive can be rebuilt and compared.
+  it('are byte-identical across two zip runs of the same tree', () => {
+    const [first, second] = digests;
+    expect([...first.keys()].sort()).toEqual([...zips.keys(), 'ctxt-browser-0.1.0-sources.zip'].sort());
+    expect([...second]).toEqual([...first]);
   });
 
   it('carry the extension LICENSE in every archive', () => {
