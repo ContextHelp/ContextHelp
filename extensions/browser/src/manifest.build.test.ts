@@ -36,8 +36,14 @@ const DIST = {
   firefox: join(ROOT, '.exo', 'dist-firefox-mv3'),
 };
 
-/** The exact install-time set; the permission-count waiver relies on it. */
-const INSTALL_SET = ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'];
+/**
+ * The exact install-time set per target; the permission-count waiver relies
+ * on it. Firefox has no sidePanel permission (the panel is sidebar_action).
+ */
+const INSTALL_SET = {
+  chrome: ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'],
+  firefox: ['activeTab', 'alarms', 'contextMenus', 'storage'],
+};
 
 /** Must equal GECKO_ID in exo.config.ts. */
 const GECKO_ID = 'ctxt-browser@ideacrafters.com';
@@ -95,14 +101,8 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
     manifest = manifests[browser];
   });
 
-  // Firefox gets the same set, sidePanel included, though the panel now
-  // goes through exo's cross-browser primitive. In a matrix build exo shares
-  // the raw hatch's permissions array between targets and the chrome pass
-  // appends sidePanel to it, so the firefox manifest carries it whether or
-  // not the hatch lists it, and a per-target exclude cannot remove it. The
-  // firefox set drops sidePanel once exo builds each target from its own copy.
   it('installs exactly the agreed permission set', () => {
-    expect(manifest.permissions).toEqual(INSTALL_SET);
+    expect(manifest.permissions).toEqual(INSTALL_SET[browser]);
   });
 
   it('asks for no host at install', () => {
@@ -189,6 +189,11 @@ describe('firefox manifest', () => {
 
   it('carries no chrome key', () => {
     expect(manifests.firefox).not.toHaveProperty('key');
+  });
+
+  // Firefox knows no sidePanel permission and warns about it on load.
+  it('asks for no sidePanel permission', () => {
+    expect(manifests.firefox.permissions).not.toContain('sidePanel');
   });
 });
 
