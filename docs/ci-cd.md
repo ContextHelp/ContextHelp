@@ -69,7 +69,8 @@ is not the one CI tests.
 ## CI (`ci.yml`)
 
 All jobs except `toolchain` start once `toolchain` has resolved the pins.
-`build` also waits for `lint`, `security`, `secret-scan` and `test`.
+`build` also waits for `lint`, `security`, `secret-scan`, `test` and
+`extensions`.
 
 Every check step is `make <target>`; `make ci-<job>` runs a job's targets
 in its step order. The commands, flags, tags and env live in those
@@ -85,6 +86,7 @@ targets.
 | `test` | Ubuntu **and** macOS: `go test -v -short -race -tags fts5 ./...` with coverage (uploaded to Codecov from Ubuntu), then the e2e suites: `go test -v -count=1 -tags 'fts5 e2e' ./test/e2e/...` | `make ci-test` (your OS only) |
 | `viewer` | search-graph viewer JS tests; embedded viewer bundle is current | `make ci-viewer` |
 | `webui` | embedded web UI bundle is current | `make ci-webui` |
+| `extensions` | checks the `EXO_READ_TOKEN` secret; checks out Exo at `EXO_REF` (a full commit SHA in `ci.yml`) into `build/exo` and builds it; installs `extensions/browser` with `@exo/*` linked from it (`scripts/link-exo.sh`, no lockfile); `exo check --strict`, unit tests, `exo build`, `exo zip` (the `package.json` scripts, development mode); uploads the zip as the `ctxt-browser-chrome` artifact (14 days); installs `extensions/raycast` from its lockfile. Node and pnpm are the `mise.toml` pins, every action is pinned to a full commit SHA | `make ci-extensions` (needs an Exo checkout) |
 | `integration` | Postgres service (`pgvector/pgvector:0.8.6-pg16-bookworm`); every package with an `integration`-tagged test file (found by `scripts/ci/integration-pkgs.sh`: `test/integration/`, `internal/storage/postgres/`, `internal/storageutil/`, `internal/embeddings/registry/`, plus any suite added later, e.g. sharing or leaktest Postgres parity), except those below; then by name: job-queue claim and re-projection (`_Postgres$`), HTTP handlers, embeddings journey and search-graph e2e, each on Postgres | `make ci-integration` (needs Postgres) |
 | `build` | `go build -tags fts5` of `dpkms` and `ctxt`; uploads `bin/` as the `binaries` artifact (7 days) | `make ci-build` |
 
@@ -123,7 +125,8 @@ run in the `toolchain` job) fails when:
 
 - a `run:` step is anything but `make <target>`. Provisioning steps that
   only install a tool are exempt (pins read, gitleaks, golangci-lint,
-  mingw-w64, module download), and they may not run a check;
+  mingw-w64, module download, the Exo token check), and they may not run
+  a check;
 - a step or job sets `env:`, `defaults:` or `working-directory:` (env goes
   in the target, where a local run sees it too);
 - a CI step passes a make variable other than `LINT_BASE` (the PR base);
@@ -139,7 +142,8 @@ To add a CI check: add a Makefile target, call it from a `ci.yml` step,
 then add a `$(CI_STEP) <target>` line to `ci-<job>` in step order.
 
 **Same tools.** `scripts/ci/tools.sh` runs each command with the
-`mise.toml` pin (pnpm: `packageManager`), resolved through mise, or through
+`mise.toml` pin (pnpm: `packageManager`, which under `extensions/` must be
+the `mise.toml` pnpm pin), resolved through mise, or through
 `PATH` on a runner without mise. A missing tool or another version is an
 error that names the fix (`mise trust && mise install`), never a warning.
 It also unsets `GOROOT` and sets `GOWORK=off`. The pre-commit hooks and
@@ -152,11 +156,12 @@ It also unsets `GOROOT` and sets `GOWORK=off`. The pre-commit hooks and
 | `test` runs on ubuntu-latest and macos-latest | runs on your OS only; the summary says which |
 | `integration` gets a Postgres service container | `scripts/ci/prereq.sh` probes `POSTGRES_HOST:PORT` (defaults: the service's credentials on `localhost:5432`); unreachable means SKIP, with the `docker run` for the service's image |
 | `windows` installs mingw-w64 | SKIP without `x86_64-w64-mingw32-gcc`, with the install command |
+| `extensions` checks out Exo with a token | `scripts/ci/prereq.sh exo` needs a checkout at `EXO_LOCAL` (default `build/exo`); missing means SKIP, with the clone and `EXO_REF` to check out |
 | headless Chrome on the runners | missing means a PARTIAL notice; the e2e browser checks skip themselves |
-| Trivy fs scan, SARIF uploads, Codecov, `binaries` artifact | CI only (`scripts/check-ci-parity.sh --ci-only` lists them); none of them block |
+| Trivy fs scan, SARIF uploads, Codecov, `binaries` and `ctxt-browser-chrome` artifacts | CI only (`scripts/check-ci-parity.sh --ci-only` lists them); none of them block |
 | secret scan on a PR covers the merge commit's history | locally, `HEAD`'s history |
 | local-path `replace` in `go.mod` | `make ci-drop-replaces` fails |
-| secrets | none: CI uses none |
+| secrets | `EXO_READ_TOKEN` (read-only Contents access to `exoframework/exo`), set by an owner as a repository secret; without it `extensions` fails at its first step. Pull requests from forks get no secrets, so `extensions` fails there. `release.yml` passes it to `ci.yml` |
 
 **Lint.** `ci-lint-full` is the blocking full scan, in CI and in `ci-lint`.
 The tree is at zero findings at the pinned version. `lint-new` lints only
@@ -233,6 +238,10 @@ gh run view <run-id> --log-failed
   [Local parity](#local-parity).
 - **Integration**: `make ci-integration` against a local pgvector Postgres
   (the skip message prints the `docker run`).
+- **Extensions**: a missing `EXO_READ_TOKEN` fails the first step and
+  names the secret. Otherwise, with an Exo checkout at `EXO_REF`:
+  `EXO_LOCAL=/path/to/exo make ci-extensions`. Bump `EXO_REF` in `ci.yml`
+  together with the extension.
 - **Bundle drift** (`viewer`, `webui`): rebuild with `make build-ui` or
   `make build-searchgraph-viewer` and commit the `dist/` output.
 

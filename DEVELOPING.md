@@ -75,10 +75,11 @@ the tool is missing or another version is first on `PATH`. It never falls
 back to whatever is installed. In a fresh worktree, run `mise trust` once.
 
 `mise.toml` is the single source of truth for tool versions. CI reads its
-`go`, `golangci-lint`, `node` and `goreleaser` pins at run time, and `make toolchain-check`
+`go`, `golangci-lint`, `node`, `pnpm` and `goreleaser` pins at run time, and `make toolchain-check`
 fails when anything else disagrees: a Dockerfile, compose file or workflow
-image, a hardcoded `go-version`/`node-version`, `.nvmrc`/`.node-version`,
-`package.json` `engines.node`, or a workflow action or tool on a floating ref
+image, a hardcoded `go-version`/`node-version`/pnpm `version`, `.nvmrc`/`.node-version`,
+`package.json` `engines.node`, an `extensions/*/package.json` `packageManager`
+other than the pnpm pin, a non-SHA `EXO_REF`, or a workflow action or tool on a floating ref
 (`@master`, `@latest`, `~> v2`). The `go` directive in `go.mod` is a minimum
 the pin must satisfy, not the version you build with. Bump a tool in
 `mise.toml` first, then run `make toolchain-check` to find the stragglers.
