@@ -62,7 +62,8 @@ const (
 // fix.
 var ErrInvalidSuggest = errors.New("invalid suggestion request")
 
-// Models a suggestion's draft was sent to (SuggestResult.Model).
+// Model kinds: the model a suggestion's draft was sent to
+// (SuggestResult.Model), or would be (SuggestDraftModel).
 const (
 	SuggestModelNone   = "none"
 	SuggestModelLocal  = "local"
@@ -393,10 +394,19 @@ func draftText(req SuggestRequest) string {
 }
 
 // draftModel is the model req's draft may be sent to, nil when none
-// may: there is no content, no usable model, the caller is not the
-// owner, or the model is hosted without providers.suggest.allow_hosted.
+// may: there is no content, or callerModel says none.
 func (s *Service) draftModel(ctx context.Context, req SuggestRequest) *suggestCall {
-	if req.Content == "" || !providers.LLMUsable(s.suggestModel) {
+	if req.Content == "" {
+		return nil
+	}
+	return s.callerModel(ctx)
+}
+
+// callerModel is the model a draft from ctx's caller may be sent to, nil
+// when none may: no usable model, the caller is not the owner, or the
+// model is hosted without providers.suggest.allow_hosted.
+func (s *Service) callerModel(ctx context.Context) *suggestCall {
+	if !providers.LLMUsable(s.suggestModel) {
 		return nil
 	}
 	if v, ok := sharing.FromContext(ctx); !ok || !v.IsUnrestricted() {
@@ -406,6 +416,24 @@ func (s *Service) draftModel(ctx context.Context, req SuggestRequest) *suggestCa
 		return nil
 	}
 	return &suggestCall{llm: s.suggestModel, hosted: s.suggestModelHosted}
+}
+
+// SuggestDraftModel is the model a draft suggestion request from ctx's
+// caller would be sent to: SuggestModelLocal or SuggestModelHosted, or
+// SuggestModelNone when none would (no usable model, a restricted
+// caller, or a hosted model without providers.suggest.allow_hosted). It
+// lets a client disclose the model before sending any draft; it calls
+// no model. A draft too short for a step's model call may still go
+// unsent (SuggestResult.Model then says none).
+func (s *Service) SuggestDraftModel(ctx context.Context) string {
+	c := s.callerModel(ctx)
+	switch {
+	case c == nil:
+		return SuggestModelNone
+	case c.hosted:
+		return SuggestModelHosted
+	}
+	return SuggestModelLocal
 }
 
 func (s *Service) suggestTimeout() time.Duration {

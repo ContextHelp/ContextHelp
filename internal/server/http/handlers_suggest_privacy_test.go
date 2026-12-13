@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/auth/authtest"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 )
@@ -39,14 +41,14 @@ func (l *echoLLM) Generate(_ context.Context, prompt string) (string, error) {
 
 func (l *echoLLM) Name() string { return "echo-test" }
 
-// suggestModelOf is the model a POST suggest answer names.
+// suggestModelOf is the model a suggest answer names.
 func suggestModelOf(t *testing.T, body []byte) string {
 	t.Helper()
 	var out struct {
 		Model *string `json:"model"`
 	}
 	require.NoError(t, json.Unmarshal(body, &out), "%s", body)
-	require.NotNil(t, out.Model, "POST answer names the model: %s", body)
+	require.NotNil(t, out.Model, "answer names the model: %s", body)
 	return *out.Model
 }
 
@@ -166,4 +168,50 @@ func tablesHolding(t *testing.T, db *sql.DB, needle string) []string {
 		require.NoError(t, rs.Close())
 	}
 	return hits
+}
+
+// GET /suggest/* names the model a POST from the same caller would send
+// its draft to, so the client can disclose it before sending any draft.
+// The GET itself never asks the model.
+func TestSuggestGetNamesDraftModel(t *testing.T) {
+	env := newSuggestEnv(t)
+	gets := []string{"/api/v1/suggest/tags?q=go", "/api/v1/suggest/mentions?q=%40person.ro"}
+	expect := func(want, why string) {
+		t.Helper()
+		for _, path := range gets {
+			code, body := env.do(t, http.MethodGet, path, nil)
+			require.Equal(t, http.StatusOK, code, "%s", body)
+			assert.Equal(t, want, suggestModelOf(t, body), "%s: %s", path, why)
+		}
+	}
+	expect("none", "no model")
+
+	llm := &echoLLM{}
+	service.WithSuggestModel(llm, false)(env.svc)
+	expect("local", "owner, local model")
+
+	service.WithSuggestModel(llm, true)(env.svc)
+	expect("none", "hosted without allow_hosted")
+	env.svc.Cfg.Providers.Suggest.AllowHosted = true
+	expect("hosted", "hosted with allow_hosted")
+
+	assert.Empty(t, llm.prompts, "GET asked the model")
+}
+
+// A restricted reader's drafts never reach the model: its GET says
+// none even when the owner's would say local. (Mentions need the
+// entities capability shared, so tags stand for both.)
+func TestSuggestGetNamesNoModelForRestricted(t *testing.T) {
+	svc := newScopeTestService(t)
+	llm := &echoLLM{}
+	service.WithSuggestModel(llm, false)(svc)
+	p := &authn.Principal{ID: "p1", Roles: []string{authn.RoleReader}, Scopes: []authn.Scope{authn.ScopeReadObjects}}
+	router := NewRouterWithConfig(svc, RouterConfig{Auth: authtest.Fixed(p)})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/suggest/tags?q=go", nil)
+	req.Header.Set("Authorization", "Bearer any")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "%s", rec.Body)
+	assert.Equal(t, "none", suggestModelOf(t, rec.Body.Bytes()))
+	assert.Empty(t, llm.prompts)
 }
