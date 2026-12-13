@@ -1471,7 +1471,7 @@ The similar-content leg sends the draft's title and content to the default embed
 - A local embedder is used by default.
 - A hosted embedder is used only when `providers.suggest.allow_hosted` is `true` (default `false`).
 
-The server enforces only this gate: the owner's key and the operator's flag. It cannot see whether the user opted in to a hosted embedder; asking is the client's job. Any client holding the owner's key, such as the CLI or a script, sends owner drafts to a hosted embedder whenever the flag is on.
+The server enforces only this gate: the owner's key and the operator's flag. It cannot see whether the user opted in to a hosted embedder; asking is the client's job. A request can refuse a hosted embedder for itself with `no_hosted_embedding` (see Request). Any client holding the owner's key, such as the CLI or a script, sends owner drafts to a hosted embedder whenever the flag is on.
 
 When the gate allows no embedder, the similar-content leg is skipped. The same-source and shared-mention legs still answer, and the request does not fail. A suggest answer's `embedding` field tells a client in advance which embedder, if any, a draft would reach.
 
@@ -1493,6 +1493,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 - `mentions` are the draft's entities, `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`, at most 50. Ones that don't parse are skipped.
 - `profile` is the caller's focus profile, a lens as on `POST /find`: it never filters.
 - `limit` is 1 to 20. It defaults to 5; `0` counts as absent.
+- `no_hosted_embedding` is optional, default `false`. When `true` and the gate would send the draft to a hosted embedder, the server sends it to none: the similar-content leg is skipped as for a draft without title or content, and `embedding` is `none`. A local embedder is not affected. A client that has no user opt-in for a hosted embedder sets it on every request, so a server that switched to a hosted embedder after the client last asked still embeds nothing.
 - An unknown field, or any query parameter, is a 400.
 
 #### Response
@@ -1516,7 +1517,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 - `title` is the object's metadata title, else its first summary, else `""`.
 - `stance` is the owner's own stance on the object, one of `agree`, `lean-agree`, `neutral`, `lean-disagree` or `disagree`, and `null` when there is none. Only the owner's rows have the key. A restricted caller's rows have no `stance` key at all, not even `null` (ADR-092 rule 17). The stance comes with the rows, so a client needs no extra request per row to draw a stance bar.
 - `seen_before` names the newest object whose `source` equals `url`, when it was created and how many such objects there are, whatever `limit` says. It is `null` when there are none.
-- `embedding` is `none`, `local` or `hosted`: the embedder this request sent, or tried to send, the redacted draft to. A failed embed still names it. It is `none` when no embed was attempted: the gate allowed no embedder, the draft had no title or content, or the first two legs already filled `limit`.
+- `embedding` is `none`, `local` or `hosted`: the embedder this request sent, or tried to send, the redacted draft to. A failed embed still names it. It is `none` when no embed was attempted: the gate allowed no embedder, `no_hosted_embedding` refused a hosted one, the draft had no title or content, or the first two legs already filled `limit`.
 
 Every row and `seen_before` cover only the objects the caller's viewer sees (ADR-080). Rows never carry another owner's stance.
 
