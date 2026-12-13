@@ -6,6 +6,7 @@
   "author": "contexthelp",
   "categories": ["Productivity"],
   "license": "MIT",
+  "packageManager": "pnpm@11.9.0",
   "commands": [
     {
       "name": "capture",

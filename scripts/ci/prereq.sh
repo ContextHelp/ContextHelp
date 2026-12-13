@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Check a prerequisite a CI job gets from its runner but a laptop may lack.
 #
-#   scripts/ci/prereq.sh postgres|mingw|chrome
+#   scripts/ci/prereq.sh postgres|mingw|exo|chrome
 #
-# postgres, mingw: missing is an error, with how to provide it. Under the
+# postgres, mingw, exo: missing is an error, with how to provide it. Under the
 # local CI runner (`make ci` sets CI_LOCAL_REPORT) the error is also
 # recorded, so the runner reports the job as SKIPPED, not passed. Never on
 # GitHub Actions: there a missing prerequisite is a plain failure.
+#
+# exo: the extensions job builds against an Exo checkout at ci.yml's
+# EXO_REF, which CI checks out into build/exo; EXO_LOCAL names it.
 #
 # chrome: CI's runner images ship Chrome, so the headless viewer checks in
 # the e2e suites run there; without one they skip themselves. Missing is a
@@ -50,6 +53,13 @@ mingw)
 		missing "x86_64-w64-mingw32-gcc not found (windows job cross-compiles with CGO)" \
 			"brew install mingw-w64 (macOS) or apt-get install gcc-mingw-w64-x86-64 (Debian/Ubuntu), then rerun"
 	;;
+exo)
+	if [ -z "${EXO_LOCAL:-}" ] || [ ! -d "$EXO_LOCAL/packages/cli" ]; then
+		ref=$(sed -n 's/^[[:space:]]*EXO_REF:[[:space:]]*\([0-9a-f]*\).*/\1/p' "$ci_yml" | head -1)
+		missing "no Exo checkout at EXO_LOCAL='${EXO_LOCAL:-}' (extensions job)" \
+			"git clone git@github.com:exoframework/exo.git $root/build/exo && git -C $root/build/exo checkout ${ref:-<EXO_REF in ci.yml>}, or set EXO_LOCAL to a checkout of that commit, then rerun"
+	fi
+	;;
 chrome)
 	[ "${GITHUB_ACTIONS:-}" != true ] || exit 0
 	if [ "${CTXT_CHROME:-}" = off ] ||
@@ -60,7 +70,7 @@ chrome)
 	fi
 	;;
 *)
-	echo "usage: $0 postgres|mingw|chrome" >&2
+	echo "usage: $0 postgres|mingw|exo|chrome" >&2
 	exit 2
 	;;
 esac

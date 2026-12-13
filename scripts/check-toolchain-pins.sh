@@ -21,6 +21,11 @@
 #      every node image (compose, workflows, Dockerfile FROM) runs the pin;
 #      .nvmrc / .node-version equal it; package.json engines.node is the pin
 #      or a >= minimum the pin satisfies
+#   4b. pnpm: mise pins an exact version; every extensions/*/package.json
+#      names it in packageManager and, if it sets engines.node, the exact
+#      node pin; no pnpm/action-setup step hardcodes its version; ci.yml's
+#      EXO_REF (the Exo commit the extensions job builds against) is a full
+#      commit SHA
 #   5. no workflow names a floating ref: @master/@main/@latest on an action
 #      or a `go install`, a `~>` range, or `version: latest`
 #   6. release.yml runs ci.yml as a reusable workflow ahead of every other
@@ -45,6 +50,7 @@ mise_go=$(sed -n 's/^go = "\(.*\)"$/\1/p' mise.toml)
 mise_lint=$(sed -n 's/^"go:.*golangci-lint" = "\(.*\)"$/\1/p' mise.toml)
 mise_node=$(sed -n 's/^node = "\(.*\)"$/\1/p' mise.toml)
 mise_goreleaser=$(sed -n 's/^goreleaser = "\(.*\)"$/\1/p' mise.toml)
+mise_pnpm=$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)
 
 [ -n "$mise_go" ] || err "mise.toml has no exact 'go' pin"
 [ -n "$mise_lint" ] || err "mise.toml has no exact 'golangci-lint' pin"
@@ -55,9 +61,11 @@ esac
 # line (22) installs whatever is newest today.
 [[ "$mise_node" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
 	err "mise.toml node pin must be an exact X.Y.Z version, got '$mise_node'"
+[[ "$mise_pnpm" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+	err "mise.toml pnpm pin must be an exact X.Y.Z version, got '$mise_pnpm'"
 [[ "$mise_goreleaser" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
 	err "mise.toml goreleaser pin must be an exact X.Y.Z version, got '$mise_goreleaser'"
-echo "mise.toml: go=$mise_go golangci-lint=$mise_lint node=$mise_node goreleaser=$mise_goreleaser"
+echo "mise.toml: go=$mise_go golangci-lint=$mise_lint node=$mise_node pnpm=$mise_pnpm goreleaser=$mise_goreleaser"
 
 # ── 1. Dockerfiles ───────────────────────────────────────────────────────────
 # Both build stages must use the same Go as mise/CI, or a container build can
@@ -401,7 +409,58 @@ while IFS= read -r f; do
 		fi
 		;;
 	esac
-done < <(find . \( -name node_modules -o -name .git \) -prune -o -type f \( -name .nvmrc -o -name .node-version -o -name package.json \) -print | sort)
+done < <(find . \( -name node_modules -o -name .git -o -path ./build \) -prune -o -type f \( -name .nvmrc -o -name .node-version -o -name package.json \) -print | sort)
+
+# ── 4b. pnpm ─────────────────────────────────────────────────────────────────
+# The extensions job installs one pnpm, the mise.toml pin, for every project
+# under extensions/. pnpm/action-setup refuses a packageManager that differs
+# from its version, and a local pnpm silently switches to it, so each names
+# the pin. The zip CI uploads is built with the node pin, so an engines.node
+# there is that exact version, not a range.
+while IFS= read -r f; do
+	f=${f#./}
+	pm=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$f" | head -1)
+	if [ -z "$pm" ]; then
+		err "$f has no packageManager; set it to pnpm@$mise_pnpm (the mise.toml pin)"
+	elif [ "${pm%%+*}" != "pnpm@$mise_pnpm" ]; then
+		err "$f packageManager $pm: use pnpm@$mise_pnpm (the mise.toml pin)"
+	else
+		echo "ok: $f -> packageManager $pm"
+	fi
+	eng=$(engines_node "$f")
+	if [ -n "$eng" ] && [ "${eng#v}" != "$mise_node" ]; then
+		err "$f engines.node $eng: an extension names the exact mise.toml node pin $mise_node"
+	fi
+done < <(find extensions -mindepth 2 -maxdepth 2 -name package.json 2>/dev/null | sort)
+
+# pnpm/action-setup's `version:` comes from the toolchain job's pnpm-version
+# output (or, for a project pinning its own pnpm, from package_json_file).
+while read -r hit; do
+	[ -n "$hit" ] || continue
+	err "workflow hardcodes a pnpm version, derive it from mise.toml instead: $hit"
+done < <(awk '
+	FNR == 1 { pa = 0 }
+	{ line = $0; sub(/(^|[ \t])#.*$/, "", line) }
+	line ~ /^[ \t]*-[ \t]/ { pa = 0 }
+	line ~ /uses:[ \t]*["\047]?pnpm\/action-setup@/ { pa = 1; next }
+	pa && line ~ /^[ \t]+version:/ && line !~ /version:[ \t]*["\047]?\$\{\{/ {
+		sub(/^[ \t]+/, "", line)
+		printf "%s:%d: %s\n", FILENAME, FNR, line
+	}
+' /dev/null $(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null | sort))
+
+# EXO_REF: the Exo commit the extensions job checks out and builds. A branch,
+# tag or short SHA moves under the job without a diff here.
+if [ -f .github/workflows/ci.yml ]; then
+	exo_ref=$(sed -n "s/^[[:space:]]*EXO_REF:[[:space:]]*['\"]\{0,1\}\([^'\"[:space:]]*\).*/\1/p" .github/workflows/ci.yml | head -1)
+	if [ -n "$exo_ref" ]; then
+		if [[ "$exo_ref" =~ ^[0-9a-f]{40}$ ]]; then
+			echo "ok: .github/workflows/ci.yml -> EXO_REF $exo_ref"
+		else
+			err ".github/workflows/ci.yml EXO_REF $exo_ref: pin Exo to a full 40-character commit SHA"
+		fi
+	fi
+fi
 
 # ── 5. floating refs in workflows ────────────────────────────────────────────
 # A branch (@master, @main), @latest or a range (`~> v2`, `version: latest`)

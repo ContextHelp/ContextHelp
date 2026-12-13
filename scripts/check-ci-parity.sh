@@ -34,13 +34,15 @@ ci=.github/workflows/ci.yml
 mk=Makefile
 
 # Provisioning steps: they install what a local run gets from mise.toml
-# (scripts/ci/tools.sh) or from scripts/ci/prereq.sh, or publish the pins.
+# (scripts/ci/tools.sh) or from scripts/ci/prereq.sh, publish the pins, or
+# check a secret only CI has.
 exempt=(
 	"Read pins from mise.toml"
 	"Install gitleaks"
 	"Install golangci-lint"
 	"Install mingw-w64 (Windows CGO cross-compilation)"
 	"Download dependencies"
+	"Check Exo read token"
 )
 # Actions that set a step up rather than check anything.
 setup_actions="actions/checkout actions/setup-go actions/setup-node pnpm/action-setup"

@@ -16,6 +16,12 @@ on:
   # refs/tags/v*), so a job-level `if:` written for the triggers above can
   # skip a gate on release; scripts/check-toolchain-pins.sh refuses one.
   workflow_call:
+    # The extensions job checks out Exo with this token; a caller passes it
+    # explicitly (release.yml does), else the job fails at its token check.
+    secrets:
+      EXO_READ_TOKEN:
+        description: Read-only token for the Exo repository
+        required: false
     outputs:
       go-version:
         description: Go version pinned in mise.toml
@@ -23,6 +29,12 @@ on:
       goreleaser-version:
         description: GoReleaser version pinned in mise.toml
         value: ${{ jobs.toolchain.outputs.goreleaser-version }}
+
+# The Exo commit the extensions job builds the browser extension against,
+# until @exo/* is on npm. A full commit SHA (make toolchain-check refuses
+# anything else); bump it together with the extension.
+env:
+  EXO_REF: 6e58222be22941fc5773cd82d2f25f56f939d099
 
 # Every check step below is `make <target>`: the Makefile holds the
 # commands, flags, tags and env, and `make ci-<job>` runs the same targets
@@ -43,6 +55,7 @@ jobs:
       go-version: ${{ steps.pins.outputs.go-version }}
       golangci-version: ${{ steps.pins.outputs.golangci-version }}
       node-version: ${{ steps.pins.outputs.node-version }}
+      pnpm-version: ${{ steps.pins.outputs.pnpm-version }}
       gitleaks-version: ${{ steps.pins.outputs.gitleaks-version }}
       goreleaser-version: ${{ steps.pins.outputs.goreleaser-version }}
     steps:
@@ -55,20 +68,22 @@ jobs:
           go_version=$(sed -n 's/^go = "\(.*\)"$/\1/p' mise.toml)
           golangci_version=$(sed -n 's/^"go:.*golangci-lint" = "\(.*\)"$/\1/p' mise.toml)
           node_version=$(sed -n 's/^node = "\(.*\)"$/\1/p' mise.toml)
+          pnpm_version=$(sed -n 's/^pnpm[ ]=[ ]"\(.*\)"$/\1/p' mise.toml)
           gitleaks_version=$(sed -n 's/^gitleaks = "\(.*\)"$/\1/p' mise.toml)
           goreleaser_version=$(sed -n 's/^goreleaser = "\(.*\)"$/\1/p' mise.toml)
-          if [ -z "$go_version" ] || [ -z "$golangci_version" ] || [ -z "$node_version" ] || [ -z "$gitleaks_version" ] || [ -z "$goreleaser_version" ]; then
-            echo "mise.toml is missing an exact go, golangci-lint, node, gitleaks or goreleaser pin" >&2
+          if [ -z "$go_version" ] || [ -z "$golangci_version" ] || [ -z "$node_version" ] || [ -z "$pnpm_version" ] || [ -z "$gitleaks_version" ] || [ -z "$goreleaser_version" ]; then
+            echo "mise.toml is missing an exact go, golangci-lint, node, pnpm, gitleaks or goreleaser pin" >&2
             exit 1
           fi
           {
             echo "go-version=$go_version"
             echo "golangci-version=$golangci_version"
             echo "node-version=$node_version"
+            echo "pnpm-version=$pnpm_version"
             echo "gitleaks-version=$gitleaks_version"
             echo "goreleaser-version=$goreleaser_version"
           } >>"$GITHUB_OUTPUT"
-          echo "go=$go_version golangci-lint=$golangci_version node=$node_version gitleaks=$gitleaks_version goreleaser=$goreleaser_version"
+          echo "go=$go_version golangci-lint=$golangci_version node=$node_version pnpm=$pnpm_version gitleaks=$gitleaks_version goreleaser=$goreleaser_version"
 
       - name: Verify every toolchain declaration agrees
         run: make toolchain-check
@@ -386,6 +401,84 @@ jobs:
       - name: Check embedded web UI bundle is current
         run: make check-ui-dist
 
+  # Extensions (extensions/): the browser extension is checked, tested,
+  # built and zipped against Exo at EXO_REF, and the zip uploaded; the
+  # Raycast extension installs from its lockfile. Node and pnpm are the
+  # mise.toml pins (toolchain job outputs); every action is pinned to a
+  # full commit SHA. Exo is a private repository read with the
+  # EXO_READ_TOKEN secret, so the job fails at its first step without it
+  # (pull requests from forks get no secrets).
+  extensions:
+    name: Extensions
+    needs: toolchain
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check Exo read token
+        env:
+          EXO_READ_TOKEN: ${{ secrets.EXO_READ_TOKEN }}
+        run: scripts/ci/require-secret.sh EXO_READ_TOKEN "an owner adds a token with read-only Contents access to exoframework/exo as the repository secret EXO_READ_TOKEN"
+
+      - name: Checkout Exo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: exoframework/exo
+          ref: ${{ env.EXO_REF }}
+          token: ${{ secrets.EXO_READ_TOKEN }}
+          path: build/exo
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.toolchain.outputs.node-version }}
+
+      # package_json_file: the action refuses a packageManager that differs
+      # from version, so a drifted extensions/browser fails here too.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ needs.toolchain.outputs.pnpm-version }}
+          package_json_file: extensions/browser/package.json
+          cache: true
+          cache_dependency_path: |
+            build/exo/pnpm-lock.yaml
+            extensions/raycast/pnpm-lock.yaml
+
+      - name: Build Exo
+        run: make build-exo
+
+      - name: Install browser extension dependencies (Exo linked)
+        run: make install-browser-ext
+
+      - name: Check browser extension
+        run: make check-browser-ext
+
+      - name: Test browser extension
+        run: make test-browser-ext
+
+      - name: Build browser extension
+        run: make build-browser-ext
+
+      - name: Zip browser extension
+        run: make zip-browser-ext
+
+      # exo zip names it ctxt-browser-<version>-chrome[-<mode>].zip.
+      - name: Upload browser extension zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ctxt-browser-chrome
+          path: extensions/browser/.exo/ctxt-browser-*-chrome*.zip
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Install Raycast extension dependencies
+        run: make install-raycast-ext
+
   integration:
     name: Integration Tests
     needs: toolchain
@@ -442,7 +535,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [toolchain, lint, security, secret-scan, test]
+    needs: [toolchain, lint, security, secret-scan, test, extensions]
     steps:
       - name: Checkout code
         uses: actions/checkout@v7

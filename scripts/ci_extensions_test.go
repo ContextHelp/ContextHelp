@@ -1,0 +1,289 @@
+//go:build unix
+
+package scripts
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+type ciStep struct {
+	Name string            `yaml:"name"`
+	Uses string            `yaml:"uses"`
+	Run  string            `yaml:"run"`
+	With map[string]string `yaml:"with"`
+	Env  map[string]string `yaml:"env"`
+}
+
+type ciJob struct {
+	Needs   yaml.Node         `yaml:"needs"`
+	Outputs map[string]string `yaml:"outputs"`
+	Steps   []ciStep          `yaml:"steps"`
+}
+
+type ciWorkflow struct {
+	On struct {
+		WorkflowCall struct {
+			Secrets map[string]struct {
+				Required bool `yaml:"required"`
+			} `yaml:"secrets"`
+		} `yaml:"workflow_call"`
+	} `yaml:"on"`
+	Env  map[string]string `yaml:"env"`
+	Jobs map[string]ciJob  `yaml:"jobs"`
+}
+
+func readWorkflow(t *testing.T, rel string) (ciWorkflow, string) {
+	t.Helper()
+	raw := readRepoFile(t, rel)
+	var wf ciWorkflow
+	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
+		t.Fatalf("parse %s: %v", rel, err)
+	}
+	return wf, raw
+}
+
+func (j ciJob) needs() []string {
+	var out []string
+	switch j.Needs.Kind {
+	case yaml.ScalarNode:
+		out = append(out, j.Needs.Value)
+	case yaml.SequenceNode:
+		for _, n := range j.Needs.Content {
+			out = append(out, n.Value)
+		}
+	}
+	return out
+}
+
+func (j ciJob) step(t *testing.T, name string) (int, ciStep) {
+	t.Helper()
+	for i, s := range j.Steps {
+		if s.Name == name {
+			return i, s
+		}
+	}
+	t.Fatalf("no step %q", name)
+	return -1, ciStep{}
+}
+
+// Every exact pin in mise.toml leaves the toolchain job as an output, and
+// the job's own parsing step yields the pinned value: a job reading
+// needs.toolchain.outputs.pnpm-version gets mise.toml's pnpm, not "".
+func TestCIToolchainJobExportsPins(t *testing.T) {
+	wf, _ := readWorkflow(t, ".github/workflows/ci.yml")
+	tc, ok := wf.Jobs["toolchain"]
+	if !ok {
+		t.Fatal("ci.yml has no toolchain job")
+	}
+	mise := readMise(t)
+	pins := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^([a-z]+) = "([^"]+)"$`).FindAllSubmatch(mise, -1) {
+		pins[string(m[1])] = string(m[2])
+	}
+	for _, k := range []string{"go", "node", "pnpm", "gitleaks", "goreleaser"} {
+		if pins[k] == "" {
+			t.Fatalf("mise.toml has no %s pin", k)
+		}
+		if got, want := tc.Outputs[k+"-version"], "${{ steps.pins.outputs."+k+"-version }}"; got != want {
+			t.Errorf("toolchain output %s-version = %q, want %q", k, got, want)
+		}
+	}
+
+	_, read := tc.step(t, "Read pins from mise.toml")
+	repo := t.TempDir()
+	writePinsFile(t, filepath.Join(repo, "mise.toml"), string(mise))
+	ghOut := filepath.Join(repo, "github_output")
+	out, err := runIn(t, repo, "", []string{"GITHUB_OUTPUT=" + ghOut}, "bash", "-eo", "pipefail", "-c", read.Run)
+	if err != nil {
+		t.Fatalf("pins step: %v\n%s", err, out)
+	}
+	got, err := os.ReadFile(ghOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"go", "node", "pnpm", "gitleaks", "goreleaser"} {
+		if line := k + "-version=" + pins[k] + "\n"; !strings.Contains(string(got), line) {
+			t.Errorf("GITHUB_OUTPUT lacks %q:\n%s", line, got)
+		}
+	}
+
+	// Without a pnpm pin the step fails rather than exporting "".
+	noPnpm := regexp.MustCompile(`(?m)^pnpm = ".*"\n`).ReplaceAll(mise, nil)
+	writePinsFile(t, filepath.Join(repo, "mise.toml"), string(noPnpm))
+	if out, err := runIn(t, repo, "", []string{"GITHUB_OUTPUT=" + ghOut}, "bash", "-eo", "pipefail", "-c", read.Run); err == nil {
+		t.Errorf("pins step passed without a pnpm pin:\n%s", out)
+	}
+}
+
+var shaPinned = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$`)
+
+// The extensions job builds against Exo at a pinned commit, fetched with a
+// read-only token it checks for first, and runs only actions pinned to a
+// full commit SHA (a tag can be moved under the job). Its zip is uploaded
+// and the build job waits for it.
+func TestCIExtensionsJob(t *testing.T) {
+	wf, raw := readWorkflow(t, ".github/workflows/ci.yml")
+	ext, ok := wf.Jobs["extensions"]
+	if !ok {
+		t.Fatal("ci.yml has no extensions job")
+	}
+	if n := ext.needs(); len(n) != 1 || n[0] != "toolchain" {
+		t.Errorf("extensions needs %v, want [toolchain]", n)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(wf.Env["EXO_REF"]) {
+		t.Errorf("workflow env EXO_REF = %q, want a full commit SHA", wf.Env["EXO_REF"])
+	}
+
+	for _, s := range ext.Steps {
+		if s.Uses == "" {
+			continue
+		}
+		if !shaPinned.MatchString(s.Uses) {
+			t.Errorf("step %q uses %s, not pinned to a full commit SHA", s.Name, s.Uses)
+			continue
+		}
+		if !regexp.MustCompile(`(?m)uses: ` + regexp.QuoteMeta(s.Uses) + ` # v[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(raw) {
+			t.Errorf("step %q uses %s without a # vX.Y.Z comment naming the release", s.Name, s.Uses)
+		}
+	}
+
+	ti, token := ext.step(t, "Check Exo read token")
+	if token.Env["EXO_READ_TOKEN"] != "${{ secrets.EXO_READ_TOKEN }}" || !strings.HasPrefix(token.Run, "scripts/ci/require-secret.sh EXO_READ_TOKEN ") {
+		t.Errorf("token check step does not run require-secret.sh on secrets.EXO_READ_TOKEN: %+v", token)
+	}
+	ci, exo := ext.step(t, "Checkout Exo")
+	if ci < ti {
+		t.Error("Exo is checked out before the token check")
+	}
+	want := map[string]string{
+		"repository":          "exoframework/exo",
+		"ref":                 "${{ env.EXO_REF }}",
+		"token":               "${{ secrets.EXO_READ_TOKEN }}",
+		"path":                "build/exo",
+		"persist-credentials": "false",
+	}
+	for k, v := range want {
+		if exo.With[k] != v {
+			t.Errorf("Checkout Exo with.%s = %q, want %q", k, exo.With[k], v)
+		}
+	}
+
+	_, pnpm := ext.step(t, "Setup pnpm")
+	if pnpm.With["version"] != "${{ needs.toolchain.outputs.pnpm-version }}" {
+		t.Errorf("Setup pnpm version = %q, want the toolchain output", pnpm.With["version"])
+	}
+	_, node := ext.step(t, "Setup Node")
+	if node.With["node-version"] != "${{ needs.toolchain.outputs.node-version }}" {
+		t.Errorf("Setup Node node-version = %q, want the toolchain output", node.With["node-version"])
+	}
+
+	_, up := ext.step(t, "Upload browser extension zip")
+	for k, v := range map[string]string{
+		"name":              "ctxt-browser-chrome",
+		"path":              "extensions/browser/.exo/ctxt-browser-*-chrome*.zip",
+		"retention-days":    "14",
+		"if-no-files-found": "error",
+	} {
+		if up.With[k] != v {
+			t.Errorf("upload with.%s = %q, want %q", k, up.With[k], v)
+		}
+	}
+
+	found := false
+	for _, n := range wf.Jobs["build"].needs() {
+		found = found || n == "extensions"
+	}
+	if !found {
+		t.Errorf("build needs %v, missing extensions", wf.Jobs["build"].needs())
+	}
+
+	// release.yml runs ci.yml as a called workflow, where a secret exists
+	// only when the caller passes it.
+	if _, ok := wf.On.WorkflowCall.Secrets["EXO_READ_TOKEN"]; !ok {
+		t.Error("ci.yml workflow_call declares no EXO_READ_TOKEN secret")
+	}
+	rel := readRepoFile(t, ".github/workflows/release.yml")
+	if !strings.Contains(rel, "EXO_READ_TOKEN: ${{ secrets.EXO_READ_TOKEN }}") {
+		t.Error("release.yml does not pass EXO_READ_TOKEN to ci.yml")
+	}
+}
+
+// A missing secret fails the step with a GitHub error annotation naming
+// it and how to provide it; a present one passes without being echoed.
+func TestRequireSecret(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("ci", "require-secret.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	hint := "an owner adds a read-only token for the Exo repository"
+
+	out, err := runIn(t, dir, "", nil, script, "EXO_READ_TOKEN", hint)
+	if err == nil {
+		t.Fatalf("unset secret passed:\n%s", out)
+	}
+	if !strings.Contains(out, "::error") || !strings.Contains(out, "EXO_READ_TOKEN") || !strings.Contains(out, hint) {
+		t.Errorf("failure is not an annotation naming the secret and the fix:\n%s", out)
+	}
+
+	if out, err := runIn(t, dir, "", []string{"EXO_READ_TOKEN="}, script, "EXO_READ_TOKEN", hint); err == nil {
+		t.Errorf("empty secret passed:\n%s", out)
+	}
+
+	out, err = runIn(t, dir, "", []string{"EXO_READ_TOKEN=s3cr3t-value"}, script, "EXO_READ_TOKEN", hint)
+	if err != nil {
+		t.Fatalf("set secret refused: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "s3cr3t-value") {
+		t.Errorf("secret value echoed:\n%s", out)
+	}
+
+	if out, err := runIn(t, dir, "", nil, script); err == nil {
+		t.Errorf("no arguments passed:\n%s", out)
+	}
+}
+
+// A local run without an Exo checkout stops before installing anything and
+// says where to get the commit CI builds against.
+func TestPrereqExo(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("ci", "prereq.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := readWorkflow(t, ".github/workflows/ci.yml")
+	ref := wf.Env["EXO_REF"]
+	if ref == "" {
+		t.Fatal("ci.yml has no EXO_REF")
+	}
+	dir := t.TempDir()
+
+	for name, env := range map[string][]string{
+		"unset":          nil,
+		"empty":          {"EXO_LOCAL="},
+		"not a checkout": {"EXO_LOCAL=" + dir},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := runIn(t, dir, "", env, script, "exo")
+			if err == nil {
+				t.Fatalf("missing Exo checkout passed:\n%s", out)
+			}
+			if !strings.Contains(out, "NOT RUN") || !strings.Contains(out, ref) || !strings.Contains(out, "exoframework/exo") {
+				t.Errorf("message does not say how to check out Exo at %s:\n%s", ref, out)
+			}
+		})
+	}
+
+	exo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(exo, "packages", "cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runIn(t, dir, "", []string{"EXO_LOCAL=" + exo}, script, "exo"); err != nil {
+		t.Errorf("Exo checkout refused: %v\n%s", err, out)
+	}
+}
