@@ -76,9 +76,18 @@ describe('normalizeUrl', () => {
       'https://a.test/?autm_x=1&myutm_y=2&utm=3',
     ],
     ['matches encoded tracking keys', 'https://a.test/p?utm%5Fsource=x&k=v', 'https://a.test/p?k=v'],
-    ['keeps a trailing slash', 'https://a.test/dir/', 'https://a.test/dir/'],
+    // ADR-081 trailing_slash: /a and /a/ are one URL; a single trailing
+    // slash goes on non-root paths, the root keeps its "/".
+    ['strips a trailing slash', 'https://a.test/dir/', 'https://a.test/dir'],
+    ['strips a nested trailing slash', 'https://a.test/a/b/', 'https://a.test/a/b'],
+    ['strips only one trailing slash', 'https://a.test/dir//', 'https://a.test/dir/'],
+    ['strips the slash before a query', 'https://a.test/dir/?x=1#f', 'https://a.test/dir?x=1'],
+    ['strips the slash after a port', 'http://a.test:8080/dir/', 'http://a.test:8080/dir'],
     ['does not add a trailing slash', 'https://a.test/dir', 'https://a.test/dir'],
     ['root path is always "/"', 'https://A.test', 'https://a.test/'],
+    ['keeps the root slash', 'https://a.test/', 'https://a.test/'],
+    ['keeps the root slash before a query', 'https://a.test/?q=1', 'https://a.test/?q=1'],
+    ['root "//" loses one slash only', 'https://a.test//', 'https://a.test/'],
     // WHATWG URL serializes IDN hosts as punycode (A-label); pinned so
     // the key matches whatever the browser reports for the same tab.
     ['IDN host becomes punycode', 'https://BÜCHER.example/ä', 'https://xn--bcher-kva.example/%C3%A4'],
@@ -167,6 +176,12 @@ describe('sourceKey', () => {
     const a = await sourceKey('selection', raw, 't');
     const b = await sourceKey('selection', 'https://a.test/p?id=1&gclid=z', 't');
     expect(a).toBe(b);
+  });
+
+  it.each(['page', 'selection', 'element'] as const)('%s key: /a and /a/ are one source', async (kind) => {
+    const a = await sourceKey(kind, 'https://a.test/docs?id=1', 'd');
+    const b = await sourceKey(kind, 'https://a.test/docs/?id=1', 'd');
+    expect(b).toBe(a);
   });
 
   it.each(['page', 'selection', 'element'] as const)('%s key carries no userinfo', async (kind) => {

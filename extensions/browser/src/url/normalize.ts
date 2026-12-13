@@ -68,14 +68,18 @@ export function isCapturable(raw: string | undefined): raw is string {
  * IDN hosts as punycode and drops default ports; on top of that the
  * userinfo (user:pass@), the host's trailing dot, the fragment and
  * tracking params go. Surviving query pairs keep their order and exact
- * spelling; the path, trailing slash included, is untouched.
- * Throws TypeError on an unparsable URL.
+ * spelling. Path: ADR-081 trailing_slash, so /a and /a/ are one URL; a
+ * single trailing slash is stripped on non-root paths, the root stays
+ * "/". Throws TypeError on an unparsable URL.
  */
 export function normalizeUrl(raw: string): string {
   const url = new URL(raw);
   url.username = '';
   url.password = '';
   if (url.hostname.endsWith('.')) url.hostname = url.hostname.slice(0, -1);
+  if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
+    url.pathname = url.pathname.slice(0, -1);
+  }
   url.hash = '';
   const kept = queryPairs(url).filter((pair) => !TRACKING_KEY.test(queryKey(pair)));
   url.search = kept.length ? `?${kept.join('&')}` : '';
