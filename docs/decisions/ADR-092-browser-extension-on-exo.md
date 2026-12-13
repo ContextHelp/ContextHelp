@@ -3,7 +3,8 @@
 > **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
 > with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
-> built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`)
+> built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`;
+> rule 19 amended 2026-12-13 with the anchor policy as built)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -514,6 +515,33 @@ cookie.**
 19. **Text-quote anchors for repaint.** A highlight carries `exact`, `prefix` and `suffix`.
     On revisit the extension repaints by anchor; an anchor that no longer resolves is listed
     as missing, never painted elsewhere.
+
+    > *Amended 2026-12-13 (anchor policy, as built).* An anchor is page text the user selected
+    > and the text around it, so it is handled like the captured content:
+    > - **Worker redaction.** The worker redacts `exact`, `prefix` and `suffix` with the outbound
+    >   rules of rule 14, like every other text field of a capture body
+    >   (`extensions/browser/src/models/outbound.ts:82-92`). The server does not redact them.
+    > - **Server limits on every capture.** The server refuses an anchor whose `prefix` or
+    >   `suffix` is longer than 64 characters (runes), or whose `exact` is longer than 16 KiB,
+    >   with 400 and stores nothing (`internal/storage/anchor.go:24-25`, `:46-64`;
+    >   `internal/server/http/handlers_capture.go:172-180`; `internal/service/submission.go:73`,
+    >   `:153-164`). The check applies to every capture that carries an anchor, whatever its
+    >   `auth_state`: the server passes `auth_state` through and no limit depends on it, and
+    >   v1 fixes it to `unknown` (Context, `auth_state`). 64 is twice the 32 characters the
+    >   extension keeps per side, so a client cannot use the context to send page text the
+    >   user did not select.
+    > - **Same visibility as the content.** A viewer whose share does not include the content
+    >   gets no anchor (`internal/sharing/render.go:227-238`), and expiring the content drops
+    >   the anchor too (`internal/service/expiry.go:281-286`).
+    > - **Never in clear on an encrypted object.** Anchors live in object metadata, which is
+    >   not sealed. So the server refuses an anchor on a capture that asks for encryption
+    >   (`internal/service/submission.go:160-162`), and the job worker drops one that reaches
+    >   an encrypted draft (`internal/jobs/worker.go:375-380`).
+    >
+    > The extension stages anchors with selection captures but sends none yet: one constant,
+    > `SEND_ANCHORS` (`extensions/browser/src/jobs/capture-submit.ts:53`), keeps `exact`,
+    > `prefix` and `suffix` out of every request body until selection capture with anchors
+    > ships.
 20. **Ingest preview from the same extraction.** The preview outlines exactly what the client
     extraction will send. Pipelines that fetch server-side get a URL-only dry run (rule 8).
 21. **List items and select-all across pages are v1.** Items of a list or grid become separate
