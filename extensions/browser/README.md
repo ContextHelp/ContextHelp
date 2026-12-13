@@ -217,6 +217,10 @@ The content script answers one request from the worker, `content.extract`
 with a kind, and refuses it from any other sender. It never calls the
 server and never sees the token.
 
+Nothing injects it yet. It is not declared in the manifest, and the worker
+does not register it so far. Runtime registration for granted origins,
+leaving out the server origin, comes with capture orchestration.
+
 - `page`: markdown of the page's content region. The region is the first
   of `article`, `main`, `[role=main]`, `.post-content` that has text; else
   Mozilla Readability on a copy of the document; else the densest text
@@ -226,10 +230,25 @@ server and never sees the token.
   side, whitespace collapsed) for repainting the highlight later.
 - `element`: an outline follows the pointer; click picks, Esc cancels.
   Returns a CSS selector that matches only the picked element, and the
-  element as markdown.
+  element as markdown. Only real user input counts: events a page script
+  dispatches (`isTrusted` false) cannot pick, move the outline or cancel.
 
 Page and element markdown is capped at 512 KiB, ending with
 `[truncated by ctxt-browser]` when cut. Tables come out as pipe tables.
+
+### Third-party runtime dependencies
+
+Both are bundled into the content script and pinned exactly (there is no
+lockfile yet, see Known limits).
+
+| Package | Version | Licence | Why |
+|---|---|---|---|
+| `@mozilla/readability` | 0.6.0 | Apache-2.0 | `page` fallback when no content region matches: finds the article in an arbitrary page |
+| `turndown` | 7.2.5 | MIT | HTML to markdown for `page` and `element` content; pipe tables are a local rule on top |
+
+`turndown` depends on `@mixmark-io/domino` for Node only; its `browser`
+field drops it, so the bundle does not contain it. `@types/turndown` 5.0.6
+is a dev dependency (types only).
 
 ## Known limits
 
@@ -238,6 +257,8 @@ Page and element markdown is capped at 512 KiB, ending with
 - Capture only: no inbox, selection or element clips, profile picker, or
   history. The side panel reads the active tab once, when it opens.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
+- The bundle does not yet carry the Readability and turndown licence
+  notices; the zip needs them before the first published release.
 
 ## License
 
