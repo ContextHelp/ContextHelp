@@ -127,8 +127,9 @@ type AnalyzeRequest struct {
 	// (CaptureItem): one the caller sees, or the one it just created
 	// under its own list key. It is recorded on the job as UserListOf,
 	// the one way a job puts its result into a list; the worker links
-	// only while the caller sees it.
-	listOf string
+	// only while the caller sees it. Unexported: no caller sets it, and
+	// it never travels on the wire.
+	listOf string `json:"-"`
 }
 
 // CreatePipelineRequest represents a request to create a custom pipeline.
