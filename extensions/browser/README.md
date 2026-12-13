@@ -215,3 +215,8 @@ dismiss).
 - Capture only: no inbox, selection or element clips, profile picker, or
   history. The side panel reads the active tab once, when it opens.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
+
+## License
+
+AGPL-3.0-only, the same licence and copyright holders as the repository root. See
+[LICENSE](./LICENSE).
