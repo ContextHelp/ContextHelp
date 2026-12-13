@@ -8,7 +8,8 @@ import type {
   CaptureSelectionRequest,
   InboxRequest,
 } from '../api/types';
-import type { Capture, CaptureStore } from '../models/captures';
+import { sameOrigin } from '../env/server-url.ts';
+import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';
@@ -19,10 +20,19 @@ export interface CaptureSubmitPayload {
 
 export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'inbox'>;
 
+/** The configured server and a client for it, read together. */
+export interface CaptureConnection {
+  serverUrl: string;
+  api: CaptureClient;
+}
+
 export interface CaptureSubmitDeps {
   captures: CaptureStore;
-  /** Resolved per attempt, so a changed server URL or token applies to the next try. */
-  client: () => CaptureClient | Promise<CaptureClient>;
+  /**
+   * Resolved per attempt: a new token applies to the next try; a new
+   * server origin holds the capture instead of sending it there.
+   */
+  connect: () => CaptureConnection | Promise<CaptureConnection>;
 }
 
 export type CaptureRequest =
@@ -45,6 +55,7 @@ export function captureRequest(c: Capture, body: string): CaptureRequest {
         ...hints,
         ...(c.mentions.length ? { mentions: c.mentions } : {}),
         ...profile,
+        idempotency_key: c.idempotencyKey,
       },
     };
   }
@@ -71,9 +82,10 @@ export function captureRequest(c: Capture, body: string): CaptureRequest {
  * One submit attempt. Unreachable, 5xx and anything unexpected are rethrown
  * so the job runtime retries; 401 and other 4xx settle the capture and
  * return. A capture that is no longer queued (sent by an earlier run of an
- * at-least-once job, discarded, requeued elsewhere) is left alone.
+ * at-least-once job, discarded, requeued elsewhere) is left alone. One
+ * staged for another server than the configured one is held, not sent.
  */
-export async function submitCapture({ captures, client }: CaptureSubmitDeps, captureId: string): Promise<void> {
+export async function submitCapture({ captures, connect }: CaptureSubmitDeps, captureId: string): Promise<void> {
   const capture = await captures.get(captureId);
   if (capture?.state !== 'queued') return;
   const body = await captures.body(captureId);
@@ -82,8 +94,13 @@ export async function submitCapture({ captures, client }: CaptureSubmitDeps, cap
     return;
   }
 
+  const { serverUrl, api } = await connect();
+  if (!sameOrigin(capture.serverOrigin, serverUrl)) {
+    await captures.transition(captureId, 'held', { error: SERVER_CHANGED });
+    return;
+  }
+
   const req = captureRequest(capture, body);
-  const api = await client();
   try {
     if (req.method === 'inbox') {
       const obj = await api.inbox(req.body);

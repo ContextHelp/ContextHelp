@@ -1,5 +1,6 @@
 import { defineModel } from '@exo/storage';
 import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
+import type { DailyLimit } from './daily-limit';
 
 /** The reader's stance on a capture (ADR-092 rule 16). */
 export type Stance = 'agree' | 'lean-agree' | 'neutral' | 'lean-disagree' | 'disagree';
@@ -18,8 +19,21 @@ export type CaptureKind = 'page' | 'selection' | 'element' | 'note';
  * sent: server answered 202 (jobId set). done: object exists.
  * failed: out of attempts, or the server job failed. rejected: 4xx.
  * unauthorized: 401, no further attempts until the token changes.
+ * held: the configured server is not the one the capture was staged for;
+ * nothing is sent until the user resends it to the new server or discards it.
  */
-export type CaptureState = 'pending' | 'queued' | 'sent' | 'done' | 'failed' | 'rejected' | 'unauthorized';
+export type CaptureState =
+  | 'pending'
+  | 'queued'
+  | 'sent'
+  | 'done'
+  | 'failed'
+  | 'rejected'
+  | 'unauthorized'
+  | 'held';
+
+/** `error` of a held capture. */
+export const SERVER_CHANGED = 'server-changed';
 
 export interface Capture {
   id: string;
@@ -40,6 +54,8 @@ export interface Capture {
   selector?: string;
   attachTo?: string;
   sittingId: string;
+  /** Origin of the server the capture was staged for; it is sent there or nowhere. */
+  serverOrigin: string;
   state: CaptureState;
   /** Server job id, from the 202 answer. */
   jobId?: string;
@@ -63,12 +79,13 @@ export type NewCapture = Omit<
 const EDGES: Record<CaptureState, readonly CaptureState[]> = {
   pending: ['queued'],
   // done straight from queued: an inbox note is stored synchronously (201).
-  queued: ['sent', 'done', 'failed', 'rejected', 'unauthorized'],
+  queued: ['sent', 'done', 'failed', 'rejected', 'unauthorized', 'held'],
   sent: ['done', 'failed'],
   done: [],
   failed: ['queued'],
   rejected: ['queued'],
   unauthorized: ['queued'],
+  held: ['queued'],
 };
 
 export class InvalidTransition extends Error {
@@ -133,7 +150,7 @@ const anchor = (v: unknown) =>
 
 const captureSchema = schema<Capture>((c) => {
   const bad: string[] = [];
-  for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId'])
+  for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId', 'serverOrigin'])
     if (!str(c[k])) bad.push(k);
   for (const k of ['profile', 'note', 'selector', 'attachTo', 'jobId', 'objectId', 'error'])
     if (!optStr(c[k])) bad.push(k);
@@ -153,6 +170,8 @@ const payloadSchema = schema<CapturePayload>((p) => (str(p.id) && str(p.body) ? 
 export interface CaptureStoreOptions {
   /** IndexedDB in the worker; an in-memory adapter in tests. */
   adapter: StorageAdapter;
+  /** Per-server daily capture count; staging above it is refused. */
+  limit: DailyLimit;
   now?: () => number;
   newId?: () => string;
   newKey?: () => string;
@@ -160,8 +179,28 @@ export interface CaptureStoreOptions {
 
 const IN_FLIGHT: readonly CaptureState[] = ['queued', 'sent'];
 
+/** The origin of a server URL, or an error naming it. */
+export function originOf(serverUrl: string): string {
+  try {
+    const { origin } = new URL(serverUrl.trim());
+    if (origin !== 'null') return origin;
+  } catch {
+    // fall through
+  }
+  throw new Error(`capture: invalid server URL ${JSON.stringify(serverUrl)}`);
+}
+
+function assertValid(c: Capture): void {
+  const r = captureSchema['~standard'].validate(c);
+  if (r instanceof Promise || r.issues) {
+    const issues = r instanceof Promise ? [] : (r.issues ?? []);
+    throw new Error(`capture: ${issues.map((i) => i.message).join(', ') || 'invalid'}`);
+  }
+}
+
 export function createCaptureStore({
   adapter,
+  limit,
   now = Date.now,
   newId = () => crypto.randomUUID(),
   newKey = () => crypto.randomUUID(),
@@ -189,11 +228,26 @@ export function createCaptureStore({
   }
 
   return {
-    /** Store a new pending capture and its body. Body first: a capture never exists without one. */
+    /**
+     * Store a new pending capture and its body, bound to its server's
+     * origin. Counts against that server's daily limit; above it,
+     * DailyLimitReached and nothing is stored. Body first: a capture never
+     * exists without one.
+     */
     async stage(input: NewCapture, body: string): Promise<Capture> {
       const t = now();
       const id = newId();
-      const c: Capture = { ...input, id, idempotencyKey: newKey(), state: 'pending', createdAt: t, updatedAt: t };
+      const c: Capture = {
+        ...input,
+        serverOrigin: originOf(input.serverOrigin),
+        id,
+        idempotencyKey: newKey(),
+        state: 'pending',
+        createdAt: t,
+        updatedAt: t,
+      };
+      assertValid(c);
+      await limit.take(c.serverOrigin);
       await payloads.save({ id, body });
       await captures.save(c);
       return c;
@@ -223,6 +277,20 @@ export function createCaptureStore({
 
     /** After the token changed: same key, the server dedupes a replay. */
     requeueUnauthorized: (id: string) => requeue(id, ['unauthorized']),
+
+    /**
+     * Send a held capture to the server now configured: same key, counted
+     * against that server's daily limit (DailyLimitReached leaves it held).
+     */
+    async resend(id: string, serverUrl: string): Promise<Capture> {
+      const c = await load(id);
+      if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
+      const serverOrigin = originOf(serverUrl);
+      await limit.take(serverOrigin);
+      const next = { ...transition(c, 'queued', { error: undefined }, now()), serverOrigin };
+      await captures.save(next);
+      return next;
+    },
 
     /** Drop a capture and its body. Not while the submit job may be using it. */
     async discard(id: string): Promise<void> {

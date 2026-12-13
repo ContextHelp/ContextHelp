@@ -27,9 +27,9 @@ export interface CaptureJobsOptions extends CaptureSubmitDeps {
  * dispatched and drained in the worker itself (pages reach it over RPC),
  * so there is no wake message; alarms wake it for retries.
  */
-export function createCaptureJobs({ adapter, captures, client, alarms, now = Date.now, onEvent }: CaptureJobsOptions) {
+export function createCaptureJobs({ adapter, captures, connect, alarms, now = Date.now, onEvent }: CaptureJobsOptions) {
   const container = createContainer();
-  const Submit = captureSubmitJob({ captures, client });
+  const Submit = captureSubmitJob({ captures, connect });
   registerJob(container, Submit, CAPTURE_SUBMIT);
 
   const queue = createJobQueue({ adapter, now });
@@ -103,6 +103,13 @@ export function createCaptureJobs({ adapter, captures, client, alarms, now = Dat
     /** User retry of a failed or rejected capture: same key, new round of tries. */
     async retry(captureId: string): Promise<void> {
       await captures.retry(captureId);
+      await enqueue(captureId);
+    },
+
+    /** A held capture, to the server now configured (DailyLimitReached leaves it held). */
+    async resend(captureId: string): Promise<void> {
+      const { serverUrl } = await connect();
+      await captures.resend(captureId, serverUrl);
       await enqueue(captureId);
     },
 
