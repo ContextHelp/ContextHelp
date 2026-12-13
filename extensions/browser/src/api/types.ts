@@ -143,9 +143,18 @@ export interface KnowledgeObject {
   /** Entity URIs, e.g. `ctxt://entity/...`. */
   mentions?: string[];
   graph?: ObjectGraph;
+  /** Write count; send it back as `ifMatch` for a conditional patch. */
+  version?: ObjectVersion;
   created_at: string;
   updated_at: string;
 }
+
+/**
+ * An object's version: 1 when created, one more on every write. The server
+ * sends it as a JSON number on every object read (and as the ETag) and takes
+ * it back as If-Match on PATCH /api/v1/objects/{id}.
+ */
+export type ObjectVersion = number;
 
 /** GET /api/v1/search */
 export interface SearchResponse {

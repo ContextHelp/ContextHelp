@@ -178,7 +178,12 @@ describe('worker skeleton services', () => {
     await expect(lookup.forUrl('https://example.com/')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.get('o1')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.history('o1')).rejects.toMatchObject({ name: 'NotSupported' });
+    await expect(knowledge.objects.history('o1', { cursor: 'c2' })).rejects.toMatchObject({ name: 'NotSupported' });
     await expect(knowledge.lists.get('l1')).rejects.toMatchObject({ name: 'NotSupported' });
+    await expect(knowledge.lists.get('l1', { cursor: 'c2' })).rejects.toMatchObject({ name: 'NotSupported' });
+    await expect(knowledge.entities.backlinks('a.b', { cursor: 'c2' })).rejects.toMatchObject({
+      name: 'NotImplemented',
+    });
   });
 
   it('refuses a content script on every skeleton service', async () => {

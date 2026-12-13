@@ -78,7 +78,10 @@ export function fakeSource(data: FakeData = {}): FakeSource {
     entities: {
       get: (slug) =>
         call('entities.get', slug, () => data.entities?.find((e) => e.slug === slug) ?? { slug }),
-      backlinks: (slug) => call('entities.backlinks', slug, () => data.backlinks?.[slug] ?? []),
+      backlinks: (slug, params) =>
+        call('entities.backlinks', `${slug} cursor=${params?.cursor ?? ''}`, () =>
+          page(data.backlinks?.[slug] ?? [], params?.cursor, data.pageSize ?? 50),
+        ),
     },
     jobs: {
       list: ({ cursor }) =>

@@ -1,5 +1,13 @@
 // What a user gesture (a command, a menu click) does in the worker: open the
 // panel while the gesture holds, then ask the capture service for a capture.
+//
+// Opening the panel needs a live user action, so it is called first and
+// synchronously:
+// Chrome, https://developer.chrome.com/docs/extensions/reference/api/sidePanel
+// (sidePanel.open): "This may only be called in response to a user action."
+// The same page lists a context menu among the user interactions.
+// Firefox, https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sidebarAction/open:
+// "You can only call this function from inside the handler for a user action."
 import type { PanelLike } from './panel';
 import { isNotImplemented, type CaptureService, type ExtractKind } from './services/contracts';
 

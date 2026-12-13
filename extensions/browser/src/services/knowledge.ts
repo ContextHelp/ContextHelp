@@ -1,6 +1,6 @@
 import { defineService } from '@exo/messaging';
-import type { EntitySummary, KnowledgeObject } from '../api/types';
-import type { JobsPage, SearchPage, SearchParams } from '../data/source';
+import type { EntitySummary, KnowledgeObject, ObjectVersion } from '../api/types';
+import type { BacklinksPage, JobsPage, Page, PageParams, SearchPage, SearchParams } from '../data/source';
 import type { Stance } from '../models/captures';
 
 /**
@@ -22,24 +22,43 @@ export interface ObjectPatch {
 }
 
 export interface PatchOptions {
-  /** The object version the patch applies to (sent as If-Match). */
-  ifMatch?: string;
+  /**
+   * The object version the patch applies to, as a read or a revision
+   * carries it (sent as If-Match). A stale one is refused, nothing written.
+   */
+  ifMatch?: ObjectVersion;
 }
 
-/** One past state of an object. */
+/**
+ * One write in an object's history.
+ *
+ * @provisional The server has no object history yet; the shape may change
+ * when it lands. History must not expose other owners' stance changes:
+ * stance is owner-private, so a revision a non-owner reads leaves them out.
+ */
 export interface ObjectRevision {
-  version: number;
+  /** The version this write produced. */
+  version: ObjectVersion;
   changedAt: string;
-  changes: ObjectPatch;
+  /**
+   * Fields the write changed, by name, with their new values. Open: server
+   * writes (re-extraction, merges, job-applied tags) change fields a user
+   * patch cannot.
+   */
+  changes: Record<string, unknown>;
 }
 
-/** A saved list or collection of objects, one page at a time. */
-export interface KnowledgeList {
+/** An object's history, newest first. */
+export type HistoryPage = Page<ObjectRevision>;
+
+/**
+ * A saved list or collection: its metadata and one page of its objects.
+ *
+ * @provisional The server has no lists yet; the shape may change when they land.
+ */
+export interface KnowledgeList extends Page<KnowledgeObject> {
   id: string;
   title: string;
-  items: KnowledgeObject[];
-  /** Next page; absent on the last one. */
-  cursor?: string;
 }
 
 /**
@@ -53,13 +72,13 @@ export interface KnowledgeService {
   objects: {
     get(id: string): Promise<KnowledgeObject>;
     patch(id: string, patch: ObjectPatch, options?: PatchOptions): Promise<KnowledgeObject>;
-    history(id: string): Promise<ObjectRevision[]>;
+    history(id: string, params?: PageParams): Promise<HistoryPage>;
   };
   entities: {
     get(slug: string): Promise<EntitySummary>;
-    backlinks(slug: string): Promise<KnowledgeObject[]>;
+    backlinks(slug: string, params?: PageParams): Promise<BacklinksPage>;
   };
-  lists: { get(id: string): Promise<KnowledgeList> };
+  lists: { get(id: string, params?: PageParams): Promise<KnowledgeList> };
   jobs: { list(params: { cursor?: string }): Promise<JobsPage> };
 }
 

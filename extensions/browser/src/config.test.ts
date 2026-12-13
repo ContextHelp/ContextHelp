@@ -1,5 +1,6 @@
 import type { ExoConfig, ExoConfigFn } from '@exo/cli';
 import configFn from '../exo.config.ts';
+import { MENUS } from './menus';
 
 async function resolve(mode: string, vars: Record<string, string>): Promise<ExoConfig> {
   return (configFn as ExoConfigFn)({ mode, env: vars, publicEnv: vars as never });
@@ -52,6 +53,16 @@ describe('exo.config', () => {
     expect(w.because).toMatch(/src\/manifest\.build\.test\.ts/);
     for (const p of ['storage', 'alarms', 'contextMenus', 'sidePanel', 'activeTab']) {
       expect(w.because).toContain(p);
+    }
+  });
+
+  it('the contextMenus store text and waiver name every menu item', async () => {
+    const c = await resolve('production', PROD);
+    const texts = [c.justifications?.contextMenus ?? '', c.compliance?.waive?.[0]?.because ?? ''];
+    const items = MENUS.map((m) => m.title.toLowerCase().replace(/ to ctxt$/, ''));
+    expect(items).toHaveLength(5);
+    for (const text of texts) {
+      expect(items.filter((i) => !text.toLowerCase().includes(i))).toEqual([]);
     }
   });
 

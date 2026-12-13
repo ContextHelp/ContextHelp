@@ -1,7 +1,18 @@
-// Context menus. Created on install and update; Chrome and Firefox keep them
-// across worker restarts. The click listener is registered on every start.
-// A click is a user gesture: the panel opens inside it, before any await,
-// on the clicked tab (Chrome) or in the current window (Firefox).
+// Context menus. Created on install and update, not on every start: the
+// browser keeps them between worker runs. The click listener is registered
+// on every start. A click is a user gesture: the panel opens inside it,
+// before any await, on the clicked tab (Chrome) or in the current window
+// (Firefox); see gestures.ts.
+//
+// Firefox, https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/create
+// ("Creating menus in persistent and non-persistent extensions"): with an
+// event page "menus persist across browser and extension restarts. You call
+// `menus.create` (with a menu-specific ID) from within a `runtime.onInstalled`
+// listener."
+// Chrome, https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle
+// (runtime.onInstalled): "Use this event to set a state or for one-time
+// initialization, such as a context menu". The page names menus as one-time
+// setup; it has no sentence that says outright that they persist.
 import { openThenCapture, type Gestures, type Tab } from './gestures';
 import type { ExtractKind } from './services/contracts';
 
