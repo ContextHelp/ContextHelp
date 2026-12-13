@@ -3,10 +3,13 @@ import { defineMessages } from '@exo/messaging';
 import { LogLevel, Logger } from '@exo/splice';
 import type { MessageBus } from '@exo/types';
 import { startCard } from '../content/card/mount';
+import { hidePreview, showPreview } from '../content/preview/overlay';
+import { servePreview } from '../content/preview/serve';
 import { CONTENT_NAMESPACE, serveCardOpener, serveContent } from '../content/protocol';
 import type { ContentProtocol } from '../content/protocol';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
 import css from '../content/card/card.css?inline';
+import previewCss from '../content/preview/preview.css?inline';
 
 /**
  * The in-page card's way to the worker: the page capture service, on a bus
@@ -25,7 +28,8 @@ function pageCapture(): PageCaptureService {
 }
 
 // Page extraction, selection helper and element picker, served to the
-// worker, and the in-page capture card, which opens on a selection release
+// worker, the ingest preview the worker shows and removes, and the in-page
+// capture card, which opens on a selection release
 // or when the worker asks (a command or menu click), and gets its defaults
 // and stages through the one worker service content scripts reach. It
 // never calls the server, never reads extension storage and never sees the
@@ -43,5 +47,7 @@ export default defineContentScript({
     serveContent(bus);
     const card = startCard({ service: pageCapture(), css });
     serveCardOpener(bus, { open: (request) => card.open(request) });
+    // Include anyway is hidden until pending captures keep include[].
+    servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss }), remove: hidePreview });
   },
 });

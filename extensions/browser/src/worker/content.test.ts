@@ -1,8 +1,8 @@
 /** @jest-environment node */
 import type { MessageBus } from '@exo/types';
-import { CONTENT_EXTRACT, type ContentProtocol, type ExtractResult } from '../content/protocol';
+import { CONTENT_EXTRACT, CONTENT_PREVIEW, type ContentProtocol, type ExtractResult } from '../content/protocol';
 import { CardGestures } from './card-gestures';
-import { PICK_TIMEOUT_MS, contentClient } from './content';
+import { PICK_TIMEOUT_MS, PREVIEW_TIMEOUT_MS, contentClient } from './content';
 
 function fakeBus(answer: ExtractResult) {
   const sent: { type: string; data: unknown; options: unknown }[] = [];
@@ -33,5 +33,47 @@ describe('contentClient', () => {
   it('refuses an answer for another kind than asked', async () => {
     const { bus } = fakeBus(PAGE);
     await expect(contentClient(bus, new CardGestures()).extract(4, 'selection')).rejects.toThrow('content: asked for selection, got page');
+  });
+});
+
+describe('contentClient.preview', () => {
+  function bus(answer: unknown) {
+    const sent: { type: string; data: unknown; options: unknown }[] = [];
+    const b = {
+      send: async (type: string, data: unknown, options: unknown) => {
+        sent.push({ type, data, options });
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    } as unknown as MessageBus<ContentProtocol>;
+    return { bus: b, sent };
+  }
+
+  it('asks the top frame of the tab, once, never replayed', async () => {
+    const { bus: b, sent } = bus({ shown: true });
+    await expect(contentClient(b, new CardGestures()).preview(4, { show: 'page', pipeline: 'text.long' })).resolves.toBe(true);
+    expect(sent).toEqual([
+      {
+        type: CONTENT_PREVIEW,
+        data: { show: 'page', pipeline: 'text.long' },
+        options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0, timeoutMs: PREVIEW_TIMEOUT_MS },
+      },
+    ]);
+  });
+
+  it('the answer is reduced to whether the preview is shown: anything else the script adds is dropped', async () => {
+    const { bus: b } = bus({ shown: true, markdown: '# planted', content: 'planted' });
+    const shown = await contentClient(b, new CardGestures()).preview(4, { show: 'page' });
+    expect(shown).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['not shown', { shown: false }],
+    ['a malformed answer', { shown: 'yes' }],
+    ['no answer', undefined],
+    ['no content script in the tab', new Error('no receiver')],
+  ])('%s: false', async (_, answer) => {
+    const { bus: b } = bus(answer);
+    await expect(contentClient(b, new CardGestures()).preview(4, { show: 'none' })).resolves.toBe(false);
   });
 });

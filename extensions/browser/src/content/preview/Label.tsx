@@ -1,25 +1,8 @@
 import { useId, type MouseEvent } from 'react';
-import type { CapturePreviewResponse } from '../../api/types';
 import type { DropReason } from '../../models/readable-page';
 import { cn } from '../../ui/lib/cn';
 import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
-
-/** Shown for a capture that names no pipeline: the server picks one from the content. */
-export const DEFAULT_PIPELINE = 'default pipeline';
-
-const wordCount = (n: number): string => `~${n} ${n === 1 ? 'word' : 'words'}`;
-
-/** "Will be ingested · <pipeline> · <strategy> · ~N words" for a page the extension extracts. */
-export function ingestLabel({ pipeline, strategy, words }: { pipeline?: string; strategy: string; words: number }): string {
-  return `Will be ingested · ${pipeline || DEFAULT_PIPELINE} · ${strategy} · ${wordCount(words)}`;
-}
-
-/** The dry run's label (S-17) for a pipeline that fetches the page itself. */
-export function serverLabel(preview: CapturePreviewResponse): string {
-  const what = preview.fetched.title || preview.fetched.source;
-  return `Will be ingested · ${preview.pipeline} · ${preview.strategy} · ${wordCount(preview.word_estimate)} · fetched by the server: ${what}`;
-}
 
 /** How a drop reason reads on the page. */
 const REASON_TEXT: Record<DropReason, string> = {

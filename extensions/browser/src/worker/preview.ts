@@ -1,0 +1,119 @@
+import type { CapturePreviewRequest, CapturePreviewResponse } from '../api/types';
+import { serverLabel } from '../content/preview/label-text';
+import type { PreviewRequest } from '../content/protocol';
+import { originOf } from '../models/captures';
+import { checkDomain } from '../models/outbound';
+import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
+import type { PreviewService } from '../services/preview';
+import { capturableUrl, type CaptureSettings, type TabInfo } from './capture';
+import type { ContentTabs } from './content';
+
+/** The holder the sidebar form holds a tab as. */
+export const FORM_HOLDER = 'form';
+
+export interface IngestPreviewDeps {
+  tabInfo: TabInfo;
+  settings: () => Promise<CaptureSettings>;
+  content: Pick<ContentTabs, 'preview'>;
+  /** The server's dry run (S-17), `POST /api/v1/capture/preview`. */
+  dryRun: (request: CapturePreviewRequest) => Promise<CapturePreviewResponse>;
+}
+
+/**
+ * The ingest preview per tab (FR-23), driven by the worker. A holder (the
+ * sidebar form, a pending capture) holds a tab while it would capture the
+ * page; the preview is drawn on each hold, so a tab that moved to another
+ * page gets it again, and taken off when the last holder releases (submit,
+ * discard). A tab is previewed only where a page capture would be staged:
+ * the refusals and domain lists of `CaptureWorker` apply first. The
+ * pipeline is the one a page capture gets; one that fetches the page on
+ * the server is dry-run on the URL first, and the content script gets its
+ * label and draws no outline. Requests for one tab run in order, so a
+ * release always lands after the hold before it. The content script gets
+ * labels and selectors, never page content.
+ *
+ * The pending list holds a tab as `capture:<id>` when it stages a page
+ * capture and releases it on submit or discard: `hold` and `release` are
+ * its one call point.
+ */
+export class IngestPreviews {
+  private readonly holders = new Map<number, Set<string>>();
+  private readonly queue = new Map<number, Promise<unknown>>();
+
+  constructor(private readonly deps: IngestPreviewDeps) {}
+
+  /** `holder` holds `tabId`: draw the preview. True when one is shown. */
+  hold(tabId: number, holder: string): Promise<boolean> {
+    let set = this.holders.get(tabId);
+    if (!set) this.holders.set(tabId, (set = new Set()));
+    set.add(holder);
+    return this.serially(tabId, async () => {
+      // Released while waiting: the release after this takes it off.
+      if (!this.holders.get(tabId)?.size) return false;
+      const request = await this.requestFor(tabId);
+      if (request === null) return false;
+      return this.deps.content.preview(tabId, request);
+    });
+  }
+
+  /** `holder` lets go of `tabId`; the last one takes the preview off. */
+  release(tabId: number, holder: string): Promise<void> {
+    const set = this.holders.get(tabId);
+    if (!set?.delete(holder)) return Promise.resolve();
+    if (set.size > 0) return Promise.resolve();
+    this.holders.delete(tabId);
+    return this.serially(tabId, async () => {
+      await this.deps.content.preview(tabId, { show: 'none' });
+    });
+  }
+
+  /** What to ask the tab to show; null for a page never captured or a dry run that failed. */
+  private async requestFor(tabId: number): Promise<PreviewRequest | null> {
+    let url: string;
+    let pipeline: string | undefined;
+    try {
+      const s = await this.deps.settings();
+      url = capturableUrl(await this.deps.tabInfo.get(tabId), originOf(s.serverUrl));
+      checkDomain(url, s.rules);
+      pipeline = s.defaultPipeline || routePipeline(url);
+    } catch {
+      return null;
+    }
+    if (pipeline !== REPO_PIPELINE) return { show: 'page', ...(pipeline ? { pipeline } : {}) };
+    try {
+      return { show: 'server', label: serverLabel(await this.deps.dryRun({ url, pipeline })) };
+    } catch {
+      // Nothing known to show; a preview from an earlier page comes off.
+      await this.deps.content.preview(tabId, { show: 'none' });
+      return null;
+    }
+  }
+
+  /** Run `fn` after every earlier request for `tabId` settled. */
+  private serially<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
+    const run = (this.queue.get(tabId) ?? Promise.resolve()).then(fn);
+    const tail = run.catch(() => undefined);
+    this.queue.set(tabId, tail);
+    void tail.then(() => {
+      if (this.queue.get(tabId) === tail) this.queue.delete(tabId);
+    });
+    return run;
+  }
+}
+
+function checkTab(tabId: unknown): number {
+  if (typeof tabId !== 'number' || !Number.isInteger(tabId) || tabId < 0) throw new TypeError('preview: invalid tab id');
+  return tabId;
+}
+
+/** The preview service for the sidebar form: it holds the tab it shows as `FORM_HOLDER`. */
+export function formPreview(previews: IngestPreviews): PreviewService {
+  return {
+    async hold(tabId) {
+      return { shown: await previews.hold(checkTab(tabId), FORM_HOLDER) };
+    },
+    async release(tabId) {
+      await previews.release(checkTab(tabId), FORM_HOLDER);
+    },
+  };
+}

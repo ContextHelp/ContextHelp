@@ -4,17 +4,17 @@
  * label, and the blocks it drops, dimmed. The kept root comes from the same
  * readable-page model that builds the posted body, so the outline is what
  * is sent. A pipeline that fetches the page on the server gets the dry-run
- * label (S-17) and no outline. The preview sends nothing: it has no
+ * label (S-17) and no outline. The worker shows and removes it
+ * (`content.preview`, ./serve.ts). The preview sends nothing: it has no
  * service, bus or HTTP client; include anyway goes through its seam.
  */
 import { createElement, type MouseEvent } from 'react';
-import type { CapturePreviewResponse } from '../../api/types';
-import { readablePage, readableReport, type DroppedBlock } from '../../models/readable-page';
+import { readableReport, type DroppedBlock } from '../../models/readable-page';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import type { Box } from '../card/place';
 import { TOP_Z } from '../layer';
 import { buildSelector } from '../picker';
-import { ingestLabel, serverLabel } from './Label';
+import { ingestLabel } from './label-text';
 import { IngestPreview } from './Preview';
 
 /** What the preview shows: the page as the extension extracts it, or the server's dry run. */
@@ -26,15 +26,17 @@ export type PreviewSource =
       /** The pending capture's `include[]`: blocks already included anyway. */
       include?: readonly string[];
     }
-  | { kind: 'server'; preview: CapturePreviewResponse };
+  /** The dry-run label (S-17), built by the worker; nothing is outlined. */
+  | { kind: 'server'; label: string };
 
 /**
- * The include-anyway seam: add `selector` to the pending capture's
- * `include[]` and make `body` its payload (the region's markdown with every
- * included block, capped). Rejecting leaves the block dimmed. Not wired yet:
- * the pending store has no include[] and the content script no way to it.
+ * The include-anyway seam: ask the worker to add `selector` to the pending
+ * capture's `include[]`. Only the selector goes: at submit the worker
+ * extracts the page again with it, so the page never supplies the body.
+ * Rejecting leaves the block dimmed. Not wired yet (the pending store has
+ * no include[]): without it the control is hidden.
  */
-export type IncludeAnyway = (block: { selector: string; body: string }) => Promise<void>;
+export type IncludeAnyway = (block: { selector: string }) => Promise<void>;
 
 export interface PreviewDeps {
   /** The preview stylesheet, inlined into the shadow root. */
@@ -106,21 +108,19 @@ export function showPreview(
       // No selector names the block alone: it cannot be stored to include.
       return;
     }
-    const next = [...include, selector];
-    const body = readablePage(doc, { include: next }).markdown;
     try {
-      await includeAnyway({ selector, body });
+      await includeAnyway({ selector });
     } catch {
       return;
     }
     if (removed) return;
-    include = next;
+    include = [...include, selector];
     render();
   }
 
   function render() {
     if (source.kind === 'server') {
-      mount.render(createElement(IngestPreview, { label: serverLabel(source.preview), kept: null, dropped: [] }));
+      mount.render(createElement(IngestPreview, { label: source.label, kept: null, dropped: [] }));
       return;
     }
     const report = readableReport(doc, { include });
@@ -155,4 +155,9 @@ export function showPreview(
   };
   active = controller;
   return controller;
+}
+
+/** Take the page's preview off, if one is shown. */
+export function hidePreview(): void {
+  active?.remove();
 }

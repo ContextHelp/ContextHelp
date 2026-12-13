@@ -5,13 +5,12 @@
  * outline. Nothing leaves the page.
  */
 import { act, fireEvent, within } from '@testing-library/react';
-import type { CapturePreviewResponse } from '../../api/types';
 import { capMarkdown, htmlToMarkdown } from '../../models/markdown';
 import { countWords, readablePage } from '../../models/readable-page';
 import { installDomShims } from '../../ui/testing/dom';
 import type { Box } from '../card/place';
 import { extract } from '../extract';
-import { showPreview, type IncludeAnyway, type PreviewController } from './overlay';
+import { hidePreview, showPreview, type IncludeAnyway, type PreviewController } from './overlay';
 
 installDomShims();
 
@@ -93,13 +92,13 @@ describe('outline = the region whose markdown is posted', () => {
     expect(placed(outline()!)).toEqual(boxOf(preview.kept!));
     expect(outline()!.className).toContain('border-dashed');
     expect(outline()!.className).toContain('border-ingest');
-    expect(label()).toBe(`Will be ingested · default pipeline · selector · ~${countWords(posted)} words`);
+    expect(label()).toBe(`Will be ingested · default pipeline · page section · ~${countWords(posted)} words`);
   });
 
   it('names the pipeline the capture carries', () => {
     load('article.html');
     show({ kind: 'page', pipeline: 'text.long' }, DEPS);
-    expect(label()).toMatch(/^Will be ingested · text\.long · selector · ~\d+ words$/);
+    expect(label()).toMatch(/^Will be ingested · text\.long · page section · ~\d+ words$/);
   });
 
   it('readability rebuilt the region: the label alone, nothing outlined or dimmed', () => {
@@ -108,7 +107,7 @@ describe('outline = the region whose markdown is posted', () => {
     expect(preview.kept).toBeNull();
     expect(outline()).toBeNull();
     expect(dimmed()).toEqual([]);
-    expect(label()).toMatch(/^Will be ingested · default pipeline · readability · ~\d+ words$/);
+    expect(label()).toMatch(/^Will be ingested · default pipeline · readable text · ~\d+ words$/);
   });
 });
 
@@ -147,7 +146,7 @@ describe('include anyway', () => {
 
   const adButton = () => within(dimmed()[3]).getByRole('button', { name: 'include anyway' });
 
-  it('hands over the block selector and the new body, then stops dimming the block', async () => {
+  it('hands over the block selector only, then stops dimming the block and counts it in', async () => {
     load('article-chrome.html');
     const before = readablePage(document).markdown;
     const { calls, deps } = world();
@@ -157,15 +156,17 @@ describe('include anyway', () => {
       fireEvent.click(adButton());
     });
     expect(calls).toHaveLength(1);
-    const [{ selector, body }] = calls;
+    expect(Object.keys(calls[0])).toEqual(['selector']);
+    const [{ selector }] = calls;
     expect(document.querySelectorAll(selector)).toHaveLength(1);
     expect(document.querySelector(selector)?.className).toBe('ad-slot');
+    // What the worker's extraction with this include[] will post.
+    const body = readablePage(document, { include: [selector] }).markdown;
     expect(body).not.toBe(before);
     expect(body).toContain('Sponsored: waterproof jackets at half price this week.');
-    expect(body).toBe(readablePage(document, { include: [selector] }).markdown);
     expect(dimmed().map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'signup', 'nav']);
     expect(label()).not.toBe(words);
-    expect(label()).toBe(`Will be ingested · default pipeline · selector · ~${countWords(body)} words`);
+    expect(label()).toBe(`Will be ingested · default pipeline · page section · ~${countWords(body)} words`);
   });
 
   it('each include anyway is described by the reason beside it', () => {
@@ -209,22 +210,15 @@ describe('include anyway', () => {
 });
 
 describe('server-fetched pipeline (S-17)', () => {
-  const answer: CapturePreviewResponse = {
-    pipeline: 'url.repo',
-    strategy: 'github_repo_fetcher',
-    fetched: { source: 'https://github.com/octo-labs/splitbrain', title: 'octo-labs/splitbrain', steps: ['github_repo_fetcher'] },
-    word_estimate: 312,
-  };
+  const LABEL = 'Will be ingested · url.repo · GitHub repository · ~312 words · fetched by the server: octo-labs/splitbrain';
 
-  it('shows the dry-run label and draws no outline and no dimming', () => {
+  it('shows the dry-run label as the worker built it and draws no outline and no dimming', () => {
     load('github-repo.html');
-    const preview = show({ kind: 'server', preview: answer }, DEPS);
+    const preview = show({ kind: 'server', label: LABEL }, DEPS);
     expect(preview.kept).toBeNull();
     expect(outline()).toBeNull();
     expect(dimmed()).toEqual([]);
-    expect(label()).toBe(
-      'Will be ingested · url.repo · github_repo_fetcher · ~312 words · fetched by the server: octo-labs/splitbrain',
-    );
+    expect(label()).toBe(LABEL);
   });
 });
 
@@ -250,6 +244,15 @@ describe('lifecycle', () => {
     act(() => preview.remove());
     expect(host.isConnected).toBe(false);
   });
+
+  it('hidePreview takes off whichever preview is shown', () => {
+    load('article.html');
+    show(PAGE, DEPS);
+    const host = shadow!.host;
+    act(() => hidePreview());
+    expect(host.isConnected).toBe(false);
+    expect(() => hidePreview()).not.toThrow();
+  });
 });
 
 describe('no content leaves the page before submit', () => {
@@ -266,10 +269,7 @@ describe('no content leaves the page before submit', () => {
       await act(async () => {
         fireEvent.click(within(dimmed()[3]).getByRole('button', { name: 'include anyway' }));
       });
-      show(
-        { kind: 'server', preview: { pipeline: 'url.repo', strategy: 's', fetched: { source: 'u', steps: [] }, word_estimate: 1 } },
-        DEPS,
-      );
+      show({ kind: 'server', label: 'Will be ingested · url.repo' }, DEPS);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
       expect(beacon).not.toHaveBeenCalled();

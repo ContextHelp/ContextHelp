@@ -5,6 +5,7 @@ import { useIsOwner } from '../../../data/capture-hooks';
 import { useActiveProfile } from '../../../data/hooks';
 import type { CaptureKind, Stance } from '../../../models/captures';
 import type { Page } from '../../../page';
+import type { PreviewService } from '../../../services/preview';
 import { defaultHighlightStance, defaultStance } from '../../../settings';
 import { StancePicker } from '../../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
@@ -21,6 +22,8 @@ export interface FormServices extends Senders {
   activePage(): Promise<Page>;
   /** Calls back when the active tab changes; returns the unsubscribe. */
   watchActivePage(onChange: () => void): () => void;
+  /** The ingest preview on the tab the form would capture (FR-23). */
+  preview: PreviewService;
 }
 
 /** The note hint for the owner's credential: no one else reads the note. */
@@ -95,6 +98,19 @@ function useActivePage(s: Pick<FormServices, 'activePage' | 'watchActivePage'>):
   return page;
 }
 
+/**
+ * Hold the ingest preview on `tabId` while it is set: the worker shows it
+ * on the page and takes it off once the form lets go. A new document in
+ * the same tab (`url`) is held again.
+ */
+function useIngestPreview(preview: PreviewService, tabId: number | undefined, url: string | undefined) {
+  useEffect(() => {
+    if (tabId === undefined) return;
+    void preview.hold(tabId).catch(() => undefined);
+    return () => void preview.release(tabId).catch(() => undefined);
+  }, [preview, tabId, url]);
+}
+
 /** The tab the form acts on: title, URL (or "(no URL)") and why it cannot be captured. */
 function PageSummary({ page }: { page: Page | null }) {
   if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
@@ -146,7 +162,8 @@ const Refusal = ({ text }: { text: string }) => (
  * The capture form, the sidebar's start view (mock M2), under the sidebar's
  * header (profile and health): kind tabs Page / Highlight / Element / Note,
  * the body, and a footer naming the target profile (the session's, FR-22)
- * beside the submit. One submit is one
+ * beside the submit. On the Page tab the page shows the ingest preview
+ * until submit. One submit is one
  * capture, sent at once. The stance starts at the default from options for
  * the kind (highlights: their own default) and the user can change or clear
  * it before sending; after a send the next capture starts from the defaults
@@ -174,6 +191,10 @@ export function CaptureForm({ services }: { services: FormServices }) {
   // A note's source is the shown tab, so it needs a tab that can be captured too.
   const ready = !!page?.captureUrl && page.tabId !== undefined && (kind !== 'note' || text.trim() !== '');
   const current = KINDS.find((k) => k.kind === kind)!;
+  // The page is previewed while Page would capture it: not while sending,
+  // nor after a send until the next edit.
+  const previewing = kind === 'page' && !!page?.captureUrl && status.kind !== 'sending' && status.kind !== 'done';
+  useIngestPreview(services.preview, previewing ? page?.tabId : undefined, page?.url);
 
   /** Any edit clears the last outcome. */
   const edit =

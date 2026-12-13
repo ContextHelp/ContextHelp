@@ -40,6 +40,7 @@ import { EventRelay } from '../worker/events';
 import { Navigator, sidebarSurface, sidebarSwitcher } from '../worker/navigate';
 import { acceptPagePorts } from '../worker/ports';
 import { PageCaptureWorker } from '../worker/page-capture';
+import { IngestPreviews, formPreview } from '../worker/preview';
 import { contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
@@ -202,6 +203,15 @@ export default defineBackground(() => {
   // Its URL is withheld without host access or activeTab, and a note from a
   // tab whose URL is withheld is refused.
   const inbox = new InboxWorker({ captures, jobs, tabInfo, settings: captureSettings });
+  // The ingest preview on a tab the form (or, later, a pending capture)
+  // holds. A server-fetched page is dry-run on its URL (S-17): the URL and
+  // pipeline only, after the same refusals and domain lists as a capture.
+  const previews = new IngestPreviews({
+    tabInfo,
+    settings: captureSettings,
+    content,
+    dryRun: async (req) => (await streamConnection(apiDeps)).api.capturePreview(req),
+  });
 
   // One panel path for both browsers: Exo maps it to Chrome's side panel
   // and Firefox's sidebar. Listeners register on every start; the menus
@@ -253,6 +263,7 @@ export default defineBackground(() => {
     navigate: navigator,
     inbox,
     session,
+    preview: formPreview(previews),
   });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.

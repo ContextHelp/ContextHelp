@@ -9,6 +9,9 @@ const mockDefineMessages = jest.fn((opts: unknown) => ({ opts }));
 const mockSetLevel = jest.fn();
 const mockStartCard = jest.fn();
 const mockGetService = jest.fn();
+const mockServePreview = jest.fn(() => () => {});
+const mockShowPreview = jest.fn();
+const mockHidePreview = jest.fn();
 
 jest.mock('@exo/cli', () => ({ defineContentScript: (def: unknown) => def }));
 jest.mock('@exo/messaging', () => ({
@@ -17,6 +20,14 @@ jest.mock('@exo/messaging', () => ({
 }));
 jest.mock('./card/mount', () => ({ startCard: (d: unknown) => mockStartCard(d) }));
 jest.mock('./card/card.css?inline', () => ({ __esModule: true, default: '.shipped{}' }), { virtual: true });
+jest.mock('./preview/preview.css?inline', () => ({ __esModule: true, default: '.preview{}' }), { virtual: true });
+jest.mock('./preview/overlay', () => ({
+  showPreview: (s: unknown, d: unknown) => mockShowPreview(s, d),
+  hidePreview: () => mockHidePreview(),
+}));
+jest.mock('./preview/serve', () => ({
+  servePreview: (bus: unknown, p: unknown) => (mockServePreview as jest.Mock)(bus, p),
+}));
 jest.mock('@exo/splice', () => ({ Logger: { setLevel: (l: number) => mockSetLevel(l) }, LogLevel: { ERROR: 3 } }));
 jest.mock('./protocol', () => ({
   CONTENT_NAMESPACE: 'ctxt.content',
@@ -89,6 +100,22 @@ describe('content entrypoint', () => {
     expect(defaults).toHaveBeenLastCalledWith({ gesture: 'g-1' });
   });
 
+  it("answers the worker's preview request on the content protocol bus, drawn with the preview stylesheet and no include seam", () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    mockServePreview.mockClear();
+    def.main();
+    expect(mockServePreview).toHaveBeenCalledTimes(1);
+    const [bus, previewer] = mockServePreview.mock.calls[0] as unknown as [
+      unknown,
+      { show(s: unknown): void; remove(): void },
+    ];
+    expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
+    previewer.show({ kind: 'page', include: [] });
+    expect(mockShowPreview).toHaveBeenLastCalledWith({ kind: 'page', include: [] }, { css: '.preview{}' });
+    previewer.remove();
+    expect(mockHidePreview).toHaveBeenCalledTimes(1);
+  });
+
   describe('the content script, walked from its entrypoint through every module it imports', () => {
     const { existsSync } = require('node:fs') as { existsSync(p: string): boolean };
     const { dirname, relative } = require('node:path') as {
@@ -136,6 +163,8 @@ describe('content entrypoint', () => {
           'content/card/Card.tsx',
           'content/card/mount.ts',
           'content/selection.ts',
+          'content/preview/overlay.ts',
+          'content/preview/serve.ts',
           'services/page-capture.ts',
           'ui/composites/StancePicker.tsx',
           'ui/shadow.tsx',

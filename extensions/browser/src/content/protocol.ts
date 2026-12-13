@@ -12,6 +12,31 @@ export const CONTENT_NAMESPACE = 'ctxt.content';
 export const CONTENT_EXTRACT = 'content.extract';
 /** The worker asks the tab to open the in-page card for its current selection. */
 export const CONTENT_OPEN_CARD = 'content.openCard';
+/** The worker asks the tab to show or remove the ingest preview (FR-23). */
+export const CONTENT_PREVIEW = 'content.preview';
+
+/** Longest pipeline name a preview request carries. */
+export const MAX_PREVIEW_PIPELINE = 128;
+/** Most include selectors a preview request carries. */
+export const MAX_PREVIEW_INCLUDE = 32;
+/** Longest include selector, in UTF-16 code units. */
+export const MAX_PREVIEW_SELECTOR = 512;
+/** Longest server label, in UTF-16 code units. */
+export const MAX_PREVIEW_LABEL = 512;
+
+/**
+ * What the worker asks the preview to show. Labels and selectors only: a
+ * page preview is drawn from the page itself, a server-fetched one is the
+ * dry-run label (S-17) and no outline, `none` takes it off.
+ */
+// Type alias, not an interface: it crosses the message bus.
+export type PreviewRequest =
+  | { show: 'page'; pipeline?: string; include?: string[] }
+  | { show: 'server'; label: string }
+  | { show: 'none' };
+
+/** Whether a preview is on the page now; no page content comes back. */
+export type PreviewAnswer = { shown: boolean };
 
 export type ExtractKind = 'page' | 'selection' | 'element';
 
@@ -38,6 +63,7 @@ export interface ContentProtocol {
    * claim, the script answers whether a card opened; it reads its own selection.
    */
   [CONTENT_OPEN_CARD]: (request: { gesture: string }) => { opened: boolean };
+  [CONTENT_PREVIEW]: (request: PreviewRequest) => PreviewAnswer;
 }
 
 export class UntrustedSender extends Error {
@@ -51,7 +77,7 @@ export class UntrustedSender extends Error {
  * Only the worker may ask: the sender is this extension (`trusted`) and
  * not another tab's content script (those carry a `tabId`).
  */
-const fromWorker = (sender: MessageSender): boolean => sender.trusted && sender.tabId === undefined;
+export const fromWorker = (sender: MessageSender): boolean => sender.trusted && sender.tabId === undefined;
 
 /** Answer extract requests on `bus`. */
 export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocation): Unsubscribe {
