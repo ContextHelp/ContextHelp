@@ -199,8 +199,8 @@ never commit them.
 
 ```sh
 pnpm build:dev
-EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt-staging.example.com pnpm build:staging
-EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.com pnpm build:prod
+EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt-staging.example.test pnpm build:staging
+EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.test pnpm build:prod
 pnpm check:dev | check:staging | check:prod   # exo check --strict --mode <mode>
 pnpm zip:dev | zip:staging | zip:prod
 ```
@@ -402,7 +402,7 @@ runs `zip:prod` with `NODE_ENV=development` set and fails on any
 ```sh
 cd extensions/browser
 unset NODE_ENV
-export EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.com   # the release server
+export EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.test   # the release server
 pnpm test
 pnpm typecheck
 pnpm check:prod                                      # exo check --strict, both browsers

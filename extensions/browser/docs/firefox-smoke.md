@@ -16,15 +16,16 @@ Status column:
 No checklist step has been run by hand on Firefox yet: every step is to
 run manually.
 
-Scripted headless run, 2026-12-13, Firefox 162.0, Exo `7cfc22f`, the
+Scripted headless run, 2026-12-13, Firefox 162.0, Exo `1185b0d`, the
 development and production Firefox zips of the current build, installed as
 a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
-`699ad51`:
+`7cfc22f`:
 
 - background: the event page starts (`running`, reason `ADDON_INSTALL`);
 - content script: injected after the optional grants, it returns the page
-  extract (article tier) to the background and refuses the same request
-  from an extension page in a tab (`UntrustedSender`);
+  extract (the article's heading and paragraphs) to the background and
+  refuses the same request from an extension page in a tab
+  (`UntrustedSender`);
 - sidebar: opens on `sidepanel.html`, which renders, as does `options.html`.
 
 The browser console showed no error or load warning from the extension
@@ -37,10 +38,10 @@ for any checklist step below.
 
 The same scripted check on Chrome for Testing 151 (the unpacked dev and
 production builds, plus a content-script extract round trip) passed in
-both modes on the first attempt. On earlier scripted Chrome runs its first
-step has at times found `chrome.runtime` undefined in the worker, or timed
-out, before the worker was up; each passed on one retry. The cause is not
-investigated; treat a second failure as a real one.
+both modes. On the first attempt of this run, as on earlier ones, its
+first step found `chrome.runtime` undefined in the worker before the
+worker was up (development build); it passed on one retry. The cause is
+not investigated; treat a second failure as a real one.
 
 ## Setup
 
