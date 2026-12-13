@@ -74,6 +74,15 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, Handler: PlaceHold(svc)},
 		{Method: del, Pattern: "/holds/{hold_id}", Scope: authn.ScopeDeleteObjects, Handler: ReleaseHold(svc)},
 		{Method: get, Pattern: "/tags", Scope: authn.ScopeReadObjects, Handler: ListTags(svc)},
+
+		// Suggestions for a capture draft: existing tags and entities
+		// (and, with a model, new values). Feedback is the caller's own
+		// state.
+		{Method: get, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, Handler: SuggestQuery(svc, service.SuggestKindTag, rc.Entitlements)},
+		{Method: post, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, Handler: SuggestDraft(svc, service.SuggestKindTag, rc.Entitlements)},
+		{Method: get, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, Handler: SuggestQuery(svc, service.SuggestKindMention, rc.Entitlements)},
+		{Method: post, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, Handler: SuggestDraft(svc, service.SuggestKindMention, rc.Entitlements)},
+		{Method: post, Pattern: "/suggest/feedback", Scope: authn.ScopeWriteSelf, Handler: SuggestFeedback(svc)},
 		{Method: get, Pattern: "/objects/{id}", Scope: authn.ScopeReadObjects, Handler: GetObject(svc)},
 		{Method: get, Pattern: "/objects/{id}/related", Scope: authn.ScopeReadObjects, Handler: RelatedObjects(svc)},
 		{Method: patch, Pattern: "/objects/{id}", Scope: authn.ScopeWriteObjects, Handler: UpdateObject(svc)},

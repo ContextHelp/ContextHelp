@@ -23,6 +23,10 @@ const none = "none"
 // object's type.
 const rsqlNotes = "type==note"
 
+// suggestDraft is the draft the suggest cases send: it names every
+// seeded tag, and the seeded contacts' names and organisations.
+const suggestDraft = "work client personal: Sarah Lee of Acme, Chris Day of Globex, Pat Kim, Alex Roe"
+
 // builtinPipeline is a built-in pipeline every instance registers.
 const builtinPipeline = "text.short"
 
@@ -85,6 +89,10 @@ func httpCases() []Case {
 		get("/objects"),
 		get("/objects/facets"),
 		get("/tags"),
+		getAt("/suggest/tags", "/suggest/tags?q=p"),
+		post("/suggest/tags", map[string]any{"content": suggestDraft}),
+		getAt("/suggest/mentions", "/suggest/mentions?q=a"),
+		post("/suggest/mentions", map[string]any{"content": suggestDraft}),
 		getAt("/objects/{id}", obj),
 		getAt("/objects/{id}/related", obj+"/related"),
 		getAt("/objects/{id}/edges", obj+"/edges"),

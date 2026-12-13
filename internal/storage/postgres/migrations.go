@@ -728,6 +728,20 @@ var pgMigrations = []pgMigration{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_part_of TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_sitting_id TEXT NOT NULL DEFAULT ''`,
 	}},
+	// Migration 59 (mirrors SQLite 078): suggest_feedback, per-principal
+	// accept/dismiss counters for suggested tags and mentions. Counters
+	// and the last decision time only: no content, URL or title.
+	{Version: 59, Name: "suggest_feedback", Statements: []string{
+		`CREATE TABLE IF NOT EXISTS suggest_feedback (
+			owner_principal TEXT NOT NULL,
+			kind            TEXT NOT NULL,
+			value_key       TEXT NOT NULL,
+			accepted        INTEGER NOT NULL DEFAULT 0,
+			dismissed       INTEGER NOT NULL DEFAULT 0,
+			decided_at      TIMESTAMPTZ NOT NULL,
+			PRIMARY KEY (owner_principal, kind, value_key)
+		)`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

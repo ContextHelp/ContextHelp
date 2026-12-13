@@ -111,6 +111,9 @@ var migration056 string
 //go:embed migrations/075_objects_source_index.sql
 var migration075 string
 
+//go:embed migrations/078_suggest_feedback.sql
+var migration078 string
+
 type migration struct {
 	Version int
 	SQL     string
@@ -409,6 +412,9 @@ var migrations = []migration{
 	// Migration 077: jobs.user_part_of and user_sitting_id, the object a
 	// capture's result is linked part-of and the capture's sitting.
 	{Version: 77, fn: migrate077JobCaptureLink},
+	// Migration 078: suggest_feedback (accept/dismiss counters per
+	// principal for suggested tags and mentions). New table only.
+	{Version: 78, SQL: migration078},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

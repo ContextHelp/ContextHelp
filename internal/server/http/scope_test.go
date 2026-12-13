@@ -315,6 +315,13 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/objects",
 	"GET /api/v1/objects/facets",
 	"GET /api/v1/tags",
+	// Suggestions read as GET /tags and GET /entities do; feedback is
+	// the session's own state (write:self).
+	"GET /api/v1/suggest/tags",
+	"POST /api/v1/suggest/tags",
+	"GET /api/v1/suggest/mentions",
+	"POST /api/v1/suggest/mentions",
+	"POST /api/v1/suggest/feedback",
 	"GET /api/v1/objects/{id}",
 	"GET /api/v1/objects/{id}/related",
 	"GET /api/v1/objects/{id}/edges",
