@@ -259,7 +259,7 @@ providers:
     allow_hosted: false   # default
 ```
 
-Locality follows the rule described under Content above. A local backend is asked by default; this includes an unset or `auto` backend, which is Ollama at `providers.llm.endpoint`, as long as that endpoint is local. A hosted backend is asked only with `allow_hosted: true`. Without it, a hosted `providers.llm` gives suggestions from existing tags and entities only. Only the owner's requests reach the model, and the server redacts secret shapes from the draft first. Each `POST` answer reports `"model": "none"|"local"|"hosted"`. The bytes sent per call are listed in [the REST reference](../api/api-rest.md#suggestions).
+Locality follows the rule described under Content above. A local backend is asked by default; this includes an unset or `auto` backend, which is Ollama at `providers.llm.endpoint`, as long as that endpoint is local. A hosted backend is asked only with `allow_hosted: true`. Without it, a hosted `providers.llm` gives suggestions from existing tags and entities only. Only the owner's requests reach the model, and the server redacts secret shapes from the draft first. Each `POST` answer reports `"model": "none"|"local"|"hosted"`, the model its draft was sent to. Each `GET` answer reports the model a `POST` from the same caller would use. A `GET` calls no model. The bytes sent per call are listed in [the REST reference](../api/api-rest.md#suggestions).
 
 ```bash
 dpkms serve -c providers.suggest.allow_hosted=true
