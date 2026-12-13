@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"io"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -38,11 +40,39 @@ var QueryVector = []float32{1, 0, 0, 0}
 // ranks below exact matches.
 var NearVector = []float32{0.99, 0.14, 0, 0}
 
+// EmbedLog records the request bodies a fake provider's embed calls
+// carry.
+type EmbedLog struct {
+	mu     sync.Mutex
+	bodies []string
+}
+
+func (l *EmbedLog) add(b string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.bodies = append(l.bodies, b)
+}
+
+// Bodies are the embed request bodies received so far, in order.
+func (l *EmbedLog) Bodies() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.bodies...)
+}
+
 // FakeOllama serves Ollama's /api/show and /api/embed on a loopback test
 // port, embedding every input as QueryVector. It counts embed calls.
 func FakeOllama(t testing.TB) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
+	srv, embeds, _ := FakeOllamaLog(t)
+	return srv, embeds
+}
+
+// FakeOllamaLog is FakeOllama that also records each embed request body.
+func FakeOllamaLog(t testing.TB) (*httptest.Server, *atomic.Int32, *EmbedLog) {
+	t.Helper()
 	var embeds atomic.Int32
+	log := &EmbedLog{}
 	vec := make([]float64, len(QueryVector))
 	for i, v := range QueryVector {
 		vec[i] = float64(v)
@@ -55,13 +85,15 @@ func FakeOllama(t testing.TB) (*httptest.Server, *atomic.Int32) {
 			}})
 		case "/api/embed":
 			embeds.Add(1)
+			b, _ := io.ReadAll(r.Body)
+			log.add(string(b))
 			_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": [][]float64{vec}})
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return srv, &embeds
+	return srv, &embeds, log
 }
 
 // HybridFixture is a service over a driver with its semantic leg wired.
@@ -74,6 +106,9 @@ type HybridFixture struct {
 	// Embeds counts query embeddings served by the fake provider; nil
 	// without a model.
 	Embeds *atomic.Int32
+	// EmbedLog holds the bodies of those embed calls; nil without a
+	// model.
+	EmbedLog *EmbedLog
 }
 
 // NewHybridFixture builds a service over drv and the semantic leg its
@@ -92,8 +127,8 @@ func NewHybridFixture(t testing.TB, drv storage.StorageDriver, withModel bool) *
 
 	f := &HybridFixture{Drv: drv, Sem: sem}
 	if withModel {
-		srv, embeds := FakeOllama(t)
-		f.Embeds = embeds
+		srv, embeds, log := FakeOllamaLog(t)
+		f.Embeds, f.EmbedLog = embeds, log
 		m := registry.Model{
 			ModelID: ModelID, Provider: "ollama", Dimension: len(QueryVector),
 			ConfigJSON: `{"backend":"ollama","model":"fixture-embed","endpoint":"` + srv.URL + `"}`,
