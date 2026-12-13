@@ -1,0 +1,262 @@
+/**
+ * @jest-environment node
+ */
+/**
+ * The one worker service a content script reaches: staging a selection
+ * from the in-page card. End to end over the real @exo/messaging extension
+ * transport, with a runtime fake that stamps senders the way the browser
+ * does. Identity comes from the stamped sender only; every other worker
+ * service refuses a content script.
+ */
+import { SenderNotAllowed, defineMessages } from '@exo/messaging';
+import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
+import type { MessageBus } from '@exo/types';
+import { NO_TOKEN } from '../server-change';
+import { apiService } from '../services/api';
+import { captureService, lookupService } from '../services/contracts';
+import { inboxService } from '../services/inbox';
+import { knowledgeService } from '../services/knowledge';
+import { navigateService } from '../services/navigate';
+import { pageCaptureService } from '../services/page-capture';
+import { settingsService } from '../services/settings';
+import { ApiService } from './api';
+import { CaptureRefused } from '../models/outbound';
+import type { PageSender, SelectionDraft } from './capture';
+import { PageCaptureWorker } from './page-capture';
+import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
+import { SettingsService, type SettingsStores, type Store } from './settings';
+import { KnowledgeStub, LookupStub } from './stubs';
+
+const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
+const ORIGIN = `chrome-extension://${EXT_ID}`;
+const PAGE = 'https://example.com/post';
+
+type Listener = (message: unknown, sender: PlatformSenderLike) => Promise<unknown> | undefined | void;
+
+class Event<F> {
+  readonly fns = new Set<F>();
+  addListener(fn: F) {
+    this.fns.add(fn);
+  }
+  removeListener(fn: F) {
+    this.fns.delete(fn);
+  }
+}
+
+async function deliver(to: Event<Listener>, message: unknown, sender: PlatformSenderLike): Promise<unknown> {
+  const wire = JSON.parse(JSON.stringify(message)) as unknown;
+  for (const fn of to.fns) {
+    const answer = fn(wire, sender);
+    if (answer !== undefined) return answer;
+  }
+  throw new Error('Could not establish connection. Receiving end does not exist.');
+}
+
+function fakeRuntime() {
+  const extension = new Event<Listener>();
+  const from = (sender: PlatformSenderLike): RuntimeLike => ({
+    id: EXT_ID,
+    onMessage: new Event<Listener>(),
+    sendMessage: (m) => deliver(extension, m, sender),
+  });
+  return {
+    worker: (): RuntimeLike => ({
+      id: EXT_ID,
+      getURL: (p: string) => `${ORIGIN}/${p}`,
+      onMessage: extension,
+      sendMessage: (m) => deliver(extension, m, {}),
+    }),
+    contentScript: (tabId = 3, url = `${PAGE}#intro`) =>
+      from({ id: EXT_ID, tab: { id: tabId }, url, origin: new URL(url).origin, frameId: 0 }),
+    /** Firefox stamps the URL without `origin`. */
+    firefoxContentScript: () => from({ id: EXT_ID, tab: { id: 3 }, url: PAGE, frameId: 0 }),
+    /** A content script in a child frame of the tab. */
+    childFrame: () =>
+      from({ id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/embed', origin: 'https://example.com', frameId: 4 }),
+    blankFrame: () => from({ id: EXT_ID, tab: { id: 3 }, url: 'about:blank', frameId: 2 }),
+    sidePanel: () => from({ id: EXT_ID, url: `${ORIGIN}/sidepanel.html`, origin: ORIGIN }),
+    otherExtension: () =>
+      from({ id: 'zyxwvutsrqponmlkzyxwvutsrqponmlk', url: 'chrome-extension://zyxwvutsrqponmlkzyxwvutsrqponmlk/bg.js' }),
+  };
+}
+
+const callerBus = (context: 'content-script' | 'sidepanel', runtime: RuntimeLike) =>
+  defineMessages({ context, runtime, streams: false, defaultTimeoutMs: 200, defaultMaxReplays: 0 }) as unknown as MessageBus;
+
+function store<T>(value: T): Store<T> {
+  return { ready: Promise.resolve(), get: () => value, set: async () => undefined };
+}
+
+const DRAFT: SelectionDraft = {
+  selection: 'first quote',
+  title: 'A post',
+  anchor: { exact: 'first quote', prefix: 'before ', suffix: ' after' },
+  stance: 'agree',
+  note: 'mine',
+  hints: [],
+};
+
+describe('page capture service over the extension transport', () => {
+  let rt: ReturnType<typeof fakeRuntime>;
+  let staged: { from: PageSender; draft: SelectionDraft }[];
+  let refuse: Error | undefined;
+  /** Every call any page or token service received. */
+  let reached: string[];
+  const offs: (() => void)[] = [];
+
+  beforeEach(() => {
+    rt = fakeRuntime();
+    staged = [];
+    refuse = undefined;
+    reached = [];
+    const bus = workerBus(rt.worker());
+    const capture = {
+      async stageSelection(from: PageSender, draft: SelectionDraft) {
+        if (refuse) throw refuse;
+        staged.push({ from, draft });
+        return { captureId: `c${staged.length}` };
+      },
+    };
+    const record = <T extends object>(name: string, impl: T): T =>
+      new Proxy(impl, {
+        get(target, prop, recv) {
+          const v = Reflect.get(target, prop, recv) as unknown;
+          if (typeof v !== 'function') return v;
+          return (...a: unknown[]) => {
+            reached.push(`${name}.${String(prop)}`);
+            return (v as (...x: unknown[]) => unknown).apply(target, a);
+          };
+        },
+      });
+    const settingsStores = {
+      instanceName: store(''),
+      serverUrl: store('http://kb.test'),
+      defaultProfile: store(''),
+      defaultPipeline: store(''),
+      domainAllow: store<string[]>([]),
+      domainDeny: store<string[]>([]),
+      lookupsEnabled: store(false),
+      redactEnabled: store(true),
+      redactCustom: store<string[]>([]),
+      defaultHighlightStance: store<'neutral' | null>('neutral'),
+      defaultStance: store(null),
+      token: store(NO_TOKEN),
+    } satisfies SettingsStores;
+    const pageCapture = {
+      request: async () => ({ captureId: 'x' }),
+      submit: async () => undefined,
+      retry: async () => undefined,
+      list: async () => [],
+      resend: async () => undefined,
+      discard: async () => undefined,
+      recent: async () => [],
+    };
+    offs.push(
+      servePageCapture(bus, new PageCaptureWorker(capture)),
+      servePageServices(bus, {
+        capture: record('capture', pageCapture),
+        lookup: record('lookup', new LookupStub()),
+        knowledge: record('knowledge', new KnowledgeStub()),
+        navigate: record('navigate', { navigate: async () => undefined }),
+        inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),
+      }),
+      serveTokenServices(bus, {
+        settings: record('settings', new SettingsService(settingsStores)),
+        api: record(
+          'api',
+          new ApiService({
+            serverUrl: store('http://kb.test'),
+            token: store(NO_TOKEN),
+            defaultServerUrl: '',
+            rules: {
+              domainAllow: store<string[]>([]),
+              domainDeny: store<string[]>([]),
+              redactEnabled: store(true),
+              redactCustom: store<string[]>([]),
+            },
+          }),
+        ),
+      }),
+    );
+  });
+  afterEach(() => {
+    while (offs.length) offs.pop()?.();
+  });
+
+  const pageCaptureFrom = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'content-script') =>
+    pageCaptureService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
+
+  it('is guarded by the content-scripts policy', () => {
+    expect(CONTENT_SCRIPTS_ONLY).toBe('content-scripts');
+  });
+
+  it('stages for the sender: its tab and document URL, as the browser stamped them', async () => {
+    await expect(pageCaptureFrom(rt.contentScript()).stageSelection(DRAFT)).resolves.toEqual({ captureId: 'c1' });
+    expect(staged).toEqual([{ from: { tabId: 3, url: `${PAGE}#intro` }, draft: DRAFT }]);
+  });
+
+  it('serves a Firefox content script, which carries a URL and no origin', async () => {
+    await pageCaptureFrom(rt.firefoxContentScript()).stageSelection(DRAFT);
+    expect(staged.map((s) => s.from)).toEqual([{ tabId: 3, url: PAGE }]);
+  });
+
+  it('ignores a tabId and url spoofed into the message', async () => {
+    const spoofed = { ...DRAFT, tabId: 99, url: 'https://bank.example/account', tab: { id: 99 } } as SelectionDraft;
+    await pageCaptureFrom(rt.contentScript(7, 'https://news.example/a')).stageSelection(spoofed);
+    expect(staged).toHaveLength(1);
+    expect(staged[0].from).toEqual({ tabId: 7, url: 'https://news.example/a' });
+    // The worker drops the draft's unknown fields (capture.test.ts).
+  });
+
+  it('a refusal reaches the card as itself, by name, and nothing is staged', async () => {
+    refuse = new CaptureRefused('incognito');
+    const err = await pageCaptureFrom(rt.contentScript()).stageSelection(DRAFT).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'CaptureRefused', message: 'Private windows are not captured.' });
+    expect(staged).toEqual([]);
+  });
+
+  it.each([
+    ['a content script in a child frame', 'childFrame'],
+    ['a content script in an about:blank frame', 'blankFrame'],
+  ] as const)('refuses %s: the card lives in the top frame; nothing staged', async (_, who) => {
+    const err = await pageCaptureFrom(rt[who]()).stageSelection(DRAFT).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'CaptureRefused' });
+    expect(staged).toEqual([]);
+  });
+
+  it.each([
+    ['the side panel', 'sidePanel', 'sidepanel'],
+    ['another extension', 'otherExtension', 'content-script'],
+  ] as const)('refuses %s: extension pages stage through the capture service', async (_, who, ctx) => {
+    await expect(pageCaptureFrom(rt[who](), ctx).stageSelection(DRAFT)).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(staged).toEqual([]);
+  });
+
+  it('has one method: anything else is refused like a missing one', async () => {
+    const proxy = pageCaptureFrom(rt.contentScript()) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'constructor']) {
+      await expect(proxy[m]()).rejects.toBeTruthy();
+    }
+    expect(staged).toEqual([]);
+  });
+
+  const OTHER: [string, string, (bus: MessageBus) => Record<string, (...a: unknown[]) => Promise<unknown>>][] = [
+    ['capture', 'list', (bus) => captureService.get({ bus, timeoutMs: 200 }) as never],
+    ['capture', 'retry', (bus) => captureService.get({ bus, timeoutMs: 200 }) as never],
+    ['capture', 'submit', (bus) => captureService.get({ bus, timeoutMs: 200 }) as never],
+    ['capture', 'request', (bus) => captureService.get({ bus, timeoutMs: 200 }) as never],
+    ['lookup', 'forUrl', (bus) => lookupService.get({ bus, timeoutMs: 200 }) as never],
+    ['knowledge', 'search', (bus) => knowledgeService.get({ bus, timeoutMs: 200 }) as never],
+    ['navigate', 'navigate', (bus) => navigateService.get({ bus, timeoutMs: 200 }) as never],
+    ['inbox', 'send', (bus) => inboxService.get({ bus, timeoutMs: 200 }) as never],
+    ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
+    ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
+    ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],
+  ];
+
+  it.each(OTHER)('a content script cannot call %s.%s', async (_, method, get) => {
+    const proxy = get(callerBus('content-script', rt.contentScript()));
+    await expect(proxy[method]({ token: 'attacker' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(reached).toEqual([]);
+  });
+});

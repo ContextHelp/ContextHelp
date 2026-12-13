@@ -88,6 +88,7 @@ export function captureRequest(c: Capture, body: string, { anchors = SEND_ANCHOR
     ...hints,
     // No mentions: the capture routes have no such field (inbox only).
     ...(c.note ? { note: c.note } : {}),
+    ...(c.stance ? { stance: c.stance } : {}),
     ...profile,
     ...stance,
     ...(c.pipeline ? { pipeline: c.pipeline } : {}),

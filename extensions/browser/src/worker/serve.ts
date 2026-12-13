@@ -7,6 +7,7 @@ import { captureService, lookupService, type CaptureService, type LookupService 
 import { inboxService, type InboxService } from '../services/inbox';
 import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { navigateService, type NavigateService } from '../services/navigate';
+import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
 import { settingsService } from '../services/settings';
 import type { ApiService } from './api';
 import type { SettingsService } from './settings';
@@ -19,6 +20,9 @@ import type { SettingsService } from './settings';
  * scripts in about:blank and about:srcdoc frames count as content scripts.
  */
 export const PAGES_ONLY = 'extension-pages' satisfies ServiceAllow;
+
+/** Who reaches the page capture service: this extension's content scripts. */
+export const CONTENT_SCRIPTS_ONLY = 'content-scripts' satisfies ServiceAllow;
 
 /**
  * The worker's message bus. `allowPeers` gates its event hub: a content
@@ -98,4 +102,13 @@ export function servePageServices(bus: MessageBus, { capture, lookup, knowledge,
   return () => {
     for (const off of offs) off();
   };
+}
+
+/**
+ * Serve the in-page card's staging service on `bus`, to content scripts
+ * only: the one worker service a page reaches. It stages and nothing else;
+ * pages stage through the capture service.
+ */
+export function servePageCapture(bus: MessageBus, pageCapture: PageCaptureService): Unsubscribe {
+  return pageCaptureService.serve(pageCapture, { bus, allow: CONTENT_SCRIPTS_ONLY });
 }

@@ -2,14 +2,22 @@ import type { ApiClient } from '../api/client';
 import type { ExtractKind, ExtractResult } from '../content/protocol';
 import type { ServerCapture } from '../data/source';
 import { outcomeOf } from '../jobs/job-poll';
+import { ANCHOR_CONTEXT, type QuoteAnchor } from '../content/selection';
 import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
-import { GRANT_DENIED, originOf, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
+import {
+  GRANT_DENIED,
+  isStanceValue,
+  originOf,
+  type Capture,
+  type CaptureStore,
+  type NewCapture,
+  type Stance,
+} from '../models/captures';
 import { effectiveServer } from '../env/server-url';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
 import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
 import { isValidMention } from '../hint';
-import { isStanceValue } from '../models/captures';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
 import { readRules, type ApiServiceDeps } from './api';
@@ -152,6 +160,24 @@ export function checkedStance(meta: Pick<CaptureMeta, 'stance'>): Pick<CaptureMe
   return { stance: meta.stance };
 }
 
+type Common = Pick<NewCapture, 'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'sittingId' | 'serverOrigin'>;
+
+/** What every capture of a gesture carries besides the page itself. */
+function commonOf(meta: CaptureMeta, defaultProfile: string, serverOrigin: string): Common {
+  const profile = (meta.profile ?? defaultProfile).trim();
+  const note = meta.note?.trim() ?? '';
+  return {
+    hints: [...(meta.hints ?? [])],
+    mentions: checkedMentions(meta),
+    ...(profile ? { profile } : {}),
+    ...(note ? { note } : {}),
+    ...checkedStance(meta),
+    // Sittings (capture mode) are not built yet.
+    sittingId: '',
+    serverOrigin,
+  };
+}
+
 /**
  * The tab's URL, or `CaptureRefused` for a tab never captured: incognito,
  * not http(s) (or withheld), or on the configured server. Every path that
@@ -165,6 +191,65 @@ export function capturableUrl(tab: TabFacts, serverOrigin: string): string {
 }
 
 /**
+ * Who asked to stage from a page, as the browser stamped the message:
+ * the sender's tab and its document URL. Never taken from the message.
+ */
+export interface PageSender {
+  tabId: number;
+  url: string;
+}
+
+/**
+ * A selection the in-page card stages. The page URL and the tab are not in
+ * it: they come from the sender. `stance` is null when none is picked.
+ */
+// Type alias, not an interface: it crosses the message bus.
+export type SelectionDraft = {
+  selection: string;
+  title: string;
+  anchor?: QuoteAnchor;
+  stance: Stance | null;
+  note?: string;
+  hints?: string[];
+};
+
+const isText = (v: unknown): v is string => typeof v === 'string';
+const codePoints = (s: string) => Array.from(s).length;
+
+function invalid(what: string): never {
+  throw new TypeError(`capture: invalid selection draft (${what})`);
+}
+
+/**
+ * The draft's fields, checked and copied: it comes from a script that
+ * shares the page's process. Unknown fields are dropped.
+ */
+function checkDraft(d: unknown): SelectionDraft {
+  if (typeof d !== 'object' || d === null) invalid('not an object');
+  const v = d as Record<string, unknown>;
+  if (!isText(v.selection) || !v.selection.trim()) invalid('selection');
+  if (!isText(v.title)) invalid('title');
+  if (v.note !== undefined && !isText(v.note)) invalid('note');
+  if (v.hints !== undefined && !(Array.isArray(v.hints) && v.hints.every(isText))) invalid('hints');
+  if (v.stance !== null && !isStanceValue(v.stance)) invalid('stance');
+  let anchor: QuoteAnchor | undefined;
+  if (v.anchor !== undefined) {
+    const a = v.anchor as Record<string, unknown> | null;
+    if (typeof a !== 'object' || a === null || !isText(a.exact) || !isText(a.prefix) || !isText(a.suffix)) invalid('anchor');
+    if (codePoints(a.prefix) > ANCHOR_CONTEXT || codePoints(a.suffix) > ANCHOR_CONTEXT) invalid('anchor context');
+    anchor = { exact: a.exact, prefix: a.prefix, suffix: a.suffix };
+  }
+  return {
+    selection: v.selection,
+    title: v.title,
+    stance: v.stance,
+    ...(anchor ? { anchor } : {}),
+    ...(v.note !== undefined ? { note: v.note } : {}),
+    ...(v.hints !== undefined ? { hints: [...v.hints] } : {}),
+  };
+}
+
+/**
  * Capture staging and submit, served by the worker to extension pages. A
  * gesture names a tab and a kind; the worker reads the tab's facts from the
  * browser and refuses an incognito tab, a page that is not http(s) or one
@@ -174,7 +259,8 @@ export function capturableUrl(tab: TabFacts, serverOrigin: string): string {
  * configured server and returns its id. Nothing is sent until "Capture N"
  * (`submit`), which counts against the daily limit (ADR-092 rules 4, 27).
  * The domain lists and redaction apply when staging (the fingerprint) and
- * again on every send.
+ * again on every send. `stageSelection` is the in-page card's way in: the
+ * same refusals and staging, for a selection the card already holds.
  */
 export class CaptureWorker implements CaptureService {
   private readonly now: () => number;
@@ -185,21 +271,11 @@ export class CaptureWorker implements CaptureService {
 
   async request({ kind, tabId, meta }: CaptureRequest): Promise<{ captureId: string }> {
     const { captures, tabs, tabInfo, content } = this.deps;
+    if (meta.stance !== undefined && !isStanceValue(meta.stance)) throw new TypeError('capture: invalid stance');
     const s = await this.deps.settings();
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
-    const profile = (meta.profile ?? s.defaultProfile).trim();
-    const note = meta.note?.trim() ?? '';
-    const common = {
-      hints: [...(meta.hints ?? [])],
-      mentions: checkedMentions(meta),
-      ...(profile ? { profile } : {}),
-      ...(note ? { note } : {}),
-      ...checkedStance(meta),
-      // Sittings (capture mode) are not built yet.
-      sittingId: '',
-      serverOrigin,
-    };
+    const common = commonOf(meta, s.defaultProfile, serverOrigin);
 
     // The page URL is the browser's, never the content script's.
     const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
@@ -219,8 +295,42 @@ export class CaptureWorker implements CaptureService {
 
     const r = await content.extract(tabId, kind);
     if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+    return this.stage({ ...r, kind }, url, common, s);
+  }
+
+  /**
+   * Stage a selection from the in-page card in the sender's tab. Identity
+   * is the sender's: the tab facts come from the browser for `from.tabId`,
+   * and `from.url` (the sending document) must be on the tab's origin. The
+   * same refusals as `request`, before anything is stored; nothing is sent.
+   */
+  async stageSelection(from: PageSender, draft: SelectionDraft): Promise<{ captureId: string }> {
+    const d = checkDraft(draft);
+    const s = await this.deps.settings();
+    const serverOrigin = originOf(s.serverUrl);
+    const url = capturableUrl(await this.deps.tabInfo.get(from.tabId), serverOrigin);
+    if (!isCapturable(from.url) || originOfPage(from.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+    checkDomain(url, s.rules);
+    const meta: CaptureMeta = {
+      ...(d.note !== undefined ? { note: d.note } : {}),
+      ...(d.hints ? { hints: d.hints } : {}),
+      ...(d.stance ? { stance: d.stance } : {}),
+    };
+    const r: ExtractResult = {
+      kind: 'selection',
+      url,
+      title: d.title,
+      selection: d.selection,
+      ...(d.anchor ? { anchor: d.anchor } : {}),
+    };
+    return this.stage(r, url, commonOf(meta, s.defaultProfile, serverOrigin), s);
+  }
+
+  /** Stage `r` from the page at `url`, or answer a recent duplicate. */
+  private async stage(r: ExtractResult, url: string, common: Common, s: CaptureSettings): Promise<{ captureId: string }> {
+    const { kind } = r;
     const pipeline = pipelineOf(kind, url, s.defaultPipeline);
-    const body = bodyOf({ ...r, kind }, pipeline);
+    const body = bodyOf(r, pipeline);
     const discriminator = kind === 'selection' ? body : kind === 'element' ? (r.selector ?? '') : undefined;
     const input: NewCapture = {
       ...common,
@@ -236,9 +346,9 @@ export class CaptureWorker implements CaptureService {
     // Throws CaptureOff, before anything is stored, for a page the lists refuse.
     input.fingerprint = await fingerprintOf(input, body, s.rules);
 
-    const recent = await this.recentDuplicate(input.fingerprint, serverOrigin);
+    const recent = await this.recentDuplicate(input.fingerprint, common.serverOrigin);
     if (recent) return { captureId: recent.id };
-    return { captureId: (await captures.stage(input, body)).id };
+    return { captureId: (await this.deps.captures.stage(input, body)).id };
   }
 
   private async recentDuplicate(fp: string, serverOrigin: string): Promise<Capture | undefined> {
