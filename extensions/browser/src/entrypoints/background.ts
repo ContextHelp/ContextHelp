@@ -15,6 +15,7 @@ import { createLookupStore } from '../models/lookups';
 import { activeProfile } from '../models/session';
 import { registerPanelBehavior } from '../panel';
 import { pendingRoute, pendingSwitcher } from '../routes/pending';
+import { profileFor } from '../server-change';
 import {
   BUILD,
   defaultHighlightStance,
@@ -128,19 +129,26 @@ export default defineBackground(() => {
   const cardGestures = new CardGestures();
   const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
   // URL lookups (FR-10), cached in IndexedDB. Each lookup reads afresh the
-  // server and its token, the active profile (the capture settings path),
-  // the lookups switch, the domain lists and the tabs grant, and reads them
-  // again right before the URL is sent. Pages only; content scripts never
+  // server and its token, the profile captures go into (the session's pick
+  // on that very server, else the options default; FR-22), the lookups
+  // switch, the domain lists and the tabs grant, and reads them again right
+  // before the URL is sent. Pages only; content scripts never
   // reach it. The badge needs the runtime tabs grant, asked for when the
   // user turns lookups on in options; without it nothing is looked up.
   const tabsGrant = permissions.api('tabs');
   const lookups = new LookupWorker({
     store: createLookupStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-lookups' }) }),
     context: async () => {
-      const [s, conn] = await Promise.all([captureSettings(), streamConnection(apiDeps), lookupsEnabled.ready]);
+      const [s, conn] = await Promise.all([
+        captureSettings(),
+        streamConnection(apiDeps),
+        lookupsEnabled.ready,
+        activeProfile.ready,
+        defaultProfile.ready,
+      ]);
       return {
         serverUrl: conn.serverUrl,
-        profile: s.defaultProfile,
+        profile: (profileFor(activeProfile.get(), conn.serverUrl) ?? defaultProfile.get()).trim(),
         lookupsEnabled: lookupsEnabled.get(),
         domainAllow: s.rules.domainAllow,
         domainDeny: s.rules.domainDeny,
@@ -162,14 +170,15 @@ export default defineBackground(() => {
   // ones go, or all of them when lookups are off or the grant is gone.
   // Lookups switched, a domain list changed or the tabs grant lost: every
   // answer goes and every badge is cleared; the active tabs are looked up
-  // again while lookups are in effect. A new profile refetches them.
+  // again while lookups are in effect. A new profile, from options or a
+  // session pick, refetches them.
   const forgetLookups = async () => {
     await lookups.forget();
     await badge.refresh();
   };
   void lookups.sweep().catch((err: unknown) => console.warn('lookups: sweep:', (err as Error)?.name ?? 'error'));
   for (const store of [lookupsEnabled, domainAllow, domainDeny]) store.subscribe(() => void forgetLookups());
-  defaultProfile.subscribe(() => void badge.refresh());
+  for (const store of [defaultProfile, activeProfile]) store.subscribe(() => void badge.refresh());
   tabsGrant.granted$.subscribe((held) => {
     if (!held) void forgetLookups();
   });
