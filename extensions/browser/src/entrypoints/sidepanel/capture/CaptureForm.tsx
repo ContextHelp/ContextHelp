@@ -106,17 +106,25 @@ function PageSummary({ page }: { page: Page | null }) {
   );
 }
 
-/** The Note tab's view of the same tab: named Source, its caption under the URL. */
+/**
+ * The Note tab's view of the same tab: named Source, its caption under the
+ * URL. A tab with no URL or one that cannot be captured sends nothing, so
+ * it shows the refusal and no caption.
+ */
 function NoteSource({ page, id }: { page: Page | null; id: string }) {
   if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
+  const sendable = !!page.captureUrl;
   return (
-    <section aria-labelledby={`${id}-label`} aria-describedby={`${id}-caption`} className="grid gap-1 text-sm">
+    <section
+      aria-labelledby={`${id}-label`}
+      aria-describedby={sendable ? `${id}-caption` : undefined}
+      className="grid gap-1 text-sm"
+    >
       <span id={`${id}-label`} className={LABEL}>
         Source
       </span>
       <PageLines page={page} />
-      <Help id={`${id}-caption`}>{NOTE_SOURCE}</Help>
-      {!page.captureUrl && <Refusal text={NOTE_REFUSED} />}
+      {sendable ? <Help id={`${id}-caption`}>{NOTE_SOURCE}</Help> : <Refusal text={NOTE_REFUSED} />}
     </section>
   );
 }

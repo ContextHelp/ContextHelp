@@ -253,6 +253,19 @@ describe('capture form: note to inbox', () => {
     expect(w.notes).toEqual([]);
   });
 
+  it.each([
+    ['no URL', { tabId: 5, title: 'New tab', url: '' }],
+    ['a refused page', { tabId: 5, title: 'Extensions', url: 'chrome://extensions' }],
+  ] as const)('%s: no source caption, since no URL is sent', async (_, page) => {
+    setup({}, page);
+    pickTab('Note');
+    const panel = await screen.findByRole('tabpanel');
+    await within(panel).findByText(NOTE_REFUSED);
+    const section = within(panel).getByRole('region', { name: 'Source' });
+    expect(within(section).queryByText(NOTE_SOURCE)).toBeNull();
+    expect(section.hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('sends the tab it shows: after another tab becomes active, that one', async () => {
     const w = setup();
     await ready();
