@@ -112,10 +112,11 @@ describe('suggest worker: draft (FR-17, match-only)', () => {
     expect(calls).toEqual([]);
   });
 
-  it('asks a non-loopback server once lookups are on', async () => {
+  it('sends nothing to a non-loopback server even with lookups saved on (lookups are in effect on a local server only)', async () => {
     const { worker, calls } = setup({ server: 'https://ctxt.example.test', lookups: true });
-    expect(await worker.draft({ tabId: 5 })).not.toBeNull();
-    expect(calls).toHaveLength(2);
+    expect(await worker.draft({ tabId: 5 })).toBeNull();
+    expect(await worker.prefix({ tabId: 5, sigil: '#', query: 'go' })).toBeNull();
+    expect(calls).toEqual([]);
   });
 
   it('a refused half (non-owner, 403) gives the other half; both refused rejects', async () => {
