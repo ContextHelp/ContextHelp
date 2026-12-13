@@ -1,6 +1,5 @@
 import { defineModel } from '@exo/storage';
 import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
-import type { DailyLimit } from './daily-limit';
 
 /** The reader's stance on a capture (ADR-092 rule 16). */
 export type Stance = 'agree' | 'lean-agree' | 'neutral' | 'lean-disagree' | 'disagree';
@@ -170,8 +169,6 @@ const payloadSchema = schema<CapturePayload>((p) => (str(p.id) && str(p.body) ? 
 export interface CaptureStoreOptions {
   /** IndexedDB in the worker; an in-memory adapter in tests. */
   adapter: StorageAdapter;
-  /** Per-server daily capture count; staging above it is refused. */
-  limit: DailyLimit;
   now?: () => number;
   newId?: () => string;
   newKey?: () => string;
@@ -200,7 +197,6 @@ function assertValid(c: Capture): void {
 
 export function createCaptureStore({
   adapter,
-  limit,
   now = Date.now,
   newId = () => crypto.randomUUID(),
   newKey = () => crypto.randomUUID(),
@@ -230,9 +226,8 @@ export function createCaptureStore({
   return {
     /**
      * Store a new pending capture and its body, bound to its server's
-     * origin. Counts against that server's daily limit; above it,
-     * DailyLimitReached and nothing is stored. Body first: a capture never
-     * exists without one.
+     * origin. Not counted against the daily limit: only submitting counts.
+     * Body first: a capture never exists without one.
      */
     async stage(input: NewCapture, body: string): Promise<Capture> {
       const t = now();
@@ -247,7 +242,6 @@ export function createCaptureStore({
         updatedAt: t,
       };
       assertValid(c);
-      await limit.take(c.serverOrigin);
       await payloads.save({ id, body });
       await captures.save(c);
       return c;
@@ -278,15 +272,11 @@ export function createCaptureStore({
     /** After the token changed: same key, the server dedupes a replay. */
     requeueUnauthorized: (id: string) => requeue(id, ['unauthorized']),
 
-    /**
-     * Send a held capture to the server now configured: same key, counted
-     * against that server's daily limit (DailyLimitReached leaves it held).
-     */
+    /** Bind a held capture to the server now configured and queue it: same key. */
     async resend(id: string, serverUrl: string): Promise<Capture> {
       const c = await load(id);
       if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
       const serverOrigin = originOf(serverUrl);
-      await limit.take(serverOrigin);
       const next = { ...transition(c, 'queued', { error: undefined }, now()), serverOrigin };
       await captures.save(next);
       return next;

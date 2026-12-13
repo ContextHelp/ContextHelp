@@ -8,7 +8,6 @@ import {
   SERVER_CHANGED,
   transition,
 } from './captures';
-import { createDailyLimit, DailyLimitReached } from './daily-limit';
 
 const NEW: NewCapture = {
   kind: 'selection',
@@ -22,13 +21,12 @@ const NEW: NewCapture = {
   serverOrigin: 'https://a.example',
 };
 
-function store(opts: { now?: () => number; limit?: number } = {}) {
+function store(opts: { now?: () => number } = {}) {
   let n = 0;
   const adapter = createMemoryStorageAdapter();
   const now = opts.now ?? (() => 1000);
   return createCaptureStore({
     adapter,
-    limit: createDailyLimit({ adapter, now, limit: () => opts.limit ?? 500 }),
     now,
     newId: () => `cap-${++n}`,
     newKey: () => `key-${n}`,
@@ -127,7 +125,7 @@ describe('capture store', () => {
 
   it('defaults to random UUID keys', async () => {
     const adapter = createMemoryStorageAdapter();
-    const s = createCaptureStore({ adapter, limit: createDailyLimit({ adapter }) });
+    const s = createCaptureStore({ adapter });
     const c = await s.stage(NEW, 'x');
     expect(c.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(c.id).not.toBe(c.idempotencyKey);
@@ -277,30 +275,6 @@ describe('capture store', () => {
     expect(await s.list()).toEqual([]);
   });
 
-  it('stage counts against the daily limit of the capture server', async () => {
-    const s = store({ limit: 2 });
-    await s.stage(NEW, 'a');
-    await s.stage({ ...NEW, kind: 'note' }, 'b');
-    await s.stage({ ...NEW, serverOrigin: 'https://b.example' }, 'c');
-    expect(await s.list()).toHaveLength(3);
-  });
-
-  it('stage above the daily limit is refused with the reason and writes nothing', async () => {
-    const s = store({ limit: 1 });
-    await s.stage(NEW, 'a');
-    const err = await s.stage(NEW, 'b').catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DailyLimitReached);
-    expect((err as Error).message).toMatch(/daily limit of 1 captures reached/);
-    expect(await s.list()).toHaveLength(1);
-    expect(await s.body('cap-2')).toBeNull();
-  });
-
-  it('a malformed capture does not use up the daily limit', async () => {
-    const s = store({ limit: 1 });
-    await expect(s.stage({ ...NEW, kind: 'video' } as unknown as NewCapture, 'x')).rejects.toThrow(/kind/);
-    await expect(s.stage(NEW, 'x')).resolves.toMatchObject({ state: 'pending' });
-  });
-
   async function held(s: ReturnType<typeof store>) {
     const c = await s.stage(NEW, 'x');
     await s.transition(c.id, 'queued');
@@ -320,14 +294,6 @@ describe('capture store', () => {
     expect(next).toMatchObject({ state: 'queued', serverOrigin: 'https://b.example', idempotencyKey: c.idempotencyKey });
     expect(next).not.toHaveProperty('error');
     expect(await s.get(c.id)).toEqual(next);
-  });
-
-  it('resend counts against the new server and is refused above its limit', async () => {
-    const s = store({ limit: 1 });
-    const c = await held(s);
-    await s.stage({ ...NEW, serverOrigin: 'https://b.example' }, 'y');
-    await expect(s.resend(c.id, 'https://b.example')).rejects.toBeInstanceOf(DailyLimitReached);
-    expect(await s.get(c.id)).toMatchObject({ state: 'held', serverOrigin: 'https://a.example' });
   });
 
   it('resend from any other state throws', async () => {

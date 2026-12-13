@@ -10,12 +10,15 @@ import {
   type QueueRecord,
 } from '@exo/jobs';
 import type { StorageAdapter } from '@exo/types';
-import type { CaptureStore } from '../models/captures';
+import { InvalidTransition, originOf, type CaptureStore } from '../models/captures';
+import type { DailyLimit, DailyLimitResult } from '../models/daily-limit';
 import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
 
 export interface CaptureJobsOptions extends CaptureSubmitDeps {
   /** Where the job queue persists (IndexedDB in the worker). */
   adapter: StorageAdapter;
+  /** Per-server daily count of submitted captures (ADR-092 rule 27). */
+  limit: DailyLimit;
   /** chrome.alarms; detected when omitted, null disables retry wakes. */
   alarms?: AlarmsLike | null;
   now?: () => number;
@@ -27,7 +30,15 @@ export interface CaptureJobsOptions extends CaptureSubmitDeps {
  * dispatched and drained in the worker itself (pages reach it over RPC),
  * so there is no wake message; alarms wake it for retries.
  */
-export function createCaptureJobs({ adapter, captures, connect, alarms, now = Date.now, onEvent }: CaptureJobsOptions) {
+export function createCaptureJobs({
+  adapter,
+  captures,
+  limit,
+  connect,
+  alarms,
+  now = Date.now,
+  onEvent,
+}: CaptureJobsOptions) {
   const container = createContainer();
   const Submit = captureSubmitJob({ captures, connect });
   registerJob(container, Submit, CAPTURE_SUBMIT);
@@ -94,23 +105,51 @@ export function createCaptureJobs({ adapter, captures, connect, alarms, now = Da
     queue,
     runtime,
 
-    /** pending -> queued, then send. */
-    async submit(captureId: string): Promise<void> {
-      await captures.transition(captureId, 'queued');
-      await enqueue(captureId);
+    /**
+     * "Capture N": every pending capture in the batch is counted against
+     * its server's daily limit, then queued and sent. A batch that would
+     * pass a limit is refused whole: nothing counted, nothing queued, the
+     * captures stay pending and the refusal says what is left today. A
+     * capture that is not pending throws before anything is counted.
+     */
+    async submit(captureIds: readonly string[]): Promise<DailyLimitResult> {
+      const ids = [...new Set(captureIds)];
+      const want: Record<string, number> = {};
+      for (const id of ids) {
+        const c = await captures.get(id);
+        if (!c) throw new Error(`capture: ${id} not found`);
+        if (c.state !== 'pending') throw new InvalidTransition(c.state, 'queued');
+        want[c.serverOrigin] = (want[c.serverOrigin] ?? 0) + 1;
+      }
+      const taken = await limit.take(want);
+      if (!taken.ok) return taken;
+      for (const id of ids) {
+        await captures.transition(id, 'queued');
+        await enqueue(id);
+      }
+      return taken;
     },
 
-    /** User retry of a failed or rejected capture: same key, new round of tries. */
+    /** User retry of a failed or rejected capture: same key, new round of tries, not counted again. */
     async retry(captureId: string): Promise<void> {
       await captures.retry(captureId);
       await enqueue(captureId);
     },
 
-    /** A held capture, to the server now configured (DailyLimitReached leaves it held). */
-    async resend(captureId: string): Promise<void> {
+    /**
+     * A held capture, to the server now configured: counted against that
+     * server's daily limit. Refused -> still held, nothing sent.
+     */
+    async resend(captureId: string): Promise<DailyLimitResult> {
+      const c = await captures.get(captureId);
+      if (!c) throw new Error(`capture: ${captureId} not found`);
+      if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
       const { serverUrl } = await connect();
+      const taken = await limit.take({ [originOf(serverUrl)]: 1 });
+      if (!taken.ok) return taken;
       await captures.resend(captureId, serverUrl);
       await enqueue(captureId);
+      return taken;
     },
 
     /** After the token changed: resend every unauthorized capture with its key. */

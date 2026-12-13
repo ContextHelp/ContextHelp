@@ -27,6 +27,11 @@ const swcOptions = (syntax) => ({
   },
 });
 
+// One fixed, non-UTC zone for every run: local-day logic (the daily
+// capture limit) is tested across a local midnight that is not a UTC one.
+// Set before workers spawn so they inherit it; a test cannot change it.
+process.env.TZ = 'America/Los_Angeles';
+
 module.exports = {
   testEnvironment: 'jsdom',
   testMatch: ['<rootDir>/src/**/*.test.ts', '<rootDir>/src/**/*.test.tsx'],
