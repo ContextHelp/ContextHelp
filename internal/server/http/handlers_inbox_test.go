@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // TestCaptureInbox_PersistsProfileAndNote is a regression guard:
@@ -77,5 +80,50 @@ func TestCaptureInbox_MissingContent(t *testing.T) {
 
 	if rr.Code != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d", rr.Code)
+	}
+}
+
+// POST /inbox stores the stance on the item and answers it; a value
+// outside the set is a 400 naming the allowed values.
+func TestCaptureInbox_Stance(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	post := func(stance any) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"content": "inbox body with stance", "stance": stance})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/inbox", bytes.NewReader(body)).WithContext(ownerCtx())
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		CaptureInbox(ts.svc).ServeHTTP(rr, req)
+		return rr
+	}
+
+	rr := post("agree")
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		ID     string `json:"id"`
+		Stance string `json:"stance"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Stance != "agree" {
+		t.Errorf("response stance = %q", resp.Stance)
+	}
+	obj, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), resp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Stance == nil || *obj.Stance != storage.StanceAgree {
+		t.Errorf("stored stance = %v", obj.Stance)
+	}
+
+	rr = post("mostly")
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), storage.StanceNames()) {
+		t.Errorf("error does not name the allowed set: %s", rr.Body.String())
 	}
 }

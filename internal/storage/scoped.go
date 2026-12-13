@@ -347,18 +347,19 @@ var scopedAccessors = map[string]accessorKind{
 // write refuses, each scoped read answers visible rows only and each
 // other method reaches the driver.
 var restrictedReads = map[string][]string{
-	"Attachments":     {"GetAttachment", "ListAttachments"},
-	"AuditLog":        {"List", "GetObjectHistory"},
-	"Batches":         {"Get"},
-	"Detectors":       {"Get", "List"},
-	"Embeddings":      {"Get", "ListMissing"},
-	"Entitlements":    {"Get", "List"},
-	"FeedItems":       {"ExistsByGUID"},
-	"Feeds":           {"Get", "GetByURL", "List"},
-	"Holds":           {"ListActive", "ListActiveBySourceKey", "ListAllActive", "IsHeld"},
-	"Jobs":            {"Get", "GetByIdempotencyKey", "List"},
-	"Metering":        {"Aggregate", "List"},
-	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired"},
+	"Attachments":  {"GetAttachment", "ListAttachments"},
+	"AuditLog":     {"List", "GetObjectHistory"},
+	"Batches":      {"Get"},
+	"Detectors":    {"Get", "List"},
+	"Embeddings":   {"Get", "ListMissing"},
+	"Entitlements": {"Get", "List"},
+	"FeedItems":    {"ExistsByGUID"},
+	"Feeds":        {"Get", "GetByURL", "List"},
+	"Holds":        {"ListActive", "ListActiveBySourceKey", "ListAllActive", "IsHeld"},
+	"Jobs":         {"Get", "GetByIdempotencyKey", "List"},
+	"Metering":     {"Aggregate", "List"},
+	// StanceHistory: the stance history is owner-private.
+	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired", "StanceHistory"},
 	"Obligations":     {"Get"},
 	"PendingEntities": {"List", "Get"},
 	"Pipelines":       {"Get", "List"},
@@ -384,7 +385,8 @@ var restrictedReads = map[string][]string{
 // stores is either here or in restrictedReads; the package's tests
 // fail on one that is neither. Writes to the scoped stores (objects,
 // entities, edges, aliases, ...) are not listed: they reach the driver,
-// and the scoped reads decide what the viewer sees of them.
+// and the scoped reads decide what the viewer sees of them, except the
+// owner-private ones (ownerPrivateWrites).
 var restrictedWrites = map[string][]string{
 	"Batches":      {"Create", "Update"},
 	"Detectors":    {"Create", "Update", "Delete", "Enable", "Disable"},
@@ -400,6 +402,22 @@ var restrictedWrites = map[string][]string{
 	"Steps":        {"Create", "Unregister", "Update"},
 	"Tombstones":   {"Put"},
 	"Watches":      {"CreateWatch", "UpdateWatch", "DeleteWatch", "UpsertFileRecord", "DeleteFileRecord"},
+}
+
+// ownerPrivateWrites names, per scoped accessor, the writes of owner-
+// private fields: they fail closed with ErrRestrictedViewer for every
+// restricted or nil viewer, without reaching the driver, even on an
+// object the viewer sees. The stance is the owner's alone (its reads are
+// refused through restrictedReads).
+var ownerPrivateWrites = map[string][]string{
+	"Objects": {"SetStance"},
+}
+
+// OwnerPrivateWrites returns, per scoped store accessor, the writes of
+// owner-private fields a restricted viewer may not run at all. The
+// conformance suite checks every driver's refuse against it.
+func OwnerPrivateWrites() map[string][]string {
+	return cloneReads(ownerPrivateWrites)
 }
 
 // scopedReads names, per scoped accessor, the store methods that answer

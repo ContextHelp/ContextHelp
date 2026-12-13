@@ -130,6 +130,18 @@ func (v restrictedObjects) ListExpired(_ context.Context, _ time.Time, _ int) ([
 	return nil, restrictedRead("Objects", "ListExpired")
 }
 
+// SetStance refuses: the stance is owner-private, so a restricted viewer
+// never writes it, not even on an object it sees.
+func (v restrictedObjects) SetStance(_ context.Context, _ string, _ StanceUpdate) (bool, error) {
+	return false, restrictedWrite("Objects", "SetStance")
+}
+
+// StanceHistory refuses: the history is owner-private. A viewer's object
+// read treats the refusal as no history (service.GetObject).
+func (v restrictedObjects) StanceHistory(_ context.Context, _ string) ([]StanceChange, error) {
+	return nil, restrictedRead("Objects", "StanceHistory")
+}
+
 func (v restrictedObjects) VectorSearch(ctx context.Context, q VectorQuery, filter ObjectFilter) ([]*KnowledgeObject, error) {
 	if v.scoped == nil {
 		return nil, refuseRead("Objects", "VectorSearch", v.refuse)

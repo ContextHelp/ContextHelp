@@ -215,7 +215,7 @@ func (s *tombstoneStore) Put(ctx context.Context, t *storage.ErasureTombstone) e
 		return fmt.Errorf("put tombstone: cancel queued jobs: %w", err)
 	}
 	if _, err := conn(ctx, s.db).ExecContext(ctx,
-		`UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL WHERE user_source_key = ?`, t.SourceKey,
+		`UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL, user_stance = '' WHERE user_source_key = ?`, t.SourceKey,
 	); err != nil {
 		return fmt.Errorf("put tombstone: scrub jobs: %w", err)
 	}

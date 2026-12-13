@@ -115,7 +115,10 @@ type renderer struct {
 }
 
 // alwaysKeptCopy returns a new object carrying only the fields every
-// rendered object keeps (alwaysKept).
+// rendered object keeps (alwaysKept). The owner-private fields (the
+// stance, its history, the version) are never copied, here or by any
+// renderer, whatever the policy projects: they belong to the owner's
+// view of the object, not to the object a share releases.
 func alwaysKeptCopy(obj *storage.KnowledgeObject) *storage.KnowledgeObject {
 	return &storage.KnowledgeObject{
 		ID: obj.ID, Type: obj.Type, Subtype: obj.Subtype, Status: obj.Status,

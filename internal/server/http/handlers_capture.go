@@ -25,6 +25,7 @@ type captureSubmission struct {
 	// tags and mentions made while drafting this capture; recorded only
 	// once the capture is accepted.
 	SuggestionsFeedback []service.SuggestionFeedback `json:"suggestions_feedback,omitempty"`
+	Stance              string                       `json:"stance,omitempty"`
 }
 
 // apply copies the shared submission fields onto req.
@@ -36,6 +37,7 @@ func (c captureSubmission) apply(req service.AnalyzeRequest) service.AnalyzeRequ
 	req.IdempotencyKey = c.IdempotencyKey
 	req.AttachTo = c.AttachTo
 	req.SittingID = c.SittingID
+	req.Stance = c.Stance
 	return req
 }
 
@@ -241,7 +243,8 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 		case errors.Is(err, service.ErrPipelineArchived):
 			WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 		case errors.Is(err, service.ErrInvalidSubmission):
-			// a hint the tag rule refuses, a note or key over its limit.
+			// a hint the tag rule refuses, a note or key over its limit, a
+			// stance outside the set.
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		case errors.Is(err, service.ErrAttachTargetNotFound):
 			// attach_to names an object the caller cannot see (or none).

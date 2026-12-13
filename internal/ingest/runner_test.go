@@ -105,6 +105,12 @@ func (m *memObjectStore) SetExpiry(_ context.Context, _ string, _ time.Time, _ s
 	return nil
 }
 func (m *memObjectStore) ClearExpiry(_ context.Context, _ string) error { return nil }
+func (m *memObjectStore) SetStance(_ context.Context, _ string, _ storage.StanceUpdate) (bool, error) {
+	return false, nil
+}
+func (m *memObjectStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
+	return nil, nil
+}
 func (m *memObjectStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }

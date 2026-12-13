@@ -36,6 +36,10 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if err := validateHints(req.Hints); err != nil {
 		return nil, err
 	}
+	if _, err := parseSubmissionStance(req.Stance); err != nil {
+		return nil, err
+	}
+	stance, _ := parseSubmissionStance(ownerStance(ctx, req.Stance))
 	if len(req.IdempotencyKey) > MaxAnalyzeKeyBytes {
 		return nil, fmt.Errorf("%w: idempotency_key is %d bytes, the limit is %d",
 			ErrInvalidSubmission, len(req.IdempotencyKey), MaxAnalyzeKeyBytes)
@@ -68,6 +72,7 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 		ContentHash: hash,
 		Status:      inboxStatus,
 		InboxNote:   req.InboxNote,
+		Stance:      stance,
 		Mentions:    req.Mentions,
 		// caller-asserted hints land directly on Tags (Source:"user")
 		// since no pipeline runs at inbox-capture time. Triage will re-enqueue

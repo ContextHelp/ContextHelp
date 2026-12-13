@@ -154,6 +154,11 @@ func (c compiler) comparison(n ComparisonNode) (string, []any, error) {
 		return compileClass(d, n)
 	}
 
+	// Stance: the owner-private stance column.
+	if n.Field == stanceField {
+		return c.stance(n)
+	}
+
 	// Metadata keys: a JSON path into objects.metadata.
 	if strings.HasPrefix(n.Field, metadataPrefix) {
 		return compileMetadata(d, n)
@@ -168,6 +173,42 @@ func (c compiler) comparison(n ComparisonNode) (string, []any, error) {
 	}
 
 	return "", nil, fmt.Errorf("unknown field: %q", n.Field)
+}
+
+// stanceField compares the object's stance (storage.Stances).
+const stanceField = "stance"
+
+// stance compiles stance==v and stance=in=(v,...): every value must be a
+// stance, and no other operator applies. The stance is owner-private, so
+// a scoped compile (a restricted viewer's query) refuses it: which
+// objects a stance selects would tell the stance.
+func (c compiler) stance(n ComparisonNode) (string, []any, error) {
+	if c.scope != nil {
+		return "", nil, fmt.Errorf("field %q is owner-private", stanceField)
+	}
+	var vals []string
+	switch n.Operator {
+	case OpEq:
+		v, ok := n.Value.(string)
+		if !ok {
+			return "", nil, fmt.Errorf("stance== requires a single value")
+		}
+		vals = []string{v}
+	case OpIn:
+		vs, ok := n.Value.([]string)
+		if !ok {
+			return "", nil, fmt.Errorf("stance=in= requires a list of values")
+		}
+		vals = vs
+	default:
+		return "", nil, fmt.Errorf("stance supports == and =in= only")
+	}
+	for _, v := range vals {
+		if _, err := storage.ParseStance(v); err != nil {
+			return "", nil, err
+		}
+	}
+	return compileColumn(stanceField, n)
 }
 
 // compileColumn compares one SQL expression (a column name, or a JSON

@@ -301,6 +301,17 @@ type ObjectStore interface {
 	// ListExpired returns up to limit objects whose expires_at <= now across
 	// all statuses, ordered earliest expiry first. limit <= 0 returns all.
 	ListExpired(ctx context.Context, now time.Time, limit int) ([]*KnowledgeObject, error)
+	// SetStance sets object id's stance to u.Next and, when that changes
+	// it, appends a StanceChange to its history and sets updated_at to
+	// u.At, in one transaction; it reports whether the stance changed. An
+	// unchanged stance writes nothing. A missing object wraps ErrNotFound;
+	// a positive u.IfVersion the object no longer has wraps
+	// ErrObjectChanged; an active hold wraps ErrObjectHeld. The history
+	// is deleted with the object.
+	SetStance(ctx context.Context, id string, u StanceUpdate) (bool, error)
+	// StanceHistory returns object id's stance changes, oldest first;
+	// empty for an object with none or no such object.
+	StanceHistory(ctx context.Context, id string) ([]StanceChange, error)
 	// VectorSearch returns objects ranked by q.ModelID's index (cosine
 	// distance, closest first), filtered by filter (its StatusScope
 	// included) and capped at filter.Limit. Each result carries

@@ -495,6 +495,53 @@ func TestCapture_URLShapedContentStaysText(t *testing.T) {
 	}
 }
 
+// Every capture body carries the stance onto the enqueued job.
+func TestCapture_PassesThroughStance(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path string
+		body map[string]any
+	}{
+		{"page", "/api/v1/capture/page", map[string]any{"url": "https://example.com/p", "content": "page body"}},
+		{"selection", "/api/v1/capture/selection", map[string]any{"url": "https://example.com/s", "selection": "selected", "pipeline": "text.short"}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "content": "element text", "pipeline": "text.short"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.body["stance"] = "lean-disagree"
+			job := postedJob(t, tc.path, tc.body)
+			if job.UserStance != storage.StanceLeanDisagree {
+				t.Errorf("UserStance = %q", job.UserStance)
+			}
+		})
+	}
+}
+
+// A stance outside the set is a 400 naming the allowed values, on every
+// capture body.
+func TestCapture_InvalidStanceIsBadRequest(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"/api/v1/capture/page", map[string]any{"url": "https://example.com/p", "content": "page body"}},
+		{"/api/v1/capture/selection", map[string]any{"url": "https://example.com/s", "selection": "selected"}},
+		{"/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "content": "element text"}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			tc.body["stance"] = "very-agree"
+			code, resp := postCapture(t, ts, tc.path, tc.body)
+			if code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %v", code, resp)
+			}
+			if raw, _ := json.Marshal(resp); !strings.Contains(string(raw), "lean-agree") {
+				t.Errorf("error does not name the allowed set: %v", resp)
+			}
+		})
+	}
+}
+
 // Supplied content with an explicit pipeline that fetches the source is
 // refused with 422 PIPELINE_CONTENT_CONFLICT before anything is
 // enqueued; the same pipeline on a page without content is accepted.
