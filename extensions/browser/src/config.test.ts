@@ -20,8 +20,7 @@ describe('exo.config', () => {
     expect(c.targets?.firefox).toEqual({
       manifest: {
         browser_specific_settings: {
-          gecko: { id: 'ctxt-browser@context.help', strict_min_version: '140.0' },
-          gecko_android: { strict_min_version: '142.0' },
+          gecko: { id: 'ctxt-browser@ideacrafters.com', strict_min_version: '140.0' },
         },
       },
     });

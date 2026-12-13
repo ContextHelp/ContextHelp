@@ -40,11 +40,10 @@ const DIST = {
 const INSTALL_SET = ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'];
 
 /** Must equal GECKO_ID in exo.config.ts. */
-const GECKO_ID = 'ctxt-browser@context.help';
+const GECKO_ID = 'ctxt-browser@ideacrafters.com';
 
-/** Must equal the FIREFOX_* minimums in exo.config.ts. */
+/** Must equal FIREFOX_MIN_VERSION in exo.config.ts. */
 const FIREFOX_MIN = '140.0';
-const FIREFOX_ANDROID_MIN = '142.0';
 
 const CHROME_ID = 'mibindpgfialdklihhfhnmhgagckgeeg';
 
@@ -159,11 +158,14 @@ describe('firefox manifest', () => {
     expect(m.background).toEqual({ scripts: [expect.any(String)] });
   });
 
-  it('carries the gecko id and the minimum Firefox versions', () => {
+  it('carries the gecko id and the minimum Firefox version', () => {
     expect(manifests.firefox.browser_specific_settings).toEqual({
       gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN },
-      gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN },
     });
+  });
+
+  it('is desktop only: no gecko_android', () => {
+    expect(manifests.firefox.browser_specific_settings).not.toHaveProperty('gecko_android');
   });
 
   it('carries no chrome key', () => {
