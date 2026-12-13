@@ -24,7 +24,10 @@ public/icon/         toolbar and store icons (16, 32, 48, 128)
 src/entrypoints/     background.ts, content.ts, sidepanel/, options/
 src/ui/              tokens, shadcn primitives, ctxt composites (any page)
 src/data/            DataProvider, hooks, event feed (any page)
+src/models/          readable-page model, html to markdown, payload cap
+src/content/         content-script side: extract, selection anchor, element picker
 src/                 shared modules (api, env, hint, url, settings, commands)
+tests/fixtures/      HTML pages the extraction tests run on
 e2e/                 Playwright specs (exo test:e2e)
 ```
 
@@ -207,6 +210,26 @@ stores hints verbatim and takes mentions only from the `mentions` field, so no
 encoding is needed.
 Type `@` or `#` for suggestions (arrow keys, Enter or Tab to pick, Esc to
 dismiss).
+
+## Content script
+
+The content script answers one request from the worker, `content.extract`
+with a kind, and refuses it from any other sender. It never calls the
+server and never sees the token.
+
+- `page`: markdown of the page's content region. The region is the first
+  of `article`, `main`, `[role=main]`, `.post-content` that has text; else
+  Mozilla Readability on a copy of the document; else the densest text
+  block; else `body`.
+- `selection`: the selected text, the nearest heading before it, and a
+  quote anchor (`exact`, `prefix`, `suffix`, 32 characters of context each
+  side, whitespace collapsed) for repainting the highlight later.
+- `element`: an outline follows the pointer; click picks, Esc cancels.
+  Returns a CSS selector that matches only the picked element, and the
+  element as markdown.
+
+Page and element markdown is capped at 512 KiB, ending with
+`[truncated by ctxt-browser]` when cut. Tables come out as pipe tables.
 
 ## Known limits
 
