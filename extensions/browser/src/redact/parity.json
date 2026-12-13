@@ -1,0 +1,337 @@
+{
+  "description": "Shared redaction cases for the default rules. Read by src/redact/parity.test.ts and by internal/ambient/redact (Go); both must produce these spans and this output.",
+  "rules": [
+    {
+      "id": "aws-access-key",
+      "replacement": "[AWS_ACCESS_KEY_REDACTED]"
+    },
+    {
+      "id": "aws-secret-key",
+      "replacement": "[AWS_SECRET_REDACTED]"
+    },
+    {
+      "id": "github-pat",
+      "replacement": "[GITHUB_PAT_REDACTED]"
+    },
+    {
+      "id": "openai-key",
+      "replacement": "[OPENAI_KEY_REDACTED]"
+    },
+    {
+      "id": "bearer-token",
+      "replacement": "Bearer [TOKEN_REDACTED]"
+    },
+    {
+      "id": "ssn-us",
+      "replacement": "[SSN_REDACTED]"
+    },
+    {
+      "id": "credit-card",
+      "replacement": "[CC_REDACTED]"
+    }
+  ],
+  "cases": [
+    {
+      "name": "empty input",
+      "input": "",
+      "output": "",
+      "spans": []
+    },
+    {
+      "name": "clean prose",
+      "input": "This is just regular text with no secrets.",
+      "output": "This is just regular text with no secrets.",
+      "spans": []
+    },
+    {
+      "name": "aws access key",
+      "input": "key AKIAIOSFODNN7EXAMPLE end",
+      "output": "key [AWS_ACCESS_KEY_REDACTED] end",
+      "spans": [
+        {
+          "rule": "aws-access-key",
+          "text": "AKIAIOSFODNN7EXAMPLE"
+        }
+      ]
+    },
+    {
+      "name": "aws access key one char short",
+      "input": "key AKIAIOSFODNN7EXAMPL end",
+      "output": "key AKIAIOSFODNN7EXAMPL end",
+      "spans": []
+    },
+    {
+      "name": "aws secret key",
+      "input": "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY end",
+      "output": "secret [AWS_SECRET_REDACTED] end",
+      "spans": [
+        {
+          "rule": "aws-secret-key",
+          "text": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+        }
+      ]
+    },
+    {
+      "name": "40-char hex sha is tagged as an aws secret",
+      "input": "commit 3f786850e387550fdab836ed7e6dc881de23001b",
+      "output": "commit [AWS_SECRET_REDACTED]",
+      "spans": [
+        {
+          "rule": "aws-secret-key",
+          "text": "3f786850e387550fdab836ed7e6dc881de23001b"
+        }
+      ]
+    },
+    {
+      "name": "adjacent aws secret matches merge into one region",
+      "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "output": "[AWS_SECRET_REDACTED]",
+      "spans": [
+        {
+          "rule": "aws-secret-key",
+          "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      ]
+    },
+    {
+      "name": "github pat",
+      "input": "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 end",
+      "output": "token [GITHUB_PAT_REDACTED] end",
+      "spans": [
+        {
+          "rule": "github-pat",
+          "text": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+        }
+      ]
+    },
+    {
+      "name": "openai key",
+      "input": "pasted sk-abcdefghij0123456789KLMN here",
+      "output": "pasted [OPENAI_KEY_REDACTED] here",
+      "spans": [
+        {
+          "rule": "openai-key",
+          "text": "sk-abcdefghij0123456789KLMN"
+        }
+      ]
+    },
+    {
+      "name": "bearer token",
+      "input": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "output": "Authorization: Bearer [TOKEN_REDACTED]",
+      "spans": [
+        {
+          "rule": "bearer-token",
+          "text": "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig"
+        }
+      ]
+    },
+    {
+      "name": "bearer token after tab and newline",
+      "input": "bearer\t\neyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "output": "Bearer [TOKEN_REDACTED]",
+      "spans": [
+        {
+          "rule": "bearer-token",
+          "text": "bearer\t\neyJhbGciOiJIUzI1NiJ9.payload.sig"
+        }
+      ]
+    },
+    {
+      "name": "no-break space is not whitespace after bearer",
+      "input": "Bearer\u00a0eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "output": "Bearer\u00a0eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "spans": []
+    },
+    {
+      "name": "vertical tab is not whitespace after bearer",
+      "input": "Bearer\u000beyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "output": "Bearer\u000beyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "spans": []
+    },
+    {
+      "name": "bearer hit starts before the aws secret hit it contains",
+      "input": "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "output": "Bearer [TOKEN_REDACTED]",
+      "spans": [
+        {
+          "rule": "bearer-token",
+          "text": "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "name": "ssn",
+      "input": "ssn 123-45-6789.",
+      "output": "ssn [SSN_REDACTED].",
+      "spans": [
+        {
+          "rule": "ssn-us",
+          "text": "123-45-6789"
+        }
+      ]
+    },
+    {
+      "name": "ssn shape is not validated",
+      "input": "ssn 000-12-3456",
+      "output": "ssn [SSN_REDACTED]",
+      "spans": [
+        {
+          "rule": "ssn-us",
+          "text": "000-12-3456"
+        }
+      ]
+    },
+    {
+      "name": "card with spaces",
+      "input": "card 4111 1111 1111 1111.",
+      "output": "card [CC_REDACTED].",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "4111 1111 1111 1111"
+        }
+      ]
+    },
+    {
+      "name": "card with dashes",
+      "input": "4111-1111-1111-1111",
+      "output": "[CC_REDACTED]",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "4111-1111-1111-1111"
+        }
+      ]
+    },
+    {
+      "name": "fifteen-digit card",
+      "input": "amex 3782 822463 10005",
+      "output": "amex [CC_REDACTED]",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "3782 822463 10005"
+        }
+      ]
+    },
+    {
+      "name": "card failing luhn is kept",
+      "input": "order 4111 1111 1111 1112",
+      "output": "order 4111 1111 1111 1112",
+      "spans": []
+    },
+    {
+      "name": "thirteen-digit millisecond epoch is kept",
+      "input": "ts=1765584000000",
+      "output": "ts=1765584000000",
+      "spans": []
+    },
+    {
+      "name": "card with separator runs",
+      "input": "card 4111  1111 - 1111 1111 end",
+      "output": "card [CC_REDACTED] end",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "4111  1111 - 1111 1111"
+        }
+      ]
+    },
+    {
+      "name": "card match stops at the thirteenth digit before a separator",
+      "input": "card 4222 2222 2222 2 999",
+      "output": "card [CC_REDACTED] 999",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "4222 2222 2222 2"
+        }
+      ]
+    },
+    {
+      "name": "seventeen contiguous digits are kept",
+      "input": "id 41111111111111111",
+      "output": "id 41111111111111111",
+      "spans": []
+    },
+    {
+      "name": "digits glued to a letter are kept",
+      "input": "4111111111111111x",
+      "output": "4111111111111111x",
+      "spans": []
+    },
+    {
+      "name": "underscore label blocks the word boundary",
+      "input": "cc_4111111111111111",
+      "output": "cc_4111111111111111",
+      "spans": []
+    },
+    {
+      "name": "hyphen label still redacts",
+      "input": "card-4111111111111111",
+      "output": "card-[CC_REDACTED]",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "4111111111111111"
+        }
+      ]
+    },
+    {
+      "name": "card-shaped digits inside a uuid are kept",
+      "input": "id 12345678-1234-1232-1234-123456789012",
+      "output": "id 12345678-1234-1232-1234-123456789012",
+      "spans": []
+    },
+    {
+      "name": "same digits outside a uuid redact",
+      "input": "ref 12345678-1234-1232 end",
+      "output": "ref [CC_REDACTED] end",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "12345678-1234-1232"
+        }
+      ]
+    },
+    {
+      "name": "non-ascii text around a card",
+      "input": "clé : 4111 1111 1111 1111 — fin ✓",
+      "output": "clé : [CC_REDACTED] — fin ✓",
+      "spans": [
+        {
+          "rule": "credit-card",
+          "text": "4111 1111 1111 1111"
+        }
+      ]
+    },
+    {
+      "name": "every rule in one document",
+      "input": "# Notes\naws AKIAIOSFODNN7EXAMPLE and AKIAIOSFODNN7EXAMPLE\ntoken ghp_abcdefghijklmnopqrstuvwxyz0123456789\nssn 123-45-6789, card 4111-1111-1111-1111\n",
+      "output": "# Notes\naws [AWS_ACCESS_KEY_REDACTED] and [AWS_ACCESS_KEY_REDACTED]\ntoken [GITHUB_PAT_REDACTED]\nssn [SSN_REDACTED], card [CC_REDACTED]\n",
+      "spans": [
+        {
+          "rule": "aws-access-key",
+          "text": "AKIAIOSFODNN7EXAMPLE"
+        },
+        {
+          "rule": "aws-access-key",
+          "text": "AKIAIOSFODNN7EXAMPLE"
+        },
+        {
+          "rule": "github-pat",
+          "text": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+        },
+        {
+          "rule": "ssn-us",
+          "text": "123-45-6789"
+        },
+        {
+          "rule": "credit-card",
+          "text": "4111-1111-1111-1111"
+        }
+      ]
+    }
+  ]
+}
