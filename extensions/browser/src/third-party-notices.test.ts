@@ -133,6 +133,20 @@ describe('third-party notices', () => {
     expect(text).not.toContain('vite');
   });
 
+  it('lists a dev dependency whose stylesheet a page imports, only when declared', () => {
+    fs.writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: 'fixture-ext', dependencies: {}, devDependencies: { tailwindcss: '4', jest: '1' } }),
+    );
+    install(root, { name: 'tailwindcss', version: '4.3.5' });
+    install(root, { name: 'jest' });
+
+    expect(run().status).toBe(0);
+    const text = notices();
+    expect(text).toContain('- tailwindcss 4.3.5 (MIT)');
+    expect(text).not.toContain('jest');
+  });
+
   it('states the MIT text for an MIT package that ships no licence file, without contact details', () => {
     project({ bare: '1' });
     install(root, { name: 'bare', author: 'Jane Doe <jane@example.test> (https://example.test)' }, null);

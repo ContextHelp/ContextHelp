@@ -3,7 +3,8 @@
 //
 // Writes <root>/public/LICENSE (the extension's own licence) and
 // <root>/public/THIRD_PARTY_NOTICES.txt (every package in the declared runtime
-// tree plus the Exo substrate list, with its licence text; not measured from
+// tree plus the Exo substrate list and the CSS packages a page stylesheet
+// inlines, with its licence text; not measured from
 // the bundle). exo copies public/ into each target's
 // output, so both files land at the root of every browser zip. root defaults
 // to the extension directory.
@@ -29,6 +30,11 @@ import path from 'node:path';
 const EXO_CLI = '@exo/cli';
 const EXO_SUBSTRATE = 'wxt';
 const EXO_SUBSTRATE_RUNTIME_DEPS = ['@wxt-dev/browser', '@webext-core/match-patterns'];
+
+// Build-time packages whose CSS ships inside a page stylesheet:
+// src/ui/styles.css imports 'tailwindcss', so its preflight and utilities land
+// in every page that loads it. Listed when declared in devDependencies.
+const INLINED_STYLESHEETS = ['tailwindcss'];
 
 const LICENSE_FILE = /^(licen[cs]e|copying)([.-].*)?$/i;
 
@@ -141,6 +147,10 @@ export function collectBundledPackages(root) {
     const cliDir = visit(name, root, { follow: false });
     const substrateDir = visit(EXO_SUBSTRATE, cliDir, { follow: false });
     for (const dep of EXO_SUBSTRATE_RUNTIME_DEPS) visit(dep, substrateDir);
+  }
+
+  for (const name of INLINED_STYLESHEETS) {
+    if (rootPkg.devDependencies?.[name] !== undefined) visit(name, root);
   }
 
   while (queue.length > 0) {

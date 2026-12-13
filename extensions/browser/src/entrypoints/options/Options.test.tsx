@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { BoundToken } from '../../server-change';
 import type { Profile } from '../../api/types';
 import { SettingsService, type ConnectionClient, type Store } from '../../worker/settings';
+import { installDomShims } from '../../ui/testing/dom';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+installDomShims();
 
 // The worker's settings service runs in-process over in-memory stores; build
 // info and host access are faked. The page reaches the token only through
@@ -264,7 +266,7 @@ describe('Options', () => {
     render(<Options />);
     await hydrated();
 
-    expect(field(REDACT_LABEL).type).toBe('checkbox');
+    expect(screen.getByRole('checkbox', { name: REDACT_LABEL })).toBe(field(REDACT_LABEL));
     const help = screen.getByText(/^Best effort/).textContent ?? '';
     for (const family of ['AWS', 'GitHub', 'OpenAI-style sk- keys', 'bearer tokens', 'US social security numbers', 'Luhn-checked card numbers']) {
       expect(help).toContain(family);
@@ -315,7 +317,7 @@ describe('Options', () => {
 
     const toggle = field('Look up the page you are on');
     expect(toggle.disabled).toBe(true);
-    expect(toggle.checked).toBe(false);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(screen.getByText(/only with a server on this computer/)).toBeTruthy();
 
     fireEvent.change(field('Server URL'), { target: { value: 'http://localhost:8080' } });
