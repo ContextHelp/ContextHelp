@@ -289,8 +289,10 @@ events over a port: the worker accepts that port from extension pages of
 this extension only, by Exo's sender check, and disconnects any other
 opener, a content script included, before posting anything
 (`src/worker/ports.ts`). The worker's message bus sets Exo's
-`allowPeers: 'extension-pages'`: a content script's bus port is never sent
-an event, and what it publishes is dropped, never relayed to a page. That
+`allowPeers: 'extension-pages'`: a content script's bus port gets one
+refusal message and is closed, is never sent an event, and what it
+publishes is dropped, never relayed to a page. A refused port does not
+reconnect. That
 covers only the bus's own ports, hence the separate check on the
 event-stream port. The relay onto the port is not built yet.
 
