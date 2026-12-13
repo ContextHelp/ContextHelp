@@ -261,16 +261,24 @@ over `/api/v1`, with a bearer token and never a cookie.**
       Restricted and shared callers get match-only suggestions.
     - **Server redaction.** The server applies its own secret redaction before any model call,
       whatever the client already redacted.
-    - **Hosted models off by default.** Suggest uses a hosted model backend only if the
-      operator sets an explicit server flag (default off). Local backends are allowed by
-      default. The same flag and the same user opt-in cover every model call on draft
-      content, embeddings for related and seen-before included; without them those fall
-      back to same source and shared mentions.
-    - **Model kind reported first.** Every suggest response reports the model kind the server
-      uses (`none | local | hosted`), including the `GET ?q` autocomplete, which carries no
-      draft content, so the extension learns it before sending any. When it is `hosted`, the
-      extension sends draft content to suggest only after the user opts in for that server;
-      until then suggest stays match-only (prefix `GET` only).
+    - **Two model kinds, reported separately.** Two backends can touch draft content: the
+      suggest model and the embedder used for related and seen-before, each reported as
+      `none | local | hosted`. Suggest responses (`GET` and `POST`)
+      carry `model` (the suggest model) and `embedding` (the embedder for related and
+      seen-before); related and seen-before responses carry `embedding`. The `GET ?q`
+      autocomplete carries no draft content, so the extension learns both kinds before
+      sending any.
+    - **Hosted backends off by default.** A hosted suggest model, or a hosted embedder used on
+      draft content, runs only if the operator sets an explicit server flag (default off).
+      The one flag covers both kinds. Local backends are allowed by default.
+    - **User opt-in per server, per kind.** When either kind is `hosted`, the user opts in for
+      that server before the calls that use that kind receive draft content: draft content
+      goes to suggest only after opt-in when `model` is `hosted`, and to related and
+      seen-before only after opt-in when `embedding` is `hosted`. Without the flag or the
+      opt-in, related and seen-before fall back to same source and shared mentions.
+    - **Match-only suggest calls no model.** Until the user opts in to a hosted suggest model,
+      suggest stays match-only: the `POST` sends URL and title, no draft content, and the
+      server calls no model for a request without content.
     - **Feedback travels with the capture.** Accepted and dismissed suggestions are reported
       only inside submitted capture bodies, never as a separate request before submit.
 19. **Text-quote anchors for repaint.** A highlight carries `exact`, `prefix` and `suffix`.
@@ -317,7 +325,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
 26. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
     local Exo checkout without touching a lockfile. The overlay is dev-only and never runs in
-    CI. Publishing `@exo/*`, and to which registry, is the Exo owner's decision.
+    CI. Publishing `@exo/*`, and to which registry, is the Exo owner's decision. Until then
+    `extensions/browser/.npmrc` pins the `@exo` scope to a registry that does not resolve, so
+    a plain install fails closed instead of pulling `@exo/*` from the public registry. Once
+    the owner publishes Exo, the scope points to that registry.
 
 ### Spend
 
@@ -325,11 +336,18 @@ over `/api/v1`, with a bearer token and never a cookie.**
     - Hosted suggest is off by default (rule 18), so default suggest spend is zero.
     - Capture pipelines run on the server's configured providers, as any other capture does.
     - "All across pages" stops at 20 pages and 200 items, and the panel asks for confirmation
-      before submitting more than 50 items in one batch.
-    - Nothing retries in a loop: 5xx retries use backoff with a ceiling, and the idempotency
-      key keeps a retried capture from being ingested twice.
+      before submitting more than 50 items in one batch. The confirmation shows the item
+      count and the server's reported `embedding` kind.
+    - Per-day limits, per server: at most 5 "all across pages" walks and 500 captured items
+      a day. Options can lower these limits, not raise them. Above a limit the extension
+      refuses and says why.
+    - Retries are bounded: at most 8 attempts, exponential backoff with each delay capped at
+      1 h. After that the capture stays in the outbox marked failed, for the user to retry or
+      discard. Nothing retries automatically beyond that. The idempotency key keeps a retried
+      capture from being ingested twice.
 
-    A server-wide spend cap does not exist in dpkms today and is out of scope here.
+    A server-wide spend cap does not exist in dpkms today and is out of scope here; an owner
+    decision on a server-side cap is pending.
 
 ---
 
@@ -364,8 +382,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
   objects, a `source` index, `POST` suggest and related routes that neither retain nor log
   their bodies, owner-only stance reads and filters, SSE heartbeats, a per-request
   `history=false` on search and the page-captures lookup answered with `X-Search-History: off`,
-  owner-only model use with server-side redaction for suggest, the hosted-suggest server flag,
-  the model kind on suggest responses, and the `?q` token kept out of the access digest. No
+  owner-only model use with server-side redaction for suggest, the hosted-backend server flag
+  covering suggest models and draft embedders, `model` and `embedding` kinds on suggest
+  responses and `embedding` on related and seen-before responses, and the `?q` token kept out
+  of the access digest. No
   CORS change for remote hosts is needed (rule 11).
 - **Private page content leaves the browser.** Captures from logged-in pages (mail,
   intranets, banking) send private page content to the configured server, which may be
@@ -373,9 +393,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
   personal data. The ingest preview and the explicit gesture are the control, not a filter.
 - **Draft content reaches the server before submit.** With lookups enabled, suggest, related
   and seen-before send redacted draft content for pages the user may never capture. A model
-  sees it only for the owner's key, after server redaction, and a hosted model only when the
-  operator enabled it and the user opted in for that server (rule 18). Redaction tags secrets;
-  it does not remove personal data, so an opted-in hosted model can see personal data.
+  sees it only for the owner's key, after server redaction, and a hosted suggest model or
+  embedder only when the operator enabled it and the user opted in for that server and that
+  kind (rule 18). Redaction tags secrets; it does not remove personal data, so an opted-in
+  hosted model or embedder can see personal data.
 - **URL lookups reveal browsing on allowed domains.** Lookups put the canonical URL in the
   query string, so a server or proxy access log can record visited URLs, and the server's
   access digest hashes it, so someone holding the digest can confirm a guessed URL. Search
@@ -384,8 +405,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
 - **Autocomplete tokens can reach proxy logs.** The `#`/`@` token travels as `?q`. The server
   keeps it out of its access digest, but a reverse proxy may log it.
 - **Spend is bounded, not capped.** Rule 27 keeps extension-initiated model spend small by
-  default, but captures still run the server's configured providers, and dpkms has no
-  server-wide spend cap to stop a large batch.
+  default and limits it per day on the client, but captures still run the server's configured
+  providers, and dpkms has no server-wide spend cap to stop a large batch.
 - **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
   security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
