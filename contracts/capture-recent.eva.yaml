@@ -3,7 +3,8 @@
 # Locks the JSON shape of the recent-captures listing: the last 10 jobs
 # whose source is a URL (page captures with or without content,
 # selections, elements), as internal/server/http.ListRecentCaptures
-# writes them. Each item mirrors internal/storage.Job. Owner-only: a
+# writes them, newest first. Each item mirrors internal/storage.Job,
+# user_part_of and user_sitting_id included. Owner-only: a
 # restricted principal is answered 403 NOT_SHARED (shared error envelope,
 # not covered here).
 #
@@ -13,8 +14,12 @@
 # Per item, the always-present floor: id, type (e.g. ingest:url,
 # ingest:text), status, payload (the URL for a URL-only page capture,
 # else the captured text), pipeline, source (the page URL), result_id,
-# error, retry_count, max_retries, created_at, updated_at. The user_*
-# fields and idempotency_key appear only when the capture set them.
+# error, retry_count, max_retries, created_at, updated_at; started_at
+# and completed_at once a worker ran it. The user_* fields and
+# idempotency_key appear only when the capture set them: among them
+# user_part_of (the object the result is linked part-of: the attach_to
+# target, or the page object, possibly a stub, of a selection's or
+# element's URL) and user_sitting_id (the capture's sitting).
 #
 # The envelope and items are INTENTIONALLY EXTENSIBLE: new fields are
 # tolerated as additions (Job grows fields); this contract enforces the
@@ -24,9 +29,17 @@
 # and an integer total.
 #
 # Fixtures: capture-recent{,-empty}.json are recorded from the handler
-# (internal/server/http test server bundle): before any capture, and
-# after one page capture of each form, a replayed page capture, a
-# selection and an element.
+# through the router dpkms serve builds: before any capture, and after a
+# keyed page capture whose job ran (completed, result_id set) and its
+# repeat (no job), one page capture of each form, a replayed page
+# capture, a selection (linked to the stub page object of its URL) and an
+# element (attached to the keyed capture's object). Newest first.
+# Re-record with EVA_RECORD=1 go test -tags fts5
+# ./internal/server/http/ -run TestEvaCaptureFixtures; without the flag
+# that test fails when a committed fixture differs from what the handler
+# answers now (normalised: jobs dated from a fixed UTC clock, UUIDs
+# replaced by fixed ones numbered jobs first, served in-process on host
+# example.com).
 name: ctxt-capture-recent-0.1
 provider: dpkms
 evaluators:
@@ -125,6 +138,10 @@ evaluators:
                 type: string
               user_ambient:
                 type: object
+              user_part_of:
+                type: string
+              user_sitting_id:
+                type: string
               idempotency_key:
                 type: string
         total:
