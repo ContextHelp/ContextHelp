@@ -8,3 +8,5 @@ playwright-report/
 # live in .env.<mode>.local or CI env.
 .env*
 !.env.development
+# The repo-wide `data/` rule is for database directories; this one is source.
+!src/data/

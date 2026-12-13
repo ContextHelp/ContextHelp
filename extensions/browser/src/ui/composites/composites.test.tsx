@@ -1,0 +1,339 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState, type ReactElement } from 'react';
+import type { Profile } from '../../api/types';
+import { classesIn, installDomShims } from '../testing/dom';
+import type { Stance } from '../stance';
+import {
+  Autocomplete,
+  ObjectRow,
+  ProfileSwitcher,
+  RelatedList,
+  SearchBox,
+  StanceBadge,
+  StanceBar,
+  StancePicker,
+  TagChips,
+  describeCounts,
+  mergeVariants,
+  type AutocompleteItem,
+  type ObjectSummary,
+} from './index';
+
+installDomShims();
+
+const OBJ: ObjectSummary = {
+  id: 'obj-1',
+  title: 'Paper on retrieval',
+  type: 'article',
+  date: '2026-11-03T10:00:00Z',
+  source: 'https://example.com/paper',
+  tags: ['ml'],
+  stance: 'lean-agree',
+  stanceCounts: { agree: 2, disagree: 1 },
+  reason: 'same source',
+};
+
+const PROFILES: Profile[] = [
+  { slug: 'work', description: 'Work', tags: [], default: true },
+  { slug: 'research', description: 'Research', tags: [], default: false },
+];
+
+/** Every composite with sample data, as a page would mount it. */
+const SAMPLES: Array<[name: string, el: () => ReactElement]> = [
+  ['StancePicker', () => <StancePicker value="neutral" onChange={() => {}} />],
+  ['StancePicker compact', () => <StancePicker value={null} onChange={() => {}} size="compact" />],
+  ['StanceBadge', () => <StanceBadge stance="agree" />],
+  ['StanceBar', () => <StanceBar counts={{ agree: 3, neutral: 1 }} />],
+  [
+    'ProfileSwitcher',
+    () => (
+      <ProfileSwitcher
+        profiles={PROFILES}
+        active="work"
+        onSelect={() => {}}
+        health={{ tone: 'ok', label: 'Connected' }}
+      />
+    ),
+  ],
+  ['ObjectRow', () => <ObjectRow object={OBJ} onOpen={() => {}} />],
+  ['RelatedList', () => <RelatedList label="Related" items={[OBJ]} onOpen={() => {}} />],
+  ['SearchBox', () => <SearchBox value="q" onChange={() => {}} onSubmit={() => {}} />],
+  ['TagChips', () => <TagChips label="Suggested" chips={[{ value: '#ml', state: 'suggested', isNew: true }]} />],
+  ['Autocomplete', () => <Autocomplete label="Note" value="" onChange={() => {}} items={[]} onQuery={() => {}} />],
+];
+
+describe('composites fit any container', () => {
+  describe.each([360, 1280])('in a %ipx container', (width) => {
+    it.each(SAMPLES)('%s renders', (_, el) => {
+      const { container } = render(<div style={{ width }}>{el()}</div>);
+      expect(container.firstElementChild!.childElementCount).toBeGreaterThan(0);
+    });
+  });
+
+  // Layout comes from the container: no viewport breakpoints, no viewport
+  // units, no fixed pixel widths. Container queries (@sm:, @lg:) are fine.
+  it.each(SAMPLES)('%s uses no viewport-sized classes', (_, el) => {
+    const { container } = render(el());
+    const bad = classesIn(container).filter((c) =>
+      /^(sm|md|lg|xl|2xl):|(^|:)(w|h|min-w|max-w)-(screen|\[\d+(px|vw|vh)\])$/.test(c),
+    );
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('StancePicker', () => {
+  function Harness({ onChange }: { onChange?: (s: Stance | null) => void }) {
+    const [v, setV] = useState<Stance | null>(null);
+    return (
+      <StancePicker
+        value={v}
+        onChange={(s) => {
+          setV(s);
+          onChange?.(s);
+        }}
+      />
+    );
+  }
+
+  it('labels every swatch, not color alone', () => {
+    render(<Harness />);
+    for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) {
+      expect(screen.getByRole('radio', { name: l })).toBeTruthy();
+    }
+  });
+
+  it('picks on click and unsets when the same swatch is picked again', () => {
+    const seen: Array<Stance | null> = [];
+    render(<Harness onChange={(s) => seen.push(s)} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Disagree' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Disagree' }));
+    expect(seen).toEqual(['disagree', null]);
+  });
+
+  it.each([
+    ['1', 'agree'],
+    ['3', 'neutral'],
+    ['5', 'disagree'],
+  ])('key %s picks %s while focus is inside', (key, stance) => {
+    const seen: Array<Stance | null> = [];
+    render(<Harness onChange={(s) => seen.push(s)} />);
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Agree' }), { key });
+    expect(seen).toEqual([stance]);
+  });
+
+  it('ignores other keys and modified digits', () => {
+    const seen: Array<Stance | null> = [];
+    render(<Harness onChange={(s) => seen.push(s)} />);
+    const el = screen.getByRole('radio', { name: 'Agree' });
+    fireEvent.keyDown(el, { key: '6' });
+    fireEvent.keyDown(el, { key: '1', ctrlKey: true });
+    expect(seen).toEqual([]);
+  });
+});
+
+describe('StanceBadge and StanceBar', () => {
+  it('names an unset stance', () => {
+    render(<StanceBadge stance={null} />);
+    expect(screen.getByText('No stance')).toBeTruthy();
+  });
+
+  it('describes counts for screen readers and sizes segments by count', () => {
+    const { container } = render(<StanceBar counts={{ agree: 8, disagree: 3 }} />);
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('8 agree, 3 disagree');
+    const agree = container.querySelector('[data-stance="agree"]') as HTMLElement;
+    expect(agree.style.flexGrow).toBe('8');
+    expect(describeCounts({})).toBe('No stance');
+  });
+});
+
+describe('ProfileSwitcher', () => {
+  function open() {
+    // jsdom has no PointerEvent; the keyboard path opens the same menu.
+    fireEvent.keyDown(screen.getByRole('button', { name: /Profile: work/ }), { key: 'Enter' });
+    return screen.getByRole('menu');
+  }
+
+  it('shows the active profile and the health label', () => {
+    render(
+      <ProfileSwitcher
+        profiles={PROFILES}
+        active="work"
+        onSelect={() => {}}
+        health={{ tone: 'error', label: 'Server unreachable' }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Profile: work. Server unreachable' })).toBeTruthy();
+  });
+
+  it('lists profiles numbered 1–9 and picks with a number key', () => {
+    const picked: string[] = [];
+    render(
+      <ProfileSwitcher
+        profiles={PROFILES}
+        active="work"
+        onSelect={(s) => picked.push(s)}
+        health={{ tone: 'ok', label: 'Connected' }}
+      />,
+    );
+    const menu = open();
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['work1', 'research2']);
+    fireEvent.keyDown(menu, { key: '2' });
+    expect(picked).toEqual(['research']);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('picks on click', () => {
+    const picked: string[] = [];
+    render(
+      <ProfileSwitcher
+        profiles={PROFILES}
+        active="work"
+        onSelect={(s) => picked.push(s)}
+        health={{ tone: 'ok', label: 'Connected' }}
+      />,
+    );
+    fireEvent.click(within(open()).getByRole('menuitem', { name: /research/ }));
+    expect(picked).toEqual(['research']);
+  });
+});
+
+describe('ObjectRow and RelatedList', () => {
+  it('opens the object by id', () => {
+    const opened: string[] = [];
+    render(<ObjectRow object={OBJ} onOpen={(id) => opened.push(id)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paper on retrieval' }));
+    expect(opened).toEqual(['obj-1']);
+    expect(screen.getByText('same source')).toBeTruthy();
+    expect(screen.getByText('2026-11-03')).toBeTruthy();
+    expect(screen.getByText('Lean agree')).toBeTruthy();
+  });
+
+  it('shows loading, then the empty state', () => {
+    const { rerender } = render(<RelatedList label="Related" items={[]} loading />);
+    expect(screen.getByRole('status').textContent).toBe('Loading…');
+    rerender(<RelatedList label="Related" items={[]} empty="No related objects." />);
+    expect(screen.getByText('No related objects.')).toBeTruthy();
+  });
+
+  it('lists rows under its label', () => {
+    render(<RelatedList label="Related" items={[OBJ, { ...OBJ, id: 'obj-2', title: 'Other' }]} />);
+    expect(within(screen.getByRole('list', { name: 'Related' })).getAllByRole('listitem')).toHaveLength(2);
+  });
+});
+
+describe('SearchBox', () => {
+  it('submits the trimmed query and never an empty one', () => {
+    const sent: string[] = [];
+    const { rerender } = render(<SearchBox value="  " onChange={() => {}} onSubmit={(q) => sent.push(q)} />);
+    fireEvent.submit(screen.getByRole('search'));
+    rerender(<SearchBox value=" tag==go " onChange={() => {}} onSubmit={(q) => sent.push(q)} />);
+    fireEvent.submit(screen.getByRole('search'));
+    expect(sent).toEqual(['tag==go']);
+  });
+});
+
+describe('TagChips', () => {
+  it('accepts and dismisses suggestions in one click each, marks new values', () => {
+    const log: string[] = [];
+    render(
+      <TagChips
+        label="Suggested"
+        chips={[
+          { value: '#go', state: 'suggested' },
+          { value: '@acme.paper', state: 'suggested', isNew: true },
+          { value: '#ml', state: 'accepted' },
+        ]}
+        onAccept={(v) => log.push(`+${v}`)}
+        onDismiss={(v) => log.push(`-${v}`)}
+        onRemove={(v) => log.push(`x${v}`)}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add #go' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss @acme.paper' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove #ml' }));
+    expect(log).toEqual(['+#go', '-@acme.paper', 'x#ml']);
+    expect(screen.getAllByText('new')).toHaveLength(1);
+  });
+});
+
+describe('Autocomplete', () => {
+  const ITEMS: AutocompleteItem[] = [
+    { value: '#Go', count: 5 },
+    { value: '#go', count: 3 },
+    { value: '#golang', count: 1 },
+  ];
+
+  function Harness(props: { onCreate?: (v: string) => void; onQuery?: (q: string | null) => void }) {
+    const [v, setV] = useState('');
+    return (
+      <Autocomplete
+        label="Note"
+        value={v}
+        onChange={setV}
+        items={ITEMS}
+        onQuery={(t) => props.onQuery?.(t ? `${t.sigil}${t.query}` : null)}
+        onCreate={props.onCreate}
+      />
+    );
+  }
+
+  function type(text: string) {
+    const field = screen.getByRole('combobox', { name: 'Note' }) as HTMLInputElement;
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: text, selectionStart: text.length } });
+    return field;
+  }
+
+  it('merges case variants, adding counts', () => {
+    expect(mergeVariants(ITEMS)).toEqual([
+      { value: '#Go', count: 8 },
+      { value: '#golang', count: 1 },
+    ]);
+  });
+
+  it('reports the token at the caret', () => {
+    const queries: Array<string | null> = [];
+    render(<Harness onQuery={(q) => queries.push(q)} />);
+    type('see #go');
+    expect(queries).toContain('#go');
+  });
+
+  it('lists merged entries with counts, then a create row', () => {
+    render(<Harness />);
+    type('#gox');
+    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['#Go8', '#golang1', 'Create #gox as new']);
+  });
+
+  it('offers no create row for a known value, whatever its case', () => {
+    render(<Harness />);
+    type('#GO');
+    expect(screen.queryByText(/as new/)).toBeNull();
+  });
+
+  it('accepts with Enter and Tab, moves with arrows', () => {
+    render(<Harness />);
+    const field = type('#go');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field.value).toBe('#golang ');
+  });
+
+  it('closes on Escape without changing the text', () => {
+    render(<Harness />);
+    const field = type('#go');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.getByRole('listbox', { hidden: true }).hidden).toBe(true);
+    expect(field.value).toBe('#go');
+  });
+
+  it('marks a value committed through the create row as new', () => {
+    const created: string[] = [];
+    render(<Harness onCreate={(v) => created.push(v)} />);
+    const field = type('#gox');
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    fireEvent.keyDown(field, { key: 'Tab' });
+    expect(field.value).toBe('#gox ');
+    expect(created).toEqual(['#gox']);
+  });
+});

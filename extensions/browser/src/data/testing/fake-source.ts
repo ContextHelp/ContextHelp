@@ -1,0 +1,101 @@
+import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
+import type { CaptureSummary, KnowledgeSource, SearchParams, SourceChange } from '../source';
+
+/** In-memory KnowledgeSource for tests: records calls, serves fixtures. Test-only. */
+export interface FakeSource extends KnowledgeSource {
+  calls: string[];
+  /** Simulate a change made elsewhere (another page, the worker). */
+  emit(change: SourceChange): void;
+}
+
+export function object(id: string, extra: Partial<KnowledgeObject> = {}): KnowledgeObject {
+  return {
+    id,
+    type: 'article',
+    summaries: [`Title of ${id}`],
+    created_at: '2026-11-01T00:00:00Z',
+    updated_at: '2026-11-02T00:00:00Z',
+    ...extra,
+  };
+}
+
+export interface FakeData {
+  /** Search results per profile ('' = none); paged by `pageSize`. */
+  results?: Record<string, KnowledgeObject[]>;
+  pageSize?: number;
+  objects?: KnowledgeObject[];
+  entities?: EntitySummary[];
+  backlinks?: Record<string, KnowledgeObject[]>;
+  jobs?: Job[];
+  profiles?: Profile[];
+  captures?: CaptureSummary[];
+  activeProfile?: string | null;
+  /** Methods that throw NotSupported, by name (`search`, `entities.backlinks`, …). */
+  unsupported?: string[];
+}
+
+export function fakeSource(data: FakeData = {}): FakeSource {
+  const calls: string[] = [];
+  const listeners = new Set<(c: SourceChange) => void>();
+  let active = data.activeProfile ?? null;
+
+  function call<T>(name: string, detail: string, value: () => T): Promise<T> {
+    calls.push(detail ? `${name} ${detail}` : name);
+    if (data.unsupported?.includes(name)) {
+      const e = new Error(`${name} not supported`);
+      e.name = 'NotSupported';
+      return Promise.reject(e);
+    }
+    try {
+      return Promise.resolve(value());
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  function page<T>(all: T[], cursor: string | undefined, size: number) {
+    const start = cursor ? Number(cursor) : 0;
+    const next = start + size;
+    return { items: all.slice(start, next), cursor: next < all.length ? String(next) : undefined };
+  }
+
+  return {
+    calls,
+    emit: (c) => listeners.forEach((l) => l(c)),
+    search: (q, p: SearchParams) =>
+      call('search', `${q} profile=${p.profile ?? ''} cursor=${p.cursor ?? ''}`, () => {
+        const all = data.results?.[p.profile ?? ''] ?? [];
+        return { ...page(all, p.cursor, data.pageSize ?? p.limit), total: all.length };
+      }),
+    objects: {
+      get: (id) =>
+        call('objects.get', id, () => {
+          const o = data.objects?.find((x) => x.id === id);
+          if (!o) throw new Error(`no object ${id}`);
+          return o;
+        }),
+    },
+    entities: {
+      get: (slug) =>
+        call('entities.get', slug, () => data.entities?.find((e) => e.slug === slug) ?? { slug }),
+      backlinks: (slug) => call('entities.backlinks', slug, () => data.backlinks?.[slug] ?? []),
+    },
+    jobs: {
+      list: ({ cursor }) =>
+        call('jobs.list', cursor ?? '', () => page(data.jobs ?? [], cursor, data.pageSize ?? 50)),
+    },
+    profiles: () => call('profiles', '', () => data.profiles ?? []),
+    captures: { list: () => call('captures.list', '', () => data.captures ?? []) },
+    session: {
+      get: () => call('session.get', '', () => ({ activeProfile: active })),
+      setActiveProfile: (slug) =>
+        call('session.setActiveProfile', slug ?? '', () => {
+          active = slug;
+        }),
+    },
+    subscribe(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}
