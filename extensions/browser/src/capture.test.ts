@@ -59,6 +59,7 @@ describe('analyze request on the wire', () => {
       token: store(token),
       defaultServerUrl: '',
       fetchImpl,
+      rules: { domainAllow: store<string[]>([]), domainDeny: store<string[]>([]), redactEnabled: store(true), redactCustom: store<string[]>([]) },
     });
     await api.analyze(buildAnalyzeRequest(input, 'k'));
     expect(bodies).toHaveLength(1);

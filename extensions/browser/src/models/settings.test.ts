@@ -1,0 +1,171 @@
+/**
+ * @jest-environment node
+ */
+import {
+  SETTINGS_DEFAULTS,
+  checkSettingsPatch,
+  domainAllowed,
+  isLocalhost,
+  lookupsAllowed,
+  parseList,
+} from './settings';
+
+describe('SETTINGS_DEFAULTS', () => {
+  it('starts with lookups off, redaction on and every list empty', () => {
+    expect(SETTINGS_DEFAULTS).toEqual({
+      defaultProfile: '',
+      defaultPipeline: '',
+      domainAllow: [],
+      domainDeny: [],
+      lookupsEnabled: false,
+      redactEnabled: true,
+      redactCustom: [],
+    });
+  });
+
+  it('holds no token field', () => {
+    expect(Object.keys(SETTINGS_DEFAULTS).some((k) => /token/i.test(k))).toBe(false);
+  });
+});
+
+describe('isLocalhost', () => {
+  it.each([
+    ['http://localhost:8080', true],
+    ['http://127.0.0.1:8080/ctxt', true],
+    ['http://127.1.2.3', true],
+    ['http://[::1]:8080', true],
+    ['http://ctxt.localhost', true],
+    ['https://ctxt.example.test', false],
+    ['http://192.168.1.10:8080', false],
+    ['http://localhost.example.test', false],
+    ['not a url', false],
+    ['', false],
+  ])('%s -> %s', (url, want) => {
+    expect(isLocalhost(url)).toBe(want);
+  });
+});
+
+describe('lookupsAllowed', () => {
+  it('is on only when enabled and the server is local', () => {
+    expect(lookupsAllowed({ lookupsEnabled: true, serverUrl: 'http://localhost:8080' })).toBe(true);
+    expect(lookupsAllowed({ lookupsEnabled: true, serverUrl: 'https://ctxt.example.test' })).toBe(false);
+    expect(lookupsAllowed({ lookupsEnabled: false, serverUrl: 'http://localhost:8080' })).toBe(false);
+  });
+});
+
+describe('domainAllowed', () => {
+  it.each<[string, string[], string[], boolean]>([
+    // Empty allow list: every domain.
+    ['example.com', [], [], true],
+    ['news.example.com', [], ['example.com'], true],
+    // Exact entries match only that host.
+    ['example.com', ['example.com'], [], true],
+    ['www.example.com', ['example.com'], [], false],
+    // Allow '*.' matches subdomains at any depth, not the bare domain.
+    ['news.example.com', ['*.example.com'], [], true],
+    ['a.b.example.com', ['*.example.com'], [], true],
+    ['example.com', ['*.example.com'], [], false],
+    ['badexample.com', ['*.example.com'], [], false],
+    // Deny wins over allow.
+    ['example.com', ['example.com'], ['example.com'], false],
+    ['ads.example.com', ['*.example.com'], ['ads.example.com'], false],
+    ['x.ads.example.com', [], ['*.ads.example.com'], false],
+    // Deny '*.' fails closed: the bare domain and every subdomain.
+    ['example.com', [], ['*.example.com'], false],
+    ['a.b.example.com', [], ['*.example.com'], false],
+    ['example.com', ['example.com'], ['*.example.com'], false],
+    ['badexample.com', [], ['*.example.com'], true],
+    ['example.com.evil.test', [], ['*.example.com'], true],
+    // Not on a non-empty allow list.
+    ['other.test', ['example.com'], [], false],
+    // Case and a trailing dot do not matter.
+    ['News.Example.COM.', ['*.example.com'], [], true],
+    ['', [], [], false],
+  ])('%s allow=%j deny=%j -> %s', (host, allow, deny, want) => {
+    expect(domainAllowed(host, allow, deny)).toBe(want);
+  });
+});
+
+describe('parseList', () => {
+  it('splits lines, trims, drops blanks and repeats', () => {
+    expect(parseList(' a \n\nb\r\na\n  ')).toEqual(['a', 'b']);
+  });
+});
+
+describe('checkSettingsPatch', () => {
+  it('accepts and normalizes a full patch', () => {
+    const r = checkSettingsPatch({
+      serverUrl: ' http://localhost:8080/ ',
+      defaultProfile: ' work ',
+      defaultPipeline: ' quick ',
+      domainAllow: [' *.Example.com ', '', 'docs.test.'],
+      domainDeny: ['ads.example.com', 'ads.example.com'],
+      lookupsEnabled: true,
+      redactEnabled: false,
+      redactCustom: [' acme-[0-9] ', '', 'acme-[0-9]'],
+    });
+    expect(r).toEqual({
+      ok: true,
+      patch: {
+        serverUrl: 'http://localhost:8080',
+        defaultProfile: 'work',
+        defaultPipeline: 'quick',
+        domainAllow: ['*.example.com', 'docs.test'],
+        domainDeny: ['ads.example.com'],
+        lookupsEnabled: true,
+        redactEnabled: false,
+        // Exact text: kept as typed (trimmed), never read as a pattern.
+        redactCustom: ['acme-[0-9]'],
+      },
+    });
+  });
+
+  it('leaves out what the patch does not name', () => {
+    expect(checkSettingsPatch({ redactEnabled: true })).toEqual({ ok: true, patch: { redactEnabled: true } });
+  });
+
+  it.each([
+    ['ftp://example.test', /use https/],
+    ['http://ctxt.example.test', /plain http is allowed only for localhost/],
+    ['https://user:pw@ctxt.example.test', /user name or password/],
+    ['nope', /not an absolute URL/],
+  ])('rejects the server URL %s', (serverUrl, reason) => {
+    const r = checkSettingsPatch({ serverUrl });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.field).toBe('serverUrl');
+      expect(r.reason).toMatch(reason);
+    }
+  });
+
+  it.each(['https://example.com', 'example.com/path', '*example.com', 'ex*.com', 'a b.com', '*.', '*'])(
+    'rejects the domain entry %s',
+    (entry) => {
+      const r = checkSettingsPatch({ domainDeny: [entry] });
+      expect(r).toEqual({ ok: false, field: 'domainDeny', reason: expect.stringContaining(entry) });
+    },
+  );
+
+  it.each(['instanceName', 'token'] as const)('rejects a %s that is not text, without repeating it', (field) => {
+    const r = checkSettingsPatch({ [field]: { secret: 'tok-123' } as unknown as string });
+    expect(r).toEqual({ ok: false, field, reason: 'not text' });
+  });
+
+  it('passes instance name and token through as typed', () => {
+    expect(checkSettingsPatch({ instanceName: 'work', token: ' t ' })).toEqual({
+      ok: true,
+      patch: { instanceName: 'work', token: ' t ' },
+    });
+  });
+
+  it('rejects a value of the wrong type', () => {
+    expect(checkSettingsPatch({ lookupsEnabled: 'yes' as unknown as boolean })).toMatchObject({
+      ok: false,
+      field: 'lookupsEnabled',
+    });
+    expect(checkSettingsPatch({ domainAllow: 'example.com' as unknown as string[] })).toMatchObject({
+      ok: false,
+      field: 'domainAllow',
+    });
+  });
+});
