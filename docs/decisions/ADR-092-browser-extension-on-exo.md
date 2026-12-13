@@ -318,9 +318,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
     action: creating the mirror repository, the first mirrored push, every tagged release push
     and any future store listing each need the owner's explicit sign-off. Automation may
     prepare them (the release-please PR, the built zip) but does not push without it.
-25. **Licensing.** The package is AGPL-3.0, like the repository, and gets its own `LICENSE` file
-    and a `license` field before the first mirrored release; the `LICENSE` names the same
-    copyright holders as the root one. The sideload zip ships the `LICENSE` and a link to the
+25. **Licensing.** The package is AGPL-3.0-only, like the repository (owner decision,
+    2026-12-12): it has its own `LICENSE` file and `"license": "AGPL-3.0-only"` in
+    `package.json`, and the `LICENSE` names the same copyright holders as the root one. The sideload zip ships the `LICENSE` and a link to the
     mirror as its corresponding source. Its dependencies are compatible: the UI kit
     (shadcn/ui, Radix, Tailwind CSS, cmdk, clsx, tailwind-merge, TanStack Query) is MIT,
     class-variance-authority and Mozilla Readability are Apache-2.0, lucide-react is ISC,
@@ -329,8 +329,12 @@ over `/api/v1`, with a bearer token and never a cookie.**
     exact-pinned, and the release zip carries their licence notices.
 26. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
-    local Exo checkout without touching a lockfile. The overlay is dev-only and never runs in
-    CI. Publishing `@exo/*`, and to which registry, is the Exo owner's decision. Until then
+    local Exo checkout without touching a lockfile. CI uses the same overlay against Exo
+    checked out at a pinned commit (`EXO_REF`, a full SHA in the workflow, bumped by PR) with
+    a read-only token, built, then linked (owner decision, 2026-12-12). This is interim until
+    Exo 0.1.0 is on a registry; then CI installs from the registry with a committed lockfile
+    and the overlay goes back to dev-only. Publishing `@exo/*`, and to which registry, is the
+    Exo owner's decision. Until then
     `extensions/browser/.npmrc` pins the `@exo` scope to a registry that does not resolve, so
     a plain install fails closed instead of pulling `@exo/*` from the public registry. Once
     the owner publishes Exo, the scope points to that registry.
@@ -377,9 +381,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
 
 **Negative**
 
-- **Exo publish is a prerequisite.** CI cannot install, gate or build the extension until
-  `@exo/*` is on a registry; until then only local development works and no lockfile is
-  committed. The extension is Exo's first outside consumer of an experimental tier.
+- **Exo publish is still pending.** Until `@exo/*` is on a registry, CI builds against Exo at
+  a pinned commit (rule 26), needs a read-only token for the Exo repository, and no lockfile is
+  committed, so transitive versions are held by exact pins and the release-age floor rather
+  than a lockfile. The extension is Exo's first outside consumer of an experimental tier.
 - **Permission-count budget.** Exo's gate limits install-time permissions; every new
   capability must fit as a runtime grant or carry a written justification. Badge and repaint
   stay off until the user grants `tabs`.
@@ -433,9 +438,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
 - US-0207's acceptance list no longer matches the implementation (see "Deliberate drift from
   US-0207" above); the story is updated from what ships.
 - The planned server CORS change shrinks: remote hosts need no CORS widening, because the
-  extension reaches them through a host grant. Whether the existing extension-origin prefixes
-  on localhost are narrowed (for example dropping the Firefox and Safari prefixes) is left to
-  the server owner.
+  extension reaches them through a host grant. On localhost the extension-origin rule stays,
+  narrowed to Chrome extension origins, and a test asserts `Access-Control-Allow-Credentials`
+  is never sent (owner decision, 2026-12-12).
 - `auth_state` stays in the wire format, fixed to `unknown`, ready for a cookie bridge.
 
 ---
