@@ -1,8 +1,10 @@
 package scripts
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -123,20 +125,77 @@ func TestCatalogSchemaRejectsInvalidEntry(t *testing.T) {
 // left under extensions/ or skills/: the contribution format is catalog.json.
 func TestNoContributionManifestJSON(t *testing.T) {
 	for _, tree := range catalogDirs {
-		err := filepath.WalkDir(filepath.Join("..", tree), func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() && d.Name() == "node_modules" {
-				return filepath.SkipDir
-			}
-			if d.Name() == "manifest.json" {
-				t.Errorf("%s: rename to catalog.json (docs/catalog-spec.md)", p)
-			}
-			return nil
-		})
+		found, err := findManifestJSON(filepath.Join("..", tree))
 		if err != nil {
 			t.Fatal(err)
+		}
+		for _, p := range found {
+			t.Errorf("%s: rename to catalog.json (docs/catalog-spec.md)", p)
+		}
+	}
+}
+
+// buildDirs are generated/dependency directory names never authored by hand.
+var buildDirs = map[string]bool{"node_modules": true, "dist": true, "build": true}
+
+// findManifestJSON lists manifest.json files under root, skipping dependency,
+// build output and hidden tool directories (.exo, .output, ...).
+func findManifestJSON(root string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != root && (buildDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && d.Name() == "manifest.json" {
+			out = append(out, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk %s: %w", root, err)
+	}
+	return out, nil
+}
+
+// TestFindManifestJSONSkipsBuildOutput: build and dependency trees (a browser
+// extension build emits a Chrome manifest.json) are ignored; a manifest.json
+// in the contribution itself is still reported.
+func TestFindManifestJSONSkipsBuildOutput(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("browser/manifest.json")
+	write("browser/src/manifest.json")
+	write("browser/node_modules/pkg/manifest.json")
+	write("browser/.exo/dist-chrome-mv3-development/manifest.json")
+	write("browser/.output/chrome-mv3/manifest.json")
+	write("browser/dist/manifest.json")
+	write("browser/build/manifest.json")
+
+	got, err := findManifestJSON(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		filepath.Join(root, "browser", "manifest.json"),
+		filepath.Join(root, "browser", "src", "manifest.json"),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
 		}
 	}
 }
