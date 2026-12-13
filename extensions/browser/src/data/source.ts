@@ -11,7 +11,7 @@ export interface KnowledgeSource {
   objects: { get(id: string): Promise<KnowledgeObject> };
   entities: {
     get(slug: string): Promise<EntitySummary>;
-    backlinks(slug: string): Promise<KnowledgeObject[]>;
+    backlinks(slug: string, params?: PageParams): Promise<BacklinksPage>;
   };
   jobs: { list(params: { cursor?: string }): Promise<JobsPage> };
   profiles(): Promise<Profile[]>;
@@ -37,17 +37,26 @@ export interface SearchParams {
   sort?: string;
 }
 
-export interface SearchPage {
-  items: KnowledgeObject[];
-  total?: number;
+/** Where a paged read resumes: the previous page's cursor; none for the first page. */
+export interface PageParams {
+  cursor?: string;
+}
+
+/** One page of a multi-row read. */
+export interface Page<T> {
+  items: T[];
   /** Next page; absent on the last one. */
   cursor?: string;
 }
 
-export interface JobsPage {
-  items: Job[];
-  cursor?: string;
+export interface SearchPage extends Page<KnowledgeObject> {
+  total?: number;
 }
+
+export type JobsPage = Page<Job>;
+
+/** Objects that mention an entity. */
+export type BacklinksPage = Page<KnowledgeObject>;
 
 export interface Session {
   activeProfile: string | null;

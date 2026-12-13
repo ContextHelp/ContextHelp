@@ -1,8 +1,8 @@
 import type { EntitySummary, KnowledgeObject } from '../api/types';
-import { NotSupported, type JobsPage, type SearchPage } from '../data/source';
+import { NotSupported, type BacklinksPage, type JobsPage, type SearchPage } from '../data/source';
 import type { Capture } from '../models/captures';
 import { NotImplemented, type CaptureRequest, type CaptureService, type Lookup, type LookupService } from '../services/contracts';
-import type { KnowledgeList, KnowledgeService, ObjectRevision } from '../services/knowledge';
+import type { HistoryPage, KnowledgeList, KnowledgeService } from '../services/knowledge';
 
 const todo = (method: string) => Promise.reject(new NotImplemented(method));
 
@@ -41,11 +41,11 @@ export class KnowledgeStub implements KnowledgeService {
   readonly objects = {
     get: (): Promise<KnowledgeObject> => todo('knowledge.objects.get'),
     patch: (): Promise<KnowledgeObject> => todo('knowledge.objects.patch'),
-    history: (): Promise<ObjectRevision[]> => Promise.reject(new NotSupported('object history')),
+    history: (): Promise<HistoryPage> => Promise.reject(new NotSupported('object history')),
   };
   readonly entities = {
     get: (): Promise<EntitySummary> => todo('knowledge.entities.get'),
-    backlinks: (): Promise<KnowledgeObject[]> => todo('knowledge.entities.backlinks'),
+    backlinks: (): Promise<BacklinksPage> => todo('knowledge.entities.backlinks'),
   };
   readonly lists = {
     get: (): Promise<KnowledgeList> => Promise.reject(new NotSupported('lists')),

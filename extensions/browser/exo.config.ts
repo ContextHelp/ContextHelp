@@ -87,7 +87,9 @@ export default defineConfig(({ mode, publicEnv }) => {
       activeTab:
         'reads the page the user is on when they click the toolbar button or press a clip shortcut',
       alarms: 'retries captures that could not reach the server, even after the browser stops the extension',
-      contextMenus: 'adds the clip page, clip selection and clip element items to the right-click menu',
+      contextMenus:
+        'adds five menu items: clip page, clip selection and clip element on the page right-click menu; ' +
+        'quick note to inbox and open sidebar on the toolbar button menu, open sidebar also on the page menu',
       sidePanel: 'shows the capture form and what the knowledge base knows about the page',
       storage: 'keeps the server address, API token and capture defaults on this device',
       tabs: 'reads the active tab URL to show what the knowledge base already knows about the page',
@@ -145,8 +147,9 @@ export default defineConfig(({ mode, publicEnv }) => {
             'the same minus sidePanel), none of which shows an install warning; ' +
             'src/manifest.build.test.ts pins that exact set per target and no required ' +
             'hosts in the emitted manifest, so any addition fails the tests. alarms keeps offline ' +
-            'capture retries alive across worker eviction; contextMenus backs the right-click clip ' +
-            'actions; dropping either removes a capture path for no install-warning gain',
+            'capture retries alive across worker eviction; contextMenus backs the five menu items ' +
+            '(clip page, clip selection, clip element, quick note to inbox, open sidebar); ' +
+            'dropping either removes a capture path for no install-warning gain',
         },
       ],
     },

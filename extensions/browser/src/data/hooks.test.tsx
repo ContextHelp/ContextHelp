@@ -156,6 +156,27 @@ describe('other hooks', () => {
     await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('o1|Paper|b1,b2'));
   });
 
+  it('pages backlinks by cursor', async () => {
+    const source = fakeSource({
+      pageSize: 2,
+      backlinks: { 'acme.paper': [object('b1'), object('b2'), object('b3')] },
+    });
+    let more = () => {};
+    function V() {
+      const { backlinks } = useEntity('acme.paper');
+      more = backlinks.fetchMore;
+      return <p data-testid="v">{`${(backlinks.data ?? []).map((x) => x.id).join(',')}|${backlinks.hasMore}`}</p>;
+    }
+    render(wrap(source, <V />));
+    await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('b1,b2|true'));
+    act(() => more());
+    await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('b1,b2,b3|false'));
+    expect(source.calls.filter((c) => c.startsWith('entities.backlinks'))).toEqual([
+      'entities.backlinks acme.paper cursor=',
+      'entities.backlinks acme.paper cursor=2',
+    ]);
+  });
+
   it('hides backlinks alone when only they are unsupported', async () => {
     const source = fakeSource({ unsupported: ['entities.backlinks'] });
     function V() {

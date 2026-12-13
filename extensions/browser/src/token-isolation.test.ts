@@ -153,10 +153,20 @@ describe('valueImports', () => {
 /**
  * The worker is the only HTTP caller (ADR-092 rule 5): no extension page
  * or content script constructs an API client or calls fetch. Pages reach
- * the server through worker services only.
+ * the server through worker services only. The import-graph walk (reach)
+ * is the gate; the pattern list is a backstop for direct network calls.
  */
 const API_CLIENT_MODULE = 'api/client.ts';
-const CALLS_HTTP = [/\bcreateApiClient\b/, /\bfetch\s*\(/, /\bXMLHttpRequest\b/, /\bEventSource\b/];
+const CALLS_HTTP = [
+  /\bcreateApiClient\b/,
+  /\bfetch\s*\(/,
+  /\[\s*['"`]fetch['"`]\s*\]/,
+  /\bnew\s+Request\s*\(/,
+  /\bXMLHttpRequest\b/,
+  /\bEventSource\b/,
+  /\bWebSocket\b/,
+  /\bsendBeacon\b/,
+];
 const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 const callsHttp = (f: string) =>
   f === API_CLIENT_MODULE || CALLS_HTTP.some((re) => re.test(stripComments(readFileSync(join(src, f), 'utf8'))));
@@ -166,6 +176,22 @@ describe('server isolation', () => {
     expect(callsHttp(API_CLIENT_MODULE)).toBe(true);
     expect(CALLS_HTTP.some((re) => re.test("await fetch('/api/v1/search')"))).toBe(true);
     expect(CALLS_HTTP.some((re) => re.test('const c = createApiClient({ baseUrl })'))).toBe(true);
+  });
+
+  it.each([
+    "navigator.sendBeacon('/api/v1/inbox', body)",
+    "const ws = new WebSocket('wss://h/x')",
+    "fetch2(new Request('/api/v1/search'))",
+    "globalThis['fetch']('/api/v1/search')",
+    'self["fetch"](url)',
+    'window[`fetch`](url)',
+  ])('the check sees %s', (code) => {
+    expect(CALLS_HTTP.some((re) => re.test(code))).toBe(true);
+  });
+
+  it('the check leaves plain names alone', () => {
+    const code = 'const fetched = prefetch; const requests = new Map(); refetchOnFocus(x);';
+    expect(CALLS_HTTP.some((re) => re.test(code))).toBe(false);
   });
 
   it('the worker reaches the API client', () => {

@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../api/types';
 import { keys } from './keys';
 import { useData } from './provider';
-import { isNotSupported, type CaptureSummary, type SearchPage } from './source';
+import { isNotSupported, type BacklinksPage, type CaptureSummary, type SearchPage } from './source';
 
 /** Common result shape: `supported` false means hide the feature, not show an error. */
 export interface Loadable<T> {
@@ -66,10 +66,14 @@ export interface SearchOptions {
   sort?: string;
 }
 
-export interface SearchState extends Loadable<KnowledgeObject[]> {
-  total: number | undefined;
+/** Rows of a paged read, the pages loaded so far joined. */
+export interface PagedLoadable<T> extends Loadable<T[]> {
   hasMore: boolean;
   fetchMore(): void;
+}
+
+export interface SearchState extends PagedLoadable<KnowledgeObject> {
+  total: number | undefined;
 }
 
 /** Search results for `q` (empty: no request), paged by cursor. */
@@ -117,10 +121,10 @@ export function useObject(id: string | null, opts: { profile?: string | null } =
 }
 
 export interface EntityState extends Loadable<EntitySummary> {
-  backlinks: Loadable<KnowledgeObject[]>;
+  backlinks: PagedLoadable<KnowledgeObject>;
 }
 
-/** An entity and the objects linking to it. */
+/** An entity and the objects linking to it, paged by cursor. */
 export function useEntity(slug: string | null, opts: { profile?: string | null } = {}): EntityState {
   const { source, client } = useData();
   const { profile, ready } = useProfile(opts.profile);
@@ -129,15 +133,28 @@ export function useEntity(slug: string | null, opts: { profile?: string | null }
     { queryKey: keys.entity(profile, slug ?? ''), queryFn: () => source.entities.get(slug!), enabled },
     client,
   );
-  const backlinks = useQuery(
+  const backlinks = useInfiniteQuery(
     {
       queryKey: keys.backlinks(profile, slug ?? ''),
-      queryFn: () => source.entities.backlinks(slug!),
+      queryFn: ({ pageParam }) => source.entities.backlinks(slug!, { cursor: pageParam }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last: BacklinksPage) => last.cursor,
       enabled,
     },
     client,
   );
-  return { ...loadable(entity), backlinks: loadable(backlinks) };
+  return {
+    ...loadable(entity),
+    backlinks: {
+      ...loadable({
+        data: backlinks.data?.pages.flatMap((p) => p.items),
+        isLoading: backlinks.isLoading,
+        error: backlinks.error,
+      }),
+      hasMore: backlinks.hasNextPage,
+      fetchMore: () => void backlinks.fetchNextPage(),
+    },
+  };
 }
 
 /** Local captures (every state), newest first as the source returns them. */
