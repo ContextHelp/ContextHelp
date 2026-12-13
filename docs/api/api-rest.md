@@ -451,6 +451,16 @@ object or repeats its content, and filters search: `GET /search?q=metadata.sitti
 Anyone the object is shared with sees it, so they can tell which captures
 came from one visit.
 
+`suggestions_feedback` (optional) carries the accept and dismiss
+decisions on suggested tags and mentions made while drafting the capture
+(see [Feedback](#feedback) under Suggest). It is checked before anything
+is enqueued: an invalid array is `400 INVALID_REQUEST`, and any feedback
+from a caller other than the owner is `403 NOT_SHARED`; either way no
+job is created and nothing is recorded. The decisions are recorded once
+the capture is accepted, and not again when a replay resolves to the
+first job. If recording fails, the capture still answers `202`; the
+decisions are dropped and the server logs only the kind of failure.
+
 #### Response
 
 `202 Accepted`, `{ "job_id": "…" }`. A repeat of a keyed capture, or a
@@ -463,7 +473,8 @@ Errors:
 | --- | --- | --- |
 | `400` | `BAD_REQUEST` | body not JSON |
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
-| `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit) |
+| `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
+| `403` | `NOT_SHARED` | `suggestions_feedback` from a caller other than the owner; nothing enqueued |
 | `404` | `NOT_FOUND` | `attach_to` names an object the caller cannot see; nothing enqueued |
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
@@ -1513,7 +1524,7 @@ Tags: an existing tag is offered when its label appears in the title, content or
 | `value` | the tag label as stored (as `GET /tags` shows it), or the mention as `@namespace.name` |
 | `kind` | `tag` or `mention` |
 | `existing` | `true` for a tag in use or in the profile's vocabulary, or an entity the viewer may list; `false` for a value only the model proposed |
-| `score` | 0 to 1: how well the value fits (matches, weighted by where they occur), how much it is used, and the caller's earlier accept/dismiss decisions for it |
+| `score` | 0 to 1: how well the value fits (matches, weighted by where they occur), how much it is used, and, for the owner, the earlier accept/dismiss decisions for it |
 | `count` | objects carrying the tag, or objects mentioning the entity, among those the viewer may see; `0` when new |
 
 Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns an empty `data` array. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does. A restricted viewer needs the `entities` capability for mention suggestions, as for `GET /entities` (403 `NOT_SHARED` without it); tag suggestions are open to it.
@@ -1526,9 +1537,9 @@ There is no feedback endpoint. Accept and dismiss decisions travel on the captur
 "suggestions_feedback": [{"value": "go", "kind": "tag", "accepted": true}, {"value": "@person.ada", "kind": "mention", "accepted": false}]
 ```
 
-`value` is a tag label or an `@namespace.name` mention, and `kind` is `tag` or `mention`. Decisions are recorded only when the capture is accepted, so a draft that is never submitted leaves nothing behind. A bad item fails the whole array.
+`value` is a tag label or an `@namespace.name` mention, and `kind` is `tag` or `mention`. Decisions are recorded only when the capture is accepted, so a draft that is never submitted leaves nothing behind, and a replay of the same `idempotency_key` does not count them again. A bad item fails the whole array and the capture with `400 INVALID_REQUEST`.
 
-Decisions are stored per principal: the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the same principal rank an accepted value higher and a dismissed one lower; other principals' decisions do not count. A caller with no principal (a key no principal holds) records nothing: its decisions never count as the owner's. Revoking a principal (`POST /principals/{id}/revoke`) deletes its decisions.
+Feedback is the owner's. A restricted caller sending any `suggestions_feedback` is refused `403 NOT_SHARED` and its capture is not enqueued; without the field it captures as usual. The server stores the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the owner rank an accepted value higher and a dismissed one lower.
 
 ---
 
