@@ -1,5 +1,5 @@
-import { redact, userRules } from './redact';
-import { DEFAULT_RULES } from './rules';
+import { redact, spans, userRules } from './redact';
+import { DEFAULT_RULES, type RedactRule } from './rules';
 
 // Fixtures are assembled at runtime so secret scanners do not flag this file.
 const rep = (s: string, n: number) => s.repeat(n);
@@ -41,13 +41,23 @@ describe('DEFAULT_RULES', () => {
     ]);
   });
 
-  it('every pattern is global', () => {
-    expect(DEFAULT_RULES.every((r) => r.pattern.global)).toBe(true);
+  const regexRules = DEFAULT_RULES.flatMap((r) => (r.pattern instanceof RegExp ? [{ id: r.id, re: r.pattern }] : []));
+
+  it('every regex pattern is global', () => {
+    expect(regexRules.every((r) => r.re.global)).toBe(true);
   });
 
-  it('no pattern nests a quantifier inside a quantified group', () => {
-    const nested = /\((?:[^()\\]|\\.)*[*+}]\??\)[*+{]/;
-    expect(DEFAULT_RULES.filter((r) => nested.test(r.pattern.source)).map((r) => r.id)).toEqual([]);
+  it('no regex pattern nests a quantifier inside a quantified group', () => {
+    const nested = /\((?:[^()\\]|\\.)*[*+}?]\??\)[*+?{]/;
+    expect(regexRules.filter((r) => nested.test(r.re.source)).map((r) => r.id)).toEqual([]);
+  });
+
+  it('no regex pattern uses the Unicode-wide \\s', () => {
+    expect(regexRules.filter((r) => r.re.source.includes('\\s')).map((r) => r.id)).toEqual([]);
+  });
+
+  it('only credit-card is a scanner', () => {
+    expect(DEFAULT_RULES.filter((r) => typeof r.pattern === 'function').map((r) => r.id)).toEqual(['credit-card']);
   });
 });
 
@@ -142,6 +152,25 @@ describe('redact', () => {
     expect(redact('foo foo', rules)).toEqual({ text: '[X] [X]', hits: { x: 2 } });
   });
 
+  it('trims leading and trailing newlines from a match', () => {
+    const rules = [{ id: 'x', pattern: /\n*foo\n*/g, replacement: '[X]' }];
+    expect(redact('a\n\nfoo\nb', rules)).toEqual({ text: 'a\n\n[X]\nb', hits: { x: 1 } });
+    expect(spans('\n\n', [{ id: 'nl', pattern: /\n+/g, replacement: '[N]' }])).toEqual([]);
+  });
+
+  it('drops matches the rule finds implausible', () => {
+    const rules: RedactRule[] = [
+      { id: 'x', pattern: /\d+/g, replacement: '[X]', plausible: (t, s, e) => t.slice(s, e) !== '42' },
+    ];
+    expect(redact('7 42 9', rules)).toEqual({ text: '[X] 42 [X]', hits: { x: 2 } });
+  });
+
+  it('accepts scanner rules', () => {
+    const rules: RedactRule[] = [{ id: 'x', pattern: () => [[2, 5]], replacement: '[X]' }];
+    expect(spans('a bcd e', rules)).toEqual([{ start: 2, end: 5, rule: 'x' }]);
+    expect(redact('a bcd e', rules).text).toBe('a [X] e');
+  });
+
   it('ignores zero-length matches', () => {
     const rules = [{ id: 'empty', pattern: /\b/g, replacement: '[E]' }];
     expect(redact('a b', rules)).toEqual({ text: 'a b', hits: {} });
@@ -162,6 +191,10 @@ describe('redact', () => {
       rep('ghp_', 12_500),
       rep('sk-', 16_666),
       rep('123-45-', 7_142),
+      '1' + rep(' ', 50_000) + '1',
+      rep('1' + rep(' -', 50), 500),
+      rep('4111 1111 1111 111x ', 2_500),
+      rep('0', 15) + rep('-', 49_985),
     ];
     const start = performance.now();
     for (const s of inputs) redact(s);
@@ -174,7 +207,7 @@ describe('userRules', () => {
   it('compiles valid patterns as global rules', () => {
     const { rules, invalid } = userRules(['acme-[0-9]{4}', 'internal\\.example']);
     expect(invalid).toEqual([]);
-    expect(rules.map((r) => [r.id, r.replacement, r.pattern.global])).toEqual([
+    expect(rules.map((r) => [r.id, r.replacement, r.pattern instanceof RegExp && r.pattern.global])).toEqual([
       ['custom-1', '[REDACTED]', true],
       ['custom-2', '[REDACTED]', true],
     ]);
