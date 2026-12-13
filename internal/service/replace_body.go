@@ -65,8 +65,12 @@ const replaceBodyAttempts = 3
 // object whose body decrypts to other content, a per-capture encryption
 // request, an object that keeps a captured binary original, and
 // (pipeline) every refusal of a reanalysis; with storage.ErrObjectHeld: a
-// held object.
+// held object; with ErrOwnerOnlyField: a stance a restricted principal
+// sends (owner-private).
 func (s *Service) ReplaceBody(ctx context.Context, id string, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
+	if err := refuseRestrictedStance(ctx, r.Submission.Stance != nil); err != nil {
+		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
+	}
 	for attempt := 1; ; attempt++ {
 		out, err := s.replaceBodyOnce(ctx, id, r)
 		if errors.Is(err, storage.ErrObjectChanged) && attempt < replaceBodyAttempts {
@@ -81,15 +85,10 @@ func (s *Service) ReplaceBody(ctx context.Context, id string, r storageutil.Body
 
 // applyReplacedStance sets the submission's stance on the object a body
 // replacement settled on (kept or replaced), keeping history. A
-// restricted submitter's stance is dropped: its store refuses the
-// owner-private write, and the body it sent is stored all the same.
+// restricted submitter's stance never reaches here: ReplaceBody refuses
+// it with ErrOwnerOnlyField before anything is written.
 func (s *Service) applyReplacedStance(ctx context.Context, id string, sub storageutil.Submission) error {
-	err := sub.ApplyStance(ctx, s.Store(ctx).Objects(), id, time.Now().UTC().Truncate(time.Second))
-	if errors.Is(err, storage.ErrRestrictedViewer) {
-		slog.Warn("replace body: stance not applied for a restricted submitter", "object", id)
-		return nil
-	}
-	if err != nil {
+	if err := sub.ApplyStance(ctx, s.Store(ctx).Objects(), id, time.Now().UTC().Truncate(time.Second)); err != nil {
 		return fmt.Errorf("replace body: %w", err)
 	}
 	return nil
