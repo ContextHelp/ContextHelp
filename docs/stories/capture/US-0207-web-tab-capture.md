@@ -23,6 +23,8 @@ A browser extension that integrates directly with ctxt eliminates this friction 
 
 Three capture modes address different use cases: full-page capture for articles and reference pages (processed through a domain-aware article extraction pipeline), selection capture for specific paragraphs or quotes (processed through the text pipeline), and element capture for structured data like tables, code blocks, or UI components (preserving both HTML structure and a visual screenshot). Each mode routes to the appropriate pipeline, ensuring the captured content is cleaned, enriched, and indexed optimally.
 
+The first release ships for Chrome and Firefox, both Manifest V3, built from one codebase. App code uses only what both browsers share; Firefox-only settings (the gecko id, the permission list) live in the Firefox build target, never in app code. The extension's single surface is a full-height panel: the side panel (Chrome) / sidebar (Firefox). Safari and Edge are out of the first release. Install is by sideload; no store listing.
+
 ---
 
 ## Delivery Status
@@ -51,6 +53,25 @@ For open tabs, `ctxt capture tabs --browser <browser> --browser-profile <profile
 - [ ] Captures from authenticated pages include cookie state metadata (not the cookies themselves)
 - [ ] Full-page captures record extraction metadata such as strategy used (`selector` or `readability`) and the matched rule domain when applicable
 - [ ] Extension gracefully handles ctxt being unreachable (queues locally, retries)
+
+### Browsers and install
+
+Chrome:
+
+- [ ] `exo zip` produces `ctxt-browser-<version>-chrome.zip`, and `exo check --strict` passes on the Chrome build
+- [ ] The Chrome manifest opens the side panel from the toolbar button, has no popup, and declares the options page and commands
+- [ ] Chrome E2E covers every extension acceptance line in this story and in US-0423, US-0424 and US-0425
+- [ ] The extension README documents the Chrome sideload: `chrome://extensions` → Developer mode → Load unpacked on the unzipped build, or drag the zip onto the page (`manual-only`)
+
+Firefox:
+
+- [ ] `exo zip` produces `ctxt-browser-<version>-firefox.zip`, and `exo check --strict` passes on the Firefox build
+- [ ] The Firefox manifest declares `sidebar_action`, sets a gecko id (`browser_specific_settings.gecko.id`), and does not list the `sidePanel` permission
+- [ ] The extension README documents the Firefox sideload: `about:debugging` → This Firefox → Load Temporary Add-on, pick the zip or the unzipped `manifest.json`; the add-on stays until Firefox restarts. A signed, permanent install needs AMO signing, an owner-approved publish step that is not part of the first release (`manual-only`)
+- [ ] The Firefox smoke checklist (`docs/firefox-smoke.md`) passes on a temporary add-on against a local server (`manual-only`):
+  - [ ] The sidebar opens from the toolbar button and from `Alt+Shift+C` (depends on the Exo panel primitive: Exo has no cross-browser panel API yet, so shared app code cannot open the Firefox sidebar)
+  - [ ] Capture page from the sidebar sends the page and returns a job ID (depends on the Exo panel primitive, through the sidebar)
+  - [ ] Options save the server URL and token, and the server host grant for `http://localhost` is asked for and granted
 
 ---
 
@@ -356,11 +377,18 @@ func (s *SourceAttacherStep) Run(ctx context.Context,
 12. `Tagger` and `EmbeddingGenerator` complete enrichment
 13. Extension polls the recent captures endpoint to update status indicators in the popup
 
+### Install (sideload)
+
+Each push to `next` uploads both zips as CI artifacts (`ctxt-browser-chrome`, `ctxt-browser-firefox`).
+
+- Chrome: open `chrome://extensions`, turn on Developer mode, then Load unpacked on the unzipped build, or drag the zip onto the page.
+- Firefox: open `about:debugging`, choose This Firefox, then Load Temporary Add-on and pick the zip or the unzipped `manifest.json`. A temporary add-on is removed when Firefox restarts. A signed, permanent install needs AMO signing, which is an owner-approved publish step and not part of the first release.
+
 ### Browser Extension Architecture
 
 ```
 extension/
-  manifest.json        # Chrome Manifest V3
+  manifest.json        # Manifest V3, emitted per browser (Chrome, Firefox) from one codebase
   background.js        # Service worker: API communication, queue management
   content.js           # Content script: DOM access, selection capture, screenshots
   popup.html           # Extension popup: recent captures, status indicators
@@ -536,3 +564,12 @@ capture:
 - `test/integration/us0207_web_tab_test.go::TestUS0207_SelectionCapture`
 - `test/integration/us0207_web_tab_test.go::TestUS0207_CaptureViaAnalyzeAPIReturnsJobID`
 - `test/integration/us0207_web_tab_test.go::TestUS0207_AuthStateStoredInMetadata`
+
+### Browsers and install
+
+- `extensions/browser/src/manifest.build.test.ts::emitted production manifest opens the side panel, not a popup; options page and commands present`
+- planned: `extensions/browser/src/manifest.build.test.ts::firefoxManifestDeclaresSidebarAction`
+- planned: `extensions/browser/src/manifest.build.test.ts::firefoxManifestSetsGeckoId`
+- planned: `extensions/browser/src/manifest.build.test.ts::firefoxManifestOmitsSidePanelPermission`
+- planned: CI `extensions` job (`.github/workflows/ci.yml`): `exo check --strict`, build and `exo zip` for chrome and firefox, both zips uploaded
+- planned: `docs/firefox-smoke.md` (manual Firefox smoke checklist)
