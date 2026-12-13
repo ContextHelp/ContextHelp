@@ -123,7 +123,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
 | `contextMenus` | install | the five menu items above: clip page, selection and element; quick note; open sidebar |
-| `tabs` | runtime, when page lookups are turned on | read the active tab URL for lookups |
+| `tabs` | runtime, when page lookups are turned on; given back when they are turned off | read the active tab URL for lookups |
 | `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites, never the server |
 | server origin (`<all_urls>`) | runtime, when the user saves or tests the connection | send captures |
 
@@ -254,23 +254,37 @@ the token is not among them.
   off, and the toggle disabled with the reason shown, while the server is not
   on a loopback host. Turning them on asks the browser for the optional `tabs`
   permission; if it is refused, lookups stay off and the page says so.
+  Turning them off gives the permission back.
 - With lookups on, the toolbar button shows how many objects have the page
   as their source (empty for none), once a tab finishes loading or is
   activated, 500 ms after its last update, one lookup per tab at a time. The
   worker looks up the canonical URL (fragment and tracking keys dropped) with
   `GET /api/v1/search?q=source=="<url>"&limit=5&history=false`, plus the
-  profile when one is set, and keeps the answer for ten minutes per URL, server
-  and profile (IndexedDB). It never looks up a page on a denied domain, a
-  non-http(s) page, or a URL with a credential-shaped query key (`token`,
-  `key`, `code`, `session`, `sig`, `signature`, `password`, `auth`,
-  `X-Amz-*`, `X-Goog-*`). Before the first URL goes to a server, and after the
-  server changes, it searches once for a random nonce; URLs go only to a
-  server that answers `X-Search-History: off`. A server that does not
-  confirm it, then or on any later lookup, gets no URL lookups, and options
-  say why. Server events for a new or updated object drop the cached answer
-  while an extension page is open. Turning lookups off clears every badge; a
-  new server, profile or domain list refetches the active tabs' counts.
-  Lookups are served to extension pages only, never to content scripts.
+  profile when one is set. The server does not narrow the count by profile
+  today, so it is the same for every profile. The worker never looks up a
+  page on a denied domain, a non-http(s) page, or a URL with a
+  credential-shaped query key (`token`, `key`, `code`, `session`, `sig`,
+  `signature`, `password`, `auth`, `X-Amz-*`, `X-Goog-*`), and sends nothing
+  without the `tabs` permission. It reads the settings again right before a
+  URL leaves. Before the first URL goes to a server, it searches once for a
+  random nonce; URLs go only to a server that answers `X-Search-History: off`.
+  The answer is held in the worker's memory, so the search runs once per
+  server each time the browser starts the worker, and again after the server
+  changes. A server that does not confirm it, then or on any later lookup,
+  gets no URL lookups, and options say why.
+- What a lookup keeps, in this browser only: for a page with objects, its
+  canonical URL, the server origin and profile it was asked with, the count
+  and up to five object ids (IndexedDB `ctxt-lookups`); for a page with
+  none, the same in the worker's memory only. An answer is used for ten
+  minutes and deleted after that: expired answers go on the next lookup and
+  when the worker starts. Every answer is deleted when lookups are turned
+  off, when the server changes, when either domain list changes, when the
+  `tabs` permission goes, and on worker start while lookups are off or the
+  server is not local. Server events for a new or updated object drop the
+  cached answer while an extension page is open. Turning lookups off clears
+  every badge; a new server, profile or domain list refetches the active
+  tabs' counts. Lookups are served to extension pages only, never to content
+  scripts.
 - Redaction is on by default. It is best-effort secret-shape masking, not a
   personal-data filter: the bundled rules cover AWS keys, GitHub tokens,
   OpenAI-style `sk-` keys, bearer tokens, US social security numbers and
