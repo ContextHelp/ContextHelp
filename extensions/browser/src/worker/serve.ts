@@ -17,8 +17,9 @@ export const PAGES_ONLY = 'extension-pages' satisfies ServiceAllow;
 
 /**
  * The worker's message bus. `allowPeers` gates its event hub: a content
- * script's event port is never fanned out to and what it publishes, over
- * the port or one-shot, is dropped. Pages relay through this hub, so it is
+ * script's event port gets one terminal refusal and is closed, is never
+ * fanned out to, and what it publishes, over the port or one-shot, is
+ * dropped. Pages relay through this hub, so it is
  * the only gate on content script -> worker -> page. Pages set no
  * allowPeers: they subscribe to no bus event. A page that starts to must
  * set it on its own transport too, against one-shot events sent to it

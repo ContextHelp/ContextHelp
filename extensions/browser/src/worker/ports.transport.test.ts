@@ -9,8 +9,8 @@
  * - the app's event-stream port: accepted from extension pages only, any
  *   other opener disconnected before a single message;
  * - the worker bus's own event ports (exo-events:*), gated by the
- *   transport's allowPeers: a refused peer is never fanned out to and what
- *   it publishes is dropped.
+ *   transport's allowPeers: a refused peer gets one terminal refusal, is
+ *   closed, is never fanned out to, and what it publishes is dropped.
  */
 import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, PortLike, RuntimeLike } from '@exo/messaging';
@@ -172,7 +172,7 @@ describe('event-stream port on Firefox', () => {
 describe('acceptPagePorts', () => {
   it("leaves other ports to their owners, the worker bus's own included", () => {
     const w = worker(CHROME_ORIGIN);
-    const exo = w.open('exo-events:abc', SENDERS.chromeContentScript);
+    const exo = w.open('exo-events:abc', SENDERS.chromeSidePanel);
     const other = w.open('something-else', SENDERS.chromeContentScript);
     expect([exo.disconnected, other.disconnected]).toEqual([false, false]);
     expect(w.accepted).toEqual([]);
@@ -192,6 +192,9 @@ type Events = Record<string, (data: { n: number }) => void>;
 /** Event names on the wire envelopes a port received. */
 const names = (p: FakePort) => p.posted.map((m) => (m as { type?: string }).type);
 
+/** The one message the bus sends a refused peer before closing its port. */
+const REFUSED = { proto: 'exo-msg/1', type: 'exo:refused', reason: 'sender-not-allowed' };
+
 describe('worker bus event ports (exo-events:*)', () => {
   const bus = (b: MessageBus) => b as unknown as MessageBus<Events>;
 
@@ -204,7 +207,11 @@ describe('worker bus event ports (exo-events:*)', () => {
     const csPorts = [cs, SENDERS.blankFrame, SENDERS.srcdocFrame].map((s, i) => w.open(`exo-events:cs${i}`, s));
     await bus(w.bus).broadcast('server-event', { n: 1 });
     expect(names(pagePort)).toEqual([expect.stringContaining('server-event')]);
-    for (const p of csPorts) expect(p.posted).toEqual([]);
+    expect(pagePort.disconnected).toBe(false);
+    for (const p of csPorts) {
+      expect(p.posted).toEqual([REFUSED]);
+      expect(p.disconnected).toBe(true);
+    }
   });
 
   it('drops what a content script publishes over its port: no worker subscriber, no relay to pages', async () => {
