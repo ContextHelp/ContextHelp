@@ -192,7 +192,7 @@ describe('serveContent over the extension transport', () => {
   }
 });
 
-describe('content.unmark over the extension transport: worker only', () => {
+describe('content.unmark over the extension transport: extension contexts only, never a content script or a web page', () => {
   const g = globalThis as { structuredClone?: (v: unknown) => unknown };
   const had = g.structuredClone;
   let chrome: ReturnType<typeof fakeChrome>;
@@ -222,6 +222,14 @@ describe('content.unmark over the extension transport: worker only', () => {
     expect([...marked]).toEqual(['c2']);
   });
 
+  it('an extension page outside a tab (the side panel) is the extension too: accepted', async () => {
+    const panel = bus({ context: 'sidepanel', ...chrome.pageOutsideTab() });
+    await expect(panel.send(CONTENT_UNMARK, { captureIds: ['c2'] }, { target: { tabId: PAGE_TAB } })).resolves.toEqual({
+      removed: 1,
+    });
+    expect([...marked]).toEqual(['c1', 'c3']);
+  });
+
   it.each([
     ['an extension page in a tab', () => bus({ context: 'sidepanel', ...chrome.pageInTab(9) })],
     ['another extension', () => bus({ context: 'background', ...chrome.otherExtension() })],
@@ -230,7 +238,35 @@ describe('content.unmark over the extension transport: worker only', () => {
     expect(marked.size).toBe(3);
   });
 
+  it("another tab's content script cannot reach this tab: no tabs API, and runtime messages reach extension contexts only", async () => {
+    const other = bus({ context: 'content-script', runtime: chrome.contentScript(7) });
+    await expect(other.send(CONTENT_UNMARK, { captureIds: ['c1'] }, { target: { tabId: PAGE_TAB } })).rejects.toThrow(
+      /tabs API/,
+    );
+    await expect(other.send(CONTENT_UNMARK, { captureIds: ['c1'] })).rejects.toThrow();
+    expect(marked.size).toBe(3);
+  });
+
   it("refuses a content script's request, as stamped by the browser", async () => {
+    const answer = (await chrome.deliverToTab(PAGE_TAB, await unmarkEnvelope(), {
+      id: EXT_ID,
+      tab: { id: 7 },
+      url: 'https://tab-7.test/',
+      frameId: 0,
+    })) as { ok: boolean; err?: { message: string } };
+    expect(answer.ok).toBe(false);
+    expect(answer.err?.message).toMatch(/extension worker only/);
+    expect(marked.size).toBe(3);
+  });
+
+  it("ignores a web page's postMessage carrying a genuine unmark envelope", async () => {
+    window.postMessage(await unmarkEnvelope(), '*');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(marked.size).toBe(3);
+  });
+
+  /** A genuine unmark envelope, as the worker's bus puts it on the wire. */
+  async function unmarkEnvelope(): Promise<unknown> {
     let seen: unknown;
     const tap = bus({
       context: 'background',
@@ -243,15 +279,8 @@ describe('content.unmark over the extension transport: worker only', () => {
       },
     });
     await tap.send(CONTENT_UNMARK, { captureIds: ['c1'] }, { target: { tabId: PAGE_TAB } }).catch(() => undefined);
-    const answer = (await chrome.deliverToTab(PAGE_TAB, seen, {
-      id: EXT_ID,
-      tab: { id: 7 },
-      url: 'https://tab-7.test/',
-      frameId: 0,
-    })) as { ok: boolean; err?: { message: string } };
-    expect(answer.ok).toBe(false);
-    expect(marked.size).toBe(3);
-  });
+    return seen;
+  }
 
   it('a request that is not a list of ids clears nothing', async () => {
     const worker = bus({ context: 'background', ...chrome.worker() });

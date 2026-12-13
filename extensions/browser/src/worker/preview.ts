@@ -12,6 +12,8 @@ import type { ContentTabs } from './content';
 
 /** The holder prefix of the side panel's holds; one per preview port. */
 export const FORM_HOLDER = 'form';
+/** The holder prefix of a pending page capture's hold, `capture:<id>`. */
+export const CAPTURE_HOLDER = 'capture';
 
 export interface IngestPreviewDeps {
   tabInfo: TabInfo;

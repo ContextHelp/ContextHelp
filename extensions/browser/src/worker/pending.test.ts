@@ -8,7 +8,8 @@
  */
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter } from '@exo/testing';
 import { createApiClient } from '../api/client';
-import type { ExtractResult } from '../content/protocol';
+import type { CapturePreviewRequest } from '../api/types';
+import type { ExtractResult, PreviewRequest } from '../content/protocol';
 import { createCaptureJobs } from '../jobs/registry';
 import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
@@ -18,10 +19,13 @@ import { isLimitReached, type CaptureMeta } from '../services/contracts';
 import { CaptureWorker, type CaptureSettings, type TabFacts } from './capture';
 import type { SelectionDraft } from './page-staging';
 import { PendingWorker } from './pending';
+import { FORM_HOLDER, IngestPreviews } from './preview';
 
 const SERVER = 'http://kb.test:8080';
 const PAGE = 'https://example.com/post';
 const OTHER = 'https://example.com/other';
+/** A code host: its preview label comes from the server's dry run, on a server on this computer. */
+const REPO = 'https://github.com/octo-labs/splitbrain';
 
 const draft = (selection: string): SelectionDraft => ({
   selection,
@@ -82,16 +86,36 @@ function world() {
       return captureIds.length;
     },
   };
-  const pending = new PendingWorker({ captures, sittings, jobs, tabInfo, settings: async () => settings, content });
+  /** Every preview request the tabs got, and every dry run sent (S-17). */
+  const shown: { tabId: number; request: PreviewRequest }[] = [];
+  const dryRuns: CapturePreviewRequest[] = [];
+  const previews = new IngestPreviews({
+    tabInfo,
+    settings: async () => settings,
+    content: {
+      preview: async (tabId, request) => {
+        shown.push({ tabId, request });
+        return request.show !== 'none';
+      },
+    },
+    dryRun: async (req) => {
+      dryRuns.push(req);
+      return { pipeline: req.pipeline ?? '', strategy: 'github_repo_fetcher', fetched: { source: req.url, steps: ['github_repo_fetcher'] }, word_estimate: 9 };
+    },
+  });
+  const pending = new PendingWorker({ captures, sittings, jobs, tabInfo, settings: async () => settings, content, previews });
   const capture = new CaptureWorker({
     captures,
     jobs,
     tabs: { ensure: async () => undefined },
     tabInfo,
     content: {
-      extract: async (): Promise<ExtractResult> => {
-        if (!extracted) throw new Error('not used');
-        return extracted;
+      // A sidebar form request: what `request` set; else the whole page, the readable page of the tab's document.
+      extract: async (tabId: number, kind: string): Promise<ExtractResult> => {
+        if (extracted) return extracted;
+        if (kind !== 'page') throw new Error('not used');
+        const url = tabs.get(tabId)!.url!;
+        return { kind: 'page', url, title: 'A post', content: `the article at ${url}` };
       },
     },
     settings: async () => settings,
@@ -99,6 +123,7 @@ function world() {
     highlightStance: async () => 'neutral',
     isOwner: async () => true,
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
+    staged: (c, tabId) => pending.staged(c, tabId),
     now: clock.now,
   });
   const stage = async (text: string, tabId = 1) =>
@@ -108,6 +133,12 @@ function world() {
     extracted = r;
     return (await capture.request({ kind: r.kind, tabId: 1, meta })).captureId;
   };
+  const stageNote = async (text: string, tabId = 1) =>
+    (await capture.stageNote({ tabId, url: tabs.get(tabId)!.url! }, { text, stance: null })).captureId;
+  const stagePage = async (tabId = 1) =>
+    (await capture.stagePage({ tabId, url: tabs.get(tabId)!.url! }, { stance: 'agree' })).captureId;
+  /** Let the preview requests queued per tab run. */
+  const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
     adapter,
     tabInfo,
@@ -119,6 +150,12 @@ function world() {
     tabs,
     pending,
     stage,
+    stagePage,
+    stageNote,
+    settle,
+    previews,
+    shown,
+    dryRuns,
     unmarked,
     settings,
     setTarget: (p: string) => (settings.profile = p),
@@ -353,5 +390,110 @@ describe('pending captures of a page visit', () => {
     expect(await w.pending.forTab(1)).toBeNull();
     w.tabs.set(1, { url: 'chrome://settings', incognito: false });
     expect(await w.pending.forTab(1)).toBeNull();
+  });
+});
+
+describe('the ingest preview of a pending page capture (FR-23)', () => {
+  /** The requests tab `tabId` got, in order: 'page', 'server' or 'none'. */
+  const shows = (w: ReturnType<typeof world>, tabId = 1) => w.shown.filter((x) => x.tabId === tabId).map((x) => x.request.show);
+
+  it('staging a page capture holds its tab as capture:<id>: the preview is drawn; a selection or note holds nothing', async () => {
+    const w = world();
+    const hold = jest.spyOn(w.previews, 'hold');
+    await w.stage('one');
+    await w.stageNote('a thought');
+    await w.settle();
+    expect(hold).not.toHaveBeenCalled();
+    const id = await w.stagePage();
+    await w.settle();
+    expect(hold.mock.calls).toEqual([[1, `capture:${id}`]]);
+    expect(shows(w)).toEqual(['page']);
+    expect(w.calls).toEqual([]);
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>, sittingId: string, id: string) => Promise<unknown>]>([
+    ['×', (w, sittingId, id) => w.pending.remove(sittingId, id)],
+    ['Discard all', (w, sittingId) => w.pending.discardAll(sittingId)],
+    ['Capture N', (w, sittingId) => w.pending.capture(sittingId)],
+  ])('%s releases the hold: the preview comes off', async (_, act) => {
+    const w = world();
+    const release = jest.spyOn(w.previews, 'release');
+    await w.stage('one');
+    const id = await w.stagePage();
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await act(w, sittingId, id);
+    await w.settle();
+    expect(release.mock.calls).toEqual([[1, `capture:${id}`]]);
+    expect(shows(w)).toEqual(['page', 'none']);
+  });
+
+  it('a batch refused at the daily limit keeps the hold: the capture is still pending', async () => {
+    const w = world();
+    const release = jest.spyOn(w.previews, 'release');
+    await w.stagePage();
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.setDailyLimit(0);
+    await expect(w.pending.capture(sittingId)).rejects.toBeDefined();
+    await w.settle();
+    expect(release).not.toHaveBeenCalled();
+    expect(shows(w)).toEqual(['page']);
+  });
+
+  it('× of a selection releases nothing; the page capture still holds the preview', async () => {
+    const w = world();
+    const release = jest.spyOn(w.previews, 'release');
+    const a = await w.stage('one');
+    await w.stagePage();
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await w.pending.remove(sittingId, a);
+    await w.settle();
+    expect(release).not.toHaveBeenCalled();
+    expect(shows(w)).toEqual(['page']);
+  });
+
+  it('the form holding the same tab keeps the preview on after the pending capture lets go', async () => {
+    const w = world();
+    await w.previews.hold(1, `${FORM_HOLDER}:1`);
+    const id = await w.stagePage();
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await w.pending.remove(sittingId, id);
+    await w.settle();
+    expect(shows(w)).toEqual(['page', 'page']);
+    await w.previews.release(1, `${FORM_HOLDER}:1`);
+    expect(shows(w)).toEqual(['page', 'page', 'none']);
+  });
+
+  it('the tab leaving the page releases the hold there; the pending capture is kept', async () => {
+    const w = world();
+    const release = jest.spyOn(w.previews, 'release');
+    const id = await w.stagePage();
+    w.tabs.set(1, { url: OTHER, incognito: false });
+    await w.pending.tabChanged(1);
+    await w.settle();
+    expect(release.mock.calls).toEqual([[1, `capture:${id}`]]);
+    expect((await w.captures.get(id))?.state).toBe('pending');
+  });
+
+  it('a repository page on a local server: one dry run for the root, however many holds (once per repo)', async () => {
+    const w = world();
+    w.settings.serverUrl = 'http://127.0.0.1:8484';
+    w.tabs.set(1, { url: `${REPO}/tree/main?tab=readme`, incognito: false });
+    await w.previews.hold(1, `${FORM_HOLDER}:1`);
+    const id = await w.stagePage();
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await w.pending.remove(sittingId, id);
+    await w.stagePage();
+    await w.settle();
+    expect(shows(w)).toEqual(['server', 'server', 'server']);
+    expect(w.dryRuns).toEqual([{ url: REPO, pipeline: 'url.repo' }]);
+  });
+
+  it('a repository page on a remote server: the label without any dry run', async () => {
+    const w = world();
+    w.tabs.set(1, { url: REPO, incognito: false });
+    await w.stagePage();
+    await w.settle();
+    expect(shows(w)).toEqual(['server']);
+    expect(w.dryRuns).toEqual([]);
   });
 });
