@@ -313,6 +313,26 @@ contracts bodies that break their floor and wants each refused:
 go test ./scripts/ -run TestEvaContract -v
 ```
 
+The capture and profiles fixtures (`capture-page*`, `capture-selection`,
+`capture-element`, `capture-recent*`, `profiles-*`) are recorded by
+`TestEvaCaptureFixtures` (`internal/server/http/eva_capture_fixtures_test.go`).
+It drives the router `dpkms serve` builds, in process, through a fixed
+sequence of captures, including a keyed repeat whose `job_id` is the
+stored object's ID. Without `EVA_RECORD` it fails when a committed fixture
+differs from what the handlers answer now. With `EVA_RECORD=1` it
+rewrites the fixtures. Re-record after changing a capture or profiles
+response:
+
+```bash
+EVA_RECORD=1 go test -tags fts5 ./internal/server/http/ -run TestEvaCaptureFixtures
+```
+
+The recorder normalises its output so the fixtures stay byte-stable:
+`TZ=UTC`, jobs dated from a fixed clock (one minute apart, in creation
+order), UUIDs replaced by fixed ones numbered in order of first
+appearance (jobs first), and requests served in process on host
+`example.com`, so no loopback address reaches a fixture.
+
 Requires the `eva` CLI on PATH. Install via `pipx install eva` (once a
 version with `eva run --contract` ships) or from source per the pinned
 ref in `.github/workflows/eva-contracts.yml`. Override the binary with
