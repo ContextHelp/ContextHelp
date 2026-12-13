@@ -49,6 +49,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] Every suggest response (`GET` prefix lookup and `POST`) reports two kinds, each `none`, `local` or `hosted`: `model` (the suggest model) and `embedding` (the embedder for related and seen-before); related and seen-before responses report `embedding`
 - [ ] When `model` is `hosted`, no draft content is sent to suggest until the user opts in for that server; until then suggest is match-only (URL, title and typed prefixes matched against existing tags and entities) and the form says why
 - [ ] When `embedding` is `hosted`, no draft content is sent to related or seen-before until the user opts in for that server; until then they show same-source and shared-mention rows only and the form says why
+- [ ] Per server, per local calendar day, at most 300 suggest, related and seen-before requests send draft content to a kind the server reports as `hosted` (options can lower, not raise); past that, suggest stays match-only and related and seen-before skip the embedding, and the form says why
 - [ ] Match-only suggest is a `POST` with URL and title and no draft content; the server matches them against existing tags and entities and calls no model, whatever the model kind
 - [ ] The opt-in names the server and says which kind is hosted (`model`, `embedding` or both) and that draft content reaches it; it applies to that server only, and changing the server URL or either kind changing to `hosted` asks again
 
@@ -203,6 +204,7 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 
 ### E2E (TypeScript)
 
+- planned: `extensions/browser/src/assist/limits.test.ts::hostedPresubmitCallsCappedPerDay`
 - planned: `extensions/browser/e2e/assist.spec.ts::suggestedChipsExistingFirstNewBadged`
 - planned: `extensions/browser/e2e/assist.spec.ts::captureBeforeSuggestionsAndServerDown`
 - planned: `extensions/browser/e2e/assist.spec.ts::acceptedChipsLandDismissedDoNot`
