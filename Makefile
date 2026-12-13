@@ -454,6 +454,52 @@ test-astro-loader:
 
 .PHONY: test-astro-loader
 
+# Exo checkout the browser extension links @exo/* from, until @exo/* is on
+# npm. CI checks out ci.yml's EXO_REF here; set EXO_LOCAL to use another.
+EXO_LOCAL ?= $(CURDIR)/build/exo
+BROWSER_EXT := extensions/browser
+RAYCAST_EXT := extensions/raycast
+
+## build-exo: Install and build the Exo checkout at EXO_LOCAL (default build/exo)
+##
+## Fails with how to get the checkout when there is none. CI's extensions
+## job checks out ci.yml's EXO_REF there first, then runs this target.
+build-exo:
+	@EXO_LOCAL=$(EXO_LOCAL) $(CI_PREREQ) exo
+	cd $(EXO_LOCAL) && $(PNPM) install --frozen-lockfile && $(PNPM) build
+
+## install-browser-ext: Install the browser extension with @exo/* linked from EXO_LOCAL
+##
+## No lockfile: link paths are machine-specific (scripts/link-exo.sh).
+install-browser-ext:
+	cd $(BROWSER_EXT) && EXO_LOCAL=$(EXO_LOCAL) $(CI_TOOLS) node,pnpm -- scripts/link-exo.sh
+
+## check-browser-ext: Run exo check --strict on the browser extension
+##
+## Like build-browser-ext and zip-browser-ext, runs the package.json script,
+## which names the exo mode (development): a production build needs
+## EXO_PUBLIC_CTXT_SERVER_URL.
+check-browser-ext:
+	cd $(BROWSER_EXT) && $(PNPM) run check
+
+## test-browser-ext: Run the browser extension's unit tests
+test-browser-ext:
+	cd $(BROWSER_EXT) && $(PNPM) test
+
+## build-browser-ext: Build the browser extension into extensions/browser/.exo
+build-browser-ext:
+	cd $(BROWSER_EXT) && $(PNPM) run build
+
+## zip-browser-ext: Zip the built browser extension (.exo/ctxt-browser-<version>-chrome.zip)
+zip-browser-ext:
+	cd $(BROWSER_EXT) && $(PNPM) run zip
+
+## install-raycast-ext: Install the Raycast extension from its lockfile
+install-raycast-ext:
+	cd $(RAYCAST_EXT) && $(PNPM) install --frozen-lockfile
+
+.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext install-raycast-ext
+
 ## check-searchgraph-viewer-dist: Rebuild the viewer; fail if the committed bundle drifts
 ##
 ## Rebuilds internal/searchgraph/viewer/dist in place, then compares it with
@@ -627,9 +673,9 @@ ben-vector: ben-install ben-adapter
 # of letting a step pass without it.
 
 # CI's jobs, in workflow order.
-CI_JOBS := toolchain secret-scan lint windows security test viewer astro-loader webui integration build
+CI_JOBS := toolchain secret-scan lint windows security test viewer astro-loader webui extensions integration build
 # The CI_JOBS that run tests, in workflow order; `make test` runs exactly these.
-CI_TEST_JOBS := test viewer astro-loader integration
+CI_TEST_JOBS := test viewer astro-loader extensions integration
 CI_STEP := $(MAKE) --no-print-directory
 CI_PREREQ := $(CURDIR)/scripts/ci/prereq.sh
 CI_WORKFLOW := .github/workflows/ci.yml
@@ -795,6 +841,15 @@ ci-astro-loader:
 
 ci-webui:
 	$(CI_STEP) check-ui-dist
+
+ci-extensions:
+	$(CI_STEP) build-exo
+	$(CI_STEP) install-browser-ext
+	$(CI_STEP) check-browser-ext
+	$(CI_STEP) test-browser-ext
+	$(CI_STEP) build-browser-ext
+	$(CI_STEP) zip-browser-ext
+	$(CI_STEP) install-raycast-ext
 
 # Postgres the integration job's service runs. Credentials default to the
 # service's env block in ci.yml; export POSTGRES_* to point elsewhere.

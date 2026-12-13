@@ -87,6 +87,7 @@ func TestCheckToolchainPins_ComposeFloatingImage(t *testing.T) {
 		t.Skip("bash not on PATH")
 	}
 	mise := readMise(t)
+	node := miseNodePin(t, mise)
 
 	cases := []struct {
 		name, file, image string
@@ -94,8 +95,8 @@ func TestCheckToolchainPins_ComposeFloatingImage(t *testing.T) {
 	}{
 		{"exact patch", "docker-compose.yml", "caddy:2.11.4-alpine", true},
 		{"exact patch and base", "docker-compose.dev.yml", "redis:7.4.11-alpine3.21", true},
-		{"quoted exact", "docker-compose.yml", `"node:22.23.3-alpine3.24"`, true},
-		{"single quoted exact", "docker-compose.yml", `'node:22.23.3-alpine3.24'`, true},
+		{"quoted exact", "docker-compose.yml", `"node:` + node + `-alpine3.24"`, true},
+		{"single quoted exact", "docker-compose.yml", `'node:` + node + `-alpine3.24'`, true},
 		{"extension version", "docker-compose.dev.yml", "pgvector/pgvector:0.8.6-pg16-bookworm", true},
 		{"dated tag", "docker-compose.yml", "debian:bookworm-20260918-slim", true},
 		{"digest", "docker-compose.yml", "redis@sha256:" + strings.Repeat("a", 64), true},
@@ -148,6 +149,7 @@ func TestCheckToolchainPins_DockerfileFloatingBase(t *testing.T) {
 	}
 	mise := readMise(t)
 	pin := misePin(t, mise)
+	node := miseNodePin(t, mise)
 	builder := "ARG GO_VERSION=" + pin + "\nFROM golang:${GO_VERSION}-bookworm AS go-builder\n"
 
 	cases := []struct {
@@ -158,7 +160,7 @@ func TestCheckToolchainPins_DockerfileFloatingBase(t *testing.T) {
 		{"exact runtime lowercase as", "Dockerfile", "from alpine:3.22.2 as runtime", true},
 		{"earlier stage", "Dockerfile", "FROM go-builder AS runtime", true},
 		{"scratch", "Dockerfile", "FROM scratch", true},
-		{"platform flag", "Dockerfile", "FROM --platform=$BUILDPLATFORM node:22.23.3-alpine3.24 AS ui", true},
+		{"platform flag", "Dockerfile", "FROM --platform=$BUILDPLATFORM node:" + node + "-alpine3.24 AS ui", true},
 		{"undated codename", "Dockerfile", "FROM debian:bookworm-slim AS runtime", false},
 		{"major only", "Dockerfile", "FROM node:22-alpine AS ui", false},
 		{"no tag", "Dockerfile", "FROM ubuntu AS runtime", false},
@@ -313,7 +315,7 @@ func TestCheckToolchainPins_NodePin(t *testing.T) {
 	}
 	mise := readMise(t)
 	pin := miseNodePin(t, mise)
-	major, _, _ := strings.Cut(pin, ".") // 22.23.3 -> 22
+	major, _, _ := strings.Cut(pin, ".") // 24.22.3 -> 24
 
 	setupNode := func(with string) string {
 		return "name: t\non: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n" +
@@ -493,4 +495,151 @@ func writePinsFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The extensions job runs one pnpm, the mise.toml pin, for every project
+// under extensions/. Each of them must name that pnpm in packageManager
+// (pnpm/action-setup refuses a mismatch, a local pnpm silently switches
+// versions), and an engines.node there is the exact node pin: the zip CI
+// uploads is built with that Node. Workflows take pnpm's version from the
+// toolchain job, never a literal.
+func TestCheckToolchainPins_PnpmPin(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not on PATH")
+	}
+	mise := readMise(t)
+	node := miseNodePin(t, mise)
+	pnpm := misePnpmPin(t, mise)
+	major, _, _ := strings.Cut(node, ".")
+
+	ext := func(pm, engines string) string {
+		s := "{\n  \"name\": \"ext\",\n  \"private\": true"
+		if pm != "" {
+			s += ",\n  \"packageManager\": \"" + pm + "\""
+		}
+		if engines != "" {
+			s += ",\n  \"engines\": {\n    \"node\": \"" + engines + "\"\n  }"
+		}
+		return s + "\n}\n"
+	}
+	setupPnpm := func(with string) string {
+		return "name: t\non: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n" +
+			"      - uses: pnpm/action-setup@" + strings.Repeat("a", 40) + " # v6.1.1\n        with:\n          " + with + "\n"
+	}
+
+	cases := []struct {
+		name, file, content, want string
+	}{
+		{"extension at pins", "extensions/browser/package.json", ext("pnpm@"+pnpm, node), ""},
+		{"extension pin with integrity", "extensions/browser/package.json", ext("pnpm@"+pnpm+"+sha512.abc", node), ""},
+		{"extension without engines", "extensions/raycast/package.json", ext("pnpm@"+pnpm, ""), ""},
+		{"extension pnpm off pin", "extensions/browser/package.json", ext("pnpm@1.2.3", node), "FAIL: extensions/browser/package.json packageManager pnpm@1.2.3"},
+		{"extension without packageManager", "extensions/raycast/package.json", ext("", ""), "FAIL: extensions/raycast/package.json has no packageManager"},
+		{"extension engines off pin", "extensions/browser/package.json", ext("pnpm@"+pnpm, "20.19.5"), "FAIL: extensions/browser/package.json engines.node 20.19.5"},
+		{"extension engines minimum", "extensions/browser/package.json", ext("pnpm@"+pnpm, ">="+major), "FAIL: extensions/browser/package.json engines.node >=" + major},
+		{"extension node_modules ignored", "extensions/browser/node_modules/x/package.json", ext("pnpm@1.2.3", "20.19.5"), ""},
+		{"other project keeps its own pnpm", "web/ui/package.json", ext("pnpm@1.2.3", ""), ""},
+		{"derived pnpm version", ".github/workflows/ci.yml", setupPnpm("version: ${{ needs.toolchain.outputs.pnpm-version }}"), ""},
+		{"package.json pnpm version", ".github/workflows/ci.yml", setupPnpm("package_json_file: web/ui/package.json"), ""},
+		{"literal pnpm version", ".github/workflows/ci.yml", setupPnpm("version: " + pnpm), "FAIL: workflow hardcodes a pnpm version"},
+		{"quoted literal pnpm version", ".github/workflows/ci.yml", setupPnpm("version: '" + pnpm + "'"), "FAIL: workflow hardcodes a pnpm version"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := pinsRepo(t, mise)
+			writePinsFile(t, filepath.Join(repo, tc.file), tc.content)
+
+			out, err := exec.Command("bash", filepath.Join(repo, "scripts", "check-toolchain-pins.sh")).CombinedOutput()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("%s refused: %v\n%s\n%s", tc.file, err, tc.content, out)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("%s passed the gate:\n%s\n%s", tc.file, tc.content, out)
+			}
+			if !strings.Contains(string(out), tc.want) {
+				t.Errorf("failure does not say %q:\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+// Without an exact pnpm pin the extensions job installs whatever pnpm is
+// newest the day it runs.
+func TestCheckToolchainPins_PnpmPinRequired(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not on PATH")
+	}
+	mise := readMise(t)
+	for name, line := range map[string]string{
+		"missing":  "",
+		"floating": "pnpm = \"11\"\n",
+		"latest":   "pnpm = \"latest\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := regexp.MustCompile(`(?m)^pnpm = ".*"\n`).ReplaceAll(mise, []byte(line))
+			repo := pinsRepo(t, m)
+			out, err := exec.Command("bash", filepath.Join(repo, "scripts", "check-toolchain-pins.sh")).CombinedOutput()
+			if err == nil {
+				t.Fatalf("mise.toml with pnpm line %q passed the gate\n%s", line, out)
+			}
+			if !strings.Contains(string(out), "FAIL: mise.toml pnpm pin") {
+				t.Errorf("failure does not name the mise.toml pnpm pin:\n%s", out)
+			}
+		})
+	}
+}
+
+// The extensions job builds against the Exo checkout at EXO_REF. A branch,
+// tag or short SHA moves under the job without a diff here.
+func TestCheckToolchainPins_ExoRef(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not on PATH")
+	}
+	mise := readMise(t)
+	sha := "6e58222be22941fc5773cd82d2f25f56f939d099"
+	wf := func(ref string) string {
+		return "name: t\non: push\nenv:\n  EXO_REF: " + ref + "\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+	}
+	cases := []struct {
+		name, content string
+		ok            bool
+	}{
+		{"full sha", wf(sha), true},
+		{"quoted full sha", wf("'" + sha + "'"), true},
+		{"short sha", wf(sha[:12]), false},
+		{"branch", wf("main"), false},
+		{"tag", wf("v0.1.0"), false},
+		{"uppercase", wf(strings.ToUpper(sha)), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := pinsRepo(t, mise)
+			writePinsFile(t, filepath.Join(repo, ".github", "workflows", "ci.yml"), tc.content)
+			out, err := exec.Command("bash", filepath.Join(repo, "scripts", "check-toolchain-pins.sh")).CombinedOutput()
+			if tc.ok {
+				if err != nil {
+					t.Fatalf("full SHA refused: %v\n%s", err, out)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("EXO_REF %q passed the gate\n%s", tc.content, out)
+			}
+			if !strings.Contains(string(out), "FAIL: .github/workflows/ci.yml EXO_REF") {
+				t.Errorf("failure does not name EXO_REF:\n%s", out)
+			}
+		})
+	}
+}
+
+func misePnpmPin(t *testing.T, mise []byte) string {
+	t.Helper()
+	m := regexp.MustCompile(`(?m)^pnpm = "(.+)"$`).FindSubmatch(mise)
+	if m == nil {
+		t.Fatal("mise.toml has no pnpm pin")
+	}
+	return string(m[1])
 }
