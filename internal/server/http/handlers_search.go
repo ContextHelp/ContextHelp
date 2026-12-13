@@ -7,8 +7,15 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
+// HeaderSearchHistory is the response header GET /search and POST /find
+// set to "off" when the caller asked not to record the search. Servers
+// that predate the opt-out ignore it and record, so a client treats a
+// missing header as recorded.
+const HeaderSearchHistory = "X-Search-History"
+
 // Search handles RSQL search queries. The search is recorded in the
-// caller's search history unless history=false.
+// caller's search history unless history=false, which the response
+// confirms with X-Search-History: off.
 func Search(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
@@ -37,6 +44,8 @@ func Search(svc *service.Service) http.HandlerFunc {
 
 		if record {
 			svc.RecordSearchHistory(r.Context(), q, r.URL.Query().Get("profile"), "rsql", len(results))
+		} else {
+			w.Header().Set(HeaderSearchHistory, "off")
 		}
 
 		WriteJSON(w, http.StatusOK, map[string]any{
