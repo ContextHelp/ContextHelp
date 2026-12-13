@@ -1,7 +1,7 @@
 {
   "name": "Browser Extension",
   "slug": "browser",
-  "description": "ContextHelp extension for Chrome: capture pages, selections and elements into your knowledge base from a side panel, and search it.",
+  "description": "ContextHelp extension for Chrome and Firefox: capture pages, selections and elements into your knowledge base from a side panel, and search it.",
   "category": "extensions",
   "author": {
     "name": "Jadb",
@@ -11,12 +11,12 @@
   "requires": {
     "ctxt": true,
     "dpkms": true,
-    "tools": ["Chrome 116+"]
+    "tools": ["Chrome 116+", "Firefox 128+"]
   },
   "provides": {
     "commands": ["clip-page", "clip-selection", "clip-element", "note", "search"]
   },
-  "tags": ["browser", "chrome", "capture", "search", "ui"],
+  "tags": ["browser", "chrome", "firefox", "capture", "search", "ui"],
   "difficulty": "intermediate",
   "icon": "./public/icon/128.png"
 }
