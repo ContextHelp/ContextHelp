@@ -771,9 +771,11 @@ note field), `hints`, `mentions`, `profile` and `stance` when set.
   worker (activeTab after a toolbar click, or host access).
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
-- The destructive alert's text and its "Open options" button measure
-  2.49:1 and 2.69:1 in the light theme (4.73:1 and 4.39:1 in dark), under
-  4.5:1; the shared `Alert` is not changed yet.
+- Destructive text meets 4.5:1 only inside the shared `Alert`: its text
+  and its "Open options" button measure 5.04:1 and 5.49:1 in the light
+  theme (5.58:1 and 5.15:1 in dark), from `src/ui/alert.contrast.test.tsx`.
+  The hints field's warning on a malformed `@` mention still draws
+  `--destructive` as text: 2.95:1 on the light page (5.98:1 in dark).
 - No pending list or "Capture N" over several captures yet, and no profile
   switching beyond the form's own pick.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
