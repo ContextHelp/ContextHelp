@@ -372,6 +372,12 @@ func (p *WorkerPool) sealDraft(ctx context.Context, obj *storage.KnowledgeObject
 	if err := sealer.sealInboxNote(obj); err != nil {
 		return err
 	}
+	// Metadata is not sealed: an anchor, which quotes the content, is
+	// dropped rather than kept in clear (a submission is refused one).
+	if _, ok := obj.Metadata[storage.MetadataAnchor]; ok {
+		delete(obj.Metadata, storage.MetadataAnchor)
+		slog.Warn("jobs: encrypt capture draft: anchor not stored: the capture is encrypted", "object", obj.ID)
+	}
 	obj.Encrypted = true
 	obj.EncryptScope = scope
 	return nil

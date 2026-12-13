@@ -3,6 +3,7 @@ package storageutil
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"time"
@@ -30,7 +31,8 @@ type Submission struct {
 	// replaces metadata[storage.MetadataSittingID].
 	SittingID string
 	// Anchor is a selection's text-quote anchor; non-zero, it replaces
-	// metadata[storage.MetadataAnchor].
+	// metadata[storage.MetadataAnchor], except on an encrypted object,
+	// which never takes one: it quotes the sealed content in clear.
 	Anchor storage.QuoteAnchor
 	// Stance, when set, is the stance the submission gives the object.
 	// Apply leaves it alone: it is written by ApplyStance, through
@@ -56,8 +58,9 @@ func (s Submission) ApplyStance(ctx context.Context, objs storage.ObjectStore, i
 // Apply merges s into obj and returns the object fields it changed, in
 // the names storage.ObjectUpdatedPayload.Fields uses. A non-empty note
 // replaces the stored one, non-empty data replaces metadata["data"] and
-// a non-zero anchor metadata["anchor"];
-// hints and mentions are added to the stored ones (a stored tag wins on
+// a non-zero anchor metadata["anchor"] (dropped, with a warning, on an
+// encrypted object: metadata is not sealed and the anchor quotes the
+// content); hints and mentions are added to the stored ones (a stored tag wins on
 // a shared label, labels compared by taglabel.MatchKey: case-insensitively). Empty parts leave the stored value alone.
 func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 	var fields []string
@@ -81,8 +84,13 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 			fields = append(fields, "metadata")
 		}
 	}
-	if !s.Anchor.IsZero() && s.Anchor.SetOn(&obj.Metadata) && !slices.Contains(fields, "metadata") {
-		fields = append(fields, "metadata")
+	if !s.Anchor.IsZero() {
+		switch {
+		case obj.Encrypted:
+			slog.Warn("submission: anchor not stored: the object is encrypted", "object", obj.ID)
+		case s.Anchor.SetOn(&obj.Metadata) && !slices.Contains(fields, "metadata"):
+			fields = append(fields, "metadata")
+		}
 	}
 	if tags, grew := unionTags(obj.Tags, s.Hints); grew {
 		obj.Tags = tags
