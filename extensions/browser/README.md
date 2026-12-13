@@ -261,8 +261,10 @@ the token is not among them.
   at a time. The worker looks up the canonical URL (fragment and tracking
   keys dropped) with
   `GET /api/v1/search?q=source=="<url>",source_key=="<url>"&limit=5&history=false`
-  (`,` is OR), plus the profile when one is set. The server does not narrow
-  the count by profile today, so it is the same for every profile.
+  (`,` is OR), plus the profile captures go into: the profile picked in the
+  sidebar for the server in effect, else the options default, if either is
+  set. The server does not narrow the count by profile today, so it is the
+  same for every profile.
 - What a lookup matches: a page capture from this extension posts the tab
   URL as it was and the canonical URL as its source key, so it is counted
   whatever tracking keys or fragment the tab URL had. A selection's source
@@ -293,8 +295,8 @@ the token is not among them.
   `tabs` permission goes, and on worker start while lookups are off or the
   server is not local. Server events for a new or updated object drop the
   cached answer while an extension page is open. Turning lookups off clears
-  every badge; a new server, profile or domain list refetches the active
-  tabs' counts. Lookups are served to extension pages only, never to content
+  every badge; a new server, domain list or profile (in options or picked
+  in the sidebar) refetches the active tabs' counts. Lookups are served to extension pages only, never to content
   scripts.
 - Redaction is on by default. It is best-effort secret-shape masking, not a
   personal-data filter: the bundled rules cover AWS keys, GitHub tokens,
