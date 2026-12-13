@@ -3,18 +3,16 @@ import { SERVER_URL_VAR, parseMode, resolveMode } from './src/env/definitions.ts
 
 /**
  * Firefox add-on id (browser_specific_settings.gecko.id): the add-on's
- * permanent identity once signed. Interim value, pending the owner's choice;
- * change it before any signing.
+ * permanent identity once signed. Email-style, not a mailbox.
  */
-const GECKO_ID = 'ctxt-browser@context.help';
+const GECKO_ID = 'ctxt-browser@ideacrafters.com';
 
 /**
- * Lowest Firefox versions the add-on installs on (desktop, Android).
- * Interim, pending the owner: the built-in data consent experience needs
- * these.
+ * Lowest Firefox version the add-on installs on: the built-in data consent
+ * experience needs it. Desktop only: no gecko_android, so the add-on is
+ * not offered on Firefox for Android, which has no sidebar.
  */
 const FIREFOX_MIN_VERSION = '140.0';
-const FIREFOX_ANDROID_MIN_VERSION = '142.0';
 
 /**
  * Public key (base64 DER SPKI) that pins the Chrome extension id to
@@ -48,7 +46,6 @@ export default defineConfig(({ mode, publicEnv }) => {
         manifest: {
           browser_specific_settings: {
             gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN_VERSION },
-            gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN_VERSION },
           },
         },
       },

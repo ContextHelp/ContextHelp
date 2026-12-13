@@ -1,9 +1,11 @@
 /**
  * Shared consumer for GET /api/v1/events. The stream is read with fetch and a
  * streamed body (EventSource cannot send the bearer header); the caller's
- * `open` adds the header. One feed per page, any number of subscribers:
- * it connects on the first and closes after the last. Nothing here is
- * global, so every page runs its own feed and none assumes it is alone.
+ * `open` adds the header, so the feed runs in the worker, which holds the
+ * token and relays events to pages over a port; pages and content scripts
+ * never open the stream (src/token-isolation.test.ts). Any number of
+ * subscribers: it connects on the first and closes after the last. Nothing
+ * here is global.
  */
 
 /** One CloudEvents envelope from the `data:` field. */
