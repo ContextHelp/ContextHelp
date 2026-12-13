@@ -603,6 +603,7 @@ func TestObjectFacetsRouteIsNotAnObjectID(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	assert.Equal(t, []string{"data"}, keys)
+	assert.Equal(t, []string{"data", "stance"}, keys)
 	assert.Equal(t, "{}", string(out["data"]))
+	assert.JSONEq(t, `{"agree":0,"lean-agree":0,"neutral":0,"lean-disagree":0,"disagree":0}`, string(out["stance"]))
 }

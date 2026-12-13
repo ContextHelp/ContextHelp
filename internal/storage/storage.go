@@ -312,6 +312,11 @@ type ObjectStore interface {
 	// StanceHistory returns object id's stance changes, oldest first;
 	// empty for an object with none or no such object.
 	StanceHistory(ctx context.Context, id string) ([]StanceChange, error)
+	// StanceCounts returns, per stance, the number of objects matching
+	// filter (its StatusScope included; Limit, Offset and the order
+	// ignored) that hold it. Objects without a stance are not counted,
+	// and a stance no object holds is absent.
+	StanceCounts(ctx context.Context, filter ObjectFilter) (map[Stance]int, error)
 	// VectorSearch returns objects ranked by q.ModelID's index (cosine
 	// distance, closest first), filtered by filter (its StatusScope
 	// included) and capped at filter.Limit. Each result carries

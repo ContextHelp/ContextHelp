@@ -58,8 +58,9 @@ type ObjectFilter struct {
 	// Limit caps the page; 0 returns every match. ListObjects only.
 	Limit  int
 	Offset int
-	// Sort is created_at (the default) or updated_at; Dir is desc (the
-	// default) or asc. ListObjects only.
+	// Sort is created_at (the default), updated_at or stance (the
+	// owner's only); Dir is desc (the default) or asc, except under
+	// stance: agree first unless desc. ListObjects only.
 	Sort string
 	Dir  string
 	// ChangedAfter, when non-nil, lists by change order: objects whose

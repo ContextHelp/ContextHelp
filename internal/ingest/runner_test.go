@@ -111,6 +111,10 @@ func (m *memObjectStore) SetStance(_ context.Context, _ string, _ storage.Stance
 func (m *memObjectStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
 	return nil, nil
 }
+
+func (m *memObjectStore) StanceCounts(_ context.Context, _ storage.ObjectFilter) (map[storage.Stance]int, error) {
+	return nil, nil
+}
 func (m *memObjectStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }

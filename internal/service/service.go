@@ -830,6 +830,9 @@ func (s *Service) GetObject(ctx context.Context, id string) (*storage.KnowledgeO
 // content comes back as a preview (see previewContent).
 func (s *Service) ListObjects(ctx context.Context, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, int, error) {
 	objs, total, err := s.Store(ctx).Objects().List(ctx, filter)
+	if filter.SortsByStance() && errors.Is(err, storage.ErrRestrictedViewer) {
+		return nil, 0, fmt.Errorf("%w: the stance is owner-private; only the owner sorts by it", ErrOwnerOnlySort)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -863,6 +866,32 @@ func (s *Service) FacetCounts(ctx context.Context, filter storage.ObjectFilter) 
 		counts[t]++
 	}
 	return counts, nil
+}
+
+// ErrOwnerOnlySort is a list sorted by the stance asked for by a
+// restricted viewer: the order would rank the rows it sees by the
+// owner-private stance. Nothing is listed.
+var ErrOwnerOnlySort = errors.New("owner-only sort")
+
+// StanceFacets returns, for each stance, the number of objects matching
+// filter that hold it, every stance named (0 when none holds it). The
+// stance is owner-private: only the owner holds one (a restricted
+// principal never writes it, federation never carries it), so the counts
+// are of the caller's own objects, and a restricted viewer, whose store
+// refuses the count, gets nil: no stance facet at all.
+func (s *Service) StanceFacets(ctx context.Context, filter storage.ObjectFilter) (map[string]int, error) {
+	counts, err := s.Store(ctx).Objects().StanceCounts(ctx, filter)
+	if errors.Is(err, storage.ErrRestrictedViewer) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stance facets: %w", err)
+	}
+	out := make(map[string]int, len(storage.Stances))
+	for _, st := range storage.Stances {
+		out[string(st)] = counts[st]
+	}
+	return out, nil
 }
 
 // TagCounts returns the tag labels starting with prefix (ignoring case;

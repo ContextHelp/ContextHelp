@@ -164,10 +164,10 @@ func parseObjectPage(q url.Values, f *storage.ObjectFilter) *paramError {
 		return err
 	}
 	switch s := q.Get("sort"); s {
-	case "", "created_at", "updated_at":
+	case "", "created_at", "updated_at", storage.SortStance:
 		f.Sort = s
 	default:
-		return badParam("sort", "sort must be created_at or updated_at")
+		return badParam("sort", "sort must be created_at, updated_at or stance")
 	}
 	switch d := q.Get("dir"); d {
 	case "", "asc", "desc":
@@ -308,6 +308,9 @@ func ListObjects(svc *service.Service) http.HandlerFunc {
 		}
 
 		objs, total, err := svc.ListObjects(r.Context(), filter)
+		if writeOwnerOnlySort(w, err) {
+			return
+		}
 		if err != nil {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
@@ -335,8 +338,10 @@ func nextChangedAfter(objs []*storage.KnowledgeObject, after int64) int64 {
 }
 
 // ObjectFacets handles GET /api/v1/objects/facets: counts of the objects
-// matching the object filter by metadata type. Objects without one count
-// under "(none)".
+// matching the object filter by metadata type (data; objects without one
+// count under "(none)") and, for the owner, by stance (stance, every
+// stance named; Service.StanceFacets). A restricted viewer's answer has
+// no stance key.
 func ObjectFacets(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q, perr := rawTaggedQuery(r)
@@ -358,7 +363,16 @@ func ObjectFacets(svc *service.Service) http.HandlerFunc {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": counts})
+		stance, err := svc.StanceFacets(r.Context(), filter)
+		if err != nil {
+			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
+		}
+		resp := map[string]any{"data": counts}
+		if stance != nil {
+			resp["stance"] = stance
+		}
+		WriteJSON(w, http.StatusOK, resp)
 	}
 }
 
