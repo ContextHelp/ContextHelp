@@ -4,7 +4,11 @@ import { RelatedList as ObjectList } from '../ui/composites/RelatedList';
 import { toSummaries, type RelatedAnswer } from './related';
 
 /** Why similar rows are missing: the server's embedder is hosted and no opt-in exists yet (FR-17 amendment). */
-export const HOSTED_EMBEDDER = "Similar captures are left out: this server's embedder is hosted, so your draft is not sent to it.";
+export const HOSTED_EMBEDDER =
+  "Similar captures are left out: this server's embedder is hosted, so the page title and what you typed are not sent.";
+/** Why similar rows are missing: the server has not named its embedder (the probe failed), so it may be hosted. */
+export const UNKNOWN_EMBEDDER =
+  'Similar captures are left out: this server has not said which embedder it uses yet, so the page title and what you typed are not sent.';
 /** Lookups are off in options. */
 export const LOOKUPS_OFF = 'Turn on lookups in Options to see related captures.';
 /** The server is not local: remote lookups have no opt-in yet. */
@@ -45,6 +49,7 @@ export function RelatedSection({ answer, isLoading, onOpen }: RelatedSectionProp
             onOpen={onOpen}
           />
           {answer?.withheld === 'hosted' && <Help>{HOSTED_EMBEDDER}</Help>}
+          {answer?.withheld === 'unknown' && <Help>{UNKNOWN_EMBEDDER}</Help>}
         </>
       )}
     </section>

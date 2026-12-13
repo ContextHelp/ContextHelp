@@ -16,11 +16,14 @@ export const PROBE_QUERY = 'a';
 
 /**
  * The embedder each server would use on draft content, per server origin
- * (ADR-092 rule 18): from suggest answers (`GET ?q` and `POST`), which
- * name it before any draft is sent, and from related answers that report
- * it used. In memory: a worker restart forgets it, which only withholds
- * the draft until the server says again. A value that is not a known kind
- * is ignored, so the server is taken as possibly hosted.
+ * (ADR-092 rule 18): from the kind probe (a suggest `GET ?q` before any
+ * draft is sent) and from related answers that report the one they used.
+ * No other suggest answer feeds it yet: the chips path keeps its own. In
+ * memory, learned once per worker lifetime, so it can be stale: it only
+ * decides whether the title and typed text are sent, and every related
+ * request also asks the server to run no hosted embedder on them. A value
+ * that is not a known kind is ignored, so the server is taken as possibly
+ * hosted.
  */
 export class EmbeddingKinds {
   private readonly kinds = new Map<string, Embedding>();
@@ -34,7 +37,7 @@ export class EmbeddingKinds {
     if (KINDS.has(kind)) this.kinds.set(origin, kind as Embedding);
   }
 
-  /** A suggest answer from `origin`, `GET ?q` or `POST`: its `embedding` replaces what was known. */
+  /** A suggest answer from `origin` (today: the probe's): its `embedding` replaces what was known. */
   fromSuggest(origin: string, answer: Pick<SuggestResponse, 'embedding'>): void {
     this.note(origin, answer.embedding);
   }
@@ -94,7 +97,9 @@ function checkRequest(r: RelatedRequest): void {
  * not to be hosted: no hosted opt-in exists yet, so a hosted or unknown
  * embedder gets URL and mentions only (same source and shared mentions).
  * An unknown kind is asked first, once per server, with a suggest `GET ?q`
- * of one fixed letter (no page data).
+ * of one fixed letter (no page data). Every request carries
+ * `no_hosted_embedding`: a server that has switched to a hosted embedder
+ * since then skips the similar leg instead of embedding the draft.
  */
 export class RelatedWorker implements RelatedService {
   constructor(private readonly deps: RelatedWorkerDeps) {}
@@ -131,10 +136,12 @@ export class RelatedWorker implements RelatedService {
       ...(request.mentions?.length ? { mentions: request.mentions.map(r) } : {}),
       ...(request.profile ? { profile: request.profile } : {}),
       limit: MAX_RELATED,
+      no_hosted_embedding: true,
     };
     const res = await api.related(body);
-    // `none` here only says this request's text reached no embedder (none was sent, say), not the
-    // server's kind; local or hosted is the one it used. Hosted: no draft again until a suggest answer says otherwise.
+    // `none` only says this request's text reached no embedder (none sent, or the flag refused a hosted
+    // one), not the server's kind, so it is skipped; local or hosted, the one used, replaces the kind.
+    // With hosted known no text is sent, the server answers none, and hosted stays for the worker's lifetime.
     if (res.embedding !== 'none') embeddings.note(origin, res.embedding);
 
     return {

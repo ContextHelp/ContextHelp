@@ -273,6 +273,8 @@ export interface RelatedDraftRequest {
   mentions?: string[];
   profile?: string;
   limit?: number;
+  /** The server runs no hosted embedder on this draft's text (similar leg skipped). */
+  no_hosted_embedding?: boolean;
 }
 
 /** Which backend a draft would reach: suggest `model`, or the related/seen-before `embedding`. */
