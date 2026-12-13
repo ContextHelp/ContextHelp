@@ -127,6 +127,16 @@ export default defineConfig(({ mode, publicEnv }) => {
       },
     },
 
+    // One notices file per zip: scripts/third-party-notices.mjs writes
+    // LICENSE and THIRD_PARTY_NOTICES.txt (declared runtime tree plus the
+    // substrate list, each with its licence text) into public/. exo's own
+    // notices list only the measured bundle, without the linked @exo/*
+    // packages or licence text for every package, so they stay off; that
+    // also drops modules.json from each dist and LICENSE from the sources
+    // archive. src/zip.build.test.ts still builds with them on to check ours
+    // covers every package exo measured.
+    notices: false,
+
     // No install-time host access. One optional grant covers both page
     // capture and whatever server the user configures.
     optionalHostPermissions: ['<all_urls>'],
