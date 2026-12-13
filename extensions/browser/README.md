@@ -153,7 +153,8 @@ CI's `extensions` job checks out Exo at `EXO_REF` (a full commit SHA in
 (development mode, every configured browser), and uploads one artifact per
 browser: `ctxt-browser-chrome`, and `ctxt-browser-firefox` once `browsers`
 lists `firefox`; a declared browser without a zip, or one that did not pass
-the strict check, fails the job. Run the same steps from the repo root with
+the strict check, fails the job. These artifacts are development builds, a
+development aid: never publish them (see Release). Run the same steps from the repo root with
 `EXO_LOCAL=/path/to/exo make ci-extensions`; the checkout must be at
 `EXO_REF`, and the first target runs `pnpm install` and `pnpm build` in it.
 Bump `EXO_REF` when the extension moves to a newer Exo.
@@ -318,7 +319,7 @@ later full-tab page) and in-page UI. They never import from
 
 ```sh
 pnpm dev                 # exo dev (development mode)
-pnpm test                # unit tests, plus a production build to check both manifests
+pnpm test                # unit tests, plus builds that check manifests, zips and content scripts
 pnpm typecheck
 pnpm check               # exo check --strict (development; Chrome only, see Browsers)
 pnpm lint                # import boundary of src/ui and src/data
@@ -368,6 +369,36 @@ Firefox: `about:debugging` → This Firefox → Load Temporary Add-on, then pick
 production) or the firefox zip. A temporary add-on is removed when Firefox
 quits. Open the panel from View → Sidebar → ctxt. The build is unsigned;
 no signing or add-on store listing happens in v1.
+
+## Release
+
+Published zips are production builds (ADR-092 rule 24). CI does not make
+them; the owner runs this step by hand, there is no release automation in v1.
+Run it with `NODE_ENV` unset or set to `production`: until the next Exo bump,
+`NODE_ENV=development` in the environment makes even `zip:prod` bundle React's
+development runtime (`jsxDEV`).
+
+```sh
+cd extensions/browser
+unset NODE_ENV
+export EXO_PUBLIC_CTXT_SERVER_URL=https://ctxt.example.com   # the release server
+pnpm test
+pnpm typecheck
+pnpm check:prod                                      # exo check --strict, both browsers
+pnpm exec exo check firefox --strict --mode production
+pnpm run zip:prod
+```
+
+The zips land in `.exo/`: `ctxt-browser-<version>-chrome.zip` and
+`ctxt-browser-<version>-firefox.zip` (plus `ctxt-browser-<version>-sources.zip`,
+the Firefox sources archive, which is not published in v1). Then check that
+neither zip bundles React's development JSX runtime; each line must end in `0`:
+
+```sh
+for z in .exo/ctxt-browser-*-chrome.zip .exo/ctxt-browser-*-firefox.zip; do
+  printf '%s ' "$z"; unzip -p "$z" '*.js' | grep -cE 'jsxDEV|jsx-dev-runtime'
+done
+```
 
 ## Configure
 
