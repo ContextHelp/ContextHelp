@@ -141,7 +141,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
 
    **Lookup URLs** are canonicalised as ADR-081 does before they leave the browser: fragment
    dropped, tracking keys stripped. A URL with a credential-shaped query key (ADR-081
-   `credential_query_key`) is not looked up at all.
+   `credential_query_key` plus `sig`, `password`, `auth` and signed-URL keys such as
+   `X-Amz-*`) is not looked up at all. A capture sends its URL as posted: the user chose to
+   keep that page, and a server-side fetch may need the full URL.
 
    **Lookups and search history.** URL lookups use the search route; the page-captures lookup
    is its own read route. Every lookup sends `history=false`, and a server that honours it
