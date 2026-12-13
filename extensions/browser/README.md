@@ -39,13 +39,14 @@ src/ui/              tokens, shadcn primitives, ctxt composites (any page)
 src/data/            DataProvider, hooks, event feed, worker RPC source (any page)
 src/routes/          route targets, memory/hash history, route components (any surface)
 src/models/          readable-page model, html to markdown, payload cap; captures outbox (IndexedDB),
-                     capture state machine, daily capture limit
+                     capture state machine, daily capture limit; lookups cache (IndexedDB)
 src/content/         content-script side: extract, selection anchor, element picker
 src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/worker/          worker-only: API token store, settings, api and capture services, content client,
-                     navigator, lookup/knowledge stubs
+                     navigator, URL lookups, knowledge stub
 src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts;
                      navigate.ts), pipeline routing by host
+src/badge/           known-page badge on the toolbar button
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
@@ -251,7 +252,25 @@ the token is not among them.
   allow list allows every domain; the deny list wins.
 - Lookups send the address of each visited page to the server, so they are
   off, and the toggle disabled with the reason shown, while the server is not
-  on a loopback host.
+  on a loopback host. Turning them on asks the browser for the optional `tabs`
+  permission; if it is refused, lookups stay off and the page says so.
+- With lookups on, the toolbar button shows how many objects have the page
+  as their source (empty for none), once a tab finishes loading or is
+  activated, 500 ms after its last update, one lookup per tab at a time. The
+  worker looks up the canonical URL (fragment and tracking keys dropped) with
+  `GET /api/v1/search?q=source=="<url>"&limit=5&history=false`, plus the
+  profile when one is set, and keeps the answer for ten minutes per URL, server
+  and profile (IndexedDB). It never looks up a page on a denied domain, a
+  non-http(s) page, or a URL with a credential-shaped query key (`token`,
+  `key`, `code`, `session`, `sig`, `signature`, `password`, `auth`,
+  `X-Amz-*`, `X-Goog-*`). Before the first URL goes to a server, and after the
+  server changes, it searches once for a random nonce; URLs go only to a
+  server that answers `X-Search-History: off`. A server that does not
+  confirm it, then or on any later lookup, gets no URL lookups, and options
+  say why. Server events for a new or updated object drop the cached answer
+  while an extension page is open. Turning lookups off clears every badge; a
+  new server, profile or domain list refetches the active tabs' counts.
+  Lookups are served to extension pages only, never to content scripts.
 - Redaction is on by default. It is best-effort secret-shape masking, not a
   personal-data filter: the bundled rules cover AWS keys, GitHub tokens,
   OpenAI-style `sk-` keys, bearer tokens, US social security numbers and
