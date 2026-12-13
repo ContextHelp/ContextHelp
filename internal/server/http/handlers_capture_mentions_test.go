@@ -44,10 +44,11 @@ func mentionCaptures(svc *service.Service) []struct {
 	}
 }
 
-// newCaptureService is a service over a fresh test store, no listener.
-func newCaptureService(t *testing.T) *service.Service {
+// newCaptureService is a service over the store newDriver opens, no
+// listener.
+func newCaptureService(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) *service.Service {
 	t.Helper()
-	driver := storageutil.NewTestDriver(t)
+	driver := newDriver(t)
 	return service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil)
 }
 
@@ -69,7 +70,11 @@ func acceptedJob(t *testing.T, svc *service.Service, rr *httptest.ResponseRecord
 // becomes a thin entity, as on every mention writer; an empty mention is
 // dropped, as the inbox drops it.
 func TestCapture_MentionsPersistOnObject(t *testing.T) {
-	svc := newCaptureService(t)
+	captureMentionsPersistOnObject(t, storageutil.NewTestDriver)
+}
+
+func captureMentionsPersistOnObject(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	svc := newCaptureService(t, newDriver)
 	for _, tc := range mentionCaptures(svc) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.body["mentions"] = []string{"@client.acme", "", "ctxt://entity/project/" + tc.name}
@@ -108,7 +113,11 @@ func TestCapture_MentionsPersistOnObject(t *testing.T) {
 // A restricted principal's mentions are taken as the inbox takes them:
 // accepted (no owner-only refusal, unlike stance), carried on its job.
 func TestCapture_RestrictedMentionsAccepted(t *testing.T) {
-	svc := newCaptureService(t)
+	captureRestrictedMentionsAccepted(t, storageutil.NewTestDriver)
+}
+
+func captureRestrictedMentionsAccepted(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	svc := newCaptureService(t, newDriver)
 	alice := principalViewer(t, "prn_alice")
 	for _, tc := range mentionCaptures(svc) {
 		t.Run(tc.name, func(t *testing.T) {
