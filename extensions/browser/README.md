@@ -320,9 +320,13 @@ writes `public/LICENSE` and `public/THIRD_PARTY_NOTICES.txt` (gitignored):
 every package bundled into the build (the `@exo/*` packages, the substrate
 runtime `@exo/cli` bundles, and all runtime npm dependencies) with its version,
 licence and licence text. exo copies `public/` into each target, so both files
-sit at the root of every zip. A bundled package with no licence text fails the
-build, except MIT, whose text is stated from its `package.json`.
-`src/zip.build.test.ts` unzips each artifact and checks both files.
+sit at the root of every browser zip. A bundled package with no licence text
+fails the build, except MIT: the MIT text with the `package.json` author as
+copyright holder, its entry marked "licence text reconstructed from
+package.json (no LICENSE file shipped)". `src/zip.build.test.ts` unzips each
+artifact and checks both files; in CI, `make check-browser-ext-zips` fails a
+browser zip missing either. The Firefox sources archive does not carry them
+yet: `exo zip` cannot add files to it.
 
 ## Sideload
 
@@ -413,10 +417,10 @@ is a dev dependency (types only).
 - Capture only: no inbox, selection or element clips, profile picker, or
   history. The side panel reads the active tab once, when it opens.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
-- The bundle does not yet carry the Readability and turndown licence
-  notices; the zip needs them before the first published release.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
+- The Firefox sources archive lacks `LICENSE` and `THIRD_PARTY_NOTICES.txt`
+  (see Licence and notices).
 
 ## License
 
