@@ -10,12 +10,7 @@ allowBuilds:
   # File-watcher native addon: dev-server convenience only, not needed.
   '@parcel/watcher': false
   esbuild: true
-# cmdk's caret ranges on Radix (and react-remove-scroll's on its scroll-bar
-# helper) would resolve releases younger than the 14-day floor; pin them to
-# the versions radix-ui itself pins, so one copy of each ships.
-overrides:
-  'cmdk>@radix-ui/react-compose-refs': 1.1.5
-  'cmdk>@radix-ui/react-dialog': 1.3.1
-  'cmdk>@radix-ui/react-id': 1.1.4
-  'cmdk>@radix-ui/react-primitive': 2.2.0
-  react-remove-scroll-bar: 2.3.8
+# Supply-chain floor: resolve only releases at least 14 days old (minutes).
+# Set explicitly, so pnpm fails the install when no qualifying version
+# exists instead of falling back to a younger one.
+minimumReleaseAge: 20160
