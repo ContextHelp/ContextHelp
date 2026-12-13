@@ -1,5 +1,7 @@
 # Browser Extension Implementation Plan
 
+> **Superseded** by [ADR-092](../decisions/ADR-092-browser-extension-on-exo.md).
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Cross-browser extension (Chrome MV3 / Firefox MV2) that captures from any tab via context menu, popup, and keyboard shortcut, with site-specific adaptors and offline queue.
