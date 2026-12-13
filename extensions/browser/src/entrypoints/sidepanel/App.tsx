@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
-import { createClient, describeError } from '../../api/client';
+import { createApiClient } from '../../api/client';
+import { describeError } from '../../api/errors';
 import { buildAnalyzeRequest } from '../../capture';
 import { activePage, type Page } from '../../page';
 import { effectiveServer } from '../../env/server-url';
@@ -35,7 +36,7 @@ export function App() {
     () =>
       url === undefined
         ? null
-        : createClient({ serverUrl: effectiveServer(url, BUILD.serverUrl), apiToken: token || undefined }),
+        : createApiClient({ baseUrl: effectiveServer(url, BUILD.serverUrl), token }),
     [url, token],
   );
 
