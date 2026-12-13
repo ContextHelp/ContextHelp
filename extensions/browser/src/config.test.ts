@@ -14,7 +14,7 @@ describe('exo.config', () => {
     const c = await resolve('production', PROD);
     expect(c.browsers).toEqual(['chrome', 'firefox']);
     expect(c.browser).toBeUndefined();
-    expect(c.targets).toEqual({ firefox: { extensionId: 'ctxt-browser@ideacrafters.com' } });
+    expect(c.targets).toEqual({ firefox: { extensionId: 'ctxt-browser@context.help' } });
   });
 
   it('pins the full install-time set in the raw hatch', async () => {
