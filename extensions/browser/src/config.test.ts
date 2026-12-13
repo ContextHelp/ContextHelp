@@ -17,10 +17,29 @@ describe('exo.config', () => {
     expect(c.targets).toBeUndefined();
   });
 
-  it('declares no grant the code does not prove; pins activeTab and sidePanel', async () => {
+  it('pins the full install-time set in the raw hatch', async () => {
     const c = await resolve('production', PROD);
     expect(c.permissions).toBeUndefined();
-    expect(c.manifest?.permissions).toEqual(['activeTab', 'sidePanel']);
+    expect(c.manifest?.permissions).toEqual(['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage']);
+  });
+
+  it('declares tabs and scripting as optional grants', async () => {
+    const c = await resolve('production', PROD);
+    expect(c.manifest?.optional_permissions).toEqual(['scripting', 'tabs']);
+  });
+
+  it('waives permission-count only, naming the test that pins the set', async () => {
+    const c = await resolve('production', PROD);
+    const { waive, ...overrides } = c.compliance ?? {};
+    expect(overrides).toEqual({});
+    expect(waive).toHaveLength(1);
+    const [w] = waive ?? [];
+    expect(w.rule).toBe('permission-count');
+    expect(w.file).toBe('exo.config.ts');
+    expect(w.because).toMatch(/src\/manifest\.build\.test\.ts/);
+    for (const p of ['storage', 'alarms', 'contextMenus', 'sidePanel', 'activeTab']) {
+      expect(w.because).toContain(p);
+    }
   });
 
   it('defers tabs, scripting and page host access to runtime grants', async () => {
@@ -36,8 +55,7 @@ describe('exo.config', () => {
     );
     const grants = [
       ...(c.manifest?.permissions as string[]),
-      'storage',
-      'scripting',
+      ...(c.manifest?.optional_permissions as string[]),
       ...(c.optionalHostPermissions ?? []),
     ];
     for (const p of grants) {
