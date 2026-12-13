@@ -36,7 +36,7 @@ const DIST = {
 const INSTALL_SET = ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'];
 
 /** Must equal GECKO_ID in exo.config.ts. */
-const GECKO_ID = 'ctxt-browser@ideacrafters.com';
+const GECKO_ID = 'ctxt-browser@context.help';
 
 type Manifest = Record<string, unknown>;
 const manifests = {} as Record<keyof typeof DIST, Manifest>;
