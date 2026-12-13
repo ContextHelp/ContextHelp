@@ -480,6 +480,8 @@ Errors:
 | `400` | `BAD_REQUEST` | body not JSON |
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
+| `400` | `INVALID_REQUEST` | `stance` outside `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; the message names the allowed set; nothing enqueued |
+| `403` | `OWNER_ONLY_FIELD` | `stance` from a restricted principal; `details.field` is `stance`; nothing enqueued |
 | `403` | `NOT_SHARED` | `suggestions_feedback` from a caller other than the owner; nothing enqueued |
 | `404` | `NOT_FOUND` | `attach_to` names an object the caller cannot see; nothing enqueued |
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
@@ -789,6 +791,13 @@ Order and paging:
 | `changed_after` | integer >= 0, a change sequence | none |
 
 `changed_after=N` lists by change order instead: the objects created or updated after change sequence `N`, oldest change first. Every insert and update moves an object's sequence past all earlier ones, whatever its `created_at` and `updated_at` say, so an old object edited since `N` appears here and not under `since=<created_at>`. It cannot be combined with `sort`, `dir` or `offset` (400 `INVALID_PARAM` naming that parameter): the order is fixed and the position is the cursor. `status` and the other filters still apply, `tagged` among them: required and any-mode tags select, but a `tagged` that ranks by tags matched (two or more tags with none required, or a plain tag beside a required one) is 400 (`tagged`) because it would reorder the page; `status` defaults to `active`, so pass `status=all` to see an object that was discarded. `0` starts from the first change. Not accepted by `GET /objects/facets`.
+
+Errors, with nothing listed:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `INVALID_PARAM` | an unknown, repeated, empty or malformed parameter, or `changed_after` with `sort`, `dir` or `offset`; `details.param` names it |
+| `400` | `OWNER_ONLY_SORT` | `sort=stance` from a restricted viewer; `details.param` is `sort` |
 
 RSQL queries go to `GET /search?q=`; `q` is not a parameter here. `GET /search` accepts `profile` as the caller's focus profile, a lens: it never narrows the results, and what a caller sees is set by its viewer scope alone (ADR-080). The gRPC `Search` and `NodeAwareSearch` `profile_id` field works the same way.
 
@@ -1297,7 +1306,7 @@ Captured content parked for a decision (`status: inbox`) before any pipeline run
 
 Answers `201` with the stored knowledge object (`status: inbox`). `content` is required; `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope` are optional.
 
-- `idempotency_key` (optional): one client-generated key per logical note (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). It works as on the capture bodies. A replay carrying a key the same principal already used answers `201` with the note the first post stored, as `GET /objects/{id}` answers it to that caller now (the owner sees it as stored, triaged or discarded since included; a restricted caller sees it rendered through its current grants), whatever the replayed body holds, and stores nothing. Keys are scoped to the submitting principal, owner and restricted alike. Another principal's use of the same key is never matched or revealed; its post stores a note of its own. A restricted caller with no resolved principal gets no replay dedupe: each post stores. Keys share one namespace per principal with the capture and analyze submissions: a key the principal already spent on one of those answers `409 CONFLICT` and stores nothing. A note the caller cannot read answers the same `409 CONFLICT`, with nothing of the note and no reason: deleted, moved outside the caller's grants, grant revoked, or still in the inbox, which no restricted caller reads (a restricted caller's replay of an untriaged note answers `409`, never a second note). The key is listed on the job record: never put user data in it. A keyed note is recorded as a `completed` job of type `inbox` whose `result_id` is the note.
+- `idempotency_key` (optional): one client-generated key per logical note (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). It works as on the capture bodies. A replay carrying a key the same principal already used answers `201` with the note the first post stored, as `GET /objects/{id}` answers it to that caller now (the owner sees it as stored, triaged or discarded since included; a restricted caller sees it rendered through its current grants), whatever the replayed body holds, and stores nothing. A `stance` on a replay is still checked first (another value: `400 INVALID_REQUEST`; from a restricted principal: `403 OWNER_ONLY_FIELD`), but a valid one is not applied: the note keeps its stance and no history entry is added. Change it with `PATCH /objects/{id}`. Keys are scoped to the submitting principal, owner and restricted alike. Another principal's use of the same key is never matched or revealed; its post stores a note of its own. A restricted caller with no resolved principal gets no replay dedupe: each post stores. Keys share one namespace per principal with the capture and analyze submissions: a key the principal already spent on one of those answers `409 CONFLICT` and stores nothing. A note the caller cannot read answers the same `409 CONFLICT`, with nothing of the note and no reason: deleted, moved outside the caller's grants, grant revoked, or still in the inbox, which no restricted caller reads (a restricted caller's replay of an untriaged note answers `409`, never a second note). The key is listed on the job record: never put user data in it. A keyed note is recorded as a `completed` job of type `inbox` whose `result_id` is the note.
 
 ### `GET /inbox`
 
