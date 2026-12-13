@@ -548,17 +548,25 @@ per list. The browser extension sends one per picked item.
   each optional: `title`, `link`, `authors`, `date`, `summary`. They are
   stored as the object's `metadata.data.item`; `title` is also the
   object's title and `link` its `source` (the item's `source` is
-  `list.url` when it has no link).
+  `list.url` when it has no link). An item sent with `encrypt` or
+  `encrypt_scope` keeps no fields: metadata is not sealed, so they are
+  dropped rather than stored in clear, and the item's `source` is
+  `list.url`.
 - `list` (required): the list the item was taken from. `url` (required)
   is the list page's URL as the client normalized it; `query` the query
   the page showed, when it is a search; `pages` the list pages the items
   were collected over (at most 100 entries, each at most 512 bytes).
 - `hints`, `note`, `profile`, `idempotency_key`, `sitting_id`, `stance`,
-  `suggestions_feedback`, `pipeline`, `auth_state`, `expires_at`,
-  `expiry_scope`, `encrypt` and `encrypt_scope` mean what they mean on
-  the other capture endpoints (above). `stance` from a restricted
+  `suggestions_feedback`, `pipeline` and `auth_state` mean what they mean
+  on the other capture endpoints (above). `stance` from a restricted
   principal is `403 OWNER_ONLY_FIELD`, and nothing is stored, not even
   the list object.
+- `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope` apply to
+  the item's own object only, as on the other capture endpoints: they
+  seal or expire its content (body, summaries, note), and with `encrypt`
+  or `encrypt_scope` its fields are not stored (above). The item's
+  `source` (its `source_key`) is stored in clear, as every capture's
+  source key is. They do not reach the list object (below).
 - `source_key` and `attach_to` are refused (`400 INVALID_REQUEST`): an
   item's key is its `source`, and it is linked to its list.
 
@@ -567,10 +575,12 @@ The server does not normalize `source`, `fields.link` or `list.url`.
 #### The list object
 
 One list object exists per (`list.url`, `list.query`) in the capture's
-`profile`: `type: "list"`, `source` the list URL, `source_key` the list
-URL + `#list` (+ `:` and the first 16 hex digits of SHA-256 of the
-query, when there is one), `metadata.list` holding `{url, query,
-pages}`, the query as its summary, no body. The first item creates it
+`profile`, for the owner and for each restricted principal apart:
+`type: "list"`, `source` the list URL, `source_key` the list URL +
+`#list` (+ `:` and the first 16 hex digits of SHA-256 of the query,
+when there is one; + `@` and the principal's id for a restricted
+principal), `metadata.list` holding `{url, query, pages}`, the query as
+its summary, no body. The first item creates it
 when the capture is accepted, before the item's job runs; later items
 reuse it and add the pages it does not record yet (at most 100). Each
 item is linked into it with a `contains` edge from the list to the item
@@ -578,10 +588,20 @@ item is linked into it with a `contains` edge from the list to the item
 item's job completes, or at once for an item already stored. An item is
 not linked `part-of` a page object.
 
-The list object is looked up as the caller sees the store. When its key
-is held by an object the caller cannot see, the item is captured and
-linked to nothing, and the answer has no `list_id`: neither that object
-nor its existence reaches the caller.
+A restricted principal's list is its own: it never adds items or pages
+to the owner's list or another principal's, even one it sees through a
+share, and its answer is the same whether or not someone else captured
+the same list. The list object is looked up as the caller sees the
+store; a restricted principal whose shares do not show list objects
+cannot read the list it created, so a later item of that list is
+captured and linked to nothing, and the answer has no `list_id`.
+
+The list object is not covered by its items' `expires_at`,
+`expiry_scope`, `encrypt` or `encrypt_scope`: its URL, query and pages
+are stored in clear and do not expire. Erasing or expiring an item
+removes the item, not the list: when its last item is gone the list
+stays, `GET /lists/{id}/items` answers `[]`, and `DELETE /objects/{id}`
+on the list removes it.
 
 #### Collecting a list again
 
@@ -620,8 +640,8 @@ An item already stored: `200 OK`.
 { "object_id": "…", "list_id": "…" }
 ```
 
-`list_id` is the list object (`GET /lists/{id}/items`); absent when the
-list's key is held by an object the caller cannot see.
+`list_id` is the caller's list object (`GET /lists/{id}/items`); absent
+only when a restricted principal's own list is hidden from it (above).
 
 Errors are those of the other capture endpoints (above), plus:
 
@@ -631,6 +651,7 @@ Errors are those of the other capture endpoints (above), plus:
 | `400` | `MISSING_CONTENT` | `content` empty |
 | `400` | `MISSING_LIST` | `list` or `list.url` missing |
 | `400` | `INVALID_REQUEST` | `source_key` or `attach_to` sent; `source` over 512 bytes; `list.url` too long to key (the list key is at most 512 bytes); more than 100 `list.pages`, or one over 512 bytes; nothing stored |
+| `413` | `PAYLOAD_TOO_LARGE` | body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing stored |
 
 ### `POST /capture/preview`
 
