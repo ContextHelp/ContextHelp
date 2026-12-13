@@ -91,9 +91,18 @@ jest.mock('../../env/build', () => ({
   },
 }));
 
+const mockEnsureTabs = jest.fn<Promise<boolean>, []>();
 jest.mock('../../access', () => ({
   AccessState: () => null,
   ensureAccess: (pattern: string) => mockEnsureAccess(pattern),
+  ensureTabsAccess: () => mockEnsureTabs(),
+}));
+
+// What the worker's lookups know about the saved server.
+let mockLookupStatus = 'unchecked';
+jest.mock('../../services/contracts', () => ({
+  ...jest.requireActual<typeof import('../../services/contracts')>('../../services/contracts'),
+  lookupService: { get: () => ({ status: async () => mockLookupStatus }) },
 }));
 
 import { Options } from './Options';
@@ -122,6 +131,8 @@ async function hydrated(url = 'https://ctxt.example.test') {
 beforeEach(() => {
   mockClient = healthy();
   mockEnsureAccess.mockReset().mockResolvedValue(true);
+  mockEnsureTabs.mockReset().mockResolvedValue(true);
+  mockLookupStatus = 'unchecked';
   mockBrowser = 'chrome';
   seed('https://ctxt.example.test', 'old-token');
 });
@@ -333,10 +344,62 @@ describe('Options', () => {
     render(<Options />);
     await hydrated('http://localhost:8080');
 
-    fireEvent.click(field('Look up the page you are on'));
+    await act(async () => {
+      fireEvent.click(field('Look up the page you are on'));
+    });
     await click('Save');
 
     expect(mockValues.get('lookupsEnabled')).toBe(true);
+  });
+
+  it('asks for the tabs grant when lookups are turned on, and only then', async () => {
+    seed('http://localhost:8080', '');
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+
+    await act(async () => {
+      fireEvent.click(field('Look up the page you are on'));
+    });
+    expect(mockEnsureTabs).toHaveBeenCalledTimes(1);
+    expect(field('Look up the page you are on').getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => {
+      fireEvent.click(field('Look up the page you are on'));
+    });
+    expect(mockEnsureTabs).toHaveBeenCalledTimes(1);
+    expect(field('Look up the page you are on').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps lookups off, with a message, when the tabs grant is denied', async () => {
+    seed('http://localhost:8080', '');
+    mockEnsureTabs.mockResolvedValue(false);
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+
+    await act(async () => {
+      fireEvent.click(field('Look up the page you are on'));
+    });
+    expect(field('Look up the page you are on').getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Lookups stay off: the browser did not allow reading the address of your tabs.',
+    );
+
+    await click('Save');
+    expect(mockValues.get('lookupsEnabled')).toBe(false);
+  });
+
+  it('says why lookups are off when the server records searches', async () => {
+    seed('http://localhost:8080', '');
+    mockValues.set('lookupsEnabled', true);
+    mockLookupStatus = 'history-recorded';
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+
+    expect(
+      await screen.findByText(
+        'Lookups are off for this server: it does not confirm that it skips search history for them. Update the server.',
+      ),
+    ).toBeTruthy();
   });
 
   it('offers the server profiles as suggestions for the default profile', async () => {

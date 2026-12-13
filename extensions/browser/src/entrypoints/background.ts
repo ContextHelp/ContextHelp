@@ -1,14 +1,17 @@
 import { defineBackground } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
+import { permissions } from '@exo/permissions';
 import { createChromeStorageAdapter, createIndexedDbAdapter } from '@exo/storage';
 import type { Opening, Target } from '../services/navigate';
+import { BadgeController, type BadgeAction, type BadgeTab } from '../badge/badge';
 import { registerCommands } from '../commands';
 import { activeTabId } from '../gestures';
 import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
 import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
+import { createLookupStore } from '../models/lookups';
 import { activeProfile } from '../models/session';
 import { registerPanelBehavior } from '../panel';
 import { pendingRoute, pendingSwitcher } from '../routes/pending';
@@ -39,20 +42,27 @@ import { PageCaptureWorker } from '../worker/page-capture';
 import { contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
-import { KnowledgeStub, LookupStub } from '../worker/stubs';
+import { LookupWorker } from '../worker/lookup';
+import { KnowledgeStub } from '../worker/stubs';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
   runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
   tabs: TabsLike & {
     get(tabId: number): Promise<{ url?: string; incognito: boolean }>;
+    query(q: { active?: boolean }): Promise<BadgeTab[]>;
+    onUpdated: { addListener(fn: (tabId: number, change: { status?: string }, tab: BadgeTab) => void): void };
+    onActivated: { addListener(fn: (info: { tabId: number }) => void): void };
+    onRemoved: { addListener(fn: (tabId: number) => void): void };
   };
+  action: BadgeAction;
 };
 
 // Service worker: panel behaviour, commands, context menus, the HTTP client,
-// capture staging and submit, and the services extension pages call.
-// Lookups and knowledge are stubs until their tasks land: they reject with
-// NotImplemented, or NotSupported where the server has no such feature.
+// capture staging and submit, URL lookups and the known-page badge, and the
+// services extension pages call. Knowledge is a stub until its task lands:
+// it rejects with NotImplemented, or NotSupported where the server has no
+// such feature.
 export default defineBackground(() => {
   // Every request about a page passes the domain lists and redaction in
   // the worker, whichever page sent it.
@@ -71,10 +81,15 @@ export default defineBackground(() => {
   // The server's event stream is held while an extension page holds the
   // event-stream port; with none, capture.poll asks for sent captures'
   // jobs on an alarm instead (ADR-092 rule 6).
+  // An object event drops the lookups it names; the active tabs showing
+  // one of those pages get a fresh count.
   const relay = new EventRelay({
     connect: () => streamConnection(apiDeps),
     captures,
     onPages: () => void jobs.syncPoll(),
+    onObjectEvent: async (e) => {
+      if ((await lookups.onServerEvent(e)).length > 0) await badge.refresh();
+    },
   });
   const jobs = createCaptureJobs({
     adapter: createIndexedDbAdapter({ database: 'ctxt-capture-jobs' }),
@@ -112,6 +127,42 @@ export default defineBackground(() => {
   // opens; once a gesture's fallback ran, its card never opens.
   const cardGestures = new CardGestures();
   const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
+  // URL lookups (FR-10), cached in IndexedDB. Each lookup reads afresh the
+  // server and its token, the active profile (the capture settings path),
+  // the lookups switch and the domain lists, and is checked against them
+  // at the point of sending. Pages only; content scripts never reach it.
+  const lookups = new LookupWorker({
+    store: createLookupStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-lookups' }) }),
+    context: async () => {
+      const [s, conn] = await Promise.all([captureSettings(), streamConnection(apiDeps), lookupsEnabled.ready]);
+      return {
+        serverUrl: conn.serverUrl,
+        profile: s.defaultProfile,
+        lookupsEnabled: lookupsEnabled.get(),
+        domainAllow: s.rules.domainAllow,
+        domainDeny: s.rules.domainDeny,
+        api: conn.api,
+      };
+    },
+  });
+  // The badge needs the runtime tabs grant, asked for when the user turns
+  // lookups on in options; without it nothing is looked up.
+  const tabsGrant = permissions.api('tabs');
+  const badge = new BadgeController({
+    lookups,
+    tabsGranted: () => tabsGrant.granted(),
+    action: chrome.action,
+    tabs: chrome.tabs,
+  });
+  chrome.tabs.onUpdated.addListener((tabId, change, tab) => badge.onUpdated(tabId, change, tab));
+  chrome.tabs.onActivated.addListener((info) => badge.onActivated(info));
+  chrome.tabs.onRemoved.addListener((tabId) => badge.onRemoved(tabId));
+  // Lookups turned off clear every badge; a new profile or domain list
+  // refetches the active tabs' counts.
+  for (const store of [lookupsEnabled, defaultProfile, domainAllow, domainDeny]) {
+    store.subscribe(() => void badge.refresh());
+  }
+
   const capture = new CaptureWorker({
     captures,
     jobs,
@@ -177,7 +228,7 @@ export default defineBackground(() => {
   const session = new SessionWorker({ activeProfile, defaultProfile, serverUrl, defaultServerUrl: BUILD.serverUrl });
   servePageServices(bus, {
     capture,
-    lookup: new LookupStub(),
+    lookup: lookups,
     knowledge: new KnowledgeStub(),
     navigate: navigator,
     inbox,
@@ -192,7 +243,13 @@ export default defineBackground(() => {
   acceptPagePorts(chrome.runtime, (port) => relay.attach(port));
   // A new server or token: an open stream starts over on what is saved now
   // (changing the server clears the token, rule 7).
-  serverUrl.subscribe(() => relay.restart());
+  // A new server is probed again before any URL goes to it, and its
+  // badges start empty.
+  serverUrl.subscribe(() => {
+    relay.restart();
+    lookups.serverChanged();
+    void badge.refresh();
+  });
   apiToken.subscribe(() => relay.restart());
   // After eviction or a restart: the poll matches the captures sent now.
   void jobs.syncPoll();

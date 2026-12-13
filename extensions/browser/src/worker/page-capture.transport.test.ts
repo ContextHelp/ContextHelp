@@ -27,7 +27,7 @@ import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
 import { SettingsService, type SettingsStores, type Store } from './settings';
-import { KnowledgeStub, LookupStub } from './stubs';
+import { KnowledgeStub } from './stubs';
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const ORIGIN = `chrome-extension://${EXT_ID}`;
@@ -167,7 +167,11 @@ describe('page capture service over the extension transport', () => {
       servePageCapture(bus, new PageCaptureWorker(capture, gestures)),
       servePageServices(bus, {
         capture: record('capture', pageCapture),
-        lookup: record('lookup', new LookupStub()),
+        lookup: record('lookup', {
+          forUrl: async () => null,
+          invalidate: async () => undefined,
+          status: async () => 'off' as const,
+        }),
         knowledge: record('knowledge', new KnowledgeStub()),
         navigate: record('navigate', { navigate: async () => undefined }),
         inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),

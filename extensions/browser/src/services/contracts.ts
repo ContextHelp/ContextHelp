@@ -78,11 +78,20 @@ export interface Lookup {
   total: number;
 }
 
+/**
+ * Lookups on the configured server. off: not in effect (turned off, or a
+ * server not on this computer). unchecked: on, the history probe not
+ * answered yet. on: the server confirmed it records no search history for
+ * lookups. history-recorded: it did not confirm, so lookups stay off for it.
+ */
+export type LookupStatus = 'off' | 'unchecked' | 'on' | 'history-recorded';
+
 /** URL lookups, cached in the worker. */
 export interface LookupService {
   /** Null when lookups are off or the URL may not be looked up. */
   forUrl(url: string): Promise<Lookup | null>;
   invalidate(url: string): Promise<void>;
+  status(): Promise<LookupStatus>;
 }
 
 export const captureService = defineService<CaptureService>('capture');
