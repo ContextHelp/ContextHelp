@@ -317,9 +317,10 @@ pnpm e2e                 # side panel and options smoke, Chrome (needs Playwrigh
 The extension is AGPL-3.0 (`LICENSE`). `pnpm build*`, `pnpm zip*` and
 `pnpm dev` first run `scripts/third-party-notices.mjs` (`pnpm notices`), which
 writes `public/LICENSE` and `public/THIRD_PARTY_NOTICES.txt` (gitignored):
-every package bundled into the build (the `@exo/*` packages, the substrate
-runtime `@exo/cli` bundles, and all runtime npm dependencies) with its version,
-licence and licence text. exo copies `public/` into each target, so both files
+every package in the declared runtime dependency tree plus the substrate
+runtime `@exo/cli` bundles (the `@exo/*` packages included) with its version,
+licence and licence text. The list is not measured from the bundle, so it can
+name a package the bundle leaves out (see the limit below). exo copies `public/` into each target, so both files
 sit at the root of every browser zip. A bundled package with no licence text
 fails the build, except MIT: the MIT text with the `package.json` author as
 copyright holder, its entry marked "licence text reconstructed from
