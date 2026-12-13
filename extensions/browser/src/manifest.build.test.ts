@@ -45,6 +45,12 @@ const GECKO_ID = 'ctxt-browser@ideacrafters.com';
 /** Must equal FIREFOX_MIN_VERSION in exo.config.ts. */
 const FIREFOX_MIN = '140.0';
 
+/** Firefox data collection declaration; must equal DATA_COLLECTION in exo.config.ts. */
+const DATA_COLLECTION = {
+  required: ['authenticationInfo', 'browsingActivity', 'websiteContent'],
+  optional: ['technicalAndInteraction'],
+};
+
 const CHROME_ID = 'mibindpgfialdklihhfhnmhgagckgeeg';
 
 /**
@@ -158,9 +164,13 @@ describe('firefox manifest', () => {
     expect(m.background).toEqual({ scripts: [expect.any(String)] });
   });
 
-  it('carries the gecko id and the minimum Firefox version', () => {
+  it('carries the gecko id, minimum Firefox version and data collection declaration', () => {
     expect(manifests.firefox.browser_specific_settings).toEqual({
-      gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN },
+      gecko: {
+        id: GECKO_ID,
+        strict_min_version: FIREFOX_MIN,
+        data_collection_permissions: DATA_COLLECTION,
+      },
     });
   });
 
