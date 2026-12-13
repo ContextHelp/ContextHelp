@@ -224,6 +224,9 @@ describe('isCredentialQueryKey', () => {
     'X-Amz-Credential',
     'X-Amz-Security-Token',
     'x-amz-date',
+    'X-Goog-Signature',
+    'X-Goog-Credential',
+    'Signature',
     'TOKEN',
     'Sig',
     'PassWord',
@@ -231,7 +234,7 @@ describe('isCredentialQueryKey', () => {
     expect(isCredentialQueryKey(k)).toBe(true);
   });
 
-  it.each(['', 'q', 'id', 'tokens', 'apikey', 'keyword', 'author', 'signal', 'X-Amz', 'x-amzdate', 'utm_source'])(
+  it.each(['', 'q', 'id', 'tokens', 'apikey', 'keyword', 'author', 'signal', 'X-Amz', 'x-amzdate', 'X-Goog', 'signatures', 'utm_source'])(
     'passes %s',
     (k) => {
       expect(isCredentialQueryKey(k)).toBe(false);

@@ -21,7 +21,8 @@ const TRACKING_KEY = keyPattern(TRACKING_QUERY_KEYS);
 
 /**
  * Credential-shaped query keys: ADR-081 credential_query_key (token, key,
- * code, session) plus sig, password, auth and signed-URL X-Amz-* params.
+ * code, session) plus sig, signature, password, auth and signed-URL
+ * X-Amz-* (S3) and X-Goog-* (Cloud Storage) params.
  * Exact key match, case-insensitive. Lookups skip such URLs entirely
  * (ADR-092 rule 8); captures keep the query as posted.
  */
@@ -33,7 +34,9 @@ const CREDENTIAL_KEY = keyPattern([
   'sig',
   'password',
   'auth',
+  'signature',
   'x-amz-*',
+  'x-goog-*',
 ]);
 
 /** Keys are plain [a-z_-] names; a trailing `*` is a prefix glob. */
