@@ -77,7 +77,7 @@ func seedSuggest(t *testing.T, svc *Service) {
 }
 
 // suggestRows is Suggest's rows.
-func suggestRows(svc *Service, ctx context.Context, req SuggestRequest) ([]Suggestion, error) {
+func suggestRows(ctx context.Context, svc *Service, req SuggestRequest) ([]Suggestion, error) {
 	res, err := svc.Suggest(ctx, req)
 	return res.Rows, err
 }
@@ -106,7 +106,7 @@ func TestSuggestTagsFromContentRanksExistingTags(t *testing.T) {
 	svc := newTestService(t)
 	seedSuggest(t, svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{
 		Kind: SuggestKindTag, Content: suggestArticle, Title: "Go vs Rust", URL: "https://example.com/go-concurrency",
 	})
 	require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestSuggestTagsWithoutModelIsMatchOnly(t *testing.T) {
 	stub := providers.NewStubLLMProvider()
 	WithSuggestModel(stub, false)(svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindTag, Content: "Nothing here names a stored tag at all."})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Content: "Nothing here names a stored tag at all."})
 	require.NoError(t, err)
 	assert.Empty(t, rows, "no provider, no match: empty, not an error")
 }
@@ -144,7 +144,7 @@ func TestSuggestTagsModelValueUnknownIsNew(t *testing.T) {
 	llm := &suggestLLM{reply: "Go, goroutine leaks, scheduling"}
 	WithSuggestModel(llm, false)(svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle})
 	require.NoError(t, err)
 	require.Equal(t, 1, llm.calls)
 
@@ -171,7 +171,7 @@ func TestSuggestModelTimeoutFallsBackToMatches(t *testing.T) {
 	WithSuggestModel(&suggestLLM{hang: true}, false)(svc)
 	WithSuggestModelTimeout(20 * time.Millisecond)(svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle})
 	require.NoError(t, err)
 	assert.Contains(t, values(rows), "go")
 	for _, r := range rows {
@@ -185,7 +185,7 @@ func TestSuggestTagsQueryIsPrefixOverExistingTags(t *testing.T) {
 	llm := &suggestLLM{reply: "never asked"}
 	WithSuggestModel(llm, false)(svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindTag, Query: "RU"})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Query: "RU"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"rust"}, values(rows))
 	assert.Equal(t, 2, rows[0].Count)
@@ -200,10 +200,10 @@ func TestSuggestTagsProfileVocabularyRanksHigher(t *testing.T) {
 	}
 	req := SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle}
 
-	plain, err := suggestRows(svc, ownerCtx(), req)
+	plain, err := suggestRows(ownerCtx(), svc, req)
 	require.NoError(t, err)
 	req.Profile = "ml"
-	withProfile, err := suggestRows(svc, ownerCtx(), req)
+	withProfile, err := suggestRows(ownerCtx(), svc, req)
 	require.NoError(t, err)
 
 	before, _ := find(plain, "machine-learning")
@@ -215,7 +215,7 @@ func TestSuggestTagsProfileVocabularyRanksHigher(t *testing.T) {
 	assert.Equal(t, 0, w.Count)
 
 	req.Profile = "nope"
-	_, err = suggestRows(svc, ownerCtx(), req)
+	_, err = suggestRows(ownerCtx(), svc, req)
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
 }
 
@@ -223,7 +223,7 @@ func TestSuggestMentionsFromContent(t *testing.T) {
 	svc := newTestService(t)
 	seedSuggest(t, svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{
 		Kind: SuggestKindMention, Content: suggestArticle + " Also see @org.acme.",
 	})
 	require.NoError(t, err)
@@ -241,7 +241,7 @@ func TestSuggestMentionsHonourVisibilityAndProfileNamespaces(t *testing.T) {
 	seedSuggest(t, svc)
 	content := suggestArticle + " Acme Corporation too."
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{
 		Kind: SuggestKindMention, Content: content,
 		Visible: func(ns string) bool { return ns == "org" },
 	})
@@ -249,7 +249,7 @@ func TestSuggestMentionsHonourVisibilityAndProfileNamespaces(t *testing.T) {
 	assert.Equal(t, []string{"@org.acme"}, values(rows))
 
 	svc.Cfg.Profile.Profiles = map[string]config.FocusProfile{"people": {MentionNamespaces: []string{"person"}}}
-	rows, err = suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindMention, Content: content, Profile: "people"})
+	rows, err = suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindMention, Content: content, Profile: "people"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"@person.rob-pike"}, values(rows))
 }
@@ -259,7 +259,7 @@ func TestSuggestMentionsModelUnknownIsNew(t *testing.T) {
 	seedSuggest(t, svc)
 	WithSuggestModel(&suggestLLM{reply: "@person.rob-pike, @project.gopher-net"}, false)(svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindMention, Content: suggestArticle})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindMention, Content: suggestArticle})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"@person.rob-pike", "@project.gopher-net"}, values(rows))
 	assert.True(t, rows[0].Existing)
@@ -270,11 +270,11 @@ func TestSuggestMentionsQuery(t *testing.T) {
 	svc := newTestService(t)
 	seedSuggest(t, svc)
 
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindMention, Query: "rob"})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindMention, Query: "rob"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"@person.rob-pike"}, values(rows))
 
-	rows, err = suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindMention, Query: "@person.rob"})
+	rows, err = suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindMention, Query: "@person.rob"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"@person.rob-pike"}, values(rows), "mention form matches the slug")
 }
@@ -284,7 +284,7 @@ func TestSuggestFeedbackShiftsRanking(t *testing.T) {
 	seedSuggest(t, svc)
 	req := SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle}
 
-	before, err := suggestRows(svc, ownerCtx(), req)
+	before, err := suggestRows(ownerCtx(), svc, req)
 	require.NoError(t, err)
 	for range 3 {
 		require.NoError(t, svc.RecordSuggestionsFeedback(ownerCtx(), []SuggestionFeedback{
@@ -292,7 +292,7 @@ func TestSuggestFeedbackShiftsRanking(t *testing.T) {
 			{Kind: SuggestKindTag, Value: "go", Accepted: false},
 		}))
 	}
-	after, err := suggestRows(svc, ownerCtx(), req)
+	after, err := suggestRows(ownerCtx(), svc, req)
 	require.NoError(t, err)
 
 	b, _ := find(before, "machine-learning")
@@ -382,7 +382,7 @@ func TestSuggestDoesNotPersistContent(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, kind := range []string{SuggestKindTag, SuggestKindMention} {
-		_, err := suggestRows(svc, ctx, SuggestRequest{Kind: kind, Content: suggestArticle + " " + marker, Title: marker})
+		_, err := suggestRows(ctx, svc, SuggestRequest{Kind: kind, Content: suggestArticle + " " + marker, Title: marker})
 		require.NoError(t, err)
 	}
 
@@ -411,7 +411,7 @@ func TestSuggestValidates(t *testing.T) {
 		"negative limit":   {Kind: SuggestKindTag, Query: "go", Limit: -1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := suggestRows(svc, ownerCtx(), req)
+			_, err := suggestRows(ownerCtx(), svc, req)
 			assert.ErrorIs(t, err, ErrInvalidSuggest)
 		})
 	}
@@ -420,7 +420,7 @@ func TestSuggestValidates(t *testing.T) {
 func TestSuggestLimit(t *testing.T) {
 	svc := newTestService(t)
 	seedSuggest(t, svc)
-	rows, err := suggestRows(svc, ownerCtx(), SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle, Limit: 2})
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle, Limit: 2})
 	require.NoError(t, err)
 	assert.Len(t, rows, 2)
 }
