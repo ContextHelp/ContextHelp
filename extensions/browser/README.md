@@ -45,9 +45,9 @@ src/content/         content-script side: extract, selection anchor, element pic
                      ingest preview
 src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/worker/          worker-only: API token store, settings, api and capture services, content client,
-                     navigator, URL lookups, knowledge stub
+                     navigator, URL lookups, knowledge, the sidebar's page sections
 src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts;
-                     navigate.ts), pipeline routing by host
+                     navigate.ts; page.ts), pipeline routing by host
 src/badge/           known-page badge on the toolbar button
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
@@ -287,7 +287,7 @@ the token is not among them.
   The answer is held in the worker's memory, so the search runs once per
   server each time the browser starts the worker, and again after the server
   changes. A server that does not confirm it, then or on any later lookup,
-  gets no URL lookups, and options say why.
+  gets no URL lookups, and options and the sidebar say why.
 - What a lookup keeps, in this browser only: for a page with objects, its
   canonical URL, the server origin and profile it was asked with, the count
   and up to five object ids (IndexedDB `ctxt-lookups`); for a page with
@@ -356,8 +356,8 @@ covers every write too: saving the token and changing the server URL or any
 other setting. A content script runs alongside the page, so whatever it
 could ask for, the page could too. Content-script flows that need the worker
 get their own narrow service (see Content script service below). The
-capture, lookup, knowledge and navigate services are served to extension
-pages only, the same way.
+capture, lookup, knowledge, page, sidepanel and navigate services are served
+to extension pages only, the same way.
 
 The server's event stream takes the token too, so only the worker may open
 it; no page or content script does (test-pinned). Pages are to receive its
@@ -431,11 +431,13 @@ later full-tab page) and in-page UI. They never import from
   service, recent captures over the capture service, the connection test
   over the settings service, the owner check over the api
   service, the active profile over the session service and "make default"
-  over the settings service; the this-page read is absent until the worker
-  serves it (hidden). A change to any `watched` setting (the sidebar
-  passes the saved server and options default) re-reads the session.
-  Cache keys carry the active profile, and
-  profile-scoped reads (search, this page) send it. A source
+  over the settings service, the page sections over the page service
+  (`createWorkerSource(watched, { windowId, tabChanged })`). A change to any
+  `watched` setting (the sidebar passes the saved server and options
+  default) re-reads the session; `tabChanged` re-reads the page sections.
+  Cache keys carry the active profile, so a switch reads afresh; the worker
+  reads the profile itself for search and the page sections, never the one a
+  page passes. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
   hide the feature. Multi-row reads come in pages (`{ items, cursor? }`):
   `useSearch` and `useEntity(...).backlinks` expose `hasMore` and
@@ -452,6 +454,49 @@ later full-tab page) and in-page UI. They never import from
   kind (`job.completed`, `job.failed`, `object.ingested`,
   `object.updated`) and nothing else; `DataProvider` refreshes what it
   makes stale. See Capture status.
+
+## Side panel: this page, related, search
+
+Under the capture form the sidebar shows the page in its window's active
+tab (FR-11), and a search box above it.
+
+- This page: the object first captured from the page, with its type,
+  title, status, profile (or "Global"), tags and mentions. A mention opens
+  its entity in the sidebar with the objects linking to it (backlinks); a
+  title opens the object. On `/page` a "Capture this page" button goes back
+  to the capture form.
+- Related: objects sharing the object's first three mentions
+  (`related=="<mention>"`, OR-chained with RSQL `,`), the object itself left
+  out; built from server data, nothing about the page. A page not captured
+  yet shows its title and "Not captured yet.", nothing related: its title
+  is not sent before a capture. Draft text in the capture form is never
+  sent.
+- Each section has its own loading, empty and error state; a result opens
+  in the sidebar.
+- What reaches the server about the page: its URL, and only as a lookup.
+  The worker reads the window's active tab itself (the sidebar passes only
+  its window id) and looks the URL up under the lookup rules above: lookups
+  on, a server on this computer, the `tabs` permission, a web page with no
+  credential-shaped key, the domain lists, and the server's
+  `X-Search-History: off` answer. When any of these stops it, the section
+  says why and nothing is sent: lookups are off; the server is not on this
+  computer; the browser did not allow reading tab addresses; not a web page
+  or a secret-looking address; the domain lists leave the site out; the
+  server does not confirm it skips search history.
+- Search: what you type in the search box goes to the configured server
+  (`GET /api/v1/search`), whatever the lookup settings, with the profile the
+  worker reads (the sidebar's pick on that server, else the options
+  default). It is recorded in the server's search history like any search.
+  Results open in the sidebar (`/browse?q=`).
+- "Open in dpkms UI": shown only when `GET <server>/ui/` answers 200. The
+  worker asks once per sidebar session, without cookies or the token, and
+  does not follow redirects.
+- The worker broadcasts `activeTab.changed` on its bus when a tab is
+  activated or an active tab finishes loading; the sidebar takes it for its
+  own window from extension pages only and reads the page again. A new
+  profile pick or a server event for an object reads it again too.
+- Omnibox: `sidepanelService.showSearch(q, at?)` opens the sidebar on the
+  results through `navigate()`.
 
 ## Routes and navigation
 
