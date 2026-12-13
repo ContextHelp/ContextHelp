@@ -879,7 +879,8 @@ card: page styles do not reach it and the page cannot read it.
   the outermost block is reported.
 - **Readability.** When Readability rebuilt the region, there is no page
   element to outline. The label shows alone, pinned to the top right, and
-  nothing is dimmed.
+  nothing is dimmed. This holds until the Readability result is mapped
+  back to a page region (planned).
 - **Include anyway.** Hidden for now: pending captures do not keep
   `include[]` yet. When it ships, a dimmed block offers "include anyway".
   The block gets a selector that matches it alone, and only that selector
@@ -891,16 +892,34 @@ card: page styles do not reach it and the page cannot read it.
   element adds nothing. Only a click the browser saw from the user
   counts. If the worker refuses, the block stays dimmed.
 - **Server-fetched pipelines.** For a pipeline that fetches the page on
-  the server (`url.repo`), the label comes from the dry run,
-  `POST /api/v1/capture/preview`: "Will be ingested · url.repo ·
-  <fetch step> · ~N words · fetched by the server: <title or URL>". The
-  title or URL is cut at 120 characters. Nothing is outlined. The worker
-  sends the URL and the pipeline only, and the server refuses any other
-  field. The worker builds the label; the content script only draws it.
-  If the dry run fails, no preview is shown.
+  the server (`url.repo`), nothing is outlined and the worker builds the
+  label; the content script only draws it. The label comes from a dry
+  run, `POST /api/v1/capture/preview`: "Will be ingested · url.repo ·
+  <fetch step> · ~N words · fetched by the server: <title or URL>", the
+  title or URL cut at 120 characters.
+  - **The URL leaves before submit, only to a local server.** The dry
+    run sends the repository root (`https://host/owner/repo`) and the
+    pipeline, before any submit, and only when the ctxt server is on
+    this computer (a loopback host). The server refuses any other field.
+  - **Only the repository root.** Query, fragment, user name, password,
+    port and any deeper path (a file, a pull request) are cut off. A
+    URL carrying credentials (a user name or password, or a
+    credential-shaped query key such as `token`) is never sent.
+  - **Code hosts only.** The dry run goes out only for GitHub, GitLab and
+    Bitbucket pages. With `url.repo` as the options' default pipeline,
+    any other page gets no dry run and no preview.
+  - **Once per repository.** The answer, or a failure, is kept per
+    server and repository root while the worker runs: moving around one
+    repository sends one dry run.
+  - **No dry run, label only.** For a server elsewhere, a code-host page
+    that names no repository, or a URL with credentials, the label is
+    shown without a request: "Will be ingested · url.repo · fetched by
+    the server".
+  - If the dry run fails, no preview is shown.
 - **No requests.** Drawing the preview, dimming blocks and including one
   send nothing. The preview has no service, message bus or HTTP client;
-  page content leaves only on submit.
+  page content leaves only on submit. The one request before submit is
+  the dry run above, URL only.
 
 Strategy names in plain words. A name not in the table is shown as is.
 
@@ -918,7 +937,8 @@ to the tab's top frame. It is worker-only, like `content.extract`.
 
 - The request carries labels and selectors only. `{ show: 'page',
   pipeline?, include? }` draws the preview from the page itself.
-  `{ show: 'server', label }` draws the dry-run label and no outline.
+  `{ show: 'server', label }` draws the server-fetched label and no
+  outline.
   `{ show: 'none' }` removes it. Each field is bounded: a pipeline name
   up to 128 characters, at most 32 include selectors of up to 512
   characters each, a label up to 512 characters. Anything else is
