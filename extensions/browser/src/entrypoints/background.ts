@@ -9,6 +9,7 @@ import type { Opening, Target } from '../services/navigate';
 import { BadgeController, type BadgeAction, type BadgeTab } from '../badge/badge';
 import { registerCommands } from '../commands';
 import { activeTabId } from '../gestures';
+import { createPendingSweep } from '../jobs/pending-sweep';
 import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
 import { createCaptureStore } from '../models/captures';
@@ -162,6 +163,12 @@ export default defineBackground(() => {
     content,
     previews,
   });
+  // The 24 h deletion needs no user activity: a sweep on every worker
+  // start and on the capture.purge alarm every SWEEP_MINUTES (the alarms
+  // permission is already held for capture.poll).
+  const sweep = createPendingSweep({ purge: () => pending.purge() });
+  sweep.listen();
+  void sweep.start();
   // A tab that leaves a page or closes ends its sitting there: its pending
   // captures are kept 24 h. Only the tab id is used; the page is read again
   // by id. Called from the tab listeners below, beside the badge's.
@@ -245,6 +252,7 @@ export default defineBackground(() => {
     isOwner: () => api.isOwner(),
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),
+    purge: () => pending.purge(),
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
