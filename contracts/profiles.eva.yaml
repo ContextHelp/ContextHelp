@@ -1,0 +1,46 @@
+# `GET /api/v1/profiles` response contract — Tier-1 deterministic.
+#
+# Locks the JSON shape of the configured focus profiles (mirrors
+# internal/server/http.profileDTO): a JSON array, sorted by slug, [] when
+# none are configured. Owner-only (shared error envelope on refusal, not
+# covered here).
+#
+#   - slug         the profile's key in config; what a capture's profile
+#                  field names
+#   - description  free text; "" when unset
+#   - tags         the profile's tags; [] (never null) when unset
+#   - default      true for the configured default profile (at most one;
+#                  this contract pins the wire shape, not the cross-row
+#                  cardinality)
+#
+# Rows are INTENTIONALLY EXTENSIBLE: new fields are tolerated as
+# additions; this contract enforces the floor (the four keys + value
+# types).
+#
+# Pass condition: a JSON array of zero or more conformant rows.
+#
+# Fixtures: profiles-{empty,configured}.json are recorded from the
+# handler through the router (internal/server/http test server bundle):
+# no profiles configured, and two profiles with one default.
+name: ctxt-profiles-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: array
+      items:
+        type: object
+        required: [slug, description, tags, default]
+        properties:
+          slug:
+            type: string
+            minLength: 1
+          description:
+            type: string
+          tags:
+            type: array
+            items:
+              type: string
+          default:
+            type: boolean

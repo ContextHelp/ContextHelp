@@ -11,6 +11,11 @@ name: Eva Contracts
 #   - contracts/search-staleness.eva.yaml
 #   - contracts/embeddings-list.eva.yaml
 #   - contracts/capture-preview.eva.yaml
+#   - contracts/capture-page.eva.yaml
+#   - contracts/capture-selection.eva.yaml
+#   - contracts/capture-element.eva.yaml
+#   - contracts/capture-recent.eva.yaml
+#   - contracts/profiles.eva.yaml
 #
 # Adding a new contract: drop a contracts/<name>.eva.yaml and one or
 # more test/integration/testdata/eva-fixtures/<name>*.json files; this
@@ -41,6 +46,8 @@ on:
       - 'internal/service/capture_preview.go'
       - 'internal/server/http/handlers_capture.go'
       - 'internal/pipeline/fetch_stage.go'
+      - 'internal/server/http/handlers_profiles.go'
+      - 'internal/storage/types.go'
   push:
     branches:
       - main
