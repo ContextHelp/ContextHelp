@@ -14,7 +14,9 @@
 #                  whose source is the draft URL, count >= 1; null when
 #                  there is none.
 #   - embedding    none, local or hosted: the embedder this request sent
-#                  (or tried to send) the redacted draft to.
+#                  (or tried to send) the redacted draft to; none for a
+#                  draft with no_hosted_embedding when the embedder is
+#                  hosted (no similar rows).
 #
 # Stance is the owner's (ADR-092 rule 17). The answer takes one of two
 # shapes, never a mix:
@@ -32,12 +34,13 @@
 # tolerated as additions; this contract enforces the floor (required
 # keys + value types) and the owner-only stance rule.
 #
-# Fixtures: related-{owner,unseen,restricted}.json are recorded by
-# TestEvaStanceFixtures from the handler: the owner's draft through the
-# router dpkms serve builds (same_source, shared_mention and similar
-# rows, a local embedder), a draft of a URL nobody captured, and the
+# Fixtures: related-{owner,unseen,restricted,no-hosted}.json are
+# recorded by TestEvaStanceFixtures from the handler: the owner's draft
+# through the router dpkms serve builds (same_source, shared_mention and
+# similar rows, a local embedder), a draft of a URL nobody captured, the
 # same draft as a principal with a share grant (served as RequireAuth
-# attaches it). Re-record with EVA_RECORD=1 go test -tags fts5
+# attaches it), and the owner's draft with no_hosted_embedding against
+# a hosted embedder the operator allows. Re-record with EVA_RECORD=1 go test -tags fts5
 # ./internal/server/http/ -run TestEvaStanceFixtures; without the flag
 # that test fails when a committed fixture differs from what the handler
 # answers now (normalised as capture-page.eva.yaml says, plus

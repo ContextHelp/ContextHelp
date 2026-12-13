@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -205,6 +206,18 @@ func TestEvaStanceFixtures(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	assert.NotContains(t, string(raw), `"stance"`)
 	rec.keep("related-restricted.json", raw)
+	// A hosted embedder the operator allows, and a draft that refuses
+	// one: no similar rows, embedding none.
+	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, true })(f.Svc)
+	f.Svc.Cfg.Providers.Suggest.AllowHosted = true
+	noHosted := maps.Clone(draft)
+	noHosted["no_hosted_embedding"] = true
+	code, raw = rec.do(http.MethodPost, "/api/v1/related", noHosted)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.NotContains(t, string(raw), `"similar"`)
+	rec.keep("related-no-hosted.json", raw)
+	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, false })(f.Svc)
+	f.Svc.Cfg.Providers.Suggest.AllowHosted = false
 
 	// Page captures: the owner's rows carry note, stance and history;
 	// anyone else's carry none of the three keys.

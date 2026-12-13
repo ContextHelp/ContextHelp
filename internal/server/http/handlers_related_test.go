@@ -138,6 +138,47 @@ func TestRelatedDraft_Embedding(t *testing.T) {
 	}
 }
 
+// no_hosted_embedding keeps the draft's text from a hosted embedder even
+// with providers.suggest.allow_hosted: no embed call, the similar leg
+// skipped as for a draft without text, the answer says none. A local
+// embedder still embeds it.
+func TestRelatedDraft_NoHostedEmbedding(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hosted bool
+		flag   string
+		want   string
+		embeds int32
+	}{
+		"hosted allowed, flag":    {true, `,"no_hosted_embedding":true`, service.SuggestModelNone, 0},
+		"hosted allowed, no flag": {true, ``, service.SuggestModelHosted, 1},
+		"local, flag":             {false, `,"no_hosted_embedding":true`, service.SuggestModelLocal, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts, f := newRelatedServerModel(t, true)
+			service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, tc.hosted })(f.Svc)
+			f.Svc.Cfg.Providers.Suggest.AllowHosted = true
+			status, body := postRelated(t, ts.URL+"/api/v1/related",
+				`{"url":"`+relatedPage+`","title":"Page","content":"`+relatedDraftCanary+`"`+tc.flag+`}`)
+			require.Equal(t, http.StatusOK, status, string(body))
+			var out struct {
+				Data      []map[string]any `json:"data"`
+				Embedding string           `json:"embedding"`
+			}
+			require.NoError(t, json.Unmarshal(body, &out))
+			assert.Equal(t, tc.want, out.Embedding)
+			assert.Equal(t, tc.embeds, f.Embeds.Load())
+			if tc.embeds == 0 {
+				for _, b := range f.EmbedLog.Bodies() {
+					assert.NotContains(t, b, relatedDraftCanary)
+				}
+			}
+			// The other legs still answer.
+			require.NotEmpty(t, out.Data)
+			assert.Equal(t, service.RelatedSameSource, out.Data[0]["reason"])
+		})
+	}
+}
+
 // Malformed requests are refused without echoing the draft: a query
 // string (draft content never travels there), unknown fields, a bad
 // limit, no url, trailing data and an oversized body.

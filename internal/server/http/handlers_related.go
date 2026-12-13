@@ -25,6 +25,8 @@ type relatedBody struct {
 	Mentions []string `json:"mentions"`
 	Profile  string   `json:"profile"`
 	Limit    int      `json:"limit"`
+	// NoHostedEmbedding: run no hosted embedder on this draft's text.
+	NoHostedEmbedding bool `json:"no_hosted_embedding"`
 }
 
 // relatedRow is one row of the POST /related answer as a caller other
@@ -74,6 +76,7 @@ func RelatedDraft(svc *service.Service, sem retrieval.SemanticSource) http.Handl
 		res, err := svc.RelatedToDraft(r.Context(), service.RelatedRequest{
 			URL: body.URL, Title: body.Title, Content: body.Content,
 			Mentions: body.Mentions, Profile: body.Profile, Limit: body.Limit,
+			NoHostedEmbedding: body.NoHostedEmbedding,
 		}, sem)
 		switch {
 		case errors.Is(err, service.ErrInvalidRelated):
