@@ -21,8 +21,18 @@ function wrap(api: ReturnType<typeof apiService.get>) {
     analyze: (req: Parameters<typeof api.analyze>[0]) => api.analyze(req),
     entities: (q: string, limit: number) => api.entities(q, limit),
     tags: (prefix: string, limit: number) => api.tags(prefix, limit),
+    isOwner: () => api.isOwner(),
   };
 }
+
+/** The note hint for the owner's credential: no one else reads the note. */
+const OWNER_NOTE_HINT = 'notes are private to you';
+/**
+ * The note hint for any other credential, and while the caller is unknown:
+ * true for every caller, since the owner reads notes a restricted principal
+ * writes and the people the owner shares with do not.
+ */
+const RESTRICTED_NOTE_HINT = 'the server owner can read your notes; people they share with cannot';
 
 export function App() {
   const [url] = usePersisted(serverUrl);
@@ -42,6 +52,21 @@ export function App() {
   // Server calls run in the worker, which holds the token. A new object
   // per saved server URL resets the suggestion cache when it changes.
   const client = useMemo(() => (url === undefined ? null : wrap(apiService.get())), [url]);
+
+  // Unknown until the worker answers; a failure leaves it false.
+  const [owner, setOwner] = useState(false);
+  useEffect(() => {
+    setOwner(false);
+    if (!client) return;
+    let live = true;
+    client.isOwner().then(
+      (yes) => live && setOwner(yes),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
 
   const canSend = !!client && !!page?.captureUrl && status.kind !== 'sending';
 
@@ -115,7 +140,7 @@ export function App() {
             aria-describedby="note-hint"
             onChange={(e) => setNote(e.target.value)}
           />
-          <small id="note-hint">notes are private to you</small>
+          <small id="note-hint">{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</small>
         </div>
         <button type="submit" disabled={!canSend}>
           {status.kind === 'sending' ? 'Capturing…' : 'Capture page'}

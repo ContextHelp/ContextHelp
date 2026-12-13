@@ -160,6 +160,19 @@ export interface SearchOptions {
   profile?: string;
 }
 
+/** GET /api/v1/whoami (subset): the caller the token resolves to. */
+export interface Whoami {
+  principal: string;
+  roles: string[];
+  scopes: string[];
+  via: string;
+  /** Set for a principal other than the owner that a share applies to. */
+  shared?: { owner: string; policies: string[] };
+}
+
+/** The principal id of the server owner: the one caller every read is unrestricted for. */
+export const OWNER_PRINCIPAL = 'owner';
+
 /** GET /api/v1/profiles row. */
 export interface Profile {
   slug: string;
