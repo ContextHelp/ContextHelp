@@ -18,6 +18,9 @@ const { join, resolve, relative } = require('node:path') as {
 };
 
 const SRC = resolve(__dirname, '../..');
+/** The in-page UI inlining this sheet: the card and the capture-mode toolbar. */
+const MODE = resolve(__dirname, '../mode');
+const OWN = [__dirname, MODE];
 const SHEET = join(__dirname, 'card.css');
 
 describe('the card stylesheet', () => {
@@ -35,16 +38,22 @@ describe('the card stylesheet', () => {
     expect(entry).not.toContain('styles.css');
   });
 
-  it('scans every src/ui file the card renders, and nothing outside the card and those files', async () => {
+  it('scans every src/ui file the card and the toolbar render, and nothing outside them and those files', async () => {
     const sources = await scanSources(SHEET);
     const scanned = sources.filter((s) => !s.negated).map((s) => resolve(s.base, s.pattern));
     const covered = (f: string) => scanned.some((p) => p === f || f.startsWith(`${p.replace(/\/$/, '')}/`));
-    const ui = reachedModules(__dirname).filter((f) => f.startsWith(join(SRC, 'ui') + '/'));
-    expect(ui.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(['ui/composites/StancePicker.tsx', 'ui/stance.ts']));
+    /** Every module the card and the toolbar reach through relative value imports. */
+    const ui = [...new Set(OWN.flatMap(reachedModules))].filter((f) => f.startsWith(join(SRC, 'ui') + '/'));
+    expect(ui.map((f) => relative(SRC, f))).toEqual(
+      expect.arrayContaining(['ui/composites/StancePicker.tsx', 'ui/stance.ts', 'ui/primitives/separator.tsx']),
+    );
+    for (const dir of OWN) expect(covered(join(dir, 'x.tsx'))).toBe(true);
     expect(ui.filter((f) => !covered(f)).map((f) => relative(SRC, f))).toEqual([]);
-    const outside = scanned.filter((p) => !p.startsWith(__dirname) && !ui.includes(p));
+    const outside = scanned.filter((p) => !OWN.some((d) => p.startsWith(d)) && !ui.includes(p));
     expect(outside.map((p) => relative(SRC, p))).toEqual([]);
-    expect(sources.some((s) => s.negated && /\.test\./.test(s.pattern))).toBe(true);
+    for (const dir of OWN) {
+      expect(sources.some((s) => s.negated && resolve(s.base, s.pattern).startsWith(`${dir}/`) && /\.test\./.test(s.pattern))).toBe(true);
+    }
   });
 
   it('paints through the theme tokens: card ground and stance fills', async () => {
