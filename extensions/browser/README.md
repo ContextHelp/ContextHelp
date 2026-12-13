@@ -123,7 +123,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 
 | Grant | When | Why |
 |---|---|---|
-| `storage` | install | server address and defaults on this device; the token in memory until the browser closes |
+| `storage` | install | the API token, in memory until the browser closes, and the per-day capture counts; the extension gives web pages and its content scripts no access to the token. Settings are not kept in this area: they are in the extension's own database on this device |
 | `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
@@ -247,9 +247,30 @@ server's profiles, free text when they cannot be loaded), a default pipeline,
 the domain lists, lookups, redaction and the two stance default settings
 (`neutral` for highlights, none for other captures; clearing a pick saves
 none). The options page stores them; the capture form applies them to the
-next capture (the in-page card will too). They live in the `local` storage area,
-one key each (`src/settings.ts`, defaults and rules in `src/models/settings.ts`);
-the token is not among them.
+next capture (the in-page card will too). The token is not among them.
+
+They are kept in the extension's own database on this device (IndexedDB),
+which only the extension's background worker opens; the extension gives web
+pages and its content scripts no access to it (`src/worker/settings-store.ts`,
+defaults and rules in `src/models/settings.ts`). This relies on the browser
+keeping web content out of the extension's database; on Firefox, the
+browser-side checks this relies on, for this database and for the token's
+memory-only area, have not been independently verified (ADR-092 rule 10).
+The domain lists and your redaction patterns stay on this device: no request
+carries them. The settings are removed from this device when you uninstall
+the extension. If the browser cannot read a setting, the extension says so
+and stops what that setting controls (for example, it sends nothing until
+the server address is saved again) instead of using a default, and saving
+the options page leaves that setting alone unless you enter it again
+("Enter a new value"). A fresh install starts from this build's server and
+the defaults above. Development installs from before this change enter their
+settings again once; the old copies are deleted at the first start.
+
+Changing the server to another origin (scheme, host or port) clears the
+default profile and the default pipeline, the profile picked in the side
+panel and the token, unless the same save enters new ones: nothing chosen
+for one server goes to another. The options page empties both fields as
+soon as the typed server is on another origin.
 
 - Domain lists, one entry per line: `example.com` matches that host only.
   On the allow list `*.example.com` matches its subdomains only; on the deny
@@ -1609,7 +1630,27 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - A held capture says which server it was staged for (origin only).
   Resend sends it to the server now configured, same key, counted against
   that server's daily limit (refused whole with `LimitReached`, saying
-  what is left); Discard drops it.
+  what is left); Discard drops it. Resent to another origin, it takes that
+  server's profile and pipeline (the side panel's pick there, else the
+  options defaults), never the ones it was staged with. A page clipped for
+  a repository pipeline and now routed to a text one, or the reverse, is
+  refused ("This capture was made for another pipeline. Clip the page
+  again."), as is any Resend while a setting it needs cannot be read; the
+  capture stays held and nothing is counted.
+- Every capture, with the page text it holds, stays in the extension's
+  database on this device until you discard it or remove the extension;
+  sending a capture does not delete it. The Recent captures view offers
+  Discard for captures held because the server changed, captures the
+  server refused, and captures the server accepted but failed to process.
+  It offers no Discard for any other capture: captures staged but not yet
+  submitted, captures queued or being sent, captures that ran out of
+  attempts before the server accepted them (these offer Retry), captures
+  waiting for a new API token, and captures the server has processed.
+  Those stay on this device until the extension is removed. Held captures
+  are kept with no time limit. The view lists only the 20 newest captures
+  and jobs: an older held, refused or failed capture is no longer listed,
+  so it cannot be discarded, and it stays on this device until the
+  extension is removed.
 - Live updates: while an extension page holds the event-stream port, the
   worker reads `GET /api/v1/events` (`src/api/sse.ts`: fetch and a
   streamed body with the bearer header; heartbeats skipped; lines over
