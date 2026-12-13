@@ -137,8 +137,8 @@ func postCapture(t *testing.T, ts *testServerBundle, path string, body map[strin
 	return resp.StatusCode, out
 }
 
-// Every capture body threads hints, note, profile, source_key and
-// idempotency_key onto the enqueued job.
+// Every capture body threads hints, mentions, note, profile, source_key
+// and idempotency_key onto the enqueued job.
 func TestCapture_PassesThroughSubmissionFields(t *testing.T) {
 	cases := []struct {
 		name string
@@ -162,6 +162,7 @@ func TestCapture_PassesThroughSubmissionFields(t *testing.T) {
 			ts := newTestServerBundle(t)
 			defer ts.Close()
 			tc.body["hints"] = []string{"research", "later"}
+			tc.body["mentions"] = []string{"@client.acme"}
 			tc.body["note"] = "kickoff notes"
 			tc.body["profile"] = "founder"
 			tc.body["source_key"] = "ext:" + tc.name
@@ -177,6 +178,9 @@ func TestCapture_PassesThroughSubmissionFields(t *testing.T) {
 			}
 			if got := job.UserHints; len(got) != 2 || got[0] != "research" || got[1] != "later" {
 				t.Errorf("UserHints = %v", got)
+			}
+			if got := job.UserMentions; len(got) != 1 || got[0] != "@client.acme" {
+				t.Errorf("UserMentions = %v", got)
 			}
 			if job.UserNote != "kickoff notes" {
 				t.Errorf("UserNote = %q", job.UserNote)

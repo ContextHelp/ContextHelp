@@ -55,6 +55,13 @@ func jpRun(t *testing.T, svc *Service, driver storage.StorageDriver, job *storag
 	}
 	job.Pipeline = "regr"
 	require.NoError(t, svc.Queue.Enqueue(ctx, job))
+	return jpDrain(ctx, cancel, t, svc, driver, job.ID, replace)
+}
+
+// jpDrain runs the queue through a worker wired as jpRun's until the job
+// id settles, and returns it.
+func jpDrain(ctx context.Context, cancel context.CancelFunc, t *testing.T, svc *Service, driver storage.StorageDriver, id string, replace bool) *storage.Job {
+	t.Helper()
 	pool := jobs.NewWorkerPool(svc.Queue, svc.Pipes, driver, 1, nil, config.JobsConfig{
 		PollInterval: 20 * time.Millisecond, StaleTimeout: 30 * time.Minute, MaxRetries: 3, MaxHops: 5,
 	})
@@ -64,7 +71,7 @@ func jpRun(t *testing.T, svc *Service, driver storage.StorageDriver, job *storag
 	}
 	go func() {
 		for ctx.Err() == nil {
-			got, _ := svc.Queue.Get(ctx, job.ID)
+			got, _ := svc.Queue.Get(ctx, id)
 			if got != nil && (got.Status == storage.JobCompleted || got.Status == storage.JobFailed) {
 				cancel()
 				return
@@ -73,7 +80,7 @@ func jpRun(t *testing.T, svc *Service, driver storage.StorageDriver, job *storag
 		}
 	}()
 	pool.Start(ctx)
-	got, err := svc.Queue.Get(context.Background(), job.ID)
+	got, err := svc.Queue.Get(context.Background(), id)
 	require.NoError(t, err)
 	return got
 }

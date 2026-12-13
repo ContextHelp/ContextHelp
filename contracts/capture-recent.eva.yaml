@@ -34,7 +34,8 @@
 # Fixtures: capture-recent{,-empty}.json are recorded from the handler
 # through the router dpkms serve builds: before any capture, and after a
 # keyed page capture whose job ran (completed, result_id set) and its
-# repeat (no job), one page capture of each form, a replayed page
+# repeat (no job), one page capture of each form (the content one
+# carrying mentions: user_mentions as sent), a replayed page
 # capture, a selection (linked to the stub page object of its URL) and an
 # element (attached to the keyed capture's object). Newest first.
 # capture-recent-stance.json is recorded by TestEvaStanceFixtures: a

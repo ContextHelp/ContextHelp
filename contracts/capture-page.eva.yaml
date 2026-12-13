@@ -33,7 +33,7 @@
 #
 # Fixtures: capture-page-{url,content,replay,repeat}.json are recorded
 # from the handler through the router dpkms serve builds: the URL-only
-# form, the content form with hints/note/profile, the second post of a
+# form, the content form with hints/note/profile/mentions, the second post of a
 # body carrying an idempotency_key (the first post's job ID), and an
 # unchanged repeat of a keyed capture whose job ran (the stored object's
 # ID). Re-record with EVA_RECORD=1 go test -tags fts5
