@@ -706,12 +706,12 @@ describe('capture request: stance and mentions (FR-5, FR-16)', () => {
     expect(await w.captures.list()).toHaveLength(0);
   });
 
-  it('keeps the mentions on the staged capture; capture bodies carry none (the routes have no such field)', async () => {
+  it('keeps the mentions on the staged capture and sends them on the capture body', async () => {
     const w = world();
     const a = await w.request(ARTICLE, { mentions: ['@project.ctxt'] });
     expect((await w.captures.get(a))!.mentions).toEqual(['@project.ctxt']);
     await w.send(a);
-    expect(w.calls[0].body).not.toHaveProperty('mentions');
+    expect(w.calls[0].body).toMatchObject({ mentions: ['@project.ctxt'] });
   });
 
   it('a mention that is not @ns.name: refused, nothing staged', async () => {
