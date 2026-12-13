@@ -186,8 +186,9 @@ are exact names: no scheme, port or wildcard. These fetches ignore
 `HTTP_PROXY` / `HTTPS_PROXY`. Calls to configured endpoints (providers,
 registries, federation peers) are not affected.
 
-A page fetched for a capture (the `url_fetcher` step) is read up to
-`fetch.max_response_bytes`, 10 MiB by default. A larger page fails the
+A page or feed fetched for a capture (the `url_fetcher` and
+`feed_fetcher` steps) and each GitHub API answer are read up to
+`fetch.max_response_bytes`, 10 MiB by default. A larger body fails the
 job with `response body exceeds <n> bytes` and is not retried; the limit
 holds while the body streams, so a page with no declared length is cut
 off at the cap rather than read whole:

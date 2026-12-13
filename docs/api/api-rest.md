@@ -285,7 +285,7 @@ same page captured twice carries the same `source`.
 | `POST /capture/page` | `write:objects` | `url` | `content` (the page text the client extracted), or, when `content` is empty, the page the server fetches from `url` |
 | `POST /capture/selection` | `write:objects` | `selection` | the selected text |
 | `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
-| `POST /capture/preview` | `read:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
+| `POST /capture/preview` | `write:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
 
 ### `POST /capture/page`, `/capture/selection`, `/capture/element`
@@ -395,18 +395,35 @@ page content reaches the server before a capture.
 
 The URL routes exactly as a page capture without `content` does
 (`url.generic`, `url.github.repo`, `url.repo`, ...); a named `pipeline` is
-used as named. The server then runs that pipeline's leading built-in steps up
-to its first model call (LLM, embedding, vision) or its first installed
-step (`dpkms pipeline step install`, inserted by `pipelines.overrides`),
-whichever comes first: the step that fetches the source and the
-extraction steps after it. Installed steps never run in a preview; a
-pipeline whose first step is installed is `422 PIPELINE_NOT_FETCHING`.
-The fetch goes through the
-pipeline's own fetch step, under the same `fetch.*` policy as a capture:
-private-network addresses (loopback, RFC 1918, link-local including cloud
-metadata, ...), non-http schemes and redirects to either are refused,
-and a page body over `fetch.max_response_bytes` (default 10 MiB) is cut
-off while it streams.
+used as named. The server then runs that pipeline's leading steps while
+each one is on the preview's allow list, and stops at the first that is
+not. The fetch steps on the list are:
+
+| Fetch step | Reaches | Size cap |
+|---|---|---|
+| `url_fetcher` | the URL, through the fetch guard | `fetch.max_response_bytes` |
+| `feed_fetcher` | the URL, through the fetch guard | `fetch.max_response_bytes` |
+| `github_repo_fetcher` | the configured GitHub API host (`github.api_url`), for the repository the URL names | `fetch.max_response_bytes`, per API answer |
+
+After the fetch, only these in-process parsing steps run: `content_type_router`,
+`html_cleaner`, `typedetect`, `text_cleaner`, `github_repo_mapper` and
+`feed_parser`. Every other step ends the preview: model steps, provider
+extractors (`pdf_extractor`, ...), steps that enqueue (`item_enqueuer`, ...)
+and installed steps. A pipeline with no fetch step before its first
+step off the list is `422 PIPELINE_NOT_PREVIEWABLE`. That includes the
+browser pipelines (`url.authenticated` and `url.interactive`, whose
+`ibr_fetcher` hands the URL to the browser) and `text.*`.
+
+`url_fetcher` and `feed_fetcher` apply the same `fetch.*` policy as a
+capture: private-network addresses (loopback, RFC 1918, link-local
+including cloud metadata, ...), non-http schemes and redirects to either
+are refused. A body over `fetch.max_response_bytes` (default 10 MiB) is
+refused as soon as its declared length or the streamed bytes pass the
+cap.
+
+The user has not submitted anything yet, so a preview's server logs and
+error messages name only the host it fetched, never the URL's path,
+query or fragment.
 
 #### Response
 
@@ -429,8 +446,8 @@ off while it streams.
 ```
 
 - `pipeline`: the pipeline the capture would run.
-- `strategy`: the step that fetches the source (`url_fetcher`,
-  `github_repo_fetcher`, `ibr_fetcher`, ...).
+- `strategy`: the step that fetches the source: `url_fetcher`,
+  `feed_fetcher` or `github_repo_fetcher`.
 - `fetched`: what would be kept. `source` is the object's source after
   extraction (the URL as posted, or the canonical URL a step settled on);
   `title`, `type`, `subtype` and `content_type` appear when a step set
@@ -445,8 +462,8 @@ Errors: `400 BAD_REQUEST` (body not JSON, or a field other than `url` and
 `pipeline`), `400 MISSING_URL`, `400 INVALID_URL` (not an absolute http or
 https URL), `422 PIPELINE_NOT_FOUND` (no pipeline by the `pipeline`
 name), `409 CONFLICT` (the pipeline is archived), `422
-PIPELINE_NOT_FETCHING` (the pipeline does not fetch its source, e.g. a
-`text.*` pipeline), `422 FETCH_BLOCKED` (the fetch policy refused the
+PIPELINE_NOT_PREVIEWABLE` (no allow-listed fetch step before the first
+step a preview does not run, e.g. a browser or `text.*` pipeline), `422 FETCH_BLOCKED` (the fetch policy refused the
 destination), `422 FETCH_TOO_LARGE` (the fetched body exceeds
 `fetch.max_response_bytes`), `502 FETCH_FAILED` (the source answered with an error or
 could not be reached or extracted), `500 PREVIEW_FAILED` (anything else).
