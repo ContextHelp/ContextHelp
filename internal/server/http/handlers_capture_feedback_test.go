@@ -25,7 +25,7 @@ type feedbackFixture struct {
 func newFeedbackFixture(t *testing.T, wrap func(storage.StorageDriver) storage.StorageDriver) feedbackFixture {
 	t.Helper()
 	base := storageutil.NewTestDriver(t)
-	driver := storage.StorageDriver(base)
+	driver := base
 	if wrap != nil {
 		driver = wrap(base)
 	}
