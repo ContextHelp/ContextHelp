@@ -46,7 +46,8 @@ type RelatedRequest struct {
 	// it will be stored in source. Required.
 	URL string
 	// Title and Content are the draft's text; the similar leg embeds
-	// them when SuggestDraftEmbedding allows an embedder for the caller.
+	// them, secret shapes redacted, when SuggestDraftEmbedding allows an
+	// embedder for the caller.
 	Title   string
 	Content string
 	// Mentions are the draft's entities, as @namespace.name or
@@ -94,7 +95,8 @@ type RelatedResult struct {
 // leg runs only when SuggestDraftEmbedding names an embedder for the
 // caller (an owner, and a hosted embedder only with
 // providers.suggest.allow_hosted); otherwise it is skipped silently and
-// the draft's text reaches no embedder.
+// the draft's text reaches no embedder. The server redacts secret shapes
+// from the text before embedding, whatever the client redacted.
 func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem retrieval.SemanticSource) (*RelatedResult, error) {
 	url := strings.TrimSpace(req.URL)
 	switch {
@@ -188,9 +190,15 @@ func mentionNode(ms []string) search.Node {
 }
 
 // relatedText is the draft text the similar leg embeds: the title, then
-// the content, capped at relatedEmbedRunes.
+// the content, secret shapes redacted as for suggest, then capped at
+// relatedEmbedRunes. Redacting before the cap keeps a secret that
+// straddles it from surviving as an unrecognized fragment.
 func relatedText(title, content string) string {
 	text := strings.TrimSpace(strings.TrimSpace(title) + "\n\n" + strings.TrimSpace(content))
+	if text == "" {
+		return ""
+	}
+	text = suggestRedactor.Text(text)
 	if r := []rune(text); len(r) > relatedEmbedRunes {
 		text = string(r[:relatedEmbedRunes])
 	}

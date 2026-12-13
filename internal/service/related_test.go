@@ -169,6 +169,35 @@ func TestRelatedToDraft_SimilarAfterTheOtherLegs(t *testing.T) {
 	assert.Equal(t, service.SuggestModelLocal, res.Embedding)
 }
 
+// The server redacts secret shapes from the draft before the embedder
+// sees it, whatever the client did; the other legs still answer.
+func TestRelatedToDraft_RedactsBeforeEmbedding(t *testing.T) {
+	const (
+		awsKey = "AKIAIOSFODNN7EXAMPLE"
+		ghPAT  = "ghp_abcdefghijklmnopqrstuvwxyz0123456789" // gitleaks:allow
+	)
+	f := newRelatedFixture(t, true)
+	f.object("src", relatedURL, 1, nil, servicetest.QueryVector)
+	f.object("men", "", 1, []string{"person/ada"}, servicetest.QueryVector)
+	f.object("exact", "", 1, nil, servicetest.QueryVector)
+
+	res := f.related(service.RelatedRequest{
+		URL: relatedURL, Title: "creds " + awsKey, Content: "zephyr token " + ghPAT,
+		Mentions: []string{"@person.ada"},
+	})
+	assert.Equal(t, []hit{
+		{"src", service.RelatedSameSource},
+		{"men", service.RelatedSharedMention},
+		{"exact", service.RelatedSimilar},
+	}, hits(res))
+	bodies := f.EmbedLog.Bodies()
+	require.Len(t, bodies, 1)
+	assert.NotContains(t, bodies[0], awsKey)
+	assert.NotContains(t, bodies[0], ghPAT)
+	assert.Contains(t, bodies[0], "AWS_ACCESS_KEY_REDACTED")
+	assert.Contains(t, bodies[0], "zephyr")
+}
+
 // A draft with no title or content asks no embedding.
 func TestRelatedToDraft_NoTextNoEmbedding(t *testing.T) {
 	f := newRelatedFixture(t, true)
