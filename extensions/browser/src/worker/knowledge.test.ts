@@ -113,34 +113,10 @@ describe('knowledge worker', () => {
     await expect(w.worker.entities.backlinks('acme')).resolves.toEqual({ items: [obj('b1')] });
   });
 
-  describe('patch', () => {
-    it('forwards known keys only, with If-Match', async () => {
-      const w = world();
-      await w.worker.objects.patch(
-        'o1',
-        { title: 'T', tags: ['a'], stance: null, evil: 1, profile_id: 'x' } as never,
-        { ifMatch: 3 },
-      );
-      const r = w.requests[0];
-      expect(r.method).toBe('PATCH');
-      expect(r.url.pathname).toBe('/api/v1/objects/o1');
-      expect(r.body).toEqual({ title: 'T', tags: ['a'], stance: null });
-      expect(r.headers['If-Match']).toBe('"3"');
-    });
-
-    it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '3', Number.NaN])('refuses ifMatch %p', async (v) => {
-      const w = world();
-      await expect(w.worker.objects.patch('o1', { title: 'T' }, { ifMatch: v as number })).rejects.toThrow(/ifMatch/);
-      expect(w.fetchImpl).not.toHaveBeenCalled();
-    });
-
-    it('refuses a patch with no known key, or a mistyped one', async () => {
-      const w = world();
-      await expect(w.worker.objects.patch('o1', { evil: 1 } as never)).rejects.toThrow();
-      await expect(w.worker.objects.patch('o1', { tags: 'a' } as never)).rejects.toThrow();
-      await expect(w.worker.objects.patch('o1', { stance: 'loved' } as never)).rejects.toThrow();
-      expect(w.fetchImpl).not.toHaveBeenCalled();
-    });
+  it('objects.patch is not served: it rejects as not implemented and sends nothing', async () => {
+    const w = world();
+    await expect(w.worker.objects.patch()).rejects.toMatchObject({ name: 'NotImplemented' });
+    expect(w.fetchImpl).not.toHaveBeenCalled();
   });
 
   it('object history and lists are not supported by the server', async () => {

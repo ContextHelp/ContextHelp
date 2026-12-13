@@ -81,6 +81,20 @@ describe('sidebar page sections (FR-11)', () => {
     expect(BLOCK_REASON['history-recorded']).toMatch(/search history/i);
   });
 
+  it('a private window, a change mid-lookup and an item from another page each say why in their own words', () => {
+    expect(BLOCK_REASON.incognito).toBe('This page is not looked up: it is in a private window.');
+    expect(BLOCK_REASON.changed).toBe('A setting or the page changed while it was being looked up. Try again.');
+    expect(BLOCK_REASON['not-this-page']).toBe('Nothing related shown: that capture is not from the page in this tab.');
+    expect(new Set(PAGE_BLOCKS.map((b) => BLOCK_REASON[b])).size).toBe(PAGE_BLOCKS.length);
+  });
+
+  it('related refused by the worker: its reason in the Related section, no rows', async () => {
+    mount({ page: { title: 'T', total: 1, object: KNOWN }, related: { o1: { blocked: 'history-recorded' } } });
+    const related = await section('Related');
+    expect(await within(related).findByText(BLOCK_REASON['history-recorded'])).toBeTruthy();
+    expect(within(related).queryAllByRole('button')).toHaveLength(0);
+  });
+
   it('empty states for each section', async () => {
     mount({ page: { title: 'T', total: 1, object: KNOWN }, related: { o1: { items: [] } } });
     expect(await within(await section('Related')).findByText('Nothing related yet.')).toBeTruthy();

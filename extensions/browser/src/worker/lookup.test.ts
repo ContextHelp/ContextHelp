@@ -1,3 +1,4 @@
+import type { KnowledgeObject } from '../api/types';
 import { createMemoryStorageAdapter } from '@exo/testing';
 import type { LookupResponse } from '../api/client';
 import { LOOKUP_TTL_MS, createLookupStore } from '../models/lookups';
@@ -17,6 +18,8 @@ function fakeApi(answer: (q: string) => Answer = () => ({})) {
       if (a instanceof Error) throw a;
       return { data: [], total: 0, historyOff: true, ...a };
     }),
+    // The URL lookup never reads an object.
+    object: jest.fn(async (): Promise<KnowledgeObject> => Promise.reject(new Error('not read by a URL lookup'))),
   };
 }
 

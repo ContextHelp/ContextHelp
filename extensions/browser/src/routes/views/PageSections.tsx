@@ -14,9 +14,10 @@ import { useNavigate } from '../router';
 import { HOME, MAX_PARAM } from '../targets';
 import { ReadError, ViewTitle } from './shared';
 
-/** Why the page was not looked up, as the sidebar says it (FR-10); nothing about the page was sent. */
+/** Why the page or its related rows were not looked up, as the sidebar says it (FR-10); nothing more about the page is sent. */
 export const BLOCK_REASON: Record<PageBlock, string> = {
   'no-tab': 'No page in this window.',
+  incognito: 'This page is not looked up: it is in a private window.',
   'lookups-off': 'Page lookups are off. Turn them on in options to see what you saved from this page.',
   'remote-server': 'Page lookups stay off for a server that is not on this computer.',
   'no-grant': 'Page lookups are off: the browser did not allow reading the address of your tabs.',
@@ -24,6 +25,8 @@ export const BLOCK_REASON: Record<PageBlock, string> = {
   domain: 'This site is not looked up: your domain lists leave it out.',
   'history-recorded':
     'Lookups are off for this server: it does not confirm that it skips search history for them. Update the server.',
+  changed: 'A setting or the page changed while it was being looked up. Try again.',
+  'not-this-page': 'Nothing related shown: that capture is not from the page in this tab.',
 };
 
 /**
@@ -149,6 +152,8 @@ function RelatedSection({ objectId }: { objectId: string }) {
     <Section title="Related">
       {related.error != null ? (
         <ReadError error={related.error} />
+      ) : related.data?.blocked ? (
+        <Reason block={related.data.blocked} />
       ) : (
         <RelatedList
           label="Related"

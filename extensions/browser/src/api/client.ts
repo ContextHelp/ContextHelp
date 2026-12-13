@@ -69,8 +69,8 @@ export function createApiClient({
 }: ApiClientConfig) {
   const base = baseUrl.replace(/\/+$/, '');
 
-  type Method = 'GET' | 'POST' | 'PATCH';
-  type RequestOpts = { body?: unknown; signal?: AbortSignal; headers?: Record<string, string> };
+  type Method = 'GET' | 'POST';
+  type RequestOpts = { body?: unknown; signal?: AbortSignal };
 
   async function request<T>(method: Method, path: string, opts: RequestOpts = {}): Promise<T> {
     return (await exchange<T>(method, path, opts)).data;
@@ -80,9 +80,10 @@ export function createApiClient({
   async function exchange<T>(
     method: Method,
     path: string,
-    { body, signal, headers: extra }: RequestOpts = {},
+    { body, signal }: RequestOpts = {},
   ): Promise<{ data: T; headers: Pick<Headers, 'get'> | undefined }> {
-    const headers: Record<string, string> = { ...extra, 'Content-Type': 'application/json' };
+    // The client's headers only: no caller adds or replaces one.
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
 
     const ctrl = new AbortController();
@@ -182,16 +183,6 @@ export function createApiClient({
     },
 
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
-
-    /**
-     * PATCH /api/v1/objects/{id}: `patch` as given (the caller checks its
-     * keys); `ifMatch`, a version, goes as If-Match the way the ETag carries it.
-     */
-    patchObject: (objectId: string, patch: Record<string, unknown>, ifMatch?: number): Promise<KnowledgeObject> =>
-      request('PATCH', `/api/v1/objects/${id(objectId)}`, {
-        body: patch,
-        ...(ifMatch !== undefined ? { headers: { 'If-Match': `"${ifMatch}"` } } : {}),
-      }),
 
     entity: (slug: string): Promise<EntitySummary> => request('GET', `/api/v1/entities/${id(slug)}`),
 

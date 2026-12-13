@@ -1,9 +1,8 @@
 import type { ApiClient } from '../api/client';
 import type { EntitySummary, KnowledgeObject } from '../api/types';
 import { NotSupported, type BacklinksPage, type JobsPage, type PageParams, type SearchPage, type SearchParams } from '../data/source';
-import { isStanceValue } from '../models/captures';
 import { NotImplemented } from '../services/contracts';
-import type { HistoryPage, KnowledgeList, KnowledgeService, ObjectPatch, PatchOptions } from '../services/knowledge';
+import type { HistoryPage, KnowledgeList, KnowledgeService } from '../services/knowledge';
 
 /** Most rows one page asks for. */
 export const MAX_PAGE = 50;
@@ -47,41 +46,8 @@ function offset(cursor: unknown): number {
   return Number(cursor);
 }
 
-const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
-
-/** The patch with only the keys the server takes, each checked; refuses a mistyped value or no key at all. */
-export function checkPatch(patch: unknown): Record<string, unknown> {
-  if (typeof patch !== 'object' || patch === null) throw new InvalidRequest('patch must be an object');
-  const p = patch as Record<keyof ObjectPatch, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const k of ['type', 'subtype', 'title', 'summary'] as const) {
-    if (p[k] === undefined) continue;
-    if (typeof p[k] !== 'string') throw new InvalidRequest(`patch.${k} must be a string`);
-    out[k] = p[k];
-  }
-  for (const k of ['tags', 'mentions'] as const) {
-    if (p[k] === undefined) continue;
-    if (!strings(p[k])) throw new InvalidRequest(`patch.${k} must be a list of strings`);
-    out[k] = [...(p[k] as string[])];
-  }
-  if (p.stance !== undefined) {
-    if (p.stance !== null && !isStanceValue(p.stance)) throw new InvalidRequest('patch.stance is not a stance');
-    out.stance = p.stance;
-  }
-  if (Object.keys(out).length === 0) throw new InvalidRequest('patch changes nothing');
-  return out;
-}
-
-function checkIfMatch(v: unknown): number | undefined {
-  if (v === undefined) return undefined;
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v <= 0) {
-    throw new InvalidRequest('ifMatch must be an object version (a positive integer)');
-  }
-  return v;
-}
-
 /**
- * Knowledge reads and edits for extension pages (DR-3), with the token,
+ * Knowledge reads for extension pages (DR-3), with the token,
  * in the worker. Every argument from a page is checked before a request:
  * ids and slugs go as one encoded path segment, a cursor only as the
  * offset it stands for, page sizes bounded. Search reads the profile here
@@ -111,12 +77,8 @@ export class KnowledgeWorker implements KnowledgeService {
       const objectId = arg(id, 'object id');
       return (await this.deps.connect()).api.object(objectId);
     },
-    patch: async (id: string, patch: ObjectPatch, options?: PatchOptions): Promise<KnowledgeObject> => {
-      const objectId = arg(id, 'object id');
-      const body = checkPatch(patch);
-      const ifMatch = checkIfMatch(options?.ifMatch);
-      return (await this.deps.connect()).api.patchObject(objectId, body, ifMatch);
-    },
+    /** No page edits objects yet: not served until one does. */
+    patch: (): Promise<KnowledgeObject> => Promise.reject(new NotImplemented('knowledge.objects.patch')),
     history: (): Promise<HistoryPage> => Promise.reject(new NotSupported('object history')),
   };
 
