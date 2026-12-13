@@ -88,3 +88,30 @@ func TestFactoryValidate_ContentRole(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "providers.content.model")
 }
+
+// LLMHosted classifies providers.llm as Content classifies its block:
+// unset is the local Ollama endpoint, hosted once that endpoint is not
+// local.
+func TestFactoryLLMHosted(t *testing.T) {
+	cases := []struct {
+		name   string
+		cfg    config.ProviderBackendConfig
+		hosted bool
+	}{
+		{"unset", config.ProviderBackendConfig{}, false},
+		{"auto", config.ProviderBackendConfig{Backend: "auto"}, false},
+		{"stub", config.ProviderBackendConfig{Backend: "stub"}, false},
+		{"unset public endpoint", config.ProviderBackendConfig{Endpoint: "https://gpu.example.com"}, true},
+		{"openai", config.ProviderBackendConfig{Backend: "openai"}, true},
+		{"anthropic", config.ProviderBackendConfig{Backend: "anthropic"}, true},
+		{"compatible public", config.ProviderBackendConfig{Backend: "openai-compatible", Model: "m", Endpoint: "https://llm.example.com/v1"}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("HTTP_PROXY", "")
+			t.Setenv("HTTPS_PROXY", "")
+			t.Setenv("ALL_PROXY", "")
+			assert.Equal(t, c.hosted, contentFactory(config.ProvidersConfig{LLM: c.cfg}).LLMHosted())
+		})
+	}
+}

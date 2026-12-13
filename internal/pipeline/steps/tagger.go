@@ -128,7 +128,7 @@ func (t *Tagger) Run(ctx context.Context, draft *storage.KnowledgeObject) (*stor
 	}
 
 	// If an LLM is available and content is substantial, augment with LLM-derived tags.
-	if canGenerate(t.llm) && len(draft.RawContent) >= 100 {
+	if canGenerate(t.llm) && len(draft.RawContent) >= TaggerLLMMinBytes {
 		tags = t.addLLMTags(ctx, draft.RawContent, tags)
 	}
 
@@ -198,10 +198,7 @@ func mergeUserTags(userTags, autoTags []storage.Tag) []storage.Tag {
 // addLLMTags appends the LLM's tags for raw that tags does not already
 // hold, each at weight 0.5. On an LLM failure tags comes back unchanged.
 func (t *Tagger) addLLMTags(ctx context.Context, raw string, tags []storage.Tag) []storage.Tag {
-	content := raw
-	if len(content) > 1000 {
-		content = content[:1000]
-	}
+	content := cutUTF8(raw, TaggerLLMInputBytes)
 	prompt := "Extract 3-7 concise tags for this content. Return only a comma-separated list, no explanation."
 	if instruction := doclang.Instruction(doclang.Detect(content), "tags"); instruction != "" {
 		prompt += " " + instruction

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -46,7 +47,7 @@ func (s *Service) queryMentions(ctx context.Context, req SuggestRequest, prof co
 // draftMentions is the visible entities the draft names (title, an
 // alias or the slug's name as words, or a literal @namespace.name),
 // plus, with a model, the mentions it proposes.
-func (s *Service) draftMentions(ctx context.Context, req SuggestRequest, prof config.FocusProfile) ([]*candidate, error) {
+func (s *Service) draftMentions(ctx context.Context, req SuggestRequest, prof config.FocusProfile, model *suggestCall) ([]*candidate, error) {
 	ents, err := s.ListVisibleEntities(ctx, storage.EntityFilter{
 		Namespaces: prof.MentionNamespaces, Limit: suggestVocabCap,
 	}, req.Visible)
@@ -66,7 +67,7 @@ func (s *Service) draftMentions(ctx context.Context, req SuggestRequest, prof co
 			picked[c.key] = c
 		}
 	}
-	extracted, usedModel := s.extractMentions(ctx, req)
+	extracted, usedModel := s.extractMentions(ctx, req, model)
 	for i, slug := range extracted {
 		c, ok := vocab[slug]
 		if !ok {
@@ -87,21 +88,22 @@ func (s *Service) draftMentions(ctx context.Context, req SuggestRequest, prof co
 }
 
 // extractMentions runs the entity extractor over the draft: literal
-// @namespace.name mentions, and the model's when one is usable. It
+// @namespace.name mentions, and the model's when one may be asked. It
 // returns the entity slugs in order and whether the model was asked.
-func (s *Service) extractMentions(ctx context.Context, req SuggestRequest) ([]string, bool) {
+func (s *Service) extractMentions(ctx context.Context, req SuggestRequest, model *suggestCall) ([]string, bool) {
 	ext := steps.NewEntityExtractor()
-	usedModel := s.suggestModelUsable() && req.Content != ""
-	if usedModel {
-		ext = steps.NewEntityExtractorWithLLM(s.suggestModel)
+	if model != nil {
+		ext = steps.NewEntityExtractorWithLLM(model)
 	}
 	mctx, cancel := context.WithTimeout(ctx, s.suggestTimeout())
 	defer cancel()
 	draft := &storage.KnowledgeObject{RawContent: draftText(req)}
 	if _, err := ext.Run(mctx, draft); err != nil {
-		slog.Debug("suggest: mention extraction failed", "err", err)
+		// The error class only: a provider error may quote the prompt.
+		slog.Debug("suggest: mention extraction failed", "err_type", fmt.Sprintf("%T", err))
 		return nil, false
 	}
+	usedModel := model.used() != SuggestModelNone
 	slugs := make([]string, 0, len(draft.Mentions))
 	for _, u := range draft.Mentions {
 		if slug := storage.MentionSlug(u); slug != "" {

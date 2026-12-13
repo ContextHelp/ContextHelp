@@ -90,7 +90,6 @@ var routeAccessTable = map[string]routeAccess{
 	"POST /suggest/tags":     routeObjects,
 	"GET /suggest/mentions":  needs(storage.CapabilityEntities, sharing.ShapeEntities),
 	"POST /suggest/mentions": needs(storage.CapabilityEntities, sharing.ShapeEntities),
-	"POST /suggest/feedback": routeNone,
 
 	"POST /edges":             routeNone,
 	"GET /objects/{id}/edges": routeObjects,

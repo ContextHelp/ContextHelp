@@ -1426,6 +1426,9 @@ type ProvidersConfig struct {
 	// the llm provider serves it.
 	Content   ContentProviderConfig   `mapstructure:"content" yaml:"content,omitempty"`
 	Embedding EmbeddingProviderConfig `mapstructure:"embedding" yaml:"embedding"`
+	// Suggest bounds the model suggestions ask (providers.llm) about a
+	// capture draft before it is submitted.
+	Suggest SuggestProviderConfig `mapstructure:"suggest" yaml:"suggest,omitempty"`
 	// LocalHosts are host names the operator declares local: an endpoint
 	// on one of them counts as on this network, like a private address,
 	// for gating, call cost and --budget. An entry is a host name
@@ -1433,6 +1436,17 @@ type ProvidersConfig struct {
 	// leading-dot suffix (".lan" matches "gpu.lan", not "lan"); names are
 	// never looked up. IPs, URLs, ports and wildcards are refused at load.
 	LocalHosts []string `mapstructure:"local_hosts" yaml:"local_hosts,omitempty"`
+}
+
+// SuggestProviderConfig is providers.suggest. Suggestions send draft
+// text to the providers.llm model only when it is local (loopback, the
+// private network or providers.local_hosts), unless AllowHosted is set.
+type SuggestProviderConfig struct {
+	// AllowHosted lets suggestions send draft text to a hosted
+	// providers.llm backend (openai, anthropic, or an ollama or
+	// openai-compatible endpoint that is not local). Default false:
+	// with a hosted backend, suggestions are existing values only.
+	AllowHosted bool `mapstructure:"allow_hosted,omitempty" yaml:"allow_hosted,omitempty"`
 }
 
 // ContentProviderConfig is the providers.content block: the model content

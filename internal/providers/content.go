@@ -69,6 +69,11 @@ func (f *Factory) Content() ContentProvider {
 	return cp
 }
 
+// LLMHosted reports whether the providers.llm backend sends text to a
+// third party (hostedBackend): unset and auto are the Ollama endpoint,
+// hosted once it is not local.
+func (f *Factory) LLMHosted() bool { return f.hostedBackend(f.cfg.LLM) }
+
 // hostedBackend reports whether the backend c names sends text to a third
 // party. A vendor API always does; an Ollama or openai-compatible server
 // does unless its endpoint is loopback, on the private network, or a host
