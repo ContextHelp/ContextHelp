@@ -305,6 +305,51 @@ describe('autocomplete (FR-18)', () => {
     expect(noteField().value).toBe('ask @person.ada ');
   });
 
+  describe('a value committed through "Create … as new" shows as new until sent', () => {
+    it('in the hints: marked new; an existing value picked is not', async () => {
+      const w = setup();
+      await ready();
+      type(hints(), '#lo');
+      await tick(PREFIX_DEBOUNCE_MS);
+      await act(async () => w.prefixes[0].reply.resolve(answer([{ value: '#local', kind: 'tag', existing: true, count: 3 }])));
+      fireEvent.keyDown(hints(), { key: 'ArrowDown' });
+      fireEvent.keyDown(hints(), { key: 'Enter' });
+      expect(hints().value).toBe('#lo ');
+      type(hints(), '#lo #loc');
+      await tick(PREFIX_DEBOUNCE_MS);
+      await act(async () => w.prefixes[1].reply.resolve(answer([{ value: '#local', kind: 'tag', existing: true, count: 3 }])));
+      fireEvent.keyDown(hints(), { key: 'Enter' });
+      expect(hints().value).toBe('#lo #local ');
+      fireEvent.blur(hints());
+
+      const list = screen.getByRole('list', { name: 'New' });
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['#lonew']);
+
+      clip();
+      await waitFor(() => expect(w.requests).toHaveLength(1));
+      expect(w.requests[0].meta.hints).toEqual(['lo', 'local']);
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'New' })).toBeNull());
+    });
+
+    it('in the note: a created mention is marked new while the note still holds it', async () => {
+      const w = setup();
+      await ready();
+      type(noteField(), 'ask @person.zed');
+      await tick(PREFIX_DEBOUNCE_MS);
+      await act(async () => w.prefixes[0].reply.resolve(answer([])));
+      expect(options().map((o) => o.textContent)).toEqual(['Create @person.zed as new']);
+      fireEvent.keyDown(noteField(), { key: 'Enter' });
+      expect(noteField().value).toBe('ask @person.zed ');
+
+      const list = screen.getByRole('list', { name: 'New in note' });
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['@person.zednew']);
+      expect(screen.queryByRole('list', { name: 'New' })).toBeNull();
+
+      type(noteField(), 'ask ');
+      expect(screen.queryByRole('list', { name: 'New in note' })).toBeNull();
+    });
+  });
+
   it('a hosted model reported by a lookup shows the match-only notice', async () => {
     const w = setup();
     await ready();

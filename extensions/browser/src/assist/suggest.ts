@@ -44,8 +44,8 @@ export type PrefixRequest = { tabId: number; sigil: '#' | '@'; query: string; pr
 
 export interface SuggestService {
   /**
-   * Match-only suggest for the tab: URL and title, no draft content
-   * (no hosted opt-in yet, so every server counts as not opted in). Null:
+   * Match-only suggest for the tab: URL and title, no draft content,
+   * for every server whatever its suggest model. Null:
    * nothing was sent (domain lists, a non-loopback server without lookups,
    * a tab never captured).
    */

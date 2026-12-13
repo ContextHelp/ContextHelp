@@ -78,8 +78,8 @@ function mentionQuery(query: string): string {
  * tab never captured (incognito, not http(s), the server's own pages), a
  * page the domain lists refuse, or a non-loopback server without the
  * lookups opt-in sends nothing (NFR-1, ADR-092 rule 8). Suggest is
- * match-only (URL and title, no draft content): no server is opted in to
- * a hosted model yet. The backends each answer reports are kept per
+ * match-only (URL and title, no draft content) for every server, whatever
+ * suggest model it reports. The backends each answer reports are kept per
  * server so a page can say why.
  */
 export class SuggestWorker implements SuggestService {

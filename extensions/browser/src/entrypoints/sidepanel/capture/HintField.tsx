@@ -10,6 +10,8 @@ interface Props {
   forceValidate?: boolean;
   /** Completion for the token at the caret (the form's prefix lookup). */
   completions: Completions;
+  /** A value committed through "Create … as new". */
+  onCreate?: (value: string) => void;
 }
 
 /**
@@ -18,7 +20,7 @@ interface Props {
  * flagged once committed (a separator follows it, the field loses focus, or
  * submit) and is sent as a plain hint.
  */
-export function HintField({ value, onChange, forceValidate = false, completions }: Props) {
+export function HintField({ value, onChange, forceValidate = false, completions, onCreate }: Props) {
   const id = useId();
   const [token, setToken] = useState<ActiveToken | null>(null);
   const [focused, setFocused] = useState(false);
@@ -37,6 +39,7 @@ export function HintField({ value, onChange, forceValidate = false, completions 
           setToken(t);
           completions.onQuery(t);
         }}
+        onCreate={onCreate}
         ghost
         invalid={invalid.length > 0}
         describedBy={invalid.length > 0 ? `${id}-help ${id}-warn` : `${id}-help`}
