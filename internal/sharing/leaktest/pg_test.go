@@ -152,3 +152,11 @@ func TestStewardRefusedGrantsAreRecorded_Postgres(t *testing.T) {
 func TestStewardConcurrentRequestsAreAllRecorded_Postgres(t *testing.T) {
 	stewardConcurrentRequestsAreAllRecorded(t, freshPostgres)
 }
+
+func TestListItemsRevealOnlyVisibleItems_Postgres(t *testing.T) {
+	listItemsRevealOnlyVisibleItems(t, freshPostgres)
+}
+
+func TestCaptureItemListRevealsNothing_Postgres(t *testing.T) {
+	captureItemListRevealsNothing(t, freshPostgres)
+}
