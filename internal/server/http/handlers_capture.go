@@ -10,6 +10,26 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
+// captureSubmission carries the optional submission fields every capture
+// body shares; each maps onto the AnalyzeRequest field of the same name.
+type captureSubmission struct {
+	Hints          []string `json:"hints,omitempty"`
+	Note           string   `json:"note,omitempty"`
+	Profile        string   `json:"profile,omitempty"`
+	SourceKey      string   `json:"source_key,omitempty"`
+	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+}
+
+// apply copies the shared submission fields onto req.
+func (c captureSubmission) apply(req service.AnalyzeRequest) service.AnalyzeRequest {
+	req.Hints = c.Hints
+	req.Note = c.Note
+	req.Profile = c.Profile
+	req.SourceKey = c.SourceKey
+	req.IdempotencyKey = c.IdempotencyKey
+	return req
+}
+
 // capturePageRequest is the body for POST /api/v1/capture/page.
 type capturePageRequest struct {
 	URL          string     `json:"url"`
@@ -21,6 +41,7 @@ type capturePageRequest struct {
 	ExpiryScope  string     `json:"expiry_scope,omitempty"`
 	Encrypt      bool       `json:"encrypt,omitempty"`
 	EncryptScope string     `json:"encrypt_scope,omitempty"`
+	captureSubmission
 }
 
 // captureSelectionRequest is the body for POST /api/v1/capture/selection.
@@ -34,6 +55,7 @@ type captureSelectionRequest struct {
 	ExpiryScope  string     `json:"expiry_scope,omitempty"`
 	Encrypt      bool       `json:"encrypt,omitempty"`
 	EncryptScope string     `json:"encrypt_scope,omitempty"`
+	captureSubmission
 }
 
 // captureElementRequest is the body for POST /api/v1/capture/element.
@@ -48,6 +70,7 @@ type captureElementRequest struct {
 	ExpiryScope  string     `json:"expiry_scope,omitempty"`
 	Encrypt      bool       `json:"encrypt,omitempty"`
 	EncryptScope string     `json:"encrypt_scope,omitempty"`
+	captureSubmission
 }
 
 // CapturePage handles POST /api/v1/capture/page.
@@ -68,7 +91,7 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 		if content == "" {
 			content = req.URL
 		}
-		enqueueCapture(w, r, svc, service.AnalyzeRequest{
+		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
 			Content:      content,
 			Type:         "url",
 			Pipeline:     req.Pipeline,
@@ -79,7 +102,7 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
-		}, "url.generic")
+		}), "url.generic")
 	}
 }
 
@@ -97,7 +120,7 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		enqueueCapture(w, r, svc, service.AnalyzeRequest{
+		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
 			Content:      req.Selection,
 			Type:         "text",
 			Pipeline:     req.Pipeline,
@@ -108,7 +131,7 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
-		}, "text.default")
+		}), "text.default")
 	}
 }
 
@@ -126,7 +149,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		enqueueCapture(w, r, svc, service.AnalyzeRequest{
+		enqueueCapture(w, r, svc, req.apply(service.AnalyzeRequest{
 			Content:      req.Content,
 			Type:         "text",
 			Pipeline:     req.Pipeline,
@@ -137,7 +160,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:  req.ExpiryScope,
 			Encrypt:      req.Encrypt,
 			EncryptScope: req.EncryptScope,
-		}, "text.default")
+		}), "text.default")
 	}
 }
 
@@ -151,6 +174,11 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 	if err != nil {
 		if errors.Is(err, service.ErrPipelineArchived) {
 			WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
+			return
+		}
+		// a hint the tag rule refuses or a note over its limit.
+		if errors.Is(err, service.ErrInvalidSubmission) {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 			return
 		}
 		WriteError(w, http.StatusInternalServerError, "ANALYZE_FAILED", err.Error())
