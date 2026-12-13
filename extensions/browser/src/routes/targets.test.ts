@@ -1,4 +1,4 @@
-import { HOME, parsePath, toPath, type Target } from './targets';
+import { HOME, InvalidRoute, MAX_PARAM, parsePath, toPath, type Target } from './targets';
 
 describe('route targets', () => {
   const cases: Array<[Target, string]> = [
@@ -42,5 +42,32 @@ describe('route targets', () => {
   it('refuses an id longer than the cap', () => {
     expect(parsePath(`/objects/${'a'.repeat(513)}`)).toBeNull();
     expect(() => toPath({ kind: 'object', id: '' })).toThrow();
+  });
+
+  it.each([
+    ['a number id', { kind: 'object', id: 42 }],
+    ['an array slug', { kind: 'entity', slug: ['people.ada'] }],
+    ['a null list id', { kind: 'list', id: null }],
+    ['an object query', { kind: 'browse', q: { toString: () => 'x' } }],
+    ['a missing query', { kind: 'browse' }],
+    ['a null target', null],
+    ['a string target', 'object'],
+    ['an unknown kind', { kind: 'settings' }],
+  ])('refuses %s with a typed error, never coerced', (_, target) => {
+    let err: unknown;
+    try {
+      toPath(target as unknown as Target);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(InvalidRoute);
+    expect((err as InvalidRoute).kind).toBe('invalid-route');
+  });
+
+  it('caps the browse query like an id', () => {
+    const max = 'q'.repeat(MAX_PARAM);
+    expect(parsePath(toPath({ kind: 'browse', q: max }))).toEqual({ kind: 'browse', q: max });
+    expect(() => toPath({ kind: 'browse', q: max + 'q' })).toThrow(InvalidRoute);
+    expect(parsePath(`/browse?q=${max}q`)).toBeNull();
   });
 });

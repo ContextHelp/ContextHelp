@@ -17,16 +17,36 @@ export type TargetKind = Target['kind'];
 /** The surface's own start view (the sidebar: the capture form). */
 export const HOME: Target = { kind: 'home' };
 
-/** Longest id or slug a path carries; longer ones match no route. */
+/** Longest id, slug or browse query a path carries; longer ones match no route. */
 export const MAX_PARAM = 512;
 
-function segment(value: string): string {
-  if (value === '' || value.length > MAX_PARAM) throw new Error(`route parameter must be 1-${MAX_PARAM} chars`);
-  return encodeURIComponent(value);
+/**
+ * A target or opening that names no route. `kind` survives extension
+ * messaging; the message never carries the value.
+ */
+export class InvalidRoute extends Error {
+  readonly kind = 'invalid-route' as const;
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidRoute';
+  }
 }
 
-/** The path of a target, e.g. `/objects/o1` or `/browse?q=...`. */
+/** A string param of at most MAX_PARAM chars (`min` 0 lets it be empty); anything else is refused, not coerced. */
+function param(value: unknown, min: 0 | 1): string {
+  if (typeof value !== 'string' || value.length < min || value.length > MAX_PARAM) {
+    throw new InvalidRoute(`route parameter must be a ${min}-${MAX_PARAM} char string`);
+  }
+  return value;
+}
+
+function segment(value: unknown): string {
+  return encodeURIComponent(param(value, 1));
+}
+
+/** The path of a target, e.g. `/objects/o1` or `/browse?q=...`. Throws `InvalidRoute`. */
 export function toPath(t: Target): string {
+  if (typeof t !== 'object' || t === null) throw new InvalidRoute('route target must be an object');
   switch (t.kind) {
     case 'home':
       return '/';
@@ -34,12 +54,16 @@ export function toPath(t: Target): string {
       return `/objects/${segment(t.id)}`;
     case 'entity':
       return `/entities/${segment(t.slug)}`;
-    case 'browse':
-      return t.q ? `/browse?q=${encodeURIComponent(t.q)}` : '/browse';
+    case 'browse': {
+      const q = param(t.q, 0);
+      return q ? `/browse?q=${encodeURIComponent(q)}` : '/browse';
+    }
     case 'list':
       return `/lists/${segment(t.id)}`;
     case 'page':
       return '/page';
+    default:
+      throw new InvalidRoute('unknown route kind');
   }
 }
 
@@ -60,7 +84,8 @@ export function parsePath(path: string): Target | null {
   if (parts.length === 1 && parts[0] === '') return HOME;
   if (parts.length === 1 && parts[0] === 'page') return { kind: 'page' };
   if (parts.length === 1 && parts[0] === 'browse') {
-    return { kind: 'browse', q: new URLSearchParams(query).get('q') ?? '' };
+    const q = new URLSearchParams(query).get('q') ?? '';
+    return q.length > MAX_PARAM ? null : { kind: 'browse', q };
   }
   if (parts.length !== 2) return null;
   const value = decode(parts[1]);

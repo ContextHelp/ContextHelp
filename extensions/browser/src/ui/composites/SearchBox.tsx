@@ -11,6 +11,8 @@ export interface SearchBoxProps {
   placeholder?: string;
   busy?: boolean;
   label?: string;
+  /** Longest query the field takes. */
+  maxLength?: number;
   className?: string;
 }
 
@@ -22,6 +24,7 @@ export function SearchBox({
   placeholder = 'Search or RSQL',
   busy = false,
   label = 'Search',
+  maxLength,
   className,
 }: SearchBoxProps) {
   return (
@@ -39,6 +42,7 @@ export function SearchBox({
         aria-label={label}
         placeholder={placeholder}
         value={value}
+        maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
         className="min-w-0 flex-1 font-mono"
       />

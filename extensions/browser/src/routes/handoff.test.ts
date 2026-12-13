@@ -32,7 +32,7 @@ describe('sidebar route handoff', () => {
     const open = jest.fn();
     followHandoff(store, 3, open);
     await tick();
-    await store.set({ path: '/entities/people.ada' });
+    await store.set({ path: '/entities/people.ada', windowId: 3 });
     expect(open).toHaveBeenCalledWith('/entities/people.ada');
   });
 
@@ -40,6 +40,32 @@ describe('sidebar route handoff', () => {
     const store = memoryStore({ path: '/objects/o1', windowId: 9 });
     const open = jest.fn();
     followHandoff(store, 3, open);
+    await tick();
+    expect(open).not.toHaveBeenCalled();
+    expect(store.value()).not.toBeNull();
+  });
+
+  it('drops a route with no window when this sidebar knows its window', async () => {
+    const store = memoryStore({ path: '/objects/o1' });
+    const open = jest.fn();
+    followHandoff(store, 3, open);
+    await tick();
+    expect(open).not.toHaveBeenCalled();
+    expect(store.value()).toBeNull();
+  });
+
+  it('a route with no window opens only in a sidebar that has none either', async () => {
+    const store = memoryStore({ path: '/objects/o1' });
+    const open = jest.fn();
+    followHandoff(store, undefined, open);
+    await tick();
+    expect(open).toHaveBeenCalledWith('/objects/o1');
+  });
+
+  it("a sidebar that does not know its window leaves a window's route alone", async () => {
+    const store = memoryStore({ path: '/objects/o1', windowId: 3 });
+    const open = jest.fn();
+    followHandoff(store, undefined, open);
     await tick();
     expect(open).not.toHaveBeenCalled();
     expect(store.value()).not.toBeNull();
