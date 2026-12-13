@@ -19,7 +19,10 @@
 # idempotency_key appear only when the capture set them: among them
 # user_part_of (the object the result is linked part-of: the attach_to
 # target, or the page object, possibly a stub, of a selection's or
-# element's URL) and user_sitting_id (the capture's sitting).
+# element's URL), user_sitting_id (the capture's sitting), user_stance
+# (the capture's stance, one of the five values) and user_anchor (a
+# selection's text-quote anchor: exact, never empty, prefix and suffix,
+# each always present).
 #
 # The envelope and items are INTENTIONALLY EXTENSIBLE: new fields are
 # tolerated as additions (Job grows fields); this contract enforces the
@@ -34,6 +37,10 @@
 # repeat (no job), one page capture of each form, a replayed page
 # capture, a selection (linked to the stub page object of its URL) and an
 # element (attached to the keyed capture's object). Newest first.
+# capture-recent-stance.json is recorded by TestEvaStanceFixtures: a
+# page capture with a stance, source_key and sitting_id, one attached to
+# an object, one carrying suggestion feedback (which the job does not
+# keep) and a selection with an anchor and a stance.
 # Re-record with EVA_RECORD=1 go test -tags fts5
 # ./internal/server/http/ -run TestEvaCaptureFixtures; without the flag
 # that test fails when a committed fixture differs from what the handler
@@ -142,6 +149,20 @@ evaluators:
                 type: string
               user_sitting_id:
                 type: string
+              user_stance:
+                type: string
+                enum: [agree, lean-agree, neutral, lean-disagree, disagree]
+              user_anchor:
+                type: object
+                required: [exact, prefix, suffix]
+                properties:
+                  exact:
+                    type: string
+                    minLength: 1
+                  prefix:
+                    type: string
+                  suffix:
+                    type: string
               idempotency_key:
                 type: string
         total:

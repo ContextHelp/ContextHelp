@@ -1,0 +1,87 @@
+# `PATCH /api/v1/objects/{id}` response contract — Tier-1 deterministic.
+#
+# The stored object after a partial update, as GET /api/v1/objects/{id}
+# answers it (internal/storage.KnowledgeObject), with its stance history.
+# This contract locks the stance write: the floor every object carries
+# and the stance fields.
+#
+#   - id, type, raw_content, created_at, updated_at, fts_indexed
+#                     always present
+#   - version         >= 1, one more on every write; the ETag header
+#                     carries it, quoted
+#   - stance          the owner's stance, one of agree, lean-agree,
+#                     neutral, lean-disagree, disagree; ABSENT (never
+#                     null) when there is none
+#   - stance_history  the object's stance changes, oldest first; absent
+#                     when there are none. Each change: previous and
+#                     next (a stance, or null for none: a first stance,
+#                     a cleared one), changed_at and principal (who
+#                     changed it; absent when no principal is known: a
+#                     private instance with no authentication, or a
+#                     queued capture made the change for the owner)
+#
+# Stance is owner-only (ADR-092 rule 17): a restricted principal sending
+# stance (null included) is answered 403 OWNER_ONLY_FIELD before
+# anything is written, and its reads carry neither stance key. Error
+# answers (400, 403, 404, 412) use the shared error envelope and are not
+# covered here.
+#
+# The object is INTENTIONALLY EXTENSIBLE: new fields are tolerated as
+# additions; this contract enforces the floor (required keys + value
+# types).
+#
+# Fixtures: objects-patch-{stance,changed,cleared}.json are recorded by
+# TestEvaStanceFixtures from the handler through the router dpkms serve
+# builds: one object's stance set, changed, then cleared. Re-record with
+# EVA_RECORD=1 go test -tags fts5 ./internal/server/http/ -run
+# TestEvaStanceFixtures; without the flag that test fails when a
+# committed fixture differs from what the handler answers now
+# (updated_at and changed_at, stamped by the server during the
+# recording, are replaced by a fixed instant).
+name: ctxt-objects-patch-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [id, type, raw_content, created_at, updated_at, fts_indexed, version]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        type:
+          type: string
+        raw_content:
+          type: string
+        created_at:
+          type: string
+          minLength: 1
+        updated_at:
+          type: string
+          minLength: 1
+        fts_indexed:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        stance:
+          type: string
+          enum: [agree, lean-agree, neutral, lean-disagree, disagree]
+        stance_history:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [previous, next, changed_at]
+            properties:
+              previous:
+                enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
+              next:
+                enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
+              changed_at:
+                type: string
+                minLength: 1
+              principal:
+                type: string
+                minLength: 1

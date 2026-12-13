@@ -1,0 +1,20 @@
+{
+  "data": [
+    {
+      "count": 2,
+      "existing": true,
+      "kind": "tag",
+      "score": 1,
+      "value": "orbital"
+    },
+    {
+      "count": 2,
+      "existing": true,
+      "kind": "tag",
+      "score": 0.9288,
+      "value": "mechanics"
+    }
+  ],
+  "embedding": "local",
+  "model": "none"
+}
