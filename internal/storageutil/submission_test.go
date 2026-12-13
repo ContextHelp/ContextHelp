@@ -161,3 +161,18 @@ func TestSubmission_AnchorApplied(t *testing.T) {
 	got, _ = storage.AnchorOf(obj.Metadata)
 	assert.Equal(t, b, got)
 }
+
+// An anchor is never written onto an encrypted object: it quotes the
+// sealed content in clear. The rest of the submission still lands.
+func TestSubmission_AnchorDroppedOnEncrypted(t *testing.T) {
+	obj := &storage.KnowledgeObject{ID: "enc", Encrypted: true}
+	a := storage.QuoteAnchor{Exact: "sealed quote", Prefix: "p", Suffix: "s"}
+	assert.Empty(t, Submission{Anchor: a}.Apply(obj))
+	_, has := obj.Metadata[storage.MetadataAnchor]
+	assert.False(t, has, "metadata %v", obj.Metadata)
+
+	assert.Equal(t, []string{"metadata"}, Submission{Anchor: a, SittingID: "s-1"}.Apply(obj))
+	assert.Equal(t, "s-1", obj.Metadata[storage.MetadataSittingID])
+	_, has = obj.Metadata[storage.MetadataAnchor]
+	assert.False(t, has, "metadata %v", obj.Metadata)
+}
