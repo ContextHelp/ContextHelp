@@ -76,9 +76,9 @@ permission-count gate. `@exo/*` is not published to a registry yet.
 
 **ctxt ships one MV3 extension for Chrome and Firefox, built from one codebase on the Exo
 framework tier; Safari and Edge are out of v1 and there is no MV2 build. Its only surface is
-one full-height panel (Chrome side panel, Firefox sidebar); the service worker owns HTTP
-except the event stream, which extension pages read with the same bearer token; extraction and
-redaction happen in the browser; stance is a typed server-side field; suggestions and related
+one full-height panel (Chrome side panel, Firefox sidebar); the service worker owns all HTTP
+and is the only context that holds the bearer token; extraction and redaction happen in the
+browser; stance is a typed server-side field; suggestions and related
 objects are computed by the server. The extension is a self-contained package under
 `extensions/browser/` that talks to dpkms only over `/api/v1`, with a bearer token and never a
 cookie.**
@@ -125,31 +125,32 @@ cookie.**
 
 ### Contexts and transport
 
-5. **The worker owns HTTP except the event stream, which extension pages read with the same
-   bearer token.** The background service worker owns the HTTP client, offline queue and retries
-   (`@exo/jobs`, idempotency key per submission). Pages reach it through typed `defineService`
-   RPC; no ad-hoc `runtime.sendMessage`. Content scripts never call the server.
-6. **Event stream over `fetch`, not `EventSource`.** The browser's `EventSource` cannot send an
-   `Authorization` header, and `/api/v1/events` requires one. An open extension page (side
-   panel or options; the extension's own origin, never a content script) reads
-   `/api/v1/events` with `fetch()` and a streamed response body, sending the bearer header. The
-   page gets the token from the worker over typed RPC. No token in a query string, where it
-   would land in server and proxy logs; no new server endpoint such as a stream ticket. The
-   worker never holds a stream; with no page open it polls job status on alarms. Consequence:
-   the token is present in extension-page memory while a page is open, not only in the worker.
-   Extension pages run the extension's own code at its own origin, so this does not widen the
-   trust boundary; content scripts still never see it (rule 7). Because the panel now holds the
-   token, it never renders untrusted HTML (page titles, captured markdown, related objects)
-   without sanitising it, and the default MV3 content security policy stays (`script-src
-   'self'`, no remote scripts).
-7. **Sender checks at the worker.** Every worker service checks the RPC `sender`. Token and
-   settings are served only to extension pages: `sender.id` equals `runtime.id` and the sender
-   origin (or URL) is the extension's own origin. A page opened in a tab (options, a later
-   dashboard) passes; a content script, whose sender URL is the web page, does not. Content
-   scripts, which run inside untrusted pages, reach only capture staging and page lookups. The
-   manifest declares no `externally_connectable`, so no web page or other extension can message
-   the worker, and lists no extension HTML page in `web_accessible_resources`, so a hostile page
-   cannot frame a page that holds the token.
+5. **The worker owns all HTTP and the token.** The background service worker owns the HTTP
+   client, the event stream, offline queue and retries (`@exo/jobs`, idempotency key per
+   submission). Extension pages and content scripts never call the server; they ask the worker
+   for operations through typed `defineService` RPC, no ad-hoc `runtime.sendMessage`. The
+   token never leaves the worker context (rule 10).
+6. **Event stream over `fetch`, not `EventSource`, held by the worker.** The browser's
+   `EventSource` cannot send an `Authorization` header, and `/api/v1/events` requires one.
+   While an extension page (side panel or options) holds an open messaging port to the worker,
+   the worker reads `/api/v1/events` with `fetch()` and a streamed response body, sending the
+   bearer header, and relays events to the page over that port. No token in a query string,
+   where it would land in server and proxy logs; no new server endpoint such as a stream
+   ticket. When the last port closes the worker drops the stream, and with no page open it
+   polls job status on alarms. If the browser stops the worker, the stream ends and the page's
+   port disconnects; the page reconnects, which starts the worker and the stream again. Pages
+   still never render untrusted HTML (page titles, captured markdown, related objects) without
+   sanitising it, and the default MV3 content security policy stays (`script-src 'self'`, no
+   remote scripts).
+7. **Sender checks at the worker.** Every worker service checks the RPC `sender`. No service
+   returns the token to any context. Settings are served only to extension pages: `sender.id`
+   equals `runtime.id` and the sender origin (or URL) is the extension's own origin. A page
+   opened in a tab (options, a later dashboard) passes; a content script, whose sender URL is
+   the web page, does not. Content scripts, which run inside untrusted pages, reach only capture
+   staging and page lookups. The manifest declares no `externally_connectable`, so no web page
+   or other extension can message the worker, and lists no extension HTML page in
+   `web_accessible_resources`, so a hostile page cannot frame a page that asks the worker for
+   operations.
 8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
    - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
    - suggest autocomplete while a `#` tag or `@` mention is typed: `GET` with that short
@@ -193,25 +194,39 @@ cookie.**
    `ctxt auth key create --scope ... --expires ...`, not an owner or admin credential. Keys
    never expire by default, so options suggest an expiry and the README describes rotation:
    create a new key, save it, revoke the old one.
-10. **Token storage.** The token lives in `chrome.storage.local` only, never `storage.sync`,
-    never logged, never handed to a content script. Content scripts can read
-    `chrome.storage.local` by default; the worker calls
+10. **Token storage: the worker context only.** The token lives in `chrome.storage.local`
+    only, never `storage.sync`, never logged. Only the worker reads it. Content scripts and
+    extension pages never receive or read it, from storage or over messaging; they get
+    operations from the worker over RPC (rules 5 and 7). The options page hands a token the user
+    types to the worker once, to save, and never reads it back; it shows only whether a token
+    is set. Content scripts that need non-secret state get it from the worker over RPC.
+
+    **Why the worker and not storage access control.** Content scripts can read
+    `chrome.storage.local` by default. On Chrome the worker calls
     `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })` on every worker
-    start, before it registers any content script, so only extension pages and the worker can
-    read it ([storage API][chrome-storage]: local storage "is exposed to content scripts, but
-    this behavior can be changed by calling `storage.local.setAccessLevel()`"; available since
-    Chrome 102). The token is written only after that call resolves; if it fails, the extension
-    refuses to store the token. An e2e test checks that a content script reading the token gets
-    nothing. Content scripts that need non-secret state get it from the worker over RPC.
-    Firefox does not implement `setAccessLevel` ([setAccessLevel][mdn-access-level]), so it
-    has no way to hide `storage.local` from content scripts through this API. The rule does
-    not bend for Firefox. Only a call that exists and resolves counts as success: an absent
-    `setAccessLevel`, a call skipped by optional chaining, a resolved no-op or a shim that does
-    not enforce trusted-contexts access never does, and saving then refuses and writes
-    nothing. A unit test that runs in CI pins this with a storage stub lacking
-    `setAccessLevel`. So the Firefox build refuses to store the token and cannot connect to a
-    server until Exo ships a trusted-contexts-only storage option with a documented, tested
-    guarantee. The token is not moved to another store as a local workaround.
+    start, before it registers any content script ([storage API][chrome-storage]: local storage
+    "is exposed to content scripts, but this behavior can be changed by calling
+    `storage.local.setAccessLevel()`"; Chrome 102+). The token is written only after that call
+    resolves; if it fails, the extension refuses to store the token. Firefox does not implement
+    `setAccessLevel` ([setAccessLevel][mdn-access-level]; Bugzilla [1724754][bz-1724754] for
+    `storage.local` and [1823717][bz-1823717] for `storage.session`, both open), so on Firefox
+    content scripts can read `storage.local`. Exo's trusted-contexts storage option (`@exo/storage`
+    `access: "trusted-contexts"`) is an Exo-layer guard: it keeps Exo's own API from serving the
+    value to a content script, but it is not a security boundary on Firefox, where the
+    underlying `storage.local` stays readable to content scripts. So the boundary is the code:
+    no content-script or extension-page path reads the token, on either browser. Only a
+    `setAccessLevel` call that exists and resolves counts as success on Chrome: an absent
+    method, a call skipped by optional chaining or a resolved no-op never does.
+
+    **Firefox storage (open owner decision).** Whether the Firefox build stores the token with
+    that residual exposure, or keeps refusing to store it (and so cannot connect) until Firefox
+    implements `setAccessLevel`, is open. Until the owner decides, the Firefox build refuses to
+    store the token. The token is not moved to another store as a local workaround.
+
+    **Tests.** A test fails if any content-script or extension-page code path reads the token:
+    from storage, from a worker reply or from a message. An e2e test on Chrome checks that a
+    content script reading `storage.local` gets no token. A unit test that runs in CI pins the
+    refusal with a storage stub lacking `setAccessLevel`.
 11. **Server access by runtime host grant, no CORS widening.** When the user saves or tests
     the connection, the extension requests the configured server origin as an optional host
     permission (`optional_host_permissions`, granted from that click, as
@@ -232,7 +247,7 @@ cookie.**
     asked of Exo (a permissions helper), not hand-built in app code. The wider grant does not
     widen where the token goes: the worker's HTTP layer attaches the bearer token only to a
     request whose origin (scheme, host and port) equals the configured server origin exactly,
-    the event-stream reader in extension pages applies the same check, and a unit test pins
+    the event-stream reader in the worker included, and a unit test pins
     that a request to another port on that host carries no `Authorization` header. The grant
     still lets the worker and extension pages make cross-origin reads, without the token, to
     other ports on that host ([host permissions][mdn-host-permissions]). That is accepted only
@@ -241,12 +256,17 @@ cookie.**
     ([user actions][mdn-user-actions]), so the grant request comes before any wait; the smoke
     checklist covers it.
 
-    **Minimum Firefox (interim, pending the owner's decision).** Firefox supports
-    `optional_host_permissions` from version 128, MV3 only
-    ([optional_host_permissions][mdn-optional-host]), so 128 is the interim minimum. The
-    `targets.firefox` overlay sets `strict_min_version: "128.0"` in
-    `browser_specific_settings.gecko`, so an older Firefox does not install or run the
-    extension ([browser_specific_settings][mdn-bss]); rule 28 asserts it. Exo has not yet
+    **Minimum Firefox (interim, pending the owner's decision).** Firefox's built-in data
+    consent (rule 29) works in Firefox for desktop 140 and Firefox for Android 142 and later
+    ([built-in data consent][ew-consent]), so those are the interim minimums; they also cover
+    `optional_host_permissions`, which Firefox supports from 128, MV3 only
+    ([optional_host_permissions][mdn-optional-host]). The `targets.firefox` overlay sets
+    `strict_min_version: "140.0"` in `browser_specific_settings.gecko` and `"142.0"` in
+    `gecko_android`, so an older Firefox does not install or run the extension
+    ([browser_specific_settings][mdn-bss]); rule 28 asserts both. A `gecko_android` entry also
+    makes the add-on available on Firefox for Android ([browser_specific_settings][mdn-bss]),
+    which has no sidebar ([compatibility data][mdn-bcd]), so the panel has no surface there;
+    whether to keep Android in scope is part of the same owner decision. Exo has not yet
     proven `optional_host_permissions` parity on Firefox, and confirming it is asked of Exo.
 12. **Runtime grants elsewhere.** Install-time permissions are set per target, as the code
     pins them. Chrome: `activeTab`, `alarms`, `contextMenus`, `sidePanel`, `storage`. Firefox:
@@ -388,17 +408,28 @@ cookie.**
     release-please PR, the built zips) but does not push without it. Firefox needs a gecko id
     to sign an MV3 extension, and AMO checks it is unique on first signing
     ([browser_specific_settings][mdn-bss]), after which it is the add-on's permanent identity.
-    The `targets.firefox` overlay sets `extensionId: 'ctxt-browser@context.help'`, an interim
-    value pending the owner's decision (which also confirms control of that domain); the code
-    uses the same constant. It is an identifier, not a mailbox. AMO requires new submissions to
-    declare `data_collection_permissions` in `browser_specific_settings.gecko`
-    ([browser_specific_settings][mdn-bss]); the overlay carries it before any signing step.
-    Until AMO signs it, release Firefox loads the zip only as a temporary add-on.
+    AMO requires new submissions to declare `data_collection_permissions` in
+    `browser_specific_settings.gecko` ([browser_specific_settings][mdn-bss]); the overlay
+    carries it (rule 29) before any signing step. Until AMO signs it, release Firefox loads the
+    zip only as a temporary add-on.
 
-    **Firefox release gate (pending the owner's decision).** Until the Firefox parity work in
+    **Extension ids.** Chrome: the id is fixed by a public key set as the manifest `key`
+    ([manifest key][chrome-key]) in the `targets.chrome` overlay only; the Firefox build never
+    carries it. The derived id is `mibindpgfialdklihhfhnmhgagckgeeg` (SHA-256 of the DER public
+    key, first 32 hex digits mapped `0-f` to `a-p`). The private key is held by the owner
+    outside the repository and never enters a commit; losing it means a new id for packed
+    builds signed with a new key. Firefox: the `targets.firefox` overlay sets
+    `extensionId: 'ctxt-browser@context.help'`, an interim value pending the owner's decision
+    (which also confirms control of that domain); the code uses the same constant. It is an
+    identifier, not a mailbox. Test duty: a manifest assertion test checks that the Chrome
+    build carries the `key`, that the id derived from it equals the recorded id, and that the
+    Firefox build has no `key`.
+
+    **Firefox release gate (open owner decision).** Until the Firefox parity work in
     Consequences lands, no README, `catalog.json` or release note presents Firefox as working.
     Whether a tagged release before then waits for parity or ships the Firefox zip labelled
-    build-only, the owner decides when signing off the first tagged release.
+    build-only is open; the owner decides it at the latest when signing off the first tagged
+    release.
 25. **Licensing.** The package is AGPL-3.0-only, like the repository (owner decision,
     2026-12-12): it has its own `LICENSE` file and `"license": "AGPL-3.0-only"` in
     `package.json`, and the `LICENSE` names the same copyright holders as the root one.
@@ -449,13 +480,88 @@ cookie.**
 ### Testing
 
 28. **Chrome end to end, Firefox built and smoke-checked.** Chrome gets the full e2e suite
-    (`@exo/e2e`). `@exo/e2e` runs Chromium only, so Firefox gets a build, a zip, assertions
-    on its derived manifest (gecko id present, `strict_min_version` `"128.0"`, `sidebar_action`
-    in place of `side_panel`, `background.scripts`, install set per rule 12, no Chrome-only
-    key), licence notices present in both zips, and a manual smoke checklist kept with the
-    package, scripted where Exo allows. The checklist covers the host grant from a click (rule
-    11) and daily counters surviving an add-on reload (rule 27). A Firefox e2e runner is asked
-    of Exo; the checklist stays until one exists.
+    (`@exo/e2e`). `@exo/e2e` runs Chromium only, so Firefox gets a build, a zip, assertions on
+    its derived manifest (gecko id present, `strict_min_version` `"140.0"` for `gecko` and
+    `"142.0"` for `gecko_android`, `data_collection_permissions` exactly as rule 29 gives it,
+    `sidebar_action` in place of `side_panel`, `background.scripts`, install set per rule 12, no
+    `key` or other Chrome-only key), assertions on the Chrome manifest (`key` present, derived
+    id stable, rule 24; no `browser_specific_settings`), licence notices present in both zips,
+    and a manual smoke checklist kept with the package, scripted where Exo allows. The checklist
+    covers the host grant from a click (rule 11) and daily counters surviving an add-on reload
+    (rule 27). A Firefox e2e runner is asked of Exo; the checklist stays until one exists.
+
+### Firefox data collection declaration
+
+29. **Declared in the Firefox overlay, `none` never used.** Firefox asks every new add-on to
+    state in `browser_specific_settings.gecko.data_collection_permissions` what data it
+    collects or transmits, and shows that at install ([built-in data consent][ew-consent]).
+    The declaration lives only in the `targets.firefox` overlay, as raw manifest, never in app
+    code or the Chrome build.
+
+    **Mozilla's terms.** Data types are personal (`personallyIdentifyingInfo`, `healthInfo`,
+    `financialAndPaymentInfo`, `authenticationInfo`, `personalCommunications`, `locationInfo`,
+    `browsingActivity`, `websiteContent`, `websiteActivity`, `searchTerms`, `bookmarksInfo`) or
+    technical and interaction (`technicalAndInteraction`). Types in `required` must be accepted
+    to install; types in `optional` are off until the user grants them after install through
+    `permissions.request()` from a user action, except `technicalAndInteraction`, which can only
+    be optional and is offered as a choice in the install prompt. `required: ["none"]` declares
+    that the add-on collects or transmits no data; beside an `optional` list it declares that
+    nothing is collected without consent ([built-in data consent][ew-consent],
+    [browser_specific_settings][mdn-bss]). Mozilla defines transmission as "any data that is
+    collected, used, transferred, shared, or handled outside of the add-on or the local browser"
+    ([Add-on Policies][amo-policies], section 6), and applies its policies to data sent to a
+    native application on the same machine. None of these pages exempts a server the user
+    configures or runs. A dpkms on localhost or the user's own host is outside the add-on and
+    the browser, so the extension transmits data and does not declare `none`.
+
+    **What is transmitted, by type.** The project receives none of it; it all goes to the
+    server the user configures.
+    - `browsingActivity`, required: page URLs in submitted captures, and URLs in the opt-in
+      lookups before submit (badge, "this page", repaint, ingest dry run; rule 8).
+    - `websiteContent`, required: page, selection, element and list-item content, page titles
+      and item fields in submitted captures, and redacted draft content, URL and title sent to
+      suggest, related and seen-before (rule 8).
+    - `authenticationInfo`, required: the bearer token the extension sends to that server
+      (rules 9 and 10), the credential for the account the extension uses.
+    - `technicalAndInteraction`, optional: accepted and dismissed suggestions reported inside
+      capture bodies (rule 18). The extension sends them only while the user has granted this
+      type; reading that grant goes through Exo, asked of Exo, and until Exo exposes it no
+      suggestion feedback is sent from either build.
+
+    Notes, stance, tags and mentions are what the user writes about the captured content and
+    travel with it as `websiteContent`. Autocomplete `?q` tokens and panel searches go to the
+    extension's own server, not to a search engine or the browser's search, so they are not
+    `searchTerms`. Captures can contain personal communications, financial or health details
+    when the user captures such a page; the extension does not seek them out, and they travel
+    as `websiteContent`, not as separately declared types. The extension does not record
+    scrolling, clicks or typing on pages, so it declares no `websiteActivity`. Counsel reviews
+    these readings, and the `authenticationInfo` entry, before any signing step.
+
+    **Required, not optional, for the core types.** The declaration is per data type, not per
+    feature. Page lookups, suggest before submit and hosted models send only types that a
+    submitted capture already sends, so they cannot be split into `optional`. They keep their
+    own in-extension opt-ins (rules 8 and 18) on top of the install-time consent. Making the
+    core types optional would leave an install with nothing to do until a runtime prompt.
+
+    **The overlay value**, exactly:
+
+    ```json
+    "data_collection_permissions": {
+      "required": ["authenticationInfo", "browsingActivity", "websiteContent"],
+      "optional": ["technicalAndInteraction"]
+    }
+    ```
+
+    Built-in consent needs Firefox for desktop 140 and Firefox for Android 142 or later; on
+    older versions an add-on that transmits data must show its own consent screen, or set those
+    minimums ([built-in data consent][ew-consent]). The extension sets the minimums (rule 11)
+    and builds no consent screen of its own. Rule 28 asserts the declaration and minimums.
+
+    **Privacy framing.** The install prompt is Mozilla's consent step for the add-on, not a
+    privacy notice. Québec's private-sector privacy law, as amended by Law 25, sets consent and
+    transparency duties for organisations that collect personal information; how they apply to
+    this project and to server operators is for counsel, who reviews the README and any listing
+    text describing what is sent and where.
 
 ---
 
@@ -523,15 +629,21 @@ cookie.**
   auto-updates, so security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
   secret keys, which can alter captures from code hosts and break highlight anchors.
-- **Firefox parity depends on Exo.** The Firefox build is produced, zipped and checked from
-  day one, but functional parity waits on Exo framework work: a cross-browser panel primitive
-  (rule 3), per-target cleanup of the `sidePanel` permission (rule 12), trusted-contexts-only
-  token storage (rule 10), port-free host-grant patterns and `optional_host_permissions`
-  parity (rule 11), and a Firefox e2e runner (rule 28). Until then the Firefox panel has no
-  toolbar or command path and the Firefox build cannot store a token. Each gap is raised with
-  the owner as an Exo issue, not patched in the extension. The gaps are fixed upstream in
-  Exo, outside this project, and the pinned Exo commit is bumped when they land (owner
-  decision, 2026-12-12; rule 26).
+- **Firefox parity depends on Exo.** The Firefox build is produced, zipped and checked from day
+  one, but functional parity waits on Exo framework work: a cross-browser panel primitive (rule
+  3), per-target cleanup of the `sidePanel` permission (rule 12), port-free host-grant patterns
+  and `optional_host_permissions` parity (rule 11), a data-collection grant check (rule 29) and
+  a Firefox e2e runner (rule 28). Until then the Firefox panel has no toolbar or command path.
+  Separately, the Firefox build cannot store a token until the owner decides rule 10's open
+  Firefox storage question; Exo's trusted-contexts option does not settle it. Each gap is raised
+  with the owner as an Exo issue, not patched in the extension. The gaps are fixed upstream in
+  Exo, outside this project, and the pinned Exo commit is bumped when they land (owner decision,
+  2026-12-12; rule 26).
+- **Firefox install asks for data consent.** The install prompt lists authentication
+  information, browsing activity and website content as required (rule 29), and Firefox
+  before 140 (desktop) or 142 (Android) cannot install the extension.
+- **The worker holds the event stream.** Live updates depend on the worker staying alive
+  while a page is open; when the browser stops it, the page reconnects (rule 6).
 - **Firefox gets less test coverage.** Firefox is covered by manifest assertions and a manual
   checklist, not by e2e tests, so a Firefox-only regression can reach a release.
 - **Safari and Edge users get no extension in v1.** The README and `catalog.json` name Chrome
@@ -574,9 +686,14 @@ and hide framework gaps. Divergence stays in the `targets.firefox` overlay, and 
 **Popup plus side panel.** Rejected: two surfaces split the capture form and
 "this page" across contexts, and the popup closes on focus loss, losing in-progress work.
 
+[amo-policies]: https://extensionworkshop.com/documentation/publish/add-on-policies/
+[bz-1724754]: https://bugzilla.mozilla.org/show_bug.cgi?id=1724754
+[bz-1823717]: https://bugzilla.mozilla.org/show_bug.cgi?id=1823717
+[chrome-key]: https://developer.chrome.com/docs/extensions/reference/manifest/key
 [chrome-network]: https://developer.chrome.com/docs/extensions/develop/concepts/network-requests
 [chrome-permissions]: https://developer.chrome.com/docs/extensions/reference/api/permissions
 [chrome-storage]: https://developer.chrome.com/docs/extensions/reference/api/storage
+[ew-consent]: https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/
 [mdn-access-level]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/setAccessLevel
 [mdn-bcd]: https://github.com/mdn/browser-compat-data/tree/main/webextensions
 [mdn-bss]: https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings
