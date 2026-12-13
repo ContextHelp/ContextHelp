@@ -4,12 +4,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/auth/authtest"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // getProfiles fetches GET /api/v1/profiles from a router built with rc
@@ -79,4 +83,25 @@ func TestListProfiles_RequiresAuth(t *testing.T) {
 	code, body := getProfiles(t, rc, "tok-valid-fixture-0123456789abcdef0123456789")
 	require.Equal(t, http.StatusOK, code, string(body))
 	assert.JSONEq(t, `[{"slug":"work","description":"","tags":[],"default":false}]`, string(body))
+}
+
+// An owner token holding every scope but read:objects is refused with
+// 403 INSUFFICIENT_SCOPE naming read:objects, and sees no profile.
+func TestListProfiles_RequiresReadObjects(t *testing.T) {
+	all := authn.ScopesForRoles([]string{authn.RoleAdmin})
+	require.Contains(t, all, authn.ScopeReadObjects)
+	scopes := slices.DeleteFunc(slices.Clone(all), func(s authn.Scope) bool {
+		return s == authn.ScopeReadObjects
+	})
+	rc := RouterConfig{
+		Auth:     authtest.Fixed(&authn.Principal{ID: storage.OwnerPrincipal, Kind: storage.PrincipalKindOwner, Scopes: scopes}),
+		Profiles: config.ProfileConfig{Profiles: map[string]config.FocusProfile{"work": {}}},
+	}
+	code, body := getProfiles(t, rc, "any")
+	require.Equal(t, http.StatusForbidden, code, string(body))
+	var env ErrorEnvelope
+	require.NoError(t, json.Unmarshal(body, &env), string(body))
+	assert.Equal(t, CodeInsufficientScope, env.Error.Code)
+	assert.Equal(t, string(authn.ScopeReadObjects), env.Error.Details["required_scope"])
+	assert.NotContains(t, string(body), "work")
 }
