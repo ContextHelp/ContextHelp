@@ -168,7 +168,7 @@ func TestEvaCaptureFixtures(t *testing.T) {
 	const guide = "https://example.com/guides/joinery"
 	keyed := map[string]any{
 		"url": guide, "source_key": guide, "title": "Joinery guide",
-		"content": "Dovetails resist pulling apart; mortise and tenon resists racking.",
+		"content":  "Dovetails resist pulling apart; mortise and tenon resists racking.",
 		"pipeline": "text.short", "sitting_id": "sitting-1",
 	}
 	keyedJob := rec.capture("", "/api/v1/capture/page", keyed)
