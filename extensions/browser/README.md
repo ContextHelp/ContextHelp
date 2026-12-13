@@ -1261,7 +1261,8 @@ Related never blocks the capture: a failed read shows nothing.
 
 - The worker reads the tab's URL and title from the browser, never from the
   page. It asks only while lookups are on in options and the server is
-  local (remote lookups have no opt-in yet), and only for a tab a capture
+  local (remote lookups have no opt-in yet; lookups must be on even for a
+  local server, as for the page badge), and only for a tab a capture
   would take: not incognito, http(s), not a page of the ctxt server, no
   credential-shaped query key, a domain the lists allow. Otherwise it sends
   nothing; the form says "Turn on lookups in Options to see related
@@ -1275,9 +1276,15 @@ Related never blocks the capture: a failed read shows nothing.
   gets no title and no typed text, and related comes from same source and
   shared mentions only. With `hosted` the form says "Similar captures are
   left out: this server's embedder is hosted, so your draft is not sent to
-  it." The worker keeps the embedder kind per server origin in memory, from
-  the `embedding` of each related answer; page content is never read for
-  related.
+  it." The worker keeps the embedder kind per server origin in memory.
+  Before the first related request to a server it asks the kind once, under
+  the same lookups and local-server rules: `GET /api/v1/suggest/tags?q=a&limit=1`,
+  a fixed letter, no page data. Each later suggest answer (`GET` or `POST`)
+  and each related answer naming `local` or `hosted` updates it. A probe
+  that fails (an older server without suggest, a key that is not the
+  owner's) is not repeated while the worker runs, and the kind stays
+  unknown; so does any value that is not `none`, `local` or `hosted`. Page
+  content is never read for related.
 - Up to 5 rows, same page first, then shared mention, then similar; each
   with type, title, reason, date and the caller's own stance bar (gray
   when none; a restricted caller's rows carry no stance). Opening a row
@@ -1286,7 +1293,9 @@ Related never blocks the capture: a failed read shows nothing.
   switch asks again with the new profile.
 - Seen-before: "You captured this page on <date> · <n> captures", with
   a choice of **Add to it** or **New capture** (one always chosen, New
-  capture at first; one tab stop, arrow keys between them). Add to it sends
+  capture at first; one tab stop, arrow keys between them; the chosen one
+  carries a ring and a bar under its label, as the stance picker's picked
+  swatch). Add to it sends
   the next clip with `attach_to` = that object (no page object for it; not
   on the Note tab, whose inbox item has none). After a send, or when the
   page no longer has that seen-before, the next capture is new again.
@@ -1550,10 +1559,9 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   shown there.
 - `content.unmark` (like `content.extract`) also accepts the side panel:
   see Content script.
-- Related shows no similar rows in practice yet: the worker learns the
-  embedder kind only from related answers, and sends no title or typed text
-  until it knows it, so the first answer never names one. The in-page card
-  has no related strip yet.
+- The embedder kind is forgotten when the browser stops the worker; the
+  next related request asks again. The in-page card has no related strip
+  yet.
 - An `attach_to` refusal shows in Recent captures, not in the form, which
   has already said "Captured." when the job is refused.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
