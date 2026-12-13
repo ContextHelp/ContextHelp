@@ -16,9 +16,22 @@ type Events = { [SETTINGS_CHANGED]: (data: Record<string, never>) => void };
 
 let bus: ReturnType<typeof createBus<Events>> | undefined;
 
+declare const browser: { runtime?: RuntimeLike };
+declare const chrome: { runtime?: RuntimeLike };
+
+/** The extension runtime: `browser` where it exists (Firefox), else `chrome`. */
 function ambientRuntime(): RuntimeLike {
-  const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike } };
-  const runtime = g.browser?.runtime ?? g.chrome?.runtime;
+  let runtime: RuntimeLike | undefined;
+  try {
+    runtime = browser.runtime;
+  } catch {
+    // No `browser` global (Chrome).
+  }
+  try {
+    runtime ??= chrome.runtime;
+  } catch {
+    // Neither: not an extension page.
+  }
   if (!runtime) throw new Error('settings events: no extension runtime');
   return runtime;
 }
