@@ -9,7 +9,10 @@ export interface CaptureInput {
   profile: string;
 }
 
-/** Build the analyze body; empty optional fields are omitted. */
+/**
+ * Build the analyze body; empty optional fields are omitted.
+ * No suggestions_feedback from any build: its consent (Firefox technicalAndInteraction) is unreadable until Exo exposes a grant check.
+ */
 export function buildAnalyzeRequest(i: CaptureInput, key: string): AnalyzeRequest {
   const { hints, mentions } = parseHint(i.hint);
   const note = i.note.trim();

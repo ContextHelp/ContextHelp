@@ -15,6 +15,17 @@ const GECKO_ID = 'ctxt-browser@ideacrafters.com';
 const FIREFOX_MIN_VERSION = '140.0';
 
 /**
+ * What Firefox shows at install as collected or transmitted. Captures send
+ * page URLs and content plus the API token to the configured server, which
+ * is outside the add-on, so `none` would be false. Suggestion feedback is
+ * the optional technicalAndInteraction type.
+ */
+const DATA_COLLECTION = {
+  required: ['authenticationInfo', 'browsingActivity', 'websiteContent'],
+  optional: ['technicalAndInteraction'],
+};
+
+/**
  * Public key (base64 DER SPKI) that pins the Chrome extension id to
  * mibindpgfialdklihhfhnmhgagckgeeg, so unpacked and packed builds share one
  * id. Chrome only. The private key is not in the repo and builds do not
@@ -45,7 +56,11 @@ export default defineConfig(({ mode, publicEnv }) => {
       firefox: {
         manifest: {
           browser_specific_settings: {
-            gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN_VERSION },
+            gecko: {
+              id: GECKO_ID,
+              strict_min_version: FIREFOX_MIN_VERSION,
+              data_collection_permissions: DATA_COLLECTION,
+            },
           },
         },
       },
