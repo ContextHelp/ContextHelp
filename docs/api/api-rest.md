@@ -1472,6 +1472,14 @@ The request content is read to rank and is then dropped: it is not stored, logge
 
 Without a model (`providers.llm.backend: stub`, a backend that cannot run, or none of the above allowing a call) only existing values are offered; it is never an error. Every answer carries `model`, but it means different things on the two methods (see Response). A `POST` answer names the model the draft was sent to. A `GET` answer names the model a `POST` from the same caller would use, so a client can disclose it before sending any draft.
 
+**Embedder egress.** Related objects and seen-before checks for a draft embed its content with the default embedding model (`ctxt embeddings`). The same rules decide whether draft content may reach that embedder:
+
+- A local embedder is used by default. Local has the meaning given above.
+- A hosted embedder is used on draft content only when `providers.suggest.allow_hosted` is `true`. The one flag covers both the suggest model and the embedder. Hosted means an embedding endpoint that is not local.
+- Only the owner's drafts are embedded.
+
+Suggest requests themselves never embed anything. Every answer, `GET` or `POST`, carries `embedding`: the embedder related and seen-before would use on draft content from the same caller (see Response). A client reads it before it sends any draft to those endpoints.
+
 ### `GET /suggest/tags`, `GET /suggest/mentions`
 
 Query-only lookup, for autocomplete. Scope: `read:objects`.
@@ -1482,7 +1490,7 @@ Query-only lookup, for autocomplete. Scope: `read:objects`.
 | `profile` | a configured profile name | none |
 | `limit` | 1 to 50 | 10 |
 
-The model is never asked and every row is existing. The answer's `model` names the model a `POST` from this caller would send its draft to (see Response), not a model this request used. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
+The model is never asked and every row is existing. The answer's `model` names the model a `POST` from this caller would send its draft to, and `embedding` the embedder related and seen-before would use on it (see Response); neither is a backend this request used. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
 
 ### `POST /suggest/tags`, `POST /suggest/mentions`
 
@@ -1511,13 +1519,15 @@ Tags: an existing tag is offered when its label appears in the title, content or
   {"value": "go", "kind": "tag", "existing": true, "score": 0.82, "count": 14},
   {"value": "concurrency", "kind": "tag", "existing": true, "score": 0.41, "count": 3},
   {"value": "goroutine leaks", "kind": "tag", "existing": false, "score": 0.25, "count": 0}
-], "model": "local"}
+], "model": "local", "embedding": "local"}
 ```
 
 `model` is `none`, `local` or `hosted`, as defined under Model egress. Its meaning depends on the method:
 
 - On a `POST` answer, it is the model the draft was actually sent to. `none` means nothing was sent.
 - On a `GET` answer, it is the model a `POST` from the same caller would send its draft to. A `GET` sends nothing and calls no model. It reports `none` when that caller's drafts would reach no model: the caller is restricted, there is no usable model, or the model is hosted and `providers.suggest.allow_hosted` is off. Otherwise it reports `local` or `hosted`. A client reads it from the autocomplete lookup to disclose the model before it sends any draft. A later `POST` can still answer `none` when its text is too short for a model call or the model is reconfigured in between.
+
+`embedding` is `none`, `local` or `hosted`, as defined under Embedder egress. On both methods it is the embedder related and seen-before would use on draft content from the same caller; the suggest request itself embeds nothing. It reports `none` when that caller's drafts would be embedded by no embedder: the caller is restricted, there is no default embedding model or its provider cannot be built (the stub included), or the embedder is hosted and `providers.suggest.allow_hosted` is off. Otherwise it reports `local` or `hosted`. It is read per request, so a change of the default model shows on the next answer. `model` and `embedding` are judged apart: a local model beside a hosted embedder answers `"model": "local", "embedding": "none"` while the flag is off.
 
 | Field | Notes |
 |---|---|
