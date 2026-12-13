@@ -11,6 +11,8 @@ export {
   useSearch,
   useSession,
   useThisPage,
+  usePageRelated,
+  useUiLink,
   type ListState,
   type Loadable,
   type PagedLoadable,

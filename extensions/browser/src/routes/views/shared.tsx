@@ -5,10 +5,10 @@ import { Button } from '../../ui/primitives/button';
 import { CardTitle } from '../../ui/primitives/card';
 
 /** A view's title: an h2 with the card title's look. */
-export function ViewTitle({ children }: { children: ReactNode }) {
+export function ViewTitle({ children, id }: { children: ReactNode; id?: string }) {
   return (
     <CardTitle asChild className="min-w-0 break-words text-base">
-      <h2>{children}</h2>
+      <h2 id={id}>{children}</h2>
     </CardTitle>
   );
 }

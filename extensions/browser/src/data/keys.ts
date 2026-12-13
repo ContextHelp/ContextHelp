@@ -16,7 +16,13 @@ export const keys = {
   backlinks: (profile: string | null, slug: string) =>
     [...keys.scoped(profile), 'backlinks', slug] as const,
   list: (profile: string | null, id: string) => [...keys.scoped(profile), 'list', id] as const,
-  thisPage: (profile: string | null) => [...keys.scoped(profile), 'this-page'] as const,
+  /** Every read about the active tab's page, all profiles. */
+  pages: () => [ROOT, 'page'] as const,
+  thisPage: (profile: string | null) => [...keys.pages(), profile ?? '', 'view'] as const,
+  pageRelated: (profile: string | null, objectId: string | null) =>
+    [...keys.pages(), profile ?? '', 'related', objectId ?? ''] as const,
+  /** The server's UI link: probed once per page session. */
+  uiLink: () => [ROOT, 'ui-link'] as const,
   captures: () => [ROOT, 'captures'] as const,
   connection: () => [ROOT, 'connection'] as const,
   owner: () => [ROOT, 'owner'] as const,

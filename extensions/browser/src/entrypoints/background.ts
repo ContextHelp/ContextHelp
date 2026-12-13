@@ -50,16 +50,23 @@ import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveToken
 import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
 import { LookupWorker } from '../worker/lookup';
-import { KnowledgeStub } from '../worker/stubs';
+import { KnowledgeWorker } from '../worker/knowledge';
+import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
   runtime: RuntimeLike & { id: string; getURL(path: string): string; onConnect: NonNullable<RuntimeLike['onConnect']> };
   tabs: TabsLike & {
-    get(tabId: number): Promise<{ url?: string; title?: string; incognito: boolean }>;
-    query(q: { active?: boolean }): Promise<BadgeTab[]>;
+    get(tabId: number): Promise<{ url?: string; title?: string; incognito: boolean; windowId?: number; active?: boolean }>;
+    query(q: { active?: boolean; windowId?: number; lastFocusedWindow?: boolean }): Promise<BadgeTab[]>;
     onUpdated: {
-      addListener(fn: (tabId: number, change: { url?: string; status?: string }, tab: BadgeTab) => void): void;
+      addListener(
+        fn: (
+          tabId: number,
+          change: { url?: string; status?: string },
+          tab: BadgeTab & { windowId?: number; title?: string; active?: boolean },
+        ) => void,
+      ): void;
     };
     onActivated: { addListener(fn: (info: { tabId: number }) => void): void };
     onRemoved: { addListener(fn: (tabId: number) => void): void };
@@ -69,9 +76,8 @@ declare const chrome: {
 
 // Service worker: panel behaviour, commands, context menus, the HTTP client,
 // capture staging and submit, URL lookups and the known-page badge, and the
-// services extension pages call. Knowledge is a stub until its task lands:
-// it rejects with NotImplemented, or NotSupported where the server has no
-// such feature.
+// services extension pages call, the sidebar's knowledge and page sections
+// among them (NotSupported where the server has no such feature).
 export default defineBackground(() => {
   // Every request about a page passes the domain lists and redaction in
   // the worker, whichever page sent it.
@@ -182,19 +188,19 @@ export default defineBackground(() => {
   // reach it. The badge needs the runtime tabs grant, asked for when the
   // user turns lookups on in options; without it nothing is looked up.
   const tabsGrant = permissions.api('tabs');
+  // The profile reads use on a server: the session's pick made on it, else
+  // the options default (one rule for lookups, search and the page sections).
+  const profileOn = async (server: string) => {
+    await Promise.all([activeProfile.ready, defaultProfile.ready]);
+    return (profileFor(activeProfile.get(), server) ?? defaultProfile.get()).trim();
+  };
   const lookups = new LookupWorker({
     store: createLookupStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-lookups' }) }),
     context: async () => {
-      const [s, conn] = await Promise.all([
-        captureSettings(),
-        streamConnection(apiDeps),
-        lookupsEnabled.ready,
-        activeProfile.ready,
-        defaultProfile.ready,
-      ]);
+      const [s, conn] = await Promise.all([captureSettings(), streamConnection(apiDeps), lookupsEnabled.ready]);
       return {
         serverUrl: conn.serverUrl,
-        profile: (profileFor(activeProfile.get(), conn.serverUrl) ?? defaultProfile.get()).trim(),
+        profile: await profileOn(conn.serverUrl),
         lookupsEnabled: lookupsEnabled.get(),
         domainAllow: s.rules.domainAllow,
         domainDeny: s.rules.domainDeny,
@@ -208,16 +214,6 @@ export default defineBackground(() => {
     tabsGranted: () => tabsGrant.granted(),
     action: chrome.action,
     tabs: chrome.tabs,
-  });
-  // One listener per tab event: the page visit's sitting, then the badge.
-  chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-    if (change.url !== undefined || change.status === 'loading') leftPage(tabId);
-    badge.onUpdated(tabId, change, tab);
-  });
-  chrome.tabs.onActivated.addListener((info) => badge.onActivated(info));
-  chrome.tabs.onRemoved.addListener((tabId) => {
-    leftPage(tabId);
-    badge.onRemoved(tabId);
   });
   // Answers are kept only while lookups are in effect: on start expired
   // ones go, or all of them when lookups are off or the grant is gone.
@@ -302,14 +298,26 @@ export default defineBackground(() => {
   // The sidebar's active profile (FR-22): session area, worker only, bound
   // to the server it was picked on.
   const session = new SessionWorker({ activeProfile, defaultProfile, serverUrl, defaultServerUrl: BUILD.serverUrl });
+  // Knowledge reads with the token; search reads the profile here, never
+  // from the page. The page sections read the window's active tab here and
+  // ask about it only through the lookup gate.
+  const knowledge = new KnowledgeWorker({ connect: () => streamConnection(apiDeps), profile: profileOn });
+  const page = new PageWorker({
+    tabs: chrome.tabs,
+    lookups,
+    knowledge,
+    uiProbe: async () => probeUi((await streamConnection(apiDeps)).serverUrl, (input, init) => fetch(input, init)),
+  });
   servePageServices(bus, {
     capture,
     lookup: lookups,
-    knowledge: new KnowledgeStub(),
+    knowledge,
     navigate: navigator,
     inbox,
     session,
     pending,
+    page,
+    sidepanel: new SidepanelWorker(navigator),
   });
   // Suggested chips and #/@ completion for the sidebar's form (FR-17, FR-18):
   // extension pages only. Each request names the form's tab; the worker
@@ -330,6 +338,22 @@ export default defineBackground(() => {
     }),
     { bus, allow: PAGES_ONLY },
   );
+  // One listener per tab event: the page visit's sitting, the badge, and
+  // pages read their page again.
+  const activeTab = new ActiveTabBroadcaster({ bus, tabs: chrome.tabs });
+  chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (change.url !== undefined || change.status === 'loading') leftPage(tabId);
+    badge.onUpdated(tabId, change, tab);
+    void activeTab.onUpdated(tabId, change, tab);
+  });
+  chrome.tabs.onActivated.addListener((info) => {
+    badge.onActivated(info);
+    void activeTab.onActivated(info);
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    leftPage(tabId);
+    badge.onRemoved(tabId);
+  });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
   servePageCapture(bus, new PageCaptureWorker(capture, cardGestures));

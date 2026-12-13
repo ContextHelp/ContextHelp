@@ -24,6 +24,7 @@ import {
   navigateService,
   type CaptureRequest,
 } from '../services/contracts';
+import { pageService, sidepanelService } from '../services/page';
 import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
 import { lookupsOnDisk } from './testing/lookups-on-disk';
 
@@ -357,6 +358,28 @@ describe('worker skeleton services', () => {
       await expect(profileSent('https://example.com/c')).resolves.toBe('home');
     });
 
+    it("search over RPC asks with the worker's profile, never the page's", async () => {
+      await pick('work', LOCAL);
+      await flush();
+      fetchSpy.mockClear();
+      await knowledgeService.get(opts(SIDE_PANEL, 'sidepanel')).search('rust', { profile: 'evil', limit: 5 });
+      const [url] = fetchSpy.mock.calls.map(([u]) => new URL(String(u)));
+      expect(url.pathname).toBe('/api/v1/search');
+      expect(url.searchParams.get('profile')).toBe('work');
+    });
+
+    it("the sidebar's page view looks the active tab up through the lookup gate", async () => {
+      fake.chrome.tabs.query.mockResolvedValue([{ id: 4, windowId: 2, url: 'https://example.com/p', title: 'P' }]);
+      fetchSpy.mockClear();
+      await expect(pageService.get(opts(SIDE_PANEL, 'sidepanel')).view({ windowId: 2 })).resolves.toEqual({
+        title: 'P',
+        total: 1,
+      });
+      expect(fake.chrome.tabs.query).toHaveBeenCalledWith({ active: true, windowId: 2 });
+      const q = fetchSpy.mock.calls.map(([u]) => new URL(String(u)).searchParams.get('q'));
+      expect(q).toContain('source=="https://example.com/p",source_key=="https://example.com/p"');
+    });
+
     it('a new session pick refreshes the badges', async () => {
       fake.chrome.tabs.query.mockResolvedValue([{ id: 4 }]);
       fake.chrome.action.setBadgeText.mockClear();
@@ -367,16 +390,28 @@ describe('worker skeleton services', () => {
     });
   });
 
-  it('answers the side panel: not built yet, or not supported by the server', async () => {
+  it('answers the side panel: not supported by the server, or a cursor it never issued', async () => {
     const knowledge = knowledgeService.get(opts(SIDE_PANEL, 'sidepanel'));
-    await expect(knowledge.objects.get('o1')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.history('o1')).rejects.toMatchObject({ name: 'NotSupported' });
     await expect(knowledge.objects.history('o1', { cursor: 'c2' })).rejects.toMatchObject({ name: 'NotSupported' });
     await expect(knowledge.lists.get('l1')).rejects.toMatchObject({ name: 'NotSupported' });
     await expect(knowledge.lists.get('l1', { cursor: 'c2' })).rejects.toMatchObject({ name: 'NotSupported' });
     await expect(knowledge.entities.backlinks('a.b', { cursor: 'c2' })).rejects.toMatchObject({
-      name: 'NotImplemented',
+      name: 'InvalidRequest',
     });
+  });
+
+  it('lookups off: the page view says so and sends nothing about the page', async () => {
+    const fetchSpy = jest.fn();
+    (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+    try {
+      fake.chrome.tabs.query.mockResolvedValue([{ id: 4, windowId: 2, url: 'https://example.com/p', title: 'P' }]);
+      const page = pageService.get(opts(SIDE_PANEL, 'sidepanel'));
+      await expect(page.view({ windowId: 2 })).resolves.toEqual({ blocked: 'lookups-off' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      delete (globalThis as { fetch?: unknown }).fetch;
+    }
   });
 
   it('refuses a content script on every page service', async () => {
@@ -392,6 +427,9 @@ describe('worker skeleton services', () => {
       SenderNotAllowed,
     );
     await expect(navigateService.get(o()).navigate({ kind: 'page' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(pageService.get(o()).view({})).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(pageService.get(o()).uiLink()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(sidepanelService.get(o()).showSearch('q')).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(fake.chrome.storage.session.data.has('state:sidebarRoute')).toBe(false);
   });
 

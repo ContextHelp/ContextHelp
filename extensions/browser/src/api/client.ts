@@ -69,21 +69,20 @@ export function createApiClient({
 }: ApiClientConfig) {
   const base = baseUrl.replace(/\/+$/, '');
 
-  async function request<T>(
-    method: 'GET' | 'POST',
-    path: string,
-    opts: { body?: unknown; signal?: AbortSignal } = {},
-  ): Promise<T> {
+  type Method = 'GET' | 'POST' | 'PATCH';
+  type RequestOpts = { body?: unknown; signal?: AbortSignal; headers?: Record<string, string> };
+
+  async function request<T>(method: Method, path: string, opts: RequestOpts = {}): Promise<T> {
     return (await exchange<T>(method, path, opts)).data;
   }
 
   /** `request`, with the response headers. */
   async function exchange<T>(
-    method: 'GET' | 'POST',
+    method: Method,
     path: string,
-    { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+    { body, signal, headers: extra }: RequestOpts = {},
   ): Promise<{ data: T; headers: Pick<Headers, 'get'> | undefined }> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = { ...extra, 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
 
     const ctrl = new AbortController();
@@ -183,6 +182,18 @@ export function createApiClient({
     },
 
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
+
+    /**
+     * PATCH /api/v1/objects/{id}: `patch` as given (the caller checks its
+     * keys); `ifMatch`, a version, goes as If-Match the way the ETag carries it.
+     */
+    patchObject: (objectId: string, patch: Record<string, unknown>, ifMatch?: number): Promise<KnowledgeObject> =>
+      request('PATCH', `/api/v1/objects/${id(objectId)}`, {
+        body: patch,
+        ...(ifMatch !== undefined ? { headers: { 'If-Match': `"${ifMatch}"` } } : {}),
+      }),
+
+    entity: (slug: string): Promise<EntitySummary> => request('GET', `/api/v1/entities/${id(slug)}`),
 
     async backlinks(slug: string): Promise<KnowledgeObject[]> {
       const res = await request<{ data?: KnowledgeObject[] }>('GET', `/api/v1/entities/${id(slug)}/backlinks`);

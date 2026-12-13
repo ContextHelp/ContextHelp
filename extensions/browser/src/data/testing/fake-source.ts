@@ -1,6 +1,15 @@
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
 import type { PendingView } from '../../services/pending';
-import type { CaptureSummary, ConnectionState, KnowledgeSource, SearchParams, ServerCapture, SourceChange } from '../source';
+import type {
+  CaptureSummary,
+  ConnectionState,
+  KnowledgeSource,
+  PageView,
+  RelatedView,
+  SearchParams,
+  ServerCapture,
+  SourceChange,
+} from '../source';
 
 export interface FakeList {
   id: string;
@@ -34,8 +43,12 @@ export interface FakeData {
   entities?: EntitySummary[];
   backlinks?: Record<string, KnowledgeObject[]>;
   lists?: FakeList[];
-  /** Objects of the active tab's page. */
-  thisPage?: KnowledgeObject[];
+  /** The active tab's page as the worker reads it; absent: a page not captured yet titled "Untitled". */
+  page?: PageView;
+  /** Related answers by object id. */
+  related?: Record<string, RelatedView>;
+  /** What the UI probe answers; absent: the source cannot probe. */
+  uiLink?: string | null;
   jobs?: Job[];
   profiles?: Profile[];
   captures?: CaptureSummary[];
@@ -117,11 +130,12 @@ export function fakeSource(data: FakeData = {}): FakeSource {
         }),
     },
     thisPage: {
-      objects: (params) =>
-        call('thisPage.objects', `profile=${params?.profile ?? ''} cursor=${params?.cursor ?? ''}`, () =>
-          page(data.thisPage ?? [], params?.cursor, data.pageSize ?? 50),
-        ),
+      view: (params) =>
+        call('thisPage.view', `profile=${params?.profile ?? ''}`, () => data.page ?? { title: 'Untitled', total: 0 }),
+      related: (params) =>
+        call('thisPage.related', `${params.objectId} profile=${params.profile ?? ''}`, () => data.related?.[params.objectId] ?? { items: [] }),
     },
+    ...(data.uiLink !== undefined ? { uiLink: () => call('uiLink', '', () => data.uiLink!) } : {}),
     jobs: {
       list: ({ cursor }) =>
         call('jobs.list', cursor ?? '', () => page(data.jobs ?? [], cursor, data.pageSize ?? 50)),

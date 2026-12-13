@@ -196,7 +196,7 @@ describe('sidebar header (FR-22): refetch with the profile', () => {
   it('search and this page are read again with the new profile', async () => {
     const w = setup({
       results: { personal: [object('a')], work: [object('b', { summaries: ['From work'] })] },
-      thisPage: [object('p1')],
+      page: { title: 'P', total: 1, object: object('p1') },
     });
     await ready();
     await act(async () => {
@@ -211,8 +211,8 @@ describe('sidebar header (FR-22): refetch with the profile', () => {
     await act(async () => {
       await w.routes.set({ path: '/page', windowId: 3 });
     });
-    await waitFor(() => expect(w.source.calls).toContain('thisPage.objects profile=work cursor='));
+    await waitFor(() => expect(w.source.calls).toContain('thisPage.view profile=work'));
     fireEvent.keyDown(openByClick(), { key: '3' });
-    await waitFor(() => expect(w.source.calls).toContain('thisPage.objects profile=research cursor='));
+    await waitFor(() => expect(w.source.calls).toContain('thisPage.view profile=research'));
   });
 });

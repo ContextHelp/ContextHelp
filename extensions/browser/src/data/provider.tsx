@@ -35,12 +35,12 @@ export function invalidationFor(e: RelayedEvent): ReadonlyArray<readonly unknown
   switch (e.kind) {
     case 'object.ingested':
     case 'object.updated':
-      return [knowledgeKey];
+      return [knowledgeKey, keys.pages()];
     case 'job.completed':
     case 'job.failed':
       return [keys.jobs(), keys.captures()];
     case 'resync':
-      return [knowledgeKey, keys.jobs(), keys.captures()];
+      return [knowledgeKey, keys.pages(), keys.jobs(), keys.captures()];
   }
 }
 
@@ -52,6 +52,8 @@ function changeKeys(c: SourceChange): ReadonlyArray<readonly unknown[]> {
       return [keys.captures()];
     case 'jobs':
       return [keys.jobs()];
+    case 'page':
+      return [keys.pages()];
   }
 }
 

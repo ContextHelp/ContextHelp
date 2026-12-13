@@ -12,9 +12,10 @@ import {
   type BacklinksPage,
   type CaptureSummary,
   type KnowledgeList,
+  type PageView,
+  type RelatedView,
   type SearchPage,
   type Session,
-  type ThisPagePage,
 } from './source';
 
 /** Common result shape: `supported` false means hide the feature, not show an error. */
@@ -240,32 +241,63 @@ export function useList(id: string | null, opts: { profile?: string | null } = {
   };
 }
 
-/** Objects captured from the active tab's page; unsupported while the source has no such read. */
-export function useThisPage(opts: { profile?: string | null } = {}): PagedLoadable<KnowledgeObject> {
+/**
+ * The active tab's page (FR-11): why it was not looked up, or what the
+ * server holds for it. Unsupported while the source has no such read.
+ * Read again when the tab changes (source change `page`), on a profile
+ * switch (a new cache entry) and on object events.
+ */
+export function useThisPage(opts: { profile?: string | null } = {}): Loadable<PageView> {
   const { source, client } = useData();
   const { profile, ready } = useProfile(opts.profile);
-  const query = useInfiniteQuery(
+  return loadable(
+    useQuery(
+      {
+        queryKey: keys.thisPage(profile),
+        queryFn: () => (source.thisPage ? source.thisPage.view({ profile }) : Promise.reject(new NotSupported('this page'))),
+        enabled: ready,
+      },
+      client,
+    ),
+  );
+}
+
+/** Objects related to the page's object by its mentions; none read without an object. */
+export function usePageRelated(objectId: string | null, opts: { profile?: string | null } = {}): Loadable<RelatedView> {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  return loadable(
+    useQuery(
+      {
+        queryKey: keys.pageRelated(profile, objectId),
+        queryFn: () =>
+          source.thisPage
+            ? source.thisPage.related({ profile, objectId: objectId! })
+            : Promise.reject(new NotSupported('this page')),
+        enabled: ready && !!objectId,
+      },
+      client,
+    ),
+  );
+}
+
+/**
+ * The server's UI link, or null: asked once per page session (never
+ * stale, never collected, not retried), so the panel probes `/ui/` once.
+ */
+export function useUiLink(): string | null {
+  const { source, client } = useData();
+  const q = useQuery(
     {
-      queryKey: keys.thisPage(profile),
-      queryFn: ({ pageParam }) =>
-        source.thisPage
-          ? source.thisPage.objects({ cursor: pageParam, profile })
-          : Promise.reject(new NotSupported('this page')),
-      initialPageParam: undefined as string | undefined,
-      getNextPageParam: (last: ThisPagePage) => last.cursor,
-      enabled: ready,
+      queryKey: keys.uiLink(),
+      queryFn: () => (source.uiLink ? source.uiLink() : Promise.resolve(null)),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      retry: false,
     },
     client,
   );
-  return {
-    ...loadable({
-      data: query.data?.pages.flatMap((p) => p.items),
-      isLoading: query.isLoading,
-      error: query.error,
-    }),
-    hasMore: query.hasNextPage,
-    fetchMore: () => void query.fetchNextPage(),
-  };
+  return q.data ?? null;
 }
 
 /** Local captures (every state), newest first as the source returns them. */

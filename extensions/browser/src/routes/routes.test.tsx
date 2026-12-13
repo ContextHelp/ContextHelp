@@ -14,7 +14,7 @@ const DATA: FakeData = {
   backlinks: { 'people.ada': [object('o2', { summaries: ['Second object'] })] },
   results: { '': [object('o1', { summaries: ['First object'] })] },
   lists: [{ id: 'l1', title: 'Reading list', items: [object('o2', { summaries: ['Second object'] })] }],
-  thisPage: [object('o1', { summaries: ['First object'] })],
+  page: { title: 'A page', total: 1, object: object('o1', { summaries: ['First object'] }) },
 };
 
 function mount(history: RouteHistory, data: FakeData = DATA) {
@@ -90,8 +90,9 @@ describe.each(histories)('route components under %s history', (_, make) => {
     expect(await screen.findByText('Lists are not available on this server.')).toBeTruthy();
   });
 
-  it('this page: objects from the active tab', async () => {
+  it('this page: the object from the active tab', async () => {
     mount(make('/page'));
+    expect(await screen.findByRole('heading', { name: 'This page' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'First object' })).toBeTruthy();
   });
 

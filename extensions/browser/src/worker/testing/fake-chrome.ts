@@ -119,7 +119,7 @@ export function fakeChrome(base = BASE) {
       onActivated: new Event<(info: { tabId: number; windowId?: number }) => void>(),
       onRemoved: new Event<(tabId: number) => void>(),
       sendMessage: jest.fn(async () => undefined),
-      query: jest.fn(async (_: object): Promise<Array<{ id?: number }>> => []),
+      query: jest.fn(async (_: object): Promise<Array<{ id?: number; windowId?: number; url?: string; title?: string }>> => []),
       get: jest.fn(async (id: number): Promise<{ id: number; url?: string; incognito: boolean }> => ({
         id,
         url: 'https://example.com/a',
