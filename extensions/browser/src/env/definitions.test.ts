@@ -59,8 +59,18 @@ describe('resolveMode', () => {
 });
 
 describe('hostPattern', () => {
-  it('keeps a non-default port', () => {
-    expect(hostPattern('http://127.0.0.1:8080/x')).toBe('http://127.0.0.1:8080/*');
-    expect(hostPattern('https://staging.example.test')).toBe('https://staging.example.test/*');
+  it('chrome: keeps a non-default port', () => {
+    expect(hostPattern('http://127.0.0.1:8080/x', 'chrome')).toBe('http://127.0.0.1:8080/*');
+    expect(hostPattern('https://staging.example.test', 'chrome')).toBe('https://staging.example.test/*');
+  });
+
+  it('firefox: drops the port, which Firefox match patterns cannot carry', () => {
+    expect(hostPattern('http://127.0.0.1:8080/x', 'firefox')).toBe('http://127.0.0.1/*');
+    expect(hostPattern('http://localhost:8080', 'firefox')).toBe('http://localhost/*');
+    expect(hostPattern('https://staging.example.test', 'firefox')).toBe('https://staging.example.test/*');
+  });
+
+  it.each(['chrome', 'firefox'] as const)('%s: refuses a non-http(s) URL', (target) => {
+    expect(() => hostPattern('ftp://example.test', target)).toThrow(TypeError);
   });
 });

@@ -179,7 +179,7 @@ export function Options() {
           />
           <small>
             {pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />}
-            {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server.`}
+            {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server. In Firefox, that access covers every port on the server's host.`}
           </small>
           {url !== BUILD.serverUrl && (
             <button type="button" onClick={() => setUrl(BUILD.serverUrl)}>

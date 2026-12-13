@@ -1,65 +1,69 @@
-import { openPanelOnActionClick, registerPanelBehavior } from './panel';
+import { createPanel, type PanelSeam } from '@exo/cli/panel';
+import { registerPanelBehavior } from './panel';
 
-type Listener = () => void;
+type Listener = (...args: unknown[]) => void;
 
-// Minimal fake of the chrome.runtime events and chrome.sidePanel calls the
-// worker uses.
-function fakeChrome() {
-  const installed: Listener[] = [];
-  const startup: Listener[] = [];
-  const setPanelBehavior = jest.fn<Promise<void>, [{ openPanelOnActionClick?: boolean }]>();
-  setPanelBehavior.mockResolvedValue(undefined);
-  return {
-    installed,
-    startup,
-    setPanelBehavior,
-    chrome: {
-      sidePanel: { setPanelBehavior },
-      runtime: {
-        onInstalled: { addListener: (cb: Listener) => installed.push(cb) },
-        onStartup: { addListener: (cb: Listener) => startup.push(cb) },
+// Chrome-shaped seam: chrome.sidePanel only.
+function chromeSeam() {
+  const setPanelBehavior = jest.fn<Promise<void>, [{ openPanelOnActionClick?: boolean }]>().mockResolvedValue(undefined);
+  const open = jest.fn<Promise<void>, [object]>().mockResolvedValue(undefined);
+  const seam: PanelSeam = { sidePanel: { open, setPanelBehavior } };
+  return { seam, setPanelBehavior };
+}
+
+// Firefox-shaped seam: browser.sidebarAction and the toolbar action, no sidePanel.
+function firefoxSeam() {
+  const clicked: Listener[] = [];
+  const toggle = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
+  const seam: PanelSeam = {
+    sidebarAction: { open: jest.fn(), close: jest.fn(), toggle },
+    action: {
+      onClicked: {
+        addListener: (cb: Listener) => clicked.push(cb),
+        removeListener: (cb: Listener) => clicked.splice(clicked.indexOf(cb), 1),
       },
     },
   };
+  return { seam, clicked, toggle };
 }
 
-let fake: ReturnType<typeof fakeChrome>;
-
-beforeEach(() => {
-  fake = fakeChrome();
-  (globalThis as { chrome?: unknown }).chrome = fake.chrome;
-});
-
-afterAll(() => {
-  delete (globalThis as { chrome?: unknown }).chrome;
-});
-
 describe('panel behaviour', () => {
-  it('makes the toolbar click open the side panel', async () => {
-    await openPanelOnActionClick();
-    expect(fake.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
+  it('chrome: makes the toolbar click open the side panel', () => {
+    const c = chromeSeam();
+    registerPanelBehavior(createPanel(c.seam));
+    expect(c.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
   });
 
-  it('applies it on install and on browser startup', () => {
-    registerPanelBehavior();
-    expect(fake.installed).toHaveLength(1);
-    expect(fake.startup).toHaveLength(1);
-    expect(fake.setPanelBehavior).not.toHaveBeenCalled();
-
-    fake.installed[0]();
-    expect(fake.setPanelBehavior).toHaveBeenCalledTimes(1);
-    fake.startup[0]();
-    expect(fake.setPanelBehavior).toHaveBeenCalledTimes(2);
-    expect(fake.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
+  it('firefox: a toolbar click toggles the sidebar, synchronously inside the click', () => {
+    const f = firefoxSeam();
+    registerPanelBehavior(createPanel(f.seam));
+    expect(f.clicked).toHaveLength(1);
+    f.clicked[0]();
+    expect(f.toggle).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a failure instead of throwing from the listener', async () => {
+  it('applies the behaviour at once, on every worker start, with no install or startup listener', () => {
+    const c = chromeSeam();
+    registerPanelBehavior(createPanel(c.seam));
+    registerPanelBehavior(createPanel(c.seam));
+    expect(c.setPanelBehavior).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failure instead of throwing', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => {});
-    fake.setPanelBehavior.mockRejectedValueOnce(new Error('boom'));
-    registerPanelBehavior();
-    expect(() => fake.installed[0]()).not.toThrow();
+    const c = chromeSeam();
+    c.setPanelBehavior.mockRejectedValueOnce(new Error('boom'));
+    expect(() => registerPanelBehavior(createPanel(c.seam))).not.toThrow();
     await new Promise((r) => setTimeout(r, 0));
-    expect(error).toHaveBeenCalledWith('side panel: set action-click behaviour:', expect.any(Error));
+    expect(error).toHaveBeenCalledWith('panel: set action-click behaviour:', expect.any(Error));
+    error.mockRestore();
+  });
+
+  it('reports a browser with no panel surface instead of throwing', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => registerPanelBehavior(createPanel({}))).not.toThrow();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(error).toHaveBeenCalledWith('panel: set action-click behaviour:', expect.objectContaining({ name: 'PanelUnsupportedError' }));
     error.mockRestore();
   });
 });

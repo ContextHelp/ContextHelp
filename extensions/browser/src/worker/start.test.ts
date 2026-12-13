@@ -16,6 +16,7 @@ import { apiService } from '../services/api';
 import { EVENT_STREAM_PORT } from './ports';
 
 jest.mock('@exo/cli/env', () => ({
+  target: { browser: 'chrome', manifestVersion: 3 },
   mode: 'development',
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
