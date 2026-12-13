@@ -108,7 +108,14 @@ export function App() {
         />
         <div className="field">
           <label htmlFor="note">Note (optional)</label>
-          <textarea id="note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+          <textarea
+            id="note"
+            rows={2}
+            value={note}
+            aria-describedby="note-hint"
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <small id="note-hint">notes are private to you</small>
         </div>
         <button type="submit" disabled={!canSend}>
           {status.kind === 'sending' ? 'Capturing…' : 'Capture page'}
