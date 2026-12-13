@@ -332,7 +332,7 @@ type CaptureCommonKeys =
 describe('wire types', () => {
   it('capture bodies carry exactly the handler fields', () => {
     expect(same<keyof CapturePageRequest, CaptureCommonKeys | 'content'>(true)).toBe(true);
-    expect(same<keyof CaptureSelectionRequest, CaptureCommonKeys | 'selection'>(true)).toBe(true);
+    expect(same<keyof CaptureSelectionRequest, CaptureCommonKeys | 'selection' | 'anchor'>(true)).toBe(true);
     expect(same<keyof CaptureElementRequest, CaptureCommonKeys | 'selector' | 'content'>(true)).toBe(true);
   });
 

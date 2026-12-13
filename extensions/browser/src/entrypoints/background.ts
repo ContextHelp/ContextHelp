@@ -1,9 +1,13 @@
 import { defineBackground } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
 import type { PortLike, RuntimeLike, TabsLike } from '@exo/messaging';
+import { createChromeStorageAdapter, createIndexedDbAdapter } from '@exo/storage';
 import { registerCommands } from '../commands';
 import { activeTabId } from '../gestures';
+import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
+import { createCaptureStore } from '../models/captures';
+import { createDailyLimit } from '../models/daily-limit';
 import { registerPanelBehavior } from '../panel';
 import {
   BUILD,
@@ -19,11 +23,14 @@ import {
   redactEnabled,
   serverUrl,
 } from '../settings';
-import { ApiService } from '../worker/api';
+import { NotImplemented } from '../services/contracts';
+import { ApiService, serverConnection, type ApiServiceDeps } from '../worker/api';
+import { CaptureWorker, readCaptureSettings, type TabAccess } from '../worker/capture';
+import { contentClient } from '../worker/content';
 import { acceptPagePorts } from '../worker/ports';
-import { servePageServices, serveTokenServices, workerBus } from '../worker/serve';
+import { contentBus, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SettingsService } from '../worker/settings';
-import { CaptureStub, KnowledgeStub, LookupStub } from '../worker/stubs';
+import { KnowledgeStub, LookupStub } from '../worker/stubs';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -31,12 +38,53 @@ declare const chrome: {
   tabs: TabsLike;
 };
 
-// Service worker: panel behaviour, commands, context menus, the HTTP client
-// and the services extension pages call. Capture, lookups and knowledge are
-// stubs until their tasks land: they reject with NotImplemented, or
-// NotSupported where the server has no such feature.
+// Service worker: panel behaviour, commands, context menus, the HTTP client,
+// capture staging and submit, and the services extension pages call.
+// Lookups and knowledge are stubs until their tasks land: they reject with
+// NotImplemented, or NotSupported where the server has no such feature.
 export default defineBackground(() => {
-  const capture = new CaptureStub();
+  // Every request about a page passes the domain lists and redaction in
+  // the worker, whichever page sent it.
+  const apiDeps: ApiServiceDeps = {
+    serverUrl,
+    token: apiToken,
+    defaultServerUrl: BUILD.serverUrl,
+    rules: { domainAllow, domainDeny, redactEnabled, redactCustom },
+  };
+  const api = new ApiService(apiDeps);
+
+  // Captures and their job queue live in IndexedDB, the day counters in
+  // storage.local, so neither eviction nor a restart loses or resets them.
+  // Each submit attempt reads server, token and rules afresh.
+  const captures = createCaptureStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-captures' }) });
+  const jobs = createCaptureJobs({
+    adapter: createIndexedDbAdapter({ database: 'ctxt-capture-jobs' }),
+    captures,
+    limit: createDailyLimit({ adapter: createChromeStorageAdapter('local') }),
+    connect: () => serverConnection(apiDeps),
+  });
+  jobs.listen();
+  // Repair after eviction: a queued capture whose dispatch was lost.
+  jobs.drain().catch((err: unknown) => console.error('capture jobs: drain:', err));
+
+  // Not wired yet: nothing registers the content script (see the end of
+  // this function), so no tab can be made ready and every capture gesture
+  // ends here; gestures take NotImplemented as no capture.
+  const tabs: TabAccess = { ensure: () => Promise.reject(new NotImplemented('capture: content script in tab')) };
+  const capture = new CaptureWorker({
+    captures,
+    jobs,
+    tabs,
+    content: contentClient(contentBus(chrome.runtime, chrome.tabs)),
+    settings: () =>
+      readCaptureSettings({
+        serverUrl,
+        defaultServerUrl: BUILD.serverUrl,
+        defaultProfile,
+        defaultPipeline,
+        rules: apiDeps.rules,
+      }),
+  });
 
   // One panel path for both browsers: Exo maps it to Chrome's side panel
   // and Firefox's sidebar. Listeners register on every start; the menus
@@ -50,16 +98,7 @@ export default defineBackground(() => {
   // calls over these services, and content scripts are refused. One bus
   // carries both services; its event hub admits extension pages only.
   const bus = workerBus(chrome.runtime, chrome.tabs);
-  // Every request about a page passes the domain lists and redaction in
-  // ApiService, whichever page sent it.
-  const api = new ApiService({
-    serverUrl,
-    token: apiToken,
-    defaultServerUrl: BUILD.serverUrl,
-    rules: { domainAllow, domainDeny, redactEnabled, redactCustom },
-  });
-  // Not wired yet: onTokenSaved (retry captures parked as unauthorized)
-  // comes with the capture jobs in the worker.
+  // A new token resends the captures parked as unauthorized, same keys.
   const settings = new SettingsService(
     {
       instanceName,
@@ -75,7 +114,7 @@ export default defineBackground(() => {
       defaultStance,
       token: apiToken,
     },
-    { connect: () => api.connect() },
+    { connect: () => api.connect(), onTokenSaved: () => jobs.requeueUnauthorized() },
   );
   serveTokenServices(bus, { settings, api });
   servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub() });

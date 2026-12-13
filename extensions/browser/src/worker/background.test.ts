@@ -22,17 +22,24 @@ jest.mock('@exo/cli/env', () => ({
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
 
+// No IndexedDB on Node: captures and jobs go to memory.
+jest.mock('@exo/storage', () => {
+  const actual = jest.requireActual<typeof import('@exo/storage')>('@exo/storage');
+  const { createMemoryStorageAdapter } = jest.requireActual<typeof import('@exo/testing')>('@exo/testing');
+  return { ...actual, createIndexedDbAdapter: () => createMemoryStorageAdapter() };
+});
+
 // Observe the capture service the worker serves and routes gestures to.
 const mockRequests: CaptureRequest[] = [];
-jest.mock('./stubs', () => {
-  const actual = jest.requireActual<typeof import('./stubs')>('./stubs');
-  class RecordingCapture extends actual.CaptureStub {
+jest.mock('./capture', () => {
+  const actual = jest.requireActual<typeof import('./capture')>('./capture');
+  class RecordingCapture extends actual.CaptureWorker {
     override request(input: CaptureRequest) {
       mockRequests.push(input);
       return super.request(input);
     }
   }
-  return { ...actual, CaptureStub: RecordingCapture };
+  return { ...actual, CaptureWorker: RecordingCapture };
 });
 
 type Fake = ReturnType<typeof fakeChrome>;
@@ -170,11 +177,18 @@ describe('worker skeleton services', () => {
     timeoutMs: 500,
   });
 
-  it('answers the side panel: not built yet, or not supported by the server', async () => {
+  it('serves captures to the side panel; a tab cannot be made ready yet, so nothing is staged', async () => {
     const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
+    await expect(capture.request({ kind: 'page', tabId: 3, meta: {} })).rejects.toMatchObject({
+      name: 'NotImplemented',
+    });
+    await expect(capture.list()).resolves.toEqual([]);
+    await expect(capture.submit([])).resolves.toBeUndefined();
+  });
+
+  it('answers the side panel: not built yet, or not supported by the server', async () => {
     const lookup = lookupService.get(opts(SIDE_PANEL, 'sidepanel'));
     const knowledge = knowledgeService.get(opts(SIDE_PANEL, 'sidepanel'));
-    await expect(capture.list()).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(lookup.forUrl('https://example.com/')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.get('o1')).rejects.toMatchObject({ name: 'NotImplemented' });
     await expect(knowledge.objects.history('o1')).rejects.toMatchObject({ name: 'NotSupported' });
@@ -186,9 +200,14 @@ describe('worker skeleton services', () => {
     });
   });
 
-  it('refuses a content script on every skeleton service', async () => {
+  it('refuses a content script on every page service', async () => {
     const o = () => opts(CONTENT_SCRIPT, 'content-script');
     await expect(captureService.get(o()).list()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(captureService.get(o()).request({ kind: 'page', tabId: 3, meta: {} })).rejects.toBeInstanceOf(
+      SenderNotAllowed,
+    );
+    await expect(captureService.get(o()).submit([])).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(captureService.get(o()).retry('c')).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(lookupService.get(o()).forUrl('https://example.com/')).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(knowledgeService.get(o()).search('q', { profile: null, limit: 5 })).rejects.toBeInstanceOf(
       SenderNotAllowed,

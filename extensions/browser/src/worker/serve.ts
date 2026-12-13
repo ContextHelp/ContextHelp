@@ -1,6 +1,7 @@
 import { createBus, createExtensionTransport } from '@exo/messaging';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import type { MessageBus, ServiceAllow, Unsubscribe } from '@exo/types';
+import { CONTENT_NAMESPACE, type ContentProtocol } from '../content/protocol';
 import { apiService } from '../services/api';
 import { captureService, lookupService, type CaptureService, type LookupService } from '../services/contracts';
 import { knowledgeService, type KnowledgeService } from '../services/knowledge';
@@ -33,6 +34,20 @@ export function workerBus(runtime: RuntimeLike, tabs?: TabsLike): MessageBus {
     transport: createExtensionTransport({ runtime, tabs, context: 'background', allowPeers: PAGES_ONLY }),
     context: 'background',
   }) as unknown as MessageBus;
+}
+
+/**
+ * The worker's bus to content scripts: it sends extract requests to one
+ * tab and serves nothing. No event streams, so it opens no port hub of its
+ * own, and the same `allowPeers` as the worker bus, so one-shot events a
+ * content script publishes on it are dropped.
+ */
+export function contentBus(runtime: RuntimeLike, tabs?: TabsLike): MessageBus<ContentProtocol> {
+  return createBus<ContentProtocol>({
+    transport: createExtensionTransport({ runtime, tabs, context: 'background', allowPeers: PAGES_ONLY, streams: false }),
+    context: 'background',
+    namespace: CONTENT_NAMESPACE,
+  }) as unknown as MessageBus<ContentProtocol>;
 }
 
 export interface TokenServices {

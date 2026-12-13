@@ -31,8 +31,15 @@ export interface CaptureBase extends Retention {
 /** POST /api/v1/capture/page */
 export type CapturePageRequest = CaptureBase & { content: string };
 
+/** A selection's text-quote anchor (internal/storage QuoteAnchor). */
+export interface QuoteAnchorBody {
+  exact: string;
+  prefix: string;
+  suffix: string;
+}
+
 /** POST /api/v1/capture/selection */
-export type CaptureSelectionRequest = CaptureBase & { selection: string };
+export type CaptureSelectionRequest = CaptureBase & { selection: string; anchor?: QuoteAnchorBody };
 
 /** POST /api/v1/capture/element */
 export type CaptureElementRequest = CaptureBase & { selector: string; content: string };
