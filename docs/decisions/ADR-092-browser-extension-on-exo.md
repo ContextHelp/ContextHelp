@@ -257,7 +257,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
       whatever the client already redacted.
     - **Hosted models off by default.** Suggest uses a hosted model backend only if the
       operator sets an explicit server flag (default off). Local backends are allowed by
-      default.
+      default. The same flag and the same user opt-in cover every model call on draft
+      content, embeddings for related and seen-before included; without them those fall
+      back to same source and shared mentions.
     - **Model kind reported first.** Every suggest response reports the model kind the server
       uses (`none | local | hosted`), including the `GET ?q` autocomplete, which carries no
       draft content, so the extension learns it before sending any. When it is `hosted`, the
