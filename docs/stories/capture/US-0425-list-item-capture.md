@@ -21,7 +21,7 @@ Many sources present what matters as a repeated item: a result row, a card in a 
 
 In capture mode, "Pick items" lets the user click one item. The extension walks up from the click to the nearest ancestor whose siblings share its structure, outlines the matching siblings as candidates, and builds a field map (title, link, authors or byline, date, summary) from the first pick that it reuses for the rest. The user then chooses a scope: the items selected, all items on this page, or all items across pages. Each item becomes a pending capture of kind `item` with its own source (the item's link) and a shared reference to the list. Nothing is sent until the user presses "Capture N" (see [US-0424](./US-0424-capture-assist.md) (d)).
 
-"All across pages" walks the list's pagination in the browser: a background tab on the same origin, in the user's own session, with the host access the user already granted. It stops at the last page, at a page limit, or on cancel, and keeps what it collected. On the server, items are linked to one list object, and collecting the same list again stages only new items.
+"All across pages" walks the list's pagination in the browser: a background tab on the same origin, in the user's own session, with the host access the user already granted. It stops at the last page, at 20 pages, at 200 items, or on cancel, and keeps what it collected. Every item becomes its own ingest run on the server, so these bounds also bound the server work one gesture can start: above 50 items, "Capture N" asks for confirmation. On the server, items are linked to one list object, and collecting the same list again stages only new items.
 
 ---
 
@@ -44,14 +44,17 @@ Paper. The extension has no item picker, field map, scope bar or pager walk; the
 ### Across pages
 
 - [ ] A pager is detected from `rel=next`, a "Next" or "›" link near the list, numbered page links, or a "load more" button (`unit-only`)
-- [ ] On a 13-page fixture site, "all across pages" stages all 312 items, shows progress in the sidebar (pages done and found, items found) and the stated total when the page gives one, and closes its background tabs when done
+- [ ] On a 13-page fixture site with 12 items per page, "all across pages" stages all 156 items, shows progress in the sidebar (pages done and found, items found) and the stated total when the page gives one, and closes its background tabs when done
 - [ ] Cancel at page 5 keeps the items staged from pages 1–5
 - [ ] A page that fails (500 on page 7) is listed with a retry, and pages 8–13 are still collected
-- [ ] The walk stops at the page limit (default 20, set in options) and says so
+- [ ] The walk stops after 20 pages and says so; options can set a lower page limit, never a higher one
+- [ ] The walk stops at 200 staged items and says so (a 312-item fixture stages 200); options can set a lower item limit, never a higher one
+- [ ] A failed page is never retried automatically; each retry is one user click and loads that page once
+- [ ] "Capture N" with more than 50 items asks for confirmation, showing the item count, before anything is sent; declining sends nothing and keeps the items staged
 - [ ] Pages load one at a time with a delay between page loads; no two pages of a walk load at once
 - [ ] A next link to another origin either asks for that origin's host access first or stops; no background tab opens on an origin without access
 - [ ] A list that grows by "load more" is driven in place in the current tab
-- [ ] No item content is sent to the server before "Capture N", and no cookies are ever sent
+- [ ] No item content is sent to the server before "Capture N" (and its confirmation above 50 items), and no cookies are ever sent
 
 ### Server
 
@@ -68,11 +71,15 @@ No remaining lines: item detection needs the live page and the browser session. 
 
 ### Collection job
 
-The across-pages walk runs as a background job in the extension: open the next page in a background tab, wait for load, apply the item pattern and field map, stage items as pending, follow the next pager. Pages are visited one at a time with a small delay. Failed pages are listed, never retried in a loop. The job state (pattern, field map, pager, page limit, pages done, items found, failed pages) survives worker eviction.
+The across-pages walk runs as a background job in the extension: open the next page in a background tab, wait for load, apply the item pattern and field map, stage items as pending, follow the next pager. Pages are visited one at a time with a small delay. Failed pages are listed, never retried in a loop: a retry is a user click. The job state (pattern, field map, pager, page and item limits, pages done, items found, failed pages) survives worker eviction.
+
+### Spend bounds
+
+Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk (options may lower both, never raise them), confirmation above 50 items before "Capture N" sends anything, and no automatic retries of failed pages.
 
 ### Risk
 
-Walking a site's pages in the user's session may break that site's terms of service or trip its rate limits or bot checks. The page limit, the delay between pages and the explicit start keep the walk a user action, not a crawler.
+Walking a site's pages in the user's session may break that site's terms of service or trip its rate limits or bot checks. The page and item limits, the delay between pages and the explicit start keep the walk a user action, not a crawler.
 
 ### Permissions
 
@@ -83,7 +90,6 @@ Background tabs open on the list's own origin only, reusing that origin's host a
 ## Open Questions
 
 - Server-side collection for public lists (dpkms fetches the pages, no browser session) as an alternative to walking tabs in the browser; not planned unless browser walking proves unreliable.
-- Default page limit (20 assumed), and whether large scopes need a confirmation step.
 
 ---
 
@@ -116,6 +122,10 @@ Background tabs open on the list's own origin only, reusing that origin's host a
 - planned: `extensions/browser/e2e/items.spec.ts::cancelKeepsStagedItems`
 - planned: `extensions/browser/e2e/items.spec.ts::failedPageListedWalkContinues`
 - planned: `extensions/browser/e2e/items.spec.ts::pageLimitStopsWithNote`
+- planned: `extensions/browser/e2e/items.spec.ts::itemLimitStopsAt200`
+- planned: `extensions/browser/e2e/items.spec.ts::limitsLowerableNotRaisable`
+- planned: `extensions/browser/e2e/items.spec.ts::failedPageNotRetriedAutomatically`
+- planned: `extensions/browser/e2e/items.spec.ts::captureAbove50AsksConfirmation`
 - planned: `extensions/browser/e2e/items.spec.ts::pagesLoadOneAtATimeWithDelay`
 - planned: `extensions/browser/e2e/items.spec.ts::crossOriginNextAsksOrStops`
 - planned: `extensions/browser/e2e/items.spec.ts::loadMoreDrivenInPlace`

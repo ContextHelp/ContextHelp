@@ -93,7 +93,7 @@ A selection capture carries a text-quote anchor: `exact` (the selected text), pl
 
 ### Privacy
 
-Repaint fetches run only for allowed domains with lookups on, and lookups are off by default against a remote server. The page-captures lookup sends the URL only. No cookies are ever sent.
+Repaint fetches run only for allowed domains with lookups on, and lookups are off by default against a remote server. The page-captures lookup sends the URL only. It also sends `history=false`; a server that does not confirm with `X-Search-History: off` gets lookups turned off, so nothing is repainted there (see [US-0424](./US-0424-capture-assist.md)). No cookies are ever sent.
 
 Stance and its history are owner-private (ADR-080): the server returns them only to the owner, and stance filters and stance spread count only the caller's own objects. The history is stored with the object and deleted with it.
 

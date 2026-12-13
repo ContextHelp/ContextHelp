@@ -19,11 +19,11 @@ As a knowledge worker or researcher, I want the capture form to suggest labels, 
 
 Labeling after the fact rarely happens; labeling at capture time works only when it costs a click. Capture assist covers six parts, all on every capture kind (page, selection, element, list item, note):
 
-- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted draft content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture. Like every request sent before submit (see Privacy), suggest is off against a server that is not on loopback until the user turns lookups on.
+- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted draft content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture. The server reports which kind of model computes them: `none`, `local` or `hosted`. When it is `hosted`, the extension sends draft content only after the user opts in for that server; until then suggest is match-only. Like every request sent before submit (see Privacy), suggest is off against a server that is not on loopback until the user turns lookups on.
 - **(b) Autocomplete.** Typing `#` or `@` in the note or hints field completes over existing tags or entities, with usage counts and case variants merged, and a last row to create a new value.
 - **(c) Related and seen-before.** The form shows up to five related objects (same source, then shared mentions, then similar content), and, when the page is already known, offers to add the new capture to the existing object instead of creating another.
 - **(d) Capture more (pending captures).** After the first gesture on a page, capture mode stays on: each further gesture (highlight, element, items, note, whole page) stages a pending capture. No pending capture is sent to the server until the user presses "Capture N"; one or all can be removed before.
-- **(e) Ingest preview.** Before submit, the page shows what the pipeline would ingest: the kept region outlined, dropped blocks dimmed with "include anyway". The outline comes from the same client extraction that builds the payload, so the outline is what is sent. For pipelines that fetch on the server (repository hosts), a server dry run on the URL alone gives the label.
+- **(e) Ingest preview.** Before submit, the page shows what the pipeline would ingest: the kept region outlined, dropped blocks dimmed with "include anyway". The outline comes from the same client extraction that builds the payload, so the outline is what is sent. On repository hosts (GitHub, GitLab, Bitbucket) the extension sends no page content: the server fetches the repository, and a server dry run on the URL alone gives the label.
 - **(f) Profile switch.** The sidebar header shows the active profile on every screen; switching retargets pending and new captures and refetches what the sidebar shows.
 
 Suggestions and related objects are computed on the server, so every client gets the same results. The browser extension at `extensions/browser/` is the first client; the CLI and the Raycast extension are listed below as remaining work.
@@ -46,6 +46,9 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] The suggestion request is a `POST` with redacted draft content, URL and title in a JSON body; none of them appears in the request URL
 - [ ] A secret in the page is absent from the suggestion request, also when redaction is turned off for captures
 - [ ] The server does not persist or log suggestion input unless it is captured
+- [ ] Every suggest response, the autocomplete prefix lookup included, reports the model kind (`none`, `local` or `hosted`)
+- [ ] When the model kind is `hosted`, no draft content is sent to suggest, related or seen-before until the user opts in for that server; until then suggest is match-only (URL, title and typed prefixes matched against existing tags and entities) and the form says why
+- [ ] The opt-in names the server and says that draft content reaches a hosted model; it applies to that server only, and changing the server URL or a model kind change to `hosted` asks again
 
 ### (b) Autocomplete
 
@@ -77,6 +80,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] Dropped blocks (navigation, aside, related, ads, signup) are dimmed with "Skipped: … · include anyway"; "include anyway" adds that block's text to the posted body
 - [ ] For list items, each item's ingested fields (title, authors, abstract, link, date) are outlined and the rest is marked skipped
 - [ ] On a repository host URL, the label comes from a server dry run on the URL alone and the page is not outlined; the dry run creates no object and no job
+- [ ] A capture on a repository host (GitHub, GitLab, Bitbucket) sends the URL and title with no page content; the server fetches the repository
 - [ ] No capture and no pending item is sent before submit; the preview itself sends no page content
 
 ### Requests before submit
@@ -86,8 +90,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] All of them obey the domain allow and deny list in options; deny wins
 - [ ] Against a server that is not on loopback, none of them is sent until the user turns lookups on in options
 - [ ] dpkms does not persist or log the draft content in suggest, related and seen-before request bodies
-- [ ] URL lookups and page-captures lookups do not write the user's search history
-- [ ] When the server has an LLM provider configured, options and the first-run screen say that draft content may reach that provider while suggestions are computed
+- [ ] URL lookups and page-captures lookups send `history=false`; when a lookup response does not carry `X-Search-History: off`, the extension turns lookups off for that server and options and the sidebar say why (the server would keep visited URLs in search history)
 
 ### (f) Profile switch
 
@@ -97,9 +100,16 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 
 ### Server
 
-- [ ] `POST /suggest/tags` and `POST /suggest/mentions` take content, URL and title in a JSON body, return ranked values with existing first and a `new` flag, and record accept and dismiss feedback; a `GET` with content in the query string is not accepted
+- [ ] `POST /suggest/tags` and `POST /suggest/mentions` take content, URL and title in a JSON body and return ranked values with existing first, a `new` flag and the model kind; a `GET` with content in the query string is not accepted
+- [ ] The autocomplete prefix lookup (`GET` with `q`) takes only the token typed after `#` or `@`, never draft content, and reports the model kind
+- [ ] Suggest accepts only the owner's key; any other principal is refused
+- [ ] The server redacts suggest input before any model sees it, also when the client already redacted it
+- [ ] A hosted model computes suggestions only when the operator turned it on with an explicit flag; an unset or automatic backend never selects a hosted model, and the model kind is then `none` or `local`
+- [ ] A suggest request without draft content is answered by matching existing tags and entities only; no model is called
+- [ ] Accept and dismiss feedback is recorded only from `suggestions_feedback` on a submitted capture body; the suggest endpoints record nothing
 - [ ] Related and seen-before for a draft are `POST` with the draft in a JSON body, never a `GET` with content in the query string
 - [ ] Suggest, related and seen-before input is neither stored nor written to server logs (access log included) unless it is captured
+- [ ] `GET /api/v1/search` and the page-captures lookup with `history=false` write no search history and answer with `X-Search-History: off`
 - [ ] Related for a draft returns same-source, shared-mention and similar-content objects, scoped to profile and visibility, each with a reason; the stance is returned only on objects the caller owns
 - [ ] A restricted or shared viewer gets no stance and no stance history on related or seen-before rows for objects owned by someone else
 - [ ] `attach_to` on a capture body links the capture to an existing object; every capture from a page is linked to its page object; the sitting id is stored
@@ -122,7 +132,7 @@ A capture moves `pending → queued → sent → done | failed`, plus `rejected`
 
 | Field | Purpose |
 |-------|---------|
-| `suggestions_feedback` | accepted and dismissed suggestions |
+| `suggestions_feedback` | accepted and dismissed suggestions; the only place feedback is recorded |
 | `attach_to` | object id to add the capture to (seen-before "Add to it") |
 | `sitting_id` | one per page visit; shared by a "Capture N" batch |
 | `include[]` | selectors of blocks added with "include anyway" |
@@ -135,7 +145,11 @@ No capture and no pending item leaves the browser before "Capture N". Before tha
 - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
 - the ingest dry run for pipelines that fetch on the server: URL only.
 
-These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log the draft content sent to suggest, related and seen-before (request bodies). URL lookups use the search route with the URL in the query string, so a server or proxy access log can record visited URLs on allowed domains; that is a recorded risk, limited by the opt-in and the domain list. Lookups never write the user's search history. If the server has an LLM provider configured, draft content may reach that provider while suggestions are computed; options and the first-run screen say so.
+These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log the draft content sent to suggest, related and seen-before (request bodies). URL lookups use the search route with the URL in the query string, so a server or proxy access log can record visited URLs on allowed domains; that is a recorded risk, limited by the opt-in and the domain list. Lookups send `history=false`, and the server confirms with `X-Search-History: off`; a server that does not confirm would keep visited URLs in search history, so the extension turns lookups off for it and says why.
+
+Suggest runs only on the owner's key, and the server redacts its input before any model sees it. A hosted model is used only when the operator turns it on explicitly. Every suggest response reports the model kind (`none`, `local`, `hosted`); when it is `hosted`, draft content leaves the browser only after the user opts in for that server, and until then suggest is match-only. Accept and dismiss feedback travels with the submitted capture, never with a suggest request.
+
+On repository hosts (GitHub, GitLab, Bitbucket) no page content is sent: the capture and the dry run carry the URL, and the server fetches the repository.
 
 Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not remove personal data. The user can turn it off for captures, which the ingest preview then shows unredacted. The ingest preview sends no content; the server dry run gets the URL only. Every extension request is bearer-only with credentials omitted; no cookies are ever sent.
 
@@ -144,7 +158,7 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 ## Open Questions
 
 - Related count (five assumed), and whether "similar content" requires embeddings; without embeddings, related falls back to same source and shared mentions.
-- Where suggestions come from when no LLM provider is configured: vocabulary and entity match only (assumed), or no suggestions.
+- Where suggestions come from when the model kind is `none`: vocabulary and entity match only (assumed), or no suggestions.
 
 ---
 
@@ -196,12 +210,16 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 - planned: `extensions/browser/e2e/preview.spec.ts::skippedBlocksDimmedIncludeAnyway`
 - planned: `extensions/browser/e2e/preview.spec.ts::listItemFieldsOutlined`
 - planned: `extensions/browser/e2e/preview.spec.ts::repoHostUsesServerDryRun`
+- planned: `extensions/browser/e2e/preview.spec.ts::repoHostCaptureSendsUrlOnly`
 - planned: `extensions/browser/e2e/preview.spec.ts::noCaptureOrPendingSentBeforeSubmit`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::onlyListedRequestsBeforeSubmit`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::presubmitRedactedWithRedactionOff`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::denyListBlocksPresubmitRequests`
 - planned: `extensions/browser/e2e/presubmit.spec.ts::remoteServerOffUntilOptIn`
-- planned: `extensions/browser/e2e/presubmit.spec.ts::llmProviderDisclosedInOptionsAndFirstRun`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::lookupsOffWithoutHistoryOffHeader`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::modelKindReadFromSuggestAndPrefix`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::hostedModelNoDraftUntilOptIn`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::hostedOptInPerServerAskedAgain`
 - planned: `extensions/browser/e2e/profile.spec.ts::headerSwitcherOpensAndPicks`
 - planned: `extensions/browser/e2e/profile.spec.ts::switchRetargetsAndRefetches`
 - planned: `extensions/browser/e2e/profile.spec.ts::sessionChoicePersistsDefaultUnchanged`
@@ -209,11 +227,17 @@ Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not r
 
 ### E2E (Go)
 
-- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestRanksExistingFirstAndRecordsFeedback`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestRanksExistingFirstWithModelKind`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_PrefixLookupTokenOnlyWithModelKind`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestOwnerKeyOnly`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestRedactsBeforeModel`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_HostedModelOnlyWithOperatorFlag`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestWithoutContentMatchOnly`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_FeedbackOnlyFromCaptureBodies`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_TagCaseVariantsMerged`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestTakesPostBodyOnly`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_DraftBodiesNotStoredOrLogged`
-- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_UrlLookupsNotInSearchHistory`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_LookupHistoryOffConfirmedByHeader`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_RelatedForDraftScopedWithReason`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_RelatedHidesStanceFromNonOwner`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_AttachToLinksExistingObject`
