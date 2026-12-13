@@ -18,7 +18,9 @@ describe('exo.config', () => {
     expect(Object.keys(c.targets?.chrome ?? {})).toEqual(['manifest']);
     expect(Object.keys(c.targets?.chrome?.manifest ?? {})).toEqual(['key']);
     // Typed gecko settings, no raw hatch: a raw value would shadow them.
+    // Firefox drops the hatch's sidePanel: it has no such permission.
     expect(c.targets?.firefox).toEqual({
+      permissions: { exclude: ['sidePanel'] },
       extensionId: 'ctxt-browser@ideacrafters.com',
       strictMinVersion: '140.0',
       dataCollection: {

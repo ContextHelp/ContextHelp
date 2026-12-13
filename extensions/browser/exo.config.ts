@@ -54,10 +54,14 @@ export default defineConfig(({ mode, publicEnv }) => {
     browsers: ['chrome', 'firefox'],
     targets: {
       chrome: { manifest: { key: CHROME_PUBLIC_KEY } },
+      // Firefox has no sidePanel permission (the panel is sidebar_action)
+      // and warns about an unknown one on load; the exclude drops the
+      // hatch's entry from the firefox manifest only.
       // Typed gecko settings: exo emits them under
       // browser_specific_settings.gecko and checks them against its derived
       // floor and Mozilla's data types.
       firefox: {
+        permissions: { exclude: ['sidePanel'] },
         extensionId: GECKO_ID,
         strictMinVersion: FIREFOX_MIN_VERSION,
         dataCollection: DATA_COLLECTION,
@@ -99,8 +103,9 @@ export default defineConfig(({ mode, publicEnv }) => {
     // open the panel (src/panel.ts). Install-time permissions, all without
     // an install warning: activeTab (toolbar click and commands grant the
     // current tab), alarms (capture retry), contextMenus (right-click
-    // clips), sidePanel, storage. `tabs` and `scripting` are declared
-    // optional so they exist before code first requests them.
+    // clips), sidePanel (chrome only, see targets), storage. `tabs` and
+    // `scripting` are declared optional so they exist before code first
+    // requests them.
     // Commands go through the hatch because exo's typed `commands` are not
     // yet emitted into the built manifest. Alt+Shift (Option+Shift on mac):
     // Ctrl/Command+Shift+C is the DevTools inspect shortcut.
@@ -124,17 +129,18 @@ export default defineConfig(({ mode, publicEnv }) => {
     // capture and whatever server the user configures.
     optionalHostPermissions: ['<all_urls>'],
 
-    // Five install-time permissions trip permission-count (>= 5). The waiver
-    // covers that rule only; it also matches the required-host count, which
-    // the manifest test keeps at zero.
+    // Five install-time permissions on chrome trip permission-count (>= 5;
+    // firefox has four). The waiver covers that rule only; it also matches
+    // the required-host count, which the manifest test keeps at zero.
     compliance: {
       waive: [
         {
           rule: 'permission-count',
           file: 'exo.config.ts',
           because:
-            'install set is exactly storage, alarms, contextMenus, sidePanel, activeTab, none of which ' +
-            'shows an install warning; src/manifest.build.test.ts pins that exact set and no required ' +
+            'chrome install set is exactly storage, alarms, contextMenus, sidePanel, activeTab (firefox: ' +
+            'the same minus sidePanel), none of which shows an install warning; ' +
+            'src/manifest.build.test.ts pins that exact set per target and no required ' +
             'hosts in the emitted manifest, so any addition fails the tests. alarms keeps offline ' +
             'capture retries alive across worker eviction; contextMenus backs the right-click clip ' +
             'actions; dropping either removes a capture path for no install-warning gain',
