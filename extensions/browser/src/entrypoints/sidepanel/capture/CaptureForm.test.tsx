@@ -38,6 +38,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
   const requests: CaptureRequest[] = [];
   const notes: InboxNote[] = [];
   const options: string[] = [];
+  const previews: string[] = [];
   let fail: unknown;
   const services: FormServices = {
     capture: {
@@ -63,10 +64,17 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       changed = onChange;
       return () => undefined;
     },
+    preview: {
+      hold: async (tabId) => {
+        previews.push(`hold ${tabId}`);
+        return { shown: true };
+      },
+      release: async (tabId) => void previews.push(`release ${tabId}`),
+    },
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
   // As the panel mounts it: under the sidebar's header (profile and health).
-  render(
+  const view = render(
     <Sidebar
       source={source}
       routes={memoryRouteStore()}
@@ -82,7 +90,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       page = p;
       changed();
     });
-  return { calls, requests, notes, options, source, switchTo, failWith: (e: unknown) => (fail = e) };
+  return { calls, requests, notes, options, previews, source, switchTo, unmount: view.unmount, failWith: (e: unknown) => (fail = e) };
 }
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
@@ -378,5 +386,73 @@ describe('capture form: keyboard', () => {
     }
     for (const el of order) expect(el.tabIndex).toBeGreaterThanOrEqual(-1);
     await act(async () => undefined);
+  });
+});
+
+describe('capture form: ingest preview (FR-23)', () => {
+  it('the Page tab on a page that can be captured holds the preview on its tab', async () => {
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(w.previews).toEqual(['hold 5']));
+  });
+
+  it('another kind lets go of it; back on Page, held again', async () => {
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(w.previews).toEqual(['hold 5']));
+    pickTab('Highlight');
+    await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5']));
+    pickTab('Page');
+    await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
+  });
+
+  it('submit lets go of it before the capture is staged; it stays off until the next edit', async () => {
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(w.previews).toEqual(['hold 5']));
+    fireEvent.click(submitButton('Clip page'));
+    await screen.findByText('Captured.');
+    expect(w.previews).toEqual(['hold 5', 'release 5']);
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x' } });
+    await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
+  });
+
+  it('a refused submit: the form still shows the page, so the preview comes back', async () => {
+    const w = setup();
+    await ready();
+    w.failWith(new CaptureOff());
+    fireEvent.click(submitButton('Clip page'));
+    await screen.findByRole('alert');
+    await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
+  });
+
+  it('another tab becomes active: the old tab is let go, the new one held', async () => {
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(w.previews).toEqual(['hold 5']));
+    await w.switchTo({ tabId: 7, title: 'B', url: 'https://b.test/', captureUrl: 'https://b.test/' });
+    await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 7']));
+  });
+
+  it('the tab moves to another page: held again for the new document', async () => {
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(w.previews).toEqual(['hold 5']));
+    await w.switchTo({ ...PAGE, url: 'https://example.com/next', captureUrl: 'https://example.com/next' });
+    await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
+  });
+
+  it('a page that cannot be captured is never held', async () => {
+    const w = setup({}, { tabId: 5, title: 'Extensions', url: 'chrome://extensions' });
+    await screen.findByText('Only http and https pages can be captured.');
+    expect(w.previews).toEqual([]);
+  });
+
+  it('the form going away lets go of the tab', async () => {
+    const w = setup();
+    await ready();
+    await waitFor(() => expect(w.previews).toEqual(['hold 5']));
+    w.unmount();
+    expect(w.previews).toEqual(['hold 5', 'release 5']);
   });
 });

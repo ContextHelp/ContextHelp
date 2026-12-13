@@ -9,6 +9,7 @@ import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
 import { inboxService } from '../../services/inbox';
 import { SWITCH_PROFILE } from '../../commands';
+import { previewService } from '../../services/preview';
 import { defaultProfile, serverUrl } from '../../settings';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { Sidebar } from './Sidebar';
@@ -32,6 +33,7 @@ const services: FormServices = {
   inbox: inboxService.get(),
   activePage,
   watchActivePage,
+  preview: previewService.get(),
 };
 const openOptions = () => void chrome.runtime.openOptionsPage();
 

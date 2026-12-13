@@ -311,7 +311,7 @@ describe('note to inbox over the extension transport', () => {
       }),
     });
     const unused = {} as never;
-    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox, session: unused };
+    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox, session: unused, preview: unused };
     const off = servePageServices(workerBus(rt.worker()), services);
     return { off, captures, submitted, tab, deny, setLeft: (n: number) => (left = n) };
   }
