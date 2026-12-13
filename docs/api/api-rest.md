@@ -555,7 +555,7 @@ Order and paging:
 
 RSQL queries go to `GET /search?q=`; `q` is not a parameter here. `GET /search` accepts `profile` as the caller's focus profile, a lens: it never narrows the results, and what a caller sees is set by its viewer scope alone (ADR-080). The gRPC `Search` and `NodeAwareSearch` `profile_id` field works the same way.
 
-Each `GET /search` is recorded in the caller's search history. Send `history=false` to run it without recording; any value other than a boolean (`true`, `false`, `1`, `0`) is 400 `INVALID_REQUEST`.
+Each `GET /search` is recorded in the caller's search history. Send `history=false` to run it without recording; any value other than a boolean (`true`, `false`, `1`, `0`) is 400 `INVALID_REQUEST`. A search run without recording answers with the header `X-Search-History: off`. Servers that predate the parameter ignore it and record, so treat a response without that header as recorded.
 
 #### Response
 
@@ -825,7 +825,7 @@ dpkms embeds the query itself, with the default embedding model's provider as co
 - In `search`, any knob you leave out takes the built-in default shown above, which is also ctxt's config default. `rrf_k` and the pools must be positive. The weights, `min_score` and the boosts must not be negative. `min_score` applies to hybrid results.
 - `explain` applies to `hybrid` mode only. Other modes ignore it.
 - `facets` counts metadata types over every object `filter` matches, whatever the `limit`.
-- `history` defaults to `true`: the search is recorded in the caller's search history. `false` runs it without recording. It must be a JSON boolean; a string or `null` gets 400.
+- `history` defaults to `true`: the search is recorded in the caller's search history. `false` runs it without recording. It must be a JSON boolean; a string or `null` gets 400. A search run without recording answers with the header `X-Search-History: off`; treat a successful response without it as recorded.
 - An unknown field gets 400, so a misspelled knob never silently falls back to its default.
 
 #### Response
