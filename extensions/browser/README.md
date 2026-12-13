@@ -1592,7 +1592,10 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   on the server" with the server's reason and offers Retry and Discard.
   Retry sends it again with the same idempotency key; the server re-runs
   a failed job on replay (once per failure, one run at a time) and answers
-  the same job, which the row follows as Processing again. Until the
+  the same job, which the row follows as Processing again. That re-run is
+  spend, so this Retry counts against the server's daily limit (refused
+  whole with `LimitReached`, saying what is left; the capture stays
+  failed). Until the
   worker has settled such a capture (it is still sent locally while the
   server's list already shows the job failed) the row offers nothing. A
   server job no local capture sent shows the same label when it failed,
