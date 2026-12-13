@@ -10,8 +10,10 @@
 #
 #   - job_id   a job ID: the ingest job the capture enqueued, or, for a
 #              replay carrying an idempotency_key the same principal
-#              already used, the first post's job. Poll it on
-#              /api/v1/jobs/{id}.
+#              already used, the first post's job. A replay whose job
+#              failed re-runs that job (pending again, same ID); a
+#              pending, running or completed job is answered as it is.
+#              Poll it on /api/v1/jobs/{id}.
 #            OR the stored object's ID: a repeat of a keyed capture
 #              (source_key an object the caller sees already holds, same
 #              content), or a duplicate duplicates.policy drop resolves.
@@ -31,12 +33,13 @@
 #
 # Pass condition: a JSON object carrying a non-empty string job_id.
 #
-# Fixtures: capture-page-{url,content,replay,repeat}.json are recorded
-# from the handler through the router dpkms serve builds: the URL-only
-# form, the content form with hints/note/profile/mentions, the second post of a
-# body carrying an idempotency_key (the first post's job ID), and an
-# unchanged repeat of a keyed capture whose job ran (the stored object's
-# ID). Re-record with EVA_RECORD=1 go test -tags fts5
+# Fixtures: capture-page-{url,content,replay,replay-failed,repeat}.json
+# are recorded from the handler through the router dpkms serve builds: the
+# URL-only form, the content form with hints/note/profile/mentions, the
+# second post of a body carrying an idempotency_key (the first post's job
+# ID), the second post of a keyed body whose job failed (the same job ID,
+# re-run), and an unchanged repeat of a keyed capture whose job ran (the
+# stored object's ID). Re-record with EVA_RECORD=1 go test -tags fts5
 # ./internal/server/http/ -run TestEvaCaptureFixtures; without the flag
 # that test fails when a committed fixture differs from what the handler
 # answers now (normalised: jobs dated from a fixed UTC clock, UUIDs

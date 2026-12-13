@@ -452,7 +452,8 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 
 	// A replayed submission (same client-generated idempotency key) must
 	// resolve to the job the first attempt enqueued — a response lost in
-	// transit after the enqueue would otherwise duplicate the payload.
+	// transit after the enqueue would otherwise duplicate the payload. A
+	// failed job is re-run under the same key instead.
 	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
@@ -1304,17 +1305,6 @@ func (s *Service) UnarchivePipeline(ctx context.Context, name string) error {
 	return nil
 }
 
-// dedupeOnIdempotencyKey resolves a client-generated idempotency key to the
-// job the caller's own principal submitted with it. hit reports whether a
-// job was found; the empty key never matches (keyless submissions keep
-// minting fresh jobs).
-//
-// Jobs are owner-only (ADR-080 §6), so the scoped store refuses a
-// restricted caller's job reads. The lookup reads the unscoped store
-// instead, bounded to the submitting principal the job records: a caller
-// only ever resolves to a job it submitted, and another principal's use of
-// the same key is neither matched nor revealed (keys are unique per
-// principal, not across them).
 // idempotencyKeyOf is the key a submission dedupes and is stored under:
 // key itself, or "" for a restricted caller whose principal is unresolved.
 // Such callers share one recorded principal, so a key of theirs would
@@ -1326,6 +1316,17 @@ func idempotencyKeyOf(ctx context.Context, key string) string {
 	return key
 }
 
+// dedupeOnIdempotencyKey resolves a client-generated idempotency key to the
+// job the caller's own principal submitted with it, re-running it when it
+// failed (rerunFailed). hit reports whether a job was found; the empty key
+// never matches (keyless submissions keep minting fresh jobs).
+//
+// Jobs are owner-only (ADR-080 §6), so the scoped store refuses a
+// restricted caller's job reads. The lookup reads the unscoped store
+// instead, bounded to the submitting principal the job records: a caller
+// only ever resolves to a job it submitted, and another principal's use of
+// the same key is neither matched nor revealed (keys are unique per
+// principal, not across them).
 func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID string, hit bool, err error) {
 	if key == "" {
 		return "", false, nil
@@ -1338,7 +1339,34 @@ func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID
 	if existing == nil {
 		return "", false, nil
 	}
+	if existing.Status == storage.JobFailed {
+		if err := s.rerunFailed(ctx, existing.ID); err != nil {
+			return "", false, err
+		}
+	}
 	return existing.ID, true, nil
+}
+
+// rerunFailed re-runs the failed job a replayed key resolved to (ADR-092
+// rule 27: a capture never runs twice to completion; a replay of a failed
+// job re-runs it). The store moves it failed -> pending in one
+// conditional update, so of concurrent replays only one re-enqueues it
+// and announces the enqueue; the others, like a replay of a pending,
+// running or completed job, answer the job as it is. A re-run that fails
+// again may be replayed again. Same unscoped store as the lookup: the job
+// is the caller's own.
+func (s *Service) rerunFailed(ctx context.Context, id string) error {
+	moved, err := s.store.Jobs().Replay(ctx, id)
+	if err != nil {
+		return fmt.Errorf("idempotency replay: %w", err)
+	}
+	if !moved {
+		return nil
+	}
+	if job, err := s.store.Jobs().Get(ctx, id); err == nil && job != nil {
+		_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicJobEnqueued, "service.replay", job))
+	}
+	return nil
 }
 
 func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, error) {

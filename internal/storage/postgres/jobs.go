@@ -311,6 +311,25 @@ func (s *JobStore) Retry(ctx context.Context, id string) error {
 	return nil
 }
 
+// Replay moves a failed job back to pending in one conditional update,
+// so of concurrent replays only one sees a row change.
+func (s *JobStore) Replay(ctx context.Context, id string) (bool, error) {
+	now := time.Now().UTC()
+	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
+		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
+		claim_token = '', lease_expires_at = NULL,
+		retry_count = 0, updated_at = $1
+	WHERE id = $2 AND status = 'failed'`, now, id)
+	if err != nil {
+		return false, fmt.Errorf("replay job: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("replay job: %w", err)
+	}
+	return n == 1, nil
+}
+
 func (s *JobStore) Requeue(ctx context.Context, id, claim string) error {
 	now := time.Now().UTC()
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
