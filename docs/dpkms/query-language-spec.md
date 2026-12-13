@@ -129,8 +129,27 @@ Reserved fields:
 - `created`
 - `modified`
 - `source`
+- `stance`
 
 Steps may write custom metadata fields.
+
+### Stance
+
+`stance` compares the owner's stance on an object. It takes `==` and
+`=in=` only, and every value must be one of `agree`, `lean-agree`,
+`neutral`, `lean-disagree`, `disagree` (exact, kebab-case); any other
+operator or value is a compile error naming the allowed set. An object
+with no stance matches neither.
+
+```text
+stance==agree
+stance=in=(agree,lean-agree)
+type==note;stance==disagree
+```
+
+The stance is owner-private: a restricted viewer's query naming it is
+refused (which objects it selects would tell their stance), and a share
+policy cannot filter by it.
 
 ### String Matching
 
@@ -223,6 +242,7 @@ Stable system-defined fields:
 - `source`
 - `created`
 - `modified`
+- `stance` (`==`, `=in=`; owner only)
 
 Steps may add new fields such as:
 
