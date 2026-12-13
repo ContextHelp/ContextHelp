@@ -77,7 +77,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 
 | Grant | When | Why |
 |---|---|---|
-| `storage` | install | server address, token and defaults on this device |
+| `storage` | install | server address and defaults on this device; the token in memory until the browser closes |
 | `sidePanel` | install | the side panel |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts |
@@ -192,12 +192,23 @@ URL and token can be overridden.
 The API token stays in the worker. The side panel and the options page never
 read it: they call the worker's `settings` and `api` services
 (`src/services/`), and the settings they get back say only whether a token is
-saved. Firefox lets any extension context read `storage.local`, so the
-boundary is the code path, pinned by `src/token-isolation.test.ts`.
+saved (`src/token-isolation.test.ts`). The worker keeps it in the `session`
+storage area on both browsers, never `local` or `sync`: held in memory,
+closed to content scripts by default, and kept while the browser stops and
+restarts the worker. Nothing widens the area with `setAccessLevel`
+(`src/worker/start.test.ts`). When the browser restarts the token is gone and
+the user enters it again in options.
+
+The token is bound to the server origin it was saved for. The worker sends it
+only when the configured server is on that origin, so a server URL changed
+behind its back never receives it; saving a server on another origin clears
+it.
 
 The worker answers `settings` and `api` calls from extension pages of this
 extension only (`src/worker/sender.ts`): a call from a content script or
-another extension is refused before it reaches the service. A content
+another extension is refused before it reaches the service. That covers
+every write too: saving the token and changing the server URL or any other
+setting. A content
 script runs alongside the page, so whatever it could ask for, the page
 could too. Content-script flows that need the worker get their own narrow
 service.
@@ -267,11 +278,12 @@ Open the extension options:
 - Instance name: label only.
 - Server URL: the mode default (see Modes). https, or plain http on
   localhost. Save asks the browser for access to that origin.
-- API token: sent as `Authorization: Bearer <token>`. Stored unencrypted in
-  the browser profile. The field is never filled in: leave it blank to keep
-  the saved token, or use Remove saved API token. Saving a server URL with a
-  different origin removes the saved token; enter the token for the new
-  server.
+- API token: sent as `Authorization: Bearer <token>`, only to the server
+  origin it was saved for. Kept in memory until the browser closes: enter it
+  again after a browser restart. The field is never filled in: leave it blank
+  to keep the saved token, or use Remove saved API token. Saving a server URL
+  with a different origin removes the saved token; enter the token for the
+  new server.
 - Default profile: optional; sent as `profile`.
 
 ## Hints
