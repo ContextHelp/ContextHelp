@@ -58,7 +58,7 @@ func Search(svc *service.Service) http.HandlerFunc {
 // parseHistoryParam accepts exactly true, false, 1 and 0.
 func parseHistoryParam(v string) (bool, error) {
 	switch v {
-	case "true", "1":
+	case queryTrue, "1":
 		return true, nil
 	case "false", "0":
 		return false, nil

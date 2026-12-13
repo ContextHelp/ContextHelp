@@ -257,10 +257,14 @@ func dayParam(q url.Values, name string) (*time.Time, *paramError) {
 	return &t, nil
 }
 
+// queryTrue is the one spelling of true that boolean query parameters
+// accept; case variants and strconv.ParseBool short forms are not true.
+const queryTrue = "true"
+
 // flagParam reports whether boolean query parameter name is exactly
-// "true"; anything else, absence included, is false.
+// queryTrue; anything else, absence included, is false.
 func flagParam(q url.Values, name string) bool {
-	return q.Get(name) == "true"
+	return q.Get(name) == queryTrue
 }
 
 // intParam parses an integer in [lo, hi]; hi 0 means no upper bound.
