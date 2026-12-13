@@ -725,7 +725,8 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   the restricted wording otherwise (also while unknown).
 - Refusals show their fixed reason, never a URL: daily limit reached (what
   is left today), capture off for the site, private window, a page of the
-  ctxt server, a page that cannot be captured.
+  ctxt server, a page that cannot be captured, a closed tab, a note too
+  long to send.
 - Keyboard: profile, kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
   first accepts an open completion).
@@ -734,14 +735,26 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 
 The Note tab sends its text through the worker's `inbox` service
 (`src/services/inbox.ts`, extension pages only): `POST /api/v1/inbox` with
-`content` (the text), `source` (the active tab's URL), `inbox_note` (the
+`content` (the text), `source` (the shown tab's URL), `inbox_note` (the
 note field), `hints`, `mentions`, `profile` and `stance` when set.
 
-- The worker reads the source from the focused window's active tab itself,
-  never from the caller, and refuses it as a capture refuses a tab
-  (`CaptureRefused`: incognito, the configured server, not http(s) or
-  withheld), then by the domain lists (`CaptureOff`), before anything is
-  stored or sent.
+- The source URL is shown before sending: the Note tab shows the same page
+  summary as the other tabs (title and URL, or "(no URL)" with why the page
+  cannot be captured), headed "sent as the note's source". Send stays off
+  until the tab can be captured and there is text.
+- Under the text: "saved as the inbox item; people it is shared with can
+  read it". The text becomes the inbox object's content and follows its
+  sharing; only the note field is private.
+- The form passes the id of the tab it shows, never a URL. The worker reads
+  that tab from the browser (`tabs.get`) and refuses it as a capture
+  refuses a tab (`CaptureRefused`: incognito, the configured server, not
+  http(s) or withheld), then by the domain lists (`CaptureOff`), before
+  anything is stored or sent. A tab closed before the send is refused with
+  "The tab was closed, so nothing was sent.", nothing staged.
+- Content, note and the hints together are each held to the page markdown
+  cap (512 KiB of UTF-8, NFR-4); over it the note is refused whole
+  ("Too long to send. Shorten the text, note or hints."), before the tab is
+  read.
 - The note is stored as a `note` capture and submitted at once: it counts
   against the daily limit before any server call (`LimitReached`, nothing
   sent, nothing kept), and the `capture.submit` job redacts it and posts it
@@ -755,6 +768,11 @@ note field), `hints`, `mentions`, `profile` and `stance` when set.
   clip from the form answers "This browser cannot capture from the page
   yet." Note to inbox works for a tab whose URL the browser reports to the
   worker (activeTab after a toolbar click, or host access).
+- The note's `source` is the full tab URL, query string included: URLs are
+  checked, not redacted, as for captures.
+- The destructive alert's text and its "Open options" button measure
+  2.49:1 and 2.69:1 in the light theme (4.73:1 and 4.39:1 in dark), under
+  4.5:1; the shared `Alert` is not changed yet.
 - No pending list or "Capture N" over several captures yet, and no profile
   switching beyond the form's own pick.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
