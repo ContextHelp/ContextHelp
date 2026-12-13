@@ -1,6 +1,6 @@
 # ctxt browser extension (early draft)
 
-Chrome and Firefox (Manifest V3; Chrome 116+, Firefox 128+) extension that
+Chrome and Firefox (Manifest V3; Chrome 116+, Firefox 140+, Firefox for Android 142+) extension that
 captures pages into a ctxt server, from one codebase. Built on
 [Exo](https://github.com/ExoFramework/exo). Talks to `dpkms serve` over HTTP
 only.
@@ -30,6 +30,8 @@ src/models/          readable-page model, html to markdown, payload cap; capture
                      capture state machine, daily capture limit
 src/content/         content-script side: extract, selection anchor, element picker
 src/jobs/            capture.submit job: retries, backoff, outbox repair
+src/worker/          worker-only: API token store, settings and api services
+src/services/        service handles pages call (settings, api)
 src/                 shared modules (api, env, hint, url, redact, settings, commands)
 tests/fixtures/      HTML pages the extraction tests run on
 e2e/                 Playwright specs (exo test:e2e)
@@ -44,14 +46,21 @@ becomes `side_panel` (Firefox: `sidebar_action`), `options/index.html` becomes
 
 `browsers: ['chrome', 'firefox']` in `exo.config.ts`: every build and zip
 command handles both, with no per-browser script. App code uses only the
-surface both browsers share; Firefox-only settings live in the
-`targets.firefox` overlay, which today holds only the add-on id
-(`ctxt-browser@context.help`, the `GECKO_ID` constant). exo emits the
-service worker as `background.scripts` for Firefox.
+surface both browsers share; per-browser settings live in the `targets`
+overlays, one constant per value in `exo.config.ts`:
 
-Firefox 128+ because the extension relies on `optional_host_permissions`,
-which Firefox supports from 128 (MDN browser compatibility data). Exo sets
-no minimum version in the manifest.
+- `targets.chrome`: the manifest `key` (`CHROME_PUBLIC_KEY`, a public
+  key), which pins the Chrome extension id to
+  `mibindpgfialdklihhfhnmhgagckgeeg` for unpacked and packed builds alike.
+  Only the public key is in the repo; builds need nothing else. The Firefox
+  build carries no `key`.
+- `targets.firefox`: `browser_specific_settings` with the add-on id
+  (`ctxt-browser@context.help`, `GECKO_ID`) and the minimum versions,
+  Firefox 140 (`FIREFOX_MIN_VERSION`) and Firefox for Android 142
+  (`FIREFOX_ANDROID_MIN_VERSION`): the versions Firefox's built-in data
+  consent needs. Interim, pending the owner.
+
+exo emits the service worker as `background.scripts` for Firefox.
 
 Firefox is built, zipped and manifest-tested, but not yet at parity: the
 toolbar button, the keyboard shortcuts and the server grant need Exo
@@ -180,6 +189,12 @@ The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
 `token`): it is pre-filled with the mode's default instance, and the
 URL and token can be overridden.
 
+The API token stays in the worker. The side panel and the options page never
+read it: they call the worker's `settings` and `api` services
+(`src/services/`), and the settings they get back say only whether a token is
+saved. Firefox lets any extension context read `storage.local`, so the
+boundary is the code path, pinned by `src/token-isolation.test.ts`.
+
 ## UI and data layers
 
 `src/ui` and `src/data` serve every extension page (side panel, options, a
@@ -242,8 +257,10 @@ Open the extension options:
 - Server URL: the mode default (see Modes). https, or plain http on
   localhost. Save asks the browser for access to that origin.
 - API token: sent as `Authorization: Bearer <token>`. Stored unencrypted in
-  the browser profile. Saving a server URL with a different origin removes
-  the saved token; enter the token for the new server.
+  the browser profile. The field is never filled in: leave it blank to keep
+  the saved token, or use Remove saved API token. Saving a server URL with a
+  different origin removes the saved token; enter the token for the new
+  server.
 - Default profile: optional; sent as `profile`.
 
 ## Hints
