@@ -11,11 +11,11 @@ var allowedDevOrigins = []string{
 	"http://127.0.0.1:5173",
 }
 
-// corsAllowedPrefixes are always-allowed origin prefixes (extension origins).
+// corsAllowedPrefixes are the extension origin prefixes CORS answers on
+// localhost: Chrome extensions only. Remote servers need no CORS: the
+// extension reaches them through a runtime host grant.
 var corsAllowedPrefixes = []string{
 	"chrome-extension://",
-	"moz-extension://",
-	"safari-web-extension://",
 }
 
 // isLocalhostHost returns true when the request Host header is a localhost address.
@@ -31,6 +31,7 @@ func isLocalhostHost(host string) bool {
 // CORS returns middleware that sets Access-Control-* headers for permitted origins.
 // When devCORS is true, Vite dev server origins are also allowed.
 // CORS is only applied when the request Host is localhost — never for remote hosts.
+// Access-Control-Allow-Credentials is never sent.
 func CORS(devCORS bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +54,7 @@ func CORS(devCORS bool) func(http.Handler) http.Handler {
 
 			allowed := false
 
-			// Always allow extension origins.
+			// Always allow Chrome extension origins.
 			for _, prefix := range corsAllowedPrefixes {
 				if strings.HasPrefix(origin, prefix) {
 					allowed = true
