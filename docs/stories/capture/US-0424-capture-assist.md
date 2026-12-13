@@ -19,10 +19,10 @@ As a knowledge worker or researcher, I want the capture form to suggest labels, 
 
 Labeling after the fact rarely happens; labeling at capture time works only when it costs a click. Capture assist covers six parts, all on every capture kind (page, selection, element, list item, note):
 
-- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture.
+- **(a) Suggest.** When a capture form opens, the server proposes tags and mentions from the redacted draft content, URL and title. Existing tags and entities come first; a new value is marked new. Suggestions never block a capture. Like every request sent before submit (see Privacy), suggest is off against a server that is not on loopback until the user turns lookups on.
 - **(b) Autocomplete.** Typing `#` or `@` in the note or hints field completes over existing tags or entities, with usage counts and case variants merged, and a last row to create a new value.
 - **(c) Related and seen-before.** The form shows up to five related objects (same source, then shared mentions, then similar content), and, when the page is already known, offers to add the new capture to the existing object instead of creating another.
-- **(d) Capture more (pending captures).** After the first gesture on a page, capture mode stays on: each further gesture (highlight, element, items, note, whole page) stages a pending capture. Nothing leaves the browser until the user presses "Capture N"; one or all can be removed before.
+- **(d) Capture more (pending captures).** After the first gesture on a page, capture mode stays on: each further gesture (highlight, element, items, note, whole page) stages a pending capture. No pending capture is sent to the server until the user presses "Capture N"; one or all can be removed before.
 - **(e) Ingest preview.** Before submit, the page shows what the pipeline would ingest: the kept region outlined, dropped blocks dimmed with "include anyway". The outline comes from the same client extraction that builds the payload, so the outline is what is sent. For pipelines that fetch on the server (repository hosts), a server dry run on the URL alone gives the label.
 - **(f) Profile switch.** The sidebar header shows the active profile on every screen; switching retargets pending and new captures and refetches what the sidebar shows.
 
@@ -32,7 +32,7 @@ Suggestions and related objects are computed on the server, so every client gets
 
 ## Delivery Status
 
-Paper. The extension popup prototype completes `#` tags and `@` mentions over existing tags and entities, and validates a mention when its token is committed; it has no usage counts, case merging or "create as new" row, and the sidebar that replaces the popup is not built. `GET /suggest/tags` and `GET /suggest/mentions` are documented in [api-rest.md](../../api/api-rest.md) but not built. Related-for-a-draft, attach, sitting, pending captures, ingest preview and the dry-run endpoint are not built.
+Paper. The extension popup prototype completes `#` tags and `@` mentions over existing tags and entities, and validates a mention when its token is committed; it has no usage counts, case merging or "create as new" row, and the sidebar that replaces the popup is not built. `POST /suggest/tags` and `POST /suggest/mentions` are documented in [api-rest.md](../../api/api-rest.md) but not built. Related-for-a-draft, attach, sitting, pending captures, ingest preview and the dry-run endpoint are not built.
 
 ---
 
@@ -43,7 +43,9 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] When a capture form opens, suggested tags and mentions render as dashed chips within 1.5 s on localhost; existing tags and entities come first; a new value carries a `NEW` badge
 - [ ] The user can capture before suggestions arrive; with the server unreachable or no provider configured, no chips render, no error state is shown, and the capture is unaffected
 - [ ] Accepted chips land on the object as tags or mentions, dismissed chips do not, and the accept and dismiss decisions are sent with the capture
-- [ ] The suggestion request carries redacted content, URL and title only; a secret in the page is absent from the request, and the content is not persisted on the server unless it is captured
+- [ ] The suggestion request is a `POST` with redacted draft content, URL and title in a JSON body; none of them appears in the request URL
+- [ ] A secret in the page is absent from the suggestion request, also when redaction is turned off for captures
+- [ ] The server does not persist or log suggestion input unless it is captured
 
 ### (b) Autocomplete
 
@@ -54,7 +56,7 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 
 ### (c) Related and seen-before
 
-- [ ] The form shows up to five related objects ordered same source, then shared mentions, then similar content; each row shows title, type, date, reason and the object's stance bar (gray when none); results respect the active profile and the viewer's visibility
+- [ ] The form shows up to five related objects ordered same source, then shared mentions, then similar content; each row shows title, type, date, reason and the object's stance bar; results respect the active profile and the viewer's visibility; the stance bar shows only the viewer's own stance and is gray on objects the viewer does not own
 - [ ] On a known URL the form shows "You captured this page on `<date>` · `<n>` captures" with the correct date and count, and offers **Add to it** and **New capture**
 - [ ] **Add to it** links the capture to the existing object; no new page object is created
 - [ ] Opening a related object in the sidebar and coming back keeps the capture form content
@@ -75,7 +77,16 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] Dropped blocks (navigation, aside, related, ads, signup) are dimmed with "Skipped: … · include anyway"; "include anyway" adds that block's text to the posted body
 - [ ] For list items, each item's ingested fields (title, authors, abstract, link, date) are outlined and the rest is marked skipped
 - [ ] On a repository host URL, the label comes from a server dry run on the URL alone and the page is not outlined; the dry run creates no object and no job
-- [ ] No request carrying page content is sent before submit
+- [ ] No capture and no pending item is sent before submit; the preview itself sends no page content
+
+### Requests before submit
+
+- [ ] Before "Capture N" the extension sends only these requests: suggest, related and seen-before for an open draft (redacted draft content, URL, title); URL lookups for the badge and "this page" and the page-captures lookup for repaint (URL only); the ingest dry run for pipelines that fetch on the server (URL only). Any other request before submit fails the test
+- [ ] Every request sent before submit is redacted, also when redaction is turned off for captures in options
+- [ ] All of them obey the domain allow and deny list in options; deny wins
+- [ ] Against a server that is not on loopback, none of them is sent until the user turns lookups on in options
+- [ ] dpkms does not persist or log the input of any request sent before submit
+- [ ] When the server has an LLM provider configured, options and the first-run screen say that draft content may reach that provider while suggestions are computed
 
 ### (f) Profile switch
 
@@ -85,10 +96,13 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 
 ### Server
 
-- [ ] `GET /suggest/tags` and `GET /suggest/mentions` take content, URL and title, return ranked values with existing first and a `new` flag, and record accept and dismiss feedback
-- [ ] Related for a draft returns same-source, shared-mention and similar-content objects, scoped to profile and visibility, each with a reason and its stance
+- [ ] `POST /suggest/tags` and `POST /suggest/mentions` take content, URL and title in a JSON body, return ranked values with existing first and a `new` flag, and record accept and dismiss feedback; a `GET` with content in the query string is not accepted
+- [ ] Related and seen-before for a draft are `POST` with the draft in a JSON body, never a `GET` with content in the query string
+- [ ] Suggest, related and seen-before input is neither stored nor written to server logs (access log included) unless it is captured
+- [ ] Related for a draft returns same-source, shared-mention and similar-content objects, scoped to profile and visibility, each with a reason; the stance is returned only on objects the caller owns
+- [ ] A restricted or shared viewer gets no stance and no stance history on related or seen-before rows for objects owned by someone else
 - [ ] `attach_to` on a capture body links the capture to an existing object; every capture from a page is linked to its page object; the sitting id is stored
-- [ ] `POST /api/v1/capture/preview` with a URL (and optional pipeline) returns pipeline, strategy, what the server would fetch and keep, and a word estimate, without creating an object or a job
+- [ ] `POST /api/v1/capture/preview` with a URL (and optional pipeline) returns pipeline, strategy, what the server would fetch and keep, and a word estimate, without creating an object or a job; any fetch it makes goes through the same outbound guard as the URL pipelines
 
 ### Other clients (remaining)
 
@@ -114,7 +128,15 @@ A capture moves `pending → queued → sent → done | failed`, plus `rejected`
 
 ### Privacy
 
-Nothing leaves the browser unredacted, suggestion requests included. Pending captures never leave the browser before "Capture N". The ingest preview sends no content; the server dry run gets the URL only. No cookies are ever sent.
+No capture and no pending item leaves the browser before "Capture N". Before that, the extension sends only:
+
+- suggest, related and seen-before for an open draft: redacted draft content, URL and title, as a `POST` with a JSON body;
+- URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
+- the ingest dry run for pipelines that fetch on the server: URL only.
+
+These requests obey the domain allow and deny list (deny wins) and stay off against a server that is not on loopback until the user turns lookups on. They are always redacted: turning redaction off in options applies to captures only. dpkms does not store or log their input. If the server has an LLM provider configured, draft content may reach that provider while suggestions are computed; options and the first-run screen say so.
+
+Redaction tags secret-shaped strings (keys, tokens, card numbers); it does not remove personal data. The user can turn it off for captures, which the ingest preview then shows unredacted. The ingest preview sends no content; the server dry run gets the URL only. Every extension request is bearer-only with credentials omitted; no cookies are ever sent.
 
 ---
 
@@ -153,11 +175,12 @@ Nothing leaves the browser unredacted, suggestion requests included. Pending cap
 - planned: `extensions/browser/e2e/assist.spec.ts::captureBeforeSuggestionsAndServerDown`
 - planned: `extensions/browser/e2e/assist.spec.ts::acceptedChipsLandDismissedDoNot`
 - planned: `extensions/browser/e2e/assist.spec.ts::suggestionRequestIsRedacted`
+- planned: `extensions/browser/e2e/assist.spec.ts::suggestionRequestIsPostWithBody`
 - planned: `extensions/browser/e2e/assist.spec.ts::autocompleteListsCountsAndCreateRow`
 - planned: `extensions/browser/e2e/assist.spec.ts::autocompleteMergesCaseVariants`
 - planned: `extensions/browser/e2e/assist.spec.ts::autocompleteKeyboardOnly`
 - planned: `extensions/browser/e2e/assist.spec.ts::uncommittedUnknownValueNeverSent`
-- planned: `extensions/browser/e2e/assist.spec.ts::relatedRowsOrderedWithReasonAndStance`
+- planned: `extensions/browser/e2e/assist.spec.ts::relatedRowsOrderedWithReasonAndOwnStance`
 - planned: `extensions/browser/e2e/assist.spec.ts::seenBeforeShowsDateAndCount`
 - planned: `extensions/browser/e2e/assist.spec.ts::addToItAttachesNoNewPageObject`
 - planned: `extensions/browser/e2e/assist.spec.ts::openingRelatedKeepsForm`
@@ -172,7 +195,12 @@ Nothing leaves the browser unredacted, suggestion requests included. Pending cap
 - planned: `extensions/browser/e2e/preview.spec.ts::skippedBlocksDimmedIncludeAnyway`
 - planned: `extensions/browser/e2e/preview.spec.ts::listItemFieldsOutlined`
 - planned: `extensions/browser/e2e/preview.spec.ts::repoHostUsesServerDryRun`
-- planned: `extensions/browser/e2e/preview.spec.ts::noContentSentBeforeSubmit`
+- planned: `extensions/browser/e2e/preview.spec.ts::noCaptureOrPendingSentBeforeSubmit`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::onlyListedRequestsBeforeSubmit`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::presubmitRedactedWithRedactionOff`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::denyListBlocksPresubmitRequests`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::remoteServerOffUntilOptIn`
+- planned: `extensions/browser/e2e/presubmit.spec.ts::llmProviderDisclosedInOptionsAndFirstRun`
 - planned: `extensions/browser/e2e/profile.spec.ts::headerSwitcherOpensAndPicks`
 - planned: `extensions/browser/e2e/profile.spec.ts::switchRetargetsAndRefetches`
 - planned: `extensions/browser/e2e/profile.spec.ts::sessionChoicePersistsDefaultUnchanged`
@@ -182,7 +210,11 @@ Nothing leaves the browser unredacted, suggestion requests included. Pending cap
 
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestRanksExistingFirstAndRecordsFeedback`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_TagCaseVariantsMerged`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_SuggestTakesPostBodyOnly`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_PresubmitInputNotStoredOrLogged`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_RelatedForDraftScopedWithReason`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_RelatedHidesStanceFromNonOwner`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_AttachToLinksExistingObject`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_CapturePreviewCreatesNothing`
+- planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_CapturePreviewUsesOutboundGuard`
 - planned: `test/integration/us0424_capture_assist_test.go::TestUS0424_CLIShowsSuggestionsAndRelated`

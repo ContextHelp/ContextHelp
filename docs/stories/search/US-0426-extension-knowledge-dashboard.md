@@ -50,6 +50,7 @@ Paper. Neither the readiness layers nor the dashboard page exist. The extension 
 - [ ] Home opens as the dashboard's landing page, scoped to the active profile
 - [ ] Browse and search lists objects with facets and cursor paging, scoped to the active profile
 - [ ] Object detail shows the object with its stance and stance history, and lets the user change the stance; an edit sent with a stale version is refused with a conflict message and no change
+- [ ] On an object shared with the user by someone else, object detail shows no stance, no stance history and no stance picker
 - [ ] Entity view shows the entity and its backlinks
 - [ ] Lists and collections, the inbox and job activity each have a page
 - [ ] The navigation and the profile switcher are on every page; switching the profile refetches the page's data
@@ -121,6 +122,7 @@ The sidebar runs the same routes with in-memory history; the dashboard runs them
 - planned: `extensions/browser/e2e/dashboard.spec.ts::homeOpensScopedToProfile`
 - planned: `extensions/browser/e2e/dashboard.spec.ts::browseWithFacetsAndCursor`
 - planned: `extensions/browser/e2e/dashboard.spec.ts::objectDetailStaleStanceEditRefused`
+- planned: `extensions/browser/e2e/dashboard.spec.ts::sharedObjectShowsNoStance`
 - planned: `extensions/browser/e2e/dashboard.spec.ts::entityShowsBacklinks`
 - planned: `extensions/browser/e2e/dashboard.spec.ts::listsInboxActivityPages`
 - planned: `extensions/browser/e2e/dashboard.spec.ts::profileSwitchRefetches`
