@@ -1,10 +1,11 @@
 // Keyboard commands (declared in exo.config.ts). Until the clip flows land
-// in the worker, every command opens the side panel, where the capture form
-// lives. A command press is a user gesture: `sidePanel.open` must run inside
-// it, before any await.
+// in the worker, every command opens the panel, where the capture form
+// lives. A command press is a user gesture: the panel must open inside it,
+// before any await. Chrome opens the panel on the window the command came
+// from; Firefox opens its sidebar in the current window.
+import type { PanelLike } from './panel';
 
 declare const chrome: {
-  sidePanel: { open(options: { windowId: number }): Promise<void> };
   commands: {
     onCommand: { addListener(cb: (command: string, tab?: { windowId?: number }) => void): void };
   };
@@ -17,15 +18,20 @@ function isCommand(name: string): name is CommandName {
   return (COMMANDS as readonly string[]).includes(name);
 }
 
-/** Run one command for the tab it was pressed on. */
-export async function handleCommand(name: string, tab?: { windowId?: number }): Promise<void> {
-  if (!isCommand(name) || tab?.windowId === undefined) return;
-  await chrome.sidePanel.open({ windowId: tab.windowId });
+/**
+ * Run one command for the tab it was pressed on. Not async: the panel
+ * opens synchronously, while the gesture holds.
+ */
+export function handleCommand(name: string, tab: { windowId?: number } | undefined, panel: PanelLike): Promise<void> {
+  if (!isCommand(name)) return Promise.resolve();
+  return panel.open({ windowId: tab?.windowId });
 }
 
-/** Register the listener; call at the service worker's top level. */
-export function registerCommands(): void {
+/** Register the listener; call at the worker's top level. */
+export function registerCommands(panel: PanelLike): void {
   chrome.commands.onCommand.addListener((name, tab) => {
-    void handleCommand(name, tab);
+    handleCommand(name, tab, panel).catch((err: unknown) => {
+      console.error(`panel: open from command ${name}:`, err);
+    });
   });
 }

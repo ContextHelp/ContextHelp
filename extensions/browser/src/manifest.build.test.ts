@@ -95,9 +95,12 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
     manifest = manifests[browser];
   });
 
-  // Firefox gets the same set, sidePanel included: the shared code calls
-  // chrome.sidePanel unguarded, so exo refuses a per-target exclude. When
-  // exo gains a cross-browser panel API the firefox set drops sidePanel.
+  // Firefox gets the same set, sidePanel included, though the panel now
+  // goes through exo's cross-browser primitive. In a matrix build exo shares
+  // the raw hatch's permissions array between targets and the chrome pass
+  // appends sidePanel to it, so the firefox manifest carries it whether or
+  // not the hatch lists it, and a per-target exclude cannot remove it. The
+  // firefox set drops sidePanel once exo builds each target from its own copy.
   it('installs exactly the agreed permission set', () => {
     expect(manifest.permissions).toEqual(INSTALL_SET);
   });
@@ -124,8 +127,14 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
     expect(Object.keys(manifest.commands as object).sort()).toEqual(['clip-page', 'clip-selection']);
   });
 
-  it('accepts no messages from web pages or other extensions', () => {
+  // The worker's extension-pages sender guard (ADR-092 rule 7) holds only
+  // while no web page can reach an extension page: a page listed in
+  // web_accessible_resources can be framed by any site and still passes as
+  // an extension page, and externally_connectable lets sites and other
+  // extensions message the worker. Adding either needs a narrower guard first.
+  it('exposes no extension page to web pages or other extensions', () => {
     expect(manifest).not.toHaveProperty('externally_connectable');
+    expect(manifest).not.toHaveProperty('web_accessible_resources');
   });
 });
 
