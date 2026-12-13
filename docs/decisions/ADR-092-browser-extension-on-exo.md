@@ -187,7 +187,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
     service worker and extension pages make cross-origin `fetch()` calls to origins the
     extension holds host permissions for; content scripts stay under the page's CORS rules
     ([cross-origin network requests][chrome-network]). Therefore dpkms does **not** widen CORS
-    for remote hosts. The current localhost-only CORS behaviour stays as it is.
+    for remote hosts. On localhost, CORS answers only `chrome-extension://` origins (owner
+    decision, 2026-12-12); `moz-extension://` and `safari-web-extension://` are dropped.
     `Access-Control-Allow-Credentials` is never sent; extension calls are bearer-only and the
     session-cookie path is never used by the extension.
 12. **Runtime grants elsewhere.** Install-time permissions stay at `storage`, `alarms`,
@@ -274,7 +275,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
       The one flag covers both kinds. Local backends are allowed by default.
     - **User opt-in per server, per kind.** When either kind is `hosted`, the user opts in for
       that server in one prompt that names every hosted kind; a kind that becomes `hosted`
-      later asks again. Until then the calls that use that kind receive no draft content:
+      later asks again, and its calls count toward the daily limit on hosted calls (rule 27).
+      Until then the calls that use that kind receive no draft content:
       draft content goes to suggest only after opt-in when `model` is `hosted`, and to related and
       seen-before only after opt-in when `embedding` is `hosted`. Without the flag or the
       opt-in, related and seen-before fall back to same source and shared mentions.
@@ -320,9 +322,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
     prepare them (the release-please PR, the built zip) but does not push without it.
 25. **Licensing.** The package is AGPL-3.0-only, like the repository (owner decision,
     2026-12-12): it has its own `LICENSE` file and `"license": "AGPL-3.0-only"` in
-    `package.json`, and the `LICENSE` names the same copyright holders as the root one. The sideload zip ships the `LICENSE` and a link to the
-    mirror as its corresponding source. Its dependencies are compatible: the UI kit
-    (shadcn/ui, Radix, Tailwind CSS, cmdk, clsx, tailwind-merge, TanStack Query) is MIT,
+    `package.json`, and the `LICENSE` names the same copyright holders as the root one. The
+    sideload zip ships the `LICENSE` and a link to the mirror as its corresponding source.
+    Its dependencies are compatible: the UI kit
+    (React, shadcn/ui, Radix, Tailwind CSS, cmdk, clsx, tailwind-merge, TanStack Query) is MIT,
     class-variance-authority and Mozilla Readability are Apache-2.0, lucide-react is ISC,
     turndown is MIT, and `@exo/*` is expected to be MIT; its licence is confirmed from the
     published packages before the first mirrored release. Third-party runtime dependencies are
