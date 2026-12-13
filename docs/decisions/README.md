@@ -598,10 +598,15 @@ Assistant sessions (Claude Code, Codex, Gemini CLI, OpenCode) are ingested by th
 A Chrome MV3 extension on the Exo framework tier, self-contained under `extensions/browser/`,
 talking to dpkms only over `/api/v1`. Supersedes the March WXT plan.
 - **Surface.** One full-height side panel, no popup; captures staged locally until submit.
-- **Transport.** Worker is the only HTTP caller; open pages own SSE; redaction in the browser.
-- **Data.** Stance is a typed five-value field; suggestions and related computed server-side.
-- **Distribution.** Own package and version, released separately; `@exo/*` via a dev-only
-  link overlay until published.
+- **Transport.** Worker owns HTTP except the event stream, which extension pages read with
+  `fetch` and the same bearer token; https for non-loopback servers; host grant, no CORS
+  widening; token in local storage, trusted contexts only.
+- **Privacy.** Before submit only redacted suggest/related/seen-before drafts and URL-only
+  lookups leave, opt-in against remote servers; redaction is best-effort secret tagging.
+- **Data.** Stance is a typed five-value field, owner-only; suggestions and related computed
+  server-side; list items and capped same-origin select-all across pages in v1.
+- **Distribution.** release-please component (`ctxt-browser-v`), read-only mirror, AGPL-3.0;
+  `@exo/*` (MIT) via a dev-only link overlay until published.
 
 ---
 
