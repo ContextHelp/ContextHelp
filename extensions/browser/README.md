@@ -738,12 +738,13 @@ The Note tab sends its text through the worker's `inbox` service
 `content` (the text), `source` (the shown tab's URL), `inbox_note` (the
 note field), `hints`, `mentions`, `profile` and `stance` when set.
 
-- The source URL is shown before sending: the Note tab shows the same page
-  summary as the other tabs (title and URL, or "(no URL)" with why the page
-  cannot be captured), headed "sent as the note's source". Send stays off
-  until the tab can be captured and there is text.
-- Under the text: "saved as the inbox item; people it is shared with can
-  read it". The text becomes the inbox object's content and follows its
+- The source URL is shown before sending: the Note tab has a section named
+  "Source" with the shown tab's title and URL (or "(no URL)"), with the line
+  "This page's URL is sent with the text." under it. On a page that is not
+  http(s) it says "Notes can only be sent from an http or https page." Send
+  stays off until the tab can be captured and there is text.
+- Under the text: "Saved as the inbox item; people it is shared with can
+  read it." The text becomes the inbox object's content and follows its
   sharing; only the note field is private.
 - The form passes the id of the tab it shows, never a URL. The worker reads
   that tab from the browser (`tabs.get`) and refuses it as a capture
