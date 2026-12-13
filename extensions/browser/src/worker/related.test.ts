@@ -7,7 +7,7 @@
  * through the real API client against a fake server.
  */
 import { createApiClient } from '../api/client';
-import type { RelatedDraftResponse } from '../api/types';
+import type { RelatedDraftResponse, SuggestResponse } from '../api/types';
 import type { OutboundRules } from '../models/outbound';
 import type { TabFacts } from './capture';
 import { EmbeddingKinds, RelatedWorker } from './related';
@@ -27,15 +27,28 @@ const ANSWER: RelatedDraftResponse = {
   embedding: 'none',
 };
 
-function world(opts: { serverUrl?: string; lookups?: boolean; rules?: Partial<OutboundRules>; answer?: RelatedDraftResponse } = {}) {
+/** What the server's GET /suggest/tags answers: an embedder kind, a 404 (an older server), or a held answer. */
+type Probe = string | 'missing' | { held: Promise<string> };
+
+function world(
+  opts: { serverUrl?: string; lookups?: boolean; rules?: Partial<OutboundRules>; answer?: RelatedDraftResponse; probe?: Probe } = {},
+) {
   const posted: Array<{ path: string; search: string; body: Record<string, unknown> }> = [];
+  const probes: Array<{ origin: string; path: string; search: string; method: string; body: unknown }> = [];
   let answer = opts.answer ?? ANSWER;
+  const probe: Probe = opts.probe ?? 'missing';
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const u = new URL(url);
+    if (u.pathname === '/api/v1/suggest/tags') {
+      probes.push({ origin: u.origin, path: u.pathname, search: u.search, method: String(init.method), body: init.body });
+      if (probe === 'missing') return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'no route' } }), { status: 404 });
+      const embedding = typeof probe === 'string' ? probe : await probe.held;
+      return new Response(JSON.stringify({ data: [], model: 'none', embedding }), { status: 200 });
+    }
     posted.push({ path: u.pathname, search: u.search, body: JSON.parse(String(init.body)) as Record<string, unknown> });
     return new Response(JSON.stringify(answer), { status: 200 });
   }) as unknown as typeof fetch;
-  const serverUrl = opts.serverUrl ?? LOCAL;
+  let serverUrl = opts.serverUrl ?? LOCAL;
   const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [], ...opts.rules };
   const tabs = new Map<number, TabFacts & { title?: string }>([[TAB, { url: PAGE, incognito: false, title: `Orbital ${GH}` }]]);
   const embeddings = new EmbeddingKinds();
@@ -51,7 +64,16 @@ function world(opts: { serverUrl?: string; lookups?: boolean; rules?: Partial<Ou
     },
     embeddings,
   });
-  return { worker, posted, tabs, embeddings, serverOrigin: new URL(serverUrl).origin, setAnswer: (a: RelatedDraftResponse) => (answer = a) };
+  return {
+    worker,
+    posted,
+    probes,
+    tabs,
+    embeddings,
+    serverOrigin: new URL(serverUrl).origin,
+    setAnswer: (a: RelatedDraftResponse) => (answer = a),
+    setServer: (url: string) => (serverUrl = url),
+  };
 }
 
 const DRAFT = { tabId: TAB, mentions: ['@person.ada'], content: `my note ${GH}`, profile: 'work' };
@@ -113,6 +135,114 @@ describe('related worker: what is sent', () => {
     w.embeddings.note(w.serverOrigin, 'local');
     await w.worker.forDraft({ tabId: TAB, content: '   ', profile: null });
     expect(w.posted[0].body).toEqual({ url: PAGE, title: expect.any(String), limit: 5 });
+  });
+});
+
+describe('related worker: learning the embedder (ADR-092 rule 18)', () => {
+  it('kind not known: one GET /suggest/tags?q=a&limit=1 first, with no page data, then related', async () => {
+    const w = world({ probe: 'local' });
+    await w.worker.forDraft(DRAFT);
+    expect(w.probes).toEqual([{ origin: w.serverOrigin, path: '/api/v1/suggest/tags', search: '?q=a&limit=1', method: 'GET', body: undefined }]);
+    expect(w.posted).toHaveLength(1);
+  });
+
+  it.each(['local', 'none'] as const)('probe answers %s: the first related request carries title and typed text (similar leg)', async (kind) => {
+    const w = world({ probe: kind });
+    const a = await w.worker.forDraft(DRAFT);
+    expect(w.posted[0].body).toMatchObject({ title: expect.stringContaining('Orbital'), content: expect.stringContaining('my note') });
+    expect(a).toMatchObject({ status: 'ok', draftSent: true });
+    expect(a).not.toHaveProperty('withheld');
+    expect(w.embeddings.get(w.serverOrigin)).toBe(kind);
+  });
+
+  it('probe answers hosted: no title, no typed text; the answer says hosted', async () => {
+    const w = world({ probe: 'hosted' });
+    const a = await w.worker.forDraft(DRAFT);
+    expect(w.posted[0].body).toEqual({ url: PAGE, mentions: ['@person.ada'], profile: 'work', limit: 5 });
+    expect(a).toMatchObject({ status: 'ok', draftSent: false, withheld: 'hosted' });
+  });
+
+  it('no title or typed text before the kind is known: related waits for the probe', async () => {
+    let answer!: (kind: string) => void;
+    const w = world({ probe: { held: new Promise<string>((r) => (answer = r)) } });
+    const first = w.worker.forDraft(DRAFT);
+    const second = w.worker.forDraft(DRAFT);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(w.probes).toHaveLength(1);
+    expect(w.posted).toEqual([]);
+    answer('hosted');
+    await Promise.all([first, second]);
+    expect(w.posted).toHaveLength(2);
+    for (const p of w.posted) {
+      expect(p.body).not.toHaveProperty('title');
+      expect(p.body).not.toHaveProperty('content');
+    }
+  });
+
+  it('probed once per server for the worker lifetime, whatever it answered', async () => {
+    const w = world({ probe: 'local' });
+    await w.worker.forDraft(DRAFT);
+    await w.worker.forDraft(DRAFT);
+    await w.worker.forDraft(DRAFT);
+    expect(w.probes).toHaveLength(1);
+  });
+
+  it('a failed probe (an older server) leaves the kind unknown, is not retried, and the draft stays home', async () => {
+    const w = world({ probe: 'missing' });
+    const a = await w.worker.forDraft(DRAFT);
+    await w.worker.forDraft(DRAFT);
+    expect(w.probes).toHaveLength(1);
+    expect(a).toMatchObject({ status: 'ok', draftSent: false, withheld: 'unknown' });
+    for (const p of w.posted) {
+      expect(p.body).not.toHaveProperty('title');
+      expect(p.body).not.toHaveProperty('content');
+    }
+  });
+
+  it('another server is probed on its own', async () => {
+    const w = world({ probe: 'local' });
+    await w.worker.forDraft(DRAFT);
+    w.setServer('http://localhost:9999');
+    await w.worker.forDraft(DRAFT);
+    expect(w.probes.map((p) => p.origin)).toEqual([w.serverOrigin, 'http://localhost:9999']);
+  });
+
+  it('a kind already known (a related answer said hosted) needs no probe', async () => {
+    const w = world({ probe: 'local', answer: { ...ANSWER, embedding: 'hosted' } });
+    w.embeddings.note(w.serverOrigin, 'hosted');
+    await w.worker.forDraft(DRAFT);
+    expect(w.probes).toEqual([]);
+    expect(w.posted[0].body).not.toHaveProperty('content');
+  });
+
+  it.each<[string, Parameters<typeof world>[0]]>([
+    ['lookups off', { lookups: false }],
+    ['a remote server', { serverUrl: REMOTE }],
+    ['a page never looked up', { rules: { domainDeny: ['example.com'] } }],
+  ])('no probe under the lookups gate: %s', async (_, opts) => {
+    const w = world({ probe: 'local', ...opts });
+    await w.worker.forDraft(DRAFT);
+    expect(w.probes).toEqual([]);
+    expect(w.posted).toEqual([]);
+  });
+
+  it('an unrecognised kind, from a suggest or a related answer, leaves it unknown: the draft stays home', async () => {
+    const w = world({ probe: 'cloud', answer: { ...ANSWER, embedding: 'remote' as never } });
+    await w.worker.forDraft(DRAFT);
+    const a = await w.worker.forDraft(DRAFT);
+    expect(w.embeddings.get(w.serverOrigin)).toBeUndefined();
+    for (const p of w.posted) expect(p.body).not.toHaveProperty('content');
+    expect(a).toMatchObject({ draftSent: false, withheld: 'unknown' });
+  });
+
+  it('a later suggest answer (GET or POST) updates the kind', async () => {
+    const w = world({ probe: 'hosted' });
+    await w.worker.forDraft(DRAFT);
+    const later: SuggestResponse = { data: [], model: 'none', embedding: 'local' };
+    w.embeddings.fromSuggest(w.serverOrigin, later);
+    const a = await w.worker.forDraft(DRAFT);
+    expect(w.posted[1].body).toHaveProperty('content');
+    expect(a).toMatchObject({ draftSent: true });
   });
 });
 

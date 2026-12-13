@@ -6,10 +6,13 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fakeSource, object, type FakeData } from '../data/testing/fake-source';
+import { createApiClient } from '../api/client';
+import type { KnowledgeSource } from '../data/source';
 import type { Capture } from '../models/captures';
 import type { Page } from '../page';
 import type { CaptureRequest } from '../services/contracts';
 import { installDomShims } from '../ui/testing/dom';
+import { EmbeddingKinds, RelatedWorker } from '../worker/related';
 import { memoryRouteStore, memorySwitcherStore } from '../worker/testing/navigator';
 import type { RelatedAnswer, RelatedRow } from './related';
 
@@ -58,7 +61,7 @@ const ok = (rows: RelatedRow[], extra: Partial<Extract<RelatedAnswer, { status: 
 
 const SEEN = ok([row('o9', 'same_source')], { seenBefore: { objectId: 'o9', capturedAt: '2026-11-02T09:00:00Z', count: 2 } });
 
-function setup(data: FakeData = {}) {
+function setup(data: FakeData = {}, related?: KnowledgeSource['related']) {
   const requests: CaptureRequest[] = [];
   const services: FormServices = {
     capture: {
@@ -76,6 +79,7 @@ function setup(data: FakeData = {}) {
     suggest: { draft: async () => null, prefix: async () => null },
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
+  if (related) source.related = related;
   const draft = createFormDraft();
   render(
     <Sidebar
@@ -209,6 +213,68 @@ describe('related list (FR-19)', () => {
     expect(((await screen.findByLabelText('Note (optional)')) as HTMLTextAreaElement).value).toBe('half a thought');
     expect((screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement).value).toBe('#go');
     expect(screen.getByRole('tab', { name: 'Highlight' }).getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+/**
+ * The real worker behind the form, over a fake local server: the kind
+ * probe decides what the form's draft sends, and the form shows the
+ * result.
+ */
+function serverBehind(probeKind: string) {
+  const LOCAL = 'http://127.0.0.1:8080';
+  const asked: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
+  // jsdom has no Response: what the client reads of one.
+  const answer = (payload: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(payload) });
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/v1/suggest/tags') {
+      asked.push({ method: String(init.method), path: `${u.pathname}${u.search}` });
+      return answer({ data: [], model: 'none', embedding: probeKind });
+    }
+    asked.push({ method: String(init.method), path: u.pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    return answer({ data: [], seen_before: null, embedding: 'none' });
+  }) as unknown as typeof fetch;
+  const worker = new RelatedWorker({
+    connect: async () => ({
+      serverUrl: LOCAL,
+      rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] },
+      api: createApiClient({ baseUrl: LOCAL, token: 't', fetchImpl }),
+    }),
+    lookupsEnabled: async () => true,
+    tabInfo: { get: async () => ({ url: PAGE.url, incognito: false, title: PAGE.title }) },
+    embeddings: new EmbeddingKinds(),
+  });
+  return {
+    related: { forDraft: (r: Parameters<RelatedWorker['forDraft']>[0]) => worker.forDraft(r) },
+    asked,
+    posts: () => asked.filter((a) => a.method === 'POST'),
+  };
+}
+
+describe('embedder kind, worker behind the form (ADR-092 rule 18)', () => {
+  it('probe says hosted: no title or note reaches the server, and the form says why', async () => {
+    const server = serverBehind('hosted');
+    setup({}, server.related);
+    await ready();
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'orbits' } });
+    expect(await screen.findByText(HOSTED_EMBEDDER)).toBeTruthy();
+    await waitFor(() => expect(server.posts().length).toBeGreaterThan(1));
+    expect(server.asked.filter((a) => a.method === 'GET')).toEqual([{ method: 'GET', path: '/api/v1/suggest/tags?q=a&limit=1' }]);
+    for (const p of server.posts()) {
+      expect(p.body).not.toHaveProperty('title');
+      expect(p.body).not.toHaveProperty('content');
+    }
+  });
+
+  it.each(['local', 'none'])('probe says %s: title and note go to the similar leg, no notice', async (kind) => {
+    const server = serverBehind(kind);
+    setup({}, server.related);
+    await ready();
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'orbits' } });
+    await waitFor(() => expect(server.posts().at(-1)?.body).toMatchObject({ title: 'A post', content: 'orbits' }));
+    expect(server.posts()[0].body).toMatchObject({ title: 'A post' });
+    expect(screen.queryByText(HOSTED_EMBEDDER)).toBeNull();
   });
 });
 
