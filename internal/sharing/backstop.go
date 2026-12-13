@@ -78,6 +78,7 @@ var httpObjectPaths = []IDPath{
 	{"object_id", KindObject},
 	{"[].object_id", KindObject},
 	{"data[].object_id", KindObject},
+	{"seen_before.object_id", KindObject},
 	{"data[].from", KindObject},
 	{"data[].edge.id", KindEdge},
 	{"data[].edge.from_id", KindEndpoint},

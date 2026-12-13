@@ -1,0 +1,198 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/mentions"
+	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+)
+
+// Related limits.
+const (
+	// RelatedDefaultLimit is the row count of a request that sets none.
+	RelatedDefaultLimit = 5
+	// RelatedMaxLimit caps the rows one request asks for.
+	RelatedMaxLimit = 20
+	// RelatedMaxMentions caps the mentions one draft sends.
+	RelatedMaxMentions = 50
+)
+
+// relatedEmbedRunes caps the draft text the similar leg embeds: title,
+// then the start of the content.
+const relatedEmbedRunes = 2000
+
+// Related reasons: why a row is related to the draft.
+const (
+	RelatedSameSource    = "same_source"
+	RelatedSharedMention = "shared_mention"
+	RelatedSimilar       = "similar"
+)
+
+// ErrInvalidRelated marks a related request dpkms refuses as malformed.
+// The wrapping error says which field is wrong, never its value.
+var ErrInvalidRelated = errors.New("invalid related request")
+
+// RelatedRequest is a capture draft to find related objects for. It is
+// read and dropped: nothing of it is stored, logged or recorded in the
+// search history.
+type RelatedRequest struct {
+	// URL is the page the draft captures, normalized by the client as
+	// it will be stored in source. Required.
+	URL string
+	// Title and Content are the draft's text; the similar leg embeds
+	// them when SuggestDraftEmbedding allows an embedder for the caller.
+	Title   string
+	Content string
+	// Mentions are the draft's entities, as @namespace.name or
+	// ctxt://entity/ URIs; unparseable ones are skipped.
+	Mentions []string
+	// Profile is the caller's focus profile: a lens, never a filter,
+	// as on search.
+	Profile string
+	// Limit caps the rows; 0 means RelatedDefaultLimit.
+	Limit int
+}
+
+// RelatedHit is one related object and why it is related.
+type RelatedHit struct {
+	Object *storage.KnowledgeObject
+	Reason string
+}
+
+// SeenBefore says the caller can see captures of the draft's URL: the
+// newest one and how many there are.
+type SeenBefore struct {
+	ObjectID   string    `json:"object_id"`
+	CapturedAt time.Time `json:"captured_at"`
+	Count      int       `json:"count"`
+}
+
+// RelatedResult is what RelatedToDraft found.
+type RelatedResult struct {
+	// Hits are same-source objects (newest first), then objects
+	// sharing a mention with the draft (newest first), then similar
+	// content (closest first); each object once, under its first
+	// reason.
+	Hits []RelatedHit
+	// SeenBefore is nil when no visible object has the draft's URL.
+	SeenBefore *SeenBefore
+	// Embedding is the embedder the draft's text was sent to for this
+	// request: SuggestModelLocal or SuggestModelHosted, or
+	// SuggestModelNone when the similar leg did not run.
+	Embedding string
+}
+
+// RelatedToDraft finds the objects related to a capture draft, as the
+// caller's viewer sees them: same source, then shared mentions, then
+// similar content through sem's default embedding model. The similar
+// leg runs only when SuggestDraftEmbedding names an embedder for the
+// caller (an owner, and a hosted embedder only with
+// providers.suggest.allow_hosted); otherwise it is skipped silently and
+// the draft's text reaches no embedder.
+func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem retrieval.SemanticSource) (*RelatedResult, error) {
+	url := strings.TrimSpace(req.URL)
+	switch {
+	case url == "":
+		return nil, fmt.Errorf("%w: url is required", ErrInvalidRelated)
+	case req.Limit < 0 || req.Limit > RelatedMaxLimit:
+		return nil, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRelated, RelatedMaxLimit)
+	case len(req.Mentions) > RelatedMaxMentions:
+		return nil, fmt.Errorf("%w: at most %d mentions", ErrInvalidRelated, RelatedMaxMentions)
+	}
+	limit := req.Limit
+	if limit == 0 {
+		limit = RelatedDefaultLimit
+	}
+	// req.Profile is a lens: it narrows no leg.
+
+	res := &RelatedResult{Embedding: SuggestModelNone}
+	seen := map[string]bool{}
+	add := func(objs []*storage.KnowledgeObject, reason string) {
+		for _, o := range objs {
+			if len(res.Hits) == limit {
+				return
+			}
+			if seen[o.ID] {
+				continue
+			}
+			seen[o.ID] = true
+			res.Hits = append(res.Hits, RelatedHit{Object: o, Reason: reason})
+		}
+	}
+	newest := storage.ObjectFilter{Sort: "created_at", Dir: "desc"}
+
+	same := newest
+	same.Source, same.Limit = url, limit
+	objs, total, err := s.Store(ctx).Objects().List(ctx, same)
+	if err != nil {
+		return nil, fmt.Errorf("related same source: %w", err)
+	}
+	if len(objs) > 0 {
+		res.SeenBefore = &SeenBefore{ObjectID: objs[0].ID, CapturedAt: objs[0].CreatedAt, Count: total}
+	}
+	add(objs, RelatedSameSource)
+
+	if node := mentionNode(req.Mentions); node != nil && len(res.Hits) < limit {
+		// Ask for enough rows to fill the limit after dropping the
+		// objects already listed.
+		f := newest
+		f.Limit = limit + len(res.Hits)
+		objs, _, err := s.Search.SearchNodeAs(ctx, s.viewer(ctx), s.Store(ctx).Objects(), node, f)
+		if err != nil {
+			return nil, fmt.Errorf("related shared mentions: %w", err)
+		}
+		add(objs, RelatedSharedMention)
+	}
+
+	emb := s.SuggestDraftEmbedding(ctx)
+	if text := relatedText(req.Title, req.Content); text != "" && emb != SuggestModelNone && len(res.Hits) < limit {
+		res.Embedding = emb
+		objs, rep, err := sem.Search(ctx, s.Store(ctx), text, storage.ObjectFilter{Limit: limit + len(res.Hits)})
+		if err != nil {
+			return nil, fmt.Errorf("related similar: %w", err)
+		}
+		if rep.OK() {
+			add(objs, RelatedSimilar)
+		}
+	}
+	return res, nil
+}
+
+// mentionNode is the search matching objects that mention any of the
+// draft's entities, by their edge target; nil when none parses.
+func mentionNode(ms []string) search.Node {
+	var or search.OrNode
+	dup := map[string]bool{}
+	for _, m := range ms {
+		u, ok := mentions.Parse(strings.TrimSpace(m))
+		if !ok || storage.MentionSlug(u) == "" {
+			continue
+		}
+		target := storage.MentionTarget(u)
+		if dup[target] {
+			continue
+		}
+		dup[target] = true
+		or.Children = append(or.Children, search.ComparisonNode{Field: "mention", Operator: search.OpEq, Value: target})
+	}
+	if len(or.Children) == 0 {
+		return nil
+	}
+	return or
+}
+
+// relatedText is the draft text the similar leg embeds: the title, then
+// the content, capped at relatedEmbedRunes.
+func relatedText(title, content string) string {
+	text := strings.TrimSpace(strings.TrimSpace(title) + "\n\n" + strings.TrimSpace(content))
+	if r := []rune(text); len(r) > relatedEmbedRunes {
+		text = string(r[:relatedEmbedRunes])
+	}
+	return text
+}

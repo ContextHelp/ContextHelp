@@ -27,6 +27,16 @@ const rsqlNotes = "type==note"
 // seeded tag, and the seeded contacts' names and organisations.
 const suggestDraft = "work client personal: Sarah Lee of Acme, Chris Day of Globex, Pat Kim, Alex Roe"
 
+// RelatedDraftURL is the page the related case's draft captures, and
+// relatedDraft that draft: it mentions the entity every seeded note and
+// contact about Sarah mentions, hidden ones included.
+const RelatedDraftURL = "https://leak.example/related-draft"
+
+var relatedDraft = map[string]any{
+	"url": RelatedDraftURL, "title": "Sarah Lee", "content": "Sarah Lee of Acme",
+	"mentions": []string{"ctxt://entity/" + EntitySarah},
+}
+
 // builtinPipeline is a built-in pipeline every instance registers.
 const builtinPipeline = "text.short"
 
@@ -102,6 +112,7 @@ func httpCases() []Case {
 
 		getAt("/search", "/search?q="+rsqlNotes),
 		post("/find", map[string]any{"query": "note", "mode": "fts"}),
+		post("/related", relatedDraft),
 		getAt("/search/graph", "/search/graph?q=note"),
 
 		get("/entities"),

@@ -131,6 +131,7 @@ type options struct {
 	authority                *bosaccess.Peer
 	authPrincipal, authScope string
 	content                  *providers.ContentProvider
+	noReadRate               bool
 }
 
 // Option configures Start.
@@ -199,6 +200,14 @@ func Unreachable() Option {
 	return func(o *options) { o.unreachable = true }
 }
 
+// WithoutReadRate turns off the per-principal read rate
+// (server.limits.reader.rate_per_minute: -1); the stream cap stays. For
+// suites that sweep every read route as one principal and test what it
+// sees, not how fast it may read.
+func WithoutReadRate() Option {
+	return func(o *options) { o.noReadRate = true }
+}
+
 // Start builds the dpkms stack over driver and serves it until the test
 // ends.
 func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
@@ -240,6 +249,9 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		t.Fatalf("dpkmstest: load config: %v", err)
 	}
 	cfg.Sharing.Authority.Principal, cfg.Sharing.Authority.Scope = o.authPrincipal, o.authScope
+	if o.noReadRate {
+		cfg.Server.Limits.Reader.RatePerMinute = -1
+	}
 	srv.Config = cfg
 
 	access, err := stack.ResolveInboundAuth(cfg, false)

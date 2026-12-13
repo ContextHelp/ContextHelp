@@ -646,9 +646,10 @@ func Build(in Inputs) (*Stack, error) {
 	// stub or a failed backend means existing values only. A hosted
 	// backend is asked only with providers.suggest.allow_hosted.
 	svcOpts = append(svcOpts, service.WithSuggestModel(s.Providers.LLM(), s.Providers.LLMHosted()))
-	// Suggest answers also name the embedder related and seen-before
-	// would use on a draft: the default embedding model's, read per
-	// request. A hosted one is used only with providers.suggest.allow_hosted.
+	// The draft embedder: the default embedding model's, read per
+	// request. Related (and its seen-before) embeds owner drafts with it
+	// only when it is local or providers.suggest.allow_hosted is on;
+	// suggest answers name it before any draft is sent.
 	semantic := QuerySemantic(in.Driver, resolver, in.Warnings)
 	svcOpts = append(svcOpts, service.WithSuggestEmbedder(suggestEmbedder(s.Providers, semantic)))
 	s.Service = service.NewWithOptions(
