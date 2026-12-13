@@ -1,0 +1,423 @@
+/** @jest-environment node */
+
+import type { JobLifecycleEvent } from '@exo/jobs';
+import {
+  createFakeAlarms,
+  createFakeClock,
+  createMemoryStorageAdapter,
+  simulateEviction,
+  type FakeAlarms,
+  type FakeClock,
+} from '@exo/testing';
+import { createApiClient } from '../api/client';
+import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
+import { CAPTURE_SUBMIT, CaptureSubmit, captureRequest } from './capture-submit';
+import { createCaptureJobs, type CaptureJobs } from './registry';
+
+type Mode = 'up' | 'down' | 500 | 401 | 400;
+
+/** A fake ctxt server behind the real API client. */
+function fakeServer() {
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const server = { mode: 'up' as Mode, calls, token: 'tok' };
+  const respond = (status: number, body: unknown) => {
+    const text = JSON.stringify(body);
+    return { status, ok: status >= 200 && status < 300, text: async () => text } as Response;
+  };
+  const fetchImpl = async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    calls.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    switch (server.mode) {
+      case 'down':
+        throw new TypeError('Failed to fetch');
+      case 500:
+        return respond(500, { error: { code: 'internal', message: 'boom' } });
+      case 401:
+        return respond(401, { error: { code: 'unauthorized', message: 'bad token' } });
+      case 400:
+        return respond(400, { error: { code: 'invalid', message: 'url is required' } });
+      default:
+        return path === '/api/v1/inbox'
+          ? respond(201, { id: 'obj-1', type: 'note', created_at: '', updated_at: '' })
+          : respond(202, { job_id: `job-${calls.length}` });
+    }
+  };
+  const client = () =>
+    createApiClient({ baseUrl: 'http://h:1', token: server.token, fetchImpl: fetchImpl as unknown as typeof fetch });
+  return { server, client };
+}
+
+const SELECTION: NewCapture = {
+  kind: 'selection',
+  url: 'https://example.com/a',
+  title: 'A',
+  sourceKey: 'https://example.com/a#sel-0123456789abcdef',
+  fingerprint: 'f'.repeat(64),
+  hints: ['go'],
+  mentions: [],
+  sittingId: 'sit-1',
+  profile: 'work',
+  note: 'why',
+};
+
+interface World {
+  clock: FakeClock;
+  alarms: FakeAlarms;
+  adapter: ReturnType<typeof createMemoryStorageAdapter>;
+  captures: CaptureStore;
+  jobs: CaptureJobs;
+  /** Lifecycle events, each with the clock time it was emitted at. */
+  events: { e: JobLifecycleEvent; at: number }[];
+  server: ReturnType<typeof fakeServer>['server'];
+  client: ReturnType<typeof fakeServer>['client'];
+  /** A new worker over the same storage, as after eviction. */
+  respawn(): void;
+}
+
+function world(): World {
+  const clock = createFakeClock({ start: 1_000_000 });
+  const adapter = createMemoryStorageAdapter();
+  const { server, client } = fakeServer();
+  const events: World['events'] = [];
+  const w = { clock, adapter, events, server, client } as World;
+  w.respawn = () => {
+    w.alarms = createFakeAlarms(clock);
+    w.captures = createCaptureStore({ adapter, now: clock.now });
+    w.jobs = createCaptureJobs({
+      adapter,
+      captures: w.captures,
+      client,
+      alarms: w.alarms,
+      now: clock.now,
+      onEvent: (e) => events.push({ e, at: clock.now() }),
+    });
+    w.jobs.listen();
+  };
+  w.respawn();
+  return w;
+}
+
+/** Advance time; due alarms wake the worker. Waits for the drains they start. */
+async function advance(w: World, ms: number) {
+  w.clock.advance(ms);
+  await w.jobs.settled();
+}
+
+async function staged(w: World, input: NewCapture = SELECTION, body = 'selected text') {
+  return w.captures.stage(input, body);
+}
+
+const HOUR = 3_600_000;
+const posts = (w: World) => w.server.calls.filter((c) => c.path.startsWith('/api/v1/capture/'));
+
+describe('CaptureSubmit policy', () => {
+  it('is the capture.submit job: 8 tries, exponential from 1s', () => {
+    expect(CAPTURE_SUBMIT).toBe('capture.submit');
+    expect(CaptureSubmit.tries).toBe(8);
+    expect(CaptureSubmit.backoff).toEqual({ strategy: 'exponential', base: '1s' });
+  });
+
+  it('delay schedule is exponential and every delay is at most 1 h', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    const gaps = w.events.flatMap(({ e, at }) =>
+      e.type === 'job:retried' && e.runAfter !== null ? [e.runAfter - at] : [],
+    );
+    expect(gaps).toEqual([1, 2, 4, 8, 16, 32, 64].map((s) => s * 1000));
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(HOUR);
+  });
+});
+
+describe('capture submit', () => {
+  it('server down then up: exactly one successful POST, state sent with the server job id', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('queued');
+    expect((await w.captures.get(c.id))?.error).toMatch(/unreachable/);
+
+    await advance(w, HOUR);
+    w.server.mode = 'up';
+    await advance(w, HOUR);
+    await advance(w, HOUR);
+
+    const ok = posts(w).at(-1)!;
+    expect(posts(w)).toHaveLength(3);
+    const done = await w.captures.get(c.id);
+    expect(done).toMatchObject({ state: 'sent', jobId: 'job-3' });
+    expect(done?.error).toBeUndefined();
+    // Every attempt carried the same key.
+    expect(new Set(posts(w).map((p) => p.body.idempotency_key))).toEqual(new Set([c.idempotencyKey]));
+    expect(ok.path).toBe('/api/v1/capture/selection');
+    expect(await w.jobs.queue.depth()).toBe(0);
+  });
+
+  it('5xx is retried like unreachable', async () => {
+    const w = world();
+    w.server.mode = 500;
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.error).toBe('boom');
+    w.server.mode = 'up';
+    await advance(w, HOUR);
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(posts(w)).toHaveLength(2);
+  });
+
+  it('eviction mid-backoff: still delivered by the next worker', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect(w.alarms.pending()).toHaveLength(1);
+
+    const old = w.jobs;
+    const worker = simulateEviction({
+      evictables: [w.alarms],
+      drain: async () => {
+        w.respawn();
+        await w.jobs.drain();
+      },
+    });
+    w.server.mode = 'up';
+    w.clock.advance(HOUR);
+    await old.settled(); // the dead worker's alarm listener is gone: nothing ran
+    expect(posts(w)).toHaveLength(1);
+
+    await worker.wake();
+    expect(posts(w)).toHaveLength(2);
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+  });
+
+  it('8 failures: state failed, no 9th attempt', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    for (let i = 0; i < 20; i++) await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(8);
+    const failed = await w.captures.get(c.id);
+    expect(failed?.state).toBe('failed');
+    expect(failed?.error).toMatch(/unreachable/);
+    expect(w.alarms.pending()).toEqual([]);
+  });
+
+  it('retry after failed: a new round of 8 with the same key, then delivered', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    expect((await w.captures.get(c.id))?.state).toBe('failed');
+
+    await w.jobs.retry(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(9);
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(16);
+    expect((await w.captures.get(c.id))?.state).toBe('failed');
+
+    w.server.mode = 'up';
+    await w.jobs.retry(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(17);
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(new Set(posts(w).map((p) => p.body.idempotency_key))).toEqual(new Set([c.idempotencyKey]));
+    // The parked job was revived, not duplicated.
+    expect(await w.jobs.queue.depth()).toBe(0);
+  });
+
+  it('401: state unauthorized and zero further attempts', async () => {
+    const w = world();
+    w.server.mode = 401;
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(1);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'unauthorized', error: 'bad token' });
+    expect(await w.jobs.queue.depth()).toBe(0);
+  });
+
+  it('requeueUnauthorized after a token change: delivered with the same key', async () => {
+    const w = world();
+    w.server.mode = 401;
+    const a = await staged(w);
+    const b = await staged(w, { ...SELECTION, sourceKey: 'other' }, 'other text');
+    await w.jobs.submit(a.id);
+    await w.jobs.submit(b.id);
+    await w.jobs.settled();
+
+    w.server.mode = 'up';
+    w.server.token = 'new';
+    await w.jobs.requeueUnauthorized();
+    await w.jobs.settled();
+    expect((await w.captures.get(a.id))?.state).toBe('sent');
+    expect((await w.captures.get(b.id))?.state).toBe('sent');
+    expect(posts(w).filter((p) => p.body.idempotency_key === a.idempotencyKey)).toHaveLength(2);
+  });
+
+  it('4xx: state rejected with the server message, no retry', async () => {
+    const w = world();
+    w.server.mode = 400;
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    for (let i = 0; i < 5; i++) await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(1);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: 'url is required' });
+
+    w.server.mode = 'up';
+    await w.jobs.retry(c.id);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'sent' });
+  });
+
+  it('a re-run of an already sent capture posts nothing', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(1);
+    // At-least-once: the same job may run again (crash after the POST).
+    await w.jobs.runtime.dispatch(new (w.jobs.Submit)({ captureId: c.id }));
+    await w.jobs.drain();
+    expect(posts(w)).toHaveLength(1);
+  });
+
+  it('a capture whose job never got enqueued is picked up on the next drain', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.captures.transition(c.id, 'queued'); // worker died before dispatch
+    await w.jobs.drain();
+    await w.jobs.drain();
+    expect(posts(w)).toHaveLength(1);
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+  });
+
+  it('a queued capture whose job ran out while the worker died is marked failed on wake', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    // Simulate losing the failed-state write: put the capture back to queued.
+    const raw = (await w.captures.get(c.id))!;
+    await w.adapter.set(`model:captures:${c.id}`, { ...raw, state: 'queued' });
+    expect((await w.captures.get(c.id))?.state).toBe('queued');
+    w.respawn();
+    await w.jobs.drain();
+    expect((await w.captures.get(c.id))?.state).toBe('failed');
+    expect(posts(w)).toHaveLength(8);
+  });
+
+  it('missing body: failed without a request', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.adapter.remove(`model:capturePayloads:${c.id}`);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(0);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'failed', error: 'capture body missing' });
+  });
+
+  it('a discarded capture is skipped', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    await w.captures.discard(c.id);
+    await w.jobs.drain();
+    expect(posts(w)).toHaveLength(8);
+  });
+
+  it('note: stored through the inbox, state done with the object id', async () => {
+    const w = world();
+    const c = await staged(w, { ...SELECTION, kind: 'note', note: undefined, mentions: ['ctxt://entity/go'] }, 'a note');
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'done', objectId: 'obj-1' });
+    expect(w.server.calls[0]).toEqual({
+      path: '/api/v1/inbox',
+      body: {
+        content: 'a note',
+        source: 'https://example.com/a',
+        hints: ['go'],
+        mentions: ['ctxt://entity/go'],
+        profile: 'work',
+      },
+    });
+  });
+
+  it('submit from anything but pending throws', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await expect(w.jobs.submit(c.id)).rejects.toThrow(/invalid transition/);
+  });
+});
+
+describe('captureRequest', () => {
+  const base = {
+    ...SELECTION,
+    id: 'c',
+    idempotencyKey: 'k',
+    state: 'queued' as const,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  it('selection', () => {
+    expect(captureRequest(base, 'text')).toEqual({
+      method: 'captureSelection',
+      body: {
+        url: 'https://example.com/a',
+        title: 'A',
+        selection: 'text',
+        hints: ['go'],
+        note: 'why',
+        profile: 'work',
+        source_key: base.sourceKey,
+        idempotency_key: 'k',
+      },
+    });
+  });
+
+  it('page omits empty optional fields', () => {
+    const { profile: _p, note: _n, ...rest } = base;
+    expect(captureRequest({ ...rest, kind: 'page', hints: [] }, '# md')).toEqual({
+      method: 'capturePage',
+      body: {
+        url: 'https://example.com/a',
+        title: 'A',
+        content: '# md',
+        source_key: base.sourceKey,
+        idempotency_key: 'k',
+      },
+    });
+  });
+
+  it('element carries the selector', () => {
+    expect(captureRequest({ ...base, kind: 'element', selector: 'main > table' }, '| a |')).toMatchObject({
+      method: 'captureElement',
+      body: { selector: 'main > table', content: '| a |' },
+    });
+  });
+
+  it('note carries the capture note as inbox_note', () => {
+    expect(captureRequest({ ...base, kind: 'note' }, 'body')).toMatchObject({
+      method: 'inbox',
+      body: { content: 'body', inbox_note: 'why' },
+    });
+  });
+});
