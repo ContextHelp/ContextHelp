@@ -31,7 +31,7 @@ export interface SuggestWorkerDeps {
   connect(): Promise<{ serverUrl: string; api: Pick<ApiClient, 'suggestDraft' | 'suggestQuery'> }>;
   /** Domain lists and the user's redaction patterns. */
   rules(): Promise<OutboundRules>;
-  /** The lookups opt-in: needed before anything about a page goes to a non-loopback server. */
+  /** The stored lookups setting. Not read today: remote servers get nothing until a per-server opt-in exists. */
   lookupsEnabled(): Promise<boolean>;
   /** The tab's URL, title and window kind, from the browser. Rejects for a closed tab. */
   tab(tabId: number): Promise<SuggestTab>;
@@ -76,8 +76,8 @@ function mentionQuery(query: string): string {
  * Suggest requests for extension pages (served to them only). Every
  * request is about the tab the form shows, read here from the browser: a
  * tab never captured (incognito, not http(s), the server's own pages), a
- * page the domain lists refuse, or a non-loopback server without the
- * lookups opt-in sends nothing (NFR-1, ADR-092 rule 8). Suggest is
+ * page the domain lists refuse, or a server not on this computer sends
+ * nothing (NFR-1, ADR-092 rule 8). Suggest is
  * match-only (URL and title, no draft content) for every server, whatever
  * suggest model it reports. The backends each answer reports are kept per
  * server so a page can say why.
@@ -124,12 +124,10 @@ export class SuggestWorker implements SuggestService {
 
   /** The tab, rules and server when a request about the tab may go out; else null. */
   private async allowed(tabId: number) {
-    const [{ serverUrl, api }, rules, lookups] = await Promise.all([
-      this.deps.connect(),
-      this.deps.rules(),
-      this.deps.lookupsEnabled(),
-    ]);
-    if (!isLocalhost(serverUrl) && !lookups) return null;
+    const [{ serverUrl, api }, rules] = await Promise.all([this.deps.connect(), this.deps.rules()]);
+    // A server not on this computer gets nothing, whatever the lookups setting says: the per-server
+    // remote opt-in does not exist yet, and a stored "on" may be left over from a local server.
+    if (!isLocalhost(serverUrl)) return null;
     let tab: SuggestTab & { url: string };
     try {
       const t = await this.deps.tab(tabId);
