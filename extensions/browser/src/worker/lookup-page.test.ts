@@ -1,5 +1,6 @@
 import { createMemoryStorageAdapter } from '@exo/testing';
-import type { LookupResponse } from '../api/client';
+import { createApiClient, type LookupResponse } from '../api/client';
+import type { KnowledgeObject } from '../api/types';
 import { createLookupStore } from '../models/lookups';
 import { LookupWorker, type LookupContext } from './lookup';
 
@@ -13,7 +14,11 @@ const PAGE = 'https://example.com/a';
 function world(over: Partial<LookupContext> = {}, answer: (q: string) => Partial<LookupResponse> = () => ({})) {
   const store = createLookupStore({ adapter: createMemoryStorageAdapter(), now: () => 1000 });
   const grant = { tabs: true };
+  const objects: Record<string, KnowledgeObject> = {
+    o1: { id: 'o1', type: 'article', created_at: '', updated_at: '', mentions: ['ctxt://entity/a', 'ctxt://entity/b'] },
+  };
   const api = {
+    object: jest.fn(async (id: string): Promise<KnowledgeObject> => objects[id] ?? Promise.reject(new Error('404'))),
     lookup: jest.fn(
       async (q: string, _o?: { limit?: number; profile?: string }): Promise<LookupResponse> => ({
         data: q.startsWith('source=="ctxt-history-probe:') ? [] : ([{ id: 'o1' }, { id: 'o2' }] as LookupResponse['data']),
@@ -34,7 +39,9 @@ function world(over: Partial<LookupContext> = {}, answer: (q: string) => Partial
   };
   const worker = new LookupWorker({ store, context: async () => ctx, tabsGranted: async () => grant.tabs, nonce: () => 'n' });
   const pageCalls = () => api.lookup.mock.calls.filter(([q]) => !q.startsWith('source=="ctxt-history-probe:'));
-  return { worker, api, grant, pageCalls };
+  /** A worker started afresh over the same cache and settings: no probe answer in memory. */
+  const restart = () => new LookupWorker({ store, context: async () => ctx, tabsGranted: async () => grant.tabs, nonce: () => 'n' });
+  return { worker, api, grant, ctx, pageCalls, restart };
 }
 
 describe('page lookups for the sidebar', () => {
@@ -87,5 +94,196 @@ describe('page lookups for the sidebar', () => {
     const w = world();
     w.api.lookup.mockRejectedValue(Object.assign(new Error('down'), { kind: 'unreachable' }));
     await expect(w.worker.page(PAGE)).rejects.toMatchObject({ kind: 'unreachable' });
+  });
+});
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+const isProbe = (q: string) => q.startsWith('source=="ctxt-history-probe:');
+const REL = (o: KnowledgeObject) => ((o.mentions ?? []).length ? (o.mentions ?? []).map((m) => `related=="${m}"`).join(',') : null);
+
+describe('related search for the sidebar (history off, behind the lookup gate)', () => {
+  it('goes as a history=false search of the object\'s mentions, the object left out', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const rel = (q: string) => !isProbe(q) && q.startsWith('related==');
+    w.api.lookup.mockImplementation(async (q: string) => ({
+      data: (rel(q) ? [{ id: 'o1' }, { id: 'r1' }] : [{ id: 'o1' }]) as LookupResponse['data'],
+      total: 2,
+      historyOff: true,
+    }));
+    await expect(w.worker.related(PAGE, 'o1', REL, 10)).resolves.toEqual({ items: [{ id: 'r1' }] });
+    const [q, opts] = w.api.lookup.mock.calls.at(-1)!;
+    expect(q).toBe('related=="ctxt://entity/a",related=="ctxt://entity/b"');
+    expect(opts).toEqual({ limit: 10 });
+  });
+
+  it('pins history=false on the related request on the wire', async () => {
+    const urls: string[] = [];
+    const json = (body: unknown) =>
+      ({
+        status: 200,
+        ok: true,
+        text: async () => JSON.stringify(body),
+        headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? 'off' : null) },
+      }) as unknown as Response;
+    const api = createApiClient({
+      baseUrl: LOCAL,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.includes('/api/v1/objects/o1')) return json({ id: 'o1', mentions: ['ctxt://entity/a'] });
+        return json({ data: [{ id: 'o1' }], total: 1 });
+      },
+    });
+    const w = world({ api });
+    await w.worker.related(PAGE, 'o1', REL, 10);
+    const related = urls.filter((u) => decodeURIComponent(u).includes('related=='));
+    expect(related).toHaveLength(1);
+    expect(new URL(related[0]).searchParams.get('history')).toBe('false');
+  });
+
+  it('an answer without X-Search-History: off: no rows, history-recorded, and lookups stop for the server', async () => {
+    const w = world({}, (q) => (q.startsWith('related==') ? { historyOff: false } : {}));
+    await expect(w.worker.related(PAGE, 'o1', REL, 10)).resolves.toEqual({ blocked: 'history-recorded' });
+    await expect(w.worker.status()).resolves.toBe('history-recorded');
+    const before = w.api.lookup.mock.calls.length;
+    await expect(w.worker.related(PAGE, 'o1', REL, 10)).resolves.toEqual({ blocked: 'history-recorded' });
+    expect(w.api.lookup.mock.calls.length).toBe(before);
+  });
+
+  it('a probe answer without the header: no related request at all, history-recorded', async () => {
+    const w = world({}, () => ({ historyOff: false }));
+    await expect(w.worker.related(PAGE, 'o1', REL, 10)).resolves.toEqual({ blocked: 'history-recorded' });
+    expect(w.api.lookup.mock.calls.filter(([q]) => q.startsWith('related=='))).toHaveLength(0);
+    expect(w.api.object).not.toHaveBeenCalled();
+  });
+
+  it('a worker restarted with the answer still cached probes the server before the related search', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const fresh = w.restart();
+    const before = w.api.lookup.mock.calls.length;
+    await expect(fresh.related(PAGE, 'o1', REL, 10)).resolves.toMatchObject({ items: expect.any(Array) });
+    const sent = w.api.lookup.mock.calls.slice(before).map(([q]) => q);
+    expect(sent).toHaveLength(2);
+    expect(isProbe(sent[0])).toBe(true);
+    expect(sent[1].startsWith('related==')).toBe(true);
+  });
+
+  it('server switched to a remote one between view and related: nothing sent, remote-server', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const sent = w.api.lookup.mock.calls.length;
+    w.ctx.serverUrl = 'https://ctxt.example.test';
+    await expect(w.worker.related(PAGE, 'o1', REL, 10)).resolves.toEqual({ blocked: 'remote-server' });
+    expect(w.api.lookup.mock.calls.length).toBe(sent);
+    expect(w.api.object).not.toHaveBeenCalled();
+  });
+
+  it('an object id not among this tab\'s lookup ids: refused, nothing read or searched', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const sent = w.api.lookup.mock.calls.length;
+    await expect(w.worker.related(PAGE, 'elsewhere', REL, 10)).resolves.toEqual({ blocked: 'not-this-page' });
+    expect(w.api.lookup.mock.calls.length).toBe(sent);
+    expect(w.api.object).not.toHaveBeenCalled();
+  });
+
+  it('lookups turned off between view and related: nothing sent, lookups-off', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const sent = w.api.lookup.mock.calls.length;
+    w.ctx.lookupsEnabled = false;
+    await w.worker.forget();
+    await expect(w.worker.related(PAGE, 'o1', REL, 10)).resolves.toEqual({ blocked: 'lookups-off' });
+    expect(w.api.lookup.mock.calls.length).toBe(sent);
+    expect(w.api.object).not.toHaveBeenCalled();
+  });
+
+  it('a domain denied while the object is read: no related search, the domain reason', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const read = deferred<KnowledgeObject>();
+    w.api.object.mockImplementationOnce(() => read.promise);
+    const p = w.worker.related(PAGE, 'o1', REL, 10);
+    await new Promise((r) => setTimeout(r, 0));
+    w.ctx.domainDeny = ['example.com'];
+    read.resolve({ id: 'o1', type: 'article', created_at: '', updated_at: '', mentions: ['a'] });
+    await expect(p).resolves.toEqual({ blocked: 'domain' });
+    expect(w.api.lookup.mock.calls.filter(([q]) => q.startsWith('related=='))).toHaveLength(0);
+  });
+});
+
+describe('page lookups: the reason after the probe round trip is the real one', () => {
+  /** A world whose probe waits for the test; `during` runs while it is in flight. */
+  async function midProbe(during: (w: ReturnType<typeof world>) => Promise<void> | void) {
+    const w = world();
+    const gate = deferred<void>();
+    const answer = w.api.lookup.getMockImplementation()!;
+    w.api.lookup.mockImplementation(async (q, o) => {
+      if (isProbe(q)) await gate.promise;
+      return answer(q, o);
+    });
+    const p = w.worker.page(PAGE);
+    await new Promise((r) => setTimeout(r, 0));
+    await during(w);
+    gate.resolve();
+    const result = await p;
+    return { w, result };
+  }
+
+  it.each<[string, string, (w: ReturnType<typeof world>) => Promise<void> | void]>([
+    ['the domain lists change', 'domain', async (w) => {
+      w.ctx.domainDeny = ['example.com'];
+      await w.worker.forget();
+    }],
+    ['the tabs grant is lost', 'no-grant', async (w) => {
+      w.grant.tabs = false;
+      await w.worker.forget();
+    }],
+    ['lookups are turned off', 'lookups-off', async (w) => {
+      w.ctx.lookupsEnabled = false;
+      await w.worker.forget();
+    }],
+    ['the server moves to a remote one', 'remote-server', async (w) => {
+      w.ctx.serverUrl = 'https://ctxt.example.test';
+      await w.worker.serverChanged();
+    }],
+    ['the server changes to another one on this computer', 'changed', async (w) => {
+      w.ctx.serverUrl = 'http://localhost:9090';
+      await w.worker.serverChanged();
+    }],
+    ['the profile changes', 'changed', (w) => {
+      w.ctx.profile = 'work';
+    }],
+    ['the cache is wiped with every setting the same', 'changed', async (w) => {
+      await w.worker.forget();
+    }],
+  ])('%s during the probe: the reason shown is %s, the URL not sent', async (_, reason, during) => {
+    const { w, result } = await midProbe(during);
+    expect(result).toEqual({ blocked: reason });
+    expect(w.pageCalls()).toHaveLength(0);
+  });
+
+  it('the domain denied while the lookup answer is in flight: the domain reason, nothing kept', async () => {
+    const w = world();
+    const reply = deferred<void>();
+    const answer = w.api.lookup.getMockImplementation()!;
+    w.api.lookup.mockImplementation(async (q, o) => {
+      if (!isProbe(q)) await reply.promise;
+      return answer(q, o);
+    });
+    const p = w.worker.page(PAGE);
+    await new Promise((r) => setTimeout(r, 0));
+    w.ctx.domainDeny = ['example.com'];
+    await w.worker.forget();
+    reply.resolve();
+    await expect(p).resolves.toEqual({ blocked: 'domain' });
   });
 });

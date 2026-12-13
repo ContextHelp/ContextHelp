@@ -27,7 +27,7 @@ export interface KnowledgeSource {
    */
   thisPage?: {
     view(params?: ThisPageParams): Promise<PageView>;
-    /** Objects related to the page's object by its mentions; server data only. */
+    /** Objects related to the page's object by its mentions: a history-off search behind the lookup gate, or why not. */
     related(params: ThisPageParams & { objectId: string }): Promise<RelatedView>;
   };
   /**

@@ -1,6 +1,5 @@
 import type { MessageBus } from '@exo/types';
 import type { KnowledgeObject } from '../api/types';
-import type { SearchPage, SearchParams } from '../data/source';
 import { MAX_PARAM } from '../routes/targets';
 import type { NavigateService, Opening } from '../services/navigate';
 import {
@@ -13,7 +12,7 @@ import {
   type RelatedView,
   type SidepanelService,
 } from '../services/page';
-import type { PageLookup } from './lookup';
+import type { PageLookup, RelatedLookup } from './lookup';
 
 /** Mentions of the page's object a related search asks about. */
 export const RELATED_MENTIONS = 3;
@@ -26,17 +25,20 @@ interface TabLike {
   url?: string;
   title?: string;
   active?: boolean;
+  incognito?: boolean;
 }
 
 export interface PageWorkerDeps {
   tabs: { query(q: { active: true; windowId?: number; lastFocusedWindow?: boolean }): Promise<TabLike[]> };
   /** The lookup worker: every request about the page goes through its gate. */
-  lookups: { page(url: string): Promise<PageLookup> };
-  /** The knowledge worker: object reads, and search with the worker's profile. */
-  knowledge: {
-    objects: { get(id: string): Promise<KnowledgeObject> };
-    search(q: string, params: SearchParams): Promise<SearchPage>;
+  lookups: {
+    page(url: string): Promise<PageLookup>;
+    related(url: string, objectId: string, build: (o: KnowledgeObject) => string | null, limit: number): Promise<RelatedLookup>;
+    /** Whether lookups are in effect (on, and the server on this computer). */
+    active(): Promise<boolean>;
   };
+  /** The knowledge worker: the object read once the lookup found it. */
+  knowledge: { objects: { get(id: string): Promise<KnowledgeObject> } };
   /** The server's UI link when it serves one (see probeUi). */
   uiProbe(): Promise<string | null>;
 }
@@ -78,9 +80,9 @@ function windowOf(params: PageParams | undefined): number | undefined {
 /**
  * The sidebar's page sections (FR-11), in the worker. It reads the
  * window's active tab itself (pages pass at most a window id) and sends
- * nothing about the page unless the lookup gate allows it: lookups on, a
- * local server, the tabs grant, a lookable URL, the domain lists, the
- * server's history opt-out. Blocked, it answers why.
+ * nothing about the page unless the lookup gate allows it: not a private
+ * window, lookups on, a local server, the tabs grant, a lookable URL, the
+ * domain lists, the server's history opt-out. Blocked, it answers why.
  */
 export class PageWorker implements PageService {
   constructor(private readonly deps: PageWorkerDeps) {}
@@ -96,6 +98,7 @@ export class PageWorker implements PageService {
   async view(params: PageParams): Promise<PageView> {
     const tab = await this.tab(params);
     if (!tab) return { blocked: 'no-tab' };
+    if (tab.incognito) return { blocked: 'incognito' };
     const found = await this.deps.lookups.page(tab.url ?? '');
     if (found.blocked) return { blocked: found.blocked };
     const title = tab.title ?? '';
@@ -104,16 +107,17 @@ export class PageWorker implements PageService {
     return { title, total: found.total, object: await this.deps.knowledge.objects.get(first) };
   }
 
-  async related({ objectId }: { objectId: string }): Promise<RelatedView> {
-    const o = await this.deps.knowledge.objects.get(objectId);
-    const q = relatedQuery(o.mentions ?? []);
-    if (!q) return { items: [] };
-    const res = await this.deps.knowledge.search(q, { profile: null, limit: RELATED_LIMIT });
-    return { items: res.items.filter((r) => r.id !== o.id) };
+  /** Related by mentions, for the window's active tab: the gate runs again in the lookup worker. */
+  async related(params: PageParams & { objectId: string }): Promise<RelatedView> {
+    const tab = await this.tab(params);
+    if (!tab) return { blocked: 'no-tab' };
+    if (tab.incognito) return { blocked: 'incognito' };
+    return this.deps.lookups.related(tab.url ?? '', params.objectId, (o) => relatedQuery(o.mentions ?? []), RELATED_LIMIT);
   }
 
-  uiLink(): Promise<string | null> {
-    return this.deps.uiProbe();
+  /** Probed only while lookups are in effect: else no link, and nothing sent. */
+  async uiLink(): Promise<string | null> {
+    return (await this.deps.lookups.active()) ? this.deps.uiProbe() : null;
   }
 }
 
@@ -124,8 +128,9 @@ export interface BroadcasterDeps {
 
 /**
  * Tells extension pages when a window's active tab changed or finished
- * loading (bus event `activeTab.changed`); the sidebar then reads its
- * page again through the worker. The bus's hub admits extension pages only.
+ * loading (bus event `activeTab.changed`, window and tab ids only); the
+ * sidebar then reads its page again through the worker. Tabs in private
+ * windows are not announced. The bus's hub admits extension pages only.
  */
 export class ActiveTabBroadcaster {
   constructor(private readonly deps: BroadcasterDeps) {}
@@ -144,8 +149,8 @@ export class ActiveTabBroadcaster {
   }
 
   private async send(tab: TabLike, tabId: number): Promise<void> {
-    if (typeof tab.windowId !== 'number') return;
-    const payload: ActiveTab = { tabId, windowId: tab.windowId, url: tab.url ?? '', title: tab.title ?? '' };
+    if (typeof tab.windowId !== 'number' || tab.incognito) return;
+    const payload: ActiveTab = { tabId, windowId: tab.windowId };
     await this.deps.bus.broadcast(ACTIVE_TAB_CHANGED, payload);
   }
 }

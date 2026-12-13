@@ -135,7 +135,7 @@ export function createRpcSource({
           // The profile a page passes only scopes its cache; it is not sent.
           thisPage: {
             view: () => page.view({ ...at }),
-            related: ({ objectId }) => page.related({ objectId }),
+            related: ({ objectId }) => page.related({ objectId, ...at }),
           },
           uiLink: () => page.uiLink(),
         }

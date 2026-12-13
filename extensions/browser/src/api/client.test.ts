@@ -111,12 +111,21 @@ describe('cookies', () => {
     ['suggestDraft', (c) => c.suggestDraft('tags', { title: 't' })],
     ['suggestQuery', (c) => c.suggestQuery('mentions', 'a')],
     ['entity', (c) => c.entity('a')],
-    ['patchObject', (c) => c.patchObject('o1', { title: 't' }, 2)],
   ];
 
   it('covers every client method', () => {
     const f = fakeFetch(respond(200, {}));
     expect(calls.map(([name]) => name).sort()).toEqual(Object.keys(client(f)).sort());
+  });
+
+  it.each(calls)('%s sends only the client\'s headers: Content-Type and, with a token, its Authorization', async (_name, run) => {
+    const body = { data: [], items: [], total: 0, job_id: 'j' };
+    const withToken = fakeFetch(respond(200, body));
+    await run(client(withToken));
+    expect(call(withToken)[1].headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' });
+    const noToken = fakeFetch(respond(200, body));
+    await run(client(noToken, { token: '' }));
+    expect(call(noToken)[1].headers).toEqual({ 'Content-Type': 'application/json' });
   });
 
   it.each(calls)('%s sends credentials: omit', async (_name, run) => {

@@ -1,4 +1,5 @@
 import type { LookupResponse } from '../api/client';
+import type { KnowledgeObject } from '../api/types';
 import { Unreachable } from '../api/errors';
 import { eventKind, type ServerEvent } from '../api/sse';
 import { originOf } from '../models/captures';
@@ -25,7 +26,10 @@ export interface LookupContext {
   domainAllow: string[];
   domainDeny: string[];
   /** A client for `serverUrl` with the token bound to it. */
-  api: { lookup(q: string, opts?: { limit?: number; profile?: string }): Promise<LookupResponse> };
+  api: {
+    lookup(q: string, opts?: { limit?: number; profile?: string }): Promise<LookupResponse>;
+    object(id: string): Promise<KnowledgeObject>;
+  };
 }
 
 export interface LookupWorkerDeps {
@@ -42,6 +46,11 @@ type Probe = 'confirmed' | 'refused';
 
 /** A page lookup: why nothing was sent, or what the server holds for the page. */
 export type PageLookup = { blocked: PageBlock } | { blocked?: undefined; url: string; total: number; objectIds: string[] };
+
+/** A related search for a page's object: why nothing was sent, or the objects found (the object itself left out). */
+export type RelatedLookup = { blocked: PageBlock } | { blocked?: undefined; items: KnowledgeObject[] };
+
+type Blocked = { blocked: PageBlock };
 
 /**
  * The canonical URL to look up, or null when the page may not be looked
@@ -187,6 +196,69 @@ export class LookupWorker implements LookupService {
     return { url, ctx };
   }
 
+  /**
+   * The gate again after a round trip: its reason when a rule now refuses,
+   * `changed` when every rule allows it but the server, the profile or the
+   * kept answers changed since `epoch`; else the settings in effect.
+   */
+  private async recheck(raw: string, scope: LookupScope, epoch: number): Promise<Blocked | { ctx: LookupContext }> {
+    const g = await this.gate(raw);
+    if ('blocked' in g) return g;
+    if (epoch !== this.epoch || originOf(g.ctx.serverUrl) !== scope.serverOrigin || g.ctx.profile !== scope.profile) {
+      return { blocked: 'changed' };
+    }
+    return { ctx: g.ctx };
+  }
+
+  /** Why an answer that arrived after `epoch` moved is not used: the gate's reason, else `changed`. */
+  private async stale(raw: string): Promise<Blocked> {
+    const g = await this.gate(raw);
+    return 'blocked' in g ? g : { blocked: 'changed' };
+  }
+
+  /**
+   * The sidebar's related search for the page at `raw` (FR-11 b), under
+   * the lookup rules: the gate runs as for the page itself, `objectId` must
+   * be one the lookup found for that page, and the server must have
+   * confirmed `X-Search-History: off` (probed first when this worker has
+   * not asked it yet). The object is read and the query
+   * built from it (`build`; null asks nothing); the gate runs again before
+   * the search, which goes with history=false. An answer without the
+   * header is dropped and turns lookups off for the server.
+   */
+  async related(
+    raw: string,
+    objectId: string,
+    build: (o: KnowledgeObject) => string | null,
+    limit: number,
+  ): Promise<RelatedLookup> {
+    const epoch = this.epoch;
+    const found = await this.page(raw);
+    if (found.blocked) return found;
+    if (!found.objectIds.includes(objectId)) return { blocked: 'not-this-page' };
+    const first = await this.gate(raw);
+    if ('blocked' in first) return first;
+    const scope: LookupScope = { serverOrigin: originOf(first.ctx.serverUrl), profile: first.ctx.profile };
+    // A cached answer outlives the probe's answer in memory: asked again if need be.
+    const probe = await this.probe(scope.serverOrigin, first.ctx);
+    if (probe === null) throw new Unreachable('network');
+    if (probe === 'refused') return { blocked: 'history-recorded' };
+    const ready = await this.recheck(raw, scope, epoch);
+    if ('blocked' in ready) return ready;
+    const o = await ready.ctx.api.object(objectId);
+    const q = build(o);
+    if (!q) return { items: [] };
+    const again = await this.recheck(raw, scope, epoch);
+    if ('blocked' in again) return again;
+    const res = await again.ctx.api.lookup(q, { limit, ...(scope.profile ? { profile: scope.profile } : {}) });
+    if (!res.historyOff) {
+      this.probes.set(scope.serverOrigin, 'refused');
+      return { blocked: 'history-recorded' };
+    }
+    if (epoch !== this.epoch) return this.stale(raw);
+    return { items: res.data.filter((r) => r.id !== objectId) };
+  }
+
   async invalidate(raw: string): Promise<void> {
     const url = canonical(raw);
     if (url) await this.deps.store.invalidate(url);
@@ -242,28 +314,20 @@ export class LookupWorker implements LookupService {
     await (keep ? this.deps.store.prune() : this.forget());
   }
 
-  /** The settings, when `url` may be looked up under them now; else null. */
-  private async allowed(url: string): Promise<LookupContext | null> {
-    const ctx = await this.deps.context();
-    if (!inEffect(ctx) || !domainAllowed(new URL(url).hostname, ctx.domainAllow, ctx.domainDeny)) return null;
-    return (await this.deps.tabsGranted()) ? ctx : null;
-  }
-
   private async fetch(url: string, scope: LookupScope, first: LookupContext): Promise<PageLookup> {
     const epoch = this.epoch;
     const probe = await this.probe(scope.serverOrigin, first);
     if (probe === null) throw new Unreachable('network');
     if (probe === 'refused') return { blocked: 'history-recorded' };
-    // The probe took a round trip: the settings are read again, and the
-    // URL goes only if it may still go to the same server, same profile.
-    const ctx = await this.allowed(url);
-    if (!ctx || epoch !== this.epoch) return { blocked: 'lookups-off' };
-    if (originOf(ctx.serverUrl) !== scope.serverOrigin || ctx.profile !== scope.profile) return { blocked: 'lookups-off' };
-    const res = await ctx.api.lookup(lookupQuery(url), {
+    // The probe took a round trip: the gate runs again, and the URL goes
+    // only to the same server, same profile; else the reason, as it is now.
+    const again = await this.recheck(url, scope, epoch);
+    if ('blocked' in again) return again;
+    const res = await again.ctx.api.lookup(lookupQuery(url), {
       limit: LOOKUP_LIMIT,
       ...(scope.profile ? { profile: scope.profile } : {}),
     });
-    if (epoch !== this.epoch) return { blocked: 'lookups-off' };
+    if (epoch !== this.epoch) return this.stale(url);
     if (!res.historyOff) {
       this.probes.set(scope.serverOrigin, 'refused');
       return { blocked: 'history-recorded' };
@@ -273,7 +337,7 @@ export class LookupWorker implements LookupService {
     // Wiped while it was being written: not kept either.
     if (epoch !== this.epoch) {
       await this.deps.store.invalidate(url);
-      return { blocked: 'lookups-off' };
+      return this.stale(url);
     }
     return { url, total: res.total, objectIds };
   }

@@ -131,7 +131,7 @@ describe('worker RPC knowledge source', () => {
     await s.thisPage!.view({ profile: 'evil' });
     await s.thisPage!.related({ profile: 'evil', objectId: 'o1' });
     await s.uiLink!();
-    expect(calls).toEqual(['view {"windowId":4}', 'related {"objectId":"o1"}', 'uiLink']);
+    expect(calls).toEqual(['view {"windowId":4}', 'related {"objectId":"o1","windowId":4}', 'uiLink']);
   });
 
   it('a tab change reaches subscribers as a page change, until they leave', () => {
