@@ -79,11 +79,17 @@ describe('send: one user action', () => {
     expect(w.calls).toEqual([]);
   });
 
-  it('note: the text goes to the inbox service with the shared fields; no tab, no URL', async () => {
+  it('note: the text goes to the inbox service with the shared fields and the tab id; no URL', async () => {
     const w = senders();
     await send(draft({ kind: 'note', text: ' a thought ', note: 'mine', hint: '#idea', profile: 'work', stance: 'neutral' }), w.s);
     expect(w.calls).toEqual(['inbox.send']);
-    expect(w.notes[0]).toEqual({ content: 'a thought', note: 'mine', hints: ['idea'], profile: 'work', stance: 'neutral' });
+    expect(w.notes[0]).toEqual({ tabId: 5, content: 'a thought', note: 'mine', hints: ['idea'], profile: 'work', stance: 'neutral' });
+  });
+
+  it('a note with no tab sends nothing', async () => {
+    const w = senders();
+    await expect(send(draft({ kind: 'note', text: 'x', tabId: undefined }), w.s)).rejects.toBeInstanceOf(NothingToSend);
+    expect(w.calls).toEqual([]);
   });
 
   it('an empty note sends nothing', async () => {

@@ -6,7 +6,7 @@ import type { InboxService } from '../../../services/inbox';
 /** What the form holds when the user submits. */
 export interface Draft {
   kind: CaptureKind;
-  /** The active tab, for a clip; the worker reads its URL from the browser. */
+  /** The tab the form shows; the worker reads its URL from the browser. */
   tabId?: number;
   /** The Note tab's text (inbox content). */
   text: string;
@@ -21,7 +21,7 @@ export interface Senders {
   inbox: InboxService;
 }
 
-/** The submit had nothing to act on: no tab for a clip, no text for a note. */
+/** The submit had nothing to act on: no tab, or no text for a note. */
 export class NothingToSend extends Error {
   override readonly name = 'NothingToSend';
 }
@@ -45,7 +45,8 @@ function metaOf(d: Draft) {
 }
 
 /**
- * One user action, sent: a note goes to the inbox service; a clip is staged
+ * One user action, sent: a note goes to the inbox service with the tab it
+ * shows as its source; a clip is staged
  * for the tab (`request`) and that one capture submitted at once (the
  * form's submit is "Capture 1"). A re-clip of the same content within a
  * minute answers the earlier capture: already submitted, it counts as
@@ -56,7 +57,8 @@ export async function send(d: Draft, s: Senders): Promise<void> {
   if (d.kind === 'note') {
     const content = d.text.trim();
     if (!content) throw new NothingToSend('nothing to send');
-    await s.inbox.send({ content, ...metaOf(d) });
+    if (d.tabId === undefined) throw new NothingToSend('no tab');
+    await s.inbox.send({ tabId: d.tabId, content, ...metaOf(d) });
     return;
   }
   if (d.tabId === undefined) throw new NothingToSend('no tab');

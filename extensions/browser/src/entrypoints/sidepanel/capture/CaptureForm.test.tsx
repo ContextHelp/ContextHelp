@@ -21,7 +21,7 @@ jest.mock('../../../settings', () => ({
   defaultHighlightStance: { name: 'defaultHighlightStance' },
 }));
 
-import { CaptureForm, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
+import { CaptureForm, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
 const PROFILES = [
@@ -29,7 +29,9 @@ const PROFILES = [
   { slug: 'work', description: '', tags: [], default: false },
 ];
 
-function setup(data: FakeData = {}, page: Page = PAGE) {
+function setup(data: FakeData = {}, first: Page = PAGE) {
+  let page = first;
+  let changed = () => undefined as void;
   const calls: string[] = [];
   const requests: CaptureRequest[] = [];
   const notes: InboxNote[] = [];
@@ -55,7 +57,10 @@ function setup(data: FakeData = {}, page: Page = PAGE) {
       },
     },
     activePage: async () => page,
-    watchActivePage: () => () => undefined,
+    watchActivePage: (onChange) => {
+      changed = onChange;
+      return () => undefined;
+    },
     openOptions: () => void options.push('open'),
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
@@ -64,7 +69,13 @@ function setup(data: FakeData = {}, page: Page = PAGE) {
       <CaptureForm services={services} />
     </DataProvider>,
   );
-  return { calls, requests, notes, options, source, failWith: (e: unknown) => (fail = e) };
+  /** Another tab becomes active, as the browser reports it. */
+  const switchTo = (p: Page) =>
+    act(async () => {
+      page = p;
+      changed();
+    });
+  return { calls, requests, notes, options, source, switchTo, failWith: (e: unknown) => (fail = e) };
 }
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
@@ -206,9 +217,58 @@ describe('capture form: note to inbox', () => {
     fireEvent.click(send);
     await screen.findByText('Note captured.');
     expect(w.notes).toEqual([
-      { content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'], profile: 'work' },
+      { tabId: 5, content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'], profile: 'work' },
     ]);
     expect(w.requests).toEqual([]);
+  });
+
+  it('shows the source URL that will be sent, before submit', async () => {
+    setup();
+    await ready();
+    pickTab('Note');
+    const panel = await screen.findByRole('tabpanel');
+    await waitFor(() => expect(within(panel).getByText(NOTE_SOURCE)).toBeTruthy());
+    expect(within(panel).getByText('https://example.com/post')).toBeTruthy();
+    expect(within(panel).getByLabelText('Text')).toBeTruthy();
+  });
+
+  it.each([
+    ['no URL', { tabId: 5, title: 'New tab', url: '' }, '(no URL)'],
+    ['a page that cannot be captured', { tabId: 5, title: 'Extensions', url: 'chrome://extensions' }, 'chrome://extensions'],
+  ] as const)('%s: shows it and why, submit off with text', async (_, page, shown) => {
+    const w = setup({}, page);
+    pickTab('Note');
+    const panel = await screen.findByRole('tabpanel');
+    await waitFor(() => expect(within(panel).getByText(shown)).toBeTruthy());
+    expect(within(panel).getByText('Only http and https pages can be captured.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'a thought' } });
+    const send = screen.getByRole('button', { name: 'Send to inbox' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(send);
+    await act(async () => undefined);
+    expect(w.notes).toEqual([]);
+  });
+
+  it('sends the tab it shows: after another tab becomes active, that one', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Note');
+    await w.switchTo({ tabId: 9, title: 'Other', url: 'https://other.test/read', captureUrl: 'https://other.test/read' });
+    const panel = await screen.findByRole('tabpanel');
+    await waitFor(() => expect(within(panel).getByText('https://other.test/read')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'a thought' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
+    await screen.findByText('Note captured.');
+    expect(w.notes.map((n) => n.tabId)).toEqual([9]);
+  });
+
+  it('the text says it is saved as the inbox item', async () => {
+    setup();
+    await ready();
+    pickTab('Note');
+    const text = await screen.findByLabelText('Text');
+    const id = text.getAttribute('aria-describedby')!;
+    expect(document.getElementById(id)?.textContent).toBe(NOTE_TEXT_HINT);
   });
 });
 
