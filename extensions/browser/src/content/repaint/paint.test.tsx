@@ -1,34 +1,18 @@
 /**
  * Repaint on revisit (FR-21) as the content script runs it: resolved
- * anchors painted through the CSS Custom Highlight API under neutral names,
- * one colour per stance from the theme tokens (ADR-092 rule 15); unresolved
- * ones reported, never painted; a read-only hover card in a closed shadow
- * root.
+ * anchors drawn as boxes in their stance colour inside a closed shadow
+ * root, so no stance reaches anything the page can read (ADR-092 rule 15);
+ * unresolved ones reported, never painted; a read-only hover card in the
+ * same root.
  */
 import { act, within } from '@testing-library/react';
 import { installDomShims } from '../../ui/testing/dom';
-import { STANCES } from '../../ui/stance';
+import { STANCES, STANCE_FILL } from '../../ui/stance';
+import type { Box } from '../card/place';
 import type { PaintHighlight, PaintRequest } from './request';
-import { formatDay, highlightCss, stanceColors, startRepaint, type RepaintController } from './paint';
-
-declare const require: (id: string) => unknown;
-declare const __dirname: string;
-const { readFileSync } = require('node:fs') as { readFileSync(p: string, e: 'utf8'): string };
-const { join } = require('node:path') as { join(...p: string[]): string };
+import { formatDay, startRepaint, type RepaintController } from './paint';
 
 installDomShims();
-
-const TOKENS = readFileSync(join(__dirname, '../../ui/tokens.css'), 'utf8');
-const COLORS = stanceColors(TOKENS);
-
-/** FR-16 colours, as the theme tokens carry them. */
-const FR16 = {
-  agree: '#2e9e5b',
-  'lean-agree': '#1e9aa0',
-  neutral: '#3b6fd8',
-  'lean-disagree': '#7e52c8',
-  disagree: '#d64545',
-};
 
 function hl(id: string, exact: string, over: Partial<PaintHighlight> = {}): PaintHighlight {
   return { id, anchor: { exact, prefix: '', suffix: '' }, stance: 'neutral', note: '', capturedAt: '2026-11-03T09:01:00Z', ...over };
@@ -36,31 +20,64 @@ function hl(id: string, exact: string, over: Partial<PaintHighlight> = {}): Pain
 
 const request = (highlights: PaintHighlight[]): PaintRequest => ({ url: 'https://example.com/a', highlights });
 
-function world({ supported = true, trusted = true } = {}) {
-  document.body.innerHTML = '<p id="p">alpha beta gamma delta</p>';
-  const text = document.getElementById('p')!.firstChild as Text;
-  const registry = new Map<string, { ranges: Range[] }>();
+type Glob = { CSS?: unknown; Highlight?: unknown };
+
+function world({ trusted = true, html = '<p id="p">alpha beta gamma delta</p>' } = {}) {
+  document.body.innerHTML = html;
+  const text = document.body.querySelector('p')!.firstChild as Text;
   let shadow: ShadowRoot | null = null;
   const attach = Element.prototype.attachShadow;
   const spy = jest.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
     shadow = attach.call(this, init);
     return shadow;
   });
+  // A document Highlight API, so any use of it would show.
+  const g = globalThis as Glob;
+  const registry = new Map<string, unknown>();
+  g.CSS = { highlights: registry };
+  g.Highlight = class {
+    constructor(..._ranges: Range[]) {}
+  };
+  // Line boxes per highlight text, in viewport coordinates; tests move them.
+  const rects = new Map<string, Box[]>();
+  const queued: (() => void)[] = [];
   const painter: RepaintController = startRepaint({
     css: '',
-    colors: COLORS,
-    highlights: supported ? registry : null,
-    makeHighlight: (ranges) => ({ ranges }),
     // The caret under the pointer: x is the character offset in the paragraph.
     pointAt: (x) => ({ node: text, offset: x }),
-    rectsOf: () => [{ top: 0, left: 0, width: 1000, height: 20 }],
+    rectsOf: (range) => rects.get(range.toString()) ?? [{ top: 0, left: 0, width: 1000, height: 20 }],
     isTrusted: () => trusted,
     formatDate: (iso) => iso.slice(5, 10),
+    schedule: (fn) => void queued.push(fn),
   });
-  const painted = () =>
-    [...registry.entries()].map(([name, h]) => ({ name, texts: h.ranges.map((r) => r.toString()) }));
-  const sheet = () => Array.from(document.querySelectorAll('style'), (s) => s.textContent ?? '').join('\n');
-  return { painter, registry, painted, sheet, spy, root: () => shadow as unknown as HTMLElement };
+  const flush = () =>
+    act(() => {
+      for (const fn of queued.splice(0)) fn();
+    });
+  const boxes = () =>
+    Array.from(shadow?.querySelectorAll<HTMLElement>('[data-layer] > div') ?? [], (b) => ({
+      fill: b.className.split(' ').find((c) => c.startsWith('bg-stance-')),
+      cls: b.className,
+      top: b.style.top,
+      left: b.style.left,
+      width: b.style.width,
+      height: b.style.height,
+    }));
+  const page = () => ({
+    markup: document.documentElement.outerHTML,
+    styles: Array.from(document.querySelectorAll('style, link'), (s) => s.outerHTML),
+    sheets: document.styleSheets.length,
+    adopted: (document as Document & { adoptedStyleSheets?: unknown[] }).adoptedStyleSheets?.length ?? 0,
+    highlights: [...registry.keys()].sort(),
+  });
+  const paint = (req: PaintRequest) => {
+    let res!: ReturnType<RepaintController['paint']>;
+    act(() => {
+      res = painter.paint(req);
+    });
+    return res;
+  };
+  return { painter, paint, rects, flush, boxes, page, registry, spy, root: () => shadow as unknown as HTMLElement, hasRoot: () => shadow !== null };
 }
 
 async function hover(x: number) {
@@ -71,107 +88,123 @@ async function hover(x: number) {
 
 let w: ReturnType<typeof world>;
 afterEach(() => {
-  w?.painter.stop();
+  act(() => w?.painter.stop());
   w?.spy.mockRestore();
   document.documentElement.querySelectorAll(':scope > div').forEach((d) => d.remove());
+  delete (globalThis as Glob).CSS;
+  delete (globalThis as Glob).Highlight;
+  window.scrollX = 0;
+  window.scrollY = 0;
 });
 
-describe('stance colours from the theme', () => {
-  it('reads the FR-16 colours from the tokens, and a gray for no stance, light and dark', () => {
-    expect(COLORS.light).toMatchObject(FR16);
-    expect(COLORS.light.none).toMatch(/^#[0-9a-f]{6}$/i);
-    // The dark scheme overrides only the gray of no stance.
-    expect(Object.keys(COLORS.dark)).toEqual(['none']);
-    expect(COLORS.dark.none).not.toBe(COLORS.light.none);
+const SLOTS = [...STANCES, null] as const;
+
+describe('nothing in the page tells the stance', () => {
+  it('the document is the same for all five stances and none: markup, styles, highlight names', () => {
+    const seen = SLOTS.map((stance) => {
+      act(() => w?.painter.stop());
+      w?.spy.mockRestore();
+      document.documentElement.querySelectorAll(':scope > div').forEach((d) => d.remove());
+      w = world();
+      expect(w.paint(request([hl('a', 'beta', { stance, note: 'my private note' })]))).toEqual({ painted: ['a'], missing: [] });
+      return w.page();
+    });
+    // Something was drawn (a host for the closed root), and it is identical for every stance.
+    expect(seen[0].markup).not.toBe('<html><head></head><body><p id="p">alpha beta gamma delta</p></body></html>');
+    for (const s of seen) expect(s).toEqual(seen[0]);
+    expect(seen[0].highlights).toEqual([]);
+    expect(seen[0].styles).toEqual([]);
+    expect(seen[0].markup).not.toMatch(/my private note|agree|neutral|stance|highlight/i);
   });
 
-  it('reads the tokens as a production build minifies them too', () => {
-    const min =
-      ':root,:host{--stance-agree:#2e9e5b;--stance-lean-agree:#1e9aa0;--stance-neutral:#3b6fd8;--stance-lean-disagree:#7e52c8;--stance-disagree:#d64545;--stance-none:#9ca3af}' +
-      '@media (prefers-color-scheme:dark){:root,:host{--background:#111620;--stance-none:#6b7280}}';
-    expect(stanceColors(min)).toEqual({ light: { ...FR16, none: '#9ca3af' }, dark: { none: '#6b7280' } });
-  });
-
-  it('follows the dark scheme where the tokens do', () => {
-    const css = highlightCss({ agree: 'n1', none: 'n2' }, COLORS);
-    expect(css).toContain(
-      `@media (prefers-color-scheme: dark){::highlight(n2){background-color:color-mix(in srgb, ${COLORS.dark.none} 40%, transparent)}}`,
-    );
-    expect(css).not.toContain(`::highlight(n1){background-color:color-mix(in srgb, ${FR16.agree} 40%, transparent)}}`);
-  });
-
-  it('styles each neutral name with its stance colour, translucent, text colour untouched', () => {
-    const css = highlightCss({ agree: 'n1', none: 'n2' }, COLORS);
-    expect(css).toContain(`::highlight(n1){background-color:color-mix(in srgb, ${FR16.agree} 40%, transparent)}`);
-    expect(css).toContain(`::highlight(n2){background-color:color-mix(in srgb, ${COLORS.light.none} 40%, transparent)}`);
-    expect(css).not.toMatch(/(^|[^-])color:/);
+  it('the page DOM is left alone', () => {
+    w = world();
+    w.paint(request([hl('a', 'alpha', { stance: 'lean-agree', note: 'my private note' })]));
+    expect(document.body.innerHTML).toBe('<p id="p">alpha beta gamma delta</p>');
   });
 });
 
 describe('painting', () => {
-  it('paints each resolved anchor in its stance colour, under names that do not tell the stance', () => {
-    w = world();
-    const res = w.painter.paint(
-      request([hl('a', 'alpha', { stance: 'agree' }), hl('b', 'gamma', { stance: 'lean-disagree' }), hl('c', 'delta', { stance: null })]),
-    );
-    expect(res).toEqual({ painted: ['a', 'b', 'c'], missing: [] });
-    const byText = Object.fromEntries(w.painted().flatMap((p) => p.texts.map((t) => [t, p.name])));
-    expect(Object.keys(byText).sort()).toEqual(['alpha', 'delta', 'gamma']);
-    for (const name of Object.values(byText)) {
-      expect(name).not.toMatch(/agree|neutral|disagree|stance|none|ctxt/i);
-    }
-    const sheet = w.sheet();
-    expect(sheet).toContain(`::highlight(${byText.alpha}){background-color:color-mix(in srgb, ${FR16.agree} 40%`);
-    expect(sheet).toContain(`::highlight(${byText.gamma}){background-color:color-mix(in srgb, ${FR16['lean-disagree']} 40%`);
-    expect(sheet).toContain(`::highlight(${byText.delta}){background-color:color-mix(in srgb, ${COLORS.light.none} 40%`);
+  it('draws each resolved anchor in its stance colour inside the closed root, translucent, taking no pointer', () => {
+    w = world({ html: `<p>${SLOTS.map((_, i) => `w${i}`).join(' ')}</p>` });
+    SLOTS.forEach((_, i) => w.rects.set(`w${i}`, [{ top: 10 * i, left: 5, width: 30, height: 12 }]));
+    const res = w.paint(request(SLOTS.map((stance, i) => hl(`s${i}`, `w${i}`, { stance }))));
+    expect(res.missing).toEqual([]);
+    const boxes = w.boxes();
+    expect(boxes.map((b) => b.fill)).toEqual(SLOTS.map((s) => STANCE_FILL[s ?? 'none']));
+    expect(boxes.map((b) => b.top)).toEqual(SLOTS.map((_, i) => `${10 * i}px`));
+    for (const b of boxes) expect(b.cls).toMatch(/\babsolute\b.*\bopacity-40\b|\bopacity-40\b.*\babsolute\b/);
+    expect(w.root().querySelector('[data-layer]')!.className).toContain('pointer-events-none');
+    expect((w.root().getRootNode() as ShadowRoot).host.shadowRoot).toBeNull();
   });
 
-  it('highlights of one stance share one name; five stances and none get six different names', () => {
+  it('one box per line box, placed in page coordinates', () => {
     w = world();
-    document.body.innerHTML = `<p>${[...STANCES, 'none'].map((_, i) => `w${i} x${i}`).join(' ')}</p>`;
-    w.painter.paint(
-      request([
-        ...STANCES.map((s, i) => hl(`s${i}`, `w${i}`, { stance: s })),
-        hl('n', 'w5', { stance: null }),
-        hl('again', 'x0', { stance: 'agree' }),
-      ]),
-    );
-    const entries = w.painted();
-    expect(entries).toHaveLength(6);
-    expect(new Set(entries.map((e) => e.name)).size).toBe(6);
-    expect(entries.find((e) => e.texts.includes('w0'))!.texts.sort()).toEqual(['w0', 'x0']);
+    window.scrollX = 3;
+    window.scrollY = 200;
+    w.rects.set('beta gamma', [
+      { top: 10, left: 50, width: 40, height: 18 },
+      { top: 30, left: 0, width: 25, height: 18 },
+    ]);
+    w.paint(request([hl('a', 'beta gamma', { stance: 'agree' })]));
+    expect(w.boxes().map(({ top, left, width, height }) => [top, left, width, height])).toEqual([
+      ['210px', '53px', '40px', '18px'],
+      ['230px', '3px', '25px', '18px'],
+    ]);
   });
 
-  it('reports an anchor it cannot find and paints nothing for it', () => {
+  it('follows the text on scroll, resize and page changes, once per frame', async () => {
     w = world();
-    const res = w.painter.paint(request([hl('a', 'alpha'), hl('gone', 'not on this page')]));
+    w.rects.set('beta', [{ top: 10, left: 0, width: 30, height: 18 }]);
+    w.paint(request([hl('a', 'beta', { stance: 'agree' })]));
+    expect(w.boxes()[0].top).toBe('10px');
+
+    // An inner scroller moved the text: the scroll event is caught on its way down.
+    w.rects.set('beta', [{ top: -40, left: 0, width: 30, height: 18 }]);
+    const inner = document.getElementById('p')!;
+    inner.dispatchEvent(new Event('scroll'));
+    inner.dispatchEvent(new Event('scroll'));
+    expect(w.boxes()[0].top).toBe('10px');
+    w.flush();
+    expect(w.boxes()[0].top).toBe('-40px');
+
+    w.rects.set('beta', [{ top: 70, left: 0, width: 30, height: 18 }]);
+    window.dispatchEvent(new Event('resize'));
+    w.flush();
+    expect(w.boxes()[0].top).toBe('70px');
+
+    w.rects.set('beta', [{ top: 90, left: 0, width: 30, height: 18 }]);
+    await act(async () => {
+      document.body.prepend(document.createElement('div'));
+    });
+    w.flush();
+    expect(w.boxes()[0].top).toBe('90px');
+  });
+
+  it('reports an anchor it cannot find and draws nothing for it', () => {
+    w = world();
+    const res = w.paint(request([hl('a', 'alpha'), hl('gone', 'not on this page')]));
     expect(res).toEqual({ painted: ['a'], missing: ['gone'] });
-    expect(w.painted().flatMap((p) => p.texts)).toEqual(['alpha']);
+    expect(w.boxes()).toHaveLength(1);
   });
 
-  it('a new paint replaces the old one; unpaint removes highlights and the stylesheet', () => {
+  it('nothing resolved: nothing added to the page', () => {
     w = world();
-    w.painter.paint(request([hl('a', 'alpha', { stance: 'agree' })]));
-    w.painter.paint(request([hl('b', 'beta', { stance: 'agree' })]));
-    expect(w.painted().flatMap((p) => p.texts)).toEqual(['beta']);
-    expect(w.registry.size).toBe(1);
-    w.painter.unpaint();
-    expect(w.registry.size).toBe(0);
-    expect(w.sheet()).toBe('');
+    w.paint(request([hl('gone', 'not on this page')]));
+    expect(w.hasRoot()).toBe(false);
+    expect(document.documentElement.querySelectorAll(':scope > div')).toHaveLength(0);
   });
 
-  it('leaves the page DOM alone: no stance or note in page-readable markup', () => {
+  it('a new paint replaces the old one; unpaint removes the layer and stops following', () => {
     w = world();
-    w.painter.paint(request([hl('a', 'alpha', { stance: 'lean-agree', note: 'my private note' })]));
-    const markup = document.documentElement.outerHTML;
-    expect(markup).toContain('<p id="p">alpha beta gamma delta</p>');
-    expect(markup).not.toMatch(/my private note|lean-agree|data-stance/);
-  });
-
-  it('without the Highlight API it paints nothing and says so', () => {
-    w = world({ supported: false });
-    expect(() => w.painter.paint(request([hl('a', 'alpha')]))).toThrow(/not supported/i);
-    expect(w.sheet()).toBe('');
+    w.paint(request([hl('a', 'alpha', { stance: 'agree' })]));
+    w.paint(request([hl('b', 'beta', { stance: 'disagree' }), hl('c', 'gamma', { stance: 'disagree' })]));
+    expect(w.boxes()).toHaveLength(2);
+    act(() => w.painter.unpaint());
+    expect(document.documentElement.querySelectorAll(':scope > div')).toHaveLength(0);
+    window.dispatchEvent(new Event('resize'));
+    expect(() => w.flush()).not.toThrow();
+    expect(document.documentElement.querySelectorAll(':scope > div')).toHaveLength(0);
   });
 });
 
@@ -180,7 +213,7 @@ describe('the hover card', () => {
 
   it('shows stance, note, date and previous stance, read only, in a closed shadow root', async () => {
     w = world();
-    w.painter.paint(
+    w.paint(
       request([
         hl('b', 'beta', {
           stance: 'lean-disagree',
@@ -206,7 +239,7 @@ describe('the hover card', () => {
 
   it('a viewer’s highlight shows no stance and no note', async () => {
     w = world();
-    w.painter.paint(request([hl('b', 'beta', { stance: null, note: '' })]));
+    w.paint(request([hl('b', 'beta', { stance: null, note: '' })]));
     await hover(7);
     const c = card(w.root())!;
     expect(c.textContent).toContain('No stance');
@@ -215,7 +248,7 @@ describe('the hover card', () => {
 
   it('goes when the pointer leaves the highlight, or on Escape', async () => {
     w = world();
-    w.painter.paint(request([hl('b', 'beta')]));
+    w.paint(request([hl('b', 'beta')]));
     await hover(7);
     expect(card(w.root())).toBeTruthy();
     await hover(1);
@@ -229,14 +262,14 @@ describe('the hover card', () => {
 
   it('a pointer move the browser did not see from the user opens nothing', async () => {
     w = world({ trusted: false });
-    w.painter.paint(request([hl('b', 'beta')]));
+    w.paint(request([hl('b', 'beta')]));
     await hover(7);
     expect(card(w.root())).toBeNull();
   });
 
   it('unpaint closes it and hovering finds nothing after', async () => {
     w = world();
-    w.painter.paint(request([hl('b', 'beta')]));
+    w.paint(request([hl('b', 'beta')]));
     await hover(7);
     await act(async () => w.painter.unpaint());
     expect(card(w.root())).toBeNull();
