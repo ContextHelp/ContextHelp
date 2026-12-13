@@ -709,6 +709,12 @@ var pgMigrations = []pgMigration{
 		 END
 		 $$`,
 	}},
+	// Migration 56 (mirrors SQLite 075): objects(source) for exact-URL
+	// lookups (source = $1). Plain, not partial on source <> '', so the
+	// planner can use it for a bare equality.
+	{Version: 56, Name: "objects.source index", Statements: []string{
+		`CREATE INDEX IF NOT EXISTS idx_objects_source ON objects (source)`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the
