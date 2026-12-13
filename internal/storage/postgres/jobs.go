@@ -177,6 +177,11 @@ func (s *JobStore) List(ctx context.Context, filter storage.JobFilter) ([]*stora
 	if filter.Type != "" {
 		conditions = append(conditions, fmt.Sprintf("type = $%d", idx))
 		args = append(args, filter.Type)
+		idx++
+	}
+	if filter.SourcePrefix != "" {
+		conditions = append(conditions, fmt.Sprintf(`source LIKE $%d ESCAPE '\'`, idx))
+		args = append(args, likePrefix(filter.SourcePrefix))
 	}
 
 	where := ""
