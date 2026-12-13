@@ -28,6 +28,8 @@ Labeling after the fact rarely happens; labeling at capture time works only when
 
 Suggestions and related objects are computed on the server, so every client gets the same results. The browser extension at `extensions/browser/` is the first client; the CLI and the Raycast extension are listed below as remaining work.
 
+The extension ships for Chrome and Firefox from one codebase. "The sidebar" in this story is the side panel (Chrome) / sidebar (Firefox); in-page UI is the same on both. Browser builds, install and the Firefox smoke checklist are in [US-0207](./US-0207-web-tab-capture.md).
+
 ---
 
 ## Delivery Status
@@ -107,6 +109,10 @@ Paper. The extension popup prototype completes `#` tags and `@` mentions over ex
 - [ ] The sidebar header on every screen shows the active profile (initial and name) and a health dot; a click or `Cmd+Shift+P` opens the profile list, keys 1–9 pick, Esc closes
 - [ ] Switching sets the target of pending and new captures (the footer shows the new target) and refetches related objects, this page, search and the badge count scoped to the new profile
 - [ ] The choice persists as the session's active profile across sidebar reopen; the default profile in options changes only when "make default" is chosen
+
+### Browsers
+
+- [ ] Every extension line above runs from the same app code on Chrome and Firefox. Chrome E2E covers them; on Firefox they are covered by the build, manifest and smoke checks of [US-0207](./US-0207-web-tab-capture.md), and the lines that open or show the sidebar depend on the Exo panel primitive (`manual-only`)
 
 ### Server
 

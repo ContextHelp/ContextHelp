@@ -27,6 +27,8 @@ A stance is the owner's opinion data. It is never shown to anyone else: a viewer
 
 The browser extension at `extensions/browser/` is the first client. The server field, history and filters are shared, so the CLI, the Raycast extension and the PWA share target use the same value set; those clients are listed below as remaining work.
 
+The extension ships for Chrome and Firefox from one codebase. "The sidebar" in this story is the side panel (Chrome) / sidebar (Firefox); in-page UI is the same on both. Browser builds, install and the Firefox smoke checklist are in [US-0207](./US-0207-web-tab-capture.md).
+
 ---
 
 ## Delivery Status
@@ -55,6 +57,10 @@ Paper. No stance field exists on objects yet, and the extension has no stance pi
 - [ ] With lookups off, or on a domain that is not allowed, nothing is repainted and no request is sent; against a remote server lookups are off by default
 - [ ] The sidebar's "this page" section lists every capture from the page with its stance bar and note, filterable by stance with a count per value; the counts cover only the user's own captures from the page and match them; a capture owned by someone else shows a gray bar and counts toward no stance value
 - [ ] For a mention on the page, the sidebar shows the user's own stance spread across every source carrying it ("15 captures · 8 for, 3 against") and links to the matching search; the totals match `stance=in=(…)` search counts for the mention
+
+### Browsers
+
+- [ ] Every extension line above runs from the same app code on Chrome and Firefox. Chrome E2E covers them; on Firefox they are covered by the build, manifest and smoke checks of [US-0207](./US-0207-web-tab-capture.md), and the lines that open or show the sidebar depend on the Exo panel primitive (`manual-only`)
 
 ### Server
 
