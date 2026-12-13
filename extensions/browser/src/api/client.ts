@@ -192,7 +192,8 @@ export function createApiClient({
 
     /**
      * The page-captures lookup (S-14): the highlight captures whose source
-     * is exactly `source`, with history=false. The URL alone is sent;
+     * or source key is `source`, or whose source key is a selection key on
+     * it (`<source>#sel:`), with history=false. The URL alone is sent;
      * `historyOff` as for `lookup`.
      */
     async pageCaptures(source: string): Promise<PageCapturesLookup> {

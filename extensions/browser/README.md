@@ -301,8 +301,11 @@ the token is not among them.
   server is not local. Server events for a new or updated object drop the
   cached answer while an extension page is open. Turning lookups off clears
   every badge; a new server, domain list or profile (in options or picked
-  in the sidebar) refetches the active tabs' counts. Lookups are served to extension pages only, never to content
-  scripts.
+  in the sidebar) refetches the active tabs' counts. The lookup service is
+  served to extension pages only, never to content scripts. The one
+  exception is Highlight repaint: the worker pushes a page's painted
+  highlights (quote, stance, note, dates) to that tab's content script,
+  which needs them to paint and show the hover card.
 - Highlight repaint uses the same rules: with lookups on, once a tab
   finishes loading the worker asks for the page's highlight captures with
   `GET /api/v1/captures?source=<url>&kind=selection&history=false` (the
@@ -974,7 +977,10 @@ with object ids only.
   shadow root over the page; the boxes take no pointer. Nothing is added
   to the page's document that differs by stance: no stylesheet, class,
   attribute or Custom Highlight name, and the page's own DOM is not
-  changed. The page can tell that a layer exists, not what it shows. The
+  changed. The page can tell that a layer exists, and may infer from layout
+  or timing that some passages are marked; it cannot read stance or note
+  from the document. The content script itself holds them in plain text
+  (ADR-092 rule 15). The
   boxes follow the text on scroll (in any scroller), resize and page
   changes, at most once per frame.
 - Hover card (`src/content/repaint/HoverCard.tsx`): pointing at a painted
@@ -1618,6 +1624,9 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 
 ## Known limits
 
+- Highlight repaint is not scoped to the active profile: the page-captures
+  lookup sends no profile and its cache is keyed by server and URL, so a
+  profile switch does not repaint.
 - A capture whose server job failed cannot be retried: the server answers
   a replayed idempotency key with the job it first created, so a retry
   would bring the failed job back and run nothing. Such rows say "Failed
