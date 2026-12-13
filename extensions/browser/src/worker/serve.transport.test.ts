@@ -5,9 +5,9 @@
  * The token-bearing worker services (api, settings) answer extension pages
  * only. End to end over the real @exo/messaging extension transport: a
  * minimal chrome.runtime fake stamps platform senders the way the browser
- * does, the transport maps them, and the worker's guard decides.
+ * does, Exo classifies them, and its serve guard decides.
  */
-import { MiddlewareRejection, defineMessages } from '@exo/messaging';
+import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { describeError } from '../api/errors';
@@ -15,7 +15,7 @@ import { NO_TOKEN, type BoundToken } from '../server-change';
 import { apiService } from '../services/api';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
-import { PAGE_ONLY_SERVICES, fromExtensionPage, serveWorkerServices } from './sender';
+import { PAGES_ONLY, serveTokenServices, workerBus } from './serve';
 import { SettingsService } from './settings';
 import type { SettingsStores, Store } from './settings';
 
@@ -52,8 +52,9 @@ async function deliver(to: Event<Listener>, message: unknown, sender: PlatformSe
 /**
  * runtime.sendMessage from any context reaches the extension contexts; the
  * receiver sees the sender the browser stamps, never one the caller chose.
+ * `base` is the worker's own origin (runtime.getURL('')).
  */
-function fakeRuntime() {
+function fakeRuntime(base = CHROME_ORIGIN) {
   const extension = new Event<Listener>();
   const from = (sender: PlatformSenderLike, id = EXT_ID): RuntimeLike => ({
     id,
@@ -61,7 +62,12 @@ function fakeRuntime() {
     sendMessage: (m) => deliver(extension, m, sender),
   });
   return {
-    worker: (): RuntimeLike => ({ id: EXT_ID, onMessage: extension, sendMessage: (m) => deliver(extension, m, {}) }),
+    worker: (): RuntimeLike => ({
+      id: EXT_ID,
+      getURL: (p: string) => `${base}/${p}`,
+      onMessage: extension,
+      sendMessage: (m) => deliver(extension, m, {}),
+    }),
     sidePanel: () => from({ id: EXT_ID, url: `${CHROME_ORIGIN}/sidepanel.html`, origin: CHROME_ORIGIN }),
     /** Options opened in a tab: Chrome stamps sender.tab, the URL is ours. */
     optionsInTab: () =>
@@ -70,8 +76,12 @@ function fakeRuntime() {
     firefoxSidebar: () => from({ id: EXT_ID, url: `${FIREFOX_ORIGIN}/sidepanel.html` }),
     contentScript: () =>
       from({ id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/a', origin: 'https://example.com', frameId: 0 }),
+    /** Firefox content script: URL only, no origin. */
+    firefoxContentScript: () => from({ id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/a', frameId: 0 }),
     /** A content script in a frame with no URL of its own. */
     blankFrame: () => from({ id: EXT_ID, tab: { id: 3 }, url: 'about:blank', frameId: 2 }),
+    /** A content script in a srcdoc frame: opaque origin, no URL of its own. */
+    srcdocFrame: () => from({ id: EXT_ID, tab: { id: 3 }, url: 'about:srcdoc', origin: 'null', frameId: 5 }),
     /** A page posing as ours by path: same id, foreign origin. */
     lookalike: () => from({ id: EXT_ID, tab: { id: 3 }, url: `https://evil.test/${CHROME_ORIGIN}/sidepanel.html` }),
     otherExtension: () =>
@@ -79,7 +89,9 @@ function fakeRuntime() {
   };
 }
 
-const bus = (context: 'background' | 'content-script' | 'sidepanel', runtime: RuntimeLike) =>
+type Caller = Exclude<keyof ReturnType<typeof fakeRuntime>, 'worker'>;
+
+const callerBus = (context: 'content-script' | 'sidepanel', runtime: RuntimeLike) =>
   defineMessages({ context, runtime, streams: false, defaultTimeoutMs: 200, defaultMaxReplays: 0 }) as unknown as MessageBus;
 
 function store<T>(initial: T): Store<T> & { value: T } {
@@ -131,9 +143,8 @@ describe('worker services over the extension transport', () => {
       fetched.push(String(input));
       return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
-    const worker = bus('background', rt.worker());
     offs.push(
-      serveWorkerServices(worker, CHROME_ORIGIN, {
+      serveTokenServices(workerBus(rt.worker()), {
         settings: new SettingsService(stores({ instanceName, serverUrl, defaultProfile, token })),
         api: new ApiService({
           serverUrl,
@@ -150,12 +161,12 @@ describe('worker services over the extension transport', () => {
   });
 
   const settingsFrom = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'sidepanel') =>
-    settingsService.get({ bus: bus(context, runtime), timeoutMs: 200 });
+    settingsService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
   const apiFrom = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'sidepanel') =>
-    apiService.get({ bus: bus(context, runtime), timeoutMs: 200 });
+    apiService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
 
-  it('guards exactly the token-bearing services', () => {
-    expect([...PAGE_ONLY_SERVICES].sort()).toEqual([apiService.key, settingsService.key].sort());
+  it('guards with the extension-pages policy', () => {
+    expect(PAGES_ONLY).toBe('extension-pages');
   });
 
   it.each([
@@ -169,15 +180,17 @@ describe('worker services over the extension transport', () => {
 
   it.each([
     ['a content script', 'contentScript'],
-    ['a content script in a blank frame', 'blankFrame'],
+    ['a Firefox content script', 'firefoxContentScript'],
+    ['a content script in an about:blank frame', 'blankFrame'],
+    ['a content script in an about:srcdoc frame', 'srcdocFrame'],
     ['a page whose URL only mentions our origin', 'lookalike'],
     ['another extension', 'otherExtension'],
-  ] as const)('refuses %s on both services', async (_, who) => {
-    await expect(settingsFrom(rt[who](), 'content-script').get()).rejects.toBeInstanceOf(MiddlewareRejection);
-    await expect(apiFrom(rt[who](), 'content-script').tags('a', 5)).rejects.toBeInstanceOf(MiddlewareRejection);
-    await expect(
-      settingsFrom(rt[who](), 'content-script').update({ token: 'attacker' }),
-    ).rejects.toBeInstanceOf(MiddlewareRejection);
+  ] as const satisfies readonly (readonly [string, Caller])[])('refuses %s on both services', async (_, who) => {
+    await expect(settingsFrom(rt[who](), 'content-script').get()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(apiFrom(rt[who](), 'content-script').tags('a', 5)).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(settingsFrom(rt[who](), 'content-script').update({ token: 'attacker' })).rejects.toBeInstanceOf(
+      SenderNotAllowed,
+    );
     expect(token.value).toEqual(BOUND);
     expect(fetched).toEqual([]);
   });
@@ -199,10 +212,17 @@ describe('worker services over the extension transport', () => {
       string,
       (...a: unknown[]) => Promise<unknown>
     >;
-    await expect(proxy[method](...(ARGS[method] ?? ['a', 5]))).rejects.toBeInstanceOf(MiddlewareRejection);
+    const err = await proxy[method](...(ARGS[method] ?? ['a', 5])).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SenderNotAllowed);
+    expect(err).toMatchObject({ key, senderKind: 'content-script' });
     expect(token.value).toEqual(BOUND);
     expect([serverUrl.value, instanceName.value, defaultProfile.value]).toEqual([SERVER, '', '']);
     expect(fetched).toEqual([]);
+  });
+
+  it('refuses a method the service does not have the same way: no probing its shape', async () => {
+    const proxy = settingsFrom(rt.contentScript(), 'content-script') as unknown as Record<string, () => Promise<unknown>>;
+    await expect(proxy.noSuchMethod()).rejects.toBeInstanceOf(SenderNotAllowed);
   });
 
   it('accepts the same settings change from an extension page', async () => {
@@ -223,15 +243,13 @@ describe('worker services over the extension transport', () => {
   });
 
   it('a content script cannot pass for a page by the context it claims', async () => {
-    await expect(settingsFrom(rt.contentScript(), 'sidepanel').get()).rejects.toBeInstanceOf(MiddlewareRejection);
+    await expect(settingsFrom(rt.contentScript(), 'sidepanel').get()).rejects.toBeInstanceOf(SenderNotAllowed);
   });
 });
 
-describe('serveWorkerServices on Firefox', () => {
-  it('serves the sidebar, which carries only a moz-extension URL', async () => {
-    const rt = fakeRuntime();
-    const worker = bus('background', rt.worker());
-    const off = serveWorkerServices(worker, `${FIREFOX_ORIGIN}/`, {
+describe('worker services on Firefox', () => {
+  const serveOn = (rt: ReturnType<typeof fakeRuntime>) =>
+    serveTokenServices(workerBus(rt.worker()), {
       settings: new SettingsService(
         stores({ instanceName: store(''), serverUrl: store(''), defaultProfile: store(''), token: store(NO_TOKEN) }),
       ),
@@ -242,35 +260,30 @@ describe('serveWorkerServices on Firefox', () => {
         rules: { domainAllow: store<string[]>([]), domainDeny: store<string[]>([]), redactEnabled: store(true), redactCustom: store<string[]>([]) },
       }),
     });
+
+  it('serves the sidebar, which carries only a moz-extension URL; refuses content scripts', async () => {
+    const rt = fakeRuntime(FIREFOX_ORIGIN);
+    const off = serveOn(rt);
     try {
-      const page = settingsService.get({ bus: bus('sidepanel', rt.firefoxSidebar()), timeoutMs: 200 });
+      const page = settingsService.get({ bus: callerBus('sidepanel', rt.firefoxSidebar()), timeoutMs: 200 });
       await expect(page.get()).resolves.toMatchObject({ hasToken: false });
-      const cs = settingsService.get({ bus: bus('content-script', rt.contentScript()), timeoutMs: 200 });
-      await expect(cs.get()).rejects.toBeInstanceOf(MiddlewareRejection);
+      for (const cs of [rt.firefoxContentScript(), rt.blankFrame()]) {
+        const proxy = settingsService.get({ bus: callerBus('content-script', cs), timeoutMs: 200 });
+        await expect(proxy.get()).rejects.toBeInstanceOf(SenderNotAllowed);
+      }
     } finally {
       off();
     }
   });
-});
 
-describe('fromExtensionPage', () => {
-  const page = { context: 'sidepanel' as const, trusted: true };
-  it.each([
-    [`${CHROME_ORIGIN}`, true],
-    [`${CHROME_ORIGIN}/options.html`, true],
-    [`${CHROME_ORIGIN}.evil.test`, false],
-    [`${CHROME_ORIGIN}x/options.html`, false],
-    ['https://example.com', false],
-    [undefined, false],
-  ])('origin %s -> %s', (origin, ok) => {
-    expect(fromExtensionPage({ ...page, origin }, CHROME_ORIGIN)).toBe(ok);
-  });
-
-  it('refuses an untrusted sender even with our origin', () => {
-    expect(fromExtensionPage({ ...page, trusted: false, origin: CHROME_ORIGIN }, CHROME_ORIGIN)).toBe(false);
-  });
-
-  it('accepts the base URL with a trailing slash', () => {
-    expect(fromExtensionPage({ ...page, origin: `${CHROME_ORIGIN}/x` }, `${CHROME_ORIGIN}/`)).toBe(true);
+  it('refuses a page of our id but another extension origin: the origin is the check, not the id', async () => {
+    const rt = fakeRuntime(FIREFOX_ORIGIN);
+    const off = serveOn(rt);
+    try {
+      const proxy = settingsService.get({ bus: callerBus('sidepanel', rt.sidePanel()), timeoutMs: 200 });
+      await expect(proxy.get()).rejects.toBeInstanceOf(SenderNotAllowed);
+    } finally {
+      off();
+    }
   });
 });
