@@ -280,3 +280,133 @@ func fetchedFillsStub(t *testing.T, hashTaken bool) {
 	parents, _ := partOf(t, ts, sel.ResultID)
 	assert.Equal(t, []string{stub.ID}, parents)
 }
+
+// settleRepeat runs the job a repeat capture answered with, if it was
+// one rather than the stored object, so the run count covers it.
+func settleRepeat(t *testing.T, ts *testServerBundle, resp map[string]string, stored string) {
+	t.Helper()
+	if id := resp["job_id"]; id != "" && id != stored {
+		runWorkerUntilDone(t, ts, id)
+	}
+}
+
+// Under the default duplicates policy, a capture that sends content and
+// a source_key an object the caller sees already holds, with the same
+// content hash, is answered with that object: no job, no pipeline run.
+func TestCapture_KeyedRepeatCostsNoRunUnderDefaultPolicy(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		body map[string]any
+	}{
+		{"page", "/api/v1/capture/page", map[string]any{
+			"url": "https://example.com/kp", "source_key": "https://example.com/kp", "title": "Page", "content": "the whole page about otters"}},
+		{"selection", "/api/v1/capture/selection", map[string]any{
+			"url": "https://example.com/ks", "source_key": "sel:ks-1", "selection": "a passage about otters"}},
+		{"element", "/api/v1/capture/element", map[string]any{
+			"url": "https://example.com/ke", "source_key": "el:ke-1", "selector": "#t", "content": "| otter | 2 |"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ts, runs := countingBundle(t, false)
+			c.body["pipeline"], c.body["sitting_id"] = "count", "sit-1"
+			first := captureDone(t, ts, c.path, c.body)
+			require.EqualValues(t, 1, runs.Load())
+			parents, _ := partOf(t, ts, first.ResultID)
+
+			code, resp := postCapture(t, ts, c.path, c.body)
+			require.Equal(t, http.StatusAccepted, code, "%v", resp)
+			settleRepeat(t, ts, resp, first.ResultID)
+			assert.Equal(t, first.ResultID, resp["job_id"], "the repeat is answered with the stored object")
+			assert.EqualValues(t, 1, runs.Load(), "the repeat ran the pipeline")
+			assert.Equal(t, 1, jobTotal(t, ts), "the repeat enqueued a job")
+			again, _ := partOf(t, ts, first.ResultID)
+			assert.Equal(t, parents, again)
+		})
+	}
+}
+
+// A replayed batch under the default policy is answered with the jobs
+// the first post enqueued, keyed or not: no pipeline run, no job.
+func TestCapture_ReplayedBatchCostsNoRunUnderDefaultPolicy(t *testing.T) {
+	ts, runs := countingBundle(t, false)
+	batch := []map[string]any{
+		{"url": "https://example.com/rb", "selection": "first passage about badgers", "idempotency_key": "k-1"},
+		{"url": "https://example.com/rb", "selection": "second passage about badgers", "idempotency_key": "k-2", "source_key": "sel:rb-2"},
+		{"url": "https://example.com/rb", "selection": "third passage about badgers", "idempotency_key": "k-3"},
+	}
+	var ids []string
+	for _, body := range batch {
+		body["pipeline"], body["sitting_id"] = "count", "sit-b"
+		ids = append(ids, captureDone(t, ts, "/api/v1/capture/selection", body).ID)
+	}
+	require.EqualValues(t, 3, runs.Load())
+	for i, body := range batch {
+		code, resp := postCapture(t, ts, "/api/v1/capture/selection", body)
+		require.Equal(t, http.StatusAccepted, code, "%v", resp)
+		assert.Equal(t, ids[i], resp["job_id"])
+	}
+	assert.EqualValues(t, 3, runs.Load(), "the replay ran the pipeline")
+	assert.Equal(t, 3, jobTotal(t, ts))
+}
+
+// A keyed repeat applies what it newly carries (attach target, sitting,
+// note, hints) to the stored object, still with no run; an attach_to the
+// caller cannot see is still a 404.
+func TestCapture_KeyedRepeatAppliesSubmission(t *testing.T) {
+	ts, runs := countingBundle(t, false)
+	seedPage(t, ts, "page-target", "https://example.com/earlier")
+	body := map[string]any{"url": "https://example.com/ka", "source_key": "sel:ka", "selection": "a passage about minks",
+		"pipeline": "count", "sitting_id": "sit-1"}
+	first := captureDone(t, ts, "/api/v1/capture/selection", body)
+	stub := objectBySourceKey(t, ts, "https://example.com/ka")
+	require.NotNil(t, stub)
+
+	body["sitting_id"], body["attach_to"], body["note"], body["hints"] = "sit-2", "page-target", "seen again", []string{"mustelid"}
+	code, resp := postCapture(t, ts, "/api/v1/capture/selection", body)
+	require.Equal(t, http.StatusAccepted, code, "%v", resp)
+	settleRepeat(t, ts, resp, first.ResultID)
+	assert.Equal(t, first.ResultID, resp["job_id"])
+	assert.EqualValues(t, 1, runs.Load())
+	assert.Equal(t, 1, jobTotal(t, ts))
+	parents, inverse := partOf(t, ts, first.ResultID)
+	assert.ElementsMatch(t, []string{stub.ID, "page-target"}, parents)
+	assert.ElementsMatch(t, []string{stub.ID, "page-target"}, inverse)
+	obj, err := ts.svc.GetObject(ownerCtx(), first.ResultID)
+	require.NoError(t, err)
+	assert.Equal(t, "sit-2", obj.Metadata[storage.MetadataSittingID])
+	assert.Equal(t, "seen again", obj.InboxNote)
+	var labels []string
+	for _, tag := range obj.Tags {
+		labels = append(labels, tag.Label)
+	}
+	assert.Contains(t, labels, "mustelid")
+
+	body["attach_to"] = "no-such-object"
+	code, resp = postCapture(t, ts, "/api/v1/capture/selection", body)
+	assert.Equal(t, http.StatusNotFound, code, "%v", resp)
+	assert.Equal(t, 1, jobTotal(t, ts))
+}
+
+// New content under the same key is an update: it runs the pipeline.
+// A server-fetched page capture (no content) runs it every time: the
+// server cannot know the page is unchanged without fetching it.
+func TestCapture_KeyedChangeOrFetchRuns(t *testing.T) {
+	t.Run("changed content", func(t *testing.T) {
+		ts, runs := countingBundle(t, false)
+		body := map[string]any{"url": "https://example.com/kc", "source_key": "https://example.com/kc", "content": "v1 about voles", "pipeline": "count"}
+		first := captureDone(t, ts, "/api/v1/capture/page", body)
+		body["content"] = "v2 about voles"
+		again := captureDone(t, ts, "/api/v1/capture/page", body)
+		assert.Equal(t, first.ResultID, again.ResultID)
+		assert.EqualValues(t, 2, runs.Load())
+	})
+	t.Run("server fetched", func(t *testing.T) {
+		ts, runs := countingBundle(t, false)
+		body := map[string]any{"url": "https://example.com/kf", "source_key": "https://example.com/kf", "pipeline": "url.count"}
+		first := captureDone(t, ts, "/api/v1/capture/page", body)
+		again := captureDone(t, ts, "/api/v1/capture/page", body)
+		assert.Equal(t, first.ResultID, again.ResultID)
+		assert.EqualValues(t, 2, runs.Load())
+	})
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -105,14 +106,42 @@ func (s *Service) visibleBySourceKey(ctx context.Context, key, profile string) (
 	return obj.ID, nil
 }
 
-// linkDropped applies a dropped duplicate's link and sitting to existing,
-// the stored object it resolved to, as the worker would have on the
-// job's result: the part-of edge and has-part back to the object the
-// capture names (capturePartOf: an attach target the caller cannot see
-// is still ErrAttachTargetNotFound), and the sitting as
-// metadata.sitting_id. Edges already there are kept; an unchanged
-// sitting writes nothing.
-func (s *Service) linkDropped(ctx context.Context, req AnalyzeRequest, existing *storage.KnowledgeObject) error {
+// keyedRepeat is the object a capture repeats: one the caller sees
+// under the capture's source key, in its profile, holding the content
+// hash of the content the capture sends. nil when the capture is not a
+// repeat: it sends no content or no source key, asks for force or
+// encryption, carries a note, data, hint or mention that is not text
+// (the job refuses it), or no visible object under the key holds that
+// hash.
+func (s *Service) keyedRepeat(ctx context.Context, req AnalyzeRequest, jobSource string) (*storage.KnowledgeObject, error) {
+	if !req.SuppliedContent || req.SourceKey == "" || req.Force || req.Encrypt || req.EncryptScope != "" {
+		return nil, nil
+	}
+	if sub := req.submission(); pipeline.SubmissionNonTextField(sub.Note, sub.Data, sub.Hints, sub.Mentions) != "" {
+		return nil, nil
+	}
+	obj, err := s.Store(ctx).Objects().GetBySourceKey(ctx, req.SourceKey, req.Profile)
+	if errors.Is(err, storage.ErrNotFound) || (err == nil && obj == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repeat check: %w", err)
+	}
+	if obj.ContentHash == "" || obj.ContentHash != storageutil.ContentHash(req.Content, jobSource) {
+		return nil, nil
+	}
+	return obj, nil
+}
+
+// applyRepeat writes what a capture settled without a job (a dropped
+// duplicate, a keyed repeat) carries onto existing, the stored object it
+// resolved to, as the worker would have on the job's result: the part-of
+// edge and has-part back to the object the capture names (capturePartOf:
+// an attach target the caller cannot see is still
+// ErrAttachTargetNotFound), then sub (mention edges included). With
+// reinforce, existing is reinforced as a keyed update is. Edges already
+// there are kept; an unchanged object is not written.
+func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing *storage.KnowledgeObject, sub storageutil.Submission, reinforce bool) error {
 	partOf, err := s.capturePartOf(ctx, req)
 	if err != nil {
 		return err
@@ -132,16 +161,26 @@ func (s *Service) linkDropped(ctx context.Context, req AnalyzeRequest, existing 
 			return fmt.Errorf("part-of link: %w", err)
 		}
 	}
-	fields := storageutil.Submission{SittingID: req.SittingID}.Apply(existing)
-	if len(fields) == 0 {
+	fields := sub.Apply(existing)
+	if len(fields) == 0 && !reinforce {
 		return nil
 	}
-	existing.UpdatedAt = time.Now().UTC()
+	now := time.Now().UTC()
+	if reinforce {
+		existing.ReinforcementCount++
+		existing.LastReinforcedAt = &now
+	}
+	existing.UpdatedAt = now
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.analyze", existing.ID, events.ObjectUpdatedPayload{
 		ObjectID: existing.ID, Type: existing.Type, Fields: fields,
 	})
 	if err := s.Store(ctx).Objects().Update(uctx, existing); err != nil {
-		return fmt.Errorf("sitting: %w", err)
+		return fmt.Errorf("update stored object: %w", err)
+	}
+	if len(sub.Mentions) > 0 {
+		if _, err := s.Store(ctx).Edges().CreateMissing(ctx, storage.MentionEdges(existing, sub.Mentions, false, now)); err != nil {
+			return fmt.Errorf("mention edges: %w", err)
+		}
 	}
 	s.publish(ctx, ev)
 	return nil

@@ -9,8 +9,10 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/contentenc"
+	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
@@ -135,6 +137,18 @@ func (r AnalyzeRequest) ambientContext() *storage.AmbientContext {
 // names a source key or carries a note or data to apply.
 func (r AnalyzeRequest) updatesStored() bool {
 	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0
+}
+
+// submission is what r writes onto the stored object it updates, as the
+// worker reads it from the job.
+func (r AnalyzeRequest) submission() storageutil.Submission {
+	return storageutil.Submission{
+		Note:      r.Note,
+		Data:      r.Data,
+		Hints:     userHintsToTags(r.Hints),
+		Mentions:  mentions.ParseSlice(r.Mentions),
+		SittingID: r.SittingID,
+	}
 }
 
 // AnalyzeBodyLimit is the largest analyze or enqueue request body the
