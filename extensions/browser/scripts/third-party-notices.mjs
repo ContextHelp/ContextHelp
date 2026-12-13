@@ -20,7 +20,7 @@ import path from 'node:path';
 // entrypoint wrappers import, resolved from @exo/cli's scope, and the
 // packages those modules import, resolved from the substrate's scope.
 // Hand-kept mirror of SUBSTRATE_RUNTIME_SPECIFIERS in @exo/cli
-// src/toolchain/aliases.ts (lines 18-23 at Exo commit 6e58222b: wxt/browser,
+// src/toolchain/aliases.ts (lines 18-23 at Exo commit a4945c7: wxt/browser,
 // wxt/utils/content-script-context, wxt/utils/match-patterns, wxt/testing).
 // wxt/browser imports @wxt-dev/browser; wxt/utils/match-patterns re-exports
 // @webext-core/match-patterns; content-script-context imports only
