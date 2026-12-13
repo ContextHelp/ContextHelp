@@ -12,10 +12,11 @@ var allowedDevOrigins = []string{
 }
 
 // corsAllowedPrefixes are the extension origin prefixes CORS answers on
-// localhost: Chrome extensions only. Remote servers need no CORS: the
-// extension reaches them through a runtime host grant.
+// localhost: Chrome and Firefox extensions. Remote servers need no CORS:
+// the extension reaches them through a runtime host grant.
 var corsAllowedPrefixes = []string{
 	"chrome-extension://",
+	"moz-extension://",
 }
 
 // isLocalhostHost returns true when the request Host header is a localhost address.
@@ -54,7 +55,7 @@ func CORS(devCORS bool) func(http.Handler) http.Handler {
 
 			allowed := false
 
-			// Always allow Chrome extension origins.
+			// Always allow Chrome and Firefox extension origins.
 			for _, prefix := range corsAllowedPrefixes {
 				if strings.HasPrefix(origin, prefix) {
 					allowed = true
