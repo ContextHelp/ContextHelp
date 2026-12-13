@@ -27,6 +27,7 @@ const stubPageType = "url"
 // capturePartOf is the object a capture's result is to be linked part-of
 // (storage.Job.UserPartOf), looked up as the caller of ctx sees the store:
 //
+//   - an item capture's list (CaptureItem resolved it): that object.
 //   - AttachTo: that object, which the caller must see, as an edge
 //     between two objects requires (CreateLink); ErrAttachTargetNotFound
 //     otherwise.
@@ -40,6 +41,8 @@ const stubPageType = "url"
 //   - neither: "".
 func (s *Service) capturePartOf(ctx context.Context, req AnalyzeRequest) (string, error) {
 	switch {
+	case req.listOf != "":
+		return req.listOf, nil
 	case req.AttachTo != "":
 		if _, err := s.Store(ctx).Objects().Get(ctx, req.AttachTo); err != nil {
 			if errors.Is(err, storage.ErrNotFound) {

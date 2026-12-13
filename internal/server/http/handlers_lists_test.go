@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
@@ -34,6 +37,17 @@ func newBundleOn(t *testing.T, driver storage.StorageDriver) *testServerBundle {
 	return &testServerBundle{Server: httptest.NewServer(NewRouter(svc, false, nil)), svc: svc}
 }
 
+// newKeyedBundleOn is newBundleOn with a key provider the service and
+// the test worker seal with.
+func newKeyedBundleOn(t *testing.T, driver storage.StorageDriver) *testServerBundle {
+	t.Helper()
+	kp, err := keys.NewMemory("k1")
+	require.NoError(t, err)
+	svc := service.NewWithOptions(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil,
+		[]service.Option{service.WithKeyProvider(kp)})
+	return &testServerBundle{Server: httptest.NewServer(NewRouter(svc, false, nil)), svc: svc, keys: kp}
+}
+
 // runItemListSuite runs the item capture and list items cases over the
 // driver newDriver opens (SQLite here, Postgres under the integration tag).
 func runItemListSuite(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
@@ -45,6 +59,9 @@ func runItemListSuite(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		"NotAListIs404":                         testListItemsNotAListIs404,
 		"HiddenListIsIndistinguishableFromNone": testListItemsHiddenListIsIndistinguishableFromNone,
 		"IdempotentReplay":                      testCaptureItemIdempotentReplay,
+		"EncryptedItemKeepsNoPlaintext":         testCaptureItemEncryptedKeepsNoPlaintext,
+		"ListOutlivesItsLastItem":               testListOutlivesItsLastItem,
+		"DuplicateAppliesOnlyTheListLink":       testCaptureItemDuplicateAppliesOnlyTheListLink,
 	} {
 		t.Run(name, func(t *testing.T) { fn(t, newDriver) })
 	}
@@ -146,7 +163,7 @@ func testCaptureItemFirstItemCreatesListAndEdge(t *testing.T, newDriver func(*te
 	require.NoError(t, err)
 	assert.Equal(t, "list", list.Type)
 	assert.Equal(t, itemListURL, list.Source)
-	assert.Equal(t, service.ListSourceKey(itemListURL, itemQuery), list.SourceKey)
+	assert.Equal(t, service.ListSourceKey(itemListURL, itemQuery, ""), list.SourceKey)
 	meta, _ := list.Metadata[service.MetadataList].(map[string]any)
 	assert.Equal(t, itemListURL, meta["url"])
 	assert.Equal(t, itemQuery, meta["query"])
@@ -407,4 +424,154 @@ func testCaptureItemIdempotentReplay(t *testing.T, newDriver func(*testing.T) st
 	assert.Equal(t, first["job_id"], again["job_id"])
 	assert.Equal(t, first["list_id"], again["list_id"])
 	assert.Equal(t, 1, countJobs(t, ts))
+}
+
+// An item sent with encrypt keeps nothing of its content or its fields
+// in clear: the stored row, read straight from the store, holds none of
+// them (fields are dropped: metadata is not sealed), and the content
+// reads back sealed and whole through the service.
+func testCaptureItemEncryptedKeepsNoPlaintext(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	driver := newDriver(t)
+	ts := newKeyedBundleOn(t, driver)
+	defer ts.Close()
+	const content = "Quokkas forage at dusk near Rottnest wells."
+	fields := map[string]any{
+		"title": "Nocturnal quokka foraging", "link": "https://papers.example.com/p/quokka-77",
+		"authors": "B. Setonix", "date": "2025-11-30", "summary": "Field notes on quokka dusk foraging.",
+	}
+	body := map[string]any{
+		"content": content, "pipeline": "text.short", "encrypt": true, "fields": fields,
+		"list": map[string]any{"url": itemListURL, "query": itemQuery},
+	}
+	job, _ := itemDone(t, ts, body)
+
+	row, err := driver.Objects().Get(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+	require.True(t, row.Encrypted)
+	raw, err := json.Marshal(row)
+	require.NoError(t, err)
+	for _, plain := range []string{content, "Quokkas forage", "quokka-77"} {
+		assert.NotContains(t, string(raw), plain)
+	}
+	for k, v := range fields {
+		assert.NotContains(t, string(raw), v.(string), "fields.%s stored in clear", k)
+	}
+	assert.Nil(t, row.Metadata["data"], "an encrypted item kept its fields")
+	assert.Equal(t, itemListURL, row.Source, "an encrypted item's source is the list URL, not its link")
+
+	stored, err := ts.svc.Store(ownerCtx()).Jobs().Get(ownerCtx(), job.ID)
+	require.NoError(t, err)
+	assert.Empty(t, stored.UserData, "the job kept the encrypted item's fields")
+
+	got, err := ts.svc.GetObject(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+	require.NoError(t, ts.svc.DecryptObject(ownerCtx(), got))
+	assert.Equal(t, content, got.RawContent)
+}
+
+// The list object is not covered by its items' expiry or erasure: when
+// its only item is erased the list stays, its items read [], and the
+// normal object delete removes it.
+func testListOutlivesItsLastItem(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	ts := newBundleOn(t, newDriver(t))
+	defer ts.Close()
+	const link = "https://papers.example.com/p/1"
+	_, listID := itemDone(t, ts, itemBody(link, "Otters use tools to open shellfish."))
+
+	resp := do(t, http.MethodDelete, ts.URL+"/api/v1/objects/by-source?source_key="+url.QueryEscape(link))
+	require.Equal(t, http.StatusOK, resp, "erase the item")
+	code, _, raw := getListItems(t, ts, listID, nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.JSONEq(t, `{"data":[],"next_cursor":null}`, string(raw))
+
+	require.Equal(t, http.StatusNoContent, do(t, http.MethodDelete, ts.URL+"/api/v1/objects/"+listID))
+	assert.Equal(t, http.StatusNotFound, do(t, http.MethodGet, ts.URL+"/api/v1/objects/"+listID))
+	code, _, raw = getListItems(t, ts, listID, nil)
+	assert.Equal(t, http.StatusNotFound, code, "%s", raw)
+}
+
+// do sends method to u with no body and returns the status.
+func do(t *testing.T, method, u string) int {
+	t.Helper()
+	req, err := http.NewRequest(method, u, nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+// A duplicate item (same source) sent with other content, stance, hints
+// and note applies none of them and does not reinforce the stored item:
+// the only change is its link into the new list.
+func testCaptureItemDuplicateAppliesOnlyTheListLink(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	ts := newBundleOn(t, newDriver(t))
+	defer ts.Close()
+	const link = "https://papers.example.com/p/1"
+	first := itemBody(link, "Otters use tools to open shellfish.")
+	first["stance"], first["hints"], first["note"] = "agree", []string{"otters"}, "first note"
+	job, listID := itemDone(t, ts, first)
+	before, err := ts.svc.GetObject(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+
+	dup := itemBody(link, "A different body about beavers.")
+	dup["stance"], dup["hints"], dup["note"] = "disagree", []string{"beavers"}, "second note"
+	dup["fields"] = map[string]any{"title": "Beavers", "link": link, "authors": "C. Castor", "summary": "about beavers"}
+	dup["list"] = map[string]any{"url": "https://reading.example.com/list"}
+	code, resp := postCapture(t, ts, "/api/v1/capture/item", dup)
+	require.Equal(t, http.StatusOK, code, "%v", resp)
+	require.Equal(t, job.ResultID, resp["object_id"])
+	other := resp["list_id"]
+	require.NotEmpty(t, other)
+	require.NotEqual(t, listID, other)
+
+	after, err := ts.svc.GetObject(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+	assert.Equal(t, before.RawContent, after.RawContent)
+	assert.Equal(t, before.TextContent, after.TextContent)
+	assert.Equal(t, before.Stance, after.Stance)
+	assert.Equal(t, before.StanceHistory, after.StanceHistory)
+	assert.Equal(t, before.Tags, after.Tags)
+	assert.Equal(t, before.InboxNote, after.InboxNote)
+	assert.Equal(t, before.Metadata, after.Metadata)
+	assert.Equal(t, before.ReinforcementCount, after.ReinforcementCount)
+	assert.Equal(t, before.LastReinforcedAt, after.LastReinforcedAt)
+	assert.Equal(t, before.ChangeSeq, after.ChangeSeq)
+	lists, inverse := containedIn(t, ts, job.ResultID)
+	assert.ElementsMatch(t, []string{listID, other}, lists)
+	assert.ElementsMatch(t, []string{listID, other}, inverse)
+}
+
+// POST /capture/item reads at most the analyze body limit, as /analyze
+// does: over it on a protected instance is 413 PAYLOAD_TOO_LARGE and
+// nothing is stored; a private instance has no limit.
+func TestCaptureItem_BodyLimit(t *testing.T) {
+	const capBytes = 1 << 20
+	big := itemBody("https://papers.example.com/p/1", strings.Repeat("a", capBytes+(4<<20)))
+	for _, tc := range []struct {
+		access string
+		want   int
+	}{
+		{config.AccessProtected, http.StatusRequestEntityTooLarge},
+		{config.AccessPrivate, http.StatusAccepted},
+	} {
+		t.Run(tc.access, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			ts.svc.Cfg.Server.Access = tc.access
+			ts.svc.Cfg.Server.MaxAnalyzeBytes = capBytes
+			code, resp := postCapture(t, ts, "/api/v1/capture/item", big)
+			require.Equal(t, tc.want, code, "%v", resp)
+			if tc.want != http.StatusRequestEntityTooLarge {
+				return
+			}
+			var e ErrorEnvelope
+			require.NoError(t, json.Unmarshal([]byte(resp["raw"]), &e), "%v", resp)
+			assert.Equal(t, "PAYLOAD_TOO_LARGE", e.Error.Code)
+			assert.Equal(t, 0, countJobs(t, ts))
+			lists, _, err := ts.svc.Store(ownerCtx()).Objects().List(ownerCtx(), storage.ObjectFilter{Type: "list"})
+			require.NoError(t, err)
+			assert.Empty(t, lists)
+		})
+	}
 }

@@ -37,14 +37,23 @@ type captureItemRequest struct {
 // without one), titled by its title field, and linked into the list
 // object of (list.url, list.query), created on the first item.
 //
+// A restricted caller's list is its own (service.ListSourceKey), so the
+// answer never depends on whether someone else captured the same list.
+// The body is bounded by the analyze limit, as /analyze's is.
+//
 // A new item answers 202 {job_id, list_id}. An item the caller already
 // sees under the same source answers 200 {object_id, list_id}: nothing
 // is enqueued, the stored item is linked into the list. list_id is
-// omitted when the list's key is held by an object the caller cannot see.
+// omitted only when a restricted caller's own list key is held by an
+// object it cannot see (its shares do not show the list it created).
 func CaptureItem(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req captureItemRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(analyzeRequestBody(w, r, svc)).Decode(&req); err != nil {
+			if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+				WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body over the analyze limit")
+				return
+			}
 			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 			return
 		}

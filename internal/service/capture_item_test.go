@@ -19,7 +19,7 @@ import (
 // links it to items (contains).
 func seedList(t *testing.T, driver storage.StorageDriver, id, url string, items ...string) {
 	t.Helper()
-	key := ListSourceKey(url, "")
+	key := ListSourceKey(url, "", "")
 	require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
 		ID: id, Type: "list", Source: url, SourceKey: key, Status: storage.ObjectStatusActive,
 		ContentHash: storageutil.ContentHash("", key), CreatedAt: regrNow, UpdatedAt: regrNow,
@@ -108,24 +108,40 @@ func TestListItems_Cursor(t *testing.T) {
 	}
 }
 
-// When the list's key is held by an object the restricted writer cannot
-// see, its item is captured unlinked: no list ID, no stub list, nothing
-// about the hidden object on the job.
-func TestCaptureItem_HiddenListKeyNotLinked(t *testing.T) {
-	svc, driver := jpEnv(t)
-	const url = "https://example.com/list"
-	seedList(t, driver, "jp-list", url)
-	ctx := writerCtx(t, driver)
-	res, err := svc.CaptureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: url, SuppliedContent: true},
-		ItemCapture{List: ItemList{URL: url}})
-	require.NoError(t, err)
-	assert.Empty(t, res.ListID)
-	job, err := svc.Queue.Get(context.Background(), res.JobID)
-	require.NoError(t, err)
-	assert.Empty(t, job.UserPartOf)
-	lists, _, err := driver.Objects().List(ownerCtx(), storage.ObjectFilter{Type: "list"})
-	require.NoError(t, err)
-	assert.Len(t, lists, 1, "a second list object was made")
+// A restricted writer's list is its own: its key carries the writer's
+// principal, so it never meets the owner's list under the plain key,
+// hidden or shared. The writer gets a list of its own and the job links
+// the item into it; the owner's list keeps its pages and gains no item.
+func TestCaptureItem_RestrictedWriterGetsItsOwnList(t *testing.T) {
+	for name, shared := range map[string]bool{"hidden owner list": false, "shared owner list": true} {
+		t.Run(name, func(t *testing.T) {
+			svc, driver := jpEnv(t)
+			const url = "https://example.com/list"
+			seedList(t, driver, "jp-list", url)
+			if shared {
+				sharingtest.Grant(t, driver, sharing.Policy{Name: "jp-lists", Data: "type==list"}, jpWriter)
+			}
+			ctx := writerCtx(t, driver)
+			res, err := svc.CaptureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: url, SuppliedContent: true},
+				ItemCapture{List: ItemList{URL: url, Pages: []string{url + "?page=2"}}})
+			require.NoError(t, err)
+			require.NotEmpty(t, res.ListID)
+			assert.NotEqual(t, "jp-list", res.ListID)
+			job, err := svc.Queue.Get(context.Background(), res.JobID)
+			require.NoError(t, err)
+			assert.Equal(t, res.ListID, job.UserPartOf)
+
+			own, err := driver.Objects().Get(ownerCtx(), res.ListID)
+			require.NoError(t, err)
+			assert.Equal(t, ListSourceKey(url, "", jpWriter), own.SourceKey)
+			owner, err := driver.Objects().Get(ownerCtx(), "jp-list")
+			require.NoError(t, err)
+			assert.Empty(t, listPages(owner), "the writer's pages reached the owner's list")
+			out, err := driver.Edges().ListFrom(ownerCtx(), storage.EdgeEndpointObject, "jp-list")
+			require.NoError(t, err)
+			assert.Empty(t, out, "the writer linked into the owner's list")
+		})
+	}
 }
 
 // An item whose source names an object the writer cannot see is not
@@ -144,8 +160,10 @@ func TestCaptureItem_HiddenSourceIsNotExisting(t *testing.T) {
 }
 
 func TestItemKeys(t *testing.T) {
-	assert.Equal(t, "https://e.com/l#list", ListSourceKey("https://e.com/l", ""))
-	assert.Equal(t, "https://e.com/l#list:"+shortHash("q"), ListSourceKey("https://e.com/l", "q"))
+	assert.Equal(t, "https://e.com/l#list", ListSourceKey("https://e.com/l", "", ""))
+	assert.Equal(t, "https://e.com/l#list:"+shortHash("q"), ListSourceKey("https://e.com/l", "q", ""))
+	assert.Equal(t, "https://e.com/l#list@prn_a", ListSourceKey("https://e.com/l", "", "prn_a"))
+	assert.Equal(t, "https://e.com/l#list:"+shortHash("q")+"@prn_a", ListSourceKey("https://e.com/l", "q", "prn_a"))
 	assert.Len(t, shortHash("q"), 16)
 	assert.Equal(t, "https://e.com/p/1", ItemSource("https://e.com/p/1", "https://e.com/l", "c"))
 	assert.Equal(t, "https://e.com/l#item:"+shortHash("c"), ItemSource("", "https://e.com/l", "c"))

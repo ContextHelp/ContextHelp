@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
@@ -19,6 +20,9 @@ import (
 type testServerBundle struct {
 	*httptest.Server
 	svc *service.Service
+	// keys is the key provider the service and the test worker seal
+	// with; nil when the bundle has none.
+	keys keys.Provider
 }
 
 func newTestServerBundle(t *testing.T) *testServerBundle {
