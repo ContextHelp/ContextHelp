@@ -938,6 +938,15 @@ to the tab's top frame. It is worker-only, like `content.extract`.
   a new page in the tab and when the form closes. After a send the
   preview stays off until the next edit. After a refused send it comes
   back.
+- The side panel holds over a port of its own, `ctxt-ingest-preview`
+  (`src/services/preview.ts`), accepted from extension pages only like
+  the event-stream port. It posts `{ hold: tabId }` and
+  `{ release: tabId }`. Each port is its own holder: when it closes,
+  the worker lets go of every tab it held. A panel closed without
+  running its cleanup leaves no preview behind, and closing the panel
+  in one window leaves another window's preview alone. If the worker
+  restarts, the panel reopens the port and holds the tabs it still
+  holds.
 - Pending captures (in the capture-mode list) will hold their tab as
   `capture:<id>` when staged and let go on submit or discard
   (`IngestPreviews.hold` / `release` in `src/worker/preview.ts`).
