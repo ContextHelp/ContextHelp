@@ -1,0 +1,17 @@
+[
+  {
+    "default": false,
+    "description": "Home and family",
+    "slug": "personal",
+    "tags": []
+  },
+  {
+    "default": true,
+    "description": "Day job",
+    "slug": "work",
+    "tags": [
+      "job",
+      "team"
+    ]
+  }
+]
