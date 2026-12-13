@@ -14,7 +14,11 @@ import (
 // captureSubmission carries the optional submission fields every capture
 // body shares; each maps onto the AnalyzeRequest field of the same name.
 type captureSubmission struct {
-	Hints          []string `json:"hints,omitempty"`
+	Hints []string `json:"hints,omitempty"`
+	// Mentions are @namespace.slug or ctxt://entity/... strings, taken as
+	// the inbox takes them (mentions.ParseSlice: an empty or unparseable
+	// one is dropped, an entity not yet recorded becomes a thin one).
+	Mentions       []string `json:"mentions,omitempty"`
 	Note           string   `json:"note,omitempty"`
 	Profile        string   `json:"profile,omitempty"`
 	SourceKey      string   `json:"source_key,omitempty"`
@@ -31,6 +35,7 @@ type captureSubmission struct {
 // apply copies the shared submission fields onto req.
 func (c captureSubmission) apply(req service.AnalyzeRequest) service.AnalyzeRequest {
 	req.Hints = c.Hints
+	req.Mentions = c.Mentions
 	req.Note = c.Note
 	req.Profile = c.Profile
 	req.SourceKey = c.SourceKey

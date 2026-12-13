@@ -190,6 +190,7 @@ func TestEvaCaptureFixtures(t *testing.T) {
 			"url": "https://example.com/articles/reading-list", "title": "Reading list",
 			"content": "Three books on distributed systems worth reading this winter.",
 			"hints":   []string{"reading"}, "note": "from the newsletter", "profile": "work",
+			"mentions": []string{"@topic.distributed-systems"},
 		}))
 	retry := map[string]any{
 		"url": "https://example.com/articles/retry", "title": "Retry",

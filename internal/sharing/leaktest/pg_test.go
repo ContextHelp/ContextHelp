@@ -161,6 +161,10 @@ func TestCaptureItemListRevealsNothing_Postgres(t *testing.T) {
 	captureItemListRevealsNothing(t, freshPostgres)
 }
 
+func TestCaptureMentionsRevealNothing_Postgres(t *testing.T) {
+	captureMentionsRevealNothing(t, freshPostgres)
+}
+
 func TestEdgesCannotWriteListMembership_Postgres(t *testing.T) {
 	edgesCannotWriteListMembership(t, freshPostgres)
 }

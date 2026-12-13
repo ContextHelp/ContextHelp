@@ -64,6 +64,9 @@
       "user_hints": [
         "reading"
       ],
+      "user_mentions": [
+        "@topic.distributed-systems"
+      ],
       "user_note": "from the newsletter",
       "user_profile": "work"
     },
