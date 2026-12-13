@@ -87,6 +87,7 @@ Common error codes:
 - `INSUFFICIENT_SCOPE` (403)
 - `CREDENTIAL_FOR_OTHER_PRINCIPAL` (403: a key, sign-in link, invite or identity for another principal, asked for by anyone but the owner)
 - `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`; `details.field` names it; nothing is stored)
+- `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
 
 ## Conventions
@@ -375,8 +376,8 @@ A capture that sends content (page text, a selection, an element) and a
 capture's `profile`, with the same content (the same content hash), is a
 repeat: it costs no pipeline run and enqueues nothing, whatever
 `duplicates.policy` says. Its `note`, `data`, `hints`, `mentions`,
-`sitting_id` and link (below) are written onto that object at once, the
-object is reinforced, an `attach_to` the caller cannot see is still
+`sitting_id`, `stance` and link (below) are written onto that object at
+once (a new stance appended to its history), the object is reinforced, an `attach_to` the caller cannot see is still
 `404`, and the answer is the object's ID (see Response). Changed content
 under the key, `encrypt`, or a key held by an object the caller cannot
 see is enqueued as usual. A page capture the server fetches (no
@@ -749,7 +750,12 @@ A `previous` of `null` is a first stance, a `next` of `null` a cleared one; `pri
 
 The stance and its history are owner-private: a share-policy viewer never gets them, whatever fields its policy shows (`"*"` included), cannot set them, and cannot query by stance (`stance==` in its `/search` is `400 INVALID_QUERY`); a share policy cannot filter by it either. A restricted principal that sends a `stance` (a capture, `POST /analyze`, `POST /pipelines/enqueue`, `POST /inbox`, or `PATCH /objects/{id}`, where a `null` stance counts too) is refused with `403 OWNER_ONLY_FIELD`, `details.field` `"stance"`, before anything is stored; without a `stance` the same request goes through.
 
-The stance, its history and `version` never leave the store: a federation push sends none of them, and an instance receiving a push or pulling from a publisher stores none it is sent.
+The stance, its history and `version` never leave the store: a federation push sends none of them, and an instance receiving a push or pulling from a publisher stores none it is sent. Events carry none of them either: an `object.raw_stored` event's object comes without them, and `object.updated` names `stance` in `fields` without its value. So no copy of the stance outlives the object in the event outbox when it is deleted or erased.
+
+Only the owner holds a stance (a restricted principal cannot set one, federation carries none), so stance counts and the stance order cover the owner's own objects:
+
+- `GET /objects/facets` answers `stance`, the count per stance, and `POST /find` with `facets` answers `stance_facets`, the same counts over what `filter` matches. Every stance is named, `0` when no object holds it; objects without a stance are not counted. A restricted viewer's answer has neither key.
+- `GET /objects?sort=stance` orders `agree` first through `disagree` (`dir=desc` reverses), objects without a stance last either way, equal stances newest first. A restricted viewer asking for it gets `400 OWNER_ONLY_SORT` and no rows.
 
 ### `GET /objects`
 
@@ -776,8 +782,8 @@ Order and paging:
 
 | Parameter | Values | Default |
 |---|---|---|
-| `sort` | `created_at`, `updated_at` | `created_at` |
-| `dir` | `asc`, `desc` | `desc` |
+| `sort` | `created_at`, `updated_at`, `stance` (owner only, see [Stance and version](#stance-and-version)) | `created_at` |
+| `dir` | `asc`, `desc` | `desc`; under `sort=stance`, `agree` first unless `desc` |
 | `limit` | integer >= 0; `0` returns every match | `20` |
 | `offset` | integer >= 0 | `0` |
 | `changed_after` | integer >= 0, a change sequence | none |
@@ -811,13 +817,18 @@ Viewer scoping: a restricted viewer is listed only the objects it may see, rende
 
 ### `GET /objects/facets`
 
-Counts the objects that match a filter by `metadata.type`. Objects without one count under `(none)`. Scope: `read:objects`.
+Counts the objects that match a filter by `metadata.type` (`data`; objects without one count under `(none)`) and, for the owner, by stance (`stance`, see [Stance and version](#stance-and-version)). Scope: `read:objects`.
 
 Takes the filter parameters of `GET /objects` (`type` through `until`), with the same validation. `limit`, `offset`, `sort`, `dir` and `changed_after` are rejected: counts cover every match.
 
 ```json
-{"data": {"observation": 1, "task": 1, "(none)": 1}}
+{
+  "data": {"observation": 1, "task": 1, "(none)": 1},
+  "stance": {"agree": 1, "lean-agree": 0, "neutral": 0, "lean-disagree": 1, "disagree": 0}
+}
 ```
+
+A restricted viewer's answer has `data` only: no `stance` key.
 
 No match returns `{"data": {}}`.
 
@@ -1059,7 +1070,7 @@ dpkms embeds the query itself, with the default embedding model's provider as co
 - `filter` and each of its fields are optional. `tagged` is the tag selection of `GET /objects` (`a,b` any, `+a,+b` all, `+a,b` a required, b optional). Results matching more of the listed tags rank first, then by relevance: a tier, not a score bonus, so `min_score` and `score_breakdown.total` are unchanged; the count is `score_breakdown.tags_matched`. `since` and `until` bound `created_at` (RFC 3339 or `YYYY-MM-DD`, midnight UTC). `mentioned_since` and `mentioned_until` are dates (`YYYY-MM-DD`), compared with an object's `dates_mentioned`.
 - In `search`, any knob you leave out takes the built-in default shown above, which is also ctxt's config default. `rrf_k` and the pools must be positive. The weights, `min_score` and the boosts must not be negative. `min_score` applies to hybrid results.
 - `explain` applies to `hybrid` mode only. Other modes ignore it.
-- `facets` counts metadata types over every object `filter` matches, whatever the `limit`.
+- `facets` counts metadata types over every object `filter` matches, whatever the `limit`, and, for the owner, stances (`stance_facets`).
 - `history` defaults to `true`: the search is recorded in the caller's search history. `false` runs it without recording. It must be a JSON boolean; a string or `null` gets 400. A search run without recording answers with the header `X-Search-History: off`; treat a successful response without it as recorded.
 - An unknown field gets 400, so a misspelled knob never silently falls back to its default.
 
@@ -1097,6 +1108,7 @@ dpkms embeds the query itself, with the default embedding model's provider as co
   - `semantic.status` is `ok`, `no_default_model`, `provider_error`, `dimension_mismatch`, `index_missing` or `low_coverage`. Any status except `ok` comes with a `detail` and a one-line `notice`, and means the results are full-text only.
 - `explain` has one entry per object, in the same order. It is present only for `hybrid` with `explain: true`.
 - `facets` maps metadata type to count, with `(none)` for objects without one. It is present only when requested.
+- `stance_facets` maps every stance to the number of matching objects holding it (see [Stance and version](#stance-and-version)). Present only when facets were requested and the caller is the owner.
 
 #### Errors
 
