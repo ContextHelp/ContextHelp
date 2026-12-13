@@ -633,6 +633,49 @@ describe('daily capture limit', () => {
     expect(await w.limit.used('http://h:1')).toBe(1);
   });
 
+  it('retry of a capture the server failed counts one; with none left it is refused whole: still failed, nothing sent', async () => {
+    const w = world();
+    w.dailyLimit = 2;
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const jobId = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', jobId, { status: 'failed', error: 'pipeline broke' });
+
+    await expect(w.jobs.retry(c.id)).resolves.toEqual({ ok: true });
+    await w.jobs.settled();
+    expect(await w.limit.used('http://h:1')).toBe(2);
+    expect(posts(w)).toHaveLength(2);
+    const again = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', again, { status: 'failed', error: 'pipeline broke' });
+
+    const r = await w.jobs.retry(c.id);
+    expect(r).toEqual({ ok: false, reason: 'daily-limit', origin: 'http://h:1', limit: 2, left: 0 });
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(2);
+    expect(await w.jobs.queue.depth()).toBe(0);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'failed', error: 'pipeline broke' });
+    expect(await w.limit.used('http://h:1')).toBe(2);
+  });
+
+  it('retry of a capture that never reached the server (out of attempts) is not counted', async () => {
+    const w = world();
+    w.dailyLimit = 1;
+    // Out of attempts takes hours: stay on one local day.
+    w.clock.set(new Date(2026, 11, 12, 0, 1).getTime());
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    for (let i = 0; i < 10; i++) await advance(w, HOUR);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'failed' });
+    expect((await w.captures.get(c.id))?.jobId).toBeUndefined();
+    w.server.mode = 'up';
+    await expect(w.jobs.retry(c.id)).resolves.toEqual({ ok: true });
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(await w.limit.used('http://h:1')).toBe(1);
+  });
+
   it('resend after a server change counts against the new server', async () => {
     const w = world();
     const c = await staged(w);
