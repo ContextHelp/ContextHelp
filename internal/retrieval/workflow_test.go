@@ -164,6 +164,10 @@ func (m *mockObjectStore2) StanceHistory(_ context.Context, _ string) ([]storage
 func (m *mockObjectStore2) StanceCounts(_ context.Context, _ storage.ObjectFilter) (map[storage.Stance]int, error) {
 	return nil, nil
 }
+
+func (m *mockObjectStore2) StanceCountsBySQL(_ context.Context, _ string, _ []any, _ storage.ObjectFilter) (map[storage.Stance]int, error) {
+	return nil, nil
+}
 func (m *mockObjectStore2) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }

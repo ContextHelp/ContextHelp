@@ -317,6 +317,11 @@ type ObjectStore interface {
 	// ignored) that hold it. Objects without a stance are not counted,
 	// and a stance no object holds is absent.
 	StanceCounts(ctx context.Context, filter ObjectFilter) (map[Stance]int, error)
+	// StanceCountsBySQL returns, per stance, the number of objects
+	// ListBySQL(where, args, filter) would match that hold it, and under
+	// the empty Stance those without one, so the counts sum to
+	// ListBySQL's total. A stance no object holds is absent.
+	StanceCountsBySQL(ctx context.Context, where string, args []any, filter ObjectFilter) (map[Stance]int, error)
 	// VectorSearch returns objects ranked by q.ModelID's index (cosine
 	// distance, closest first), filtered by filter (its StatusScope
 	// included) and capped at filter.Limit. Each result carries

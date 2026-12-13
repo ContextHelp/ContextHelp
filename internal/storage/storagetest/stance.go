@@ -3,10 +3,14 @@ package storagetest
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
+	uri "hop.top/cite/scheme"
+
+	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -15,8 +19,10 @@ import (
 // bumps the version, SetStance changes the stance with one history entry
 // per change (none for a no-op), honours IfVersion, and the history goes
 // with the object. StanceCounts counts the matching objects per stance
-// and Sort "stance" orders by it, agree first, objects without one
-// last; a restricted viewer's store refuses both.
+// (StanceCountsBySQL also those under a predicate, objects without one
+// under the empty stance, its bound arguments ahead of the filter's)
+// and Sort "stance" orders by it, agree first,
+// objects without one last; a restricted viewer's store refuses them.
 func StanceConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	f := &stanceFixture{drv: drv, objs: drv.Objects(), ctx: context.Background(), at: fixtureTime()}
@@ -33,6 +39,9 @@ func StanceConformance(t *testing.T, drv storage.StorageDriver) {
 		{"job carries its stance", stanceJob},
 		{"history deleted with the object", stanceDeleteHistory},
 		{"stance counts group the matching objects", stanceCounts},
+		{"stance counts by sql group the predicate's objects", stanceCountsBySQL},
+		{"stance counts by sql bind the predicate's arguments before the filter's", stanceCountsBoundArgs},
+		{"stance spread by mention equals the stance searches' totals", stanceSpreadSearchParity},
 		{"sort by stance", stanceSort},
 		{"restricted viewer neither counts nor sorts by stance", stanceRestricted},
 	} {
@@ -240,6 +249,47 @@ func stanceCounts(t *testing.T, f *stanceFixture) {
 	}
 }
 
+// stanceCountsBySQL checks StanceCountsBySQL groups the objects
+// ListBySQL would match, those without a stance under the empty stance,
+// so the counts sum to ListBySQL's total.
+func stanceCountsBySQL(t *testing.T, f *stanceFixture) {
+	filter := storage.ObjectFilter{Type: stanceRankType}
+	got, err := f.objs.StanceCountsBySQL(f.ctx, "1 = 1", nil, filter)
+	if err != nil {
+		t.Fatalf("StanceCountsBySQL: %v", err)
+	}
+	want := map[storage.Stance]int{storage.StanceAgree: 2, storage.StanceNeutral: 1, storage.StanceDisagree: 1, "": 1}
+	if !maps.Equal(got, want) {
+		t.Errorf("counts %v, want %v", got, want)
+	}
+	_, total, err := f.objs.ListBySQL(f.ctx, "1 = 1", nil, filter)
+	if err != nil {
+		t.Fatalf("ListBySQL: %v", err)
+	}
+	sum := 0
+	for _, n := range got {
+		sum += n
+	}
+	if sum != total {
+		t.Errorf("counts sum to %d, ListBySQL total %d", sum, total)
+	}
+	// The predicate narrows; the filter's status scope still applies.
+	narrowed, err := f.objs.StanceCountsBySQL(f.ctx, "stance IS NULL OR stance = 'agree' OR stance = 'lean-disagree'", nil, filter)
+	if err != nil {
+		t.Fatalf("StanceCountsBySQL(narrowed): %v", err)
+	}
+	if want := map[storage.Stance]int{storage.StanceAgree: 2, "": 1}; !maps.Equal(narrowed, want) {
+		t.Errorf("narrowed counts %v, want %v", narrowed, want)
+	}
+	inbox, err := f.objs.StanceCountsBySQL(f.ctx, "", nil, storage.ObjectFilter{Type: stanceRankType, Status: "inbox"})
+	if err != nil {
+		t.Fatalf("StanceCountsBySQL(inbox): %v", err)
+	}
+	if want := map[storage.Stance]int{storage.StanceLeanDisagree: 1}; !maps.Equal(inbox, want) {
+		t.Errorf("inbox counts %v, want %v", inbox, want)
+	}
+}
+
 // stanceSort checks Sort "stance": agree first, equal stances newest first, none last.
 func stanceSort(t *testing.T, f *stanceFixture) {
 	ids := func(t *testing.T, dir string) []string {
@@ -268,6 +318,9 @@ func stanceRestricted(t *testing.T, f *stanceFixture) {
 	viewer := storage.ScopedDriver(viewerOfType(stanceRankType, "prn_viewer"), f.drv).Objects()
 	if got, err := viewer.StanceCounts(f.ctx, storage.ObjectFilter{Type: stanceRankType}); !errors.Is(err, storage.ErrRestrictedViewer) || len(got) != 0 {
 		t.Errorf("viewer StanceCounts = %v, %v; want ErrRestrictedViewer", got, err)
+	}
+	if got, err := viewer.StanceCountsBySQL(f.ctx, "1 = 1", nil, storage.ObjectFilter{Type: stanceRankType}); !errors.Is(err, storage.ErrRestrictedViewer) || len(got) != 0 {
+		t.Errorf("viewer StanceCountsBySQL = %v, %v; want ErrRestrictedViewer", got, err)
 	}
 	if got, _, err := viewer.List(f.ctx, storage.ObjectFilter{Type: stanceRankType, Sort: "stance"}); !errors.Is(err, storage.ErrRestrictedViewer) || len(got) != 0 {
 		t.Errorf("viewer List(sort stance) = %d rows, %v; want ErrRestrictedViewer", len(got), err)
@@ -310,5 +363,185 @@ func seedStanceRanks(t *testing.T, drv storage.StorageDriver, at time.Time) {
 		}); err != nil {
 			t.Fatalf("seed %s: %v", r.id, err)
 		}
+	}
+}
+
+// stanceSpreadType is the type of the objects seedStanceSpread stores.
+const stanceSpreadType = "stance-spread"
+
+// stanceSpreadEntity is the mention target of the entity slug names,
+// as EntityStanceSpread builds it.
+func stanceSpreadEntity(slug string) string {
+	return storage.MentionTarget(uri.URI{Scheme: "ctxt", Namespace: "entity", ID: slug})
+}
+
+// seedStanceSpread stores objects mentioning the entities spread-a and
+// spread-b across two profiles, once per driver: in profile prof-a of
+// stanceSpreadType, spread-a is mentioned by agree (twice), neutral
+// (also mentioning spread-b) and no stance; disagree mentions spread-b
+// only. In prof-b, disagree and agree mention spread-a. An inbox
+// lean-agree and a lean-disagree note in prof-a mention spread-a too.
+func seedStanceSpread(t *testing.T, f *stanceFixture) {
+	t.Helper()
+	if _, err := f.objs.Get(f.ctx, "sp-a1"); err == nil {
+		return
+	}
+	agree, neutral, disagree := storage.StanceAgree, storage.StanceNeutral, storage.StanceDisagree
+	leanAgree, leanDisagree := storage.StanceLeanAgree, storage.StanceLeanDisagree
+	a := uri.URI{Scheme: "ctxt", Namespace: "entity", ID: "spread-a"}
+	b := uri.URI{Scheme: "ctxt", Namespace: "entity", ID: "spread-b"}
+	rows := []struct {
+		id, typ, status, profile string
+		stance                   *storage.Stance
+		mentions                 []uri.URI
+	}{
+		{"sp-a1", stanceSpreadType, storage.ObjectStatusActive, "prof-a", &agree, []uri.URI{a}},
+		{"sp-a2", stanceSpreadType, storage.ObjectStatusActive, "prof-a", &agree, []uri.URI{a}},
+		{"sp-a3", stanceSpreadType, storage.ObjectStatusActive, "prof-a", &neutral, []uri.URI{a, b}},
+		{"sp-a4", stanceSpreadType, storage.ObjectStatusActive, "prof-a", nil, []uri.URI{a}},
+		{"sp-a5", stanceSpreadType, storage.ObjectStatusActive, "prof-a", &disagree, []uri.URI{b}},
+		{"sp-b1", stanceSpreadType, storage.ObjectStatusActive, "prof-b", &disagree, []uri.URI{a}},
+		{"sp-b2", stanceSpreadType, storage.ObjectStatusActive, "prof-b", &agree, []uri.URI{a}},
+		{"sp-inbox", stanceSpreadType, "inbox", "prof-a", &leanAgree, []uri.URI{a}},
+		{"sp-note", "note", storage.ObjectStatusActive, "prof-a", &leanDisagree, []uri.URI{a}},
+	}
+	for _, r := range rows {
+		o := &storage.KnowledgeObject{
+			ID: r.id, Type: r.typ, RawContent: "spread " + r.id, Status: r.status, ProfileID: r.profile,
+			ContentHash: "sha256:" + r.id, Stance: r.stance, CreatedAt: f.at, UpdatedAt: f.at,
+		}
+		if err := f.objs.Create(f.ctx, o); err != nil {
+			t.Fatalf("seed %s: %v", r.id, err)
+		}
+		if _, err := f.drv.Edges().CreateMissing(f.ctx, storage.MentionEdges(o, r.mentions, true, f.at)); err != nil {
+			t.Fatalf("seed %s mentions: %v", r.id, err)
+		}
+	}
+}
+
+// stanceDialect is the search dialect of drv.
+func stanceDialect(drv storage.StorageDriver) search.Dialect {
+	if sqlDialect(drv) == storage.SQLDialectPostgres {
+		return search.DialectPostgres
+	}
+	return search.DialectSQLite
+}
+
+// stanceCountsBoundArgs checks StanceCountsBySQL over a compiled
+// predicate with bound arguments and a filter with its own values: the
+// filter's placeholders follow the predicate's, so each value binds
+// where it was compiled. The predicate's entity and the filter's
+// profile select different objects, so a placeholder bound to the other
+// side's value changes the counts; they sum to ListBySQL's total for
+// the same predicate, arguments and filter.
+func stanceCountsBoundArgs(t *testing.T, f *stanceFixture) {
+	seedStanceSpread(t, f)
+	d := stanceDialect(f.drv)
+	compile := func(t *testing.T, node search.Node) (string, []any) {
+		t.Helper()
+		where, args, err := search.CompileFor(d, node)
+		if err != nil {
+			t.Fatalf("compile %+v: %v", node, err)
+		}
+		return where, args
+	}
+	mentionA := search.ComparisonNode{Field: "mention", Operator: search.OpEq, Value: stanceSpreadEntity("spread-a")}
+	mentionB := search.ComparisonNode{Field: "mention", Operator: search.OpEq, Value: stanceSpreadEntity("spread-b")}
+	for _, tc := range []struct {
+		name    string
+		node    search.Node
+		profile string
+		want    map[storage.Stance]int
+	}{
+		{"mention a in prof-a", mentionA, "prof-a",
+			map[storage.Stance]int{storage.StanceAgree: 2, storage.StanceNeutral: 1, "": 1}},
+		{"mention a in prof-b", mentionA, "prof-b",
+			map[storage.Stance]int{storage.StanceAgree: 1, storage.StanceDisagree: 1}},
+		{"mention b in prof-a", mentionB, "prof-a",
+			map[storage.Stance]int{storage.StanceNeutral: 1, storage.StanceDisagree: 1}},
+		{"mention a and stance in agree, neutral in prof-a",
+			search.AndNode{Children: []search.Node{mentionA,
+				search.ComparisonNode{Field: "stance", Operator: search.OpIn, Value: []string{"agree", "neutral"}}}},
+			"prof-a", map[storage.Stance]int{storage.StanceAgree: 2, storage.StanceNeutral: 1}},
+		{"mention a and stance disagree in prof-b",
+			search.AndNode{Children: []search.Node{mentionA,
+				search.ComparisonNode{Field: "stance", Operator: search.OpEq, Value: "disagree"}}},
+			"prof-b", map[storage.Stance]int{storage.StanceDisagree: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			where, args := compile(t, tc.node)
+			if len(args) == 0 {
+				t.Fatalf("compiled %q binds no arguments", where)
+			}
+			filter := storage.ObjectFilter{Type: stanceSpreadType, ProfileID: tc.profile}
+			got, err := f.objs.StanceCountsBySQL(f.ctx, where, args, filter)
+			if err != nil {
+				t.Fatalf("StanceCountsBySQL(%q, %v): %v", where, args, err)
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("counts %v, want %v", got, tc.want)
+			}
+			_, total, err := f.objs.ListBySQL(f.ctx, where, args, filter)
+			if err != nil {
+				t.Fatalf("ListBySQL(%q, %v): %v", where, args, err)
+			}
+			sum := 0
+			for _, n := range got {
+				sum += n
+			}
+			if sum != total {
+				t.Errorf("counts sum to %d, ListBySQL total %d", sum, total)
+			}
+		})
+	}
+}
+
+// stanceSpreadSearchParity checks the search engine's stance counts
+// over the predicate EntityStanceSpread builds (mention==<entity>, as
+// the owner, profile filter only) against the owner's searches: each
+// stance's count is the total of mention==<entity>;stance=in=(<stance>)
+// with the same profile, and the counts sum to mention==<entity>'s.
+func stanceSpreadSearchParity(t *testing.T, f *stanceFixture) {
+	seedStanceSpread(t, f)
+	engine := search.NewEngineWithDialect(stanceDialect(f.drv))
+	mention := search.ComparisonNode{Field: "mention", Operator: search.OpEq, Value: stanceSpreadEntity("spread-a")}
+	for _, tc := range []struct {
+		profile string
+		want    map[storage.Stance]int
+	}{
+		{"prof-a", map[storage.Stance]int{storage.StanceAgree: 2, storage.StanceNeutral: 1, storage.StanceLeanDisagree: 1, "": 1}},
+		{"prof-b", map[storage.Stance]int{storage.StanceAgree: 1, storage.StanceDisagree: 1}},
+		{"", map[storage.Stance]int{storage.StanceAgree: 3, storage.StanceNeutral: 1, storage.StanceLeanDisagree: 1, storage.StanceDisagree: 1, "": 1}},
+	} {
+		t.Run("profile "+tc.profile, func(t *testing.T) {
+			filter := storage.ObjectFilter{ProfileID: tc.profile}
+			got, err := engine.StanceCountsAs(f.ctx, nil, f.objs, mention, filter)
+			if err != nil {
+				t.Fatalf("StanceCountsAs: %v", err)
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("counts %v, want %v", got, tc.want)
+			}
+			total := func(t *testing.T, node search.Node) int {
+				t.Helper()
+				_, n, err := engine.SearchNodeAs(f.ctx, nil, f.objs, node, storage.ObjectFilter{ProfileID: tc.profile, Limit: 1})
+				if err != nil {
+					t.Fatalf("SearchNodeAs(%+v): %v", node, err)
+				}
+				return n
+			}
+			sum := 0
+			for _, st := range storage.Stances {
+				sum += got[st]
+				node := search.AndNode{Children: []search.Node{mention,
+					search.ComparisonNode{Field: "stance", Operator: search.OpIn, Value: []string{string(st)}}}}
+				if n := total(t, node); n != got[st] {
+					t.Errorf("stance %s: count %d, search total %d", st, got[st], n)
+				}
+			}
+			if all := total(t, mention); all != sum+got[""] {
+				t.Errorf("counts sum to %d, mention search total %d", sum+got[""], all)
+			}
+		})
 	}
 }

@@ -9,8 +9,9 @@ import (
 )
 
 // CodeOwnerOnlyField is the error code of a 403 refusing a restricted
-// principal's write of an owner-private field (the stance); details.field
-// names the field. Nothing is stored.
+// principal's write of an owner-private field (the stance), or its read
+// of the stance spread; details.field names the field. Nothing is stored
+// and nothing counted.
 const CodeOwnerOnlyField = "OWNER_ONLY_FIELD"
 
 // CodeOwnerOnlySort is the error code of a 400 refusing a restricted
@@ -29,7 +30,7 @@ func writeOwnerOnlyField(w http.ResponseWriter, err error) bool {
 	// Past WriteHeader, a failed encode has no recipient (see WriteError).
 	_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
 		Code:    CodeOwnerOnlyField,
-		Message: "stance is owner-private; only the owner sets it",
+		Message: "stance is owner-private; only the owner sets or reads it",
 		Details: map[string]any{"field": "stance"},
 	}})
 	return true

@@ -265,3 +265,37 @@ func TestGRPCObjectCarriesNoStance(t *testing.T) {
 		})
 	}
 }
+
+// The stance spread is the owner's alone: it counts only the owner's own
+// objects, and every restricted principal is refused (403
+// OWNER_ONLY_FIELD, no counts) whether the entity is one it sees, one
+// only the owner sees or none at all, so the refusal tells nothing
+// either.
+func TestStanceSpreadIsOwnerPrivate(t *testing.T) {
+	f := Start(t, storageutil.NewTestDriver(t))
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+
+	r, err := f.HTTP(ctx, f.Principal(NameOwner), http.MethodGet, "/entities/"+EntitySarah+"/stance", nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+	// The fixture's one stance: the owner's lean-disagree on the contact.
+	assert.Contains(t, string(r.Body), `"lean-disagree":1`)
+
+	for _, name := range []string{NameColleague, NamePartner, NameAgent, NameBoth} {
+		for _, slug := range []string{EntitySarah, EntitySecret, none} {
+			t.Run(name+" "+slug, func(t *testing.T) {
+				r, err := f.HTTP(ctx, f.Principal(name), http.MethodGet, "/entities/"+slug+"/stance", nil)
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusForbidden, r.Status, "%s", excerpt(r.Body))
+				var env httpserver.ErrorEnvelope
+				require.NoError(t, json.Unmarshal(r.Body, &env), "%s", r.Body)
+				assert.Equal(t, httpserver.CodeOwnerOnlyField, env.Error.Code)
+				assert.Equal(t, "stance", env.Error.Details["field"])
+				for _, s := range []string{"total", "by_stance", "disagree", ContactSarah} {
+					assert.NotContains(t, string(r.Body), s)
+				}
+			})
+		}
+	}
+}

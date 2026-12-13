@@ -115,6 +115,7 @@ var routeAccessTable = map[string]routeAccess{
 	"GET /entities/resolve":                   needs(storage.CapabilityEntities, sharing.ShapeEntities),
 	"GET /entities/{slug}":                    needs(storage.CapabilityEntities, sharing.ShapeEntities),
 	"GET /entities/{slug}/backlinks":          needs(storage.CapabilityEntities, sharing.ShapeObjects),
+	"GET /entities/{slug}/stance":             needs(storage.CapabilityEntities, sharing.ShapeNone),
 	"POST /entities/{slug}/pull":              needs(storage.CapabilityEntities, sharing.ShapeNone),
 	"POST /entities/registry-sync":            routeOwnerOnly,
 	"GET /entities/registry-pending":          routeOwnerOnly,

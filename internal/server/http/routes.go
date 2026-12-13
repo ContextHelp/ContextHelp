@@ -125,6 +125,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/entities/resolve", Scope: authn.ScopeReadObjects, Handler: ResolveEntity(svc, rc.Entitlements)},
 		{Method: get, Pattern: "/entities/{slug}", Scope: authn.ScopeReadObjects, Handler: GetEntity(svc, rc.Entitlements)},
 		{Method: get, Pattern: "/entities/{slug}/backlinks", Scope: authn.ScopeReadObjects, Handler: EntityBacklinks(svc, rc.Entitlements)},
+		{Method: get, Pattern: "/entities/{slug}/stance", Scope: authn.ScopeReadObjects, Handler: EntityStanceSpread(svc)},
 		// Thin sync: promote a thin entity to full on demand.
 		{Method: post, Pattern: "/entities/{slug}/pull", Scope: authn.ScopeWriteObjects, Handler: PullEntity(svc, rc.Entitlements)},
 		// Thin sync: trigger entity index sync for a registry.
