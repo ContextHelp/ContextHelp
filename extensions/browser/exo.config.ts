@@ -85,7 +85,9 @@ export default defineConfig(({ mode, publicEnv }) => {
           because:
             'install set is exactly storage, alarms, contextMenus, sidePanel, activeTab, none of which ' +
             'shows an install warning; src/manifest.build.test.ts pins that exact set and no required ' +
-            'hosts in the emitted manifest, so any addition fails the tests',
+            'hosts in the emitted manifest, so any addition fails the tests. alarms keeps offline ' +
+            'capture retries alive across worker eviction; contextMenus backs the right-click clip ' +
+            'actions; dropping either removes a capture path for no install-warning gain',
         },
       ],
     },
