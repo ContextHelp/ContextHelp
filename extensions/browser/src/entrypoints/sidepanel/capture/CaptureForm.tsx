@@ -308,7 +308,7 @@ export function CaptureForm({ services }: { services: FormServices }) {
               completions={hintCompletions}
               onCreate={created.onCreate}
             />
-            <TagChips chips={newInHints} label="New" />
+            <TagChips chips={newInHints} label="New in hints" />
             <SuggestedChips
               chips={suggestions.chips}
               onAccept={(value) => {
@@ -330,8 +330,8 @@ export function CaptureForm({ services }: { services: FormServices }) {
               onQuery={noteCompletions.onQuery}
               onCreate={created.onCreate}
             />
-            <TagChips chips={created.chipsIn(note)} label="New in note" />
             <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
+            <TagChips chips={created.chipsIn(note)} label="New in note" />
           </Field>
           <Field>
             <span id={`${ids}-stance`} className={LABEL}>

@@ -322,13 +322,13 @@ describe('autocomplete (FR-18)', () => {
       expect(hints().value).toBe('#lo #local ');
       fireEvent.blur(hints());
 
-      const list = screen.getByRole('list', { name: 'New' });
+      const list = screen.getByRole('list', { name: 'New in hints' });
       expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['#lonew']);
 
       clip();
       await waitFor(() => expect(w.requests).toHaveLength(1));
       expect(w.requests[0].meta.hints).toEqual(['lo', 'local']);
-      await waitFor(() => expect(screen.queryByRole('list', { name: 'New' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'New in hints' })).toBeNull());
     });
 
     it('in the note: a created mention is marked new while the note still holds it', async () => {
@@ -343,7 +343,7 @@ describe('autocomplete (FR-18)', () => {
 
       const list = screen.getByRole('list', { name: 'New in note' });
       expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['@person.zednew']);
-      expect(screen.queryByRole('list', { name: 'New' })).toBeNull();
+      expect(screen.queryByRole('list', { name: 'New in hints' })).toBeNull();
 
       type(noteField(), 'ask ');
       expect(screen.queryByRole('list', { name: 'New in note' })).toBeNull();
