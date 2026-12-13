@@ -2,13 +2,14 @@
 
 > **Status:** Proposed
 > **Date:** 2026-12-12
-> **Author:** jadb
+> **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
 > lookup HTTP surface only)
 > **Supersedes:** `docs/plans/2026-03-13-P420-browser-extension.md` (WXT plan)
 > **References:** ADR-023 (authentication), ADR-056 (unified enqueue API), ADR-066 (ambient
 > capture substrate), ADR-077 (ctxt is a pure dpkms API client), ADR-078 (no plugin system),
-> ADR-080 (sharing and per-viewer visibility), ADR-081 (capture URL hygiene)
+> ADR-080 (sharing and per-viewer visibility), ADR-081 (capture URL hygiene), ADR-091
+> (assistant session ingest)
 
 ---
 
@@ -29,16 +30,21 @@ key or stance. Without an explicit pipeline, page capture defaults to `url.gener
 selection and element to `text.default`. The `web.page`, `web.selection` and `web.element`
 pipelines the story names do not exist outside a test fixture.
 
-**What changed since March.** Two new stories set the v1 scope beyond plain capture:
+**What changed since March.** Three new stories set the v1 scope beyond plain capture:
 
-- US-0423, stance highlights: every capture can carry the reader's stance; highlights are
-  repainted on revisit and the stance can be changed in place.
-- US-0424, capture assist: suggested tags and mentions, autocomplete, related objects and
-  seen-before at capture time, several captures staged from one page and sent as a batch, a
-  preview of what will be ingested, and a profile switch.
+- US-0423, stance highlights (`docs/stories/capture/US-0423-stance-highlights.md`): every
+  capture can carry the reader's stance; highlights are repainted on revisit and the stance can
+  be changed in place.
+- US-0424, capture assist (`docs/stories/capture/US-0424-capture-assist.md`): suggested tags and
+  mentions, autocomplete, related objects and seen-before at capture time, several captures
+  staged from one page and sent as a batch, a preview of what will be ingested, and a profile
+  switch.
+- US-0425, list item capture (`docs/stories/capture/US-0425-list-item-capture.md`): items of a
+  list or grid captured as separate objects, including "select all" across the list's pages.
 
-List and grid item capture (US-0425) and a later knowledge dashboard inside the extension
-(US-0426) follow the same design and must not need a rework of v1.
+A knowledge dashboard inside the extension (US-0426,
+`docs/stories/search/US-0426-extension-knowledge-dashboard.md`) is later work and must not need
+a rework of v1.
 
 **Framework.** Exo is a browser-extension framework with a library tier on top of WXT and a
 framework tier (`@exo/cli` scaffold and gates, `@exo/splice` page models, `@exo/storage`,
@@ -67,10 +73,11 @@ permission-count gate. `@exo/*` is not published to a registry yet.
 ## Decision
 
 **ctxt ships a Chrome MV3 extension built on the Exo framework tier. Its only surface is one
-full-height side panel; the service worker is the only HTTP caller; extraction and redaction
-happen in the browser; stance is a typed server-side field; suggestions and related objects
-are computed by the server. The extension is a self-contained package under
-`extensions/browser/` that talks to dpkms only over `/api/v1`.**
+full-height side panel; the service worker owns HTTP except the event stream, which extension
+pages read with the same bearer token; extraction and redaction happen in the browser; stance
+is a typed server-side field; suggestions and related objects are computed by the server. The
+extension is a self-contained package under `extensions/browser/` that talks to dpkms only
+over `/api/v1`, with a bearer token and never a cookie.**
 
 ### Framework and target
 
@@ -86,58 +93,143 @@ are computed by the server. The extension is a self-contained package under
    captures, "this page" (existing captures, stance filter, backlinks) and search. In-page UI is
    limited to the selection card, the capture-mode toolbar, highlights with their hover card and
    the ingest preview outline.
-4. **Stage, then submit.** Capture gestures stage pending captures in IndexedDB. Nothing
-   leaves the browser until the user submits ("Capture N"); pending captures survive panel
-   close and worker eviction.
+4. **Stage, then submit.** Capture gestures stage pending captures in IndexedDB. No capture and
+   no pending item is sent to the server until the user submits ("Capture N"); pending captures
+   survive panel close and worker eviction. What the extension does send before submit is
+   listed exactly in rule 8.
 
 ### Contexts and transport
 
-5. **Worker-only HTTP.** The background service worker owns the HTTP client, bearer token,
-   offline queue and retries (`@exo/jobs`, idempotency key per submission). Pages reach it
-   through typed `defineService` RPC; no ad-hoc `runtime.sendMessage`.
-6. **Pages own SSE.** The one exception to rule 5: an open extension page holds the
-   `EventSource` for live job and object events. The worker never holds a stream; with no page
-   open it polls job status on alarms.
-7. **Client-side redaction.** Before any payload leaves the worker, including suggestion
-   requests, the default rules of `internal/ambient/redact` run in TypeScript with the same
-   replacement strings, plus user patterns. Redaction tags, never blocks.
-8. **Runtime host grants.** Install-time permissions stay at `storage`, `alarms`,
-   `contextMenus`, `sidePanel`. `tabs` is granted when the user enables page lookups;
-   `scripting` and host access per origin on first capture there. Content scripts are
-   registered at runtime per granted origin. Page lookups and highlight repaint default off
-   against a remote server.
-9. **No cookies.** The extension never reads or sends cookies.
+5. **The worker owns HTTP except the event stream, which extension pages read with the same
+   bearer token.** The background service worker owns the HTTP client, offline queue and retries
+   (`@exo/jobs`, idempotency key per submission). Pages reach it through typed `defineService`
+   RPC; no ad-hoc `runtime.sendMessage`. Content scripts never call the server.
+6. **Event stream over `fetch`, not `EventSource`.** The browser's `EventSource` cannot send an
+   `Authorization` header, and `/api/v1/events` requires one. An open extension page (side
+   panel or options; the extension's own origin, never a content script) reads
+   `/api/v1/events` with `fetch()` and a streamed response body, sending the bearer header. The
+   page gets the token from the worker over typed RPC. No token in a query string, where it
+   would land in server and proxy logs; no new server endpoint such as a stream ticket. The
+   worker never holds a stream; with no page open it polls job status on alarms. Consequence:
+   the token is present in extension-page memory while a page is open, not only in the worker.
+   Extension pages run the extension's own code at its own origin, so this does not widen the
+   trust boundary; content scripts still never see it (rule 7).
+7. **Sender checks at the worker.** Every worker service checks the RPC `sender`. Token and
+   settings are served only to extension pages (sender URL on the extension's origin, no
+   `tab`). Content scripts, which run inside untrusted pages, reach only capture staging and
+   page lookups. The manifest declares no `externally_connectable`, so no web page or other
+   extension can message the worker.
+8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
+   - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
+   - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
+   - the ingest dry run for pipelines that fetch server-side: URL only.
+
+   All of them obey the domain allow/deny list in options (deny wins). Against a non-loopback
+   server they stay off until the user enables lookups, the same opt-in as the badge. dpkms
+   does not persist or log suggestion, related or seen-before input unless it is captured. If
+   the server has an LLM provider configured, draft content may reach that provider while
+   suggestions are computed; options and the first-run screen say so. No capture or pending
+   item is sent before submit.
+9. **Transport security.** A non-loopback `serverUrl` must be `https:`; options refuse to save a
+   plain `http:` URL unless the host is loopback (`localhost`, `127.0.0.0/8`, `::1`). The
+   recommended credential is a least-privilege key limited to the scopes the extension uses
+   (ADR-023 scoped tokens): `read:objects` (search, related, events), `write:objects`
+   (capture) and `read:jobs` (recent captures, job status), created with
+   `ctxt auth key create --scope ...`, not an owner or admin credential.
+10. **Token storage.** The token lives in `chrome.storage.local` only, never `storage.sync`,
+    never logged, never handed to a content script. Content scripts can read
+    `chrome.storage.local` by default; the worker calls
+    `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })` at startup so
+    only extension pages and the worker can read it ([storage API][chrome-storage]: local
+    storage "is exposed to content scripts, but this behavior can be changed by calling
+    `storage.local.setAccessLevel()`"; available since Chrome 102). Content scripts that need
+    non-secret state get it from the worker over RPC.
+11. **Server access by runtime host grant, no CORS widening.** When the user saves or tests
+    the connection, the extension requests the configured server origin as an optional host
+    permission (`optional_host_permissions`, granted from that click, as
+    [`permissions.request()`][chrome-permissions] requires a user gesture). Chrome lets the
+    service worker and extension pages make cross-origin `fetch()` calls to origins the
+    extension holds host permissions for; content scripts stay under the page's CORS rules
+    ([cross-origin network requests][chrome-network]). Therefore dpkms does **not** widen CORS
+    for remote hosts. The current localhost-only CORS behaviour stays as it is.
+    `Access-Control-Allow-Credentials` is never sent; extension calls are bearer-only and the
+    session-cookie path is never used by the extension.
+12. **Runtime grants elsewhere.** Install-time permissions stay at `storage`, `alarms`,
+    `contextMenus`, `sidePanel`. `tabs` is granted when the user enables page lookups;
+    `scripting` and host access per origin on first capture there. Content scripts are
+    registered at runtime per granted origin. Page lookups and highlight repaint default off
+    against a remote server.
+13. **No cookies.** The extension never reads or sends cookies.
+14. **Redaction is best-effort tagging of secret-shaped strings.** Before any payload leaves the
+    worker, including suggestion requests, the default rules of `internal/ambient/redact` run in
+    TypeScript with the same replacement strings, plus user patterns. The rules catch keys,
+    tokens, SSNs and card numbers; they are not PII anonymization. The user can turn redaction
+    off in options. The patterns are rewritten for JavaScript, whose regex engine backtracks,
+    rather than copied from Go's linear-time RE2: no nested or overlapping quantifiers. Shared
+    fixtures run by both the Go and TypeScript tests keep the replacement strings identical.
+    Known false positives: the 40-character AWS secret key rule also matches 40-character hex
+    SHAs and similar tokens, so captures from code hosts can be altered; redacting inside
+    `exact`, `prefix` or `suffix` can break a highlight anchor. Redaction tags and continues
+    instead of failing closed. ADR-091 fails closed because assistant-session ingestion is
+    automatic and nobody reviews each item; here every capture is an explicit user gesture with
+    an ingest preview of what will be sent, so blocking would stop a capture the user already
+    looked at. For the same reason there is no default domain deny list: capture needs a
+    gesture, and lookups against a remote server are opt-in (rule 8). Users add domains to the
+    deny list in options.
+15. **In-page isolation.** All in-page UI (selection card, capture-mode toolbar, hover card,
+    preview outline) lives in closed shadow roots. Stance and note never appear in
+    page-readable attributes, class names or text. Highlights are painted with the CSS Custom
+    Highlight API under neutral names that do not encode stance, styled by a stylesheet the
+    extension injects. Residual risk, accepted: the highlight registry belongs to the document,
+    so a page script may be able to enumerate the highlighted ranges and see which passages
+    share a style; and a page can detect that injected UI exists. Stance and note values stay
+    out of the page.
 
 ### Data and server responsibilities
 
-10. **Stance is a typed field.** Five values: `agree | lean-agree | neutral | lean-disagree |
+16. **Stance is a typed field.** Five values: `agree | lean-agree | neutral | lean-disagree |
     disagree`, nullable, on every capture kind, changeable by `PATCH` with history kept. Color
     is presentation only and never stored. Whether a stance is about the claim or its
     usefulness lives in the note, not in a field.
-11. **Suggestions and related are server-side.** Tag and mention suggestions and related
+17. **Stance belongs to the owner.** Stance and its history are the owner's opinion data. In v1
+    they are not shown to viewers of a shared object (ADR-080). The history is stored with the
+    object and deleted with it.
+18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them.
-12. **Text-quote anchors for repaint.** A highlight carries `exact`, `prefix` and `suffix`.
+19. **Text-quote anchors for repaint.** A highlight carries `exact`, `prefix` and `suffix`.
     On revisit the extension repaints by anchor; an anchor that no longer resolves is listed
     as missing, never painted elsewhere.
-13. **Ingest preview from the same extraction.** The preview outlines exactly what the client
-    extraction will send. Pipelines that fetch server-side get a URL-only dry run; no page
-    content leaves the browser before submit.
-14. **Dashboard-ready layering.** UI primitives, data hooks, worker contracts and routes are
+20. **Ingest preview from the same extraction.** The preview outlines exactly what the client
+    extraction will send. Pipelines that fetch server-side get a URL-only dry run (rule 8).
+21. **List items and select-all across pages are v1.** Items of a list or grid become separate
+    pending captures. "All across pages" is user-initiated and walks the list's pager on the
+    list's own origin only; a pager link to another origin asks for that host grant or stops.
+    Pages load one at a time in a background tab with the user's session, with a short delay
+    between pages, up to a page cap (default 20, set in options). The user can cancel at any
+    time and keeps the items staged so far. Failed pages are listed for a manual retry and the
+    walk moves on; nothing is retried in a loop. Risk: walking a site's pages under the
+    user's session may break that site's terms of service or trip its rate limits or bot
+    checks; the cap, the delay and the explicit start keep it a user action, not a crawler.
+22. **Dashboard-ready layering.** UI primitives, data hooks, worker contracts and routes are
     page-agnostic, so a later full-tab dashboard page mounts them without new permissions or
     contract changes.
 
 ### Distribution
 
-15. **Self-contained package.** `extensions/browser/` has its own `package.json`, version,
+23. **Self-contained package.** `extensions/browser/` has its own `package.json`, version,
     README and `catalog.json` (schema `.github/catalog.schema.json`, see `docs/catalog-spec.md`),
     beside `extensions/raycast/`. It imports nothing from outside its directory and reaches the
     server only over HTTP. A lockfile is committed once `@exo/*` resolves from a registry.
-16. **Marketplace-shaped, no store listing.** CI builds a sideload zip
-    (`ctxt-browser-<version>-chrome.zip`) as an artifact. The package is versioned and released
-    on its own by release-please, independent of ctxt and dpkms tags, and mirrored to a
-    read-only repository on tagged releases. No Chrome Web Store listing in v1.
-17. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
+24. **Marketplace-shaped, no store listing.** CI builds a sideload zip
+    (`ctxt-browser-<version>-chrome.zip`) as an artifact. The package is a release-please
+    component with its own tag prefix, `ctxt-browser-v`, so its releases never collide with
+    ctxt or dpkms tags, and it is mirrored to a read-only repository on tagged releases. No
+    Chrome Web Store listing in v1.
+25. **Licensing.** The package is AGPL-3.0, like the repository, and gets its own `LICENSE` file
+    and a `license` field before the first mirrored release. Its dependencies are compatible:
+    `@exo/*` is MIT, and the UI kit (shadcn/ui, Radix, Tailwind CSS) is MIT.
+26. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
     local Exo checkout without touching a lockfile. The overlay is dev-only and never runs in
     CI. Publishing `@exo/*`, and to which registry, is the Exo owner's decision.
@@ -171,8 +263,20 @@ are computed by the server. The extension is a self-contained package under
   instances than inline content. Very long pages lose their tail.
 - **Server work first.** Capture bodies need hints, note, profile, source key, idempotency
   key, stance, attach target and sitting id; stance storage, suggest, related, page-capture
-  lookup, URL dry run, item and list objects, a `source` index, CORS for extension origins and
-  SSE heartbeats are new dpkms work.
+  lookup, URL dry run, item and list objects, a `source` index, non-retention of suggestion
+  input and SSE heartbeats are new dpkms work. No CORS change for remote hosts is needed
+  (rule 11).
+- **Private page content leaves the browser.** Captures from logged-in pages (mail,
+  intranets, banking) send private page content to the configured server, which may be
+  remote. Redaction only tags secret-shaped strings and can be turned off; it does not remove
+  personal data. The ingest preview and the explicit gesture are the control, not a filter.
+- **Draft content reaches the server before submit.** With lookups enabled, suggest, related
+  and seen-before send redacted draft content for pages the user may never capture, and an
+  LLM provider configured on the server may see it (rule 8).
+- **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
+  security fixes reach users only when they install a new zip by hand.
+- **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
+  secret keys, which can alter captures from code hosts and break highlight anchors.
 - **Chrome only.** Firefox and Safari users get no extension in v1. The current draft README
   and `catalog.json`, which name Firefox, must be brought in line.
 - **Two knowledge UIs for a while.** The dpkms web UI and the extension overlap until a
@@ -180,8 +284,12 @@ are computed by the server. The extension is a self-contained package under
 
 **Neutral**
 
-- US-0207's acceptance list no longer matches the implementation (see the drift table); the
-  story is updated from what ships.
+- US-0207's acceptance list no longer matches the implementation (see "Deliberate drift from
+  US-0207" above); the story is updated from what ships.
+- The planned server CORS change shrinks: remote hosts need no CORS widening, because the
+  extension reaches them through a host grant. Whether the existing extension-origin prefixes
+  on localhost are narrowed (for example dropping the Firefox and Safari prefixes) is left to
+  the server owner.
 - `auth_state` stays in the wire format, fixed to `unknown`, ready for a cookie bridge.
 
 ---
@@ -204,3 +312,7 @@ or stage several captures. It stays as the mobile path.
 
 **Popup plus side panel.** Rejected: two surfaces split the capture form and
 "this page" across contexts, and the popup closes on focus loss, losing in-progress work.
+
+[chrome-network]: https://developer.chrome.com/docs/extensions/develop/concepts/network-requests
+[chrome-permissions]: https://developer.chrome.com/docs/extensions/reference/api/permissions
+[chrome-storage]: https://developer.chrome.com/docs/extensions/reference/api/storage
