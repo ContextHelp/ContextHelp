@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { Skeleton } from '../primitives/skeleton';
 import { ObjectRow } from './ObjectRow';
 import type { ObjectSummary } from './types';
 
@@ -25,9 +26,7 @@ export function RelatedList({
 }: RelatedListProps) {
   if (loading && items.length === 0) {
     return (
-      <p role="status" className={cn('py-2 text-sm text-muted-foreground', className)}>
-        Loading…
-      </p>
+      <Skeleton role="status" aria-label="Loading" className={cn('h-14 w-full', className)} />
     );
   }
   if (items.length === 0) {

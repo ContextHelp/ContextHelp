@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { activeToken, applySuggestion, type ActiveToken } from '../../hint';
+import { activeToken, applySuggestion, ghostRemainder, type ActiveToken } from '../../hint';
 import { cn } from '../lib/cn';
 import { Input } from '../primitives/input';
 import { Textarea } from '../primitives/textarea';
@@ -9,6 +9,8 @@ export interface AutocompleteItem {
   value: string;
   /** How many objects use it. */
   count?: number;
+  /** A short description shown beside it (an entity's title). */
+  detail?: string;
 }
 
 export interface AutocompleteProps {
@@ -23,6 +25,16 @@ export interface AutocompleteProps {
   label: string;
   placeholder?: string;
   multiline?: boolean;
+  /**
+   * Single-line only: while the highlighted entry extends the typed token
+   * (case-exact) and the caret is at the end, its rest shows inline, faded;
+   * ArrowRight accepts it.
+   */
+  ghost?: boolean;
+  /** Marks the field invalid (aria-invalid); the caller shows why. */
+  invalid?: boolean;
+  /** id of the element describing the field (help, error). */
+  describedBy?: string;
   className?: string;
 }
 
@@ -41,6 +53,7 @@ export function mergeVariants(items: AutocompleteItem[]): AutocompleteItem[] {
 interface Option {
   value: string;
   count?: number;
+  detail?: string;
   create?: boolean;
 }
 
@@ -66,6 +79,9 @@ export function Autocomplete({
   label,
   placeholder,
   multiline = false,
+  ghost = false,
+  invalid = false,
+  describedBy,
   className,
 }: AutocompleteProps) {
   const id = useId();
@@ -80,6 +96,11 @@ export function Autocomplete({
   const options = optionsFor(token, items);
   const open = options.length > 0;
   const index = Math.min(active, Math.max(options.length - 1, 0));
+  const highlighted = options[index];
+  const rest =
+    ghost && !multiline && token && highlighted && !highlighted.create && caret === value.length
+      ? ghostRemainder(token, highlighted.value)
+      : null;
 
   const onQueryRef = useRef(onQuery);
   onQueryRef.current = onQuery;
@@ -110,6 +131,14 @@ export function Autocomplete({
         e.preventDefault();
         setActive((index - 1 + options.length) % options.length);
         break;
+      case 'ArrowRight': {
+        const el = e.currentTarget;
+        if (rest !== null && el.selectionStart === value.length && el.selectionEnd === value.length) {
+          e.preventDefault();
+          pick(index);
+        }
+        break;
+      }
       case 'Enter':
       case 'Tab':
         e.preventDefault();
@@ -132,6 +161,8 @@ export function Autocomplete({
     'aria-controls': `${id}-list`,
     'aria-autocomplete': 'list' as const,
     'aria-activedescendant': open ? `${id}-opt-${index}` : undefined,
+    'aria-invalid': invalid || undefined,
+    'aria-describedby': describedBy,
     autoComplete: 'off',
     placeholder,
     value,
@@ -156,7 +187,27 @@ export function Autocomplete({
       <label htmlFor={field.id} className="text-sm font-medium">
         {label}
       </label>
-      {multiline ? <Textarea {...field} rows={3} /> : <Input {...field} type="text" />}
+      {multiline ? (
+        <Textarea {...field} rows={3} />
+      ) : ghost ? (
+        <div className="relative">
+          {/* Same box, padding and type as the Input, so the rest lines up after the typed text. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent px-3 py-1 text-sm whitespace-pre"
+          >
+            <span className="invisible">{value}</span>
+            {rest !== null && (
+              <span data-ghost className="text-muted-foreground">
+                {rest}
+              </span>
+            )}
+          </div>
+          <Input {...field} type="text" className="relative" />
+        </div>
+      ) : (
+        <Input {...field} type="text" />
+      )}
       <ul
         id={`${id}-list`}
         role="listbox"
@@ -178,8 +229,8 @@ export function Autocomplete({
             }}
           >
             <span className="truncate">{o.create ? `Create ${o.value} as new` : o.value}</span>
-            {o.count !== undefined && (
-              <span className="text-xs text-muted-foreground">{o.count}</span>
+            {(o.detail ?? o.count) !== undefined && (
+              <span className="truncate text-xs text-muted-foreground">{o.detail ?? o.count}</span>
             )}
           </li>
         ))}
