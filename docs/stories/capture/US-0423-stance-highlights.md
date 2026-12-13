@@ -23,7 +23,7 @@ A stance is one of five typed values: `agree`, `lean-agree`, `neutral`, `lean-di
 
 On revisit, the extension fetches the page's highlight captures and repaints them by text-quote anchor in their stance color. Hovering a painted highlight shows the stance, the note, the date and the previous stance, and lets the user change it in place; the server keeps the history.
 
-A stance is the owner's opinion data. It is never shown to anyone else: a viewer of a shared object (ADR-080) sees no stance, no stance history and no stance counts built from it, and cannot find it through search filters. The note is different: it is part of the captured object, so a viewer of a shared object sees its note. Because a note can explain a private stance, the capture form says next to the note that it is shared with the object.
+A stance is the owner's opinion data. It is never shown to anyone else: a viewer of a shared object (ADR-080) sees no stance, no stance history and no stance counts built from it, and cannot find it through search filters. The note is owner-only too in v1 (owner decision, 2026-12-13): a note can explain a private stance, so a viewer of a shared object never receives it. The capture form says "notes are private to you" next to the note. Including notes in a share is a possible later feature; v1 has no share-policy field for notes.
 
 The browser extension at `extensions/browser/` is the first client. The server field, history and filters are shared, so the CLI, the Raycast extension and the PWA share target use the same value set; those clients are listed below as remaining work.
 
@@ -47,7 +47,7 @@ Paper. No stance field exists on objects yet, and the extension has no stance pi
 - [ ] Every swatch carries a label or icon besides its color and meets contrast on light and dark pages (`manual-only`)
 - [ ] A highlight defaults to `neutral`; page, element, list item and note captures carry no stance unless one is picked; both defaults are set in options and a change applies to the next capture
 - [ ] Wherever a stance is shown, the capture's note is shown beside it
-- [ ] The capture form says, next to the note, that the note is shared with the object while the stance is not
+- [ ] The capture form says "notes are private to you" next to the note, as the note field's description
 - [ ] Re-capturing the same passage with a new stance updates the existing capture (same source key); no duplicate object is created
 - [ ] On revisit of an allowed domain with lookups on, every highlight whose text-quote anchor resolves is repainted in its stance color
 - [ ] A highlight whose anchor no longer resolves (edited page) is listed in the sidebar as "not on page anymore" and is never painted elsewhere
@@ -68,10 +68,10 @@ Paper. No stance field exists on objects yet, and the extension has no stance pi
 - [ ] `PATCH` on an object changes its stance and keeps the history (previous value and time); objects carry a `version`, and a `PATCH` with a stale `If-Match` returns 412
 - [ ] RSQL `stance==<value>` and `stance=in=(<values>)` filter search results on the caller's own objects only; for an object owned by someone else the stance counts as absent, so the filters match it for no stance value and reveal nothing about the owner's stance
 - [ ] Facet counts and sorting by stance use only the caller's own objects, so neither reveals another owner's stance
-- [ ] A page-captures lookup returns the highlight captures for a normalized URL with their text-quote anchors (`exact`, `prefix`, `suffix`) and notes; stance and stance history are returned only on the caller's own captures
+- [ ] A page-captures lookup returns the highlight captures for a normalized URL with their text-quote anchors (`exact`, `prefix`, `suffix`); notes, stance and stance history are returned only on the caller's own captures
 - [ ] Stance spread for a mention returns counts by stance over the caller's own captures carrying that mention; objects owned by others contribute nothing
 - [ ] A restricted or shared viewer of an object owned by someone else gets no stance and no stance history on any read: object, search, page-captures lookup, related and seen-before
-- [ ] A viewer of a shared object gets its note on every read that returns the object; the stance stays hidden
+- [ ] A restricted or shared viewer of an object owned by someone else gets no note on any read that returns the object; the page-captures lookup gives it `note: ""`
 
 ### Other clients (remaining)
 
@@ -103,7 +103,7 @@ A selection capture carries a text-quote anchor: `exact` (the selected text), pl
 
 Repaint fetches run only for allowed domains with lookups on, and lookups are off by default against a remote server. The page-captures lookup sends the URL only, with the fragment and tracking keys stripped; a URL with credential-shaped query keys (ADR-081 `credential_query_key` plus `sig`, `password`, `auth` and signed-URL params such as `X-Amz-*`) is never looked up, so nothing is repainted there. It also sends `history=false`. Lookups to a server start only after a nonce probe confirms `X-Search-History: off`, and a lookup response without that header turns lookups off for the server, so nothing is repainted there (see [US-0424](./US-0424-capture-assist.md)). No cookies are ever sent.
 
-Stance and its history are owner-private (ADR-080): the server returns them only to the owner, and stance filters and stance spread count only the caller's own objects. The history is stored with the object and deleted with it. The note is not owner-private: sharing an object shares its note, and the capture form says so.
+Stance and its history are owner-private (ADR-080): the server returns them only to the owner, and stance filters and stance spread count only the caller's own objects. The history is stored with the object and deleted with it. The note is owner-only in v1 as well: the server's render layer never copies it into a shared or restricted viewer's view, and the capture form says "notes are private to you".
 
 ---
 
@@ -140,7 +140,7 @@ Stance and its history are owner-private (ADR-080): the server returns them only
 - planned: `extensions/browser/e2e/stance.spec.ts::stanceSentAsTypedValue`
 - planned: `extensions/browser/e2e/stance.spec.ts::stanceDefaultsFromOptions`
 - planned: `extensions/browser/e2e/stance.spec.ts::noteShownBesideStance`
-- planned: `extensions/browser/e2e/stance.spec.ts::formSaysNoteIsShared`
+- planned: `extensions/browser/e2e/stance.spec.ts::formSaysNoteIsPrivate`
 - planned: `extensions/browser/e2e/stance.spec.ts::recaptureWithNewStanceUpdatesExisting`
 - planned: `extensions/browser/e2e/stance.spec.ts::revisitRepaintsHighlightsInStanceColor`
 - planned: `extensions/browser/e2e/stance.spec.ts::missingAnchorListedNotPainted`
@@ -163,6 +163,6 @@ Stance and its history are owner-private (ADR-080): the server returns them only
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_StanceSpreadPerMention`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_StanceSpreadIgnoresOthersObjects`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_StanceHiddenFromSharedViewer`
-- planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_SharedViewerSeesNote`
+- planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_NoteHiddenFromSharedViewer`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_CLICaptureAcceptsStance`
 - planned: `test/integration/us0423_stance_highlights_test.go::TestUS0423_ShareTargetInboxAcceptsStance`

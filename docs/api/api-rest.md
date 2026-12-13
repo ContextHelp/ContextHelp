@@ -659,9 +659,10 @@ history probe on `GET /search`) can rely on it here.
   (`null` when none) and `stance_history` (`[]` when none), oldest
   first, as on `GET /objects/{id}`. A restricted or shared viewer's rows
   carry neither key, on any object.
-- **Note.** `note` is the object's `inbox_note`, as the caller's view
-  renders it. A restricted viewer's view carries no note today, so its
-  rows have `note: ""`.
+- **Note is the owner's.** `note` is the object's `inbox_note`, as the
+  caller's view renders it. Notes are owner-only: a restricted or shared
+  viewer's view never carries another owner's note, so its rows have
+  `note: ""`.
 
 Errors:
 
