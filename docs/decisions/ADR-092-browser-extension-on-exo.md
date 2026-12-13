@@ -445,9 +445,14 @@ cookie.**
     an absent-but-silent answer would still differ from the owner's answer and needs care at
     every route; a refusal reveals nothing and is simple to test.
 
-    The history is stored with the object and deleted with it. A capture's note is part of
-    the captured object's content: sharing the object shares its note, as with any other field.
-    The capture form says so next to the note, because a note can explain a private stance.
+    The history is stored with the object and deleted with it.
+
+    **Capture notes are owner-only in v1** (owner decision, 2026-12-13). A note can explain a
+    private stance, so it follows the stance: a shared or restricted viewer never receives
+    another owner's note. The server's render layer (ADR-080) never copies `inbox_note` into
+    their view, and the page-captures lookup returns no note for them. v1 has no share-policy
+    field for notes; including notes in a share is a possible later feature. The capture form
+    says "notes are private to you" next to the note.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them. Draft content
