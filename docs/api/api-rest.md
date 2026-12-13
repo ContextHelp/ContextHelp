@@ -170,8 +170,9 @@ Core endpoints:
 - `GET /topic-index/{topic}`
 - `POST /topic-index`
 - `GET /stats`
-- `GET /suggest/tags` (optional)
-- `GET /suggest/mentions` (optional)
+- `GET|POST /suggest/tags`
+- `GET|POST /suggest/mentions`
+- `POST /suggest/feedback`
 - `GET /whoami`
 - `GET|POST /principals`, `GET /principals/{id}`, `POST /principals/{id}/suspend`, `POST /principals/{id}/revoke`, `POST /principals/{id}/links`
 - `GET|POST /principals/{id}/identities`, `DELETE /principals/{id}/identities/{identity}`
@@ -1445,9 +1446,71 @@ Get registry details and capabilities.
 
 ## Suggestions
 
-### `GET /suggest/tags`
+Tags and mentions to offer while a capture is being written: chips when a capture form opens, and the `#`/`@` autocomplete while typing. Both endpoints answer the same shape. Existing values come first: tags in use (and the profile's vocabulary) and entities the viewer may list. A value nothing existing fits is offered only when a model proposed it, flagged `existing: false`. Without a model (`providers.llm` unset, the stub, or a backend that cannot run) only existing values are offered; it is never an error. A model that fails or takes longer than 1 second is treated as no model.
 
-### `GET /suggest/mentions`
+The request content is read to rank and is then dropped: it is not stored, logged or queued, and no object or job is created. When a model is configured, at most the first 2,000 characters are sent to it, as an ingest would. Clients redact content before sending it.
+
+### `GET /suggest/tags`, `GET /suggest/mentions`
+
+Query-only lookup, for autocomplete. Scope: `read:objects`.
+
+| Parameter | Values | Default |
+|---|---|---|
+| `q` | required; tags: labels starting with it, ignoring case; mentions: entities whose slug, title or an alias contains it (a leading `@` is ignored), those starting with it first | none |
+| `profile` | a configured profile name | none |
+| `limit` | 1 to 50 | 10 |
+
+The model is never asked: every row is existing. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
+
+### `POST /suggest/tags`, `POST /suggest/mentions`
+
+Suggestions for content. Scope: `read:objects`.
+
+```json
+{"content": "redacted page or selection text", "url": "https://example.com/post", "title": "Post title", "profile": "work", "limit": 10}
+```
+
+| Field | Notes |
+|---|---|
+| `content` | text of the capture; the first 256 KiB are read |
+| `url` | the page URL; its host and path words count as weak evidence |
+| `title` | the page title; a match in it weighs more than one in `content` |
+| `profile` | a configured profile name: its `tags` and `schema.topic_vocabulary` join the tag vocabulary and rank higher; its `mention_namespaces` keep mentions to those namespaces |
+| `limit` | 1 to 50, default 10 |
+
+At least one of `content`, `title` and `url` is required. An unknown field, an unknown `profile` or a `limit` out of range is 400 `INVALID_REQUEST`; a body over 1 MiB is 413 `PAYLOAD_TOO_LARGE`.
+
+Tags: an existing tag is offered when its label appears in the title, content or URL as whole words, ignoring case and joiners (`machine-learning` matches "Machine learning"). Prefixed tags (`lang:go`), stop words and one-character labels are never matched from text. Mentions: an entity is offered when its title, an alias or its name appears the same way, or when the content holds it as a literal `@namespace.name`. With a model, its tags and `@namespace.name` mentions are added: one equal to an existing tag (compared as `GET /tags` compares labels) or resolving to a visible entity is existing, the others are new.
+
+### Response
+
+```json
+{"data": [
+  {"value": "go", "kind": "tag", "existing": true, "score": 0.82, "count": 14},
+  {"value": "concurrency", "kind": "tag", "existing": true, "score": 0.41, "count": 3},
+  {"value": "goroutine leaks", "kind": "tag", "existing": false, "score": 0.25, "count": 0}
+]}
+```
+
+| Field | Notes |
+|---|---|
+| `value` | the tag label as stored (as `GET /tags` shows it), or the mention as `@namespace.name` |
+| `kind` | `tag` or `mention` |
+| `existing` | `true` for a tag in use or in the profile's vocabulary, or an entity the viewer may list; `false` for a value only the model proposed |
+| `score` | 0 to 1: how well the value fits (matches, weighted by where they occur), how much it is used, and the caller's earlier accept/dismiss decisions for it |
+| `count` | objects carrying the tag, or objects mentioning the entity, among those the viewer may see; `0` when new |
+
+Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns `{"data": []}`. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does.
+
+### `POST /suggest/feedback`
+
+Records whether the caller accepted or dismissed one suggestion. Scope: `write:self`.
+
+```json
+{"value": "go", "kind": "tag", "accepted": true}
+```
+
+`value` is a tag label or an `@namespace.name` mention, `kind` is `tag` or `mention`, `accepted` is required. Answers `204 No Content`. Stored per principal: the kind, the value in compared form (tags as `GET /tags` compares them), how often it was accepted and dismissed, and when it was last decided. No content, URL, title or page is stored. Later suggestions for the same principal rank an accepted value higher and a dismissed one lower; other principals' decisions do not count. An invalid tag or mention, an unknown `kind`, a missing `accepted` or an unknown field is 400 `INVALID_REQUEST`.
 
 ---
 
