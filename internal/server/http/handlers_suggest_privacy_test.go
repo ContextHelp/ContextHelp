@@ -215,3 +215,70 @@ func TestSuggestGetNamesNoModelForRestricted(t *testing.T) {
 	assert.Equal(t, "none", suggestModelOf(t, rec.Body.Bytes()))
 	assert.Empty(t, llm.prompts)
 }
+
+// suggestEmbeddingOf is the embedder kind a suggest answer names.
+func suggestEmbeddingOf(t *testing.T, body []byte) string {
+	t.Helper()
+	var out struct {
+		Embedding *string `json:"embedding"`
+	}
+	require.NoError(t, json.Unmarshal(body, &out), "%s", body)
+	require.NotNil(t, out.Embedding, "answer names the embedder: %s", body)
+	return *out.Embedding
+}
+
+// GET and POST /suggest/* name, beside the model, the embedder related
+// and seen-before would use on a draft from the caller; a hosted one
+// only with allow_hosted. Neither call embeds anything.
+func TestSuggestNamesDraftEmbedding(t *testing.T) {
+	env := newSuggestEnv(t)
+	draft := map[string]any{"content": strings.Repeat("Go and Rust compared at length, with Go first and Rust after. ", 3)}
+	type call struct {
+		method, path string
+		body         any
+	}
+	calls := []call{
+		{http.MethodGet, "/api/v1/suggest/tags?q=go", nil},
+		{http.MethodGet, "/api/v1/suggest/mentions?q=%40person.ro", nil},
+		{http.MethodPost, "/api/v1/suggest/tags", draft},
+		{http.MethodPost, "/api/v1/suggest/mentions", draft},
+	}
+	expect := func(want, why string) {
+		t.Helper()
+		for _, c := range calls {
+			code, body := env.do(t, c.method, c.path, c.body)
+			require.Equal(t, http.StatusOK, code, "%s", body)
+			assert.Equal(t, want, suggestEmbeddingOf(t, body), "%s %s: %s", c.method, c.path, why)
+		}
+	}
+	expect("none", "no embedder")
+
+	ok, hosted := true, false
+	asked := 0
+	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { asked++; return ok, hosted })(env.svc)
+	expect("local", "owner, local embedder")
+
+	hosted = true
+	expect("none", "hosted without allow_hosted")
+	env.svc.Cfg.Providers.Suggest.AllowHosted = true
+	expect("hosted", "hosted with allow_hosted")
+
+	ok = false
+	expect("none", "no usable embedder")
+	assert.Positive(t, asked)
+}
+
+// A restricted reader's drafts are embedded for nobody: its GET says
+// none even when the owner's would say local.
+func TestSuggestGetNamesNoEmbeddingForRestricted(t *testing.T) {
+	svc := newScopeTestService(t)
+	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, false })(svc)
+	p := &authn.Principal{ID: "p1", Roles: []string{authn.RoleReader}, Scopes: []authn.Scope{authn.ScopeReadObjects}}
+	router := NewRouterWithConfig(svc, RouterConfig{Auth: authtest.Fixed(p)})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/suggest/tags?q=go", nil)
+	req.Header.Set("Authorization", "Bearer any")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "%s", rec.Body)
+	assert.Equal(t, "none", suggestEmbeddingOf(t, rec.Body.Bytes()))
+}

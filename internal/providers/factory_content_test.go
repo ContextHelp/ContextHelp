@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -114,4 +115,47 @@ func TestFactoryLLMHosted(t *testing.T) {
 			assert.Equal(t, c.hosted, contentFactory(config.ProvidersConfig{LLM: c.cfg}).LLMHosted())
 		})
 	}
+}
+
+// EmbeddingHosted classifies a built embedder as hostedBackend does a
+// role: the stub sends nothing, an Ollama embedder is hosted once its
+// endpoint is not local, and an embedder of unknown shape is hosted.
+func TestFactoryEmbeddingHosted(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("ALL_PROXY", "")
+	f := contentFactory(config.ProvidersConfig{LocalHosts: []string{"gpu.lan.example"}})
+	cases := []struct {
+		name   string
+		p      EmbeddingProvider
+		hosted bool
+	}{
+		{"stub", NewStubEmbeddingProvider(), false},
+		{"ollama loopback", NewOllamaEmbeddingProvider("http://127.0.0.1:11434", "m"), false},
+		{"ollama private network", NewOllamaEmbeddingProvider("http://192.168.1.20:11434", "m"), false},
+		{"ollama declared local", NewOllamaEmbeddingProvider("https://gpu.lan.example", "m"), false},
+		{"ollama public", NewOllamaEmbeddingProvider("https://embed.example.com", "m"), true},
+		{"unknown shape", opaqueEmbedder{}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.hosted, f.EmbeddingHosted(c.p))
+		})
+	}
+}
+
+func TestEmbeddingUsable(t *testing.T) {
+	assert.False(t, EmbeddingUsable(nil))
+	assert.False(t, EmbeddingUsable(NewStubEmbeddingProvider()))
+	assert.True(t, EmbeddingUsable(NewOllamaEmbeddingProvider("http://127.0.0.1:11434", "m")))
+	assert.True(t, EmbeddingUsable(opaqueEmbedder{}))
+}
+
+// opaqueEmbedder names no endpoint.
+type opaqueEmbedder struct{}
+
+func (opaqueEmbedder) Name() string    { return "opaque-test" }
+func (opaqueEmbedder) Dimensions() int { return 3 }
+func (opaqueEmbedder) Embed(context.Context, string) ([]float32, error) {
+	return []float32{1, 2, 3}, nil
 }

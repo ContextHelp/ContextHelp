@@ -7,6 +7,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -114,6 +115,25 @@ func (s SemanticSource) Embed(ctx context.Context, text string) (QueryVector, Se
 			fmt.Sprintf("model %s: query vector has %d dimensions, registry says %d", m.ModelID, len(vec), m.Dimension)), nil
 	}
 	return QueryVector{ModelID: m.ModelID, Vector: vec}, semanticOK(m.ModelID), nil
+}
+
+// Embedder is the provider the default model embeds text with, built
+// without calling it; nil when there is none: no registry or resolver,
+// no default model, a model without a measured dimension, a provider
+// that cannot be built, or a registry that cannot be read.
+func (s SemanticSource) Embedder(ctx context.Context) providers.EmbeddingProvider {
+	if s.Models == nil || s.Resolver == nil {
+		return nil
+	}
+	m, err := s.Models.Default(ctx)
+	if err != nil || m.Dimension <= 0 {
+		return nil
+	}
+	p, err := s.Resolver.ForModel(ctx, *m)
+	if err != nil {
+		return nil
+	}
+	return p
 }
 
 const noDefaultDetail = "no default embedding model; register one with 'ctxt embeddings register' and make it the default"
