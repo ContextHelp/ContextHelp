@@ -92,10 +92,12 @@ jest.mock('../../env/build', () => ({
 }));
 
 const mockEnsureTabs = jest.fn<Promise<boolean>, []>();
+const mockRevokeTabs = jest.fn<Promise<void>, []>();
 jest.mock('../../access', () => ({
   AccessState: () => null,
   ensureAccess: (pattern: string) => mockEnsureAccess(pattern),
   ensureTabsAccess: () => mockEnsureTabs(),
+  revokeTabsAccess: () => mockRevokeTabs(),
 }));
 
 // What the worker's lookups know about the saved server.
@@ -132,6 +134,7 @@ beforeEach(() => {
   mockClient = healthy();
   mockEnsureAccess.mockReset().mockResolvedValue(true);
   mockEnsureTabs.mockReset().mockResolvedValue(true);
+  mockRevokeTabs.mockReset().mockResolvedValue(undefined);
   mockLookupStatus = 'unchecked';
   mockBrowser = 'chrome';
   seed('https://ctxt.example.test', 'old-token');
@@ -368,6 +371,43 @@ describe('Options', () => {
     });
     expect(mockEnsureTabs).toHaveBeenCalledTimes(1);
     expect(field('Look up the page you are on').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('gives the tabs grant back when lookups are turned off', async () => {
+    seed('http://localhost:8080', '');
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+
+    await act(async () => {
+      fireEvent.click(field('Look up the page you are on'));
+    });
+    expect(mockRevokeTabs).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(field('Look up the page you are on'));
+    });
+    expect(mockRevokeTabs).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the tabs grant back when saved with lookups off, a remote server included', async () => {
+    seed('http://localhost:8080', '');
+    mockValues.set('lookupsEnabled', true);
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+
+    fireEvent.change(field('Server URL'), { target: { value: 'https://ctxt.example.test' } });
+    await click('Save');
+    expect(mockValues.get('lookupsEnabled')).toBe(false);
+    expect(mockRevokeTabs).toHaveBeenCalled();
+  });
+
+  it('keeps the tabs grant when saved with lookups on', async () => {
+    seed('http://localhost:8080', '');
+    mockValues.set('lookupsEnabled', true);
+    render(<Options />);
+    await hydrated('http://localhost:8080');
+    await click('Save');
+    expect(mockValues.get('lookupsEnabled')).toBe(true);
+    expect(mockRevokeTabs).not.toHaveBeenCalled();
   });
 
   it('keeps lookups off, with a message, when the tabs grant is denied', async () => {

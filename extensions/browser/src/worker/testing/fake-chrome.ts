@@ -111,8 +111,8 @@ export function fakeChrome(base = BASE) {
       contains: jest.fn(async (_: { permissions?: string[]; origins?: string[] }) => false),
       request: jest.fn(async (_: object) => false),
       remove: jest.fn(async (_: object) => true),
-      onAdded: new Event(),
-      onRemoved: new Event(),
+      onAdded: new Event<(p: { permissions?: string[]; origins?: string[] }) => void>(),
+      onRemoved: new Event<(p: { permissions?: string[]; origins?: string[] }) => void>(),
     },
     tabs: {
       onUpdated: new Event<TabUpdatedListener>(),

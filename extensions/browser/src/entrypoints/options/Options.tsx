@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { serverPattern } from '../../origin';
-import { AccessState, ensureAccess, ensureTabsAccess } from '../../access';
+import { AccessState, ensureAccess, ensureTabsAccess, revokeTabsAccess } from '../../access';
 import type { Profile } from '../../api/types';
 import { checkServerUrl } from '../../env/server-url';
 import { checkSettingsPatch, isLocalhost, parseList, type SettingsFieldsPatch } from '../../models/settings';
@@ -161,6 +161,7 @@ export function Options() {
         instanceName: name.trim() || BUILD.badge || 'default',
         ...(token ? { token } : {}),
       });
+      if (!checked.patch.lookupsEnabled) giveTabsBack();
       setHasToken(res.settings.hasToken);
       setSavedUrl(res.settings.serverUrl);
       setToken('');
@@ -178,12 +179,19 @@ export function Options() {
     }
   }
 
+  // Lookups off need no tabs grant: it is given back (the worker forgets
+  // every lookup answer when it goes).
+  function giveTabsBack() {
+    revokeTabsAccess().catch(() => undefined);
+  }
+
   // Turning lookups on asks for the tabs grant first thing in the click,
   // while the browser still counts it as the user's gesture.
   async function toggleLookups(on: boolean) {
     if (!on) {
       setLookups(false);
       setTabsDenied(false);
+      giveTabsBack();
       return;
     }
     const granted = await ensureTabsAccess();

@@ -10,7 +10,8 @@
  */
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike } from '@exo/messaging';
-import type { MessageBus } from '@exo/types';
+import type { MessageBus, StorageAdapter } from '@exo/types';
+import { createLookupStore } from '../models/lookups';
 import { MENUS } from '../menus';
 import {
   captureService,
@@ -20,6 +21,7 @@ import {
   type CaptureRequest,
 } from '../services/contracts';
 import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
+import { lookupsOnDisk } from './testing/lookups-on-disk';
 
 const mockTarget = { browser: 'chrome', manifestVersion: 3 };
 jest.mock('@exo/cli/env', () => ({
@@ -28,11 +30,19 @@ jest.mock('@exo/cli/env', () => ({
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
 
-// No IndexedDB on Node: captures and jobs go to memory.
+// No IndexedDB on Node: captures, jobs and lookups go to memory, one
+// adapter per database, kept across a worker restart.
+const mockDatabases = new Map<string, StorageAdapter>();
 jest.mock('@exo/storage', () => {
   const actual = jest.requireActual<typeof import('@exo/storage')>('@exo/storage');
   const { createMemoryStorageAdapter } = jest.requireActual<typeof import('@exo/testing')>('@exo/testing');
-  return { ...actual, createIndexedDbAdapter: () => createMemoryStorageAdapter() };
+  return {
+    ...actual,
+    createIndexedDbAdapter: ({ database }: { database: string }) => {
+      if (!mockDatabases.has(database)) mockDatabases.set(database, createMemoryStorageAdapter());
+      return mockDatabases.get(database)!;
+    },
+  };
 });
 
 // Observe the capture service the worker serves and routes gestures to.
@@ -73,6 +83,7 @@ function firefoxWorld() {
 }
 
 beforeEach(() => {
+  mockDatabases.clear();
   mockRequests.length = 0;
   mockTarget.browser = 'chrome';
 });
@@ -254,6 +265,51 @@ describe('worker skeleton services', () => {
       { tabId: 4, text: '' },
       { tabId: 9, text: '' },
     ]);
+  });
+
+  describe('lookups kept only while they are in effect', () => {
+    const lookupsDb = () => mockDatabases.get('ctxt-lookups')!;
+    async function seedLookup() {
+      await createLookupStore({ adapter: lookupsDb() }).put({
+        urlNormalized: 'https://example.com/a',
+        total: 2,
+        objectIds: ['o1', 'o2'],
+        serverOrigin: 'http://localhost:8080',
+        profile: '',
+      });
+      await expect(lookupsOnDisk(lookupsDb())).resolves.toEqual(['https://example.com/a']);
+    }
+
+    it.each<[string, (f: Fake) => Promise<void>]>([
+      ['lookups turned off', (f) => f.storage.local.set({ 'state:lookupsEnabled': { v: false } })],
+      ['the server changed', (f) => f.storage.local.set({ 'state:serverUrl': { v: 'http://127.0.0.1:9000' } })],
+      ['the deny list changed', (f) => f.storage.local.set({ 'state:domainDeny': { v: ['example.com'] } })],
+      ['the allow list changed', (f) => f.storage.local.set({ 'state:domainAllow': { v: ['other.test'] } })],
+      [
+        'the tabs grant removed',
+        async (f) => {
+          f.chrome.permissions.contains.mockResolvedValue(false);
+          f.chrome.permissions.onRemoved.fire({ permissions: ['tabs'] });
+        },
+      ],
+    ])('empties the lookups store when %s', async (_, transition) => {
+      fake.chrome.permissions.contains.mockResolvedValue(true);
+      fake.chrome.permissions.onAdded.fire({ permissions: ['tabs'] });
+      await fake.storage.local.set({ 'state:lookupsEnabled': { v: true } });
+      await flush();
+      await seedLookup();
+      await transition(fake);
+      await flush();
+      await flush();
+      await expect(lookupsOnDisk(lookupsDb())).resolves.toEqual([]);
+    });
+
+    it('empties the lookups store on start while lookups are off', async () => {
+      await seedLookup();
+      await startWorker();
+      await flush();
+      await expect(lookupsOnDisk(lookupsDb())).resolves.toEqual([]);
+    });
   });
 
   it('answers the side panel: not built yet, or not supported by the server', async () => {

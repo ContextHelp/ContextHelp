@@ -129,8 +129,11 @@ export default defineBackground(() => {
   const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
   // URL lookups (FR-10), cached in IndexedDB. Each lookup reads afresh the
   // server and its token, the active profile (the capture settings path),
-  // the lookups switch and the domain lists, and is checked against them
-  // at the point of sending. Pages only; content scripts never reach it.
+  // the lookups switch, the domain lists and the tabs grant, and reads them
+  // again right before the URL is sent. Pages only; content scripts never
+  // reach it. The badge needs the runtime tabs grant, asked for when the
+  // user turns lookups on in options; without it nothing is looked up.
+  const tabsGrant = permissions.api('tabs');
   const lookups = new LookupWorker({
     store: createLookupStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-lookups' }) }),
     context: async () => {
@@ -144,10 +147,8 @@ export default defineBackground(() => {
         api: conn.api,
       };
     },
+    tabsGranted: () => tabsGrant.granted(),
   });
-  // The badge needs the runtime tabs grant, asked for when the user turns
-  // lookups on in options; without it nothing is looked up.
-  const tabsGrant = permissions.api('tabs');
   const badge = new BadgeController({
     lookups,
     tabsGranted: () => tabsGrant.granted(),
@@ -157,11 +158,21 @@ export default defineBackground(() => {
   chrome.tabs.onUpdated.addListener((tabId, change, tab) => badge.onUpdated(tabId, change, tab));
   chrome.tabs.onActivated.addListener((info) => badge.onActivated(info));
   chrome.tabs.onRemoved.addListener((tabId) => badge.onRemoved(tabId));
-  // Lookups turned off clear every badge; a new profile or domain list
-  // refetches the active tabs' counts.
-  for (const store of [lookupsEnabled, defaultProfile, domainAllow, domainDeny]) {
-    store.subscribe(() => void badge.refresh());
-  }
+  // Answers are kept only while lookups are in effect: on start expired
+  // ones go, or all of them when lookups are off or the grant is gone.
+  // Lookups switched, a domain list changed or the tabs grant lost: every
+  // answer goes and every badge is cleared; the active tabs are looked up
+  // again while lookups are in effect. A new profile refetches them.
+  const forgetLookups = async () => {
+    await lookups.forget();
+    await badge.refresh();
+  };
+  void lookups.sweep().catch((err: unknown) => console.warn('lookups: sweep:', (err as Error)?.name ?? 'error'));
+  for (const store of [lookupsEnabled, domainAllow, domainDeny]) store.subscribe(() => void forgetLookups());
+  defaultProfile.subscribe(() => void badge.refresh());
+  tabsGrant.granted$.subscribe((held) => {
+    if (!held) void forgetLookups();
+  });
 
   const capture = new CaptureWorker({
     captures,
@@ -243,12 +254,11 @@ export default defineBackground(() => {
   acceptPagePorts(chrome.runtime, (port) => relay.attach(port));
   // A new server or token: an open stream starts over on what is saved now
   // (changing the server clears the token, rule 7).
-  // A new server is probed again before any URL goes to it, and its
-  // badges start empty.
+  // A new server: the lookups cache is deleted, the server is probed again
+  // before any URL goes to it, and its badges start empty.
   serverUrl.subscribe(() => {
     relay.restart();
-    lookups.serverChanged();
-    void badge.refresh();
+    void lookups.serverChanged().then(() => badge.refresh());
   });
   apiToken.subscribe(() => relay.restart());
   // After eviction or a restart: the poll matches the captures sent now.

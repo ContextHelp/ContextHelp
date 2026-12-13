@@ -1,7 +1,8 @@
 import { createMemoryStorageAdapter } from '@exo/testing';
 import type { LookupResponse } from '../api/client';
-import { createLookupStore } from '../models/lookups';
+import { LOOKUP_TTL_MS, createLookupStore } from '../models/lookups';
 import { LookupWorker, type LookupContext } from './lookup';
+import { lookupsOnDisk } from './testing/lookups-on-disk';
 
 const LOCAL = 'http://localhost:8080';
 const PAGE = 'https://example.com/a';
@@ -23,7 +24,9 @@ const isProbe = (q: string) => !q.includes('example.com');
 
 function world(over: Partial<LookupContext> = {}) {
   const adapter = createMemoryStorageAdapter();
-  const store = createLookupStore({ adapter, now: () => 1000 });
+  const clock = { t: 1000 };
+  const store = createLookupStore({ adapter, now: () => clock.t });
+  const grant = { tabs: true };
   const api = fakeApi((q) =>
     isProbe(q) ? {} : { total: 3, data: [{ id: 'o1' }, { id: 'o2' }, { id: 'o3' }] as LookupResponse['data'] },
   );
@@ -36,10 +39,16 @@ function world(over: Partial<LookupContext> = {}) {
     api,
     ...over,
   };
-  const worker = new LookupWorker({ store, context: async () => ctx, nonce: () => 'n0nce' });
+  const worker = new LookupWorker({
+    store,
+    context: async () => ({ ...ctx }),
+    tabsGranted: async () => grant.tabs,
+    nonce: () => 'n0nce',
+  });
   const urlCalls = () => api.lookup.mock.calls.filter(([q]) => !isProbe(q));
   const probeCalls = () => api.lookup.mock.calls.filter(([q]) => isProbe(q));
-  return { adapter, store, api, ctx, worker, urlCalls, probeCalls };
+  const onDisk = () => lookupsOnDisk(adapter);
+  return { adapter, clock, store, grant, api, ctx, worker, urlCalls, probeCalls, onDisk };
 }
 
 describe('lookup worker', () => {
@@ -57,6 +66,7 @@ describe('lookup worker', () => {
     const fresh = new LookupWorker({
       store: createLookupStore({ adapter: w.adapter, now: () => 2000 }),
       context: async () => w.ctx,
+      tabsGranted: async () => true,
     });
     await expect(fresh.forUrl(PAGE)).resolves.toEqual({ url: PAGE, total: 2 });
     expect(w.api.lookup).not.toHaveBeenCalled();
@@ -138,6 +148,56 @@ describe('lookup worker', () => {
       const w = world();
       await expect(w.worker.forUrl(url)).resolves.toBeNull();
       expect(w.api.lookup).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing without the tabs grant, whichever page asks', async () => {
+      const w = world();
+      w.grant.tabs = false;
+      await expect(w.worker.forUrl(PAGE)).resolves.toBeNull();
+      expect(w.api.lookup).not.toHaveBeenCalled();
+    });
+
+    describe('settings read again after the probe, before the URL is sent', () => {
+      /** A world whose first probe waits for `release`. */
+      function pendingProbe() {
+        const w = world();
+        let release!: () => void;
+        const gate = new Promise<void>((r) => (release = r));
+        const answer = w.api.lookup.getMockImplementation()!;
+        w.api.lookup.mockImplementation(async (q, opts) => {
+          if (isProbe(q)) await gate;
+          return answer(q, opts);
+        });
+        return { ...w, release };
+      }
+
+      it.each<[string, (w: ReturnType<typeof world>) => void]>([
+        ['lookups turned off', (w) => (w.ctx.lookupsEnabled = false)],
+        ['the domain denied', (w) => (w.ctx.domainDeny = ['example.com'])],
+        ['the domain no longer allowed', (w) => (w.ctx.domainAllow = ['other.test'])],
+        ['the server changed', (w) => (w.ctx.serverUrl = 'http://127.0.0.1:9000')],
+        ['the server made remote', (w) => (w.ctx.serverUrl = 'https://ctxt.example.test')],
+        ['the tabs grant lost', (w) => (w.grant.tabs = false)],
+        ['the cache wiped', (w) => void w.worker.forget()],
+      ])('sends no URL when, during the probe: %s', async (_, flip) => {
+        const w = pendingProbe();
+        const p = w.worker.forUrl(PAGE);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(w.probeCalls()).toHaveLength(1);
+        flip(w);
+        w.release();
+        await expect(p).resolves.toBeNull();
+        expect(w.urlCalls()).toHaveLength(0);
+        await expect(w.onDisk()).resolves.toEqual([]);
+      });
+
+      it('sends the URL when nothing changed meanwhile', async () => {
+        const w = pendingProbe();
+        const p = w.worker.forUrl(PAGE);
+        await new Promise((r) => setTimeout(r, 0));
+        w.release();
+        await expect(p).resolves.toEqual({ url: PAGE, total: 3 });
+      });
     });
 
     it('never looks up a page that is not http(s)', async () => {
@@ -236,6 +296,84 @@ describe('lookup worker', () => {
       ).resolves.toEqual([]);
       await expect(w.worker.onServerEvent({ id: 'e1', type: 'job.completed', data: { job_id: 'j' } })).resolves.toEqual([]);
       await expect(w.store.fresh(PAGE, { serverOrigin: LOCAL, profile: '' })).resolves.not.toBeNull();
+    });
+  });
+
+  describe('retention', () => {
+    async function withAnswers() {
+      const w = world();
+      await w.worker.forUrl(PAGE);
+      await w.worker.forUrl('https://example.com/b');
+      await expect(w.onDisk()).resolves.toEqual([PAGE, 'https://example.com/b']);
+      return w;
+    }
+
+    it('forget() empties the store and drops an answer still in flight', async () => {
+      const w = await withAnswers();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      w.api.lookup.mockImplementation(async (q) => {
+        if (!isProbe(q)) await gate;
+        return { data: [{ id: 'o5' }] as LookupResponse['data'], total: 1, historyOff: true };
+      });
+      const p = w.worker.forUrl('https://example.com/c');
+      await new Promise((r) => setTimeout(r, 0));
+      await w.worker.forget();
+      await expect(w.onDisk()).resolves.toEqual([]);
+      release();
+      await expect(p).resolves.toBeNull();
+      await expect(w.onDisk()).resolves.toEqual([]);
+    });
+
+    it('empties the store on a server change', async () => {
+      const w = await withAnswers();
+      await w.worker.serverChanged();
+      await expect(w.onDisk()).resolves.toEqual([]);
+    });
+
+    it('keeps no negative answer on disk', async () => {
+      const w = world();
+      w.api.lookup.mockImplementation(async () => ({ data: [], total: 0, historyOff: true }));
+      await expect(w.worker.forUrl(PAGE)).resolves.toEqual({ url: PAGE, total: 0 });
+      await expect(w.onDisk()).resolves.toEqual([]);
+      // Still a cache hit for this worker: no second request.
+      await expect(w.worker.forUrl(PAGE)).resolves.toEqual({ url: PAGE, total: 0 });
+      expect(w.urlCalls()).toHaveLength(1);
+    });
+
+    it('on start, prunes expired entries while lookups are in effect', async () => {
+      const w = await withAnswers();
+      w.clock.t = 1000 + LOOKUP_TTL_MS;
+      await w.worker.sweep();
+      await expect(w.onDisk()).resolves.toEqual([]);
+    });
+
+    it('on start, keeps fresh entries while lookups are in effect', async () => {
+      const w = await withAnswers();
+      await w.worker.sweep();
+      await expect(w.onDisk()).resolves.toEqual([PAGE, 'https://example.com/b']);
+    });
+
+    it.each<[string, (w: ReturnType<typeof world>) => void]>([
+      ['lookups are off', (w) => (w.ctx.lookupsEnabled = false)],
+      ['the server is not local', (w) => (w.ctx.serverUrl = 'https://ctxt.example.test')],
+      ['the tabs grant is gone', (w) => (w.grant.tabs = false)],
+    ])('on start, empties the store when %s', async (_, flip) => {
+      const w = await withAnswers();
+      flip(w);
+      await w.worker.sweep();
+      await expect(w.onDisk()).resolves.toEqual([]);
+    });
+
+    it('on start, empties the store when the settings cannot be read', async () => {
+      const w = await withAnswers();
+      const broken = new LookupWorker({
+        store: w.store,
+        context: () => Promise.reject(new Error('no settings')),
+        tabsGranted: async () => true,
+      });
+      await broken.sweep();
+      await expect(w.onDisk()).resolves.toEqual([]);
     });
   });
 });

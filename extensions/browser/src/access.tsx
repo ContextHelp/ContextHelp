@@ -1,7 +1,8 @@
 // Host access for the server origin. No mode grants it at install: the
 // origin is an optional host (covered by `<all_urls>`), requested when the
 // user saves or tests the connection. Chrome exempts granted origins from
-// CORS. The optional `tabs` grant is requested when the user turns lookups on.
+// CORS. The optional `tabs` grant is requested when the user turns lookups on
+// and given back when they go off.
 import { useMemo } from 'react';
 import { useGranted } from '@exo/adapter-react/permissions';
 import { permissions } from '@exo/permissions';
@@ -24,4 +25,9 @@ export function ensureAccess(pattern: string): Promise<boolean> {
  */
 export function ensureTabsAccess(): Promise<boolean> {
   return permissions.api('tabs').ensure({ reason: 'Show what your ctxt server knows about the page you are on' });
+}
+
+/** Give the `tabs` grant back once lookups are off; a failure leaves it held, lookups stay off. */
+export function revokeTabsAccess(): Promise<void> {
+  return permissions.api('tabs').revoke();
 }
