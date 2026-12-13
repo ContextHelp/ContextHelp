@@ -28,7 +28,7 @@ import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
 import { SettingsService, type SettingsStores, type Store } from './settings';
-import { KnowledgeStub } from './stubs';
+import { KnowledgeWorker } from './knowledge';
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const ORIGIN = `chrome-extension://${EXT_ID}`;
@@ -188,7 +188,7 @@ describe('page capture service over the extension transport', () => {
           invalidate: async () => undefined,
           status: async () => 'off' as const,
         }),
-        knowledge: record('knowledge', new KnowledgeStub()),
+        knowledge: record('knowledge', new KnowledgeWorker({ connect: () => Promise.reject(new Error('no server')), profile: async () => '' })),
         navigate: record('navigate', { navigate: async () => undefined }),
         inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),
         session: record('session', {
@@ -202,6 +202,12 @@ describe('page capture service over the extension transport', () => {
           discardAll: async () => undefined,
           remove: async () => undefined,
         }),
+        page: record('page', {
+          view: async () => ({ blocked: 'no-tab' as const }),
+          related: async () => ({ items: [] }),
+          uiLink: async () => null,
+        }),
+        sidepanel: record('sidepanel', { showSearch: async () => undefined }),
       }),
       serveTokenServices(bus, {
         settings: record('settings', new SettingsService(settingsStores)),

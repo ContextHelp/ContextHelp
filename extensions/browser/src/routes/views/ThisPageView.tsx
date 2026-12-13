@@ -1,9 +1,11 @@
-import { useThisPage } from '../../data/hooks';
-import { ObjectList } from './ListSection';
+import { PageSearch, ThisPageSections } from './PageSections';
 
-/** Objects captured from the page in the active tab (`#/page`); hidden while unsupported. */
+/** The page in the active tab (`#/page`): search, this page and related; hidden while unsupported. */
 export function ThisPageView() {
-  const rows = useThisPage();
-  if (!rows.supported) return null;
-  return <ObjectList label="This page" rows={rows} empty="Nothing from this page yet." />;
+  return (
+    <>
+      <PageSearch />
+      <ThisPageSections clip />
+    </>
+  );
 }

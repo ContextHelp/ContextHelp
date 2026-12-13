@@ -18,7 +18,8 @@ function List({ id }: { id: string }) {
 function ThisPage() {
   const p = useThisPage();
   if (!p.supported) return <p>hidden</p>;
-  return <p data-testid="items">{p.isLoading ? 'loading' : (p.data ?? []).map((o) => o.id).join(',')}</p>;
+  const v = p.data;
+  return <p data-testid="items">{!v ? 'loading' : v.blocked ? `blocked:${v.blocked}` : (v.object?.id ?? 'none')}</p>;
 }
 
 describe('useList', () => {
@@ -44,10 +45,24 @@ describe('useList', () => {
 });
 
 describe('useThisPage', () => {
-  it('reads the objects of the active tab page', async () => {
-    const source = fakeSource({ thisPage: [object('p1'), object('p2')] });
+  it('reads the object of the active tab page', async () => {
+    const source = fakeSource({ page: { title: 'P', total: 2, object: object('p1') } });
     render(<DataProvider source={source}><ThisPage /></DataProvider>);
-    await waitFor(() => expect(screen.getByTestId('items').textContent).toBe('p1,p2'));
+    await waitFor(() => expect(screen.getByTestId('items').textContent).toBe('p1'));
+  });
+
+  it('passes the reason a page was not looked up', async () => {
+    const source = fakeSource({ page: { blocked: 'domain' } });
+    render(<DataProvider source={source}><ThisPage /></DataProvider>);
+    await waitFor(() => expect(screen.getByTestId('items').textContent).toBe('blocked:domain'));
+  });
+
+  it('reads the page again when the source says the tab changed', async () => {
+    const source = fakeSource({ page: { title: 'P', total: 0 } });
+    render(<DataProvider source={source}><ThisPage /></DataProvider>);
+    await waitFor(() => expect(source.calls.filter((c) => c.startsWith('thisPage.view'))).toHaveLength(1));
+    act(() => source.emit({ kind: 'page' }));
+    await waitFor(() => expect(source.calls.filter((c) => c.startsWith('thisPage.view'))).toHaveLength(2));
   });
 
   it('hides the feature when the source has no this-page read', async () => {

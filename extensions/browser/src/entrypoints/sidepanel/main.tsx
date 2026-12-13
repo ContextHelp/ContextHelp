@@ -1,9 +1,12 @@
-import type { PortLike } from '@exo/messaging';
+import { createBus, createExtensionTransport, type PortLike, type RuntimeLike } from '@exo/messaging';
+import type { MessageBus } from '@exo/types';
 import { createRoot } from 'react-dom/client';
 import '../../ui/styles.css';
 import { createPortFeed } from '../../data/events';
 import { createPreviewHolds } from '../../data/preview-holds';
-import { createWorkerSource } from '../../data/rpc-source';
+import { createWorkerSource, watchActiveTab } from '../../data/rpc-source';
+import { ThisPageSections, PageSearch } from '../../routes/views/PageSections';
+import type { PageEvents } from '../../services/page';
 import { activePage, watchActivePage } from '../../page';
 import { EVENT_STREAM_PORT } from '../../services/events';
 import { pendingRoute, pendingSwitcher } from '../../routes/pending';
@@ -18,14 +21,11 @@ import { ActivePending } from './capture/Pending';
 import { Sidebar } from './Sidebar';
 
 declare const chrome: {
-  runtime: { openOptionsPage(): Promise<void>; connect(info: { name: string }): PortLike };
+  runtime: RuntimeLike & { openOptionsPage(): Promise<void>; connect(info: { name: string }): PortLike };
   windows: { getCurrent(): Promise<{ id?: number }> };
   commands: { getAll(): Promise<Array<{ name?: string; shortcut?: string }>> };
 };
 
-// Knowledge reads go to the worker over RPC; the page holds no token. A
-// server or default changed in options re-reads the session's profile.
-const source = createWorkerSource([serverUrl, defaultProfile]);
 // Live updates: while this port is open the worker holds the server's
 // event stream and relays each event's kind here.
 const events = createPortFeed({ connect: () => chrome.runtime.connect({ name: EVENT_STREAM_PORT }) });
@@ -55,7 +55,19 @@ const shortcut = chrome.commands.getAll().then(
   () => '',
 );
 
-void Promise.all([windowId, shortcut]).then(([id, keys]) =>
+// The worker's activeTab.changed broadcasts, for this window: the page
+// sections read the page again. Events from anything but an extension page
+// (a content script's one-shot message) are dropped.
+const bus = createBus<PageEvents>({
+  transport: createExtensionTransport({ runtime: chrome.runtime, context: 'sidepanel', allowPeers: 'extension-pages' }),
+  context: 'sidepanel',
+}) as unknown as MessageBus<PageEvents>;
+
+void Promise.all([windowId, shortcut]).then(([id, keys]) => {
+  // Knowledge reads go to the worker over RPC; the page holds no token. A
+  // server or default changed in options re-reads the session's profile;
+  // page reads are about this window's active tab, resolved in the worker.
+  const source = createWorkerSource([serverUrl, defaultProfile], { windowId: id, tabChanged: watchActiveTab(bus, id) });
   createRoot(document.getElementById('root')!).render(
     <Sidebar
       source={source}
@@ -65,13 +77,17 @@ void Promise.all([windowId, shortcut]).then(([id, keys]) =>
       shortcut={keys}
       openOptions={openOptions}
       home={
-        // Pending captures of the shown page (capture mode) above the form.
-        <div className="flex min-w-0 flex-col gap-3">
-          <ActivePending services={services} />
-          <CaptureForm services={services} />
-        </div>
+        <>
+          <PageSearch />
+          {/* Pending captures of the shown page (capture mode) above the form. */}
+          <div className="flex min-w-0 flex-col gap-3">
+            <ActivePending services={services} />
+            <CaptureForm services={services} />
+          </div>
+          <ThisPageSections />
+        </>
       }
       events={events}
     />,
-  ),
-);
+  );
+});

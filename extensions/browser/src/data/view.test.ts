@@ -21,11 +21,11 @@ describe('toObjectSummary', () => {
 
 describe('invalidationFor', () => {
   it.each([
-    ['object.ingested', [knowledgeKey]],
-    ['object.updated', [knowledgeKey]],
+    ['object.ingested', [knowledgeKey, keys.pages()]],
+    ['object.updated', [knowledgeKey, keys.pages()]],
     ['job.completed', [keys.jobs(), keys.captures()]],
     ['job.failed', [keys.jobs(), keys.captures()]],
-    ['resync', [knowledgeKey, keys.jobs(), keys.captures()]],
+    ['resync', [knowledgeKey, keys.pages(), keys.jobs(), keys.captures()]],
   ] as const)('%s', (kind, expected) => {
     expect(invalidationFor({ kind })).toEqual(expected);
   });

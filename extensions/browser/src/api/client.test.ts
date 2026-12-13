@@ -110,6 +110,8 @@ describe('cookies', () => {
     ['tags', (c) => c.tags('a')],
     ['suggestDraft', (c) => c.suggestDraft('tags', { title: 't' })],
     ['suggestQuery', (c) => c.suggestQuery('mentions', 'a')],
+    ['entity', (c) => c.entity('a')],
+    ['patchObject', (c) => c.patchObject('o1', { title: 't' }, 2)],
   ];
 
   it('covers every client method', () => {

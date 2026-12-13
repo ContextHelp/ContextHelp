@@ -4,7 +4,7 @@
 import type { Capture } from '../models/captures';
 import type { CaptureService } from '../services/contracts';
 import type { KnowledgeService } from '../services/knowledge';
-import { createRpcSource, onAnyChange } from './rpc-source';
+import { createRpcSource, watchActiveTab, onAnyChange } from './rpc-source';
 
 function knowledge(calls: string[]): KnowledgeService {
   const rec = <T>(name: string, value: T) => (...args: unknown[]) => {
@@ -115,8 +115,47 @@ describe('worker RPC knowledge source', () => {
     ]);
   });
 
-  it('has no this-page read until the worker serves one, so pages hide it', () => {
+  it('has no this-page read without the page service, so pages hide it', () => {
     expect(createRpcSource(deps()).thisPage).toBeUndefined();
+    expect(createRpcSource(deps()).uiLink).toBeUndefined();
+  });
+
+  it("reads the page through the worker with its own window, never a URL, title or profile", async () => {
+    const calls: string[] = [];
+    const page = {
+      view: async (p: unknown) => (calls.push(`view ${JSON.stringify(p)}`), { title: 'T', total: 0 }),
+      related: async (p: unknown) => (calls.push(`related ${JSON.stringify(p)}`), { items: [] }),
+      uiLink: async () => (calls.push('uiLink'), null),
+    };
+    const s = createRpcSource({ ...deps(), page, windowId: 4 });
+    await s.thisPage!.view({ profile: 'evil' });
+    await s.thisPage!.related({ profile: 'evil', objectId: 'o1' });
+    await s.uiLink!();
+    expect(calls).toEqual(['view {"windowId":4}', 'related {"objectId":"o1"}', 'uiLink']);
+  });
+
+  it('a tab change reaches subscribers as a page change, until they leave', () => {
+    const tabs = new Set<() => void>();
+    const s = createRpcSource({ ...deps(), tabChanged: (fn) => (tabs.add(fn), () => void tabs.delete(fn)) });
+    const got: unknown[] = [];
+    const off = s.subscribe!((c) => got.push(c));
+    tabs.forEach((fn) => fn());
+    expect(got).toEqual([{ kind: 'page' }]);
+    off();
+    expect(tabs.size).toBe(0);
+  });
+
+  it('the panel takes activeTab.changed for its own window only', () => {
+    const got: number[] = [];
+    let listener: ((m: { data: { windowId: number } }) => void) | undefined;
+    const bus = { subscribe: jest.fn((_t: string, l: typeof listener) => ((listener = l), () => (listener = undefined))) };
+    const off = watchActiveTab(bus as never, 2)(() => got.push(1));
+    expect(bus.subscribe).toHaveBeenCalledWith('activeTab.changed', expect.any(Function));
+    listener!({ data: { windowId: 3 } });
+    listener!({ data: { windowId: 2 } });
+    expect(got).toEqual([1]);
+    off();
+    expect(listener).toBeUndefined();
   });
 
   it('reads and switches the active profile through the worker session service', async () => {

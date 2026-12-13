@@ -312,7 +312,17 @@ describe('note to inbox over the extension transport', () => {
       }),
     });
     const unused = {} as never;
-    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox, session: unused, pending: unused };
+    const services: PageServices = {
+      capture: unused,
+      lookup: unused,
+      knowledge: unused,
+      navigate: unused,
+      inbox,
+      session: unused,
+      pending: unused,
+      page: unused,
+      sidepanel: unused,
+    };
     const off = servePageServices(workerBus(rt.worker()), services);
     return { off, captures, submitted, tab, deny, setLeft: (n: number) => (left = n) };
   }
@@ -382,7 +392,17 @@ describe('pending captures over the extension transport', () => {
       remove: async () => void calls.push('remove'),
     };
     const unused = {} as never;
-    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox: unused, session: unused, pending };
+    const services: PageServices = {
+      capture: unused,
+      lookup: unused,
+      knowledge: unused,
+      navigate: unused,
+      inbox: unused,
+      session: unused,
+      pending,
+      page: unused,
+      sidepanel: unused,
+    };
     return { off: servePageServices(workerBus(rt.worker()), services), calls };
   }
 

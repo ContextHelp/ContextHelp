@@ -1,15 +1,17 @@
+import type { MessageBus } from '@exo/types';
 import type { Profile } from '../api/types';
 import type { Capture } from '../models/captures';
 import { apiService } from '../services/api';
 import { NotImplemented, captureService, type CaptureService } from '../services/contracts';
 import { knowledgeService } from '../services/knowledge';
+import { ACTIVE_TAB_CHANGED, pageService, type PageEvents, type PageService } from '../services/page';
 import { sessionService, type SessionService } from '../services/session';
 import { pendingService, type PendingService } from '../services/pending';
 import { settingsService } from '../services/settings';
 import type { ApiService } from '../worker/api';
 import type { ConnectionState, SettingsService } from '../worker/settings';
 import type { KnowledgeService } from '../services/knowledge';
-import type { CaptureSummary, KnowledgeSource } from './source';
+import type { CaptureSummary, KnowledgeSource, SourceChange } from './source';
 
 export interface RpcSourceDeps {
   /** The worker's knowledge service proxy (`knowledgeService.get()`). */
@@ -35,6 +37,28 @@ export interface RpcSourceDeps {
   settingsChanged?(listener: () => void): () => void;
   /** The worker's pending captures service proxy (`pendingService.get()`). */
   pending?: PendingService;
+  /** The worker's page service proxy: the page sections (FR-11). */
+  page?: PageService;
+  /** This page's window: page reads are about its active tab. Absent: the last focused window's. */
+  windowId?: number;
+  /** Calls the listener when this window's active tab changed or loaded; returns the unsubscribe. */
+  tabChanged?(listener: () => void): () => void;
+}
+
+/**
+ * The tab-change watch for one window over a page's bus: the worker's
+ * `activeTab.changed` broadcasts for `windowId` (any window when
+ * undefined). The payload is a cue only; pages read the page again
+ * through the worker and never pass its URL on.
+ */
+export function watchActiveTab(
+  bus: Pick<MessageBus<PageEvents>, 'subscribe'>,
+  windowId: number | undefined,
+): (listener: () => void) => () => void {
+  return (listener) =>
+    bus.subscribe(ACTIVE_TAB_CHANGED, ({ data }) => {
+      if (windowId === undefined || data?.windowId === windowId) listener();
+    });
 }
 
 /** A saved setting a page can watch (an `@exo/storage` persisted value). */
@@ -72,9 +96,9 @@ export function toCaptureSummary(c: Capture): CaptureSummary {
 
 /**
  * The data layer's source over worker RPC, for any extension page: pages
- * mount it in their DataProvider and never call HTTP themselves. Not wired
- * yet, so absent: the this-page read (hooks hide it). Without a session
- * service the session has no active profile and refuses to switch.
+ * mount it in their DataProvider and never call HTTP themselves. Without
+ * the page service there is no this-page read (hooks hide it). Without a
+ * session service the session has no active profile and refuses to switch.
  */
 export function createRpcSource({
   knowledge,
@@ -86,11 +110,36 @@ export function createRpcSource({
   settings,
   settingsChanged,
   pending,
+  page,
+  windowId,
+  tabChanged,
 }: RpcSourceDeps): KnowledgeSource {
+  // The window rides every page read; the worker resolves its active tab.
+  const at = windowId === undefined ? {} : { windowId };
+  const watches: Array<(listener: (c: SourceChange) => void) => () => void> = [];
+  // A server change drops the pick in the worker; the page re-reads it (FR-22).
+  if (settingsChanged) watches.push((listener) => settingsChanged(() => listener({ kind: 'session' })));
+  if (tabChanged) watches.push((listener) => tabChanged(() => listener({ kind: 'page' })));
   return {
     ...(pending ? { pending } : {}),
-    // A server change drops the pick in the worker; the page re-reads it (FR-22).
-    ...(settingsChanged ? { subscribe: (listener) => settingsChanged(() => listener({ kind: 'session' })) } : {}),
+    ...(watches.length
+      ? {
+          subscribe: (listener) => {
+            const offs = watches.map((w) => w(listener));
+            return () => offs.forEach((off) => off());
+          },
+        }
+      : {}),
+    ...(page
+      ? {
+          // The profile a page passes only scopes its cache; it is not sent.
+          thisPage: {
+            view: () => page.view({ ...at }),
+            related: ({ objectId }) => page.related({ objectId }),
+          },
+          uiLink: () => page.uiLink(),
+        }
+      : {}),
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
     ...(api ? { caller: { isOwner: () => api.isOwner() } } : {}),
     search: (q, params) => knowledge.search(q, params),
@@ -127,12 +176,17 @@ export function createRpcSource({
 /**
  * The source over the live worker services, for a page's DataProvider;
  * the session is re-read when any of `watched` (the saved server and
- * options default) changes.
+ * options default) changes, the page sections when `page.tabChanged` fires.
  */
-export function createWorkerSource(watched: readonly Watched[] = []): KnowledgeSource {
+export function createWorkerSource(
+  watched: readonly Watched[] = [],
+  page: { windowId?: number; tabChanged?: (listener: () => void) => () => void } = {},
+): KnowledgeSource {
   const api = apiService.get();
   const settings = settingsService.get();
   return createRpcSource({
+    page: pageService.get(),
+    ...page,
     knowledge: knowledgeService.get(),
     capture: captureService.get(),
     profiles: () => api.profiles(),

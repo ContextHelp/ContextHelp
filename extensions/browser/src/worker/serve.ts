@@ -8,6 +8,7 @@ import { inboxService, type InboxService } from '../services/inbox';
 import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { navigateService, type NavigateService } from '../services/navigate';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
+import { pageService, sidepanelService, type PageService, type SidepanelService } from '../services/page';
 import { sessionService, type SessionService } from '../services/session';
 import { pendingService, type PendingService } from '../services/pending';
 import { settingsService } from '../services/settings';
@@ -86,19 +87,22 @@ export interface PageServices {
   inbox: InboxService;
   session: SessionService;
   pending: PendingService;
+  page: PageService;
+  sidepanel: SidepanelService;
 }
 
 /**
- * Serve capture, pending captures, note to inbox, lookups, knowledge,
- * navigation and the session's profile on `bus`, to extension pages only,
- * like the token services: they read the token or the captures of every
- * page, send what the user wrote, navigation moves the sidebar, and the
- * session's profile stays out of content scripts' reach. Content scripts get a
+ * Serve capture, pending captures, note to inbox, lookups, knowledge, the
+ * sidebar's page sections, navigation and the session's profile on `bus`,
+ * to extension pages only, like the token services: they read the token or
+ * the captures of every page, send what the user wrote, navigation moves
+ * the sidebar, and the session's profile stays out of content scripts'
+ * reach. Content scripts get a
  * narrower service of their own when capture staging needs one.
  */
 export function servePageServices(
   bus: MessageBus,
-  { capture, lookup, knowledge, navigate, inbox, session, pending }: PageServices,
+  { capture, lookup, knowledge, navigate, inbox, session, pending, page, sidepanel }: PageServices,
 ): Unsubscribe {
   const offs = [
     pendingService.serve(pending, { bus, allow: PAGES_ONLY }),
@@ -108,6 +112,8 @@ export function servePageServices(
     knowledgeService.serve(knowledge, { bus, allow: PAGES_ONLY }),
     navigateService.serve(navigate, { bus, allow: PAGES_ONLY }),
     sessionService.serve(session, { bus, allow: PAGES_ONLY }),
+    pageService.serve(page, { bus, allow: PAGES_ONLY }),
+    sidepanelService.serve(sidepanel, { bus, allow: PAGES_ONLY }),
   ];
   return () => {
     for (const off of offs) off();

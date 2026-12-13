@@ -1,4 +1,5 @@
 import type { EntitySummary, Job, JobStatus, KnowledgeObject, Profile } from '../api/types';
+import type { PageBlock, PageView, RelatedView } from '../services/page';
 import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
 import type { PendingService } from '../services/pending';
@@ -18,12 +19,22 @@ export interface KnowledgeSource {
   lists: { get(id: string, params?: PageParams): Promise<KnowledgeList> };
   jobs: { list(params: { cursor?: string }): Promise<JobsPage> };
   /**
-   * Objects captured from the page in the active tab. Optional: absent
-   * until the worker serves it, and hooks then hide the feature. The worker
-   * resolves the tab and applies the lookup rules (lookups on, no
-   * credential-shaped URL); pages never pass a URL.
+   * The page in this page's window's active tab (FR-11). Optional: absent,
+   * hooks hide the sections. The worker resolves the tab and applies the
+   * lookup rules (lookups on, a local server, the domain lists, the
+   * history opt-out); pages never pass a URL or a title. `profile` only
+   * scopes the cache: the worker reads the profile itself.
    */
-  thisPage?: { objects(params?: ThisPageParams): Promise<ThisPagePage> };
+  thisPage?: {
+    view(params?: ThisPageParams): Promise<PageView>;
+    /** Objects related to the page's object by its mentions; server data only. */
+    related(params: ThisPageParams & { objectId: string }): Promise<RelatedView>;
+  };
+  /**
+   * The server's UI link when it serves one (`<server>/ui/` answers 200).
+   * Optional: absent, no link.
+   */
+  uiLink?(): Promise<string | null>;
   profiles(): Promise<Profile[]>;
   captures: {
     /** Every local capture, newest first. */
@@ -85,8 +96,8 @@ export interface PageParams {
   cursor?: string;
 }
 
-/** A this-page read: the page to resume from and the profile it is read in (a lens). */
-export interface ThisPageParams extends PageParams {
+/** A this-page read: the profile it is read in (a cache scope; the worker reads its own). */
+export interface ThisPageParams {
   profile?: string | null;
 }
 
@@ -113,8 +124,7 @@ export interface KnowledgeList extends Page<KnowledgeObject> {
   title: string;
 }
 
-/** Objects captured from the active tab's page. */
-export type ThisPagePage = Page<KnowledgeObject>;
+export type { PageBlock, PageView, RelatedView };
 
 /** Objects that mention an entity. */
 export type BacklinksPage = Page<KnowledgeObject>;
@@ -162,7 +172,8 @@ export interface ServerCapture {
   createdAt: string;
 }
 
-export type SourceChange = { kind: 'session' } | { kind: 'captures' } | { kind: 'jobs' };
+/** `page`: the window's active tab changed or loaded; its page sections are read again. */
+export type SourceChange = { kind: 'session' } | { kind: 'captures' } | { kind: 'jobs' } | { kind: 'page' };
 
 /**
  * A source method whose server side is not built yet. Matched by name, not

@@ -1,9 +1,11 @@
 import type { LookupResponse } from '../api/client';
+import { Unreachable } from '../api/errors';
 import { eventKind, type ServerEvent } from '../api/sse';
 import { originOf } from '../models/captures';
 import type { LookupScope, LookupStore } from '../models/lookups';
-import { domainAllowed, lookupsAllowed } from '../models/settings';
+import { domainAllowed, isLocalhost, lookupsAllowed } from '../models/settings';
 import type { Lookup, LookupService, LookupStatus } from '../services/contracts';
+import type { PageBlock } from '../services/page';
 import { hasCredentialQueryKey, isCapturable, normalizeUrl } from '../url/normalize';
 
 /** Objects a URL lookup asks for; the count comes from `total`. */
@@ -37,6 +39,9 @@ export interface LookupWorkerDeps {
 
 /** How a server answered the history probe. */
 type Probe = 'confirmed' | 'refused';
+
+/** A page lookup: why nothing was sent, or what the server holds for the page. */
+export type PageLookup = { blocked: PageBlock } | { blocked?: undefined; url: string; total: number; objectIds: string[] };
 
 /**
  * The canonical URL to look up, or null when the page may not be looked
@@ -113,7 +118,7 @@ const warn = (what: string, err: unknown) =>
 export class LookupWorker implements LookupService {
   private readonly probes = new Map<string, Probe>();
   private readonly probing = new Map<string, Promise<Probe | null>>();
-  private readonly inflight = new Map<string, Promise<Lookup | null>>();
+  private readonly inflight = new Map<string, Promise<PageLookup>>();
   // Bumped on a server change: answers from before it are not kept.
   private epoch = 0;
 
@@ -132,13 +137,27 @@ export class LookupWorker implements LookupService {
   }
 
   async forUrl(raw: string): Promise<Lookup | null> {
-    const url = lookupUrl(raw);
-    if (!url) return null;
-    const ctx = await this.allowed(url);
-    if (!ctx) return null;
+    try {
+      const r = await this.page(raw);
+      return r.blocked ? null : { url: r.url, total: r.total };
+    } catch (err) {
+      warn('request', err);
+      return null;
+    }
+  }
+
+  /**
+   * `forUrl` for the sidebar: the same rules and cache, with the reason when
+   * nothing was sent and the ids of the objects found. Rejects when the
+   * server cannot be reached.
+   */
+  async page(raw: string): Promise<PageLookup> {
+    const gate = await this.gate(raw);
+    if ('blocked' in gate) return gate;
+    const { url, ctx } = gate;
     const scope: LookupScope = { serverOrigin: originOf(ctx.serverUrl), profile: ctx.profile };
     const hit = await this.deps.store.fresh(url, scope);
-    if (hit) return { url, total: hit.total };
+    if (hit) return { url, total: hit.total, objectIds: hit.objectIds };
 
     const key = JSON.stringify([scope.serverOrigin, scope.profile, url]);
     const pending = this.inflight.get(key);
@@ -148,6 +167,24 @@ export class LookupWorker implements LookupService {
     });
     this.inflight.set(key, p);
     return p;
+  }
+
+  /**
+   * Whether a URL about `raw` may go to the server now, and why not: the
+   * settings read afresh, and a server already known to record history.
+   * The probe itself runs right before the first request.
+   */
+  private async gate(raw: string): Promise<{ blocked: PageBlock } | { url: string; ctx: LookupContext }> {
+    const ctx = await this.deps.context();
+    if (!ctx.lookupsEnabled) return { blocked: 'lookups-off' };
+    if (!isLocalhost(ctx.serverUrl) || !inEffect(ctx)) return { blocked: 'remote-server' };
+    if (!(await this.deps.tabsGranted())) return { blocked: 'no-grant' };
+    const url = lookupUrl(raw);
+    if (!url) return { blocked: 'not-lookable' };
+    if (!domainAllowed(new URL(url).hostname, ctx.domainAllow, ctx.domainDeny)) return { blocked: 'domain' };
+    // A server known to record history: nothing goes, not even a cached answer.
+    if (this.probes.get(originOf(ctx.serverUrl)) === 'refused') return { blocked: 'history-recorded' };
+    return { url, ctx };
   }
 
   async invalidate(raw: string): Promise<void> {
@@ -212,41 +249,33 @@ export class LookupWorker implements LookupService {
     return (await this.deps.tabsGranted()) ? ctx : null;
   }
 
-  private async fetch(url: string, scope: LookupScope, first: LookupContext): Promise<Lookup | null> {
+  private async fetch(url: string, scope: LookupScope, first: LookupContext): Promise<PageLookup> {
     const epoch = this.epoch;
-    if ((await this.probe(scope.serverOrigin, first)) !== 'confirmed') return null;
+    const probe = await this.probe(scope.serverOrigin, first);
+    if (probe === null) throw new Unreachable('network');
+    if (probe === 'refused') return { blocked: 'history-recorded' };
     // The probe took a round trip: the settings are read again, and the
     // URL goes only if it may still go to the same server, same profile.
     const ctx = await this.allowed(url);
-    if (!ctx || epoch !== this.epoch) return null;
-    if (originOf(ctx.serverUrl) !== scope.serverOrigin || ctx.profile !== scope.profile) return null;
-    let res: LookupResponse;
-    try {
-      res = await ctx.api.lookup(lookupQuery(url), {
-        limit: LOOKUP_LIMIT,
-        ...(scope.profile ? { profile: scope.profile } : {}),
-      });
-    } catch (err) {
-      warn('request', err);
-      return null;
-    }
-    if (epoch !== this.epoch) return null;
+    if (!ctx || epoch !== this.epoch) return { blocked: 'lookups-off' };
+    if (originOf(ctx.serverUrl) !== scope.serverOrigin || ctx.profile !== scope.profile) return { blocked: 'lookups-off' };
+    const res = await ctx.api.lookup(lookupQuery(url), {
+      limit: LOOKUP_LIMIT,
+      ...(scope.profile ? { profile: scope.profile } : {}),
+    });
+    if (epoch !== this.epoch) return { blocked: 'lookups-off' };
     if (!res.historyOff) {
       this.probes.set(scope.serverOrigin, 'refused');
-      return null;
+      return { blocked: 'history-recorded' };
     }
-    await this.deps.store.put({
-      urlNormalized: url,
-      total: res.total,
-      objectIds: res.data.map((o) => o.id),
-      ...scope,
-    });
+    const objectIds = res.data.map((o) => o.id);
+    await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...scope });
     // Wiped while it was being written: not kept either.
     if (epoch !== this.epoch) {
       await this.deps.store.invalidate(url);
-      return null;
+      return { blocked: 'lookups-off' };
     }
-    return { url, total: res.total };
+    return { url, total: res.total, objectIds };
   }
 
   /** The server's probe answer; null while it cannot be reached (asked again next time). */
