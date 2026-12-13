@@ -348,3 +348,77 @@ func uniq(m map[string]string) map[string]bool {
 	}
 	return out
 }
+
+// listWriterOwn is an object of the list writer's: a list the shared
+// lists' policy opens to it, so it sees both ends of a link into the
+// shared list.
+const listWriterOwn = "leak-list-writer-own"
+
+// POST /edges never puts an object into a list. A restricted writer that
+// sees the owner's shared list and an object of its own sends contains
+// from the list to its object, and contained-in from its object to the
+// list: both are refused as an invalid link, nothing is stored, and the
+// owner's GET /lists/{id}/items, all and by the object's source, answers
+// byte for byte as before. A related-to link between the same two
+// objects is accepted, so the refusal is the link type's, not the
+// objects'.
+func TestEdgesCannotWriteListMembership(t *testing.T) {
+	edgesCannotWriteListMembership(t, storageutil.NewTestDriver)
+}
+
+func edgesCannotWriteListMembership(t *testing.T, newDriver driverFunc) {
+	f := Start(t, newDriver(t))
+	seedLists(t, f)
+	writer := seedListWriter(t, f)
+	driver := f.Server.Driver
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+	at := time.Date(2026, 10, 15, 14, 0, 0, 0, time.UTC)
+	ownSource := "https://leak.example/" + listWriterOwn
+	f.create(t, &storage.KnowledgeObject{
+		ID: listWriterOwn, Type: taxonomy.TypeList, Status: storage.ObjectStatusActive, RawContent: "list " + listWriterOwn,
+		ContentHash: "sha256:" + listWriterOwn, Source: ownSource, SourceKey: ownSource,
+		Tags: []storage.Tag{{Label: listSharedTag}}, CreatedAt: at, UpdatedAt: at,
+	})
+
+	owner := f.Principal(NameOwner)
+	items := func() map[string]string {
+		out := map[string]string{}
+		for _, source := range []string{"", ownSource} {
+			path := "/lists/" + listShared + "/items"
+			if source != "" {
+				path += "?source=" + url.QueryEscape(source)
+			}
+			r, err := f.HTTP(ctx, owner, http.MethodGet, path, nil)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, r.Status, "%q: %s", source, r.Body)
+			out[source] = string(r.Body)
+		}
+		return out
+	}
+	before := items()
+	edgesBefore, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, listWriterOwn)
+	require.NoError(t, err)
+
+	for _, link := range []map[string]string{
+		{"source": listShared, "target": listWriterOwn, "type": string(graph.LinkContains)},
+		{"source": listWriterOwn, "target": listShared, "type": string(graph.LinkContainedIn)},
+	} {
+		r, err := f.HTTP(ctx, writer, http.MethodPost, "/edges", link)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, r.Status, "%s: %s", link["type"], r.Body)
+		assert.Contains(t, string(r.Body), "INVALID_REQUEST", link["type"])
+	}
+	out, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, listShared)
+	require.NoError(t, err)
+	assert.Len(t, out, len(listMembers[listShared]), "a restricted writer linked into the owner's list")
+	edgesAfter, err := driver.Edges().ListFrom(ctx, storage.EdgeEndpointObject, listWriterOwn)
+	require.NoError(t, err)
+	assert.Len(t, edgesAfter, len(edgesBefore), "a refused link stored edges")
+	assert.Equal(t, before, items(), "the owner's list items changed")
+
+	r, err := f.HTTP(ctx, writer, http.MethodPost, "/edges",
+		map[string]string{"source": listShared, "target": listWriterOwn, "type": string(graph.LinkRelatedTo)})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusCreated, r.Status, "the writer cannot link the two objects at all: %s", r.Body)
+}

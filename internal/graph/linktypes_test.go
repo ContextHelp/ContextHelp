@@ -105,3 +105,29 @@ func TestMemberLinks(t *testing.T) {
 		}
 	}
 }
+
+// A user creates every user link type and its inverse, never a capture
+// link type or its inverse; contains stays a forward type, so a list's
+// contains/contained-in pair keeps its list -> item direction.
+func TestUserAndCaptureLinkTypes(t *testing.T) {
+	for _, lt := range []LinkType{LinkExtends, LinkExtendedBy, LinkRelatedTo, LinkPartOf, LinkHasPart} {
+		if !IsUserLinkType(lt) {
+			t.Errorf("%q: not a user link type", lt)
+		}
+	}
+	for _, lt := range []LinkType{LinkContains, LinkContainedIn, "bogus"} {
+		if IsUserLinkType(lt) {
+			t.Errorf("%q: a user may create it", lt)
+		}
+	}
+	for _, lt := range []LinkType{LinkExtends, LinkPartOf, LinkContains} {
+		if !IsForward(lt) {
+			t.Errorf("%q: not forward", lt)
+		}
+	}
+	for _, lt := range []LinkType{LinkExtendedBy, LinkHasPart, LinkContainedIn} {
+		if IsForward(lt) {
+			t.Errorf("%q: forward", lt)
+		}
+	}
+}

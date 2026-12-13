@@ -269,6 +269,10 @@ func recordCaptureFeedback(r *http.Request, svc *service.Service, fb []service.S
 	}
 }
 
+// CodePrincipalRequired is the 403 code of an item capture by a
+// restricted caller with no principal (service.ErrItemNoPrincipal).
+const CodePrincipalRequired = "PRINCIPAL_REQUIRED"
+
 // writeCaptureError answers a capture submission the service refused.
 func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 	if writeOwnerOnlyField(w, err) {
@@ -286,6 +290,8 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		// a hint the tag rule refuses, a note or key over its limit, a
 		// stance outside the set.
 		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+	case errors.Is(err, service.ErrItemNoPrincipal):
+		WriteError(w, http.StatusForbidden, CodePrincipalRequired, err.Error())
 	case errors.Is(err, service.ErrAttachTargetNotFound):
 		// attach_to names an object the caller cannot see (or none).
 		WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())

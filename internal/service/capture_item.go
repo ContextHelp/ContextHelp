@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	neturl "net/url"
 	"slices"
 	"strings"
 	"time"
@@ -87,6 +88,11 @@ type ItemResult struct {
 	Existing bool
 }
 
+// ErrItemNoPrincipal is an item capture by a restricted caller with no
+// principal: it has no list of its own (every such caller would share
+// one key), so nothing is stored.
+var ErrItemNoPrincipal = errors.New("item capture needs a caller with a principal")
+
 // shortHash is the first 16 hex digits of SHA-256(s), as source keys of
 // selections and elements carry it.
 func shortHash(s string) string {
@@ -96,17 +102,17 @@ func shortHash(s string) string {
 
 // ListSourceKey is the source key of the list object of (url, query)
 // kept for principal: url + "#list", with ":" and the short hash of
-// query when there is one, and "@" + principal for a restricted
-// principal ("" for the owner). A principal id holds no "@", so a
-// restricted principal's key never equals the owner's or another
-// principal's.
+// query when there is one, and "@" + the query-escaped principal for a
+// restricted principal ("" for the owner). The escaped principal holds
+// no "@" or "#", so a restricted principal's key never equals the
+// owner's or another principal's.
 func ListSourceKey(url, query, principal string) string {
 	key := url + "#list"
 	if query != "" {
 		key += ":" + shortHash(query)
 	}
 	if principal != "" {
-		key += "@" + principal
+		key += "@" + neturl.QueryEscape(principal)
 	}
 	return key
 }
@@ -124,7 +130,8 @@ func ItemSource(source, listURL, content string) string {
 // listPrincipal is the principal whose list an item capture by the
 // caller of ctx lands in: "" for the owner (and the system), the
 // caller's principal for a restricted caller
-// (storage.JobPrincipalUnresolved when it has none).
+// (storage.JobPrincipalUnresolved when it has none: CaptureItem refuses
+// it).
 func listPrincipal(ctx context.Context) string {
 	principal, _ := submittingPrincipal(ctx)
 	return principal
@@ -190,6 +197,9 @@ func (f ItemFields) data() map[string]any {
 // contained-in back) once stored.
 func (s *Service) CaptureItem(ctx context.Context, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
 	principal := listPrincipal(ctx)
+	if principal == storage.JobPrincipalUnresolved {
+		return ItemResult{}, fmt.Errorf("capture item: %w", ErrItemNoPrincipal)
+	}
 	if err := validateItem(item, principal); err != nil {
 		return ItemResult{}, fmt.Errorf("capture item: %w", err)
 	}

@@ -160,3 +160,7 @@ func TestListItemsRevealOnlyVisibleItems_Postgres(t *testing.T) {
 func TestCaptureItemListRevealsNothing_Postgres(t *testing.T) {
 	captureItemListRevealsNothing(t, freshPostgres)
 }
+
+func TestEdgesCannotWriteListMembership_Postgres(t *testing.T) {
+	edgesCannotWriteListMembership(t, freshPostgres)
+}

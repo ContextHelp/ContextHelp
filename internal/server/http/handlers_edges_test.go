@@ -186,19 +186,28 @@ func TestEdgesErrors(t *testing.T) {
 	assert.Empty(t, storedLinks(t, driver), "a refused request stored edges")
 }
 
-// contains is a user link type: POST /edges writes it with its
-// contained-in reverse, as an item capture links an item into its list.
-func TestEdgesAcceptContains(t *testing.T) {
+// contains is a capture link type: POST /edges refuses it and its
+// contained-in inverse for every role, the admin included, and stores
+// nothing, so a list holds only what was captured into it. An untyped
+// delete still removes a list's contains pair with the other links.
+func TestEdgesRefuseCaptureLinks(t *testing.T) {
 	ts, driver := edgeServer(t)
-	resp, body := roleDo(t, http.MethodPost, ts.URL+"/api/v1/edges", "tok-writer-fixture-0123456789abcdef0123456789",
-		map[string]string{"source": "a", "target": "b", "type": "contains"})
-	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
-	var created struct {
-		Data []storage.Edge `json:"data"`
+	for _, tok := range []string{"tok-writer-fixture-0123456789abcdef0123456789", "tok-admin-fixture-0123456789abcdef0123456789"} {
+		for _, typ := range []string{"contains", "contained-in"} {
+			resp, body := roleDo(t, http.MethodPost, ts.URL+"/api/v1/edges", tok,
+				map[string]string{"source": "a", "target": "b", "type": typ})
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "%s %s: %s", tok[:9], typ, body)
+			assert.Equal(t, "INVALID_REQUEST", errorCode(t, body), "%s %s", tok[:9], typ)
+		}
 	}
-	require.NoError(t, json.Unmarshal(body, &created))
-	require.Len(t, created.Data, 2)
-	assert.Equal(t, "contains", created.Data[0].EdgeType)
-	assert.Equal(t, "contained-in", created.Data[1].EdgeType)
-	assert.Equal(t, []string{"a contains b", "b contained-in a"}, storedLinks(t, driver))
+	assert.Empty(t, storedLinks(t, driver), "a refused capture link stored edges")
+
+	now := time.Now().Truncate(time.Second)
+	require.NoError(t, driver.Edges().CreateAll(ownerCtx(), []*storage.Edge{
+		{ID: "e1", FromType: "object", FromID: "a", ToType: "object", ToID: "b", EdgeType: "contains", Weight: 1, CreatedAt: now},
+		{ID: "e2", FromType: "object", FromID: "b", ToType: "object", ToID: "a", EdgeType: "contained-in", Weight: 1, CreatedAt: now},
+	}))
+	resp, body := roleDo(t, http.MethodDelete, ts.URL+"/api/v1/edges?source=a&target=b", "tok-admin-fixture-0123456789abcdef0123456789", nil)
+	assert.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	assert.Empty(t, storedLinks(t, driver))
 }

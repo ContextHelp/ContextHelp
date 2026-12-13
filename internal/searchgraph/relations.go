@@ -32,7 +32,7 @@ func collapseLink(fromID, toID, edgeType string) (Edge, bool) {
 		if tgt < src {
 			src, tgt = tgt, src
 		}
-	case !slices.Contains(graph.UserLinkTypes, lt):
+	case !graph.IsForward(lt):
 		inv, err := graph.InverseLinkType(lt)
 		if err != nil {
 			return Edge{}, false

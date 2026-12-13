@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,8 +56,10 @@ func linkType(s string) (graph.LinkType, error) {
 
 // CreateLink stores the link Source -[Type]-> Target and, unless the type
 // is symmetric, its inverse Target -[inverse]-> Source, in one
-// transaction, and returns the stored edges, forward first. Both objects
-// must exist: a missing one is storage.ErrNotFound naming it.
+// transaction, and returns the stored edges, forward first. Type is a
+// user link type or its inverse: a capture link type (contains,
+// contained-in) is ErrInvalidLink, whoever asks. Both objects must
+// exist: a missing one is storage.ErrNotFound naming it.
 func (s *Service) CreateLink(ctx context.Context, req LinkRequest) ([]*storage.Edge, error) {
 	if req.Source == "" || req.Target == "" {
 		return nil, invalidLink("source and target are required")
@@ -64,6 +67,9 @@ func (s *Service) CreateLink(ctx context.Context, req LinkRequest) ([]*storage.E
 	lt, err := linkType(req.Type)
 	if err != nil {
 		return nil, err
+	}
+	if !graph.IsUserLinkType(lt) {
+		return nil, invalidLink("link type %q is written by captures only; valid types: %s", req.Type, strings.Join(graph.UserLinkTypeStrings(), ", "))
 	}
 	for _, end := range [][2]string{{"source", req.Source}, {"target", req.Target}} {
 		if _, err := s.Store(ctx).Objects().Get(ctx, end[1]); err != nil {
@@ -93,10 +99,12 @@ func (s *Service) CreateLink(ctx context.Context, req LinkRequest) ([]*storage.E
 	return edges, nil
 }
 
-// allLinkTypes is every link type, inverse names included.
+// allLinkTypes is every link type, user and capture, inverse names
+// included.
 func allLinkTypes() []string {
-	out := make([]string, 0, 2*len(graph.UserLinkTypes))
-	for _, lt := range graph.UserLinkTypes {
+	forward := slices.Concat(graph.UserLinkTypes, graph.CaptureLinkTypes)
+	out := make([]string, 0, 2*len(forward))
+	for _, lt := range forward {
 		out = append(out, string(lt))
 		if inv, _ := graph.InverseLinkType(lt); inv != lt {
 			out = append(out, string(inv))

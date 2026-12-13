@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -167,4 +168,30 @@ func TestItemKeys(t *testing.T) {
 	assert.Len(t, shortHash("q"), 16)
 	assert.Equal(t, "https://e.com/p/1", ItemSource("https://e.com/p/1", "https://e.com/l", "c"))
 	assert.Equal(t, "https://e.com/l#item:"+shortHash("c"), ItemSource("", "https://e.com/l", "c"))
+}
+
+// A restricted caller with no principal has no list of its own to land
+// in: every such caller would share one key. Its item capture is
+// ErrItemNoPrincipal and stores nothing: no job, no list.
+func TestCaptureItem_UnresolvedPrincipalRefused(t *testing.T) {
+	svc, driver := jpEnv(t)
+	ctx := sharing.WithViewer(context.Background(), sharing.Viewer{})
+	_, err := svc.CaptureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: "https://example.com/l", SuppliedContent: true},
+		ItemCapture{List: ItemList{URL: "https://example.com/l"}})
+	require.ErrorIs(t, err, ErrItemNoPrincipal)
+	jobs, _, err := driver.Jobs().List(ownerCtx(), storage.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Empty(t, jobs, "a refused item capture enqueued a job")
+	lists, _, err := driver.Objects().List(ownerCtx(), storage.ObjectFilter{Type: "list", Limit: 10})
+	require.NoError(t, err)
+	assert.Empty(t, lists, "a refused item capture created a list")
+}
+
+// The principal part of a list key is escaped: a principal id holding
+// "@" or "#" cannot make its key another principal's or the owner's.
+func TestItemKeys_PrincipalEscaped(t *testing.T) {
+	const u = "https://e.com/l"
+	assert.Equal(t, u+"#list@a%40b%23list", ListSourceKey(u, "", "a@b#list"))
+	assert.NotEqual(t, ListSourceKey(u+"#list@p", "", "q"), ListSourceKey(u, "", "p#list@q"))
+	assert.NotContains(t, strings.TrimPrefix(ListSourceKey(u, "", "x@y"), u+"#list@"), "@")
 }
