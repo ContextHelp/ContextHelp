@@ -116,17 +116,42 @@ func (s *ObjectStore) StanceCounts(ctx context.Context, filter storage.ObjectFil
 	if err != nil {
 		return nil, fmt.Errorf("stance counts: %w", err)
 	}
+	return scanStanceCounts(rows)
+}
+
+// StanceCountsBySQL implements storage.ObjectStore: one GROUP BY over the
+// rows ListBySQL would match, the NULL stance group included. A
+// restricted viewer's store refuses before it reaches here.
+func (s *ObjectStore) StanceCountsBySQL(ctx context.Context, where string, args []any, filter storage.ObjectFilter) (map[storage.Stance]int, error) {
+	// The caller's predicate comes first so its ? placeholders keep their
+	// positions, as in ListBySQL.
+	conditions, condArgs := objectListConditions(filter, false, s.scope)
+	if where != "" {
+		conditions = append([]string{"(" + where + ")"}, conditions...)
+	}
+	args = append(append([]any(nil), args...), condArgs...)
+	// #nosec G202 -- where is a compiled RSQL predicate (values bound in args); whereClause joins objectListConditions' fixed predicates.
+	rows, err := s.db.QueryContext(ctx, "SELECT stance, COUNT(*) FROM objects"+whereClause(conditions)+" GROUP BY stance", args...)
+	if err != nil {
+		return nil, fmt.Errorf("stance counts by sql: %w", err)
+	}
+	return scanStanceCounts(rows)
+}
+
+// scanStanceCounts reads (stance, count) rows into a map, closing rows;
+// a NULL stance counts under the empty Stance.
+func scanStanceCounts(rows *sql.Rows) (map[storage.Stance]int, error) {
 	defer rows.Close()
 	out := map[storage.Stance]int{}
 	for rows.Next() {
 		var (
-			st string
+			st sql.NullString
 			n  int
 		)
 		if err := rows.Scan(&st, &n); err != nil {
 			return nil, fmt.Errorf("stance counts: scan: %w", err)
 		}
-		out[storage.Stance(st)] = n
+		out[storage.Stance(st.String)] = n
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("stance counts: %w", err)

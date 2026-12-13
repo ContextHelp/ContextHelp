@@ -134,3 +134,28 @@ func EntityBacklinks(svc *service.Service, gate *registry.InboundGate) http.Hand
 		})
 	}
 }
+
+// EntityStanceSpread handles GET /api/v1/entities/{slug}/stance: how the
+// active objects mentioning the entity divide by stance, narrowed to the
+// profile query parameter when set (Service.EntityStanceSpread). The
+// stance is owner-private, so only the owner, who skips the entity gate,
+// is answered: a restricted principal gets 403 OWNER_ONLY_FIELD and no
+// counts, whatever the entity. An entity the store does not hold is a
+// 404.
+func EntityStanceSpread(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		spread, err := svc.EntityStanceSpread(r.Context(), chi.URLParam(r, "slug"), r.URL.Query().Get("profile"))
+		if writeOwnerOnlyField(w, err) {
+			return
+		}
+		if errors.Is(err, storage.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "entity not found")
+			return
+		}
+		if err != nil {
+			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
+		}
+		WriteJSON(w, http.StatusOK, spread)
+	}
+}

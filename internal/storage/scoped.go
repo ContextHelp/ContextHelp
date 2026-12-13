@@ -359,7 +359,7 @@ var restrictedReads = map[string][]string{
 	"Jobs":         {"Get", "GetByIdempotencyKey", "List"},
 	"Metering":     {"Aggregate", "List"},
 	// StanceHistory: the stance history is owner-private.
-	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired", "StanceHistory", "StanceCounts"},
+	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired", "StanceHistory", "StanceCounts", "StanceCountsBySQL"},
 	"Obligations":     {"Get"},
 	"PendingEntities": {"List", "Get"},
 	"Pipelines":       {"Get", "List"},
