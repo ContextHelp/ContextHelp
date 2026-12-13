@@ -19,7 +19,7 @@ function pageCapture(): PageCaptureService {
       bus: defineMessages({ context: 'content-script', streams: false }) as unknown as MessageBus,
     }));
   return {
-    defaults: () => get().defaults(),
+    defaults: (request) => get().defaults(request),
     stageSelection: (draft) => get().stageSelection(draft),
   };
 }
@@ -42,6 +42,6 @@ export default defineContentScript({
     const bus = defineMessages<ContentProtocol>({ context: 'content-script', namespace: CONTENT_NAMESPACE });
     serveContent(bus);
     const card = startCard({ service: pageCapture(), css });
-    serveCardOpener(bus, { open: () => card.open() });
+    serveCardOpener(bus, { open: (request) => card.open(request) });
   },
 });

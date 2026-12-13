@@ -33,8 +33,11 @@ export type ExtractResult = {
 
 export interface ContentProtocol {
   [CONTENT_EXTRACT]: (request: { kind: ExtractKind }) => ExtractResult;
-  /** No data either way but whether a card opened: the script reads its own selection. */
-  [CONTENT_OPEN_CARD]: (request: Record<string, never>) => { opened: boolean };
+  /**
+   * No page data either way: the worker sends a gesture id for the card to
+   * claim, the script answers whether a card opened; it reads its own selection.
+   */
+  [CONTENT_OPEN_CARD]: (request: { gesture: string }) => { opened: boolean };
 }
 
 export class UntrustedSender extends Error {
@@ -58,21 +61,26 @@ export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocatio
   });
 }
 
+/** Longest gesture id passed on; the worker issues UUIDs. */
+const MAX_GESTURE = 64;
+
 /** The in-page card, as the worker's open request reaches it. */
 export interface CardOpener {
-  /** Open the card for the current selection; false when there is none. */
-  open(): Promise<boolean>;
+  /** Open the card for the current selection and the worker's gesture; false when there is none. */
+  open(request: { gesture: string }): Promise<boolean>;
 }
 
 /**
  * Answer the worker's open-card request on `bus` (a command or menu click
- * on this tab). Whatever the request carries is ignored; a card that fails
- * to open answers false.
+ * on this tab). Only the gesture id is passed on; a request without a
+ * well-formed one opens nothing. A card that fails to open answers false.
  */
 export function serveCardOpener(bus: MessageBus<ContentProtocol>, card: CardOpener): Unsubscribe {
-  return bus.onMessage(CONTENT_OPEN_CARD, async ({ sender }) => {
+  return bus.onMessage(CONTENT_OPEN_CARD, async ({ data, sender }) => {
     if (!fromWorker(sender)) throw new UntrustedSender();
-    const opened = await card.open().catch(() => false);
+    const gesture = (data as { gesture?: unknown } | undefined)?.gesture;
+    if (typeof gesture !== 'string' || gesture.length === 0 || gesture.length > MAX_GESTURE) return { opened: false };
+    const opened = await card.open({ gesture }).catch(() => false);
     return { opened };
   });
 }

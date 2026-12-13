@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '../../ui/primitives/alert';
 import { Button } from '../../ui/primitives/button';
 import { Card, CardContent, CardFooter } from '../../ui/primitives/card';
 import { Textarea } from '../../ui/primitives/textarea';
+import { noteNotice } from '../../ui/note-notice';
 import { STANCE_FILL, type Stance } from '../../ui/stance';
 import { placeCard, type Box } from './place';
 
@@ -24,6 +25,15 @@ export interface CaptureCardProps {
   viewport: { width: number; height: number };
   /** The stance the card opens with (the options default for a highlight). */
   initialStance: Stance | null;
+  /** The worker confirmed the caller is the server owner: the owner's note notice, else the restricted one (FR-16). */
+  owner: boolean;
+  /**
+   * Opened at the worker's request (a command or menu click): the card takes
+   * focus and Enter captures at once. Opened on a selection release, it
+   * takes no focus and Enter captures only once the user reached into it
+   * (a press inside it, or focus entering it).
+   */
+  requested: boolean;
   /** Stage the capture; a rejection is shown in the card, which stays open. */
   onCapture: (v: CardSubmit) => Promise<void>;
   onCancel: () => void;
@@ -44,18 +54,22 @@ function pickerEntry(root: HTMLElement | null): HTMLElement | null {
   );
 }
 
+/** Worker refusals the card shows as they come: each carries fixed, URL-free text. */
+const REFUSALS = new Set(['CaptureRefused', 'CaptureOff', 'StagingFull', 'DraftTooLarge']);
+
 /** The page-facing text of a refusal: worker refusals carry fixed, URL-free text. */
 function refusalText(e: unknown): string {
   const name = typeof e === 'object' && e !== null ? (e as { name?: unknown }).name : undefined;
-  if ((name === 'CaptureRefused' || name === 'CaptureOff' || name === 'StagingFull') && e instanceof Error) return e.message;
+  if (REFUSALS.has(name as string) && e instanceof Error) return e.message;
   return 'Nothing was captured. Try again.';
 }
 
 /**
- * The in-page capture card: stance (full picker), note, Capture / Cancel,
- * drawn under the released selection and never over it, with the
- * selection previewed in the active stance colour. Enter captures (Shift+Enter
- * is a new line in the note), Esc cancels, Tab stays inside the card.
+ * The in-page capture card: stance (full picker), note with who can read it,
+ * Capture / Cancel, drawn under the released selection and never over it,
+ * with the selection previewed in the active stance colour. Enter captures
+ * (Shift+Enter is a new line in the note) once the card is the user's (see
+ * `requested`), Esc cancels, Tab stays inside the card.
  */
 export function CaptureCard({
   bounds,
@@ -63,6 +77,8 @@ export function CaptureCard({
   scroll,
   viewport,
   initialStance,
+  owner,
+  requested,
   onCapture,
   onCancel,
   chips,
@@ -72,10 +88,14 @@ export function CaptureCard({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Enter captures only once the user is in the card: a page can open a
+  // card under focus it holds, never put the user's Enter into it.
+  const [reached, setReached] = useState(requested);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const root = useRef<HTMLDivElement>(null);
   const stanceLabel = useId();
   const noteId = useId();
+  const noticeId = useId();
 
   useLayoutEffect(() => {
     const el = root.current;
@@ -83,8 +103,8 @@ export function CaptureCard({
   }, [error]);
 
   useEffect(() => {
-    pickerEntry(root.current)?.focus();
-  }, []);
+    if (requested) pickerEntry(root.current)?.focus();
+  }, [requested]);
 
   async function capture() {
     if (busy) return;
@@ -119,7 +139,7 @@ export function CaptureCard({
       onCancel();
     } else if (e.key === 'Tab') {
       trapTab(e);
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && reached && !e.shiftKey && !e.nativeEvent.isComposing) {
       // Cancel and Capture answer Enter themselves; on a swatch, Enter
       // captures instead of toggling it off.
       const t = e.target as HTMLElement;
@@ -149,6 +169,8 @@ export function CaptureCard({
         aria-label="Capture selection"
         data-side={at.side}
         onKeyDown={onKeyDown}
+        onPointerDown={() => setReached(true)}
+        onFocus={() => setReached(true)}
         className="absolute w-96 max-w-[calc(100vw-1rem)]"
         style={{ top: at.top + scroll.y, left: at.left + scroll.x }}
       >
@@ -164,7 +186,16 @@ export function CaptureCard({
               <label htmlFor={noteId} className="text-sm font-medium">
                 Note (optional)
               </label>
-              <Textarea id={noteId} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-12" />
+              <Textarea
+                id={noteId}
+                value={note}
+                aria-describedby={noticeId}
+                onChange={(e) => setNote(e.target.value)}
+                className="min-h-12"
+              />
+              <p id={noticeId} className="text-xs text-muted-foreground">
+                {noteNotice(owner)}
+              </p>
             </div>
             {chips}
             {related}

@@ -41,33 +41,45 @@ const TOKEN = 'test-token';
 
 let fake: ReturnType<typeof fakeChrome>;
 
-/**
- * Every server request the worker makes, answered never: a page port opens
- * the event stream, and a real fetch would leave reconnect timers behind.
- */
+// No live server: every request the worker makes lands here. The event
+// stream (a page port opens it) is answered never, so no reconnect timers are
+// left behind. Any other request fails as if the network were down, unless a
+// test sets `serverAnswer` to answer a path.
 const streams: Array<{ url: string; signal: AbortSignal; auth?: string }> = [];
 const realFetch = globalThis.fetch;
+let serverAnswer: (path: string) => unknown = () => {
+  throw new TypeError('fetch failed (no network in tests)');
+};
+const fetched: string[] = [];
 
 beforeEach(async () => {
   streams.length = 0;
-  globalThis.fetch = ((url: string, init: RequestInit) => {
-    if (String(url).endsWith('/api/v1/events')) {
+  fetched.length = 0;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/api/v1/events')) {
       streams.push({
         url: String(url),
-        signal: init.signal as AbortSignal,
-        auth: (init.headers as Record<string, string>).Authorization,
+        signal: init?.signal as AbortSignal,
+        auth: (init?.headers as Record<string, string> | undefined)?.Authorization,
       });
+      return new Promise<Response>(() => undefined);
     }
-    return new Promise<Response>(() => undefined);
+    fetched.push(path);
+    const text = JSON.stringify(serverAnswer(path));
+    return { status: 200, ok: true, text: async () => text } as Response;
   }) as typeof fetch;
   fake = fakeChrome();
   (globalThis as { chrome?: unknown }).chrome = fake.chrome;
-  await startWorker();
+await startWorker();
 });
 
 afterEach(() => {
   delete (globalThis as { chrome?: unknown }).chrome;
   globalThis.fetch = realFetch;
+  serverAnswer = () => {
+    throw new TypeError('fetch failed (no network in tests)');
+  };
 });
 
 const OPTIONS_PAGE: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/options.html`, origin: BASE, tab: { id: 7 } };
@@ -149,16 +161,26 @@ describe('worker start: the in-page card', () => {
     ]);
   });
 
-  it('answers the card its defaults: the highlight stance set in options, and only that', async () => {
-    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral' });
+  it('answers the card its defaults: the highlight stance set in options and the owner flag, and only that', async () => {
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
+    // The server cannot be reached: the worker cannot confirm the owner, so the card gets the restricted note notice.
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
     // Options' side: the same setting, written through Exo storage.
     const options = persisted<string | null>('defaultHighlightStance', 'neutral', {
       adapter: createChromeStorageAdapter('local'),
     });
     await options.ready;
     await options.set('lean-disagree');
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'lean-disagree' });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'lean-disagree', owner: false });
+  });
+
+  it("owner: true when the server says the stored token is the owner's, asked as the sidebar asks", async () => {
+    serverAnswer = (path) => (path === '/api/v1/whoami' ? { principal: 'owner' } : {});
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: true });
+    expect(fetched).toEqual(['/api/v1/whoami']);
+    serverAnswer = (path) => (path === '/api/v1/whoami' ? { principal: 'reader-1' } : {});
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
   });
 
   it('refuses the card its defaults in an incognito tab', async () => {

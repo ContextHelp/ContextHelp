@@ -22,6 +22,7 @@ import { settingsService } from '../services/settings';
 import { ApiService } from './api';
 import { CaptureRefused } from '../models/outbound';
 import type { PageSender, SelectionDraft } from './capture';
+import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
 import { SettingsService, type SettingsStores, type Store } from './settings';
@@ -93,7 +94,6 @@ const DRAFT: SelectionDraft = {
   anchor: { exact: 'first quote', prefix: 'before ', suffix: ' after' },
   stance: 'agree',
   note: 'mine',
-  hints: [],
 };
 
 describe('page capture service over the extension transport', () => {
@@ -103,6 +103,7 @@ describe('page capture service over the extension transport', () => {
   let refuse: Error | undefined;
   /** Every call any page or token service received. */
   let reached: string[];
+  let gestures: CardGestures;
   const offs: (() => void)[] = [];
 
   beforeEach(() => {
@@ -111,6 +112,7 @@ describe('page capture service over the extension transport', () => {
     asked = [];
     refuse = undefined;
     reached = [];
+    gestures = new CardGestures();
     const bus = workerBus(rt.worker());
     const capture = {
       async stageSelection(from: PageSender, draft: SelectionDraft) {
@@ -121,8 +123,8 @@ describe('page capture service over the extension transport', () => {
       async selectionDefaults(from: PageSender) {
         if (refuse) throw refuse;
         asked.push(from);
-        // More than the card may see: the service must pass on the stance only.
-        return { stance: 'lean-agree' as const, serverUrl: 'http://kb.test', domainDeny: ['x.test'] };
+        // More than the card may see: the service must pass on the stance and owner only.
+        return { stance: 'lean-agree' as const, owner: true, serverUrl: 'http://kb.test', domainDeny: ['x.test'] };
       },
     };
     const record = <T extends object>(name: string, impl: T): T =>
@@ -160,7 +162,7 @@ describe('page capture service over the extension transport', () => {
       recent: async () => [],
     };
     offs.push(
-      servePageCapture(bus, new PageCaptureWorker(capture)),
+      servePageCapture(bus, new PageCaptureWorker(capture, gestures)),
       servePageServices(bus, {
         capture: record('capture', pageCapture),
         lookup: record('lookup', new LookupStub()),
@@ -240,10 +242,64 @@ describe('page capture service over the extension transport', () => {
     expect(staged).toEqual([]);
   });
 
-  it('defaults: the highlight stance only, for the sender', async () => {
+  it('defaults: the highlight stance and owner only, for the sender', async () => {
     const d = await pageCaptureFrom(rt.contentScript()).defaults();
-    expect(d).toStrictEqual({ stance: 'lean-agree' });
+    expect(d).toStrictEqual({ stance: 'lean-agree', owner: true });
     expect(asked).toEqual([{ tabId: 3, url: `${PAGE}#intro` }]);
+  });
+
+  describe("defaults for a gesture's card: the worker's open request, claimed once", () => {
+    it('a card for a gesture the worker holds for this tab opens; the worker sees the claim', async () => {
+      const g = gestures.issue(3);
+      await expect(pageCaptureFrom(rt.contentScript()).defaults({ gesture: g })).resolves.toStrictEqual({
+        stance: 'lean-agree',
+        owner: true,
+      });
+      expect(gestures.settle(g)).toBe(true);
+    });
+
+    it('a gesture the worker gave up on (its fallback ran): refused by name, no defaults', async () => {
+      const g = gestures.issue(3);
+      expect(gestures.settle(g)).toBe(false);
+      const err = await pageCaptureFrom(rt.contentScript()).defaults({ gesture: g }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: 'CardTooLate' });
+      expect(err).not.toHaveProperty('stance');
+    });
+
+    it("another tab's gesture, or one never issued, is refused", async () => {
+      const g = gestures.issue(5);
+      for (const gesture of [g, 'never-issued']) {
+        const err = await pageCaptureFrom(rt.contentScript()).defaults({ gesture }).catch((e: unknown) => e);
+        expect(err).toMatchObject({ name: 'CardTooLate' });
+      }
+      // Tab 5 can still claim its own.
+      await expect(pageCaptureFrom(rt.contentScript(5)).defaults({ gesture: g })).resolves.toMatchObject({ stance: 'lean-agree' });
+    });
+
+    it('a gesture claims once: a second card for it is refused', async () => {
+      const g = gestures.issue(3);
+      await pageCaptureFrom(rt.contentScript()).defaults({ gesture: g });
+      const err = await pageCaptureFrom(rt.contentScript()).defaults({ gesture: g }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: 'CardTooLate' });
+    });
+
+    it.each<[string, unknown]>([
+      ['a gesture that is not text', { gesture: 7 }],
+      ['an over-long gesture', { gesture: 'g'.repeat(200) }],
+      ['a request that is not an object', 'g-1'],
+    ])('%s: TypeError, nothing answered', async (_, request) => {
+      const err = await pageCaptureFrom(rt.contentScript())
+        .defaults(request as { gesture?: string })
+        .catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: 'TypeError' });
+    });
+
+    it('a refused page does not use up the gesture', async () => {
+      const g = gestures.issue(3);
+      refuse = new CaptureRefused('incognito');
+      await expect(pageCaptureFrom(rt.contentScript()).defaults({ gesture: g })).rejects.toMatchObject({ name: 'CaptureRefused' });
+      expect(gestures.settle(g)).toBe(false);
+    });
   });
 
   it('defaults: a refused page gets the refusal by name, not the defaults', async () => {

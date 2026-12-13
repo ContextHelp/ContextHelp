@@ -73,40 +73,93 @@ describe('content entrypoint', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it('content-script code imports nothing that reaches the server or the token', () => {
-    const files = [
-      'entrypoints/content.ts',
-      'content/protocol.ts',
-      'content/extract.ts',
-      'content/picker.ts',
-      'content/selection.ts',
-      'models/readable-page.ts',
-      'models/markdown.ts',
-      'content/card/Card.tsx',
-      'content/card/mount.ts',
-      'content/card/place.ts',
-      'services/page-capture.ts',
-    ];
-    for (const f of files) {
-      const src = readFileSync(join(__dirname, '..', f), 'utf8');
-      expect(src).not.toMatch(/from '\.\.?\/(?:\.\.\/)?(api|settings|env)\//);
-      expect(src).not.toMatch(/from '\.\.?\/(?:\.\.\/)?settings'/);
-      expect(src).not.toMatch(/\bfetch\(|chrome\.storage|XMLHttpRequest/);
-      // Worker code reaches the content script as types only.
-      expect(src).not.toMatch(/^import (?!type )[^;]*from '\.\.?\/(?:\.\.\/)?worker\//m);
-    }
+  it('passes the gesture of an open request and of defaults through, nothing else', async () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    const open = jest.fn(async () => true);
+    mockStartCard.mockReturnValue({ open, close: jest.fn(), stop: jest.fn() });
+    mockServeCardOpener.mockClear();
+    def.main();
+    const [, card] = mockServeCardOpener.mock.calls[0] as unknown as [unknown, { open(o?: object): Promise<boolean> }];
+    await card.open({ gesture: 'g-1' });
+    expect(open).toHaveBeenLastCalledWith({ gesture: 'g-1' });
+    const deps = mockStartCard.mock.calls.at(-1)![0] as { service: { defaults(r?: object): Promise<unknown> } };
+    const defaults = jest.fn(async () => ({ stance: null, owner: false }));
+    mockGetService.mockReturnValue({ stageSelection: jest.fn(), defaults });
+    await deps.service.defaults({ gesture: 'g-1' });
+    expect(defaults).toHaveBeenLastCalledWith({ gesture: 'g-1' });
   });
 
-  it('nothing in the content script touches extension storage: the card gets its defaults from the worker', () => {
-    const { readdirSync } = require('node:fs') as { readdirSync(p: string): string[] };
-    const card = readdirSync(join(__dirname, 'card'))
-      .filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f))
-      .map((f) => `content/card/${f}`);
-    expect(card).not.toContain('content/card/stance-default.ts');
-    for (const f of ['entrypoints/content.ts', 'content/protocol.ts', 'services/page-capture.ts', ...card]) {
-      const src = readFileSync(join(__dirname, '..', f), 'utf8');
-      expect(src).not.toMatch(/@exo\/storage|persisted\(|createChromeStorageAdapter|chrome\.storage|browser\.storage/);
+  describe('the content script, walked from its entrypoint through every module it imports', () => {
+    const { existsSync } = require('node:fs') as { existsSync(p: string): boolean };
+    const { dirname, relative } = require('node:path') as {
+      dirname(p: string): string;
+      relative(a: string, b: string): string;
+    };
+    const SRC = join(__dirname, '..');
+    // Value imports and re-exports; `import type` / `export type` never reach the bundle.
+    const IMPORT = /^\s*(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?'([^']+)'/gm;
+
+    function resolve(from: string, spec: string): string | null {
+      const base = join(dirname(from), spec.replace(/\?.*$/, ''));
+      for (const c of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')]) {
+        if (/\.tsx?$/.test(c) && existsSync(c)) return c;
+      }
+      return null;
     }
+
+    /** Every source file in the bundle graph, and every package it imports. */
+    function walk(entry: string): { files: string[]; packages: string[] } {
+      const files = new Set<string>();
+      const packages = new Set<string>();
+      const todo = [join(SRC, entry)];
+      while (todo.length) {
+        const f = todo.pop()!;
+        if (files.has(f)) continue;
+        files.add(f);
+        for (const [, spec] of readFileSync(f, 'utf8').matchAll(IMPORT)) {
+          if (!spec.startsWith('.')) {
+            packages.add(spec);
+            continue;
+          }
+          const next = resolve(f, spec);
+          if (next) todo.push(next);
+        }
+      }
+      return { files: [...files].map((f) => relative(SRC, f)).sort(), packages: [...packages].sort() };
+    }
+
+    const graph = walk('entrypoints/content.ts');
+
+    it('reaches the card, the shared ui and the selection helper (the walk follows imports)', () => {
+      expect(graph.files).toEqual(
+        expect.arrayContaining([
+          'content/card/Card.tsx',
+          'content/card/mount.ts',
+          'content/selection.ts',
+          'services/page-capture.ts',
+          'ui/composites/StancePicker.tsx',
+          'ui/shadow.tsx',
+          'ui/primitives/button.tsx',
+        ]),
+      );
+      expect(graph.files.length).toBeGreaterThan(15);
+    });
+
+    it('touches no extension storage: no storage.local / session / sync, no @exo/storage adapter', () => {
+      for (const p of graph.packages) expect(p).not.toMatch(/^@exo\/storage|\/storage$/);
+      for (const f of graph.files) {
+        const src = readFileSync(join(SRC, f), 'utf8');
+        expect([f, src.match(/storage\.(local|session|sync)|chrome\.storage|browser\.storage|persisted\(|createChromeStorageAdapter|createIndexedDbAdapter/)?.[0]]).toEqual([f, undefined]);
+      }
+    });
+
+    it('reaches neither the server nor the token: no api, settings, env or worker code, no fetch', () => {
+      for (const f of graph.files) {
+        expect(f).not.toMatch(/^(api|settings|env|worker|jobs)\/|^settings\.ts$/);
+        const src = readFileSync(join(SRC, f), 'utf8');
+        expect([f, src.match(/\bfetch\(|XMLHttpRequest|createApiClient/)?.[0]]).toEqual([f, undefined]);
+      }
+    });
   });
 });
 

@@ -15,6 +15,14 @@ import {
   type Stance,
 } from '../models/captures';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
+import {
+  MAX_ANCHOR_EXACT_BYTES,
+  MAX_NOTE_BYTES,
+  MAX_SELECTION_BYTES,
+  MAX_TITLE_CHARS,
+  codePoints,
+  utf8Bytes,
+} from '../models/selection-draft';
 import { effectiveServer } from '../env/server-url';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
 import { SETTINGS_DEFAULTS } from '../models/settings';
@@ -53,6 +61,31 @@ export class StagingFull extends Error {
     super(`${PENDING_CAPTURE_LIMIT} captures are already waiting. Capture or discard some, then clip again.`);
   }
 }
+
+/** A draft field the worker bounds. */
+export type DraftField = 'selection' | 'title' | 'note' | 'anchor';
+
+const TOO_LARGE_TEXT: Record<DraftField, string> = {
+  selection: 'This selection is too large to capture.',
+  title: 'The page title is too long to capture.',
+  note: 'The note is too long to capture.',
+  anchor: 'This selection is too large to capture.',
+};
+
+/**
+ * A selection draft past a size limit (`models/selection-draft`). Nothing
+ * was stored. Matched by name: it crosses RPC as plain data; the message is
+ * fixed per field and never carries the draft.
+ */
+export class DraftTooLarge extends Error {
+  override readonly name = 'DraftTooLarge';
+  constructor(readonly field: DraftField) {
+    super(TOO_LARGE_TEXT[field]);
+  }
+}
+
+/** How long the card's defaults wait for the server to say whether the caller is the owner. */
+export const OWNER_CHECK_TIMEOUT_MS = 1_000;
 
 /** What the browser reports for a tab; `url` is absent when it is withheld. */
 export interface TabFacts {
@@ -139,6 +172,13 @@ export interface CaptureWorkerDeps {
   settings: () => Promise<CaptureSettings>;
   /** The options default a highlight starts with (`readHighlightStance`). */
   highlightStance: () => Promise<Stance | null>;
+  /**
+   * Whether the stored token is the server owner's: the worker's api
+   * service (`ApiService.isOwner`), the source the sidebar's note hint uses.
+   */
+  isOwner: () => Promise<boolean>;
+  /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
+  ownerTimeoutMs?: number;
   now?: () => number;
 }
 
@@ -231,13 +271,19 @@ export interface PageSender {
   url: string;
 }
 
-/** What the in-page card opens with: the highlight stance from options, nothing else. */
+/**
+ * What the in-page card opens with: the highlight stance from options, and
+ * whether the caller is the server owner (which note notice it shows,
+ * FR-16; false when unknown). Nothing else.
+ */
 // Type alias, not an interface: it crosses the message bus.
-export type SelectionDefaults = { stance: Stance | null };
+export type SelectionDefaults = { stance: Stance | null; owner: boolean };
 
 /**
  * A selection the in-page card stages. The page URL and the tab are not in
- * it: they come from the sender. `stance` is null when none is picked.
+ * it: they come from the sender. `stance` is null when none is picked. No
+ * hints: the card has none to give, and a page must not add fields the
+ * user never typed. Each field is bounded (`models/selection-draft`).
  */
 // Type alias, not an interface: it crosses the message bus.
 export type SelectionDraft = {
@@ -246,19 +292,18 @@ export type SelectionDraft = {
   anchor?: QuoteAnchor;
   stance: Stance | null;
   note?: string;
-  hints?: string[];
 };
 
 const isText = (v: unknown): v is string => typeof v === 'string';
-const codePoints = (s: string) => Array.from(s).length;
 
 function invalid(what: string): never {
   throw new TypeError(`capture: invalid selection draft (${what})`);
 }
 
 /**
- * The draft's fields, checked and copied: it comes from a script that
- * shares the page's process. Unknown fields are dropped.
+ * The draft's fields, checked, bounded and copied: it comes from a script
+ * that shares the page's process. Unknown fields (hints included) are
+ * dropped; a field past its limit is `DraftTooLarge`.
  */
 function checkDraft(d: unknown): SelectionDraft {
   if (typeof d !== 'object' || d === null) invalid('not an object');
@@ -266,23 +311,42 @@ function checkDraft(d: unknown): SelectionDraft {
   if (!isText(v.selection) || !v.selection.trim()) invalid('selection');
   if (!isText(v.title)) invalid('title');
   if (v.note !== undefined && !isText(v.note)) invalid('note');
-  if (v.hints !== undefined && !(Array.isArray(v.hints) && v.hints.every(isText))) invalid('hints');
   if (v.stance !== null && !isStanceValue(v.stance)) invalid('stance');
   let anchor: QuoteAnchor | undefined;
   if (v.anchor !== undefined) {
     const a = v.anchor as Record<string, unknown> | null;
     if (typeof a !== 'object' || a === null || !isText(a.exact) || !isText(a.prefix) || !isText(a.suffix)) invalid('anchor');
     if (codePoints(a.prefix) > ANCHOR_CONTEXT || codePoints(a.suffix) > ANCHOR_CONTEXT) invalid('anchor context');
+    if (utf8Bytes(a.exact) > MAX_ANCHOR_EXACT_BYTES) throw new DraftTooLarge('anchor');
     anchor = { exact: a.exact, prefix: a.prefix, suffix: a.suffix };
   }
+  if (utf8Bytes(v.selection) > MAX_SELECTION_BYTES) throw new DraftTooLarge('selection');
+  if (codePoints(v.title) > MAX_TITLE_CHARS) throw new DraftTooLarge('title');
+  if (v.note !== undefined && utf8Bytes(v.note) > MAX_NOTE_BYTES) throw new DraftTooLarge('note');
   return {
     selection: v.selection,
     title: v.title,
     stance: v.stance,
     ...(anchor ? { anchor } : {}),
     ...(v.note !== undefined ? { note: v.note } : {}),
-    ...(v.hints !== undefined ? { hints: [...v.hints] } : {}),
   };
+}
+
+/** `p`, or `fallback` when it rejects or takes longer than `ms`. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
 }
 
 /**
@@ -299,10 +363,14 @@ function checkDraft(d: unknown): SelectionDraft {
  * same refusals and staging, for a selection the card already holds;
  * `selectionDefaults` answers what the card opens with, behind the same
  * refusals. At most `PENDING_CAPTURE_LIMIT` captures wait per profile and
- * server; one more is refused with `StagingFull`, on every path.
+ * server; one more is refused with `StagingFull`, on every path. Stages
+ * for one profile and server run one at a time, so parallel calls cannot
+ * pass the limit or stage one passage twice.
  */
 export class CaptureWorker implements CaptureService {
   private readonly now: () => number;
+  /** The tail of the stages running per profile and server origin. */
+  private readonly staging = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deps: CaptureWorkerDeps) {
     this.now = deps.now ?? Date.now;
@@ -338,17 +406,18 @@ export class CaptureWorker implements CaptureService {
   }
 
   /**
-   * Stage a selection from the in-page card in the sender's tab. Identity
-   * is the sender's: the tab facts come from the browser for `from.tabId`,
-   * and `from.url` (the sending document) must be on the tab's origin. The
-   * same refusals as `request`, before anything is stored; nothing is sent.
+   * Stage a selection from the in-page card in the sender's tab. The draft
+   * is checked and bounded first (`TypeError`, `DraftTooLarge`), before any
+   * setting is read. Identity is the sender's: the tab facts come from the
+   * browser for `from.tabId`, and `from.url` (the sending document) must be
+   * on the tab's origin. The same refusals as `request`, before anything is
+   * stored; nothing is sent.
    */
   async stageSelection(from: PageSender, draft: SelectionDraft): Promise<{ captureId: string }> {
     const d = checkDraft(draft);
     const { s, serverOrigin, url } = await this.admit(from);
     const meta: CaptureMeta = {
       ...(d.note !== undefined ? { note: d.note } : {}),
-      ...(d.hints ? { hints: d.hints } : {}),
       ...(d.stance ? { stance: d.stance } : {}),
     };
     const r: ExtractResult = {
@@ -363,18 +432,29 @@ export class CaptureWorker implements CaptureService {
 
   /**
    * What the in-page card in the sender's tab opens with. A page refused
-   * for staging is refused here too, the same way, before any setting is
-   * read: a refused page gets the refusal, not the defaults.
+   * for staging is refused here too, the same way: to decide that, the
+   * server URL and the domain lists are read (`admit`); the highlight
+   * stance is not read and the owner not asked until the page is
+   * admitted, and nothing is stored. A refused page gets the refusal, not
+   * the defaults. `owner` is true only when the server says so in time
+   * (`OWNER_CHECK_TIMEOUT_MS`); an error or no answer is false, so the card
+   * shows the restricted note wording (FR-16).
    */
   async selectionDefaults(from: PageSender): Promise<SelectionDefaults> {
     await this.admit(from);
-    return { stance: await this.deps.highlightStance() };
+    const [stance, owner] = await Promise.all([
+      this.deps.highlightStance(),
+      within(this.deps.isOwner(), this.deps.ownerTimeoutMs ?? OWNER_CHECK_TIMEOUT_MS, false),
+    ]);
+    return { stance, owner: owner === true };
   }
 
   /**
-   * The sender's page, if it may be captured: the tab's facts from the
-   * browser, the sending document on the tab's origin, the domain lists.
-   * Throws `CaptureRefused` or `CaptureOff`; reads nothing from the page.
+   * The sender's page, if it may be captured: reads the server URL and the
+   * domain lists from the settings, the tab's facts from the browser,
+   * checks the sending document is on the tab's origin. Throws
+   * `CaptureRefused` or `CaptureOff`; reads nothing from the page and
+   * stores nothing.
    */
   private async admit(from: PageSender): Promise<{ s: CaptureSettings; serverOrigin: string; url: string }> {
     const s = await this.deps.settings();
@@ -404,16 +484,31 @@ export class CaptureWorker implements CaptureService {
     };
     // Throws CaptureOff, before anything is stored, for a page the lists refuse.
     input.fingerprint = await fingerprintOf(input, body, s.rules);
+    const profile = input.profile ?? '';
+    return this.serially(`${common.serverOrigin}\n${profile}`, () => this.stageChecked(input, body, profile));
+  }
 
+  /** Run `fn` after every earlier stage for `key` settled, whatever their outcome. */
+  private serially<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const run = (this.staging.get(key) ?? Promise.resolve()).then(fn);
+    const tail = run.catch(() => undefined);
+    this.staging.set(key, tail);
+    void tail.then(() => {
+      if (this.staging.get(key) === tail) this.staging.delete(key);
+    });
+    return run;
+  }
+
+  /** The dedupe answer, the cap and the write, for one stage at a time per profile and server. */
+  private async stageChecked(input: NewCapture, body: string, profile: string): Promise<{ captureId: string }> {
     const all = await this.deps.captures.list();
     const since = this.now() - DEDUPE_WINDOW_MS;
     const recent = all.find(
-      (c) => c.fingerprint === input.fingerprint && c.serverOrigin === common.serverOrigin && c.createdAt > since,
+      (c) => c.fingerprint === input.fingerprint && c.serverOrigin === input.serverOrigin && c.createdAt > since,
     );
     if (recent) return { captureId: recent.id };
-    const profile = input.profile ?? '';
     const waiting = all.filter(
-      (c) => c.state === 'pending' && c.serverOrigin === common.serverOrigin && (c.profile ?? '') === profile,
+      (c) => c.state === 'pending' && c.serverOrigin === input.serverOrigin && (c.profile ?? '') === profile,
     ).length;
     if (waiting >= PENDING_CAPTURE_LIMIT) throw new StagingFull();
     return { captureId: (await this.deps.captures.stage(input, body)).id };

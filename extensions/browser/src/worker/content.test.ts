@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import type { MessageBus } from '@exo/types';
 import { CONTENT_EXTRACT, type ContentProtocol, type ExtractResult } from '../content/protocol';
+import { CardGestures } from './card-gestures';
 import { PICK_TIMEOUT_MS, contentClient } from './content';
 
 function fakeBus(answer: ExtractResult) {
@@ -19,18 +20,18 @@ describe('contentClient', () => {
 
   it('asks the content script of the named tab, once, never replayed', async () => {
     const { bus, sent } = fakeBus(PAGE);
-    await expect(contentClient(bus).extract(4, 'page')).resolves.toEqual(PAGE);
+    await expect(contentClient(bus, new CardGestures()).extract(4, 'page')).resolves.toEqual(PAGE);
     expect(sent).toEqual([{ type: CONTENT_EXTRACT, data: { kind: 'page' }, options: { target: { tabId: 4 }, maxReplays: 0 } }]);
   });
 
   it('waits for the user to pick an element', async () => {
     const { bus, sent } = fakeBus({ ...PAGE, kind: 'element', selector: 'main' });
-    await contentClient(bus).extract(4, 'element');
+    await contentClient(bus, new CardGestures()).extract(4, 'element');
     expect(sent[0].options).toEqual({ target: { tabId: 4 }, maxReplays: 0, timeoutMs: PICK_TIMEOUT_MS });
   });
 
   it('refuses an answer for another kind than asked', async () => {
     const { bus } = fakeBus(PAGE);
-    await expect(contentClient(bus).extract(4, 'selection')).rejects.toThrow('content: asked for selection, got page');
+    await expect(contentClient(bus, new CardGestures()).extract(4, 'selection')).rejects.toThrow('content: asked for selection, got page');
   });
 });

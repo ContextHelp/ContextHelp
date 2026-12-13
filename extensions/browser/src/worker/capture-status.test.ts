@@ -87,6 +87,7 @@ function world() {
     settings: async () => ({ serverUrl: server.url, defaultProfile: '', defaultPipeline: '', rules: connect().rules }),
     server: async () => connect(),
     highlightStance: async () => null,
+    isOwner: async () => true,
     now: clock.now,
   });
   return { server, captures, jobs, worker, setLimit: (v: number) => (dailyLimit = v) };

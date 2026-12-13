@@ -28,6 +28,7 @@ import {
 import { NotImplemented } from '../services/contracts';
 import { ApiService, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
 import { CaptureWorker, readCaptureSettings, readHighlightStance, type TabAccess, type TabInfo } from '../worker/capture';
+import { CardGestures } from '../worker/card-gestures';
 import { contentClient } from '../worker/content';
 import { InboxWorker } from '../worker/inbox';
 import { EventRelay } from '../worker/events';
@@ -104,7 +105,10 @@ export default defineBackground(() => {
       defaultPipeline,
       rules: apiDeps.rules,
     });
-  const content = contentClient(contentBus(chrome.runtime, chrome.tabs));
+  // Open-card requests in flight: a card claims its gesture before it
+  // opens; once a gesture's fallback ran, its card never opens.
+  const cardGestures = new CardGestures();
+  const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
   const capture = new CaptureWorker({
     captures,
     jobs,
@@ -117,6 +121,8 @@ export default defineBackground(() => {
       return { serverUrl: url, api: client };
     },
     highlightStance: () => readHighlightStance(defaultHighlightStance),
+    // The sidebar's source for its note hint (FR-16).
+    isOwner: () => api.isOwner(),
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
@@ -165,7 +171,7 @@ export default defineBackground(() => {
   servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator, inbox });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
-  servePageCapture(bus, new PageCaptureWorker(capture));
+  servePageCapture(bus, new PageCaptureWorker(capture, cardGestures));
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected before the relay sees it.
