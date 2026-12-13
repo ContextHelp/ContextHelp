@@ -19,7 +19,8 @@ export interface CaptureSubmitPayload {
   captureId: string;
 }
 
-export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'inbox'>;
+/** What capture submit and the job poll call on the server. */
+export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'inbox' | 'job'>;
 
 /** The configured server, a client for it and the outbound rules, read together. */
 export interface CaptureConnection {

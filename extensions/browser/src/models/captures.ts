@@ -34,6 +34,12 @@ export type CaptureState =
 /** `error` of a held capture. */
 export const SERVER_CHANGED = 'server-changed';
 
+/** `error` of a capture whose server job failed without saying why. */
+export const JOB_FAILED = 'The server could not process this capture.';
+
+/** How a server job ended, as the event stream or a job poll reports it. */
+export type JobOutcome = { status: 'completed'; objectId?: string } | { status: 'failed'; error?: string };
+
 /**
  * `error` of a capture refused before it had content: the user did not
  * grant access to the page's site. Fixed text, shown as is.
@@ -223,6 +229,14 @@ export function createCaptureStore({
     return c;
   }
 
+  async function listAll(): Promise<Capture[]> {
+    return (await captures.all()).sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  async function waiting(serverOrigin: string): Promise<Capture[]> {
+    return (await listAll()).filter((c) => c.state === 'sent' && !!c.jobId && c.serverOrigin === serverOrigin);
+  }
+
   async function move(id: string, next: CaptureState, patch: CapturePatch = {}): Promise<Capture> {
     const c = transition(await load(id), next, patch, now());
     await captures.save(c);
@@ -292,9 +306,7 @@ export function createCaptureStore({
       return (await payloads.find(id))?.body ?? null;
     },
 
-    async list(): Promise<Capture[]> {
-      return (await captures.all()).sort((a, b) => a.createdAt - b.createdAt);
-    },
+    list: listAll,
 
     transition: move,
 
@@ -319,6 +331,33 @@ export function createCaptureStore({
       const next = { ...transition(c, 'queued', { error: undefined }, now()), serverOrigin };
       await captures.save(next);
       return next;
+    },
+
+    /**
+     * Captures waiting on a server job: sent, with a job id, bound to
+     * `serverOrigin`, oldest first.
+     */
+    waiting,
+
+    /**
+     * A server job's outcome, applied to the sent captures that carry its id
+     * and are bound to the server that reported it: done with the object, or
+     * failed with the reason. Any other capture, another server's included,
+     * is left alone. Worker only: pages never report outcomes. Answers the
+     * ids it moved.
+     */
+    async settleJob(serverOrigin: string, jobId: string, outcome: JobOutcome): Promise<string[]> {
+      const moved: string[] = [];
+      for (const c of await waiting(serverOrigin)) {
+        if (c.jobId !== jobId) continue;
+        if (outcome.status === 'completed') {
+          await move(c.id, 'done', { error: undefined, ...(outcome.objectId ? { objectId: outcome.objectId } : {}) });
+        } else {
+          await move(c.id, 'failed', { error: outcome.error || JOB_FAILED });
+        }
+        moved.push(c.id);
+      }
+      return moved;
     },
 
     /** Drop a capture and its body. Not while the submit job may be using it. */

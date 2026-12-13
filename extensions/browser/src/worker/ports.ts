@@ -1,10 +1,10 @@
 import { describeSender, senderAllowed } from '@exo/messaging';
 import type { PortLike, RuntimeLike } from '@exo/messaging';
 import type { Unsubscribe } from '@exo/types';
+import { EVENT_STREAM_PORT } from '../services/events';
 import { PAGES_ONLY } from './serve';
 
-/** Port name pages open to receive the server's event stream from the worker. */
-export const EVENT_STREAM_PORT = 'ctxt-server-events';
+export { EVENT_STREAM_PORT };
 
 /**
  * Accept {@link EVENT_STREAM_PORT} connections from extension pages only;

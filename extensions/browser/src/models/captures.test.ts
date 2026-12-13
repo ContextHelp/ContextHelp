@@ -6,6 +6,7 @@ import {
   createCaptureStore,
   GRANT_DENIED,
   InvalidTransition,
+  JOB_FAILED,
   SERVER_CHANGED,
   transition,
 } from './captures';
@@ -337,5 +338,64 @@ describe('capture store', () => {
     const s = store();
     const c = await s.stage({ ...NEW, kind: 'page', pipeline: 'url.repo' }, '');
     expect((await s.get(c.id))?.pipeline).toBe('url.repo');
+  });
+
+  describe('settleJob (a server job outcome, worker only)', () => {
+    async function sent(s: ReturnType<typeof store>, jobId: string, serverOrigin = 'https://a.example') {
+      const c = await s.stage({ ...NEW, serverOrigin }, 'x');
+      await s.transition(c.id, 'queued');
+      return s.transition(c.id, 'sent', { jobId });
+    }
+
+    it('completed: sent -> done with the object id', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      expect(await s.settleJob('https://a.example', 'j1', { status: 'completed', objectId: 'o1' })).toEqual([c.id]);
+      expect(await s.get(c.id)).toMatchObject({ state: 'done', objectId: 'o1', jobId: 'j1' });
+    });
+
+    it('failed: sent -> failed with the reason; the key stays for a retry', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      await s.settleJob('https://a.example', 'j1', { status: 'failed', error: 'pipeline broke' });
+      expect(await s.get(c.id)).toMatchObject({ state: 'failed', error: 'pipeline broke', idempotencyKey: c.idempotencyKey });
+    });
+
+    it('failed without a reason says the server job failed', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      await s.settleJob('https://a.example', 'j1', { status: 'failed' });
+      expect((await s.get(c.id))?.error).toBe(JOB_FAILED);
+    });
+
+    it("another server's job id is ignored, even when the id matches", async () => {
+      const s = store();
+      const c = await sent(s, 'j1', 'https://b.example');
+      expect(await s.settleJob('https://a.example', 'j1', { status: 'completed' })).toEqual([]);
+      expect((await s.get(c.id))?.state).toBe('sent');
+    });
+
+    it('a capture that is not sent is left alone (a late or replayed event)', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      await s.settleJob('https://a.example', 'j1', { status: 'completed', objectId: 'o1' });
+      expect(await s.settleJob('https://a.example', 'j1', { status: 'failed' })).toEqual([]);
+      expect((await s.get(c.id))?.state).toBe('done');
+    });
+
+    it('an unknown job id changes nothing', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      expect(await s.settleJob('https://a.example', 'j2', { status: 'completed' })).toEqual([]);
+      expect((await s.get(c.id))?.state).toBe('sent');
+    });
+
+    it('waiting lists the sent captures bound to a server', async () => {
+      const s = store();
+      const a = await sent(s, 'j1');
+      await sent(s, 'j2', 'https://b.example');
+      await s.stage(NEW, 'y');
+      expect((await s.waiting('https://a.example')).map((c) => c.id)).toEqual([a.id]);
+    });
   });
 });

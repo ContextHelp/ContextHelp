@@ -1,4 +1,4 @@
-import type { EntitySummary, Job, KnowledgeObject, Profile, TagSummary } from '../api/types';
+import type { EntitySummary, Job, JobStatus, KnowledgeObject, Profile, TagSummary } from '../api/types';
 import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
 
@@ -24,7 +24,18 @@ export interface KnowledgeSource {
    */
   thisPage?: { objects(params?: PageParams): Promise<ThisPagePage> };
   profiles(): Promise<Profile[]>;
-  captures: { list(): Promise<CaptureSummary[]> };
+  captures: {
+    /** Every local capture, newest first. */
+    list(): Promise<CaptureSummary[]>;
+    /** The configured server's recent capture jobs (GET /api/v1/capture/recent). */
+    recent(): Promise<ServerCapture[]>;
+    /** A failed or rejected capture, sent again with the same idempotency key. */
+    retry(id: string): Promise<void>;
+    /** A held capture, sent to the server now configured with the same key. */
+    resend(id: string): Promise<void>;
+    /** Drop a capture that is not in flight. */
+    discard(id: string): Promise<void>;
+  };
   session: {
     get(): Promise<Session>;
     setActiveProfile(slug: string | null): Promise<void>;
@@ -99,6 +110,9 @@ export interface Session {
   activeProfile: string | null;
 }
 
+/** Where a capture is (src/models/captures.ts). */
+export type CaptureState = 'pending' | 'queued' | 'sent' | 'done' | 'failed' | 'rejected' | 'unauthorized' | 'held';
+
 /** A capture as lists show it; the captures model owns the full record. */
 export interface CaptureSummary {
   id: string;
@@ -106,15 +120,31 @@ export interface CaptureSummary {
   url: string;
   title: string;
   profile: string;
-  state: 'pending' | 'queued' | 'sent' | 'done' | 'failed' | 'rejected' | 'unauthorized';
+  state: CaptureState;
   stance?: Stance;
   note?: string;
+  /** Server job id, once the server took the capture. */
+  jobId?: string;
   objectId?: string;
+  /** Origin of the server the capture was staged for. */
+  serverOrigin: string;
+  /** Why it failed, was refused or is held. */
+  error?: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export type { ConnectionState };
+/** A capture job on the configured server, as the worker passes it on. */
+export interface ServerCapture {
+  jobId: string;
+  status: JobStatus;
+  /** The captured page. */
+  url: string;
+  objectId?: string;
+  error?: string;
+  createdAt: string;
+}
 
 export type SourceChange = { kind: 'session' } | { kind: 'captures' } | { kind: 'jobs' };
 

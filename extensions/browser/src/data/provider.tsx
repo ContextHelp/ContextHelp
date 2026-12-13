@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { EventFeed, ServerEvent } from './events';
+import type { EventFeed, RelayedEvent } from './events';
 import { keys, knowledgeKey } from './keys';
 import { isNotSupported, type KnowledgeSource, type SourceChange } from './source';
 
@@ -26,11 +26,19 @@ export function createDataClient(): QueryClient {
   });
 }
 
-/** Which cache entries an event from the server makes stale. */
-export function invalidationFor(e: ServerEvent): ReadonlyArray<readonly unknown[]> {
-  if (e.type.startsWith('ctxt.runtime.object.')) return [knowledgeKey];
-  if (e.type.startsWith('ctxt.runtime.job.')) return [keys.jobs(), keys.captures()];
-  return [];
+/**
+ * Which cache entries a relayed server event makes stale. Job events also
+ * moved local captures: the worker applied them before relaying.
+ */
+export function invalidationFor(e: RelayedEvent): ReadonlyArray<readonly unknown[]> {
+  switch (e.kind) {
+    case 'object.ingested':
+    case 'object.updated':
+      return [knowledgeKey];
+    case 'job.completed':
+    case 'job.failed':
+      return [keys.jobs(), keys.captures()];
+  }
 }
 
 function changeKeys(c: SourceChange): ReadonlyArray<readonly unknown[]> {

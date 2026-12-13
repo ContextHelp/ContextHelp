@@ -8,6 +8,7 @@ describe('route targets', () => {
     [{ kind: 'browse', q: 'type=="article"' }, '/browse?q=type%3D%3D%22article%22'],
     [{ kind: 'list', id: 'l1' }, '/lists/l1'],
     [{ kind: 'page' }, '/page'],
+    [{ kind: 'recent' }, '/recent'],
   ];
 
   it.each(cases)('%j <-> %s', (target, path) => {

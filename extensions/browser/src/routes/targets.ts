@@ -10,7 +10,8 @@ export type Target =
   | { kind: 'entity'; slug: string }
   | { kind: 'browse'; q: string }
   | { kind: 'list'; id: string }
-  | { kind: 'page' };
+  | { kind: 'page' }
+  | { kind: 'recent' };
 
 export type TargetKind = Target['kind'];
 
@@ -62,6 +63,8 @@ export function toPath(t: Target): string {
       return `/lists/${segment(t.id)}`;
     case 'page':
       return '/page';
+    case 'recent':
+      return '/recent';
     default:
       throw new InvalidRoute('unknown route kind');
   }
@@ -83,6 +86,7 @@ export function parsePath(path: string): Target | null {
   const parts = pathname.split('/').slice(1);
   if (parts.length === 1 && parts[0] === '') return HOME;
   if (parts.length === 1 && parts[0] === 'page') return { kind: 'page' };
+  if (parts.length === 1 && parts[0] === 'recent') return { kind: 'recent' };
   if (parts.length === 1 && parts[0] === 'browse') {
     const q = new URLSearchParams(query).get('q') ?? '';
     return q.length > MAX_PARAM ? null : { kind: 'browse', q };

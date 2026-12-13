@@ -1,18 +1,16 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import type { EventFeed, ServerEvent } from './events';
+import type { EventFeed, RelayedEvent } from './events';
 import { useCaptures, useEntity, useJobs, useObject, useProfiles, useSearch, useSession } from './hooks';
 import { DataProvider } from './provider';
 import { fakeSource, object, type FakeSource } from './testing/fake-source';
 import type { Job } from '../api/types';
 
 /** A feed the test drives by hand; counts subscribers like a real one. */
-function manualFeed(): EventFeed & { push(e: ServerEvent): void; subscribers(): number } {
-  const ls = new Set<(e: ServerEvent) => void>();
+function manualFeed(): EventFeed & { push(e: RelayedEvent): void; subscribers(): number } {
+  const ls = new Set<(e: RelayedEvent) => void>();
   return {
     subscribe: (l) => (ls.add(l), () => void ls.delete(l)),
-    status: () => 'open',
-    onStatus: () => () => {},
     push: (e) => ls.forEach((l) => l(e)),
     subscribers: () => ls.size,
   };
@@ -111,7 +109,7 @@ describe('two providers at once', () => {
     );
     await waitFor(() => expect(screen.getByTestId('b').textContent).toBe('b'));
     expect(feed.subscribers()).toBe(2);
-    act(() => feed.push({ id: '1', type: 'ctxt.runtime.object.updated' }));
+    act(() => feed.push({ kind: 'object.updated' }));
     await waitFor(() => expect(a.calls.filter((c) => c.startsWith('search'))).toHaveLength(2));
     await waitFor(() => expect(b.calls.filter((c) => c.startsWith('search'))).toHaveLength(2));
 
@@ -130,7 +128,7 @@ describe('two providers at once', () => {
       </>,
     );
     await waitFor(() => expect(screen.getByTestId('b').textContent).toBe('b'));
-    act(() => feedA.push({ id: '1', type: 'ctxt.runtime.object.ingested' }));
+    act(() => feedA.push({ kind: 'object.ingested' }));
     await waitFor(() => expect(a.calls.filter((c) => c.startsWith('search'))).toHaveLength(2));
     expect(b.calls.filter((c) => c.startsWith('search'))).toHaveLength(1);
   });
@@ -206,7 +204,7 @@ describe('other hooks', () => {
     render(wrap(source, <V />, feed));
     const count = () => source.calls.filter((c) => c === 'captures.list').length;
     await waitFor(() => expect(count()).toBe(1));
-    act(() => feed.push({ id: '1', type: 'ctxt.runtime.job.completed' }));
+    act(() => feed.push({ kind: 'job.completed' }));
     await waitFor(() => expect(count()).toBe(2));
     act(() => source.emit({ kind: 'captures' }));
     await waitFor(() => expect(count()).toBe(3));

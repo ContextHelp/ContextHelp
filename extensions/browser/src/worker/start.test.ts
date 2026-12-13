@@ -38,7 +38,25 @@ const TOKEN = 'test-token';
 
 let fake: ReturnType<typeof fakeChrome>;
 
+/**
+ * Every server request the worker makes, answered never: a page port opens
+ * the event stream, and a real fetch would leave reconnect timers behind.
+ */
+const streams: Array<{ url: string; signal: AbortSignal; auth?: string }> = [];
+const realFetch = globalThis.fetch;
+
 beforeEach(async () => {
+  streams.length = 0;
+  globalThis.fetch = ((url: string, init: RequestInit) => {
+    if (String(url).endsWith('/api/v1/events')) {
+      streams.push({
+        url: String(url),
+        signal: init.signal as AbortSignal,
+        auth: (init.headers as Record<string, string>).Authorization,
+      });
+    }
+    return new Promise<Response>(() => undefined);
+  }) as typeof fetch;
   fake = fakeChrome();
   (globalThis as { chrome?: unknown }).chrome = fake.chrome;
   await startWorker();
@@ -46,6 +64,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   delete (globalThis as { chrome?: unknown }).chrome;
+  globalThis.fetch = realFetch;
 });
 
 const OPTIONS_PAGE: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/options.html`, origin: BASE, tab: { id: 7 } };
@@ -136,6 +155,37 @@ describe('worker start: ports', () => {
   it('keeps a port from the side panel', () => {
     const port = open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE });
     expect(port.disconnect).not.toHaveBeenCalled();
+  });
+
+  describe('event stream', () => {
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+
+    it('a side panel port opens the stream on the configured server; the last disconnect closes it', async () => {
+      const page = open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE });
+      await settle();
+      expect(streams.map((s) => s.url)).toEqual(['http://localhost:8080/api/v1/events']);
+      expect(streams[0].signal.aborted).toBe(false);
+      page.onDisconnect.fire();
+      expect(streams[0].signal.aborted).toBe(true);
+    });
+
+    it('a content script port opens nothing', async () => {
+      open(CONTENT_SCRIPT);
+      await settle();
+      expect(streams).toEqual([]);
+    });
+
+    it('a token saved while a page is connected restarts the stream with it', async () => {
+      open({ id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE });
+      await settle();
+      const page = settingsService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
+      await page.update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+      await settle();
+      expect(streams[0].signal.aborted).toBe(true);
+      expect(streams.at(-1)).toMatchObject({ url: 'http://127.0.0.1:8080/api/v1/events', auth: `Bearer ${TOKEN}` });
+    });
   });
 
   it("refuses a content script's bus port and closes it: none of its messages reach a page", () => {

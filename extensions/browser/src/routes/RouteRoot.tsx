@@ -9,6 +9,7 @@ import { BrowseView } from './views/BrowseView';
 import { EntityView } from './views/EntityView';
 import { ListView } from './views/ListView';
 import { ObjectView } from './views/ObjectView';
+import { RecentView } from './views/RecentView';
 import { ThisPageView } from './views/ThisPageView';
 
 /** The route component for a target; `home` is the surface's own start view. */
@@ -26,6 +27,8 @@ function viewFor(t: Target, home: ReactNode): ReactNode {
       return <ListView id={t.id} />;
     case 'page':
       return <ThisPageView />;
+    case 'recent':
+      return <RecentView />;
   }
 }
 

@@ -127,6 +127,7 @@ function world() {
     tabInfo,
     content,
     settings: async () => settings,
+    server: async () => connect(),
     now: clock.now,
   });
 
