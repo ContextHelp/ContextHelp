@@ -144,6 +144,11 @@ describe('zip artifacts', () => {
     }
   });
 
+  // A Firefox build also gets a sources archive. Pending: exo zip offers no
+  // way to add files to it, so LICENSE and THIRD_PARTY_NOTICES.txt cannot be
+  // placed at its root yet.
+  it.todo('carry LICENSE and THIRD_PARTY_NOTICES.txt in the sources archive (blocked: exo zip cannot add files to it)');
+
   it('carry the Exo licence text for every @exo package', () => {
     for (const entries of zips.values()) {
       const notices = entries.get('THIRD_PARTY_NOTICES.txt') ?? '';
