@@ -86,6 +86,7 @@ function world() {
     content: { extract: async () => ({ kind: 'page', url: 'https://example.com/a', title: 'A', content: 'x' }) },
     settings: async () => ({ serverUrl: server.url, defaultProfile: '', defaultPipeline: '', rules: connect().rules }),
     server: async () => connect(),
+    highlightStance: async () => null,
     now: clock.now,
   });
   return { server, captures, jobs, worker, setLimit: (v: number) => (dailyLimit = v) };

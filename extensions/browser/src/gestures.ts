@@ -1,6 +1,8 @@
 // What a user gesture (a command, a menu click) does in the worker: navigate
 // to the capture form (navigate() opens the panel while the gesture holds),
-// then ask the capture service for a capture.
+// then ask the capture service for a capture. A selection gesture first asks
+// the tab to open the in-page card, which stages the selection itself; only
+// when no card opens does the worker capture the selection directly.
 //
 // Opening the panel needs a live user action, so navigate() is called first
 // and synchronously:
@@ -29,6 +31,11 @@ export interface Gestures {
   capture: Pick<CaptureService, 'request'>;
   /** The focused window's active tab, for a gesture that came without one. */
   activeTabId(): Promise<number | undefined>;
+  /**
+   * The in-page card of a tab: asks the tab to open it for its current
+   * selection (no data sent); false when no card opened.
+   */
+  card: { open(tabId: number): Promise<boolean> };
 }
 
 /** chrome.tabs.TAB_ID_NONE and chrome.windows.WINDOW_ID_NONE share this value. */
@@ -55,8 +62,10 @@ export async function activeTabId(): Promise<number | undefined> {
 
 /**
  * Open the capture form for `at`, synchronously, then request a `kind` capture
- * of `tab` (the active tab when the gesture carried none). A capture the
- * worker does not do yet is no failure; anything else rejects.
+ * of `tab` (the active tab when the gesture carried none). For a selection,
+ * the tab's in-page card is asked first; when it opens, the card stages and
+ * nothing is requested here. A capture the worker does not do yet is no
+ * failure; anything else rejects.
  */
 export function openThenCapture(
   at: Opening,
@@ -68,6 +77,7 @@ export function openThenCapture(
   const captured = (async () => {
     const tabId = tab?.id ?? (await g.activeTabId());
     if (tabId === undefined) return;
+    if (kind === 'selection' && (await g.card.open(tabId))) return;
     try {
       await g.capture.request({ kind, tabId, meta: {} });
     } catch (err) {

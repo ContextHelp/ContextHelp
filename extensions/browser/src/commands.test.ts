@@ -22,11 +22,12 @@ const firefoxPanel = createPanel(firefoxSeam);
 const addListener = jest.fn<void, [CommandListener]>();
 const request = jest.fn<Promise<{ captureId: string }>, [CaptureRequest]>();
 const activeTabId = jest.fn<Promise<number | undefined>, []>();
+const openCard = jest.fn<Promise<boolean>, [number]>();
 let routes: Array<PendingRoute | null> = [];
 const gestures = (panel = chromePanel): Gestures => {
   const { navigator, store } = sidebarNavigator(panel);
   routes = store.writes;
-  return { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId };
+  return { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId, card: { open: openCard } };
 };
 
 beforeEach(() => {
@@ -35,6 +36,7 @@ beforeEach(() => {
   addListener.mockReset();
   request.mockReset().mockResolvedValue({ captureId: 'c1' });
   activeTabId.mockReset().mockResolvedValue(42);
+  openCard.mockReset().mockResolvedValue(false);
   (globalThis as { chrome?: unknown }).chrome = { commands: { onCommand: { addListener } } };
 });
 
@@ -84,6 +86,43 @@ describe('commands', () => {
     await handleCommand(name, { id: 5, windowId: 7 }, gestures());
     expect(request).toHaveBeenCalledWith({ kind, tabId: 5, meta: {} });
     expect(activeTabId).not.toHaveBeenCalled();
+  });
+
+  describe('clip-selection: the in-page card first', () => {
+    it('asks the tab it was pressed on to open the card; the card stages, so no request', async () => {
+      openCard.mockResolvedValue(true);
+      await handleCommand('clip-selection', { id: 5, windowId: 7 }, gestures());
+      expect(openCard).toHaveBeenCalledWith(5);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('no card (no selection, no content script): falls back to requesting a selection capture', async () => {
+      await handleCommand('clip-selection', { id: 5, windowId: 7 }, gestures());
+      expect(openCard).toHaveBeenCalledWith(5);
+      expect(request).toHaveBeenCalledWith({ kind: 'selection', tabId: 5, meta: {} });
+    });
+
+    it('still opens the panel synchronously, before the tab is asked', async () => {
+      openCard.mockResolvedValue(true);
+      const done = handleCommand('clip-selection', { id: 5, windowId: 7 }, gestures());
+      expect(sideOpen).toHaveBeenCalledWith({ windowId: 7 });
+      await done;
+      expect(sideOpen.mock.invocationCallOrder[0]).toBeLessThan(openCard.mock.invocationCallOrder[0]);
+    });
+
+    it('the active tab when the command came without one', async () => {
+      openCard.mockResolvedValue(true);
+      await handleCommand('clip-selection', undefined, gestures(firefoxPanel));
+      expect(openCard).toHaveBeenCalledWith(42);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('clip-page never asks for the card', async () => {
+      openCard.mockResolvedValue(true);
+      await handleCommand('clip-page', { id: 5, windowId: 7 }, gestures());
+      expect(openCard).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledWith({ kind: 'page', tabId: 5, meta: {} });
+    });
   });
 
   it('falls back to the active tab when the command came without one, after opening the panel', async () => {

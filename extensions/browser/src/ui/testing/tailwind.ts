@@ -1,5 +1,6 @@
 /**
- * Compile src/ui/styles.css with the real Tailwind compiler (no build) and
+ * Compile src/ui/styles.css (or another stylesheet on the same theme) with
+ * the real Tailwind compiler (no build) and
  * resolve token chains, so tests can check what a class paints. jsdom does
  * not resolve var() itself. Test-only.
  */
@@ -27,10 +28,9 @@ const { compile } = require('tailwindcss') as {
 
 const UI_DIR = join(__dirname, '..');
 
-function compileStyles(extra = '') {
-  const entry = join(UI_DIR, 'styles.css');
+function compileStyles(extra = '', entry = join(UI_DIR, 'styles.css')) {
   return compile(readFileSync(entry, 'utf8') + extra, {
-    base: UI_DIR,
+    base: dirname(entry),
     async loadStylesheet(id, base) {
       const path =
         id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : resolve(base, id);
@@ -39,14 +39,20 @@ function compileStyles(extra = '') {
   });
 }
 
-/** The shipped stylesheet built for `candidates`; `extra` is appended (theme overrides). */
-export async function buildCss(candidates: string[], extra = ''): Promise<string> {
-  return (await compileStyles(extra)).build(candidates);
+/**
+ * The shipped stylesheet built for `candidates`; `extra` is appended (theme
+ * overrides). `entry` is src/ui/styles.css unless another sheet is named.
+ */
+export async function buildCss(candidates: string[], extra = '', entry?: string): Promise<string> {
+  return (await compileStyles(extra, entry)).build(candidates);
 }
 
-/** The `@source` globs styles.css hands the class scanner, base relative to src/ui. */
-export async function scanSources(): Promise<Array<{ base: string; pattern: string; negated: boolean }>> {
-  return (await compileStyles()).sources;
+/**
+ * The `@source` globs a stylesheet hands the class scanner (src/ui/styles.css
+ * unless `entry` is named), base relative to its directory.
+ */
+export async function scanSources(entry?: string): Promise<Array<{ base: string; pattern: string; negated: boolean }>> {
+  return (await compileStyles('', entry)).sources;
 }
 
 /** Drop `@media (prefers-color-scheme: dark) { … }` blocks: tests read the light theme. */

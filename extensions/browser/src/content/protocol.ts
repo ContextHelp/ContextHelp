@@ -10,6 +10,8 @@ import type { PageLocation } from './extract';
 
 export const CONTENT_NAMESPACE = 'ctxt.content';
 export const CONTENT_EXTRACT = 'content.extract';
+/** The worker asks the tab to open the in-page card for its current selection. */
+export const CONTENT_OPEN_CARD = 'content.openCard';
 
 export type ExtractKind = 'page' | 'selection' | 'element';
 
@@ -31,11 +33,13 @@ export type ExtractResult = {
 
 export interface ContentProtocol {
   [CONTENT_EXTRACT]: (request: { kind: ExtractKind }) => ExtractResult;
+  /** No data either way but whether a card opened: the script reads its own selection. */
+  [CONTENT_OPEN_CARD]: (request: Record<string, never>) => { opened: boolean };
 }
 
 export class UntrustedSender extends Error {
   constructor() {
-    super('extract requests are served to the extension worker only');
+    super('content requests are served to the extension worker only');
     this.name = 'UntrustedSender';
   }
 }
@@ -51,5 +55,24 @@ export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocatio
   return bus.onMessage(CONTENT_EXTRACT, async ({ data, sender }) => {
     if (!fromWorker(sender)) throw new UntrustedSender();
     return extract(data.kind, loc);
+  });
+}
+
+/** The in-page card, as the worker's open request reaches it. */
+export interface CardOpener {
+  /** Open the card for the current selection; false when there is none. */
+  open(): Promise<boolean>;
+}
+
+/**
+ * Answer the worker's open-card request on `bus` (a command or menu click
+ * on this tab). Whatever the request carries is ignored; a card that fails
+ * to open answers false.
+ */
+export function serveCardOpener(bus: MessageBus<ContentProtocol>, card: CardOpener): Unsubscribe {
+  return bus.onMessage(CONTENT_OPEN_CARD, async ({ sender }) => {
+    if (!fromWorker(sender)) throw new UntrustedSender();
+    const opened = await card.open().catch(() => false);
+    return { opened };
   });
 }

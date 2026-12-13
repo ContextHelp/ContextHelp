@@ -40,12 +40,20 @@ function world(initial: Stance | null = 'neutral') {
   const state = {
     stance: initial,
     refuse: undefined as Error | undefined,
+    /** The worker refuses the page: defaults answer with the refusal. */
+    refuseDefaults: undefined as Error | undefined,
+    defaultsAsked: 0,
   };
   const service = {
     async stageSelection(d: SelectionDraft) {
       if (state.refuse) throw state.refuse;
       staged.push(d);
       return { captureId: `c${staged.length}` };
+    },
+    async defaults() {
+      state.defaultsAsked++;
+      if (state.refuseDefaults) throw state.refuseDefaults;
+      return { stance: state.stance };
     },
   };
   let shadow: ShadowRoot | null = null;
@@ -56,7 +64,6 @@ function world(initial: Stance | null = 'neutral') {
   });
   const card: CardController = startCard({
     service,
-    stanceDefault: async () => state.stance,
     css: '',
     rectsOf: () => ({ bounds: BOUNDS, rects: LINES }),
   });
@@ -106,6 +113,41 @@ describe('opening', () => {
   it('a release with nothing selected opens nothing', async () => {
     w = world();
     await release();
+    expect(w.host()).toBeNull();
+  });
+
+  it('open() for a gesture: false with nothing selected, and the worker is not asked', async () => {
+    w = world();
+    await expect(w.card.open()).resolves.toBe(false);
+    expect(w.host()).toBeNull();
+    expect(w.state.defaultsAsked).toBe(0);
+  });
+
+  it('open() for a gesture: true with a selection, the card under it', async () => {
+    w = world();
+    select();
+    let opened = false;
+    await act(async () => {
+      opened = await w.card.open();
+    });
+    expect(opened).toBe(true);
+    expect(dialog(w.root())).toBeTruthy();
+  });
+
+  it('asks the worker for its defaults once per card', async () => {
+    w = world();
+    select();
+    await release();
+    expect(w.state.defaultsAsked).toBe(1);
+  });
+
+  it('a page the worker refuses opens no card: its defaults answer with the refusal', async () => {
+    w = world();
+    w.state.refuseDefaults = Object.assign(new Error('Private windows are not captured.'), { name: 'CaptureRefused' });
+    select();
+    await release();
+    expect(w.host()).toBeNull();
+    await expect(w.card.open()).resolves.toBe(false);
     expect(w.host()).toBeNull();
   });
 
@@ -294,6 +336,23 @@ describe('capture', () => {
     });
     expect(within(w.root()).getByRole('alert').textContent).toBe('Private windows are not captured.');
     expect(w.staged).toEqual([]);
+    expect(w.host()?.isConnected).toBe(true);
+  });
+
+  it('a full staging area stays in the card, as its fixed text', async () => {
+    w = world();
+    select();
+    await release();
+    w.state.refuse = Object.assign(
+      new Error('500 captures are already waiting. Capture or discard some, then clip again.'),
+      { name: 'StagingFull' },
+    );
+    await act(async () => {
+      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
+    });
+    expect(within(w.root()).getByRole('alert').textContent).toBe(
+      '500 captures are already waiting. Capture or discard some, then clip again.',
+    );
     expect(w.host()?.isConnected).toBe(true);
   });
 

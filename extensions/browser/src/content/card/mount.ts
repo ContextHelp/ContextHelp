@@ -1,7 +1,6 @@
 import { createElement } from 'react';
-import type { PageCaptureService, SelectionDraft } from '../../services/page-capture';
+import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
-import type { Stance } from '../../ui/stance';
 import { quoteAnchor } from '../selection';
 import { CaptureCard, type CardSubmit } from './Card';
 import type { Box } from './place';
@@ -16,10 +15,11 @@ export const TOP_Z = '2147483647';
 const CONTAINED = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'input'];
 
 export interface CardDeps {
-  /** Stages the card's capture: the one worker service a content script reaches. */
-  service: Pick<PageCaptureService, 'stageSelection'>;
-  /** The options default a highlight starts with, read when the card opens. */
-  stanceDefault: () => Promise<Stance | null>;
+  /**
+   * The one worker service a content script reaches: what the card opens
+   * with, asked each time it opens, and the staging of its capture.
+   */
+  service: Pick<PageCaptureService, 'defaults' | 'stageSelection'>;
   /** The shared stylesheet, inlined into the shadow root. */
   css: string;
   doc?: Document;
@@ -28,7 +28,10 @@ export interface CardDeps {
 }
 
 export interface CardController {
-  /** Open the card for the current selection; false when there is none. */
+  /**
+   * Open the card for the current selection; false when there is none or
+   * the worker refuses the page (its defaults answer with the refusal).
+   */
   open(): Promise<boolean>;
   /** Remove the card and its preview. */
   close(): void;
@@ -50,11 +53,13 @@ function isEditing(node: Node | null): boolean {
 
 /**
  * The in-page card, mounted by the content script: on a selection release
- * (mouse or keyboard) it opens a card under the selection in a closed
- * shadow root. The card stages through `service` and sends nothing; stance
- * and note stay inside the root (ADR-092 rule 15).
+ * (mouse or keyboard), or when the worker asks (`open`), it opens a card
+ * under the selection in a closed shadow root. It reads no storage: the
+ * worker answers its defaults. It stages through `service` and sends
+ * nothing; stance and note stay inside the root (ADR-092 rule 15). A page
+ * the worker refuses gets no card.
  */
-export function startCard({ service, stanceDefault, css, doc = document, rectsOf = browserRects }: CardDeps): CardController {
+export function startCard({ service, css, doc = document, rectsOf = browserRects }: CardDeps): CardController {
   const view = doc.defaultView ?? window;
   let current: { host: HTMLElement; mount: ShadowMount } | null = null;
   let opening = 0;
@@ -79,8 +84,14 @@ export function startCard({ service, stanceDefault, css, doc = document, rectsOf
     };
     const { bounds, rects } = rectsOf(range);
     const ticket = ++opening;
-    const initialStance = await stanceDefault();
-    // A newer release won while the default was read.
+    let initialStance: SelectionDefaults['stance'];
+    try {
+      ({ stance: initialStance } = await service.defaults());
+    } catch {
+      // A refused page, or no worker: no card, nothing to stage with.
+      return false;
+    }
+    // A newer release won while the defaults were read.
     if (ticket !== opening) return false;
     close();
 

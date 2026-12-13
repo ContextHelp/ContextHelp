@@ -15,6 +15,7 @@
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
+import { createChromeStorageAdapter, persisted } from '@exo/storage';
 import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
 import { captureService } from '../services/contracts';
@@ -146,6 +147,24 @@ describe('worker start: the in-page card', () => {
     expect(list).toEqual([
       expect.objectContaining({ id: captureId, kind: 'selection', state: 'pending', stance: 'agree', url: 'https://example.com/a' }),
     ]);
+  });
+
+  it('answers the card its defaults: the highlight stance set in options, and only that', async () => {
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral' });
+    // Options' side: the same setting, written through Exo storage.
+    const options = persisted<string | null>('defaultHighlightStance', 'neutral', {
+      adapter: createChromeStorageAdapter('local'),
+    });
+    await options.ready;
+    await options.set('lean-disagree');
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'lean-disagree' });
+  });
+
+  it('refuses the card its defaults in an incognito tab', async () => {
+    fake.chrome.tabs.get.mockResolvedValueOnce({ id: 3, url: 'https://example.com/a', incognito: true });
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(card.defaults()).rejects.toMatchObject({ name: 'CaptureRefused' });
   });
 
   it('refuses a content script on the capture service: no list, no retry, no submit', async () => {

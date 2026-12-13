@@ -9,8 +9,8 @@ import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type Fak
 import { createApiClient } from '../api/client';
 import type { ExtractKind, ExtractResult } from '../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../jobs/registry';
-import { createCaptureStore, GRANT_DENIED, type CaptureStore } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { createCaptureStore, GRANT_DENIED, type CaptureStore, type Stance } from '../models/captures';
+import { createDailyLimit, DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
 import { fingerprint, sourceKey } from '../url/normalize';
@@ -18,7 +18,10 @@ import {
   CaptureWorker,
   DEDUPE_WINDOW_MS,
   GrantDenied,
+  PENDING_CAPTURE_LIMIT,
+  StagingFull,
   readCaptureSettings,
+  readHighlightStance,
   type CaptureSettings,
   type SelectionDraft,
   type TabFacts,
@@ -74,6 +77,9 @@ function world() {
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;
+  /** The options default a highlight starts with, as the worker reads it. */
+  let highlightStance: Stance | null = 'neutral';
+  let highlightReads = 0;
   const fetchImpl = async (url: string, init: RequestInit) => {
     calls.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
     const text = JSON.stringify({ job_id: `job-${calls.length}` });
@@ -129,6 +135,10 @@ function world() {
     content,
     settings: async () => settings,
     server: async () => connect(),
+    highlightStance: async () => {
+      highlightReads++;
+      return highlightStance;
+    },
     now: clock.now,
   });
 
@@ -146,6 +156,8 @@ function world() {
     extracted,
     worker,
     setDailyLimit: (n: number) => (dailyLimit = n),
+    setHighlightStance: (v: typeof highlightStance) => (highlightStance = v),
+    highlightReads: () => highlightReads,
     /** Stage a capture of `page` in tab 1 and return its id. */
     async request(page: ExtractResult, meta: CaptureMeta = {}, tabId = 1) {
       pages.set(tabId, page);
@@ -908,5 +920,177 @@ describe('stageSelection: staging from the in-page card', () => {
       at(w, 'https://example.com/post');
       expect(await refused(w, FROM, draft as SelectionDraft)).toBeInstanceOf(TypeError);
     });
+  });
+});
+
+describe('selectionDefaults: what the in-page card opens with', () => {
+  const FROM = { tabId: 3, url: 'https://example.com/post#intro' };
+  const at = (w: World, url: string | undefined, incognito = false) => w.tabFacts.set(FROM.tabId, { url, incognito });
+
+  it('answers the highlight stance from options, and nothing else', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setHighlightStance('lean-disagree');
+    const d = await w.worker.selectionDefaults(FROM);
+    expect(d).toStrictEqual({ stance: 'lean-disagree' });
+    expect(Object.keys(d)).toEqual(['stance']);
+    w.setHighlightStance(null);
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null });
+  });
+
+  it('stores nothing, touches no tab, sends nothing', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    await w.worker.selectionDefaults(FROM);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.ensured).toEqual([]);
+    expect(w.extracted).toEqual([]);
+    expect(w.calls).toEqual([]);
+  });
+
+  describe('a refused page gets the refusal, not the defaults', () => {
+    async function refused(w: World, from = FROM) {
+      const err = await w.worker.selectionDefaults(from).catch((e: unknown) => e);
+      expect(w.highlightReads()).toBe(0);
+      return err;
+    }
+
+    it('an incognito tab', async () => {
+      const w = world();
+      at(w, 'https://example.com/post', true);
+      expect(((await refused(w)) as CaptureRefused).reason).toBe('incognito');
+    });
+
+    it('a page on the configured server', async () => {
+      const w = world();
+      at(w, `${SERVER}/s/abc`);
+      expect(((await refused(w, { tabId: 3, url: `${SERVER}/s/abc` })) as CaptureRefused).reason).toBe('server');
+    });
+
+    it.each([['chrome://settings/'], [undefined]])('a tab at %s', async (url) => {
+      const w = world();
+      at(w, url);
+      expect(((await refused(w)) as CaptureRefused).reason).toBe('scheme');
+    });
+
+    it('a sender document on another origin than its tab', async () => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      expect(((await refused(w, { tabId: 3, url: 'https://ads.other.test/f' })) as CaptureRefused).reason).toBe('origin');
+    });
+
+    it('a page the domain lists refuse', async () => {
+      const w = world();
+      w.settings.rules.domainDeny = ['example.com'];
+      at(w, 'https://example.com/post');
+      expect(await refused(w)).toBeInstanceOf(CaptureOff);
+    });
+  });
+});
+
+describe('readHighlightStance', () => {
+  const store = <T>(v: T): Store<T> => ({ ready: Promise.resolve(), get: () => v, set: async () => undefined });
+
+  it('reads the saved value, null included', async () => {
+    await expect(readHighlightStance(store<Stance | null>('agree'))).resolves.toBe('agree');
+    await expect(readHighlightStance(store<Stance | null>(null))).resolves.toBeNull();
+  });
+
+  it('a stored value outside the five reads as the default', async () => {
+    await expect(readHighlightStance(store('maybe' as Stance))).resolves.toBe('neutral');
+  });
+});
+
+describe('staging cap: pending captures per profile and server', () => {
+  const FROM = { tabId: 3, url: 'https://example.com/post' };
+  const DRAFT: SelectionDraft = { selection: 'one more quote', title: 'A post', stance: null };
+
+  /** Fill the store with `n` pending captures for `profile` on `serverOrigin`, without the worker. */
+  async function fill(w: World, n: number, { profile = '', serverOrigin = SERVER } = {}) {
+    for (let i = 0; i < n; i++) {
+      await w.captures.stage(
+        {
+          kind: 'selection',
+          url: 'https://example.com/post',
+          title: 'A post',
+          sourceKey: `sk-${profile}-${serverOrigin}-${i}`,
+          fingerprint: `fp-${profile}-${serverOrigin}-${i}`,
+          hints: [],
+          mentions: [],
+          ...(profile ? { profile } : {}),
+          sittingId: '',
+          serverOrigin,
+        },
+        `q${i}`,
+      );
+    }
+  }
+
+  it('is the daily capture limit: 500, so a long list page fits', () => {
+    expect(PENDING_CAPTURE_LIMIT).toBe(DAILY_CAPTURE_LIMIT);
+    expect(PENDING_CAPTURE_LIMIT).toBe(500);
+  });
+
+  it('the 500th pending capture stages', async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT - 1);
+    w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+    await w.worker.stageSelection(FROM, DRAFT);
+    expect((await w.captures.list()).filter((c) => c.state === 'pending')).toHaveLength(PENDING_CAPTURE_LIMIT);
+  });
+
+  it.each([
+    ['a gesture (request)', (w: World): Promise<unknown> => w.request(SEL_A)],
+    [
+      'the in-page card (stageSelection)',
+      (w: World): Promise<unknown> => {
+        w.tabFacts.set(FROM.tabId, { url: FROM.url, incognito: false });
+        return w.worker.stageSelection(FROM, DRAFT);
+      },
+    ],
+  ])('past the cap, %s: StagingFull, nothing stored, nothing sent', async (_, stage) => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT);
+    const err = await Promise.resolve()
+      .then(() => stage(w))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StagingFull);
+    expect(err).toMatchObject({
+      name: 'StagingFull',
+      message: '500 captures are already waiting. Capture or discard some, then clip again.',
+    });
+    expect(await w.captures.list()).toHaveLength(PENDING_CAPTURE_LIMIT);
+    expect(w.calls).toEqual([]);
+  });
+
+  it('counts per profile: a full default profile leaves another profile room', async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT);
+    w.settings.defaultProfile = 'work';
+    await expect(w.request(SEL_A)).resolves.toEqual(expect.any(String));
+    w.settings.defaultProfile = '';
+    await expect(w.request(SEL_B)).rejects.toBeInstanceOf(StagingFull);
+  });
+
+  it('counts per server: captures waiting for another server do not count', async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT, { serverOrigin: 'https://other.test' });
+    await expect(w.request(SEL_A)).resolves.toEqual(expect.any(String));
+  });
+
+  it('counts pending captures only: sent ones free their place', async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT - 1);
+    const a = await w.request(SEL_A);
+    await expect(w.request(SEL_B)).rejects.toBeInstanceOf(StagingFull);
+    await w.send(a);
+    await expect(w.request(SEL_B)).resolves.toEqual(expect.any(String));
+  });
+
+  it('a re-clip within the dedupe window still answers the earlier capture at the cap', async () => {
+    const w = world();
+    await fill(w, PENDING_CAPTURE_LIMIT - 1);
+    const a = await w.request(SEL_A);
+    await expect(w.request(SEL_A)).resolves.toBe(a);
   });
 });
