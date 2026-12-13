@@ -1,5 +1,5 @@
 import { MAX_MARKDOWN_BYTES, TRUNCATION_MARKER, capMarkdown, htmlToMarkdown } from './markdown';
-import { readablePage } from './readable-page';
+import { countWords, readablePage, readableReport } from './readable-page';
 
 declare const require: (id: string) => unknown;
 declare const __dirname: string;
@@ -91,6 +91,121 @@ describe('readablePage on fixtures', () => {
     expect(r.truncated).toBe(true);
     expect(r.markdown.endsWith(TRUNCATION_MARKER)).toBe(true);
     expect(bytes(r.markdown)).toBeLessThanOrEqual(MAX_MARKDOWN_BYTES);
+  });
+});
+
+describe('readableReport: kept root and dropped blocks', () => {
+  const dropped = (doc: Document) =>
+    readableReport(doc).dropped.map((d) => [d.reason, d.element.localName, d.element.className]);
+
+  it('article: the kept root is the posted region; nav and related are dropped with reasons', () => {
+    const doc = fixture('article.html');
+    const r = readableReport(doc);
+    expect(r.region?.tagName).toBe('ARTICLE');
+    expect(r.markdown).toBe(readablePage(doc).markdown);
+    expect(dropped(doc)).toEqual([
+      ['nav', 'nav', 'site-nav'],
+      ['related', 'aside', 'related'],
+      ['nav', 'nav', ''],
+    ]);
+  });
+
+  it('related, ad and signup blocks outside the kept root are dropped, in page order', () => {
+    expect(dropped(fixture('article-chrome.html'))).toEqual([
+      ['nav', 'nav', 'primary-nav'],
+      ['aside', 'aside', 'pull-quote'],
+      ['related', 'aside', 'related-posts'],
+      ['ad', 'div', 'ad-slot'],
+      ['signup', 'form', 'newsletter-signup'],
+      ['nav', 'nav', 'footer-nav'],
+    ]);
+  });
+
+  it('inside the kept root only what the markdown leaves out is dropped', () => {
+    const r = readableReport(fixture('article-chrome.html'));
+    // The aside inside the article is not converted; the inline related div is.
+    expect(r.markdown).not.toContain('registered with the harbour authority');
+    expect(r.markdown).toContain('Read next: the keepers who stayed.');
+    expect(r.dropped.some((d) => d.element.className === 'related-inline')).toBe(false);
+  });
+
+  it('every dropped block is left out of the posted markdown', () => {
+    for (const name of ['article.html', 'article-chrome.html', 'docs-page.html', 'github-repo.html']) {
+      const r = readableReport(fixture(name));
+      for (const d of r.dropped) {
+        const text = (d.element.textContent ?? '').replace(/\s+/g, ' ').trim();
+        expect(r.markdown.replace(/\s+/g, ' ')).not.toContain(text);
+      }
+    }
+  });
+
+  it('never drops the kept root or a block holding it', () => {
+    const doc = new DOMParser().parseFromString(
+      `<html><body><div class="related-wrap"><article><p>${'Kept prose. '.repeat(20)}</p></article></div></body></html>`,
+      'text/html',
+    );
+    const r = readableReport(doc);
+    expect(r.region?.tagName).toBe('ARTICLE');
+    expect(r.dropped).toEqual([]);
+  });
+
+  it('readability rebuilt the region: no kept root to outline and nothing reported dropped', () => {
+    const r = readableReport(fixture('table.html'));
+    expect(r.via).toBe('readability');
+    expect(r.region).toBeNull();
+    expect(r.dropped).toEqual([]);
+  });
+
+  it('words counts the posted markdown', () => {
+    const doc = fixture('article.html');
+    const r = readableReport(doc);
+    expect(r.words).toBe(countWords(r.markdown));
+    expect(r.words).toBeGreaterThan(200);
+  });
+});
+
+describe('include anyway: included blocks join the body', () => {
+  it('an included block is appended to the markdown and no longer reported dropped', () => {
+    const doc = fixture('article-chrome.html');
+    const before = readableReport(doc);
+    const after = readableReport(doc, { include: ['div.ad-slot', 'aside.related-posts'] });
+    expect(before.markdown).not.toContain('waterproof jackets');
+    expect(after.markdown.startsWith(before.markdown)).toBe(true);
+    expect(after.markdown).toContain('Sponsored: waterproof jackets at half price this week.');
+    expect(after.markdown).toContain('How fog signals were tuned by ear');
+    expect(after.markdown.indexOf('fog signals')).toBeLessThan(after.markdown.indexOf('waterproof'));
+    expect(after.dropped.map((d) => d.reason)).toEqual(['nav', 'aside', 'signup', 'nav']);
+    expect(after.words).toBeGreaterThan(before.words);
+    expect(readablePage(doc, { include: ['div.ad-slot'] }).markdown).toContain('waterproof jackets');
+  });
+
+  it('a dropped tag included from inside the kept root is converted by its content', () => {
+    const r = readablePage(fixture('article-chrome.html'), { include: ['aside.pull-quote'] });
+    expect(r.markdown).toContain('Every stripe pattern on the coast is registered with the harbour authority.');
+  });
+
+  it('selectors that match nothing, more than one element, or do not parse add nothing', () => {
+    const doc = fixture('article-chrome.html');
+    const plain = readablePage(doc).markdown;
+    expect(readablePage(doc, { include: ['div.gone', 'p', '::nope('] }).markdown).toBe(plain);
+  });
+
+  it('the cap applies to the whole body', () => {
+    const big = `<p>${'word '.repeat(2000)}</p>`.repeat(60);
+    const doc = new DOMParser().parseFromString(
+      `<html><body><article><p>short</p></article><aside class="related">${big}</aside></body></html>`,
+      'text/html',
+    );
+    const r = readablePage(doc, { include: ['aside.related'] });
+    expect(r.truncated).toBe(true);
+    expect(bytes(r.markdown)).toBeLessThanOrEqual(MAX_MARKDOWN_BYTES);
+  });
+});
+
+describe('countWords', () => {
+  it('counts tokens holding a letter or digit; markdown markers are not words', () => {
+    expect(countWords('# Title\n\n-   one two\n\n> 3 — ok')).toBe(5);
+    expect(countWords('')).toBe(0);
   });
 });
 

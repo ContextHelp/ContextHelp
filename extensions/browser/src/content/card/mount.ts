@@ -2,15 +2,10 @@ import { createElement } from 'react';
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models/selection-draft';
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
+import { TOP_Z } from '../layer';
 import { quoteAnchor } from '../selection';
 import { CaptureCard, type CardSubmit } from './Card';
 import type { Box } from './place';
-
-/**
- * Above page content: the largest z-index. A literal with no theme token
- * (stacking against the page, not a design value).
- */
-export const TOP_Z = '2147483647';
 
 /**
  * Events that stop at the card's host, so they never reach the page's

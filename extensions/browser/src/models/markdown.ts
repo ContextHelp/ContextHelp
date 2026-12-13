@@ -15,6 +15,9 @@ const DROPPED = new Set([
   'NAV', 'FOOTER', 'ASIDE',
 ]);
 
+/** Whether the conversion leaves `el` out, whatever it holds. */
+export const isDroppedElement = (el: Element): boolean => DROPPED.has(el.nodeName.toUpperCase());
+
 /** Cell markdown on one line, pipes escaped. */
 function cellText(service: TurndownService, cell: HTMLTableCellElement): string {
   return service

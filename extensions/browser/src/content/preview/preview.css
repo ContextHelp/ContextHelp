@@ -1,0 +1,16 @@
+/*
+ * The ingest preview's stylesheet, inlined into its shadow root by the
+ * content script. The shared tokens and theme, with utilities scanned from
+ * the preview and the src/ui files it renders only. A src/ui file the
+ * preview starts to use is added here (preview-css.test.ts fails until it is).
+ */
+@import 'tailwindcss' source(none);
+@import '../../ui/tokens.css';
+@import '../../ui/theme.css';
+@source './';
+@source not './**/*.test.*';
+@source '../../ui/shadow.tsx';
+@source '../../ui/portal.tsx';
+@source '../../ui/lib/cn.ts';
+@source '../../ui/primitives/badge.tsx';
+@source '../../ui/primitives/button.tsx';
