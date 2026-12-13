@@ -361,51 +361,67 @@ func TestStance_ErasureLeavesNoStanceInAnyTable(t *testing.T) {
 func stanceRows(t *testing.T, driver storage.StorageDriver) []string {
 	t.Helper()
 	db := driver.(interface{ DB() *sql.DB }).DB()
-	tables, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+	var hits []string
+	for _, table := range sqliteTables(t, db) {
+		hits = append(hits, stanceHits(t, db, table)...)
+	}
+	return hits
+}
+
+// sqliteTables names the tables of db, SQLite's own aside.
+func sqliteTables(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
 	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
 	var names []string
-	for tables.Next() {
+	for rows.Next() {
 		var n string
-		require.NoError(t, tables.Scan(&n))
+		require.NoError(t, rows.Scan(&n))
 		names = append(names, n)
 	}
-	require.NoError(t, tables.Err())
-	require.NoError(t, tables.Close())
+	require.NoError(t, rows.Err())
+	return names
+}
+
+// stanceHits lists the text cells of table holding a stance value, as
+// "table.column: value"; a virtual table whose module this build lacks
+// has none.
+func stanceHits(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM "` + table + `"`)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	cols, err := rows.Columns()
+	require.NoError(t, err)
 	needles := []string{`"stance":`, string(storage.StanceLeanAgree), string(storage.StanceLeanDisagree), string(storage.StanceDisagree)}
 	var hits []string
-	for _, table := range names {
-		rows, err := db.Query(`SELECT * FROM "` + table + `"`)
-		if err != nil {
-			continue // a virtual table whose module this build lacks
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
 		}
-		cols, err := rows.Columns()
-		require.NoError(t, err)
-		for rows.Next() {
-			vals := make([]any, len(cols))
-			ptrs := make([]any, len(cols))
-			for i := range vals {
-				ptrs[i] = &vals[i]
+		require.NoError(t, rows.Scan(ptrs...))
+		for i, v := range vals {
+			var s string
+			switch x := v.(type) {
+			case string:
+				s = x
+			case []byte:
+				s = string(x)
+			default:
+				continue
 			}
-			require.NoError(t, rows.Scan(ptrs...))
-			for i, v := range vals {
-				var s string
-				switch x := v.(type) {
-				case string:
-					s = x
-				case []byte:
-					s = string(x)
-				default:
-					continue
-				}
-				for _, n := range needles {
-					if strings.Contains(s, n) {
-						hits = append(hits, table+"."+cols[i]+": "+n)
-					}
+			for _, n := range needles {
+				if strings.Contains(s, n) {
+					hits = append(hits, table+"."+cols[i]+": "+n)
 				}
 			}
 		}
-		require.NoError(t, rows.Err())
-		require.NoError(t, rows.Close())
 	}
+	require.NoError(t, rows.Err())
 	return hits
 }
