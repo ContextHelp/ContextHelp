@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
-import { createApiClient } from '../../api/client';
 import { describeError } from '../../api/errors';
 import { buildAnalyzeRequest } from '../../capture';
 import { activePage, type Page } from '../../page';
-import { effectiveServer } from '../../env/server-url';
-import { apiToken, BUILD, defaultProfile, serverUrl } from '../../settings';
+import { apiService } from '../../services/api';
+import { BUILD, defaultProfile, serverUrl } from '../../settings';
 import { HintField } from './HintField';
 
 declare const chrome: { runtime: { openOptionsPage(): Promise<void> } };
@@ -16,9 +15,17 @@ type Status =
   | { kind: 'done'; jobId: string }
   | { kind: 'error'; message: string };
 
+/** A fresh object over the worker's api service proxy. */
+function wrap(api: ReturnType<typeof apiService.get>) {
+  return {
+    analyze: (req: Parameters<typeof api.analyze>[0]) => api.analyze(req),
+    entities: (q: string, limit: number) => api.entities(q, limit),
+    tags: (prefix: string, limit: number) => api.tags(prefix, limit),
+  };
+}
+
 export function App() {
   const [url] = usePersisted(serverUrl);
-  const [token] = usePersisted(apiToken);
   const [profile] = usePersisted(defaultProfile);
   const [page, setPage] = useState<Page | null>(null);
   const [hint, setHint] = useState('');
@@ -32,13 +39,9 @@ export function App() {
     void activePage().then(setPage);
   }, []);
 
-  const client = useMemo(
-    () =>
-      url === undefined
-        ? null
-        : createApiClient({ baseUrl: effectiveServer(url, BUILD.serverUrl), token }),
-    [url, token],
-  );
+  // Server calls run in the worker, which holds the token. A new object
+  // per saved server URL resets the suggestion cache when it changes.
+  const client = useMemo(() => (url === undefined ? null : wrap(apiService.get())), [url]);
 
   const canSend = !!client && !!page?.captureUrl && status.kind !== 'sending';
 
