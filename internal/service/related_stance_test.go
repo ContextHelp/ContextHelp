@@ -66,7 +66,9 @@ func TestRelatedToDraft_OwnerGetsOwnStance(t *testing.T) {
 }
 
 // A restricted viewer, even one whose grant shows every field, gets the
-// rows it sees and no stance on any of them.
+// rows it sees and no stance on any of them: neither the hit's Stance
+// nor the stance its Object carries from the store, so no surface that
+// serializes the object hands the owner's stance on.
 func TestRelatedToDraft_RestrictedViewerGetsNoStance(t *testing.T) {
 	f := newRelatedFixture(t, false)
 	f.object("src", relatedURL, 1, nil, nil)
@@ -85,6 +87,8 @@ func TestRelatedToDraft_RestrictedViewerGetsNoStance(t *testing.T) {
 	require.Equal(t, []hit{{"src", service.RelatedSameSource}, {"men", service.RelatedSharedMention}}, hits(res))
 	for _, h := range res.Hits {
 		assert.Nil(t, h.Stance, h.Object.ID)
+		assert.Nil(t, h.Object.Stance, h.Object.ID)
+		assert.Nil(t, h.Object.StanceHistory, h.Object.ID)
 	}
 }
 

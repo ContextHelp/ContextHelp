@@ -13,11 +13,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/service/servicetest"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -175,9 +177,32 @@ func relatedStances(t *testing.T, f *Fixture, p Principal) (stance map[string]an
 	return stance, present
 }
 
+// peerPrincipal registers a federation peer (PrincipalKindPeer) granted
+// the colleagues template, entitled to every namespace, with one key.
+// The fixture's own principals are people and devices; this one stays
+// local to the test, so no other leak check sees it.
+func peerPrincipal(t *testing.T, f *Fixture) Principal {
+	t.Helper()
+	const id = "prn_leak_peer"
+	ctx := context.Background()
+	driver := f.Server.Driver
+	sharingtest.EnsurePrincipal(t, driver, id, storage.PrincipalKindPeer, authn.RoleReader)
+	require.NoError(t, driver.Entitlements().Upsert(ctx, &storage.RegistryEntitlement{
+		Kind: storage.EntitlementInbound, RegistryName: id, Plan: "inbound", Namespaces: []string{"*"}, FetchedAt: time.Now(),
+	}))
+	colleagues, _ := sharing.Template(sharing.TemplateColleagues)
+	sharingtest.Grant(t, driver, colleagues, id)
+	secret, _, err := authn.NewKeysOver(driver.Auth(), nil).Mint(ctx, authn.MintKey{PrincipalID: id, Name: "leaktest peer"})
+	require.NoError(t, err)
+	return Principal{Name: "peer", ID: id, Token: secret}
+}
+
 // The owner's related rows carry the owner's stance (null when none);
 // every other principal gets the rows it sees and no stance key, even
-// on the contact the owner holds a stance on.
+// on the contact the owner holds a stance on. At least one restricted
+// principal must receive that contact, so the no-key check runs
+// against a row that has a stance; a federation peer is as restricted
+// as a person; a revoked principal is refused outright.
 func TestRelatedDraftStanceOwnerOnly(t *testing.T) {
 	f := Start(t, storageutil.NewTestDriver(t))
 
@@ -188,16 +213,30 @@ func TestRelatedDraftStanceOwnerOnly(t *testing.T) {
 		assert.True(t, ok, "owner row %s has no stance key", id)
 	}
 
-	for _, p := range f.Restricted() {
+	draft := maps.Clone(relatedDraft)
+	draft["limit"] = relatedMaxRows
+	sawContact := 0
+	for _, p := range append(f.Restricted(), peerPrincipal(t, f)) {
 		if p.Revoked {
+			r, err := f.HTTP(context.Background(), p, http.MethodPost, "/related", draft)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusUnauthorized, r.Status, "%s: %s", p.Name, excerpt(r.Body))
+			assert.NotContains(t, string(r.Body), string(storage.StanceLeanDisagree), p.Name)
 			continue
 		}
 		_, present := relatedStances(t, f, p)
+		if p.Name == "peer" {
+			require.Contains(t, present, ContactSarah, "the peer does not get the contact")
+		}
 		if slices.Contains(f.VisibleObjects(p), ContactSarah) {
 			assert.Contains(t, present, ContactSarah, p.Name)
+		}
+		if _, ok := present[ContactSarah]; ok {
+			sawContact++
 		}
 		for id, ok := range present {
 			assert.False(t, ok, "%s: row %s carries a stance", p.Name, id)
 		}
 	}
+	assert.Positive(t, sawContact, "no restricted principal received the contact the owner holds a stance on")
 }
