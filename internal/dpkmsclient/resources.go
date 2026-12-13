@@ -42,8 +42,8 @@ type AnalyzeRequest struct {
 	Hints      []string `json:"hints,omitempty"`
 	Profile    string   `json:"profile,omitempty"`
 	// IdempotencyKey identifies one logical submission. dpkms answers a
-	// replayed key with the job it already created. Analyze mints one
-	// when it is empty.
+	// replayed key with the job it already created, re-running that job
+	// first if it failed. Analyze mints one when it is empty.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	Note           string `json:"note,omitempty"`
 	// Stance is the owner's stance (agree, lean-agree, neutral,
