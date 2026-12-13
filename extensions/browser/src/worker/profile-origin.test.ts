@@ -93,7 +93,10 @@ function world(defaultProfile: string) {
       serverUrl: stores.serverUrl,
       defaultServerUrl,
     }),
-    clip: async () => (await captures.get((await capture.request({ kind: 'page', tabId: TAB, meta: {} })).captureId))?.profile,
+    /** `profile`: what a sidebar sends as the capture's profile (its cached session read). */
+    clip: async (profile?: string) =>
+      (await captures.get((await capture.request({ kind: 'page', tabId: TAB, meta: profile ? { profile } : {} })).captureId))
+        ?.profile,
     card: async (selection: string) =>
       (
         await captures.get(
@@ -101,7 +104,9 @@ function world(defaultProfile: string) {
             .captureId,
         )
       )?.profile,
-    note: async () => (await captures.get((await inbox.send({ tabId: TAB, content: 'a note' })).captureId))?.profile,
+    note: async (profile?: string) =>
+      (await captures.get((await inbox.send({ tabId: TAB, content: 'a note', ...(profile ? { profile } : {}) })).captureId))
+        ?.profile,
   };
 }
 
@@ -139,6 +144,32 @@ describe('session profile across a server change (FR-22)', () => {
     await w.options.update({ serverUrl: A });
     expect(await w.clip()).toBe('work');
     await expect(w.session.get()).resolves.toMatchObject({ activeProfile: 'work' });
+  });
+
+  it('a sidebar still showing the old pick: its explicit profile is dropped on the new server', async () => {
+    const w = world('work');
+    await w.session.setActiveProfile('client-acme');
+    await w.options.update({ serverUrl: B });
+
+    expect(await w.clip('client-acme')).toBe('work');
+    expect(await w.note('client-acme')).toBe('work');
+  });
+
+  it('with no options default, the stale explicit profile leaves the capture with none', async () => {
+    const w = world('');
+    await w.session.setActiveProfile('client-acme');
+    await w.options.update({ serverUrl: B });
+
+    expect(await w.clip('client-acme')).toBeUndefined();
+    expect(await w.note('client-acme')).toBeUndefined();
+  });
+
+  it('an explicit profile equal to the pick or the options default is kept', async () => {
+    const w = world('work');
+    await w.session.setActiveProfile('client-acme');
+    expect(await w.clip('client-acme')).toBe('client-acme');
+    expect(await w.note('work')).toBe('work');
+    expect(await w.clip('other')).toBe('client-acme');
   });
 
   it('a pick left in the session area from another server: the card stages without it', async () => {

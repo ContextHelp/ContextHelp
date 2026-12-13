@@ -44,7 +44,7 @@ export type SettingsStores = { [K in keyof Settings]: Store<Settings[K]> } & {
   /** Kept in the session storage area (src/worker/token.ts). */
   token: Store<BoundToken>;
   /** The session's picked profile (src/models/session.ts), dropped with a server change. */
-  activeProfile?: Store<PickedProfile | null>;
+  activeProfile: Store<PickedProfile | null>;
 };
 
 /** FR-15: what "Test connection" found. */
@@ -114,9 +114,9 @@ export class SettingsService {
     const { instanceName, serverUrl, token, activeProfile } = this.stores;
     const next = bindToken(token.get(), valid.serverUrl ?? serverUrl.get(), valid.token);
     // A profile picked on the old server is not carried to the new one (FR-22).
-    const picked = activeProfile?.get();
+    const picked = activeProfile.get();
     if (picked && valid.serverUrl !== undefined && profileFor(picked, valid.serverUrl) === null) {
-      await activeProfile!.set(null);
+      await activeProfile.set(null);
     }
     if (valid.instanceName !== undefined) await instanceName.set(valid.instanceName);
     if (valid.serverUrl !== undefined) await serverUrl.set(valid.serverUrl);

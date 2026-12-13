@@ -25,6 +25,26 @@ export interface RpcSourceDeps {
   session?: SessionService;
   /** The worker's settings service proxy, for "make default". */
   settings?: Pick<SettingsService, 'update'>;
+  /**
+   * Calls the listener when a setting the session read depends on (the
+   * server, the options default) changes in any context; returns the
+   * unsubscribe. Absent: a session read made before a server change stays
+   * cached until this page re-reads it.
+   */
+  settingsChanged?(listener: () => void): () => void;
+}
+
+/** A saved setting a page can watch (an `@exo/storage` persisted value). */
+export interface Watched {
+  subscribe(fn: () => void): () => void;
+}
+
+/** One listener over every store in `watched`; the unsubscribe leaves them all. */
+export function onAnyChange(watched: readonly Watched[]): (listener: () => void) => () => void {
+  return (listener) => {
+    const offs = watched.map((w) => w.subscribe(listener));
+    return () => offs.forEach((off) => off());
+  };
 }
 
 /** A capture as lists show it: no key, body, hints or anchor. */
@@ -61,8 +81,11 @@ export function createRpcSource({
   testConnection,
   session,
   settings,
+  settingsChanged,
 }: RpcSourceDeps): KnowledgeSource {
   return {
+    // A server change drops the pick in the worker; the page re-reads it (FR-22).
+    ...(settingsChanged ? { subscribe: (listener) => settingsChanged(() => listener({ kind: 'session' })) } : {}),
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
     ...(api
       ? {
@@ -101,8 +124,12 @@ export function createRpcSource({
   };
 }
 
-/** The source over the live worker services, for a page's DataProvider. */
-export function createWorkerSource(): KnowledgeSource {
+/**
+ * The source over the live worker services, for a page's DataProvider;
+ * the session is re-read when any of `watched` (the saved server and
+ * options default) changes.
+ */
+export function createWorkerSource(watched: readonly Watched[] = []): KnowledgeSource {
   const api = apiService.get();
   const settings = settingsService.get();
   return createRpcSource({
@@ -113,5 +140,6 @@ export function createWorkerSource(): KnowledgeSource {
     testConnection: () => settings.testConnection(),
     session: sessionService.get(),
     settings,
+    settingsChanged: onAnyChange(watched),
   });
 }

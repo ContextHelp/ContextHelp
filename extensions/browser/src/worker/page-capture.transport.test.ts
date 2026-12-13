@@ -11,7 +11,7 @@
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
-import { NO_TOKEN } from '../server-change';
+import { NO_TOKEN, type PickedProfile } from '../server-change';
 import { apiService } from '../services/api';
 import { captureService, lookupService } from '../services/contracts';
 import { inboxService } from '../services/inbox';
@@ -152,6 +152,7 @@ describe('page capture service over the extension transport', () => {
       defaultHighlightStance: store<'neutral' | null>('neutral'),
       defaultStance: store(null),
       token: store(NO_TOKEN),
+      activeProfile: store<PickedProfile | null>(null),
     } satisfies SettingsStores;
     const pageCapture = {
       request: async () => ({ captureId: 'x' }),

@@ -11,7 +11,7 @@ import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { describeError } from '../api/errors';
-import { NO_TOKEN, type BoundToken } from '../server-change';
+import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
 import { apiService } from '../services/api';
 import { settingsService } from '../services/settings';
 import { createMemoryStorageAdapter } from '@exo/testing';
@@ -116,6 +116,7 @@ function stores(
   given: Pick<SettingsStores, 'instanceName' | 'serverUrl' | 'defaultProfile' | 'token'>,
 ): SettingsStores {
   return {
+    activeProfile: store<PickedProfile | null>(null),
     defaultPipeline: store(''),
     domainAllow: store<string[]>([]),
     domainDeny: store<string[]>([]),
@@ -304,6 +305,7 @@ describe('note to inbox over the extension transport', () => {
       settings: async () => ({
         serverUrl: SERVER,
         profile: '',
+        defaultProfile: '',
         defaultPipeline: '',
         rules: { domainAllow: [], domainDeny: deny.list, redactEnabled: true, redactCustom: [] },
       }),
