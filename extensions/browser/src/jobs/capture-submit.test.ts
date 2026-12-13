@@ -13,7 +13,14 @@ import { createApiClient } from '../api/client';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
 import { createDailyLimit, type DailyLimit } from '../models/daily-limit';
 import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
-import { CAPTURE_SUBMIT, CaptureSubmit, SEND_ANCHORS, captureRequest, outboundCapture } from './capture-submit';
+import {
+  CAPTURE_SUBMIT,
+  CaptureSubmit,
+  SEND_ANCHORS,
+  SEND_SUGGESTIONS_FEEDBACK,
+  captureRequest,
+  outboundCapture,
+} from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
 type Mode = 'up' | 'down' | 500 | 401 | 400;
@@ -766,6 +773,26 @@ describe('captureRequest', () => {
     ] as const) {
       expect(captureRequest({ ...base, kind, mentions }, 'text')).toMatchObject({ method, body: { mentions } });
     }
+  });
+
+  it('sends no suggestions feedback by default: off until the data-collection grant can be read', () => {
+    expect(SEND_SUGGESTIONS_FEEDBACK).toBe(false);
+    const suggestionsFeedback = [{ value: 'go', kind: 'tag' as const, accepted: true }];
+    for (const kind of ['page', 'selection', 'element', 'note'] as const) {
+      expect(captureRequest({ ...base, kind, suggestionsFeedback }, 'text').body).not.toHaveProperty('suggestions_feedback');
+    }
+  });
+
+  it('switched on, page, selection and element carry the feedback; a note does not (the inbox takes none)', () => {
+    const suggestionsFeedback = [{ value: 'go', kind: 'tag' as const, accepted: true }];
+    const on = { suggestionsFeedback: true };
+    for (const kind of ['page', 'selection', 'element'] as const) {
+      expect(captureRequest({ ...base, kind, suggestionsFeedback }, 'text', on).body).toMatchObject({
+        suggestions_feedback: suggestionsFeedback,
+      });
+    }
+    expect(captureRequest({ ...base, kind: 'note', suggestionsFeedback }, 'text', on).body).not.toHaveProperty('suggestions_feedback');
+    expect(captureRequest({ ...base, kind: 'page', suggestionsFeedback: [] }, 'text', on).body).not.toHaveProperty('suggestions_feedback');
   });
 
   it('carries the pipeline the capture was staged with', () => {

@@ -1,3 +1,4 @@
+import type { SuggestionFeedback } from '../../../api/types';
 import type { CaptureKind, Stance } from '../../../models/captures';
 import { parseHint } from '../../../hint';
 import type { CaptureService, ExtractKind } from '../../../services/contracts';
@@ -14,6 +15,8 @@ export interface Draft {
   note: string;
   profile: string | null;
   stance: Stance | null;
+  /** Decisions on suggested chips; clips only (the inbox takes none). */
+  feedback?: SuggestionFeedback[];
 }
 
 export interface Senders {
@@ -62,7 +65,12 @@ export async function send(d: Draft, s: Senders): Promise<void> {
     return;
   }
   if (d.tabId === undefined) throw new NothingToSend('no tab');
-  const { captureId } = await s.capture.request({ kind: d.kind as ExtractKind, tabId: d.tabId, meta: metaOf(d) });
+  const feedback = d.feedback?.length ? { suggestionsFeedback: d.feedback } : {};
+  const { captureId } = await s.capture.request({
+    kind: d.kind as ExtractKind,
+    tabId: d.tabId,
+    meta: { ...metaOf(d), ...feedback },
+  });
   try {
     await s.capture.submit([captureId]);
   } catch (e) {

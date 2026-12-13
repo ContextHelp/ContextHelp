@@ -372,6 +372,32 @@ describe('capture request: settings', () => {
     expect((await w.captures.get(id))?.serverOrigin).toBe(SERVER);
   });
 
+  it('suggestions feedback is staged with the capture; no body carries it while the switch is off', async () => {
+    const w = world();
+    const fb = [
+      { value: 'go', kind: 'tag' as const, accepted: true },
+      { value: '@person.ada', kind: 'mention' as const, accepted: false },
+    ];
+    const id = await w.request(ARTICLE, { suggestionsFeedback: fb });
+    expect(w.calls).toEqual([]);
+    expect((await w.captures.get(id))?.suggestionsFeedback).toEqual(fb);
+    await w.send(id);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0].body).not.toHaveProperty('suggestions_feedback');
+  });
+
+  it.each([
+    ['not a list', 'go'],
+    ['a bad kind', [{ value: 'go', kind: 'topic', accepted: true }]],
+    ['an empty value', [{ value: '', kind: 'tag', accepted: true }]],
+    ['no decision', [{ value: 'go', kind: 'tag' }]],
+    ['over 100 items', Array.from({ length: 101 }, (_, i) => ({ value: `t${i}`, kind: 'tag', accepted: true }))],
+  ])('suggestions feedback that is %s is refused before anything is stored', async (_n, fb) => {
+    const w = world();
+    await expect(w.request(ARTICLE, { suggestionsFeedback: fb } as unknown as CaptureMeta)).rejects.toBeInstanceOf(TypeError);
+    expect(await w.captures.list()).toEqual([]);
+  });
+
   it('a page the domain lists refuse: CaptureOff, nothing staged, nothing sent', async () => {
     const w = world();
     w.settings.rules.domainDeny = ['example.com'];

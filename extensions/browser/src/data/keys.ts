@@ -20,7 +20,6 @@ export const keys = {
   captures: () => [ROOT, 'captures'] as const,
   connection: () => [ROOT, 'connection'] as const,
   owner: () => [ROOT, 'owner'] as const,
-  suggest: (sigil: '@' | '#', query: string) => [ROOT, 'suggest', sigil, query] as const,
   /** The server's recent capture jobs; under captures, so invalidating captures refreshes it. */
   recentCaptures: () => [ROOT, 'captures', 'recent'] as const,
   jobs: () => [ROOT, 'jobs'] as const,

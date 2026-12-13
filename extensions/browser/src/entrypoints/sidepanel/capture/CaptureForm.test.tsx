@@ -59,6 +59,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
         return { captureId: 'n1' };
       },
     },
+    suggest: { draft: async () => null, prefix: async () => null },
     activePage: async () => page,
     watchActivePage: (onChange) => {
       changed = onChange;

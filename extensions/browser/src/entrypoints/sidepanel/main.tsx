@@ -9,6 +9,7 @@ import { EVENT_STREAM_PORT } from '../../services/events';
 import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
 import { inboxService } from '../../services/inbox';
+import { suggestService } from '../../assist/suggest';
 import { SWITCH_PROFILE } from '../../commands';
 import { PREVIEW_PORT } from '../../services/preview';
 import { defaultProfile, serverUrl } from '../../settings';
@@ -32,6 +33,7 @@ const events = createPortFeed({ connect: () => chrome.runtime.connect({ name: EV
 const services: FormServices = {
   capture: captureService.get(),
   inbox: inboxService.get(),
+  suggest: suggestService.get(),
   activePage,
   watchActivePage,
   // The ingest preview is held over a port: closing the panel lets go of it.

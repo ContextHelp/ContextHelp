@@ -17,8 +17,8 @@ export interface RpcSourceDeps {
   capture: Pick<CaptureService, 'list' | 'recent' | 'retry' | 'resend' | 'discard'>;
   /** Profiles as the worker's api service reads them. */
   profiles(): Promise<Profile[]>;
-  /** The worker's api service proxy, for the caller check and completion. */
-  api?: Pick<ApiService, 'isOwner' | 'tags' | 'entities'>;
+  /** The worker's api service proxy, for the caller check. */
+  api?: Pick<ApiService, 'isOwner'>;
   /** The worker's connection test (settings service). */
   testConnection?(): Promise<ConnectionState>;
   /** The worker's session service proxy: the active profile (FR-22). */
@@ -87,12 +87,7 @@ export function createRpcSource({
     // A server change drops the pick in the worker; the page re-reads it (FR-22).
     ...(settingsChanged ? { subscribe: (listener) => settingsChanged(() => listener({ kind: 'session' })) } : {}),
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
-    ...(api
-      ? {
-          caller: { isOwner: () => api.isOwner() },
-          suggest: { tags: (prefix, limit) => api.tags(prefix, limit), entities: (q, limit) => api.entities(q, limit) },
-        }
-      : {}),
+    ...(api ? { caller: { isOwner: () => api.isOwner() } } : {}),
     search: (q, params) => knowledge.search(q, params),
     objects: { get: (id) => knowledge.objects.get(id) },
     entities: {
