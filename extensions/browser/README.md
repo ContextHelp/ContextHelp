@@ -879,7 +879,7 @@ submits the pending captures, counted against the daily limit, and the
   `LimitReached`, saying what is left today; the captures stay pending.
   A retry of a failed or rejected capture keeps its idempotency key.
 - Redaction (when on in options) applies to every text field sent:
-  title, note, hints, the captured text, and a selection's anchor
+  title, note, hints, mentions, the captured text, and a selection's anchor
   (`exact`, `prefix`, `suffix`). Anchors are staged with the capture but
   sent with none yet (`SEND_ANCHORS` in `src/jobs/capture-submit.ts`).
 - `stance` is sent only when the user picked one, as the typed value
@@ -888,8 +888,8 @@ submits the pending captures, counted against the daily limit, and the
   the fingerprint, so a re-clip of the same page with a new stance is a new
   capture with the same `source_key`, and the server updates the existing
   object (no duplicate).
-- `mentions` are kept on the staged capture; capture bodies carry none,
-  since the capture routes have no such field (the inbox has).
+- `mentions` are kept on the staged capture and sent on every capture
+  body (page, highlight, element, note) when there are any.
 
 ### Capture form
 
