@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { BoundToken } from '../../server-change';
 import { SettingsService, type Store } from '../../worker/settings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,12 +18,17 @@ function memory(key: string): Store<string> {
   };
 }
 
+let mockToken: BoundToken = { origin: '', token: '' };
+
 const mockService = new SettingsService({
   instanceName: memory('instanceName'),
   serverUrl: memory('serverUrl'),
   defaultProfile: memory('defaultProfile'),
-  token: memory('apiToken'),
+  token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
 });
+
+/** The saved token, if it would be sent to the saved server. */
+const savedToken = () => (mockToken.origin === new URL(mockStore.get('serverUrl') ?? '').origin ? mockToken.token : '');
 
 jest.mock('../../services/settings', () => ({
   settingsService: { get: () => mockService },
@@ -45,7 +51,7 @@ function seed(url: string, token: string) {
   mockStore.clear();
   mockStore.set('instanceName', 'default');
   mockStore.set('serverUrl', url);
-  mockStore.set('apiToken', token);
+  mockToken = { origin: new URL(url).origin, token };
   mockStore.set('defaultProfile', '');
 }
 
@@ -74,6 +80,16 @@ describe('Options', () => {
     expect(screen.getByText(/An API token is saved/)).toBeTruthy();
   });
 
+  it('says the token lasts until the browser closes and belongs to this server', async () => {
+    render(<Options />);
+    await hydrated();
+
+    const hint = screen.getByText(/until the browser closes/).textContent ?? '';
+    expect(hint).toMatch(/enter it again after a restart/);
+    expect(hint).toMatch(/changing the server removes it/);
+    expect(hint).not.toMatch(/unencrypted/);
+  });
+
   it('keeps the saved token when the field is left blank', async () => {
     render(<Options />);
     await hydrated();
@@ -81,7 +97,7 @@ describe('Options', () => {
     fireEvent.change(field('Instance name'), { target: { value: 'work' } });
     await click('Save');
 
-    expect(mockStore.get('apiToken')).toBe('old-token');
+    expect(savedToken()).toBe('old-token');
     expect(mockStore.get('instanceName')).toBe('work');
     expect(screen.getByRole('status').textContent).toBe('Saved.');
   });
@@ -94,7 +110,7 @@ describe('Options', () => {
     await click('Save');
 
     expect(mockStore.get('serverUrl')).toBe('https://other.example.test');
-    expect(mockStore.get('apiToken')).toBe('');
+    expect(savedToken()).toBe('');
     expect(screen.queryByText(/An API token is saved/)).toBeNull();
     expect(screen.getByRole('status').textContent).toMatch(/enter the API token for the new server/);
   });
@@ -106,7 +122,7 @@ describe('Options', () => {
     fireEvent.change(field('Server URL'), { target: { value: 'https://ctxt.example.test/prefix' } });
     await click('Save');
 
-    expect(mockStore.get('apiToken')).toBe('old-token');
+    expect(savedToken()).toBe('old-token');
     expect(screen.getByRole('status').textContent).toBe('Saved.');
   });
 
@@ -118,7 +134,7 @@ describe('Options', () => {
     fireEvent.change(field('API token'), { target: { value: 'new-token' } });
     await click('Save');
 
-    expect(mockStore.get('apiToken')).toBe('new-token');
+    expect(savedToken()).toBe('new-token');
     expect(field('API token').value).toBe('');
   });
 
@@ -128,7 +144,7 @@ describe('Options', () => {
 
     await click('Remove saved API token');
 
-    expect(mockStore.get('apiToken')).toBe('');
+    expect(savedToken()).toBe('');
     expect(screen.queryByRole('button', { name: 'Remove saved API token' })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('API token removed.');
   });
@@ -142,7 +158,7 @@ describe('Options', () => {
 
     expect(mockEnsureAccess).not.toHaveBeenCalled();
     expect(mockStore.get('serverUrl')).toBe('https://ctxt.example.test');
-    expect(mockStore.get('apiToken')).toBe('old-token');
+    expect(savedToken()).toBe('old-token');
     expect(screen.getByRole('status').textContent).toMatch(/user name or password/);
   });
 });

@@ -111,7 +111,8 @@ export function Options() {
           />
           <small>
             {hasToken && 'An API token is saved. Leave blank to keep it. '}
-            Stored unencrypted in this browser profile.
+            Kept in memory until the browser closes: enter it again after a restart. Tied to this server:
+            changing the server removes it.
           </small>
           {hasToken && (
             <button type="button" onClick={() => void removeToken()}>
