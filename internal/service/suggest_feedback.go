@@ -53,9 +53,21 @@ type SuggestionFeedback struct {
 // CheckSuggestionsFeedback validates a capture's suggestions_feedback
 // without recording it, so a capture handler can refuse a bad body
 // before it enqueues anything. ErrInvalidSuggest names the bad item.
-func CheckSuggestionsFeedback(fb []SuggestionFeedback) error {
-	_, err := feedbackDecisions(fb)
-	return err
+// Feedback is the owner's: any from another caller is refused with
+// storage.ErrRestrictedViewer (storage.ErrNoViewer without a viewer).
+// An empty fb is always accepted.
+func CheckSuggestionsFeedback(ctx context.Context, fb []SuggestionFeedback) error {
+	if _, err := feedbackDecisions(fb); err != nil || len(fb) == 0 {
+		return err
+	}
+	v, ok := sharing.FromContext(ctx)
+	if !ok {
+		return fmt.Errorf("suggest feedback: %w", storage.ErrNoViewer)
+	}
+	if !v.IsUnrestricted() {
+		return fmt.Errorf("suggest feedback: owner only: %w", storage.ErrRestrictedViewer)
+	}
+	return nil
 }
 
 // RecordSuggestionsFeedback records the decisions a submitted capture

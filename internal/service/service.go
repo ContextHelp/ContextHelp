@@ -398,6 +398,9 @@ type AnalyzeResult struct {
 	// raw path's stored or updated object, or the existing object a
 	// dropped duplicate resolved to. "" when a job was enqueued.
 	ObjectID string `json:"object_id,omitempty"`
+	// Replayed is true when the submission's idempotency key resolved to
+	// a job an earlier submission enqueued: nothing new was enqueued.
+	Replayed bool `json:"-"`
 }
 
 // ID is the job ID, or the object ID when no job was enqueued.
@@ -466,7 +469,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
-		return AnalyzeResult{JobID: jobID}, nil
+		return AnalyzeResult{JobID: jobID, Replayed: true}, nil
 	}
 
 	pipelineName, err := s.resolveAnalyzePipeline(ctx, req, jobSource)
@@ -554,7 +557,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		// unique index on the key rejected this row, so the surviving job
 		// is the answer.
 		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); lerr == nil && hit {
-			return AnalyzeResult{JobID: jobID}, nil
+			return AnalyzeResult{JobID: jobID, Replayed: true}, nil
 		}
 		return AnalyzeResult{}, err
 	}
