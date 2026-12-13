@@ -80,31 +80,21 @@ function* candidates(text: string, rule: RedactRule): Iterable<readonly [number,
   for (const m of text.matchAll(re)) yield [m.index, m.index + m[0].length];
 }
 
-export interface InvalidPattern {
-  pattern: string;
-  error: string;
-}
-
-export interface UserRules {
-  rules: RedactRule[];
-  invalid: InvalidPattern[];
-}
-
 /**
- * Compiles user patterns from options as `custom-<position>` rules
- * (1-based, so ids stay stable when an earlier entry is invalid).
- * Blank entries are skipped; patterns that fail to compile are skipped
- * and reported.
+ * Turns user patterns from options into `custom-<position>` rules
+ * (1-based, so ids stay stable when an earlier entry is blank).
+ * Patterns are literal text, matched case-sensitively as written: they
+ * are escaped before use, so no saved pattern can backtrack.
  */
-export function userRules(patterns: readonly string[]): UserRules {
-  const out: UserRules = { rules: [], invalid: [] };
+export function userRules(patterns: readonly string[]): RedactRule[] {
+  const out: RedactRule[] = [];
   patterns.forEach((pattern, i) => {
     if (pattern.trim() === '') return;
-    try {
-      out.rules.push({ id: `custom-${i + 1}`, pattern: new RegExp(pattern, 'g'), replacement: '[REDACTED]' });
-    } catch (err) {
-      out.invalid.push({ pattern, error: err instanceof Error ? err.message : String(err) });
-    }
+    out.push({ id: `custom-${i + 1}`, pattern: new RegExp(escapeLiteral(pattern), 'g'), replacement: '[REDACTED]' });
   });
   return out;
+}
+
+function escapeLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
