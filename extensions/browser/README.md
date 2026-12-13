@@ -40,12 +40,14 @@ src/ui/              tokens, shadcn primitives, ctxt composites (any page)
 src/data/            DataProvider, hooks, event feed, worker RPC source (any page)
 src/routes/          route targets, memory/hash history, route components (any surface)
 src/models/          readable-page model, html to markdown, payload cap; captures outbox (IndexedDB),
-                     capture state machine, daily capture limit; lookups cache (IndexedDB)
+                     capture state machine, daily capture limit; lookups cache (IndexedDB);
+                     page-captures cache (memory)
 src/content/         content-script side: extract, selection anchor, element picker, in-page card,
-                     ingest preview
+                     ingest preview, highlight repaint and hover card (repaint/)
 src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/worker/          worker-only: API token store, settings, api and capture services, content client,
-                     navigator, URL lookups, knowledge, the sidebar's page sections
+                     navigator, URL lookups, highlight repaint (revisit), knowledge, the sidebar's page
+                     sections
 src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts;
                      navigate.ts; page.ts), pipeline routing by host
 src/badge/           known-page badge on the toolbar button
@@ -301,6 +303,12 @@ the token is not among them.
   every badge; a new server, domain list or profile (in options or picked
   in the sidebar) refetches the active tabs' counts. Lookups are served to extension pages only, never to content
   scripts.
+- Highlight repaint uses the same rules: with lookups on, once a tab
+  finishes loading the worker asks for the page's highlight captures with
+  `GET /api/v1/captures?source=<url>&kind=selection&history=false` (the
+  canonical URL alone; same gates, same probe; an answer without
+  `X-Search-History: off` turns lookups off for that server). See Highlight
+  repaint below.
 - Redaction is on by default. It is best-effort secret-shape masking, not a
   personal-data filter: the bundled rules cover AWS keys, GitHub tokens,
   OpenAI-style `sk-` keys, bearer tokens, US social security numbers and
@@ -869,9 +877,10 @@ and note gestures do not involve the card.
 
 The card's stylesheet builds on the same tokens and theme as the
 extension pages (`src/ui/tokens.css`, `src/ui/theme.css`), but scans for
-classes only in the card, the capture-mode toolbar and the `src/ui` files
-they render, not in every page. The toolbar's shadow root inlines the same
-sheet. A `src/ui` file either starts to use is listed in `card.css`;
+classes only in the card, the capture-mode toolbar, the repaint layer and
+the `src/ui` files they render, not in every page. The toolbar's and the
+hover card's shadow roots inline the same sheet. A `src/ui` file one of
+them starts to use is listed in `card.css`;
 `card-css.test.ts` fails until it is.
 
 ### Capture mode
@@ -911,6 +920,64 @@ capture used), and Done. Pick items comes with the item picker.
   the toolbar does nothing.
 
 Capture mode uses no worker service beyond `capture.page`.
+
+### Highlight repaint
+
+When a tab finishes loading and lookups are on (all the rules above: local
+server, `tabs` permission, domain allowed, not credential-shaped, history
+probe confirmed), the worker asks for the page's highlight captures
+(`src/worker/revisit.ts`) and sends them to the tab's top frame with
+`content.paint`. The request passes the one lookup gate the sidebar's page
+sections use (`LookupWorker.target` and `send`): the settings are read
+again after the probe and the URL goes only to the same server and
+profile; a server found to record history gets nothing more, and a page
+still cached for it is not painted either. With lookups off, a remote server, a denied domain, no
+`tabs` permission, an incognito tab or no content script in the tab,
+nothing is sent and nothing painted. Nothing from the page goes to the
+server: the request carries the canonical URL only, and the tab answers
+with object ids only.
+
+- What the lookup matches: the server compares `source` exactly. A
+  selection posts the tab URL as its source, so its highlight comes back
+  only when it was taken on a tab whose URL was already canonical (same
+  limit as the badge, above).
+- What is kept: the answer, per server and canonical URL, in the worker's
+  memory for ten minutes (not IndexedDB: the rows carry the owner's notes
+  and stances, which stay off disk; an evicted worker asks again on the
+  next load). Server events for a new or updated object drop the pages
+  that list it. Turning lookups off, changing a domain list, losing the
+  `tabs` permission, changing the server or the token deletes it all, and
+  the painted tabs are cleared (`content.unpaint`).
+- What the tab gets (`src/content/repaint/request.ts`): per highlight the
+  object id, the anchor, the stance (none for a viewer's row), the note
+  (empty for a viewer's row; cut to 1000 characters), the capture time and
+  the previous stance with the day it was set. At most 500 highlights and
+  1 MiB per message, quote at most 16 KiB, context at most 32 characters
+  each side. The content script checks the same limits and refuses the
+  whole request otherwise, and refuses one meant for another page (the
+  tab moved on).
+- Anchors (`src/content/repaint/anchor.ts`): the page text is read as the
+  capture read it (whitespace collapsed). A quote found once is painted
+  there, even if the text moved or its surroundings changed; a quote
+  found more than once is painted where its prefix and suffix match best,
+  if one copy matches better than all others. A quote that is gone or
+  edited, or copies that cannot be told apart, are not painted; the worker
+  keeps their ids per tab for the side panel's "not on page anymore"
+  list. Text in scripts, styles and form fields is never matched.
+- Painting (`src/content/repaint/paint.ts`): the CSS Custom Highlight API,
+  one highlight per stance under a random name that does not tell the
+  stance, and a stylesheet added to the page that gives each name its
+  stance colour from the theme tokens at 40%, the page's text colour
+  kept. The page's DOM is not changed. The colours in that stylesheet are
+  readable by the page, so a page script that looks can tell which
+  passages carry which stance colour. Without the Highlight API nothing is
+  painted.
+- Hover card (`src/content/repaint/HoverCard.tsx`): pointing at a painted
+  passage shows the stance with the note beside it, "Captured <day>" and
+  "Was <stance> on <day>" when the stance changed, in a closed shadow root
+  that takes no pointer or focus. Only pointer moves from the user count.
+  It goes when the pointer leaves, on Escape, or on unpaint. It is read
+  only: changing the stance from it is not built yet.
 
 ### Content script service
 
@@ -1560,6 +1627,10 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   nothing until a per-server opt-in exists.
 - Suggest is match-only for every server (no hosted opt-in yet): page URL
   and title, never page content.
+- Highlight repaint waits for the content script too: until it is
+  registered, the worker sends no page-captures lookup and paints nothing.
+  The hover card is read only (no stance change in place), and is not
+  reachable without a mouse.
 - Clips stop at the content script: nothing registers it in a tab yet, so a
   clip from the form answers "This browser cannot capture from the page
   yet." Note to inbox works for a tab whose URL the browser reports to the
