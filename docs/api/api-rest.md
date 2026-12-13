@@ -1247,9 +1247,9 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 ```json
 {
   "data": [
-    {"object_id": "o_9", "title": "Orbital mechanics primer", "type": "article", "created_at": "2026-11-02T09:00:00Z", "reason": "same_source"},
-    {"object_id": "o_4", "title": "Notes with Ada", "type": "note", "created_at": "2026-10-28T14:10:00Z", "reason": "shared_mention"},
-    {"object_id": "o_7", "title": "Transfer orbits", "type": "note", "created_at": "2026-09-01T08:00:00Z", "reason": "similar"}
+    {"object_id": "o_9", "title": "Orbital mechanics primer", "type": "article", "created_at": "2026-11-02T09:00:00Z", "reason": "same_source", "stance": "lean-agree"},
+    {"object_id": "o_4", "title": "Notes with Ada", "type": "note", "created_at": "2026-10-28T14:10:00Z", "reason": "shared_mention", "stance": null},
+    {"object_id": "o_7", "title": "Transfer orbits", "type": "note", "created_at": "2026-09-01T08:00:00Z", "reason": "similar", "stance": "disagree"}
   ],
   "seen_before": {"object_id": "o_9", "captured_at": "2026-11-02T09:00:00Z", "count": 2},
   "embedding": "local"
@@ -1261,6 +1261,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
   2. `shared_mention`: objects that mention any of `mentions`, newest first.
   3. `similar`: the closest objects under the default embedding model. These rows are left out, and the request does not fail, when there is no usable model or the gate allows no embedder for this caller.
 - `title` is the object's metadata title, else its first summary, else `""`.
+- `stance` is the owner's own stance on the object, one of `agree`, `lean-agree`, `neutral`, `lean-disagree` or `disagree`, and `null` when there is none. Only the owner's rows have the key. A restricted caller's rows have no `stance` key at all, not even `null` (ADR-092 rule 17). The stance comes with the rows, so a client needs no extra request per row to draw a stance bar.
 - `seen_before` names the newest object whose `source` equals `url`, when it was created and how many such objects there are, whatever `limit` says. It is `null` when there are none.
 - `embedding` is `none`, `local` or `hosted`: the embedder this request sent, or tried to send, the redacted draft to. A failed embed still names it. It is `none` when no embed was attempted: the gate allowed no embedder, the draft had no title or content, or the first two legs already filled `limit`.
 
