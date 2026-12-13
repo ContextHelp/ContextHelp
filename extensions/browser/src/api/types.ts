@@ -51,6 +51,8 @@ export interface InboxRequest extends Retention {
   hints?: string[];
   mentions?: string[];
   profile?: string;
+  /** Replays carrying the same key resolve to the first stored object (per principal). */
+  idempotency_key?: string;
 }
 
 /** POST /api/v1/analyze */

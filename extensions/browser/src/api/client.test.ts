@@ -337,6 +337,7 @@ describe('wire types', () => {
       | 'hints'
       | 'mentions'
       | 'profile'
+      | 'idempotency_key'
       | 'expires_at'
       | 'expiry_scope'
       | 'encrypt'

@@ -11,6 +11,7 @@ import {
 } from '@exo/testing';
 import { createApiClient } from '../api/client';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
+import { createDailyLimit } from '../models/daily-limit';
 import { CAPTURE_SUBMIT, CaptureSubmit, captureRequest } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
@@ -18,15 +19,15 @@ type Mode = 'up' | 'down' | 500 | 401 | 400;
 
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
-  const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const server = { mode: 'up' as Mode, calls, token: 'tok' };
+  const calls: { origin: string; path: string; body: Record<string, unknown> }[] = [];
+  const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1' };
   const respond = (status: number, body: unknown) => {
     const text = JSON.stringify(body);
     return { status, ok: status >= 200 && status < 300, text: async () => text } as Response;
   };
   const fetchImpl = async (url: string, init: RequestInit) => {
-    const path = new URL(url).pathname;
-    calls.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    const { pathname: path, origin } = new URL(url);
+    calls.push({ origin, path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
     switch (server.mode) {
       case 'down':
         throw new TypeError('Failed to fetch');
@@ -42,9 +43,12 @@ function fakeServer() {
           : respond(202, { job_id: `job-${calls.length}` });
     }
   };
-  const client = () =>
-    createApiClient({ baseUrl: 'http://h:1', token: server.token, fetchImpl: fetchImpl as unknown as typeof fetch });
-  return { server, client };
+  // The configured server and a client for it, read together.
+  const connect = () => ({
+    serverUrl: server.url,
+    api: createApiClient({ baseUrl: server.url, token: server.token, fetchImpl: fetchImpl as unknown as typeof fetch }),
+  });
+  return { server, connect };
 }
 
 const SELECTION: NewCapture = {
@@ -56,6 +60,7 @@ const SELECTION: NewCapture = {
   hints: ['go'],
   mentions: [],
   sittingId: 'sit-1',
+  serverOrigin: 'http://h:1',
   profile: 'work',
   note: 'why',
 };
@@ -69,7 +74,7 @@ interface World {
   /** Lifecycle events, each with the clock time it was emitted at. */
   events: { e: JobLifecycleEvent; at: number }[];
   server: ReturnType<typeof fakeServer>['server'];
-  client: ReturnType<typeof fakeServer>['client'];
+  connect: ReturnType<typeof fakeServer>['connect'];
   /** A new worker over the same storage, as after eviction. */
   respawn(): void;
 }
@@ -77,16 +82,20 @@ interface World {
 function world(): World {
   const clock = createFakeClock({ start: 1_000_000 });
   const adapter = createMemoryStorageAdapter();
-  const { server, client } = fakeServer();
+  const { server, connect } = fakeServer();
   const events: World['events'] = [];
-  const w = { clock, adapter, events, server, client } as World;
+  const w = { clock, adapter, events, server, connect } as World;
   w.respawn = () => {
     w.alarms = createFakeAlarms(clock);
-    w.captures = createCaptureStore({ adapter, now: clock.now });
+    w.captures = createCaptureStore({
+      adapter,
+      limit: createDailyLimit({ adapter, now: clock.now }),
+      now: clock.now,
+    });
     w.jobs = createCaptureJobs({
       adapter,
       captures: w.captures,
-      client,
+      connect,
       alarms: w.alarms,
       now: clock.now,
       onEvent: (e) => events.push({ e, at: clock.now() }),
@@ -349,14 +358,102 @@ describe('capture submit', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'done', objectId: 'obj-1' });
     expect(w.server.calls[0]).toEqual({
       path: '/api/v1/inbox',
+      origin: 'http://h:1',
       body: {
         content: 'a note',
         source: 'https://example.com/a',
         hints: ['go'],
         mentions: ['ctxt://entity/go'],
         profile: 'work',
+        idempotency_key: c.idempotencyKey,
       },
     });
+  });
+
+  it('note retried after a 5xx: every attempt carries the same key', async () => {
+    const w = world();
+    w.server.mode = 500;
+    const c = await staged(w, { ...SELECTION, kind: 'note' }, 'a note');
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    await advance(w, HOUR);
+    w.server.mode = 'up';
+    await advance(w, HOUR);
+    const inbox = w.server.calls.filter((p) => p.path === '/api/v1/inbox');
+    expect(inbox).toHaveLength(3);
+    expect(new Set(inbox.map((p) => p.body.idempotency_key))).toEqual(new Set([c.idempotencyKey]));
+    expect((await w.captures.get(c.id))?.state).toBe('done');
+  });
+
+  it('server changed since staging: not sent, held with reason server-changed', async () => {
+    const w = world();
+    const c = await staged(w);
+    w.server.url = 'https://other.example';
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    for (let i = 0; i < 3; i++) await advance(w, HOUR);
+    expect(w.server.calls).toHaveLength(0);
+    expect(await w.captures.get(c.id)).toMatchObject({
+      state: 'held',
+      error: 'server-changed',
+      serverOrigin: 'http://h:1',
+    });
+    expect(await w.jobs.queue.depth()).toBe(0);
+  });
+
+  it('server changed mid-backoff: the next attempt holds instead of sending', async () => {
+    const w = world();
+    w.server.mode = 'down';
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(1);
+    w.server.url = 'https://other.example';
+    w.server.mode = 'up';
+    for (let i = 0; i < 3; i++) await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(1);
+    expect((await w.captures.get(c.id))?.state).toBe('held');
+  });
+
+  it('same origin, different path or trailing slash: still sent', async () => {
+    const w = world();
+    const c = await staged(w);
+    w.server.url = 'http://h:1/';
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+  });
+
+  it('requeueUnauthorized after a server change: held, nothing sent to the new server', async () => {
+    const w = world();
+    w.server.mode = 401;
+    const c = await staged(w);
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    w.server.mode = 'up';
+    w.server.url = 'https://other.example';
+    await w.jobs.requeueUnauthorized();
+    await w.jobs.settled();
+    expect(w.server.calls.filter((p) => p.origin === 'https://other.example')).toHaveLength(0);
+    expect((await w.captures.get(c.id))?.state).toBe('held');
+  });
+
+  it('resend a held capture: sent once to the new server, same key', async () => {
+    const w = world();
+    const c = await staged(w);
+    w.server.url = 'https://other.example';
+    await w.jobs.submit(c.id);
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('held');
+
+    await w.jobs.resend(c.id);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(1);
+    expect(posts(w)[0]).toMatchObject({
+      origin: 'https://other.example',
+      body: { idempotency_key: c.idempotencyKey },
+    });
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'sent', serverOrigin: 'https://other.example' });
   });
 
   it('submit from anything but pending throws', async () => {
@@ -414,10 +511,10 @@ describe('captureRequest', () => {
     });
   });
 
-  it('note carries the capture note as inbox_note', () => {
+  it('note carries the capture note as inbox_note and the idempotency key', () => {
     expect(captureRequest({ ...base, kind: 'note' }, 'body')).toMatchObject({
       method: 'inbox',
-      body: { content: 'body', inbox_note: 'why' },
+      body: { content: 'body', inbox_note: 'why', idempotency_key: 'k' },
     });
   });
 });
