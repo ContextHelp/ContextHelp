@@ -102,11 +102,14 @@ func (s *URLFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 		}
 	}
 	if rawURL == "" {
-		log.Printf("url_fetcher: no URL to fetch (Source: %q, RawContent length: %d)", draft.Source, len(draft.RawContent))
+		log.Printf("url_fetcher: no URL to fetch (Source: %q, RawContent length: %d)", safefetch.LogURL(ctx, draft.Source), len(draft.RawContent))
 		return nil, fmt.Errorf("url_fetcher: no URL to fetch")
 	}
 
-	log.Printf("url_fetcher: fetching %s", rawURL)
+	// shown is the URL as logged and reported: the host only under
+	// safefetch.WithHostOnlyLogs (a capture preview).
+	shown := safefetch.LogURL(ctx, rawURL)
+	log.Printf("url_fetcher: fetching %s", shown)
 
 	if draft.Metadata == nil {
 		draft.Metadata = make(map[string]any)
@@ -119,8 +122,9 @@ func (s *URLFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 
 	resp, err := s.bridge.Do(req)
 	if err != nil {
+		err = safefetch.RedactURLError(ctx, err)
 		log.Printf("url_fetcher: fetch error: %v", err)
-		wrapped := error(&pipeline.FetchError{Host: pipeline.FetchHost(rawURL), Err: fmt.Errorf("url_fetcher: fetch %s: %w", rawURL, err)})
+		wrapped := error(&pipeline.FetchError{Host: pipeline.FetchHost(rawURL), Err: fmt.Errorf("url_fetcher: fetch %s: %w", shown, err)})
 		if isPermanentNetError(err) {
 			return nil, pipeline.Permanent(wrapped)
 		}
@@ -133,7 +137,7 @@ func (s *URLFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 		err := error(&pipeline.FetchError{
 			Host: pipeline.FetchHost(rawURL), Status: resp.StatusCode,
 			RateLimited: resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "",
-			Err:         fmt.Errorf("url_fetcher: unexpected status %d for %s", resp.StatusCode, rawURL),
+			Err:         fmt.Errorf("url_fetcher: unexpected status %d for %s", resp.StatusCode, shown),
 		})
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 &&
 			resp.StatusCode != http.StatusRequestTimeout &&
@@ -148,15 +152,15 @@ func (s *URLFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 	// FetchError (the host answered). A declared length fails before
 	// reading; otherwise the read stops one byte past the cap.
 	if resp.ContentLength > s.maxBytes {
-		return nil, pipeline.Permanent(fmt.Errorf("url_fetcher: fetch %s: %w", rawURL, &safefetch.TooLargeError{Limit: s.maxBytes}))
+		return nil, pipeline.Permanent(fmt.Errorf("url_fetcher: fetch %s: %w", shown, &safefetch.TooLargeError{Limit: s.maxBytes}))
 	}
 	body, err := safefetch.ReadLimited(resp.Body, s.maxBytes)
 	if errors.Is(err, safefetch.ErrTooLarge) {
-		return nil, pipeline.Permanent(fmt.Errorf("url_fetcher: fetch %s: %w", rawURL, err))
+		return nil, pipeline.Permanent(fmt.Errorf("url_fetcher: fetch %s: %w", shown, err))
 	}
 	if err != nil {
 		// The connection broke mid-answer: no answer, as far as the host goes.
-		return nil, &pipeline.FetchError{Host: pipeline.FetchHost(rawURL), Err: fmt.Errorf("url_fetcher: read body: %w", err)}
+		return nil, &pipeline.FetchError{Host: pipeline.FetchHost(rawURL), Err: fmt.Errorf("url_fetcher: read body: %w", safefetch.RedactURLError(ctx, err))}
 	}
 
 	log.Printf("url_fetcher: fetched %d bytes", len(body))

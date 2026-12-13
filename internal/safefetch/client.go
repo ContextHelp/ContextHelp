@@ -193,7 +193,7 @@ func (g *Guard) checkRedirect(req *http.Request, via []*http.Request) error {
 		return fmt.Errorf("safefetch: stopped after %d redirects", g.maxRedirects)
 	}
 	if !httpScheme(req.URL.Scheme) {
-		return fmt.Errorf("safefetch: redirect to %s: %w", req.URL.Redacted(), ErrScheme)
+		return fmt.Errorf("safefetch: redirect to %s: %w", LogURL(req.Context(), req.URL.Redacted()), ErrScheme)
 	}
 	return nil
 }
@@ -208,7 +208,7 @@ type schemeGuard struct{ base http.RoundTripper }
 
 func (s schemeGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !httpScheme(req.URL.Scheme) {
-		return nil, fmt.Errorf("safefetch: %s: %w", req.URL.Redacted(), ErrScheme)
+		return nil, fmt.Errorf("safefetch: %s: %w", LogURL(req.Context(), req.URL.Redacted()), ErrScheme)
 	}
 	return s.base.RoundTrip(req)
 }
@@ -224,11 +224,11 @@ func (g *Guard) CheckURL(ctx context.Context, rawURL string) error {
 		return fmt.Errorf("safefetch: parse URL: %w", err)
 	}
 	if !httpScheme(u.Scheme) {
-		return fmt.Errorf("safefetch: %s: %w", u.Redacted(), ErrScheme)
+		return fmt.Errorf("safefetch: %s: %w", LogURL(ctx, u.Redacted()), ErrScheme)
 	}
 	host := u.Hostname()
 	if host == "" {
-		return fmt.Errorf("safefetch: %s: missing host", u.Redacted())
+		return fmt.Errorf("safefetch: %s: missing host", LogURL(ctx, u.Redacted()))
 	}
 	if g.policy.hostAllowed(host) {
 		return nil

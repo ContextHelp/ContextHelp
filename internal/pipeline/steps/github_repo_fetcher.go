@@ -9,6 +9,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/github"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -68,7 +69,7 @@ func (s *GitHubRepoFetcher) Run(ctx context.Context, draft *storage.KnowledgeObj
 		owner, name, ok = github.ParseRepoURL(draft.RawContent)
 	}
 	if !ok {
-		return nil, pipeline.Permanent(fmt.Errorf("github_repo_fetcher: no github.com repository URL (source %q)", draft.Source))
+		return nil, pipeline.Permanent(fmt.Errorf("github_repo_fetcher: no github.com repository URL (source %q)", safefetch.LogURL(ctx, draft.Source)))
 	}
 
 	var opts []github.FetchOption
@@ -77,10 +78,20 @@ func (s *GitHubRepoFetcher) Run(ctx context.Context, draft *storage.KnowledgeObj
 	}
 	snap, err := s.client.FetchRepo(ctx, owner, name, opts...)
 	if err != nil {
-		slog.Debug("github_repo_fetcher: fetch failed", "repo", owner+"/"+name, "err", err)
+		// The repository is the URL's path: under
+		// safefetch.WithHostOnlyLogs (a capture preview) only the host shows.
+		repo := owner + "/" + name
+		if safefetch.HostOnlyLogs(ctx) {
+			repo = safefetch.LogURL(ctx, draft.Source)
+		}
+		slog.Debug("github_repo_fetcher: fetch failed", "repo", repo, "err", err)
+		if errors.Is(err, safefetch.ErrTooLarge) {
+			// The API answered: the answer is too large, not the host down.
+			return nil, pipeline.Permanent(fmt.Errorf("github_repo_fetcher: %s: %w", repo, err))
+		}
 		wrapped := error(&pipeline.FetchError{
 			Host: s.client.Host(), Status: githubStatus(err), RateLimited: errors.Is(err, github.ErrRateLimited),
-			Err: fmt.Errorf("github_repo_fetcher: %s/%s: %w", owner, name, err),
+			Err: fmt.Errorf("github_repo_fetcher: %s: %w", repo, err),
 		})
 		if github.IsPermanent(err) {
 			return nil, pipeline.Permanent(wrapped)

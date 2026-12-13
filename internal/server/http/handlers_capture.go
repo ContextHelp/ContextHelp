@@ -279,8 +279,8 @@ func writePreviewError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrPipelineArchived):
 		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-	case errors.Is(err, service.ErrPipelineNotFetching):
-		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FETCHING", err.Error())
+	case errors.Is(err, service.ErrPipelineNotPreviewable):
+		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_PREVIEWABLE", err.Error())
 	case errors.Is(err, service.ErrFetchBlocked):
 		WriteError(w, http.StatusUnprocessableEntity, "FETCH_BLOCKED", err.Error())
 	case errors.Is(err, service.ErrFetchTooLarge):

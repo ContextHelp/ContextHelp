@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -139,7 +140,7 @@ func NewContentTypeRouter() *ContentTypeRouter {
 
 func (s *ContentTypeRouter) Name() string { return "content_type_router" }
 
-func (s *ContentTypeRouter) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+func (s *ContentTypeRouter) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	if draft.Metadata == nil {
 		return draft, nil
 	}
@@ -175,7 +176,13 @@ func (s *ContentTypeRouter) Run(_ context.Context, draft *storage.KnowledgeObjec
 		return draft, nil
 	}
 
-	log.Printf("content_type_router: no handler for mime=%q ext=%q source=%s — skipping extraction", mime, ext, src)
+	// The extension is read from the URL's path: under
+	// safefetch.WithHostOnlyLogs (a capture preview) neither shows.
+	shownExt := ext
+	if safefetch.HostOnlyLogs(ctx) {
+		shownExt = "-"
+	}
+	log.Printf("content_type_router: no handler for mime=%q ext=%q source=%s — skipping extraction", mime, shownExt, safefetch.LogURL(ctx, src))
 	draft.Subtype = subtypeUnsupported
 	return draft, nil
 }
