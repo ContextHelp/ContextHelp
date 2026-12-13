@@ -1,6 +1,13 @@
 import { defineConfig } from '@exo/cli';
 import { SERVER_URL_VAR, parseMode, resolveMode } from './src/env/definitions.ts';
 
+/**
+ * Firefox add-on id (browser_specific_settings.gecko.id): the add-on's
+ * permanent identity once signed. Interim value, pending the owner's choice;
+ * change it before any signing.
+ */
+const GECKO_ID = 'ctxt-browser@ideacrafters.com';
+
 // One codebase, three modes (development | staging | production) chosen with
 // `exo build --mode <name>`; see the README. The same mode and the same
 // EXO_PUBLIC_* values reach the bundle through `@exo/cli/env`.
@@ -13,7 +20,14 @@ export default defineConfig(({ mode, publicEnv }) => {
     // Distinct per mode so builds install side by side.
     name: m.displayName,
     description: 'Capture pages into your ctxt knowledge base.',
-    browsers: ['chrome'],
+    // One build per browser: .exo/dist-chrome-mv3 and .exo/dist-firefox-mv3.
+    // exo maps side_panel to sidebar_action and the service worker to
+    // background scripts for firefox. Browser divergence lives only in
+    // `targets`, never in app code.
+    browsers: ['chrome', 'firefox'],
+    targets: {
+      firefox: { extensionId: GECKO_ID },
+    },
 
     // The install-time set is fixed and pinned in the raw hatch below, so it
     // does not move with what the code happens to use yet.

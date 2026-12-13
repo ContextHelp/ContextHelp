@@ -10,11 +10,11 @@ const STAGING = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://staging.example.test' };
 const PROD = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
 
 describe('exo.config', () => {
-  it('targets Chrome only', async () => {
+  it('targets Chrome and Firefox, diverging only in the firefox overlay', async () => {
     const c = await resolve('production', PROD);
-    expect(c.browsers).toEqual(['chrome']);
+    expect(c.browsers).toEqual(['chrome', 'firefox']);
     expect(c.browser).toBeUndefined();
-    expect(c.targets).toBeUndefined();
+    expect(c.targets).toEqual({ firefox: { extensionId: 'ctxt-browser@ideacrafters.com' } });
   });
 
   it('pins the full install-time set in the raw hatch', async () => {

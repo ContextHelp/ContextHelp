@@ -1,8 +1,9 @@
 /**
  * @jest-environment node
  */
-// Builds the production extension and checks the manifest exo actually
-// emits, not the config that feeds it. Hermetic: fixture server URL, a
+// Builds the production extension for every target in the browser matrix
+// and checks the manifests exo actually emits, not the config that feeds
+// them. Hermetic: fixture server URL, a
 // throwaway HOME, no network; the stale dist is removed first so only this
 // build is inspected.
 
@@ -26,16 +27,22 @@ const { join, resolve } = require('node:path') as {
 };
 
 const ROOT = resolve(__dirname, '..');
-const DIST = join(ROOT, '.exo', 'dist-chrome-mv3');
+const DIST = {
+  chrome: join(ROOT, '.exo', 'dist-chrome-mv3'),
+  firefox: join(ROOT, '.exo', 'dist-firefox-mv3'),
+};
 
 /** The exact install-time set; the permission-count waiver relies on it. */
 const INSTALL_SET = ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'];
 
+/** Must equal GECKO_ID in exo.config.ts. */
+const GECKO_ID = 'ctxt-browser@ideacrafters.com';
+
 type Manifest = Record<string, unknown>;
-let manifest: Manifest;
+const manifests = {} as Record<keyof typeof DIST, Manifest>;
 
 beforeAll(() => {
-  rmSync(DIST, { recursive: true, force: true });
+  for (const dir of Object.values(DIST)) rmSync(dir, { recursive: true, force: true });
   const home = mkdtempSync(join(tmpdir(), 'exo-build-'));
   try {
     execFileSync(join(ROOT, 'node_modules', '.bin', 'exo'), ['build', '--mode', 'production', '--quiet', '--no-color'], {
@@ -51,10 +58,22 @@ beforeAll(() => {
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
-  manifest = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')) as Manifest;
-}, 120_000);
+  for (const [browser, dir] of Object.entries(DIST)) {
+    manifests[browser as keyof typeof DIST] = JSON.parse(
+      readFileSync(join(dir, 'manifest.json'), 'utf8'),
+    ) as Manifest;
+  }
+}, 180_000);
 
-describe('emitted production manifest', () => {
+describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production manifest (%s)', (browser) => {
+  let manifest: Manifest;
+  beforeAll(() => {
+    manifest = manifests[browser];
+  });
+
+  // Firefox gets the same set, sidePanel included: the shared code calls
+  // chrome.sidePanel unguarded, so exo refuses a per-target exclude. When
+  // exo gains a cross-browser panel API the firefox set drops sidePanel.
   it('installs exactly the agreed permission set', () => {
     expect(manifest.permissions).toEqual(INSTALL_SET);
   });
@@ -75,15 +94,41 @@ describe('emitted production manifest', () => {
     expect(manifest.optional_host_permissions).toEqual(['<all_urls>']);
   });
 
-  it('opens the side panel, not a popup; options page and commands present', () => {
+  it('has no popup; options page and commands present', () => {
     expect(manifest.action).not.toHaveProperty('default_popup');
-    expect(manifest.side_panel).toEqual({ default_path: expect.any(String) });
     expect(manifest.options_ui).toEqual(expect.objectContaining({ page: expect.any(String) }));
     expect(Object.keys(manifest.commands as object).sort()).toEqual(['clip-page', 'clip-selection']);
   });
 
   it('accepts no messages from web pages or other extensions', () => {
     expect(manifest).not.toHaveProperty('externally_connectable');
+  });
+});
+
+describe('chrome manifest', () => {
+  it('opens a side panel from a service worker', () => {
+    const m = manifests.chrome;
+    expect(m.side_panel).toEqual({ default_path: expect.any(String) });
+    expect(m).not.toHaveProperty('sidebar_action');
+    expect(m.background).toEqual({ service_worker: expect.any(String) });
+  });
+
+  it('carries no gecko id', () => {
+    expect(manifests.chrome).not.toHaveProperty('browser_specific_settings');
+  });
+});
+
+describe('firefox manifest', () => {
+  it('maps the side panel to a sidebar and the worker to background scripts', () => {
+    const m = manifests.firefox;
+    const panel = (manifests.chrome.side_panel as { default_path: string }).default_path;
+    expect(m.sidebar_action).toEqual(expect.objectContaining({ default_panel: panel }));
+    expect(m).not.toHaveProperty('side_panel');
+    expect(m.background).toEqual({ scripts: [expect.any(String)] });
+  });
+
+  it('carries the gecko id', () => {
+    expect(manifests.firefox.browser_specific_settings).toEqual({ gecko: { id: GECKO_ID } });
   });
 });
 
