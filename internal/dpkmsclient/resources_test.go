@@ -142,6 +142,9 @@ func jsonFields(typ reflect.Type) []string {
 	var out []string
 	for f := range typ.Fields() {
 		tag := f.Tag.Get("json")
+		if tag == "-" {
+			continue // server-side only, never on the wire
+		}
 		out = append(out, f.Type.String()+" "+tag)
 	}
 	sort.Strings(out)
