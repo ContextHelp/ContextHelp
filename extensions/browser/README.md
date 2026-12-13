@@ -394,7 +394,7 @@ third-party packages that reached the bundle: it leaves out the linked
 `@exo/*` packages, which it counts as workspace packages (resolved outside
 the project and outside `node_modules`: `@exo/cli`
 `src/toolchain/notices/packages.ts:68-75`, dropped from the notices at
-`src/toolchain/notices/render.ts:45`, Exo `532fac5`), and every declared
+`src/toolchain/notices/render.ts:45`, Exo `f188b7d`), and every declared
 dependency the bundle does not reach yet, and gives no licence text for
 `wxt` and `@wxt-dev/browser`, which ship none. `src/zip.build.test.ts`
 builds a copy with exo's notices back on and checks that
