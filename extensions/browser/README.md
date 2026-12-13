@@ -35,8 +35,10 @@ src/models/          readable-page model, html to markdown, payload cap; capture
                      capture state machine, daily capture limit
 src/content/         content-script side: extract, selection anchor, element picker
 src/jobs/            capture.submit job: retries, backoff, outbox repair
-src/worker/          worker-only: API token store, settings and api services, capture/lookup/knowledge stubs
-src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts)
+src/worker/          worker-only: API token store, settings, api and capture services, content client,
+                     lookup/knowledge stubs
+src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts),
+                     pipeline routing by host
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
@@ -554,8 +556,10 @@ with a kind, and refuses it from any other sender. It never calls the
 server and never sees the token.
 
 Nothing injects it yet. It is not declared in the manifest, and the worker
-does not register it so far. Runtime registration for granted origins,
-leaving out the server origin, comes with capture orchestration.
+does not register it so far: Exo's runtime registrar cannot yet leave the
+server origin out of the granted origins. Until it can, the worker's step
+that makes a tab ready answers "not implemented", and a capture gesture
+stages nothing.
 
 - `page`: markdown of the page's content region. The region is the first
   of `article`, `main`, `[role=main]`, `.post-content` that has text; else
@@ -585,6 +589,40 @@ lockfile yet, see Known limits).
 `turndown` depends on `@mixmark-io/domino` for Node only; its `browser`
 field drops it, so the bundle does not contain it. `@types/turndown` 5.0.6
 is a dev dependency (types only).
+
+## Capture
+
+A capture gesture (context menu, keyboard command) names a tab and a kind.
+The worker makes the tab ready (host access for its site, content script
+in place), asks the content script for the content, and stages a pending
+capture in the outbox. Nothing is sent yet: "Capture N" in the panel
+submits the pending captures, counted against the daily limit, and the
+`capture.submit` job sends them.
+
+- The capture is bound to the server configured in options when it is
+  staged; the worker takes the server from its settings, never from the
+  caller.
+- `profile` is the one picked in the panel, else the default from options.
+  `auth_state` is always `unknown`.
+- `pipeline` is the default from options when set. Otherwise a page on
+  `github.com`, `gitlab.com` or `bitbucket.org` (host suffix) goes to
+  `url.repo` with its URL and title only, and the server fetches the
+  repository; anything else names no pipeline and gets the server's
+  default. A selection or element never gets `url.repo`: its content
+  would conflict with a fetch.
+- A re-clip of the same content (same redacted body) within 60 seconds,
+  to the same server, answers the earlier capture instead of staging a
+  new one.
+- A page the domain lists refuse is not staged. When the user refuses
+  host access, the capture is kept as rejected with the reason, for the
+  user to discard; it is never retried.
+- A batch that would pass the daily limit is refused whole with
+  `LimitReached`, saying what is left today; the captures stay pending.
+  A retry of a failed or rejected capture keeps its idempotency key.
+- Redaction (when on in options) applies to every text field sent:
+  title, note, hints, the captured text, and a selection's anchor
+  (`exact`, `prefix`, `suffix`). Anchors are staged with the capture but
+  sent with none yet (`SEND_ANCHORS` in `src/jobs/capture-submit.ts`).
 
 ## Known limits
 
