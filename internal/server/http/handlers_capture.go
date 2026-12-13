@@ -21,6 +21,10 @@ type captureSubmission struct {
 	IdempotencyKey string   `json:"idempotency_key,omitempty"`
 	AttachTo       string   `json:"attach_to,omitempty"`
 	SittingID      string   `json:"sitting_id,omitempty"`
+	// SuggestionsFeedback is the accept/dismiss decisions on suggested
+	// tags and mentions made while drafting this capture; recorded only
+	// once the capture is accepted.
+	SuggestionsFeedback []service.SuggestionFeedback `json:"suggestions_feedback,omitempty"`
 }
 
 // apply copies the shared submission fields onto req.
@@ -124,7 +128,7 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 			ar.Type = "url"
 			ar.SuppliedContent = false
 		}
-		enqueueCapture(w, r, svc, req.apply(ar))
+		enqueueCapture(w, r, svc, req.apply(ar), req.SuggestionsFeedback)
 	}
 }
 
@@ -155,7 +159,7 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:     req.ExpiryScope,
 			Encrypt:         req.Encrypt,
 			EncryptScope:    req.EncryptScope,
-		}), req.URL))
+		}), req.URL), req.SuggestionsFeedback)
 	}
 }
 
@@ -186,7 +190,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			ExpiryScope:     req.ExpiryScope,
 			Encrypt:         req.Encrypt,
 			EncryptScope:    req.EncryptScope,
-		}), req.URL))
+		}), req.URL), req.SuggestionsFeedback)
 	}
 }
 
@@ -214,9 +218,19 @@ func captureServerError(w http.ResponseWriter, r *http.Request, code string, err
 
 // enqueueCapture runs a browser capture through Analyze and answers 202
 // with the job ID; an empty req.Pipeline is routed by the service as on
-// /analyze.
-func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest) {
-	jobID, err := svc.Analyze(r.Context(), req)
+// /analyze. fb is checked before anything is enqueued (invalid: 400; from
+// a caller other than the owner: 403) and recorded once the capture is
+// accepted, not again on a replay. A failed record keeps the 202.
+func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest, fb []service.SuggestionFeedback) {
+	if err := service.CheckSuggestionsFeedback(r.Context(), fb); err != nil {
+		if errors.Is(err, service.ErrInvalidSuggest) {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
+		captureServerError(w, r, codeAnalyzeFailed, err)
+		return
+	}
+	res, err := svc.AnalyzeSubmission(r.Context(), req)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrPipelineNotFound):
@@ -237,7 +251,28 @@ func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service
 		}
 		return
 	}
-	WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
+	if !res.Replayed {
+		if err := svc.RecordSuggestionsFeedback(r.Context(), fb); err != nil {
+			slog.WarnContext(r.Context(), "capture: suggestions feedback not recorded",
+				"route", r.Method+" "+r.URL.Path, "err_type", feedbackErrType(err))
+		}
+	}
+	WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": res.ID()})
+}
+
+// feedbackErrType names the kind of a feedback record failure for the
+// log, never its text: the text may carry the submitted values.
+func feedbackErrType(err error) string {
+	switch {
+	case errors.Is(err, storage.ErrNotImplemented):
+		return "not_implemented"
+	case errors.Is(err, storage.ErrRestrictedViewer), errors.Is(err, storage.ErrNoViewer):
+		return "viewer"
+	case errors.Is(err, service.ErrInvalidSuggest):
+		return "invalid"
+	default:
+		return "store"
+	}
 }
 
 // ListRecentCaptures handles GET /api/v1/capture/recent.

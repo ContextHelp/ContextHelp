@@ -324,7 +324,7 @@ func TestSuggestFeedbackValidates(t *testing.T) {
 				{Kind: SuggestKindTag, Value: "valid", Accepted: true},
 				{Kind: c.kind, Value: c.value, Accepted: true},
 			}
-			assert.ErrorIs(t, CheckSuggestionsFeedback(fb), ErrInvalidSuggest)
+			assert.ErrorIs(t, CheckSuggestionsFeedback(ownerCtx(), fb), ErrInvalidSuggest)
 			assert.ErrorIs(t, svc.RecordSuggestionsFeedback(ownerCtx(), fb), ErrInvalidSuggest)
 			got, err := svc.store.(storage.SuggestFeedbackProvider).SuggestFeedback().
 				Tallies(context.Background(), "", SuggestKindTag, []string{"valid"})
@@ -336,11 +336,28 @@ func TestSuggestFeedbackValidates(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = SuggestionFeedback{Kind: SuggestKindTag, Value: "go", Accepted: true}
 	}
-	assert.ErrorIs(t, CheckSuggestionsFeedback(tooMany), ErrInvalidSuggest)
+	assert.ErrorIs(t, CheckSuggestionsFeedback(ownerCtx(), tooMany), ErrInvalidSuggest)
 	require.NoError(t, svc.RecordSuggestionsFeedback(ownerCtx(), []SuggestionFeedback{
 		{Kind: SuggestKindMention, Value: "person.rob-pike", Accepted: true},
 	}), "the @ is optional")
 	require.NoError(t, svc.RecordSuggestionsFeedback(context.Background(), nil), "nothing to record needs no viewer")
+}
+
+// Capture feedback is the owner's: the check refuses any from another
+// caller, and accepts an empty list from anyone.
+func TestCheckSuggestionsFeedbackIsOwnerOnly(t *testing.T) {
+	fb := []SuggestionFeedback{{Kind: SuggestKindTag, Value: "go", Accepted: true}}
+	require.NoError(t, CheckSuggestionsFeedback(ownerCtx(), fb))
+	for name, ctx := range map[string]context.Context{
+		"restricted":  restrictedCtx(),
+		"zero viewer": sharing.WithViewer(context.Background(), sharing.Viewer{}),
+	} {
+		err := CheckSuggestionsFeedback(ctx, fb)
+		assert.True(t, errors.Is(err, storage.ErrRestrictedViewer), "%s: %v", name, err)
+		assert.False(t, errors.Is(err, ErrInvalidSuggest), "%s: refused as invalid: %v", name, err)
+		assert.NoError(t, CheckSuggestionsFeedback(ctx, nil), "%s: empty feedback", name)
+	}
+	assert.True(t, errors.Is(CheckSuggestionsFeedback(context.Background(), fb), storage.ErrNoViewer))
 }
 
 func TestSuggestFeedbackRefusesCallerWithoutPrincipal(t *testing.T) {
