@@ -1,6 +1,7 @@
 # ADR-092 – Browser Extension on Exo: Chrome and Firefox MV3, One Panel, Worker-Only HTTP
 
-> **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13)
+> **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
+> and 29 updated as built with the 2026-12-13 Exo bump)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -527,9 +528,10 @@ cookie.**
     server), a development aid that is never published. Release zips come from a separate,
     owner-run production step: `pnpm run zip:prod` with `EXO_PUBLIC_CTXT_SERVER_URL` set and
     `NODE_ENV` unset or `production`, then the checks in the extension README's Release
-    section. No release automation in v1. An upcoming Exo bump makes `exo build` and
-    `exo zip` use production framework runtimes whatever the `--mode`; the mode then changes
-    only the env values (`MODE`, `EXO_PUBLIC_*`), the name and the default server URL.
+    section. No automated building or publishing of release zips in v1. An upcoming Exo bump
+    makes `exo build` and `exo zip` use production framework runtimes whatever the `--mode`;
+    the mode then changes only the env values (`MODE`, `EXO_PUBLIC_*`), the name and the
+    default server URL.
 
     **Extension ids.** Chrome: the id is fixed by a public key set as the manifest `key`
     ([manifest key][chrome-key]) in the `targets.chrome` overlay only; the Firefox build never
