@@ -1,0 +1,23 @@
+/**
+ * Cache keys. Everything a profile can scope carries the profile, so a
+ * profile switch reads (and fetches) a separate cache entry.
+ */
+const ROOT = 'ctxt';
+
+export const keys = {
+  all: [ROOT] as const,
+  session: () => [ROOT, 'session'] as const,
+  profiles: () => [ROOT, 'profiles'] as const,
+  scoped: (profile: string | null) => [ROOT, 'p', profile ?? ''] as const,
+  search: (profile: string | null, q: string, opts: object) =>
+    [...keys.scoped(profile), 'search', q, opts] as const,
+  object: (profile: string | null, id: string) => [...keys.scoped(profile), 'object', id] as const,
+  entity: (profile: string | null, slug: string) => [...keys.scoped(profile), 'entity', slug] as const,
+  backlinks: (profile: string | null, slug: string) =>
+    [...keys.scoped(profile), 'backlinks', slug] as const,
+  captures: () => [ROOT, 'captures'] as const,
+  jobs: () => [ROOT, 'jobs'] as const,
+};
+
+/** Keys holding knowledge read from the server (all profiles). */
+export const knowledgeKey = [ROOT, 'p'] as const;

@@ -1,0 +1,174 @@
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import type { EntitySummary, Job, KnowledgeObject, Profile } from '../api/types';
+import { keys } from './keys';
+import { useData } from './provider';
+import { isNotSupported, type CaptureSummary, type SearchPage } from './source';
+
+/** Common result shape: `supported` false means hide the feature, not show an error. */
+export interface Loadable<T> {
+  data: T | undefined;
+  isLoading: boolean;
+  error: unknown;
+  supported: boolean;
+}
+
+function loadable<T>(q: { data: T | undefined; isLoading: boolean; error: unknown }): Loadable<T> {
+  const unsupported = isNotSupported(q.error);
+  return {
+    data: q.data,
+    isLoading: q.isLoading,
+    error: unsupported ? null : q.error,
+    supported: !unsupported,
+  };
+}
+
+export interface SessionState {
+  activeProfile: string | null;
+  /** True until the session is read; profile-scoped hooks wait for it. */
+  isLoading: boolean;
+  setActiveProfile(slug: string | null): Promise<void>;
+}
+
+/** The session's active profile, shared by every page through the source. */
+export function useSession(): SessionState {
+  const { source, client } = useData();
+  const q = useQuery({ queryKey: keys.session(), queryFn: () => source.session.get() }, client);
+  const set = useMutation(
+    {
+      mutationFn: (slug: string | null) => source.session.setActiveProfile(slug),
+      onSuccess: (_, slug) => client.setQueryData(keys.session(), { activeProfile: slug }),
+    },
+    client,
+  );
+  return {
+    activeProfile: q.data?.activeProfile ?? null,
+    isLoading: q.isLoading,
+    setActiveProfile: (slug) => set.mutateAsync(slug),
+  };
+}
+
+/** Explicit profile, else the session's; `ready` false while the session loads. */
+function useProfile(explicit: string | null | undefined): { profile: string | null; ready: boolean } {
+  const session = useSession();
+  if (explicit !== undefined) return { profile: explicit, ready: true };
+  return { profile: session.activeProfile, ready: !session.isLoading };
+}
+
+export function useProfiles(): Loadable<Profile[]> {
+  const { source, client } = useData();
+  return loadable(useQuery({ queryKey: keys.profiles(), queryFn: () => source.profiles() }, client));
+}
+
+export interface SearchOptions {
+  profile?: string | null;
+  limit?: number;
+  facets?: Record<string, string[]>;
+  sort?: string;
+}
+
+export interface SearchState extends Loadable<KnowledgeObject[]> {
+  total: number | undefined;
+  hasMore: boolean;
+  fetchMore(): void;
+}
+
+/** Search results for `q` (empty: no request), paged by cursor. */
+export function useSearch(q: string, opts: SearchOptions = {}): SearchState {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  const { limit = 20, facets, sort } = opts;
+  const query = useInfiniteQuery(
+    {
+      queryKey: keys.search(profile, q, { limit, facets, sort }),
+      queryFn: ({ pageParam }) =>
+        source.search(q, { profile, limit, facets, sort, cursor: pageParam }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last: SearchPage) => last.cursor,
+      enabled: ready && q.trim() !== '',
+    },
+    client,
+  );
+  const pages = query.data?.pages;
+  return {
+    ...loadable({
+      data: pages?.flatMap((p) => p.items),
+      isLoading: query.isLoading,
+      error: query.error,
+    }),
+    total: pages?.[0]?.total,
+    hasMore: query.hasNextPage,
+    fetchMore: () => void query.fetchNextPage(),
+  };
+}
+
+export function useObject(id: string | null, opts: { profile?: string | null } = {}): Loadable<KnowledgeObject> {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  return loadable(
+    useQuery(
+      {
+        queryKey: keys.object(profile, id ?? ''),
+        queryFn: () => source.objects.get(id!),
+        enabled: ready && !!id,
+      },
+      client,
+    ),
+  );
+}
+
+export interface EntityState extends Loadable<EntitySummary> {
+  backlinks: Loadable<KnowledgeObject[]>;
+}
+
+/** An entity and the objects linking to it. */
+export function useEntity(slug: string | null, opts: { profile?: string | null } = {}): EntityState {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  const enabled = ready && !!slug;
+  const entity = useQuery(
+    { queryKey: keys.entity(profile, slug ?? ''), queryFn: () => source.entities.get(slug!), enabled },
+    client,
+  );
+  const backlinks = useQuery(
+    {
+      queryKey: keys.backlinks(profile, slug ?? ''),
+      queryFn: () => source.entities.backlinks(slug!),
+      enabled,
+    },
+    client,
+  );
+  return { ...loadable(entity), backlinks: loadable(backlinks) };
+}
+
+/** Local captures (every state), newest first as the source returns them. */
+export function useCaptures(): Loadable<CaptureSummary[]> {
+  const { source, client } = useData();
+  return loadable(useQuery({ queryKey: keys.captures(), queryFn: () => source.captures.list() }, client));
+}
+
+export interface JobsState extends Loadable<Job[]> {
+  hasMore: boolean;
+  fetchMore(): void;
+}
+
+export function useJobs(): JobsState {
+  const { source, client } = useData();
+  const query = useInfiniteQuery(
+    {
+      queryKey: keys.jobs(),
+      queryFn: ({ pageParam }) => source.jobs.list({ cursor: pageParam }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last) => last.cursor,
+    },
+    client,
+  );
+  return {
+    ...loadable({
+      data: query.data?.pages.flatMap((p) => p.items),
+      isLoading: query.isLoading,
+      error: query.error,
+    }),
+    hasMore: query.hasNextPage,
+    fetchMore: () => void query.fetchNextPage(),
+  };
+}
