@@ -22,6 +22,8 @@ exo.config.ts        permissions, permission policy, justifications, raw manifes
 catalog.json         contribution catalog entry (.github/catalog.schema.json)
 public/icon/         toolbar and store icons (16, 32, 48, 128)
 src/entrypoints/     background.ts, content.ts, sidepanel/, options/
+src/ui/              tokens, shadcn primitives, ctxt composites (any page)
+src/data/            DataProvider, hooks, event feed (any page)
 src/                 shared modules (api, env, hint, url, settings, commands)
 e2e/                 Playwright specs (exo test:e2e)
 ```
@@ -136,6 +138,32 @@ The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
 `token`): it is pre-filled with the mode's default instance, and the
 URL and token can be overridden.
 
+## UI and data layers
+
+`src/ui` and `src/data` serve every extension page (side panel, options, a
+later full-tab page) and in-page UI. They never import from
+`src/entrypoints/`; `pnpm lint` checks it and the test suite runs the check.
+
+- Tokens: `src/ui/tokens.css` holds every color, radius and font under shadcn
+  names (`--background`, `--primary`, `--border`, `--ring`, `--radius`, ...)
+  plus `--stance-*` and `--ingest`. `src/ui/styles.css` maps them onto the
+  Tailwind theme (`bg-primary`, `bg-stance-agree`, `rounded-md`). Change a
+  value there to restyle everything; components name no colors.
+- Primitives: shadcn components in `src/ui/primitives`, generated with the
+  shadcn CLI and kept close to upstream. Floating layers portal into the
+  container from `PortalContainerProvider` (document body when unset).
+- Composites: `src/ui/composites` take data and callbacks as props and size
+  to their container (container queries, no viewport breakpoints).
+- In-page UI: `mountInShadow(host, { css })` mounts React in a closed shadow
+  root with the stylesheet and the portal container inside it. Pass the
+  built stylesheet as a string (`import css from '../ui/styles.css?inline'`).
+- Data: wrap a page in `<DataProvider source={...} events={...}>` and read
+  with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
+  `useJobs`, `useSession`. Cache keys carry the active profile. A source
+  method that throws `NotSupported` makes the hook report `supported: false`:
+  hide the feature. `createEventFeed({ open })` reads `/api/v1/events` with
+  fetch; one feed can serve several providers on a page.
+
 ## Develop
 
 ```sh
@@ -143,6 +171,7 @@ pnpm dev                 # exo dev (development mode)
 pnpm test                # unit tests, plus a production build to check its manifest
 pnpm typecheck
 pnpm check               # exo check --strict (development)
+pnpm lint                # import boundary of src/ui and src/data
 pnpm build               # development -> .exo/dist-chrome-mv3-development/
 pnpm e2e                 # side panel and options smoke (needs Playwright Chromium)
 ```
