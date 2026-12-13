@@ -24,7 +24,8 @@ public/icon/         toolbar and store icons (16, 32, 48, 128)
 src/entrypoints/     background.ts, content.ts, sidepanel/, options/
 src/ui/              tokens, shadcn primitives, ctxt composites (any page)
 src/data/            DataProvider, hooks, event feed (any page)
-src/models/          readable-page model, html to markdown, payload cap; captures outbox (IndexedDB), capture state machine
+src/models/          readable-page model, html to markdown, payload cap; captures outbox (IndexedDB),
+                     capture state machine, daily capture limit
 src/content/         content-script side: extract, selection anchor, element picker
 src/jobs/            capture.submit job: retries, backoff, outbox repair
 src/                 shared modules (api, env, hint, url, redact, settings, commands)
