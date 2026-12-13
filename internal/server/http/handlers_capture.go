@@ -91,8 +91,9 @@ type captureElementRequest struct {
 // With content, the client-extracted page text is ingested as is, type
 // text under the URL as source, whatever it looks like (never fetched);
 // without, the server fetches the URL on the url.* pipeline routing picks
-// for it. Without source_key or attach_to, the URL is the source key: the
-// page object of the URL is updated in place, a stub filled.
+// for it. A source_key naming the page object of the URL (a stub
+// included) updates it in place; without one the capture is its own
+// object.
 func CapturePage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req capturePageRequest
@@ -123,14 +124,7 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 			ar.Type = "url"
 			ar.SuppliedContent = false
 		}
-		ar = req.apply(ar)
-		// The page object of a URL is the one stored under it as source
-		// key: a re-capture updates it, and fills the stub a selection or
-		// element captured from it before created.
-		if ar.SourceKey == "" && ar.AttachTo == "" {
-			ar.SourceKey = req.URL
-		}
-		enqueueCapture(w, r, svc, ar)
+		enqueueCapture(w, r, svc, req.apply(ar))
 	}
 }
 
