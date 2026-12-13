@@ -295,7 +295,9 @@ func (s *ExternalStep) run(ctx context.Context, draft *storage.KnowledgeObject) 
 	if err := verifyDigest(exe, s.exec.ExecutableSHA256); err != nil {
 		return nil, pipeline.Permanent(fmt.Errorf("%s: %w", s.name, err))
 	}
-	in, err := json.Marshal(draft)
+	// Owner-private fields (stance, its history) and the store-local
+	// version never reach the step's program.
+	in, err := json.Marshal(storage.WithoutOwnerPrivate(*draft))
 	if err != nil {
 		return nil, pipeline.Permanent(fmt.Errorf("%s: encode object: %w", s.name, err))
 	}
@@ -506,9 +508,11 @@ var koFields = func() map[string]int {
 
 // MergeStepOutput applies a step's output object to in. Only the fields
 // the output carries count: an omitted field keeps its value. A writable
-// field is replaced; any other field must equal in's value; an unknown
-// field is an error. Fields that never serialize (vectors, blob
-// content) carry over from in.
+// field is replaced; any other field must equal its value in the object
+// the step received (in without its owner-private fields, see
+// storage.WithoutOwnerPrivate); an unknown field is an error. Fields
+// that never serialize (vectors, blob content) and the owner-private
+// ones carry over from in.
 func MergeStepOutput(in *storage.KnowledgeObject, raw json.RawMessage) (*storage.KnowledgeObject, error) {
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &keys); err != nil || keys == nil {
@@ -525,7 +529,8 @@ func MergeStepOutput(in *storage.KnowledgeObject, raw json.RawMessage) (*storage
 	sort.Strings(names)
 
 	out := *in
-	inV := reflect.ValueOf(in).Elem()
+	seen := storage.WithoutOwnerPrivate(*in)
+	inV := reflect.ValueOf(&seen).Elem()
 	outV := reflect.ValueOf(&out).Elem()
 	parsedV := reflect.ValueOf(&parsed).Elem()
 	for _, k := range names {
