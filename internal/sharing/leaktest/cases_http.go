@@ -24,7 +24,7 @@ const none = "none"
 const rsqlNotes = "type==note"
 
 // suggestDraft is the draft the suggest cases send: it names every
-// seeded tag, and the seeded contacts' names and organisations.
+// seeded tag, and the seeded contacts' names and organizations.
 const suggestDraft = "work client personal: Sarah Lee of Acme, Chris Day of Globex, Pat Kim, Alex Roe"
 
 // RelatedDraftURL is the page the related case's draft captures, and
