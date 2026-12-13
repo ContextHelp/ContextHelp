@@ -256,15 +256,26 @@ the token is not among them.
   permission; if it is refused, lookups stay off and the page says so.
   Turning them off gives the permission back.
 - With lookups on, the toolbar button shows how many objects have the page
-  as their source (empty for none), once a tab finishes loading or is
-  activated, 500 ms after its last update, one lookup per tab at a time. The
-  worker looks up the canonical URL (fragment and tracking keys dropped) with
-  `GET /api/v1/search?q=source=="<url>"&limit=5&history=false`, plus the
-  profile when one is set. The server does not narrow the count by profile
-  today, so it is the same for every profile. The worker never looks up a
-  page on a denied domain, a non-http(s) page, or a URL with a
-  credential-shaped query key (`token`, `key`, `code`, `session`, `sig`,
-  `signature`, `password`, `auth`, `X-Amz-*`, `X-Goog-*`), and sends nothing
+  as their source or their source key (empty for none), once a tab finishes
+  loading or is activated, 500 ms after its last update, one lookup per tab
+  at a time. The worker looks up the canonical URL (fragment and tracking
+  keys dropped) with
+  `GET /api/v1/search?q=source=="<url>",source_key=="<url>"&limit=5&history=false`
+  (`,` is OR), plus the profile when one is set. The server does not narrow
+  the count by profile today, so it is the same for every profile.
+- What a lookup matches: a page capture from this extension posts the tab
+  URL as it was and the canonical URL as its source key, so it is counted
+  whatever tracking keys or fragment the tab URL had. A selection's source
+  key is the canonical URL plus `#sel:<hash>` and never matches; its source
+  is the tab URL, so a selection is counted only when it was taken on a tab
+  whose URL was already canonical. Objects other clients stored under a
+  non-canonical URL with no canonical source key (a URL with tracking keys
+  saved from the CLI, say) are not counted: the server does not canonicalize
+  sources yet.
+- The worker never looks up a page on a denied domain, a non-http(s) page,
+  or a URL with a credential-shaped query key (`token`, `key`, `code`,
+  `session`, `sig`, `signature`, `password`, `auth`, `X-Amz-*`, `X-Goog-*`),
+  and sends nothing
   without the `tabs` permission. It reads the settings again right before a
   URL leaves. Before the first URL goes to a server, it searches once for a
   random nonce; URLs go only to a server that answers `X-Search-History: off`.
