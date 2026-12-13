@@ -302,6 +302,9 @@ type ObjectFilter struct {
 	IDs []string
 	// SessionID, when non-empty, keeps one session's objects (ADR-067).
 	SessionID string
+	// HasAnchor keeps only objects whose metadata carries a text-quote
+	// anchor (MetadataAnchor): the highlight captures.
+	HasAnchor bool
 	// SourceMatch, when non-empty, keeps objects whose source or
 	// source_key starts with it, or whose metadata source_type (the
 	// adapter) equals it. LIKE wildcards in it are literal.
@@ -542,6 +545,10 @@ type Job struct {
 	// the capture was taken in. The worker stores it as
 	// Metadata[MetadataSittingID] on the result. Empty sets nothing.
 	UserSittingID string `json:"user_sitting_id,omitempty"`
+	// UserAnchor is the text-quote anchor a selection capture carries.
+	// The worker stores it as Metadata[MetadataAnchor] on the result.
+	// The zero value sets nothing.
+	UserAnchor QuoteAnchor `json:"user_anchor,omitzero"`
 	// Claim is the token AcquireNext stamps on the row it claims; a new
 	// acquisition mints a new one. Lease calls must present it, so a
 	// worker whose job was requeued and claimed again cannot renew or

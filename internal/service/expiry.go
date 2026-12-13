@@ -278,6 +278,12 @@ func applyExpiryRedaction(ctx context.Context, obj *storage.KnowledgeObject, sco
 		obj.Metadata = nil
 		replacements++
 	}
+	// The anchor quotes the content as captured: whatever the scope
+	// redacted, it goes.
+	if _, ok := obj.Metadata[storage.MetadataAnchor]; ok {
+		delete(obj.Metadata, storage.MetadataAnchor)
+		replacements++
+	}
 	if plan.InboxNote {
 		obj.InboxNote = ""
 		replacements++

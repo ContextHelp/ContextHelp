@@ -70,6 +70,9 @@ func validateSubmission(req AnalyzeRequest) error {
 	if _, err := parseSubmissionStance(req.Stance); err != nil {
 		return err
 	}
+	if err := validateAnchor(req); err != nil {
+		return err
+	}
 	if _, err := req.llmTimeout(); err != nil {
 		return err
 	}
@@ -139,9 +142,25 @@ func (r AnalyzeRequest) ambientContext() *storage.AmbientContext {
 
 // updatesStored reports whether the request is an update of an object
 // already stored rather than a new capture to drop as a duplicate: it
-// names a source key or carries a note, data or stance to apply.
+// names a source key or carries a note, data, stance or anchor to apply.
 func (r AnalyzeRequest) updatesStored() bool {
-	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0 || r.Stance != ""
+	return r.SourceKey != "" || r.Note != "" || len(r.Data) > 0 || r.Stance != "" || !r.Anchor.IsZero()
+}
+
+// validateAnchor checks a capture's anchor (storage.QuoteAnchor.Validate)
+// and refuses one on an encrypted capture: the anchor is stored in clear
+// and quotes the content.
+func validateAnchor(req AnalyzeRequest) error {
+	if req.Anchor.IsZero() {
+		return nil
+	}
+	if err := req.Anchor.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSubmission, err)
+	}
+	if req.Encrypt || strings.TrimSpace(req.EncryptScope) != "" {
+		return fmt.Errorf("%w: anchor is refused on an encrypted capture: it would quote the content in clear", ErrInvalidSubmission)
+	}
+	return nil
 }
 
 // ErrOwnerOnlyField is a write of an owner-private field (the stance) by
@@ -186,6 +205,7 @@ func (r AnalyzeRequest) submission(ctx context.Context) storageutil.Submission {
 		Hints:     userHintsToTags(r.Hints),
 		Mentions:  mentions.ParseSlice(r.Mentions),
 		SittingID: r.SittingID,
+		Anchor:    r.Anchor,
 		Stance:    stance,
 		By:        actingPrincipal(ctx),
 	}

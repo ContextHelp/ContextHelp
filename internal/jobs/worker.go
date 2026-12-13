@@ -827,6 +827,7 @@ func submission(job *storage.Job) storageutil.Submission {
 		Hints:     parseUserHints(job.UserHints),
 		Mentions:  parseUserMentions(job.UserMentions),
 		SittingID: job.UserSittingID,
+		Anchor:    job.UserAnchor,
 		Stance:    storage.StancePtr(job.UserStance),
 		By:        job.UserPrincipal,
 	}
@@ -1100,12 +1101,12 @@ func (p *WorkerPool) applyStance(ctx context.Context, objs storage.ObjectStore, 
 }
 
 // applySubmission applies the job's note, data, hints, mentions,
-// sitting and stance to the stored object id after a content-hash reinforce. Failures are logged:
+// sitting, anchor and stance to the stored object id after a content-hash reinforce. Failures are logged:
 // the reinforce already succeeded and the job must not fail for it.
 func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id string) {
 	sub := submission(job)
 	p.applyReinforcedStance(ctx, job, sub, id)
-	if sub.Note == "" && len(sub.Data) == 0 && sub.SittingID == "" {
+	if sub.Note == "" && len(sub.Data) == 0 && sub.SittingID == "" && sub.Anchor.IsZero() {
 		return
 	}
 	stored, err := p.store.Objects().Get(ctx, id)

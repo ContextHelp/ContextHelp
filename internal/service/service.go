@@ -516,6 +516,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		IdempotencyKey:   req.IdempotencyKey,
 		UserPartOf:       partOf,        // the worker links the result part-of it.
 		UserSittingID:    req.SittingID, // forwarded to draft.Metadata["sitting_id"] in worker.
+		UserAnchor:       req.Anchor,    // forwarded to draft.Metadata["anchor"] in worker.
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {

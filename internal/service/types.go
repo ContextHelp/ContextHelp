@@ -119,6 +119,10 @@ type AnalyzeRequest struct {
 	AttachTo   string `json:"-"`
 	PageSource string `json:"-"`
 	SittingID  string `json:"-"`
+	// Anchor is a selection capture's text-quote anchor, stored as
+	// metadata storage.MetadataAnchor on the result. Capture-only, like
+	// the link fields. The zero value is none.
+	Anchor storage.QuoteAnchor `json:"-"`
 }
 
 // CreatePipelineRequest represents a request to create a custom pipeline.

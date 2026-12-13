@@ -223,6 +223,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/capture/element", Scope: authn.ScopeWriteObjects, Handler: CaptureElement(svc)},
 		{Method: post, Pattern: "/capture/preview", Scope: authn.ScopeWriteObjects, Handler: CapturePreview(svc)},
 		{Method: get, Pattern: "/capture/recent", Scope: authn.ScopeReadJobs, Handler: ListRecentCaptures(svc)},
+		{Method: get, Pattern: "/captures", Scope: authn.ScopeReadObjects, Handler: PageCaptures(svc)},
 
 		// Focus profiles (configuration)
 		{Method: get, Pattern: "/profiles", Scope: authn.ScopeReadObjects, Handler: ListProfiles(rc)},

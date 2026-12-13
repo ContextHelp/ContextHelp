@@ -144,3 +144,20 @@ func TestSubmission_SittingIDApplied(t *testing.T) {
 	assert.Empty(t, Submission{}.Apply(obj), "no sitting changed the stored one")
 	assert.Equal(t, "new", obj.Metadata[storage.MetadataSittingID])
 }
+
+// A selection's anchor replaces the stored one; none keeps it.
+func TestSubmission_AnchorApplied(t *testing.T) {
+	obj := &storage.KnowledgeObject{}
+	a := storage.QuoteAnchor{Exact: "quote", Prefix: "p", Suffix: "s"}
+	assert.Equal(t, []string{"metadata"}, Submission{Anchor: a}.Apply(obj))
+	got, ok := storage.AnchorOf(obj.Metadata)
+	require.True(t, ok)
+	assert.Equal(t, a, got)
+	assert.Empty(t, Submission{Anchor: a}.Apply(obj), "the same anchor changed nothing")
+	assert.Empty(t, Submission{}.Apply(obj), "no anchor kept the stored one")
+
+	b := storage.QuoteAnchor{Exact: "other"}
+	assert.Equal(t, []string{"metadata"}, Submission{Anchor: b, SittingID: "s-1"}.Apply(obj), "metadata named once")
+	got, _ = storage.AnchorOf(obj.Metadata)
+	assert.Equal(t, b, got)
+}
