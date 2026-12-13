@@ -47,6 +47,9 @@ on:
       - 'internal/server/http/handlers_capture.go'
       - 'internal/pipeline/fetch_stage.go'
       - 'internal/server/http/handlers_profiles.go'
+      - 'internal/server/http/eva_capture_fixtures_test.go'
+      - 'internal/service/capture_link.go'
+      - 'internal/service/submission.go'
       - 'internal/storage/types.go'
   push:
     branches:

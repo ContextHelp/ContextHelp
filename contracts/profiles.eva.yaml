@@ -20,8 +20,11 @@
 # Pass condition: a JSON array of zero or more conformant rows.
 #
 # Fixtures: profiles-{empty,configured}.json are recorded from the
-# handler through the router (internal/server/http test server bundle):
-# no profiles configured, and two profiles with one default.
+# handler through the router dpkms serve builds: no profiles configured,
+# and two profiles with one default. Re-record with EVA_RECORD=1 go test
+# -tags fts5 ./internal/server/http/ -run TestEvaCaptureFixtures; without
+# the flag that test fails when a committed fixture differs from what the
+# handler answers now.
 name: ctxt-profiles-0.1
 provider: dpkms
 evaluators:

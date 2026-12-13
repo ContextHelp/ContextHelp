@@ -1,42 +1,42 @@
 {
   "items": [
     {
-      "created_at": "2026-12-13T02:22:19Z",
+      "created_at": "2026-01-01T09:05:00Z",
       "error": "",
-      "id": "18d8ab7e-1776-4a6d-8eae-5a1ad875de63",
+      "id": "00000000-0000-4000-8000-000000000006",
       "max_retries": 3,
-      "payload": "https://example.com/articles/field-notes",
-      "pipeline": "url.generic",
+      "payload": "Tool | Use\nSaw | Cut\nPlane | Smooth",
+      "pipeline": "text.short",
       "result_id": "",
       "retry_count": 0,
       "source": "https://example.com/articles/field-notes",
       "status": "pending",
-      "type": "ingest:url",
-      "updated_at": "2026-12-13T02:22:19Z"
+      "type": "ingest:text",
+      "updated_at": "2026-01-01T09:05:00Z",
+      "user_part_of": "00000000-0000-4000-8000-000000000007",
+      "user_sitting_id": "sitting-2"
     },
     {
-      "created_at": "2026-12-13T02:22:19Z",
+      "created_at": "2026-01-01T09:04:00Z",
       "error": "",
-      "id": "972465b6-9e97-4bfd-ad6b-b5f97073f567",
+      "id": "00000000-0000-4000-8000-000000000005",
       "max_retries": 3,
-      "payload": "Three books on distributed systems worth reading this winter.",
+      "payload": "Measure twice, cut once.",
       "pipeline": "text.short",
       "result_id": "",
       "retry_count": 0,
-      "source": "https://example.com/articles/reading-list",
+      "source": "https://example.com/articles/field-notes",
       "status": "pending",
       "type": "ingest:text",
-      "updated_at": "2026-12-13T02:22:19Z",
-      "user_hints": [
-        "reading"
-      ],
-      "user_note": "from the newsletter",
-      "user_profile": "work"
+      "updated_at": "2026-01-01T09:04:00Z",
+      "user_part_of": "00000000-0000-4000-8000-000000000008",
+      "user_sitting_id": "sitting-2",
+      "user_source_key": "example:field-notes#quote"
     },
     {
-      "created_at": "2026-12-13T02:22:19Z",
+      "created_at": "2026-01-01T09:03:00Z",
       "error": "",
-      "id": "365183b4-c0b6-4bff-8c93-039ecae4b606",
+      "id": "00000000-0000-4000-8000-000000000004",
       "idempotency_key": "capture-retry-1",
       "max_retries": 3,
       "payload": "A capture whose response was lost and is posted again.",
@@ -46,37 +46,59 @@
       "source": "https://example.com/articles/retry",
       "status": "pending",
       "type": "ingest:text",
-      "updated_at": "2026-12-13T02:22:19Z"
+      "updated_at": "2026-01-01T09:03:00Z"
     },
     {
-      "created_at": "2026-12-13T02:22:19Z",
+      "created_at": "2026-01-01T09:02:00Z",
       "error": "",
-      "id": "fc648b7c-8ee2-4731-9317-3af5a4104a06",
+      "id": "00000000-0000-4000-8000-000000000003",
       "max_retries": 3,
-      "payload": "Measure twice, cut once.",
+      "payload": "Three books on distributed systems worth reading this winter.",
       "pipeline": "text.short",
+      "result_id": "",
+      "retry_count": 0,
+      "source": "https://example.com/articles/reading-list",
+      "status": "pending",
+      "type": "ingest:text",
+      "updated_at": "2026-01-01T09:02:00Z",
+      "user_hints": [
+        "reading"
+      ],
+      "user_note": "from the newsletter",
+      "user_profile": "work"
+    },
+    {
+      "created_at": "2026-01-01T09:01:00Z",
+      "error": "",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "max_retries": 3,
+      "payload": "https://example.com/articles/field-notes",
+      "pipeline": "url.generic",
       "result_id": "",
       "retry_count": 0,
       "source": "https://example.com/articles/field-notes",
       "status": "pending",
-      "type": "ingest:text",
-      "updated_at": "2026-12-13T02:22:19Z",
-      "user_source_key": "example:field-notes#quote"
+      "type": "ingest:url",
+      "updated_at": "2026-01-01T09:01:00Z"
     },
     {
-      "created_at": "2026-12-13T02:22:19Z",
+      "completed_at": "2026-01-01T09:00:01Z",
+      "created_at": "2026-01-01T09:00:00Z",
       "error": "",
-      "id": "61caf0b8-6c6b-44f3-b148-700cc1eb1d53",
+      "id": "00000000-0000-4000-8000-000000000001",
       "max_retries": 3,
-      "payload": "Tool | Use\nSaw | Cut\nPlane | Smooth",
+      "payload": "Dovetails resist pulling apart; mortise and tenon resists racking.",
       "pipeline": "text.short",
-      "result_id": "",
+      "result_id": "00000000-0000-4000-8000-000000000007",
       "retry_count": 0,
-      "source": "https://example.com/articles/field-notes",
-      "status": "pending",
+      "source": "https://example.com/guides/joinery",
+      "started_at": "2026-01-01T09:00:01Z",
+      "status": "completed",
       "type": "ingest:text",
-      "updated_at": "2026-12-13T02:22:19Z"
+      "updated_at": "2026-01-01T09:00:01Z",
+      "user_sitting_id": "sitting-1",
+      "user_source_key": "https://example.com/guides/joinery"
     }
   ],
-  "total": 5
+  "total": 6
 }
