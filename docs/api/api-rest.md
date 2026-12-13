@@ -1084,11 +1084,13 @@ Objects related to a capture in progress, and whether the caller has captured th
 
 The draft travels in the JSON body, never in the query string: a query string lands in server and proxy access logs. dpkms reads the draft to answer and drops it. It does not store it, log it or record it in the search history.
 
-The similar-content leg sends the draft's title and the start of its content (up to 2,000 characters) to the default embedding model's provider. That embedder follows the gate described under [Embedder egress](#suggestions):
+The similar-content leg sends the draft's title and content to the default embedding model's provider. Before that, the server redacts secret shapes from them with the same rules suggest uses (see Model egress under [Suggestions](#suggestions)), whatever the client already redacted. It then sends the start of the redacted text, up to 2,000 characters. That embedder follows the gate described under [Embedder egress](#suggestions):
 
 - Only the owner's drafts are embedded. A restricted caller's draft reaches no embedder.
 - A local embedder is used by default.
 - A hosted embedder is used only when `providers.suggest.allow_hosted` is `true` (default `false`).
+
+The server enforces only this gate: the owner's key and the operator's flag. It cannot see whether the user opted in to a hosted embedder; asking is the client's job. Any client holding the owner's key, such as the CLI or a script, sends owner drafts to a hosted embedder whenever the flag is on.
 
 When the gate allows no embedder, the similar-content leg is skipped. The same-source and shared-mention legs still answer, and the request does not fail. A suggest answer's `embedding` field tells a client in advance which embedder, if any, a draft would reach.
 
@@ -1132,7 +1134,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
   3. `similar`: the closest objects under the default embedding model. These rows are left out, and the request does not fail, when there is no usable model or the gate allows no embedder for this caller.
 - `title` is the object's metadata title, else its first summary, else `""`.
 - `seen_before` names the newest object whose `source` equals `url`, when it was created and how many such objects there are, whatever `limit` says. It is `null` when there are none.
-- `embedding` is `none`, `local` or `hosted`: the embedder this request actually sent the draft to. It is `none` when nothing was embedded: the gate allowed no embedder, the draft had no title or content, or the first two legs already filled `limit`.
+- `embedding` is `none`, `local` or `hosted`: the embedder this request sent, or tried to send, the redacted draft to. A failed embed still names it. It is `none` when no embed was attempted: the gate allowed no embedder, the draft had no title or content, or the first two legs already filled `limit`.
 
 Every row and `seen_before` cover only the objects the caller's viewer sees (ADR-080). Rows never carry another owner's stance.
 
@@ -1545,6 +1547,8 @@ Without a model (`providers.llm.backend: stub`, a backend that cannot run, or no
 - A local embedder is used by default. Local has the meaning given above.
 - A hosted embedder is used on draft content only when `providers.suggest.allow_hosted` is `true`. The one flag covers both the suggest model and the embedder. Hosted means an embedding endpoint that is not local.
 - Only the owner's drafts are embedded.
+- Before any embed, the server redacts secret shapes from the draft with the rules listed under Model egress, whatever the client redacted.
+- The server checks only the owner's key and the flag. A user's opt-in to a hosted model or embedder is asked and kept by the client; the server cannot see it.
 
 Suggest requests themselves never embed anything. Every answer, `GET` or `POST`, carries `embedding`: the embedder related and seen-before would use on draft content from the same caller (see Response). A client reads it before it sends any draft to those endpoints.
 
