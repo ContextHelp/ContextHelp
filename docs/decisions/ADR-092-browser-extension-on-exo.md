@@ -456,7 +456,7 @@ cookie.**
     by the server owner, not by people the owner shares with, and the writer does not get it
     back. The capture form says so next to the note: "notes are private to you" when the
     credential is the owner's, and otherwise "the server owner can read your notes; people
-    they share with cannot".
+    they share with cannot. you won't see it again".
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them. Draft content
