@@ -937,10 +937,11 @@ nothing is sent and nothing painted. Nothing from the page goes to the
 server: the request carries the canonical URL only, and the tab answers
 with object ids only.
 
-- What the lookup matches: the server compares `source` exactly. A
-  selection posts the tab URL as its source, so its highlight comes back
-  only when it was taken on a tab whose URL was already canonical (same
-  limit as the badge, above).
+- What the lookup matches: the worker asks with the canonical URL, and
+  the server lists objects whose `source` or `source_key` is that URL, or
+  whose `source_key` is a selection key for it (`<canonical>#sel:<hash>`).
+  A selection taken on a tab URL with tracking keys or a fragment is found
+  through its key.
 - What is kept: the answer, per server and canonical URL, in the worker's
   memory for ten minutes (not IndexedDB: the rows carry the owner's notes
   and stances, which stay off disk; an evicted worker asks again on the
@@ -953,7 +954,10 @@ with object ids only.
   (empty for a viewer's row; cut to 1000 characters), the capture time and
   the previous stance with the day it was set. At most 500 highlights and
   1 MiB per message, quote at most 16 KiB, context at most 32 characters
-  each side. The content script checks the same limits and refuses the
+  each side. Highlights past either limit are not dropped silently: the
+  worker keeps their ids per tab as "not shown (limit)", beside the
+  anchors that did not resolve, and whether the server said it holds more
+  than it answered (`notShown(tab)` in `src/worker/revisit.ts`). The content script checks the same limits and refuses the
   whole request otherwise, and refuses one meant for another page (the
   tab moved on).
 - Anchors (`src/content/repaint/anchor.ts`): the page text is read as the
@@ -964,18 +968,19 @@ with object ids only.
   edited, or copies that cannot be told apart, are not painted; the worker
   keeps their ids per tab for the side panel's "not on page anymore"
   list. Text in scripts, styles and form fields is never matched.
-- Painting (`src/content/repaint/paint.ts`): the CSS Custom Highlight API,
-  one highlight per stance under a random name that does not tell the
-  stance, and a stylesheet added to the page that gives each name its
-  stance colour from the theme tokens at 40%, the page's text colour
-  kept. The page's DOM is not changed. The colours in that stylesheet are
-  readable by the page, so a page script that looks can tell which
-  passages carry which stance colour. Without the Highlight API nothing is
-  painted.
+- Painting (`src/content/repaint/paint.ts`, `Highlights.tsx`): one
+  translucent box per line of a highlight, in its stance colour (the
+  `bg-stance-*` theme tokens at 40%, light and dark), drawn in a closed
+  shadow root over the page; the boxes take no pointer. Nothing is added
+  to the page's document that differs by stance: no stylesheet, class,
+  attribute or Custom Highlight name, and the page's own DOM is not
+  changed. The page can tell that a layer exists, not what it shows. The
+  boxes follow the text on scroll (in any scroller), resize and page
+  changes, at most once per frame.
 - Hover card (`src/content/repaint/HoverCard.tsx`): pointing at a painted
   passage shows the stance with the note beside it, "Captured <day>" and
-  "Was <stance> on <day>" when the stance changed, in a closed shadow root
-  that takes no pointer or focus. Only pointer moves from the user count.
+  "Was <stance> on <day>" when the stance changed, in the same closed
+  shadow root, taking no pointer or focus. Only pointer moves from the user count.
   It goes when the pointer leaves, on Escape, or on unpaint. It is read
   only: changing the stance from it is not built yet.
 
