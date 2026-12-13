@@ -197,10 +197,22 @@ interface LocalArea {
   local: { remove(keys: readonly string[]): Promise<void> };
 }
 
+declare const browser: { storage?: LocalArea };
+declare const chrome: { storage?: LocalArea };
+
 /** The extension storage namespace: `browser` where it exists (Firefox), else `chrome`. */
 function extensionStorage(): LocalArea | undefined {
-  const g = globalThis as { browser?: { storage?: LocalArea }; chrome?: { storage?: LocalArea } };
-  return g.browser?.storage ?? g.chrome?.storage;
+  try {
+    const area = browser.storage;
+    if (area) return area;
+  } catch {
+    // No `browser` global (Chrome).
+  }
+  try {
+    return chrome.storage;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
