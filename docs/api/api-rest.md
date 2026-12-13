@@ -301,7 +301,9 @@ same page captured twice carries the same `source`.
   "note": "client kickoff",
   "profile": "founder",
   "source_key": "ext:example.com/article",
-  "idempotency_key": "<client-generated uuid>"
+  "idempotency_key": "<client-generated uuid>",
+  "attach_to": "3f0c8e2a-…",
+  "sitting_id": "s-1736700000-ab12"
 }
 ```
 
@@ -353,8 +355,49 @@ The five optional submission fields mean what they mean on `POST /analyze`:
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 
-A note or a source key makes the capture an update of what is stored,
-so `duplicates.policy: drop` does not drop it.
+A note, a source key, `attach_to`, `sitting_id` or a selection or element
+with a `url` makes the capture an update of what is stored, so
+`duplicates.policy: drop` does not drop it.
+
+#### Page objects and `attach_to`
+
+Every capture from a page is linked to an object with a `part-of` edge
+(and its inverse `has-part`, see `POST /edges`), written when the job
+completes:
+
+- `attach_to` (an object ID): the capture becomes part of that object.
+  A selection or element is stored as its own object, linked `part-of`
+  it; no page object is looked up or created. The caller must see the
+  object (a restricted principal attaches only to what it may write);
+  one it cannot see, or none, is `404 NOT_FOUND` and nothing is
+  enqueued. A page capture with `attach_to` is linked the same way; when
+  its `source_key` names the attached object itself, that object is
+  updated and nothing is linked.
+- Without `attach_to`, a selection or element with a `url` is linked to
+  the page object of that URL: the object stored under the `url` as
+  source key, in the capture's `profile`. When there is none, a stub page
+  object is created (`type: "url"`, `source` and `source_key` the `url`,
+  the `title` as its summary, `metadata.page_stub: true`). A stub is
+  filled in place by a later page capture of the URL: same object ID,
+  the page's content, `page_stub` gone, the links kept. A page object
+  under the URL that the caller cannot see is neither linked nor
+  shadowed by a stub.
+- A page capture without `source_key` or `attach_to` takes the `url` as
+  its source key, so it updates the page object of the URL (or fills its
+  stub) rather than creating another.
+
+Only a page capture that sends `content` fills a stub's body; one the
+server fetches (no `content`) reaches the stub as a re-submission under
+its key and leaves the body empty.
+
+The link is written only while the submitting principal still sees the
+object it links to: access lost between the request and the job leaves
+the capture unlinked.
+
+`sitting_id` is an opaque client string naming one visit of a page (the
+captures a user takes before leaving it). It is stored as the object's
+`metadata.sitting_id`, replaced by a later capture that updates the same
+object, and filters search: `GET /search?q=metadata.sitting_id==s-1736700000-ab12`.
 
 #### Response
 
@@ -368,6 +411,7 @@ Errors:
 | `400` | `BAD_REQUEST` | body not JSON |
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key over its limit) |
+| `404` | `NOT_FOUND` | `attach_to` names an object the caller cannot see; nothing enqueued |
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
 | `409` | `CONFLICT` | the pipeline is archived |
@@ -775,7 +819,7 @@ Stores a typed link between two objects and, unless the type is symmetric, its i
 {"source": "o-a", "target": "o-b", "type": "extends", "context": "newer research"}
 ```
 
-`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`). The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
+`type` is one of `extends`, `contradicts`, `supersedes`, `supports`, `related-to`, `derived-from`, `part-of`, or an inverse name (`extended-by`, `contradicted-by`, `superseded-by`, `supported-by`, `derived-to`, `has-part`). Captures write `part-of` themselves (see Capture). The inverse edge runs from `target` to `source` with the inverse type; `related-to` is symmetric and stores one edge. `context` is optional and is stored as each edge's `metadata.context`. The response is 201 with the stored edges, forward first:
 
 ```json
 {"data": [
