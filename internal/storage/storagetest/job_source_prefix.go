@@ -36,7 +36,7 @@ func JobSourcePrefixConformance(t *testing.T, drv storage.StorageDriver) {
 		if err != nil {
 			t.Fatalf("List %q: %v", prefix, err)
 		}
-		var out []string
+		out := make([]string, 0, len(listed))
 		for _, j := range listed {
 			out = append(out, j.ID)
 		}
