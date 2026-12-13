@@ -58,7 +58,7 @@ Object nodes are sized by their final score: the bigger the node, the higher it 
 |---|---|---|
 | `matched` | query → object | The search surfaced this object; weight is its final score |
 | `mentions` | object → entity | The object mentions the entity |
-| `extends`, `contradicts`, `supersedes`, `supports`, `derived-from` | object → object | A link stored with `ctxt link create` |
+| `extends`, `contradicts`, `supersedes`, `supports`, `derived-from`, `part-of` | object → object | A link stored with `ctxt link create` |
 | `related-to` | object — object | A stored link with no direction |
 | `co_mention` | object — object | The two objects mention the same entities; weight is how many they share |
 | `similar` | object — object | The two objects' embeddings under the default embedding model are close (only with `--graph-similar`) |
