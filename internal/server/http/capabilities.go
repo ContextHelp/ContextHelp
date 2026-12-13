@@ -195,6 +195,8 @@ var routeAccessTable = map[string]routeAccess{
 	// A preview makes the server fetch a URL: never for a restricted viewer.
 	"POST /capture/preview": routeOwnerOnly,
 	"GET /capture/recent":   routeOwnerOnly,
+	// A page's highlights: the viewer's visible ones, no stance.
+	"GET /captures": routeObjects,
 
 	"GET /profiles": routeOwnerOnly,
 

@@ -150,6 +150,7 @@ func httpCases() []Case {
 		get("/aliases"),
 		getAt("/aliases/{alias}", "/aliases/"+none),
 		get("/capture/recent"),
+		getAt("/captures", "/captures?source="+none),
 		get("/profiles"),
 
 		get("/saved-searches"),

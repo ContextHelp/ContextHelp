@@ -418,6 +418,9 @@ var migrations = []migration{
 	// Migration 079: objects.stance and objects.version, jobs.user_stance
 	// and stance_history (see migrate079Stance).
 	{Version: 79, fn: migrate079Stance},
+	// Migration 080: jobs.user_anchor, a selection capture's text-quote
+	// anchor on its way to the worker.
+	{Version: 80, fn: migrate080JobAnchor},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

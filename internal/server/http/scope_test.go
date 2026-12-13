@@ -352,6 +352,7 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/aliases",
 	"GET /api/v1/aliases/{alias}",
 	"GET /api/v1/capture/recent",
+	"GET /api/v1/captures",
 	"GET /api/v1/profiles",
 	"GET /api/v1/saved-searches",
 	"GET /api/v1/saved-searches/{name}",

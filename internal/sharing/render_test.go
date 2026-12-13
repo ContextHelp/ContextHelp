@@ -365,3 +365,31 @@ func TestRenderMetadataWithholdsAmbientEnvelope(t *testing.T) {
 	assert.Equal(t, map[string]any{"title": "T"}, r.Object.Metadata)
 	assert.Empty(t, r.Object.SessionID)
 }
+
+// A highlight's anchor quotes the captured passage and the page text
+// around it: it renders with the metadata only when the content does too,
+// and is otherwise withheld like the content.
+func TestRenderAnchorFollowsContent(t *testing.T) {
+	anchor := storage.QuoteAnchor{Exact: "ANCHOR-EXACT-CANARY", Prefix: "ANCHOR-PREFIX-CANARY ", Suffix: " ANCHOR-SUFFIX-CANARY"}
+	obj := &storage.KnowledgeObject{
+		ID: "obj-hl", Type: "note", Status: storage.ObjectStatusActive, RawContent: anchor.Exact,
+		Metadata: map[string]any{"title": "T"},
+	}
+	anchor.SetOn(&obj.Metadata)
+	policy := func(fields ...string) sharing.Policy {
+		return sharing.Policy{Name: "hl", Data: "type==note", Fields: map[string][]string{"note": fields}}
+	}
+
+	r := sharing.Render(viewerFor(t, policy(sharing.FieldMetadata, sharing.FieldContent)), obj, oneGrant, nil)
+	got, ok := storage.AnchorOf(r.Object.Metadata)
+	require.True(t, ok)
+	assert.Equal(t, anchor, got)
+
+	r = sharing.Render(viewerFor(t, policy(sharing.FieldMetadata)), obj, oneGrant, nil)
+	assert.Equal(t, map[string]any{"title": "T"}, r.Object.Metadata)
+	for _, v := range []string{anchor.Exact, anchor.Prefix, anchor.Suffix} {
+		assert.Contains(t, withheldValues(r), v)
+	}
+	_, still := storage.AnchorOf(obj.Metadata)
+	assert.True(t, still, "the stored object is not modified")
+}

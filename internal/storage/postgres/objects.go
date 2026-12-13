@@ -286,6 +286,9 @@ func objectListConditionsPG(filter storage.ObjectFilter, start int, scope *stora
 		args = append(args, filter.SessionID)
 		idx++
 	}
+	if filter.HasAnchor {
+		conditions = append(conditions, "metadata->'anchor' IS NOT NULL")
+	}
 	if filter.SourceMatch != "" {
 		conditions = append(conditions, fmt.Sprintf(
 			"(starts_with(source, $%d) OR starts_with(source_key, $%d) OR metadata->>'source_type' = $%d)", idx, idx, idx))
@@ -482,7 +485,7 @@ func purgeObjectSecondaryTx(ctx context.Context, tx *sql.Tx, id string) error {
 		{"DELETE FROM feed_items WHERE object_id = $1", []any{id}},
 		{"DELETE FROM aliases WHERE object_id = $1", []any{id}},
 		{"DELETE FROM jobs WHERE result_id = $1 AND status IN ('pending', 'queued')", []any{id}},
-		{"UPDATE jobs SET payload = '', user_data = '', user_note = '', user_hints = '', user_ambient = '', user_stance = '' WHERE result_id = $1", []any{id}},
+		{"UPDATE jobs SET payload = '', user_data = '', user_note = '', user_hints = '', user_ambient = '', user_stance = '', user_anchor = '' WHERE result_id = $1", []any{id}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.query, st.args...); err != nil {

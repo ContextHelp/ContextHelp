@@ -210,6 +210,7 @@ func (r *renderer) genericMetadata(out *storage.KnowledgeObject) {
 			// The ambient envelope (fingerprint, client metadata) is
 			// capture-side data, never shared.
 			out.Metadata = storageutil.WithoutAmbient(obj.Metadata)
+			r.anchorFollowsContent(out)
 		}
 	case r.fs.has(FieldTitle) && r.ok(koMetadata):
 		if t, ok := obj.Metadata["title"].(string); ok && t != "" {
@@ -220,6 +221,19 @@ func (r *renderer) genericMetadata(out *storage.KnowledgeObject) {
 			r.withhold(FieldTitle, t)
 		}
 	}
+}
+
+// anchorFollowsContent drops a highlight's anchor from out's metadata
+// unless the content is projected: the anchor quotes the captured passage
+// and the page text around it, so it is content, withheld like it.
+func (r *renderer) anchorFollowsContent(out *storage.KnowledgeObject) {
+	if _, present := out.Metadata[storage.MetadataAnchor]; !present || r.fs.has(FieldContent) {
+		return
+	}
+	if a, ok := storage.AnchorOf(out.Metadata); ok {
+		r.withhold(FieldContent, a.Exact, a.Prefix, a.Suffix)
+	}
+	delete(out.Metadata, storage.MetadataAnchor)
 }
 
 // genericGraph copies the graph when projected, without the nodes

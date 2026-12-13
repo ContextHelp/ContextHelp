@@ -79,9 +79,11 @@ type captureFragment struct {
 }
 
 // enqueue captures content, supplied text under the URL as source,
-// linked part-of the page object of the URL unless attached elsewhere.
-func (f captureFragment) enqueue(w http.ResponseWriter, r *http.Request, svc *service.Service, content string) {
+// linked part-of the page object of the URL unless attached elsewhere;
+// anchor is a selection's text-quote anchor (zero for an element).
+func (f captureFragment) enqueue(w http.ResponseWriter, r *http.Request, svc *service.Service, content string, anchor storage.QuoteAnchor) {
 	enqueueCapture(w, r, svc, f.partOfPage(f.apply(service.AnalyzeRequest{
+		Anchor:          anchor,
 		Content:         content,
 		Type:            "text",
 		SuppliedContent: true,
@@ -97,8 +99,11 @@ func (f captureFragment) enqueue(w http.ResponseWriter, r *http.Request, svc *se
 }
 
 // captureSelectionRequest is the body for POST /api/v1/capture/selection.
+// Anchor is the selection's text-quote anchor, kept for repainting the
+// highlight on revisit (GET /api/v1/captures).
 type captureSelectionRequest struct {
-	Selection string `json:"selection"`
+	Selection string               `json:"selection"`
+	Anchor    *storage.QuoteAnchor `json:"anchor,omitempty"`
 	captureFragment
 }
 
@@ -164,8 +169,17 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 			WriteError(w, http.StatusBadRequest, "MISSING_SELECTION", "selection is required")
 			return
 		}
+		var anchor storage.QuoteAnchor
+		if req.Anchor != nil {
+			// Sent, it must hold an anchor: {} is refused, not dropped.
+			if err := req.Anchor.Validate(); err != nil {
+				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "anchor: "+err.Error())
+				return
+			}
+			anchor = *req.Anchor
+		}
 
-		req.enqueue(w, r, svc, req.Selection)
+		req.enqueue(w, r, svc, req.Selection, anchor)
 	}
 }
 
@@ -184,7 +198,7 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		req.enqueue(w, r, svc, req.Content)
+		req.enqueue(w, r, svc, req.Content, storage.QuoteAnchor{})
 	}
 }
 
