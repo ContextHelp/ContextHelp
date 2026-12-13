@@ -6,6 +6,7 @@ async function resolve(mode: string, vars: Record<string, string>): Promise<ExoC
 }
 
 const DEV = { EXO_PUBLIC_CTXT_SERVER_URL: 'http://127.0.0.1:8080' };
+const STAGING = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://staging.example.test' };
 const PROD = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
 
 describe('exo.config', () => {
@@ -37,9 +38,7 @@ describe('exo.config', () => {
       ...(c.manifest?.permissions as string[]),
       'storage',
       'scripting',
-      ...(c.hostPermissions ?? []),
       ...(c.optionalHostPermissions ?? []),
-      '<all_urls>',
     ];
     for (const p of grants) {
       expect(j[p]).toEqual(expect.any(String));
@@ -52,11 +51,11 @@ describe('exo.config', () => {
     expect(c.manifest?.commands).toEqual({
       'clip-page': {
         description: expect.any(String),
-        suggested_key: { default: 'Ctrl+Shift+C', mac: 'Command+Shift+C' },
+        suggested_key: { default: 'Alt+Shift+C' },
       },
       'clip-selection': {
         description: expect.any(String),
-        suggested_key: { default: 'Ctrl+Shift+S' },
+        suggested_key: { default: 'Alt+Shift+S' },
       },
     });
   });
@@ -73,12 +72,24 @@ describe('exo.config', () => {
     }
   });
 
-  it('requires only its own server; production has no optional hosts', async () => {
-    const prod = await resolve('production', PROD);
-    expect(prod.hostPermissions).toEqual(['https://ctxt.example.test/*']);
-    expect(prod.optionalHostPermissions).toBeUndefined();
-    const dev = await resolve('development', DEV);
-    expect(dev.hostPermissions).toEqual(['http://127.0.0.1:8080/*']);
-    expect(dev.optionalHostPermissions).toEqual(['https://*/*', 'http://*/*']);
+  it('asks for no host at install; <all_urls> is the only optional host, in every mode', async () => {
+    for (const [mode, vars] of [
+      ['development', DEV],
+      ['staging', STAGING],
+      ['production', PROD],
+    ] as const) {
+      const c = await resolve(mode, vars);
+      expect(c.hostPermissions ?? []).toEqual([]);
+      expect(c.manifest?.host_permissions).toBeUndefined();
+      expect(c.optionalHostPermissions).toEqual(['<all_urls>']);
+      expect(c.manifest?.optional_host_permissions).toBeUndefined();
+    }
+  });
+
+  it('justifies <all_urls> for both page capture and the configured server', async () => {
+    const j = (await resolve('production', PROD)).justifications ?? {};
+    expect(j['<all_urls>']).toMatch(/page/);
+    expect(j['<all_urls>']).toMatch(/server/);
+    expect(Object.keys(j).filter((k) => k.includes('://'))).toEqual([]);
   });
 });

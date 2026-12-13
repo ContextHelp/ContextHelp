@@ -3,7 +3,7 @@ import { usePersisted } from '@exo/adapter-react/storage';
 import { createClient, describeError } from '../../api/client';
 import { buildAnalyzeRequest } from '../../capture';
 import { activePage, type Page } from '../../page';
-import { effectiveServer } from '../../env/definitions';
+import { effectiveServer } from '../../env/server-url';
 import { apiToken, BUILD, defaultProfile, serverUrl } from '../../settings';
 import { HintField } from './HintField';
 
@@ -35,7 +35,7 @@ export function App() {
     () =>
       url === undefined
         ? null
-        : createClient({ serverUrl: effectiveServer(url, BUILD), apiToken: token || undefined }),
+        : createClient({ serverUrl: effectiveServer(url, BUILD.serverUrl), apiToken: token || undefined }),
     [url, token],
   );
 

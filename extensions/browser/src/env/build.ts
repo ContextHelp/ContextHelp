@@ -16,5 +16,4 @@ export const BUILD: BuildInfo = {
   mode: mode as ModeName,
   badge: spec.badge,
   serverUrl: env.EXO_PUBLIC_CTXT_SERVER_URL.replace(/\/+$/, ''),
-  customServer: spec.customServer,
 };

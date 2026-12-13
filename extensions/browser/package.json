@@ -18,7 +18,7 @@
     "check:staging": "exo check --strict --mode staging",
     "check:prod": "exo check --strict --mode production",
     "typecheck": "tsc --noEmit",
-    "test": "NODE_OPTIONS=--experimental-vm-modules jest --passWithNoTests",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest",
     "e2e": "exo test:e2e",
     "zip": "exo zip --mode development",
     "zip:dev": "exo zip --mode development",
