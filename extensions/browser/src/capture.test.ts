@@ -29,4 +29,11 @@ describe('buildAnalyzeRequest', () => {
     expect(r.hints).toEqual(['@acme.corp', 'jo@acme.com']);
     expect(r.mentions).toBeUndefined();
   });
+  it('never sends suggestion feedback', () => {
+    const r = buildAnalyzeRequest(
+      { ...base, hint: '@a.b #x', note: 'n', profile: 'work' },
+      'k',
+    );
+    expect(r).not.toHaveProperty('suggestions_feedback');
+  });
 });
