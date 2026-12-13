@@ -55,12 +55,15 @@ overlays, one constant per value in `exo.config.ts`:
   `mibindpgfialdklihhfhnmhgagckgeeg` for unpacked and packed builds alike.
   Only the public key is in the repo; builds need nothing else. The Firefox
   build carries no `key`.
-- `targets.firefox`: `browser_specific_settings` with the add-on id
-  (`ctxt-browser@ideacrafters.com`, `GECKO_ID`) and the minimum version,
+- `targets.firefox`: exo's typed gecko settings, emitted under
+  `browser_specific_settings.gecko`: the add-on id `extensionId`
+  (`ctxt-browser@ideacrafters.com`, `GECKO_ID`) and `strictMinVersion`,
   Firefox 140 (`FIREFOX_MIN_VERSION`), which Firefox's built-in data
-  consent needs. Firefox for desktop only: there is no `gecko_android`, so
-  the add-on is not offered on Firefox for Android, which has no sidebar.
-- Data collection (Firefox, `DATA_COLLECTION`, `data_collection_permissions`):
+  consent needs; exo derives the same floor and refuses a lower one.
+  Firefox for desktop only: there is no `gecko_android`, so the add-on is
+  not offered on Firefox for Android, which has no sidebar.
+- Data collection (Firefox, `DATA_COLLECTION`, typed `dataCollection`,
+  emitted as `data_collection_permissions`):
   required `authenticationInfo`, `browsingActivity`, `websiteContent`
   (the token, page URLs and page content sent to the configured server);
   optional `technicalAndInteraction` (suggestion feedback). Never `none`:
@@ -141,12 +144,13 @@ can be committed.
 
 CI's `extensions` job checks out Exo at `EXO_REF` (a full commit SHA in
 `.github/workflows/ci.yml`), builds it, links it the same way, then runs
-`pnpm check` (Chrome only: `exo check` covers the first browser in
-`exo.config.ts`), `pnpm test`, `pnpm build` and `pnpm zip` (development mode,
-every configured browser), and uploads one artifact per browser:
-`ctxt-browser-chrome`, and `ctxt-browser-firefox` once `browsers` lists
-`firefox`; a declared browser without a zip fails the job. Run the same steps from the repo
-root with `EXO_LOCAL=/path/to/exo make ci-extensions`; the checkout must be at
+`pnpm check` (`exo check --strict` on every browser in `exo.config.ts`),
+`exo check firefox --strict`, `pnpm test`, `pnpm build` and `pnpm zip`
+(development mode, every configured browser), and uploads one artifact per
+browser: `ctxt-browser-chrome`, and `ctxt-browser-firefox` once `browsers`
+lists `firefox`; a declared browser without a zip, or one that did not pass
+the strict check, fails the job. Run the same steps from the repo root with
+`EXO_LOCAL=/path/to/exo make ci-extensions`; the checkout must be at
 `EXO_REF`, and the first target runs `pnpm install` and `pnpm build` in it.
 Bump `EXO_REF` when the extension moves to a newer Exo.
 
@@ -257,21 +261,26 @@ behind its back never receives it; saving a server on another origin clears
 it.
 
 The worker answers `settings` and `api` calls from extension pages of this
-extension only (`src/worker/sender.ts`): a call from a content script or
-another extension is refused before it reaches the service. That covers
-every write too: saving the token and changing the server URL or any other
-setting. A content
-script runs alongside the page, so whatever it could ask for, the page
-could too. Content-script flows that need the worker get their own narrow
-service.
+extension only (`src/worker/serve.ts`): both services are served with Exo's
+`allow: 'extension-pages'`, so a call from a content script (an
+`about:blank` or `about:srcdoc` frame included) or another extension is
+refused with `SenderNotAllowed` before any method runs. Exo decides from the
+sender fields the browser reports, never from what the caller claims. That
+covers every write too: saving the token and changing the server URL or any
+other setting. A content script runs alongside the page, so whatever it
+could ask for, the page could too. Content-script flows that need the worker
+get their own narrow service.
 
 The server's event stream takes the token too, so only the worker may open
 it; no page or content script does (test-pinned). Pages are to receive its
 events over a port: the worker accepts that port from extension pages of
-this extension only, by the same check as the services, and disconnects any
-other opener, a content script included, before posting anything
-(`src/worker/ports.transport.test.ts`). The relay onto the port is not
-built yet.
+this extension only, by Exo's sender check, and disconnects any other
+opener, a content script included, before posting anything
+(`src/worker/ports.ts`). The worker's message bus sets Exo's
+`allowPeers: 'extension-pages'`: a content script's bus port is never sent
+an event, and what it publishes is dropped, never relayed to a page. That
+covers only the bus's own ports, hence the separate check on the
+event-stream port. The relay onto the port is not built yet.
 
 ## UI and data layers
 
