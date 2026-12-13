@@ -1,15 +1,18 @@
 /*
- * The in-page card's stylesheet, inlined into its shadow root by the content
- * script. The shared tokens and theme, with utilities scanned from the card
- * and the src/ui files it renders only: the content script does not carry
- * every class of every extension page. A src/ui file the card starts to use
- * is added here (card-css.test.ts fails until it is).
+ * The in-page UI's stylesheet (the card and the capture-mode toolbar),
+ * inlined into each shadow root by the content script. The shared tokens and
+ * theme, with utilities scanned from the card, the toolbar and the src/ui
+ * files they render only: the content script does not carry every class of
+ * every extension page. A src/ui file either starts to use is added here
+ * (card-css.test.ts fails until it is).
  */
 @import 'tailwindcss' source(none);
 @import '../../ui/tokens.css';
 @import '../../ui/theme.css';
 @source './';
 @source not './**/*.test.*';
+@source '../mode/';
+@source not '../mode/**/*.test.*';
 @source '../../ui/stance.ts';
 @source '../../ui/shadow.tsx';
 @source '../../ui/portal.tsx';
@@ -19,6 +22,7 @@
 @source '../../ui/primitives/alert.tsx';
 @source '../../ui/primitives/button.tsx';
 @source '../../ui/primitives/card.tsx';
+@source '../../ui/primitives/separator.tsx';
 @source '../../ui/primitives/textarea.tsx';
 @source '../../ui/primitives/toggle-group.tsx';
 @source '../../ui/primitives/toggle.tsx';
