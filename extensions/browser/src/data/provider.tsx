@@ -28,7 +28,8 @@ export function createDataClient(): QueryClient {
 
 /**
  * Which cache entries a relayed server event makes stale. Job events also
- * moved local captures: the worker applied them before relaying.
+ * moved local captures: the worker applied them before relaying. A
+ * resync may have missed any event, so it refreshes all of them.
  */
 export function invalidationFor(e: RelayedEvent): ReadonlyArray<readonly unknown[]> {
   switch (e.kind) {
@@ -38,6 +39,8 @@ export function invalidationFor(e: RelayedEvent): ReadonlyArray<readonly unknown
     case 'job.completed':
     case 'job.failed':
       return [keys.jobs(), keys.captures()];
+    case 'resync':
+      return [knowledgeKey, keys.jobs(), keys.captures()];
   }
 }
 

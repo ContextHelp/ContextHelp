@@ -86,7 +86,9 @@ export default defineConfig(({ mode, publicEnv }) => {
     justifications: {
       activeTab:
         'reads the page the user is on when they click the toolbar button or press a clip shortcut',
-      alarms: 'retries captures that could not reach the server, even after the browser stops the extension',
+      alarms:
+        'retries captures that could not reach the server, even after the browser stops the extension, ' +
+        'and asks the server about sent captures while no extension page is open',
       contextMenus:
         'adds five menu items: clip page, clip selection and clip element on the page right-click menu; ' +
         'quick note to inbox and open sidebar on the toolbar button menu, open sidebar also on the page menu',
@@ -104,10 +106,10 @@ export default defineConfig(({ mode, publicEnv }) => {
     // there is no popup entrypoint, and the worker sets the toolbar click to
     // open the panel (src/panel.ts). Install-time permissions, all without
     // an install warning: activeTab (toolbar click and commands grant the
-    // current tab), alarms (capture retry), contextMenus (right-click
-    // clips), sidePanel (chrome only, see targets), storage. `tabs` and
-    // `scripting` are declared optional so they exist before code first
-    // requests them.
+    // current tab), alarms (capture retry, sent-capture job poll),
+    // contextMenus (right-click clips), sidePanel (chrome only, see
+    // targets), storage. `tabs` and `scripting` are declared optional so
+    // they exist before code first requests them.
     // Commands go through the hatch because exo's typed `commands` are not
     // yet emitted into the built manifest. Alt+Shift (Option+Shift on mac):
     // Ctrl/Command+Shift+C is the DevTools inspect shortcut.
@@ -157,7 +159,8 @@ export default defineConfig(({ mode, publicEnv }) => {
             'the same minus sidePanel), none of which shows an install warning; ' +
             'src/manifest.build.test.ts pins that exact set per target and no required ' +
             'hosts in the emitted manifest, so any addition fails the tests. alarms keeps offline ' +
-            'capture retries alive across worker eviction; contextMenus backs the five menu items ' +
+            'capture retries and the sent-capture job poll alive across worker eviction; ' +
+            'contextMenus backs the five menu items ' +
             '(clip page, clip selection, clip element, quick note to inbox, open sidebar); ' +
             'dropping either removes a capture path for no install-warning gain',
         },

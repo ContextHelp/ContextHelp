@@ -36,6 +36,14 @@ describe('createPortFeed', () => {
     expect(b).toEqual(a);
   });
 
+  it('passes a resync on to subscribers', () => {
+    const { feed, pairs } = setup();
+    const got: RelayedEvent[] = [];
+    feed.subscribe((e) => got.push(e));
+    pairs[0].worker.postMessage({ kind: 'resync' });
+    expect(got).toEqual([{ kind: 'resync' }]);
+  });
+
   it('drops anything that is not a relayed event', () => {
     const { feed, pairs } = setup();
     const got: RelayedEvent[] = [];

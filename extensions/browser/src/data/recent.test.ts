@@ -71,28 +71,43 @@ describe('mergeRecent', () => {
     expect(rows[0]).toMatchObject({ state: 'held', serverOrigin: 'https://old.example.test' });
   });
 
-  it('offers retry on failed and refused captures, resend and discard on held, nothing else', () => {
+  it('offers retry on client-side failures, retry and discard on refused, resend and discard on held, nothing else', () => {
     const rows = mergeRecent(
       [
-        local('f', 6, { state: 'failed' }),
+        local('f', 6, { state: 'failed', error: 'network down' }),
         local('r', 5, { state: 'rejected' }),
         local('h', 4, { state: 'held', error: 'server-changed' }),
         local('g', 3, { state: 'rejected', error: GRANT_DENIED }),
         local('d', 2),
-        local('s', 1, { state: 'sent', jobId: 'j1' }),
+        local('q', 1, { state: 'queued' }),
       ],
-      [job('j1', 1, { status: 'failed' }), job('j9', 0, { status: 'failed' })],
+      [],
     );
     expect(rows.map((r) => [r.key, r.actions])).toEqual([
       ['f', ['retry']],
-      ['r', ['retry']],
+      ['r', ['retry', 'discard']],
       ['h', ['resend', 'discard']],
-      ['g', []],
+      ['g', ['discard']],
       ['d', []],
-      ['s', ['retry']],
-      ['job:j9', []],
+      ['q', []],
     ]);
     expect(rows.find((r) => r.key === 'h')?.error).toBeUndefined();
+    expect(rows.some((r) => r.serverFailed)).toBe(false);
+  });
+
+  it('a capture whose server job failed offers discard, no retry, and says the server failed it', () => {
+    const rows = mergeRecent(
+      [
+        local('settled', 3, { state: 'failed', jobId: 'j1', error: 'pipeline broke' }),
+        local('s', 2, { state: 'sent', jobId: 'j2' }),
+      ],
+      [job('j2', 2, { status: 'failed' }), job('j9', 1, { status: 'failed' })],
+    );
+    expect(rows.map((r) => [r.key, r.state, r.serverFailed, r.actions])).toEqual([
+      ['settled', 'failed', true, ['discard']],
+      ['s', 'failed', true, ['discard']],
+      ['job:j9', 'failed', true, []],
+    ]);
   });
 
   it('a capture with no title is shown by its URL', () => {

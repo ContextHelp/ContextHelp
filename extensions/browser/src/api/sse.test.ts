@@ -115,6 +115,7 @@ describe('openEvents', () => {
     const delays: number[] = [];
     const timers: Array<() => void> = [];
     const got: ServerEvent[] = [];
+    let resyncs = 0;
     const fetchImpl = (async (url: string, init: RequestInit) => {
       requests.push({ url, init });
       const s = stream(statuses[streams.length] ?? 200);
@@ -127,13 +128,14 @@ describe('openEvents', () => {
         token: 'tok',
         fetchImpl,
         onEvent: (e) => got.push(e),
+        onResync: () => void resyncs++,
         schedule: (fn, ms) => {
           delays.push(ms);
           timers.push(fn);
           return () => timers.splice(timers.indexOf(fn), 1);
         },
       });
-    return { start, streams, requests, delays, timers, got };
+    return { start, streams, requests, delays, timers, got, resyncs: () => resyncs };
   }
 
   it('reads the configured server with the bearer header, no cookies, no token in the URL', async () => {
@@ -196,6 +198,63 @@ describe('openEvents', () => {
     await flush();
     expect(stream.status()).toBe('unauthorized');
     expect(s.timers).toHaveLength(0);
+  });
+
+  const lastIdOf = (r: { init: RequestInit }) => (r.init.headers as Record<string, string>)['Last-Event-ID'];
+
+  /** One event (id 41), then a drop: the next request resumes after 41 and gets `status`. */
+  async function refusedResume(status: number) {
+    const s = setup([200, status, 200]);
+    const stream = s.start();
+    await flush();
+    s.streams[0].send(event(41, 'ctxt.runtime.job.completed'));
+    s.streams[0].end();
+    await flush();
+    s.timers.shift()!();
+    await flush();
+    expect(lastIdOf(s.requests[1])).toBe('41');
+    return { s, stream };
+  }
+
+  it.each([
+    [410, 'EVENT_ID_EXPIRED'],
+    [400, 'INVALID_EVENT_ID'],
+  ])('a resume refused with %i %s clears the last id, signals a resync, reconnects without an id', async (status) => {
+    const { s, stream } = await refusedResume(status);
+    expect(s.resyncs()).toBe(1);
+    expect(stream.status()).toBe('retrying');
+    expect(s.delays).toEqual([1000, 0]);
+    s.timers.shift()!();
+    await flush();
+    expect(s.requests).toHaveLength(3);
+    expect(lastIdOf(s.requests[2])).toBeUndefined();
+    expect(stream.status()).toBe('open');
+  });
+
+  it('a 410 or 400 to a request that sent no id keeps the backoff and signals no resync', async () => {
+    const s = setup([410, 400]);
+    s.start();
+    await flush();
+    s.timers.shift()!();
+    await flush();
+    expect(s.delays).toEqual([1000, 2000]);
+    expect(s.resyncs()).toBe(0);
+  });
+
+  it.each([404, 409, 429])('other 4xx (%i) keep the backoff and the last id, no resync', async (status) => {
+    const { s } = await refusedResume(status);
+    expect(s.resyncs()).toBe(0);
+    expect(s.delays).toEqual([1000, 2000]);
+    s.timers.shift()!();
+    await flush();
+    expect(lastIdOf(s.requests[2])).toBe('41');
+  });
+
+  it.each([401, 403])('a resume refused with %i stops without retrying or resyncing', async (status) => {
+    const { s, stream } = await refusedResume(status);
+    expect(stream.status()).toBe('unauthorized');
+    expect(s.timers).toHaveLength(0);
+    expect(s.resyncs()).toBe(0);
   });
 
   it('close() aborts the request and cancels a pending reconnect', async () => {

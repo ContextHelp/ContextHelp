@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GRANT_DENIED } from '../../models/captures';
 import { DataProvider } from '../../data/provider';
 import type { CaptureSummary, ServerCapture } from '../../data/source';
 import { fakeSource, type FakeData } from '../../data/testing/fake-source';
@@ -61,7 +62,7 @@ describe('Recent view (#/recent)', () => {
   it('shows a finished server job on its local capture without reload', async () => {
     mount({ captures: [local('a', 1, { state: 'sent', jobId: 'j1' })], recent: [job('j1', 1, { status: 'failed', error: 'pipeline broke' })] });
     const r = await row('Page a');
-    await waitFor(() => expect(within(r).getByText('Failed')).toBeTruthy());
+    await waitFor(() => expect(within(r).getByText('Failed on the server')).toBeTruthy());
     expect(within(r).getByText('pipeline broke')).toBeTruthy();
   });
 
@@ -79,6 +80,37 @@ describe('Recent view (#/recent)', () => {
     for (const t of ['Page d', 'Page s', 'https://example.test/j8']) {
       expect(within(await row(t)).queryByRole('button', { name: 'Retry' })).toBeNull();
     }
+  });
+
+  it('a capture the server failed says so and offers Discard, no Retry', async () => {
+    const { source } = mount({ captures: [local('x', 1, { state: 'failed', jobId: 'j1', error: 'pipeline broke' })] });
+    const r = await row('Page x');
+    expect(within(r).getByText('Failed on the server')).toBeTruthy();
+    expect(within(r).getByText('pipeline broke')).toBeTruthy();
+    expect(within(r).queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(within(r).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(source.calls).toContain('captures.discard x'));
+  });
+
+  it('a capture that failed before the server accepted it keeps Retry', async () => {
+    mount({ captures: [local('n', 1, { state: 'failed', error: 'network down' })] });
+    const r = await row('Page n');
+    expect(within(r).getByText('Failed')).toBeTruthy();
+    expect(within(r).queryByText('Failed on the server')).toBeNull();
+    expect(within(r).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('a refused capture offers Discard beside Retry; one refused for site access offers Discard only', async () => {
+    const { source } = mount({
+      captures: [local('r', 2, { state: 'rejected', error: 'bad url' }), local('g', 1, { state: 'rejected', error: GRANT_DENIED })],
+    });
+    const r = await row('Page r');
+    expect(within(r).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    fireEvent.click(within(r).getByRole('button', { name: 'Discard' }));
+    const g = await row('Page g');
+    expect(within(g).queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(within(g).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(source.calls).toEqual(expect.arrayContaining(['captures.discard r', 'captures.discard g'])));
   });
 
   it('a held capture names the server it was staged for and offers Resend and Discard', async () => {
