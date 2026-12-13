@@ -384,21 +384,25 @@ copyright holder, its entry marked "licence text reconstructed from
 package.json (no LICENSE file shipped)" on lines that name the package
 (`grep 'licence text reconstructed'` lists them). `src/zip.build.test.ts`
 unzips each artifact and checks both files; in CI,
-`make check-browser-ext-zips` fails a browser zip missing either. When
-`public/LICENSE` is already in a target's output, exo does not copy its own,
-so each zip has one `LICENSE`.
+`make check-browser-ext-zips` fails a browser zip missing either. Each zip
+has exactly one `LICENSE` and one notices file, `THIRD_PARTY_NOTICES.txt`.
 
-exo also writes its own notices per target: `THIRD_PARTY_NOTICES` (no
-extension) in each zip, and `modules.json` in each dist only. Both list just
-the third-party packages that reached the bundle, so a zip carries two
-notices files. `THIRD_PARTY_NOTICES.txt` is the complete one: exo's file
-leaves out the linked `@exo/*` packages (it counts them as workspace
-packages) and every declared dependency the bundle does not reach yet, and
-gives no licence text for `wxt` and `@wxt-dev/browser`, which ship none.
-`src/zip.build.test.ts` checks that `THIRD_PARTY_NOTICES.txt` names every
-package exo's file names. The Firefox sources archive carries `LICENSE` and
-exo's `THIRD_PARTY_NOTICES`, not `THIRD_PARTY_NOTICES.txt`; it is not
-published in v1.
+exo can write notices of its own (`THIRD_PARTY_NOTICES` in each zip,
+`modules.json` in each dist); `exo.config.ts` sets `notices: false`, so it
+writes neither and adds no `LICENSE` copy. exo's list covers only the
+third-party packages that reached the bundle: it leaves out the linked
+`@exo/*` packages, which it counts as workspace packages (resolved outside
+the project and outside `node_modules`: `@exo/cli`
+`src/toolchain/notices/packages.ts:68-75`, dropped from the notices at
+`src/toolchain/notices/render.ts:45`, Exo `532fac5`), and every declared
+dependency the bundle does not reach yet, and gives no licence text for
+`wxt` and `@wxt-dev/browser`, which ship none. `src/zip.build.test.ts`
+builds a copy with exo's notices back on and checks that
+`THIRD_PARTY_NOTICES.txt` names every package exo measured, with its licence
+text. With `notices: false` exo adds nothing to the Firefox sources archive
+either (`notices.includeSources` is part of the same setting): it holds
+`package.json` and `src/` without tests, no `LICENSE` and no notices. It is
+not published in v1.
 
 `THIRD_PARTY_NOTICES.txt` is read from the declared tree, not measured from
 the bundle; exo's list is its measured floor. The substrate
@@ -591,8 +595,8 @@ is a dev dependency (types only).
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
-- The Firefox sources archive carries exo's `THIRD_PARTY_NOTICES`, not
-  `THIRD_PARTY_NOTICES.txt` (see Licence and notices).
+- The Firefox sources archive carries no `LICENSE` and no notices (see
+  Licence and notices).
 
 ## License
 
