@@ -222,8 +222,10 @@ URL and token can be overridden.
 
 Besides the server, options hold the default profile (suggested from the
 server's profiles, free text when they cannot be loaded), a default pipeline,
-the domain lists, lookups, redaction and the two stance defaults (highlights
-start `neutral`, other captures with none; clearing a pick saves none). They live in the `local` storage area,
+the domain lists, lookups, redaction and the two stance default settings
+(`neutral` for highlights, none for other captures; clearing a pick saves
+none). The options page stores them; the capture form and the in-page card
+apply them when those land. They live in the `local` storage area,
 one key each (`src/settings.ts`, defaults and rules in `src/models/settings.ts`);
 the token is not among them.
 
@@ -320,10 +322,14 @@ later full-tab page) and in-page UI. They never import from
 - Composites: `src/ui/composites` take data and callbacks as props and size
   to their container (container queries, no viewport breakpoints).
   `StancePicker` is a radiogroup with keys 1–5 in three sizes: `full`
-  (labels), `compact` (faded, "optional · none set" until picked), `toolbar`
-  (swatches only). `StanceBadge` takes an optional `note` shown beside it.
-  `src/ui/stance.contrast.test.ts` holds every swatch to 3:1 on the light and
-  dark `--background`, read from `tokens.css`.
+  (swatch, icon and label), `compact` (swatch and icon; dashed outlines and
+  "optional · none set" until picked), `toolbar` (swatch and icon, tight).
+  Every swatch keeps an accessible name and a tooltip. `StanceBadge` takes an
+  optional `note` shown beside it. `src/ui/stance.contrast.test.tsx` holds
+  every swatch to 3:1 on `--background`, `--card` and `--popover`, light and
+  dark, read from `tokens.css`, and measures each picker size as rendered
+  (opacity included, the unset compact state too); test titles and output
+  carry the ratios. The unset state never fades the swatches.
 - Pages: the options page loads `src/ui/styles.css` and is built from the
   primitives; the side panel still loads `src/ui.css` until it is rewritten.
 - In-page UI: `mountInShadow(host, { css })` mounts React in a closed shadow
@@ -399,7 +405,10 @@ and `wxt/utils/*` imports against `EXO_SUBSTRATE_RUNTIME_DEPS` in
 Tailwind is a dev dependency, but `src/ui/styles.css` inlines its CSS into
 every page that loads it, so the script also lists the packages in
 `INLINED_STYLESHEETS` when `package.json` declares them in
-`devDependencies`. A new CSS package imported by a page stylesheet goes there.
+`devDependencies`. A new CSS package imported by a page stylesheet goes there;
+`src/third-party-notices.test.ts` fails for any `@import` or `@plugin` package
+in `src/ui/styles.css` missing from that list. The stylesheet's class scan
+skips `*.test.*` files (`@source not`), so test strings never reach shipped CSS.
 
 ## Sideload
 
