@@ -3,6 +3,7 @@ import { DataProvider } from '../data/provider';
 import { fakeSource, object, type FakeData } from '../data/testing/fake-source';
 import { createHashHistory, createMemoryHistory, type RouteHistory } from './history';
 import { RouteRoot } from './RouteRoot';
+import { MAX_PARAM } from './targets';
 
 const DATA: FakeData = {
   objects: [
@@ -70,6 +71,8 @@ describe.each(histories)('route components under %s history', (_, make) => {
     const source = mount(h);
     expect(await screen.findByRole('button', { name: 'First object' })).toBeTruthy();
     expect(source.calls).toContain('search first profile= cursor=');
+    // The route caps a query like an id; the field never takes a longer one.
+    expect(screen.getByRole('searchbox', { name: 'Search' }).getAttribute('maxlength')).toBe(String(MAX_PARAM));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'other' } });
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(h.location()).toBe('/browse?q=other'));
@@ -112,6 +115,33 @@ describe.each(histories)('route components under %s history', (_, make) => {
     await screen.findByRole('heading', { name: 'Second object' });
     act(() => screen.getByRole('button', { name: 'Back' }).click());
     await waitFor(() => expect(h.location()).toBe('/entities/people.ada'));
+  });
+});
+
+describe('object source link', () => {
+  const withSource = (source: string): FakeData => ({ ...DATA, objects: [object('o1', { summaries: ['First object'], source })] });
+
+  it.each(['https://example.test/a', 'http://example.test/a'])('%s renders one link that opens apart', async (source) => {
+    mount(createMemoryHistory('/objects/o1'), withSource(source));
+    await screen.findByRole('heading', { name: 'First object' });
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe(source);
+    expect(links[0].getAttribute('rel')?.split(' ').sort()).toEqual(['noopener', 'noreferrer']);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<p>x</p>',
+    'chrome-extension://abcdefghijklmnop/options.html',
+    'moz-extension://0b3c1d2e/options.html',
+    'file:///etc/passwd',
+    'not a url',
+  ])('%s renders as text, never a link', async (source) => {
+    mount(createMemoryHistory('/objects/o1'), withSource(source));
+    await screen.findByRole('heading', { name: 'First object' });
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText(source)).toBeTruthy();
   });
 });
 

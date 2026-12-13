@@ -1,6 +1,6 @@
 import type { PanelLike } from '../panel';
 import type { RouteStore } from '../routes/handoff';
-import { parsePath, toPath, type Target } from '../routes/targets';
+import { InvalidRoute, parsePath, toPath, type Target } from '../routes/targets';
 import type { NavigateService, Opening } from '../services/navigate';
 
 /** A place targets open in: the sidebar, later a full-tab page. */
@@ -31,11 +31,13 @@ export class Navigator implements NavigateService {
     };
   }
 
-  navigate(target: Target, at: Opening = {}): Promise<void> {
+  navigate(target: Target, at?: Opening | null): Promise<void> {
     let path: string;
+    let opening: Opening;
     try {
       path = toPath(target);
-      if (typeof path !== 'string' || !parsePath(path)) throw new Error('navigate: unknown target');
+      if (!parsePath(path)) throw new InvalidRoute('navigate: unknown target');
+      opening = checkOpening(at);
     } catch (err) {
       return Promise.reject(err);
     }
@@ -46,8 +48,25 @@ export class Navigator implements NavigateService {
         return false;
       }
     });
-    return (claim?.surface ?? this.fallback).open(target, path, at);
+    return (claim?.surface ?? this.fallback).open(target, path, opening);
   }
+}
+
+/** A browser tab or window id: a safe positive integer. */
+function isId(v: unknown): boolean {
+  return v === undefined || (Number.isSafeInteger(v) && (v as number) > 0);
+}
+
+/**
+ * The opening as given over RPC, checked, never coerced. Absent may arrive
+ * as null: JSON messaging turns a missing trailing argument into null.
+ */
+function checkOpening(at: unknown): Opening {
+  if (at === undefined || at === null) return {};
+  if (typeof at !== 'object') throw new InvalidRoute('navigate: opening must be an object');
+  const { tabId, windowId } = at as Record<string, unknown>;
+  if (!isId(tabId) || !isId(windowId)) throw new InvalidRoute('navigate: tabId and windowId must be positive integers');
+  return { tabId: tabId as number | undefined, windowId: windowId as number | undefined };
 }
 
 /**

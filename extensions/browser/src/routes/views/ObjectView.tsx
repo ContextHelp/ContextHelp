@@ -4,6 +4,7 @@ import { TagChips } from '../../ui/composites/TagChips';
 import { Badge } from '../../ui/primitives/badge';
 import { Card, CardContent, CardHeader } from '../../ui/primitives/card';
 import { Skeleton } from '../../ui/primitives/skeleton';
+import { isCapturable } from '../../url/normalize';
 import { ReadError, ViewTitle } from './shared';
 
 /** One knowledge object (`#/objects/:id`): title, type, summary, tags, source. */
@@ -26,7 +27,8 @@ export function ObjectView({ id }: { id: string }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-4 text-sm">
         {rest && <p className="whitespace-pre-line text-muted-foreground">{rest}</p>}
-        {row.source && (
+        {/* The source is server data: only an http(s) URL becomes a link. */}
+        {isCapturable(row.source) ? (
           <a
             href={row.source}
             target="_blank"
@@ -35,6 +37,8 @@ export function ObjectView({ id }: { id: string }) {
           >
             {row.source}
           </a>
+        ) : (
+          row.source && <span className="max-w-full truncate text-xs text-muted-foreground">{row.source}</span>
         )}
         <TagChips label="Tags" chips={(row.tags ?? []).map((t) => ({ value: `#${t}`, state: 'accepted' }))} />
       </CardContent>

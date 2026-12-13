@@ -10,7 +10,7 @@ import { parsePath } from './targets';
 
 export interface PendingRoute {
   path: string;
-  /** The window the route is for; absent: whichever sidebar takes it first. */
+  /** The window the route is for; absent: only a sidebar that does not know its own window takes it. */
   windowId?: number;
 }
 
@@ -24,7 +24,10 @@ export interface RouteStore {
 
 /**
  * Open each route handed to this sidebar (in `windowId`; undefined when
- * the window is unknown) with `open`, and clear it.
+ * the window is unknown) with `open`, and clear it. A route opens only
+ * where the window ids are equal, both unknown included, so a route never
+ * crosses windows. A route with no window that reaches a sidebar knowing
+ * its window is cleared unopened; another window's route is left for it.
  */
 export function followHandoff(
   store: RouteStore,
@@ -34,7 +37,10 @@ export function followHandoff(
   let live = true;
   const take = (v: PendingRoute | null) => {
     if (!live || !v) return;
-    if (v.windowId !== undefined && windowId !== undefined && v.windowId !== windowId) return;
+    if (v.windowId !== windowId) {
+      if (v.windowId === undefined) void store.set(null);
+      return;
+    }
     if (parsePath(v.path)) open(v.path);
     void store.set(null);
   };

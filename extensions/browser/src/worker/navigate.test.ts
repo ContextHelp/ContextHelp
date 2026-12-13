@@ -1,6 +1,7 @@
 import { createPanel, type PanelSeam } from '@exo/cli/panel';
 import type { PendingRoute, RouteStore } from '../routes/handoff';
-import { HOME, type Target } from '../routes/targets';
+import { HOME, InvalidRoute, type Target } from '../routes/targets';
+import type { Opening } from '../services/navigate';
 import { Navigator, sidebarSurface, type Surface } from './navigate';
 
 /** A route store in memory, recording writes. */
@@ -71,6 +72,40 @@ describe.each([
     await expect(nav.navigate({ kind: 'settings' } as unknown as Target, { windowId: 1 })).rejects.toThrow();
     expect(p.open).not.toHaveBeenCalled();
     expect(store.writes).toEqual([]);
+  });
+});
+
+describe('navigate() over RPC: arguments are checked, never coerced', () => {
+  it.each([
+    ['a negative tab', { tabId: -1 }],
+    ['a zero window', { windowId: 0 }],
+    ['a fractional window', { windowId: 1.5 }],
+    ['a string window', { windowId: '3' }],
+    ['an unsafe tab', { tabId: Number.MAX_SAFE_INTEGER + 1 }],
+    ['a NaN window', { windowId: NaN }],
+    ['a non-object opening', 'window 3'],
+  ])('refuses %s before opening anything', async (_, at) => {
+    const p = chromePanel();
+    const store = memoryStore();
+    const nav = new Navigator(sidebarSurface(p.panel, store));
+    await expect(nav.navigate(OBJECT, at as unknown as Opening)).rejects.toMatchObject({ kind: 'invalid-route' });
+    expect(p.open).not.toHaveBeenCalled();
+    expect(store.writes).toEqual([]);
+  });
+
+  it('refuses a non-string id with the typed error', async () => {
+    const p = chromePanel();
+    const store = memoryStore();
+    const nav = new Navigator(sidebarSurface(p.panel, store));
+    const err = await nav.navigate({ kind: 'object', id: 7 } as unknown as Target, { windowId: 1 }).catch((e) => e);
+    expect(err).toBeInstanceOf(InvalidRoute);
+    expect(p.open).not.toHaveBeenCalled();
+  });
+
+  it('an absent opening may arrive as null (JSON messaging)', async () => {
+    const store = memoryStore();
+    await new Navigator(sidebarSurface(firefoxPanel().panel, store)).navigate(OBJECT, null as unknown as Opening);
+    expect(store.writes).toEqual([{ path: '/objects/o1', windowId: undefined }]);
   });
 });
 
