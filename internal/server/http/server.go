@@ -10,6 +10,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/approval"
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/mcp"
 	"github.com/ideacrafterslabs/ctxt/internal/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
@@ -133,6 +134,9 @@ type RouterConfig struct {
 	// on Approvals and elevate through Sessions. nil, no Approvals, or
 	// steward.enabled off = every /steward route answers 404.
 	Stewards *steward.Service
+	// Profiles are the configured focus profiles GET /profiles lists.
+	// The zero value lists none.
+	Profiles config.ProfileConfig
 }
 
 // NewRouter creates the HTTP router with all routes and middleware.

@@ -183,6 +183,8 @@ var routeAccessTable = map[string]routeAccess{
 	"POST /capture/element":   routeNone,
 	"GET /capture/recent":     routeOwnerOnly,
 
+	"GET /profiles": routeOwnerOnly,
+
 	"POST /saved-searches":          routeNone,
 	"GET /saved-searches":           routeNone,
 	"GET /saved-searches/{name}":    routeNone,
