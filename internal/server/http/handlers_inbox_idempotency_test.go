@@ -171,93 +171,80 @@ func TestCaptureInbox_KeyOfAnotherSubmissionConflicts(t *testing.T) {
 	}
 }
 
-// A replay carrying a stance is answered from the record like any other
-// replay: a valid stance returns the first note unchanged, with no stance
-// set and no history appended; the stance is still validated first, so an
-// invalid value is a 400 and a restricted caller's stance a 403.
-func TestCaptureInbox_ReplayWithStance(t *testing.T) {
-	t.Run("valid stance is not applied", func(t *testing.T) {
-		ts := newTestServerBundle(t)
-		defer ts.Close()
-		h := CaptureInbox(ts.svc)
-		body := map[string]any{"content": "a note to replay", "idempotency_key": "note-st"}
-		first := inboxID(t, serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body))
+// replayStanceNote posts a keyed note as v without a stance, then replays
+// it carrying stance; it answers the first note's id and the replay.
+func replayStanceNote(t *testing.T, ts *testServerBundle, v sharing.Viewer, key string, stance any) (string, *httptest.ResponseRecorder) {
+	t.Helper()
+	h := CaptureInbox(ts.svc)
+	body := map[string]any{"content": "a note to replay under " + key, "idempotency_key": key}
+	first := inboxID(t, serveCaptureAs(t, v, h, "/api/v1/inbox", body))
+	body["stance"] = stance
+	return first, serveCaptureAs(t, v, h, "/api/v1/inbox", body)
+}
 
-		body["stance"] = "agree"
-		rr := serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body)
-		if again := inboxID(t, rr); again != first {
-			t.Fatalf("replay stored a new note %q, want %q", again, first)
-		}
-		var resp map[string]any
-		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-			t.Fatal(err)
-		}
-		if s, ok := resp["stance"]; ok && s != nil && s != "" {
-			t.Errorf("replay answered stance %v, want the first note's (none)", s)
-		}
-		obj, err := ts.svc.GetObject(ownerCtx(), first)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if obj.Stance != nil {
-			t.Errorf("replay applied stance %q", *obj.Stance)
-		}
-		if len(obj.StanceHistory) != 0 {
-			t.Errorf("replay appended stance history: %+v", obj.StanceHistory)
-		}
-		if n := inboxTotal(t, ts); n != 1 {
-			t.Errorf("inbox holds %d items, want 1", n)
-		}
-	})
+// assertNoStance fails when the object id carries a stance or history, or
+// the inbox holds other than one item.
+func assertNoStance(t *testing.T, ts *testServerBundle, id string) {
+	t.Helper()
+	obj, err := ts.svc.GetObject(ownerCtx(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Stance != nil {
+		t.Errorf("replay applied stance %q", *obj.Stance)
+	}
+	if len(obj.StanceHistory) != 0 {
+		t.Errorf("replay appended stance history: %+v", obj.StanceHistory)
+	}
+	if n := inboxTotal(t, ts); n != 1 {
+		t.Errorf("inbox holds %d items, want 1", n)
+	}
+}
 
-	t.Run("invalid stance is 400", func(t *testing.T) {
-		ts := newTestServerBundle(t)
-		defer ts.Close()
-		h := CaptureInbox(ts.svc)
-		body := map[string]any{"content": "a note to replay", "idempotency_key": "note-bad"}
-		first := inboxID(t, serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body))
+// A replay carrying a valid stance is answered from the record like any
+// other replay: the first note unchanged, no stance set, no history.
+func TestCaptureInbox_ReplayWithStanceNotApplied(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	first, rr := replayStanceNote(t, ts, sharing.Unrestricted, "note-st", "agree")
+	if again := inboxID(t, rr); again != first {
+		t.Fatalf("replay stored a new note %q, want %q", again, first)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := resp["stance"]; ok && s != nil && s != "" {
+		t.Errorf("replay answered stance %v, want the first note's (none)", s)
+	}
+	assertNoStance(t, ts, first)
+}
 
-		body["stance"] = "mostly"
-		rr := serveCaptureAs(t, sharing.Unrestricted, h, "/api/v1/inbox", body)
-		if rr.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
-		}
-		if !strings.Contains(rr.Body.String(), storage.StanceNames()) {
-			t.Errorf("error does not name the allowed set: %s", rr.Body.String())
-		}
-		obj, err := ts.svc.GetObject(ownerCtx(), first)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if obj.Stance != nil || len(obj.StanceHistory) != 0 {
-			t.Errorf("refused replay touched the stance: %v %+v", obj.Stance, obj.StanceHistory)
-		}
-	})
+// The stance on a replay is still validated: a value outside the set is a
+// 400 naming it, and the note is untouched.
+func TestCaptureInbox_ReplayWithInvalidStance(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	first, rr := replayStanceNote(t, ts, sharing.Unrestricted, "note-bad", "mostly")
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), storage.StanceNames()) {
+		t.Errorf("error does not name the allowed set: %s", rr.Body.String())
+	}
+	assertNoStance(t, ts, first)
+}
 
-	t.Run("restricted caller is 403", func(t *testing.T) {
-		ts := newTestServerBundle(t)
-		defer ts.Close()
-		h := CaptureInbox(ts.svc)
-		alice := principalViewer(t, "prn_alice")
-		body := map[string]any{"content": "alice's note to replay", "idempotency_key": "note-r"}
-		first := inboxID(t, serveCaptureAs(t, alice, h, "/api/v1/inbox", body))
-
-		body["stance"] = "agree"
-		rr := serveCaptureAs(t, alice, h, "/api/v1/inbox", body)
-		var e ErrorEnvelope
-		_ = json.Unmarshal(rr.Body.Bytes(), &e)
-		if rr.Code != http.StatusForbidden || e.Error.Code != CodeOwnerOnlyField {
-			t.Fatalf("got %d %q, want 403 %s: %s", rr.Code, e.Error.Code, CodeOwnerOnlyField, rr.Body.String())
-		}
-		obj, err := ts.svc.GetObject(ownerCtx(), first)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if obj.Stance != nil || len(obj.StanceHistory) != 0 {
-			t.Errorf("refused replay touched the stance: %v %+v", obj.Stance, obj.StanceHistory)
-		}
-		if n := inboxTotal(t, ts); n != 1 {
-			t.Errorf("inbox holds %d items, want 1", n)
-		}
-	})
+// A restricted caller's replay carrying a stance is a 403
+// OWNER_ONLY_FIELD, not the 409 its stanceless replay answers.
+func TestCaptureInbox_RestrictedReplayWithStance(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	first, rr := replayStanceNote(t, ts, principalViewer(t, "prn_alice"), "note-r", "agree")
+	var e ErrorEnvelope
+	_ = json.Unmarshal(rr.Body.Bytes(), &e)
+	if rr.Code != http.StatusForbidden || e.Error.Code != CodeOwnerOnlyField {
+		t.Fatalf("got %d %q, want 403 %s: %s", rr.Code, e.Error.Code, CodeOwnerOnlyField, rr.Body.String())
+	}
+	assertNoStance(t, ts, first)
 }
