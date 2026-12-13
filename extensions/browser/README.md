@@ -9,7 +9,8 @@ only.
   over every screen holds the profile switcher and the connection health
   (see Profile switcher). Its start view is the capture form: kind tabs
   Page / Highlight / Element / Note, hints with
-  `@mention` / `#tag` completion, an optional note, the stance, and a footer
+  `@mention` / `#tag` completion and suggested chips, an optional note
+  (same completion), the stance, and a footer
   naming the target profile beside the submit button (see Capture form).
 - Options: server URL, API token, default profile.
 - Keyboard commands: `clip-page` (Alt+Shift+C), `clip-selection`
@@ -91,11 +92,12 @@ overlays, one constant per value in `exo.config.ts`:
   required `authenticationInfo`, `browsingActivity`, `websiteContent`
   (the token, page URLs and page content sent to the configured server);
   optional `technicalAndInteraction` (suggestion feedback). Never `none`:
-  a server the user runs is still outside the add-on. No suggestion
-  feedback path exists yet: neither build sends the server's
-  `suggestions_feedback` capture field until Exo can report that grant,
-  and `src/capture.test.ts` pins the capture body on the wire to its exact
-  fields.
+  a server the user runs is still outside the add-on. Accept/dismiss
+  decisions on suggested chips are staged with the capture, but neither
+  build sends the server's `suggestions_feedback` capture field until Exo
+  can report that grant: `SEND_SUGGESTIONS_FEEDBACK` in
+  `src/jobs/capture-submit.ts` is off, the only switch, and
+  `src/jobs/capture-submit.test.ts` pins it off.
 
 exo emits the service worker as `background.scripts` for Firefox.
 
@@ -422,12 +424,12 @@ later full-tab page) and in-page UI. They never import from
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
   `useRecent`, `useJobs`, `useSession`, `useActiveProfile`, `useList`, `useThisPage`, and for the capture
   form `useConnection` (the connection test, at most once per 30 s),
-  `useIsOwner` (false until known or when the check fails) and
-  `useCompletions` (`#`/`@` completions, 150 ms after typing pauses, cached
-  per prefix). A page builds its source with `createWorkerSource(watched)`
+  `useIsOwner` (false until known or when the check fails). Suggested chips
+  and `#`/`@` completion are not data hooks: the form calls the worker's
+  suggest service (see Suggestions). A page builds its source with `createWorkerSource(watched)`
   (`src/data/rpc-source.ts`): knowledge reads over the worker's knowledge
   service, recent captures over the capture service, the connection test
-  over the settings service, the owner check and completions over the api
+  over the settings service, the owner check over the api
   service, the active profile over the session service and "make default"
   over the settings service; the this-page read is absent until the worker
   serves it (hidden). A change to any `watched` setting (the sidebar
@@ -681,7 +683,8 @@ mention, no warning (autocomplete does not trigger after `\@`). The server
 stores hints verbatim and takes mentions only from the `mentions` field, so no
 encoding is needed.
 Type `@` or `#` for suggestions (arrow keys, Enter or Tab to pick, Esc to
-dismiss).
+dismiss); the note field completes the same way, writing the pick into the
+note text. See Suggestions for what is asked and when.
 
 ## Content script
 
@@ -1097,9 +1100,53 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   is left today), capture off for the site, private window, a page of the
   ctxt server, a page that cannot be captured, a closed tab, a note too
   long to send.
+- Suggested chips sit under the hints (see Suggestions): accepting one adds
+  it to the hints, dismissing hides it. The note field has the same `#`/`@`
+  completion as the hints.
 - Keyboard: profile (in the header), kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
   first accepts an open completion).
+
+### Suggestions
+
+Suggested tags and mentions (FR-17) and `#`/`@` completion (FR-18) for the
+sidebar form. The form asks the worker's suggest service
+(`src/assist/suggest.ts`, served to extension pages only;
+`src/assist/suggest-worker.ts`); it never calls the server.
+
+- When the form opens, and again for another tab, URL or profile, the
+  worker sends `POST /api/v1/suggest/tags` and `/suggest/mentions` with the
+  tab's URL and title in a JSON body and no page content: suggest is
+  match-only, since no server counts as opted in to a hosted model yet.
+  The worker reads URL and title from the tab itself; the form sends only
+  the tab id. The title is redacted whatever the redaction setting; the URL
+  goes canonical (fragment and tracking keys dropped) and is left out when
+  it has a credential-shaped query key.
+- Chips are dashed until accepted; `new` marks a value not yet in the
+  knowledge base. They never block: a capture sent before they arrive goes
+  without them, and an unreachable server, a refused key or a refused page
+  shows no chips and no error. A tag label with a space is not offered (it
+  cannot be typed as one `#tag`).
+- Completion: typing `#` or `@` in the hints or the note asks
+  `GET /api/v1/suggest/tags` or `/suggest/mentions` 150 ms after typing
+  pauses, with the typed token alone as `q` (at most 64 characters, else
+  nothing is sent; a dotted mention goes in mention form, `@person.ad`).
+  An answer for an earlier token is dropped. Case variants show once with
+  their counts added, ranked prefix-first, then "Create … as new".
+  Arrows move, Enter or Tab accept, Esc closes. Only what is in the field
+  is sent with the capture: a highlighted entry or its faded rest is not.
+- Nothing is sent about a tab the capture paths refuse (private window,
+  not http(s), the server's own pages), a page the domain lists refuse, or
+  anything when the server is not loopback and lookups are off.
+- Every answer reports `model` and `embedding` (`none`, `local`,
+  `hosted`). The worker keeps them per server: a `GET` tells what a draft
+  would reach, a match-only `POST` only what it used. While the suggest
+  model is reported `hosted`, the form says "Suggestions use this page's
+  URL and title only: this server's suggest model is hosted."
+- Decisions on chips are kept with the staged capture; the body does not
+  carry them yet (see Browsers, data collection), and a restricted caller's
+  form keeps none, since the server refuses another caller's feedback.
+- The in-page card shows neither yet.
 
 ### Profile switcher
 
@@ -1138,8 +1185,8 @@ The header over every sidebar screen, the form and every route view
   no target before sending.
 - After a switch, search and this page are read again with the new profile,
   the form's footer names it, and captures and notes sent from then on use
-  it, including those started by a command or menu. Tag and mention
-  completions take no profile. `useActiveProfile()` gives the target for
+  it, including those started by a command or menu. Suggested chips and
+  tag and mention completions are asked for the active profile. `useActiveProfile()` gives the target for
   any capture list.
 
 ### Note to inbox
@@ -1231,8 +1278,13 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   jobs on replay. Retry stays for captures that never reached the server
   (out of attempts) and refused ones.
 
-- `#tag` suggestions need `GET /api/v1/tags`; without it the field simply
-  shows no tag suggestions.
+- Suggestions and completion need the server's `/api/v1/suggest/*`
+  routes; without them the form shows no chips and completion offers only
+  "Create … as new". Against a non-loopback server they stay off until
+  lookups are on, and options offer lookups only for a loopback server, so
+  for now they work against a local server only.
+- Suggest is match-only for every server (no hosted opt-in yet): page URL
+  and title, never page content.
 - Clips stop at the content script: nothing registers it in a tab yet, so a
   clip from the form answers "This browser cannot capture from the page
   yet." Note to inbox works for a tab whose URL the browser reports to the
