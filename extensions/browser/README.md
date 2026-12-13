@@ -1275,16 +1275,24 @@ Related never blocks the capture: a failed read shows nothing.
   hosted opt-in exists yet, so a `hosted` embedder, or one not known yet,
   gets no title and no typed text, and related comes from same source and
   shared mentions only. With `hosted` the form says "Similar captures are
-  left out: this server's embedder is hosted, so your draft is not sent to
-  it." The worker keeps the embedder kind per server origin in memory.
+  left out: this server's embedder is hosted, so the page title and what
+  you typed are not sent."; with a kind not known yet, "Similar captures
+  are left out: this server has not said which embedder it uses yet, so
+  the page title and what you typed are not sent." The worker keeps the
+  embedder kind per server origin in memory.
   Before the first related request to a server it asks the kind once, under
   the same lookups and local-server rules: `GET /api/v1/suggest/tags?q=a&limit=1`,
-  a fixed letter, no page data. Each later suggest answer (`GET` or `POST`)
-  and each related answer naming `local` or `hosted` updates it. A probe
-  that fails (an older server without suggest, a key that is not the
-  owner's) is not repeated while the worker runs, and the kind stays
-  unknown; so does any value that is not `none`, `local` or `hosted`. Page
-  content is never read for related.
+  a fixed letter, no page data. After that only a related answer naming
+  `local` or `hosted` changes it; the form's suggest chips and autocomplete
+  answers do not (they keep their own). A probe that fails (an older server
+  without suggest, a key that is not the owner's) is not repeated while the
+  worker runs, and the kind stays unknown; so does any value that is not
+  `none`, `local` or `hosted`. Page content is never read for related.
+- The kind can be stale: a server switched to a hosted embedder after the
+  probe said `local` still gets the title and typed text. Every related
+  request therefore carries `no_hosted_embedding: true`, and the server
+  then runs no hosted embedder on them: the similar leg is skipped and the
+  answer says `none`.
 - Up to 5 rows, same page first, then shared mention, then similar; each
   with type, title, reason, date and the caller's own stance bar (gray
   when none; a restricted caller's rows carry no stance). Opening a row
@@ -1299,6 +1307,10 @@ Related never blocks the capture: a failed read shows nothing.
   the next clip with `attach_to` = that object (no page object for it; not
   on the Note tab, whose inbox item has none). After a send, or when the
   page no longer has that seen-before, the next capture is new again.
+  A related answer for another tab, URL or profile is never used: while
+  the new one is pending the banner is hidden and a clip carries no
+  `attach_to`. New mentions or typed text on the same page keep the shown
+  answer, and the choice, while they are asked.
 - An `attach_to` the server refuses leaves the capture rejected with a
   fixed reason, shown in Recent captures: "The capture you chose to add to
   is gone or not shared with you, so nothing was saved. Clip again as a new
@@ -1560,7 +1572,9 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - `content.unmark` (like `content.extract`) also accepts the side panel:
   see Content script.
 - The embedder kind is forgotten when the browser stops the worker; the
-  next related request asks again. The in-page card has no related strip
+  next related request asks again. While the worker runs it is not asked
+  again: a server that switches embedders is caught by
+  `no_hosted_embedding`, not by the kind. The in-page card has no related strip
   yet.
 - An `attach_to` refusal shows in Recent captures, not in the form, which
   has already said "Captured." when the job is refused.
