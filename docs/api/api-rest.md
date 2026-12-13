@@ -1459,7 +1459,7 @@ The request content is read to rank and is then dropped: it is not stored, logge
 - What is sent is the title, a blank line, then the content. The URL is never sent. The tag call sends the first 1,000 bytes of that text, and only when the text is at least 100 bytes long. The mention call sends the first 2,000 bytes, and only when the text is at least 50 bytes long. Each cut falls on a UTF-8 character boundary. Each call also carries a fixed instruction.
 - Each request makes at most one model call. A call is cut off after 1 second, and a model that fails or is cut off is treated as no model. A call that is cut off has still sent its text.
 
-Without a model (`providers.llm.backend: stub`, a backend that cannot run, or none of the above allowing a call) only existing values are offered; it is never an error. Each `POST` answer names the model its draft was sent to (see Response).
+Without a model (`providers.llm.backend: stub`, a backend that cannot run, or none of the above allowing a call) only existing values are offered; it is never an error. Every answer carries `model`, but it means different things on the two methods (see Response). A `POST` answer names the model the draft was sent to. A `GET` answer names the model a `POST` from the same caller would use, so a client can disclose it before sending any draft.
 
 ### `GET /suggest/tags`, `GET /suggest/mentions`
 
@@ -1471,7 +1471,7 @@ Query-only lookup, for autocomplete. Scope: `read:objects`.
 | `profile` | a configured profile name | none |
 | `limit` | 1 to 50 | 10 |
 
-The model is never asked: every row is existing, and the answer carries no `model` field. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
+The model is never asked and every row is existing. The answer's `model` names the model a `POST` from this caller would send its draft to (see Response), not a model this request used. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
 
 ### `POST /suggest/tags`, `POST /suggest/mentions`
 
@@ -1503,7 +1503,10 @@ Tags: an existing tag is offered when its label appears in the title, content or
 ], "model": "local"}
 ```
 
-`model` (on `POST` answers only) is the model the draft was sent to, so a client can disclose it: `none` (nothing was sent), `local` or `hosted`, as defined under Model egress.
+`model` is `none`, `local` or `hosted`, as defined under Model egress. Its meaning depends on the method:
+
+- On a `POST` answer, it is the model the draft was actually sent to. `none` means nothing was sent.
+- On a `GET` answer, it is the model a `POST` from the same caller would send its draft to. A `GET` sends nothing and calls no model. It reports `none` when that caller's drafts would reach no model: the caller is restricted, there is no usable model, or the model is hosted and `providers.suggest.allow_hosted` is off. Otherwise it reports `local` or `hosted`. A client reads it from the autocomplete lookup to disclose the model before it sends any draft. A later `POST` can still answer `none` when its text is too short for a model call or the model is reconfigured in between.
 
 | Field | Notes |
 |---|---|
