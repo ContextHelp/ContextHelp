@@ -31,6 +31,11 @@ export interface CaptureJobsOptions extends CaptureSubmitDeps {
   pagesConnected?: () => number;
 }
 
+export interface SubmitOptions {
+  /** Runs on the counted batch before any capture in it is queued. */
+  prepare?: (captureIds: readonly string[]) => Promise<void>;
+}
+
 /**
  * The worker's job runtime with capture.submit and capture.poll
  * registered. Jobs are dispatched and drained in the worker itself (pages
@@ -139,8 +144,10 @@ export function createCaptureJobs({
      * pass a limit is refused whole: nothing counted, nothing queued, the
      * captures stay pending and the refusal says what is left today. A
      * capture that is not pending throws before anything is counted.
+     * `prepare` runs on the batch once it is counted, before any capture
+     * is queued (a sitting's carry is applied there).
      */
-    async submit(captureIds: readonly string[]): Promise<DailyLimitResult> {
+    async submit(captureIds: readonly string[], { prepare }: SubmitOptions = {}): Promise<DailyLimitResult> {
       const ids = [...new Set(captureIds)];
       const want: Record<string, number> = {};
       for (const id of ids) {
@@ -151,6 +158,7 @@ export function createCaptureJobs({
       }
       const taken = await limit.take(want);
       if (!taken.ok) return taken;
+      await prepare?.(ids);
       for (const id of ids) {
         await captures.transition(id, 'queued');
         await enqueue(id);

@@ -15,6 +15,7 @@ import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
 import { createLookupStore } from '../models/lookups';
 import { activeProfile } from '../models/session';
+import { createSittingStore } from '../models/sittings';
 import { registerPanelBehavior } from '../panel';
 import { pendingRoute, pendingSwitcher } from '../routes/pending';
 import { profileFor } from '../server-change';
@@ -42,6 +43,7 @@ import { EventRelay } from '../worker/events';
 import { Navigator, sidebarSurface, sidebarSwitcher } from '../worker/navigate';
 import { EVENT_STREAM_PORT, PREVIEW_PORT, acceptPagePorts } from '../worker/ports';
 import { PageCaptureWorker } from '../worker/page-capture';
+import { PendingWorker } from '../worker/pending';
 import { IngestPreviews, formHolds } from '../worker/preview';
 import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
@@ -55,7 +57,9 @@ declare const chrome: {
   tabs: TabsLike & {
     get(tabId: number): Promise<{ url?: string; title?: string; incognito: boolean }>;
     query(q: { active?: boolean }): Promise<BadgeTab[]>;
-    onUpdated: { addListener(fn: (tabId: number, change: { status?: string }, tab: BadgeTab) => void): void };
+    onUpdated: {
+      addListener(fn: (tabId: number, change: { url?: string; status?: string }, tab: BadgeTab) => void): void;
+    };
     onActivated: { addListener(fn: (info: { tabId: number }) => void): void };
     onRemoved: { addListener(fn: (tabId: number) => void): void };
   };
@@ -81,7 +85,10 @@ export default defineBackground(() => {
   // Captures and their job queue live in IndexedDB, the day counters in
   // storage.local, so neither eviction nor a restart loses or resets them.
   // Each submit attempt reads server, token and rules afresh.
-  const captures = createCaptureStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-captures' }) });
+  // Sittings (page visits in capture mode) beside the captures they group.
+  const captureDb = createIndexedDbAdapter({ database: 'ctxt-captures' });
+  const captures = createCaptureStore({ adapter: captureDb });
+  const sittings = createSittingStore({ adapter: captureDb });
   // The server's event stream is held while an extension page holds the
   // event-stream port; with none, capture.poll asks for sent captures'
   // jobs on an alarm instead (ADR-092 rule 6).
@@ -127,6 +134,21 @@ export default defineBackground(() => {
       defaultPipeline,
       rules: apiDeps.rules,
     });
+  // Pending captures of a page visit (capture mode). Their target profile is
+  // the options default read with the capture settings; the session's active
+  // profile replaces it here once the profile switcher sets one (FR-22).
+  const pending = new PendingWorker({
+    captures,
+    sittings,
+    jobs,
+    tabInfo,
+    targetProfile: async () => (await captureSettings()).defaultProfile,
+  });
+  // A tab that leaves a page or closes ends its sitting there: its pending
+  // captures are kept 24 h. Only the tab id is used; the page is read again
+  // by id. Called from the tab listeners below, beside the badge's.
+  const leftPage = (tabId: number) =>
+    void pending.tabChanged(tabId).catch((err: unknown) => console.error('capture: sitting:', err));
   // Open-card requests in flight: a card claims its gesture before it
   // opens; once a gesture's fallback ran, its card never opens.
   const cardGestures = new CardGestures();
@@ -166,9 +188,16 @@ export default defineBackground(() => {
     action: chrome.action,
     tabs: chrome.tabs,
   });
-  chrome.tabs.onUpdated.addListener((tabId, change, tab) => badge.onUpdated(tabId, change, tab));
+  // One listener per tab event: the page visit's sitting, then the badge.
+  chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (change.url !== undefined || change.status === 'loading') leftPage(tabId);
+    badge.onUpdated(tabId, change, tab);
+  });
   chrome.tabs.onActivated.addListener((info) => badge.onActivated(info));
-  chrome.tabs.onRemoved.addListener((tabId) => badge.onRemoved(tabId));
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    leftPage(tabId);
+    badge.onRemoved(tabId);
+  });
   // Answers are kept only while lookups are in effect: on start expired
   // ones go, or all of them when lookups are off or the grant is gone.
   // Lookups switched, a domain list changed or the tabs grant lost: every
@@ -200,6 +229,7 @@ export default defineBackground(() => {
     highlightStance: () => readHighlightStance(defaultHighlightStance),
     // The sidebar's source for its note hint (FR-16).
     isOwner: () => api.isOwner(),
+    sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
@@ -266,6 +296,7 @@ export default defineBackground(() => {
     navigate: navigator,
     inbox,
     session,
+    pending,
   });
   // Suggested chips and #/@ completion for the sidebar's form (FR-17, FR-18):
   // extension pages only. Each request names the form's tab; the worker

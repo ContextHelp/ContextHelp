@@ -12,6 +12,8 @@ interface Props {
   completions: Completions;
   /** A value committed through "Create … as new". */
   onCreate?: (value: string) => void;
+  /** The field's label; `Hints` unless set. */
+  label?: string;
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * flagged once committed (a separator follows it, the field loses focus, or
  * submit) and is sent as a plain hint.
  */
-export function HintField({ value, onChange, forceValidate = false, completions, onCreate }: Props) {
+export function HintField({ value, onChange, forceValidate = false, completions, onCreate, label = 'Hints' }: Props) {
   const id = useId();
   const [token, setToken] = useState<ActiveToken | null>(null);
   const [focused, setFocused] = useState(false);
@@ -30,7 +32,7 @@ export function HintField({ value, onChange, forceValidate = false, completions,
   return (
     <div className="grid gap-2 text-sm" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
       <Autocomplete
-        label="Hints"
+        label={label}
         placeholder="@project.name #tag keywords"
         value={value}
         onChange={onChange}

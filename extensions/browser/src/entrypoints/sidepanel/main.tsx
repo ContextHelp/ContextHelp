@@ -14,6 +14,7 @@ import { SWITCH_PROFILE } from '../../commands';
 import { PREVIEW_PORT } from '../../services/preview';
 import { defaultProfile, serverUrl } from '../../settings';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
+import { ActivePending } from './capture/Pending';
 import { Sidebar } from './Sidebar';
 
 declare const chrome: {
@@ -63,7 +64,13 @@ void Promise.all([windowId, shortcut]).then(([id, keys]) =>
       windowId={id}
       shortcut={keys}
       openOptions={openOptions}
-      home={<CaptureForm services={services} />}
+      home={
+        // Pending captures of the shown page (capture mode) above the form.
+        <div className="flex min-w-0 flex-col gap-3">
+          <ActivePending services={services} />
+          <CaptureForm services={services} />
+        </div>
+      }
       events={events}
     />,
   ),

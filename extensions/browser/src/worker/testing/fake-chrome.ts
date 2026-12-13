@@ -63,7 +63,7 @@ export type MenuClickListener = (info: { menuItemId: string | number }, tab?: { 
 export type InstalledListener = (details: { reason: string }) => void;
 export type TabUpdatedListener = (
   tabId: number,
-  change: { status?: string },
+  change: { url?: string; status?: string },
   tab: { id?: number; url?: string; incognito?: boolean },
 ) => void;
 

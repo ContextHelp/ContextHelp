@@ -178,6 +178,27 @@ describe('capture submit', () => {
     expect(await w.jobs.queue.depth()).toBe(0);
   });
 
+  it('a batch is prepared after it is counted and before it is queued; a refused batch is not prepared', async () => {
+    const w = world();
+    const a = await staged(w);
+    const b = await staged(w, { ...SELECTION, sourceKey: 'k2', fingerprint: 'e'.repeat(64) });
+    const seen: string[] = [];
+    w.dailyLimit = 1;
+    const refused = await w.jobs.submit([a.id, b.id], { prepare: async () => void seen.push('prepared') });
+    expect(refused.ok).toBe(false);
+    expect(seen).toEqual([]);
+    w.dailyLimit = 500;
+    const ok = await w.jobs.submit([a.id, b.id], {
+      prepare: async (ids) => {
+        seen.push(...ids);
+        for (const id of ids) seen.push((await w.captures.get(id))!.state);
+      },
+    });
+    expect(ok.ok).toBe(true);
+    expect(seen).toEqual([a.id, b.id, 'pending', 'pending']);
+    expect((await w.captures.get(a.id))?.state).not.toBe('pending');
+  });
+
   it('5xx is retried like unreachable', async () => {
     const w = world();
     w.server.mode = 500;
@@ -745,13 +766,23 @@ describe('captureRequest', () => {
         auth_state: 'unknown',
         source_key: base.sourceKey,
         idempotency_key: 'k',
+        sitting_id: 'sit-1',
       },
     });
   });
 
+  it('carries the sitting id on every capture kind; a capture outside a sitting sends none', () => {
+    for (const kind of ['page', 'selection', 'element'] as const) {
+      expect(captureRequest({ ...base, kind }, 'x').body).toMatchObject({ sitting_id: 'sit-1' });
+      expect(captureRequest({ ...base, kind, sittingId: '' }, 'x').body).not.toHaveProperty('sitting_id');
+    }
+    // The inbox route has no such field.
+    expect(captureRequest({ ...base, kind: 'note' }, 'x').body).not.toHaveProperty('sitting_id');
+  });
+
   it('page omits empty optional fields', () => {
     const { profile: _p, note: _n, ...rest } = base;
-    expect(captureRequest({ ...rest, kind: 'page', hints: [] }, '# md')).toEqual({
+    expect(captureRequest({ ...rest, kind: 'page', hints: [], sittingId: '' }, '# md')).toEqual({
       method: 'capturePage',
       body: {
         url: 'https://example.com/a',

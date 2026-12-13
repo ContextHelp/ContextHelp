@@ -4,6 +4,7 @@ import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../.
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { TOP_Z } from '../layer';
 import { quoteAnchor } from '../selection';
+import type { CaptureMode } from '../mode/mode';
 import { CaptureCard, type CardSubmit } from './Card';
 import type { Box } from './place';
 
@@ -14,7 +15,7 @@ import type { Box } from './place';
  * the note included: the closed shadow root hides the card's DOM, not its
  * input.
  */
-const CONTAINED = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'input'];
+export const CONTAINED = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'input'];
 
 export interface CardDeps {
   /**
@@ -33,6 +34,11 @@ export interface CardDeps {
    * release, never a trusted one.
    */
   isTrusted?: (e: Event) => boolean;
+  /**
+   * Capture mode (FR-20): the card's capture turns it on, and while it is on
+   * a selection release is its gesture, not the card's.
+   */
+  mode?: Pick<CaptureMode, 'active' | 'start' | 'release'>;
 }
 
 export interface CardController {
@@ -65,6 +71,24 @@ function isEditing(node: Node | null): boolean {
 /** The page title, cut to the worker's limit: a long title never costs the capture. */
 const titleOf = (doc: Document): string => Array.from(doc.title).slice(0, MAX_TITLE_CHARS).join('');
 
+/** The selection as a draft to stage, with its range; null when there is none or it is in an editable field. */
+export function readSelection(doc: Document): { range: Range; draft: Omit<SelectionDraft, 'stance' | 'note'> } | null {
+  const sel = doc.getSelection();
+  const text = sel && sel.rangeCount > 0 && !sel.isCollapsed ? sel.toString().trim() : '';
+  if (!sel || !text || isEditing(sel.anchorNode)) return null;
+  const range = sel.getRangeAt(0).cloneRange();
+  // An anchor past the worker's limit is left out: the quote is still captured.
+  const anchor = quoteAnchor(range);
+  return {
+    range,
+    draft: {
+      selection: text,
+      title: titleOf(doc),
+      ...(utf8Bytes(anchor.exact) <= MAX_ANCHOR_EXACT_BYTES ? { anchor } : {}),
+    },
+  };
+}
+
 /**
  * The in-page card, mounted by the content script: on a trusted selection
  * release (mouse or keyboard), or when the worker asks (`open`), it opens a
@@ -80,6 +104,7 @@ export function startCard({
   doc = document,
   rectsOf = browserRects,
   isTrusted = (e) => e.isTrusted,
+  mode,
 }: CardDeps): CardController {
   const view = doc.defaultView ?? window;
   let current: { host: HTMLElement; mount: ShadowMount } | null = null;
@@ -93,17 +118,9 @@ export function startCard({
   }
 
   async function open({ gesture }: { gesture?: string } = {}): Promise<boolean> {
-    const sel = doc.getSelection();
-    const text = sel && sel.rangeCount > 0 && !sel.isCollapsed ? sel.toString().trim() : '';
-    if (!sel || !text || isEditing(sel.anchorNode)) return false;
-    const range = sel.getRangeAt(0).cloneRange();
-    // An anchor past the worker's limit is left out: the quote is still captured.
-    const anchor = quoteAnchor(range);
-    const draft: Omit<SelectionDraft, 'stance' | 'note'> = {
-      selection: text,
-      title: titleOf(doc),
-      ...(utf8Bytes(anchor.exact) <= MAX_ANCHOR_EXACT_BYTES ? { anchor } : {}),
-    };
+    const read = readSelection(doc);
+    if (!read) return false;
+    const { range, draft } = read;
     const { bounds, rects } = rectsOf(range);
     const ticket = ++opening;
     let defaults: SelectionDefaults;
@@ -135,8 +152,10 @@ export function startCard({
     current = { host, mount };
 
     const onCapture = async ({ stance, note }: CardSubmit) => {
-      await service.stageSelection({ ...draft, stance, ...(note ? { note } : {}) });
+      const { captureId } = await service.stageSelection({ ...draft, stance, ...(note ? { note } : {}) });
       if (current?.mount === mount) close();
+      // From the first capture on the page, capture mode stays on for the next ones.
+      mode?.start({ captureId, range, stance });
     };
     mount.render(
       createElement(CaptureCard, {
@@ -159,7 +178,7 @@ export function startCard({
   const onRelease = (e: Event) => {
     if (!isTrusted(e)) return;
     view.setTimeout(() => {
-      open().catch(() => undefined);
+      (mode?.active ? mode.release() : open()).catch(() => undefined);
     }, 0);
   };
   const onKeyUp = (e: KeyboardEvent) => {

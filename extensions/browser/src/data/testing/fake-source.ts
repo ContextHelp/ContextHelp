@@ -1,4 +1,5 @@
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
+import type { PendingView } from '../../services/pending';
 import type { CaptureSummary, ConnectionState, KnowledgeSource, SearchParams, ServerCapture, SourceChange } from '../source';
 
 export interface FakeList {
@@ -48,6 +49,8 @@ export interface FakeData {
   connection?: ConnectionState;
   /** Whether the caller is the owner; absent: the source cannot tell. */
   owner?: boolean;
+  /** The pending captures of every tab; null: none; absent: the source has no pending service. */
+  pending?: PendingView | null;
   /** Methods that throw NotSupported, by name (`search`, `entities.backlinks`, …). */
   unsupported?: string[];
   /** Methods that reject with the given error, by name (`captures.recent`, …). */
@@ -132,8 +135,33 @@ export function fakeSource(data: FakeData = {}): FakeSource {
       discard: (id) =>
         call('captures.discard', id, () => {
           data.captures = data.captures?.filter((c) => c.id !== id);
+          if (data.pending) {
+            const left = data.pending.captures.filter((c) => c.id !== id);
+            data.pending = left.length ? { ...data.pending, captures: left } : null;
+          }
         }),
     },
+    ...(data.pending !== undefined
+      ? {
+          pending: {
+            forTab: (tabId: number) => call('pending.forTab', String(tabId), () => data.pending ?? null),
+            carry: (sittingId: string, carry: { hints: string[]; mentions: string[] }) =>
+              call('pending.carry', [sittingId, ...carry.hints.map((h) => `#${h}`), ...carry.mentions].join(' '), () => {
+                if (data.pending) data.pending = { ...data.pending, carry: { hints: [...carry.hints], mentions: [...carry.mentions] } };
+              }),
+            capture: (sittingId: string) =>
+              call('pending.capture', sittingId, () => {
+                const count = data.pending?.captures.length ?? 0;
+                data.pending = null;
+                return { count };
+              }),
+            discardAll: (sittingId: string) =>
+              call('pending.discardAll', sittingId, () => {
+                data.pending = null;
+              }),
+          },
+        }
+      : {}),
     session: {
       get: () => call('session.get', '', () => ({ activeProfile: active ?? defaultProfile, defaultProfile })),
       setActiveProfile: (slug) =>

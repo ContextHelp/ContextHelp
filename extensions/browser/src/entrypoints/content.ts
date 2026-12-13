@@ -3,6 +3,7 @@ import { defineMessages } from '@exo/messaging';
 import { LogLevel, Logger } from '@exo/splice';
 import type { MessageBus } from '@exo/types';
 import { startCard } from '../content/card/mount';
+import { startCaptureMode } from '../content/mode/mode';
 import { hidePreview, showPreview } from '../content/preview/overlay';
 import { servePreview } from '../content/preview/serve';
 import { CONTENT_NAMESPACE, serveCardOpener, serveContent } from '../content/protocol';
@@ -31,7 +32,8 @@ function pageCapture(): PageCaptureService {
 // worker, the ingest preview the worker shows and removes, and the in-page
 // capture card, which opens on a selection release
 // or when the worker asks (a command or menu click), and gets its defaults
-// and stages through the one worker service content scripts reach. It
+// and stages through the one worker service content scripts reach; after
+// its first capture, capture mode stages each further selection the same way. It
 // never calls the server, never reads extension storage and never sees the
 // token.
 // Not in the manifest and not registered yet, so nothing injects it: the
@@ -45,7 +47,11 @@ export default defineContentScript({
     Logger.setLevel(LogLevel.ERROR);
     const bus = defineMessages<ContentProtocol>({ context: 'content-script', namespace: CONTENT_NAMESPACE });
     serveContent(bus);
-    const card = startCard({ service: pageCapture(), css });
+    const service = pageCapture();
+    // Capture mode: on from the first capture until Done or Esc, staging
+    // through the same service.
+    const mode = startCaptureMode({ service, css });
+    const card = startCard({ service, css, mode });
     serveCardOpener(bus, { open: (request) => card.open(request) });
     // Include anyway is hidden until pending captures keep include[].
     servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss }), remove: hidePreview });

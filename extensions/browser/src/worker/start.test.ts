@@ -19,6 +19,7 @@ import { createChromeStorageAdapter, persisted } from '@exo/storage';
 import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
 import { captureService } from '../services/contracts';
+import { pendingService } from '../services/pending';
 import { pageCaptureService } from '../services/page-capture';
 import { sessionService } from '../services/session';
 import { suggestService } from '../assist/suggest';
@@ -174,6 +175,25 @@ describe('worker start: the in-page card', () => {
     expect(list).toEqual([
       expect.objectContaining({ id: captureId, kind: 'selection', state: 'pending', stance: 'agree', url: 'https://example.com/a' }),
     ]);
+  });
+
+  it("card stages join the page visit's sitting; the sidebar lists them pending; nothing is sent", async () => {
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    const a = (await card.stageSelection(DRAFT)).captureId;
+    const b = (await card.stageSelection({ ...DRAFT, selection: 'another quote' })).captureId;
+    const sidebar = pendingService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
+    const view = await sidebar.forTab(3);
+    expect(view?.captures.map((c) => c.id)).toEqual([a, b]);
+    const list = await captureService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 }).list();
+    expect(new Set(list.map((c) => c.sittingId))).toEqual(new Set([view!.sittingId]));
+    expect(fetched).toEqual([]);
+    // The tab goes elsewhere: the visit ends; its pending captures are kept for a return.
+    fake.chrome.tabs.get.mockResolvedValue({ id: 3, url: 'https://example.com/elsewhere', incognito: false });
+    fake.chrome.tabs.onUpdated.fire(3, { url: 'https://example.com/elsewhere' }, { id: 3, url: 'https://example.com/elsewhere' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await sidebar.forTab(3)).toBeNull();
+    fake.chrome.tabs.get.mockResolvedValue({ id: 3, url: 'https://example.com/a', incognito: false });
+    expect((await sidebar.forTab(3))?.captures).toHaveLength(2);
   });
 
   it('answers the card its defaults: the highlight stance set in options and the owner flag, and only that', async () => {

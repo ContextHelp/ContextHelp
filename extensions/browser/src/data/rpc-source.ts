@@ -4,6 +4,7 @@ import { apiService } from '../services/api';
 import { NotImplemented, captureService, type CaptureService } from '../services/contracts';
 import { knowledgeService } from '../services/knowledge';
 import { sessionService, type SessionService } from '../services/session';
+import { pendingService, type PendingService } from '../services/pending';
 import { settingsService } from '../services/settings';
 import type { ApiService } from '../worker/api';
 import type { ConnectionState, SettingsService } from '../worker/settings';
@@ -32,6 +33,8 @@ export interface RpcSourceDeps {
    * cached until this page re-reads it.
    */
   settingsChanged?(listener: () => void): () => void;
+  /** The worker's pending captures service proxy (`pendingService.get()`). */
+  pending?: PendingService;
 }
 
 /** A saved setting a page can watch (an `@exo/storage` persisted value). */
@@ -82,8 +85,10 @@ export function createRpcSource({
   session,
   settings,
   settingsChanged,
+  pending,
 }: RpcSourceDeps): KnowledgeSource {
   return {
+    ...(pending ? { pending } : {}),
     // A server change drops the pick in the worker; the page re-reads it (FR-22).
     ...(settingsChanged ? { subscribe: (listener) => settingsChanged(() => listener({ kind: 'session' })) } : {}),
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
@@ -136,5 +141,6 @@ export function createWorkerSource(watched: readonly Watched[] = []): KnowledgeS
     session: sessionService.get(),
     settings,
     settingsChanged: onAnyChange(watched),
+    pending: pendingService.get(),
   });
 }

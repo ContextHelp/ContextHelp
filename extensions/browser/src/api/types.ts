@@ -32,6 +32,8 @@ export interface CaptureBase extends Retention {
   idempotency_key?: string;
   /** Accept/dismiss decisions on suggested tags and mentions; owner only. */
   suggestions_feedback?: SuggestionFeedback[];
+  /** The page visit a "Capture N" batch came from; shared by the batch. */
+  sitting_id?: string;
 }
 
 /** One accept/dismiss decision on a suggestion: a tag label or an `@ns.name` mention. */

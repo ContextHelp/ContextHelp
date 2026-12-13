@@ -1,0 +1,174 @@
+/**
+ * The sidebar's pending captures (M3): the page's pending captures with ×
+ * and Discard all, carry-over chips applied to all, and the footer naming
+ * the target profile beside "Capture N". Reads and writes go through the
+ * data layer's source (the worker's pending service in the extension).
+ */
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { DataProvider } from '../../../data/provider';
+import { fakeSource, type FakeData } from '../../../data/testing/fake-source';
+import type { PrefixRequest, SuggestAnswer } from '../../../assist/suggest';
+import type { PendingView } from '../../../services/pending';
+import { installDomShims } from '../../../ui/testing/dom';
+import { ActivePending, Pending } from './Pending';
+
+installDomShims();
+
+const view = (extra: Partial<PendingView> = {}): PendingView => ({
+  sittingId: 'sit-1',
+  profile: 'work',
+  carry: { hints: [], mentions: [] },
+  captures: [
+    { id: 'c1', kind: 'selection', title: 'A post', quote: 'first quote', stance: 'agree' },
+    { id: 'c2', kind: 'selection', title: 'A post', quote: 'second quote' },
+    { id: 'c3', kind: 'selection', title: 'A post', quote: 'third quote', stance: 'disagree', note: 'why' },
+  ],
+  ...extra,
+});
+
+function mount(data: FakeData, suggest?: { prefix(r: PrefixRequest): Promise<SuggestAnswer | null> }) {
+  const source = fakeSource(data);
+  const r = render(
+    <DataProvider source={source}>
+      <Pending tabId={4} suggest={suggest} />
+    </DataProvider>,
+  );
+  return { source, ...r };
+}
+
+const list = () => screen.findByRole('list', { name: 'Pending captures' });
+const footer = () => screen.getByText(/pending$/).closest('[data-slot="card-footer"]') as HTMLElement;
+
+describe('pending captures in the sidebar', () => {
+  it('lists the page pending captures, not sent yet, with stance and note, and the footer target', async () => {
+    const { source } = mount({ pending: view() });
+    expect(await screen.findByRole('heading', { name: 'Pending · not sent yet' })).toBeTruthy();
+    const items = within(await list()).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual([
+      expect.stringContaining('first quote'),
+      expect.stringContaining('second quote'),
+      expect.stringContaining('third quote'),
+    ]);
+    expect(within(items[0]).getByText('Agree')).toBeTruthy();
+    expect(within(items[2]).getByText('why')).toBeTruthy();
+    expect(footer().textContent).toContain('into work · 3 pending');
+    expect(within(footer()).getByRole('button', { name: 'Capture 3' })).toBeTruthy();
+    expect(source.calls).toContain('pending.forTab 4');
+    expect(source.calls.filter((c) => /capture |discard/.test(c))).toEqual([]);
+  });
+
+  it('the footer names the default profile when no target profile is set', async () => {
+    mount({ pending: view({ profile: '' }) });
+    await list();
+    expect(footer().textContent).toContain('into default profile · 3 pending');
+  });
+
+  it('× removes that one capture; the count follows', async () => {
+    const { source } = mount({ pending: view() });
+    await act(async () => {
+      fireEvent.click(within(await list()).getByRole('button', { name: 'Remove "second quote"' }));
+    });
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Pending captures' })).getAllByRole('listitem')).toHaveLength(2));
+    expect(source.calls).toContain('captures.discard c2');
+    expect(within(footer()).getByRole('button', { name: 'Capture 2' })).toBeTruthy();
+  });
+
+  it('Discard all leaves none, and the list goes', async () => {
+    const { source } = mount({ pending: view() });
+    await list();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Discard all' }));
+    });
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Pending captures' })).toBeNull());
+    expect(source.calls).toContain('pending.discardAll sit-1');
+  });
+
+  it('Capture 3 sends the sitting as one batch, and the list goes', async () => {
+    const { source } = mount({ pending: view() });
+    await list();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Capture 3' }));
+    });
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Pending captures' })).toBeNull());
+    expect(source.calls.filter((c) => c.startsWith('pending.capture'))).toEqual(['pending.capture sit-1']);
+  });
+
+  it('a batch past the daily limit says so and keeps the list', async () => {
+    const refusal = Object.assign(new Error('Daily capture limit reached for http://kb.test: 1 of 500 left today. Nothing was sent.'), {
+      name: 'LimitReached',
+    });
+    mount({ pending: view(), failing: { 'pending.capture': refusal } });
+    await list();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Capture 3' }));
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain('1 of 500 left today. Nothing was sent.');
+    expect(within(await list()).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('carry chips: added hints and mentions apply to all; a chip can be removed', async () => {
+    const { source } = mount({ pending: view() });
+    await list();
+    const input = screen.getByRole('combobox', { name: 'Carry over' });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: '#go @acme.widgets' } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    });
+    const chips = await screen.findByRole('list', { name: 'Applied to every pending capture' });
+    expect(within(chips).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['#go', '@acme.widgets']);
+    expect(source.calls).toContain('pending.carry sit-1 #go @acme.widgets');
+    await act(async () => {
+      fireEvent.click(within(chips).getByRole('button', { name: 'Remove #go' }));
+    });
+    await waitFor(() => expect(source.calls).toContain('pending.carry sit-1 @acme.widgets'));
+  });
+
+  it('carry field completes #/@ tokens through the worker prefix lookup, for the tab and target profile', async () => {
+    const asked: PrefixRequest[] = [];
+    mount({ pending: view() }, {
+      prefix: async (r) => {
+        asked.push(r);
+        return { rows: [{ value: '#golang', kind: 'tag', existing: true, count: 2 }], backends: { model: null, embedding: null } };
+      },
+    });
+    await list();
+    const input = screen.getByRole('combobox', { name: 'Carry over' }) as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '#go', selectionStart: 3, selectionEnd: 3 } });
+    input.setSelectionRange(3, 3);
+    fireEvent.keyUp(input);
+    await waitFor(() => expect(asked).toEqual([{ tabId: 4, sigil: '#', query: 'go', profile: 'work' }]));
+    await waitFor(() =>
+      expect(screen.queryAllByRole('option').filter((o) => !o.closest('[hidden]')).map((o) => o.textContent)).toContain('#golang2'),
+    );
+  });
+
+  it('closing and reopening the sidebar shows the same pending captures', async () => {
+    const data: FakeData = { pending: view() };
+    const first = mount(data);
+    await list();
+    first.unmount();
+    mount(data);
+    expect(within(await list()).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('nothing pending: nothing shown', async () => {
+    const { source, container } = mount({ pending: null });
+    await waitFor(() => expect(source.calls).toContain('pending.forTab 4'));
+    expect(container.textContent).toBe('');
+  });
+
+  it('follows the tab the sidebar shows', async () => {
+    const source = fakeSource({ pending: view() });
+    const services = { activePage: async () => ({ tabId: 9, title: 'A post', url: 'https://example.com/post' }), watchActivePage: () => () => {} };
+    render(
+      <DataProvider source={source}>
+        <ActivePending services={services} />
+      </DataProvider>,
+    );
+    await list();
+    expect(source.calls).toContain('pending.forTab 9');
+  });
+});
