@@ -16,6 +16,7 @@ import type {
   SearchOptions,
   SearchResponse,
   TagSummary,
+  Whoami,
 } from './types';
 
 export interface ApiClientConfig {
@@ -112,6 +113,8 @@ export function createApiClient({
     health: (): Promise<Health> => request('GET', '/healthz'),
 
     profiles: (): Promise<Profile[]> => request('GET', '/api/v1/profiles'),
+
+    whoami: (): Promise<Whoami> => request('GET', '/api/v1/whoami'),
 
     capturePage: (req: CapturePageRequest): Promise<CaptureResponse> =>
       request('POST', '/api/v1/capture/page', { body: req }),

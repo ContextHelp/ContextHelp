@@ -76,6 +76,7 @@ describe('cookies', () => {
   const calls: Array<[string, (c: ReturnType<typeof client>) => Promise<unknown>]> = [
     ['health', (c) => c.health()],
     ['profiles', (c) => c.profiles()],
+    ['whoami', (c) => c.whoami()],
     ['capturePage', (c) => c.capturePage(page)],
     ['captureSelection', (c) => c.captureSelection({ url: 'u', title: 't', selection: 's' })],
     ['captureElement', (c) => c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' })],
@@ -225,6 +226,13 @@ describe('endpoints', () => {
     const f = fakeFetch(respond(200, { health: 'healthy', version: 'v1' }));
     await expect(client(f).health()).resolves.toMatchObject({ health: 'healthy' });
     expect(call(f)[0]).toBe('http://h:1/healthz');
+    expect(call(f)[1].method).toBe('GET');
+  });
+
+  it('whoami reads the caller', async () => {
+    const f = fakeFetch(respond(200, { principal: 'owner', roles: [], scopes: [], via: 'token' }));
+    await expect(client(f).whoami()).resolves.toMatchObject({ principal: 'owner' });
+    expect(call(f)[0]).toBe('http://h:1/api/v1/whoami');
     expect(call(f)[1].method).toBe('GET');
   });
 

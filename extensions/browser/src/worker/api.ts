@@ -1,5 +1,5 @@
 import { createApiClient } from '../api/client';
-import type { AnalyzeRequest, AnalyzeResponse, EntitySummary, Profile, TagSummary } from '../api/types';
+import { OWNER_PRINCIPAL, type AnalyzeRequest, type AnalyzeResponse, type EntitySummary, type Profile, type TagSummary } from '../api/types';
 import { effectiveServer } from '../env/server-url';
 import { outboundAnalyze, type OutboundRules } from '../models/outbound';
 import { tokenFor, type BoundToken } from '../server-change';
@@ -59,6 +59,15 @@ export class ApiService {
 
   async profiles(): Promise<Profile[]> {
     return (await this.connect()).profiles();
+  }
+
+  /**
+   * Whether the stored token is the server owner's: the owner alone reads
+   * every note, a restricted principal's included. Rejects when the caller
+   * cannot be read; pages treat that as not the owner.
+   */
+  async isOwner(): Promise<boolean> {
+    return (await (await this.connect()).whoami()).principal === OWNER_PRINCIPAL;
   }
 
   async tags(prefix: string, limit: number): Promise<TagSummary[]> {

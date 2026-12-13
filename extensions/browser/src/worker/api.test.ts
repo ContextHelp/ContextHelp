@@ -17,12 +17,12 @@ function noRules() {
   return { domainAllow: store<string[]>([]), domainDeny: store<string[]>([]), redactEnabled: store(false), redactCustom: store<string[]>([]) };
 }
 
-function setup() {
+function setup(body: unknown = [], status = 200) {
   const calls: { url: string; auth?: string }[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({ url: String(input), auth: headers.Authorization });
-    return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
   const serverUrl = store('https://ctxt.example.test');
   const token = store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' });
@@ -81,6 +81,24 @@ describe('ApiService', () => {
     const { api, calls } = setup();
     expect(await api.profiles()).toEqual([]);
     expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/profiles', auth: 'Bearer t1' }]);
+  });
+});
+
+describe('ApiService.isOwner', () => {
+  it('is true when the stored token is the owner\'s', async () => {
+    const { api, calls } = setup({ principal: 'owner', roles: ['admin'], scopes: [], via: 'token' });
+    await expect(api.isOwner()).resolves.toBe(true);
+    expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/whoami', auth: 'Bearer t1' }]);
+  });
+
+  it('is false for any other principal', async () => {
+    const { api } = setup({ principal: 'prn_phone', roles: ['writer'], scopes: [], via: 'token', shared: { owner: 'Ada', policies: ['p'] } });
+    await expect(api.isOwner()).resolves.toBe(false);
+  });
+
+  it('rejects when the caller cannot be read', async () => {
+    const { api } = setup({ error: { code: 'INSUFFICIENT_SCOPE' } }, 403);
+    await expect(api.isOwner()).rejects.toBeDefined();
   });
 });
 
