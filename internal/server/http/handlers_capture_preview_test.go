@@ -239,3 +239,27 @@ func TestCapturePreview_FetchFailure(t *testing.T) {
 	}
 	assertNothingStored(t, ts)
 }
+
+// A page over fetch.max_response_bytes is refused while it streams, not
+// read whole: 422 FETCH_TOO_LARGE.
+func TestCapturePreview_FetchTooLarge(t *testing.T) {
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		for range 16 {
+			_, _ = w.Write(bytes.Repeat([]byte("word "), 256))
+			w.(http.Flusher).Flush()
+		}
+	}))
+	defer big.Close()
+	guard := safefetch.New(safefetch.Options{
+		Policy:           safefetch.Policy{AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}},
+		MaxResponseBytes: 4096,
+	})
+	ts := newPreviewServer(t, builtins.BuildOpts{FetchGuard: guard})
+
+	code, data := postPreview(t, ts, map[string]any{"url": big.URL + "/huge"})
+	if code != http.StatusUnprocessableEntity || errorCode(t, data) != "FETCH_TOO_LARGE" {
+		t.Errorf("got %d %s, want 422 FETCH_TOO_LARGE", code, data)
+	}
+	assertNothingStored(t, ts)
+}

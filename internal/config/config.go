@@ -246,6 +246,18 @@ type FetchConfig struct {
 	// AllowedCIDRs are private ranges (10.20.0.0/16) or addresses
 	// (10.20.0.5) a fetch may reach anyway.
 	AllowedCIDRs []string `mapstructure:"allowed_cidrs" yaml:"allowed_cidrs,omitempty"`
+	// MaxResponseBytes caps the body one fetch reads, enforced while it
+	// streams; a larger body fails the fetch. 0 =
+	// safefetch.DefaultMaxResponseBytes (10 MiB).
+	MaxResponseBytes int64 `mapstructure:"max_response_bytes" yaml:"max_response_bytes,omitempty"`
+}
+
+// validateMaxResponseBytes rejects a negative fetch.max_response_bytes.
+func (c FetchConfig) validateMaxResponseBytes() error {
+	if c.MaxResponseBytes < 0 {
+		return fmt.Errorf("fetch.max_response_bytes: must not be negative, got %d", c.MaxResponseBytes)
+	}
+	return nil
 }
 
 // Policy returns the fetch policy these settings describe, or an error
@@ -265,7 +277,7 @@ func FetchGuard(cfg *Config) *safefetch.Guard {
 	if err != nil {
 		return safefetch.Default()
 	}
-	return safefetch.New(safefetch.Options{Policy: p})
+	return safefetch.New(safefetch.Options{Policy: p, MaxResponseBytes: cfg.Fetch.MaxResponseBytes})
 }
 
 // TagsConfig configures how tags are matched and shown.
@@ -1771,6 +1783,9 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 	if _, err := cfg.Fetch.Policy(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	if err := cfg.Fetch.validateMaxResponseBytes(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	// tags.joiner holds for the whole process: every tag comparison and
 	// typed rendering reads it.
 	j, err := cfg.Tags.Joiners()
@@ -2065,6 +2080,7 @@ func setDefaults(v *viper.Viper) {
 
 	// Fetches of captured URLs refuse private-network addresses.
 	v.SetDefault("fetch.allow_private", false)
+	v.SetDefault("fetch.max_response_bytes", safefetch.DefaultMaxResponseBytes)
 
 	// Browser history capture: first-run lookback.
 	v.SetDefault("capture.history.initial_lookback", DefaultCaptureHistoryInitialLookback)

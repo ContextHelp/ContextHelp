@@ -27,6 +27,9 @@ var (
 	// ErrFetchBlocked marks a preview whose fetch the fetch policy
 	// refused (a private-network address or a non-http redirect).
 	ErrFetchBlocked = errors.New("fetch refused by the fetch policy")
+	// ErrFetchTooLarge marks a preview whose fetched body exceeds
+	// fetch.max_response_bytes.
+	ErrFetchTooLarge = errors.New("fetched body exceeds fetch.max_response_bytes")
 	// ErrFetchFailed marks a preview whose fetch or extraction failed.
 	ErrFetchFailed = errors.New("fetch failed")
 )
@@ -54,8 +57,9 @@ type CaptureFetched struct {
 	Type        string `json:"type,omitempty"`
 	Subtype     string `json:"subtype,omitempty"`
 	ContentType string `json:"content_type,omitempty"`
-	// Steps are the steps the preview ran: the fetch and extraction
-	// steps before the pipeline's first model call.
+	// Steps are the steps the preview ran: the built-in fetch and
+	// extraction steps before the pipeline's first model call or
+	// installed step.
 	Steps []string `json:"steps"`
 	// Metadata is the metadata those steps produced.
 	Metadata map[string]any `json:"metadata,omitempty"`
@@ -99,6 +103,9 @@ func (s *Service) PreviewCapture(ctx context.Context, rawURL, pipelineName strin
 	if err != nil {
 		if safefetch.IsBlocked(err) {
 			return CapturePreview{}, fmt.Errorf("preview: %w: %w", ErrFetchBlocked, err)
+		}
+		if errors.Is(err, safefetch.ErrTooLarge) {
+			return CapturePreview{}, fmt.Errorf("preview: %w: %w", ErrFetchTooLarge, err)
 		}
 		return CapturePreview{}, fmt.Errorf("preview: %w: %w", ErrFetchFailed, err)
 	}
