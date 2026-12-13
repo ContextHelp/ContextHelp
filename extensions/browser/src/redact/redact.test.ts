@@ -204,38 +204,37 @@ describe('redact', () => {
 });
 
 describe('userRules', () => {
-  it('compiles valid patterns as global rules', () => {
-    const { rules, invalid } = userRules(['acme-[0-9]{4}', 'internal\\.example']);
-    expect(invalid).toEqual([]);
-    expect(rules.map((r) => [r.id, r.replacement, r.pattern instanceof RegExp && r.pattern.global])).toEqual([
-      ['custom-1', '[REDACTED]', true],
-      ['custom-2', '[REDACTED]', true],
+  it('matches each pattern as literal text', () => {
+    const rules = userRules(['acme-1234', 'internal.example']);
+    expect(rules.map((r) => [r.id, r.replacement])).toEqual([
+      ['custom-1', '[REDACTED]'],
+      ['custom-2', '[REDACTED]'],
     ]);
-    expect(redact('see acme-1234 at internal.example', rules)).toEqual({
-      text: 'see [REDACTED] at [REDACTED]',
+    expect(redact('see acme-1234 at internal.example, not internalXexample', rules)).toEqual({
+      text: 'see [REDACTED] at [REDACTED], not internalXexample',
       hits: { 'custom-1': 1, 'custom-2': 1 },
     });
   });
 
-  it('skips invalid patterns and reports each with its error', () => {
-    const { rules, invalid } = userRules(['ok', '(unclosed', '[z-a]']);
-    expect(rules.map((r) => r.id)).toEqual(['custom-1']);
-    expect(invalid.map((e) => e.pattern)).toEqual(['(unclosed', '[z-a]']);
-    for (const e of invalid) expect(e.error).toEqual(expect.any(String));
-    expect(invalid[0].error).not.toBe('');
+  it('never treats regex syntax as a pattern', () => {
+    const rules = userRules(['acme-[0-9]{4}', '(unclosed', '(a+)+$']);
+    expect(rules.map((r) => r.id)).toEqual(['custom-1', 'custom-2', 'custom-3']);
+    expect(redact('acme-1234 acme-[0-9]{4} (unclosed', rules).text).toBe('acme-1234 [REDACTED] [REDACTED]');
+    const start = performance.now();
+    redact('a'.repeat(5000) + '!', rules);
+    expect(performance.now() - start).toBeLessThan(200);
   });
 
-  it('skips blank patterns without reporting them', () => {
-    expect(userRules(['', '   '])).toEqual({ rules: [], invalid: [] });
+  it('skips blank patterns', () => {
+    expect(userRules(['', '   '])).toEqual([]);
   });
 
-  it('numbers rules by position so ids stay stable when a pattern is invalid', () => {
-    const { rules } = userRules(['(', 'b']);
-    expect(rules.map((r) => r.id)).toEqual(['custom-2']);
+  it('numbers rules by position so ids stay stable when an entry is blank', () => {
+    expect(userRules(['', 'b']).map((r) => r.id)).toEqual(['custom-2']);
   });
 
   it('composes with the defaults', () => {
-    const { rules } = userRules(['acme-[0-9]{4}']);
+    const rules = userRules(['acme-1234']);
     const out = redact(`acme-1234 ${AWS_ACCESS}`, [...DEFAULT_RULES, ...rules]);
     expect(out).toEqual({
       text: '[REDACTED] [AWS_ACCESS_KEY_REDACTED]',
