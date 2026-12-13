@@ -37,8 +37,11 @@ enter = "scripts/motd.sh"
 [tools]
 go = "1.27.4"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "2.15.0"
-# 24.24.0 (2026-12-07) is inside the 14-day release-age floor; taken under
-# the security-fix exception: it is a Node security release.
+# Node 24 because Exo's toolchain targets it (its .nvmrc is 24); the embedded
+# web bundles build on 24 with no dist drift. 24.24.0 (2026-12-09) is inside
+# the 14-day release-age floor; taken under the security-fix exception:
+# "This is a security release." (16 CVEs, 4 high: http2, tls, crypto).
+# https://nodejs.org/en/blog/release/v24.24.0
 node = "24.24.0"
 pnpm = "11.9.0"
 # gitleaks: default rules and allowlists change between releases, so the
