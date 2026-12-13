@@ -79,7 +79,7 @@ The across-pages walk runs as a background job in the extension: open the next p
 
 ### Spend bounds
 
-Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk, confirmation above 50 items (with the item count and the server's `embedding` kind) before "Capture N" sends anything, and no automatic retries of failed pages. One day stays bounded too: per server, at most 5 across-pages walks and 500 captured items; above a limit the extension refuses and says why, and items over the item limit stay staged, unsent. Options may lower every limit, never raise it. Submitted items that fail to deliver are retried at most 8 times, each backoff delay capped at 1 h, with one idempotency key each (see [US-0424](./US-0424-capture-assist.md)). These bounds are the spend rule of ADR-092. dpkms has no server-wide spend cap, so v1 has no budget-exhausted error or state; an owner decision on a server-side cap is pending.
+Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk, confirmation above 50 items (with the item count and the server's `embedding` kind) before "Capture N" sends anything, and no automatic retries of failed pages. One day stays bounded too: per server, at most 5 across-pages walks and 500 captured items; a walk or batch that would pass a limit is refused whole, says why and what is left today, and the batch stays staged. Options may lower every limit, never raise it. Submitted items that fail to deliver are retried at most 8 times, each backoff delay capped at 1 h, with one idempotency key each (see [US-0424](./US-0424-capture-assist.md)). These bounds are the spend rule of ADR-092. dpkms has no server-wide spend cap, so v1 has no budget-exhausted error or state; a server-wide cap is not required (owner decision, 2026-12-12); limits count per browser profile, not per tenant.
 
 ### Risk
 
@@ -131,7 +131,7 @@ Background tabs open on the list's own origin only, reusing that origin's host a
 - planned: `extensions/browser/e2e/items.spec.ts::failedPageNotRetriedAutomatically`
 - planned: `extensions/browser/e2e/items.spec.ts::captureAbove50AsksConfirmationWithEmbeddingKind`
 - planned: `extensions/browser/e2e/items.spec.ts::sixthWalkInADayRefused`
-- planned: `extensions/browser/e2e/items.spec.ts::itemsAboveDailyLimitStayStaged`
+- planned: `extensions/browser/e2e/items.spec.ts::batchPastDailyLimitRefusedWhole`
 - planned: `extensions/browser/e2e/items.spec.ts::dailyLimitsLowerableNotRaisable`
 - planned: `extensions/browser/e2e/items.spec.ts::batch312StopsAtWalkAndDailyLimitsCountedCalls`
 - planned: `extensions/browser/e2e/items.spec.ts::pagesLoadOneAtATimeWithDelay`
