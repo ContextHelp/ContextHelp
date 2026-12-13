@@ -1,6 +1,6 @@
 import type { Health, Profile } from '../api/types';
 import { checkSettingsPatch, lookupsAllowed, type Settings } from '../models/settings';
-import { bindToken, tokenFor, type BoundToken } from '../server-change';
+import { bindToken, profileFor, tokenFor, type BoundToken, type PickedProfile } from '../server-change';
 
 /** The slice of a `persisted` container the worker services use. */
 export interface Store<T> {
@@ -43,6 +43,8 @@ export type SettingsStores = { [K in keyof Settings]: Store<Settings[K]> } & {
   serverUrl: Store<string>;
   /** Kept in the session storage area (src/worker/token.ts). */
   token: Store<BoundToken>;
+  /** The session's picked profile (src/models/session.ts), dropped with a server change. */
+  activeProfile?: Store<PickedProfile | null>;
 };
 
 /** FR-15: what "Test connection" found. */
@@ -109,8 +111,13 @@ export class SettingsService {
     if (!checked.ok) throw new Error(`settings: ${checked.field}: ${checked.reason}`);
     const valid = checked.patch;
     await this.ready();
-    const { instanceName, serverUrl, token } = this.stores;
+    const { instanceName, serverUrl, token, activeProfile } = this.stores;
     const next = bindToken(token.get(), valid.serverUrl ?? serverUrl.get(), valid.token);
+    // A profile picked on the old server is not carried to the new one (FR-22).
+    const picked = activeProfile?.get();
+    if (picked && valid.serverUrl !== undefined && profileFor(picked, valid.serverUrl) === null) {
+      await activeProfile!.set(null);
+    }
     if (valid.instanceName !== undefined) await instanceName.set(valid.instanceName);
     if (valid.serverUrl !== undefined) await serverUrl.set(valid.serverUrl);
     for (const k of FIELDS) {

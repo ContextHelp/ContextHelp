@@ -167,12 +167,14 @@ export default defineBackground(() => {
       defaultHighlightStance,
       defaultStance,
       token: apiToken,
+      activeProfile,
     },
     { connect: () => api.connect(), onTokenSaved: () => jobs.requeueUnauthorized() },
   );
   serveTokenServices(bus, { settings, api });
-  // The sidebar's active profile (FR-22): session area, worker only.
-  const session = new SessionWorker({ activeProfile, defaultProfile });
+  // The sidebar's active profile (FR-22): session area, worker only, bound
+  // to the server it was picked on.
+  const session = new SessionWorker({ activeProfile, defaultProfile, serverUrl, defaultServerUrl: BUILD.serverUrl });
   servePageServices(bus, {
     capture,
     lookup: new LookupStub(),

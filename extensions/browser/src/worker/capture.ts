@@ -26,6 +26,7 @@ import {
 import { effectiveServer } from '../env/server-url';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
 import { SETTINGS_DEFAULTS } from '../models/settings';
+import { profileFor, type PickedProfile } from '../server-change';
 import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
@@ -131,8 +132,8 @@ export interface CaptureSettingsStores {
   /** Used when the saved server URL does not pass the check. */
   defaultServerUrl: string;
   defaultProfile: Store<string>;
-  /** The session's active profile (src/models/session.ts); absent or null: the options default. */
-  activeProfile?: Store<string | null>;
+  /** The session's active profile (src/models/session.ts); absent, null or picked on another server: the options default. */
+  activeProfile?: Store<PickedProfile | null>;
   defaultPipeline: Store<string>;
   rules: ApiServiceDeps['rules'];
 }
@@ -151,9 +152,10 @@ export async function readHighlightStance(store: Store<Stance | null>): Promise<
 export async function readCaptureSettings(stores: CaptureSettingsStores): Promise<CaptureSettings> {
   const { serverUrl, defaultServerUrl, defaultProfile, activeProfile, defaultPipeline } = stores;
   await Promise.all([serverUrl.ready, defaultProfile.ready, defaultPipeline.ready, activeProfile?.ready]);
+  const server = effectiveServer(serverUrl.get(), defaultServerUrl);
   return {
-    serverUrl: effectiveServer(serverUrl.get(), defaultServerUrl),
-    profile: activeProfile?.get() || defaultProfile.get(),
+    serverUrl: server,
+    profile: profileFor(activeProfile?.get(), server) ?? defaultProfile.get(),
     defaultPipeline: defaultPipeline.get(),
     rules: await readRules(stores.rules),
   };

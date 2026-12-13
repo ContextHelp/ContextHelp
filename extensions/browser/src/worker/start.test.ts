@@ -217,13 +217,23 @@ describe('worker start: session (FR-22)', () => {
       activeProfile: 'research',
       defaultProfile: 'work',
     });
-    expect(fake.storage.session.data.get('state:activeProfile')).toEqual({ v: 'research' });
+    expect(fake.storage.session.data.get('state:activeProfile')).toEqual({
+      v: { slug: 'research', serverOrigin: 'http://localhost:8080' },
+    });
     expect(JSON.stringify([...fake.storage.local.data])).not.toContain('research');
     // A second panel (the sidebar closed and opened again) on a fresh bus.
     await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'research', defaultProfile: 'work' });
     // The options default is unchanged.
     await expect(optionsPage().get()).resolves.toMatchObject({ defaultProfile: 'work' });
     expect(setAccessLevelCalls()).toEqual([]);
+  });
+
+  it('a server change in options drops the pick: the panel falls back to the options default', async () => {
+    await optionsPage().update({ defaultProfile: 'work' });
+    await sidePanel().setActiveProfile('client-acme');
+    await optionsPage().update({ serverUrl: 'https://other.example.test' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    expect(JSON.stringify([...fake.storage.session.data])).not.toContain('client-acme');
   });
 
   it('the active profile survives a worker restart', async () => {
