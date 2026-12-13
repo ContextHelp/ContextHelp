@@ -13,7 +13,8 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * Validate a server URL: https anywhere, plain http only on loopback.
+ * Validate a server URL: https anywhere, plain http only on loopback, no
+ * user name or password (they would sit in storage and show in the UI).
  * On success `url` is trimmed, without trailing slashes.
  */
 export function checkServerUrl(raw: string): ServerUrlCheck {
@@ -31,6 +32,9 @@ export function checkServerUrl(raw: string): ServerUrlCheck {
   } else if (u.protocol !== 'https:') {
     return { ok: false, reason: `use https, not ${u.protocol.replace(':', '')}` };
   }
+  if (u.username !== '' || u.password !== '') {
+    return { ok: false, reason: 'remove the user name or password; put the API token in its own field' };
+  }
   return { ok: true, url: trimmed.replace(/\/+$/, '') };
 }
 
@@ -38,4 +42,13 @@ export function checkServerUrl(raw: string): ServerUrlCheck {
 export function effectiveServer(saved: string | undefined, fallback: string): string {
   const r = checkServerUrl(saved ?? '');
   return r.ok ? r.url : fallback;
+}
+
+/** Whether two URLs share scheme, host and port; false if either is invalid. */
+export function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a.trim()).origin === new URL(b.trim()).origin;
+  } catch {
+    return false;
+  }
 }

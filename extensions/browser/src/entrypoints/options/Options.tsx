@@ -3,6 +3,7 @@ import { usePersisted } from '@exo/adapter-react/storage';
 import { serverPattern } from '../../origin';
 import { AccessState, ensureAccess } from '../../access';
 import { checkServerUrl } from '../../env/server-url';
+import { tokenToSave } from '../../server-change';
 import { apiToken, BUILD, defaultProfile, instanceName, serverUrl } from '../../settings';
 
 export function Options() {
@@ -45,15 +46,21 @@ export function Options() {
     // Request first, directly in the click handler: an earlier await can
     // lose the user gesture the browser requires.
     const allowed = await ensureAccess(pattern);
+    const next = tokenToSave({ url: savedUrl ?? '', token: savedToken ?? '' }, { url: checked.url, token });
     await setSavedName(name.trim() || BUILD.badge || 'default');
     await setSavedUrl(checked.url);
-    await setSavedToken(token);
+    await setSavedToken(next.token);
     await setSavedProfile(profile.trim());
-    setMessage(
+    setToken(next.token);
+    const notes = [
       allowed
         ? 'Saved.'
         : 'Saved, but access to the server was not granted. Captures will fail until you allow it.',
-    );
+    ];
+    if (next.cleared) {
+      notes.push('The server changed, so its old API token was removed: enter the API token for the new server.');
+    }
+    setMessage(notes.join(' '));
   }
 
   return (

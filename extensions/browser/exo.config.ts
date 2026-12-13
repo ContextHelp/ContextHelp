@@ -15,15 +15,14 @@ export default defineConfig(({ mode, publicEnv }) => {
     description: 'Capture pages into your ctxt knowledge base.',
     browsers: ['chrome'],
 
-    // Install-time grants are derived from the code (storage, sidePanel,
-    // and alarms / contextMenus once the worker uses them); declaring a
-    // grant no code uses fails `exo check --strict`. The raw hatch below
-    // pins the two the derivation cannot prove.
+    // The install-time set is fixed and pinned in the raw hatch below, so it
+    // does not move with what the code happens to use yet.
+    // src/manifest.build.test.ts checks the emitted manifest against it.
 
     // Asked for when a feature first needs it, never at install: `tabs`
     // when the user turns on page lookups, `scripting` and page host
     // access on the first clip of each origin (the content script is then
-    // registered for granted origins only), and the server origin when the
+    // registered for granted origins, minus the server's), and the server origin when the
     // user saves or tests the connection. A granted origin is exempt from
     // CORS, so the server needs no extension-specific CORS rule.
     permissionPolicy: { tabs: 'runtime', scripting: 'runtime', hostAccess: 'runtime' },
@@ -33,6 +32,8 @@ export default defineConfig(({ mode, publicEnv }) => {
     justifications: {
       activeTab:
         'reads the page the user is on when they click the toolbar button or press a clip shortcut',
+      alarms: 'retries captures that could not reach the server, even after the browser stops the extension',
+      contextMenus: 'adds the clip page, clip selection and clip element items to the right-click menu',
       sidePanel: 'shows the capture form and what the knowledge base knows about the page',
       storage: 'keeps the server address, API token and capture defaults on this device',
       tabs: 'reads the active tab URL to show what the knowledge base already knows about the page',
@@ -44,16 +45,19 @@ export default defineConfig(({ mode, publicEnv }) => {
     },
 
     // Raw manifest hatch. The side panel is the only extension surface:
-    // there is no popup entrypoint, so the toolbar click opens the panel.
-    // `activeTab` is pinned so the toolbar click and the commands grant the
-    // current tab. `sidePanel` is derived from the sidepanel entrypoint but
-    // the drift gate does not count that as a use, so it is pinned too.
+    // there is no popup entrypoint, and the worker sets the toolbar click to
+    // open the panel (src/panel.ts). Install-time permissions, all without
+    // an install warning: activeTab (toolbar click and commands grant the
+    // current tab), alarms (capture retry), contextMenus (right-click
+    // clips), sidePanel, storage. `tabs` and `scripting` are declared
+    // optional so they exist before code first requests them.
     // Commands go through the hatch because exo's typed `commands` are not
     // yet emitted into the built manifest. Alt+Shift (Option+Shift on mac):
     // Ctrl/Command+Shift+C is the DevTools inspect shortcut.
     manifest: {
       action: { default_title: 'ctxt' },
-      permissions: ['activeTab', 'sidePanel'],
+      permissions: ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'],
+      optional_permissions: ['scripting', 'tabs'],
       commands: {
         'clip-page': {
           description: 'Clip the current page',
@@ -69,5 +73,21 @@ export default defineConfig(({ mode, publicEnv }) => {
     // No install-time host access. One optional grant covers both page
     // capture and whatever server the user configures.
     optionalHostPermissions: ['<all_urls>'],
+
+    // Five install-time permissions trip permission-count (>= 5). The waiver
+    // covers that rule only; it also matches the required-host count, which
+    // the manifest test keeps at zero.
+    compliance: {
+      waive: [
+        {
+          rule: 'permission-count',
+          file: 'exo.config.ts',
+          because:
+            'install set is exactly storage, alarms, contextMenus, sidePanel, activeTab, none of which ' +
+            'shows an install warning; src/manifest.build.test.ts pins that exact set and no required ' +
+            'hosts in the emitted manifest, so any addition fails the tests',
+        },
+      ],
+    },
   };
 });
