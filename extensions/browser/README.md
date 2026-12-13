@@ -75,12 +75,16 @@ overlays, one constant per value in `exo.config.ts`:
 
 exo emits the service worker as `background.scripts` for Firefox.
 
-Firefox is built, zipped and manifest-tested, but not yet at parity: the
-toolbar button, the keyboard shortcuts and the server grant need Exo
-features that do not exist yet, and `sidePanel` stays in the Firefox install
-set until then. That is a release blocker: until it is gone, the Firefox zip
-is for sideloading only. `exo check` checks only Chrome, the first browser. Chrome is
-covered by `pnpm e2e`; Firefox by the manual
+Firefox is built, zipped, checked and manifest-tested. The toolbar button,
+the keyboard shortcuts and the server grant run on Exo's panel and
+per-target host-pattern primitives, one code path on both browsers. Not yet
+at parity: `sidePanel` stays in the Firefox install set, because a matrix
+build leaks the Chrome pass's derived `sidePanel` permission into the
+Firefox manifest and `permissions.exclude` cannot remove a raw-hatch entry.
+Both are Exo gaps raised upstream, with no workaround in the app. That is a
+release blocker: until it is gone, the Firefox zip is for sideloading only.
+`make check-browser-ext` runs `exo check --strict` on every declared
+browser. Chrome is covered by `pnpm e2e`; Firefox by the manual
 [smoke checklist](docs/firefox-smoke.md).
 
 App code stays bundler-portable: `@exo/cli` is imported only by
@@ -252,8 +256,10 @@ saved (`src/token-isolation.test.ts`). The worker keeps it in the `session`
 storage area on both browsers, never `local` or `sync`: held in memory,
 closed to content scripts by default, and kept while the browser stops and
 restarts the worker. Nothing widens the area with `setAccessLevel`
-(`src/worker/start.test.ts`). When the browser restarts the token is gone and
-the user enters it again in options.
+(`src/worker/start.test.ts`). The store is Exo's plain session adapter, not
+its trusted-contexts mode, which adds nothing on Chrome and cannot be made
+fail-closed on Firefox (ADR-092 rule 10). When the browser restarts the
+token is gone and the user enters it again in options.
 
 The token is bound to the server origin it was saved for. The worker sends it
 only when the configured server is on that origin, so a server URL changed

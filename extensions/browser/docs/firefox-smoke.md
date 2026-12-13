@@ -47,5 +47,9 @@ Not yet run on a real Firefox: every step is to run manually.
 
 - `optional_host_permissions` support on Firefox is unproven in Exo.
 - A matrix build leaks the Chrome pass's derived `sidePanel` permission into
-  the Firefox manifest, and `permissions.exclude` cannot remove a raw-hatch
-  entry (step 2).
+  the Firefox manifest (step 2).
+- `permissions.exclude` cannot remove a raw-hatch permission entry, so the
+  leaked `sidePanel` cannot be dropped from config either (step 2).
+- `@exo/storage` `requireNativeEnforcement` is not per storage area: on
+  Firefox it throws for `session` too. The token store does not use
+  trusted-contexts mode, so no step depends on it (ADR-092 rule 10).
