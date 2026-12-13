@@ -23,6 +23,8 @@ In capture mode, "Pick items" lets the user click one item. The extension walks 
 
 "All across pages" walks the list's pagination in the browser: a background tab on the same origin, in the user's own session, with the host access the user already granted. It stops at the last page, at 20 pages, at 200 items, or on cancel, and keeps what it collected. Every item becomes its own ingest run on the server, so these bounds also bound the server work one gesture can start: above 50 items, "Capture N" asks for confirmation, showing the item count and the server's `embedding` kind. Per server, the extension also allows at most 5 across-pages walks and 500 captured items a day; above either limit it refuses and says why. On the server, items are linked to one list object, and collecting the same list again stages only new items.
 
+The extension ships for Chrome and Firefox from one codebase. "The sidebar" in this story is the side panel (Chrome) / sidebar (Firefox); in-page UI is the same on both. Browser builds, install and the Firefox smoke checklist are in [US-0207](./US-0207-web-tab-capture.md).
+
 ---
 
 ## Delivery Status
@@ -59,6 +61,10 @@ Paper. The extension has no item picker, field map, scope bar or pager walk; the
 - [ ] A next link to another origin either asks for that origin's host access first or stops; no background tab opens on an origin without access
 - [ ] A list that grows by "load more" is driven in place in the current tab
 - [ ] No item content is sent to the server before "Capture N" (and its confirmation above 50 items), and no cookies are ever sent
+
+### Browsers
+
+- [ ] Every extension line above runs from the same app code on Chrome and Firefox. Chrome E2E covers them; on Firefox they are covered by the build, manifest and smoke checks of [US-0207](./US-0207-web-tab-capture.md), and the lines that open or show the sidebar depend on the Exo panel primitive (`manual-only`)
 
 ### Server
 
