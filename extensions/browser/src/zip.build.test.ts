@@ -48,15 +48,15 @@ const SKIP = new Set(['node_modules', '.exo', 'test-results', 'playwright-report
 // Generated into public/ by the build; a stale copy must not mask a miss.
 const GENERATED = new Set(['LICENSE', 'THIRD_PARTY_NOTICES.txt']);
 
-/** Entries of a zip archive by name (stored or deflated). */
-function readZip(file: string): Map<string, string> {
+/** Entries of a zip archive in order, duplicates kept (stored or deflated). */
+function readZip(file: string): [string, string][] {
   const buf = fs.readFileSync(file);
   let eocd = buf.length - 22;
   while (eocd >= 0 && buf.readUInt32LE(eocd) !== 0x06054b50) eocd--;
   if (eocd < 0) throw new Error(`${file}: not a zip archive`);
   const count = buf.readUInt16LE(eocd + 10);
   let at = buf.readUInt32LE(eocd + 16);
-  const entries = new Map<string, string>();
+  const entries: [string, string][] = [];
   for (let i = 0; i < count; i++) {
     const method = buf.readUInt16LE(at + 10);
     const size = buf.readUInt32LE(at + 20);
@@ -67,7 +67,7 @@ function readZip(file: string): Map<string, string> {
     const name = buf.toString('utf8', at + 46, at + 46 + nameLen);
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + size);
-    entries.set(name, (method === 8 ? inflateRawSync(raw) : raw).toString('utf8'));
+    entries.push([name, (method === 8 ? inflateRawSync(raw) : raw).toString('utf8')]);
     at += 46 + nameLen + extraLen + commentLen;
   }
   return entries;
@@ -75,6 +75,7 @@ function readZip(file: string): Map<string, string> {
 
 let work: string;
 let zips: Map<string, Map<string, string>>;
+let names: Map<string, string[]>;
 
 beforeAll(() => {
   work = fs.mkdtempSync(join(tmpdir(), 'exo-zip-'));
@@ -105,14 +106,14 @@ beforeAll(() => {
     fs.rmSync(home, { recursive: true, force: true });
   }
   const out = join(work, '.exo');
-  zips = new Map(
-    fs
-      .readdirSync(out)
-      // The Firefox sources archive is checked separately (todo below): it is
-      // not published in v1 and exo zip cannot add files to it yet.
-      .filter((f) => f.endsWith('.zip') && !f.endsWith('-sources.zip'))
-      .map((f) => [f, readZip(join(out, f))]),
-  );
+  const raw = fs
+    .readdirSync(out)
+    // The Firefox sources archive is checked separately (todo below): it is
+    // not published in v1 and exo zip cannot add files to it yet.
+    .filter((f) => f.endsWith('.zip') && !f.endsWith('-sources.zip'))
+    .map((f) => [f, readZip(join(out, f))] as const);
+  zips = new Map(raw.map(([f, entries]) => [f, new Map(entries)]));
+  names = new Map(raw.map(([f, entries]) => [f, entries.map(([n]) => n)]));
 }, 180_000);
 
 afterAll(() => {
@@ -157,6 +158,31 @@ describe('zip artifacts', () => {
       expect([name, typeof notices]).toEqual([name, 'string']);
       const listed = new Set([...(notices ?? '').matchAll(/^- (\S+) \S+ \(/gm)].map((m) => m[1]));
       expect(expected.filter((dep) => !listed.has(dep))).toEqual([]);
+    }
+  });
+
+  // Our generator writes LICENSE into public/; exo then skips its own copy
+  // of the same file, so one entry each, never a second notices .txt.
+  it('carry exactly one LICENSE and one THIRD_PARTY_NOTICES.txt at the root', () => {
+    for (const [name, list] of names) {
+      const count = (f: string) => list.filter((n) => n === f).length;
+      expect([name, count('LICENSE'), count('THIRD_PARTY_NOTICES.txt')]).toEqual([name, 1, 1]);
+    }
+  });
+
+  // exo writes THIRD_PARTY_NOTICES from the modules that reached the
+  // bundle. THIRD_PARTY_NOTICES.txt lists the declared tree, so it must name
+  // every package exo measured; a miss means the declared walk lost one.
+  it('name in THIRD_PARTY_NOTICES.txt every package exo measured in the bundle', () => {
+    for (const [name, entries] of zips) {
+      const measured = entries.get('THIRD_PARTY_NOTICES');
+      expect([name, typeof measured]).toEqual([name, 'string']);
+      const exo = [...(measured ?? '').matchAll(/^={72}\n(\S+)@(\S+)\n/gm)].map((m) => `${m[1]} ${m[2]}`);
+      expect(exo.length).toBeGreaterThan(0);
+      const listed = new Set(
+        [...(entries.get('THIRD_PARTY_NOTICES.txt') ?? '').matchAll(/^- (\S+) (\S+) \(/gm)].map((m) => `${m[1]} ${m[2]}`),
+      );
+      expect([name, exo.filter((p) => !listed.has(p))]).toEqual([name, []]);
     }
   });
 
