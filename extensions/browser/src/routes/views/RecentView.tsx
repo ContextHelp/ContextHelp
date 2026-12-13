@@ -20,6 +20,7 @@ const STATE_LABEL: Record<CaptureState, string> = {
   rejected: 'Refused',
   unauthorized: 'Token refused',
   held: 'Held',
+  cancelled: 'Cancelled on the server',
 };
 
 /** The badge of a failed row whose job the server ran and failed. */
@@ -88,9 +89,9 @@ function Row({ row, recent }: { row: RecentRow; recent: RecentState }) {
  * Recent captures (`#/recent`): local captures merged with the server's
  * recent capture jobs, newest first, each with its state. Failed and
  * refused captures can be retried (same idempotency key; the server
- * re-runs a job it failed); refused ones and those the server failed can
- * be discarded; held ones say which server they were staged for and can
- * be resent or discarded.
+ * re-runs a job it failed); refused ones and those the server failed or
+ * cancelled can be discarded; held ones say which server they were
+ * staged for and can be resent or discarded.
  * Live: the worker's relayed job events refresh it.
  */
 export function RecentView() {

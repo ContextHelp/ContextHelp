@@ -144,7 +144,16 @@ export interface Session {
 }
 
 /** Where a capture is (src/models/captures.ts). */
-export type CaptureState = 'pending' | 'queued' | 'sent' | 'done' | 'failed' | 'rejected' | 'unauthorized' | 'held';
+export type CaptureState =
+  | 'pending'
+  | 'queued'
+  | 'sent'
+  | 'done'
+  | 'failed'
+  | 'rejected'
+  | 'unauthorized'
+  | 'held'
+  | 'cancelled';
 
 /** A capture as lists show it; the captures model owns the full record. */
 export interface CaptureSummary {

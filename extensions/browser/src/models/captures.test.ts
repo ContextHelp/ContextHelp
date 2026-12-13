@@ -57,6 +57,7 @@ describe('transition', () => {
     ['queued', 'held'],
     ['sent', 'done'],
     ['sent', 'failed'],
+    ['sent', 'cancelled'],
     ['failed', 'queued'],
     ['rejected', 'queued'],
     ['unauthorized', 'queued'],
@@ -71,6 +72,7 @@ describe('transition', () => {
     'rejected',
     'unauthorized',
     'held',
+    'cancelled',
   ];
 
   it.each(allowed)('%s -> %s is allowed', (from, to) => {
@@ -385,6 +387,25 @@ describe('capture store', () => {
       const c = await sent(s, 'j1');
       await s.settleJob('https://a.example', 'j1', { status: 'failed' });
       expect((await s.get(c.id))?.error).toBe(JOB_FAILED);
+    });
+
+    it('cancelled: sent -> cancelled, no failure reason made up; no retry, discard works', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      expect(await s.settleJob('https://a.example', 'j1', { status: 'cancelled' })).toEqual([c.id]);
+      const got = await s.get(c.id);
+      expect(got).toMatchObject({ state: 'cancelled', jobId: 'j1' });
+      expect(got?.error).toBeUndefined();
+      await expect(s.retry(c.id)).rejects.toThrow(InvalidTransition);
+      await s.discard(c.id);
+      expect(await s.get(c.id)).toBeNull();
+    });
+
+    it('cancelled with a reason keeps it', async () => {
+      const s = store();
+      const c = await sent(s, 'j1');
+      await s.settleJob('https://a.example', 'j1', { status: 'cancelled', error: 'cancelled by an admin' });
+      expect(await s.get(c.id)).toMatchObject({ state: 'cancelled', error: 'cancelled by an admin' });
     });
 
     it("another server's job id is ignored, even when the id matches", async () => {

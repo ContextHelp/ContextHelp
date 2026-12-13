@@ -121,6 +121,14 @@ describe('capture service: recent', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'done', objectId: 'o7' });
   });
 
+  it('a sent capture whose job the list shows cancelled is settled cancelled, not failed', async () => {
+    const w = world();
+    const c = await sent(w);
+    w.server.recent = [job('job-7', { status: 'cancelled' })];
+    await w.worker.recent();
+    expect((await w.captures.get(c.id))?.state).toBe('cancelled');
+  });
+
   it("leaves another server's capture alone when job ids collide", async () => {
     const w = world();
     const c = await sent(w, B);
