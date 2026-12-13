@@ -116,7 +116,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 | `storage` | install | server address and defaults on this device; the token in memory until the browser closes |
 | `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
-| `alarms` | install | retry captures across worker restarts |
+| `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
 | `contextMenus` | install | the five menu items above: clip page, selection and element; quick note; open sidebar |
 | `tabs` | runtime, when page lookups are turned on | read the active tab URL for lookups |
 | `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites, never the server |
@@ -359,13 +359,13 @@ later full-tab page) and in-page UI. They never import from
   built stylesheet as a string (`import css from '../ui/styles.css?inline'`).
 - Data: wrap a page in `<DataProvider source={...} events={...}>` and read
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
-  `useJobs`, `useSession`, `useList`, `useThisPage`, and for the capture
+  `useRecent`, `useJobs`, `useSession`, `useList`, `useThisPage`, and for the capture
   form `useConnection` (the connection test, at most once per 30 s),
   `useIsOwner` (false until known or when the check fails) and
   `useCompletions` (`#`/`@` completions, 150 ms after typing pauses, cached
   per prefix). A page builds its source with `createWorkerSource()`
   (`src/data/rpc-source.ts`): knowledge reads over the worker's knowledge
-  service, the connection test over the settings service, the owner check
+  service, recent captures over the capture service, the connection test over the settings service, the owner check
   and completions over the api service; the this-page read is absent
   until the worker serves it (hidden), and the session has no active
   profile until the profile switcher lands. Cache keys carry the active profile. A source
@@ -378,8 +378,13 @@ later full-tab page) and in-page UI. They never import from
   list items, jobs). An object's `version` is a number, the one the server
   sends on reads and takes back as If-Match; pass it from `objects.get()` or
   a history revision straight to `objects.patch(id, patch, { ifMatch })`.
-  Object history and lists are provisional (no server side yet). `createEventFeed({ open })` reads `/api/v1/events` with
-  fetch; one feed can serve several providers on a page.
+  Object history and lists are provisional (no server side yet).
+- Live events: `createPortFeed({ connect })` (`src/data/events.ts`) is a
+  page's view of the server's events, over the worker's event-stream port;
+  one feed can serve several providers on a page. Pages get each event's
+  kind (`job.completed`, `job.failed`, `object.ingested`,
+  `object.updated`) and nothing else; `DataProvider` refreshes what it
+  makes stale. See Capture status.
 
 ## Routes and navigation
 
@@ -387,14 +392,15 @@ One navigation model for every surface (spec DR-4):
 
 - Targets and paths (`src/routes/targets.ts`): home `/` (the surface's
   start view; the sidebar's capture form), `/objects/:id`,
-  `/entities/:slug`, `/browse?q=`, `/lists/:id`, `/page` (this page). An id or
+  `/entities/:slug`, `/browse?q=`, `/lists/:id`, `/page` (this page),
+  `/recent` (recent captures). An id or
   slug is one encoded segment: `../settings` stays an object id. An id, slug
   or browse query is a string of at most 512 chars; anything else is refused
   with `InvalidRoute` (`kind: 'invalid-route'`), never coerced.
 - History (`src/routes/history.ts`): the sidebar runs the routes in memory;
   a full-tab page runs the same ones in the location hash
   (`createHashHistory(window)`). No router dependency: Exo and the installed
-  packages have none, and the grammar is five routes.
+  packages have none, and the grammar is six routes.
 - Route components (`src/routes/views/`, mounted by
   `<RouteRoot history home>`): built on `src/ui` composites, read data only
   through `src/data` hooks (lint refuses services, the API client, worker
@@ -761,7 +767,49 @@ note field), `hints`, `mentions`, `profile` and `stance` when set.
   sent, nothing kept), and the `capture.submit` job redacts it and posts it
   with the token, keeping one idempotency key across retries.
 
+## Capture status
+
+The sidebar's Recent captures view (`/recent`, linked at the top of the
+sidebar) lists the newest 20 captures: the local outbox merged with the
+server's `GET /api/v1/capture/recent`, both read through the worker.
+
+- Each row shows its state: Pending, Queued, Processing, Done, Failed,
+  Refused, Token refused or Held. A done capture with an object opens it.
+  A server job no local capture sent (another device, an earlier install)
+  is a row of its own, with no actions.
+- Retry on failed and refused captures sends them again with the same
+  idempotency key, as a new round of up to 8 attempts, not counted against
+  the daily limit again. A capture refused because site access was not
+  granted has nothing to send and offers no retry.
+- A held capture says which server it was staged for (origin only).
+  Resend sends it to the server now configured, same key, counted against
+  that server's daily limit (refused whole with `LimitReached`, saying
+  what is left); Discard drops it.
+- Live updates: while an extension page holds the event-stream port, the
+  worker reads `GET /api/v1/events` (`src/api/sse.ts`: fetch and a
+  streamed body with the bearer header; heartbeats skipped; lines over
+  64 KiB or events over 256 KiB dropped; reconnect after 1 s doubling to
+  30 s, resuming after the last event id; a 401 or 403 stops it). The
+  first page opens it on the configured server, the last to leave closes
+  it, and a new server or token restarts it. A job event moves the sent
+  captures with that job id bound to that server only: done (with the
+  object the job made, read from `GET /api/v1/jobs/{id}`) or failed with
+  the server's reason. Event types match by suffix, so the short
+  `object.updated` counts. The worker then posts pages the event's kind.
+- With no page open, `capture.poll` (an Exo schedule, alarm
+  `exo:sched:capture.poll`, every minute) asks `GET /api/v1/jobs/{id}` for
+  each sent capture bound to the configured server, and turns itself off
+  when none is left or a page connects. Opening Recent also settles sent
+  captures whose jobs the server's list shows finished.
+- Pages cannot report a job outcome: the capture service has no such
+  method; only the worker's stream and poll settle captures.
+
 ## Known limits
+
+- Retrying a capture whose server job failed sends the same idempotency
+  key, and the server answers a replayed key with the job it first
+  created: the failed job comes back and nothing runs again. Retry helps
+  captures that never reached the server (out of attempts, refused).
 
 - `#tag` suggestions need `GET /api/v1/tags`; without it the field simply
   shows no tag suggestions.
