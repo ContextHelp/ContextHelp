@@ -1248,6 +1248,54 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Keyboard: profile (in the header), kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
   first accepts an open completion).
+- The draft (kind, hints, note, Note text, picked stance, Add to it) is kept
+  in memory for as long as the panel is open: opening a related object and
+  going Back finds it as it was. Closing the panel drops it.
+
+### Related and seen-before
+
+The form asks the worker's `related` service (`src/assist/`,
+`src/worker/related.ts`; extension pages only, content scripts refused)
+for related objects and seen-before of the draft (`POST /api/v1/related`).
+Related never blocks the capture: a failed read shows nothing.
+
+- The worker reads the tab's URL and title from the browser, never from the
+  page. It asks only while lookups are on in options and the server is
+  local (remote lookups have no opt-in yet), and only for a tab a capture
+  would take: not incognito, http(s), not a page of the ctxt server, no
+  credential-shaped query key, a domain the lists allow. Otherwise it sends
+  nothing; the form says "Turn on lookups in Options to see related
+  captures." or "Related captures are shown for a local server only.", and
+  shows no Related section for a page that is never looked up.
+- Sent: the tab URL as a capture posts it, the mentions typed in the hints,
+  the session's profile (a lens), at most 5 rows. The page title and the
+  typed text (the note, and the Note tab's text) go too, redacted, only when
+  the server's embedder is known not to be hosted (`local` or `none`): no
+  hosted opt-in exists yet, so a `hosted` embedder, or one not known yet,
+  gets no title and no typed text, and related comes from same source and
+  shared mentions only. With `hosted` the form says "Similar captures are
+  left out: this server's embedder is hosted, so your draft is not sent to
+  it." The worker keeps the embedder kind per server origin in memory, from
+  the `embedding` of each related answer; page content is never read for
+  related.
+- Up to 5 rows, same page first, then shared mention, then similar; each
+  with type, title, reason, date and the caller's own stance bar (gray
+  when none; a restricted caller's rows carry no stance). Opening a row
+  shows the object in the side panel; the draft is kept.
+- Typed text is asked with 400 ms after the last keystroke; a profile
+  switch asks again with the new profile.
+- Seen-before: "You captured this page on <date> · <n> captures", with
+  a choice of **Add to it** or **New capture** (one always chosen, New
+  capture at first; one tab stop, arrow keys between them). Add to it sends
+  the next clip with `attach_to` = that object (no page object for it; not
+  on the Note tab, whose inbox item has none). After a send, or when the
+  page no longer has that seen-before, the next capture is new again.
+- An `attach_to` the server refuses leaves the capture rejected with a
+  fixed reason, shown in Recent captures: "The capture you chose to add to
+  is gone or not shared with you, so nothing was saved. Clip again as a new
+  capture." (404) or "A list cannot take this capture, so nothing was
+  saved. Clip again as a new capture." (a list object). The worker checks
+  `attach_to` is 1 to 512 bytes before staging.
 
 ### Suggestions
 
@@ -1492,8 +1540,7 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   worker (activeTab after a toolbar click, or host access).
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
-- No related list and no badge count yet, so neither is refetched on a
-  switch.
+- No badge count yet, so none is refetched on a switch.
 - No Pick items on the capture-mode toolbar: it comes with the item
   picker.
 - No "Already in memory from this page" list: it waits for the page
@@ -1503,6 +1550,12 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   shown there.
 - `content.unmark` (like `content.extract`) also accepts the side panel:
   see Content script.
+- Related shows no similar rows in practice yet: the worker learns the
+  embedder kind only from related answers, and sends no title or typed text
+  until it knows it, so the first answer never names one. The in-page card
+  has no related strip yet.
+- An `attach_to` refusal shows in Recent captures, not in the form, which
+  has already said "Captured." when the job is refused.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
