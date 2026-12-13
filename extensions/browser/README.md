@@ -1036,7 +1036,7 @@ to the tab's top frame. It is worker-only, like `content.extract`.
   `src/worker/preview.ts`). Selections, elements and notes hold nothing.
   It lets go on ×, on "Discard all", on "Capture N" once the batch is
   counted (a batch refused at the daily limit keeps it), when the tab
-  leaves the page or closes, and when the capture is dropped after 24 h.
+  leaves the page or closes, and when the capture is deleted 24 h after the visit ends.
   These holds live in the worker, so closing the panel keeps them; they
   do not survive a worker restart yet. No extra dry run: a repository
   page is still dry-run once per server and root, however many holds.
@@ -1308,8 +1308,15 @@ carry). The first capture staged on the visit opens it; later ones join
 it, also after "Capture N". When the tab goes to another page or closes,
 the sitting ends; its pending captures are kept 24 h and shown again when
 the page is back in a tab, and the next capture there joins the same
-sitting. After 24 h they are dropped, never sent. Pending captures survive
-closing the panel and the worker being stopped.
+sitting. Pending captures are deleted 24 h after the visit ends, whether
+or not you come back, never sent. The extension checks when it starts and
+every 15 minutes (the `capture.purge` alarm, `src/jobs/pending-sweep.ts`),
+and before each new capture, so expired captures never count toward the
+500 waiting. The same check ends a visit whose tab closed or moved to
+another page while the extension was stopped, and deletes a visit's record
+(page, tab, times) once it has ended and holds no pending capture. Pending
+captures survive closing the panel and the worker being stopped until then.
+Pending captures go to the profile shown when you press Capture N.
 
 ### Note to inbox
 
