@@ -242,6 +242,7 @@ Notes:
 - Ambient capture fields (optional, sent by the ambient enqueue client): `ambient_source` and `fingerprint` are stored as the object's `metadata.ambient_source` and `metadata.fingerprint`; `session_id` is stored as the object's `session_id` (JSON `session_id` on object reads; empty for non-ambient captures); `metadata` is a JSON object (at most 256 KiB encoded) stored whole under `metadata.client`, never merged into other metadata keys, and never read by the server or pipeline steps. `ambient_source`, `fingerprint` and `session_id` are at most 512 bytes each. Over a limit: `400 INVALID_REQUEST`; a body over the request cap: `413 PAYLOAD_TOO_LARGE`, only on a protected or public instance (`server.access`) and only above `server.max_analyze_bytes` of content (default 64 MiB, plus room for the note, data and metadata; `0` = no cap). A private (loopback-only, the default) instance has no body cap. The per-field limits above apply in every mode. When the content matches a stored object, first capture wins: the stored `session_id`, `ambient_source`, `fingerprint` and `metadata.client` are kept. These keys are not shared with share-policy viewers or federation peers, and a reanalysis keeps them. The job record carries them as `user_ambient` (`source`, `fingerprint`, `session_id`, `metadata`). Fingerprint dedup is the client's job; the server does not dedup on it.
 - `content_encoding` (optional) says how `content` maps to the captured bytes: empty (the default, UTF-8 text as sent) or `base64` (standard alphabet, padded). A JSON string carries UTF-8 only, so a client sends content that is not valid UTF-8 (a PNG, a PDF) base64-encoded with `"content_encoding": "base64"`; the server decodes it before anything else, so the stored content, the content hash and duplicate detection all see the file's bytes. The `ctxt` commands that send content (`capture`, `analyze`, `import`, the watcher, the ambient client) and `dpkms pipeline enqueue` encode content that is not valid UTF-8 themselves and send plain text unchanged; `ctxt capture --inbox` refuses binary, as `POST /inbox` takes no `content_encoding`. Any other value, or content that is not valid base64: `400 INVALID_REQUEST`. Binary content (not valid UTF-8, or holding a NUL byte) is stored in the blob store at any size, the object's `raw_content` holds its `blob://` ref and `text_content` is empty. The body cap applies to the request as sent, and base64 inflates content by about a third, so a binary capture of N bytes needs about 1.34 N of `server.max_analyze_bytes`. `POST /pipelines/enqueue` takes the field too. Over gRPC, `content` is a protobuf string and carries text only.
 - Known limitation: reads still JSON-encode the content, which replaces every invalid UTF-8 byte with U+FFFD, so a binary object read through `GET /objects/{id}`, MCP, outbox events or federation push does not return the bytes that were captured. The stored bytes are exact; only these read paths are lossy.
+- Routing (no `pipeline`): `type: "text"` content under an `http(s)` `source` is content the client already has (a browser capture, a logged-in page): it routes by its shape to a text pipeline (`text.short`, `text.long`), as it would with no source, and is stored as sent with the URL as its `source`. It is never sent to a `url.*` pipeline, which would refetch the URL and overwrite it. Content that is itself a URL routes by that URL (`url.generic`, `url.github.repo`, ...). The same routing holds on `POST /pipelines/enqueue` and inbox triage. A named pipeline is used as named; here an unknown name is `422 PIPELINE_NOT_FOUND`.
 - `POST /pipelines/enqueue` takes the same ambient fields, `note`, `data`, `source_key`, `hints`, `mentions`, `profile` and `llm_timeout` fields.
 
 - The `mentions` field accepts `@namespace.slug` strings for backward compatibility. The pipeline converts them to `ctxt://entity/namespace/slug` URIs stored as `mention_uris`.
@@ -272,11 +273,14 @@ Poll `GET /jobs/{job_id}` only for a `job_id`.
 
 Browser capture endpoints: each turns a page, a text selection or one
 element into an `/analyze` submission. They take `write:objects`; the
-captured page's URL becomes the job's `source`.
+`url` becomes the job's and the object's `source` exactly as posted. The
+server does not normalize it (no fragment stripping, no tracking-parameter
+removal, no case folding): the client normalizes before sending, so the
+same page captured twice carries the same `source`.
 
 | Endpoint | Scope | Required | Captures |
 | --- | --- | --- | --- |
-| `POST /capture/page` | `write:objects` | `url` | `content` (the page text), or the URL alone when `content` is empty |
+| `POST /capture/page` | `write:objects` | `url` | `content` (the page text the client extracted), or, when `content` is empty, the page the server fetches from `url` |
 | `POST /capture/selection` | `write:objects` | `selection` | the selected text |
 | `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
@@ -290,7 +294,6 @@ captured page's URL becomes the job's `source`.
   "url": "https://example.com/article",
   "title": "Example Article",
   "content": "The article body text.",
-  "pipeline": "url.generic",
   "hints": ["research", "later"],
   "note": "client kickoff",
   "profile": "founder",
@@ -302,7 +305,22 @@ captured page's URL becomes the job's `source`.
 `/capture/selection` sends `selection` in place of `content`;
 `/capture/element` adds `selector`. Every body also takes `auth_state`,
 `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope`, as `POST
-/analyze` does. An empty `pipeline` picks the endpoint's default.
+/analyze` does.
+
+Pipeline routing, when `pipeline` is empty, is the routing of `POST
+/analyze`; no endpoint hardcodes a default:
+
+- Supplied content (a page with `content`, a selection, an element) is
+  sent as `type: "text"` and routes by its shape to a text pipeline
+  (`text.short`, `text.long`). It is stored as sent, under the `url` as
+  source, and never refetched or overwritten: no `url.*` pipeline is
+  picked for it.
+- A page without `content` is sent as `type: "url"`: the server fetches
+  it on the `url.*` pipeline the URL routes to (`url.generic`,
+  `url.github.repo`, ...).
+
+A named `pipeline` is used as named; an unknown name is `422
+PIPELINE_NOT_FOUND`.
 
 The five optional submission fields mean what they mean on `POST /analyze`:
 
@@ -322,14 +340,16 @@ drop` resolves answers the stored object's ID in `job_id`.
 
 Errors: `400 BAD_REQUEST` (body not JSON), `400 MISSING_URL`,
 `MISSING_SELECTION` or `MISSING_CONTENT` (the endpoint's required field is
-empty), `400 INVALID_REQUEST` (a submission field refused), `409 CONFLICT`
-(the pipeline is archived), `500 ANALYZE_FAILED` (anything else, an
-unknown pipeline included).
+empty), `400 INVALID_REQUEST` (a submission field refused), `422
+PIPELINE_NOT_FOUND` (no pipeline by the `pipeline` name), `409 CONFLICT`
+(the pipeline is archived), `500 ANALYZE_FAILED` (anything else).
 
 ### `GET /capture/recent`
 
 The last 10 jobs whose `source` starts with `http`, newest first: URL
-captures from any surface, not only the browser extension. A job with no
+captures from any surface, not only the browser extension, and every
+browser capture (a page with or without `content`, a selection, an
+element). A job with no
 source (plain text) or a `file://` source is not listed. Owner-only.
 
 ```json
