@@ -79,6 +79,8 @@ export interface RouteRootProps {
   history: RouteHistory;
   /** What the home route shows: the surface's start view. */
   home: ReactNode;
+  /** Shown above every view (the sidebar's header); none when omitted. */
+  header?: ReactNode;
 }
 
 /**
@@ -86,10 +88,11 @@ export interface RouteRootProps {
  * memory history, a full-tab page with hash history. Width and height come
  * from the container; it brings the shared stylesheet (src/ui/styles.css).
  */
-export function RouteRoot({ history, home }: RouteRootProps) {
+export function RouteRoot({ history, home, header }: RouteRootProps) {
   return (
     <RouterProvider history={history}>
       <div data-testid="route-root" className="flex w-full min-w-0 flex-col gap-2 p-3">
+        {header}
         <RouteView home={home} />
       </div>
     </RouterProvider>

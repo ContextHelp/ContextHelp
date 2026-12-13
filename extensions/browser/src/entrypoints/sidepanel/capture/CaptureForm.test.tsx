@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { DataProvider } from '../../../data/provider';
 import { fakeSource, type FakeData } from '../../../data/testing/fake-source';
+import { installDomShims } from '../../../ui/testing/dom';
+import { memoryRouteStore, memorySwitcherStore } from '../../../worker/testing/navigator';
 import type { Capture } from '../../../models/captures';
 import { CaptureOff, CaptureRefused } from '../../../models/outbound';
 import type { Page } from '../../../page';
@@ -8,6 +9,7 @@ import { LimitReached, type CaptureRequest } from '../../../services/contracts';
 import type { InboxNote } from '../../../services/inbox';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+installDomShims();
 
 // Settings are Exo persisted containers, live across pages; faked per name.
 const mockSaved: Record<string, unknown> = {};
@@ -16,11 +18,11 @@ jest.mock('@exo/adapter-react/storage', () => ({
 }));
 jest.mock('../../../settings', () => ({
   BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
-  defaultProfile: { name: 'defaultProfile' },
   defaultStance: { name: 'defaultStance' },
   defaultHighlightStance: { name: 'defaultHighlightStance' },
 }));
 
+import { Sidebar } from '../Sidebar';
 import { CaptureForm, NOTE_REFUSED, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
@@ -61,13 +63,18 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       changed = onChange;
       return () => undefined;
     },
-    openOptions: () => void options.push('open'),
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
+  // As the panel mounts it: under the sidebar's header (profile and health).
   render(
-    <DataProvider source={source}>
-      <CaptureForm services={services} />
-    </DataProvider>,
+    <Sidebar
+      source={source}
+      routes={memoryRouteStore()}
+      switcher={memorySwitcherStore()}
+      windowId={3}
+      openOptions={() => void options.push('open')}
+      home={<CaptureForm services={services} />}
+    />,
   );
   /** Another tab becomes active, as the browser reports it. */
   const switchTo = (p: Page) =>
@@ -94,49 +101,17 @@ async function ready() {
 
 beforeEach(() => {
   for (const k of Object.keys(mockSaved)) delete mockSaved[k];
-  mockSaved.defaultProfile = '';
   mockSaved.defaultStance = null;
   mockSaved.defaultHighlightStance = 'neutral';
 });
 
-describe('capture form: header health (FR-15)', () => {
-  it.each([
-    ['connected', 'Connected', null],
-    ['unreachable', 'Server unreachable', 'Cannot reach the server.'],
-    ['unauthorized', 'Not authorized', 'The server rejected the API token.'],
-  ] as const)('%s', async (connection, label, alert) => {
-    const w = setup({ connection });
-    await ready();
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Profile:/ }).getAttribute('aria-label')).toContain(label));
-    if (alert === null) {
-      expect(screen.queryByRole('button', { name: 'Open options' })).toBeNull();
-    } else {
-      expect(screen.getByText(alert)).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Open options' }));
-      expect(w.options).toEqual(['open']);
-    }
-  });
+describe('capture form: profile (FR-22)', () => {
+  const footer = (name: string) => screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === `into ${name}`);
 
-  it('a source with no connection test: health unknown, no alert', async () => {
-    setup({ connection: undefined });
+  it("the footer names the session's profile, and a clip is sent into it", async () => {
+    const w = setup({ activeProfile: 'work' });
     await ready();
-    expect(screen.getByRole('button', { name: /^Profile:/ }).getAttribute('aria-label')).toContain('Connection unknown');
-  });
-});
-
-describe('capture form: profile', () => {
-  it('preselects the default profile from options, and the footer names it', async () => {
-    mockSaved.defaultProfile = 'work';
-    setup();
-    await ready();
-    expect(screen.getByRole('button', { name: /^Profile:/ }).getAttribute('aria-label')).toMatch(/^Profile: work\./);
-    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'into work')).toBeTruthy();
-  });
-
-  it('sends the default profile with a clip', async () => {
-    mockSaved.defaultProfile = 'work';
-    const w = setup();
-    await ready();
+    await waitFor(() => expect(footer('work')).toBeTruthy());
     fireEvent.click(submitButton('Clip page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta.profile).toBe('work');
@@ -149,6 +124,24 @@ describe('capture form: profile', () => {
     fireEvent.click(submitButton('Clip page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('profile');
+  });
+
+  it('after a switch in the header: the footer shows the new target, and the next clip and note carry it', async () => {
+    const w = setup({ activeProfile: 'personal' });
+    await ready();
+    await waitFor(() => expect(footer('personal')).toBeTruthy());
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
+    await waitFor(() => expect(footer('work')).toBeTruthy());
+    fireEvent.click(submitButton('Clip page'));
+    await screen.findByText('Captured.');
+    expect(w.requests[0].meta.profile).toBe('work');
+
+    pickTab('Note');
+    fireEvent.change(await screen.findByLabelText('Text'), { target: { value: 'a thought' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
+    await screen.findByText('Note captured.');
+    expect(w.notes[0].profile).toBe('work');
   });
 });
 
@@ -205,8 +198,7 @@ describe('capture form: clip', () => {
 
 describe('capture form: note to inbox', () => {
   it('sends the text with hints, note and profile; the button waits for text', async () => {
-    mockSaved.defaultProfile = 'work';
-    const w = setup();
+    const w = setup({ activeProfile: 'work' });
     await ready();
     pickTab('Note');
     const send = await screen.findByRole('button', { name: 'Send to inbox' });

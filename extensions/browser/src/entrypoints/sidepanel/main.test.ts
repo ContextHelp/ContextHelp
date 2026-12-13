@@ -14,6 +14,7 @@ export {};
 const source = (f: string) => readFileSync(join(__dirname, f), 'utf8');
 const pages = [
   'Sidebar.tsx',
+  'SidebarHeader.tsx',
   ...readdirSync(join(__dirname, 'capture'))
     .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
     .map((f) => `capture/${f}`),

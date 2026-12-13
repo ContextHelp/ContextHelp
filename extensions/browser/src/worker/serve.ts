@@ -8,6 +8,7 @@ import { inboxService, type InboxService } from '../services/inbox';
 import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { navigateService, type NavigateService } from '../services/navigate';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
+import { sessionService, type SessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import type { ApiService } from './api';
 import type { SettingsService } from './settings';
@@ -82,22 +83,28 @@ export interface PageServices {
   knowledge: KnowledgeService;
   navigate: NavigateService;
   inbox: InboxService;
+  session: SessionService;
 }
 
 /**
- * Serve capture, note to inbox, lookups, knowledge and navigation on `bus`,
- * to extension pages only, like the token services: they read the token or
- * the captures of every page, send what the user wrote, and navigation
- * moves the sidebar. Content scripts get a
+ * Serve capture, note to inbox, lookups, knowledge, navigation and the
+ * session's profile on `bus`, to extension pages only, like the token
+ * services: they read the token or the captures of every page, send what
+ * the user wrote, navigation moves the sidebar, and the session's profile
+ * stays out of content scripts' reach. Content scripts get a
  * narrower service of their own when capture staging needs one.
  */
-export function servePageServices(bus: MessageBus, { capture, lookup, knowledge, navigate, inbox }: PageServices): Unsubscribe {
+export function servePageServices(
+  bus: MessageBus,
+  { capture, lookup, knowledge, navigate, inbox, session }: PageServices,
+): Unsubscribe {
   const offs = [
     captureService.serve(capture, { bus, allow: PAGES_ONLY }),
     inboxService.serve(inbox, { bus, allow: PAGES_ONLY }),
     lookupService.serve(lookup, { bus, allow: PAGES_ONLY }),
     knowledgeService.serve(knowledge, { bus, allow: PAGES_ONLY }),
     navigateService.serve(navigate, { bus, allow: PAGES_ONLY }),
+    sessionService.serve(session, { bus, allow: PAGES_ONLY }),
   ];
   return () => {
     for (const off of offs) off();

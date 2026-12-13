@@ -119,7 +119,38 @@ describe('worker RPC knowledge source', () => {
     expect(createRpcSource(deps()).thisPage).toBeUndefined();
   });
 
-  it('starts with no active profile and refuses to switch until the session store exists', async () => {
+  it('reads and switches the active profile through the worker session service', async () => {
+    const calls: string[] = [];
+    const s = createRpcSource({
+      ...deps(),
+      session: {
+        get: async () => (calls.push('session.get'), { activeProfile: 'work', defaultProfile: 'work' }),
+        setActiveProfile: async (slug) => (
+          calls.push(`session.setActiveProfile ${String(slug)}`),
+          { activeProfile: slug, defaultProfile: 'work' }
+        ),
+      },
+    });
+    await expect(s.session.get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await s.session.setActiveProfile('research');
+    expect(calls).toEqual(['session.get', 'session.setActiveProfile research']);
+  });
+
+  it('"make default" writes defaultProfile through the settings service, and nothing else', async () => {
+    const patches: unknown[] = [];
+    const s = createRpcSource({
+      ...deps(),
+      settings: { update: async (p) => (patches.push(p), {} as never) },
+    });
+    await s.session.makeDefault!('research');
+    expect(patches).toEqual([{ defaultProfile: 'research' }]);
+  });
+
+  it('without a settings service there is no "make default"', () => {
+    expect(createRpcSource(deps()).session.makeDefault).toBeUndefined();
+  });
+
+  it('without a session service: no active profile, and switching is refused', async () => {
     const s = createRpcSource(deps());
     await expect(s.session.get()).resolves.toEqual({ activeProfile: null });
     await expect(s.session.setActiveProfile('work')).rejects.toMatchObject({ name: 'NotImplemented' });

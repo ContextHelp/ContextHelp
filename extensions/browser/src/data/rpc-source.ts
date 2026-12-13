@@ -3,9 +3,10 @@ import type { Capture } from '../models/captures';
 import { apiService } from '../services/api';
 import { NotImplemented, captureService, type CaptureService } from '../services/contracts';
 import { knowledgeService } from '../services/knowledge';
+import { sessionService, type SessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import type { ApiService } from '../worker/api';
-import type { ConnectionState } from '../worker/settings';
+import type { ConnectionState, SettingsService } from '../worker/settings';
 import type { KnowledgeService } from '../services/knowledge';
 import type { CaptureSummary, KnowledgeSource } from './source';
 
@@ -20,6 +21,10 @@ export interface RpcSourceDeps {
   api?: Pick<ApiService, 'isOwner' | 'tags' | 'entities'>;
   /** The worker's connection test (settings service). */
   testConnection?(): Promise<ConnectionState>;
+  /** The worker's session service proxy: the active profile (FR-22). */
+  session?: SessionService;
+  /** The worker's settings service proxy, for "make default". */
+  settings?: Pick<SettingsService, 'update'>;
 }
 
 /** A capture as lists show it: no key, body, hints or anchor. */
@@ -45,11 +50,18 @@ export function toCaptureSummary(c: Capture): CaptureSummary {
 /**
  * The data layer's source over worker RPC, for any extension page: pages
  * mount it in their DataProvider and never call HTTP themselves. Not wired
- * yet, so absent or refusing: the this-page read (hooks hide it) and
- * switching the session profile (the profile switcher); until then the
- * session has no active profile.
+ * yet, so absent: the this-page read (hooks hide it). Without a session
+ * service the session has no active profile and refuses to switch.
  */
-export function createRpcSource({ knowledge, capture, profiles, api, testConnection }: RpcSourceDeps): KnowledgeSource {
+export function createRpcSource({
+  knowledge,
+  capture,
+  profiles,
+  api,
+  testConnection,
+  session,
+  settings,
+}: RpcSourceDeps): KnowledgeSource {
   return {
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
     ...(api
@@ -79,8 +91,12 @@ export function createRpcSource({ knowledge, capture, profiles, api, testConnect
       discard: (id) => capture.discard(id),
     },
     session: {
-      get: () => Promise.resolve({ activeProfile: null }),
-      setActiveProfile: () => Promise.reject(new NotImplemented('session.setActiveProfile')),
+      get: () => (session ? session.get() : Promise.resolve({ activeProfile: null })),
+      setActiveProfile: (slug) =>
+        session ? session.setActiveProfile(slug) : Promise.reject(new NotImplemented('session.setActiveProfile')),
+      ...(settings
+        ? { makeDefault: (slug: string) => settings.update({ defaultProfile: slug }).then(() => undefined) }
+        : {}),
     },
   };
 }
@@ -95,5 +111,7 @@ export function createWorkerSource(): KnowledgeSource {
     profiles: () => api.profiles(),
     api,
     testConnection: () => settings.testConnection(),
+    session: sessionService.get(),
+    settings,
   });
 }

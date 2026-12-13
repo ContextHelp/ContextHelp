@@ -120,7 +120,8 @@ export interface ContentClient {
 export interface CaptureSettings {
   /** The server in effect; the capture is bound to its origin. */
   serverUrl: string;
-  defaultProfile: string;
+  /** The profile a capture that names none goes into: the session's (FR-22), else the options default. */
+  profile: string;
   defaultPipeline: string;
   rules: OutboundRules;
 }
@@ -130,6 +131,8 @@ export interface CaptureSettingsStores {
   /** Used when the saved server URL does not pass the check. */
   defaultServerUrl: string;
   defaultProfile: Store<string>;
+  /** The session's active profile (src/models/session.ts); absent or null: the options default. */
+  activeProfile?: Store<string | null>;
   defaultPipeline: Store<string>;
   rules: ApiServiceDeps['rules'];
 }
@@ -146,11 +149,11 @@ export async function readHighlightStance(store: Store<Stance | null>): Promise<
 
 /** The capture settings in `stores`, read once each, after they load. */
 export async function readCaptureSettings(stores: CaptureSettingsStores): Promise<CaptureSettings> {
-  const { serverUrl, defaultServerUrl, defaultProfile, defaultPipeline } = stores;
-  await Promise.all([serverUrl.ready, defaultProfile.ready, defaultPipeline.ready]);
+  const { serverUrl, defaultServerUrl, defaultProfile, activeProfile, defaultPipeline } = stores;
+  await Promise.all([serverUrl.ready, defaultProfile.ready, defaultPipeline.ready, activeProfile?.ready]);
   return {
     serverUrl: effectiveServer(serverUrl.get(), defaultServerUrl),
-    defaultProfile: defaultProfile.get(),
+    profile: activeProfile?.get() || defaultProfile.get(),
     defaultPipeline: defaultPipeline.get(),
     rules: await readRules(stores.rules),
   };
@@ -235,8 +238,8 @@ export function checkedStance(meta: Pick<CaptureMeta, 'stance'>): Pick<CaptureMe
 type Common = Pick<NewCapture, 'hints' | 'mentions' | 'profile' | 'note' | 'stance' | 'sittingId' | 'serverOrigin'>;
 
 /** What every capture of a gesture carries besides the page itself. */
-function commonOf(meta: CaptureMeta, defaultProfile: string, serverOrigin: string): Common {
-  const profile = (meta.profile ?? defaultProfile).trim();
+function commonOf(meta: CaptureMeta, fallbackProfile: string, serverOrigin: string): Common {
+  const profile = (meta.profile ?? fallbackProfile).trim();
   const note = meta.note?.trim() ?? '';
   return {
     hints: [...(meta.hints ?? [])],
@@ -382,7 +385,7 @@ export class CaptureWorker implements CaptureService {
     const s = await this.deps.settings();
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
-    const common = commonOf(meta, s.defaultProfile, serverOrigin);
+    const common = commonOf(meta, s.profile, serverOrigin);
 
     // The page URL is the browser's, never the content script's.
     const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
@@ -427,7 +430,7 @@ export class CaptureWorker implements CaptureService {
       selection: d.selection,
       ...(d.anchor ? { anchor: d.anchor } : {}),
     };
-    return this.stage(r, url, commonOf(meta, s.defaultProfile, serverOrigin), s);
+    return this.stage(r, url, commonOf(meta, s.profile, serverOrigin), s);
   }
 
   /**

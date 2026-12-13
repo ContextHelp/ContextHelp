@@ -35,7 +35,7 @@ function world() {
   const calls: Call[] = [];
   const settings: CaptureSettings = {
     serverUrl: `${SERVER}/`,
-    defaultProfile: '',
+    profile: '',
     defaultPipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
@@ -141,9 +141,9 @@ describe('note to inbox: the posted body', () => {
     expect(w.calls[0].body).toEqual({ content: 'just this', source: PAGE, idempotency_key: expect.any(String) });
   });
 
-  it('profile defaults to the one set in options', async () => {
+  it("profile defaults to the session's, else the one set in options", async () => {
     const w = world();
-    w.settings.defaultProfile = 'research';
+    w.settings.profile = 'research';
     await w.send({ content: 'x' });
     expect(w.calls[0].body.profile).toBe('research');
   });

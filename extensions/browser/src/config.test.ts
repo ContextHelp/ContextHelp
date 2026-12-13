@@ -87,7 +87,7 @@ describe('exo.config', () => {
     }
   });
 
-  it('declares the clip commands with their shortcuts', async () => {
+  it('declares the clip and switch-profile commands with their shortcuts', async () => {
     const c = await resolve('production', PROD);
     expect(c.commands).toBeUndefined();
     expect(c.manifest?.commands).toEqual({
@@ -98,6 +98,10 @@ describe('exo.config', () => {
       'clip-selection': {
         description: expect.any(String),
         suggested_key: { default: 'Alt+Shift+S' },
+      },
+      'switch-profile': {
+        description: 'Switch profile',
+        suggested_key: { default: 'Alt+Shift+P' },
       },
     });
   });

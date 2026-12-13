@@ -130,6 +130,17 @@ describe('worker skeleton on Chrome', () => {
     expect(fake.chrome.storage.session.data.get('state:sidebarRoute')).toEqual({ v: { path: '/', windowId: 2 } });
     expect(fake.chrome.storage.local.data.has('state:sidebarRoute')).toBe(false);
   });
+
+  it('switch-profile opens the panel inside the command and asks it, in session storage, for the profile list', async () => {
+    fake.chrome.commands.onCommand.fire('switch-profile', { id: 5, windowId: 2 });
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ windowId: 2 });
+    await flush();
+    await flush();
+    expect(fake.chrome.storage.session.data.get('state:sidebarSwitcher')).toMatchObject({ v: { windowId: 2 } });
+    expect(fake.chrome.storage.local.data.has('state:sidebarSwitcher')).toBe(false);
+    expect(fake.chrome.storage.session.data.has('state:sidebarRoute')).toBe(false);
+    expect(mockRequests).toEqual([]);
+  });
 });
 
 describe('worker skeleton on Firefox', () => {

@@ -1,5 +1,6 @@
 export { createPortFeed, type EventFeed, type EventKind, type RelayedEvent } from './events';
 export {
+  useActiveProfile,
   useCaptures,
   useEntity,
   useJobs,
@@ -15,6 +16,7 @@ export {
   type PagedLoadable,
   type RecentState,
   type SearchOptions,
+  type SessionState,
 } from './hooks';
 export {
   COMPLETION_DEBOUNCE_MS,
@@ -39,6 +41,7 @@ export {
   type SearchParams,
   type ServerCapture,
   type Session,
+  type ThisPageParams,
   type SourceChange,
 } from './source';
 export { toObjectSummary } from './view';

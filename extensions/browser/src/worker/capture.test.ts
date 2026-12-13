@@ -80,7 +80,7 @@ function world() {
   const calls: Call[] = [];
   const settings: CaptureSettings = {
     serverUrl: `${SERVER}/`,
-    defaultProfile: '',
+    profile: '',
     defaultPipeline: '',
     rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
   };
@@ -311,9 +311,9 @@ describe('capture request: one body per kind, as posted', () => {
 });
 
 describe('capture request: settings', () => {
-  it('profile defaults to the one set in options; the gesture overrides it', async () => {
+  it("profile defaults to the session's (else the one set in options); the gesture overrides it", async () => {
     const w = world();
-    w.settings.defaultProfile = 'research';
+    w.settings.profile = 'research';
     const a = await w.request(ARTICLE);
     const b = await w.request(SEL_A, { profile: 'work' });
     await w.send(a, b);
@@ -651,9 +651,25 @@ describe('readCaptureSettings', () => {
       }),
     ).resolves.toEqual({
       serverUrl: 'https://kb.example',
-      defaultProfile: 'work',
+      profile: 'work',
       defaultPipeline: '',
       rules: { domainAllow: [], domainDeny: ['x.test'], redactEnabled: true, redactCustom: [] },
+    });
+  });
+
+  it("takes the session's active profile over the options default (FR-22)", async () => {
+    const base = {
+      serverUrl: store('https://kb.example/'),
+      defaultServerUrl: 'http://localhost:8080',
+      defaultProfile: store('work'),
+      defaultPipeline: store(''),
+      rules,
+    };
+    await expect(readCaptureSettings({ ...base, activeProfile: store<string | null>('research') })).resolves.toMatchObject({
+      profile: 'research',
+    });
+    await expect(readCaptureSettings({ ...base, activeProfile: store<string | null>(null) })).resolves.toMatchObject({
+      profile: 'work',
     });
   });
 
@@ -882,7 +898,7 @@ describe('stageSelection: staging from the in-page card', () => {
 
   it('profile from options; the card picks none', async () => {
     const w = world();
-    w.settings.defaultProfile = 'research';
+    w.settings.profile = 'research';
     at(w, 'https://example.com/post');
     const { captureId } = await w.worker.stageSelection(FROM, DRAFT);
     expect((await w.captures.get(captureId))?.profile).toBe('research');
@@ -1196,9 +1212,9 @@ describe('staging cap: pending captures per profile and server', () => {
   it('counts per profile: a full default profile leaves another profile room', async () => {
     const w = world();
     await fill(w, PENDING_CAPTURE_LIMIT);
-    w.settings.defaultProfile = 'work';
+    w.settings.profile = 'work';
     await expect(w.request(SEL_A)).resolves.toEqual(expect.any(String));
-    w.settings.defaultProfile = '';
+    w.settings.profile = '';
     await expect(w.request(SEL_B)).rejects.toBeInstanceOf(StagingFull);
   });
 

@@ -40,7 +40,10 @@ export interface FakeData {
   captures?: CaptureSummary[];
   /** The server's recent capture jobs. */
   recent?: ServerCapture[];
+  /** The session's profile (picked, else the default) as the source answers it. */
   activeProfile?: string | null;
+  /** The options default the session reports. */
+  defaultProfile?: string | null;
   /** What the connection test answers; absent: the source has no test. */
   connection?: ConnectionState;
   /** Whether the caller is the owner; absent: the source cannot tell. */
@@ -58,6 +61,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
   const calls: string[] = [];
   const listeners = new Set<(c: SourceChange) => void>();
   let active = data.activeProfile ?? null;
+  let defaultProfile = data.defaultProfile ?? null;
 
   function call<T>(name: string, detail: string, value: () => T): Promise<T> {
     calls.push(detail ? `${name} ${detail}` : name);
@@ -114,7 +118,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
     },
     thisPage: {
       objects: (params) =>
-        call('thisPage.objects', params?.cursor ?? '', () =>
+        call('thisPage.objects', `profile=${params?.profile ?? ''} cursor=${params?.cursor ?? ''}`, () =>
           page(data.thisPage ?? [], params?.cursor, data.pageSize ?? 50),
         ),
     },
@@ -134,11 +138,19 @@ export function fakeSource(data: FakeData = {}): FakeSource {
         }),
     },
     session: {
-      get: () => call('session.get', '', () => ({ activeProfile: active })),
+      get: () => call('session.get', '', () => ({ activeProfile: active ?? defaultProfile, defaultProfile })),
       setActiveProfile: (slug) =>
         call('session.setActiveProfile', slug ?? '', () => {
           active = slug;
         }),
+      ...(data.unsupported?.includes('session.makeDefault')
+        ? {}
+        : {
+            makeDefault: (slug: string) =>
+              call('session.makeDefault', slug, () => {
+                defaultProfile = slug;
+              }),
+          }),
     },
     ...(data.connection !== undefined
       ? { connection: { test: () => call('connection.test', '', () => data.connection!) } }

@@ -125,7 +125,11 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
   it('has no popup; options page and commands present', () => {
     expect(manifest.action).not.toHaveProperty('default_popup');
     expect(manifest.options_ui).toEqual(expect.objectContaining({ page: expect.any(String) }));
-    expect(Object.keys(manifest.commands as object).sort()).toEqual(['clip-page', 'clip-selection']);
+    expect(Object.keys(manifest.commands as object).sort()).toEqual(['clip-page', 'clip-selection', 'switch-profile']);
+    expect((manifest.commands as Record<string, unknown>)['switch-profile']).toEqual({
+      description: 'Switch profile',
+      suggested_key: { default: 'Alt+Shift+P' },
+    });
   });
 
   // The worker's extension-pages sender guard (ADR-092 rule 7) holds only

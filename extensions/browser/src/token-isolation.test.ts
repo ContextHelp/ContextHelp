@@ -114,6 +114,34 @@ describe('token isolation', () => {
 });
 
 /**
+ * The session's active profile (FR-22) sits in the session area, which no
+ * one widens: pages read and switch it through the worker's session
+ * service, content scripts not at all. No page or content script loads the
+ * store or names its key.
+ */
+const SESSION_MODULE = 'models/session.ts';
+const SESSION_KEY = /['"`]activeProfile['"`]/;
+
+describe('session store isolation', () => {
+  it('the session store exists and the worker loads it', () => {
+    expect(appFiles).toContain(SESSION_MODULE);
+    expect([...reach(WORKER_ENTRY)]).toContain(SESSION_MODULE);
+  });
+
+  it('no extension page or content script loads it', () => {
+    const offenders = nonWorkerEntries.flatMap((e) =>
+      [...reach(e)].filter((f) => f === SESSION_MODULE).map((f) => `${e} -> ${f}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('only the store names its storage key', () => {
+    const named = appFiles.filter((p) => SESSION_KEY.test(readFileSync(join(src, p), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')));
+    expect(named).toEqual([SESSION_MODULE]);
+  });
+});
+
+/**
  * The event stream takes the bearer token, so the worker holds it and
  * relays events to pages over a port. Pages and content scripts never
  * open it: no module they load starts a feed or names the stream path.

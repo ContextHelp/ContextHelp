@@ -20,6 +20,7 @@ import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
 import { captureService } from '../services/contracts';
 import { pageCaptureService } from '../services/page-capture';
+import { sessionService } from '../services/session';
 import { EVENT_STREAM_PORT } from './ports';
 import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
 
@@ -202,6 +203,44 @@ describe('worker start: the in-page card', () => {
     await expect(card.stageSelection(DRAFT)).rejects.toMatchObject({ name: 'CaptureRefused' });
     const list = await captureService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 }).list();
     expect(list).toEqual([]);
+  });
+});
+
+const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE };
+const sidePanel = () => sessionService.get({ bus: busFrom(SIDE_PANEL, 'options'), timeoutMs: 500 });
+
+describe('worker start: session (FR-22)', () => {
+  it("keeps the panel's active profile in the session area only; a reopened panel reads it back", async () => {
+    await optionsPage().update({ defaultProfile: 'work' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await expect(sidePanel().setActiveProfile('research')).resolves.toEqual({
+      activeProfile: 'research',
+      defaultProfile: 'work',
+    });
+    expect(fake.storage.session.data.get('state:activeProfile')).toEqual({ v: 'research' });
+    expect(JSON.stringify([...fake.storage.local.data])).not.toContain('research');
+    // A second panel (the sidebar closed and opened again) on a fresh bus.
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'research', defaultProfile: 'work' });
+    // The options default is unchanged.
+    await expect(optionsPage().get()).resolves.toMatchObject({ defaultProfile: 'work' });
+    expect(setAccessLevelCalls()).toEqual([]);
+  });
+
+  it('the active profile survives a worker restart', async () => {
+    await sidePanel().setActiveProfile('research');
+    const kept = new Map(fake.storage.session.data);
+    fake = fakeChrome();
+    for (const [k, v] of kept) fake.storage.session.data.set(k, v);
+    (globalThis as { chrome?: unknown }).chrome = fake.chrome;
+    await startWorker();
+    await expect(sidePanel().get()).resolves.toMatchObject({ activeProfile: 'research' });
+  });
+
+  it('refuses a content script, reads and writes alike', async () => {
+    const cs = sessionService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(cs.get()).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(cs.setActiveProfile('research')).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(fake.storage.session.data.has('state:activeProfile')).toBe(false);
   });
 });
 
