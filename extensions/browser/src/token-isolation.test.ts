@@ -113,6 +113,28 @@ describe('token isolation', () => {
   });
 });
 
+/**
+ * The event stream takes the bearer token, so the worker holds it and
+ * relays events to pages over a port. Pages and content scripts never
+ * open it: no module they load starts a feed or names the stream path.
+ */
+const OPENS_STREAM = [/\bcreateEventFeed\s*\(/, /\/api\/v1\/events\b/];
+const opensStream = (f: string) => {
+  const code = readFileSync(join(src, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  return OPENS_STREAM.some((re) => re.test(code));
+};
+
+describe('event stream isolation', () => {
+  it('the check sees a stream opener', () => {
+    expect(OPENS_STREAM.some((re) => re.test("createEventFeed({ open: (s) => fetch('/api/v1/events') })"))).toBe(true);
+  });
+
+  it('no extension page or content script opens the event stream', () => {
+    const offenders = nonWorkerEntries.flatMap((e) => [...reach(e)].filter(opensStream).map((f) => `${e} -> ${f}`));
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('valueImports', () => {
   it('follows value imports and re-exports, skips type-only ones', () => {
     const code = [
