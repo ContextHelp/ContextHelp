@@ -2,8 +2,6 @@
 
 > **Superseded** by [ADR-092](../decisions/ADR-092-browser-extension-on-exo.md).
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Cross-browser extension (Chrome MV3 / Firefox MV2) that captures from any tab via context menu, popup, and keyboard shortcut, with site-specific adaptors and offline queue.
 
 **Architecture:** WXT framework generates MV3 (Chrome/Edge) and MV2 (Firefox) from one source. Background script handles context menu, hotkey, cookie bridge, and offline queue retry. Content scripts provide selection helper and site-specific adaptors. CORS middleware (Plan 4 Task 1 — `internal/server/http/middleware_cors.go`) enables extension↔server communication.
