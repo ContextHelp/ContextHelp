@@ -1,13 +1,17 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { fakeSource, object } from '../../data/testing/fake-source';
-import { memoryRouteStore } from '../../worker/testing/navigator';
+import { memoryRouteStore, memorySwitcherStore } from '../../worker/testing/navigator';
 import { Sidebar } from './Sidebar';
+
+jest.mock('../../settings', () => ({
+  BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
+}));
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('sidebar', () => {
   it('opens on the start view (the capture form) with no route handed over', () => {
-    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} windowId={3} home={<p>capture form</p>} />);
+    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} openOptions={() => undefined} windowId={3} home={<p>capture form</p>} />);
     expect(screen.getByText('capture form')).toBeTruthy();
   });
 
@@ -19,6 +23,8 @@ describe('sidebar', () => {
       <Sidebar
         source={fakeSource({ objects: [object('o1', { summaries: ['First object'] })] })}
         routes={routes}
+        switcher={memorySwitcherStore()}
+        openOptions={() => undefined}
         windowId={3}
         home={<p>capture form</p>}
       />,
@@ -34,6 +40,8 @@ describe('sidebar', () => {
       <Sidebar
         source={fakeSource({ entities: [{ slug: 'people.ada', title: 'Ada' }] })}
         routes={routes}
+        switcher={memorySwitcherStore()}
+        openOptions={() => undefined}
         windowId={3}
         home={<p>capture form</p>}
       />,
@@ -48,7 +56,7 @@ describe('sidebar', () => {
   });
 
   it('opens Recent captures from the start view; the link hides while it is open', async () => {
-    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} windowId={3} home={<p>capture form</p>} />);
+    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} openOptions={() => undefined} windowId={3} home={<p>capture form</p>} />);
     act(() => screen.getByRole('button', { name: 'Recent captures' }).click());
     expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Recent captures' })).toBeNull();
@@ -59,7 +67,7 @@ describe('sidebar', () => {
     let n = 0;
     const events = { subscribe: () => (subs.push(++n), () => void subs.pop()) };
     const { unmount } = render(
-      <Sidebar source={fakeSource()} routes={memoryRouteStore()} windowId={3} home={<p>capture form</p>} events={events} />,
+      <Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} openOptions={() => undefined} windowId={3} home={<p>capture form</p>} events={events} />,
     );
     expect(subs).toHaveLength(1);
     unmount();

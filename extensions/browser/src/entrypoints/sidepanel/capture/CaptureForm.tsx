@@ -2,9 +2,10 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { usePersisted } from '@exo/adapter-react/storage';
 import { describeError } from '../../../api/errors';
 import { useIsOwner } from '../../../data/capture-hooks';
+import { useActiveProfile } from '../../../data/hooks';
 import type { CaptureKind, Stance } from '../../../models/captures';
 import type { Page } from '../../../page';
-import { defaultHighlightStance, defaultProfile, defaultStance } from '../../../settings';
+import { defaultHighlightStance, defaultStance } from '../../../settings';
 import { StancePicker } from '../../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
 import { Button } from '../../../ui/primitives/button';
@@ -12,7 +13,6 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../u
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
 import { Textarea } from '../../../ui/primitives/textarea';
-import { FormHeader } from './FormHeader';
 import { HintField } from './HintField';
 import { NothingToSend, Refused, send, type Senders } from './send';
 
@@ -21,7 +21,6 @@ export interface FormServices extends Senders {
   activePage(): Promise<Page>;
   /** Calls back when the active tab changes; returns the unsubscribe. */
   watchActivePage(onChange: () => void): () => void;
-  openOptions(): void;
 }
 
 /** The note hint for the owner's credential: no one else reads the note. */
@@ -136,9 +135,10 @@ const Refusal = ({ text }: { text: string }) => (
 );
 
 /**
- * The capture form, the sidebar's start view (mock M2): header (profile and
- * health), kind tabs Page / Highlight / Element / Note, the body, and a
- * footer naming the target profile beside the submit. One submit is one
+ * The capture form, the sidebar's start view (mock M2), under the sidebar's
+ * header (profile and health): kind tabs Page / Highlight / Element / Note,
+ * the body, and a footer naming the target profile (the session's, FR-22)
+ * beside the submit. One submit is one
  * capture, sent at once. The stance starts at the default from options for
  * the kind (highlights: their own default) and the user can change or clear
  * it before sending; after a send the next capture starts from the defaults
@@ -146,14 +146,12 @@ const Refusal = ({ text }: { text: string }) => (
  */
 export function CaptureForm({ services }: { services: FormServices }) {
   const ids = useId();
-  const [savedProfile] = usePersisted(defaultProfile);
   const [savedStance] = usePersisted(defaultStance);
   const [savedHighlightStance] = usePersisted(defaultHighlightStance);
   const owner = useIsOwner();
   const page = useActivePage(services);
 
   const [kind, setKind] = useState<CaptureKind>('page');
-  const [pickedProfile, setPickedProfile] = useState<string | null>(null);
   const [pickedStance, setPickedStance] = useState<Partial<Record<CaptureKind, Stance | null>>>({});
   const [hint, setHint] = useState('');
   const [note, setNote] = useState('');
@@ -161,7 +159,7 @@ export function CaptureForm({ services }: { services: FormServices }) {
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
-  const profile = pickedProfile ?? (savedProfile || null);
+  const { profile } = useActiveProfile();
   const fallbackStance = (kind === 'selection' ? savedHighlightStance : savedStance) ?? null;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
@@ -204,11 +202,11 @@ export function CaptureForm({ services }: { services: FormServices }) {
       }}
     >
       <Card className="gap-4">
-        <CardHeader>
-          <CardTitle id={`${ids}-title`} role="heading" aria-level={1} className="sr-only">
+        {/* Named for the form; the profile and health sit in the sidebar's header above. */}
+        <CardHeader className="sr-only">
+          <CardTitle id={`${ids}-title`} role="heading" aria-level={1}>
             Capture
           </CardTitle>
-          <FormHeader profile={profile} onProfile={edit(setPickedProfile)} openOptions={services.openOptions} />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as CaptureKind))}>

@@ -14,40 +14,66 @@ export interface PendingRoute {
   windowId?: number;
 }
 
-/** The slice of an Exo persisted value the handoff uses. */
-export interface RouteStore {
+/** The slice of an Exo persisted value a handoff uses. */
+export interface HandoffStore<T> {
   readonly ready: Promise<void>;
-  get(): PendingRoute | null;
-  set(value: PendingRoute | null): Promise<void>;
-  subscribe(fn: (value: PendingRoute | null) => void): () => void;
+  get(): T | null;
+  set(value: T | null): Promise<void>;
+  subscribe(fn: (value: T | null) => void): () => void;
 }
 
+export type RouteStore = HandoffStore<PendingRoute>;
+
 /**
- * Open each route handed to this sidebar (in `windowId`; undefined when
- * the window is unknown) with `open`, and clear it. A route opens only
- * where the window ids are equal, both unknown included, so a route never
- * crosses windows. A route with no window that reaches a sidebar knowing
- * its window is cleared unopened; another window's route is left for it.
+ * The worker asking the sidebar to open its profile list (the
+ * switch-profile command, FR-22), handed over like a route.
  */
-export function followHandoff(
-  store: RouteStore,
+export interface SwitcherRequest {
+  /** The window the request is for; absent: only a sidebar that does not know its own window takes it. */
+  windowId?: number;
+  /** When it was asked (ms): two presses are two changes of the stored value. */
+  at: number;
+}
+
+export type SwitcherStore = HandoffStore<SwitcherRequest>;
+
+/**
+ * Take each value handed to this sidebar (in `windowId`; undefined when
+ * the window is unknown) with `take`, and clear it. A value is taken only
+ * where the window ids are equal, both unknown included, so it never
+ * crosses windows. A value with no window that reaches a sidebar knowing
+ * its window is cleared untaken; another window's value is left for it.
+ */
+export function followHandoffOf<T extends { windowId?: number }>(
+  store: HandoffStore<T>,
   windowId: number | undefined,
-  open: (path: string) => void,
+  take: (value: T) => void,
 ): () => void {
   let live = true;
-  const take = (v: PendingRoute | null) => {
+  const onValue = (v: T | null) => {
     if (!live || !v) return;
     if (v.windowId !== windowId) {
       if (v.windowId === undefined) void store.set(null);
       return;
     }
-    if (parsePath(v.path)) open(v.path);
+    take(v);
     void store.set(null);
   };
-  void store.ready.then(() => take(store.get()));
-  const off = store.subscribe(take);
+  void store.ready.then(() => onValue(store.get()));
+  const off = store.subscribe(onValue);
   return () => {
     live = false;
     off();
   };
+}
+
+/** Open each route handed to this sidebar with `open` (see followHandoffOf); an unknown path is dropped. */
+export function followHandoff(
+  store: RouteStore,
+  windowId: number | undefined,
+  open: (path: string) => void,
+): () => void {
+  return followHandoffOf(store, windowId, (v) => {
+    if (parsePath(v.path)) open(v.path);
+  });
 }

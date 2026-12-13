@@ -22,7 +22,7 @@ export interface KnowledgeSource {
    * resolves the tab and applies the lookup rules (lookups on, no
    * credential-shaped URL); pages never pass a URL.
    */
-  thisPage?: { objects(params?: PageParams): Promise<ThisPagePage> };
+  thisPage?: { objects(params?: ThisPageParams): Promise<ThisPagePage> };
   profiles(): Promise<Profile[]>;
   captures: {
     /** Every local capture, newest first. */
@@ -38,7 +38,13 @@ export interface KnowledgeSource {
   };
   session: {
     get(): Promise<Session>;
-    setActiveProfile(slug: string | null): Promise<void>;
+    /** Switch this session's profile; null goes back to the options default. */
+    setActiveProfile(slug: string | null): Promise<unknown>;
+    /**
+     * Save `slug` as the options default ("make default"). Optional:
+     * absent, pages offer no such action.
+     */
+    makeDefault?(slug: string): Promise<void>;
   };
   /**
    * The saved server and token as the connection test finds them (FR-15).
@@ -77,6 +83,11 @@ export interface PageParams {
   cursor?: string;
 }
 
+/** A this-page read: the page to resume from and the profile it is read in (a lens). */
+export interface ThisPageParams extends PageParams {
+  profile?: string | null;
+}
+
 /** One page of a multi-row read. */
 export interface Page<T> {
   items: T[];
@@ -107,7 +118,10 @@ export type ThisPagePage = Page<KnowledgeObject>;
 export type BacklinksPage = Page<KnowledgeObject>;
 
 export interface Session {
+  /** The profile captures and reads use: picked this session, else the options default; null: neither. */
   activeProfile: string | null;
+  /** The options default, when the source knows it; null: none set. */
+  defaultProfile?: string | null;
 }
 
 /** Where a capture is (src/models/captures.ts). */

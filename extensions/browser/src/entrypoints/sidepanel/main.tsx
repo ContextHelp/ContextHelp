@@ -5,15 +5,17 @@ import { createPortFeed } from '../../data/events';
 import { createWorkerSource } from '../../data/rpc-source';
 import { activePage, watchActivePage } from '../../page';
 import { EVENT_STREAM_PORT } from '../../services/events';
-import { pendingRoute } from '../../routes/pending';
+import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
 import { inboxService } from '../../services/inbox';
+import { SWITCH_PROFILE } from '../../commands';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { Sidebar } from './Sidebar';
 
 declare const chrome: {
   runtime: { openOptionsPage(): Promise<void>; connect(info: { name: string }): PortLike };
   windows: { getCurrent(): Promise<{ id?: number }> };
+  commands: { getAll(): Promise<Array<{ name?: string; shortcut?: string }>> };
 };
 
 // Knowledge reads go to the worker over RPC; the page holds no token.
@@ -28,8 +30,8 @@ const services: FormServices = {
   inbox: inboxService.get(),
   activePage,
   watchActivePage,
-  openOptions: () => void chrome.runtime.openOptionsPage(),
 };
+const openOptions = () => void chrome.runtime.openOptionsPage();
 
 // Routes are handed over per window; with the window unknown, take any.
 const windowId = chrome.windows.getCurrent().then(
@@ -37,8 +39,24 @@ const windowId = chrome.windows.getCurrent().then(
   () => undefined,
 );
 
-void windowId.then((id) =>
+// The switch-profile key as the user has it (they can change or clear it
+// in the browser's shortcut settings); none when unknown.
+const shortcut = chrome.commands.getAll().then(
+  (all) => all.find((c) => c.name === SWITCH_PROFILE)?.shortcut ?? '',
+  () => '',
+);
+
+void Promise.all([windowId, shortcut]).then(([id, keys]) =>
   createRoot(document.getElementById('root')!).render(
-    <Sidebar source={source} routes={pendingRoute} windowId={id} home={<CaptureForm services={services} />} events={events} />,
+    <Sidebar
+      source={source}
+      routes={pendingRoute}
+      switcher={pendingSwitcher}
+      windowId={id}
+      shortcut={keys}
+      openOptions={openOptions}
+      home={<CaptureForm services={services} />}
+      events={events}
+    />,
   ),
 );

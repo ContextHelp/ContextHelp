@@ -1,12 +1,12 @@
 /** A real Navigator over a panel and an in-memory route store, for gesture tests. Test-only. */
 import type { PanelLike } from '../../panel';
-import type { PendingRoute, RouteStore } from '../../routes/handoff';
+import type { HandoffStore, PendingRoute, RouteStore, SwitcherRequest, SwitcherStore } from '../../routes/handoff';
 import { Navigator, sidebarSurface } from '../navigate';
 
-export function memoryRouteStore(): RouteStore & { writes: Array<PendingRoute | null> } {
-  let value: PendingRoute | null = null;
-  const subs = new Set<(v: PendingRoute | null) => void>();
-  const writes: Array<PendingRoute | null> = [];
+function memoryStore<T>(): HandoffStore<T> & { writes: Array<T | null> } {
+  let value: T | null = null;
+  const subs = new Set<(v: T | null) => void>();
+  const writes: Array<T | null> = [];
   return {
     writes,
     ready: Promise.resolve(),
@@ -18,6 +18,14 @@ export function memoryRouteStore(): RouteStore & { writes: Array<PendingRoute | 
     },
     subscribe: (fn) => (subs.add(fn), () => void subs.delete(fn)),
   };
+}
+
+export function memoryRouteStore(): RouteStore & { writes: Array<PendingRoute | null> } {
+  return memoryStore<PendingRoute>();
+}
+
+export function memorySwitcherStore(): SwitcherStore & { writes: Array<SwitcherRequest | null> } {
+  return memoryStore<SwitcherRequest>();
 }
 
 export function sidebarNavigator(panel: PanelLike) {

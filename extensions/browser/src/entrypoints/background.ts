@@ -9,8 +9,9 @@ import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
 import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
+import { activeProfile } from '../models/session';
 import { registerPanelBehavior } from '../panel';
-import { pendingRoute } from '../routes/pending';
+import { pendingRoute, pendingSwitcher } from '../routes/pending';
 import {
   BUILD,
   defaultHighlightStance,
@@ -32,10 +33,11 @@ import { CardGestures } from '../worker/card-gestures';
 import { contentClient } from '../worker/content';
 import { InboxWorker } from '../worker/inbox';
 import { EventRelay } from '../worker/events';
-import { Navigator, sidebarSurface } from '../worker/navigate';
+import { Navigator, sidebarSurface, sidebarSwitcher } from '../worker/navigate';
 import { acceptPagePorts } from '../worker/ports';
 import { PageCaptureWorker } from '../worker/page-capture';
 import { contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
+import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
 import { KnowledgeStub, LookupStub } from '../worker/stubs';
 import { apiToken } from '../worker/token';
@@ -102,6 +104,7 @@ export default defineBackground(() => {
       serverUrl,
       defaultServerUrl: BUILD.serverUrl,
       defaultProfile,
+      activeProfile,
       defaultPipeline,
       rules: apiDeps.rules,
     });
@@ -142,7 +145,7 @@ export default defineBackground(() => {
     activeTabId,
     card: { open: (tabId: number) => content.openCard(tabId) },
   };
-  registerCommands(gestures);
+  registerCommands({ ...gestures, openSwitcher: sidebarSwitcher(panel, pendingSwitcher) });
   registerMenus(gestures);
 
   // The token is read only here; extension pages get settings and server
@@ -168,7 +171,16 @@ export default defineBackground(() => {
     { connect: () => api.connect(), onTokenSaved: () => jobs.requeueUnauthorized() },
   );
   serveTokenServices(bus, { settings, api });
-  servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator, inbox });
+  // The sidebar's active profile (FR-22): session area, worker only.
+  const session = new SessionWorker({ activeProfile, defaultProfile });
+  servePageServices(bus, {
+    capture,
+    lookup: new LookupStub(),
+    knowledge: new KnowledgeStub(),
+    navigate: navigator,
+    inbox,
+    session,
+  });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
   servePageCapture(bus, new PageCaptureWorker(capture, cardGestures));

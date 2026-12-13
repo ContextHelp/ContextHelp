@@ -1,5 +1,5 @@
 import type { PanelLike } from '../panel';
-import type { RouteStore } from '../routes/handoff';
+import type { RouteStore, SwitcherStore } from '../routes/handoff';
 import { InvalidRoute, parsePath, toPath, type Target } from '../routes/targets';
 import type { NavigateService, Opening } from '../services/navigate';
 
@@ -82,4 +82,14 @@ export function sidebarSurface(panel: PanelLike, store: RouteStore): Surface {
       return Promise.all([opened, handed]).then(() => undefined);
     },
   };
+}
+
+/**
+ * Open the sidebar's profile list (switch-profile command): open the panel
+ * first, synchronously, as `sidebarSurface` does, then leave the request
+ * for the sidebar to take. A panel that does not open is asked nothing.
+ */
+export function sidebarSwitcher(panel: PanelLike, store: SwitcherStore, now: () => number = Date.now) {
+  return (at: Opening): Promise<void> =>
+    panel.open(at).then(() => store.set({ ...(at.windowId !== undefined ? { windowId: at.windowId } : {}), at: now() }));
 }

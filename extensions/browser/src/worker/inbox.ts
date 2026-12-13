@@ -49,7 +49,7 @@ export class InboxWorker implements InboxService {
     const serverOrigin = originOf(s.serverUrl);
     const mentions = checkedMentions(input);
     const stance = checkedStance(input);
-    const profile = (input.profile ?? s.defaultProfile).trim();
+    const profile = (input.profile ?? s.profile).trim();
     const note = input.note?.trim() ?? '';
     const hints = [...(input.hints ?? [])];
     checkSize(content, note, hints);

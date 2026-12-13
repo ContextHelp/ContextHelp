@@ -112,7 +112,9 @@ export default defineConfig(({ mode, publicEnv }) => {
     // they exist before code first requests them.
     // Commands go through the hatch because exo's typed `commands` are not
     // yet emitted into the built manifest. Alt+Shift (Option+Shift on mac):
-    // Ctrl/Command+Shift+C is the DevTools inspect shortcut.
+    // Ctrl/Command+Shift+C is the DevTools inspect shortcut, and
+    // Ctrl/Command+Shift+P opens a private window in Firefox. Chrome takes
+    // at most four suggested keys; three are used.
     manifest: {
       action: { default_title: 'ctxt' },
       permissions: ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'],
@@ -125,6 +127,10 @@ export default defineConfig(({ mode, publicEnv }) => {
         'clip-selection': {
           description: 'Clip the selected text',
           suggested_key: { default: 'Alt+Shift+S' },
+        },
+        'switch-profile': {
+          description: 'Switch profile',
+          suggested_key: { default: 'Alt+Shift+P' },
         },
       },
     },

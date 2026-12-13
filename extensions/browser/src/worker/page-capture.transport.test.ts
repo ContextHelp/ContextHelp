@@ -18,6 +18,7 @@ import { inboxService } from '../services/inbox';
 import { knowledgeService } from '../services/knowledge';
 import { navigateService } from '../services/navigate';
 import { pageCaptureService } from '../services/page-capture';
+import { sessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
 import { CaptureRefused } from '../models/outbound';
@@ -169,6 +170,10 @@ describe('page capture service over the extension transport', () => {
         knowledge: record('knowledge', new KnowledgeStub()),
         navigate: record('navigate', { navigate: async () => undefined }),
         inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),
+        session: record('session', {
+          get: async () => ({ activeProfile: null, defaultProfile: null }),
+          setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),
+        }),
       }),
       serveTokenServices(bus, {
         settings: record('settings', new SettingsService(settingsStores)),
@@ -344,6 +349,8 @@ describe('page capture service over the extension transport', () => {
     ['knowledge', 'search', (bus) => knowledgeService.get({ bus, timeoutMs: 200 }) as never],
     ['navigate', 'navigate', (bus) => navigateService.get({ bus, timeoutMs: 200 }) as never],
     ['inbox', 'send', (bus) => inboxService.get({ bus, timeoutMs: 200 }) as never],
+    ['session', 'get', (bus) => sessionService.get({ bus, timeoutMs: 200 }) as never],
+    ['session', 'setActiveProfile', (bus) => sessionService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],

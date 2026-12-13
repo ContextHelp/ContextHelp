@@ -13,6 +13,7 @@ import {
   type CaptureSummary,
   type KnowledgeList,
   type SearchPage,
+  type Session,
   type ThisPagePage,
 } from './source';
 
@@ -35,28 +36,65 @@ function loadable<T>(q: { data: T | undefined; isLoading: boolean; error: unknow
 }
 
 export interface SessionState {
+  /** The profile captures and reads use (picked this session, else the options default); null: neither. */
   activeProfile: string | null;
+  /** The options default, when the source knows it. */
+  defaultProfile: string | null;
   /** True until the session is read; profile-scoped hooks wait for it. */
   isLoading: boolean;
   setActiveProfile(slug: string | null): Promise<void>;
+  /** Save a profile as the options default; absent when the source cannot. */
+  makeDefault?: (slug: string) => Promise<void>;
 }
 
-/** The session's active profile, shared by every page through the source. */
+/**
+ * The session's active profile, shared by every page through the source.
+ * Switching it moves every profile-scoped read (search, this page, objects,
+ * entities, lists) to a cache entry keyed by the new profile, so they are
+ * read again with it; captures sent from then on name it.
+ */
 export function useSession(): SessionState {
   const { source, client } = useData();
   const q = useQuery({ queryKey: keys.session(), queryFn: () => source.session.get() }, client);
+  const reread = () => client.invalidateQueries({ queryKey: keys.session() });
   const set = useMutation(
     {
       mutationFn: (slug: string | null) => source.session.setActiveProfile(slug),
-      onSuccess: (_, slug) => client.setQueryData(keys.session(), { activeProfile: slug }),
+      onSuccess: (_, slug) => {
+        client.setQueryData<Session>(keys.session(), (old) => ({ ...old, activeProfile: slug }));
+        void reread();
+      },
+    },
+    client,
+  );
+  const makeDefault = source.session.makeDefault;
+  const saveDefault = useMutation(
+    {
+      mutationFn: (slug: string) => source.session.makeDefault!(slug),
+      onSuccess: (_, slug) => {
+        client.setQueryData<Session>(keys.session(), (old) => ({ activeProfile: null, ...old, defaultProfile: slug }));
+        void reread();
+      },
     },
     client,
   );
   return {
     activeProfile: q.data?.activeProfile ?? null,
+    defaultProfile: q.data?.defaultProfile ?? null,
     isLoading: q.isLoading,
-    setActiveProfile: (slug) => set.mutateAsync(slug),
+    setActiveProfile: async (slug) => void (await set.mutateAsync(slug)),
+    ...(makeDefault ? { makeDefault: (slug: string) => saveDefault.mutateAsync(slug) } : {}),
   };
+}
+
+/**
+ * The profile the next capture goes into, for any capture list (the form's
+ * footer, a pending list): the session's active profile; null when neither
+ * a session pick nor an options default exists (the server's default).
+ */
+export function useActiveProfile(): { profile: string | null; isLoading: boolean } {
+  const s = useSession();
+  return { profile: s.activeProfile, isLoading: s.isLoading };
 }
 
 /** Explicit profile, else the session's; `ready` false while the session loads. */
@@ -211,7 +249,7 @@ export function useThisPage(opts: { profile?: string | null } = {}): PagedLoadab
       queryKey: keys.thisPage(profile),
       queryFn: ({ pageParam }) =>
         source.thisPage
-          ? source.thisPage.objects({ cursor: pageParam })
+          ? source.thisPage.objects({ cursor: pageParam, profile })
           : Promise.reject(new NotSupported('this page')),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (last: ThisPagePage) => last.cursor,

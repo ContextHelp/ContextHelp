@@ -1,10 +1,12 @@
 import configFn from '../exo.config.ts';
 import type { ExoConfigFn } from '@exo/cli';
 import { createPanel, type PanelSeam, type PanelTarget } from '@exo/cli/panel';
-import { COMMANDS, handleCommand, registerCommands } from './commands';
+import { CLIP_COMMANDS, COMMANDS, SWITCH_PROFILE, handleCommand, registerCommands, type CommandGestures } from './commands';
 import type { Gestures } from './gestures';
 import type { PendingRoute } from './routes/handoff';
-import { sidebarNavigator } from './worker/testing/navigator';
+import { sidebarNavigator, memorySwitcherStore } from './worker/testing/navigator';
+import { sidebarSwitcher } from './worker/navigate';
+import type { SwitcherRequest } from './routes/handoff';
 import { NotImplemented, type CaptureRequest } from './services/contracts';
 
 type Tab = { id?: number; windowId?: number };
@@ -24,10 +26,14 @@ const request = jest.fn<Promise<{ captureId: string }>, [CaptureRequest]>();
 const activeTabId = jest.fn<Promise<number | undefined>, []>();
 const openCard = jest.fn<Promise<boolean>, [number]>();
 let routes: Array<PendingRoute | null> = [];
-const gestures = (panel = chromePanel): Gestures => {
+let switcher: Array<SwitcherRequest | null> = [];
+const gestures = (panel = chromePanel): CommandGestures => {
   const { navigator, store } = sidebarNavigator(panel);
   routes = store.writes;
-  return { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId, card: { open: openCard } };
+  const asks = memorySwitcherStore();
+  switcher = asks.writes;
+  const g: Gestures = { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId, card: { open: openCard } };
+  return { ...g, openSwitcher: sidebarSwitcher(panel, asks) };
 };
 
 beforeEach(() => {
@@ -55,13 +61,13 @@ describe('commands', () => {
     expect(Object.keys(c.manifest?.commands as object).sort()).toEqual([...COMMANDS].sort());
   });
 
-  it.each(COMMANDS)('chrome: %s opens the side panel on the window it was pressed in', async (name) => {
+  it.each(CLIP_COMMANDS)('chrome: %s opens the side panel on the window it was pressed in', async (name) => {
     await handleCommand(name, { windowId: 7 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 7 });
     expect(routes).toEqual([{ path: '/', windowId: 7 }]);
   });
 
-  it.each(COMMANDS)('firefox: %s opens the sidebar', async (name) => {
+  it.each(CLIP_COMMANDS)('firefox: %s opens the sidebar', async (name) => {
     await handleCommand(name, { windowId: 7 }, gestures(firefoxPanel));
     expect(sidebarOpen).toHaveBeenCalledTimes(1);
   });
@@ -69,6 +75,38 @@ describe('commands', () => {
   it('firefox: opens the sidebar even when no tab came with the command', async () => {
     await handleCommand('clip-page', undefined, gestures(firefoxPanel));
     expect(sidebarOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('declares the profile switcher as Alt+Shift+P, within the four suggested keys Chrome allows', async () => {
+    const vars = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
+    const c = await (configFn as ExoConfigFn)({ mode: 'production', env: vars, publicEnv: vars as never });
+    const commands = c.manifest?.commands as Record<string, { description: string; suggested_key?: { default: string } }>;
+    expect(commands[SWITCH_PROFILE]).toEqual({
+      description: 'Switch profile',
+      suggested_key: { default: 'Alt+Shift+P' },
+    });
+    const keys = Object.values(commands).flatMap((x) => (x.suggested_key ? [x.suggested_key.default] : []));
+    expect(keys.length).toBeLessThanOrEqual(4);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('chrome: switch-profile opens the side panel on its window and asks it for the profile list, no route, no capture', async () => {
+    await handleCommand(SWITCH_PROFILE, { id: 5, windowId: 7 }, gestures());
+    expect(sideOpen).toHaveBeenCalledWith({ windowId: 7 });
+    expect(switcher).toEqual([{ windowId: 7, at: expect.any(Number) }]);
+    expect(routes).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('firefox: switch-profile opens the sidebar, synchronously, then asks for the list', () => {
+    void handleCommand(SWITCH_PROFILE, { windowId: 7 }, gestures(firefoxPanel));
+    expect(sidebarOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('chrome: switch-profile without a window opens nothing and asks for nothing', async () => {
+    await expect(handleCommand(SWITCH_PROFILE, undefined, gestures())).rejects.toMatchObject({ name: 'PanelTargetError' });
+    expect(sideOpen).not.toHaveBeenCalled();
+    expect(switcher).toEqual([]);
   });
 
   it('ignores an unknown command', async () => {

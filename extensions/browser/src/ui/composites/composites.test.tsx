@@ -16,6 +16,7 @@ import {
   TagChips,
   describeCounts,
   mergeVariants,
+  ariaShortcut,
   type AutocompleteItem,
   type ObjectSummary,
 } from './index';
@@ -273,6 +274,61 @@ describe('ProfileSwitcher', () => {
     );
     fireEvent.click(within(open()).getByRole('menuitem', { name: /research/ }));
     expect(picked).toEqual(['research']);
+  });
+});
+
+describe('ProfileSwitcher: default and shortcut', () => {
+  it.each([
+    ['⌥⇧P', 'Alt+Shift+P'],
+    ['Alt+Shift+P', 'Alt+Shift+P'],
+    ['Ctrl+Shift+P', 'Control+Shift+P'],
+    ['⌘⇧P', 'Meta+Shift+P'],
+  ])('announces %s as %s', (shown, aria) => {
+    expect(ariaShortcut(shown)).toBe(aria);
+  });
+
+  it('shows the shortcut hint, marks the default and offers to make the active one the default', () => {
+    const made: string[] = [];
+    render(
+      <ProfileSwitcher
+        profiles={PROFILES}
+        active="research"
+        defaultProfile="work"
+        onMakeDefault={(s) => made.push(s)}
+        shortcut="Alt+Shift+P"
+        onSelect={() => {}}
+        health={{ tone: 'ok', label: 'Connected' }}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: /Profile: research/ });
+    expect(within(trigger).getByText('Alt+Shift+P')).toBeTruthy();
+    expect(trigger.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+P');
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: /work/ }).textContent).toBe('workdefault1');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Make default' }));
+    expect(made).toEqual(['research']);
+  });
+
+  it('no offer while the active profile is the default, or without a handler', () => {
+    const { unmount } = render(
+      <ProfileSwitcher
+        profiles={PROFILES}
+        active="work"
+        defaultProfile="work"
+        onMakeDefault={() => {}}
+        onSelect={() => {}}
+        health={{ tone: 'ok', label: 'Connected' }}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: /Profile: work/ }), { key: 'Enter' });
+    expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Make default' })).toBeNull();
+    unmount();
+    render(
+      <ProfileSwitcher profiles={PROFILES} active="research" onSelect={() => {}} health={{ tone: 'ok', label: 'Connected' }} />,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: /Profile: research/ }), { key: 'Enter' });
+    expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Make default' })).toBeNull();
   });
 });
 
