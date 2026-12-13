@@ -1,6 +1,6 @@
 # ADR-092 – Browser Extension on Exo: Chrome and Firefox MV3, One Panel, Worker-Only HTTP
 
-> **Status:** Accepted (owner, 2026-12-12)
+> **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -294,6 +294,21 @@ cookie.**
     from serving `storage.local` to a content script, and the session area needs no guard.
     Extension pages can read the session area like any trusted context; that they never do
     is the code's duty (R2), pinned by the tests below.
+
+    > *Amended 2026-12-13 (owner decision).* The token store stays on Exo's plain session
+    > adapter, `createChromeStorageAdapter("session")`; `@exo/storage` trusted-contexts
+    > (`access: "trusted-contexts"`) is deliberately not used for the token. `storage.session`
+    > is already closed to content scripts by default on Chrome and Firefox (sources above), so
+    > the mode adds no boundary. On Chrome it calls
+    > `storage.session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })` at creation, which
+    > sets the default again and adds nothing, and the spy test above would record it. On
+    > Firefox, which has no `setAccessLevel`, `requireNativeEnforcement: true` throws at
+    > creation (`packages/storage/src/chrome-storage-adapter.ts:221-225`, Exo `a4945c7`;
+    > the Chrome call is lines 212-216), so there would be no token on Firefox. This
+    > supersedes the token-storage part of the earlier Exo bump decision, which moved the
+    > token onto trusted-contexts storage; the rest of that decision stands. Per-area
+    > native enforcement is an Exo gap raised upstream (Consequences); the app carries no
+    > workaround.
 
     **What the user sees.** The token is gone after every browser restart and after the
     extension is reloaded, updated, disabled or reinstalled. The panel and options then show
@@ -738,8 +753,10 @@ cookie.**
   secret keys, which can alter captures from code hosts and break highlight anchors.
 - **Firefox parity depends on Exo.** The Firefox build is produced, zipped and checked from day
   one, but functional parity waits on Exo framework work: per-target cleanup of the
-  `sidePanel` permission (rule 12), `optional_host_permissions` parity (rule 11), a
-  data-collection grant check (rule 29) and a Firefox e2e runner (rule 28). The panel
+  `sidePanel` permission (rule 12: a matrix build leaks the Chrome pass's `sidePanel` into
+  the Firefox manifest, and `permissions.exclude` cannot remove a raw-hatch entry),
+  `optional_host_permissions` parity (rule 11), `requireNativeEnforcement` per storage area
+  (rule 10), a data-collection grant check (rule 29) and a Firefox e2e runner (rule 28). The panel
   primitive (rule 3) and port-free host-grant patterns (rule 11) have landed in Exo and the
   app uses them. Each gap is raised
   with the owner as an Exo issue, not patched in the extension. The gaps are fixed upstream in
