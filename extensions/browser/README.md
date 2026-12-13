@@ -1580,7 +1580,7 @@ sidebar) lists the newest 20 captures: the local outbox merged with the
 server's `GET /api/v1/capture/recent`, both read through the worker.
 
 - Each row shows its state: Pending, Queued, Processing, Done, Failed,
-  Refused, Token refused or Held. A done capture with an object opens it.
+  Refused, Token refused, Held or Cancelled on the server. A done capture with an object opens it.
   A server job no local capture sent (another device, an earlier install)
   is a row of its own, with no actions.
 - Retry on a capture that failed before the server accepted it (out of
@@ -1597,6 +1597,12 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   server's list already shows the job failed) the row offers nothing. A
   server job no local capture sent shows the same label when it failed,
   with no actions.
+- A capture whose job the server cancelled shows "Cancelled on the
+  server" (with the server's reason, if it gave one) and offers Discard
+  only: the server re-runs failed jobs on replay, not cancelled ones, so
+  there is no Retry. While the capture is still sent locally the row
+  offers nothing; a cancelled server job no local capture sent shows the
+  same label, with no actions.
 - A held capture says which server it was staged for (origin only).
   Resend sends it to the server now configured, same key, counted against
   that server's daily limit (refused whole with `LimitReached`, saying
@@ -1631,10 +1637,6 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - Highlight repaint is not scoped to the active profile: the page-captures
   lookup sends no profile and its cache is keyed by server and URL, so a
   profile switch does not repaint.
-- A job the server cancelled shows as failed on the server too, but the
-  server re-runs only failed jobs on replay: Retry on it brings the
-  cancelled job back and runs nothing. Discard it instead.
-
 - Suggestions and completion need the server's `/api/v1/suggest/*`
   routes; without them the form shows no chips and completion offers only
   "Create … as new". They go only to a server on this computer; the
