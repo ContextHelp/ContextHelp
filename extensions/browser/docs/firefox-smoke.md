@@ -16,10 +16,10 @@ Status column:
 No checklist step has been run by hand on Firefox yet: every step is to
 run manually.
 
-Scripted headless run, 2026-12-13, Firefox 162.0, Exo `1185b0d`, the
+Scripted headless run, 2026-12-13, Firefox 162.0, Exo `532fac5`, the
 development and production Firefox zips of the current build, installed as
 a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
-`7cfc22f`:
+`1185b0d`:
 
 - background: the event page starts (`running`, reason `ADDON_INSTALL`);
 - content script: injected after the optional grants, it returns the page
@@ -30,17 +30,16 @@ a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
 
 The browser console showed no error or load warning from the extension
 (no unknown-permission `sidePanel` warning), only Firefox's own (telemetry
-client id, a closed-port notice from its message conduits) and, in the
-production run, a failed request to the placeholder release server the
-build was zipped with (`https://ctxt.example.test`, which does not
-resolve; Firefox reports it as a CORS failure). The run does not stand in
-for any checklist step below.
+client id, a closed-port notice from its message conduits) and, in both
+runs, a failed request to the placeholder server both zips were built with
+(`https://ctxt.example.test`, which does not resolve; Firefox reports it as
+a CORS failure). The run does not stand in for any checklist step below.
 
 The same scripted check on Chrome for Testing 151 (the unpacked dev and
 production builds, plus a content-script extract round trip) passed in
-both modes. On the first attempt of this run, as on earlier ones, its
-first step found `chrome.runtime` undefined in the worker before the
-worker was up (development build); it passed on one retry. The cause is
+both modes, every step on the first attempt. On earlier runs its first
+step sometimes found `chrome.runtime` undefined in the worker before the
+worker was up (development build) and passed on one retry. The cause is
 not investigated; treat a second failure as a real one.
 
 ## Setup
