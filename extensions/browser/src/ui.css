@@ -1,6 +1,6 @@
 :root { color-scheme: light dark; }
 body { margin: 0; padding: 16px; font: 14px system-ui; }
-main { width: 320px; max-width: 100%; }
+main { width: auto; max-width: 100%; }
 main.wide { width: auto; max-width: 480px; }
 h1 { margin: 0 0 8px; font-size: 16px; }
 p { margin: 0 0 8px; }

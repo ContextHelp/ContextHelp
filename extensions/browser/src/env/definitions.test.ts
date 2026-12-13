@@ -10,7 +10,7 @@ import {
 
 const DEV = { EXO_PUBLIC_CTXT_SERVER_URL: 'http://127.0.0.1:8080' };
 const STAGING = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://staging.example.test' };
-const PROD = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test', CTXT_GECKO_ID: 'ctxt@example.test' };
+const PROD = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
 
 describe('parseMode', () => {
   it.each(['development', 'staging', 'production'])('accepts %s', (m) => {
@@ -35,20 +35,10 @@ describe('resolveMode', () => {
   it.each([
     ['development', {}],
     ['staging', {}],
-    ['production', { CTXT_GECKO_ID: 'x@y.z' }],
+    ['production', {}],
     ['staging', { EXO_PUBLIC_CTXT_SERVER_URL: '   ' }],
   ] as const)('%s fails without a server URL (%j)', (mode, vars) => {
     expect(() => resolveMode(mode, vars)).toThrow('EXO_PUBLIC_CTXT_SERVER_URL');
-  });
-  it('production fails without a gecko id', () => {
-    expect(() =>
-      resolveMode('production', { EXO_PUBLIC_CTXT_SERVER_URL: PROD.EXO_PUBLIC_CTXT_SERVER_URL }),
-    ).toThrow('CTXT_GECKO_ID');
-  });
-  it('a set gecko id overrides the placeholder default', () => {
-    expect(resolveMode('staging', { ...STAGING, CTXT_GECKO_ID: 'real@example.test' }).geckoId).toBe(
-      'real@example.test',
-    );
   });
   it('staging and production require https', () => {
     expect(() => resolveMode('staging', { EXO_PUBLIC_CTXT_SERVER_URL: 'http://s.test' })).toThrow(/https/);
@@ -61,11 +51,9 @@ describe('resolveMode', () => {
       /absolute URL/,
     );
   });
-  it('every mode has a distinct name and gecko id', () => {
+  it('every mode has a distinct name', () => {
     const rs = [resolveMode('development', DEV), resolveMode('staging', STAGING), resolveMode('production', PROD)];
-    for (const key of ['displayName', 'geckoId'] as const) {
-      expect(new Set(rs.map((r) => r[key])).size).toBe(3);
-    }
+    expect(new Set(rs.map((r) => r.displayName)).size).toBe(3);
     expect(MODES.production.badge).toBe('');
   });
 });
@@ -73,17 +61,15 @@ describe('resolveMode', () => {
 describe('hostAccess', () => {
   it('requires only the environment server', () => {
     const r = resolveMode('staging', STAGING);
-    expect(hostAccess(r, 'chrome').required).toEqual(['https://staging.example.test/*']);
+    expect(hostAccess(r).required).toEqual(['https://staging.example.test/*']);
   });
-  it('keeps a non-default port on chrome and drops it on firefox', () => {
-    const r = resolveMode('development', DEV);
-    expect(hostAccess(r, 'chrome').required).toEqual(['http://127.0.0.1:8080/*']);
-    expect(hostAccess(r, 'firefox').required).toEqual(['http://127.0.0.1/*']);
+  it('keeps a non-default port', () => {
+    expect(hostAccess(resolveMode('development', DEV)).required).toEqual(['http://127.0.0.1:8080/*']);
   });
   it('broad optional hosts only where a custom server is allowed', () => {
-    expect(hostAccess(resolveMode('development', DEV), 'chrome').optional).toEqual([...CUSTOM_SERVER_HOSTS]);
-    expect(hostAccess(resolveMode('staging', STAGING), 'firefox').optional).toEqual([...CUSTOM_SERVER_HOSTS]);
-    expect(hostAccess(resolveMode('production', PROD), 'chrome').optional).toEqual([]);
+    expect(hostAccess(resolveMode('development', DEV)).optional).toEqual([...CUSTOM_SERVER_HOSTS]);
+    expect(hostAccess(resolveMode('staging', STAGING)).optional).toEqual([...CUSTOM_SERVER_HOSTS]);
+    expect(hostAccess(resolveMode('production', PROD)).optional).toEqual([]);
   });
 });
 

@@ -4,7 +4,6 @@
 import { originMatchPattern } from '@exo/permissions';
 
 export type ModeName = 'development' | 'staging' | 'production';
-export type BrowserName = 'chrome' | 'firefox';
 
 /** Everything the running extension needs to know about its build. */
 export interface BuildInfo {
@@ -21,8 +20,6 @@ export interface BuildInfo {
 export interface ResolvedMode extends BuildInfo {
   /** Name shown in the browser, e.g. `ctxt (dev)`. */
   displayName: string;
-  /** Firefox `browser_specific_settings.gecko.id`. */
-  geckoId: string;
 }
 
 interface ModeSpec {
@@ -31,26 +28,21 @@ interface ModeSpec {
   /** Required http(s) scheme; development also allows plain http. */
   httpsOnly: boolean;
   customServer: boolean;
-  defaultGeckoId?: string;
 }
 
-// Gecko ids must stay distinct per mode so builds install side by side.
-// `.invalid` marks the development/staging defaults as placeholders; the
-// production id is never guessed (CTXT_GECKO_ID is required).
+// Display names stay distinct per mode so builds install side by side.
 export const MODES: Record<ModeName, ModeSpec> = {
   development: {
     displayName: 'ctxt (dev)',
     badge: 'dev',
     httpsOnly: false,
     customServer: true,
-    defaultGeckoId: 'ctxt-browser-dev@ctxt.invalid',
   },
   staging: {
     displayName: 'ctxt (staging)',
     badge: 'staging',
     httpsOnly: true,
     customServer: true,
-    defaultGeckoId: 'ctxt-browser-staging@ctxt.invalid',
   },
   production: {
     displayName: 'ctxt',
@@ -62,8 +54,6 @@ export const MODES: Record<ModeName, ModeSpec> = {
 
 /** The server origin, read by the bundle too (`EXO_PUBLIC_*` reaches it). */
 export const SERVER_URL_VAR = 'EXO_PUBLIC_CTXT_SERVER_URL';
-/** Firefox add-on id; manifest-only, so a plain (non-public) variable. */
-export const GECKO_ID_VAR = 'CTXT_GECKO_ID';
 
 /** Broad optional hosts that back the "custom server" override. */
 export const CUSTOM_SERVER_HOSTS: readonly string[] = ['https://*/*', 'http://*/*'];
@@ -102,23 +92,18 @@ export function resolveMode(mode: ModeName, vars: Vars): ResolvedMode {
   if (!rawUrl) {
     throw new Error(`${SERVER_URL_VAR} is required for a ${mode} build (the ${mode} server URL)`);
   }
-  const geckoId = vars[GECKO_ID_VAR]?.trim() || spec.defaultGeckoId;
-  if (!geckoId) {
-    throw new Error(`${GECKO_ID_VAR} is required for a ${mode} build (the Firefox add-on id)`);
-  }
   return {
     mode,
     displayName: spec.displayName,
     badge: spec.badge,
     serverUrl: normalizeServerUrl(mode, spec, rawUrl),
     customServer: spec.customServer,
-    geckoId,
   };
 }
 
-/** Host match pattern for a server URL; Firefox match patterns carry no port. */
-export function hostPattern(url: string, engine: BrowserName): string {
-  return originMatchPattern(url, engine === 'firefox' ? { port: 'drop' } : undefined);
+/** Host match pattern for a server URL (keeps a non-default port). */
+export function hostPattern(url: string): string {
+  return originMatchPattern(url);
 }
 
 /**
@@ -127,12 +112,12 @@ export function hostPattern(url: string, engine: BrowserName): string {
  * the environment allows one (match patterns cannot name an origin that is
  * unknown at build time, so a scoped override is not possible).
  */
-export function hostAccess(
-  env: Pick<BuildInfo, 'serverUrl' | 'customServer'>,
-  engine: BrowserName,
-): { required: string[]; optional: string[] } {
+export function hostAccess(env: Pick<BuildInfo, 'serverUrl' | 'customServer'>): {
+  required: string[];
+  optional: string[];
+} {
   return {
-    required: [hostPattern(env.serverUrl, engine)],
+    required: [hostPattern(env.serverUrl)],
     optional: env.customServer ? [...CUSTOM_SERVER_HOSTS] : [],
   };
 }
