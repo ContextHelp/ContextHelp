@@ -2,6 +2,7 @@ import type { PortLike } from '@exo/messaging';
 import { createRoot } from 'react-dom/client';
 import '../../ui/styles.css';
 import { createPortFeed } from '../../data/events';
+import { createPreviewHolds } from '../../data/preview-holds';
 import { createWorkerSource } from '../../data/rpc-source';
 import { activePage, watchActivePage } from '../../page';
 import { EVENT_STREAM_PORT } from '../../services/events';
@@ -9,7 +10,7 @@ import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
 import { inboxService } from '../../services/inbox';
 import { SWITCH_PROFILE } from '../../commands';
-import { previewService } from '../../services/preview';
+import { PREVIEW_PORT } from '../../services/preview';
 import { defaultProfile, serverUrl } from '../../settings';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { Sidebar } from './Sidebar';
@@ -33,7 +34,8 @@ const services: FormServices = {
   inbox: inboxService.get(),
   activePage,
   watchActivePage,
-  preview: previewService.get(),
+  // The ingest preview is held over a port: closing the panel lets go of it.
+  preview: createPreviewHolds({ connect: () => chrome.runtime.connect({ name: PREVIEW_PORT }) }),
 };
 const openOptions = () => void chrome.runtime.openOptionsPage();
 

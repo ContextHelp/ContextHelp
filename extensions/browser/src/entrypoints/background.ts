@@ -38,9 +38,9 @@ import { contentClient } from '../worker/content';
 import { InboxWorker } from '../worker/inbox';
 import { EventRelay } from '../worker/events';
 import { Navigator, sidebarSurface, sidebarSwitcher } from '../worker/navigate';
-import { acceptPagePorts } from '../worker/ports';
+import { EVENT_STREAM_PORT, PREVIEW_PORT, acceptPagePorts } from '../worker/ports';
 import { PageCaptureWorker } from '../worker/page-capture';
-import { IngestPreviews, formPreview } from '../worker/preview';
+import { IngestPreviews, formHolds } from '../worker/preview';
 import { contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService } from '../worker/settings';
@@ -263,7 +263,6 @@ export default defineBackground(() => {
     navigate: navigator,
     inbox,
     session,
-    preview: formPreview(previews),
   });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
@@ -271,7 +270,10 @@ export default defineBackground(() => {
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected before the relay sees it.
-  acceptPagePorts(chrome.runtime, (port) => relay.attach(port));
+  acceptPagePorts(chrome.runtime, EVENT_STREAM_PORT, (port) => relay.attach(port));
+  // The side panel holds the ingest preview over a port of its own; the
+  // holds go with it when it closes.
+  acceptPagePorts(chrome.runtime, PREVIEW_PORT, formHolds(previews));
   // A new server or token: an open stream starts over on what is saved now
   // (changing the server clears the token, rule 7).
   // A new server: the lookups cache is deleted, the server is probed again

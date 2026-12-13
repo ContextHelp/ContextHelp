@@ -1,14 +1,15 @@
+import type { PortLike } from '@exo/messaging';
 import type { CapturePreviewRequest, CapturePreviewResponse } from '../api/types';
 import { serverLabel } from '../content/preview/label-text';
 import type { PreviewRequest } from '../content/protocol';
 import { originOf } from '../models/captures';
 import { checkDomain } from '../models/outbound';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
-import type { PreviewService } from '../services/preview';
+import { isHoldMessage } from '../services/preview';
 import { capturableUrl, type CaptureSettings, type TabInfo } from './capture';
 import type { ContentTabs } from './content';
 
-/** The holder the sidebar form holds a tab as. */
+/** The holder prefix of the side panel's holds; one per preview port. */
 export const FORM_HOLDER = 'form';
 
 export interface IngestPreviewDeps {
@@ -101,19 +102,30 @@ export class IngestPreviews {
   }
 }
 
-function checkTab(tabId: unknown): number {
-  if (typeof tabId !== 'number' || !Number.isInteger(tabId) || tabId < 0) throw new TypeError('preview: invalid tab id');
-  return tabId;
-}
-
-/** The preview service for the sidebar form: it holds the tab it shows as `FORM_HOLDER`. */
-export function formPreview(previews: IngestPreviews): PreviewService {
-  return {
-    async hold(tabId) {
-      return { shown: await previews.hold(checkTab(tabId), FORM_HOLDER) };
-    },
-    async release(tabId) {
-      await previews.release(checkTab(tabId), FORM_HOLDER);
-    },
+/**
+ * The side panel's holds: each preview port (`PREVIEW_PORT`, accepted
+ * from extension pages only) is its own holder, `form:<n>`. It holds and
+ * releases the tabs it names; when it closes (the panel closed, with or
+ * without its cleanup) every tab it still holds is released. Anything
+ * else on the port is ignored.
+ */
+export function formHolds(previews: IngestPreviews): (port: PortLike) => void {
+  let next = 0;
+  return (port) => {
+    const holder = `${FORM_HOLDER}:${++next}`;
+    const tabs = new Set<number>();
+    port.onMessage.addListener((m) => {
+      if (!isHoldMessage(m)) return;
+      if ('hold' in m) {
+        tabs.add(m.hold);
+        void previews.hold(m.hold, holder).catch(() => undefined);
+      } else if (tabs.delete(m.release)) {
+        void previews.release(m.release, holder).catch(() => undefined);
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      for (const tabId of tabs) void previews.release(tabId, holder).catch(() => undefined);
+      tabs.clear();
+    });
   };
 }

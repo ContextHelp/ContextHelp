@@ -6,8 +6,9 @@
  * ports carrying the sender the browser stamps (Chrome: id, url, origin;
  * Firefox: id, url). Two kinds of port reach the worker:
  *
- * - the app's event-stream port: accepted from extension pages only, any
- *   other opener disconnected before a single message;
+ * - the app's event-stream and ingest-preview ports: accepted from
+ *   extension pages only, any other opener disconnected before a single
+ *   message;
  * - the worker bus's own event ports (exo-events:*), gated by the
  *   transport's allowPeers: a refused peer gets one terminal refusal, is
  *   closed, is never fanned out to, and what it publishes is dropped. The
@@ -19,7 +20,7 @@ import type { PlatformSenderLike, PortLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { CONTENT_NAMESPACE } from '../content/protocol';
 import type { ContentProtocol } from '../content/protocol';
-import { EVENT_STREAM_PORT, acceptPagePorts } from './ports';
+import { EVENT_STREAM_PORT, PREVIEW_PORT, acceptPagePorts } from './ports';
 import { workerBus } from './serve';
 
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -99,7 +100,9 @@ function worker(base: string) {
   };
   const bus = workerBus(runtime);
   const accepted: PortLike[] = [];
-  const off = acceptPagePorts(runtime, (p) => accepted.push(p));
+  const off = acceptPagePorts(runtime, EVENT_STREAM_PORT, (p) => accepted.push(p));
+  const previewAccepted: PortLike[] = [];
+  acceptPagePorts(runtime, PREVIEW_PORT, (p) => previewAccepted.push(p));
   const open = (name: string, sender: PlatformSenderLike) => {
     const p = port(name, sender);
     for (const fn of onConnect.fns) fn(p);
@@ -157,7 +160,7 @@ function worker(base: string) {
     };
     return { runtime, ends };
   };
-  return { open, accepted, off, bus, oneShotFrom, connectFrom };
+  return { open, accepted, previewAccepted, off, bus, oneShotFrom, connectFrom };
 }
 
 /** Let async port deliveries settle. */
@@ -217,6 +220,33 @@ describe('event-stream port on Firefox', () => {
     const w = worker(FIREFOX_ORIGIN);
     const p = w.open(EVENT_STREAM_PORT, SENDERS.chromeSidePanel);
     expect(p.disconnected).toBe(true);
+  });
+});
+
+describe('ingest-preview port', () => {
+  it.each([
+    ['the Chrome side panel', CHROME_ORIGIN, SENDERS.chromeSidePanel],
+    ['the Firefox sidebar', FIREFOX_ORIGIN, SENDERS.firefoxSidebar],
+  ])('accepts %s, apart from the event stream', (_, base, sender) => {
+    const w = worker(base);
+    const p = w.open(PREVIEW_PORT, sender);
+    expect(w.previewAccepted).toEqual([p]);
+    expect(w.accepted).toEqual([]);
+    expect(p.disconnected).toBe(false);
+  });
+
+  it.each([
+    ['a content script', CHROME_ORIGIN, SENDERS.chromeContentScript],
+    ['a Firefox content script', FIREFOX_ORIGIN, SENDERS.firefoxContentScript],
+    ['a content script in an about:srcdoc frame', CHROME_ORIGIN, SENDERS.srcdocFrame],
+    ['a page whose URL only mentions our origin', CHROME_ORIGIN, SENDERS.lookalike],
+    ['another extension', CHROME_ORIGIN, SENDERS.otherExtension],
+  ])('disconnects %s unanswered: a page cannot hold or release a preview', (_, base, sender) => {
+    const w = worker(base);
+    const p = w.open(PREVIEW_PORT, sender);
+    expect(p.disconnected).toBe(true);
+    expect(p.posted).toEqual([]);
+    expect(w.previewAccepted).toEqual([]);
   });
 });
 

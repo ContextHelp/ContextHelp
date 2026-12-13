@@ -65,11 +65,8 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       return () => undefined;
     },
     preview: {
-      hold: async (tabId) => {
-        previews.push(`hold ${tabId}`);
-        return { shown: true };
-      },
-      release: async (tabId) => void previews.push(`release ${tabId}`),
+      hold: (tabId) => void previews.push(`hold ${tabId}`),
+      release: (tabId) => void previews.push(`release ${tabId}`),
     },
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });

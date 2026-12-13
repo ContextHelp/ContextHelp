@@ -5,7 +5,7 @@ import { useIsOwner } from '../../../data/capture-hooks';
 import { useActiveProfile } from '../../../data/hooks';
 import type { CaptureKind, Stance } from '../../../models/captures';
 import type { Page } from '../../../page';
-import type { PreviewService } from '../../../services/preview';
+import type { FormPreview } from '../../../services/preview';
 import { defaultHighlightStance, defaultStance } from '../../../settings';
 import { StancePicker } from '../../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
@@ -23,7 +23,7 @@ export interface FormServices extends Senders {
   /** Calls back when the active tab changes; returns the unsubscribe. */
   watchActivePage(onChange: () => void): () => void;
   /** The ingest preview on the tab the form would capture (FR-23). */
-  preview: PreviewService;
+  preview: FormPreview;
 }
 
 /** The note hint for the owner's credential: no one else reads the note. */
@@ -100,14 +100,14 @@ function useActivePage(s: Pick<FormServices, 'activePage' | 'watchActivePage'>):
 
 /**
  * Hold the ingest preview on `tabId` while it is set: the worker shows it
- * on the page and takes it off once the form lets go. A new document in
- * the same tab (`url`) is held again.
+ * on the page and takes it off once the form lets go, or the panel
+ * closes. A new document in the same tab (`url`) is held again.
  */
-function useIngestPreview(preview: PreviewService, tabId: number | undefined, url: string | undefined) {
+function useIngestPreview(preview: FormPreview, tabId: number | undefined, url: string | undefined) {
   useEffect(() => {
     if (tabId === undefined) return;
-    void preview.hold(tabId).catch(() => undefined);
-    return () => void preview.release(tabId).catch(() => undefined);
+    preview.hold(tabId);
+    return () => preview.release(tabId);
   }, [preview, tabId, url]);
 }
 

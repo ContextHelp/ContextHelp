@@ -11,11 +11,15 @@ import { serverLabel } from '../content/preview/label-text';
 import type { PreviewRequest } from '../content/protocol';
 import { CaptureOff } from '../models/outbound';
 import type { CaptureSettings, TabFacts } from './capture';
-import { FORM_HOLDER, IngestPreviews, formPreview } from './preview';
+import { createPreviewHolds } from '../data/preview-holds';
+import { PREVIEW_PORT } from '../services/preview';
+import { FORM_HOLDER, IngestPreviews, formHolds } from './preview';
+import { portPair, type FakePortEnd } from './testing/port-pair';
 
 const SERVER = 'https://ctxt.example.test';
 const ARTICLE = 'https://news.example.com/post';
 const REPO = 'https://github.com/octo-labs/splitbrain';
+const PANEL = { id: 'ext', url: 'chrome-extension://ext/sidepanel.html' };
 
 const DRY_RUN: CapturePreviewResponse = {
   pipeline: 'url.repo',
@@ -185,19 +189,105 @@ describe('removed when released', () => {
   });
 });
 
-describe('formPreview: the sidebar form as a holder', () => {
-  it('holds and releases the tab as the form', async () => {
+describe('formHolds: each side panel port is a holder', () => {
+  /** Let the per-tab request queue drain. */
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  it('holds and releases the tabs the port names', async () => {
     const w = world();
-    const form = formPreview(w.previews);
-    await expect(form.hold(4)).resolves.toStrictEqual({ shown: true });
-    await form.release(4);
+    const { page, worker } = portPair(PREVIEW_PORT, PANEL);
+    formHolds(w.previews)(worker);
+    page.postMessage({ hold: 4 });
+    await settle();
+    page.postMessage({ release: 4 });
+    await settle();
     expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'none']);
   });
 
-  it.each([['4'], [-1], [1.5], [null]])('a tab id that is not one (%j) is refused', async (tabId) => {
-    const form = formPreview(world().previews);
-    await expect(form.hold(tabId as never)).rejects.toThrow(TypeError);
-    await expect(form.release(tabId as never)).rejects.toThrow(TypeError);
+  it.each([[{ hold: '4' }], [{ hold: -1 }], [{ hold: 1.5 }], [{ release: null }], [{ hold: 4, release: 4 }], [{ show: 'none' }], ['hold'], [null]])(
+    'ignores a message that is not a hold or release of a tab (%j)',
+    async (m) => {
+      const w = world();
+      const { page, worker } = portPair(PREVIEW_PORT, PANEL);
+      formHolds(w.previews)(worker);
+      page.postMessage(m);
+      await settle();
+      expect(w.sent).toEqual([]);
+    },
+  );
+
+  it('the panel closed without letting go: the preview comes off its tabs', async () => {
+    const w = world();
+    w.tabs.set(6, { url: ARTICLE, incognito: false });
+    const { page, worker } = portPair(PREVIEW_PORT, PANEL);
+    formHolds(w.previews)(worker);
+    page.postMessage({ hold: 4 });
+    page.postMessage({ hold: 6 });
+    await settle();
+    expect(w.sent).toEqual([
+      { tabId: 4, request: { show: 'page' } },
+      { tabId: 6, request: { show: 'page' } },
+    ]);
+    // No release: the panel is gone, only its port's disconnect tells.
+    page.disconnect();
+    await settle();
+    expect(w.sent.slice(2)).toEqual([
+      { tabId: 4, request: { show: 'none' } },
+      { tabId: 6, request: { show: 'none' } },
+    ]);
+  });
+
+  it("one panel closing leaves another panel's hold in place", async () => {
+    const w = world();
+    const holds = formHolds(w.previews);
+    const a = portPair(PREVIEW_PORT, PANEL);
+    const b = portPair(PREVIEW_PORT, PANEL);
+    holds(a.worker);
+    holds(b.worker);
+    a.page.postMessage({ hold: 4 });
+    b.page.postMessage({ hold: 4 });
+    await settle();
+    a.page.disconnect();
+    await settle();
+    expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'page']);
+    b.page.disconnect();
+    await settle();
+    expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'page', 'none']);
+  });
+
+  it('a tab the port already released is not released again on close', async () => {
+    const w = world();
+    const { page, worker } = portPair(PREVIEW_PORT, PANEL);
+    formHolds(w.previews)(worker);
+    page.postMessage({ hold: 4 });
+    await settle();
+    page.postMessage({ release: 4 });
+    await settle();
+    page.disconnect();
+    await settle();
+    expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'none']);
+  });
+
+  it("end to end: the panel's holds over its port, then the panel gone", async () => {
+    const w = world();
+    let panelEnd: FakePortEnd | undefined;
+    const holds = createPreviewHolds({
+      connect: () => {
+        const pair = portPair(PREVIEW_PORT, PANEL);
+        panelEnd = pair.page;
+        formHolds(w.previews)(pair.worker);
+        return pair.page;
+      },
+    });
+    holds.hold(4);
+    await settle();
+    expect(w.sent.map((s) => s.request.show)).toEqual(['page']);
+    // The panel's document goes away: the browser closes its end of the port; no release is sent.
+    panelEnd!.disconnect();
+    await settle();
+    expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'none']);
   });
 });
 
