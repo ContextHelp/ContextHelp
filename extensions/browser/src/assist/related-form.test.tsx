@@ -14,7 +14,7 @@ import type { CaptureRequest } from '../services/contracts';
 import { installDomShims } from '../ui/testing/dom';
 import { EmbeddingKinds, RelatedWorker } from '../worker/related';
 import { memoryRouteStore, memorySwitcherStore } from '../worker/testing/navigator';
-import type { RelatedAnswer, RelatedRow } from './related';
+import type { RelatedAnswer, RelatedRequest, RelatedRow } from './related';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 installDomShims();
@@ -32,7 +32,7 @@ jest.mock('../settings', () => ({
 import { CaptureForm, type FormServices } from '../entrypoints/sidepanel/capture/CaptureForm';
 import { Sidebar } from '../entrypoints/sidepanel/Sidebar';
 import { createFormDraft } from './related-draft';
-import { HOSTED_EMBEDDER, LOOKUPS_OFF, REMOTE_OFF } from './RelatedList';
+import { HOSTED_EMBEDDER, LOOKUPS_OFF, REMOTE_OFF, UNKNOWN_EMBEDDER } from './RelatedList';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
 const PROFILES = [
@@ -61,7 +61,40 @@ const ok = (rows: RelatedRow[], extra: Partial<Extract<RelatedAnswer, { status: 
 
 const SEEN = ok([row('o9', 'same_source')], { seenBefore: { objectId: 'o9', capturedAt: '2026-11-02T09:00:00Z', count: 2 } });
 
-function setup(data: FakeData = {}, related?: KnowledgeSource['related']) {
+/** The page the form shows, changed by the test: another tab, or a new URL in the same tab. */
+function pageControl(first: Page = PAGE) {
+  let page = first;
+  const listeners = new Set<() => void>();
+  return {
+    activePage: async () => page,
+    watchActivePage: (l: () => void) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    goTo: async (p: Page) => {
+      page = p;
+      await act(async () => listeners.forEach((l) => l()));
+    },
+  };
+}
+
+/** A related read the test answers: SEEN at once until `hold()`, then every later read stays pending. */
+function heldRelated(first: RelatedAnswer = SEEN) {
+  let holding = false;
+  const asked: RelatedRequest[] = [];
+  return {
+    asked,
+    hold: () => void (holding = true),
+    related: {
+      forDraft: (r: RelatedRequest) => {
+        asked.push(r);
+        return holding ? new Promise<RelatedAnswer>(() => undefined) : Promise.resolve(first);
+      },
+    },
+  };
+}
+
+function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages = pageControl()) {
   const requests: CaptureRequest[] = [];
   const services: FormServices = {
     capture: {
@@ -73,8 +106,8 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related']) {
       list: async () => [] as Capture[],
     },
     inbox: { send: async () => ({ captureId: 'n1' }) },
-    activePage: async () => PAGE,
-    watchActivePage: () => () => undefined,
+    activePage: pages.activePage,
+    watchActivePage: pages.watchActivePage,
     preview: { hold: () => undefined, release: () => undefined },
     suggest: { draft: async () => null, prefix: async () => null },
   };
@@ -160,11 +193,19 @@ describe('related list (FR-19)', () => {
     expect(await screen.findByText(HOSTED_EMBEDDER)).toBeTruthy();
   });
 
-  it('embedder not known yet: no notice', async () => {
+  it('embedder not known yet: the form says the title and typed text are held back', async () => {
     setup({ related: ok([row('a1', 'same_source')], { withheld: 'unknown' }) });
+    await ready();
+    expect(await screen.findByText(UNKNOWN_EMBEDDER)).toBeTruthy();
+    expect(screen.queryByText(HOSTED_EMBEDDER)).toBeNull();
+  });
+
+  it('draft sent (embedder known, not hosted): no notice', async () => {
+    setup({ related: ok([row('a1', 'same_source')], { embedding: 'local', draftSent: true }) });
     await ready();
     await relatedList();
     expect(screen.queryByText(HOSTED_EMBEDDER)).toBeNull();
+    expect(screen.queryByText(UNKNOWN_EMBEDDER)).toBeNull();
   });
 
   it.each([
@@ -351,9 +392,90 @@ describe('seen before (FR-19)', () => {
   });
 });
 
+/**
+ * "Add to it" never uses a related answer from another tab, URL or profile
+ * (FR-19 amendment): while the new answer is pending, a submit carries no
+ * attach_to.
+ */
+describe('seen before: a pending refetch for another page or profile drops "Add to it"', () => {
+  const banner = () => screen.findByRole('region', { name: 'Seen before' });
+
+  async function chooseAddToIt() {
+    await ready();
+    fireEvent.click(within(await banner()).getByRole('radio', { name: 'Add to it' }));
+  }
+
+  async function clip(w: ReturnType<typeof setup>) {
+    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    return w.requests[0];
+  }
+
+  it('tab switch while the new answer is pending: no attach_to, no banner', async () => {
+    const r = heldRelated();
+    const pages = pageControl();
+    const w = setup({}, r.related, pages);
+    await chooseAddToIt();
+    r.hold();
+    const other: Page = { tabId: 6, title: 'Another post', url: 'https://example.org/b', captureUrl: 'https://example.org/b' };
+    await pages.goTo(other);
+    await screen.findByText('Another post');
+    await waitFor(() => expect(r.asked.at(-1)?.tabId).toBe(6));
+    const req = await clip(w);
+    expect(req.tabId).toBe(6);
+    expect(req.meta).not.toHaveProperty('attachTo');
+    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
+  });
+
+  it('new URL in the same tab while the new answer is pending: no attach_to, no banner', async () => {
+    const r = heldRelated();
+    const pages = pageControl();
+    const w = setup({}, r.related, pages);
+    await chooseAddToIt();
+    r.hold();
+    const asked = r.asked.length;
+    await pages.goTo({ ...PAGE, title: 'Next post', url: 'https://example.com/next', captureUrl: 'https://example.com/next' });
+    await screen.findByText('Next post');
+    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
+    const req = await clip(w);
+    expect(req.tabId).toBe(5);
+    expect(req.meta).not.toHaveProperty('attachTo');
+    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
+  });
+
+  it('profile switch while the new answer is pending: no attach_to, no banner', async () => {
+    const r = heldRelated();
+    const w = setup({ activeProfile: 'personal' }, r.related);
+    await chooseAddToIt();
+    r.hold();
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
+    await waitFor(() => expect(r.asked.at(-1)?.profile).toBe('work'));
+    const req = await clip(w);
+    expect(req.meta).not.toHaveProperty('attachTo');
+    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
+  });
+
+  it('same page and profile, only the typed text changed while pending: "Add to it" holds', async () => {
+    const r = heldRelated();
+    const w = setup({}, r.related);
+    await chooseAddToIt();
+    r.hold();
+    const asked = r.asked.length;
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'more' } });
+    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
+    expect(within(await banner()).getByRole('radio', { name: 'Add to it' }).getAttribute('aria-checked')).toBe('true');
+    const req = await clip(w);
+    expect(req.meta.attachTo).toBe('o9');
+  });
+});
+
 describe('copy', () => {
   it('word for word', () => {
-    expect(HOSTED_EMBEDDER).toBe("Similar captures are left out: this server's embedder is hosted, so your draft is not sent to it.");
+    expect(HOSTED_EMBEDDER).toBe("Similar captures are left out: this server's embedder is hosted, so the page title and what you typed are not sent.");
+    expect(UNKNOWN_EMBEDDER).toBe(
+      'Similar captures are left out: this server has not said which embedder it uses yet, so the page title and what you typed are not sent.',
+    );
     expect(LOOKUPS_OFF).toBe('Turn on lookups in Options to see related captures.');
     expect(REMOTE_OFF).toBe('Related captures are shown for a local server only.');
   });

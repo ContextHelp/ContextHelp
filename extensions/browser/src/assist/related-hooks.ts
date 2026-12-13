@@ -33,11 +33,21 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
+/** The page part of a related query key: what a seen-before belongs to. */
+function pageOf(key: readonly unknown[]): string {
+  const draft = key.at(-1) as { tabId?: number; url?: string } | undefined;
+  return JSON.stringify([key.slice(0, -2), draft?.tabId, draft?.url]);
+}
+
 /**
  * Related objects and seen-before for the form's draft, through the one
  * data provider (the worker's related service). Keyed by the active
- * profile, so a switch asks again with the new one (FR-22). A failure
- * leaves no answer: related never blocks or errors the capture.
+ * profile, so a switch asks again with the new one (FR-22). While new
+ * mentions or typed text are asked about, the last answer stays shown;
+ * for another tab, URL or profile it does not, so its seen-before is never
+ * shown (nor added to) on a page or profile it was not found for (FR-19
+ * amendment). A failure leaves no answer: related never blocks or errors
+ * the capture.
  */
 export function useRelated(draft: RelatedDraft): RelatedState {
   const { source, client } = useData();
@@ -46,9 +56,10 @@ export function useRelated(draft: RelatedDraft): RelatedState {
   const mentions = draft.mentions.join(' ');
   const { tabId, url } = draft;
   const related = source.related;
+  const queryKey = keys.related(profile, { tabId, url, mentions, content });
   const q = useQuery(
     {
-      queryKey: keys.related(profile, { tabId, url, mentions, content }),
+      queryKey,
       queryFn: () =>
         related!.forDraft({
           tabId: tabId!,
@@ -57,7 +68,7 @@ export function useRelated(draft: RelatedDraft): RelatedState {
           profile,
         }),
       enabled: !!related && tabId !== undefined && !sessionLoading,
-      placeholderData: (prev) => prev,
+      placeholderData: (prev, prevQuery) => (prevQuery && pageOf(prevQuery.queryKey) === pageOf(queryKey) ? prev : undefined),
       retry: false,
     },
     client,
