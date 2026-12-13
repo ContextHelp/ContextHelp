@@ -1031,9 +1031,15 @@ to the tab's top frame. It is worker-only, like `content.extract`.
   in one window leaves another window's preview alone. If the worker
   restarts, the panel reopens the port and holds the tabs it still
   holds.
-- Pending captures (in the capture-mode list) will hold their tab as
-  `capture:<id>` when staged and let go on submit or discard
-  (`IngestPreviews.hold` / `release` in `src/worker/preview.ts`).
+- A pending page capture holds the tab it was staged in as
+  `capture:<id>` (`PendingWorker.staged`, then `IngestPreviews.hold` in
+  `src/worker/preview.ts`). Selections, elements and notes hold nothing.
+  It lets go on ×, on "Discard all", on "Capture N" once the batch is
+  counted (a batch refused at the daily limit keeps it), when the tab
+  leaves the page or closes, and when the capture is dropped after 24 h.
+  These holds live in the worker, so closing the panel keeps them; they
+  do not survive a worker restart yet. No extra dry run: a repository
+  page is still dry-run once per server and root, however many holds.
 
 The content script is not registered on any page yet (see above), so in
 the browser nothing is drawn until it is. List items (FR-24) wait for the
@@ -1275,9 +1281,16 @@ are pending.
   (`content.unmark`, ids only) to clear exactly those captures' marks,
   while the tab still shows that page; a tab with no content script any
   more clears nothing and the captures still go.
+- A pending page capture keeps the ingest preview on its page until it
+  is removed, discarded or sent (see Ingest preview).
 - Carry over: hints and `@ns.name` mentions typed there and added become
   chips applied to every pending capture when they are sent; a chip can be
-  removed. A malformed mention is refused by the worker.
+  removed. A malformed mention is refused by the worker. The field
+  completes `#`/`@` tokens as the form's hints do (the worker's prefix
+  lookup), about the target profile.
+- Suggestions feedback staged with a form capture stays on it while it is
+  pending and through "Capture N"; no body carries it while
+  `SEND_SUGGESTIONS_FEEDBACK` is off.
 - Footer: "into <profile> · N pending" and "Capture N". The target is the
   worker's profile rule over the capture settings (`profileOf`: the
   session's pick on the server in effect, else the options default); the
