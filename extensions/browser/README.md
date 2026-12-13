@@ -685,8 +685,9 @@ dismiss).
 
 ## Content script
 
-The content script answers one request from the worker, `content.extract`
-with a kind, and refuses it from any other sender. It never calls the
+The content script answers the worker's requests, `content.extract` with
+a kind, `content.openCard` and `content.preview`, and refuses them from
+any other sender, a page's own script included. It never calls the
 server and never sees the token.
 
 Nothing injects it yet. It is not declared in the manifest, and the worker
@@ -868,8 +869,8 @@ card: page styles do not reach it and the page cannot read it.
   `<pipeline>` is the one the capture names. When it names none, the label
   says "default pipeline": the server picks a pipeline from the content,
   and the extension cannot know which. `<strategy>` is the tier that found
-  the region (`selector`, `readability`, `density`, `body`). N counts the
-  words of the posted markdown.
+  the region, in plain words (below). N counts the words of the posted
+  markdown.
 - **Dropped blocks.** Each block the markdown leaves out is dimmed with
   "Skipped: <reason>". The reasons are navigation, aside, related, ad and
   signup. Outside the kept region every such block counts. Inside it, only
@@ -879,33 +880,71 @@ card: page styles do not reach it and the page cannot read it.
 - **Readability.** When Readability rebuilt the region, there is no page
   element to outline. The label shows alone, pinned to the top right, and
   nothing is dimmed.
-- **Include anyway.** A dimmed block can offer "include anyway". The block
-  gets a selector that matches it alone. Every included block's markdown
-  follows the region's in page order, and the whole body stays capped at
-  512 KiB. On the extension side, an included block is stored as a
-  selector in the pending capture's `include[]`. A selector that no longer
-  matches exactly one element adds nothing. Only a click the browser saw
-  from the user counts. If staging refuses, the block stays dimmed.
+- **Include anyway.** Hidden for now: pending captures do not keep
+  `include[]` yet. When it ships, a dimmed block offers "include anyway".
+  The block gets a selector that matches it alone, and only that selector
+  goes to the worker, which stores it in the pending capture's
+  `include[]`. At submit the worker extracts the page again with
+  `include[]`, so the page never supplies the body. Every included
+  block's markdown follows the region's in page order, and the whole body
+  stays capped at 512 KiB. A selector that no longer matches exactly one
+  element adds nothing. Only a click the browser saw from the user
+  counts. If the worker refuses, the block stays dimmed.
 - **Server-fetched pipelines.** For a pipeline that fetches the page on
   the server (`url.repo`), the label comes from the dry run,
   `POST /api/v1/capture/preview`: "Will be ingested · url.repo ·
-  <fetch step> · ~N words · fetched by the server: <title or URL>". Nothing
-  is outlined. The worker sends the URL and the pipeline only, and the
-  server refuses any other field.
+  <fetch step> · ~N words · fetched by the server: <title or URL>". The
+  title or URL is cut at 120 characters. Nothing is outlined. The worker
+  sends the URL and the pipeline only, and the server refuses any other
+  field. The worker builds the label; the content script only draws it.
+  If the dry run fails, no preview is shown.
 - **No requests.** Drawing the preview, dimming blocks and including one
   send nothing. The preview has no service, message bus or HTTP client;
   page content leaves only on submit.
 
-Not wired yet. Nothing shows the preview on a page, and include anyway
-has nothing to store into:
+Strategy names in plain words. A name not in the table is shown as is.
 
-- The worker has no message that asks a tab to show or remove the
-  preview.
-- Pending captures have no `include[]`.
-- The content script has no service method to add to `include[]`.
+| Name | Label |
+|---|---|
+| `selector` | page section |
+| `readability` | readable text |
+| `density` | main text |
+| `body` | whole page |
+| `url_fetcher` | web page |
+| `github_repo_fetcher` | GitHub repository |
 
-Each is a change to a cross-context contract and waits on its own
-decision. List items (FR-24) wait for the item picker.
+**Shown and removed by the worker.** The worker sends `content.preview`
+to the tab's top frame. It is worker-only, like `content.extract`.
+
+- The request carries labels and selectors only. `{ show: 'page',
+  pipeline?, include? }` draws the preview from the page itself.
+  `{ show: 'server', label }` draws the dry-run label and no outline.
+  `{ show: 'none' }` removes it. Each field is bounded: a pipeline name
+  up to 128 characters, at most 32 include selectors of up to 512
+  characters each, a label up to 512 characters. Anything else is
+  refused.
+- The answer is `{ shown }` and nothing else. The worker reduces it to a
+  boolean, so nothing more a script returns gets past.
+- A holder keeps a tab: the capture form, or a pending capture. The
+  preview is drawn on each hold, so a tab that moved to another page
+  gets it again. It is removed when the last holder lets go.
+- A tab is previewed only where a page capture would be staged. Private
+  windows, pages that are not http(s), pages of the ctxt server and
+  pages the domain lists refuse get no preview and no dry run.
+- Requests for one tab run in order, so a release always lands after
+  the hold before it.
+- The capture form holds the active tab while the Page tab could
+  capture it. It lets go on submit, on another kind, on another tab, on
+  a new page in the tab and when the form closes. After a send the
+  preview stays off until the next edit. After a refused send it comes
+  back.
+- Pending captures (in the capture-mode list) will hold their tab as
+  `capture:<id>` when staged and let go on submit or discard
+  (`IngestPreviews.hold` / `release` in `src/worker/preview.ts`).
+
+The content script is not registered on any page yet (see above), so in
+the browser nothing is drawn until it is. List items (FR-24) wait for the
+item picker.
 
 ### Third-party runtime dependencies
 
@@ -1016,6 +1055,8 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   service to stage a capture of the active tab, then submits exactly that
   capture on the same action: the form's submit is "Capture 1". A re-clip
   answered with an already submitted capture counts as sent.
+- Ingest preview: while the Page tab could capture the active tab, the
+  page shows what would be sent (see Ingest preview). It goes on submit.
 - Stance: the picker starts at the default from options (highlights: their
   own default, `neutral` unless changed; other kinds: none unless set),
   shown picked and changeable or clearable before sending; after a send the
