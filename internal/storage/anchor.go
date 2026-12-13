@@ -14,13 +14,15 @@ import (
 // revisit. An object carrying it is a highlight capture of its source.
 const MetadataAnchor = "anchor"
 
-// Anchor size limits, in bytes. Exact is the quoted selection itself, so
-// it gets room for a few paragraphs; prefix and suffix are the context a
-// client keeps around it to tell repeated quotes apart (the browser
-// extension keeps 32 characters per side).
+// Anchor size limits. Exact is the quoted selection itself, so it gets
+// room for a few paragraphs, in bytes. Prefix and suffix are the context
+// a client keeps around it to tell repeated quotes apart (the browser
+// extension keeps 32 characters per side); they are capped in characters
+// (runes), twice what the client needs, so they cannot carry page text
+// the user never selected.
 const (
 	MaxAnchorExactBytes   = 16 << 10 // 16 KiB
-	MaxAnchorContextBytes = 1 << 10  // 1 KiB
+	MaxAnchorContextRunes = 64
 )
 
 // ErrInvalidAnchor is an anchor outside the shape or the limits.
@@ -39,25 +41,23 @@ type QuoteAnchor struct {
 func (a QuoteAnchor) IsZero() bool { return a == QuoteAnchor{} }
 
 // Validate checks the shape: a non-blank exact, every part valid UTF-8
-// without NUL, exact within MaxAnchorExactBytes, prefix and suffix
-// within MaxAnchorContextBytes each. Errors wrap ErrInvalidAnchor.
+// without NUL, exact within MaxAnchorExactBytes bytes, prefix and suffix
+// within MaxAnchorContextRunes runes each. Errors wrap ErrInvalidAnchor.
 func (a QuoteAnchor) Validate() error {
 	if strings.TrimSpace(a.Exact) == "" {
 		return fmt.Errorf("%w: exact is required", ErrInvalidAnchor)
 	}
-	for _, p := range []struct {
-		name, v string
-		max     int
-	}{
-		{"exact", a.Exact, MaxAnchorExactBytes},
-		{"prefix", a.Prefix, MaxAnchorContextBytes},
-		{"suffix", a.Suffix, MaxAnchorContextBytes},
-	} {
-		if len(p.v) > p.max {
-			return fmt.Errorf("%w: %s is %d bytes, the limit is %d", ErrInvalidAnchor, p.name, len(p.v), p.max)
-		}
+	for _, p := range []struct{ name, v string }{{"exact", a.Exact}, {"prefix", a.Prefix}, {"suffix", a.Suffix}} {
 		if !utf8.ValidString(p.v) || strings.ContainsRune(p.v, 0) {
 			return fmt.Errorf("%w: %s must be text (valid UTF-8, no NUL)", ErrInvalidAnchor, p.name)
+		}
+	}
+	if len(a.Exact) > MaxAnchorExactBytes {
+		return fmt.Errorf("%w: exact is %d bytes, the limit is %d", ErrInvalidAnchor, len(a.Exact), MaxAnchorExactBytes)
+	}
+	for _, p := range []struct{ name, v string }{{"prefix", a.Prefix}, {"suffix", a.Suffix}} {
+		if n := utf8.RuneCountInString(p.v); n > MaxAnchorContextRunes {
+			return fmt.Errorf("%w: %s is %d characters, the limit is %d", ErrInvalidAnchor, p.name, n, MaxAnchorContextRunes)
 		}
 	}
 	return nil

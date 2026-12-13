@@ -13,16 +13,19 @@ func TestQuoteAnchor_Validate(t *testing.T) {
 	ok := QuoteAnchor{Exact: "retry budget", Prefix: "the ", Suffix: " resets"}
 	require.NoError(t, ok.Validate())
 	require.NoError(t, QuoteAnchor{Exact: "start of page"}.Validate(), "prefix and suffix may be empty")
-	require.NoError(t, QuoteAnchor{Exact: strings.Repeat("a", MaxAnchorExactBytes), Prefix: strings.Repeat("p", MaxAnchorContextBytes)}.Validate())
+	require.NoError(t, QuoteAnchor{Exact: strings.Repeat("a", MaxAnchorExactBytes), Prefix: strings.Repeat("p", 64)}.Validate())
+	// The context cap counts characters, not bytes: 64 two-byte runes fit.
+	require.NoError(t, QuoteAnchor{Exact: "a", Prefix: strings.Repeat("é", 64), Suffix: strings.Repeat("語", 64)}.Validate())
 
 	for name, a := range map[string]QuoteAnchor{
-		"empty exact":     {Prefix: "x"},
-		"long exact":      {Exact: strings.Repeat("a", MaxAnchorExactBytes+1)},
-		"long prefix":     {Exact: "a", Prefix: strings.Repeat("p", MaxAnchorContextBytes+1)},
-		"long suffix":     {Exact: "a", Suffix: strings.Repeat("s", MaxAnchorContextBytes+1)},
-		"nul":             {Exact: "a\x00b"},
-		"invalid utf8":    {Exact: "a", Suffix: "\xff"},
-		"whitespace only": {Exact: " \n\t"},
+		"empty exact":      {Prefix: "x"},
+		"long exact":       {Exact: strings.Repeat("a", MaxAnchorExactBytes+1)},
+		"long prefix":      {Exact: "a", Prefix: strings.Repeat("p", 65)},
+		"long suffix":      {Exact: "a", Suffix: strings.Repeat("s", 65)},
+		"long rune suffix": {Exact: "a", Suffix: strings.Repeat("é", 65)},
+		"nul":              {Exact: "a\x00b"},
+		"invalid utf8":     {Exact: "a", Suffix: "\xff"},
+		"whitespace only":  {Exact: " \n\t"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := a.Validate()
