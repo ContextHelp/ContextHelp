@@ -1,7 +1,7 @@
 import { createMemoryStorageAdapter } from '@exo/testing';
 import type { LookupResponse } from '../api/client';
 import { LOOKUP_TTL_MS, createLookupStore } from '../models/lookups';
-import { LookupWorker, type LookupContext } from './lookup';
+import { LookupWorker, lookupQuery, type LookupContext } from './lookup';
 import { lookupsOnDisk } from './testing/lookups-on-disk';
 
 const LOCAL = 'http://localhost:8080';
@@ -77,13 +77,25 @@ describe('lookup worker', () => {
     await expect(w.worker.forUrl('https://Example.com/a/?utm_source=x#frag')).resolves.toEqual({ url: PAGE, total: 3 });
     expect(w.probeCalls()).toHaveLength(1);
     expect(w.probeCalls()[0][0]).toContain('n0nce');
-    expect(w.urlCalls()).toEqual([['source=="https://example.com/a"', { limit: 5 }]]);
+    expect(w.urlCalls()).toEqual([['source=="https://example.com/a",source_key=="https://example.com/a"', { limit: 5 }]]);
 
     await expect(w.worker.forUrl(PAGE)).resolves.toEqual({ url: PAGE, total: 3 });
     expect(w.api.lookup).toHaveBeenCalledTimes(2);
     await expect(w.store.fresh(PAGE, { serverOrigin: LOCAL, profile: '' })).resolves.toMatchObject({
       objectIds: ['o1', 'o2', 'o3'],
     });
+  });
+
+  it('asks for the canonical URL as source or as source key, the same value in both terms', async () => {
+    const w = world();
+    await w.worker.forUrl('https://Example.com/post/?utm_source=feed&id=7#comments');
+    const [q] = w.urlCalls()[0];
+    const terms = q.split(',');
+    expect(terms).toEqual([
+      'source=="https://example.com/post?id=7"',
+      'source_key=="https://example.com/post?id=7"',
+    ]);
+    expect(q).toBe(lookupQuery('https://example.com/post?id=7'));
   });
 
   it('sends one request for two lookups of the same URL at once', async () => {
