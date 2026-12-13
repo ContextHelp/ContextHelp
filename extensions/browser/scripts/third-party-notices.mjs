@@ -33,8 +33,9 @@ const EXO_SUBSTRATE_RUNTIME_DEPS = ['@wxt-dev/browser', '@webext-core/match-patt
 
 // Build-time packages whose CSS ships inside a page stylesheet:
 // src/ui/styles.css imports 'tailwindcss', so its preflight and utilities land
-// in every page that loads it. Listed when declared in devDependencies.
-const INLINED_STYLESHEETS = ['tailwindcss'];
+// in every page that loads it. Listed when declared in devDependencies. A
+// test fails for any package styles.css @imports or @plugins that is missing here.
+export const INLINED_STYLESHEETS = ['tailwindcss'];
 
 const LICENSE_FILE = /^(licen[cs]e|copying)([.-].*)?$/i;
 

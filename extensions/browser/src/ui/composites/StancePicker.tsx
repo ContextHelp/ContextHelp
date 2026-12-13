@@ -12,7 +12,8 @@ export interface StancePickerProps {
   onChange: (next: Stance | null) => void;
   /**
    * `full` (in-page card): swatch, icon and label. `compact` (side panel):
-   * swatch and icon, faded with an "optional" hint until a stance is picked.
+   * swatch and icon, with dashed outlines and an "optional" hint until a
+   * stance is picked; swatches stay at full strength (3:1 holds unset).
    * `toolbar` (capture-mode toolbar): swatch and icon only, tight.
    * Every size names each swatch for assistive tech and in its tooltip.
    */
@@ -68,7 +69,7 @@ export function StancePicker({
       disabled={disabled}
       className={cn(
         size === 'toolbar' ? 'flex-nowrap' : 'flex-wrap',
-        'data-[unset=true]:opacity-60 data-[unset=true]:focus-within:opacity-100 data-[unset=true]:hover:opacity-100',
+        'data-[unset=true]:*:border-dashed',
         size !== 'compact' && className,
       )}
     >

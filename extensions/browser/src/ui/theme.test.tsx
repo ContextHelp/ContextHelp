@@ -5,7 +5,7 @@ import { ObjectRow } from './composites/ObjectRow';
 import { SearchBox } from './composites/SearchBox';
 import { StancePicker } from './composites/StancePicker';
 import { classesIn, installDomShims } from './testing/dom';
-import { buildCss, declsFor, resolveVars, rootVars } from './testing/tailwind';
+import { buildCss, declsFor, resolveVars, rootVars, scanSources } from './testing/tailwind';
 
 installDomShims();
 
@@ -86,5 +86,13 @@ describe('theme', () => {
     expect(classesIn(container)).toEqual(classes);
     const strip = (s: string) => s.replace(/:root,:host\{--stance-disagree[^}]*\}/, '');
     expect(declsFor(swapped, 'bg-stance-disagree')).toEqual(declsFor(strip(css), 'bg-stance-disagree'));
+  });
+});
+
+describe('class scan', () => {
+  it('scans all of src/ but not test files', async () => {
+    const sources = await scanSources();
+    expect(sources.filter((s) => !s.negated).map((s) => s.pattern)).toEqual(['../']);
+    expect(sources.filter((s) => s.negated).map((s) => s.pattern)).toEqual(['../**/*.test.*']);
   });
 });
