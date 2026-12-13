@@ -825,7 +825,7 @@ GET /api/v1/captures?source=https%3A%2F%2Fexample.com%2Farticle&kind=selection&h
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
-| `source` | yes | the page URL, matched exactly against the objects' `source` (at most 8 KiB). The server does not normalize it: send the URL as the client normalized it when capturing |
+| `source` | yes | the page's canonical URL (at most 8 KiB), matched against the objects' `source` and `source_key` (see Which objects). The server does not normalize it: send the canonical URL the client keys its captures by |
 | `kind` | no | `selection`, the only kind answered |
 | `history` | no | `true`, `false`, `1` or `0`, as on `GET /search`. The lookup never records search history, whatever the value |
 
@@ -856,8 +856,13 @@ history probe on `GET /search`) can rely on it here.
 }
 ```
 
-- **Which objects.** Objects whose `source` is `source` and whose
-  metadata carries an anchor, active only, oldest first. A page capture,
+- **Which objects.** Objects of the page whose metadata carries an
+  anchor, active only, oldest first. An object is of the page when its
+  `source` is `source`, its `source_key` is `source`, or its
+  `source_key` starts with `source` followed by `#sel:` (a selection's
+  key, `<canonical>#sel:<hash>`). A selection keeps the tab URL as it
+  was in `source`, tracking keys and fragment included, so it is found
+  by its key. The match is exact text, not a pattern. A page capture,
   an element, or a selection sent without `anchor` is not a highlight
   and is not listed. At most 500 are returned; `truncated: true` says
   more exist (the oldest 500 are returned). `total` counts `data`.
