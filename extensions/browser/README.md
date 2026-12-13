@@ -326,10 +326,16 @@ later full-tab page) and in-page UI. They never import from
   "optional · none set" until picked), `toolbar` (swatch and icon, tight).
   Every swatch keeps an accessible name and a tooltip. `StanceBadge` takes an
   optional `note` shown beside it. `src/ui/stance.contrast.test.tsx` holds
-  every swatch to 3:1 on `--background`, `--card` and `--popover`, light and
-  dark, read from `tokens.css`, and measures each picker size as rendered
-  (opacity included, the unset compact state too); test titles and output
-  carry the ratios. The unset state never fades the swatches.
+  every swatch to 3:1 against the grounds it sits on at rest, light and dark,
+  read from `tokens.css`: the page (`--background`), card (`--card`) and
+  popover (`--popover`), and `--accent`, the fill a toggle item puts behind a
+  picked swatch. Some swatches fall under 3:1 on `--accent`, so the picked
+  item paints no fill: its swatch stays on the surface, and a ring plus a
+  bar in `--foreground` along its bottom edge mark the pick (`aria-checked`
+  for assistive tech). The test measures every size as rendered, unset and
+  picked (opacity and item fill included); test titles and output carry the
+  ratios. The unset state never fades the swatches. Hover grounds
+  (`--accent`, `--muted`) are transient and are not measured.
 - Pages: the options page loads `src/ui/styles.css` and is built from the
   primitives; the side panel still loads `src/ui.css` until it is rewritten.
 - In-page UI: `mountInShadow(host, { css })` mounts React in a closed shadow
