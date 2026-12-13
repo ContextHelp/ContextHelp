@@ -14,8 +14,13 @@ import { describeError } from '../api/errors';
 import { NO_TOKEN, type BoundToken } from '../server-change';
 import { apiService } from '../services/api';
 import { settingsService } from '../services/settings';
+import { createMemoryStorageAdapter } from '@exo/testing';
+import { createCaptureStore } from '../models/captures';
+import { inboxService } from '../services/inbox';
 import { ApiService } from './api';
-import { PAGES_ONLY, serveTokenServices, workerBus } from './serve';
+import type { TabFacts } from './capture';
+import { InboxWorker } from './inbox';
+import { PAGES_ONLY, servePageServices, serveTokenServices, workerBus, type PageServices } from './serve';
 import { SettingsService } from './settings';
 import type { SettingsStores, Store } from './settings';
 
@@ -203,7 +208,6 @@ describe('worker services over the extension transport', () => {
 
   const ARGS: Record<string, unknown[]> = {
     update: [{ serverUrl: 'https://evil.test', token: 'attacker', instanceName: 'x', defaultProfile: 'y' }],
-    analyze: [{ content: 'x', url: 'https://example.com/a' }],
   };
 
   it.each([
@@ -232,16 +236,6 @@ describe('worker services over the extension transport', () => {
     expect(res.tokenCleared).toBe(true);
     expect([serverUrl.value, instanceName.value]).toEqual(['https://other.example.test', 'w']);
     expect(token.value).toEqual(NO_TOKEN);
-  });
-
-  it('refuses a capture from a denied site in the worker; the side panel reads why', async () => {
-    domainDeny.value = ['*.bank.example'];
-    const err = await apiFrom(rt.sidePanel())
-      .analyze({ content: 'https://bank.example/a', type: 'url', source: 'browser-extension', idempotency_key: 'k' })
-      .catch((e: unknown) => e);
-    expect(err).toMatchObject({ kind: 'capture-off' });
-    expect(describeError(err)).toBe('Capture is off for this site in Options.');
-    expect(fetched).toEqual([]);
   });
 
   it('a content script cannot pass for a page by the context it claims', async () => {
@@ -287,5 +281,83 @@ describe('worker services on Firefox', () => {
     } finally {
       off();
     }
+  });
+});
+
+describe('note to inbox over the extension transport', () => {
+  function serveInbox(rt: ReturnType<typeof fakeRuntime>) {
+    const captures = createCaptureStore({ adapter: createMemoryStorageAdapter() });
+    const submitted: string[][] = [];
+    const tab = { current: { url: 'https://example.com/a', incognito: false } as TabFacts };
+    const deny = { list: [] as string[] };
+    let left = 500;
+    const inbox = new InboxWorker({
+      captures,
+      jobs: {
+        submit: async (ids) => {
+          if (left < ids.length) return { ok: false, reason: 'daily-limit', origin: SERVER, limit: 500, left };
+          submitted.push([...ids]);
+          return { ok: true };
+        },
+      },
+      activeTab: async () => tab.current,
+      settings: async () => ({
+        serverUrl: SERVER,
+        defaultProfile: '',
+        defaultPipeline: '',
+        rules: { domainAllow: [], domainDeny: deny.list, redactEnabled: true, redactCustom: [] },
+      }),
+    });
+    const unused = {} as never;
+    const services: PageServices = { capture: unused, lookup: unused, knowledge: unused, navigate: unused, inbox };
+    const off = servePageServices(workerBus(rt.worker()), services);
+    return { off, captures, submitted, tab, deny, setLeft: (n: number) => (left = n) };
+  }
+
+  let rt: ReturnType<typeof fakeRuntime>;
+  let w: ReturnType<typeof serveInbox>;
+  beforeEach(() => {
+    rt = fakeRuntime();
+    w = serveInbox(rt);
+  });
+  afterEach(() => w.off());
+
+  const inboxFrom = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'sidepanel') =>
+    inboxService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
+
+  it('serves the side panel', async () => {
+    await expect(inboxFrom(rt.sidePanel()).send({ content: 'x' })).resolves.toMatchObject({ captureId: expect.any(String) });
+    expect(w.submitted).toHaveLength(1);
+  });
+
+  it.each([
+    ['a content script', 'contentScript'],
+    ['a content script in an about:blank frame', 'blankFrame'],
+    ['another extension', 'otherExtension'],
+  ] as const satisfies readonly (readonly [string, Caller])[])('refuses %s, storing and sending nothing', async (_, who) => {
+    await expect(inboxFrom(rt[who](), 'content-script').send({ content: 'x' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.submitted).toEqual([]);
+  });
+
+  it('the side panel reads why a note was refused, with no URL in the text', async () => {
+    const reasons: string[] = [];
+    w.tab.current = { url: 'https://example.com/a', incognito: true };
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    w.tab.current = { url: `${SERVER}/x`, incognito: false };
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    w.tab.current = { url: 'https://example.com/a', incognito: false };
+    w.deny.list.push('example.com');
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    w.deny.list.length = 0;
+    w.setLeft(0);
+    reasons.push(describeError(await inboxFrom(rt.sidePanel()).send({ content: 'x' }).catch((e: unknown) => e)));
+    expect(reasons).toEqual([
+      'Private windows are not captured.',
+      'Pages of your ctxt server are not captured.',
+      'Capture is off for this site in Options.',
+      'Daily capture limit reached: 0 of 500 left today. Nothing was sent.',
+    ]);
+    expect(w.submitted).toEqual([]);
   });
 });

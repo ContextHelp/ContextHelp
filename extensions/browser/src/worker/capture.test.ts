@@ -11,11 +11,10 @@ import type { ExtractKind, ExtractResult } from '../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../jobs/registry';
 import { createCaptureStore, GRANT_DENIED, type CaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
-import { CaptureOff, type OutboundRules } from '../models/outbound';
+import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
 import { fingerprint, sourceKey } from '../url/normalize';
 import {
-  CaptureRefused,
   CaptureWorker,
   DEDUPE_WINDOW_MS,
   GrantDenied,
@@ -635,5 +634,58 @@ describe('readCaptureSettings', () => {
       rules,
     });
     expect(s.serverUrl).toBe('http://localhost:8080');
+  });
+});
+
+describe('capture request: stance and mentions (FR-5, FR-16)', () => {
+  it('sends the picked stance as the typed value, on every kind', async () => {
+    const w = world();
+    const a = await w.request(ARTICLE, { stance: 'agree' });
+    const b = await w.request(SEL_A, { stance: 'lean-disagree' });
+    const c = await w.request(ELEMENT, { stance: 'neutral' });
+    await w.send(a, b, c);
+    expect(w.calls.map((x) => x.body.stance)).toEqual(['agree', 'lean-disagree', 'neutral']);
+  });
+
+  it('sends no stance unless one was picked', async () => {
+    const w = world();
+    const a = await w.request(ARTICLE);
+    const b = await w.request(SEL_A);
+    const c = await w.request(ELEMENT);
+    await w.send(a, b, c);
+    for (const call of w.calls) expect(call.body).not.toHaveProperty('stance');
+  });
+
+  it('a re-capture of the same page with a new stance is a new capture with the same source_key', async () => {
+    const w = world();
+    const a = await w.request(ARTICLE, { stance: 'agree' });
+    const b = await w.request(ARTICLE, { stance: 'disagree' });
+    expect(b).not.toBe(a);
+    await w.send(a, b);
+    expect(w.calls.map((x) => x.body.stance)).toEqual(['agree', 'disagree']);
+    expect(w.calls[1].body.source_key).toBe(w.calls[0].body.source_key);
+    expect(w.calls[0].body.source_key).toBe(await sourceKey('page', ARTICLE.url));
+  });
+
+  it('a value outside the five stances: refused, nothing staged', async () => {
+    const w = world();
+    const err = await w.request(ARTICLE, { stance: 'maybe' as never }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(await w.captures.list()).toHaveLength(0);
+  });
+
+  it('keeps the mentions on the staged capture; capture bodies carry none (the routes have no such field)', async () => {
+    const w = world();
+    const a = await w.request(ARTICLE, { mentions: ['@project.ctxt'] });
+    expect((await w.captures.get(a))!.mentions).toEqual(['@project.ctxt']);
+    await w.send(a);
+    expect(w.calls[0].body).not.toHaveProperty('mentions');
+  });
+
+  it('a mention that is not @ns.name: refused, nothing staged', async () => {
+    const w = world();
+    const err = await w.request(ARTICLE, { mentions: ['@Nope'] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(await w.captures.list()).toHaveLength(0);
   });
 });

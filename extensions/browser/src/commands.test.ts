@@ -113,6 +113,16 @@ describe('commands', () => {
     expect(sideOpen).not.toHaveBeenCalled();
   });
 
+  it('a command with tab and window id -1 (TAB_ID_NONE, WINDOW_ID_NONE) treats both as absent', async () => {
+    await handleCommand('clip-page', { id: -1, windowId: -1 }, gestures(firefoxPanel));
+    expect(sidebarOpen).toHaveBeenCalledTimes(1);
+    expect(routes).toEqual([{ path: '/' }]);
+    expect(request).toHaveBeenCalledWith({ kind: 'page', tabId: 42, meta: {} });
+    await expect(handleCommand('clip-page', { id: -1, windowId: -1 }, gestures())).rejects.toMatchObject({
+      name: 'PanelTargetError',
+    });
+  });
+
   it('opens the panel synchronously, inside the user gesture', () => {
     void handleCommand('clip-page', { windowId: 3 }, gestures());
     void handleCommand('clip-page', { windowId: 3 }, gestures(firefoxPanel));

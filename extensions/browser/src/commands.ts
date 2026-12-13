@@ -3,7 +3,7 @@
 // A command press is a user gesture: navigate() must open the panel inside
 // it, before any await. Chrome opens the panel on the window the command came from;
 // Firefox opens its sidebar in the current window.
-import { openThenCapture, type Gestures, type Tab } from './gestures';
+import { gestureTab, openThenCapture, type Gestures, type Tab } from './gestures';
 import type { ExtractKind } from './services/contracts';
 
 declare const chrome: {
@@ -25,8 +25,9 @@ function isCommand(name: string): name is CommandName {
  * Run one command for the tab it was pressed on. Not async: navigate()
  * opens the panel synchronously, while the gesture holds.
  */
-export function handleCommand(name: string, tab: Tab | undefined, g: Gestures): Promise<void> {
+export function handleCommand(name: string, pressed: Tab | undefined, g: Gestures): Promise<void> {
   if (!isCommand(name)) return Promise.resolve();
+  const tab = gestureTab(pressed);
   return openThenCapture({ windowId: tab?.windowId }, KIND[name], tab, g);
 }
 

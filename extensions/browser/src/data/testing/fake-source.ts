@@ -1,5 +1,5 @@
-import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
-import type { CaptureSummary, KnowledgeSource, SearchParams, SourceChange } from '../source';
+import type { EntitySummary, Job, KnowledgeObject, Profile, TagSummary } from '../../api/types';
+import type { CaptureSummary, ConnectionState, KnowledgeSource, SearchParams, SourceChange } from '../source';
 
 export interface FakeList {
   id: string;
@@ -39,6 +39,13 @@ export interface FakeData {
   profiles?: Profile[];
   captures?: CaptureSummary[];
   activeProfile?: string | null;
+  /** What the connection test answers; absent: the source has no test. */
+  connection?: ConnectionState;
+  /** Whether the caller is the owner; absent: the source cannot tell. */
+  owner?: boolean;
+  /** Tags and entities offered for completion; both absent: no completion. */
+  tags?: TagSummary[];
+  mentionable?: EntitySummary[];
   /** Methods that throw NotSupported, by name (`search`, `entities.backlinks`, …). */
   unsupported?: string[];
 }
@@ -119,6 +126,24 @@ export function fakeSource(data: FakeData = {}): FakeSource {
           active = slug;
         }),
     },
+    ...(data.connection !== undefined
+      ? { connection: { test: () => call('connection.test', '', () => data.connection!) } }
+      : {}),
+    ...(data.owner !== undefined ? { caller: { isOwner: () => call('caller.isOwner', '', () => data.owner!) } } : {}),
+    ...(data.tags || data.mentionable
+      ? {
+          suggest: {
+            tags: (prefix: string, limit: number) =>
+              call('suggest.tags', `${prefix} ${limit}`, () =>
+                (data.tags ?? []).filter((t) => t.label.toLowerCase().includes(prefix.toLowerCase())),
+              ),
+            entities: (q: string, limit: number) =>
+              call('suggest.entities', `${q} ${limit}`, () =>
+                (data.mentionable ?? []).filter((e) => e.slug.toLowerCase().includes(q.toLowerCase())),
+              ),
+          },
+        }
+      : {}),
     subscribe(l) {
       listeners.add(l);
       return () => listeners.delete(l);

@@ -5,8 +5,9 @@ import { test, expect } from '@exo/e2e';
 test('the side panel renders the capture form', async ({ extension }) => {
   const page = await extension.context.newPage();
   await page.goto(extension.getURL('sidepanel.html'));
-  await expect(page.locator('h1')).toBeVisible();
-  await expect(page.getByRole('combobox')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Capture', level: 1 })).toBeAttached();
+  await expect(page.getByRole('tab', { name: 'Page' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Hints' })).toBeVisible();
 });
 
 test('the options page renders', async ({ extension }) => {

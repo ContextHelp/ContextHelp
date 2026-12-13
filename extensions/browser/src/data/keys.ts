@@ -18,6 +18,9 @@ export const keys = {
   list: (profile: string | null, id: string) => [...keys.scoped(profile), 'list', id] as const,
   thisPage: (profile: string | null) => [...keys.scoped(profile), 'this-page'] as const,
   captures: () => [ROOT, 'captures'] as const,
+  connection: () => [ROOT, 'connection'] as const,
+  owner: () => [ROOT, 'owner'] as const,
+  suggest: (sigil: '@' | '#', query: string) => [ROOT, 'suggest', sigil, query] as const,
   jobs: () => [ROOT, 'jobs'] as const,
 };
 

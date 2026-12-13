@@ -1,4 +1,5 @@
-import type { EntitySummary, Job, KnowledgeObject, Profile } from '../api/types';
+import type { EntitySummary, Job, KnowledgeObject, Profile, TagSummary } from '../api/types';
+import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
 
 /**
@@ -27,6 +28,21 @@ export interface KnowledgeSource {
   session: {
     get(): Promise<Session>;
     setActiveProfile(slug: string | null): Promise<void>;
+  };
+  /**
+   * The saved server and token as the connection test finds them (FR-15).
+   * Optional: absent, the page shows no health.
+   */
+  connection?: { test(): Promise<ConnectionState> };
+  /**
+   * Whether the saved token is the server owner's. Optional: absent or
+   * failing, pages take the caller as not the owner.
+   */
+  caller?: { isOwner(): Promise<boolean> };
+  /** Tag and entity names for `#`/`@` completion. Optional: absent, no completion. */
+  suggest?: {
+    tags(prefix: string, limit: number): Promise<TagSummary[]>;
+    entities(q: string, limit: number): Promise<EntitySummary[]>;
   };
   /**
    * Changes made elsewhere (another extension page, the worker): session
@@ -97,6 +113,8 @@ export interface CaptureSummary {
   createdAt: string;
   updatedAt: string;
 }
+
+export type { ConnectionState };
 
 export type SourceChange = { kind: 'session' } | { kind: 'captures' } | { kind: 'jobs' };
 
