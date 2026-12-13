@@ -7,13 +7,18 @@
 # zip.json is `exo zip --json`: one entry per declared target, so the
 # config's browser list is Exo's own reading of it. Fails with an error
 # annotation when a target did not zip, its zip is gone, its name misses the
-# upload glob (ctxt-browser-*-<browser>*.zip), chrome is not declared (exo
-# check runs on it), or a target has no upload step in ci.yml. When
+# upload glob (ctxt-browser-*-<browser>*.zip), it lacks LICENSE or
+# THIRD_PARTY_NOTICES.txt at its root, chrome is not declared (exo check runs
+# on it), or a target has no upload step in ci.yml. When
 # GITHUB_OUTPUT is set, writes <browser>=true|false for each uploaded browser.
 set -euo pipefail
 
 # Browsers ci.yml has an upload step for; the first is required.
 uploaded=(chrome firefox)
+
+# Files every browser zip carries at its root (the build writes them into
+# public/, which exo copies into each target).
+required=(LICENSE THIRD_PARTY_NOTICES.txt)
 
 [ $# -eq 1 ] || {
 	echo "usage: $0 <exo zip --json output>" >&2
@@ -38,6 +43,10 @@ while IFS=$'\x1f' read -r browser ok zip err; do
 	[ -f "$zip" ] || fail "$browser zip $zip not found"
 	[[ "$(basename "$zip")" == ctxt-browser-*-"$browser"*.zip ]] ||
 		fail "$browser zip $(basename "$zip") does not match the upload glob ctxt-browser-*-$browser*.zip"
+	listing=$(unzip -Z1 "$zip" 2>/dev/null) || fail "$browser zip $(basename "$zip") is not a readable zip"
+	for f in "${required[@]}"; do
+		grep -qxF "$f" <<<"$listing" || fail "$browser zip lacks $f at its root: build with the package.json zip scripts"
+	done
 	known=false
 	for b in "${uploaded[@]}"; do [ "$b" = "$browser" ] && known=true; done
 	$known || fail "$browser is declared but ci.yml has no upload step for it: add one like ctxt-browser-firefox"
