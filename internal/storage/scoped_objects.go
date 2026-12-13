@@ -156,6 +156,11 @@ func (v restrictedObjects) StanceCounts(_ context.Context, _ ObjectFilter) (map[
 	return nil, restrictedRead("Objects", "StanceCounts")
 }
 
+// StanceCountsBySQL refuses, as StanceCounts does.
+func (v restrictedObjects) StanceCountsBySQL(_ context.Context, _ string, _ []any, _ ObjectFilter) (map[Stance]int, error) {
+	return nil, restrictedRead("Objects", "StanceCountsBySQL")
+}
+
 func (v restrictedObjects) VectorSearch(ctx context.Context, q VectorQuery, filter ObjectFilter) ([]*KnowledgeObject, error) {
 	if v.scoped == nil {
 		return nil, refuseRead("Objects", "VectorSearch", v.refuse)

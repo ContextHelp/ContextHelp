@@ -98,3 +98,19 @@ func (e *Engine) SearchNodeAs(ctx context.Context, v storage.Viewer, objects sto
 	}
 	return objects.ListBySQL(ctx, where, args, filter)
 }
+
+// StanceCountsAs counts, per stance, the objects SearchNodeAs(v, node,
+// filter) would match, those without a stance under the empty Stance
+// (storage.ObjectStore.StanceCountsBySQL): the same compiled predicate,
+// so each count equals that search's total narrowed to the stance.
+func (e *Engine) StanceCountsAs(ctx context.Context, v storage.Viewer, objects storage.ObjectStore, node Node, filter storage.ObjectFilter) (map[storage.Stance]int, error) {
+	var scope *storage.Scope
+	if sc, ok := storage.ViewerScope(v, e.dialectName()); ok {
+		scope = &sc
+	}
+	where, args, err := CompileScoped(e.dialect, node, scope)
+	if err != nil {
+		return nil, &invalidQuery{stage: "compile", cause: err}
+	}
+	return objects.StanceCountsBySQL(ctx, where, args, filter)
+}
