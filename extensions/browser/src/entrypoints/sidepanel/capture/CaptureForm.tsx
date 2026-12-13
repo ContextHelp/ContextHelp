@@ -35,10 +35,14 @@ export const OWNER_NOTE_HINT = 'notes are private to you';
 export const RESTRICTED_NOTE_HINT =
   "the server owner can read your notes; people they share with cannot. you won't see it again";
 
-/** Above the page on the Note tab: its URL is sent with the note. */
-export const NOTE_SOURCE = "sent as the note's source";
+/** Under the URL in the Note tab's Source section: that URL goes with the text. */
+export const NOTE_SOURCE = "This page's URL is sent with the text.";
 /** Under the Note tab's text: it becomes the inbox item, shared as the item is. */
-export const NOTE_TEXT_HINT = 'saved as the inbox item; people it is shared with can read it';
+export const NOTE_TEXT_HINT = 'Saved as the inbox item; people it is shared with can read it.';
+/** The Note tab's refusal for a page that is not http(s); fixed, no URL. */
+export const NOTE_REFUSED = 'Notes can only be sent from an http or https page.';
+/** The other tabs' refusal for the same page. */
+const PAGE_REFUSED = 'Only http and https pages can be captured.';
 
 /** Kind tabs, in order, with their submit labels. */
 const KINDS: ReadonlyArray<{ kind: CaptureKind; tab: string; submit: string }> = [
@@ -93,21 +97,43 @@ function useActivePage(s: Pick<FormServices, 'activePage' | 'watchActivePage'>):
 }
 
 /** The tab the form acts on: title, URL (or "(no URL)") and why it cannot be captured. */
-function PageSummary({ page, caption }: { page: Page | null; caption?: string }) {
+function PageSummary({ page }: { page: Page | null }) {
   if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
   return (
     <section aria-label="Current page" className="grid gap-1 text-sm">
-      {caption && <Help>{caption}</Help>}
-      <p className="font-medium break-words">{page.title || '(untitled)'}</p>
-      <p className="text-xs break-all text-muted-foreground">{page.url || '(no URL)'}</p>
-      {!page.captureUrl && (
-        <Alert variant="destructive">
-          <AlertDescription>Only http and https pages can be captured.</AlertDescription>
-        </Alert>
-      )}
+      <PageLines page={page} />
+      {!page.captureUrl && <Refusal text={PAGE_REFUSED} />}
     </section>
   );
 }
+
+/** The Note tab's view of the same tab: named Source, its caption under the URL. */
+function NoteSource({ page, id }: { page: Page | null; id: string }) {
+  if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
+  return (
+    <section aria-labelledby={`${id}-label`} aria-describedby={`${id}-caption`} className="grid gap-1 text-sm">
+      <span id={`${id}-label`} className={LABEL}>
+        Source
+      </span>
+      <PageLines page={page} />
+      <Help id={`${id}-caption`}>{NOTE_SOURCE}</Help>
+      {!page.captureUrl && <Refusal text={NOTE_REFUSED} />}
+    </section>
+  );
+}
+
+const PageLines = ({ page }: { page: Page }) => (
+  <>
+    <p className="font-medium break-words">{page.title || '(untitled)'}</p>
+    <p className="text-xs break-all text-muted-foreground">{page.url || '(no URL)'}</p>
+  </>
+);
+
+const Refusal = ({ text }: { text: string }) => (
+  <Alert variant="destructive">
+    <AlertDescription>{text}</AlertDescription>
+  </Alert>
+);
 
 /**
  * The capture form, the sidebar's start view (mock M2): header (profile and
@@ -197,7 +223,7 @@ export function CaptureForm({ services }: { services: FormServices }) {
               <TabsContent key={k.kind} value={k.kind}>
                 {k.kind === 'note' ? (
                   <div className="flex flex-col gap-4">
-                    <PageSummary page={page} caption={NOTE_SOURCE} />
+                    <NoteSource page={page} id={`${ids}-source`} />
                     <Field>
                       <label className={LABEL} htmlFor={`${ids}-text`}>
                         Text
