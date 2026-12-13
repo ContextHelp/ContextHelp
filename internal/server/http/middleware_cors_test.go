@@ -3,6 +3,7 @@ package http_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
@@ -204,6 +205,40 @@ func TestCORS_NoAllowCredentials(t *testing.T) {
 	for _, origin := range origins {
 		if !allowedSeen[origin] {
 			t.Errorf("%s was never allowed; the test checks nothing for it", origin)
+		}
+	}
+}
+
+// An extension reads X-Search-History (lookups only start once a server
+// confirms it skips search history) and X-Request-ID from a cross-origin
+// answer: both must be exposed, on every extension origin, preflight too.
+func TestCORS_ExposesSearchHistoryHeader(t *testing.T) {
+	handler := httpserver.CORS(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpserver.HeaderSearchHistory, "off")
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for _, origin := range []string{"chrome-extension://abcdefghijklmnop", "moz-extension://0f1e2d3c"} {
+		for _, method := range []string{http.MethodGet, http.MethodOptions} {
+			req := httptest.NewRequest(method, "/api/v1/search?q=x&history=false", nil)
+			req.Host = "localhost:8080"
+			req.Header.Set("Origin", origin)
+			if method == http.MethodOptions {
+				req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			exposed := map[string]bool{}
+			for _, h := range strings.Split(rr.Header().Get("Access-Control-Expose-Headers"), ",") {
+				exposed[http.CanonicalHeaderKey(strings.TrimSpace(h))] = true
+			}
+			for _, want := range []string{httpserver.HeaderSearchHistory, "X-Request-ID"} {
+				if !exposed[http.CanonicalHeaderKey(want)] {
+					t.Errorf("%s %s: %s not in Access-Control-Expose-Headers %q",
+						method, origin, want, rr.Header().Get("Access-Control-Expose-Headers"))
+				}
+			}
 		}
 	}
 }
