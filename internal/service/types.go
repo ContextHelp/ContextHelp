@@ -146,6 +146,12 @@ type InboxCaptureRequest struct {
 	ExpiryScope  string
 	Encrypt      bool
 	EncryptScope string
+	// IdempotencyKey identifies one logical note (client-generated, at
+	// most MaxAnalyzeKeyBytes), with the analyze submission's contract:
+	// a replay from the same principal answers the note the first attempt
+	// stored and stores nothing; a restricted caller with no resolved
+	// principal gets no dedupe. Empty = no dedupe.
+	IdempotencyKey string
 }
 
 // InboxFilter specifies criteria for listing inbox items.
