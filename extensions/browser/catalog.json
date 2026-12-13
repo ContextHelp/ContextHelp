@@ -11,7 +11,7 @@
   "requires": {
     "ctxt": true,
     "dpkms": true,
-    "tools": ["Chrome 116+", "Firefox 128+"]
+    "tools": ["Chrome 116+", "Firefox 140+"]
   },
   "provides": {
     "commands": ["clip-page", "clip-selection", "clip-element", "note", "search"]
