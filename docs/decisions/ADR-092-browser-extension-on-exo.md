@@ -1,6 +1,6 @@
 # ADR-092 – Browser Extension on Exo: Chrome and Firefox MV3, One Panel, Worker-Only HTTP
 
-> **Status:** Proposed
+> **Status:** Accepted (owner, 2026-12-12)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -159,6 +159,11 @@ cookie.**
    or other extension can message the worker, and lists no extension HTML page in
    `web_accessible_resources`, so a hostile page cannot frame a page that asks the worker for
    operations.
+   The checks use Exo's messaging guards: the token and settings services are served with
+   `allow: 'extension-pages'` (refused calls reject before any member runs), and the worker's
+   transport sets `allowPeers: 'extension-pages'`, which also gates event-port connects. The
+   sender kind comes from browser-reported fields only. A temporary app-code shim did the same
+   before Exo shipped these guards; it is removed with the Exo bump.
 8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
    - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
    - suggest autocomplete while a `#` tag or `@` mention is typed: `GET` with that short
@@ -513,11 +518,10 @@ cookie.**
     it equals the recorded id, that the Firefox build has no `key`, and that its gecko id
     equals the value above.
 
-    **Firefox release gate (open owner decision).** Until the Firefox parity work in
-    Consequences lands, no README, `catalog.json` or release note presents Firefox as working.
-    Whether a tagged release before then waits for parity or ships the Firefox zip labelled
-    build-only is open; the owner decides it at the latest when signing off the first tagged
-    release.
+    **Firefox release gate (owner decision, 2026-12-12).** Firefox v1 ships as a build-only
+    zip with the manual smoke checklist; it is not offered on any store until the Firefox
+    parity work in Consequences lands. Until then no README, `catalog.json` or release note
+    presents Firefox as working.
 25. **Licensing.** The package is AGPL-3.0-only, like the repository (owner decision,
     2026-12-12): it has its own `LICENSE` file and `"license": "AGPL-3.0-only"` in
     `package.json`, and the `LICENSE` names the same copyright holders as the root one.
