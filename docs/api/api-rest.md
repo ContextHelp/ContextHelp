@@ -1493,7 +1493,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 - `mentions` are the draft's entities, `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`, at most 50. Ones that don't parse are skipped.
 - `profile` is the caller's focus profile, a lens as on `POST /find`: it never filters.
 - `limit` is 1 to 20. It defaults to 5; `0` counts as absent.
-- `no_hosted_embedding` is optional, default `false`. When `true` and the gate would send the draft to a hosted embedder, the server sends it to none: the similar-content leg is skipped as for a draft without title or content, and `embedding` is `none`. A local embedder is not affected. A client that has no user opt-in for a hosted embedder sets it on every request, so a server that switched to a hosted embedder after the client last asked still embeds nothing.
+- `no_hosted_embedding` is optional, default `false`. When `true` and the gate would send the draft to a hosted embedder, the server sends it to none: the similar-content leg is skipped as for a draft without title or content, and `embedding` still reports `hosted`. A local embedder is not affected. A client that has no user opt-in for a hosted embedder sets it on every request, so a server that switched to a hosted embedder after the client last asked still embeds nothing.
 - An unknown field, or any query parameter, is a 400.
 
 #### Response
@@ -1517,7 +1517,7 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 - `title` is the object's metadata title, else its first summary, else `""`.
 - `stance` is the owner's own stance on the object, one of `agree`, `lean-agree`, `neutral`, `lean-disagree` or `disagree`, and `null` when there is none. Only the owner's rows have the key. A restricted caller's rows have no `stance` key at all, not even `null` (ADR-092 rule 17). The stance comes with the rows, so a client needs no extra request per row to draw a stance bar.
 - `seen_before` names the newest object whose `source` equals `url`, when it was created and how many such objects there are, whatever `limit` says. It is `null` when there are none.
-- `embedding` is `none`, `local` or `hosted`: the embedder this request sent, or tried to send, the redacted draft to. A failed embed still names it. It is `none` when no embed was attempted: the gate allowed no embedder, `no_hosted_embedding` refused a hosted one, the draft had no title or content, or the first two legs already filled `limit`.
+- `embedding` is `none`, `local` or `hosted`: the server's embedder for this caller's draft content, the same value a suggest answer's `embedding` reports (see Embedder egress). It is `none` only when the gate allows no embedder. It does not say whether this request embedded anything: a draft with no title or content, a hosted embedder refused with `no_hosted_embedding`, or the first two legs filling `limit` embed nothing and still name the embedder. A failed embed names it too. A client that stops sending title and content after reading `hosted` keeps reading `hosted`.
 
 Every row and `seen_before` cover only the objects the caller's viewer sees (ADR-080). Rows never carry another owner's stance.
 
