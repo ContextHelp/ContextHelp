@@ -347,6 +347,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
       and 500 captures (every submitted capture counts). Options can lower these limits, not
       raise them. A walk or batch that would pass a limit is refused whole before anything
       is sent, and the extension says why and what is left today.
+    - Hosted calls before submit are limited too: at most 300 a day per server (same day and
+      lowering rules) of suggest, related and seen-before requests that send draft content to
+      a kind the server reports as `hosted`. Past that, suggest stays match-only and related
+      and seen-before skip the embedding, and the extension says why.
     - Retries are bounded: at most 8 attempts, exponential backoff with each delay capped at
       1 h. After that the capture stays in the outbox marked failed, for the user to retry or
       discard. Nothing retries automatically beyond that. The idempotency key keeps a retried
