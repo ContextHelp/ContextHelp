@@ -113,37 +113,51 @@ over `/api/v1`, with a bearer token and never a cookie.**
    worker never holds a stream; with no page open it polls job status on alarms. Consequence:
    the token is present in extension-page memory while a page is open, not only in the worker.
    Extension pages run the extension's own code at its own origin, so this does not widen the
-   trust boundary; content scripts still never see it (rule 7).
+   trust boundary; content scripts still never see it (rule 7). Because the panel now holds the
+   token, it never renders untrusted HTML (page titles, captured markdown, related objects)
+   without sanitising it, and the default MV3 content security policy stays (`script-src
+   'self'`, no remote scripts).
 7. **Sender checks at the worker.** Every worker service checks the RPC `sender`. Token and
-   settings are served only to extension pages (sender URL on the extension's origin, no
-   `tab`). Content scripts, which run inside untrusted pages, reach only capture staging and
-   page lookups. The manifest declares no `externally_connectable`, so no web page or other
-   extension can message the worker.
+   settings are served only to extension pages: `sender.id` equals `runtime.id` and the sender
+   origin (or URL) is the extension's own origin. A page opened in a tab (options, a later
+   dashboard) passes; a content script, whose sender URL is the web page, does not. Content
+   scripts, which run inside untrusted pages, reach only capture staging and page lookups. The
+   manifest declares no `externally_connectable`, so no web page or other extension can message
+   the worker, and lists no extension HTML page in `web_accessible_resources`, so a hostile page
+   cannot frame a page that holds the token.
 8. **Egress before submit, stated exactly.** Before "Capture N" the only requests are:
    - suggest, related and seen-before for an open draft: redacted draft content, URL, title;
    - URL lookups (badge, "this page") and the page-captures lookup for repaint: URL only;
-   - the ingest dry run for pipelines that fetch server-side: URL only.
+   - the ingest dry run for pipelines that fetch server-side: URL only, fetched through the
+     same private-address guard as URL pipelines (`internal/safefetch`).
 
    All of them obey the domain allow/deny list in options (deny wins). Against a non-loopback
-   server they stay off until the user enables lookups, the same opt-in as the badge. dpkms
-   does not persist or log suggestion, related or seen-before input unless it is captured. If
-   the server has an LLM provider configured, draft content may reach that provider while
-   suggestions are computed; options and the first-run screen say so. No capture or pending
-   item is sent before submit.
+   server they stay off until the user enables lookups, the same opt-in as the badge.
+   Suggest, related and seen-before carry draft content, so they are `POST` requests with the
+   content, URL and title in the body, never in a query string: a query string lands in server,
+   reverse-proxy and proxy access logs, the same leak rule 6 avoids for the token. dpkms does
+   not persist that input unless it is captured, and does not log request bodies for these
+   routes. If the server has an LLM provider configured, draft content may reach that provider
+   while suggestions are computed; options and the first-run screen say so. No capture or
+   pending item is sent before submit.
 9. **Transport security.** A non-loopback `serverUrl` must be `https:`; options refuse to save a
    plain `http:` URL unless the host is loopback (`localhost`, `127.0.0.0/8`, `::1`). The
    recommended credential is a least-privilege key limited to the scopes the extension uses
    (ADR-023 scoped tokens): `read:objects` (search, related, events), `write:objects`
    (capture) and `read:jobs` (recent captures, job status), created with
-   `ctxt auth key create --scope ...`, not an owner or admin credential.
+   `ctxt auth key create --scope ... --expires ...`, not an owner or admin credential. Keys
+   never expire by default, so options suggest an expiry and the README describes rotation:
+   create a new key, save it, revoke the old one.
 10. **Token storage.** The token lives in `chrome.storage.local` only, never `storage.sync`,
     never logged, never handed to a content script. Content scripts can read
     `chrome.storage.local` by default; the worker calls
-    `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })` at startup so
-    only extension pages and the worker can read it ([storage API][chrome-storage]: local
-    storage "is exposed to content scripts, but this behavior can be changed by calling
-    `storage.local.setAccessLevel()`"; available since Chrome 102). Content scripts that need
-    non-secret state get it from the worker over RPC.
+    `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })` on every worker
+    start, before it registers any content script, so only extension pages and the worker can
+    read it ([storage API][chrome-storage]: local storage "is exposed to content scripts, but
+    this behavior can be changed by calling `storage.local.setAccessLevel()`"; available since
+    Chrome 102). The token is written only after that call resolves; if it fails, the extension
+    refuses to store the token. An e2e test checks that a content script reading the token gets
+    nothing. Content scripts that need non-secret state get it from the worker over RPC.
 11. **Server access by runtime host grant, no CORS widening.** When the user saves or tests
     the connection, the extension requests the configured server origin as an optional host
     permission (`optional_host_permissions`, granted from that click, as
@@ -159,14 +173,18 @@ over `/api/v1`, with a bearer token and never a cookie.**
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
     against a remote server.
-13. **No cookies.** The extension never reads or sends cookies.
+13. **No cookies.** The extension never reads or sends cookies. Every extension `fetch` sets
+    `credentials: "omit"`: dpkms reads a session cookie whenever one is present, and the user
+    may be signed in to the dpkms web UI in the same browser.
 14. **Redaction is best-effort tagging of secret-shaped strings.** Before any payload leaves the
     worker, including suggestion requests, the default rules of `internal/ambient/redact` run in
     TypeScript with the same replacement strings, plus user patterns. The rules catch keys,
-    tokens, SSNs and card numbers; they are not PII anonymization. The user can turn redaction
-    off in options. The patterns are rewritten for JavaScript, whose regex engine backtracks,
-    rather than copied from Go's linear-time RE2: no nested or overlapping quantifiers. Shared
-    fixtures run by both the Go and TypeScript tests keep the replacement strings identical.
+    tokens, SSNs and card numbers; they are not PII anonymization. The patterns are rewritten
+    for JavaScript, whose regex engine backtracks, rather than copied from Go's linear-time
+    RE2: no nested or overlapping quantifiers. User patterns get the same check when saved and
+    are refused if they fail it. Shared fixtures run by both the Go and TypeScript tests keep
+    the replacement strings identical.
+
     Known false positives: the 40-character AWS secret key rule also matches 40-character hex
     SHAs and similar tokens, so captures from code hosts can be altered; redacting inside
     `exact`, `prefix` or `suffix` can break a highlight anchor. Redaction tags and continues
@@ -176,6 +194,13 @@ over `/api/v1`, with a bearer token and never a cookie.**
     looked at. For the same reason there is no default domain deny list: capture needs a
     gesture, and lookups against a remote server are opt-in (rule 8). Users add domains to the
     deny list in options.
+
+    **The off switch covers submitted captures only.** The user can turn redaction off in
+    options for captures sent with "Capture N"; while it is off the panel shows a persistent
+    indicator. Requests sent before submit (suggest, related, seen-before; rule 8) are always
+    redacted, whatever the setting. The reasons above for letting a user drop redaction rest on
+    the gesture and the preview, and pre-submit requests have neither: they fire while a draft
+    is open, carry content the user may never capture, and may reach an LLM provider.
 15. **In-page isolation.** All in-page UI (selection card, capture-mode toolbar, hover card,
     preview outline) lives in closed shadow roots. Stance and note never appear in
     page-readable attributes, class names or text. Highlights are painted with the CSS Custom
@@ -192,8 +217,17 @@ over `/api/v1`, with a bearer token and never a cookie.**
     is presentation only and never stored. Whether a stance is about the claim or its
     usefulness lives in the note, not in a field.
 17. **Stance belongs to the owner.** Stance and its history are the owner's opinion data. In v1
-    they are not shown to viewers of a shared object (ADR-080). The history is stored with the
-    object and deleted with it.
+    they are owner-private under sharing (ADR-080), which in the API means:
+    - a shared or restricted viewer gets no stance and no stance history on another owner's
+      object, from any route: object reads, search results, URL and page-captures lookups,
+      related and seen-before;
+    - stance spread and stance bars count only the caller's own objects, never another owner's
+      stance on an object the caller can see;
+    - RSQL stance filters (`stance==`, `stance=in=(...)`) match only the caller's own objects; for
+      anyone else's object the stance is treated as absent, so a viewer cannot probe a hidden
+      stance one value at a time.
+
+    The history is stored with the object and deleted with it.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them.
@@ -213,7 +247,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
     checks; the cap, the delay and the explicit start keep it a user action, not a crawler.
 22. **Dashboard-ready layering.** UI primitives, data hooks, worker contracts and routes are
     page-agnostic, so a later full-tab dashboard page mounts them without new permissions or
-    contract changes.
+    contract changes. The dashboard will need more key scopes than rule 9 lists (inbox,
+    activity), so it widens the recommended key; "without new permissions" means Chrome
+    permissions.
 
 ### Distribution
 
@@ -263,9 +299,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
   instances than inline content. Very long pages lose their tail.
 - **Server work first.** Capture bodies need hints, note, profile, source key, idempotency
   key, stance, attach target and sitting id; stance storage, suggest, related, page-capture
-  lookup, URL dry run, item and list objects, a `source` index, non-retention of suggestion
-  input and SSE heartbeats are new dpkms work. No CORS change for remote hosts is needed
-  (rule 11).
+  lookup, URL dry run, item and list objects, a `source` index, `POST` suggest and related
+  routes that neither retain nor log their bodies, owner-only stance reads and filters, and SSE
+  heartbeats are new dpkms work. No CORS change for remote hosts is needed (rule 11).
 - **Private page content leaves the browser.** Captures from logged-in pages (mail,
   intranets, banking) send private page content to the configured server, which may be
   remote. Redaction only tags secret-shaped strings and can be turned off; it does not remove
