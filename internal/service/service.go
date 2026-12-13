@@ -465,6 +465,18 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		return AnalyzeResult{}, err
 	}
 
+	// A capture that sends the content an object it sees already holds
+	// under its source key costs no job, whatever the duplicates policy:
+	// what it carries is applied to that object here.
+	if existing, err := s.keyedRepeat(ctx, req, jobSource); err != nil {
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+	} else if existing != nil {
+		if err := s.applyRepeat(ctx, req, existing, req.submission(), true); err != nil {
+			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+		}
+		return AnalyzeResult{ObjectID: existing.ID}, nil
+	}
+
 	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
 	// A submission that carries a source key, a note or data is an update
 	// of what is stored, never a duplicate to drop: the worker applies it.
@@ -474,7 +486,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		if existing, drop, err := s.analyzeDuplicate(ctx, req, jobSource); err != nil {
 			return AnalyzeResult{}, err
 		} else if drop {
-			if err := s.linkDropped(ctx, req, existing); err != nil {
+			if err := s.applyRepeat(ctx, req, existing, storageutil.Submission{SittingID: req.SittingID}, false); err != nil {
 				return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 			}
 			return AnalyzeResult{ObjectID: existing.ID}, nil
