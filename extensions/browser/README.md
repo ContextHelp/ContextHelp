@@ -63,15 +63,19 @@ overlays, one constant per value in `exo.config.ts`:
   required `authenticationInfo`, `browsingActivity`, `websiteContent`
   (the token, page URLs and page content sent to the configured server);
   optional `technicalAndInteraction` (suggestion feedback). Never `none`:
-  a server the user runs is still outside the add-on. Neither build sends
-  suggestion feedback until Exo can report that grant.
+  a server the user runs is still outside the add-on. No suggestion
+  feedback path exists yet: neither build sends the server's
+  `suggestions_feedback` capture field until Exo can report that grant,
+  and `src/capture.test.ts` pins the capture body on the wire to its exact
+  fields.
 
 exo emits the service worker as `background.scripts` for Firefox.
 
 Firefox is built, zipped and manifest-tested, but not yet at parity: the
 toolbar button, the keyboard shortcuts and the server grant need Exo
 features that do not exist yet, and `sidePanel` stays in the Firefox install
-set until then. `exo check` checks only Chrome, the first browser. Chrome is
+set until then. That is a release blocker: until it is gone, the Firefox zip
+is for sideloading only. `exo check` checks only Chrome, the first browser. Chrome is
 covered by `pnpm e2e`; Firefox by the manual
 [smoke checklist](docs/firefox-smoke.md).
 
@@ -219,9 +223,13 @@ script runs alongside the page, so whatever it could ask for, the page
 could too. Content-script flows that need the worker get their own narrow
 service.
 
-The server's event stream takes the token too, so the worker holds it and
-relays events to pages over a port; no page or content script opens it
-(test-pinned). The relay is not built yet.
+The server's event stream takes the token too, so only the worker may open
+it; no page or content script does (test-pinned). Pages are to receive its
+events over a port: the worker accepts that port from extension pages of
+this extension only, by the same check as the services, and disconnects any
+other opener, a content script included, before posting anything
+(`src/worker/ports.transport.test.ts`). The relay onto the port is not
+built yet.
 
 ## UI and data layers
 
