@@ -84,6 +84,14 @@ var routeAccessTable = map[string]routeAccess{
 	"DELETE /holds/{hold_id}":      routeNone,
 	"POST /objects/{id}/reprocess": routeNone,
 
+	// Suggestions read as GET /tags and GET /entities do; feedback is
+	// the caller's own state.
+	"GET /suggest/tags":      routeObjects,
+	"POST /suggest/tags":     routeObjects,
+	"GET /suggest/mentions":  needs(storage.CapabilityEntities, sharing.ShapeEntities),
+	"POST /suggest/mentions": needs(storage.CapabilityEntities, sharing.ShapeEntities),
+	"POST /suggest/feedback": routeNone,
+
 	"POST /edges":             routeNone,
 	"GET /objects/{id}/edges": routeObjects,
 	"DELETE /edges":           routeNone,

@@ -105,6 +105,12 @@ type Service struct {
 	// contentProvider is the model `ctxt content` generates with; the
 	// zero value has none (named types then list, prompts fail).
 	contentProvider providers.ContentProvider
+	// suggestModel is the model suggestions ask for new tags and
+	// mentions (WithSuggestModel); nil or the stub: existing values only.
+	suggestModel providers.LLMProvider
+	// suggestModelTimeout bounds one suggestion model call; zero is
+	// defaultSuggestModelTimeout.
+	suggestModelTimeout time.Duration
 }
 
 func utcTimePtr(t *time.Time) *time.Time {
