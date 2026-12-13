@@ -274,7 +274,8 @@ function serverBehind(probeKind: string) {
       return answer({ data: [], model: 'none', embedding: probeKind });
     }
     asked.push({ method: String(init.method), path: u.pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-    return answer({ data: [], seen_before: null, embedding: 'none' });
+    // One server: related names the same embedder the probe did.
+    return answer({ data: [], seen_before: null, embedding: probeKind });
   }) as unknown as typeof fetch;
   const worker = new RelatedWorker({
     connect: async () => ({
