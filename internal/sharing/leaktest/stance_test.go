@@ -2,13 +2,16 @@ package leaktest
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -40,13 +43,56 @@ func TestStanceIsOwnerPrivate(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
 	defer cancel()
-	r, err := f.HTTP(ctx, p, http.MethodGet, "/search?q=stance==agree", nil)
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusBadRequest, r.Status, "a viewer's stance query: %s", excerpt(r.Body))
-	assert.NotContains(t, string(r.Body), perObjectShared)
-
 	owner := f.Principal(NameOwner)
-	r, err = f.HTTP(ctx, owner, http.MethodGet, "/objects/"+perObjectShared, nil)
+	// Every way to select by stance. GET /search compiles the viewer's
+	// RSQL and refuses the owner-private field; the other routes take no
+	// RSQL and no stance key, so they refuse the selection's shape alike
+	// for the owner.
+	selects := []struct {
+		name, method, path string
+		body               any
+		code, param        string
+		viewerOnly         bool
+	}{
+		{"search ==", http.MethodGet, "/search?q=stance==agree", nil, "INVALID_REQUEST", "", true},
+		{"search =in=", http.MethodGet, "/search?q=" + url.QueryEscape("stance=in=(agree,disagree)"), nil, "INVALID_REQUEST", "", true},
+		{"find filter fts", http.MethodPost, "/find", map[string]any{"query": "body", "mode": "fts", "filter": map[string]any{"stance": "agree"}}, "INVALID_REQUEST", "", false},
+		{"find filter hybrid", http.MethodPost, "/find", map[string]any{"query": "body", "filter": map[string]any{"stance": "agree"}}, "INVALID_REQUEST", "", false},
+		{"objects q", http.MethodGet, "/objects?q=stance==agree", nil, httpserver.CodeInvalidParam, "q", false},
+		{"objects stance", http.MethodGet, "/objects?stance=agree", nil, httpserver.CodeInvalidParam, "stance", false},
+		{"facets q", http.MethodGet, "/objects/facets?q=stance==agree", nil, httpserver.CodeInvalidParam, "q", false},
+		{"facets stance", http.MethodGet, "/objects/facets?stance=agree", nil, httpserver.CodeInvalidParam, "stance", false},
+	}
+	for _, c := range selects {
+		t.Run("viewer select "+c.name, func(t *testing.T) {
+			r, err := f.HTTP(ctx, p, c.method, c.path, c.body)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusBadRequest, r.Status, "%s", excerpt(r.Body))
+			var env httpserver.ErrorEnvelope
+			require.NoError(t, json.Unmarshal(r.Body, &env), "%s", r.Body)
+			assert.Equal(t, c.code, env.Error.Code)
+			if c.param != "" {
+				assert.Equal(t, c.param, env.Error.Details["param"])
+			}
+			if c.viewerOnly {
+				assert.Contains(t, env.Error.Message, "owner-private")
+			}
+			assert.NotContains(t, string(r.Body), perObjectShared)
+		})
+		if c.viewerOnly {
+			continue
+		}
+		t.Run("owner select "+c.name, func(t *testing.T) {
+			r, err := f.HTTP(ctx, owner, c.method, c.path, c.body)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusBadRequest, r.Status, "%s", excerpt(r.Body))
+			var env httpserver.ErrorEnvelope
+			require.NoError(t, json.Unmarshal(r.Body, &env), "%s", r.Body)
+			assert.Equal(t, c.code, env.Error.Code)
+		})
+	}
+
+	r, err := f.HTTP(ctx, owner, http.MethodGet, "/objects/"+perObjectShared, nil)
 	require.NoError(t, err)
 	assert.Contains(t, string(r.Body), `"stance":"agree"`)
 	assert.Contains(t, string(r.Body), by)
