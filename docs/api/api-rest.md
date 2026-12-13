@@ -292,6 +292,7 @@ same page captured twice carries the same `source`.
 | `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
 | `POST /capture/preview` | `write:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
+| `GET /captures` | `read:objects` | `source` | nothing: the highlight captures of a page, for repaint |
 
 **CORS.** A remote server sends no CORS headers and needs none: the
 extension reaches it through a host permission the user grants at
@@ -323,8 +324,8 @@ get no CORS headers.
 }
 ```
 
-`/capture/selection` sends `selection` in place of `content`;
-`/capture/element` adds `selector`. Every body also takes `auth_state`,
+`/capture/selection` sends `selection` in place of `content`, and may add
+`anchor` (below); `/capture/element` adds `selector`. Every body also takes `auth_state`,
 `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope`, as `POST
 /analyze` does.
 
@@ -370,6 +371,7 @@ The six optional submission fields mean what they mean on `POST /analyze`:
 - `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
 - `stance`: the owner's stance, one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; absent or `null` is none. Another value: `400 INVALID_REQUEST`, naming the allowed set. The same passage captured again under its `source_key` with a new stance updates the stored object's stance and appends to its history; no duplicate is created. A capture without a stance leaves a stored one alone. From a restricted principal: `403 OWNER_ONLY_FIELD`, nothing stored.
+- `anchor` (`/capture/selection` only): the selection's text-quote anchor, `{ "exact": "…", "prefix": "…", "suffix": "…" }`, kept so a client can find and repaint the highlight when the page is visited again (`GET /captures`). `exact` is the quoted text and is required (not blank); `prefix` and `suffix` are the text just before and after it and may be empty. Limits: `exact` at most 16 KiB, `prefix` and `suffix` at most 1 KiB each, all valid UTF-8 without NUL. An anchor that breaks a limit, an empty `{}`, or an anchor on a capture with `encrypt` or `encrypt_scope` (the anchor is stored in clear and quotes the content) is `400 INVALID_REQUEST` naming the anchor; nothing is enqueued. The anchor is stored as the object's `metadata.anchor` and replaced by a later capture that updates or repeats the object. The server does not redact it: it is user content and goes through the same client-side redaction as the note. A viewer of a shared object sees it only when the share shows the object's content; a scoped expiry redaction removes it, and deleting the object clears it from the job.
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 
 A capture that sends content (page text, a selection, an element) and a
@@ -379,14 +381,15 @@ repeat: it costs no pipeline run and enqueues nothing, whatever
 `duplicates.policy` says. Its `note`, `data`, `hints`, `mentions`,
 `sitting_id`, `stance` and link (below) are written onto that object at
 once (a new stance appended to its history), the object is reinforced, an `attach_to` the caller cannot see is still
-`404`, and the answer is the object's ID (see Response). Changed content
+`404`, and the answer is the object's ID (see Response). An `anchor` is
+written the same way. Changed content
 under the key, `encrypt`, or a key held by an object the caller cannot
 see is enqueued as usual. A page capture the server fetches (no
 `content`) is never a repeat: the server cannot tell the page is
 unchanged without fetching it, so each such capture costs one pipeline
 run.
 
-Otherwise, a note, a stance or a source key makes the capture an update of what is
+Otherwise, a note, a stance, an anchor or a source key makes the capture an update of what is
 stored, so `duplicates.policy: drop` does not drop it. `attach_to`, `sitting_id` and
 a selection's or element's `url` do not: under `drop`, a capture whose
 content and `url` match an object the caller sees costs no pipeline run
@@ -482,6 +485,7 @@ Errors:
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
 | `400` | `INVALID_REQUEST` | `stance` outside `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; the message names the allowed set; nothing enqueued |
+| `400` | `INVALID_REQUEST` | `anchor` without `exact`, over a limit, not text, or on an encrypted capture; nothing enqueued |
 | `403` | `OWNER_ONLY_FIELD` | `stance` from a restricted principal; `details.field` is `stance`; nothing enqueued |
 | `403` | `NOT_SHARED` | `suggestions_feedback` from a caller other than the owner; nothing enqueued |
 | `404` | `NOT_FOUND` | `attach_to` names an object the caller cannot see; nothing enqueued |
@@ -602,6 +606,69 @@ error`.
 ```
 
 `total` is the number of items returned, not of matching jobs.
+
+### `GET /captures`
+
+The highlight captures of one page, for a client that repaints them on
+revisit: the selections captured from the page with an `anchor`, as the
+caller sees them. Scope `read:objects`.
+
+```
+GET /api/v1/captures?source=https%3A%2F%2Fexample.com%2Farticle&kind=selection&history=false
+```
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `source` | yes | the page URL, matched exactly against the objects' `source` (at most 8 KiB). The server does not normalize it: send the URL as the client normalized it when capturing |
+| `kind` | no | `selection`, the only kind answered |
+| `history` | no | `true`, `false`, `1` or `0`, as on `GET /search`. The lookup never records search history, whatever the value |
+
+The answer always carries `X-Search-History: off`: a client that turns
+URL lookups off when a lookup response lacks the header (as after a
+history probe on `GET /search`) can rely on it here.
+
+```json
+{
+  "data": [
+    {
+      "object_id": "3f0c8e2a-…",
+      "anchor": { "exact": "the retry budget resets", "prefix": "shared by all requests. ", "suffix": " whenever a request" },
+      "note": "contradicts the design doc",
+      "created_at": "2026-11-03T09:01:00Z",
+      "stance": "lean-agree",
+      "stance_history": [
+        { "previous": null, "next": "lean-agree", "changed_at": "2026-11-03T10:00:00Z", "principal": "prn_owner" }
+      ]
+    }
+  ],
+  "total": 1,
+  "truncated": false
+}
+```
+
+- **Which objects.** Objects whose `source` is `source` and whose
+  metadata carries an anchor, active only, oldest first. A page capture,
+  an element, or a selection sent without `anchor` is not a highlight
+  and is not listed. At most 500 are returned; `truncated: true` says
+  more exist (the oldest 500 are returned). `total` counts `data`.
+- **Visibility.** Rows come from the caller's view of the store: a
+  restricted principal gets only the highlights it may read, rendered
+  under its grants. One whose grant hides the object's content gets no
+  anchor, so the highlight is left out.
+- **Stance is the owner's.** The owner's rows always carry `stance`
+  (`null` when none) and `stance_history` (`[]` when none), oldest
+  first, as on `GET /objects/{id}`. A restricted or shared viewer's rows
+  carry neither key, on any object.
+- **Note.** `note` is the object's `inbox_note`, as the caller's view
+  renders it. A restricted viewer's view carries no note today, so its
+  rows have `note: ""`.
+
+Errors:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `INVALID_PARAM` | `source` missing, empty or over 8 KiB; `kind` other than `selection`; `history` not a boolean. `details.param` names it |
+| `500` | `LIST_FAILED` | anything else; the message is `internal error` |
 
 ---
 
