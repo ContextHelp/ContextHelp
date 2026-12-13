@@ -207,7 +207,7 @@ func TestEvaStanceFixtures(t *testing.T) {
 	assert.NotContains(t, string(raw), `"stance"`)
 	rec.keep("related-restricted.json", raw)
 	// A hosted embedder the operator allows, and a draft that refuses
-	// one: no similar rows, embedding none.
+	// one: no similar rows, embedding hosted (the server's embedder).
 	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, true })(f.Svc)
 	f.Svc.Cfg.Providers.Suggest.AllowHosted = true
 	noHosted := maps.Clone(draft)

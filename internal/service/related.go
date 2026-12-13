@@ -62,8 +62,9 @@ type RelatedRequest struct {
 	// NoHostedEmbedding keeps Title and Content from a hosted embedder
 	// whatever the server allows: when SuggestDraftEmbedding names a
 	// hosted one, the similar leg is skipped as for a draft without
-	// text. A client that has no user opt-in for a hosted embedder sets
-	// it, so a kind it learned earlier and is now stale fails closed.
+	// text, and the answer still names it. A client that has no user
+	// opt-in for a hosted embedder sets it, so a kind it learned earlier
+	// and is now stale fails closed.
 	NoHostedEmbedding bool
 }
 
@@ -94,9 +95,11 @@ type RelatedResult struct {
 	Hits []RelatedHit
 	// SeenBefore is nil when no visible object has the draft's URL.
 	SeenBefore *SeenBefore
-	// Embedding is the embedder the draft's text was sent to for this
-	// request: SuggestModelLocal or SuggestModelHosted, or
-	// SuggestModelNone when the similar leg did not run.
+	// Embedding is the server's embedder for the caller's draft text,
+	// as SuggestDraftEmbedding names it: SuggestModelLocal,
+	// SuggestModelHosted or SuggestModelNone. It is the same whether or
+	// not this request embedded anything (no text, the first legs
+	// filled the limit, NoHostedEmbedding refused a hosted one).
 	Embedding string
 	// Owner reports the caller is the owner, so each hit's Stance was
 	// read. For any other caller the stance is owner-private: each hit's
@@ -182,12 +185,12 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 		add(objs, RelatedSharedMention)
 	}
 
+	// The answer names the server's embedder whether or not this request
+	// embeds: a client that withholds its text keeps the kind it learned.
 	emb := s.SuggestDraftEmbedding(ctx)
-	if emb == SuggestModelHosted && req.NoHostedEmbedding {
-		emb = SuggestModelNone
-	}
-	if text := relatedText(req.Title, req.Content); text != "" && emb != SuggestModelNone && len(res.Hits) < limit {
-		res.Embedding = emb
+	res.Embedding = emb
+	refused := emb == SuggestModelHosted && req.NoHostedEmbedding
+	if text := relatedText(req.Title, req.Content); text != "" && emb != SuggestModelNone && !refused && len(res.Hits) < limit {
 		objs, rep, err := sem.Search(ctx, s.Store(ctx), text, storage.ObjectFilter{Limit: limit + len(res.Hits)})
 		if err != nil {
 			return nil, fmt.Errorf("related similar: %w", err)

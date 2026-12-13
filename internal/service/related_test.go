@@ -198,14 +198,56 @@ func TestRelatedToDraft_RedactsBeforeEmbedding(t *testing.T) {
 	assert.Contains(t, bodies[0], "zephyr")
 }
 
-// A draft with no title or content asks no embedding.
+// A draft with no title or content asks no embedding; the answer still
+// names the server's embedder, so a client that stopped sending text
+// keeps the kind it learned.
 func TestRelatedToDraft_NoTextNoEmbedding(t *testing.T) {
-	f := newRelatedFixture(t, true)
-	f.object("exact", "", 1, nil, servicetest.QueryVector)
-	res := f.related(service.RelatedRequest{URL: relatedURL})
-	assert.Empty(t, res.Hits)
-	assert.Zero(t, f.Embeds.Load())
-	assert.Equal(t, service.SuggestModelNone, res.Embedding)
+	for name, hosted := range map[string]bool{"local": false, "hosted allowed": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newRelatedFixture(t, true)
+			f.embedder(hosted)
+			f.Svc.Cfg.Providers.Suggest.AllowHosted = true
+			f.object("exact", "", 1, nil, servicetest.QueryVector)
+			res := f.related(service.RelatedRequest{URL: relatedURL})
+			assert.Empty(t, res.Hits)
+			assert.Zero(t, f.Embeds.Load())
+			want := service.SuggestModelLocal
+			if hosted {
+				want = service.SuggestModelHosted
+			}
+			assert.Equal(t, want, res.Embedding)
+		})
+	}
+}
+
+// no_hosted_embedding with a hosted embedder the operator allows: no
+// embed call, no similar rows, and the answer names the server's
+// embedder, hosted. A local embedder still embeds the draft.
+func TestRelatedToDraft_NoHostedEmbedding(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hosted bool
+		want   string
+		embeds int32
+		hits   []hit
+	}{
+		"hosted": {true, service.SuggestModelHosted, 0, []hit{{"src", service.RelatedSameSource}}},
+		"local": {false, service.SuggestModelLocal, 1,
+			[]hit{{"src", service.RelatedSameSource}, {"exact", service.RelatedSimilar}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRelatedFixture(t, true)
+			f.embedder(tc.hosted)
+			f.Svc.Cfg.Providers.Suggest.AllowHosted = true
+			f.object("src", relatedURL, 1, nil, servicetest.QueryVector)
+			f.object("exact", "", 1, nil, servicetest.QueryVector)
+			res := f.related(service.RelatedRequest{
+				URL: relatedURL, Title: "Orbital", Content: "zephyr", NoHostedEmbedding: true,
+			})
+			assert.Equal(t, tc.hits, hits(res))
+			assert.Equal(t, tc.embeds, f.Embeds.Load())
+			assert.Equal(t, tc.want, res.Embedding)
+		})
+	}
 }
 
 // Draft content reaches a hosted embedder only with
