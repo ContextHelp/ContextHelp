@@ -26,6 +26,10 @@ const EXO_SUBSTRATE_RUNTIME_DEPS = ['@wxt-dev/browser', '@webext-core/match-patt
 
 const LICENSE_FILE = /^(licen[cs]e|copying)([.-].*)?$/i;
 
+// Marks an entry whose licence text is the MIT template filled from
+// package.json, so a reviewer can tell it from text the package ships.
+const RECONSTRUCTED = 'licence text reconstructed from package.json (no LICENSE file shipped)';
+
 const MIT_TEXT = `Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -74,21 +78,21 @@ function holderOf(pkg) {
   return name || `the ${pkg.name} authors`;
 }
 
+/** Licence texts of the package in `dir`, and whether they were reconstructed. */
 function licenseTexts(dir, pkg, license) {
   const files = fs
     .readdirSync(dir)
     .filter((f) => LICENSE_FILE.test(f) && fs.statSync(path.join(dir, f)).isFile())
     .sort();
-  if (files.length > 0) return files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim());
+  if (files.length > 0) {
+    return { texts: files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim()), reconstructed: false };
+  }
   // Some packages declare MIT but publish no licence file; MIT has no
   // variable text beyond the copyright line, so state it from package.json.
   if (license === 'MIT') {
-    return [
-      `(The package ships no licence file; MIT text per its package.json.)\n\n` +
-        `MIT License\n\nCopyright (c) ${holderOf(pkg)}\n\n${MIT_TEXT}`,
-    ];
+    return { texts: [`MIT License\n\nCopyright (c) ${holderOf(pkg)}\n\n${MIT_TEXT}`], reconstructed: true };
   }
-  return [];
+  return { texts: [], reconstructed: false };
 }
 
 /**
@@ -115,7 +119,7 @@ export function collectBundledPackages(root) {
         name: pkg.name ?? name,
         version: pkg.version ?? '0.0.0',
         license,
-        texts: licenseTexts(dir, pkg, license),
+        ...licenseTexts(dir, pkg, license),
       });
       if (follow) queue.push({ dir, pkg });
     }
@@ -155,9 +159,13 @@ export function renderNotices(productName, packages) {
     'Each is listed with its version and declared licence, followed by its licence text.',
     '',
   ];
-  for (const p of packages) lines.push(`- ${p.name} ${p.version} (${p.license})`);
   for (const p of packages) {
-    lines.push('', rule, `${p.name} ${p.version}`, `License: ${p.license}`, rule, '', p.texts.join('\n\n'));
+    lines.push(`- ${p.name} ${p.version} (${p.license})${p.reconstructed ? `: ${RECONSTRUCTED}` : ''}`);
+  }
+  for (const p of packages) {
+    const head = [`${p.name} ${p.version}`, `License: ${p.license}`];
+    if (p.reconstructed) head.push(`Note: ${RECONSTRUCTED}`);
+    lines.push('', rule, ...head, rule, '', p.texts.join('\n\n'));
   }
   return `${lines.join('\n')}\n`;
 }
@@ -178,7 +186,8 @@ if (path.basename(self) === 'third-party-notices.mjs') {
   const root = path.resolve(process.argv[2] ?? path.join(path.dirname(self), '..'));
   try {
     const packages = writeNotices(root);
-    console.log(`third-party notices: ${packages.length} packages -> public/THIRD_PARTY_NOTICES.txt`);
+    // stderr: `pnpm run zip --json` output must stay JSON.
+    console.error(`third-party notices: ${packages.length} packages -> public/THIRD_PARTY_NOTICES.txt`);
   } catch (err) {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

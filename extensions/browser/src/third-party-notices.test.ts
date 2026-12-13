@@ -89,7 +89,7 @@ describe('third-party notices', () => {
     install(root, { name: '@types/b' });
 
     const res = run();
-    expect(res.stderr).toBe('');
+    expect(res.stderr).toBe('third-party notices: 3 packages -> public/THIRD_PARTY_NOTICES.txt\n');
     expect(res.status).toBe(0);
     const text = notices();
     expect(text).toContain('- a 1.0.0 (MIT)');
@@ -124,7 +124,7 @@ describe('third-party notices', () => {
     install(wxtDir, { name: '@webext-core/match-patterns' });
 
     const res = run();
-    expect(res.stderr).toBe('');
+    expect(res.stderr).toBe('third-party notices: 4 packages -> public/THIRD_PARTY_NOTICES.txt\n');
     const text = notices();
     for (const name of ['@exo/cli', 'wxt', '@wxt-dev/browser', '@webext-core/match-patterns']) {
       expect(text).toContain(`- ${name} `);
@@ -141,6 +141,28 @@ describe('third-party notices', () => {
     expect(text).toContain('Copyright (c) Jane Doe\n');
     expect(text).toContain('Permission is hereby granted, free of charge');
     expect(text).not.toContain('jane@example.test');
+  });
+
+  it('marks reconstructed MIT text in the list and in the entry, and only there', () => {
+    const MARK = 'licence text reconstructed from package.json (no LICENSE file shipped)';
+    project({ bare: '1', shipped: '1' });
+    install(root, { name: 'bare', author: 'Jane Doe' }, null);
+    install(root, { name: 'shipped' });
+    expect(run().status).toBe(0);
+    const text = notices();
+    expect(text).toContain(`- bare 1.0.0 (MIT): ${MARK}\n`);
+    expect(text).toContain('- shipped 1.0.0 (MIT)\n');
+    expect(text).toMatch(new RegExp(`^bare 1\\.0\\.0\\nLicense: MIT\\nNote: ${MARK.replace(/[()]/g, '\\$&')}\\n`, 'm'));
+    expect(text.split(MARK)).toHaveLength(3);
+  });
+
+  it('keeps stdout empty so `zip --json` output stays JSON', () => {
+    project({ a: '1' });
+    install(root, { name: 'a' });
+    const res = run();
+    expect(res.status).toBe(0);
+    expect(res.stdout).toBe('');
+    expect(res.stderr).toContain('third-party notices: 1 packages');
   });
 
   it('fails on a non-MIT package that ships no licence file', () => {
