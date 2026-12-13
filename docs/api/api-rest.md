@@ -82,6 +82,7 @@ Common error codes:
 - `UNKNOWN_ENTITY`
 - `VALIDATION_FAILED`
 - `NOT_FOUND`
+- `PRECONDITION_FAILED` (412: a conditional `PATCH` whose `If-Match` names a version the object no longer has; `details.version` is the current one)
 - `UNAUTHORIZED` (401)
 - `INSUFFICIENT_SCOPE` (403)
 - `CREDENTIAL_FOR_OTHER_PRINCIPAL` (403: a key, sign-in link, invite or identity for another principal, asked for by anyone but the owner)
@@ -239,6 +240,7 @@ Notes:
 - Multi-word tags: the `tags.joiner` setting names the characters that join the words of one tag. Wherever tags are matched (the `tagged` filter, `GET /tags`, an object's own tags on a re-submission or a `PATCH`), an enabled joiner equals a space, case aside; stored tags keep the spelling they were stored with. Where ctxt shows a tag to be typed back (`ctxt show`, search badges), each space is written as the first enabled joiner. With `hyphen` (or `-`): `machine-learning` matches a stored `machine learning`, which shows as `machine-learning`, and `snake_case` is one ordinary word. With `underscore` (or `_`): `machine_learning` matches `machine learning`, which shows as `machine_learning`. With `both` (or `-_`, the default): `machine-learning` and `machine_learning` both match `machine learning`, which shows as `machine-learning`, whatever was typed. JSON responses carry the stored spelling. Typed into a hint or tag field, a plain tag is stored with each enabled joiner as a space (`machine-learning` is stored `machine learning`); a prefixed tag, `name:rest` with a name of letters, digits, `-` or `_` starting with a letter (`star-list:dev-tools`, `lang:go`, not `https://x` or `10:30`), is kept as written.
 - `note` is stored as the object's `inbox_note` (at most 2 MiB); `data` is a JSON object (at most 256 KiB encoded) stored as `metadata.data`. Both are on the draft every pipeline step receives; neither replaces the fetched content. Over a limit: `400 INVALID_REQUEST`.
 - `source_key` is stored as the object's `source_key`. A submission whose key (or content hash) matches a stored object updates it instead of creating another: a non-empty `note` replaces the stored note, a non-empty `data` replaces `metadata.data`, `hints` and `mentions` are added, the object is reinforced, and the job's `result_id` is the stored object. The key is checked before the content hash, and a submission carrying a key, note or data is not dropped by `duplicates.policy: drop`. When the submission's pipeline derives the object from the content it is given (not one that fetches a URL or feed, stages a container's items, or reads the source file) and the content, not binary, differs from the stored content, the body is replaced in place: everything derived from the old body (summaries, sections, decisions, tasks, step tags and mentions, step graph nodes and edges, step metadata, content hash, embeddings of every model) is cleared, and the object is re-derived from the new body with the steps the instance can run (see `ctxt analyze` "Body replacement"). An encrypted object's body is never replaced: the same plaintext, or content the instance cannot decrypt to compare, applies the note, data, hints and mentions only. A refusal (held, an encrypted body that decrypts to other content, a captured original, `encrypt` asked) fails the job. With `"raw": true` the same update applies without analysis (status `raw`, no pipeline, no embeddings until you run `ctxt embeddings migrate --to <model>`, a manual backfill; an archived, discarded or inbox object keeps its status; binary content never replaces a body), the response is the stored object's `object_id`, and a refusal answers `409`: `OBJECT_HELD` for a hold, `CONFLICT` otherwise. The job records the principal that submitted it (`user_principal`, `user_identity`; none for the owner): the worker looks the key up and applies the update as that principal sees the store, so a key that names an object the principal cannot see fails the job with that reason and writes nothing, whatever the body. Concurrent keyed jobs are unordered: the last writer wins. A job no principal submitted (a watcher, the daemon) runs as the system.
+- `stance` (optional): the owner's stance on the content, one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree` (exact, kebab-case); absent or `null` is none. Any other value: `400 INVALID_REQUEST`, the message naming the allowed set. Stored as the object's `stance`; on a submission that updates a stored object (same `source_key` or content hash) a stance replaces the stored one and the change is kept in its history (see [Stance and version](#stance-and-version)); no stance leaves the stored one alone. A stance makes the submission an update, so `duplicates.policy: drop` does not drop it. The job carries it as `user_stance`. `POST /pipelines/enqueue` takes it too.
 - `llm_timeout` (optional) is a Go duration string such as `"20m"`: the deadline of each model call (`llm`, `vision`, `summarization`) the job makes. It must be between `1s` and `2h` and less than the server's `jobs.stale_timeout` (default 30m); anything else, or a value that is not a duration (`"30"`), is `400 INVALID_REQUEST`. It wins over `providers.<role>.timeout` and pipeline overrides; absent means no override. Refused with `raw: true` (a raw capture runs no model): `400 INVALID_REQUEST`. The job record carries it as `user_llm_timeout`, a duration string such as `"45m0s"`.
 - Ambient capture fields (optional, sent by the ambient enqueue client): `ambient_source` and `fingerprint` are stored as the object's `metadata.ambient_source` and `metadata.fingerprint`; `session_id` is stored as the object's `session_id` (JSON `session_id` on object reads; empty for non-ambient captures); `metadata` is a JSON object (at most 256 KiB encoded) stored whole under `metadata.client`, never merged into other metadata keys, and never read by the server or pipeline steps. `ambient_source`, `fingerprint` and `session_id` are at most 512 bytes each. Over a limit: `400 INVALID_REQUEST`; a body over the request cap: `413 PAYLOAD_TOO_LARGE`, only on a protected or public instance (`server.access`) and only above `server.max_analyze_bytes` of content (default 64 MiB, plus room for the note, data and metadata; `0` = no cap). A private (loopback-only, the default) instance has no body cap. The per-field limits above apply in every mode. When the content matches a stored object, first capture wins: the stored `session_id`, `ambient_source`, `fingerprint` and `metadata.client` are kept. These keys are not shared with share-policy viewers or federation peers, and a reanalysis keeps them. The job record carries them as `user_ambient` (`source`, `fingerprint`, `session_id`, `metadata`). Fingerprint dedup is the client's job; the server does not dedup on it.
 - `content_encoding` (optional) says how `content` maps to the captured bytes: empty (the default, UTF-8 text as sent) or `base64` (standard alphabet, padded). A JSON string carries UTF-8 only, so a client sends content that is not valid UTF-8 (a PNG, a PDF) base64-encoded with `"content_encoding": "base64"`; the server decodes it before anything else, so the stored content, the content hash and duplicate detection all see the file's bytes. The `ctxt` commands that send content (`capture`, `analyze`, `import`, the watcher, the ambient client) and `dpkms pipeline enqueue` encode content that is not valid UTF-8 themselves and send plain text unchanged; `ctxt capture --inbox` refuses binary, as `POST /inbox` takes no `content_encoding`. Any other value, or content that is not valid base64: `400 INVALID_REQUEST`. Binary content (not valid UTF-8, or holding a NUL byte) is stored in the blob store at any size, the object's `raw_content` holds its `blob://` ref and `text_content` is empty. The body cap applies to the request as sent, and base64 inflates content by about a third, so a binary capture of N bytes needs about 1.34 N of `server.max_analyze_bytes`. `POST /pipelines/enqueue` takes the field too. Over gRPC, `content` is a protobuf string and carries text only.
@@ -313,7 +315,8 @@ get no CORS headers.
   "source_key": "ext:example.com/article",
   "idempotency_key": "<client-generated uuid>",
   "attach_to": "3f0c8e2a-…",
-  "sitting_id": "s-1736700000-ab12"
+  "sitting_id": "s-1736700000-ab12",
+  "stance": "lean-agree"
 }
 ```
 
@@ -357,12 +360,13 @@ pipeline) and the server fetches. A clip that sends extracted content
 repository's structure, README or metadata. Naming a repository pipeline
 alongside content is `422 PIPELINE_CONTENT_CONFLICT`.
 
-The five optional submission fields mean what they mean on `POST /analyze`:
+The six optional submission fields mean what they mean on `POST /analyze`:
 
 - `hints`: tags added to the object (`Tag{source: user}`); the job carries them as `user_hints`. A hint the tag rule refuses: `400 INVALID_REQUEST`.
 - `note`: stored as the object's `inbox_note` (at most 2 MiB; over it: `400 INVALID_REQUEST`).
 - `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`). A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
+- `stance`: the owner's stance, one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; absent or `null` is none. Another value: `400 INVALID_REQUEST`, naming the allowed set. The same passage captured again under its `source_key` with a new stance updates the stored object's stance and appends to its history; no duplicate is created. A capture without a stance leaves a stored one alone.
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 
 A capture that sends content (page text, a selection, an element) and a
@@ -379,7 +383,7 @@ see is enqueued as usual. A page capture the server fetches (no
 unchanged without fetching it, so each such capture costs one pipeline
 run.
 
-Otherwise, a note or a source key makes the capture an update of what is
+Otherwise, a note, a stance or a source key makes the capture an update of what is
 stored, so `duplicates.policy: drop` does not drop it. `attach_to`, `sitting_id` and
 a selection's or element's `url` do not: under `drop`, a capture whose
 content and `url` match an object the caller sees costs no pipeline run
@@ -722,6 +726,28 @@ Content above `storage.blob.threshold` is stored in the blob store, but no respo
 - A blob that cannot be read fails the request with 500, never a reference or empty content. So does a reference whose key is not a blob key (64 lowercase hex digits, a sha256): it is never resolved, so stored content cannot name a file or object outside the blob store.
 - **Search** indexes the first `storage.blob.threshold` bytes of such content, never the reference. List results flag that stored prefix `metadata.text_content_truncated: true`; a read by ID returns the whole content as `text_content`.
 
+#### Stance and version
+
+Every object read carries `version`: 1 when the object is created, one more on every write to it (a `PATCH`, a re-capture, a reinforce, a status change). `GET /objects/{id}` and `PATCH /objects/{id}` also answer it as the `ETag` header, quoted (`ETag: "3"`), the value a conditional `PATCH` sends back as `If-Match`.
+
+`stance` is the owner's position on the object: `agree`, `lean-agree`, `neutral`, `lean-disagree` or `disagree`, absent when there is none. It is set by a capture or `POST /analyze` (`stance` in the body), `POST /inbox`, or `PATCH /objects/{id}`. Each change is kept: `GET /objects/{id}` and `PATCH /objects/{id}` answer `stance_history`, oldest first, absent when there is none:
+
+```json
+{
+  "id": "4a3b1c2d-…",
+  "version": 4,
+  "stance": "agree",
+  "stance_history": [
+    {"previous": null, "next": "lean-agree", "changed_at": "2026-12-01T09:00:00Z", "principal": "owner"},
+    {"previous": "lean-agree", "next": "agree", "changed_at": "2026-12-02T10:30:00Z", "principal": "owner"}
+  ]
+}
+```
+
+A `previous` of `null` is a first stance, a `next` of `null` a cleared one; `principal` is who changed it: the caller of a `PATCH` or a raw `POST /analyze`, the submitting principal of a queued capture; absent when a queued capture made the change for the owner (its job records no principal). Setting the stance it already has adds no entry. The history is deleted with the object. Lists and searches carry `stance` but not the history.
+
+The stance and its history are owner-private: a share-policy viewer never gets them, whatever fields its policy shows (`"*"` included), cannot set them, and cannot query by stance (`stance==` in its `/search` is `400 INVALID_QUERY`); a share policy cannot filter by it either. A capture by a restricted principal stores its body without its stance.
+
 ### `GET /objects`
 
 Lists the objects that match a filter, one page at a time. Scope: `read:objects`.
@@ -826,7 +852,7 @@ Any other parameter is a 400 `INVALID_PARAM`. An unknown `{id}` is a 404 `NOT_FO
 
 ### `PATCH /objects/{id}`
 
-Changes an object's editable metadata and returns the stored object. Scope: `write:objects`. REST only; gRPC has no equivalent method.
+Changes an object's editable metadata and returns the stored object, as `GET /objects/{id}` does (with `stance_history` and the `ETag`). Scope: `write:objects`. REST only; gRPC has no equivalent method.
 
 Send only the fields to change. Each field is optional, but the body needs at least one:
 
@@ -838,8 +864,11 @@ Send only the fields to change. Each field is optional, but the body needs at le
 | `summary` | string | replaces the first summary and keeps the others |
 | `tags` | string array | replaces the tags, each element read by the rule of the analyze `hints` (commas or spaces separate tags, leading `#` dropped, refused characters and limits are 400). A tag the object already carries in any case keeps its stored spelling, `source` and `weight`; a new tag gets `source: "manual"`. `[]` clears the tags; a list that is not empty but names no tag (`["#"]`, `["+"]`) is 400, never a clear |
 | `mentions` | string array | replaces the mentions; each is `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`. `[]` clears them |
+| `stance` | string or `null` | sets the stance (`agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`); `null` clears it. A change is appended to `stance_history` under the caller's principal (see [Stance and version](#stance-and-version)) |
 
-`updated_at` moves to the time of the update.
+`updated_at` moves to the time of the update, and `version` grows.
+
+Conditional update: send `If-Match` with the version the object was read at, as the `ETag` carries it (`If-Match: "3"`) or bare (`If-Match: 3`). When the object is at another version the patch is refused with 412 `PRECONDITION_FAILED`, `details.version` and the `ETag` header naming the current version, and nothing is written; re-read and retry. Without `If-Match` (or with `If-Match: *`) the patch is unconditional.
 
 ```json
 {"title": "Onboarding notes", "tags": ["ux", "onboarding"], "mentions": ["@ux.onboarding"]}
@@ -847,9 +876,10 @@ Send only the fields to change. Each field is optional, but the body needs at le
 
 Errors, with nothing written:
 
-- 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, a field of the wrong type, no field, or `title` together with `summary` (both set the first summary).
+- 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, a field of the wrong type, no field, `title` together with `summary` (both set the first summary), a `stance` outside the set (the message names it), or an `If-Match` that names no version.
 - 400 `INVALID_MENTION`: a mention that doesn't parse.
 - 404 `NOT_FOUND`: no object with that ID.
+- 412 `PRECONDITION_FAILED`: `If-Match` names a version the object no longer has.
 
 ### `DELETE /objects/{id}`
 
@@ -1235,7 +1265,7 @@ Captured content parked for a decision (`status: inbox`) before any pipeline run
 
 | Route | Scope | Does |
 |---|---|---|
-| `POST /inbox` | `write:inbox` | Captures content as an inbox item |
+| `POST /inbox` | `write:inbox` | Captures content as an inbox item. Body: `content` (required), `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `stance`, `expires_at`, `expiry_scope`, `encrypt`, `encrypt_scope`. Returns 201 and the stored object. `stance` is one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree` (see [Stance and version](#stance-and-version)); another value is 400 `INVALID_REQUEST`, naming the allowed set |
 | `GET /inbox` | `read:inbox` | Lists inbox items |
 | `GET /inbox/queue` | `read:inbox` | Lists the processing queue: pending, running and failed jobs, and raw objects |
 | `POST /inbox/{id}/triage` | `process:inbox` | Makes the inbox item `active` and enqueues it. Body `{"pipeline": "<name>"}` is optional. Returns `{"job_id": "…"}` |
