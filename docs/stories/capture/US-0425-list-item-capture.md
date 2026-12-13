@@ -21,7 +21,7 @@ Many sources present what matters as a repeated item: a result row, a card in a 
 
 In capture mode, "Pick items" lets the user click one item. The extension walks up from the click to the nearest ancestor whose siblings share its structure, outlines the matching siblings as candidates, and builds a field map (title, link, authors or byline, date, summary) from the first pick that it reuses for the rest. The user then chooses a scope: the items selected, all items on this page, or all items across pages. Each item becomes a pending capture of kind `item` with its own source (the item's link) and a shared reference to the list. Nothing is sent until the user presses "Capture N" (see [US-0424](./US-0424-capture-assist.md) (d)).
 
-"All across pages" walks the list's pagination in the browser: a background tab on the same origin, in the user's own session, with the host access the user already granted. It stops at the last page, at 20 pages, at 200 items, or on cancel, and keeps what it collected. Every item becomes its own ingest run on the server, so these bounds also bound the server work one gesture can start: above 50 items, "Capture N" asks for confirmation. On the server, items are linked to one list object, and collecting the same list again stages only new items.
+"All across pages" walks the list's pagination in the browser: a background tab on the same origin, in the user's own session, with the host access the user already granted. It stops at the last page, at 20 pages, at 200 items, or on cancel, and keeps what it collected. Every item becomes its own ingest run on the server, so these bounds also bound the server work one gesture can start: above 50 items, "Capture N" asks for confirmation, showing the item count and the server's `embedding` kind. Per server, the extension also allows at most 5 across-pages walks and 500 captured items a day; above either limit it refuses and says why. On the server, items are linked to one list object, and collecting the same list again stages only new items.
 
 ---
 
@@ -50,7 +50,11 @@ Paper. The extension has no item picker, field map, scope bar or pager walk; the
 - [ ] The walk stops after 20 pages and says so; options can set a lower page limit, never a higher one
 - [ ] The walk stops at 200 staged items and says so (a 312-item fixture stages 200); options can set a lower item limit, never a higher one
 - [ ] A failed page is never retried automatically; each retry is one user click and loads that page once
-- [ ] "Capture N" with more than 50 items asks for confirmation, showing the item count, before anything is sent; declining sends nothing and keeps the items staged
+- [ ] "Capture N" with more than 50 items asks for confirmation, showing the item count and the server's reported `embedding` kind (`none`, `local` or `hosted`), before anything is sent; declining sends nothing and keeps the items staged
+- [ ] Per server, at most 5 "all across pages" walks a day: a sixth walk is refused before any background tab opens, and the sidebar says the daily walk limit is reached
+- [ ] Per server, at most 500 captured items a day: "Capture N" sends items only up to the limit; the rest are not sent, stay staged, and the sidebar says the daily item limit is reached
+- [ ] Options can lower the daily walk and item limits, never raise them
+- [ ] Against a fake provider that counts calls, with confirmations accepted: the first walk of a 312-item list stages 200 (the per-walk item limit) and its batch makes 200 calls; a second walk of that list stages the remaining 112 (312 calls); a walk of a second 312-item list stages 200, of which 188 are sent and 12 stay staged (500 calls, the daily item limit); a further "Capture N" that day sends nothing; the fourth and fifth walks run and the sixth is refused; the provider never counts more than 500 calls
 - [ ] Pages load one at a time with a delay between page loads; no two pages of a walk load at once
 - [ ] A next link to another origin either asks for that origin's host access first or stops; no background tab opens on an origin without access
 - [ ] A list that grows by "load more" is driven in place in the current tab
@@ -75,7 +79,7 @@ The across-pages walk runs as a background job in the extension: open the next p
 
 ### Spend bounds
 
-Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk (options may lower both, never raise them), confirmation above 50 items before "Capture N" sends anything, and no automatic retries of failed pages. Submitted items that fail to deliver are retried at most 8 times with one idempotency key each (see [US-0424](./US-0424-capture-assist.md)). These bounds are the spend rule of ADR-092. dpkms has no server-wide spend cap, so v1 has no budget-exhausted error or state; a large confirmed batch runs like any other set of captures.
+Each submitted item runs the ingest pipeline on the server, with model-backed steps when a provider is configured. One gesture therefore stays bounded: at most 20 pages and 200 items per walk, confirmation above 50 items (with the item count and the server's `embedding` kind) before "Capture N" sends anything, and no automatic retries of failed pages. One day stays bounded too: per server, at most 5 across-pages walks and 500 captured items; above a limit the extension refuses and says why, and items over the item limit stay staged, unsent. Options may lower every limit, never raise it. Submitted items that fail to deliver are retried at most 8 times, each backoff delay capped at 1 h, with one idempotency key each (see [US-0424](./US-0424-capture-assist.md)). These bounds are the spend rule of ADR-092. dpkms has no server-wide spend cap, so v1 has no budget-exhausted error or state; an owner decision on a server-side cap is pending.
 
 ### Risk
 
@@ -125,7 +129,11 @@ Background tabs open on the list's own origin only, reusing that origin's host a
 - planned: `extensions/browser/e2e/items.spec.ts::itemLimitStopsAt200`
 - planned: `extensions/browser/e2e/items.spec.ts::limitsLowerableNotRaisable`
 - planned: `extensions/browser/e2e/items.spec.ts::failedPageNotRetriedAutomatically`
-- planned: `extensions/browser/e2e/items.spec.ts::captureAbove50AsksConfirmation`
+- planned: `extensions/browser/e2e/items.spec.ts::captureAbove50AsksConfirmationWithEmbeddingKind`
+- planned: `extensions/browser/e2e/items.spec.ts::sixthWalkInADayRefused`
+- planned: `extensions/browser/e2e/items.spec.ts::itemsAboveDailyLimitStayStaged`
+- planned: `extensions/browser/e2e/items.spec.ts::dailyLimitsLowerableNotRaisable`
+- planned: `extensions/browser/e2e/items.spec.ts::batch312StopsAtWalkAndDailyLimitsCountedCalls`
 - planned: `extensions/browser/e2e/items.spec.ts::pagesLoadOneAtATimeWithDelay`
 - planned: `extensions/browser/e2e/items.spec.ts::crossOriginNextAsksOrStops`
 - planned: `extensions/browser/e2e/items.spec.ts::loadMoreDrivenInPlace`
