@@ -1,6 +1,12 @@
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
 import type { CaptureSummary, KnowledgeSource, SearchParams, SourceChange } from '../source';
 
+export interface FakeList {
+  id: string;
+  title: string;
+  items: KnowledgeObject[];
+}
+
 /** In-memory KnowledgeSource for tests: records calls, serves fixtures. Test-only. */
 export interface FakeSource extends KnowledgeSource {
   calls: string[];
@@ -26,6 +32,9 @@ export interface FakeData {
   objects?: KnowledgeObject[];
   entities?: EntitySummary[];
   backlinks?: Record<string, KnowledgeObject[]>;
+  lists?: FakeList[];
+  /** Objects of the active tab's page. */
+  thisPage?: KnowledgeObject[];
   jobs?: Job[];
   profiles?: Profile[];
   captures?: CaptureSummary[];
@@ -81,6 +90,20 @@ export function fakeSource(data: FakeData = {}): FakeSource {
       backlinks: (slug, params) =>
         call('entities.backlinks', `${slug} cursor=${params?.cursor ?? ''}`, () =>
           page(data.backlinks?.[slug] ?? [], params?.cursor, data.pageSize ?? 50),
+        ),
+    },
+    lists: {
+      get: (id, params) =>
+        call('lists.get', `${id} cursor=${params?.cursor ?? ''}`, () => {
+          const l = data.lists?.find((x) => x.id === id);
+          if (!l) throw new Error(`no list ${id}`);
+          return { id: l.id, title: l.title, ...page(l.items, params?.cursor, data.pageSize ?? 50) };
+        }),
+    },
+    thisPage: {
+      objects: (params) =>
+        call('thisPage.objects', params?.cursor ?? '', () =>
+          page(data.thisPage ?? [], params?.cursor, data.pageSize ?? 50),
         ),
     },
     jobs: {

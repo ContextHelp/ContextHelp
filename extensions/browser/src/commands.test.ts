@@ -3,6 +3,8 @@ import type { ExoConfigFn } from '@exo/cli';
 import { createPanel, type PanelSeam, type PanelTarget } from '@exo/cli/panel';
 import { COMMANDS, handleCommand, registerCommands } from './commands';
 import type { Gestures } from './gestures';
+import type { PendingRoute } from './routes/handoff';
+import { sidebarNavigator } from './worker/testing/navigator';
 import { NotImplemented, type CaptureRequest } from './services/contracts';
 
 type Tab = { id?: number; windowId?: number };
@@ -20,7 +22,12 @@ const firefoxPanel = createPanel(firefoxSeam);
 const addListener = jest.fn<void, [CommandListener]>();
 const request = jest.fn<Promise<{ captureId: string }>, [CaptureRequest]>();
 const activeTabId = jest.fn<Promise<number | undefined>, []>();
-const gestures = (panel = chromePanel): Gestures => ({ panel, capture: { request }, activeTabId });
+let routes: Array<PendingRoute | null> = [];
+const gestures = (panel = chromePanel): Gestures => {
+  const { navigator, store } = sidebarNavigator(panel);
+  routes = store.writes;
+  return { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId };
+};
 
 beforeEach(() => {
   sideOpen.mockReset().mockResolvedValue(undefined);
@@ -49,6 +56,7 @@ describe('commands', () => {
   it.each(COMMANDS)('chrome: %s opens the side panel on the window it was pressed in', async (name) => {
     await handleCommand(name, { windowId: 7 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 7 });
+    expect(routes).toEqual([{ path: '/', windowId: 7 }]);
   });
 
   it.each(COMMANDS)('firefox: %s opens the sidebar', async (name) => {

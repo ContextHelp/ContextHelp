@@ -2,7 +2,15 @@ import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../api/types';
 import { keys } from './keys';
 import { useData } from './provider';
-import { isNotSupported, type BacklinksPage, type CaptureSummary, type SearchPage } from './source';
+import {
+  NotSupported,
+  isNotSupported,
+  type BacklinksPage,
+  type CaptureSummary,
+  type KnowledgeList,
+  type SearchPage,
+  type ThisPagePage,
+} from './source';
 
 /** Common result shape: `supported` false means hide the feature, not show an error. */
 export interface Loadable<T> {
@@ -154,6 +162,67 @@ export function useEntity(slug: string | null, opts: { profile?: string | null }
       hasMore: backlinks.hasNextPage,
       fetchMore: () => void backlinks.fetchNextPage(),
     },
+  };
+}
+
+export interface ListState extends Loadable<Pick<KnowledgeList, 'id' | 'title'>> {
+  items: PagedLoadable<KnowledgeObject>;
+}
+
+/** A saved list and its objects, paged by cursor; unsupported until the server has lists. */
+export function useList(id: string | null, opts: { profile?: string | null } = {}): ListState {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  const query = useInfiniteQuery(
+    {
+      queryKey: keys.list(profile, id ?? ''),
+      queryFn: ({ pageParam }) => source.lists.get(id!, { cursor: pageParam }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last: KnowledgeList) => last.cursor,
+      enabled: ready && !!id,
+    },
+    client,
+  );
+  const first = query.data?.pages[0];
+  const state = loadable({
+    data: query.data?.pages.flatMap((p) => p.items),
+    isLoading: query.isLoading,
+    error: query.error,
+  });
+  return {
+    data: first && { id: first.id, title: first.title },
+    isLoading: state.isLoading,
+    error: state.error,
+    supported: state.supported,
+    items: { ...state, hasMore: query.hasNextPage, fetchMore: () => void query.fetchNextPage() },
+  };
+}
+
+/** Objects captured from the active tab's page; unsupported while the source has no such read. */
+export function useThisPage(opts: { profile?: string | null } = {}): PagedLoadable<KnowledgeObject> {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  const query = useInfiniteQuery(
+    {
+      queryKey: keys.thisPage(profile),
+      queryFn: ({ pageParam }) =>
+        source.thisPage
+          ? source.thisPage.objects({ cursor: pageParam })
+          : Promise.reject(new NotSupported('this page')),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last: ThisPagePage) => last.cursor,
+      enabled: ready,
+    },
+    client,
+  );
+  return {
+    ...loadable({
+      data: query.data?.pages.flatMap((p) => p.items),
+      isLoading: query.isLoading,
+      error: query.error,
+    }),
+    hasMore: query.hasNextPage,
+    fetchMore: () => void query.fetchNextPage(),
   };
 }
 

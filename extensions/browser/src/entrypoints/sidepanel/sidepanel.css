@@ -1,0 +1,17 @@
+/*
+ * The side panel carries two stylesheets until the capture form moves to
+ * src/ui and src/ui.css is deleted: the route components' src/ui/styles.css
+ * (Tailwind, brought by src/routes/RouteRoot.tsx) and the capture form's
+ * src/ui.css. ui.css styles elements inside <main> only (the capture form;
+ * route components render no <main>), and layers keep the two apart: ui.css
+ * sits above Tailwind's base and below its utilities, and the capture form
+ * gets native controls back instead of Tailwind's preflight reset.
+ */
+@layer theme, base, legacy-reset, legacy, components, utilities;
+@import '../../ui.css' layer(legacy);
+
+@layer legacy-reset {
+  main :is(button, input, textarea, select) {
+    all: revert;
+  }
+}

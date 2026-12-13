@@ -1,6 +1,6 @@
 import { defineService } from '@exo/messaging';
 import type { EntitySummary, KnowledgeObject, ObjectVersion } from '../api/types';
-import type { BacklinksPage, JobsPage, Page, PageParams, SearchPage, SearchParams } from '../data/source';
+import type { BacklinksPage, JobsPage, KnowledgeList, Page, PageParams, SearchPage, SearchParams } from '../data/source';
 import type { Stance } from '../models/captures';
 
 /**
@@ -51,15 +51,7 @@ export interface ObjectRevision {
 /** An object's history, newest first. */
 export type HistoryPage = Page<ObjectRevision>;
 
-/**
- * A saved list or collection: its metadata and one page of its objects.
- *
- * @provisional The server has no lists yet; the shape may change when they land.
- */
-export interface KnowledgeList extends Page<KnowledgeObject> {
-  id: string;
-  title: string;
-}
+export type { KnowledgeList };
 
 /**
  * How extension pages read and edit knowledge: the worker serves it and

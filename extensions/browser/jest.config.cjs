@@ -48,4 +48,6 @@ module.exports = {
   // everything under node_modules, so an ESM-only dependency works no
   // matter its name.
   transformIgnorePatterns: [],
+  // A page or route root imports its stylesheet; tests do not load CSS.
+  moduleNameMapper: { '^\\.{1,2}/.*\\.css$': '<rootDir>/src/ui/testing/style-stub.ts' },
 };

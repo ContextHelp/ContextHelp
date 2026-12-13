@@ -2,6 +2,7 @@ import { defineBackground } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
 import type { PortLike, RuntimeLike, TabsLike } from '@exo/messaging';
 import { createChromeStorageAdapter, createIndexedDbAdapter } from '@exo/storage';
+import type { Opening, Target } from '../services/navigate';
 import { registerCommands } from '../commands';
 import { activeTabId } from '../gestures';
 import { createCaptureJobs } from '../jobs/registry';
@@ -9,6 +10,7 @@ import { registerMenus } from '../menus';
 import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
 import { registerPanelBehavior } from '../panel';
+import { pendingRoute } from '../routes/pending';
 import {
   BUILD,
   defaultHighlightStance,
@@ -27,6 +29,7 @@ import { NotImplemented } from '../services/contracts';
 import { ApiService, serverConnection, type ApiServiceDeps } from '../worker/api';
 import { CaptureWorker, readCaptureSettings, type TabAccess, type TabInfo } from '../worker/capture';
 import { contentClient } from '../worker/content';
+import { Navigator, sidebarSurface } from '../worker/navigate';
 import { acceptPagePorts } from '../worker/ports';
 import { contentBus, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SettingsService } from '../worker/settings';
@@ -97,9 +100,12 @@ export default defineBackground(() => {
 
   // One panel path for both browsers: Exo maps it to Chrome's side panel
   // and Firefox's sidebar. Listeners register on every start; the menus
-  // themselves only on install and update.
+  // themselves only on install and update. Every gesture opens a view
+  // through navigate(): the sidebar on the route today; a full-tab page
+  // claims targets with navigator.register later.
   registerPanelBehavior(panel);
-  const gestures = { panel, capture, activeTabId };
+  const navigator = new Navigator(sidebarSurface(panel, pendingRoute));
+  const gestures = { navigate: (t: Target, at?: Opening) => navigator.navigate(t, at), capture, activeTabId };
   registerCommands(gestures);
   registerMenus(gestures);
 
@@ -126,7 +132,7 @@ export default defineBackground(() => {
     { connect: () => api.connect(), onTokenSaved: () => jobs.requeueUnauthorized() },
   );
   serveTokenServices(bus, { settings, api });
-  servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub() });
+  servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator });
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected. The relay that posts

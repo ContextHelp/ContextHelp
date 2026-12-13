@@ -13,7 +13,15 @@ export interface KnowledgeSource {
     get(slug: string): Promise<EntitySummary>;
     backlinks(slug: string, params?: PageParams): Promise<BacklinksPage>;
   };
+  lists: { get(id: string, params?: PageParams): Promise<KnowledgeList> };
   jobs: { list(params: { cursor?: string }): Promise<JobsPage> };
+  /**
+   * Objects captured from the page in the active tab. Optional: absent
+   * until the worker serves it, and hooks then hide the feature. The worker
+   * resolves the tab and applies the lookup rules (lookups on, no
+   * credential-shaped URL); pages never pass a URL.
+   */
+  thisPage?: { objects(params?: PageParams): Promise<ThisPagePage> };
   profiles(): Promise<Profile[]>;
   captures: { list(): Promise<CaptureSummary[]> };
   session: {
@@ -54,6 +62,19 @@ export interface SearchPage extends Page<KnowledgeObject> {
 }
 
 export type JobsPage = Page<Job>;
+
+/**
+ * A saved list or collection: its metadata and one page of its objects.
+ *
+ * @provisional The server has no lists yet; the shape may change when they land.
+ */
+export interface KnowledgeList extends Page<KnowledgeObject> {
+  id: string;
+  title: string;
+}
+
+/** Objects captured from the active tab's page. */
+export type ThisPagePage = Page<KnowledgeObject>;
 
 /** Objects that mention an entity. */
 export type BacklinksPage = Page<KnowledgeObject>;

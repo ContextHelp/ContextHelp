@@ -52,8 +52,24 @@ describe('shared layer import boundary', () => {
     expect(lintAs('src/ui/x.ts', "import { entrypointsOf } from '../routes/entrypoints-map';").status).toBe(0);
   });
 
-  it('src/ui and src/data are clean', () => {
-    const r = lint(['src/ui', 'src/data']);
+  it.each([
+    "import { knowledgeService } from '../services/knowledge';",
+    "import { createApiClient } from '../../api/client';",
+    "import { Navigator } from '../worker/navigate';",
+    "import { App } from '../entrypoints/sidepanel/App';",
+    'void fetch("/api/v1/objects");',
+  ])('route components read data through hooks only: rejects %s', (code) => {
+    const r = lintAs('src/routes/views/Bad.tsx', code);
+    expect({ code, status: r.status }).toEqual({ code, status: 1 });
+  });
+
+  it('route components may use hooks, shared UI and route modules', () => {
+    const code = "import { useObject } from '../../data/hooks';\nimport { Button } from '../../ui/primitives/button';";
+    expect(lintAs('src/routes/views/Good.tsx', code).status).toBe(0);
+  });
+
+  it('src/ui, src/data and src/routes are clean', () => {
+    const r = lint(['src/ui', 'src/data', 'src/routes']);
     expect(r.stdout + r.stderr).toBe('');
     expect(r.status).toBe(0);
   });

@@ -12,7 +12,13 @@ import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { MENUS } from '../menus';
-import { captureService, knowledgeService, lookupService, type CaptureRequest } from '../services/contracts';
+import {
+  captureService,
+  knowledgeService,
+  lookupService,
+  navigateService,
+  type CaptureRequest,
+} from '../services/contracts';
 import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startWorker } from './testing/fake-chrome';
 
 const mockTarget = { browser: 'chrome', manifestVersion: 3 };
@@ -114,7 +120,15 @@ describe('worker skeleton on Chrome', () => {
 
   it('opens the side panel on the clicked tab from the open-panel menu, inside the click', () => {
     fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
-    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ tabId: 6 });
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ tabId: 6, windowId: 2 });
+  });
+
+  it('hands the route to the sidebar in session storage, never local', async () => {
+    fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+    await flush();
+    await flush();
+    expect(fake.chrome.storage.session.data.get('state:sidebarRoute')).toEqual({ v: { path: '/', windowId: 2 } });
+    expect(fake.chrome.storage.local.data.has('state:sidebarRoute')).toBe(false);
   });
 });
 
@@ -130,9 +144,12 @@ describe('worker skeleton on Firefox', () => {
     expect(ff.ns.action.onClicked.fns.size).toBe(1);
   });
 
-  it('opens the sidebar from the open-panel menu, inside the click', () => {
-    ff.ns.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6 });
+  it('opens the sidebar from the open-panel menu, inside the click, and hands it the route', async () => {
+    ff.ns.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 4 });
     expect(ff.ns.sidebarAction.open).toHaveBeenCalledTimes(1);
+    await flush();
+    await flush();
+    expect(ff.storage.session.data.get('state:sidebarRoute')).toEqual({ v: { path: '/', windowId: 4 } });
   });
 
   it('opens the sidebar and routes clip-selection to the capture service', async () => {
@@ -223,5 +240,13 @@ describe('worker skeleton services', () => {
     await expect(knowledgeService.get(o()).search('q', { profile: null, limit: 5 })).rejects.toBeInstanceOf(
       SenderNotAllowed,
     );
+    await expect(navigateService.get(o()).navigate({ kind: 'page' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(fake.chrome.storage.session.data.has('state:sidebarRoute')).toBe(false);
+  });
+
+  it('navigates for an extension page: the route reaches the sidebar; no gesture, so the open is refused', async () => {
+    const nav = navigateService.get(opts(SIDE_PANEL, 'sidepanel'));
+    await expect(nav.navigate({ kind: 'object', id: '../settings' })).rejects.toBeDefined();
+    expect(fake.chrome.storage.session.data.get('state:sidebarRoute')).toEqual({ v: { path: '/objects/..%2Fsettings' } });
   });
 });
