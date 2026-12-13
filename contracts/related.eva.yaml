@@ -1,7 +1,7 @@
 # `POST /api/v1/related` response contract — Tier-1 deterministic.
 #
 # Objects related to a capture draft, whether the caller captured the
-# page before, and the embedder the draft went to (mirrors
+# page before, and the server's embedder for the draft (mirrors
 # internal/server/http.relatedAnswer). Every row and seen_before cover
 # only what the caller's viewer sees.
 #
@@ -13,10 +13,11 @@
 #   - seen_before  {object_id, captured_at, count} of the newest object
 #                  whose source is the draft URL, count >= 1; null when
 #                  there is none.
-#   - embedding    none, local or hosted: the embedder this request sent
-#                  (or tried to send) the redacted draft to; none for a
-#                  draft with no_hosted_embedding when the embedder is
-#                  hosted (no similar rows).
+#   - embedding    none, local or hosted: the embedder the server would
+#                  send this caller's redacted draft to, the same value
+#                  a suggest answer names; reported whether or not this
+#                  request embedded (no draft text, no_hosted_embedding
+#                  against a hosted embedder: hosted, no similar rows).
 #
 # Stance is the owner's (ADR-092 rule 17). The answer takes one of two
 # shapes, never a mix:

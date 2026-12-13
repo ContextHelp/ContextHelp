@@ -140,8 +140,8 @@ func TestRelatedDraft_Embedding(t *testing.T) {
 
 // no_hosted_embedding keeps the draft's text from a hosted embedder even
 // with providers.suggest.allow_hosted: no embed call, the similar leg
-// skipped as for a draft without text, the answer says none. A local
-// embedder still embeds it.
+// skipped as for a draft without text, and the answer still names the
+// server's embedder, hosted. A local embedder still embeds it.
 func TestRelatedDraft_NoHostedEmbedding(t *testing.T) {
 	for name, tc := range map[string]struct {
 		hosted bool
@@ -149,7 +149,7 @@ func TestRelatedDraft_NoHostedEmbedding(t *testing.T) {
 		want   string
 		embeds int32
 	}{
-		"hosted allowed, flag":    {true, `,"no_hosted_embedding":true`, service.SuggestModelNone, 0},
+		"hosted allowed, flag":    {true, `,"no_hosted_embedding":true`, service.SuggestModelHosted, 0},
 		"hosted allowed, no flag": {true, ``, service.SuggestModelHosted, 1},
 		"local, flag":             {false, `,"no_hosted_embedding":true`, service.SuggestModelLocal, 1},
 	} {

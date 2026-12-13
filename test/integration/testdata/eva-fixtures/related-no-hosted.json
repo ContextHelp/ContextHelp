@@ -33,7 +33,7 @@
       "type": "note"
     }
   ],
-  "embedding": "none",
+  "embedding": "hosted",
   "seen_before": {
     "captured_at": "2026-01-02T10:00:00Z",
     "count": 2,
