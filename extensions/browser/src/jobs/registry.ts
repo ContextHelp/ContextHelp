@@ -13,6 +13,7 @@ import type { StorageAdapter } from '@exo/types';
 import { InvalidTransition, originOf, type CaptureStore } from '../models/captures';
 import type { DailyLimit, DailyLimitResult } from '../models/daily-limit';
 import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
+import { CAPTURE_POLL, createCapturePoll, scheduleStore } from './job-poll';
 
 export interface CaptureJobsOptions extends CaptureSubmitDeps {
   /** Where the job queue persists (IndexedDB in the worker). */
@@ -23,12 +24,18 @@ export interface CaptureJobsOptions extends CaptureSubmitDeps {
   alarms?: AlarmsLike | null;
   now?: () => number;
   onEvent?: JobLifecycleListener;
+  /**
+   * Extension pages holding the event-stream port. While any does, the
+   * stream reports job outcomes; with none, capture.poll asks the server.
+   */
+  pagesConnected?: () => number;
 }
 
 /**
- * The worker's job runtime with capture.submit registered. Jobs are
- * dispatched and drained in the worker itself (pages reach it over RPC),
- * so there is no wake message; alarms wake it for retries.
+ * The worker's job runtime with capture.submit and capture.poll
+ * registered. Jobs are dispatched and drained in the worker itself (pages
+ * reach it over RPC), so there is no wake message; alarms wake it for
+ * retries and poll ticks.
  */
 export function createCaptureJobs({
   adapter,
@@ -38,6 +45,7 @@ export function createCaptureJobs({
   alarms,
   now = Date.now,
   onEvent,
+  pagesConnected = () => 0,
 }: CaptureJobsOptions) {
   const container = createContainer();
   const Submit = captureSubmitJob({ captures, connect });
@@ -54,6 +62,21 @@ export function createCaptureJobs({
     scheduleRetryWake: scheduler.scheduleRetryWake,
     scheduleContinuation: scheduler.scheduleContinuation,
   });
+
+  // A tick dispatches a poll job through the same queue, then runs it.
+  const poll = createCapturePoll({
+    captures,
+    connect,
+    pagesConnected,
+    store: scheduleStore(adapter),
+    alarms,
+    now,
+    dispatch: async (job) => {
+      await runtime.dispatch(job);
+      void drain();
+    },
+  });
+  registerJob(container, poll.Poll, CAPTURE_POLL);
 
   async function records(captureId: string): Promise<QueueRecord[]> {
     return (await queue.all()).filter((r) => captureIdOf(r) === captureId);
@@ -97,6 +120,11 @@ export function createCaptureJobs({
       return result;
     });
     chain = run.catch(() => undefined);
+    // A capture sent (or settled) by this drain turns the poll on (or off).
+    void run.then(
+      () => poll.sync(),
+      () => undefined,
+    );
     return run;
   }
 
@@ -163,6 +191,9 @@ export function createCaptureJobs({
 
     drain,
 
+    /** Turn capture.poll on or off for the captures and pages now; call when pages come and go. */
+    syncPoll: (): Promise<void> => poll.sync(),
+
     /** Resolves when no drain is running or scheduled behind one. */
     async settled(): Promise<void> {
       let seen: Promise<unknown>;
@@ -172,8 +203,11 @@ export function createCaptureJobs({
       } while (seen !== chain);
     },
 
-    /** Register the alarm listener. Call at the worker's top level. */
-    listen: (): (() => void) => scheduler.registerAlarmListener(),
+    /** Register the retry and poll alarm listeners. Call at the worker's top level. */
+    listen: (): (() => void) => {
+      const offs = [scheduler.registerAlarmListener(), poll.listen()];
+      return () => offs.forEach((off) => off());
+    },
   };
 }
 

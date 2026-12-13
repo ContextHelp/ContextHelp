@@ -46,4 +46,23 @@ describe('sidebar', () => {
     act(() => screen.getByRole('button', { name: 'Back' }).click());
     await waitFor(() => expect(screen.getByText('capture form')).toBeTruthy());
   });
+
+  it('opens Recent captures from the start view; the link hides while it is open', async () => {
+    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} windowId={3} home={<p>capture form</p>} />);
+    act(() => screen.getByRole('button', { name: 'Recent captures' }).click());
+    expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Recent captures' })).toBeNull();
+  });
+
+  it('subscribes to the event feed it is given while mounted', () => {
+    const subs: number[] = [];
+    let n = 0;
+    const events = { subscribe: () => (subs.push(++n), () => void subs.pop()) };
+    const { unmount } = render(
+      <Sidebar source={fakeSource()} routes={memoryRouteStore()} windowId={3} home={<p>capture form</p>} events={events} />,
+    );
+    expect(subs).toHaveLength(1);
+    unmount();
+    expect(subs).toHaveLength(0);
+  });
 });

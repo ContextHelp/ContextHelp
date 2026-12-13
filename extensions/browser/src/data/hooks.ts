@@ -1,4 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { describeError } from '../api/errors';
+import { isLimitReached } from '../services/contracts';
+import { mergeRecent, type RecentRow } from './recent';
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../api/types';
 import { keys } from './keys';
 import { useData } from './provider';
@@ -256,5 +260,62 @@ export function useJobs(): JobsState {
     }),
     hasMore: query.hasNextPage,
     fetchMore: () => void query.fetchNextPage(),
+  };
+}
+
+export interface RecentState {
+  rows: RecentRow[];
+  isLoading: boolean;
+  /** The local captures could not be read. */
+  error: unknown;
+  /** The server's list could not be read; local rows still show. */
+  serverError: unknown;
+  /** Why the last action failed, in words; cleared by the next one. */
+  failure: string | null;
+  retry(captureId: string): Promise<void>;
+  resend(captureId: string): Promise<void>;
+  discard(captureId: string): Promise<void>;
+}
+
+/**
+ * The Recent view's rows: local captures merged with the server's recent
+ * capture jobs, both read through the worker. A server that cannot be
+ * reached leaves the local rows. Actions refresh both lists.
+ */
+export function useRecent(): RecentState {
+  const { source, client } = useData();
+  const local = useQuery({ queryKey: keys.captures(), queryFn: () => source.captures.list() }, client);
+  const server = useQuery({ queryKey: keys.recentCaptures(), queryFn: () => source.captures.recent() }, client);
+  // Reading the server's list settles sent captures in the worker: read the
+  // local ones again (exactly that key; the prefix would refetch this list).
+  useEffect(() => {
+    if (server.dataUpdatedAt) void client.invalidateQueries({ queryKey: keys.captures(), exact: true });
+  }, [server.dataUpdatedAt, client]);
+  const act = useMutation(
+    {
+      mutationFn: ({ op, id }: { op: 'retry' | 'resend' | 'discard'; id: string }) => source.captures[op](id),
+      onSettled: () => client.invalidateQueries({ queryKey: keys.captures() }),
+    },
+    client,
+  );
+  const [failure, setFailure] = useState<string | null>(null);
+  const run = (op: 'retry' | 'resend' | 'discard') => async (id: string) => {
+    setFailure(null);
+    try {
+      await act.mutateAsync({ op, id });
+    } catch (e) {
+      // A daily limit refusal says what is left today; the rest as API errors read.
+      setFailure(isLimitReached(e) ? (e as Error).message : describeError(e));
+    }
+  };
+  return {
+    rows: mergeRecent(local.data ?? [], server.data ?? []),
+    isLoading: local.isLoading,
+    error: local.error,
+    serverError: server.error,
+    failure,
+    retry: run('retry'),
+    resend: run('resend'),
+    discard: run('discard'),
   };
 }

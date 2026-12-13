@@ -42,6 +42,18 @@ export async function serverConnection(deps: ApiServiceDeps): Promise<CaptureCon
 }
 
 /**
+ * The server in effect, the token saved for its origin and a client: what
+ * the event stream (src/worker/events.ts) starts with. Worker only.
+ */
+export async function streamConnection(deps: ApiServiceDeps) {
+  const { serverUrl, token, defaultServerUrl, fetchImpl } = deps;
+  await Promise.all([serverUrl.ready, token.ready]);
+  const baseUrl = effectiveServer(serverUrl.get(), defaultServerUrl);
+  const bound = tokenFor(token.get(), baseUrl);
+  return { serverUrl: baseUrl, token: bound, api: createApiClient({ baseUrl, token: bound, fetchImpl }) };
+}
+
+/**
  * The server calls pages make, run in the worker so the token never leaves
  * it. Server and token are read per call; the token goes only to the
  * server origin it was saved for. None of them carries page content:

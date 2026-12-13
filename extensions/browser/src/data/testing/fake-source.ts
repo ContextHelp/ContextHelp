@@ -1,5 +1,5 @@
 import type { EntitySummary, Job, KnowledgeObject, Profile, TagSummary } from '../../api/types';
-import type { CaptureSummary, ConnectionState, KnowledgeSource, SearchParams, SourceChange } from '../source';
+import type { CaptureSummary, ConnectionState, KnowledgeSource, SearchParams, ServerCapture, SourceChange } from '../source';
 
 export interface FakeList {
   id: string;
@@ -38,6 +38,8 @@ export interface FakeData {
   jobs?: Job[];
   profiles?: Profile[];
   captures?: CaptureSummary[];
+  /** The server's recent capture jobs. */
+  recent?: ServerCapture[];
   activeProfile?: string | null;
   /** What the connection test answers; absent: the source has no test. */
   connection?: ConnectionState;
@@ -48,6 +50,8 @@ export interface FakeData {
   mentionable?: EntitySummary[];
   /** Methods that throw NotSupported, by name (`search`, `entities.backlinks`, …). */
   unsupported?: string[];
+  /** Methods that reject with the given error, by name (`captures.recent`, …). */
+  failing?: Record<string, unknown>;
 }
 
 export function fakeSource(data: FakeData = {}): FakeSource {
@@ -62,6 +66,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
       e.name = 'NotSupported';
       return Promise.reject(e);
     }
+    if (data.failing && name in data.failing) return Promise.reject(data.failing[name]);
     try {
       return Promise.resolve(value());
     } catch (e) {
@@ -118,7 +123,16 @@ export function fakeSource(data: FakeData = {}): FakeSource {
         call('jobs.list', cursor ?? '', () => page(data.jobs ?? [], cursor, data.pageSize ?? 50)),
     },
     profiles: () => call('profiles', '', () => data.profiles ?? []),
-    captures: { list: () => call('captures.list', '', () => data.captures ?? []) },
+    captures: {
+      list: () => call('captures.list', '', () => data.captures ?? []),
+      recent: () => call('captures.recent', '', () => data.recent ?? []),
+      retry: (id) => call('captures.retry', id, () => undefined),
+      resend: (id) => call('captures.resend', id, () => undefined),
+      discard: (id) =>
+        call('captures.discard', id, () => {
+          data.captures = data.captures?.filter((c) => c.id !== id);
+        }),
+    },
     session: {
       get: () => call('session.get', '', () => ({ activeProfile: active })),
       setActiveProfile: (slug) =>

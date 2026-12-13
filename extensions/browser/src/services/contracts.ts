@@ -5,6 +5,7 @@
  * worker calls per tab.
  */
 import { defineService } from '@exo/messaging';
+import type { ServerCapture } from '../data/source';
 import type { Capture, Stance } from '../models/captures';
 import type { DailyLimitRefusal } from '../models/daily-limit';
 import type { ExtractKind } from '../content/protocol';
@@ -17,6 +18,7 @@ export { navigateService } from './navigate';
 export type { NavigateService, Opening, Target } from './navigate';
 export type { KnowledgeService } from './knowledge';
 export { settingsService } from './settings';
+export { EVENT_STREAM_PORT, type EventKind, type RelayedEvent } from './events';
 export type { ContentProtocol, ExtractKind, ExtractResult } from '../content/protocol';
 
 /** What a capture gesture carries besides the page itself. */
@@ -36,7 +38,11 @@ export interface CaptureRequest {
   meta: CaptureMeta;
 }
 
-/** Stages, submits, retries and lists captures; the worker sends them. */
+/**
+ * Stages, submits, retries and lists captures; the worker sends them. Job
+ * outcomes are the worker's own business (event stream, job poll): no
+ * method here lets a page report one.
+ */
 export interface CaptureService {
   /**
    * Stage a capture of the tab: pending, nothing sent. A re-clip of the
@@ -51,7 +57,19 @@ export interface CaptureService {
   submit(captureIds: string[]): Promise<void>;
   /** A failed or rejected capture, sent again with the same idempotency key. */
   retry(captureId: string): Promise<void>;
+  /**
+   * A held capture, sent to the server now configured with the same key
+   * and counted against its daily limit; refused with `LimitReached`.
+   */
+  resend(captureId: string): Promise<void>;
+  /** Drop a capture that is not in flight, and its body. */
+  discard(captureId: string): Promise<void>;
   list(): Promise<Capture[]>;
+  /**
+   * The configured server's recent capture jobs. A sent capture whose job
+   * the list shows finished is settled on the way.
+   */
+  recent(): Promise<ServerCapture[]>;
 }
 
 /** What the server knows about a page URL: `total` objects carry it as their source. */

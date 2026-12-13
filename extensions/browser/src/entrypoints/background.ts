@@ -1,6 +1,6 @@
 import { defineBackground } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
-import type { PortLike, RuntimeLike, TabsLike } from '@exo/messaging';
+import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import { createChromeStorageAdapter, createIndexedDbAdapter } from '@exo/storage';
 import type { Opening, Target } from '../services/navigate';
 import { registerCommands } from '../commands';
@@ -26,10 +26,11 @@ import {
   serverUrl,
 } from '../settings';
 import { NotImplemented } from '../services/contracts';
-import { ApiService, serverConnection, type ApiServiceDeps } from '../worker/api';
+import { ApiService, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
 import { CaptureWorker, readCaptureSettings, type TabAccess, type TabInfo } from '../worker/capture';
 import { contentClient } from '../worker/content';
 import { InboxWorker } from '../worker/inbox';
+import { EventRelay } from '../worker/events';
 import { Navigator, sidebarSurface } from '../worker/navigate';
 import { acceptPagePorts } from '../worker/ports';
 import { contentBus, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
@@ -63,11 +64,20 @@ export default defineBackground(() => {
   // storage.local, so neither eviction nor a restart loses or resets them.
   // Each submit attempt reads server, token and rules afresh.
   const captures = createCaptureStore({ adapter: createIndexedDbAdapter({ database: 'ctxt-captures' }) });
+  // The server's event stream is held while an extension page holds the
+  // event-stream port; with none, capture.poll asks for sent captures'
+  // jobs on an alarm instead (ADR-092 rule 6).
+  const relay = new EventRelay({
+    connect: () => streamConnection(apiDeps),
+    captures,
+    onPages: () => void jobs.syncPoll(),
+  });
   const jobs = createCaptureJobs({
     adapter: createIndexedDbAdapter({ database: 'ctxt-capture-jobs' }),
     captures,
     limit: createDailyLimit({ adapter: createChromeStorageAdapter('local') }),
     connect: () => serverConnection(apiDeps),
+    pagesConnected: () => relay.pages(),
   });
   jobs.listen();
   // Repair after eviction: a queued capture whose dispatch was lost.
@@ -100,6 +110,10 @@ export default defineBackground(() => {
     tabInfo,
     content: contentClient(contentBus(chrome.runtime, chrome.tabs)),
     settings: captureSettings,
+    server: async () => {
+      const { serverUrl: url, api: client } = await streamConnection(apiDeps);
+      return { serverUrl: url, api: client };
+    },
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
@@ -143,13 +157,14 @@ export default defineBackground(() => {
   servePageServices(bus, { capture, lookup: new LookupStub(), knowledge: new KnowledgeStub(), navigate: navigator, inbox });
 
   // The server's event stream reaches pages over this port, from extension
-  // pages only; any other opener is disconnected. The relay that posts
-  // events to these ports is not built yet.
-  const eventPorts = new Set<PortLike>();
-  acceptPagePorts(chrome.runtime, (port) => {
-    eventPorts.add(port);
-    port.onDisconnect.addListener(() => eventPorts.delete(port));
-  });
+  // pages only; any other opener is disconnected before the relay sees it.
+  acceptPagePorts(chrome.runtime, (port) => relay.attach(port));
+  // A new server or token: an open stream starts over on what is saved now
+  // (changing the server clears the token, rule 7).
+  serverUrl.subscribe(() => relay.restart());
+  apiToken.subscribe(() => relay.restart());
+  // After eviction or a restart: the poll matches the captures sent now.
+  void jobs.syncPoll();
 
   // Not wired yet: nothing registers the content script, so it runs on no
   // page. src/permissions/register.ts holds the registration; calling it

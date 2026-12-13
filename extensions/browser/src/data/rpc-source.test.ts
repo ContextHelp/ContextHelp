@@ -1,6 +1,8 @@
 /**
  * @jest-environment node
  */
+import type { Capture } from '../models/captures';
+import type { CaptureService } from '../services/contracts';
 import type { KnowledgeService } from '../services/knowledge';
 import { createRpcSource } from './rpc-source';
 
@@ -18,10 +20,85 @@ function knowledge(calls: string[]): KnowledgeService {
   } as unknown as KnowledgeService;
 }
 
+function capture(id: string, createdAt: number, extra: Partial<Capture> = {}): Capture {
+  return {
+    id,
+    idempotencyKey: `key-${id}`,
+    kind: 'page',
+    url: `https://example.test/${id}`,
+    title: `Page ${id}`,
+    sourceKey: '',
+    fingerprint: '',
+    hints: ['h'],
+    mentions: [],
+    sittingId: '',
+    serverOrigin: 'https://ctxt.example.test',
+    state: 'done',
+    createdAt,
+    updatedAt: createdAt,
+    ...extra,
+  };
+}
+
+function captureService(calls: string[], list: Capture[] = []): CaptureService {
+  const rec = <T>(name: string, value: T) => (...args: unknown[]) => {
+    calls.push(`${name} ${JSON.stringify(args)}`);
+    return Promise.resolve(value);
+  };
+  return {
+    request: rec('request', { captureId: '' }),
+    submit: rec('submit', undefined),
+    retry: rec('retry', undefined),
+    resend: rec('resend', undefined),
+    discard: rec('discard', undefined),
+    list: rec('list', list),
+    recent: rec('recent', []),
+  };
+}
+
+const deps = (calls: string[] = [], list: Capture[] = []) => ({
+  knowledge: knowledge(calls),
+  capture: captureService(calls, list),
+  profiles: async () => [],
+});
+
+describe('worker RPC capture source', () => {
+  it('lists captures newest first as summaries: no key, body or hints', async () => {
+    const s = createRpcSource(
+      deps([], [capture('old', 1_000), capture('new', 2_000, { state: 'held', error: 'server-changed', jobId: 'j1' })]),
+    );
+    const rows = await s.captures.list();
+    expect(rows.map((r) => r.id)).toEqual(['new', 'old']);
+    expect(rows[0]).toEqual({
+      id: 'new',
+      kind: 'page',
+      url: 'https://example.test/new',
+      title: 'Page new',
+      profile: '',
+      state: 'held',
+      jobId: 'j1',
+      serverOrigin: 'https://ctxt.example.test',
+      error: 'server-changed',
+      createdAt: new Date(2_000).toISOString(),
+      updatedAt: new Date(2_000).toISOString(),
+    });
+  });
+
+  it('recent, retry, resend and discard go to the worker capture service', async () => {
+    const calls: string[] = [];
+    const s = createRpcSource(deps(calls));
+    await s.captures.recent();
+    await s.captures.retry('c1');
+    await s.captures.resend('c2');
+    await s.captures.discard('c3');
+    expect(calls).toEqual(['recent []', 'retry ["c1"]', 'resend ["c2"]', 'discard ["c3"]']);
+  });
+});
+
 describe('worker RPC knowledge source', () => {
   it('reads knowledge through the worker knowledge service only', async () => {
     const calls: string[] = [];
-    const s = createRpcSource({ knowledge: knowledge(calls), profiles: async () => [] });
+    const s = createRpcSource(deps(calls));
     await s.search('q', { profile: 'work', limit: 20, cursor: 'c' });
     await s.objects.get('o1');
     await s.entities.get('people.ada');
@@ -39,13 +116,12 @@ describe('worker RPC knowledge source', () => {
   });
 
   it('has no this-page read until the worker serves one, so pages hide it', () => {
-    expect(createRpcSource({ knowledge: knowledge([]), profiles: async () => [] }).thisPage).toBeUndefined();
+    expect(createRpcSource(deps()).thisPage).toBeUndefined();
   });
 
   it('starts with no active profile and refuses to switch until the session store exists', async () => {
-    const s = createRpcSource({ knowledge: knowledge([]), profiles: async () => [] });
+    const s = createRpcSource(deps());
     await expect(s.session.get()).resolves.toEqual({ activeProfile: null });
     await expect(s.session.setActiveProfile('work')).rejects.toMatchObject({ name: 'NotImplemented' });
-    await expect(s.captures.list()).rejects.toMatchObject({ name: 'NotImplemented' });
   });
 });

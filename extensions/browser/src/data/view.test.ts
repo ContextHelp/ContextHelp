@@ -21,12 +21,16 @@ describe('toObjectSummary', () => {
 
 describe('invalidationFor', () => {
   it.each([
-    ['ctxt.runtime.object.ingested', [knowledgeKey]],
-    ['ctxt.runtime.object.deleted', [knowledgeKey]],
-    ['ctxt.runtime.job.failed', [keys.jobs(), keys.captures()]],
-    ['ctxt.upgrade.started', []],
-  ])('%s', (type, expected) => {
-    expect(invalidationFor({ id: '1', type })).toEqual(expected);
+    ['object.ingested', [knowledgeKey]],
+    ['object.updated', [knowledgeKey]],
+    ['job.completed', [keys.jobs(), keys.captures()]],
+    ['job.failed', [keys.jobs(), keys.captures()]],
+  ] as const)('%s', (kind, expected) => {
+    expect(invalidationFor({ kind })).toEqual(expected);
+  });
+
+  it('a job event refreshes the server recent list too (same prefix)', () => {
+    expect(keys.recentCaptures().slice(0, 2)).toEqual([...keys.captures()]);
   });
 
   it('a knowledge event covers every profile scope', () => {

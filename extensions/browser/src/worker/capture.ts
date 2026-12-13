@@ -1,4 +1,7 @@
+import type { ApiClient } from '../api/client';
 import type { ExtractKind, ExtractResult } from '../content/protocol';
+import type { ServerCapture } from '../data/source';
+import { outcomeOf } from '../jobs/job-poll';
 import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import { GRANT_DENIED, originOf, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
@@ -82,9 +85,16 @@ export async function readCaptureSettings(stores: CaptureSettingsStores): Promis
   };
 }
 
+/** The configured server and a client for it, read per call. */
+export interface ServerAccess {
+  serverUrl: string;
+  api: Pick<ApiClient, 'recentCaptures'>;
+}
+
 export interface CaptureWorkerDeps {
   captures: CaptureStore;
-  jobs: Pick<CaptureJobs, 'submit' | 'retry'>;
+  jobs: Pick<CaptureJobs, 'submit' | 'retry' | 'resend'>;
+  server: () => Promise<ServerAccess>;
   tabs: TabAccess;
   tabInfo: TabInfo;
   content: ContentClient;
@@ -247,7 +257,38 @@ export class CaptureWorker implements CaptureService {
     return this.deps.jobs.retry(captureId);
   }
 
+  async resend(captureId: string): Promise<void> {
+    const r = await this.deps.jobs.resend(captureId);
+    if (!r.ok) throw new LimitReached(r);
+  }
+
+  discard(captureId: string): Promise<void> {
+    return this.deps.captures.discard(captureId);
+  }
+
   list(): Promise<Capture[]> {
     return this.deps.captures.list();
+  }
+
+  async recent(): Promise<ServerCapture[]> {
+    const { captures } = this.deps;
+    const { serverUrl, api } = await this.deps.server();
+    const origin = originOf(serverUrl);
+    const { items } = await api.recentCaptures();
+    const out: ServerCapture[] = [];
+    for (const j of items) {
+      // A capture still sent here whose job finished while no page was open.
+      const outcome = outcomeOf(j);
+      if (outcome) await captures.settleJob(origin, j.id, outcome);
+      out.push({
+        jobId: j.id,
+        status: j.status,
+        url: j.source,
+        ...(j.result_id ? { objectId: j.result_id } : {}),
+        ...(j.error ? { error: j.error } : {}),
+        createdAt: j.created_at,
+      });
+    }
+    return out;
   }
 }

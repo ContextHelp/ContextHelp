@@ -1,16 +1,19 @@
 import type { Profile } from '../api/types';
+import type { Capture } from '../models/captures';
 import { apiService } from '../services/api';
-import { NotImplemented } from '../services/contracts';
+import { NotImplemented, captureService, type CaptureService } from '../services/contracts';
 import { knowledgeService } from '../services/knowledge';
 import { settingsService } from '../services/settings';
 import type { ApiService } from '../worker/api';
 import type { ConnectionState } from '../worker/settings';
 import type { KnowledgeService } from '../services/knowledge';
-import type { KnowledgeSource } from './source';
+import type { CaptureSummary, KnowledgeSource } from './source';
 
 export interface RpcSourceDeps {
   /** The worker's knowledge service proxy (`knowledgeService.get()`). */
   knowledge: KnowledgeService;
+  /** The worker's capture service proxy (`captureService.get()`). */
+  capture: Pick<CaptureService, 'list' | 'recent' | 'retry' | 'resend' | 'discard'>;
   /** Profiles as the worker's api service reads them. */
   profiles(): Promise<Profile[]>;
   /** The worker's api service proxy, for the caller check and completion. */
@@ -19,14 +22,34 @@ export interface RpcSourceDeps {
   testConnection?(): Promise<ConnectionState>;
 }
 
+/** A capture as lists show it: no key, body, hints or anchor. */
+export function toCaptureSummary(c: Capture): CaptureSummary {
+  return {
+    id: c.id,
+    kind: c.kind,
+    url: c.url,
+    title: c.title,
+    profile: c.profile ?? '',
+    state: c.state,
+    ...(c.stance ? { stance: c.stance } : {}),
+    ...(c.note ? { note: c.note } : {}),
+    ...(c.jobId ? { jobId: c.jobId } : {}),
+    ...(c.objectId ? { objectId: c.objectId } : {}),
+    serverOrigin: c.serverOrigin,
+    ...(c.error ? { error: c.error } : {}),
+    createdAt: new Date(c.createdAt).toISOString(),
+    updatedAt: new Date(c.updatedAt).toISOString(),
+  };
+}
+
 /**
  * The data layer's source over worker RPC, for any extension page: pages
  * mount it in their DataProvider and never call HTTP themselves. Not wired
- * yet, so absent or refusing: the this-page read (hooks hide it), the
- * captures list (capture jobs) and switching the session profile (the
- * profile switcher); until then the session has no active profile.
+ * yet, so absent or refusing: the this-page read (hooks hide it) and
+ * switching the session profile (the profile switcher); until then the
+ * session has no active profile.
  */
-export function createRpcSource({ knowledge, profiles, api, testConnection }: RpcSourceDeps): KnowledgeSource {
+export function createRpcSource({ knowledge, capture, profiles, api, testConnection }: RpcSourceDeps): KnowledgeSource {
   return {
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
     ...(api
@@ -44,7 +67,17 @@ export function createRpcSource({ knowledge, profiles, api, testConnection }: Rp
     lists: { get: (id, params) => knowledge.lists.get(id, params) },
     jobs: { list: (params) => knowledge.jobs.list(params) },
     profiles,
-    captures: { list: () => Promise.reject(new NotImplemented('captures.list')) },
+    captures: {
+      list: async () =>
+        (await capture.list())
+          .slice()
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map(toCaptureSummary),
+      recent: () => capture.recent(),
+      retry: (id) => capture.retry(id),
+      resend: (id) => capture.resend(id),
+      discard: (id) => capture.discard(id),
+    },
     session: {
       get: () => Promise.resolve({ activeProfile: null }),
       setActiveProfile: () => Promise.reject(new NotImplemented('session.setActiveProfile')),
@@ -58,6 +91,7 @@ export function createWorkerSource(): KnowledgeSource {
   const settings = settingsService.get();
   return createRpcSource({
     knowledge: knowledgeService.get(),
+    capture: captureService.get(),
     profiles: () => api.profiles(),
     api,
     testConnection: () => settings.testConnection(),
