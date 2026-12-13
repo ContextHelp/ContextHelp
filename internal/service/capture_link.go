@@ -117,7 +117,7 @@ func (s *Service) keyedRepeat(ctx context.Context, req AnalyzeRequest, jobSource
 	if !req.SuppliedContent || req.SourceKey == "" || req.Force || req.Encrypt || req.EncryptScope != "" {
 		return nil, nil
 	}
-	if sub := req.submission(); pipeline.SubmissionNonTextField(sub.Note, sub.Data, sub.Hints, sub.Mentions) != "" {
+	if sub := req.submission(ctx); pipeline.SubmissionNonTextField(sub.Note, sub.Data, sub.Hints, sub.Mentions) != "" {
 		return nil, nil
 	}
 	obj, err := s.Store(ctx).Objects().GetBySourceKey(ctx, req.SourceKey, req.Profile)
@@ -138,7 +138,8 @@ func (s *Service) keyedRepeat(ctx context.Context, req AnalyzeRequest, jobSource
 // resolved to, as the worker would have on the job's result: the part-of
 // edge and has-part back to the object the capture names (capturePartOf:
 // an attach target the caller cannot see is still
-// ErrAttachTargetNotFound), then sub (mention edges included). With
+// ErrAttachTargetNotFound), then sub (mention edges and stance
+// included). With
 // reinforce, existing is reinforced as a keyed update is. Edges already
 // there are kept; an unchanged object is not written.
 func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing *storage.KnowledgeObject, sub storageutil.Submission, reinforce bool) error {
@@ -162,6 +163,9 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 		}
 	}
 	fields := sub.Apply(existing)
+	if sub.Stance != nil && !storage.SameStance(existing.Stance, sub.Stance) {
+		fields = append(fields, "stance")
+	}
 	if len(fields) == 0 && !reinforce {
 		return nil
 	}
@@ -176,6 +180,11 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 	})
 	if err := s.Store(ctx).Objects().Update(uctx, existing); err != nil {
 		return fmt.Errorf("update stored object: %w", err)
+	}
+	// The stance is written apart, through SetStance, which keeps its
+	// history; Update leaves it alone.
+	if err := sub.ApplyStance(ctx, s.Store(ctx).Objects(), existing.ID, now.Truncate(time.Second)); err != nil {
+		return err
 	}
 	if len(sub.Mentions) > 0 {
 		if _, err := s.Store(ctx).Edges().CreateMissing(ctx, storage.MentionEdges(existing, sub.Mentions, false, now)); err != nil {
