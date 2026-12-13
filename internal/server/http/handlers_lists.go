@@ -44,8 +44,10 @@ type captureItemRequest struct {
 // A new item answers 202 {job_id, list_id}. An item the caller already
 // sees under the same source answers 200 {object_id, list_id}: nothing
 // is enqueued, the stored item is linked into the list. list_id is
-// omitted only when a restricted caller's own list key is held by an
-// object it cannot see (its shares do not show the list it created).
+// omitted only when the caller's own list key is held by an object it
+// cannot see (its shares do not show the list it created) or by one that
+// is not a list. An item source of the list-key form is 400
+// INVALID_REQUEST.
 func CaptureItem(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req captureItemRequest

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
@@ -146,6 +147,47 @@ func TestCapture_AttachToListIs400(t *testing.T) {
 			out, err := edges.ListFrom(ownerCtx(), storage.EdgeEndpointObject, "list-target")
 			require.NoError(t, err)
 			assert.Empty(t, out)
+		})
+	}
+}
+
+// A list's source key is reserved to item captures: a capture by the
+// owner whose source_key has the form, or a selection or element whose
+// url (the key of the stub page object it would create) has it, is 400
+// INVALID_REQUEST, and nothing is enqueued or stored; so is an item
+// whose source has it.
+func TestCapture_ListKeyFormIs400(t *testing.T) {
+	key := service.ListSourceKey("https://example.com/l", "", "")
+	cases := map[string]struct {
+		path string
+		body map[string]any
+	}{
+		"page source_key":      {"/api/v1/capture/page", map[string]any{"url": "https://example.com/l", "content": "c", "source_key": key}},
+		"selection source_key": {"/api/v1/capture/selection", map[string]any{"url": "https://example.com/l", "selection": "s", "source_key": key}},
+		"selection url":        {"/api/v1/capture/selection", map[string]any{"url": key, "selection": "s"}},
+		"element url":          {"/api/v1/capture/element", map[string]any{"url": key, "selector": "#c", "content": "c"}},
+		"item source": {"/api/v1/capture/item", map[string]any{
+			"content": "an item", "source": key, "list": map[string]any{"url": "https://example.com/other"},
+		}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			c.body["pipeline"] = "text.short"
+			code, resp := postCapture(t, ts, c.path, c.body)
+			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
+			assert.Contains(t, resp["raw"], `"code":"INVALID_REQUEST"`)
+			assert.Contains(t, resp["raw"], "#list")
+			if c.path == "/api/v1/capture/item" {
+				assert.NotContains(t, resp["raw"], "source_key", "an item takes no source_key")
+			}
+			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
+			require.NoError(t, err)
+			assert.Empty(t, jobs)
+			objs, _, err := ts.svc.Store(ownerCtx()).Objects().List(ownerCtx(), storage.ObjectFilter{Limit: 10})
+			require.NoError(t, err)
+			assert.Empty(t, objs)
 		})
 	}
 }
