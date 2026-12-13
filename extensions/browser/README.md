@@ -653,12 +653,27 @@ Page and element markdown is capped at 512 KiB, ending with
 
 When a selection is released (mouse up, or Shift up after a keyboard
 selection), the content script opens a card under it
-(`src/content/card/`). The keyboard command and the "Clip selection to
-ctxt" menu item open it too (see below). The card sits in a closed shadow
-root with its own stylesheet inlined (`src/content/card/card.css`), so
-the page's styles do not reach it and the page cannot read the stance or
-the note. It goes below the selection, or above when it does not fit
-below, and never covers it.
+(`src/content/card/`). Only a release the browser marks as the user's
+counts: a page script can select text and dispatch a release
+(`isTrusted` false), and that opens no card. The keyboard command and the
+"Clip selection to ctxt" menu item open it too (see below). The card goes
+below the selection, or above when it does not fit below, and never
+covers it.
+
+The card sits in a closed shadow root with its own stylesheet inlined
+(`src/content/card/card.css`). Page styles do not reach it, and page
+scripts cannot query its DOM. That does not hide what the user types:
+page listeners in the capture phase on `window` or `document` run before
+the card and see the key and input events from the card, the note's
+keystrokes included. Stopping events at the card's host only keeps them
+from the page's bubbling handlers.
+
+A card opened by a selection release takes no focus, and Enter captures
+only once the user has reached into the card (pressed inside it, or moved
+focus into it, by click or Tab). So a page cannot open a card while the
+user types in the page and catch the user's next Enter. A card opened by
+the keyboard command or the menu item takes focus on the picked stance,
+and Enter captures at once: the gesture was the user's.
 
 - Stance: the full picker, opening on the highlight default from options
   (`defaultHighlightStance`), which the user can change before capturing.
@@ -666,11 +681,20 @@ below, and never covers it.
   profile at "Capture N" in the panel.
   Keys 1-5 pick while the picker has focus. The selection is previewed in
   the active stance colour; gray while none is picked.
-- Note: a plain text field (`#`/`@` autocomplete comes later).
+- Note: a plain text field (`#`/`@` autocomplete comes later). Under it
+  the card says who can read the note: "notes are private to you" when
+  the worker says the caller is the server owner, and "the server owner
+  can read your notes; people they share with cannot. you won't see it
+  again" otherwise, including while that is unknown or the check failed.
+  The sidebar shows the same words (`src/ui/note-notice.ts`).
 - Capture stages the selection and closes the card; Cancel or Esc closes
-  it and removes the preview. Enter captures, Shift+Enter is a new line in
-  the note. Tab stays inside the card. Keys and clicks inside the card do
-  not reach the page's own handlers.
+  it and removes the preview. Enter captures (see above), Shift+Enter is
+  a new line in the note. Tab stays inside the card. Keys and clicks
+  inside the card do not reach the page's bubbling handlers.
+- The card sends the selected text, the page title (cut to 1024
+  characters), the stance, the note, and the quote anchor when its quote
+  fits the worker's limit (16 KiB); a longer quote is staged without an
+  anchor. It sends no hints.
 - A selection inside a text field or an editable region opens no card.
 - A refusal from the worker when capturing shows in the card, which stays
   open.
@@ -683,11 +707,18 @@ refusal instead of the defaults, and no card opens on it.
 The keyboard command for a selection and the "Clip selection to ctxt"
 menu item open the panel inside the gesture, as every gesture does, then
 ask the tab's top frame to open the card (`content.openCard` in
-`src/content/protocol.ts`). The request carries no data: the content
-script reads its own selection. Only the worker may send it. When no card
-opens (nothing selected, no content script in the tab, a refused page, no
-answer within 2 s), the worker captures the selection directly, as
-before. Page, element and note gestures do not involve the card.
+`src/content/protocol.ts`). The request carries no page data, only a
+fresh gesture id: the content script reads its own selection. Only the
+worker may send it. The card claims the gesture when it asks for its
+defaults, and opens only if the worker still waits for it
+(`src/worker/card-gestures.ts`). When no card has claimed it within 2 s
+(nothing selected, no content script in the tab, a refused page, no
+answer), the worker gives the gesture up and captures the selection
+directly, as before; a card that asks after that is refused
+(`CardTooLate`) and does not open. A card that claimed in time stops the
+direct capture even if its answer arrives later. So a gesture stages its
+selection once, by the card or by the worker, never both. Page, element
+and note gestures do not involve the card.
 
 The card's stylesheet builds on the same tokens and theme as the
 extension pages (`src/ui/tokens.css`, `src/ui/theme.css`), but scans for
@@ -701,8 +732,16 @@ Content scripts reach exactly one worker service: `capture.page`
 (`src/services/page-capture.ts`), served with Exo's
 `allow: 'content-scripts'` (`src/worker/serve.ts`). It has two methods:
 
-- `defaults` answers what the card opens with: `{ stance }`, the
-  highlight stance from options, and no other setting.
+- `defaults` answers what the card opens with: `{ stance, owner }`, the
+  highlight stance from options and whether the caller is the server
+  owner, and nothing else. `owner` comes from the worker's api service
+  (`whoami` on the configured server), the source the sidebar's note hint
+  uses: true only when the server says the stored token is the owner's
+  within 1 s; an error, another principal or no answer is false. So each
+  card opening makes one request to the configured server. With a
+  gesture id (`defaults({ gesture })`) the card claims the worker's open
+  request; a gesture the worker gave up on, already claimed, or issued to
+  another tab is refused with `CardTooLate`.
 - `stageSelection` stages a selection as a pending capture. Nothing is
   sent until "Capture N" in the panel.
 
@@ -712,14 +751,26 @@ Both methods:
   document URL. A tab id or URL inside the message is never read. A
   sender outside a tab's top frame is refused.
 - The worker refuses the same pages as the extension-page path, before
-  storing anything or reading any setting (`CaptureWorker` in `src/worker/capture.ts`):
+  storing anything (`CaptureWorker` in `src/worker/capture.ts`):
   incognito tabs, pages on the configured server, pages that are not
   http(s) or whose URL the browser withholds, a sender document on another
-  origin than its tab, and pages the domain lists refuse.
-- The draft is checked and copied: the selected text, title, stance (one
-  of the five values, or null for none), note, hints and the quote
-  anchor (at most 32 characters of context each side). Anything else in
-  it is dropped.
+  origin than its tab, and pages the domain lists refuse. To decide, it
+  reads settings: the configured server URL and the domain lists. The
+  highlight stance is read, and the owner asked, only once the page is
+  admitted.
+- The draft (`stageSelection`) is checked, bounded and copied before any
+  setting is read: the selected text, title, stance (one of the five
+  values, or null for none), note and the quote anchor (at most 32
+  characters of context each side). Anything else in it, hints included,
+  is dropped: a page cannot add fields the user never typed. A field past
+  its limit (`src/models/selection-draft.ts`) is refused with
+  `DraftTooLarge` and nothing is stored: the selection at 512 KiB of
+  UTF-8 (the page markdown cap), the note at 2 MiB (the server's note
+  limit), the anchor quote at 16 KiB (the server's anchor limit), the
+  title at 1024 characters.
+- Stages for one profile and server run one at a time, so parallel calls
+  from a page cannot pass the 500 pending captures (below) or stage one
+  passage twice.
 - The capture is bound to the server configured in options and counted
   against that server's daily limit when it is submitted. The anchor is
   staged with it and not sent (`SEND_ANCHORS`).
@@ -729,17 +780,40 @@ Both methods:
 
 Firefox lets content scripts read `storage.local` (ADR-092 rule 10), so
 "reads no storage" is a property of this extension's content script code,
-pinned by a test. Firefox does not enforce it.
+pinned by a test that walks every module the content script entrypoint
+imports (`src/content/entrypoint.test.ts`): none uses `storage.local`,
+`storage.session`, `storage.sync` or an `@exo/storage` adapter. The walk
+covers this extension's sources; the packages they import (`@exo/messaging`,
+`@exo/splice`, React, Radix) are not walked. Firefox does not enforce it.
+
+What a page can still learn: it can watch for the card's host element
+being added to its DOM, which tells it the extension is installed and
+that the page passes the user's domain lists (a refused page gets no
+card). A script in the content-script world also gets the refusal by name
+(`CaptureRefused`, `CaptureOff`) from `defaults`. Both are accepted for a
+visible in-page card.
 
 ### Third-party runtime dependencies
 
-Both are bundled into the content script and pinned exactly (there is no
-lockfile yet, see Known limits).
+The content script bundles these, pinned exactly (there is no lockfile
+yet, see Known limits), plus the packages they depend on:
 
 | Package | Version | Licence | Why |
 |---|---|---|---|
 | `@mozilla/readability` | 0.6.0 | Apache-2.0 | `page` fallback when no content region matches: finds the article in an arbitrary page |
 | `turndown` | 7.2.5 | MIT | HTML to markdown for `page` and `element` content; pipe tables are a local rule on top |
+| `react`, `react-dom` | 19.3.1 | MIT | renders the in-page card (`react-dom` brings `scheduler`) |
+| `radix-ui` | 1.8.1 | MIT | the stance picker's toggle group (`@radix-ui/react-toggle-group`, `@radix-ui/react-toggle` and their Radix helpers) |
+| `lucide-react` | 1.82.0 | ISC | the stance icons (the non-colour cue on each swatch) |
+| `class-variance-authority` | 0.7.1 | Apache-2.0 | button and toggle variants in the shared primitives |
+| `clsx` | 2.1.1 | MIT | class names in the shared primitives (`cn`) |
+| `tailwind-merge` | 3.7.1 | MIT | class names in the shared primitives (`cn`) |
+
+The card's stylesheet also inlines Tailwind CSS 4.3.5 (MIT) output into
+the shadow root: built at build time, not a runtime package.
+`scripts/third-party-notices.mjs` lists every one of these, with its
+licence text, in `THIRD_PARTY_NOTICES.txt` (it walks the whole declared
+runtime tree, not the content script alone).
 
 `turndown` depends on `@mixmark-io/domino` for Node only; its `browser`
 field drops it, so the bundle does not contain it. `@types/turndown` 5.0.6
@@ -769,7 +843,13 @@ submits the pending captures, counted against the daily limit, and the
   `lean-disagree`, `disagree`) when the gesture carries one, and left out
   otherwise. The same passage captured again with another stance is a new
   capture with the same `source_key`, so the server updates the stored
-  one.
+  one: it sets the new stance and keeps the old one in the object's
+  stance history, with no new pipeline run
+  (`TestCapture_KeyedRepeatAppliesStance` in
+  `internal/server/http/handlers_capture_repeat_test.go`). Two pending
+  captures of one passage on one page share their `source_key` and land
+  on one server object the same way
+  (`TestCapture_KeyedRepeatAppliesSubmission`).
 - `pipeline` is the default from options when set. Otherwise a page on
   `github.com`, `gitlab.com` or `bitbucket.org` (host suffix) goes to
   `url.repo` with its URL and title only, and the server fetches the
