@@ -1,0 +1,134 @@
+import { createContainer } from '@exo/core';
+import {
+  createAlarmScheduler,
+  createJobQueue,
+  createJobsRuntime,
+  registerJob,
+  type AlarmsLike,
+  type DrainResult,
+  type JobLifecycleListener,
+  type QueueRecord,
+} from '@exo/jobs';
+import type { StorageAdapter } from '@exo/types';
+import type { CaptureStore } from '../models/captures';
+import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
+
+export interface CaptureJobsOptions extends CaptureSubmitDeps {
+  /** Where the job queue persists (IndexedDB in the worker). */
+  adapter: StorageAdapter;
+  /** chrome.alarms; detected when omitted, null disables retry wakes. */
+  alarms?: AlarmsLike | null;
+  now?: () => number;
+  onEvent?: JobLifecycleListener;
+}
+
+/**
+ * The worker's job runtime with capture.submit registered. Jobs are
+ * dispatched and drained in the worker itself (pages reach it over RPC),
+ * so there is no wake message; alarms wake it for retries.
+ */
+export function createCaptureJobs({ adapter, captures, client, alarms, now = Date.now, onEvent }: CaptureJobsOptions) {
+  const container = createContainer();
+  const Submit = captureSubmitJob({ captures, client });
+  registerJob(container, Submit, CAPTURE_SUBMIT);
+
+  const queue = createJobQueue({ adapter, now });
+  const scheduler = createAlarmScheduler({ drain: () => drain(), alarms, now });
+  const runtime = createJobsRuntime({
+    queue,
+    container,
+    runtime: null,
+    now,
+    onEvent,
+    scheduleRetryWake: scheduler.scheduleRetryWake,
+    scheduleContinuation: scheduler.scheduleContinuation,
+  });
+
+  async function records(captureId: string): Promise<QueueRecord[]> {
+    return (await queue.all()).filter((r) => captureIdOf(r) === captureId);
+  }
+
+  /** Run a queued capture: revive its parked job (a fresh round of tries) or dispatch one. */
+  async function enqueue(captureId: string): Promise<void> {
+    const parked = (await records(captureId)).find((r) => r.state === 'failed');
+    if (!(parked && (await queue.reviveFailed(parked.jobId)))) {
+      await runtime.dispatch(new Submit({ captureId }));
+    }
+    void drain();
+  }
+
+  /**
+   * Failed-jobs hook, plus repair after eviction: a queued capture whose
+   * job is parked failed ran out of attempts; one with no job at all lost
+   * its dispatch to a worker kill.
+   */
+  async function reconcile(): Promise<void> {
+    const all = await queue.all();
+    for (const c of await captures.list()) {
+      if (c.state !== 'queued') continue;
+      const mine = all.filter((r) => captureIdOf(r) === c.id);
+      if (mine.some((r) => r.state !== 'failed')) continue;
+      if (mine.length) {
+        await captures.transition(c.id, 'failed', { error: c.error ?? 'out of attempts' });
+      } else {
+        await runtime.dispatch(new Submit({ captureId: c.id }));
+      }
+    }
+  }
+
+  // Drains run one at a time: an alarm can fire while one is in progress.
+  let chain: Promise<unknown> = Promise.resolve();
+  function drain(): Promise<DrainResult> {
+    const run = chain.then(async () => {
+      await reconcile();
+      const result = await runtime.drain();
+      await reconcile();
+      return result;
+    });
+    chain = run.catch(() => undefined);
+    return run;
+  }
+
+  return {
+    Submit,
+    queue,
+    runtime,
+
+    /** pending -> queued, then send. */
+    async submit(captureId: string): Promise<void> {
+      await captures.transition(captureId, 'queued');
+      await enqueue(captureId);
+    },
+
+    /** User retry of a failed or rejected capture: same key, new round of tries. */
+    async retry(captureId: string): Promise<void> {
+      await captures.retry(captureId);
+      await enqueue(captureId);
+    },
+
+    /** After the token changed: resend every unauthorized capture with its key. */
+    async requeueUnauthorized(): Promise<void> {
+      for (const c of await captures.list()) {
+        if (c.state !== 'unauthorized') continue;
+        await captures.requeueUnauthorized(c.id);
+        await enqueue(c.id);
+      }
+    },
+
+    drain,
+
+    /** Resolves when no drain is running or scheduled behind one. */
+    async settled(): Promise<void> {
+      let seen: Promise<unknown>;
+      do {
+        seen = chain;
+        await seen;
+      } while (seen !== chain);
+    },
+
+    /** Register the alarm listener. Call at the worker's top level. */
+    listen: (): (() => void) => scheduler.registerAlarmListener(),
+  };
+}
+
+export type CaptureJobs = ReturnType<typeof createCaptureJobs>;
