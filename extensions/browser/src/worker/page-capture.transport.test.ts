@@ -18,7 +18,6 @@ import { inboxService } from '../services/inbox';
 import { knowledgeService } from '../services/knowledge';
 import { navigateService } from '../services/navigate';
 import { pageCaptureService } from '../services/page-capture';
-import { previewService } from '../services/preview';
 import { sessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
@@ -180,7 +179,6 @@ describe('page capture service over the extension transport', () => {
           get: async () => ({ activeProfile: null, defaultProfile: null }),
           setActiveProfile: async () => ({ activeProfile: null, defaultProfile: null }),
         }),
-        preview: record('preview', { hold: async () => ({ shown: true }), release: async () => undefined }),
       }),
       serveTokenServices(bus, {
         settings: record('settings', new SettingsService(settingsStores)),
@@ -358,8 +356,6 @@ describe('page capture service over the extension transport', () => {
     ['inbox', 'send', (bus) => inboxService.get({ bus, timeoutMs: 200 }) as never],
     ['session', 'get', (bus) => sessionService.get({ bus, timeoutMs: 200 }) as never],
     ['session', 'setActiveProfile', (bus) => sessionService.get({ bus, timeoutMs: 200 }) as never],
-    ['preview', 'hold', (bus) => previewService.get({ bus, timeoutMs: 200 }) as never],
-    ['preview', 'release', (bus) => previewService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],

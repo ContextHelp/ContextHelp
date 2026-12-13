@@ -8,7 +8,6 @@ import { inboxService, type InboxService } from '../services/inbox';
 import { knowledgeService, type KnowledgeService } from '../services/knowledge';
 import { navigateService, type NavigateService } from '../services/navigate';
 import { pageCaptureService, type PageCaptureService } from '../services/page-capture';
-import { previewService, type PreviewService } from '../services/preview';
 import { sessionService, type SessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import type { ApiService } from './api';
@@ -85,25 +84,23 @@ export interface PageServices {
   navigate: NavigateService;
   inbox: InboxService;
   session: SessionService;
-  preview: PreviewService;
 }
 
 /**
- * Serve capture, note to inbox, the ingest preview, lookups, knowledge,
- * navigation and the session's profile on `bus`, to extension pages only,
- * like the token services: they read the token or the captures of every
- * page, send what the user wrote, navigation moves the sidebar, and the
- * session's profile stays out of content scripts' reach. Content scripts get a
+ * Serve capture, note to inbox, lookups, knowledge, navigation and the
+ * session's profile on `bus`, to extension pages only, like the token
+ * services: they read the token or the captures of every page, send what
+ * the user wrote, navigation moves the sidebar, and the session's profile
+ * stays out of content scripts' reach. Content scripts get a
  * narrower service of their own when capture staging needs one.
  */
 export function servePageServices(
   bus: MessageBus,
-  { capture, lookup, knowledge, navigate, inbox, session, preview }: PageServices,
+  { capture, lookup, knowledge, navigate, inbox, session }: PageServices,
 ): Unsubscribe {
   const offs = [
     captureService.serve(capture, { bus, allow: PAGES_ONLY }),
     inboxService.serve(inbox, { bus, allow: PAGES_ONLY }),
-    previewService.serve(preview, { bus, allow: PAGES_ONLY }),
     lookupService.serve(lookup, { bus, allow: PAGES_ONLY }),
     knowledgeService.serve(knowledge, { bus, allow: PAGES_ONLY }),
     navigateService.serve(navigate, { bus, allow: PAGES_ONLY }),
