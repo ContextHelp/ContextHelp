@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactElement } from 'react';
 import type { Profile } from '../../api/types';
 import { classesIn, installDomShims } from '../testing/dom';
+import { buildCss, rules } from '../testing/tailwind';
 import type { Stance } from '../stance';
 import {
   Autocomplete,
@@ -134,13 +135,22 @@ describe('StancePicker', () => {
     expect(screen.getByRole('radiogroup', { name: 'Default stance for highlights' })).toBeTruthy();
   });
 
-  it('compact: faded and says it is optional until a stance is picked', () => {
-    render(<Harness size="compact" />);
+  it('compact: dashed outlines and says it is optional until a stance is picked', async () => {
+    const { container } = render(<Harness size="compact" />);
     const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    const css = rules(await buildCss(classesIn(container)));
+    const dashed = () =>
+      within(group)
+        .getAllByRole('radio')
+        .filter((r) =>
+          css.some((rule) => rule.decls.some(([k, v]) => k === 'border-style' && v === 'dashed') && r.matches(rule.selector)),
+        ).length;
     expect(group.getAttribute('data-unset')).toBe('true');
+    expect(dashed()).toBe(5);
     expect(screen.getByText('optional · none set')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'Neutral' }));
     expect(group.getAttribute('data-unset')).toBeNull();
+    expect(dashed()).toBe(0);
     expect(screen.queryByText('optional · none set')).toBeNull();
   });
 
@@ -149,7 +159,7 @@ describe('StancePicker', () => {
     expect(screen.queryByText('optional · none set')).toBeNull();
   });
 
-  it('toolbar: swatches only, each still labelled, keys still pick', () => {
+  it('toolbar: swatch and icon, no label text, each still labelled, keys still pick', () => {
     const seen: Array<Stance | null> = [];
     render(<Harness size="toolbar" onChange={(s) => seen.push(s)} />);
     expect(screen.queryByText('Agree')).toBeNull();

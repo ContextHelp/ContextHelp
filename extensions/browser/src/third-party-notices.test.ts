@@ -210,3 +210,35 @@ describe('third-party notices', () => {
 });
 
 export {};
+
+describe('stylesheet packages', () => {
+  /** Bare package names a stylesheet pulls in through `@import` or `@plugin` (relative paths skipped). */
+  function stylesheetPackages(css: string): string[] {
+    const out = new Set<string>();
+    const src = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of src.matchAll(/@(?:import|plugin)\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) {
+      const spec = m[1];
+      if (/^(\.|\/|[a-z][a-z0-9+.-]*:)/i.test(spec)) continue;
+      const parts = spec.split('/');
+      out.add(spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]);
+    }
+    return [...out].sort();
+  }
+
+  it('reads bare packages from @import and @plugin lines, not local files', () => {
+    const css = `/* @import 'commented-out'; */
+@import 'tailwindcss' source(none);
+@import "./tokens.css";
+@import 'tw-animate-css/dist/x.css';
+@plugin '@tailwindcss/typography';
+@import url('https://example.test/x.css');`;
+    expect(stylesheetPackages(css)).toEqual(['@tailwindcss/typography', 'tailwindcss', 'tw-animate-css']);
+  });
+
+  it('every package src/ui/styles.css inlines is listed for the notices', () => {
+    const { INLINED_STYLESHEETS } = require(SCRIPT) as { INLINED_STYLESHEETS: string[] };
+    const used = stylesheetPackages(fs.readFileSync(resolve(__dirname, 'ui', 'styles.css'), 'utf8'));
+    expect(used).toContain('tailwindcss');
+    expect(used.filter((p) => !INLINED_STYLESHEETS.includes(p))).toEqual([]);
+  });
+});

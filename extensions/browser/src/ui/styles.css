@@ -1,10 +1,12 @@
 /*
  * Stylesheet for every extension page and in-page shadow root. Scans all of
- * src/ (entrypoints included, so a new page needs no config change).
+ * src/ (entrypoints included, so a new page needs no config change) except
+ * test files, whose strings never reach the shipped CSS.
  */
 @import 'tailwindcss' source(none);
 @import './tokens.css';
 @source '../';
+@source not '../**/*.test.*';
 
 @theme inline {
   --color-background: var(--background);

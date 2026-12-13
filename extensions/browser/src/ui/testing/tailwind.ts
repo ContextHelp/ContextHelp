@@ -19,15 +19,17 @@ const { compile } = require('tailwindcss') as {
       base: string;
       loadStylesheet(id: string, base: string): Promise<{ path: string; base: string; content: string }>;
     },
-  ): Promise<{ build(candidates: string[]): string }>;
+  ): Promise<{
+    build(candidates: string[]): string;
+    sources: Array<{ base: string; pattern: string; negated: boolean }>;
+  }>;
 };
 
 const UI_DIR = join(__dirname, '..');
 
-/** The shipped stylesheet built for `candidates`; `extra` is appended (theme overrides). */
-export async function buildCss(candidates: string[], extra = ''): Promise<string> {
+function compileStyles(extra = '') {
   const entry = join(UI_DIR, 'styles.css');
-  const compiler = await compile(readFileSync(entry, 'utf8') + extra, {
+  return compile(readFileSync(entry, 'utf8') + extra, {
     base: UI_DIR,
     async loadStylesheet(id, base) {
       const path =
@@ -35,7 +37,16 @@ export async function buildCss(candidates: string[], extra = ''): Promise<string
       return { path, base: dirname(path), content: readFileSync(path, 'utf8') };
     },
   });
-  return compiler.build(candidates);
+}
+
+/** The shipped stylesheet built for `candidates`; `extra` is appended (theme overrides). */
+export async function buildCss(candidates: string[], extra = ''): Promise<string> {
+  return (await compileStyles(extra)).build(candidates);
+}
+
+/** The `@source` globs styles.css hands the class scanner, base relative to src/ui. */
+export async function scanSources(): Promise<Array<{ base: string; pattern: string; negated: boolean }>> {
+  return (await compileStyles()).sources;
 }
 
 /** Drop `@media (prefers-color-scheme: dark) { … }` blocks: tests read the light theme. */
