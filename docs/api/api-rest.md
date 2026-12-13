@@ -321,9 +321,7 @@ content, and never refetches or overwrites what was sent.
 - A named `pipeline` that fetches the source (a `url.*` pipeline, or any
   pipeline with a fetch step) is refused with `422
   PIPELINE_CONTENT_CONFLICT` and nothing is enqueued. Omit `pipeline`, or
-  name one that does not fetch. A GitHub clip with extracted content
-  therefore cannot use `url.repo`; to have the server fetch the
-  repository, send a page without `content`.
+  name one that does not fetch.
 - A page without `content` is sent as `type: "url"`: the server fetches
   it on the `url.*` pipeline the URL routes to (`url.generic`,
   `url.github.repo`, ...), or on the named one. The fetch refuses
@@ -334,6 +332,16 @@ content, and never refetches or overwrites what was sent.
 
 Any other named `pipeline` is used as named; an unknown name is `422
 PIPELINE_NOT_FOUND`.
+
+GitHub and other repository clips: the repository pipelines
+(`url.github.repo`, `url.repo`) fetch the repository themselves, so a
+client that wants one sends `POST /capture/page` with no `content`; the
+`url` then routes to `url.github.repo` (or to the named repository
+pipeline) and the server fetches. A clip that sends extracted content
+(page text, a selection, an element) always routes to a text pipeline
+(`text.short`, `text.long`) and is stored as that text, with none of the
+repository's structure, README or metadata. Naming a repository pipeline
+alongside content is `422 PIPELINE_CONTENT_CONFLICT`.
 
 The five optional submission fields mean what they mean on `POST /analyze`:
 
