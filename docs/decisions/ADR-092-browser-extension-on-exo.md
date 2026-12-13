@@ -3,7 +3,7 @@
 > **Status:** Accepted (owner, 2026-12-12; rule 10 amended 2026-12-13; rules 3, 7, 11, 12
 > and 29 updated as built with the 2026-12-13 Exo bump; rules 10, 12 and 24 updated as built
 > with the Exo `699ad51` bump; rule 7 updated and rules 10, 12 and 24 given Exo citations as
-> built with the Exo `7cfc22f` bump)
+> built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `1185b0d`)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -169,11 +169,11 @@ cookie.**
    transport sets `allowPeers: 'extension-pages'`, which also gates its event-port connects:
    a refused event port gets one terminal refusal and is closed, so it neither reconnects nor
    keeps the worker alive (test-pinned, on the worker's end and on the content script's own
-   bus). At Exo `7cfc22f` the hub posts the refusal and disconnects
+   bus). From Exo `7cfc22f` (cited at `1185b0d`) the hub posts the refusal and disconnects
    (`packages/messaging/src/extension-transport.ts:319-330`, called at `:336-342`), and the
    client's `PersistentPort` takes it as final: no reconnect, queue dropped, its own end
-   closed (`packages/messaging/src/persistent-port.ts:165-171`, `:199-211`). Before that
-   commit Exo left a refused port open and inert.
+   closed (`packages/messaging/src/persistent-port.ts:165-171`, `:199-211`). Before `7cfc22f`
+   Exo left a refused port open and inert.
    `allowPeers` covers only Exo's own bus ports, so the app's event-stream port keeps a connect
    check, made with Exo's sender classification and the same policy. The sender kind comes
    from browser-reported fields only.
@@ -325,13 +325,14 @@ cookie.**
     > `session`, which the browser already closes to content scripts. The amendment stands
     > (owner decision): the mode still adds no boundary for `session`, and on Chrome it still
     > calls `setAccessLevel`. The token stays on `createChromeStorageAdapter("session")`.
-    > Sources at Exo `7cfc22f`, unchanged since `699ad51`: `session` is the area the browser
+    > Sources at Exo `1185b0d`, unchanged since `699ad51`: `session` is the area the browser
     > keeps from content scripts by default (`packages/storage/src/chrome-storage-adapter.ts:135-136`);
     > without `setAccessLevel`, `requireNativeEnforcement` throws only for other areas
     > (`:248-256`; test `packages/storage/tests/chrome-storage-area-enforcement.test.ts:79`);
     > with it, trusted-contexts calls `setAccessLevel` (`:239-243`). From `7cfc22f` Exo's storage
     > seam takes `browser.storage` before `chrome.storage` (`packages/storage/src/browser.ts:66`);
-    > on Firefox both name the same areas, and the worker start test covers that shape.
+    > the worker start test's Firefox shape has the areas under `browser` only, with
+    > `chrome.storage` a trap that fails the test if read (fails against `699ad51`'s storage).
 
     **What the user sees.** The token is gone after every browser restart and after the
     extension is reloaded, updated, disabled or reinstalled. The panel and options then show
@@ -396,7 +397,7 @@ cookie.**
     ([compatibility data][mdn-bcd]) and its sidebar needs none. The raw hatch lists the Chrome
     set and the `targets.firefox` overlay drops `sidePanel` with `permissions.exclude`, which
     Exo applies over hatch and derived grants
-    (`packages/cli/src/toolchain/manifest-merge.ts:201-208` at Exo `7cfc22f`); each target
+    (`packages/cli/src/toolchain/manifest-merge.ts:201-208` at Exo `1185b0d`); each target
     builds from its own copy of the hatch (`structuredClone` in `packages/cli/src/targets.ts:57-59`,
     used at `:106` and `:123`), so Chrome's derived `sidePanel` stays out of the Firefox
     manifest.
@@ -566,7 +567,7 @@ cookie.**
     runtimes (no React `jsxDEV`); the mode changes only the env values (`MODE`,
     `EXO_PUBLIC_*`), the name and the default server URL. Exo scopes `NODE_ENV=production`
     around every build and zip (`packages/cli/src/toolchain/node-env.ts:69-71`, used in
-    `packages/cli/src/toolchain/substrate.ts:606,712,732` at Exo `7cfc22f`), and the zip test
+    `packages/cli/src/toolchain/substrate.ts:632,739,759` at Exo `1185b0d`), and the zip test
     runs `zip:prod` with `NODE_ENV=development` in the environment and fails on any
     `jsxDEV` or `jsx-dev-runtime` in a zipped script.
 
