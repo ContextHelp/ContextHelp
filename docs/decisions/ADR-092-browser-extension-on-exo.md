@@ -321,8 +321,11 @@ over `/api/v1`, with a bearer token and never a cookie.**
     and a `license` field before the first mirrored release; the `LICENSE` names the same
     copyright holders as the root one. The sideload zip ships the `LICENSE` and a link to the
     mirror as its corresponding source. Its dependencies are compatible: the UI kit
-    (shadcn/ui, Radix, Tailwind CSS) is MIT, and `@exo/*` is expected to be MIT; its licence is
-    confirmed from the published packages before the first mirrored release.
+    (shadcn/ui, Radix, Tailwind CSS, cmdk, clsx, tailwind-merge, TanStack Query) is MIT,
+    class-variance-authority and Mozilla Readability are Apache-2.0, lucide-react is ISC,
+    turndown is MIT, and `@exo/*` is expected to be MIT; its licence is confirmed from the
+    published packages before the first mirrored release. Third-party runtime dependencies are
+    exact-pinned, and the release zip carries their licence notices.
 26. **Interim `@exo/*` consumption.** Until `@exo/*` is published, developers install through
     a local link overlay (`extensions/browser/scripts/link-exo.sh`) that rewrites `@exo/*` to a
     local Exo checkout without touching a lockfile. The overlay is dev-only and never runs in
