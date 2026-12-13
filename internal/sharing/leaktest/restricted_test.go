@@ -192,6 +192,23 @@ func TestHiddenIs404AndClosedIs403(t *testing.T) {
 	assert.Equal(t, http.StatusOK, fetch(t, f, partner, "/search/graph?q=sarah").Status)
 }
 
+// The profile list is owner-only: every share-granted viewer gets a 403
+// whose error code is exactly NOT_SHARED, the owner a JSON array.
+func TestProfilesIsNotShared(t *testing.T) {
+	f := Start(t, storageutil.NewTestDriver(t))
+	for _, p := range f.Viewers() {
+		r := fetch(t, f, p, "/profiles")
+		require.Equal(t, http.StatusForbidden, r.Status, "%s: %s", p.Name, r.Body)
+		var env httpserver.ErrorEnvelope
+		require.NoError(t, json.Unmarshal(r.Body, &env), "%s: %s", p.Name, r.Body)
+		assert.Equal(t, httpserver.CodeNotShared, env.Error.Code, p.Name)
+	}
+	r := fetch(t, f, f.Owner(), "/profiles")
+	require.Equal(t, http.StatusOK, r.Status, "%s", r.Body)
+	var list []json.RawMessage
+	assert.NoError(t, json.Unmarshal(r.Body, &list), "%s", r.Body)
+}
+
 // The same content captured under another profile is its own object:
 // the owner lists both copies, the partner (every contact) both, the
 // colleague only the work-tagged one, and the copy a viewer sees
