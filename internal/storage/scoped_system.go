@@ -55,6 +55,10 @@ func (v restrictedJobs) Retry(_ context.Context, _ string) error {
 	return restrictedWrite("Jobs", "Retry")
 }
 
+func (v restrictedJobs) Replay(_ context.Context, _ string) (bool, error) {
+	return false, restrictedWrite("Jobs", "Replay")
+}
+
 func (v restrictedJobs) Cancel(_ context.Context, _ string) error {
 	return restrictedWrite("Jobs", "Cancel")
 }

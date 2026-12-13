@@ -411,6 +411,14 @@ type JobStore interface {
 	// ErrJobNotRetryable. A running job is never retried here: its worker
 	// still holds it.
 	Retry(ctx context.Context, id string) error
+	// Replay re-runs a failed job whose idempotency key a client
+	// replayed: one conditional update moves it failed -> pending with
+	// its retries reset, error, claim and lease cleared. moved reports
+	// whether this call moved it; a job that is not failed (pending,
+	// running, completed, cancelled) or is missing is left as it is,
+	// false without error. Concurrent replays of one failed job move it
+	// once; a re-run that fails may be replayed again.
+	Replay(ctx context.Context, id string) (moved bool, err error)
 	// Requeue is the worker's retry of the running job it claimed: it
 	// requeues job id only while it is running under claim. A job running
 	// under another claim (or settled) is ErrClaimLost; no retries left is

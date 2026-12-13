@@ -260,6 +260,21 @@ func TestEvaCaptureFixtures(t *testing.T) {
 		rec.keep(f.name, raw)
 	}
 
+	// A keyed capture whose job failed, posted again with the same key:
+	// the replay re-runs that job and answers its ID. Recorded last and
+	// left out of jobOrder, so its ID numbers after every other fixture's.
+	failing := map[string]any{
+		"url": "https://example.com/articles/failed", "title": "Failed",
+		"content":         "A capture whose job failed on the server and is retried.",
+		"idempotency_key": "capture-failed-1",
+	}
+	failedJob := rec.capture("", "/api/v1/capture/page", failing)
+	require.NoError(t, driver.Jobs().Fail(ownerCtx(), failedJob, "boom"))
+	require.Equal(t, failedJob, rec.capture("capture-page-replay-failed.json", "/api/v1/capture/page", failing))
+	rerun, err := svc.GetJob(ownerCtx(), failedJob)
+	require.NoError(t, err)
+	require.Equal(t, storage.JobPending, rerun.Status, "the replay re-runs the failed job")
+
 	// Jobs take the first fixed IDs, in creation order; objects follow.
 	for i, id := range rec.jobOrder {
 		rec.ids[id] = fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1)
