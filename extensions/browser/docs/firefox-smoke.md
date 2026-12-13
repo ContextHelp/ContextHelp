@@ -10,7 +10,7 @@ step yet. Record the result anyway; do not patch around it in app code.
 
 ## Setup
 
-- Firefox 128 or later (`optional_host_permissions` needs 128).
+- Firefox 140 or later (the manifest's `strict_min_version`).
 - A local server: `dpkms serve` (default `http://127.0.0.1:8080`) and an
   API token for it.
 - `pnpm build` (development), or `pnpm zip` for the archive.
@@ -21,7 +21,7 @@ step yet. Record the result anyway; do not patch around it in app code.
 
 | # | Step | Expected | Status |
 |---|---|---|---|
-| 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@ideacrafters.com` | |
+| 1 | `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` in the dist dir (or the zip) | Loads as `ctxt (dev)`, id `ctxt-browser@context.help` | |
 | 2 | Read the load warnings on `about:debugging` | No warnings | **blocked on Exo**: `sidePanel` is in the install set (unknown permission in Firefox) until Exo has a panel API |
 | 3 | View → Sidebar → ctxt (or the sidebar switcher) | Side panel opens with the capture form, title and URL of the active tab | |
 | 4 | Click the ctxt toolbar button | Side panel opens | **blocked on Exo**: Firefox has no `setPanelBehavior`; needs an Exo panel primitive |
@@ -37,8 +37,9 @@ step yet. Record the result anyway; do not patch around it in app code.
   browser argument, so CI cannot run `exo check --strict` on the Firefox
   target. It passes when Firefox is put first locally.
 - `optional_host_permissions` support on Firefox is unproven in Exo.
-- Trusted-contexts-only token storage (`storage.local.setAccessLevel`) has
-  no Firefox equivalent in Exo.
+- Firefox has no `storage.local.setAccessLevel`, so any extension context
+  can read `storage.local`. The token is kept safe by code path instead: only
+  the worker reads it (see the README, Options).
 - `exo build` and `exo zip` print "The exo toolchain reported an
   unexpected internal message" on the Firefox target; the build still
   succeeds.
