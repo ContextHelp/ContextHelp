@@ -224,7 +224,7 @@ cookie.**
     **What the sources say** (retrieved 2026-12-12).
     - Chrome, `storage.session`: "Session storage holds data in memory while an extension is
       loaded. The storage is cleared if the extension is disabled, reloaded, updated, and
-      when the browser restarts. By default, it's not exposed to content scripts"; "Items in
+      when the browser restarts. By default, it's not exposed to content scripts …"; "Items in
       the session storage area are stored in-memory and will not be persisted to disk"; and,
       under `storage.sync`, "If you're working with sensitive user data, instead use
       storage.session" ([storage API][chrome-storage]).
@@ -243,15 +243,16 @@ cookie.**
       ([stay secure][chrome-secure]).
     - Firefox, `storage.session`: "Items in `session` storage are stored in memory for the
       duration of the browser session and are not persisted to disk. By default, it's not
-      exposed to content scripts" ([storage.session][mdn-session]). Firefox's API schema
-      gives the `storage` namespace `"allowedContexts": ["content", "devtools"]` and its
-      `session` property `"allowedContexts": ["devtools"]`, so a content script gets no
-      `storage.session` at all, and describes session items as "kept in memory, and only
-      until the either browser or extension is closed or reloaded" ([Firefox storage
-      schema][ff-storage-schema]). Bugzilla [1823714][bz-1823714], "Test storage.session is
-      preserved when we restart the extension process, including for non-event pages", is
-      RESOLVED FIXED. Firefox has `storage.session` from 115 ([compatibility
-      data][mdn-bcd]), below the 140 minimum (rule 11).
+      exposed to content scripts …" ([storage.session][mdn-session]). Both this and the Chrome
+      sentence go on to say the default can be changed with `setAccessLevel`, which nothing
+      calls (above). Firefox's API schema gives the `storage` namespace `"allowedContexts":
+      ["content", "devtools"]` and its `session` property `"allowedContexts": ["devtools"]`,
+      so a content script gets no `storage.session` at all, and describes session items as
+      "kept in memory, and only until the either browser or extension is closed or reloaded"
+      ([Firefox storage schema][ff-storage-schema]). Bugzilla [1823714][bz-1823714], "Test
+      storage.session is preserved when we restart the extension process, including for
+      non-event pages", is RESOLVED FIXED. Firefox has `storage.session` from 115
+      ([compatibility data][mdn-bcd]), below the 140 minimum (rule 11).
     - Firefox, `storage.local`: `setAccessLevel` is not implemented
       ([setAccessLevel][mdn-access-level], [compatibility data][mdn-bcd]). Bugzilla
       [1724754][bz-1724754], "Implement StorageArea.setAccessLevel to separate extension
@@ -594,8 +595,10 @@ cookie.**
     nothing is collected without consent ([built-in data consent][ew-consent],
     [browser_specific_settings][mdn-bss]). Mozilla defines transmission as "any data that is
     collected, used, transferred, shared, or handled outside of the add-on or the local browser"
-    ([Add-on Policies][amo-policies], section 6), and applies its policies to data sent to a
-    native application on the same machine. None of these pages exempts a server the user
+    ([Add-on Policies][amo-policies], section 6, "Data Collection and Transmission Disclosure
+    and Control"), and in the same section: "If the add-on uses native messaging, the Add-on
+    Policies (including those related to user consent and control) apply to any data sent to
+    the native application as well." None of these pages exempts a server the user
     configures or runs. A dpkms on localhost or the user's own host is outside the add-on and
     the browser, so the extension transmits data and does not declare `none`.
 
@@ -642,7 +645,7 @@ cookie.**
     Mozilla: "If your extension collects data and a user installs it on Firefox for desktop
     139 or earlier, or Firefox for Android 141 or earlier, it must display a custom data
     collection experience"; one of its options is to "Set strict_min_version to 140 and 142
-    for gecko and gecko_android respectively" ([built-in data consent][ew-consent]). The
+    for gecko and gecko_android respectively …" ([built-in data consent][ew-consent]). The
     extension sets 140 for desktop and ships no Android entry (rule 11), and builds no
     consent screen of its own. Rule 28 asserts the declaration and minimums.
 
