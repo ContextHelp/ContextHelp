@@ -20,7 +20,7 @@ var linkCmd = &cobra.Command{
 	Long: `Manage associative typed links between knowledge objects.
 
 Links are directed edges with a kit-defined type (extends, contradicts,
-supersedes, supports, related-to, derived-from, part-of). The dpkms instance stores
+supersedes, supports, related-to, derived-from, part-of, contains). The dpkms instance stores
 each link with its reverse edge, except for symmetric types, and deletes
 the two together.
 
@@ -38,7 +38,7 @@ var linkCreateCmd = &cobra.Command{
 	Short: "Create a typed link between two objects",
 	Long: `Create a typed associative link between two knowledge objects.
 
-Valid link types: extends, contradicts, supersedes, supports, related-to, derived-from, part-of.
+Valid link types: extends, contradicts, supersedes, supports, related-to, derived-from, part-of, contains.
 A reverse link is created automatically (e.g. extends → extended-by).
 
 Examples:

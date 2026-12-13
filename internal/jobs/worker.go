@@ -1280,10 +1280,11 @@ func (p *WorkerPool) markCompleted(ctx context.Context, job *storage.Job, result
 	p.logPanic("job.completed event", job.ID, func() { p.emitCompleted(ctx, job.ID, durationMs) })
 }
 
-// linkPartOf links resultID part-of the object the job names
-// (Job.UserPartOf), with the has-part edge back, before the job is
-// settled, so a client that sees it completed sees the link. The link is
-// written only while the submitting principal still sees that object:
+// linkPartOf links resultID to the object the job names (Job.UserPartOf)
+// by the member link its type takes (graph.MemberLinks: part-of, or
+// contained-in for a list object), with the inverse back, before the job
+// is settled, so a client that sees it completed sees the link. The link
+// is written only while the submitting principal still sees that object:
 // access lost since the enqueue leaves the result unlinked. A result that
 // is the object itself (a page capture that updated the page it is
 // attached to) links nothing. A failure is logged: the result is stored
@@ -1293,17 +1294,20 @@ func (p *WorkerPool) linkPartOf(ctx context.Context, job *storage.Job, resultID 
 	if parent == "" || resultID == "" || resultID == parent {
 		return
 	}
+	sctx, st := ctx, p.store
 	if p.jobScope != nil && job.UserPrincipal != "" {
-		sctx, st, err := p.jobScope(ctx, job)
-		if err != nil {
+		var err error
+		if sctx, st, err = p.jobScope(ctx, job); err != nil {
 			slog.Warn("jobs: part-of link: resolve submitting principal", "job", job.ID, "err", err)
 			return
 		}
-		if _, err := st.Objects().Get(sctx, parent); err != nil {
-			slog.Warn("jobs: part-of link: object not visible to the submitting principal; not linked", "job", job.ID, "object", parent, "err", err)
-			return
-		}
 	}
+	whole, err := st.Objects().Get(sctx, parent)
+	if err != nil {
+		slog.Warn("jobs: part-of link: object not visible to the submitting principal; not linked", "job", job.ID, "object", parent, "err", err)
+		return
+	}
+	up, down := graph.MemberLinks(whole.Type)
 	now := time.Now().UTC()
 	edge := func(from string, typ graph.LinkType, to string) *storage.Edge {
 		return &storage.Edge{
@@ -1312,8 +1316,8 @@ func (p *WorkerPool) linkPartOf(ctx context.Context, job *storage.Job, resultID 
 		}
 	}
 	if _, err := p.store.Edges().CreateMissing(ctx, []*storage.Edge{
-		edge(resultID, graph.LinkPartOf, parent),
-		edge(parent, graph.LinkHasPart, resultID),
+		edge(resultID, up, parent),
+		edge(parent, down, resultID),
 	}); err != nil {
 		slog.Warn("jobs: part-of link", "job", job.ID, "object", resultID, "part_of", parent, "err", err)
 	}

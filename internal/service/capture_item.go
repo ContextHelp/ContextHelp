@@ -1,0 +1,468 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ideacrafterslabs/ctxt/internal/events"
+	"github.com/ideacrafterslabs/ctxt/internal/graph"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
+)
+
+// Item capture limits.
+const (
+	// MaxListPages bounds the pages one item capture names and the pages a
+	// list object records.
+	MaxListPages = 100
+	// MaxListItemsPage bounds one page of ListItems; DefaultListItemsPage
+	// is its size when none is asked for.
+	MaxListItemsPage     = 500
+	DefaultListItemsPage = 100
+)
+
+// Metadata keys of item captures. A list object keeps its list under
+// MetadataList ({url, query, pages}); an item keeps its fields under
+// metadata.data.item.
+const (
+	MetadataList = "list"
+	itemDataKey  = "item"
+)
+
+// ErrListNotFound is a list the caller cannot see, an object that is not
+// a list, or none at all: the three are not told apart. It wraps
+// storage.ErrNotFound.
+var ErrListNotFound = fmt.Errorf("list: %w", storage.ErrNotFound)
+
+// ErrInvalidCursor is a ListItems cursor this server did not hand out.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// ItemList is the list an item was captured from: the list page's URL,
+// the query it showed (search results), and the pages the items were
+// collected over.
+type ItemList struct {
+	URL   string   `json:"url"`
+	Query string   `json:"query,omitempty"`
+	Pages []string `json:"pages,omitempty"`
+}
+
+// ItemFields are the fields the client mapped out of one item.
+type ItemFields struct {
+	Title   string `json:"title,omitempty"`
+	Link    string `json:"link,omitempty"`
+	Authors string `json:"authors,omitempty"`
+	Date    string `json:"date,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+// ItemCapture is what an item capture adds to an analyze request: the
+// item's source (its normalized link, else empty for ItemSource to
+// derive), its fields and its list.
+type ItemCapture struct {
+	Source string
+	Fields ItemFields
+	List   ItemList
+}
+
+// ItemResult is what an item capture settled as. Existing is true when
+// the item was already stored (AnalyzeResult.ObjectID names it and no
+// job was enqueued). ListID is the list object the item is linked to, ""
+// when the list's key is held by an object the caller cannot see.
+type ItemResult struct {
+	AnalyzeResult
+	ListID   string
+	Existing bool
+}
+
+// shortHash is the first 16 hex digits of SHA-256(s), as source keys of
+// selections and elements carry it.
+func shortHash(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:8])
+}
+
+// ListSourceKey is the source key of the list object of (url, query):
+// url + "#list", with ":" and the short hash of query when there is one.
+func ListSourceKey(url, query string) string {
+	if query == "" {
+		return url + "#list"
+	}
+	return url + "#list:" + shortHash(query)
+}
+
+// ItemSource is the source key of an item: its source when the client
+// sent one (the item's normalized link), else the list URL + "#item:" +
+// the short hash of the item's content.
+func ItemSource(source, listURL, content string) string {
+	if source != "" {
+		return source
+	}
+	return listURL + "#item:" + shortHash(content)
+}
+
+// validateItem refuses an item capture whose list or source cannot be
+// keyed.
+func validateItem(item ItemCapture) error {
+	switch {
+	case strings.TrimSpace(item.List.URL) == "":
+		return fmt.Errorf("%w: list.url is required", ErrInvalidSubmission)
+	case len(ListSourceKey(item.List.URL, item.List.Query)) > MaxAnalyzeKeyBytes:
+		return fmt.Errorf("%w: list.url is too long (a list key is at most %d bytes)", ErrInvalidSubmission, MaxAnalyzeKeyBytes)
+	case len(item.Source) > MaxAnalyzeKeyBytes:
+		return fmt.Errorf("%w: source is %d bytes, the limit is %d", ErrInvalidSubmission, len(item.Source), MaxAnalyzeKeyBytes)
+	case len(item.List.Pages) > MaxListPages:
+		return fmt.Errorf("%w: list.pages names %d pages, the limit is %d", ErrInvalidSubmission, len(item.List.Pages), MaxListPages)
+	}
+	for i, p := range item.List.Pages {
+		if len(p) > MaxAnalyzeKeyBytes {
+			return fmt.Errorf("%w: list.pages[%d] is %d bytes, the limit is %d", ErrInvalidSubmission, i, len(p), MaxAnalyzeKeyBytes)
+		}
+	}
+	return nil
+}
+
+// data is the item's fields as metadata.data stores them: the non-empty
+// ones under "item".
+func (f ItemFields) data() map[string]any {
+	m := map[string]any{}
+	for k, v := range map[string]string{"title": f.Title, "link": f.Link, "authors": f.Authors, "date": f.Date, "summary": f.Summary} {
+		if v != "" {
+			m[k] = v
+		}
+	}
+	return map[string]any{itemDataKey: m}
+}
+
+// CaptureItem captures one item of a list. req is the item as an analyze
+// request (supplied content, its source and title); item adds its
+// source, fields and list.
+//
+// The list object of (list URL, query) in req's profile is looked up as
+// the caller sees the store, and created on the first item (type list,
+// the list under metadata.list, pages merged on later items). When its
+// key is held by an object the caller cannot see, nothing is linked:
+// neither that object nor its existence reaches the caller.
+//
+// An item the caller already sees under its source key (ItemSource) is
+// not stored again: it is linked to the list and its ID returned with
+// Existing set, no job. Otherwise the item is enqueued like any capture,
+// keyed on its source, and the worker links it into the list (contains,
+// contained-in back) once stored.
+func (s *Service) CaptureItem(ctx context.Context, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
+	if err := validateItem(item); err != nil {
+		return ItemResult{}, fmt.Errorf("capture item: %w", err)
+	}
+	req.SourceKey = ItemSource(item.Source, item.List.URL, req.Content)
+	req.Data = item.Fields.data()
+	// Checked before the list is written: a refused submission (a stance
+	// from a restricted principal, a hint the tag rule refuses) creates
+	// no list.
+	if _, _, err := s.prepareSubmission(ctx, req); err != nil {
+		return ItemResult{}, fmt.Errorf("capture item: %w", err)
+	}
+	listID, err := s.itemList(ctx, item.List, req.Profile)
+	if err != nil {
+		return ItemResult{}, err
+	}
+	existing, err := s.visibleBySourceKey(ctx, req.SourceKey, req.Profile)
+	if err != nil {
+		return ItemResult{}, fmt.Errorf("capture item: %w", err)
+	}
+	if existing != "" {
+		if listID != "" && listID != existing {
+			if err := s.linkIntoList(ctx, listID, existing); err != nil {
+				return ItemResult{}, err
+			}
+		}
+		return ItemResult{AnalyzeResult: AnalyzeResult{ObjectID: existing}, ListID: listID, Existing: true}, nil
+	}
+	req.AttachTo = listID
+	res, err := s.AnalyzeSubmission(ctx, req)
+	if err != nil {
+		return ItemResult{}, err
+	}
+	return ItemResult{AnalyzeResult: res, ListID: listID}, nil
+}
+
+// linkIntoList links item into list: contains, and contained-in back.
+// Edges already there are kept.
+func (s *Service) linkIntoList(ctx context.Context, list, item string) error {
+	now := time.Now().UTC()
+	edge := func(from string, typ graph.LinkType, to string) *storage.Edge {
+		return &storage.Edge{
+			ID: uuid.NewString(), FromType: storage.EdgeEndpointObject, FromID: from,
+			ToType: storage.EdgeEndpointObject, ToID: to, EdgeType: string(typ), Weight: 1, CreatedAt: now,
+		}
+	}
+	if _, err := s.Store(ctx).Edges().CreateMissing(ctx, []*storage.Edge{
+		edge(list, graph.LinkContains, item),
+		edge(item, graph.LinkContainedIn, list),
+	}); err != nil {
+		return fmt.Errorf("capture item: list link: %w", err)
+	}
+	return nil
+}
+
+// itemList is the ID of the list object of l in profile the caller sees,
+// a new one when its key is free, or "" when an object the caller cannot
+// see holds the key. The pages of l the list object does not record yet
+// are added to it.
+func (s *Service) itemList(ctx context.Context, l ItemList, profile string) (string, error) {
+	key := ListSourceKey(l.URL, l.Query)
+	objs := s.Store(ctx).Objects()
+	obj, err := objs.GetBySourceKey(ctx, key, profile)
+	switch {
+	case errors.Is(err, storage.ErrNotFound) || (err == nil && obj == nil):
+		id, created, err := s.createList(ctx, l, key, profile)
+		if err != nil || created {
+			return id, err
+		}
+		if id == "" {
+			return "", nil
+		}
+		if obj, err = objs.Get(ctx, id); err != nil {
+			return "", fmt.Errorf("capture item: list %q: %w", key, err)
+		}
+	case err != nil:
+		return "", fmt.Errorf("capture item: list %q: %w", key, err)
+	}
+	s.mergeListPages(ctx, obj, l.Pages)
+	return obj.ID, nil
+}
+
+// createList stores the list object of l under key. created is false
+// when another capture stored it first (its ID is returned when the
+// caller sees it, else "").
+func (s *Service) createList(ctx context.Context, l ItemList, key, profile string) (id string, created bool, err error) {
+	now := time.Now().UTC().Truncate(time.Second)
+	list := &storage.KnowledgeObject{
+		ID:          uuid.NewString(),
+		Type:        taxonomy.TypeList,
+		Source:      l.URL,
+		SourceKey:   key,
+		ProfileID:   profile,
+		Status:      storage.ObjectStatusActive,
+		ContentHash: storageutil.ContentHash("", key),
+		Metadata:    map[string]any{MetadataList: listMetadata(l.URL, l.Query, mergePages(nil, l.Pages))},
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if l.Query != "" {
+		list.Summaries = []string{l.Query}
+	}
+	cctx, ev := s.announce(ctx, events.TopicObjectIngested, "service.capture", list.ID, events.ObjectIngestedPayload{
+		ObjectID: list.ID, Type: list.Type, Source: list.Source, SourceKey: list.SourceKey, ProfileID: list.ProfileID,
+	})
+	err = s.Store(cctx).Objects().Create(cctx, list)
+	if errors.Is(err, storage.ErrAlreadyExists) {
+		id, err = s.visibleBySourceKey(ctx, key, profile)
+		return id, false, err
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("capture item: list object: %w", err)
+	}
+	s.publish(ctx, ev)
+	return list.ID, true, nil
+}
+
+func listMetadata(url, query string, pages []string) map[string]any {
+	m := map[string]any{"url": url, "pages": pages}
+	if query != "" {
+		m["query"] = query
+	}
+	return m
+}
+
+// mergePages is have with the pages of add it lacks appended, in order,
+// at most MaxListPages in all.
+func mergePages(have, add []string) []string {
+	out := slices.Clone(have)
+	if out == nil {
+		out = []string{}
+	}
+	for _, p := range add {
+		if len(out) >= MaxListPages {
+			break
+		}
+		if p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// listPages is the pages a list object records.
+func listPages(obj *storage.KnowledgeObject) []string {
+	m, _ := obj.Metadata[MetadataList].(map[string]any)
+	var out []string
+	switch ps := m["pages"].(type) {
+	case []string:
+		out = ps
+	case []any:
+		for _, p := range ps {
+			if s, ok := p.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// mergeListPages records on list the pages it lacks. The pages are a
+// record of what was collected, not the capture: a failed write is
+// logged and the capture goes on.
+func (s *Service) mergeListPages(ctx context.Context, list *storage.KnowledgeObject, pages []string) {
+	have := listPages(list)
+	merged := mergePages(have, pages)
+	if len(merged) == len(have) {
+		return
+	}
+	m, _ := list.Metadata[MetadataList].(map[string]any)
+	url, _ := m["url"].(string)
+	query, _ := m["query"].(string)
+	if url == "" {
+		url = list.Source
+	}
+	if list.Metadata == nil {
+		list.Metadata = map[string]any{}
+	}
+	list.Metadata[MetadataList] = listMetadata(url, query, merged)
+	list.UpdatedAt = time.Now().UTC()
+	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.capture", list.ID, events.ObjectUpdatedPayload{
+		ObjectID: list.ID, Type: list.Type, Fields: []string{"metadata"},
+	})
+	if err := s.Store(ctx).Objects().Update(uctx, list); err != nil {
+		slog.WarnContext(ctx, "capture item: list pages not recorded", "list", list.ID, "err", err)
+		return
+	}
+	s.publish(ctx, ev)
+}
+
+// ListItem is one item of a list: the object, its source key (what an
+// item capture names as source) and when it was stored.
+type ListItem struct {
+	ObjectID  string    `json:"object_id"`
+	Source    string    `json:"source"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListItemsQuery selects a page of a list's items: only the item under
+// Source when set (an exact match on its source key), after Cursor (a
+// NextCursor of an earlier page), at most Limit (DefaultListItemsPage
+// when 0, MaxListItemsPage at most).
+type ListItemsQuery struct {
+	Source string
+	Cursor string
+	Limit  int
+}
+
+// ListItems returns the items of the list object listID the caller sees,
+// oldest first (created_at, then ID), and the cursor of the next page,
+// "" when this page is the last. A list the caller cannot see, an object
+// that is not a list and no object at all are all ErrListNotFound; an
+// item hidden from the caller is not listed and not counted, so a source
+// lookup cannot tell a hidden item from none.
+func (s *Service) ListItems(ctx context.Context, listID string, q ListItemsQuery) ([]ListItem, string, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = DefaultListItemsPage
+	}
+	limit = min(limit, MaxListItemsPage)
+	after, err := decodeItemsCursor(q.Cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	st := s.Store(ctx)
+	list, err := st.Objects().Get(ctx, listID)
+	if errors.Is(err, storage.ErrNotFound) || (err == nil && (list == nil || list.Type != taxonomy.TypeList)) {
+		return nil, "", fmt.Errorf("%w: %q", ErrListNotFound, listID)
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("list items: %w", err)
+	}
+	edges, err := st.Edges().ListFrom(ctx, storage.EdgeEndpointObject, listID)
+	if err != nil {
+		return nil, "", fmt.Errorf("list items: %w", err)
+	}
+	var ids []string
+	for _, e := range edges {
+		if e.EdgeType == string(graph.LinkContains) && e.ToType == storage.EdgeEndpointObject && !slices.Contains(ids, e.ToID) {
+			ids = append(ids, e.ToID)
+		}
+	}
+	if len(ids) == 0 {
+		return []ListItem{}, "", nil
+	}
+	rows, _, err := st.Objects().List(ctx, storage.ObjectFilter{IDs: ids, SourceKey: q.Source, Limit: len(ids)})
+	if err != nil {
+		return nil, "", fmt.Errorf("list items: %w", err)
+	}
+	items := make([]ListItem, 0, len(rows))
+	for _, o := range rows {
+		it := ListItem{ObjectID: o.ID, Source: o.SourceKey, CreatedAt: o.CreatedAt.UTC()}
+		if after != nil && !after.before(it) {
+			continue
+		}
+		items = append(items, it)
+	}
+	slices.SortFunc(items, func(a, b ListItem) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ObjectID, b.ObjectID)
+	})
+	if len(items) <= limit {
+		return items, "", nil
+	}
+	items = items[:limit]
+	return items, encodeItemsCursor(items[limit-1]), nil
+}
+
+// itemsCursor is the position of the last item of a page.
+type itemsCursor struct {
+	at time.Time
+	id string
+}
+
+// before reports whether the cursor's item sorts before it.
+func (c *itemsCursor) before(it ListItem) bool {
+	if cmp := c.at.Compare(it.CreatedAt); cmp != 0 {
+		return cmp < 0
+	}
+	return c.id < it.ObjectID
+}
+
+// encodeItemsCursor is the opaque cursor after it.
+func encodeItemsCursor(it ListItem) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(it.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + it.ObjectID))
+}
+
+func decodeItemsCursor(s string) (*itemsCursor, error) {
+	if s == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, ErrInvalidCursor
+	}
+	at, id, ok := strings.Cut(string(raw), "|")
+	if !ok || id == "" {
+		return nil, ErrInvalidCursor
+	}
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return nil, ErrInvalidCursor
+	}
+	return &itemsCursor{at: t, id: id}, nil
+}

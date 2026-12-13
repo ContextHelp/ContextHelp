@@ -286,7 +286,7 @@ func sampleFixture() (*service.SearchTrace, *fakeStore) {
 	f.link("kb-pgvec", "kb-sqlite-vec", "supersedes", "superseded-by")
 	f.addEdge("kb-embed", "object", "kb-pgvec", "supported-by") // inverse-only row
 	f.link("kb-rrf", "kb-outside", "supports", "supported-by")  // non-candidate target
-	f.addEdge("kb-rrf", "object", "kb-bm25", "contains")
+	f.addEdge("kb-rrf", "object", "kb-bm25", "references")
 	f.addEdge("kb-pgvec", "object", "kb-embed", "alternative")
 	f.addEdge("kb-bm25", "object", "kb-rrf", "batch_contains")
 

@@ -192,11 +192,14 @@ var routeAccessTable = map[string]routeAccess{
 	"POST /capture/page":      routeNone,
 	"POST /capture/selection": routeNone,
 	"POST /capture/element":   routeNone,
+	"POST /capture/item":      routeNone,
 	// A preview makes the server fetch a URL: never for a restricted viewer.
 	"POST /capture/preview": routeOwnerOnly,
 	"GET /capture/recent":   routeOwnerOnly,
 	// A page's highlights: the viewer's visible ones, no stance.
 	"GET /captures": routeObjects,
+	// A list's items: the viewer's visible ones; a hidden list is 404.
+	"GET /lists/{id}/items": routeObjects,
 
 	"GET /profiles": routeOwnerOnly,
 

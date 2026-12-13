@@ -1,7 +1,11 @@
 // Package graph — link type vocabulary for associative object links (US-0406).
 package graph
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
+)
 
 // LinkType is a typed relationship between two knowledge objects.
 type LinkType string
@@ -23,6 +27,10 @@ const (
 	// existing object.
 	LinkPartOf  LinkType = "part-of"
 	LinkHasPart LinkType = "has-part"
+	// LinkContains runs from a list object to an item captured from the
+	// list; LinkContainedIn is its inverse.
+	LinkContains    LinkType = "contains"
+	LinkContainedIn LinkType = "contained-in"
 )
 
 // inverseMap maps each link type to its inverse.
@@ -40,6 +48,19 @@ var inverseMap = map[LinkType]LinkType{
 	LinkDerivedTo:      LinkDerivedFrom,
 	LinkPartOf:         LinkHasPart,
 	LinkHasPart:        LinkPartOf,
+	LinkContains:       LinkContainedIn,
+	LinkContainedIn:    LinkContains,
+}
+
+// MemberLinks is the link a capture's result takes to the object it
+// belongs to (up, from the result) and its inverse (down, from that
+// object): contained-in and contains for a list object, part-of and
+// has-part for anything else (a page object, an attach target).
+func MemberLinks(parentType string) (up, down LinkType) {
+	if parentType == taxonomy.TypeList {
+		return LinkContainedIn, LinkContains
+	}
+	return LinkPartOf, LinkHasPart
 }
 
 // AllLinkTypes returns the set of valid link types for user-facing commands.
@@ -53,6 +74,7 @@ var UserLinkTypes = []LinkType{
 	LinkRelatedTo,
 	LinkDerivedFrom,
 	LinkPartOf,
+	LinkContains,
 }
 
 // ValidLinkType returns true if lt is a known link type (including inverses).

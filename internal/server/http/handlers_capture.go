@@ -230,46 +230,68 @@ func captureServerError(w http.ResponseWriter, r *http.Request, code string, err
 // a caller other than the owner: 403) and recorded once the capture is
 // accepted, not again on a replay. A failed record keeps the 202.
 func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest, fb []service.SuggestionFeedback) {
-	if err := service.CheckSuggestionsFeedback(r.Context(), fb); err != nil {
-		if errors.Is(err, service.ErrInvalidSuggest) {
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-			return
-		}
-		captureServerError(w, r, codeAnalyzeFailed, err)
+	if !checkCaptureFeedback(w, r, fb) {
 		return
 	}
 	res, err := svc.AnalyzeSubmission(r.Context(), req)
 	if err != nil {
-		if writeOwnerOnlyField(w, err) {
-			return
-		}
-		switch {
-		case errors.Is(err, service.ErrPipelineNotFound):
-			WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
-		case errors.Is(err, service.ErrPipelineContentConflict):
-			WriteError(w, http.StatusUnprocessableEntity, CodePipelineContentConflict,
-				"content was supplied: omit pipeline, or name one that does not fetch the url")
-		case errors.Is(err, service.ErrPipelineArchived):
-			WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-		case errors.Is(err, service.ErrInvalidSubmission):
-			// a hint the tag rule refuses, a note or key over its limit, a
-			// stance outside the set.
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-		case errors.Is(err, service.ErrAttachTargetNotFound):
-			// attach_to names an object the caller cannot see (or none).
-			WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())
-		default:
-			captureServerError(w, r, codeAnalyzeFailed, err)
-		}
+		writeCaptureError(w, r, err)
 		return
 	}
-	if !res.Replayed {
-		if err := svc.RecordSuggestionsFeedback(r.Context(), fb); err != nil {
-			slog.WarnContext(r.Context(), "capture: suggestions feedback not recorded",
-				"route", r.Method+" "+r.URL.Path, "err_type", feedbackErrType(err))
-		}
-	}
+	recordCaptureFeedback(r, svc, fb, res.Replayed)
 	WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": res.ID()})
+}
+
+// checkCaptureFeedback checks a capture's suggestions feedback before
+// anything is enqueued, writing the refusal and returning false when it
+// is invalid (400) or sent by a caller other than the owner (403).
+func checkCaptureFeedback(w http.ResponseWriter, r *http.Request, fb []service.SuggestionFeedback) bool {
+	if err := service.CheckSuggestionsFeedback(r.Context(), fb); err != nil {
+		if errors.Is(err, service.ErrInvalidSuggest) {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return false
+		}
+		captureServerError(w, r, codeAnalyzeFailed, err)
+		return false
+	}
+	return true
+}
+
+// recordCaptureFeedback records fb once a capture is accepted, not again
+// when it replayed an earlier one. A failed record is logged.
+func recordCaptureFeedback(r *http.Request, svc *service.Service, fb []service.SuggestionFeedback, replayed bool) {
+	if replayed {
+		return
+	}
+	if err := svc.RecordSuggestionsFeedback(r.Context(), fb); err != nil {
+		slog.WarnContext(r.Context(), "capture: suggestions feedback not recorded",
+			"route", r.Method+" "+r.URL.Path, "err_type", feedbackErrType(err))
+	}
+}
+
+// writeCaptureError answers a capture submission the service refused.
+func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeOwnerOnlyField(w, err) {
+		return
+	}
+	switch {
+	case errors.Is(err, service.ErrPipelineNotFound):
+		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrPipelineContentConflict):
+		WriteError(w, http.StatusUnprocessableEntity, CodePipelineContentConflict,
+			"content was supplied: omit pipeline, or name one that does not fetch the url")
+	case errors.Is(err, service.ErrPipelineArchived):
+		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
+	case errors.Is(err, service.ErrInvalidSubmission):
+		// a hint the tag rule refuses, a note or key over its limit, a
+		// stance outside the set.
+		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+	case errors.Is(err, service.ErrAttachTargetNotFound):
+		// attach_to names an object the caller cannot see (or none).
+		WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())
+	default:
+		captureServerError(w, r, codeAnalyzeFailed, err)
+	}
 }
 
 // feedbackErrType names the kind of a feedback record failure for the

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,6 +33,8 @@ var evaFixturesDir = filepath.Join("..", "..", "..", "test", "integration", "tes
 // (in creation order) is created at evaClock + i minutes, and a job a
 // worker ran started and completed one second after its creation.
 var evaClock = time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
+
+var cursorRE = regexp.MustCompile(`"next_cursor": "[^"]+"`)
 
 var uuidRE = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
@@ -104,6 +107,8 @@ func (r *evaRecording) normalise(body []byte) []byte {
 		}
 		return []byte(fixed)
 	})
+	// A list cursor is opaque and carries an ID and a time: one fixed value.
+	out = cursorRE.ReplaceAll(out, []byte(`"next_cursor": "CURSOR"`))
 	return append(out, '\n')
 }
 
@@ -208,6 +213,51 @@ func TestEvaCaptureFixtures(t *testing.T) {
 	code, raw = rec.do(http.MethodGet, "/api/v1/capture/recent", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	rec.keep("capture-recent.json", raw)
+
+	// Item captures, after the listing above so it stays as recorded: the
+	// first item of a list, run to completion; the same item again (the
+	// stored object, no job); a second item; then the list's items, the
+	// items dated from evaClock so their order does not depend on the run.
+	const results = "https://example.com/search?q=joinery"
+	item := func(link, content string) map[string]any {
+		return map[string]any{
+			"content": content, "source": link, "pipeline": "text.short",
+			"fields": map[string]any{"title": "Joint: " + link, "link": link},
+			"list":   map[string]any{"url": results, "query": "joinery", "pages": []string{results}},
+		}
+	}
+	const dovetail, tenon = "https://example.com/joints/dovetail", "https://example.com/joints/tenon"
+	runItem := func(fixture string, body map[string]any) (resultID, listID string) {
+		code, raw := rec.do(http.MethodPost, "/api/v1/capture/item", body)
+		require.Equal(t, http.StatusAccepted, code, "%s", raw)
+		if fixture != "" {
+			rec.keep(fixture, raw)
+		}
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(raw, &resp))
+		job := runWorkerUntilDone(t, &testServerBundle{svc: svc}, resp["job_id"])
+		require.Equal(t, storage.JobCompleted, job.Status, "job error: %s", job.Error)
+		return job.ResultID, resp["list_id"]
+	}
+	first, listID := runItem("capture-item-new.json", item(dovetail, "Dovetails resist pulling apart."))
+	code, raw = rec.do(http.MethodPost, "/api/v1/capture/item", item(dovetail, "Dovetails resist pulling apart."))
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	rec.keep("capture-item-existing.json", raw)
+	second, _ := runItem("", item(tenon, "Mortise and tenon resists racking."))
+	for i, id := range []string{first, second} {
+		at := evaClock.Add(time.Hour + time.Duration(i)*time.Minute).Format(time.RFC3339)
+		_, err := sqlDB.DB().ExecContext(ownerCtx(), `UPDATE objects SET created_at = ? WHERE id = ?`, at, id)
+		require.NoError(t, err)
+	}
+	for _, f := range []struct{ name, query string }{
+		{"list-items-all.json", "limit=1"},
+		{"list-items-source.json", "source=" + url.QueryEscape(tenon)},
+		{"list-items-miss.json", "source=" + url.QueryEscape("https://example.com/joints/biscuit")},
+	} {
+		code, raw = rec.do(http.MethodGet, "/api/v1/lists/"+listID+"/items?"+f.query, nil)
+		require.Equal(t, http.StatusOK, code, "%s", raw)
+		rec.keep(f.name, raw)
+	}
 
 	// Jobs take the first fixed IDs, in creation order; objects follow.
 	for i, id := range rec.jobOrder {
