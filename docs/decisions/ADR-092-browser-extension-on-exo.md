@@ -356,8 +356,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
       discard. Nothing retries automatically beyond that. The idempotency key keeps a retried
       capture from being ingested twice.
 
-    A server-wide spend cap does not exist in dpkms today and is out of scope here; an owner
-    decision on a server-side cap is pending.
+    A server-wide spend cap is not a dpkms requirement (owner decision, 2026-12-12) and is out
+    of scope; the bounds above are the extension's whole spend control.
 
 ---
 
@@ -416,7 +416,9 @@ over `/api/v1`, with a bearer token and never a cookie.**
   keeps it out of its access digest, but a reverse proxy may log it.
 - **Spend is bounded, not capped.** Rule 27 keeps extension-initiated model spend small by
   default and limits it per day on the client, but captures still run the server's configured
-  providers, and dpkms has no server-wide spend cap to stop a large batch.
+  providers, and dpkms has no server-wide spend cap (not a requirement, owner decision
+  2026-12-12). The daily limits count per browser profile, not per tenant: two browsers or
+  profiles against one server each get the full limits.
 - **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
   security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
