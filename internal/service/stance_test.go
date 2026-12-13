@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,7 +241,7 @@ func TestStance_EnqueueCarriesStance(t *testing.T) {
 
 // The stance is owner-private: a restricted principal sending one is
 // refused with ErrOwnerOnlyField before anything is stored, on analyze
-// (queued and raw), enqueue, the inbox and PATCH. Without a stance the
+// (queued and raw), enqueue, the inbox, PATCH and a body replacement. Without a stance the
 // same submissions are accepted.
 func TestStance_RestrictedSubmitterStanceRefused(t *testing.T) {
 	svc, driver := jpEnv(t)
@@ -285,6 +287,12 @@ func TestStance_RestrictedSubmitterStanceRefused(t *testing.T) {
 			_, err := svc.PatchObject(ctx, "w-obj", ObjectPatch{Stance: storage.OptionalStance{Set: true}})
 			return err
 		},
+		"replace body": func() error {
+			_, err := svc.ReplaceBody(ctx, "w-obj", storageutil.BodyReplacement{
+				Content: "a replaced body", Raw: true, Submission: storageutil.Submission{Stance: stancePtr(storage.StanceAgree)},
+			})
+			return err
+		},
 		"patch title and stance": func() error {
 			_, err := svc.PatchObject(ctx, "w-obj", ObjectPatch{Title: strPtr("changed"), Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceAgree)}})
 			return err
@@ -311,4 +319,93 @@ func TestStance_RestrictedSubmitterStanceRefused(t *testing.T) {
 	// A value outside the set is still the caller's 400 to fix.
 	_, err = svc.AnalyzeSubmission(ctx, AnalyzeRequest{Content: "x", Type: "text", Pipeline: "regr", Stance: "nope"})
 	require.ErrorIs(t, err, ErrInvalidSubmission)
+}
+
+// Erasure leaves the stance nowhere: an object captured raw with a
+// stance (the raw_stored event announces the object), one captured
+// through the worker, both changed by PATCH, then erased. No row of any
+// table holds a stance value or a "stance" key in an event payload.
+func TestStance_ErasureLeavesNoStanceInAnyTable(t *testing.T) {
+	svc, driver := stEnv(t)
+	ctx := ownerCtx()
+
+	raw, err := svc.AnalyzeSubmission(ctx, AnalyzeRequest{
+		Content: "a raw passage to forget", Type: "text", Source: "test", Raw: true, Stance: string(storage.StanceLeanDisagree),
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, raw.ObjectID)
+	job := jpRun(t, svc, driver, &storage.Job{ID: "j-erase", Payload: rbBodyV2, UserStance: storage.StanceLeanAgree}, false)
+	require.Equal(t, storage.JobCompleted, job.Status, "job error: %s", job.Error)
+
+	for _, id := range []string{raw.ObjectID, job.ResultID} {
+		_, err := svc.PatchObject(ctx, id, ObjectPatch{Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceDisagree)}})
+		require.NoError(t, err)
+		_, err = svc.PatchObject(ctx, id, ObjectPatch{Stance: storage.OptionalStance{Set: true, Value: stancePtr(storage.StanceLeanDisagree)}})
+		require.NoError(t, err)
+	}
+	// Before erasure the scan sees the stance: it reads the rows the
+	// stance lives in.
+	require.NotEmpty(t, stanceRows(t, driver), "the scan finds no stance before erasure")
+
+	for _, id := range []string{raw.ObjectID, job.ResultID} {
+		_, err := svc.EraseObject(ctx, id, "test erasure")
+		require.NoError(t, err)
+	}
+	assert.Empty(t, stanceRows(t, driver), "a stance survived erasure")
+}
+
+// stanceRows names every row (table and column) of driver's SQLite
+// database that holds a stance value or a "stance" key (the field name an
+// update event lists is neither), the schema
+// itself aside.
+func stanceRows(t *testing.T, driver storage.StorageDriver) []string {
+	t.Helper()
+	db := driver.(interface{ DB() *sql.DB }).DB()
+	tables, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+	require.NoError(t, err)
+	var names []string
+	for tables.Next() {
+		var n string
+		require.NoError(t, tables.Scan(&n))
+		names = append(names, n)
+	}
+	require.NoError(t, tables.Err())
+	require.NoError(t, tables.Close())
+	needles := []string{`"stance":`, string(storage.StanceLeanAgree), string(storage.StanceLeanDisagree), string(storage.StanceDisagree)}
+	var hits []string
+	for _, table := range names {
+		rows, err := db.Query(`SELECT * FROM "` + table + `"`)
+		if err != nil {
+			continue // a virtual table whose module this build lacks
+		}
+		cols, err := rows.Columns()
+		require.NoError(t, err)
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			require.NoError(t, rows.Scan(ptrs...))
+			for i, v := range vals {
+				var s string
+				switch x := v.(type) {
+				case string:
+					s = x
+				case []byte:
+					s = string(x)
+				default:
+					continue
+				}
+				for _, n := range needles {
+					if strings.Contains(s, n) {
+						hits = append(hits, table+"."+cols[i]+": "+n)
+					}
+				}
+			}
+		}
+		require.NoError(t, rows.Err())
+		require.NoError(t, rows.Close())
+	}
+	return hits
 }

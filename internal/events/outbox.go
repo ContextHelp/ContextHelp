@@ -30,8 +30,20 @@ var OutboxTopics = map[bus.Topic]bool{
 // store writes it to event_outbox in the mutation's transaction
 // (storage.WithOutboxEvent); call Publish with the returned event once
 // the mutation succeeded. A mutation that fails leaves no row and
-// Publish is not called.
+// Publish is not called. An object payload is announced without its
+// owner-private fields (storage.WithoutOwnerPrivate), as it leaves the
+// store on federation: the outbox outlives the object's erasure, and
+// the stream serves it.
 func Announce(ctx context.Context, topic bus.Topic, source, origin, actor, objectID string, payload any) (context.Context, *storage.OutboxEvent) {
+	switch o := payload.(type) {
+	case *storage.KnowledgeObject:
+		if o != nil {
+			stripped := storage.WithoutOwnerPrivate(*o)
+			payload = &stripped
+		}
+	case storage.KnowledgeObject:
+		payload = storage.WithoutOwnerPrivate(o)
+	}
 	ev := &storage.OutboxEvent{
 		Topic:      string(topic),
 		Source:     source,
