@@ -123,7 +123,7 @@ func (s *Service) TriageInbox(ctx context.Context, id string, req TriageRequest)
 
 	pipelineName := req.Pipeline
 	if pipelineName == "" {
-		pipelineName = s.detectPipeline(obj.Source, "", obj.RawContent)
+		pipelineName = s.detectPipeline(obj.Source, obj.Type, obj.RawContent)
 	}
 
 	payload, encoding := jobs.Payload(obj.RawContent)

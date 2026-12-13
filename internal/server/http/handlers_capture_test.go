@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -260,5 +261,187 @@ func TestListRecentCaptures_URLSourcedOnly(t *testing.T) {
 	}
 	if !got[page["job_id"]] {
 		t.Errorf("page capture %q not listed; items %v", page["job_id"], got)
+	}
+}
+
+// postedJob posts body to path through the router, expects 202 and
+// returns the enqueued job.
+func postedJob(t *testing.T, path string, body map[string]any) *storage.Job {
+	t.Helper()
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	code, resp := postCapture(t, ts, path, body)
+	if code != http.StatusAccepted {
+		t.Fatalf("%s: expected 202, got %d: %v", path, code, resp)
+	}
+	job, err := ts.svc.Store(ownerCtx()).Jobs().Get(ownerCtx(), resp["job_id"])
+	if err != nil || job == nil {
+		t.Fatalf("job %q: %v", resp["job_id"], err)
+	}
+	return job
+}
+
+// fetchesSource reports whether the named pipeline runs a fetch step.
+func fetchesSource(t *testing.T, svc *service.Service, name string) bool {
+	t.Helper()
+	p, err := svc.Pipes.Get(name)
+	if err != nil {
+		t.Fatalf("pipeline %q: %v", name, err)
+	}
+	for _, step := range p.Steps {
+		if step.Name() == "url_fetcher" {
+			return true
+		}
+	}
+	return false
+}
+
+// A capture that supplies content is ingested as that content: an
+// ingest:text job on a non-url pipeline (no server fetch to overwrite
+// it), the URL as posted as its source.
+func TestCapture_WithContentKeepsContentAndURLSource(t *testing.T) {
+	const src = "https://example.com/members/post?id=7"
+	const body = "# Post\n\nBody only visible when logged in."
+	cases := []struct {
+		name, path string
+		body       map[string]any
+	}{
+		{"page", "/api/v1/capture/page", map[string]any{"url": src, "title": "Post", "content": body}},
+		{"selection", "/api/v1/capture/selection", map[string]any{"url": src, "title": "Post", "selection": body}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": src, "title": "Post", "selector": "#x", "content": body}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			code, resp := postCapture(t, ts, tc.path, tc.body)
+			if code != http.StatusAccepted {
+				t.Fatalf("expected 202, got %d: %v", code, resp)
+			}
+			job, err := ts.svc.Store(ownerCtx()).Jobs().Get(ownerCtx(), resp["job_id"])
+			if err != nil || job == nil {
+				t.Fatalf("job %q: %v", resp["job_id"], err)
+			}
+			if job.Type != "ingest:text" {
+				t.Errorf("Type = %q, want ingest:text", job.Type)
+			}
+			if job.Source != src {
+				t.Errorf("Source = %q, want %q", job.Source, src)
+			}
+			if job.Payload != body {
+				t.Errorf("Payload = %q, want the posted content", job.Payload)
+			}
+			if strings.HasPrefix(job.Pipeline, "url.") || fetchesSource(t, ts.svc, job.Pipeline) {
+				t.Errorf("Pipeline = %q, want a text pipeline without a fetch", job.Pipeline)
+			}
+		})
+	}
+}
+
+// A page capture without content is fetched by the server: normal
+// routing picks the url.* pipeline from the URL.
+func TestCapturePage_WithoutContentRoutesToURLPipeline(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://example.com/public":               "url.generic",
+		"https://github.com/ideacrafterslabs/ctxt": "url.github.repo",
+	} {
+		job := postedJob(t, "/api/v1/capture/page", map[string]any{"url": url, "title": "Public"})
+		if job.Type != "ingest:url" {
+			t.Errorf("%s: Type = %q, want ingest:url", url, job.Type)
+		}
+		if job.Source != url || job.Payload != url {
+			t.Errorf("%s: Source/Payload = %q/%q, want the page URL", url, job.Source, job.Payload)
+		}
+		if job.Pipeline != want {
+			t.Errorf("%s: Pipeline = %q, want %q", url, job.Pipeline, want)
+		}
+	}
+}
+
+// An unknown pipeline name is refused with 422 PIPELINE_NOT_FOUND.
+func TestCapture_UnknownPipelineIs422(t *testing.T) {
+	const src = "https://example.com/p"
+	for path, body := range map[string]map[string]any{
+		"/api/v1/capture/page":      {"url": src, "content": "words", "pipeline": "no.such"},
+		"/api/v1/capture/selection": {"url": src, "selection": "words", "pipeline": "no.such"},
+		"/api/v1/capture/element":   {"url": src, "selector": "#x", "content": "words", "pipeline": "no.such"},
+	} {
+		ts := newTestServerBundle(t)
+		raw, _ := json.Marshal(body)
+		resp, err := http.Post(ts.URL+path, "application/json", bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e ErrorEnvelope
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		resp.Body.Close()
+		ts.Close()
+		if resp.StatusCode != http.StatusUnprocessableEntity || e.Error.Code != "PIPELINE_NOT_FOUND" {
+			t.Errorf("%s: got %d %q, want 422 PIPELINE_NOT_FOUND", path, resp.StatusCode, e.Error.Code)
+		}
+	}
+}
+
+// An omitted pipeline is left to the service's routing: the capture is
+// accepted and lands on the pipeline /analyze picks for the same input.
+func TestCapture_OmittedPipelineRoutesLikeAnalyze(t *testing.T) {
+	const src = "https://example.com/routed"
+	cases := []struct {
+		name    string
+		path    string
+		body    map[string]any
+		content string
+	}{
+		{"page", "/api/v1/capture/page", map[string]any{
+			"url": src, "title": "R", "content": "page markdown body",
+		}, "page markdown body"},
+		{"selection", "/api/v1/capture/selection", map[string]any{
+			"url": src, "title": "R", "selection": "selected words",
+		}, "selected words"},
+		{"element", "/api/v1/capture/element", map[string]any{
+			"url": src, "title": "R", "selector": "#x", "content": "element words",
+		}, "element words"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			captured := postedJob(t, tc.path, tc.body)
+			analyzed := postedJob(t, "/api/v1/analyze", map[string]any{
+				"content": tc.content, "type": "text", "source": src,
+			})
+			if captured.Pipeline == "" || captured.Pipeline != analyzed.Pipeline {
+				t.Errorf("Pipeline = %q, /analyze picked %q", captured.Pipeline, analyzed.Pipeline)
+			}
+		})
+	}
+}
+
+// /capture/recent lists page captures with and without content.
+func TestListRecentCaptures_IncludesPageWithAndWithoutContent(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	_, withContent := postCapture(t, ts, "/api/v1/capture/page", map[string]any{
+		"url": "https://example.com/a", "title": "A", "content": "extracted markdown",
+	})
+	_, urlOnly := postCapture(t, ts, "/api/v1/capture/page", map[string]any{
+		"url": "https://example.com/b", "title": "B",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/capture/recent", nil).WithContext(ownerCtx())
+	rr := httptest.NewRecorder()
+	ListRecentCaptures(ts.svc).ServeHTTP(rr, req)
+	var resp struct {
+		Items []storage.Job `json:"items"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, j := range resp.Items {
+		got[j.ID] = true
+	}
+	for _, id := range []string{withContent["job_id"], urlOnly["job_id"]} {
+		if id == "" || !got[id] {
+			t.Errorf("capture %q not listed; items %v", id, got)
+		}
 	}
 }

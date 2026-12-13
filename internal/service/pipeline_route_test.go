@@ -23,9 +23,18 @@ var sourceVsContentCases = []routeCase{
 	{name: "long text ending in a filename", source: "argument", content: routeLong + "see main.go", want: "text.long"},
 	{name: "long clipboard text ending in .png", source: "clipboard", content: routeLong + "shot.png", want: "text.long"},
 
-	// A URL source routes by its URL patterns, whatever the content.
-	{name: "url source", source: "https://example.com/article", content: routeLong, want: "url.generic"},
-	{name: "github url source", source: "https://github.com/ideacrafterslabs/ctxt", content: routeShort, want: "url.github.repo"},
+	// Text under a URL source is content the caller supplied (a browser
+	// capture): it routes by its shape, never to a url.* pipeline that
+	// would refetch the source and overwrite it.
+	{name: "long text under url source", source: "https://example.com/article", content: routeLong, want: "text.long"},
+	{name: "short text under url source", source: "https://example.com/article", content: routeShort, want: "text.short"},
+	{name: "text under github url source", source: "https://github.com/ideacrafterslabs/ctxt", content: routeShort, want: "text.short"},
+	{name: "text under pdf url source", source: "https://example.com/paper.pdf", content: routeShort, want: "text.short"},
+	{name: "structured text under url source", source: "https://example.com/article", content: routeStructured, want: "text.long"},
+
+	// A URL that is the content itself routes by its URL patterns.
+	{name: "url content under url source", source: "https://example.com/article", content: "https://example.com/article", want: "url.generic"},
+	{name: "github url content under url source", source: "https://github.com/ideacrafterslabs/ctxt", content: "https://github.com/ideacrafterslabs/ctxt", want: "url.github.repo"},
 
 	// A known extension routes by the path, whatever the content length.
 	{name: "md path short", source: "/vault/notes/bay.md", content: routeShort, want: "doc.markdown"},
@@ -99,5 +108,35 @@ func TestTriageInboxRoutesSourceVsContent(t *testing.T) {
 				t.Errorf("routed to %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// Text submitted under a URL source is kept as submitted: an ingest:text
+// job on a pipeline without a fetch step, the URL as its source, the
+// text as its payload.
+func TestAnalyzeTextUnderURLSourceIsNotRefetched(t *testing.T) {
+	svc := newRoutingService(t)
+	const src = "https://example.com/members/post"
+	for _, content := range []string{routeShort, routeLong} {
+		id, err := svc.Analyze(ownerCtx(), AnalyzeRequest{Content: content, Type: "text", Source: src, Force: true})
+		if err != nil {
+			t.Fatalf("analyze: %v", err)
+		}
+		job, err := svc.GetJob(ownerCtx(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job.Type != "ingest:text" || job.Source != src || job.Payload != content {
+			t.Errorf("job type/source/payload = %q/%q/%q, want ingest:text/%q/the text", job.Type, job.Source, job.Payload, src)
+		}
+		p, err := svc.Pipes.Get(job.Pipeline)
+		if err != nil {
+			t.Fatalf("pipeline %q: %v", job.Pipeline, err)
+		}
+		for _, step := range p.Steps {
+			if step.Name() == "url_fetcher" {
+				t.Errorf("pipeline %q fetches the source", job.Pipeline)
+			}
+		}
 	}
 }
