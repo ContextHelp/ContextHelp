@@ -133,6 +133,8 @@ over `/api/v1`, with a bearer token and never a cookie.**
 
    All of them obey the domain allow/deny list in options (deny wins). Against a non-loopback
    server they stay off until the user enables lookups, the same opt-in as the badge.
+   URL and page-captures lookups never write the user's search history: they call search with
+   history recording turned off, so visited URLs are not kept in the server's database.
    Suggest, related and seen-before carry draft content, so they are `POST` requests with the
    content, URL and title in the body, never in a query string: a query string lands in server,
    reverse-proxy and proxy access logs, the same leak rule 6 avoids for the token. dpkms does
@@ -225,10 +227,12 @@ over `/api/v1`, with a bearer token and never a cookie.**
       stance on an object the caller can see;
     - RSQL stance filters (`stance==`, `stance=in=(...)`) match only the caller's own objects; for
       anyone else's object the stance is treated as absent, so a viewer cannot probe a hidden
-      stance one value at a time.
+      stance one value at a time;
+    - facet counts and sorting by stance use only the caller's own objects, for the same reason.
 
     The history is stored with the object and deleted with it. A capture's note is part of
     the captured object's content: sharing the object shares its note, as with any other field.
+    The capture form says so next to the note, because a note can explain a private stance.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them.
@@ -310,10 +314,10 @@ over `/api/v1`, with a bearer token and never a cookie.**
 - **Draft content reaches the server before submit.** With lookups enabled, suggest, related
   and seen-before send redacted draft content for pages the user may never capture, and an
   LLM provider configured on the server may see it (rule 8).
-- **URL lookups reveal browsing on allowed domains.** URL and page-captures lookups use the
-  existing search route with the URL in the query string, so a server or proxy access log can
-  record visited URLs. They are opt-in against remote servers and limited by the domain
-  allow/deny list; moving them to request bodies is left for when the search route gains one.
+- **URL lookups reveal browsing on allowed domains.** URL and page-captures lookups put the URL
+  in the search query string, so a server or proxy access log can record visited URLs. Search
+  history is not written for them (rule 8). They are opt-in against remote servers and limited
+  by the domain allow/deny list.
 - **No automatic updates.** A sideloaded zip needs developer mode and never auto-updates, so
   security fixes reach users only when they install a new zip by hand.
 - **Redaction false positives.** Hex SHAs and similar 40-character strings are tagged as AWS
