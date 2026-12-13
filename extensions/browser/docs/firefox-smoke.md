@@ -16,10 +16,10 @@ Status column:
 No checklist step has been run by hand on Firefox yet: every step is to
 run manually.
 
-Scripted headless run, 2026-12-13, Firefox 162.0, Exo `532fac5`, the
+Scripted headless run, 2026-12-13, Firefox 162.0, Exo `f188b7d`, the
 development and production Firefox zips of the current build, installed as
 a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
-`1185b0d`:
+`532fac5` (the zips are byte-identical to that pin's):
 
 - background: the event page starts (`running`, reason `ADDON_INSTALL`);
 - content script: injected after the optional grants, it returns the page
@@ -30,7 +30,8 @@ a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
 
 The browser console showed no error or load warning from the extension
 (no unknown-permission `sidePanel` warning), only Firefox's own (telemetry
-client id, a closed-port notice from its message conduits) and, in both
+client id, a closed-port notice from its message conduits, once its
+new-tab startup cache) and, in both
 runs, a failed request to the placeholder server both zips were built with
 (`https://ctxt.example.test`, which does not resolve; Firefox reports it as
 a CORS failure). The run does not stand in for any checklist step below.
