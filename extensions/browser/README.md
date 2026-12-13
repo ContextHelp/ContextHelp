@@ -199,6 +199,47 @@ The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
 `token`): it is pre-filled with the mode's default instance, and the
 URL and token can be overridden.
 
+Besides the server, options hold the default profile (suggested from the
+server's profiles, free text when they cannot be loaded), a default pipeline,
+the domain lists, lookups and redaction. They live in the `local` storage area,
+one key each (`src/settings.ts`, defaults and rules in `src/models/settings.ts`);
+the token is not among them.
+
+- Domain lists, one entry per line: `example.com` matches that host only.
+  On the allow list `*.example.com` matches its subdomains only; on the deny
+  list it matches `example.com` too, so a deny entry fails closed. An empty
+  allow list allows every domain; the deny list wins.
+- Lookups send the address of each visited page to the server, so they are
+  off, and the toggle disabled with the reason shown, while the server is not
+  on a loopback host.
+- Redaction is on by default. It is best-effort secret-shape masking, not a
+  personal-data filter: the bundled rules cover AWS keys, GitHub tokens,
+  OpenAI-style `sk-` keys, bearer tokens, US social security numbers and
+  Luhn-checked card numbers (`src/redact/rules.ts`). Names, emails and other
+  personal data are not removed. The AWS secret rule masks any run of 40
+  letters, digits, `/`, `+` or `=`, so a git commit hash in a title or note
+  is masked too. Custom entries are exact text, matched
+  letter for letter, never read as patterns, and applied only while
+  redaction is on.
+- The worker enforces both before sending anything about a page, whichever
+  page asked (`src/models/outbound.ts`): the `api` service's `analyze` and the
+  `capture.submit` job check the page host against the domain lists, then
+  redact title, note, hints, mentions and captured text. A refused page sends
+  nothing: `analyze` rejects with `kind: 'capture-off'` and the side panel
+  shows "Capture is off for this site in Options."; a queued capture is
+  marked rejected with that text. Page URLs are checked, not redacted (the
+  AWS secret rule matches common URL paths). The custom list itself is never
+  sent to the server. With redaction on, text matching an entry is replaced
+  before sending; with it off, captured text goes out as written.
+- The worker refuses an invalid change whole (bad server URL, a domain entry
+  that is not a host or `*.host`, an instance name or token that is not text),
+  before anything is written.
+
+"Test connection" checks the saved server and token: `GET /healthz`, then
+`GET /api/v1/profiles`. It shows one of three states, each with a message:
+`connected`; `unauthorized` (401, or 403 on the profile list); `unreachable`
+(anything else: no answer, a server error, an old server).
+
 The API token stays in the worker. The side panel and the options page never
 read it: they call the worker's `settings` and `api` services
 (`src/services/`), and the settings they get back say only whether a token is
