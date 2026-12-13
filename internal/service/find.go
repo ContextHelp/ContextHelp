@@ -90,9 +90,9 @@ type FindRequest struct {
 	Trace bool `json:"-"`
 	// RecordHistory records the executed search in the caller's search
 	// history (US-0055). Only the surfaces where a person types a query
-	// set it (POST /find); the MCP search tool and internal callers do
-	// not, so an agent's queries never land in the owner's history. Not
-	// part of the request body.
+	// set it (POST /find, unless its body sends "history": false); the
+	// MCP search tool and internal callers do not, so an agent's queries
+	// never land in the owner's history. Not part of the request body.
 	RecordHistory bool `json:"-"`
 }
 
