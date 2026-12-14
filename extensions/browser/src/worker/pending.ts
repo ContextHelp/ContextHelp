@@ -5,7 +5,7 @@ import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
 import type { CarryInput, PendingCapture, PendingScope, PendingService, PendingView } from '../services/pending';
 import type { UnstageItemsDraft } from '../models/item-draft';
-import { checkUnstageDraft } from './item-staging';
+import { checkUnstageDraft } from './items';
 import type { PageSender } from './page-staging';
 import { isCapturable, normalizeUrl } from '../url/normalize';
 import { REPO_PIPELINE } from '../services/pipeline';
