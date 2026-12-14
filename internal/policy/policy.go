@@ -28,7 +28,6 @@
 package policy
 
 import (
-	"context"
 	_ "embed"
 	"fmt"
 	"os"
@@ -103,7 +102,7 @@ func Init(b bus.Bus, opts ...Option) (*Bootstrap, error) {
 	if err != nil {
 		return nil, err
 	}
-	eng, err := withcel.New(cfg, policy.WithPrincipalResolver(ctxtPrincipalResolver(o.refuseEnvPrincipal)))
+	eng, err := withcel.New(cfg, principalOptions(o.refuseEnvPrincipal)...)
 	if err != nil {
 		return nil, fmt.Errorf("policy: build engine: %w", err)
 	}
@@ -272,29 +271,20 @@ func ensureDefaultFile() (string, error) {
 	return path, nil
 }
 
-// ctxtPrincipalResolver returns the principal resolver for the engine.
-// With refuseEnv false (private instances) it delegates to kit's
-// default: ctx → KIT_POLICY_ROLE env → $USER. With refuseEnv true
-// (non-private instances) only the authenticated context principal is
-// honored; with none present the resolver returns an anonymous
-// principal instead of falling back to the daemon operator's env
-// identity. Aps profile lookup is a deliberate follow-up — kit cannot
-// import aps directly; this stays the seam where aps resolution lands.
-func ctxtPrincipalResolver(refuseEnv bool) policy.PrincipalResolver {
-	return func(ctx context.Context) policy.Principal {
-		if !refuseEnv {
-			return policy.DefaultPrincipalResolver(ctx)
-		}
-		if v := ctx.Value(policy.ContextPrincipalKey); v != nil {
-			if p, ok := v.(policy.Principal); ok {
-				if p.Source == "" {
-					p.Source = "ctx"
-				}
-				return p
-			}
-		}
-		return policy.Principal{Source: "none"}
+// principalOptions picks where the engine reads the principal. Every
+// instance honors the authenticated context principal first. Private
+// instances (refuseEnv false) also take kit's env principal when the
+// context carries none: $KIT_POLICY_ROLE for the role, $USER for the
+// id. Non-private instances run in kit's server mode: no env fallback,
+// so a caller with no context principal is anonymous and never inherits
+// the daemon operator's identity. Aps profile lookup is a deliberate
+// follow-up: kit cannot import aps directly; a resolver option here is
+// where it lands.
+func principalOptions(refuseEnv bool) []policy.EngineOption {
+	if refuseEnv {
+		return []policy.EngineOption{policy.WithServerMode()}
 	}
+	return []policy.EngineOption{policy.WithEnvPrincipal()}
 }
 
 // DefaultPoliciesYAML returns the bundled policy bytes for callers

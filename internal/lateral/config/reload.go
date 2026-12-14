@@ -31,7 +31,11 @@ func NewReloadable(opts LoadOptions) (*kitconfig.Reloadable[Config], error) {
 		ExtraConfigPaths:  opts.ExtraConfigPaths,
 		EnvPrefix:         opts.EnvPrefix,
 	}
-	return kitconfig.New(&initial, kitOpts), nil
+	r, err := kitconfig.New(&initial, kitOpts)
+	if err != nil {
+		return nil, fmt.Errorf("reloadable: %w", err)
+	}
+	return r, nil
 }
 
 // WatchSignal delegates to kit's signal-driven reload loop. Listens for

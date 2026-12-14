@@ -68,6 +68,12 @@ var (
 		// Execute() directly and friendlier to mid-sprint fan-out
 		// agents who are still closing 12fcc bucket items.
 		ValidationFailureMode: kitcli.ValidationFailureError,
+		// ctxt validates --format itself (cliformat.ValidateActive in the
+		// hook below): it accepts the markdown spellings and a command's
+		// extra formats (content: slides, email), which kit's registry
+		// check would refuse. So kit's --format handling is off and init
+		// registers the output flags.
+		Disable: kitcli.Disable{Format: true},
 		// Full strict-gate enforcement at boot. The
 		// 12fcc-conformance track verified every depth-1 and depth-2+
 		// leaf carries kit/side-effect, kit/idempotent, kit/examples
@@ -136,6 +142,7 @@ var (
 )
 
 func init() {
+	registerOutputFlags(root)
 	rootCmd.Use = "ctxt [content]"
 	rootCmd.SilenceUsage = true
 	rootCmd.SilenceErrors = true
@@ -587,4 +594,16 @@ func dispatchURIViaTUI(cmd *cobra.Command, opts tui.StartOpts) error {
 	}
 	defer closeRead()
 	return tui.Run(a, tuiStartOpts(cmd, opts))
+}
+
+// registerOutputFlags adds kit's output flags (--format and its suite)
+// to the root, as kit does when its --format handling is on, without
+// kit's registry check of the value: the hook validates it.
+func registerOutputFlags(r *kitcli.Root) {
+	output.RegisterFlags(r.Cmd, r.Viper)
+	for _, name := range []string{"format-opt", "format-help", "cols", "columns", "template", "output"} {
+		if f := r.Cmd.PersistentFlags().Lookup(name); f != nil {
+			f.Hidden = true
+		}
+	}
 }
