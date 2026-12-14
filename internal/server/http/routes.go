@@ -241,7 +241,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, CLI: "items", Handler: ListItems(svc)},
 
 		// Focus profiles (configuration)
-		{Method: get, Pattern: "/profiles", Scope: authn.ScopeReadObjects, Exempt: pendingProfiles, Handler: ListProfiles(rc)},
+		{Method: get, Pattern: "/profiles", Scope: authn.ScopeReadObjects, Exempt: pendingProfiles, Handler: ListProfiles(svc)},
 
 		// Saved searches
 		{Method: post, Pattern: "/saved-searches", Scope: authn.ScopeWriteObjects, Exempt: waiverSavedSearches, Handler: CreateSavedSearch(svc)},

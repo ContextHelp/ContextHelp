@@ -1,0 +1,101 @@
+package service
+
+import (
+	"context"
+	"maps"
+	"sort"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+)
+
+// Profile is one focus profile of the instance, as GET /profiles serves
+// it and ctxt reads it (dpkmsclient.Profile mirrors it). The instance's config is the only copy of a
+// definition (ADR-077 §6); clients read it here and keep none.
+//
+// Every key is always present: collections encode as [] or {}, never
+// null, and the inherit sentinels of SearchStrategy (zero, or a
+// negative MinScore) travel verbatim. config.ResolveSearchConfig is the
+// one place that interprets them.
+type Profile struct {
+	Slug        string   `json:"slug"`
+	Description string   `json:"description"`
+	Tags        []string `json:"tags"`
+	// Default is true for the instance's default profile.
+	Default           bool                  `json:"default"`
+	MentionNamespaces []string              `json:"mention_namespaces"`
+	RerankBoosts      map[string]float64    `json:"rerank_boosts"`
+	SearchStrategy    ProfileSearchStrategy `json:"search_strategy"`
+	Schema            config.ProfileSchema  `json:"schema"`
+}
+
+// ProfileSearchStrategy is a profile's search_strategy on the wire. The
+// config type carries no JSON names.
+type ProfileSearchStrategy struct {
+	Mode          string               `json:"mode"`
+	RRF           ProfileRRF           `json:"rrf"`
+	CandidatePool ProfileCandidatePool `json:"candidate_pool"`
+	MinScore      float64              `json:"min_score"`
+}
+
+// ProfileRRF is search_strategy.rrf on the wire.
+type ProfileRRF struct {
+	K            int     `json:"k"`
+	FTSWeight    float64 `json:"fts_weight"`
+	VectorWeight float64 `json:"vector_weight"`
+}
+
+// ProfileCandidatePool is search_strategy.candidate_pool on the wire.
+type ProfileCandidatePool struct {
+	FTS    int `json:"fts"`
+	Vector int `json:"vector"`
+}
+
+// Profiles returns the instance's focus profiles, sorted by slug. The
+// route serving it is owner-only.
+func (s *Service) Profiles(_ context.Context) ([]Profile, error) {
+	pc := s.Cfg.Profile
+	out := make([]Profile, 0, len(pc.Profiles))
+	for slug, p := range pc.Profiles {
+		out = append(out, newProfile(slug, p, p.Default || slug == pc.Default))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Slug < out[j].Slug })
+	return out, nil
+}
+
+// profile is the definition named name, the one source Profiles and
+// Suggest read.
+func (s *Service) profile(name string) (config.FocusProfile, bool) {
+	p, ok := s.Cfg.Profile.Profiles[name]
+	return p, ok
+}
+
+func newProfile(slug string, p config.FocusProfile, isDefault bool) Profile {
+	boosts := make(map[string]float64, len(p.RerankBoosts))
+	maps.Copy(boosts, p.RerankBoosts)
+	ss := p.SearchStrategy
+	return Profile{
+		Slug:              slug,
+		Description:       p.Description,
+		Tags:              nonNil(p.Tags),
+		Default:           isDefault,
+		MentionNamespaces: nonNil(p.MentionNamespaces),
+		RerankBoosts:      boosts,
+		SearchStrategy: ProfileSearchStrategy{
+			Mode:          ss.Mode,
+			RRF:           ProfileRRF{K: ss.RRF.K, FTSWeight: ss.RRF.FTSWeight, VectorWeight: ss.RRF.VectorWeight},
+			CandidatePool: ProfileCandidatePool{FTS: ss.CandidatePool.FTS, Vector: ss.CandidatePool.Vector},
+			MinScore:      ss.MinScore,
+		},
+		Schema: config.ProfileSchema{
+			Version:             p.Schema.Version,
+			EntityTypes:         nonNil(p.Schema.EntityTypes),
+			TopicVocabulary:     nonNil(p.Schema.TopicVocabulary),
+			ClassificationRules: nonNil(p.Schema.ClassificationRules),
+		},
+	}
+}
+
+// nonNil is a copy of s that encodes as [] when s is empty.
+func nonNil[T any](s []T) []T {
+	return append(make([]T, 0, len(s)), s...)
+}

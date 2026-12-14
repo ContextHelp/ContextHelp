@@ -143,16 +143,35 @@ func TestEvaCaptureFixtures(t *testing.T) {
 	require.True(t, ok, "test driver exposes no DB()")
 	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil)
 
-	profiles := config.ProfileConfig{
+	// One profile setting every field, one setting none: the fixture
+	// shows the additive keys with values and with their unset spellings.
+	svc.Cfg.Profile = config.ProfileConfig{
 		Default: "work",
 		Profiles: map[string]config.FocusProfile{
-			"work":     {Description: "Day job", Tags: []string{"job", "team"}},
+			"work": {
+				Description:       "Day job",
+				Tags:              []string{"job", "team"},
+				MentionNamespaces: []string{"person", "org"},
+				RerankBoosts:      map[string]float64{"decision": 1.5},
+				SearchStrategy: config.ProfileSearchStrategy{
+					Mode:          "hybrid",
+					RRF:           config.RRFConfig{K: 7, FTSWeight: 0.3, VectorWeight: 0.7},
+					CandidatePool: config.CandidatePoolConfig{FTS: 20, Vector: 30},
+					MinScore:      -1,
+				},
+				Schema: config.ProfileSchema{
+					Version:             2,
+					EntityTypes:         []string{"decision"},
+					TopicVocabulary:     []string{"security"},
+					ClassificationRules: []config.ClassificationRule{{Pattern: "(?i)deploy", Type: "task"}},
+				},
+			},
 			"personal": {Description: "Home and family"},
 		},
 	}
 	rec := &evaRecording{
 		t:      t,
-		router: NewRouterWithConfig(svc, RouterConfig{Profiles: profiles}),
+		router: NewRouterWithConfig(svc, RouterConfig{}),
 		bodies: map[string][]byte{},
 		ids:    map[string]string{},
 	}
@@ -160,7 +179,8 @@ func TestEvaCaptureFixtures(t *testing.T) {
 	code, raw := rec.do(http.MethodGet, "/api/v1/profiles", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	rec.keep("profiles-configured.json", raw)
-	code, raw = (&evaRecording{t: t, router: NewRouterWithConfig(svc, RouterConfig{})}).do(http.MethodGet, "/api/v1/profiles", nil)
+	svc.Cfg.Profile = config.ProfileConfig{}
+	code, raw = rec.do(http.MethodGet, "/api/v1/profiles", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	rec.keep("profiles-empty.json", raw)
 

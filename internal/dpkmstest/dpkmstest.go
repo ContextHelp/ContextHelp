@@ -140,6 +140,7 @@ type options struct {
 	noReadRate               bool
 	privateFetch             bool
 	transcript               *Transcript
+	profiles                 *config.ProfileConfig
 }
 
 // Option configures Start.
@@ -223,6 +224,12 @@ func WithoutReadRate() Option {
 	return func(o *options) { o.noReadRate = true }
 }
 
+// WithProfiles gives the instance pc as its focus profiles (the
+// profile section of its config), the definitions GET /profiles serves.
+func WithProfiles(pc config.ProfileConfig) Option {
+	return func(o *options) { o.profiles = &pc }
+}
+
 // Start builds the dpkms stack over driver and serves it until the test
 // ends.
 func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
@@ -269,6 +276,9 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 	}
 	if o.privateFetch {
 		cfg.Fetch.AllowPrivate = true
+	}
+	if o.profiles != nil {
+		cfg.Profile = *o.profiles
 	}
 	srv.Config = cfg
 

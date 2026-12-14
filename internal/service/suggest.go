@@ -272,7 +272,7 @@ func (s *Service) checkSuggest(req *SuggestRequest) (config.FocusProfile, error)
 	if req.Profile == "" {
 		return config.FocusProfile{}, nil
 	}
-	prof, ok := s.Cfg.Profile.Profiles[req.Profile]
+	prof, ok := s.profile(req.Profile)
 	if !ok {
 		return config.FocusProfile{}, fmt.Errorf("%w: unknown profile %q", ErrInvalidSuggest, req.Profile)
 	}

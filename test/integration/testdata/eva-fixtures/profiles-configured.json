@@ -2,12 +2,68 @@
   {
     "default": false,
     "description": "Home and family",
+    "mention_namespaces": [],
+    "rerank_boosts": {},
+    "schema": {
+      "classification_rules": [],
+      "entity_types": [],
+      "topic_vocabulary": [],
+      "version": 0
+    },
+    "search_strategy": {
+      "candidate_pool": {
+        "fts": 0,
+        "vector": 0
+      },
+      "min_score": 0,
+      "mode": "",
+      "rrf": {
+        "fts_weight": 0,
+        "k": 0,
+        "vector_weight": 0
+      }
+    },
     "slug": "personal",
     "tags": []
   },
   {
     "default": true,
     "description": "Day job",
+    "mention_namespaces": [
+      "person",
+      "org"
+    ],
+    "rerank_boosts": {
+      "decision": 1.5
+    },
+    "schema": {
+      "classification_rules": [
+        {
+          "pattern": "(?i)deploy",
+          "type": "task"
+        }
+      ],
+      "entity_types": [
+        "decision"
+      ],
+      "topic_vocabulary": [
+        "security"
+      ],
+      "version": 2
+    },
+    "search_strategy": {
+      "candidate_pool": {
+        "fts": 20,
+        "vector": 30
+      },
+      "min_score": -1,
+      "mode": "hybrid",
+      "rrf": {
+        "fts_weight": 0.3,
+        "k": 7,
+        "vector_weight": 0.7
+      }
+    },
     "slug": "work",
     "tags": [
       "job",
