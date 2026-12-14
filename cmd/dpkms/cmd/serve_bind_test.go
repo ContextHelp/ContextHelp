@@ -163,3 +163,53 @@ func TestResolveServeAccess_BindFlag(t *testing.T) {
 		})
 	}
 }
+
+// An explicit private instance never reaches every interface through
+// --public: the combination is refused naming server.access, whether
+// all comes from --bind, server.bind or CH_SERVER_BIND, and no bind
+// host is resolved.
+func TestResolveServeAccess_PrivatePublicBindAll(t *testing.T) {
+	cases := []struct {
+		name  string
+		body  string
+		env   string // CH_SERVER_BIND
+		flags map[string]string
+	}{
+		{
+			name:  "--bind all",
+			body:  "server:\n  access: private\n",
+			flags: map[string]string{"bind": "all", "public": "true"},
+		},
+		{
+			name:  "server.bind all",
+			body:  "server:\n  access: private\n  bind: all\n",
+			flags: map[string]string{"public": "true"},
+		},
+		{
+			name:  "CH_SERVER_BIND all",
+			body:  "server:\n  access: private\n",
+			env:   config.BindAll,
+			flags: map[string]string{"public": "true"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CH_SERVER_BIND", tc.env)
+			c := loadServeConfig(t, tc.body, nil)
+			resetAllFlags(serveCmd)
+			t.Cleanup(func() { resetAllFlags(serveCmd) })
+			for k, v := range tc.flags {
+				if err := serveCmd.Flags().Set(k, v); err != nil {
+					t.Fatalf("set --%s=%s: %v", k, v, err)
+				}
+			}
+			access, host, err := resolveServeAccess(serveCmd.Flags(), c)
+			if err == nil || !strings.Contains(err.Error(), "server.access") {
+				t.Fatalf("want an error naming server.access, got access %q host %q err %v", access, host, err)
+			}
+			if host != "" {
+				t.Errorf("refused start resolved bind host %q", host)
+			}
+		})
+	}
+}
