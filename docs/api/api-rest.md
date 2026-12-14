@@ -1123,7 +1123,7 @@ Query Parameters:
 
 Returns one job in the same shape. Scope: `read:jobs`. An unknown ID is 404 `NOT_FOUND`. CLI: `ctxt job status`.
 
-`replay_count` counts the replays of the job's `idempotency_key` that re-ran it after it failed (see the capture `idempotency_key`); `0` for a job never re-run. It goes up by one with each move from `failed` back to `pending`, in the same atomic update: concurrent replays that re-run the job once count once, and a replay answered with a `pending`, `running` or `completed` job counts nothing. It is for observability only: nothing caps replays or acts on the count. Each re-run is also logged (`replay_count` field), and `GET /stats` sums the counts as `jobs.replays`.
+`replay_count` counts the replays of the job's `idempotency_key` that re-ran it after it failed (see the capture `idempotency_key`); `0` for a job never re-run. It goes up by one with each move from `failed` back to `pending`, in the same atomic update: concurrent replays that re-run the job once count once, and a replay answered with a `pending`, `running` or `completed` job counts nothing. It is for observability only: nothing caps replays or acts on the count. Each re-run is also logged (`replay_count` field), and `GET /stats` sums the counts as `jobs.replays`. `ctxt job status` and `ctxt job list` print the count (`Replays`), and `ctxt stats` the sum.
 
 ### `POST /jobs/{id}/retry`
 
@@ -1178,6 +1178,8 @@ Only the owner holds a stance (a restricted principal cannot set one, federation
 - `GET /objects?sort=stance` orders `agree` first through `disagree` (`dir=desc` reverses), objects without a stance last either way, equal stances newest first. A restricted viewer asking for it gets `400 OWNER_ONLY_SORT` and no rows.
 - `GET /entities/{slug}/stance` answers the stance spread of the objects mentioning an entity. A restricted principal gets `403 OWNER_ONLY_FIELD` and no counts (see [`GET /entities/{slug}/stance`](#get-entitiesslugstance)).
 
+The commands: `ctxt edit <id> --stance <v>` (or `--clear-stance`) sends `stance` to `PATCH /objects/{id}`, and `--if-version N` sends `If-Match: "N"`; a stale version exits 4, a restricted principal's stance exits 5. `ctxt show <id>` prints `version` and, for the owner, `stance`. `ctxt list --sort stance` sends `sort=stance` (with `--dir desc`, `dir=desc`); `ctxt list --facets` prints the stance counts, which its JSON carries as `stance_facets` beside `facets` (the `stance` and `data` of `GET /objects/facets`). `ctxt entity stance <slug>` reads the spread.
+
 ### `GET /objects`
 
 Lists the objects that match a filter, one page at a time. Scope: `read:objects`.
@@ -1221,6 +1223,8 @@ Errors, with nothing listed:
 RSQL queries go to `GET /search?q=`; `q` is not a parameter here. `GET /search` accepts `profile` as the caller's focus profile, a lens: it never narrows the results, and what a caller sees is set by its viewer scope alone (ADR-080). The gRPC `Search` and `NodeAwareSearch` `profile_id` field works the same way.
 
 Each `GET /search` is recorded in the caller's search history. Send `history=false` to run it without recording; any value other than a boolean (`true`, `false`, `1`, `0`) is 400 `INVALID_REQUEST`. A search run without recording answers with the header `X-Search-History: off`. Servers that predate the parameter ignore it and record, so treat a response without that header as recorded.
+
+The command is `ctxt list --q <query>` (`--limit`, `--start` set `limit` and `offset`); `--no-history` sends `history=false`.
 
 #### Response
 
@@ -1502,7 +1506,7 @@ dpkms embeds the query itself, with the default embedding model's provider as co
 - In `search`, any knob you leave out takes the built-in default shown above, which is also ctxt's config default. `rrf_k` and the pools must be positive. The weights, `min_score` and the boosts must not be negative. `min_score` applies to hybrid results.
 - `explain` applies to `hybrid` mode only. Other modes ignore it.
 - `facets` counts metadata types over every object `filter` matches, whatever the `limit`, and, for the owner, stances (`stance_facets`).
-- `history` defaults to `true`: the search is recorded in the caller's search history. `false` runs it without recording. It must be a JSON boolean; a string or `null` gets 400. A search run without recording answers with the header `X-Search-History: off`; treat a successful response without it as recorded.
+- `history` defaults to `true`: the search is recorded in the caller's search history. `false` runs it without recording. It must be a JSON boolean; a string or `null` gets 400. A search run without recording answers with the header `X-Search-History: off`; treat a successful response without it as recorded. `ctxt find --no-history` sends `false`.
 - An unknown field gets 400, so a misspelled knob never silently falls back to its default.
 
 #### Response
@@ -1918,6 +1922,8 @@ The stance spread of the entity: how the owner's active objects that mention it 
 Every stance is named, `0` when no object holds it; `none` counts the objects without a stance, and `total` sums them all. `?profile=<name>` narrows the count to that profile's objects. `?history=` takes `true`, `false`, `1` or `0`, as on `GET /search`; any other value is 400 `INVALID_PARAM`.
 
 The read records no search history, whatever `history` says, and a 200 always carries `X-Search-History: off`. A client that turns lookups off when a response lacks the header (as after a history probe on `GET /search`) can rely on it here.
+
+The command is `ctxt entity stance <slug>` (`--profile P` sets `profile`); `--format json` prints the body above. A restricted principal exits 5 and an unknown entity exits 3.
 
 The objects counted are those `GET /search?q=mention=="ctxt://entity/<slug>"` matches, so `total` equals that search's `total`, and each stance's count equals the `total` of the same search with `;stance=in=(<stance>)` added.
 
