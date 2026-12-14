@@ -54,6 +54,7 @@ src/badge/           known-page badge on the toolbar button
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
+tests/               dashboard-ready.test.tsx: route components on hash history in a full-width page (DR-8)
 e2e/                 Playwright specs (exo test:e2e)
 docs/                firefox-smoke.md: manual Firefox checklist
 scripts/             Exo link overlay, third-party notices generator
@@ -627,8 +628,14 @@ One navigation model for every surface (spec DR-4):
   modules and `fetch` under `src/routes`), take their width from the
   container. `RouteRoot` brings `src/ui/styles.css`. An object's source is
   server data: it shows as a link only for an http(s) URL, as text otherwise.
+- Dashboard readiness (spec DR-8): `tests/dashboard-ready.test.tsx` mounts
+  the route components the way a full-tab page will: a full-width container,
+  hash history, one `DataProvider` over the RPC source with the worker's
+  knowledge and page contracts faked. It asserts they render, navigate through
+  the hash, go back, open a deep link, hide a contract method the server lacks
+  and carry no fixed width.
 - `navigate(target, at?)`: the worker's one way to open a view (menus,
-  commands, later the omnibox and "open" links; pages call it over
+  commands, the omnibox, later "open" links; pages call it over
   `navigateService`, extension pages only). It opens the sidebar today: the
   panel opens first, synchronously inside the gesture, through the Exo panel
   primitive (Chrome side panel, Firefox sidebar), then the route is left in
