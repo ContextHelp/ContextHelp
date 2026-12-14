@@ -105,6 +105,7 @@ After a successful run, `analyze`, `feed add`, `profile create`, `import <source
 | `dpkms ps` | List all running dpkms instances |
 | `dpkms shutdown` | Gracefully stop a running instance (alias: `stop`) |
 | `dpkms reboot` | Gracefully restart a running instance (SIGUSR2) |
+| `dpkms reload` | Reload a running instance's profile section after a config edit (SIGHUP) |
 | `dpkms housekeeping` | Database maintenance and optimization |
 | `dpkms job` | Inspect/manage ingestion jobs |
 | `dpkms secret` | Manage secrets (get, set, list backend) |
@@ -568,7 +569,8 @@ dpkms serve <options>
 - A pidfile is written to `$XDG_DATA_HOME/contexthelp/run/<port>.pid` on start and removed on clean shutdown.
 - Stale pidfiles (from crashes) are cleaned up automatically by `dpkms ps`.
 - On startup, stale/interrupted jobs are reset to `pending` for retry.
-- SIGHUP reloads the profile section of the config; serve keeps running, also when the terminal it started in closes. A change outside the profile section is refused (logged as `config reload refused`); restart to apply it.
+- SIGHUP reloads the profile section of the config; serve keeps running, also when the terminal it started in closes. A change outside the profile section is refused (logged as `config reload refused`); restart to apply it. `dpkms reload` sends it and reports the outcome. A serve started with the pod runner does not watch SIGHUP.
+- Each reload's outcome (applied or refused, the reason, the section paths) is kept in `<port>.reload` beside the pidfile, written before the pidfile and removed after it.
 - SIGUSR2 triggers graceful drain + exit (for use with process supervisors or `dpkms reboot`); SIGTERM and SIGINT stop.
 - Starting a second instance with the same `--name` is a fatal error.
 
@@ -620,11 +622,40 @@ Gracefully restart a running dpkms instance.
 dpkms reboot [--port <number>]
 ```
 
-Sends SIGUSR2. The instance drains in-flight jobs and exits. The caller (or process supervisor) is responsible for re-launching `dpkms serve`.
+Sends SIGUSR2. The instance drains in-flight jobs and exits. The caller (or process supervisor) is responsible for re-launching `dpkms serve`. An instance started by an older dpkms (no `<port>.reload` beside its pidfile), which SIGUSR2 ends with no drain, is refused: stop it with `dpkms shutdown` and start it again.
 
 | Flag | Description |
 |------|-------------|
 | `--port <number>` | Port of the instance to restart (default: `server.port`, overridden by `CH_SERVER_PORT`) |
+
+---
+
+## `dpkms reload`
+
+Reload a running instance's config after a hand edit.
+
+```bash
+dpkms reload [--port <number>]
+dpkms -c <config> reload
+```
+
+Asks every running instance that reads the config file (`-c`, else the user config file) to reload it, through the same reload as SIGHUP and `dpkms profile`, and reports what each recorded. Only the profile section (`profile.default`, `profile.profiles`) reloads; a change anywhere else is refused and needs a restart (`dpkms reboot`).
+
+| Outcome | Output | Exit |
+|---|---|---|
+| applied | `reloaded the running instance (pid, port): changed <sections>` or `: no changes` | 0 |
+| refused | the reason (`restart needed: <paths> changed`, `the config does not validate`, …); the instance keeps its config | 1 |
+| not confirmed | no outcome within 2s; it may still be reloading (stderr) | 0 |
+| none running | `no running dpkms instance reads <file>; nothing to reload` | 0 |
+| older instance | started by a dpkms that does not reload its config; not signaled | 1 |
+
+`--format json`: `{"config", "reload": "applied|unconfirmed|none_running|next_start", "instances": [{"pid", "port", "state", "reason", "sections"}]}`; a refusal is an error envelope.
+
+| Flag | Description |
+|------|-------------|
+| `--port <number>` | Reload the instance on this port, whatever file it reads (no instance there: exit 6) |
+
+Windows has no reload signal: changes apply at next start. A serve started with the pod runner does not watch SIGHUP.
 
 ---
 

@@ -2356,7 +2356,7 @@ Focus profiles influence:
 - `default` is true for the instance's default profile: `dpkms serve --profile` (or the start prompt) when given, else `profile.default`, else the one profile marked `default: true`, else the only profile.
 - `tags` is always an array, empty when the profile sets none. No profiles configured: `[]`.
 - Owner-only: any other principal gets 403 `NOT_SHARED`.
-- Each request reads the current profile section. `dpkms profile` edits reload a running instance; after a hand edit of the config file, SIGHUP reloads it. A reload that would change anything outside the profile section is refused and the list stays as it was.
+- Each request reads the current profile section. `dpkms profile` edits reload a running instance; after a hand edit of the config file, `dpkms reload` (SIGHUP) reloads it. A reload that would change anything outside the profile section is refused and the list stays as it was.
 
 ---
 

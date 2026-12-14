@@ -35,6 +35,7 @@ dpkms shutdown                       # stop default instance (graceful drain)
 dpkms stop --port 8081               # stop instance on port 8081
 dpkms reboot                         # restart default instance (SIGUSR2: drain+exit; re-launch manually)
 dpkms reboot --port 8081             # restart specific instance
+dpkms reload                         # apply a profile-section edit without a restart
 ```
 
 ---
