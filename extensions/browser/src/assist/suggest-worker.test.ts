@@ -7,6 +7,14 @@ import { SettingsUnavailable } from '../models/settings';
 import { EmbeddingKinds } from '../worker/related';
 import { SuggestWorker, type SuggestTab } from './suggest-worker';
 
+// The hosted decision, real unless a test flips it (a server opted in to hosted).
+const mockRefusesHosted = jest.fn();
+jest.mock('../models/hosted', () => {
+  const actual = jest.requireActual('../models/hosted');
+  return { ...actual, refusesHosted: (s: { serverUrl: string }) => mockRefusesHosted(s) ?? actual.refusesHosted(s) };
+});
+beforeEach(() => mockRefusesHosted.mockReset());
+
 // Assembled at runtime so secret scanners do not flag this file.
 const AWS_ACCESS = 'AKIA' + 'IOSFODNN7EXAMPLE';
 
@@ -76,7 +84,7 @@ describe('suggest worker: draft (FR-17, match-only)', () => {
       ['POST', 'http://localhost:8080/api/v1/suggest/mentions'],
     ]);
     for (const c of calls) {
-      expect(c.body).toEqual({ url: 'https://example.com/post', title: 'A post', profile: 'work', limit: 8 });
+      expect(c.body).toEqual({ url: 'https://example.com/post', title: 'A post', profile: 'work', limit: 8, no_hosted_model: true });
       expect(c.body).not.toHaveProperty('content');
     }
     // Tag rows get their sigil; a label that cannot be typed as one token is left out.
@@ -92,9 +100,25 @@ describe('suggest worker: draft (FR-17, match-only)', () => {
     });
     await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });
     const answer = await worker.draft({ tabId: 5 });
-    for (const c of calls.filter((x) => x.method === 'POST')) expect(Object.keys(c.body as object).sort()).toEqual(['limit', 'title', 'url']);
+    for (const c of calls.filter((x) => x.method === 'POST')) expect(Object.keys(c.body as object).sort()).toEqual(['limit', 'no_hosted_model', 'title', 'url']);
     // The POST's "none" is what it used; the GET said what a draft would reach.
     expect(answer?.backends).toEqual({ model: 'hosted', embedding: 'hosted' });
+  });
+
+  it('asks the server to keep each draft off hosted models while no hosted opt-in exists', async () => {
+    const { worker, calls } = setup({ reply: rowsReply });
+    await worker.draft({ tabId: 5 });
+    expect(calls).toHaveLength(2);
+    for (const c of calls) expect((c.body as { no_hosted_model?: unknown }).no_hosted_model).toBe(true);
+    expect(mockRefusesHosted).toHaveBeenCalledWith({ serverUrl: 'http://localhost:8080' });
+  });
+
+  it('leaves no_hosted_model out for a server opted in to hosted', async () => {
+    mockRefusesHosted.mockReturnValue(false);
+    const { worker, calls } = setup({ reply: rowsReply });
+    await worker.draft({ tabId: 5 });
+    expect(calls).toHaveLength(2);
+    for (const c of calls) expect(c.body).not.toHaveProperty('no_hosted_model');
   });
 
   it('redacts the title whatever the redaction setting, and canonicalises the URL', async () => {
@@ -112,7 +136,7 @@ describe('suggest worker: draft (FR-17, match-only)', () => {
   it('leaves out a URL with a credential-shaped query key, keeping the title', async () => {
     const { worker, calls } = setup({ tab: { url: 'https://example.com/a?token=abc', title: 'A', incognito: false } });
     await worker.draft({ tabId: 5 });
-    expect(calls[0].body).toEqual({ title: 'A', limit: 8 });
+    expect(calls[0].body).toEqual({ title: 'A', limit: 8, no_hosted_model: true });
   });
 
   it.each([

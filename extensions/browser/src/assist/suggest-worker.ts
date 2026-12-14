@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/client';
-import type { SuggestResponse } from '../api/types';
+import type { SuggestDraftRequest, SuggestResponse } from '../api/types';
 import { originOf } from '../models/captures';
+import { refusesHosted } from '../models/hosted';
 import { domainAllowed, isLocalhost } from '../models/settings';
 import type { OutboundRules } from '../models/outbound';
 import { DEFAULT_RULES, redact, userRules } from '../redact/redact';
@@ -82,7 +83,9 @@ function mentionQuery(query: string): string {
  * page the domain lists refuse, or a server not on this computer sends
  * nothing (NFR-1, ADR-092 rule 8). Suggest is
  * match-only (URL and title, no draft content) for every server, whatever
- * suggest model it reports. The model each `GET` reports is kept per
+ * suggest model it reports, and every draft `POST` carries
+ * `no_hosted_model` while the server is not opted in to hosted
+ * (`refusesHosted`). The model each `GET` reports is kept per
  * server so a page can say why; the embedder each answer reports goes to
  * the EmbeddingKinds shared with the related worker, which decides from it
  * whether a draft's title and typed text are sent to related.
@@ -103,7 +106,13 @@ export class SuggestWorker implements SuggestService {
     const title = redact(tab.title ?? '', all).text.trim();
     const url = hasCredentialQueryKey(tab.url) ? undefined : normalizeUrl(tab.url);
     if (!title && !url) return null;
-    const body = { ...(url ? { url } : {}), ...(title ? { title } : {}), ...(profile ? { profile } : {}), limit: SUGGEST_LIMIT };
+    const body: SuggestDraftRequest = {
+      ...(url ? { url } : {}),
+      ...(title ? { title } : {}),
+      ...(profile ? { profile } : {}),
+      limit: SUGGEST_LIMIT,
+      ...(refusesHosted({ serverUrl }) ? { no_hosted_model: true } : {}),
+    };
     const settled = await Promise.allSettled([api.suggestDraft('tags', body), api.suggestDraft('mentions', body)]);
     const answers = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
     if (answers.length === 0) throw (settled[0] as PromiseRejectedResult).reason;

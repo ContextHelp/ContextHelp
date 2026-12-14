@@ -363,6 +363,8 @@ export interface SuggestDraftRequest {
   title?: string;
   profile?: string;
   limit?: number;
+  /** The server sends this draft to no hosted model; a local one is unaffected. */
+  no_hosted_model?: boolean;
 }
 
 export interface RelatedDraftRow {

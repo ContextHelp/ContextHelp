@@ -13,6 +13,14 @@ import { SettingsUnavailable } from '../models/settings';
 import type { TabFacts } from './capture';
 import { EmbeddingKinds, RelatedWorker } from './related';
 
+// The hosted decision, real unless a test flips it (a server opted in to hosted).
+const mockRefusesHosted = jest.fn();
+jest.mock('../models/hosted', () => {
+  const actual = jest.requireActual('../models/hosted');
+  return { ...actual, refusesHosted: (s: { serverUrl: string }) => mockRefusesHosted(s) ?? actual.refusesHosted(s) };
+});
+beforeEach(() => mockRefusesHosted.mockReset());
+
 const LOCAL = 'http://127.0.0.1:8080';
 const REMOTE = 'https://kb.example.test';
 const PAGE = 'https://example.com/post?id=7';
@@ -198,6 +206,21 @@ describe('related worker: the server refuses a hosted embedder too (FR-19 amendm
     if (kind) w.embeddings.note(w.serverOrigin, kind);
     await w.worker.forDraft(DRAFT);
     expect(w.posted[0].body.no_hosted_embedding).toBe(true);
+  });
+
+  it('takes the flag from the hosted decision for the server in effect', async () => {
+    const w = world({ probe: 'local' });
+    await w.worker.forDraft(DRAFT);
+    expect(mockRefusesHosted).toHaveBeenCalledWith({ serverUrl: LOCAL });
+    expect(w.posted[0].body.no_hosted_embedding).toBe(true);
+  });
+
+  it('leaves no_hosted_embedding out for a server opted in to hosted', async () => {
+    mockRefusesHosted.mockReturnValue(false);
+    const w = world({ probe: 'local' });
+    await w.worker.forDraft(DRAFT);
+    expect(w.posted).toHaveLength(1);
+    expect(w.posted[0].body).not.toHaveProperty('no_hosted_embedding');
   });
 
   /**

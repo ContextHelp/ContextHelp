@@ -4,6 +4,7 @@ import type { Embedding, RelatedAnswer, RelatedRequest, RelatedService, Withheld
 import { MAX_RELATED } from '../assist/related';
 import { isValidMention } from '../hint';
 import { originOf } from '../models/captures';
+import { refusesHosted } from '../models/hosted';
 import { checkDomain, redactor, type OutboundRules } from '../models/outbound';
 import { isLocalhost } from '../models/settings';
 import { hasCredentialQueryKey } from '../url/normalize';
@@ -104,7 +105,8 @@ function checkRequest(r: RelatedRequest): void {
  * embedder gets URL and mentions only (same source and shared mentions).
  * An unknown kind is asked first, once per server, with a suggest `GET ?q`
  * of one fixed letter (no page data). Every request carries
- * `no_hosted_embedding`: a server that has switched to a hosted embedder
+ * `no_hosted_embedding` while the server is not opted in to hosted
+ * (`refusesHosted`): a server that has switched to a hosted embedder
  * since then skips the similar leg instead of embedding the draft.
  */
 export class RelatedWorker implements RelatedService {
@@ -144,7 +146,7 @@ export class RelatedWorker implements RelatedService {
       ...(request.mentions?.length ? { mentions: request.mentions.map(r) } : {}),
       ...(profile ? { profile } : {}),
       limit: MAX_RELATED,
-      no_hosted_embedding: true,
+      ...(refusesHosted({ serverUrl }) ? { no_hosted_embedding: true } : {}),
     };
     const res = await api.related(body);
     // The answer names the server's embedder whether or not this request embedded (no text sent, or the
