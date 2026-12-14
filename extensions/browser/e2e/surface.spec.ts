@@ -12,7 +12,7 @@ test('the side panel renders the capture form', async ({ extension }) => {
 
 test('the options page renders', async ({ extension }) => {
   const options = await extension.openOptions();
-  await expect(options.locator('h1')).toBeVisible();
+  await expect(options.getByRole('heading', { name: /ctxt options/, level: 1 })).toBeVisible();
 });
 
 test('there is no popup', async ({ extension }) => {
