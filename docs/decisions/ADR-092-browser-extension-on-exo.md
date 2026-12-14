@@ -674,10 +674,12 @@ cookie.**
       count and the server's reported `embedding` kind.
     - Per-day limits, per server, per local calendar day: at most 5 "all across pages" walks
       and 500 captures (every submitted capture counts). Options can lower these limits, not
-      raise them. A walk or batch that would pass a limit is refused whole before anything
-      is sent, and the extension says why and what is left today. The day counters live in
-      the worker's extension-origin IndexedDB, never `storage.local` or the session area; a
-      restart, reload or update never resets a limit (test duty).
+      raise them (known gap, follow-up: the options value does not yet reach the counter, so
+      only the ceiling above is enforced). A walk or batch that would pass a limit is refused
+      whole before anything is sent, and the extension says why and what is left today. The
+      day counters live in the worker's extension-origin IndexedDB, never `storage.local` or
+      the session area; a restart or reload never resets a limit, and an update does not
+      either while that database still holds the day's counts (test duty; residuals below).
 
       > *Amended 2026-12-13 (owner decision).* Content scripts can write `storage.local`
       > (rule 10), so a counter kept there could be reset or inflated by one. Every per-day
@@ -687,9 +689,24 @@ cookie.**
       > never in `storage.local`, `storage.sync`, `storage.session` or worker memory. A failed
       > read means "at limit for this server today": a corrupt or missing record saturates the
       > day, an unreadable one is at limit until the database answers again, and the next
-      > local day starts at zero. Nothing ever writes a count lower than the stored one for
-      > the same day. Counts kept in `storage.local` by earlier development builds are not
-      > carried over.
+      > local day starts at zero. Once the database is seeded, nothing writes a count lower
+      > than the stored one for the same day, except the reseed residual below.
+
+      *Pre-stable decision (2026-12-13), not part of the owner ruling above.* Counts kept in
+      `storage.local` by earlier development builds are not carried over: the update that
+      brings this database starts today's count at zero on development builds. Nothing has
+      been published (rule 24), so no released install loses a count.
+
+      Residuals:
+      - IndexedDB eviction of `ctxt-day-limits`, or loss of its `meta` record, followed by an
+        update on the same local day reseeds the counters and resets that day's count, a
+        saturated day included. Without such an update a lost record
+        stays fail-closed (at limit for the day). At most one extra day's budget per event;
+        only the publisher can ship an update.
+      - A development install that predates the settings move (rule 10) keeps its old
+        settings keys (server address, domain lists, redaction patterns) in `storage.local`,
+        which content scripts can read. Nothing reads them any more, and uninstalling clears
+        them. Never published; accepted while pre-stable.
     - Hosted calls before submit are limited too: at most 300 a day per server (same day and
       lowering rules) of suggest, related and seen-before requests that send draft content to
       a kind the server reports as `hosted`. Past that, suggest stays match-only and related
