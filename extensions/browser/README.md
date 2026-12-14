@@ -1157,6 +1157,16 @@ object on the server (S-18, `POST /capture/item`).
   sends the same values, so it stays one list. Changing the redaction
   settings can change what is sent, and so start a new list; two searches
   that differ only in redacted text are one list.
+- Re-collecting a list stages every picked item again: there is no
+  "already collected" check on this device, no lookup of the list's
+  items and no stored list id or history for it. The server's source
+  match keeps duplicates out: an item with a `source` is matched by that
+  source and no second object is stored (the stored one is linked into
+  the list). An item without a source (no http(s) link, or one past 512
+  bytes) is matched by its list and a hash of its content, so changed
+  text ("3 hours ago", a rotating excerpt) or another list URL makes a
+  new object. Each re-collected item counts against the daily capture
+  limit at "Capture N".
 - Items can carry third parties' names (authors, bylines); redaction is
   not PII removal.
 - The sidebar's pending list names each item by its title (else the
@@ -2003,13 +2013,8 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
 - No badge count yet, so none is refetched on a switch.
-- Re-collecting a list stages every picked item again: the extension does
-  not ask the server which items it already holds. The server matches an
-  item with a source by that source and stores no duplicate object (it
-  links the stored one into the list); an item without a source is matched
-  by its list and a hash of its content, so changed text ("3 hours ago", a
-  rotating excerpt) or another list URL makes a new object. Each
-  re-collected item counts against the daily capture limit at "Capture N".
+- An item without a source is matched by content only: changed text or
+  another list URL on a re-collect makes a new object (see List items).
 - "All across pages" is shown and not available yet.
 - Item links keep their query strings (normalized: no credentials,
   fragment or tracking keys); a token in a page-supplied link (`?token=`,
