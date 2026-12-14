@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import net from 'node:net';
+import os from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +42,35 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await server?.stop();
 });
+
+/** The first IPv4 address of this machine that is not loopback, if any. */
+function nonLoopbackAddress(): string | undefined {
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
+  }
+  return undefined;
+}
+
+/** Whether a TCP connection to host:port is accepted within 2 s. */
+function accepts(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = net.connect({ host, port });
+    const done = (ok: boolean) => {
+      s.destroy();
+      resolve(ok);
+    };
+    s.setTimeout(2_000, () => done(false));
+    s.once('connect', () => done(true));
+    s.once('error', () => done(false));
+  });
+}
+
+/** Where serve last logged a listener ("HTTP" or "gRPC") listening (restarts append). */
+function listening(log: string, name: string): { host: string; port: number } {
+  const m = [...log.matchAll(new RegExp(`^${name} server listening on (\\S+):(\\d+)$`, 'gm'))].at(-1);
+  if (!m) throw new Error(`no ${name} listen line in the dpkms log:\n${log}`);
+  return { host: m[1]!, port: Number(m[2]) };
+}
 
 function alive(pid: number): boolean {
   try {
@@ -101,6 +132,26 @@ test('no hosted provider: no *_API_KEY reaches dpkms and every provider role is 
   // Startup log of the server started with hosted keys in the caller's env.
   expect(server.dpkms.log()).toMatch(/^Embedding provider: backend=stub \(config\)/m);
   expect(server.dpkms.log()).not.toMatch(/openai|anthropic|gemini|openrouter/i);
+});
+
+test('dpkms binds HTTP and gRPC on loopback only (server.bind: loopback)', async () => {
+  const cfg = await readFile(path.join(server.dpkms.dir, 'dpkms.yaml'), 'utf8');
+  expect(cfg).toMatch(/^server:\n(?:  .*\n)*?  bind: loopback\n/m);
+  const http = listening(server.dpkms.log(), 'HTTP');
+  const grpc = listening(server.dpkms.log(), 'gRPC');
+  expect(http).toEqual({ host: '127.0.0.1', port: server.dpkms.port });
+  expect(grpc.host).toBe('127.0.0.1');
+  expect(await accepts('127.0.0.1', http.port)).toBe(true);
+  expect(await accepts('127.0.0.1', grpc.port)).toBe(true);
+});
+
+test('dpkms does not answer on a non-loopback address of this machine', async () => {
+  const addr = nonLoopbackAddress();
+  test.skip(addr === undefined, 'no non-loopback IPv4 address on this machine');
+  const log = server.dpkms.log();
+  for (const name of ['HTTP', 'gRPC']) {
+    expect(await accepts(addr!, listening(log, name).port), `${name} on ${addr}`).toBe(false);
+  }
 });
 
 test('a stopped dpkms is unreachable through the proxy and not counted; a restart keeps the port', async () => {

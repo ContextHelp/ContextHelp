@@ -4,19 +4,20 @@
  *
  * - Binary: DPKMS_BIN, else `go build -tags fts5 ./cmd/dpkms` into a temp
  *   directory, once per worker process.
- * - Config: sqlite store in the temp directory; protected access with one
- *   API key declared by hash (E2E_TOKEN, principal owner, roles reader and
- *   writer), no sign-in ceremonies; profile `work` is the default; every
- *   provider role pinned to the stub, so nothing calls a hosted model.
+ * - Config: sqlite store in the temp directory; protected access bound to
+ *   loopback, with one API key declared by hash (E2E_TOKEN, principal
+ *   owner, roles reader and writer), no sign-in ceremonies; profile
+ *   `work` is the default; every provider role pinned to the stub, so
+ *   nothing calls a hosted model.
  * - Secrets: E2E_TOKEN and BUS_TOKEN are random per run (per worker
  *   process); only the key's hash is written to disk.
  * - Env: an allowlist (PATH, TMPDIR, locale, TZ, user name) plus HOME and
  *   XDG roots under the temp directory. No *_API_KEY, CTXT_*, DPKMS_* or
  *   other caller setting reaches dpkms.
  * - Ports: the HTTP port is probed free on loopback; gRPC and cookie
- *   bridge are OS-assigned. Protected access makes dpkms bind HTTP and
- *   gRPC on all interfaces (only the cookie bridge stays on loopback);
- *   dpkms has no bind-address setting for protected access.
+ *   bridge are OS-assigned. server.bind: loopback keeps HTTP and gRPC on
+ *   127.0.0.1 (the cookie bridge is loopback anyway); keys are still
+ *   checked.
  * - Teardown: dpkms runs in its own process group, which is signalled
  *   whole (TERM, then KILL after a grace period). A detached watchdog
  *   (watchdog.ts) ends the group if the worker dies without stopping it,
@@ -128,6 +129,7 @@ function configYaml(dir: string): string {
   path: ${JSON.stringify(path.join(dir, 'dpkms.db'))}
 server:
   access: protected
+  bind: loopback
   auth:
     sign_in: []
     keys:
