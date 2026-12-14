@@ -12,6 +12,7 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	kitconfig "hop.top/kit/go/core/config"
 	kitbus "hop.top/kit/go/runtime/bus"
 	"hop.top/kit/go/storage/secret"
 
@@ -88,8 +90,19 @@ type Inputs struct {
 	// StepRunners replaces the runners installed steps run through
 	// (tests); nil means steps.DefaultRunners.
 	StepRunners *steps.Runners
-	// ConfigPath is the config file the event subscriber reports.
+	// ConfigPath is the instance config file the aps profile event
+	// subscriber edits profile entries in.
 	ConfigPath string
+	// ConfigOptions are the loader options Config was loaded with
+	// (config.LoadOptions). With them, Build holds the config in a
+	// Reloadable that reloads the profile section from the same files
+	// (SIGHUP, dpkms profile, the aps profile subscriber). nil holds
+	// Config's profiles fixed until restart.
+	ConfigOptions *kitconfig.Options
+	// StartDefaultProfile is the default profile the operator chose at
+	// start (dpkms serve --profile, the start picker), "" for none; it
+	// holds until restart. nil leaves the default to the config.
+	StartDefaultProfile *string
 	// Probes injects runtime signals into /healthz.
 	Probes httpserver.HealthzProbes
 	// DevCORS enables CORS for the Vite dev server.
@@ -136,10 +149,18 @@ type Stack struct {
 	// Providers builds the configured providers (LLM, OCR, ...) the
 	// pipelines use; task jobs that run steps outside a pipeline use it too.
 	Providers *providers.Factory
-	// Bus is the in-process event bus the service publishes on.
-	Bus     kitbus.Bus
-	Service *service.Service
-	Watcher *watcher.Manager
+	// Bus is the in-process event bus the service publishes on. The
+	// config reload events go here, never to the PolicyBus hub.
+	Bus kitbus.Bus
+	// Config is the running config. Profile readers take Snapshot() once
+	// per request; Reload (dpkms serve's SIGHUP watch) swaps in a changed
+	// profile section and refuses any other change.
+	Config *kitconfig.Reloadable[config.Config]
+	// ProfileCaches drops the caches derived from profile definitions
+	// when a reload changes the profile section.
+	ProfileCaches *events.ProfileCaches
+	Service       *service.Service
+	Watcher       *watcher.Manager
 	// RouteAuth is the authentication chain guarding the route table
 	// and gRPC; nil on private instances.
 	RouteAuth *authn.Chain
@@ -178,6 +199,8 @@ type Stack struct {
 	// instance takes none.
 	Authority *bosaccess.Peer
 	stopFeed  context.CancelFunc
+	// unsubscribe removes the stack's own bus subscribers.
+	unsubscribe []func()
 
 	policy *policy.Bootstrap
 }
@@ -201,6 +224,10 @@ func (s *Stack) Shutdown(ctx context.Context) error {
 		}
 	}
 	s.policy.Close()
+	for _, u := range s.unsubscribe {
+		u()
+	}
+	s.unsubscribe = nil
 	if s.stopFeed != nil {
 		s.stopFeed()
 	}
@@ -244,6 +271,39 @@ func (s *Stack) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeDrainTimeout)
 	defer cancel()
 	_ = s.Shutdown(ctx)
+}
+
+// errConfigFixed refuses a reload of a stack built without loader
+// options.
+var errConfigFixed = errors.New("config: this instance holds its config fixed; the change applies at next start")
+
+// holdConfig wraps the config in the stack's Reloadable, its reload
+// events on the service bus, and subscribes the reload logger, the
+// profile cache invalidator and the aps profile subscriber.
+func (s *Stack) holdConfig(in Inputs, cfg *config.Config) error {
+	reload := func() error { return errConfigFixed }
+	if in.ConfigOptions != nil {
+		r, err := config.NewReloadable(*in.ConfigOptions, events.ReloadOptions(s.Bus)...)
+		if err != nil {
+			return fmt.Errorf("config: %w", err)
+		}
+		s.Config = r
+		reload = func() error { return r.Reload(r.Options()) }
+	} else {
+		fixed := *cfg
+		r, err := kitconfig.New(&fixed, kitconfig.Options{})
+		if err != nil {
+			return fmt.Errorf("config: %w", err)
+		}
+		s.Config = r
+	}
+	s.ProfileCaches = events.NewProfileCaches()
+	s.unsubscribe = append(s.unsubscribe,
+		events.LogReloads(s.Bus, slog.Default()),
+		s.ProfileCaches.Subscribe(s.Bus),
+		events.SetupSubscriber(s.Bus, in.ConfigPath, reload, slog.Default()),
+	)
+	return nil
 }
 
 // ResolveInboundAuth folds the --public flag into the loaded config and
@@ -611,8 +671,10 @@ func Build(in Inputs) (*Stack, error) {
 	bus := kitbus.New(kitbus.WithInvalidTopicReporter(func(err error) {
 		slog.Warn("event bus: topic outside kit grammar", "err", err)
 	}))
-	profileEvents := events.SetupSubscriber(bus, cfg, in.ConfigPath)
 	s.Bus = bus
+	if err := s.holdConfig(in, cfg); err != nil {
+		return nil, err
+	}
 
 	// kit/runtime/policy on the caller's bus. Misconfig (bad YAML,
 	// unknown topic, broken CEL) fails loud so the daemon never serves
@@ -635,14 +697,7 @@ func Build(in Inputs) (*Stack, error) {
 		return nil, err
 	}
 	svcOpts := buildServiceOptions(in, pol, secretsStore, s.Authority)
-	contentProvider := s.Providers.Content()
-	if in.ContentProvider != nil {
-		contentProvider = *in.ContentProvider
-	}
-	svcOpts = append(svcOpts, service.WithContentProvider(contentProvider))
-	// The profile event subscriber writes profile definitions while the
-	// service serves them: the service reads them through its lock.
-	svcOpts = append(svcOpts, service.WithProfileSource(profileEvents))
+	svcOpts = append(svcOpts, s.sourceOptions(in)...)
 	// Suggestions ask the model ingest tags with (providers.llm). Unset
 	// or auto, that is Ollama at the configured endpoint (local by
 	// default, hosted when the endpoint is off the private network); the
@@ -655,8 +710,10 @@ func Build(in Inputs) (*Stack, error) {
 	// suggest answers name it before any draft is sent.
 	semantic := QuerySemantic(in.Driver, resolver, in.Warnings)
 	svcOpts = append(svcOpts, service.WithSuggestEmbedder(suggestEmbedder(s.Providers, semantic)))
+	svcCfg := *cfg
+	svcCfg.Profile = config.ProfileConfig{}
 	s.Service = service.NewWithOptions(
-		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, *cfg,
+		in.Driver, s.Queue, s.Pipelines, s.Engine, in.StepsPath, bus, svcOpts, svcCfg,
 	)
 	s.Watcher = watcher.NewManager(in.Driver.Watches(), watcher.StoreRecords(in.Driver.Watches()), serviceIngester{s.Service})
 
@@ -735,6 +792,25 @@ func Build(in Inputs) (*Stack, error) {
 
 // scopeID is the part of a scope address after the last slash.
 func scopeID(addr string) string { return addr[strings.LastIndex(addr, "/")+1:] }
+
+// sourceOptions are the service's content provider and its profile
+// source. Profile definitions and the instance default are read from
+// the running config's snapshot, once per call; the service's config
+// copy holds no profiles, so nothing can read a stale one.
+func (s *Stack) sourceOptions(in Inputs) []service.Option {
+	contentProvider := s.Providers.Content()
+	if in.ContentProvider != nil {
+		contentProvider = *in.ContentProvider
+	}
+	opts := []service.Option{
+		service.WithContentProvider(contentProvider),
+		service.WithConfigSnapshot(s.Config.Snapshot),
+	}
+	if in.StartDefaultProfile != nil {
+		opts = append(opts, service.WithStartDefaultProfile(*in.StartDefaultProfile))
+	}
+	return opts
+}
 
 func buildServiceOptions(in Inputs, pol *policy.Bootstrap, secretsStore secret.Store, auth *bosaccess.Peer) []service.Option {
 	opts := []service.Option{

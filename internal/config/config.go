@@ -45,8 +45,12 @@ type Config struct {
 	// Server configuration
 	Server ServerConfig `mapstructure:"server" yaml:"server"`
 
-	// Profile configuration
-	Profile ProfileConfig `mapstructure:"profile" yaml:"profile"`
+	// Profile configuration. The one section a running dpkms reloads
+	// (SIGHUP, dpkms profile): reload:"true" makes profile.default and
+	// profile.profiles mutable; every other path is immutable and a
+	// change to it is refused until restart. Never ",public": reload
+	// events name the changed paths and carry no values.
+	Profile ProfileConfig `mapstructure:"profile" yaml:"profile" reload:"true"`
 
 	// Registries configuration
 	Registries []RegistryConfig `mapstructure:"registries" yaml:"registries"`
@@ -1736,26 +1740,54 @@ func Load(bin, cfgFile string) (*Config, error) {
 // that still wire it; new call sites should leave it empty and rely on
 // the cascade plus extraPaths.
 func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[string]any) (*Config, error) {
+	opts, err := LoadOptions(bin, cfgFile, extraPaths, overrides)
+	if err != nil {
+		return nil, err
+	}
+	var cfg Config
+	if err := kitconfig.Load(&cfg, opts); err != nil {
+		return nil, fmt.Errorf("failed to load config: %w", err)
+	}
+	if err := checkLoaded(&cfg); err != nil {
+		return nil, err
+	}
+	// tags.joiner holds for the whole process: every tag comparison and
+	// typed rendering reads it.
+	j, err := cfg.Tags.Joiners()
+	if err != nil {
+		return nil, fmt.Errorf("config: tags.joiner: %w", err)
+	}
+	taglabel.SetJoiners(j)
+
+	return &cfg, nil
+}
+
+// LoadOptions builds the kit loader options LoadWithOverrides loads
+// with: the built-in defaults, the file layers, the env layer, the
+// overrides and the resolve step (Finalize). A Reloadable built on them
+// (NewReloadable) loads every reload exactly as the start load did, so
+// an unchanged file reloads to an equal config.
+func LoadOptions(bin, cfgFile string, extraPaths []string, overrides map[string]any) (kitconfig.Options, error) {
 	if bin == "" {
-		return nil, fmt.Errorf("config.Load: bin name is required (e.g. \"ctxt\" or \"dpkms\")")
+		return kitconfig.Options{}, fmt.Errorf("config.Load: bin name is required (e.g. \"ctxt\" or \"dpkms\")")
 	}
 
-	// Stage 1: viper holds defaults + env binds. Defaults seed cfg as a
-	// baseline; env binds resolve at viper.Get* time so we can re-apply
-	// them after the file merge (kit's EnvOverride hook).
+	// Stage 1: viper holds defaults + env binds. Defaults seed every
+	// load as a baseline; env binds resolve at viper.Get* time so they
+	// are re-applied after the file merge (kit's EnvOverride hook).
 	v := viper.New()
 	v.SetConfigType("yaml")
 	setDefaults(v)
 	bindEnvVars(v)
 
-	var cfg Config
-	if err := v.Unmarshal(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal defaults: %w", err)
+	var defaults Config
+	if err := v.Unmarshal(&defaults); err != nil {
+		return kitconfig.Options{}, fmt.Errorf("failed to unmarshal defaults: %w", err)
 	}
 	// Listener ports carry no viper default: seeded unset here, they take
-	// their built-in default after the merge only when no layer set them,
+	// their built-in default in Finalize only when no layer set them,
 	// so serve can tell an operator's port from its own default.
-	cfg.Server.seedListenPorts()
+	defaults.Server.seedListenPorts()
 
 	// Stage 2: kit/core/config layered file merge. The cascade slots are
 	// explicit (no kitconfig.OptionsForTool here) because contexthelp
@@ -1769,77 +1801,86 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 	envOverride := func(dst any) {
 		c, ok := dst.(*Config)
 		if !ok {
-			// kitconfig.Load hands back the dst it was given (&cfg below).
+			// kitconfig.Load hands back the dst it was given.
 			panic(fmt.Sprintf("config: EnvOverride got %T, want *Config", dst))
 		}
 		applyEnvOverrides(v, c)
 	}
 
-	if err := kitconfig.Load(&cfg, kitconfig.Options{
+	return kitconfig.Options{
+		Defaults:          &defaults,
 		SystemConfigPath:  system,
 		UserConfigPath:    user,
 		ProjectConfigPath: project,
 		ExtraConfigPaths:  extraPaths,
 		EnvOverride:       envOverride,
 		Overrides:         overrides,
-	}); err != nil {
-		return nil, fmt.Errorf("failed to load config: %w", err)
-	}
+		Finalize:          kitconfig.FinalizeFor(Finalize),
+	}, nil
+}
+
+// Finalize is the resolve step every load runs last, after the
+// overrides: listener ports and LLM defaults no layer set, the paths
+// derived from the data dir, and profile.default from the one profile
+// marked default: true. It is deterministic, so a reload compares a
+// resolved candidate with the resolved config it would replace.
+func Finalize(cfg *Config) error {
 	cfg.Server.resolveListenPorts()
 	// The LLM model and endpoint carry no viper default for the same
 	// reason: filled in only now, they stay marked as defaults.
 	cfg.Providers.LLM = cfg.Providers.LLM.WithLLMDefaults()
 	if err := cfg.Storage.resolveDataPaths(); err != nil {
-		return nil, err
+		return err
 	}
-
 	// Sync FocusProfile.Default bool → ProfileConfig.Default string.
-	if err := syncProfileDefault(&cfg); err != nil {
-		return nil, err
-	}
+	syncProfileDefault(cfg)
+	return nil
+}
 
+// checkLoaded runs the checks that must hold for any command to run,
+// on every load and every reload.
+func checkLoaded(cfg *Config) error {
+	// At most one profile marked default, agreeing with profile.default.
+	if err := profileDefaultRules(cfg.Profile); err != nil {
+		return err
+	}
 	// server.url was removed: fail rather than silently route to the
 	// default endpoint.
 	if err := cfg.Server.rejectLegacyURL(); err != nil {
-		return nil, err
+		return err
 	}
 	// Reject malformed client-routing endpoints loudly at load time — a
 	// bad server.urls entry would otherwise probe as a permanently
 	// "down" instance and silently shift traffic to the next instance or
 	// the local fallback.
 	if err := cfg.validateServerEndpoints(); err != nil {
-		return nil, err
+		return err
 	}
 	// A malformed server.allowed_hosts entry would lock its users out
 	// with a Host rejection that reads like a network fault; fail here.
 	if err := cfg.validateUISession(); err != nil {
-		return nil, err
+		return err
 	}
 	if err := cfg.validateAllowedHosts(); err != nil {
-		return nil, err
+		return err
 	}
 	// A malformed providers.local_hosts entry would leave the host it
 	// meant counted as hosted, and --budget refusing it; fail here.
 	if err := cfg.Providers.validateLocalHosts(); err != nil {
-		return nil, err
+		return err
 	}
 	// A malformed fetch allowlist entry would silently fall back to
 	// blocking what the operator meant to open; fail here.
 	if _, err := cfg.Fetch.Policy(); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return fmt.Errorf("config: %w", err)
 	}
 	if err := cfg.Fetch.validateMaxResponseBytes(); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return fmt.Errorf("config: %w", err)
 	}
-	// tags.joiner holds for the whole process: every tag comparison and
-	// typed rendering reads it.
-	j, err := cfg.Tags.Joiners()
-	if err != nil {
-		return nil, fmt.Errorf("config: tags.joiner: %w", err)
+	if _, err := cfg.Tags.Joiners(); err != nil {
+		return fmt.Errorf("config: tags.joiner: %w", err)
 	}
-	taglabel.SetJoiners(j)
-
-	return &cfg, nil
+	return nil
 }
 
 // layerSlots returns the file layers LoadWithOverrides hands kit's
@@ -1927,32 +1968,23 @@ func WalkUpForMarker(cwd, bin string) string {
 	}
 }
 
-// syncProfileDefault reconciles FocusProfile.Default bool with
-// ProfileConfig.Default string. Rules:
-//   - At most one FocusProfile may have Default:true.
-//   - If one does, and ProfileConfig.Default is empty, set it.
-//   - If both are set they must agree; conflict is an error.
-func syncProfileDefault(cfg *Config) error {
-	var inlineDefault string
+// syncProfileDefault copies the one profile marked default: true into
+// an empty profile.default. More than one marked default, or a marked
+// default that disagrees with profile.default, is left for
+// profileDefaultRules to refuse.
+func syncProfileDefault(cfg *Config) {
+	if cfg.Profile.Default != "" {
+		return
+	}
+	var inline []string
 	for name, p := range cfg.Profile.Profiles {
 		if p.Default {
-			if inlineDefault != "" {
-				return fmt.Errorf("config: profiles %q and %q both have default:true; only one may be default", inlineDefault, name)
-			}
-			inlineDefault = name
+			inline = append(inline, name)
 		}
 	}
-	if inlineDefault == "" {
-		return nil
+	if len(inline) == 1 {
+		cfg.Profile.Default = inline[0]
 	}
-	if cfg.Profile.Default == "" {
-		cfg.Profile.Default = inlineDefault
-		return nil
-	}
-	if cfg.Profile.Default != inlineDefault {
-		return fmt.Errorf("config: profile.default %q conflicts with profile %q default:true", cfg.Profile.Default, inlineDefault)
-	}
-	return nil
 }
 
 // setDefaults sets default configuration values

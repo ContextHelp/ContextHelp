@@ -1,229 +1,188 @@
 package events
 
 import (
+	"context"
+	"log/slog"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
 	"time"
 
-	"context"
-	"os"
-	"path/filepath"
-	"testing"
-
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	kitconfig "hop.top/kit/go/core/config"
 	"hop.top/kit/go/runtime/bus"
-
-	"github.com/ideacrafterslabs/ctxt/internal/config"
 )
 
 func newTestEvent(topic string, payload ProfilePayload) bus.Event {
 	return bus.NewEvent(bus.Topic(topic), "test", payload)
 }
 
+// subscriberRig is a reload rig plus the subscriber dpkms serve wires:
+// it edits the rig's instance file and reloads the rig's Reloadable.
+type subscriberRig struct {
+	*reloadRig
+	sub     *Subscriber
+	reloads atomic.Int32
+}
+
+func newSubscriberRig(t *testing.T, profiles string) *subscriberRig {
+	t.Helper()
+	rig := &subscriberRig{reloadRig: newReloadRig(t, profiles)}
+	log := slog.New(slog.NewTextHandler(rig.logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	rig.sub = NewSubscriber(rig.path, func() error {
+		rig.reloads.Add(1)
+		return rig.reload()
+	}, log)
+	rig.watch()
+	return rig
+}
+
+func (rig *subscriberRig) handle(t *testing.T, topic string, p ProfilePayload) {
+	t.Helper()
+	e := newTestEvent(topic, p)
+	switch topic {
+	case "aps.profile.created":
+		rig.sub.onProfileCreated(context.Background(), e)
+	case "aps.profile.updated":
+		rig.sub.onProfileUpdated(context.Background(), e)
+	case "aps.profile.deleted":
+		rig.sub.onProfileDeleted(context.Background(), e)
+	}
+}
+
+func (rig *subscriberRig) file(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(rig.path)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// expectReloaded waits for the one reloaded event the handler's reload
+// published, naming the profile definitions.
+func (rig *subscriberRig) expectReloaded(t *testing.T) {
+	t.Helper()
+	e := rig.next(t)
+	require.Equal(t, TopicDpkmsConfigReloaded, e.Topic)
+	assert.Equal(t, []string{"profile.profiles"}, e.Payload.(kitconfig.ReloadedPayload).Changed)
+}
+
+// expectNoReload asserts the handler neither reloaded nor published.
+func (rig *subscriberRig) expectNoReload(t *testing.T) {
+	t.Helper()
+	assert.Zero(t, rig.reloads.Load(), "no reload")
+	select {
+	case e := <-rig.events:
+		t.Errorf("unexpected reload event %s", e.Topic)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A created event writes the full definition to the instance file and
+// reloads: the snapshot serves it at once.
 func TestOnProfileCreated(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.yaml")
+	rig := newSubscriberRig(t, opsProfile)
+	rig.handle(t, "aps.profile.created", ProfilePayload{ID: "ada", Name: "Ada", Department: "eng"})
 
-	cfg := &config.Config{}
-	sub := NewSubscriber(cfg, cfgPath)
-
-	e := newTestEvent("aps.profile.created", ProfilePayload{
-		ID:         "testuser",
-		Name:       "Test User",
-		Department: "eng",
-	})
-
-	if err := sub.onProfileCreated(context.Background(), e); err != nil {
-		t.Fatalf("onProfileCreated: %v", err)
-	}
-
-	fp, ok := cfg.Profile.Profiles["testuser"]
-	if !ok {
-		t.Fatal("profile not created")
-	}
-
-	// Check tags.
-	wantTags := map[string]bool{
-		"agent:testuser":   true,
-		"dept:eng":         true,
-		"pool:company":     true,
-		"pool:product-eng": true,
-		"pool:incidents":   true,
-		"pool:compliance":  true,
-	}
-	for _, tag := range fp.Tags {
-		delete(wantTags, tag)
-	}
-	if len(wantTags) > 0 {
-		t.Errorf("missing tags: %v", wantTags)
-	}
-
-	// Check rerank boosts.
-	if fp.RerankBoosts["pool:product-eng"] != 0.15 {
-		t.Errorf("expected product-eng boost 0.15, got %f", fp.RerankBoosts["pool:product-eng"])
-	}
-
-	// Check file written.
-	if _, err := os.Stat(cfgPath); err != nil {
-		t.Errorf("config file not written: %v", err)
-	}
+	rig.expectReloaded(t)
+	fp, ok := rig.r.Snapshot().Profile.Profiles["ada"]
+	require.True(t, ok, "profile not served")
+	assert.ElementsMatch(t, []string{"agent:ada", "dept:eng", "pool:company", "pool:product-eng", "pool:incidents", "pool:compliance"}, fp.Tags)
+	assert.InDelta(t, 0.15, fp.RerankBoosts["pool:product-eng"], 1e-9)
+	assert.Equal(t, "Ada — eng", fp.Description)
+	assert.Contains(t, rig.file(t), "ada:")
+	assert.Contains(t, rig.r.Snapshot().Profile.Profiles, "ops", "other profiles stay")
+	assertNoSecrets(t, rig.logs.String())
 }
 
+// A created event for a profile the file already defines changes
+// nothing.
 func TestOnProfileCreated_Duplicate(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.yaml")
-
-	cfg := &config.Config{
-		Profile: config.ProfileConfig{
-			Profiles: map[string]config.FocusProfile{
-				"existing": {Description: "already here"},
-			},
-		},
-	}
-	sub := NewSubscriber(cfg, cfgPath)
-
-	e := newTestEvent("aps.profile.created", ProfilePayload{
-		ID:         "existing",
-		Name:       "Existing",
-		Department: "eng",
-	})
-
-	_ = sub.onProfileCreated(context.Background(), e)
-
-	// Should NOT overwrite.
-	if cfg.Profile.Profiles["existing"].Description != "already here" {
-		t.Error("duplicate profile was overwritten")
-	}
+	rig := newSubscriberRig(t, opsProfile)
+	before := rig.file(t)
+	rig.handle(t, "aps.profile.created", ProfilePayload{ID: "ops", Name: "Other", Department: "eng"})
+	rig.expectNoReload(t)
+	assert.Equal(t, before, rig.file(t))
 }
 
-func TestOnProfileCreated_UnknownDept(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.yaml")
-
-	cfg := &config.Config{}
-	sub := NewSubscriber(cfg, cfgPath)
-
-	e := newTestEvent("aps.profile.created", ProfilePayload{
-		ID:         "mystery",
-		Name:       "Mystery",
-		Department: "unknown-dept",
-	})
-
-	_ = sub.onProfileCreated(context.Background(), e)
-
-	if _, ok := cfg.Profile.Profiles["mystery"]; ok {
-		t.Error("profile created for unknown department")
+// An unknown department or an invalid name provisions nothing.
+func TestOnProfileCreated_Refused(t *testing.T) {
+	rig := newSubscriberRig(t, opsProfile)
+	before := rig.file(t)
+	rig.handle(t, "aps.profile.created", ProfilePayload{ID: "ada", Name: "Ada", Department: "orphan"})
+	for _, id := range []string{"a.b", "Ada", "has space"} {
+		rig.handle(t, "aps.profile.created", ProfilePayload{ID: id, Name: "X", Department: "eng"})
 	}
+	rig.expectNoReload(t)
+	assert.Equal(t, before, rig.file(t))
+	assertNoSecrets(t, rig.logs.String())
 }
 
+// An updated event replaces an existing definition whole; the served
+// definition changes after the handler returns, with one reloaded
+// event.
 func TestOnProfileUpdated(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.yaml")
+	rig := newSubscriberRig(t, opsProfile+"    ada:\n      description: Growth team\n      mention_namespaces: [team]\n")
+	rig.handle(t, "aps.profile.updated", ProfilePayload{ID: "ada", Name: "Ada", Department: "legal"})
 
-	cfg := &config.Config{
-		Profile: config.ProfileConfig{
-			Profiles: map[string]config.FocusProfile{
-				"updatable": {Description: "old desc", Tags: []string{"agent:updatable", "dept:eng"}},
-			},
-		},
-	}
-	sub := NewSubscriber(cfg, cfgPath)
-
-	e := newTestEvent("aps.profile.updated", ProfilePayload{
-		ID:         "updatable",
-		Name:       "Updated User",
-		Department: "sales",
-	})
-
-	_ = sub.onProfileUpdated(context.Background(), e)
-
-	fp := cfg.Profile.Profiles["updatable"]
-	// Dept should change to sales.
-	found := false
-	for _, tag := range fp.Tags {
-		if tag == "dept:sales" {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("dept tag not updated to sales")
-	}
-	if fp.RerankBoosts["pool:revenue-ops"] != 0.15 {
-		t.Errorf("expected revenue-ops boost 0.15, got %f", fp.RerankBoosts["pool:revenue-ops"])
-	}
+	rig.expectReloaded(t)
+	fp := rig.r.Snapshot().Profile.Profiles["ada"]
+	assert.Equal(t, "Ada — legal", fp.Description)
+	assert.Contains(t, fp.Tags, "dept:legal")
+	assert.Empty(t, fp.MentionNamespaces, "replaced whole")
+	assert.Equal(t, "Ops desk", rig.r.Snapshot().Profile.Profiles["ops"].Description)
+	assertNoSecrets(t, rig.logs.String())
 }
 
+// An updated event for an unknown profile changes nothing and publishes
+// no reloaded event.
+func TestOnProfileUpdated_Unknown(t *testing.T) {
+	rig := newSubscriberRig(t, opsProfile)
+	before := rig.file(t)
+	snap := rig.r.Snapshot()
+	rig.handle(t, "aps.profile.updated", ProfilePayload{ID: "ada", Name: "Ada", Department: "eng"})
+	rig.expectNoReload(t)
+	assert.Equal(t, before, rig.file(t))
+	assert.Same(t, snap, rig.r.Snapshot())
+}
+
+// A deleted event removes the profile; an unknown one changes nothing.
 func TestOnProfileDeleted(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.yaml")
+	rig := newSubscriberRig(t, opsProfile+"    ada:\n      description: Growth team\n")
+	rig.handle(t, "aps.profile.deleted", ProfilePayload{ID: "ada"})
+	rig.expectReloaded(t)
+	assert.NotContains(t, rig.r.Snapshot().Profile.Profiles, "ada")
 
-	cfg := &config.Config{
-		Profile: config.ProfileConfig{
-			Profiles: map[string]config.FocusProfile{
-				"doomed": {Description: "to be deleted"},
-			},
-		},
-	}
-	sub := NewSubscriber(cfg, cfgPath)
-
-	e := newTestEvent("aps.profile.deleted", ProfilePayload{ID: "doomed"})
-
-	_ = sub.onProfileDeleted(context.Background(), e)
-
-	if _, ok := cfg.Profile.Profiles["doomed"]; ok {
-		t.Error("profile not deleted")
-	}
+	rig.reloads.Store(0)
+	rig.handle(t, "aps.profile.deleted", ProfilePayload{ID: "ada"})
+	rig.expectNoReload(t)
+	assertNoSecrets(t, rig.logs.String())
 }
 
+// Registered on a bus, the handlers run asynchronously and the profile
+// is served once they land.
 func TestBusIntegration(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.yaml")
-
-	cfg := &config.Config{}
-	b := bus.New()
-	sub := NewSubscriber(cfg, cfgPath)
-	unregister := sub.Register(b)
+	rig := newSubscriberRig(t, opsProfile)
+	unregister := rig.sub.Register(rig.bus)
 	defer unregister()
 
-	e := newTestEvent("aps.profile.created", ProfilePayload{
-		ID:         "bustest",
-		Name:       "Bus Test",
-		Department: "legal",
-	})
-
-	// The handlers run async: wait for the one to land.
-	require.NoError(t, b.Publish(context.Background(), e))
-	require.Eventually(t, func() bool {
-		sub.mu.Lock()
-		defer sub.mu.Unlock()
-		_, ok := cfg.Profile.Profiles["bustest"]
-		return ok
-	}, 2*time.Second, 10*time.Millisecond, "profile not created via bus integration")
+	require.NoError(t, rig.bus.Publish(context.Background(),
+		newTestEvent("aps.profile.created", ProfilePayload{ID: "bustest", Name: "Bus Test", Department: "legal"})))
+	rig.expectReloaded(t)
+	assert.Contains(t, rig.r.Snapshot().Profile.Profiles, "bustest")
 }
 
-// Profiles is a copy: changing it leaves the subscriber's map alone.
-func TestSubscriberProfilesIsACopy(t *testing.T) {
-	cfg := &config.Config{Profile: config.ProfileConfig{Profiles: map[string]config.FocusProfile{
-		"a": {Description: "kept"},
-	}}}
-	sub := NewSubscriber(cfg, filepath.Join(t.TempDir(), "config.yaml"))
-	got := sub.Profiles()
-	require.Equal(t, "kept", got["a"].Description)
-	delete(got, "a")
-	got["b"] = config.FocusProfile{}
-	require.Len(t, cfg.Profile.Profiles, 1)
-	require.Contains(t, cfg.Profile.Profiles, "a")
-}
+// A write whose reload is refused (another edit broke the file) is
+// logged without values; the running config is kept.
+func TestOnProfileCreated_ReloadRefused(t *testing.T) {
+	rig := newSubscriberRig(t, opsProfile)
+	snap := rig.r.Snapshot()
+	require.NoError(t, os.WriteFile(rig.path, []byte(strings.Replace(rig.file(t), "workers: 2", "workers: 7", 1)), 0o600))
 
-// A created event whose ID is not a valid profile name provisions
-// nothing and writes no config.
-func TestOnProfileCreated_InvalidName(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
-	cfg := &config.Config{}
-	sub := NewSubscriber(cfg, cfgPath)
-	for _, id := range []string{"a.b", "Alice", "has space"} {
-		e := newTestEvent("aps.profile.created", ProfilePayload{ID: id, Name: "X", Department: "eng"})
-		require.NoError(t, sub.onProfileCreated(context.Background(), e))
-	}
-	require.Empty(t, cfg.Profile.Profiles)
-	_, err := os.Stat(cfgPath)
-	require.True(t, os.IsNotExist(err), "config written: %v", err)
+	rig.handle(t, "aps.profile.created", ProfilePayload{ID: "ada", Name: "Ada", Department: "eng"})
+	assert.Equal(t, int32(1), rig.reloads.Load())
+	assert.Same(t, snap, rig.r.Snapshot())
+	assert.Contains(t, rig.logs.String(), "level=WARN")
+	assertNoSecrets(t, rig.logs.String())
 }

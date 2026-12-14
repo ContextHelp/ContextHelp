@@ -31,6 +31,15 @@ const (
 	// actual reindex worker subscribes downstream.
 	TopicDpkmsUpgradeSignatureMismatch bus.Topic = "dpkms.upgrade.signature.mismatched"
 
+	// TopicDpkmsConfigReloaded fires when a running dpkms swapped in a
+	// reloaded config. Carries kit's config.ReloadedPayload: the changed
+	// section paths, never a value. In-process service bus only.
+	TopicDpkmsConfigReloaded bus.Topic = "dpkms.config.snapshot.reloaded"
+	// TopicDpkmsConfigReloadFailed fires when a running dpkms refused a
+	// reload and kept its config. Carries kit's
+	// config.ReloadFailedPayload: a reason and paths, never a value.
+	TopicDpkmsConfigReloadFailed bus.Topic = "dpkms.config.snapshot.reload_failed"
+
 	// TopicDpkmsUpgradePlanComputed fires when `ctxt upgrade plan` (or a
 	// dry-run worker invocation) produces a plan summary. Carries
 	// UpgradePlanComputedPayload (ADR-070 §6).

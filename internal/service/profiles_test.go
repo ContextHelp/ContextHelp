@@ -119,31 +119,76 @@ func TestSuggestAndProfilesReadOneSource(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
 }
 
-// stubProfileSource is a ProfileSource holding fixed definitions.
-type stubProfileSource map[string]config.FocusProfile
+// snapshotOf returns a snapshot func handing out cfg.
+func snapshotOf(cfg *config.Config) func() *config.Config {
+	return func() *config.Config { return cfg }
+}
 
-func (s stubProfileSource) Profiles() map[string]config.FocusProfile { return s }
-
-// With a profile source set, Profiles and Suggest read its definitions
-// and not the service's config copy; profile.default still comes from
-// the config.
-func TestProfileSourceReplacesConfigCopy(t *testing.T) {
+// With a config snapshot set, Profiles and Suggest read its definitions
+// and default, not the service's config copy.
+func TestConfigSnapshotReplacesConfigCopy(t *testing.T) {
 	svc := newTestService(t)
 	svc.Cfg.Profile = config.ProfileConfig{
-		Default:  "live",
+		Default:  "stale",
 		Profiles: map[string]config.FocusProfile{"stale": {Description: "copy"}},
 	}
-	WithProfileSource(stubProfileSource{"live": {Description: "from source", Tags: []string{"t"}}})(svc)
+	WithConfigSnapshot(snapshotOf(&config.Config{Profile: config.ProfileConfig{
+		Default:  "live",
+		Profiles: map[string]config.FocusProfile{"live": {Description: "from snapshot", Tags: []string{"t"}}},
+	}}))(svc)
 
 	got, err := svc.Profiles(t.Context())
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "live", got[0].Slug)
-	assert.Equal(t, "from source", got[0].Description)
+	assert.Equal(t, "from snapshot", got[0].Description)
 	assert.True(t, got[0].Default)
 
 	_, err = svc.checkSuggest(ownerCtx(), &SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "live"})
 	require.NoError(t, err)
 	_, err = svc.checkSuggest(ownerCtx(), &SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "stale"})
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
+}
+
+// Each call reads the current snapshot: after a swap the next call
+// answers from the new one. One profile is the implicit default; a
+// second one drops it.
+func TestProfilesReadCurrentSnapshot(t *testing.T) {
+	svc := newTestService(t)
+	cur := &config.Config{Profile: config.ProfileConfig{Profiles: map[string]config.FocusProfile{"ops": {Description: "Ops"}}}}
+	WithConfigSnapshot(func() *config.Config { return cur })(svc)
+
+	got, err := svc.Profiles(t.Context())
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.True(t, got[0].Default, "the only profile is the implicit default")
+
+	cur = &config.Config{Profile: config.ProfileConfig{Profiles: map[string]config.FocusProfile{
+		"ops": {Description: "Ops, renamed"}, "growth": {},
+	}}}
+	got, err = svc.Profiles(t.Context())
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "Ops, renamed", got[1].Description)
+	assert.False(t, got[0].Default || got[1].Default, "a second profile drops the implicit default")
+}
+
+// The operator's start choice holds across snapshots; "" means none.
+func TestStartDefaultProfileHolds(t *testing.T) {
+	svc := newTestService(t)
+	WithConfigSnapshot(snapshotOf(&config.Config{Profile: config.ProfileConfig{
+		Default:  "ops",
+		Profiles: map[string]config.FocusProfile{"ops": {}, "growth": {}},
+	}}))(svc)
+
+	WithStartDefaultProfile("growth")(svc)
+	got, err := svc.Profiles(t.Context())
+	require.NoError(t, err)
+	assert.True(t, got[0].Default, "growth")
+	assert.False(t, got[1].Default, "ops")
+
+	WithStartDefaultProfile("")(svc)
+	got, err = svc.Profiles(t.Context())
+	require.NoError(t, err)
+	assert.False(t, got[0].Default || got[1].Default, "an explicit none holds")
 }

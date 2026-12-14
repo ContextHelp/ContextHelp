@@ -50,27 +50,31 @@ type ProfileCandidatePool struct {
 	Vector int `json:"vector"`
 }
 
-// ProfileSource hands out the instance's current profile definitions
-// when something other than the service writes them while it serves
-// (the aps profile event subscriber). Profiles returns a copy the caller
-// owns, taken under the writer's lock.
-type ProfileSource interface {
-	Profiles() map[string]config.FocusProfile
+// WithConfigSnapshot makes snapshot the one place the service reads
+// profile definitions and the instance default from: the running
+// instance's Reloadable.Snapshot. A call takes one snapshot and passes
+// the values down, so a request that started before a reload answers
+// from the old profiles and the next one from the new.
+func WithConfigSnapshot(snapshot func() *config.Config) Option {
+	return func(s *Service) { s.configSnapshot = snapshot }
 }
 
-// WithProfileSource makes src the one place the service reads profile
-// definitions from, instead of its own config copy.
-func WithProfileSource(src ProfileSource) Option {
-	return func(s *Service) { s.profileSource = src }
+// WithStartDefaultProfile fixes the instance's default profile to name,
+// "" for none: the operator's choice at start (dpkms serve --profile,
+// or the start picker). It holds until restart, whatever a reload
+// brings.
+func WithStartDefaultProfile(name string) Option {
+	return func(s *Service) { s.startDefault = &name }
 }
 
 // Profiles returns the instance's focus profiles, sorted by slug. The
 // route serving it is owner-only.
 func (s *Service) Profiles(_ context.Context) ([]Profile, error) {
-	defs := s.profileDefs()
-	out := make([]Profile, 0, len(defs))
-	for slug, p := range defs {
-		out = append(out, newProfile(slug, p, p.Default || slug == s.Cfg.Profile.Default))
+	pc := s.profileSection()
+	def := s.defaultProfile(pc)
+	out := make([]Profile, 0, len(pc.Profiles))
+	for slug, p := range pc.Profiles {
+		out = append(out, newProfile(slug, p, slug == def))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Slug < out[j].Slug })
 	return out, nil
@@ -79,17 +83,26 @@ func (s *Service) Profiles(_ context.Context) ([]Profile, error) {
 // profile is the definition named name, the one source Profiles and
 // Suggest read.
 func (s *Service) profile(name string) (config.FocusProfile, bool) {
-	p, ok := s.profileDefs()[name]
+	p, ok := s.profileSection().Profiles[name]
 	return p, ok
 }
 
-// profileDefs is the instance's profile definitions: the source's copy
-// when one is set, else the service's config.
-func (s *Service) profileDefs() map[string]config.FocusProfile {
-	if s.profileSource != nil {
-		return s.profileSource.Profiles()
+// profileSection is the instance's profile section: from the current
+// snapshot when one is set, else the service's config.
+func (s *Service) profileSection() config.ProfileConfig {
+	if s.configSnapshot != nil {
+		return s.configSnapshot().Profile
 	}
-	return s.Cfg.Profile.Profiles
+	return s.Cfg.Profile
+}
+
+// defaultProfile is the instance's default profile: the operator's start
+// choice when there is one, else the section's effective default.
+func (s *Service) defaultProfile(pc config.ProfileConfig) string {
+	if s.startDefault != nil {
+		return *s.startDefault
+	}
+	return pc.EffectiveDefault()
 }
 
 func newProfile(slug string, p config.FocusProfile, isDefault bool) Profile {
