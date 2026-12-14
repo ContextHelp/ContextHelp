@@ -558,7 +558,28 @@ tab (FR-11), and a search box above it.
   the worker. A new profile pick or a server event for an object reads it
   again too.
 - Omnibox: `sidepanelService.showSearch(q, at?)` opens the sidebar on the
-  results through `navigate()`.
+  results through `navigate()` (see below).
+
+## Omnibox
+
+Type `ctxt`, a space, then a query in the address bar.
+
+- What you type goes to the configured server and is recorded in its search
+  history, exactly as in the sidebar's search box: the same worker search
+  (`GET /api/v1/search`), the same profile (the sidebar's pick on that
+  server, else the options default), whatever the lookup settings.
+- Suggestions: up to five rows, asked for 250 ms after the last keystroke.
+  A reply to an older query, or one that arrives after Enter or Escape, is
+  dropped. Blank input sends nothing. A row shows the title the sidebar
+  shows; `<` and `&` appear as look-alikes (`‹`, `＆`) because Chrome reads
+  the text as markup.
+- Enter opens the sidebar on the results (`/browse?q=`); a picked suggestion
+  opens its object. The panel opens on the focused window. Firefox counts
+  the address bar as a user action only from 142; on 140 and 141 the
+  sidebar does not open, but an open one moves to the results.
+- The `omnibox` manifest key needs no permission and adds no install
+  warning; `src/manifest.build.test.ts` checks the keyword and the exact
+  install sets.
 
 ## Routes and navigation
 
