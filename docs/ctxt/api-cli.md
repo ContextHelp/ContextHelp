@@ -569,8 +569,8 @@ dpkms serve <options>
 - A pidfile is written to `$XDG_DATA_HOME/contexthelp/run/<port>.pid` on start and removed on clean shutdown.
 - Stale pidfiles (from crashes) are cleaned up automatically by `dpkms ps`.
 - On startup, stale/interrupted jobs are reset to `pending` for retry.
-- SIGHUP reloads the profile section of the config; serve keeps running, also when the terminal it started in closes. A change outside the profile section is refused (logged as `config reload refused`); restart to apply it. `dpkms reload` sends it and reports the outcome. A serve started with the pod runner does not watch SIGHUP.
-- Each reload's outcome (applied or refused, the reason, the section paths) is kept in `<port>.reload` beside the pidfile, written before the pidfile and removed after it.
+- SIGHUP reloads the profile section of the config; serve keeps running, also when the terminal it started in closes. A change outside the profile section is refused (logged as `config reload refused` with the reason and the changed sections); restart to apply it. A profile section that breaks a rule is refused too, and the log line names the rule (`rule="more than one default"`), never a profile name or value. `dpkms reload` sends it and reports the outcome. A serve started with the pod runner does not watch SIGHUP.
+- Each reload's outcome (applied or refused, the reason, the profile rule a refusal broke, the section paths) is kept in `<port>.reload` beside the pidfile, written before the pidfile and removed after it.
 - SIGUSR2 triggers graceful drain + exit (for use with process supervisors or `dpkms reboot`); SIGTERM and SIGINT stop.
 - Starting a second instance with the same `--name` is a fatal error.
 
@@ -644,7 +644,7 @@ Asks every running instance that reads the config file (`-c`, else the user conf
 | Outcome | Output | Exit |
 |---|---|---|
 | applied | `reloaded the running instance (pid, port): changed <sections>` or `: no changes` | 0 |
-| refused | the reason (`restart needed: <paths> changed`, `the config does not validate`, …); the instance keeps its config | 1 |
+| refused | the reason (`restart needed: <paths> changed`, `profile section invalid (<rule>)`, `the config does not validate`, …); the instance keeps its config | 1 |
 | not confirmed | no outcome within 2s; it may still be reloading (stderr) | 0 |
 | none running | `no running dpkms instance reads <file>; nothing to reload` | 0 |
 | older instance | started by a dpkms that does not reload its config; not signaled | 1 |
