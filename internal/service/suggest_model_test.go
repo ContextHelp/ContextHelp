@@ -84,7 +84,7 @@ func TestSuggestReportsModelUsed(t *testing.T) {
 	n := len(llm.sent())
 	res, err = svc.Suggest(ownerCtx(), SuggestRequest{Kind: SuggestKindTag, Query: "go"})
 	require.NoError(t, err)
-	assert.Equal(t, SuggestModelNone, res.Model, "a query never asks the model")
+	assert.Equal(t, SuggestModelLocal, res.Model, "a query names the model a draft would go to")
 	res, err = svc.Suggest(ownerCtx(), SuggestRequest{Kind: SuggestKindMention, Content: "short"})
 	require.NoError(t, err)
 	assert.Equal(t, SuggestModelNone, res.Model, "text too short for the extractor's model call")

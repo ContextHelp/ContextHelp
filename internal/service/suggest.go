@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -119,6 +120,26 @@ type SuggestRequest struct {
 	// Visible keeps entities whose namespace it accepts (the inbound
 	// entitlement gate); nil keeps all.
 	Visible func(namespace string) bool
+	// NoHostedModel keeps the draft from a hosted model whatever the
+	// server allows: the draft then goes to no model (SuggestResult.Model
+	// is SuggestModelNone) and the rows are matches only. A local model
+	// is not affected. A client without its user's opt-in for a hosted
+	// model sets it.
+	NoHostedModel bool
+}
+
+// SuggestDraftWire is the body of POST /api/v1/suggest/{tags,mentions}
+// (ADR-093 §3): exactly its fields. The kind and the entity gate come
+// from the route. Nothing of it is stored or logged.
+type SuggestDraftWire struct {
+	Content string `json:"content"`
+	URL     string `json:"url"`
+	Title   string `json:"title"`
+	Profile string `json:"profile"`
+	Limit   int    `json:"limit"`
+	// NoHostedModel is SuggestRequest.NoHostedModel; left out when
+	// false.
+	NoHostedModel bool `json:"no_hosted_model,omitempty"`
 }
 
 // Suggestion is one suggested tag or mention.
@@ -130,11 +151,55 @@ type Suggestion struct {
 	Count    int     `json:"count"`
 }
 
-// SuggestResult is a request's suggestions and the model its draft was
-// sent to: SuggestModelNone, SuggestModelLocal or SuggestModelHosted.
+// SuggestResult is a request's suggestions, the model and the embedder
+// (each SuggestModelNone, SuggestModelLocal or SuggestModelHosted). It
+// marshals as the served body: {"data","model","embedding"}.
 type SuggestResult struct {
-	Rows  []Suggestion
+	Rows []Suggestion
+	// Model is, for a draft, the model it was sent to; for a query, the
+	// model a draft from the same caller would be sent to
+	// (SuggestDraftModel).
 	Model string
+	// Embedding is the embedder related and seen-before would use on a
+	// draft from the caller (SuggestDraftEmbedding); suggest itself
+	// embeds nothing.
+	Embedding string
+}
+
+// MarshalJSON writes the served body; data is [] rather than null.
+func (r SuggestResult) MarshalJSON() ([]byte, error) {
+	rows := r.Rows
+	if rows == nil {
+		rows = []Suggestion{}
+	}
+	return json.Marshal(struct {
+		Data      []Suggestion `json:"data"`
+		Model     string       `json:"model"`
+		Embedding string       `json:"embedding"`
+	}{rows, r.Model, r.Embedding})
+}
+
+// UnmarshalJSON reads a served body back.
+func (r *SuggestResult) UnmarshalJSON(b []byte) error {
+	var v struct {
+		Data      []Suggestion `json:"data"`
+		Model     string       `json:"model"`
+		Embedding string       `json:"embedding"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*r = SuggestResult{Rows: v.Data, Model: v.Model, Embedding: v.Embedding}
+	return nil
+}
+
+// SuggestDraft is Suggest for a POST body: kind and visible come from
+// the route, everything else from w.
+func (s *Service) SuggestDraft(ctx context.Context, kind string, w SuggestDraftWire, visible func(string) bool) (SuggestResult, error) {
+	return s.Suggest(ctx, SuggestRequest{
+		Kind: kind, Content: w.Content, Title: w.Title, URL: w.URL,
+		Profile: w.Profile, Limit: w.Limit, Visible: visible, NoHostedModel: w.NoHostedModel,
+	})
 }
 
 // candidate is a value on its way to a Suggestion.
@@ -148,11 +213,12 @@ type candidate struct {
 	boost    float64
 }
 
-// Suggest returns the request's suggestions, existing values first, and
-// the model its draft was sent to. A model is asked only for a draft,
-// only by the owner, only when one is configured (a hosted one only with
-// providers.suggest.allow_hosted), and only with the draft redacted; one
-// that fails or exceeds its time bound is no model.
+// Suggest returns the request's suggestions, existing values first, the
+// model and the embedder. A model is asked only for a draft, only by the
+// owner, only when one is configured (a hosted one only with
+// providers.suggest.allow_hosted and without req.NoHostedModel), and
+// only with the draft redacted; one that fails or exceeds its time bound
+// is no model.
 func (s *Service) Suggest(ctx context.Context, req SuggestRequest) (SuggestResult, error) {
 	prof, err := s.checkSuggest(&req)
 	if err != nil {
@@ -176,10 +242,15 @@ func (s *Service) Suggest(ctx context.Context, req SuggestRequest) (SuggestResul
 	if err != nil {
 		return SuggestResult{}, fmt.Errorf("suggest %ss: %w", req.Kind, err)
 	}
-	return SuggestResult{
-		Rows:  s.rankSuggestions(ctx, req.Kind, cands, req.Limit),
-		Model: model.used(),
-	}, nil
+	res := SuggestResult{
+		Rows:      s.rankSuggestions(ctx, req.Kind, cands, req.Limit),
+		Model:     model.used(),
+		Embedding: s.SuggestDraftEmbedding(ctx),
+	}
+	if req.Query != "" {
+		res.Model = s.callerModel(ctx, req.NoHostedModel).kind()
+	}
+	return res, nil
 }
 
 // checkSuggest validates req, fills its default limit, trims its query
@@ -416,20 +487,21 @@ func (s *Service) draftModel(ctx context.Context, req SuggestRequest) *suggestCa
 	if req.Content == "" {
 		return nil
 	}
-	return s.callerModel(ctx)
+	return s.callerModel(ctx, req.NoHostedModel)
 }
 
 // callerModel is the model a draft from ctx's caller may be sent to, nil
 // when none may: no usable model, the caller is not the owner, or the
-// model is hosted without providers.suggest.allow_hosted.
-func (s *Service) callerModel(ctx context.Context) *suggestCall {
+// model is hosted and either providers.suggest.allow_hosted is off or
+// the request refuses a hosted model (noHosted).
+func (s *Service) callerModel(ctx context.Context, noHosted bool) *suggestCall {
 	if !providers.LLMUsable(s.suggestModel) {
 		return nil
 	}
 	if v, ok := sharing.FromContext(ctx); !ok || !v.IsUnrestricted() {
 		return nil
 	}
-	if s.suggestModelHosted && !s.Cfg.Providers.Suggest.AllowHosted {
+	if s.suggestModelHosted && (noHosted || !s.Cfg.Providers.Suggest.AllowHosted) {
 		return nil
 	}
 	return &suggestCall{llm: s.suggestModel, hosted: s.suggestModelHosted}
@@ -443,14 +515,7 @@ func (s *Service) callerModel(ctx context.Context) *suggestCall {
 // no model. A draft too short for a step's model call may still go
 // unsent (SuggestResult.Model then says none).
 func (s *Service) SuggestDraftModel(ctx context.Context) string {
-	c := s.callerModel(ctx)
-	switch {
-	case c == nil:
-		return SuggestModelNone
-	case c.hosted:
-		return SuggestModelHosted
-	}
-	return SuggestModelLocal
+	return s.callerModel(ctx, false).kind()
 }
 
 // SuggestDraftEmbedding is the embedder related and seen-before would

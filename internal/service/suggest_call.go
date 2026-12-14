@@ -60,3 +60,15 @@ func (c *suggestCall) used() string {
 	}
 	return SuggestModelLocal
 }
+
+// kind is the model's kind whether or not a draft was sent:
+// SuggestModelNone for no model.
+func (c *suggestCall) kind() string {
+	switch {
+	case c == nil:
+		return SuggestModelNone
+	case c.hosted:
+		return SuggestModelHosted
+	}
+	return SuggestModelLocal
+}

@@ -14,23 +14,13 @@ import (
 // capped lower (the service reads its first 256 KiB).
 const maxSuggestBody = 1 << 20
 
-// suggestBody is the POST /suggest/{tags,mentions} body. Nothing of it
-// is stored or logged.
-type suggestBody struct {
-	Content string `json:"content"`
-	URL     string `json:"url"`
-	Title   string `json:"title"`
-	Profile string `json:"profile"`
-	Limit   int    `json:"limit"`
-}
-
-// SuggestQuery handles GET /api/v1/suggest/{tags,mentions}: existing
-// tags starting with q, or visible entities containing it, for
-// autocomplete. The model is never asked; beside the rows, "model" names
-// the model a POST draft from this caller would be sent to, and
-// "embedding" the embedder related and seen-before would use on it
-// (each "none", "local" or "hosted"), for the client to disclose before
-// sending one.
+// SuggestQuery handles GET /api/v1/suggest/{tags,mentions}
+// (service.Suggest on q): existing tags starting with q, or visible
+// entities containing it, for autocomplete. The model is never asked;
+// the answer is the service.SuggestResult, whose "model" names the model
+// a POST draft from this caller would be sent to and "embedding" the
+// embedder related and seen-before would use on it, for the client to
+// disclose before sending one.
 func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -55,37 +45,30 @@ func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate)
 			suggestQueryErrors.write(w, r, err)
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"data": rowsOrEmpty(res.Rows), "model": svc.SuggestDraftModel(r.Context()),
-			"embedding": svc.SuggestDraftEmbedding(r.Context()),
-		})
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
 
-// SuggestDraft handles POST /api/v1/suggest/{tags,mentions}: suggestions
-// for a capture draft (content, title, url), and beside them the model
-// the draft was sent to and the embedder related and seen-before would
-// use on it (each "none", "local" or "hosted") for the client to
-// disclose. The draft is read and dropped.
+// SuggestDraft handles POST /api/v1/suggest/{tags,mentions}
+// (service.SuggestDraft on a service.SuggestDraftWire; unknown fields
+// refused): suggestions for a capture draft (content, title, url), and
+// beside them the model the draft was sent to ("none" when
+// no_hosted_model refused a hosted one) and the embedder related and
+// seen-before would use on it, for the client to disclose. The draft is
+// read and dropped, never stored or logged.
 func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxSuggestBody)
-		var body suggestBody
+		var body service.SuggestDraftWire
 		if !decodeSuggestBody(w, r, &body) {
 			return
 		}
-		res, err := svc.Suggest(r.Context(), service.SuggestRequest{
-			Kind: kind, Content: body.Content, Title: body.Title, URL: body.URL,
-			Profile: body.Profile, Limit: body.Limit, Visible: entityVisible(r, gate),
-		})
+		res, err := svc.SuggestDraft(r.Context(), kind, body, entityVisible(r, gate))
 		if err != nil {
 			suggestDraftErrors.write(w, r, err)
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"data": rowsOrEmpty(res.Rows), "model": res.Model,
-			"embedding": svc.SuggestDraftEmbedding(r.Context()),
-		})
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
 
@@ -121,14 +104,6 @@ func entityVisible(r *http.Request, gate *registry.InboundGate) func(string) boo
 	return func(namespace string) bool {
 		return g.Check(r.Context(), principal, namespace) == nil
 	}
-}
-
-// rowsOrEmpty is rows, an empty array rather than null.
-func rowsOrEmpty(rows []service.Suggestion) []service.Suggestion {
-	if rows == nil {
-		return []service.Suggestion{}
-	}
-	return rows
 }
 
 // suggestQueryErrors is GET /suggest/{tags,mentions}' error table: q and

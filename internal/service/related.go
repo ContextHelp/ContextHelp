@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -68,13 +69,36 @@ type RelatedRequest struct {
 	NoHostedEmbedding bool
 }
 
+// RelatedDraftWire is the body of POST /api/v1/related (ADR-093 §3):
+// exactly its fields, a capture draft. It is read and dropped, never
+// stored or logged.
+type RelatedDraftWire struct {
+	URL      string   `json:"url"`
+	Title    string   `json:"title"`
+	Content  string   `json:"content"`
+	Mentions []string `json:"mentions"`
+	Profile  string   `json:"profile"`
+	Limit    int      `json:"limit"`
+	// NoHostedEmbedding is RelatedRequest.NoHostedEmbedding; left out
+	// when false.
+	NoHostedEmbedding bool `json:"no_hosted_embedding,omitempty"`
+}
+
+// RelatedDraft is RelatedToDraft for a POST body.
+func (s *Service) RelatedDraft(ctx context.Context, w RelatedDraftWire, sem retrieval.SemanticSource) (*RelatedResult, error) {
+	return s.RelatedToDraft(ctx, RelatedRequest{
+		URL: w.URL, Title: w.Title, Content: w.Content, Mentions: w.Mentions,
+		Profile: w.Profile, Limit: w.Limit, NoHostedEmbedding: w.NoHostedEmbedding,
+	}, sem)
+}
+
 // RelatedHit is one related object and why it is related.
 type RelatedHit struct {
 	Object *storage.KnowledgeObject
 	Reason string
 	// Stance is the caller's own stance on Object, nil for none. It is
 	// set for the owner only (RelatedResult.Owner), whatever the row
-	// carries.
+	// carries, and marshalled for the owner only.
 	Stance *storage.Stance
 }
 
@@ -101,12 +125,69 @@ type RelatedResult struct {
 	// not this request embedded anything (no text, the first legs
 	// filled the limit, NoHostedEmbedding refused a hosted one).
 	Embedding string
-	// Owner reports the caller is the owner, so each hit's Stance was
-	// read. For any other caller the stance is owner-private: each hit's
-	// Stance is nil, and so are its Object's Stance and StanceHistory,
-	// whatever the store returned, so a surface that serializes the
-	// Object hands no stance on.
-	Owner bool
+	// owner reports the caller is the owner, so each hit's Stance was
+	// read. Only the service sets it, from the context viewer; the zero
+	// value marshals as any other caller's answer. For any other caller
+	// the stance is owner-private: each hit's Stance is nil, and so are
+	// its Object's Stance and StanceHistory, whatever the store
+	// returned, so a surface that serializes the Object hands no stance
+	// on.
+	owner bool
+}
+
+// Owner reports the result is the owner's: its rows carry their stance.
+func (r *RelatedResult) Owner() bool { return r.owner }
+
+// relatedRow is one served row as a caller other than the owner gets
+// it: no stance key.
+type relatedRow struct {
+	ObjectID  string    `json:"object_id"`
+	Title     string    `json:"title"`
+	Type      string    `json:"type"`
+	CreatedAt time.Time `json:"created_at"`
+	Reason    string    `json:"reason"`
+}
+
+// ownerRelatedRow is a row as the owner gets it: their own stance always
+// present, null when none.
+type ownerRelatedRow struct {
+	relatedRow
+	Stance *storage.Stance `json:"stance"`
+}
+
+// MarshalJSON writes the served body of POST /related:
+// {"data","seen_before","embedding"}, data never null, seen_before null
+// when unseen. Rows carry a stance key only in the owner's result.
+func (r RelatedResult) MarshalJSON() ([]byte, error) {
+	data := make([]any, len(r.Hits))
+	for i, h := range r.Hits {
+		row := relatedRow{
+			ObjectID: h.Object.ID, Title: ObjectTitle(h.Object), Type: h.Object.Type,
+			CreatedAt: h.Object.CreatedAt, Reason: h.Reason,
+		}
+		if r.owner {
+			data[i] = ownerRelatedRow{relatedRow: row, Stance: h.Stance}
+			continue
+		}
+		data[i] = row
+	}
+	return json.Marshal(struct {
+		Data       []any       `json:"data"`
+		SeenBefore *SeenBefore `json:"seen_before"`
+		Embedding  string      `json:"embedding"`
+	}{data, r.SeenBefore, r.Embedding})
+}
+
+// ObjectTitle is the title an answer shows for o: its metadata title,
+// else its first summary, else "".
+func ObjectTitle(o *storage.KnowledgeObject) string {
+	if t, ok := o.Metadata["title"].(string); ok && strings.TrimSpace(t) != "" {
+		return strings.TrimSpace(t)
+	}
+	if len(o.Summaries) > 0 {
+		return strings.TrimSpace(o.Summaries[0])
+	}
+	return ""
 }
 
 // RelatedToDraft finds the objects related to a capture draft, as the
@@ -129,7 +210,7 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 	// req.Profile is a lens: it narrows no leg.
 
 	v, ok := sharing.FromContext(ctx)
-	res := &RelatedResult{Embedding: SuggestModelNone, Owner: ok && v.IsUnrestricted()}
+	res := &RelatedResult{Embedding: SuggestModelNone, owner: ok && v.IsUnrestricted()}
 	seen := map[string]bool{}
 	add := func(objs []*storage.KnowledgeObject, reason string) {
 		for _, o := range objs {
@@ -141,7 +222,7 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 			}
 			seen[o.ID] = true
 			h := RelatedHit{Object: o, Reason: reason}
-			if res.Owner {
+			if res.owner {
 				h.Stance = o.Stance
 			} else {
 				// Defence in depth: the restricted render drops the

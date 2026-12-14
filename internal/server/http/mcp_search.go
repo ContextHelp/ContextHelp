@@ -87,7 +87,7 @@ func mcpSearchHit(o *storage.KnowledgeObject, executed string, b *service.ScoreB
 		"subtype": o.Subtype,
 		"snippet": truncateRunes(strings.Join(strings.Fields(objectBody(o)), " "), mcpSnippetRunes),
 	}
-	if t := objectTitle(o); t != "" {
+	if t := service.ObjectTitle(o); t != "" {
 		hit["title"] = t
 	}
 	if o.ProfileID != "" {
@@ -103,17 +103,6 @@ func mcpSearchHit(o *storage.KnowledgeObject, executed string, b *service.ScoreB
 		}
 	}
 	return hit
-}
-
-// objectTitle is the metadata title or, failing that, the first summary.
-func objectTitle(o *storage.KnowledgeObject) string {
-	if t, ok := o.Metadata["title"].(string); ok && strings.TrimSpace(t) != "" {
-		return strings.TrimSpace(t)
-	}
-	if len(o.Summaries) > 0 {
-		return strings.TrimSpace(o.Summaries[0])
-	}
-	return ""
 }
 
 // objectBody is the object's text, or its first section when it has none.

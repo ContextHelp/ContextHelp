@@ -17,6 +17,13 @@
 #                seen-before would use on draft content from the same
 #                caller (suggest itself embeds nothing).
 #
+# POST request field no_hosted_model (bool, optional, default false):
+# when true, the draft goes to no hosted model whatever the server
+# allows; a local model is unaffected. A request that refuses the
+# server's hosted model is answered with model none and match-only
+# rows. Clients that never send it are answered as before. ctxt sends
+# it unless run with --allow-hosted.
+#
 # Feedback has no endpoint: accept and dismiss decisions ride a capture
 # body as suggestions_feedback (capture-page-feedback.json) and move the
 # owner's later scores. Every existing row precedes every new row; this
@@ -29,10 +36,11 @@
 # tolerated as additions; this contract enforces the floor (required
 # keys + value types).
 #
-# Fixtures: suggest-mentions-{query,draft}.json are recorded by
-# TestEvaStanceFixtures from the handler through the router dpkms serve
-# builds, after the owner's feedback capture: a query lookup and a draft
-# naming the entity. Re-record with EVA_RECORD=1 go test -tags fts5
+# Fixtures: suggest-mentions-{query,draft,no-hosted}.json are recorded
+# by TestEvaStanceFixtures from the handler through the router dpkms
+# serve builds, after the owner's feedback capture: a query lookup, a
+# draft naming the entity, and a draft with no_hosted_model against a
+# hosted model the operator allows (model none). Re-record with EVA_RECORD=1 go test -tags fts5
 # ./internal/server/http/ -run TestEvaStanceFixtures; without the flag
 # that test fails when a committed fixture differs from what the handler
 # answers now.

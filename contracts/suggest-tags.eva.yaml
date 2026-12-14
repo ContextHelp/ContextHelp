@@ -17,6 +17,13 @@
 #                seen-before would use on draft content from the same
 #                caller (suggest itself embeds nothing).
 #
+# POST request field no_hosted_model (bool, optional, default false):
+# when true, the draft goes to no hosted model whatever the server
+# allows; a local model is unaffected. A request that refuses the
+# server's hosted model is answered with model none and match-only
+# rows. Clients that never send it are answered as before. ctxt sends
+# it unless run with --allow-hosted.
+#
 # A restricted caller gets existing values only, and model and embedding
 # none. Feedback has no endpoint: accept and dismiss decisions ride a
 # capture body as suggestions_feedback (capture-page-feedback.json) and
@@ -29,12 +36,13 @@
 # tolerated as additions; this contract enforces the floor (required
 # keys + value types).
 #
-# Fixtures: suggest-tags-{query,draft,empty,restricted}.json are recorded
-# by TestEvaStanceFixtures from the handler, after the owner's feedback
-# capture: through the router dpkms serve builds, a query lookup, a draft
-# (title, content, url) and a query nothing matches; and the query
-# lookup as a principal with a share grant (served as RequireAuth
-# attaches it). Re-record with EVA_RECORD=1 go test -tags fts5
+# Fixtures: suggest-tags-{query,draft,empty,restricted,no-hosted}.json
+# are recorded by TestEvaStanceFixtures from the handler, after the
+# owner's feedback capture: through the router dpkms serve builds, a
+# query lookup, a draft (title, content, url), a query nothing matches
+# and a draft with no_hosted_model against a hosted model the operator
+# allows (model none); and the query lookup as a principal with a share
+# grant (served as RequireAuth attaches it). Re-record with EVA_RECORD=1 go test -tags fts5
 # ./internal/server/http/ -run TestEvaStanceFixtures; without the flag
 # that test fails when a committed fixture differs from what the handler
 # answers now.

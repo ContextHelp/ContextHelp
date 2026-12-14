@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"sync/atomic"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestRelatedToDraft_OwnerGetsOwnStance(t *testing.T) {
 	res := f.related(service.RelatedRequest{
 		URL: relatedURL, Title: "Orbital", Content: "zephyr", Mentions: []string{"@person.ada"},
 	})
-	assert.True(t, res.Owner)
+	assert.True(t, res.Owner())
 	assert.Equal(t, []hit{
 		{"src", service.RelatedSameSource},
 		{"plain", service.RelatedSameSource},
@@ -83,7 +84,7 @@ func TestRelatedToDraft_RestrictedViewerGetsNoStance(t *testing.T) {
 		URL: relatedURL, Mentions: []string{"@person.ada"},
 	}, f.Sem)
 	require.NoError(t, err)
-	assert.False(t, res.Owner)
+	assert.False(t, res.Owner())
 	require.Equal(t, []hit{{"src", service.RelatedSameSource}, {"men", service.RelatedSharedMention}}, hits(res))
 	for _, h := range res.Hits {
 		assert.Nil(t, h.Stance, h.Object.ID)
@@ -188,4 +189,100 @@ func TestRelatedToDraft_StanceReadsNoRowByRow(t *testing.T) {
 	for _, h := range res.Hits {
 		assert.NotNil(t, h.Stance, h.Object.ID)
 	}
+}
+
+// The result marshals as the served body. The owner's rows carry their
+// stance, null when none; a restricted viewer's carry no stance key at
+// all, and its seen_before and embedding are as the service found them.
+func TestRelatedToDraft_MarshalsServedBody(t *testing.T) {
+	f := newRelatedFixture(t, false)
+	f.object("src", relatedURL, 1, nil, nil)
+	f.object("men", "", 1, []string{"person/ada"}, nil)
+	f.setStance("src", storage.StanceAgree)
+	req := service.RelatedRequest{URL: relatedURL, Mentions: []string{"@person.ada"}}
+
+	owner := f.related(req)
+	raw, err := json.Marshal(owner)
+	require.NoError(t, err)
+	var body struct {
+		Data       []map[string]any `json:"data"`
+		SeenBefore map[string]any   `json:"seen_before"`
+		Embedding  string           `json:"embedding"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &body), string(raw))
+	require.Len(t, body.Data, 2)
+	assert.Equal(t, "agree", body.Data[0]["stance"])
+	assert.Contains(t, body.Data[1], "stance", "the owner's row without a stance carries null")
+	assert.Nil(t, body.Data[1]["stance"])
+	for _, row := range body.Data {
+		assert.ElementsMatch(t, []string{"object_id", "title", "type", "created_at", "reason", "stance"}, keysOf(row))
+	}
+	assert.Equal(t, "src", body.SeenBefore["object_id"])
+	assert.Equal(t, service.SuggestModelNone, body.Embedding)
+
+	p := sharing.Policy{Name: "all", Data: "type==note", Fields: map[string][]string{"*": {"*"}}}
+	v, err := sharing.Compile(sharing.Input{PrincipalID: "prn-colleague", Grants: []sharing.Grant{{ID: "g", Audience: "a", Policy: p}}})
+	require.NoError(t, err)
+	restricted, err := f.Svc.RelatedToDraft(sharing.WithViewer(context.Background(), v), req, f.Sem)
+	require.NoError(t, err)
+	raw, err = json.Marshal(restricted)
+	require.NoError(t, err)
+	body.Data = nil
+	require.NoError(t, json.Unmarshal(raw, &body), string(raw))
+	require.Len(t, body.Data, 2)
+	for _, row := range body.Data {
+		assert.ElementsMatch(t, []string{"object_id", "title", "type", "created_at", "reason"}, keysOf(row))
+	}
+}
+
+// A result nobody marked as the owner's marshals as a restricted
+// viewer's: no stance key, even on a hit that carries one.
+func TestRelatedResult_ZeroValueIsNotOwner(t *testing.T) {
+	raw, err := json.Marshal(service.RelatedResult{})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"data":[],"seen_before":null,"embedding":""}`, string(raw))
+
+	agree := storage.StanceAgree
+	raw, err = json.Marshal(service.RelatedResult{Hits: []service.RelatedHit{{
+		Object: &storage.KnowledgeObject{ID: "o", Type: "note", Stance: &agree}, Reason: service.RelatedSameSource, Stance: &agree,
+	}}})
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "stance")
+	assert.NotContains(t, string(raw), "agree")
+}
+
+// RelatedDraft takes the POST body as sent: every field reaches the
+// request.
+func TestRelatedDraft_Wire(t *testing.T) {
+	f := newRelatedFixture(t, true)
+	f.object("src", relatedURL, 1, nil, nil)
+	f.object("other", relatedURL, 2, nil, nil)
+	f.object("men", "", 1, []string{"person/ada"}, nil)
+
+	res, err := f.Svc.RelatedDraft(f.ctx, service.RelatedDraftWire{
+		URL: relatedURL, Title: "t", Content: "c", Mentions: []string{"@person.ada"}, Profile: "work", Limit: 1,
+	}, f.Sem)
+	require.NoError(t, err)
+	assert.Len(t, res.Hits, 1, "limit")
+	res, err = f.Svc.RelatedDraft(f.ctx, service.RelatedDraftWire{URL: relatedURL, Mentions: []string{"@person.ada"}, Limit: 3}, f.Sem)
+	require.NoError(t, err)
+	assert.Equal(t, []hit{{"src", service.RelatedSameSource}, {"other", service.RelatedSameSource}, {"men", service.RelatedSharedMention}}, hits(res))
+	_, err = f.Svc.RelatedDraft(f.ctx, service.RelatedDraftWire{}, f.Sem)
+	require.ErrorIs(t, err, service.ErrInvalidRelated, "url is required")
+
+	raw, err := json.Marshal(service.RelatedDraftWire{URL: "u"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"url":"u","title":"","content":"","mentions":null,"profile":"","limit":0}`, string(raw),
+		"no_hosted_embedding left out when false")
+	raw, err = json.Marshal(service.RelatedDraftWire{URL: "u", NoHostedEmbedding: true})
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"no_hosted_embedding":true`)
+}
+
+func keysOf(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }

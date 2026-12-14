@@ -91,7 +91,8 @@ func evaPeer(t *testing.T, viewer sharing.Viewer, handler http.Handler, method, 
 // router: capture bodies carrying stance, anchor, attach_to, sitting_id
 // and suggestions_feedback (capture-page-*, capture-selection-anchor,
 // capture-recent-stance), PATCH /objects/{id} stance writes
-// (objects-patch-*), suggest (suggest-tags-*, suggest-mentions-*),
+// (objects-patch-*), suggest (suggest-tags-*, suggest-mentions-*,
+// no_hosted_model against an allowed hosted model in *-no-hosted),
 // POST /related (related-*), GET /captures (page-captures-*) and the
 // entity stance spread (entity-stance-*). Owner answers go through the
 // router (a private instance: every caller is the owner); the
@@ -309,6 +310,27 @@ func TestEvaStanceFixtures(t *testing.T) {
 	code, raw = evaPeer(t, peer, SuggestQuery(f.Svc, service.SuggestKindTag, nil), http.MethodGet, "/api/v1/suggest/tags?q=orb", nil, nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	rec.keep("suggest-tags-restricted.json", raw)
+	// A hosted model the operator allows, and drafts that refuse it
+	// (no_hosted_model): the model is not called and each answer says
+	// the draft went to none.
+	hosted := &echoLLM{}
+	service.WithSuggestModel(hosted, true)(f.Svc)
+	f.Svc.Cfg.Providers.Suggest.AllowHosted = true
+	for _, req := range []struct{ fixture, path string }{
+		{"suggest-tags-no-hosted.json", "/api/v1/suggest/tags"},
+		{"suggest-mentions-no-hosted.json", "/api/v1/suggest/mentions"},
+	} {
+		code, raw = rec.do(http.MethodPost, req.path, map[string]any{
+			"title": "Orbital mechanics", "content": "Notes on orbital transfers and the mechanics of short burns, with Ada Lovelace.",
+			"url": page, "no_hosted_model": true,
+		})
+		require.Equal(t, http.StatusOK, code, "%s: %s", req.fixture, raw)
+		assert.Equal(t, service.SuggestModelNone, suggestModelOf(t, raw), req.fixture)
+		rec.keep(req.fixture, raw)
+	}
+	assert.Empty(t, hosted.prompts, "a refused hosted model was called")
+	service.WithSuggestModel(nil, false)(f.Svc)
+	f.Svc.Cfg.Providers.Suggest.AllowHosted = false
 
 	// PATCH /objects/{id}: set, change and clear the stance; each answer
 	// is the stored object with its stance history. A restricted
