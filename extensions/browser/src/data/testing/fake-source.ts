@@ -5,8 +5,10 @@ import type {
   CaptureSummary,
   ConnectionState,
   KnowledgeSource,
+  PageCapturesView,
   PageView,
   RelatedView,
+  SpreadView,
   SearchParams,
   ServerCapture,
   SourceChange,
@@ -50,6 +52,12 @@ export interface FakeData {
   page?: PageView;
   /** The page sections' related answers by object id. */
   pageRelated?: Record<string, RelatedView>;
+  /** The page's highlight captures; absent: none. */
+  pageCaptures?: PageCapturesView;
+  /** Stance spread answers by mention slug; absent: an empty spread. */
+  spreads?: Record<string, SpreadView>;
+  /** Search results per query, ahead of `results` (any profile). */
+  resultsByQuery?: Record<string, KnowledgeObject[]>;
   /** What the UI probe answers; absent: the source cannot probe. */
   uiLink?: string | null;
   jobs?: Job[];
@@ -122,7 +130,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
       : {}),
     search: (q, p: SearchParams) =>
       call('search', `${q} profile=${p.profile ?? ''} cursor=${p.cursor ?? ''}`, () => {
-        const all = data.results?.[p.profile ?? ''] ?? [];
+        const all = data.resultsByQuery?.[q] ?? data.results?.[p.profile ?? ''] ?? [];
         return { ...page(all, p.cursor, data.pageSize ?? p.limit), total: all.length };
       }),
     objects: {
@@ -154,6 +162,22 @@ export function fakeSource(data: FakeData = {}): FakeSource {
         call('thisPage.view', `profile=${params?.profile ?? ''}`, () => data.page ?? { title: 'Untitled', total: 0 }),
       related: (params) =>
         call('thisPage.related', `${params.objectId} profile=${params.profile ?? ''}`, () => data.pageRelated?.[params.objectId] ?? { items: [] }),
+      captures: (params) =>
+        call(
+          'thisPage.captures',
+          `profile=${params?.profile ?? ''}`,
+          () => data.pageCaptures ?? { items: [], missing: [], overLimit: 0, moreOnServer: false },
+        ),
+      stanceSpread: (params) =>
+        call(
+          'thisPage.stanceSpread',
+          `${params.objectId} ${params.slug} profile=${params.profile ?? ''}`,
+          () =>
+            data.spreads?.[params.slug] ?? {
+              total: 0,
+              byStance: { agree: 0, 'lean-agree': 0, neutral: 0, 'lean-disagree': 0, disagree: 0, none: 0 },
+            },
+        ),
     },
     ...(data.uiLink !== undefined ? { uiLink: () => call('uiLink', '', () => data.uiLink!) } : {}),
     jobs: {

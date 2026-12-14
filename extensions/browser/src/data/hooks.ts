@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { describeError } from '../api/errors';
 import { isLimitReached } from '../services/contracts';
@@ -12,8 +12,10 @@ import {
   type BacklinksPage,
   type CaptureSummary,
   type KnowledgeList,
+  type PageCapturesView,
   type PageView,
   type RelatedView,
+  type SpreadView,
   type SearchPage,
   type Session,
 } from './source';
@@ -291,6 +293,48 @@ export function usePageRelated(objectId: string | null, opts: { profile?: string
       client,
     ),
   );
+}
+
+/**
+ * The highlight captures of the active tab's page, with what is not shown
+ * (FR-11 a, FR-21); read again with the page sections.
+ */
+export function usePageCaptures(opts: { profile?: string | null } = {}): Loadable<PageCapturesView> {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  return loadable(
+    useQuery(
+      {
+        queryKey: keys.pageCaptures(profile),
+        queryFn: () => (source.thisPage ? source.thisPage.captures({ profile }) : Promise.reject(new NotSupported('this page'))),
+        enabled: ready,
+      },
+      client,
+    ),
+  );
+}
+
+/**
+ * The stance spread for each of `slugs`, mentions of the page's object
+ * (S-15), in order; nothing read without an object.
+ */
+export function useStanceSpreads(objectId: string | null, slugs: readonly string[], opts: { profile?: string | null } = {}): Loadable<SpreadView>[] {
+  const { source, client } = useData();
+  const { profile, ready } = useProfile(opts.profile);
+  const results = useQueries(
+    {
+      queries: slugs.map((slug) => ({
+        queryKey: keys.pageSpread(profile, objectId ?? '', slug),
+        queryFn: () =>
+          source.thisPage
+            ? source.thisPage.stanceSpread({ profile, objectId: objectId!, slug })
+            : Promise.reject(new NotSupported('this page')),
+        enabled: ready && !!objectId,
+      })),
+    },
+    client,
+  );
+  return results.map((q) => loadable(q));
 }
 
 /**

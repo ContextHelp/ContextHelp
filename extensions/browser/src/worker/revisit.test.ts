@@ -6,7 +6,7 @@
  * closed gate means zero requests and nothing painted.
  */
 import { createMemoryStorageAdapter } from '@exo/testing';
-import type { LookupResponse } from '../api/client';
+import type { EntityStanceLookup, LookupResponse } from '../api/client';
 import type { KnowledgeObject, PageCaptureRow, PageCapturesResponse } from '../api/types';
 import { PAINT_MAX_HIGHLIGHTS, type PaintRequest, type PaintResult } from '../content/repaint/request';
 import { createLookupStore } from '../models/lookups';
@@ -58,6 +58,8 @@ function world(over: Partial<LookupContext> = {}) {
     }),
     // Repaint never reads an object.
     object: jest.fn(async (): Promise<KnowledgeObject> => Promise.reject(new Error('not read by repaint'))),
+    // Nor asks for a stance spread.
+    entityStance: jest.fn(async (): Promise<EntityStanceLookup> => Promise.reject(new Error('not sent by repaint'))),
   };
   const ctx: LookupContext = {
     serverUrl: LOCAL,
@@ -133,6 +135,17 @@ describe('revisit: fetch and paint', () => {
     expect(w.revisit.notShown(TAB)).toEqual({ missing: ['o2'], overLimit: [], truncated: false });
     w.revisit.onRemoved(TAB);
     expect(w.revisit.notShown(TAB)).toEqual({ missing: [], overLimit: [], truncated: false });
+  });
+
+  it('what did not resolve is given for the page it was painted on only', async () => {
+    const w = world();
+    w.answer.fn = () => ({ painted: ['o1'], missing: ['o2'] });
+    await w.complete('https://example.com/a#x');
+    expect(w.revisit.missingOn(TAB, PAGE)).toEqual(['o2']);
+    expect(w.revisit.missingOn(TAB, 'https://example.com/b')).toEqual([]);
+    expect(w.revisit.missingOn(TAB + 1, PAGE)).toEqual([]);
+    w.revisit.onRemoved(TAB);
+    expect(w.revisit.missingOn(TAB, PAGE)).toEqual([]);
   });
 
   it('highlights past the 500 limit are reported not shown (limit), by id, from the cache too; the server next_cursor (more exist) is kept', async () => {
@@ -332,5 +345,57 @@ describe('revisit: closed gates send nothing and paint nothing', () => {
     await w.complete();
     expect(w.requests()).toEqual([['search', 'source=="ctxt-history-probe:n0nce"']]);
     expect(w.content.paint).not.toHaveBeenCalled();
+  });
+});
+
+describe('revisit: the page for the side panel', () => {
+  it('gives the page highlights through the same gate and cache, with whose they are', async () => {
+    const w = world();
+    w.server.rows = [row('o1', 'quote one'), { object_id: 'o2', anchor: { exact: 'quote two', prefix: '', suffix: '' }, created_at: '2026-11-03T09:01:00Z' }];
+    const page = await w.revisit.pageFor('https://Example.com/a/?utm_source=x');
+    expect(page).toMatchObject({ request: { url: PAGE }, overLimit: [], truncated: false, notOwn: ['o2'] });
+    await w.revisit.pageFor(PAGE);
+    expect(w.api.pageCaptures).toHaveBeenCalledTimes(1);
+    // Nothing reaches the tab: the panel's read paints nothing.
+    expect(w.content.paint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['next-page', true],
+    [undefined, false],
+  ])('the server answer next_cursor %p: the page says more on the server %p', async (cursor, more) => {
+    const w = world();
+    w.server.cursor = cursor;
+    await expect(w.revisit.pageFor(PAGE)).resolves.toMatchObject({ truncated: more });
+  });
+
+  it('a closed gate answers why and sends nothing', async () => {
+    const w = world({ lookupsEnabled: false });
+    await expect(w.revisit.pageFor(PAGE)).resolves.toEqual({ blocked: 'lookups-off' });
+    const ungranted = world();
+    ungranted.grant.tabs = false;
+    await expect(ungranted.revisit.pageFor(PAGE)).resolves.toEqual({ blocked: 'no-grant' });
+    const unconfirmed = world();
+    unconfirmed.server.capturesHeader = false;
+    await expect(unconfirmed.revisit.pageFor(PAGE)).resolves.toEqual({ blocked: 'history-recorded' });
+    expect(w.requests()).toEqual([]);
+    expect(ungranted.requests()).toEqual([]);
+  });
+
+  it('an answer that lands after the gate changed is dropped: changed', async () => {
+    const w = world();
+    let release!: () => void;
+    w.api.pageCaptures.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          release = () => r({ data: w.server.rows, total: 2, next_cursor: null, historyOff: true });
+        }),
+    );
+    const p = w.revisit.pageFor(PAGE);
+    await new Promise((r) => setTimeout(r, 0));
+    await w.revisit.forget();
+    release();
+    await expect(p).resolves.toEqual({ blocked: 'changed' });
+    expect(w.cache.size()).toBe(0);
   });
 });

@@ -395,6 +395,9 @@ export default defineBackground(() => {
     lookups,
     knowledge,
     uiProbe: async () => probeUi((await streamConnection(apiDeps)).serverUrl, (input, init) => fetch(input, init)),
+    // The page's highlights for the panel: revisit's read, same gate and
+    // cache; nothing goes to the tab.
+    revisit,
   });
   // Related and seen-before for the sidebar's draft (FR-19): lookups rules,
   // and the draft only to an embedder known not to be hosted.

@@ -11,6 +11,7 @@ import type {
   CaptureResponse,
   CaptureSelectionRequest,
   EntitySummary,
+  EntityStanceSpread,
   Health,
   InboxRequest,
   Job,
@@ -48,6 +49,11 @@ export interface LookupResponse extends SearchResponse {
 
 /** A page-captures answer, and whether the server confirmed it recorded no history. */
 export interface PageCapturesLookup extends PageCapturesResponse {
+  historyOff: boolean;
+}
+
+/** A stance spread, and whether the server confirmed it recorded no history. */
+export interface EntityStanceLookup extends EntityStanceSpread {
   historyOff: boolean;
 }
 
@@ -216,6 +222,23 @@ export function createApiClient({
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
 
     entity: (slug: string): Promise<EntitySummary> => request('GET', `/api/v1/entities/${id(slug)}`),
+
+    /**
+     * The stance spread of an entity (S-15): the owner's objects that
+     * mention it, counted by stance. Owner only: anyone else gets 403
+     * `OWNER_ONLY_FIELD`. No profile, so the counts match the unscoped
+     * `mention==` searches the panel links to. The slug comes from the
+     * page's object, so it goes as a lookup does: history=false,
+     * `historyOff` as for `lookup`.
+     */
+    async entityStance(slug: string): Promise<EntityStanceLookup> {
+      const { data, headers } = await exchange<EntityStanceSpread>(
+        'GET',
+        `/api/v1/entities/${id(slug)}/stance${query({ history: 'false' })}`,
+      );
+      const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
+      return { ...data, historyOff };
+    },
 
     async backlinks(slug: string): Promise<KnowledgeObject[]> {
       const res = await request<{ data?: KnowledgeObject[] }>('GET', `/api/v1/entities/${id(slug)}/backlinks`);

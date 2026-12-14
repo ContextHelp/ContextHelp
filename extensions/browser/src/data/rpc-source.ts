@@ -136,6 +136,8 @@ export function createRpcSource({
           thisPage: {
             view: () => page.view({ ...at }),
             related: ({ objectId }) => page.related({ objectId, ...at }),
+            captures: () => page.captures({ ...at }),
+            stanceSpread: ({ objectId, slug }) => page.stanceSpread({ objectId, slug, ...at }),
           },
           uiLink: () => page.uiLink(),
         }

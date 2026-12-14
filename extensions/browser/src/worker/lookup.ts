@@ -1,8 +1,9 @@
-import type { LookupResponse, PageCapturesLookup } from '../api/client';
+import type { EntityStanceLookup, LookupResponse, PageCapturesLookup } from '../api/client';
 import type { KnowledgeObject } from '../api/types';
 import { Unreachable } from '../api/errors';
 import { eventKind, type ServerEvent } from '../api/sse';
 import { originOf } from '../models/captures';
+import { mentionSlug } from '../routes/targets';
 import type { LookupScope, LookupStore } from '../models/lookups';
 import { domainAllowed, isLocalhost, lookupsAllowed } from '../models/settings';
 import type { Lookup, LookupService, LookupStatus } from '../services/contracts';
@@ -31,6 +32,8 @@ export interface LookupContext {
     object(id: string): Promise<KnowledgeObject>;
     /** The page-captures lookup (S-14), for repaint. */
     pageCaptures(source: string): Promise<PageCapturesLookup>;
+    /** The stance spread of an entity (S-15), for the sidebar. */
+    entityStance(slug: string): Promise<EntityStanceLookup>;
   };
 }
 
@@ -57,6 +60,9 @@ export type PageLookup = { blocked: PageBlock } | { blocked?: undefined; url: st
 
 /** A related search for a page's object: why nothing was sent, or the objects found (the object itself left out). */
 export type RelatedLookup = { blocked: PageBlock } | { blocked?: undefined; items: KnowledgeObject[] };
+
+/** The stance spread of a mention of a page's object: why nothing was sent, or the server's answer. */
+export type SpreadLookup = { blocked: PageBlock } | { blocked?: undefined; spread: EntityStanceLookup };
 
 type Blocked = { blocked: PageBlock };
 
@@ -322,13 +328,8 @@ export class LookupWorker implements LookupService {
 
   /**
    * The sidebar's related search for the page at `raw` (FR-11 b), under
-   * the lookup rules: the gate runs as for the page itself, `objectId` must
-   * be one the lookup found for that page, and the server must have
-   * confirmed `X-Search-History: off` (probed first when this worker has
-   * not asked it yet). The object is read and the query
-   * built from it (`build`; null asks nothing); the gate runs again before
-   * the search, which goes with history=false. An answer without the
-   * header is dropped and turns lookups off for the server.
+   * the rules of `aboutObject`: the query is built from the object
+   * (`build`; null asks nothing) and goes with history=false.
    */
   async related(
     raw: string,
@@ -336,6 +337,48 @@ export class LookupWorker implements LookupService {
     build: (o: KnowledgeObject) => string | null,
     limit: number,
   ): Promise<RelatedLookup> {
+    const r = await this.aboutObject(raw, objectId, (o, scope) => {
+      const q = build(o);
+      if (!q) return null;
+      return (ctx) => ctx.api.lookup(q, { limit, ...(scope.profile ? { profile: scope.profile } : {}) });
+    });
+    if (r.blocked) return r;
+    return { items: r.res ? r.res.data.filter((x) => x.id !== objectId) : [] };
+  }
+
+  /**
+   * The stance spread of `slug` for the sidebar (FR-11 a2, S-15), under
+   * the rules of `aboutObject`: the object must carry the mention. The
+   * slug comes from the page's object, so the request says what page is
+   * open: it goes as a lookup does, with history=false.
+   */
+  async spread(raw: string, objectId: string, slug: string): Promise<SpreadLookup> {
+    const r = await this.aboutObject(raw, objectId, (o) =>
+      (o.mentions ?? []).some((m) => typeof m === 'string' && mentionSlug(m) === slug)
+        ? (ctx) => ctx.api.entityStance(slug)
+        : 'not-this-page',
+    );
+    if (r.blocked) return r;
+    return r.res ? { spread: r.res } : { blocked: 'not-this-page' };
+  }
+
+  /**
+   * A request about one of the page's objects, under the lookup rules:
+   * the gate runs as for the page itself, `objectId` must be one the
+   * lookup found for that page, and the server must have confirmed
+   * `X-Search-History: off` (a cached page answer outlives the probe's
+   * answer in memory: asked again if need be). The object is read and
+   * `ask` turns it into the request (null asks nothing, a reason refuses);
+   * the gate runs again before it is sent, same server and profile, and
+   * nothing goes if the kept answers changed meanwhile. An answer without
+   * the header is dropped and turns lookups off for the server; one that
+   * arrived after the kept answers were wiped is dropped too.
+   */
+  private async aboutObject<R extends { historyOff: boolean }>(
+    raw: string,
+    objectId: string,
+    ask: (o: KnowledgeObject, scope: LookupScope) => ((ctx: LookupContext) => Promise<R>) | PageBlock | null,
+  ): Promise<Blocked | { blocked?: undefined; res: R | null }> {
     const epoch = this.epoch;
     const found = await this.page(raw);
     if (found.blocked) return found;
@@ -343,24 +386,23 @@ export class LookupWorker implements LookupService {
     const first = await this.gate(raw);
     if ('blocked' in first) return first;
     const scope: LookupScope = { serverOrigin: originOf(first.ctx.serverUrl), profile: first.ctx.profile };
-    // A cached answer outlives the probe's answer in memory: asked again if need be.
     const probe = await this.probe(scope.serverOrigin, first.ctx);
     if (probe === null) throw new Unreachable('network');
     if (probe === 'refused') return { blocked: 'history-recorded' };
     const ready = await this.recheck(raw, scope, epoch);
     if ('blocked' in ready) return ready;
-    const o = await ready.ctx.api.object(objectId);
-    const q = build(o);
-    if (!q) return { items: [] };
+    const send = ask(await ready.ctx.api.object(objectId), scope);
+    if (send === null) return { res: null };
+    if (typeof send === 'string') return { blocked: send };
     const again = await this.recheck(raw, scope, epoch);
     if ('blocked' in again) return again;
-    const res = await again.ctx.api.lookup(q, { limit, ...(scope.profile ? { profile: scope.profile } : {}) });
+    const res = await send(again.ctx);
     if (!res.historyOff) {
       this.probes.set(scope.serverOrigin, 'refused');
       return { blocked: 'history-recorded' };
     }
     if (epoch !== this.epoch) return this.stale(raw);
-    return { items: res.data.filter((r) => r.id !== objectId) };
+    return { res };
   }
 
   async invalidate(raw: string): Promise<void> {

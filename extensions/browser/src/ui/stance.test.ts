@@ -1,4 +1,4 @@
-import { STANCES, isStance, stanceForKey } from './stance';
+import { STANCE_PICKED_ITEM, STANCES, isStance, stanceForKey, stanceSwatch } from './stance';
 
 describe('stance', () => {
   it('orders the five values for keys 1–5', () => {
@@ -10,5 +10,14 @@ describe('stance', () => {
     expect(isStance('lean-agree')).toBe(true);
     expect(isStance('Agree')).toBe(false);
     expect(isStance(undefined)).toBe(false);
+  });
+
+  it('picked item: no fill, a ring and a foreground bar; swatch: the stance fill under a foreground icon', () => {
+    expect(STANCE_PICKED_ITEM.split(' ')).toEqual(
+      expect.arrayContaining(['data-[state=on]:bg-transparent', 'data-[state=on]:ring-2', 'data-[state=on]:after:bg-foreground']),
+    );
+    for (const s of STANCES) {
+      expect(stanceSwatch(s).split(' ')).toEqual(expect.arrayContaining([`bg-stance-${s}`, 'text-stance-foreground', 'rounded-sm']));
+    }
   });
 });

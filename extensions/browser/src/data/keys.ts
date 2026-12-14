@@ -21,6 +21,9 @@ export const keys = {
   thisPage: (profile: string | null) => [...keys.pages(), profile ?? '', 'view'] as const,
   pageRelated: (profile: string | null, objectId: string | null) =>
     [...keys.pages(), profile ?? '', 'related', objectId ?? ''] as const,
+  pageCaptures: (profile: string | null) => [...keys.pages(), profile ?? '', 'captures'] as const,
+  pageSpread: (profile: string | null, objectId: string, slug: string) =>
+    [...keys.pages(), profile ?? '', 'spread', objectId, slug] as const,
   /** The server's UI link: probed once per page session. */
   uiLink: () => [ROOT, 'ui-link'] as const,
   /** Related for a draft: the tab and page it shows, its mentions and typed text. */

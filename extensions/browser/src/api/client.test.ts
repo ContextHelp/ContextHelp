@@ -107,6 +107,7 @@ describe('cookies', () => {
     ['pageCaptures', (c) => c.pageCaptures('https://e.x/a')],
     ['object', (c) => c.object('o')],
     ['backlinks', (c) => c.backlinks('a.b')],
+    ['entityStance', (c) => c.entityStance('a.b')],
     ['analyze', (c) => c.analyze({ content: 'u', type: 'url', source: 's', idempotency_key: 'k' })],
     ['entities', (c) => c.entities('a')],
     ['tags', (c) => c.tags('a')],
@@ -427,6 +428,31 @@ describe('endpoints', () => {
     const f = fakeFetch(respond(200, { data: [{ id: 'o' }] }));
     await expect(client(f).backlinks('proj.foo')).resolves.toEqual([{ id: 'o' }]);
     expect(call(f)[0]).toBe('http://h:1/api/v1/entities/proj.foo/backlinks');
+  });
+
+  describe('entityStance', () => {
+    const spread = { total: 3, by_stance: { agree: 2, 'lean-agree': 0, neutral: 0, 'lean-disagree': 0, disagree: 1, none: 0 } };
+    const answer = (header: string | null) =>
+      ({
+        ...respond(200, spread),
+        headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? header : null) },
+      }) as unknown as Response;
+
+    it('reads the stance spread of the entity with history=false, no profile, nothing else sent', async () => {
+      const f = fakeFetch(answer('off'));
+      await expect(client(f).entityStance('proj.foo')).resolves.toEqual({ ...spread, historyOff: true });
+      const u = new URL(call(f)[0]);
+      expect(u.pathname).toBe('/api/v1/entities/proj.foo/stance');
+      expect([...u.searchParams]).toEqual([['history', 'false']]);
+      expect(call(f)[1].method).toBe('GET');
+      expect(call(f)[1].body).toBeUndefined();
+    });
+
+    it('reports whether the server confirmed X-Search-History: off', async () => {
+      await expect(client(fakeFetch(answer(null))).entityStance('a')).resolves.toMatchObject({ historyOff: false });
+      await expect(client(fakeFetch(answer('on'))).entityStance('a')).resolves.toMatchObject({ historyOff: false });
+      await expect(client(fakeFetch(respond(200, spread))).entityStance('a')).resolves.toMatchObject({ historyOff: false });
+    });
   });
 
   it('analyze posts to /analyze', async () => {
