@@ -204,7 +204,7 @@ registry/<name>` (value on stdin); see
 | `storage` | Backend (`type`), database location (`path`), blob store (`blob`) |
 | `server` | Serve side: listener ports, `workers`, `dev`, `access`, `auth`, `quotas`, `allowed_hosts`, `ui`. Client side: `url`, `urls`, `token` |
 | `jobs` | Worker pool timing: `poll_interval`, `stale_timeout`, `max_retries`, `max_hops`, `drain_timeout` |
-| `profile` | Focus profiles: `default`; `profiles.<name>` in `dpkms.yaml` only (a ctxt config holding `profile.profiles` is refused) |
+| `profile` | Focus profiles: `default`; `profiles.<name>` in `dpkms.yaml` only (a ctxt config holding `profile.profiles` is refused). A name is `name` or `namespace:name`: see [Profile names](#profile-names) |
 | `registries` | List of registries: `name`, `url`, `auth`, `sync_mode`, `trust_level`, `entitlement_url` |
 | `registries_global` | `require_signatures` |
 | `providers` | Backend per provider: `video`, `document`, `ocr`, `transcription`, `vision`, `diarization`, `llm`, `embedding` |
@@ -232,6 +232,35 @@ registry/<name>` (value on stdin); see
 | `uri` | `ctxt://` link `handler`: `cli` or `tui` |
 | `i18n` | `enabled`, `preferred_languages`, `auto_translate`, `translate_tags`. Shown by `ctxt config show`; nothing else reads it |
 | `steps` | External pipeline steps directory (`path`) |
+
+### Profile names
+
+A key under `profile.profiles` (and a name given to `dpkms profile`,
+`--profile`, or a request's `profile`) is a name, or `namespace:name`:
+
+- a name part is lowercase letters, digits, hyphens and underscores,
+  starting with a letter or digit, at most 64 characters;
+- `namespace:name` is two name parts with exactly one `:` between them
+  (`acme:writer`). The namespace is accepted, never required.
+
+Anything else is refused, and the refusal says which part broke: an empty
+namespace or name (`:writer`, `acme:`), more than one `:`
+(`acme::writer`, `a:b:c`), another separator (`acme/writer`, `acme.writer`), or
+a part out of shape (`Acme:writer`). An instance whose config holds such a
+name does not start, and a reload bringing one is refused
+(`profile section invalid (invalid profile name)`). YAML reads
+`acme:writer:` as the key `acme:writer`; no quotes needed. In a
+query string, send the `:` as is or as `%3A`.
+
+```yaml
+profile:
+  default: acme:writer
+  profiles:
+    ops:
+      description: Ops desk
+    acme:writer:
+      description: Writer
+```
 
 Defaults for each key are in `setDefaults` in `internal/config/config.go`;
 `ctxt config show --format json` prints the merged values. A template
