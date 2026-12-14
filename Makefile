@@ -511,11 +511,27 @@ zip-browser-ext:
 check-browser-ext-zips:
 	scripts/ci/browser-ext-zips.sh $(BROWSER_EXT)/.exo/zip.json $(BROWSER_EXT)/.exo/check.json
 
+## install-browser-ext-chromium: Install Playwright's Chromium, with its OS packages, for e2e-browser-ext
+install-browser-ext-chromium:
+	cd $(BROWSER_EXT) && $(PNPM) exec playwright install --with-deps chromium
+
+## e2e-browser-ext: Run the browser extension's Playwright e2e against a freshly built dpkms
+##
+## Builds bin/dpkms and hands it to the suite as DPKMS_BIN: e2e/dpkms.ts
+## starts it with a throwaway config, store and HOME behind a counting
+## proxy. exo test:e2e builds the extension first, in production mode,
+## which needs a default server URL: a reserved .test name nothing answers
+## (specs point the extension at the proxy). Needs Playwright's Chromium
+## (install-browser-ext-chromium).
+BROWSER_EXT_E2E_SERVER_URL := https://ctxt.example.test
+e2e-browser-ext: build-dpkms
+	cd $(BROWSER_EXT) && DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e
+
 ## install-raycast-ext: Install the Raycast extension from its lockfile
 install-raycast-ext:
 	cd $(RAYCAST_EXT) && $(PNPM) install --frozen-lockfile
 
-.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-raycast-ext
+.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-browser-ext-chromium e2e-browser-ext install-raycast-ext
 
 ## check-searchgraph-viewer-dist: Rebuild the viewer; fail if the committed bundle drifts
 ##
@@ -867,6 +883,9 @@ ci-extensions:
 	$(CI_STEP) build-browser-ext
 	$(CI_STEP) zip-browser-ext
 	$(CI_STEP) check-browser-ext-zips
+	$(CI_STEP) ci-drop-replaces
+	$(CI_STEP) install-browser-ext-chromium
+	$(CI_STEP) e2e-browser-ext
 	$(CI_STEP) install-raycast-ext
 
 # Postgres the integration job's service runs. Credentials default to the
