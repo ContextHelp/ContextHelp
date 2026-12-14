@@ -64,7 +64,7 @@ The other serve settings follow the same order (flag, env var, file, default):
 
 `--bind loopback` (or `server.bind: loopback`) keeps a protected or public instance off the network, for one only this computer uses or one behind a reverse proxy on the same host; its callers still need keys. `all` needs protected or public access, since a private instance authenticates nobody: on a private instance `ctxt config validate` fails and `dpkms serve` refuses to start before any listener binds, naming `server.access`, whether `all` came from the flag, the env var or the file. The check uses the access class after `--public` applies. A `--bind` value other than `loopback` or `all` exits 2. The cookie bridge binds 127.0.0.1 either way. See the access table in [SECURITY.md](../../SECURITY.md#access-classes).
 
-`search.history.enabled` is read by dpkms. Searches a person runs (`ctxt find`, `POST /find`, `GET /search`) are recorded per principal; MCP search tool calls from agents are never recorded. When it is `false`, `ctxt find` and `GET /search` record nothing in search history; entries already stored stay until cleared. Clear your own history with `DELETE /api/v1/search-history` (all of it, entries recorded with no profile included) or `DELETE /api/v1/search-history?profile_id=<id>` (one profile); it never removes another principal's entries and needs `delete:searches`. Set the option in `dpkms.yaml`, or per run with `dpkms serve -c search.history.enabled=false`; there is no env var.
+`search.history.enabled` is read by dpkms. Searches a person runs (`ctxt find`, `POST /find`, `GET /search`) are recorded per principal; MCP search tool calls from agents are never recorded. When it is `false`, `ctxt find` and `GET /search` record nothing in search history; entries already stored stay until cleared. Clear your own history with `ctxt history clear` or `DELETE /api/v1/search-history` (all of it, entries recorded with no profile included), or one profile's with `--profile-id <id>` / `?profile_id=<id>`. Every caller, the owner included, clears only its own entries; both need `delete:searches`. The owner alone can clear every principal's history with `ctxt history clear --all-principals` / `?all_principals=true` (one profile's with the profile id too); any other principal is refused with 403 and nothing is removed. Set the option in `dpkms.yaml`, or per run with `dpkms serve -c search.history.enabled=false`; there is no env var.
 
 ### Inbound auth, roles and scopes
 
@@ -133,7 +133,7 @@ A principal needs at least one known role; an unknown role on a declared key fai
 | `delete:objects` | admin | `DELETE /objects/{id}` |
 | `delete:edges` | admin | `DELETE /edges` |
 | `delete:aliases` | admin | `DELETE /aliases/{alias}` |
-| `delete:searches` | admin | `DELETE /saved-searches/{name}`, `DELETE /search-history` |
+| `delete:searches` | admin | `DELETE /saved-searches/{name}`, `DELETE /search-history` (the caller's own; `all_principals=true` is the owner's alone) |
 | `delete:feeds` | admin | `DELETE /feeds/{id}` |
 | `process:inbox` | admin | `POST /inbox/{id}/triage`, `inbox/{id}/discard`, `inbox/clear` |
 | `cancel:jobs` | admin | `POST /jobs/{id}/cancel` (`ctxt job cancel`) |

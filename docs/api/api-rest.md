@@ -1304,12 +1304,12 @@ The searches recorded for the caller (see `search.history.enabled` in [config-an
 {"data": [{"id": "sh_1a2b3c4d", "query": "burn rate", "profile_id": "work", "strategies_used": "fts,vector", "result_count": 3, "owner_principal": "owner", "searched_at": "2026-03-04T10:00:00Z"}]}
 ```
 
-`DELETE` removes searches and answers `204` with no body: one profile's with `profile_id`, otherwise all of them, those recorded with no profile included. Scope: `delete:searches`. The owner's request removes every principal's searches; a principal other than the owner removes only the ones it ran. A backend without search history answers `501 NOT_IMPLEMENTED`.
+`DELETE` removes the caller's own searches and answers `204` with no body: one profile's with `profile_id`, otherwise all of them, those recorded with no profile included. Scope: `delete:searches`. Every caller, the owner included, removes only the searches it ran. `all_principals=true` removes every principal's searches instead (one profile's with `profile_id`); it is the owner's alone, and any other principal gets `403` with nothing removed. `all_principals=false` is the plain clear; any other value is `400 INVALID_PARAM`. A backend without search history answers `501 NOT_IMPLEMENTED`.
 
 | Route | Command |
 |---|---|
 | `GET /search-history` | `ctxt history list [--profile-id ID] [--limit N] [--offset N]`; `--format json` prints the answer as served |
-| `DELETE /search-history` | `ctxt history clear [--profile-id ID] --confirm-token=<token>`: destructive, refused until the token its refusal prints is passed back; `--format json` prints `{"cleared": true}`, with `profile_id` when given; the text answer says whose searches went (every principal's for the owner, the caller's own for anyone else, both cases when the key holds no `read:system` to ask `GET /whoami`) |
+| `DELETE /search-history` | `ctxt history clear [--profile-id ID] [--all-principals] --confirm-token=<token>`: destructive, refused until the token its refusal prints is passed back; `--all-principals` sends `all_principals=true` (owner only, exit 5 for anyone else); `--format json` prints `{"cleared": true}`, with `profile_id` and `all_principals` when given; the text answer says whose searches went (the caller's own, or every principal's with `--all-principals`) |
 
 A refusal follows the shared exit table: `403` without `delete:searches` exits 5.
 
