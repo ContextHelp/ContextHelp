@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -28,7 +29,13 @@ var listCmd = &cobra.Command{
 Filters combine with AND: type, subtype, tags, mention, pipeline,
 status, creation dates (--since, --until), and metadata facets (type,
 topic, person, source type, dates mentioned: --mentioned-since,
---mentioned-until). --q runs an RSQL query instead.
+--mentioned-until). --q runs an RSQL query instead; the instance keeps
+it in your search history unless --no-history is given.
+
+--sort stance orders by your stance, agree to disagree (--dir desc:
+disagree to agree), objects without one last. --facets adds the count
+per stance. The stance is the instance owner's alone: any other
+principal's --sort stance is refused, and its facets carry no stance.
 
 --tagged takes a comma list, a repeated flag, or both. A plain tag is
 optional: with no + tag, one listed tag must match. A leading + requires a
@@ -78,6 +85,9 @@ Examples:
   # Most recently updated first
   ctxt list --sort updated
 
+  # By your stance: agree first, objects without a stance last
+  ctxt list --sort stance
+
   # Follow changes: objects created or updated after change sequence 0,
   # oldest change first; pass next_changed_after back to continue
   ctxt list --changed-after 0 --status all -o json
@@ -86,7 +96,10 @@ Examples:
   ctxt list --facets
 
   # Use query language (several tags at once)
-  ctxt list --q "type==url;tag=in=(ux,design)"`,
+  ctxt list --q "type==url;tag=in=(ux,design)"
+
+  # A query kept out of your search history
+  ctxt list --q "type==url" --no-history`,
 	RunE: runList,
 }
 
@@ -96,6 +109,7 @@ var listSorts = map[string]string{
 	"created": "created_at",
 	"recent":  "created_at",
 	"updated": "updated_at",
+	"stance":  "stance",
 }
 
 func init() {
@@ -118,6 +132,7 @@ func init() {
 	listCmd.Flags().String("since", "", sinceFlagUsage)
 	listCmd.Flags().String("until", "", untilFlagUsage)
 	listCmd.Flags().String("q", "", "RSQL query, answered by the instance's search")
+	listCmd.Flags().Bool("no-history", false, "keep the --q query out of your search history")
 	listCmd.Flags().String("status", "", "filter by status (active|inbox|discarded|raw|all)")
 
 	// Metadata facet filters
@@ -127,13 +142,13 @@ func init() {
 	listCmd.Flags().String("mentioned-since", "", mentionedSinceUsage)
 	listCmd.Flags().String("mentioned-until", "", mentionedUntilUsage)
 	listCmd.Flags().String("source-type", "", "filter by source_type")
-	listCmd.Flags().Bool("facets", false, "show metadata type count breakdown")
+	listCmd.Flags().Bool("facets", false, "show the count per metadata type and, for the owner, per stance")
 
 	// Display flags
 	listCmd.Flags().Int("limit", 50, "maximum results (0: every match)")
 	listCmd.Flags().Int("start", 0, "pagination offset")
-	listCmd.Flags().String("sort", "created", "sort by created (synonym: recent) or updated")
-	listCmd.Flags().String("dir", "desc", "sort direction (asc|desc)")
+	listCmd.Flags().String("sort", "created", "sort by created (synonym: recent), updated or stance (the owner's only)")
+	listCmd.Flags().String("dir", "desc", "sort direction (asc|desc); under --sort stance, agree first unless desc")
 	listCmd.Flags().Int64("changed-after", 0,
 		"list by change order: objects created or updated after this change sequence (0: from the first), oldest change first; prints next_changed_after")
 
@@ -146,7 +161,7 @@ func init() {
 
 	// Bind flags to viper
 	for _, name := range []string{
-		"type", "tagged", "mention", "pipeline", "subtype", "since", "until", "q", "status",
+		"type", "tagged", "mention", "pipeline", "subtype", "since", "until", "q", "no-history", "status",
 		"meta-type", "topic", "person", "mentioned-since", "mentioned-until", "source-type", "facets",
 		"limit", "start", "sort", "dir", "changed-after", "cursor", "advance",
 	} {
@@ -166,6 +181,12 @@ func runList(cmd *cobra.Command, args []string) error {
 		return output.UsageError("--advance requires --cursor <name>")
 	}
 
+	if viper.GetBool("list.no-history") && viper.GetString("list.q") == "" {
+		e := output.UsageError("--no-history applies to a --q query only")
+		e.SuggestedFix = "a list without --q is never kept in the search history; drop --no-history"
+		return e
+	}
+
 	if cmd.Flags().Changed("changed-after") {
 		return runListChanges(ctx, cmd)
 	}
@@ -178,9 +199,10 @@ func runList(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		objects, total, err := client.Search(ctx, dpkmsclient.SearchRequest{
-			Query:  q,
-			Limit:  viper.GetInt("list.limit"),
-			Offset: viper.GetInt("list.start"),
+			Query:     q,
+			Limit:     viper.GetInt("list.limit"),
+			Offset:    viper.GetInt("list.start"),
+			NoHistory: viper.GetBool("list.no-history"),
 		})
 		if err != nil {
 			return err
@@ -204,9 +226,10 @@ func runList(cmd *cobra.Command, args []string) error {
 		return runListWithCursor(ctx, cmd, client, filter, cursorName, advance)
 	}
 
-	// --facets: show metadata type count breakdown alongside results.
+	// --facets: the counts per metadata type and, for the owner, per
+	// stance, alongside the results.
 	if viper.GetBool("list.facets") {
-		counts, err := client.ObjectFacets(ctx, filter)
+		facets, err := client.ObjectFacets(ctx, filter)
 		if err != nil {
 			return err
 		}
@@ -215,22 +238,17 @@ func runList(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				return err
 			}
-			return outputJSON(os.Stdout, map[string]any{
+			doc := map[string]any{
 				"objects": objects,
 				"total":   total,
-				"facets":  counts,
-			})
+				"facets":  facets.Data,
+			}
+			if facets.Stance != nil {
+				doc["stance_facets"] = facets.Stance
+			}
+			return outputJSON(os.Stdout, doc)
 		}
-		types := make([]string, 0, len(counts))
-		for t := range counts {
-			types = append(types, t)
-		}
-		slices.Sort(types)
-		fmt.Printf("Facets (metadata type):\n")
-		for _, t := range types {
-			fmt.Printf("  %-20s %d\n", t, counts[t])
-		}
-		fmt.Println()
+		printFacets(os.Stdout, facets)
 	}
 
 	objects, total, err := client.ListObjects(ctx, filter)
@@ -297,13 +315,18 @@ func listFilter(cmd *cobra.Command) (dpkmsclient.ObjectFilter, error) {
 	sortBy := viper.GetString("list.sort")
 	apiSort, ok := listSorts[sortBy]
 	if !ok {
-		e := output.UsageError(fmt.Sprintf("--sort %q: want created, recent or updated", sortBy))
-		e.SuggestedFix = "sort by created (the default; recent is a synonym) or updated"
+		e := output.UsageError(fmt.Sprintf("--sort %q: want created, recent, updated or stance", sortBy))
+		e.SuggestedFix = "sort by created (the default; recent is a synonym), updated or stance"
 		return dpkmsclient.ObjectFilter{}, e
 	}
 	dir := viper.GetString("list.dir")
 	if dir != "asc" && dir != "desc" {
 		return dpkmsclient.ObjectFilter{}, output.UsageError(fmt.Sprintf("--dir %q: want asc or desc", dir))
+	}
+	// The stance order runs agree to disagree unless desc is asked for;
+	// the --dir default (desc, newest first) is not a request.
+	if apiSort == storage.SortStance && !cmd.Flags().Changed("dir") {
+		dir = ""
 	}
 	f := dpkmsclient.ObjectFilter{
 		Type:       viper.GetString("list.type"),
@@ -328,6 +351,27 @@ func listFilter(cmd *cobra.Command) (dpkmsclient.ObjectFilter, error) {
 		return dpkmsclient.ObjectFilter{}, err
 	}
 	return f, nil
+}
+
+// printFacets prints the counts per metadata type and, when the
+// instance answered them (the owner only), per stance in stance order.
+func printFacets(w io.Writer, facets dpkmsclient.ObjectFacetCounts) {
+	types := make([]string, 0, len(facets.Data))
+	for t := range facets.Data {
+		types = append(types, t)
+	}
+	slices.Sort(types)
+	fmt.Fprintf(w, "Facets (metadata type):\n")
+	for _, t := range types {
+		fmt.Fprintf(w, "  %-20s %d\n", t, facets.Data[t])
+	}
+	if facets.Stance != nil {
+		fmt.Fprintf(w, "Facets (stance):\n")
+		for _, st := range storage.Stances {
+			fmt.Fprintf(w, "  %-20s %d\n", st, facets.Stance[string(st)])
+		}
+	}
+	fmt.Fprintln(w)
 }
 
 func printObjectResults(cmd *cobra.Command, objects []*storage.KnowledgeObject, total int) error {

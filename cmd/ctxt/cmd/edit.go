@@ -7,6 +7,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
@@ -17,13 +18,23 @@ var editCmd = &cobra.Command{
 	Short: "Modify knowledge object metadata",
 	Long: `Edit metadata for a knowledge object on the dpkms instance.
 
-Editable fields are title, summary, tags, mentions and subtype. The
-title is the object's first summary: --title replaces the summaries
+Editable fields are title, summary, tags, mentions, subtype and stance.
+The title is the object's first summary: --title replaces the summaries
 with the new title, --summary replaces the first summary and keeps the
 others, so the two can't be combined.
 
+--stance sets your stance on the object (agree, lean-agree, neutral,
+lean-disagree, disagree); --clear-stance removes it. Each change is kept
+in the object's stance history. The stance is the instance owner's
+alone: any other principal is refused (exit 5) and nothing is written.
+
+--if-version N applies the edit only while the object is still at
+version N (ctxt show prints it); if someone changed it since, nothing is
+written and the command exits 4 naming the current version.
+
 The edit goes to the instance through PATCH /api/v1/objects/{id} and
-needs a token with write:objects (the writer or admin role).
+needs a token with write:objects (the writer or admin role). With
+--format json it prints the updated object as the instance answers it.
 
 Examples:
   # Update title
@@ -36,7 +47,13 @@ Examples:
   ctxt edit obj_12345678 --mention "@ui.best-practice @ux.onboarding"
 
   # Update multiple fields
-  ctxt edit obj_12345678 --title "New title" --tags "ux" --subtype "article"`,
+  ctxt edit obj_12345678 --title "New title" --tags "ux" --subtype "article"
+
+  # Set your stance, only if nobody changed the object since version 3
+  ctxt edit obj_12345678 --stance lean-agree --if-version 3
+
+  # Clear your stance
+  ctxt edit obj_12345678 --clear-stance`,
 	Args: cobra.ExactArgs(1),
 	RunE: runEdit,
 }
@@ -48,6 +65,7 @@ func init() {
 		{Title: "Update the title", Command: "ctxt edit obj_12345678 --title \"New title\""},
 		{Title: "Replace tags", Command: "ctxt edit obj_12345678 --tags ux,onboarding,critical"},
 		{Title: "Update multiple fields", Command: "ctxt edit obj_12345678 --title \"X\" --subtype article"},
+		{Title: "Set your stance at a known version", Command: "ctxt edit obj_12345678 --stance agree --if-version 3"},
 	})
 	cliconv.WithNextSteps(editCmd, []cliconv.NextStep{
 		{When: "on success", Suggest: "ctxt show <id>", Reason: "confirm the updated metadata"},
@@ -61,6 +79,9 @@ func init() {
 	editCmd.Flags().String("tags", "", "replace tags; separated by commas or spaces, a leading # is optional, case is kept, and a tag differing only in case from a stored one keeps the stored spelling")
 	editCmd.Flags().StringArray("mention", nil, "replace mentions with @namespace.slug; repeatable, comma- or space-separated (e.g. --mention @client.acme,@project.foo)")
 	editCmd.Flags().String("subtype", "", "update subtype")
+	editCmd.Flags().String("stance", "", "set your stance: "+storage.StanceNames()+" (the owner's only)")
+	editCmd.Flags().Bool("clear-stance", false, "remove your stance (the owner's only)")
+	editCmd.Flags().Int64("if-version", 0, "apply only while the object is at this version (ctxt show prints it); otherwise exit 4")
 }
 
 // editField is one edited field, in the order edit reports them.
@@ -108,9 +129,32 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		patch.Subtype = &v
 		fields = append(fields, editField{"subtype", v})
 	}
+	clearStance, _ := cmd.Flags().GetBool("clear-stance")
+	if cmd.Flags().Changed("stance") && clearStance {
+		return output.UsageError("--stance and --clear-stance cannot be combined")
+	}
+	if cmd.Flags().Changed("stance") {
+		st, err := storage.ParseStance(flag("stance"))
+		if err != nil {
+			return output.UsageError("--stance: " + err.Error())
+		}
+		patch.Stance = storage.OptionalStance{Set: true, Value: &st}
+		fields = append(fields, editField{"stance", string(st)})
+	}
+	if clearStance {
+		patch.Stance = storage.OptionalStance{Set: true}
+		fields = append(fields, editField{"stance", "(cleared)"})
+	}
+	if cmd.Flags().Changed("if-version") {
+		v, _ := cmd.Flags().GetInt64("if-version")
+		if v < 1 {
+			return output.UsageError(fmt.Sprintf("--if-version %d: want a version >= 1, as ctxt show prints it", v))
+		}
+		patch.IfVersion = v
+	}
 	if len(fields) == 0 {
 		e := output.UsageError("no fields to update")
-		e.SuggestedFix = "pass at least one of --title, --summary, --tags, --mention, --subtype"
+		e.SuggestedFix = "pass at least one of --title, --summary, --tags, --mention, --subtype, --stance, --clear-stance"
 		return e
 	}
 
@@ -118,14 +162,21 @@ func runEdit(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := client.UpdateObject(cmd.Context(), id, patch); err != nil {
+	obj, err := client.UpdateObject(cmd.Context(), id, patch)
+	if err != nil {
 		return err
 	}
 
 	w := cmd.OutOrStdout()
+	if isJSONOutput() {
+		return outputJSON(w, obj)
+	}
 	fmt.Fprintf(w, "Updated %s\n", id)
 	for _, f := range fields {
 		fmt.Fprintf(w, "  %s: %s\n", f.name, f.value)
+	}
+	if obj.Version > 0 {
+		fmt.Fprintf(w, "  version: %d\n", obj.Version)
 	}
 	return nil
 }

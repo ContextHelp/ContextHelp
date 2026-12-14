@@ -43,7 +43,6 @@ var (
 // Routes whose command lands later on this branch, by the command each
 // waits for.
 var (
-	pendingStanceSpread  = ExemptPendingCommand{Command: "ctxt entity stance <slug>"}
 	pendingProfiles      = ExemptPendingCommand{Command: "ctxt profile list"}
 	pendingExtensionDebt = ExemptPendingCommand{Command: "ctxt tags, ctxt events --follow and ctxt history list, clear"}
 )
@@ -104,7 +103,6 @@ var pinnedExemptions = func() []PinnedExemption {
 		{del, "/steward/grants/{id}/elevate", permanentStewardElevation},
 
 		{get, "/tags", pendingExtensionDebt},
-		{get, "/entities/{slug}/stance", pendingStanceSpread},
 		{get, "/events", pendingExtensionDebt},
 		{get, "/profiles", pendingProfiles},
 		{get, "/search-history", pendingExtensionDebt},

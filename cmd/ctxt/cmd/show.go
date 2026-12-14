@@ -21,7 +21,8 @@ var showCmd = &cobra.Command{
 	Short: "Display knowledge object details",
 	Long: `Display detailed information about a knowledge object, read from
 the dpkms instance ctxt resolves, with the objects related to it through
-shared mentions.
+shared mentions. The version it prints is what ctxt edit --if-version
+takes; the stance is printed for the instance owner only.
 
 If no ID is provided, it will check the clipboard for an ID.
 
@@ -95,6 +96,14 @@ func runShow(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Pipeline:  %s\n", obj.Pipeline)
 	fmt.Printf("Created:   %s\n", obj.CreatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Printf("Updated:   %s\n", obj.UpdatedAt.Format("2006-01-02 15:04:05"))
+	if obj.Version > 0 {
+		// What ctxt edit --if-version takes.
+		fmt.Printf("Version:   %d\n", obj.Version)
+	}
+	if obj.Stance != nil {
+		// Served to the owner only.
+		fmt.Printf("Stance:    %s\n", *obj.Stance)
+	}
 	if obj.Source != "" {
 		fmt.Printf("Source:    %s\n", obj.Source)
 	}

@@ -1,0 +1,29 @@
+{
+  "content_hash": "sha256:st-lean",
+  "created_at": "2026-01-01T09:00:00Z",
+  "fts_indexed": true,
+  "id": "st-lean",
+  "raw_content": "stance corpus st-lean",
+  "stance": "neutral",
+  "stance_history": [
+    {
+      "changed_at": "2026-01-01T09:00:00Z",
+      "next": "lean-agree",
+      "previous": null,
+      "principal": "ST-STANCE-BY-CANARY"
+    },
+    {
+      "changed_at": "2026-01-01T09:00:00Z",
+      "next": "neutral",
+      "previous": "lean-agree"
+    }
+  ],
+  "status": "active",
+  "summaries": [
+    "About st-lean"
+  ],
+  "text_content": "stance corpus st-lean",
+  "type": "note",
+  "updated_at": "2026-01-01T09:00:00Z",
+  "version": 3
+}

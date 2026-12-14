@@ -107,6 +107,9 @@ type SearchRequest struct {
 	// Profile is the caller's focus profile, a lens: dpkms never
 	// narrows the search by it. "" names none.
 	Profile string
+	// NoHistory keeps the search out of the caller's search history
+	// (history=false).
+	NoHistory bool
 }
 
 // Search runs req and returns one page of objects and the total match
@@ -119,6 +122,9 @@ func (c *Client) Search(ctx context.Context, req SearchRequest) ([]*storage.Know
 	}
 	if req.Profile != "" {
 		q.Set("profile", req.Profile)
+	}
+	if req.NoHistory {
+		q.Set("history", "false")
 	}
 	var out struct {
 		Data  []*storage.KnowledgeObject `json:"data"`

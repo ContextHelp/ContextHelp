@@ -341,7 +341,7 @@ func nextChangedAfter(objs []*storage.KnowledgeObject, after int64) int64 {
 // ObjectFacets handles GET /api/v1/objects/facets: counts of the objects
 // matching the object filter by metadata type (data; objects without one
 // count under "(none)") and, for the owner, by stance (stance, every
-// stance named; Service.StanceFacets). A restricted viewer's answer has
+// stance named): Service.ObjectFacets. A restricted viewer's answer has
 // no stance key.
 func ObjectFacets(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -359,21 +359,12 @@ func ObjectFacets(svc *service.Service) http.HandlerFunc {
 			writeParamError(w, perr)
 			return
 		}
-		counts, err := svc.FacetCounts(r.Context(), filter)
+		res, err := svc.ObjectFacets(r.Context(), filter)
 		if err != nil {
 			internalErrors.write(w, r, err)
 			return
 		}
-		stance, err := svc.StanceFacets(r.Context(), filter)
-		if err != nil {
-			internalErrors.write(w, r, err)
-			return
-		}
-		resp := map[string]any{"data": counts}
-		if stance != nil {
-			resp["stance"] = stance
-		}
-		WriteJSON(w, http.StatusOK, resp)
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
 

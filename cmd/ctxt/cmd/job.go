@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -187,10 +188,10 @@ func runJobList(cmd *cobra.Command, _ []string) error {
 		return cliformat.DispatchRows(cmd, out, rows)
 	}
 	fmt.Fprintf(out, "Jobs (%d total)\n\n", total)
-	headers := []string{"ID", "Type", "Status", "Pipeline", "Created"}
+	headers := []string{"ID", "Type", "Status", "Pipeline", "Replays", "Created"}
 	table := make([][]string, 0, len(rows))
 	for _, r := range rows {
-		table = append(table, []string{r.ID, r.Type, r.Status, r.Pipeline, r.Created})
+		table = append(table, []string{r.ID, r.Type, r.Status, r.Pipeline, strconv.Itoa(r.Replays), r.Created})
 	}
 	printTable(out, headers, table)
 	return nil
@@ -202,7 +203,10 @@ type clientJobRow struct {
 	Type     string `table:"Type"`
 	Status   string `table:"Status"`
 	Pipeline string `table:"Pipeline"`
-	Created  string `table:"Created"`
+	// Replays counts the replays of the job's idempotency key that
+	// re-ran it after it failed.
+	Replays int    `table:"Replays"`
+	Created string `table:"Created"`
 }
 
 func clientJobRows(jobs []*storage.Job) []clientJobRow {
@@ -213,6 +217,7 @@ func clientJobRows(jobs []*storage.Job) []clientJobRow {
 			Type:     j.Type,
 			Status:   string(j.Status),
 			Pipeline: j.Pipeline,
+			Replays:  j.ReplayCount,
 			Created:  j.CreatedAt.Format("2006-01-02 15:04"),
 		})
 	}
@@ -246,6 +251,7 @@ func runJobStatus(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "Completed:  %s\n", job.CompletedAt.Format(ts))
 	}
 	fmt.Fprintf(out, "Retries:    %d/%d\n", job.RetryCount, job.MaxRetries)
+	fmt.Fprintf(out, "Replays:    %d\n", job.ReplayCount)
 	if job.Error != "" {
 		fmt.Fprintf(out, "\nError: %s\n", job.Error)
 	}

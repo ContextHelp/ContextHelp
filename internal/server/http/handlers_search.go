@@ -13,45 +13,42 @@ import (
 // missing header as recorded.
 const HeaderSearchHistory = "X-Search-History"
 
-// Search handles RSQL search queries. The search is recorded in the
+// Search handles GET /api/v1/search: one page of the objects an RSQL
+// query matches (Service.SearchRSQL). The search is recorded in the
 // caller's search history unless history=false, which the response
 // confirms with X-Search-History: off.
 func Search(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query().Get("q")
-		if q == "" {
+		params := r.URL.Query()
+		// profile, when sent, is a focus lens and narrows nothing.
+		req := service.SearchRSQLRequest{
+			Query:         params.Get("q"),
+			Limit:         parseIntDefault(params.Get("limit"), 20),
+			Offset:        parseIntDefault(params.Get("offset"), 0),
+			Profile:       params.Get("profile"),
+			RecordHistory: true,
+		}
+		if req.Query == "" {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "q parameter is required")
 			return
 		}
-		record := true
-		if params := r.URL.Query(); params.Has("history") {
+		if params.Has("history") {
 			b, err := parseHistoryParam(params.Get("history"))
 			if err != nil {
 				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "history must be true or false")
 				return
 			}
-			record = b
+			req.RecordHistory = b
 		}
-
-		limit := parseIntDefault(r.URL.Query().Get("limit"), 20)
-		offset := parseIntDefault(r.URL.Query().Get("offset"), 0)
-		// profile, when sent, is a focus lens and narrows nothing.
-		results, total, err := svc.SearchObjects(r.Context(), q, limit, offset)
+		res, err := svc.SearchRSQL(r.Context(), req)
 		if err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 			return
 		}
-
-		if record {
-			svc.RecordSearchHistory(r.Context(), q, r.URL.Query().Get("profile"), "rsql", len(results))
-		} else {
+		if !req.RecordHistory {
 			w.Header().Set(HeaderSearchHistory, "off")
 		}
-
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"data":  results,
-			"total": total,
-		})
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
 

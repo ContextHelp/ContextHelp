@@ -145,6 +145,7 @@ func init() {
 	findCmd.Flags().String("until", "", untilFlagUsage)
 	findCmd.Flags().String("source-type", "", "filter by source_type")
 	findCmd.Flags().Bool("facets", false, "show metadata type count breakdown")
+	findCmd.Flags().Bool("no-history", false, "keep this search out of your search history")
 
 	// Embedding provider overrides for --graph's local search.
 	embeddings.AddFlags(findCmd.Flags(), &findEmbedding)
@@ -218,6 +219,7 @@ func runFind(cmd *cobra.Command, args []string) error {
 	mode := findMode(searchCfg)
 	explain, _ := cmd.Flags().GetBool("explain")
 	facets, _ := cmd.Flags().GetBool("facets")
+	noHistory, _ := cmd.Flags().GetBool("no-history")
 	// --explain only applies to hybrid mode, and replaces the facet
 	// breakdown there.
 	explain = explain && mode == service.FindModeHybrid
@@ -232,14 +234,15 @@ func runFind(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	res, err := client.Find(ctx, dpkmsclient.FindRequest{
-		Query:   query,
-		Mode:    mode,
-		Limit:   limit,
-		Profile: explicitProfileName(cmd),
-		Filter:  filter,
-		Search:  findSearchKnobs(searchCfg),
-		Explain: explain,
-		Facets:  facets,
+		Query:     query,
+		Mode:      mode,
+		Limit:     limit,
+		Profile:   explicitProfileName(cmd),
+		Filter:    filter,
+		Search:    findSearchKnobs(searchCfg),
+		Explain:   explain,
+		Facets:    facets,
+		NoHistory: noHistory,
 	})
 	if err != nil {
 		return err

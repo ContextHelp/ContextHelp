@@ -8,20 +8,27 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
-// ObjectFacets counts the objects f selects by metadata type (GET
-// /api/v1/objects/facets); objects without one count under "(none)".
-// f's page fields are not sent.
-func (c *Client) ObjectFacets(ctx context.Context, f ObjectFilter) (map[string]int, error) {
-	var out struct {
-		Data map[string]int `json:"data"`
-	}
+// ObjectFacetCounts is the answer to GET /api/v1/objects/facets: counts
+// by metadata type (Data; objects without one count under "(none)") and,
+// for the instance owner only, by stance (Stance, every stance named;
+// nil for anyone else).
+type ObjectFacetCounts struct {
+	Data   map[string]int `json:"data"`
+	Stance map[string]int `json:"stance,omitempty"`
+}
+
+// ObjectFacets counts the objects f selects (GET
+// /api/v1/objects/facets). f's page fields are not sent. Data is never
+// nil.
+func (c *Client) ObjectFacets(ctx context.Context, f ObjectFilter) (ObjectFacetCounts, error) {
+	var out ObjectFacetCounts
 	if err := c.Get(ctx, "/api/v1/objects/facets", f.filterQuery(), &out); err != nil {
-		return nil, err
+		return ObjectFacetCounts{}, err
 	}
 	if out.Data == nil {
 		out.Data = map[string]int{}
 	}
-	return out.Data, nil
+	return out, nil
 }
 
 // RelatedObjects returns the objects that share a mention target with

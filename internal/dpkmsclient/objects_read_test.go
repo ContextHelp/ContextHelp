@@ -248,7 +248,7 @@ func TestObjects_FilterAndFacets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]int{"observation": 1, "task": 1}; !reflect.DeepEqual(counts, want) {
+	if want := map[string]int{"observation": 1, "task": 1}; !reflect.DeepEqual(counts.Data, want) {
 		t.Errorf("facets topic=auth = %v, want %v", counts, want)
 	}
 }

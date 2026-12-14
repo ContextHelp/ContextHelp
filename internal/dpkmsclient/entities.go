@@ -77,3 +77,27 @@ func (c *Client) EntityBacklinks(ctx context.Context, slug string) ([]*storage.K
 	}
 	return out.Data, nil
 }
+
+// StanceSpread is the answer to GET /api/v1/entities/{slug}/stance: how
+// the owner's active objects that mention the entity divide by stance.
+// ByStance names every stance and "none"; Total sums them.
+type StanceSpread struct {
+	Total    int            `json:"total"`
+	ByStance map[string]int `json:"by_stance"`
+}
+
+// EntityStanceSpread returns the stance spread of the entity slug names,
+// narrowed to profile when not "". The stance is the owner's alone: any
+// other principal is refused (403 OWNER_ONLY_FIELD, exit 5). An entity
+// the instance does not hold is a NOT_FOUND error (exit 3).
+func (c *Client) EntityStanceSpread(ctx context.Context, slug, profile string) (StanceSpread, error) {
+	var q url.Values
+	if profile != "" {
+		q = url.Values{"profile": {profile}}
+	}
+	var out StanceSpread
+	if err := c.Get(ctx, "/api/v1/entities/"+url.PathEscape(slug)+"/stance", q, &out); err != nil {
+		return StanceSpread{}, err
+	}
+	return out, nil
+}

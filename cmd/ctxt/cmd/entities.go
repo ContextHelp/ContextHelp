@@ -7,8 +7,10 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"hop.top/kit/go/console/output"
 )
 
 var entitiesCmd = &cobra.Command{
@@ -30,7 +32,10 @@ Examples:
   ctxt entity search "checkout"
 
   # Show entity backlinks
-  ctxt entity backlinks ui.best-practice`,
+  ctxt entity backlinks ui.best-practice
+
+  # How your objects on an entity divide by stance
+  ctxt entity stance ui.best-practice`,
 }
 
 var entitiesListCmd = &cobra.Command{
@@ -80,6 +85,27 @@ output emits the full object records.`,
 	RunE: runEntitiesBacklinks,
 }
 
+var entitiesStanceCmd = &cobra.Command{
+	Use:   "stance <slug>",
+	Short: "Show how your objects on an entity divide by stance",
+	Long: `Count the active objects that mention the entity by your stance on
+them: agree, lean-agree, neutral, lean-disagree, disagree, and none for
+the objects without a stance, with their total. --profile narrows the
+count to one focus profile's objects.
+
+The stance is the instance owner's alone: any other principal is refused
+(exit 5) and no count is printed. An unknown entity exits 3. The read is
+never kept in your search history. JSON output (--format json) is the
+spread as the instance answers it: total and by_stance.`,
+	Args: func(_ *cobra.Command, args []string) error {
+		if len(args) != 1 {
+			return output.UsageError("give one entity: ctxt entity stance <slug>")
+		}
+		return nil
+	},
+	RunE: runEntitiesStance,
+}
+
 func init() {
 	rootCmd.AddCommand(entitiesCmd)
 
@@ -88,6 +114,7 @@ func init() {
 	entitiesCmd.AddCommand(entitiesShowCmd)
 	entitiesCmd.AddCommand(entitiesSearchCmd)
 	entitiesCmd.AddCommand(entitiesBacklinksCmd)
+	entitiesCmd.AddCommand(entitiesStanceCmd)
 
 	// 12fcc conformance: side-effect annotations. All four entity
 	// leaves are pure read operations (list, show, search, backlinks:
@@ -96,10 +123,12 @@ func init() {
 	cliconv.WithSideEffect(entitiesShowCmd, cliconv.SideEffectRead)
 	cliconv.WithSideEffect(entitiesSearchCmd, cliconv.SideEffectRead)
 	cliconv.WithSideEffect(entitiesBacklinksCmd, cliconv.SideEffectRead)
+	cliconv.WithSideEffect(entitiesStanceCmd, cliconv.SideEffectRead)
 
 	// Kit verb defaults cover list/show/search (Yes). "backlinks" is
 	// not in the default table; tag explicitly.
 	cliconv.WithIdempotency(entitiesBacklinksCmd, cliconv.IdempotencyYes)
+	cliconv.WithIdempotency(entitiesStanceCmd, cliconv.IdempotencyYes)
 
 	// 12fcc strict-gate: examples on every leaf (all four are reads,
 	// so no next-steps required).
@@ -118,6 +147,10 @@ func init() {
 	cliconv.WithExamples(entitiesBacklinksCmd, []cliconv.Example{
 		{Title: "List objects referencing the entity", Command: "ctxt entity backlinks ui.best-practice"},
 		{Title: "JSON for scripting", Command: "ctxt entity backlinks ui.best-practice --format json"},
+	})
+	cliconv.WithExamples(entitiesStanceCmd, []cliconv.Example{
+		{Title: "Stance spread of an entity", Command: "ctxt entity stance ui.best-practice"},
+		{Title: "Narrowed to one focus profile", Command: "ctxt entity stance ui.best-practice --profile work --format json"},
 	})
 
 	// List flags
@@ -265,5 +298,30 @@ func runEntitiesBacklinks(cmd *cobra.Command, args []string) error {
 		})
 	}
 	printTable(os.Stdout, headers, rows)
+	return nil
+}
+
+// stanceSpreadNone is the by_stance key of the objects without a stance.
+const stanceSpreadNone = "none"
+
+func runEntitiesStance(cmd *cobra.Command, args []string) error {
+	client, err := newEntityClient(cmd)
+	if err != nil {
+		return err
+	}
+	spread, err := client.EntityStanceSpread(cmd.Context(), args[0], explicitProfileName(cmd))
+	if err != nil {
+		return err
+	}
+	w := cmd.OutOrStdout()
+	if isJSONOutput() {
+		return outputJSON(w, spread)
+	}
+	fmt.Fprintf(w, "Stance spread: %s\n\n", args[0])
+	for _, st := range storage.Stances {
+		fmt.Fprintf(w, "  %-15s %d\n", st, spread.ByStance[string(st)])
+	}
+	fmt.Fprintf(w, "  %-15s %d\n", stanceSpreadNone, spread.ByStance[stanceSpreadNone])
+	fmt.Fprintf(w, "  %-15s %d\n", "Total", spread.Total)
 	return nil
 }

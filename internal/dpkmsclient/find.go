@@ -37,6 +37,9 @@ type FindRequest struct {
 	Explain bool `json:"explain,omitempty"`
 	// Facets asks for metadata type counts over the filtered objects.
 	Facets bool `json:"facets,omitempty"`
+	// NoHistory keeps the search out of the caller's search history
+	// (sent as "history": false beside the request).
+	NoHistory bool `json:"-"`
 }
 
 // FindFilter is find's filter: tag selection, creation bounds and
@@ -150,8 +153,15 @@ type FindScoreBreakdown struct {
 // (400 / 422); the *RemoteError it wraps carries the dpkms code
 // (INVALID_REQUEST, SEMANTIC_UNAVAILABLE).
 func (c *Client) Find(ctx context.Context, req FindRequest) (*FindResponse, error) {
+	body := struct {
+		FindRequest
+		History *bool `json:"history,omitempty"`
+	}{FindRequest: req}
+	if req.NoHistory {
+		body.History = new(bool)
+	}
 	var out FindResponse
-	if err := c.Post(ctx, "/api/v1/find", req, &out); err != nil {
+	if err := c.Post(ctx, "/api/v1/find", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

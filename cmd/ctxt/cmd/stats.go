@@ -112,8 +112,8 @@ func printStats(w io.Writer, d *statsData) {
 	}
 
 	fmt.Fprintf(w, "%-22s%5d%s\n", "Knowledge Objects", d.KnowledgeObjects, typeBreakdown(d.ObjectsByType))
-	fmt.Fprintf(w, "%-22s%5d  pending: %d · running: %d · completed: %d · failed: %d\n",
-		"Jobs", d.Jobs.Total, d.Jobs.Pending, d.Jobs.Running, d.Jobs.Completed, d.Jobs.Failed)
+	fmt.Fprintf(w, "%-22s%5d  pending: %d · running: %d · completed: %d · failed: %d · replays: %d\n",
+		"Jobs", d.Jobs.Total, d.Jobs.Pending, d.Jobs.Running, d.Jobs.Completed, d.Jobs.Failed, d.Jobs.Replays)
 	fmt.Fprintf(w, "%-22s%5d\n", "Entities", d.Entities)
 	fmt.Fprintf(w, "%-22s%5d  (active: %d)\n", "Feeds", d.Feeds, d.ActiveFeeds)
 	fmt.Fprintf(w, "%-22s%5d%s\n", "Profiles", d.Profiles, defaultProfile)

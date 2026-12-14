@@ -170,13 +170,21 @@ type ObjectPatch struct {
 	Mentions *[]string `json:"mentions,omitempty"`
 	// Stance sets the stance; Set with a nil Value clears it.
 	Stance storage.OptionalStance `json:"stance,omitzero"`
+	// IfVersion, when positive, applies the patch only while the object
+	// is still at that version (sent as If-Match); otherwise dpkms
+	// answers 412 (CONFLICT, exit 4) and writes nothing.
+	IfVersion int64 `json:"-"`
 }
 
 // UpdateObject applies p to the object id and returns the stored result
 // (PATCH /api/v1/objects/{id}, scope write:objects).
 func (c *Client) UpdateObject(ctx context.Context, id string, p ObjectPatch) (*storage.KnowledgeObject, error) {
+	r := Request{Method: http.MethodPatch, Path: objectPath(id), Body: p}
+	if p.IfVersion > 0 {
+		r.Header = http.Header{"If-Match": {strconv.Quote(strconv.FormatInt(p.IfVersion, 10))}}
+	}
 	var obj storage.KnowledgeObject
-	if err := c.Do(ctx, Request{Method: http.MethodPatch, Path: objectPath(id), Body: p}, &obj); err != nil {
+	if err := c.Do(ctx, r, &obj); err != nil {
 		return nil, err
 	}
 	return &obj, nil
