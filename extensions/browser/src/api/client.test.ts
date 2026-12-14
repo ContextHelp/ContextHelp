@@ -337,7 +337,7 @@ describe('endpoints', () => {
   });
 
   describe('pageCaptures', () => {
-    const answer = (header: string | null, body: unknown = { data: null, total: 0, truncated: false }) =>
+    const answer = (header: string | null, body: unknown = { data: null, total: 0 }) =>
       ({
         ...respond(200, body),
         headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? header : null) },
@@ -357,17 +357,37 @@ describe('endpoints', () => {
       expect(call(f)[1].body).toBeUndefined();
     });
 
-    it('answers the rows, an empty list for null, and whether the server confirmed no history', async () => {
+    it('answers the rows, an empty list for null, next_cursor when more remain (null on the last page), and whether the server confirmed no history', async () => {
       const row = { object_id: 'o1', anchor: { exact: 'q', prefix: '', suffix: '' }, created_at: 't' };
       await expect(
-        client(fakeFetch(answer('off', { data: [row], total: 1, truncated: true }))).pageCaptures('u'),
-      ).resolves.toEqual({ data: [row], total: 1, truncated: true, historyOff: true });
+        client(fakeFetch(answer('off', { data: [row], total: 1, next_cursor: 'c1' }))).pageCaptures('u'),
+      ).resolves.toEqual({ data: [row], total: 1, next_cursor: 'c1', historyOff: true });
       await expect(client(fakeFetch(answer(null))).pageCaptures('u')).resolves.toEqual({
         data: [],
         total: 0,
-        truncated: false,
+        next_cursor: null,
         historyOff: false,
       });
+    });
+
+    it.each([[''], [7], [undefined]])(
+      'reads the first page only: no cursor is sent, and next_cursor %p (not a non-empty string) is null',
+      async (next) => {
+        const f = fakeFetch(answer('off', { data: [], total: 0, next_cursor: next }));
+        await expect(client(f).pageCaptures('u')).resolves.toEqual({
+          data: [],
+          total: 0,
+          next_cursor: null,
+          historyOff: true,
+        });
+        expect(new URL(call(f)[0]).searchParams.has('cursor')).toBe(false);
+      },
+    );
+
+    it('reads next_cursor only: a cursor key is not taken for it', async () => {
+      await expect(
+        client(fakeFetch(answer('off', { data: [], total: 0, next_cursor: null, cursor: 'c1' }))).pageCaptures('u'),
+      ).resolves.toEqual({ data: [], total: 0, next_cursor: null, historyOff: true });
     });
   });
 

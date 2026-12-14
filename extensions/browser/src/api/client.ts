@@ -198,16 +198,19 @@ export function createApiClient({
     /**
      * The page-captures lookup (S-14): the highlight captures whose source
      * or source key is `source`, or whose source key is a selection key on
-     * it (`<source>#sel:`), with history=false. The URL alone is sent;
-     * `historyOff` as for `lookup`.
+     * it (`<source>#sel:`), with history=false. The URL alone is sent: the
+     * first page only, never a cursor; the answer's `next_cursor` is passed
+     * on, null unless a non-empty string. `historyOff` as for `lookup`.
      */
     async pageCaptures(source: string): Promise<PageCapturesLookup> {
-      const { data, headers } = await exchange<Nullable<PageCapturesResponse, 'data'>>(
+      type Answer = Nullable<Omit<PageCapturesResponse, 'next_cursor'>, 'data'> & { next_cursor?: unknown };
+      const { data, headers } = await exchange<Answer>(
         'GET',
         `/api/v1/captures${query({ source, kind: 'selection', history: 'false' })}`,
       );
       const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
-      return { data: data.data ?? [], total: data.total, truncated: data.truncated === true, historyOff };
+      const next = typeof data.next_cursor === 'string' && data.next_cursor !== '' ? data.next_cursor : null;
+      return { data: data.data ?? [], total: data.total, next_cursor: next, historyOff };
     },
 
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
