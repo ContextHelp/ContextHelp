@@ -27,6 +27,13 @@ const rsqlNotes = "type==note"
 // seeded tag, and the seeded contacts' names and organizations.
 const suggestDraft = "work client personal: Sarah Lee of Acme, Chris Day of Globex, Pat Kim, Alex Roe"
 
+// suggestProfileDraft is suggestDraft naming the seeded profile's terms
+// too, sent with that profile.
+var suggestProfileDraft = map[string]any{
+	"content": suggestDraft + " " + CanaryProfileTag + " " + CanaryProfileTopic,
+	"profile": SeededProfile,
+}
+
 // RelatedDraftURL is the page the related case's draft captures, and
 // relatedDraft that draft: it mentions the entity every seeded note and
 // contact about Sarah mentions, hidden ones included.
@@ -100,9 +107,13 @@ func httpCases() []Case {
 		get("/objects/facets"),
 		get("/tags"),
 		getAt("/suggest/tags", "/suggest/tags?q=p"),
+		getAt("/suggest/tags", "/suggest/tags?q=p&profile="+SeededProfile),
 		post("/suggest/tags", map[string]any{"content": suggestDraft}),
+		post("/suggest/tags", suggestProfileDraft),
 		getAt("/suggest/mentions", "/suggest/mentions?q=a"),
+		getAt("/suggest/mentions", "/suggest/mentions?q=a&profile="+SeededProfile),
 		post("/suggest/mentions", map[string]any{"content": suggestDraft}),
+		post("/suggest/mentions", suggestProfileDraft),
 		getAt("/objects/{id}", obj),
 		getAt("/objects/{id}/related", obj+"/related"),
 		getAt("/objects/{id}/edges", obj+"/edges"),

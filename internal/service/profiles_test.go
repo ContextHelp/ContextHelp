@@ -111,11 +111,11 @@ func TestSuggestAndProfilesReadOneSource(t *testing.T) {
 	listed, err := svc.Profiles(t.Context())
 	require.NoError(t, err)
 	for _, p := range listed {
-		prof, err := svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: p.Slug})
+		prof, err := svc.checkSuggest(ownerCtx(), &SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: p.Slug})
 		require.NoError(t, err, p.Slug)
 		assert.Equal(t, p.Tags, append([]string{}, prof.Tags...), p.Slug)
 	}
-	_, err = svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "unlisted"})
+	_, err = svc.checkSuggest(ownerCtx(), &SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "unlisted"})
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
 }
 
@@ -142,8 +142,8 @@ func TestProfileSourceReplacesConfigCopy(t *testing.T) {
 	assert.Equal(t, "from source", got[0].Description)
 	assert.True(t, got[0].Default)
 
-	_, err = svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "live"})
+	_, err = svc.checkSuggest(ownerCtx(), &SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "live"})
 	require.NoError(t, err)
-	_, err = svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "stale"})
+	_, err = svc.checkSuggest(ownerCtx(), &SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "stale"})
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
 }

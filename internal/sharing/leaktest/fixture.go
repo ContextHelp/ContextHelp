@@ -22,6 +22,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	grpcserver "github.com/ideacrafterslabs/ctxt/internal/server/grpc"
@@ -156,7 +157,7 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Fixture 
 	}
 	// The suite sweeps every read route as each principal: what a
 	// principal sees is under test, not its read rate.
-	dopts := []dpkmstest.Option{dpkmstest.WithKeys(), dpkmstest.WithoutReadRate()}
+	dopts := []dpkmstest.Option{dpkmstest.WithKeys(), dpkmstest.WithoutReadRate(), dpkmstest.WithProfiles(focusProfiles())}
 	if o.authority != nil {
 		dopts = append(dopts, dpkmstest.WithAuthority(o.authority))
 	}
@@ -185,6 +186,30 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Fixture 
 	}
 	f.serveGRPC(t)
 	return f
+}
+
+// SeededProfile is the owner's focus profile the instance defines. Its
+// tags and topic vocabulary are the profile canaries; its mention
+// namespaces leave out the person namespace the seeded contacts'
+// entities sit in. A profile is the owner's configuration: no
+// restricted answer may carry its terms or be narrowed by it.
+const SeededProfile = "work"
+
+// Profile canaries: the seeded profile's tag and topic term.
+const (
+	CanaryProfileTag   = "profile-tag-canary"
+	CanaryProfileTopic = "profile-topic-canary"
+)
+
+// focusProfiles is the instance's focus profile configuration.
+func focusProfiles() config.ProfileConfig {
+	return config.ProfileConfig{Profiles: map[string]config.FocusProfile{
+		SeededProfile: {
+			Tags:              []string{CanaryProfileTag},
+			Schema:            config.ProfileSchema{TopicVocabulary: []string{CanaryProfileTopic}},
+			MentionNamespaces: []string{"org"},
+		},
+	}}
 }
 
 // Owner is the instance owner: the admin principal.
@@ -558,7 +583,7 @@ func (f *Fixture) seed(t testing.TB) {
 			f.create(t, o)
 		}
 	}
-	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy, CanaryInboxNote}
+	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy, CanaryInboxNote, CanaryProfileTag, CanaryProfileTopic}
 	// The owner's stance on the contact every principal sees, with a
 	// history entry: owner-private, never rendered (sharing.Render).
 	if f.seeds(seen[ContactSarah]) {
