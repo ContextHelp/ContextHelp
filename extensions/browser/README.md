@@ -675,28 +675,46 @@ e2e build is a production build; the make target passes a reserved `.test`
 name nothing answers) and, optionally, `DPKMS_BIN`: without it the harness
 runs `go build -tags fts5 ./cmd/dpkms` once per worker.
 
-`e2e/dpkms.ts` is the server harness: a real `dpkms serve` on a free
-loopback port, with a throwaway config, sqlite store and `HOME` (nothing read
-from yours), protected access with one static API key (`e2e-token`, roles
-reader and writer) and profile `work` as the default. It waits for
-`/health`, and stops the whole process group at teardown. In front of it, a
-reverse proxy counts every request dpkms answers, per method and path, with
-its status; while dpkms is stopped the proxy drops the connection and counts
-nothing. Specs give the extension the proxy's URL and assert on the counts.
+`e2e/dpkms.ts` is the server harness: a real `dpkms serve` with a throwaway
+config, sqlite store and `HOME`, and profile `work` as the default. Nothing of
+yours reaches it: its environment is an allowlist (`PATH`, `TMPDIR`, locale,
+`TZ`, user name), so no `*_API_KEY`, `CTXT_*` or `DPKMS_*` variable gets
+through, and every provider role is pinned to the stub, so nothing calls a
+hosted model. Access is protected, with one API key declared by its hash
+(roles reader and writer); the key and the event bus token are random per
+run and only the hash is written to disk.
+
+dpkms binds HTTP and gRPC on all interfaces under protected access (only
+the cookie bridge stays on loopback), and has no setting to bind them to
+loopback; private access binds loopback but checks no key, so the auth
+specs could not run against it. While the suite runs, that dpkms is
+reachable from your network with a key nobody else knows. The counting
+proxy and the test site bind `127.0.0.1` only.
+
+The harness waits for `/health` and stops the whole process group at
+teardown. A detached watchdog (`e2e/watchdog.ts`) ends the group if its
+worker dies without stopping it (SIGKILL included) or after 30 minutes, so
+no dpkms outlives a run. In front of dpkms, a reverse proxy counts every
+request dpkms answers, per method and path, with its status; while dpkms is
+stopped the proxy drops the connection and counts nothing. Specs give the
+extension the proxy's URL and assert on the counts.
 `e2e/fixtures.ts` adds the `server` and `site` (a local page to capture)
 fixtures and the options, side panel and badge helpers.
 
 | Spec | Checks | State |
 | --- | --- | --- |
 | `surface` | side panel and options render; no popup | runs |
-| `harness` | dpkms through the proxy, no extension: `/health`, static token accepted, wrong token 401, stop and restart; counts | runs |
+| `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers, watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work` | fixme (1, 2) |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | fixme (1) |
 | `sidepanel` | This page shows the captured object and its Related section | fixme (1) |
 | `offline` | a clip made while dpkms is down is delivered once it is back | fixme (1, 2) |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | fixme (1) |
 
-The fixme specs are written in full and skipped, each with its reason:
+`pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
+
+The fixme specs are written in full and skipped, each with its reason, and
+`e2e green` stays an open acceptance item until both are fixed:
 
 1. **No headless optional permission grant.** Settings are saved only
    through the options page, as a user does; Save asks for the server's host
