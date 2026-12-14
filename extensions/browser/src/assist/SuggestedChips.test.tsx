@@ -49,6 +49,7 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
   const requests: CaptureRequest[] = [];
   const notes: InboxNote[] = [];
   const services: FormServices = {
+    clipAccess: { request: async () => true },
     capture: {
       request: async (r) => {
         requests.push(r);

@@ -41,7 +41,14 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
   const options: string[] = [];
   const previews: string[] = [];
   let fail: unknown;
+  const access = { answer: Promise.resolve(true) as Promise<boolean> };
   const services: FormServices = {
+    clipAccess: {
+      request: (url) => {
+        calls.push(`access ${url}`);
+        return access.answer;
+      },
+    },
     capture: {
       request: async (r) => {
         calls.push(`request ${r.kind} tab=${r.tabId}`);
@@ -105,7 +112,19 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
     act(async () => {
       settingsChanged();
     });
-  return { calls, requests, notes, options, previews, source, switchTo, settingsSaved, unmount: view.unmount, failWith: (e: unknown) => (fail = e) };
+  return {
+    calls,
+    requests,
+    notes,
+    options,
+    previews,
+    source,
+    access,
+    switchTo,
+    settingsSaved,
+    unmount: view.unmount,
+    failWith: (e: unknown) => (fail = e),
+  };
 }
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
@@ -181,7 +200,37 @@ describe('capture form: clip', () => {
     await ready();
     fireEvent.click(submitButton('Clip page'));
     await screen.findByText('Captured.');
-    expect(sends(w.calls)).toEqual(['request page tab=5', 'submit c1']);
+    expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request page tab=5', 'submit c1']);
+  });
+
+  it('the grant for the site is asked for inside the click handler, before anything reaches the worker', async () => {
+    const w = setup();
+    await ready();
+    let answer!: (v: boolean) => void;
+    w.access.answer = new Promise((r) => (answer = r));
+    // fireEvent runs the handler synchronously: the request is already made
+    // when it returns, with no await before it (Firefox drops the user
+    // action after one), and nothing has been sent.
+    fireEvent.click(submitButton('Clip page'));
+    expect(sends(w.calls)).toEqual(['access https://example.com/post']);
+    // The worker is asked only once the prompt is answered.
+    await act(async () => undefined);
+    expect(w.requests).toHaveLength(0);
+    answer(true);
+    await screen.findByText('Captured.');
+    expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request page tab=5', 'submit c1']);
+  });
+
+  it.each<[string, () => Promise<boolean>]>([
+    ['refused', async () => false],
+    ['a prompt the browser cannot show', async () => Promise.reject(new Error('permissions.request needs a user action'))],
+  ])('a grant %s: the clip still goes to the worker, which refuses it', async (_, answer) => {
+    const w = setup();
+    await ready();
+    w.access.answer = answer();
+    w.access.answer.catch(() => undefined);
+    fireEvent.click(submitButton('Clip page'));
+    await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request page tab=5', 'submit c1']));
   });
 
   it('Enter in the hints field submits the form', async () => {
@@ -202,7 +251,7 @@ describe('capture form: clip', () => {
     await ready();
     pickTab(name);
     fireEvent.click(await screen.findByRole('button', { name: button }));
-    await waitFor(() => expect(sends(w.calls)).toEqual([`request ${kind} tab=5`, 'submit c1']));
+    await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', `request ${kind} tab=5`, 'submit c1']));
   });
 
   it('a page that cannot be captured: says so, submit off', async () => {
@@ -242,6 +291,8 @@ describe('capture form: note to inbox', () => {
       { tabId: 5, content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'] },
     ]);
     expect(w.requests).toEqual([]);
+    // A note reads nothing from the page: no grant asked for.
+    expect(sends(w.calls)).toEqual(['inbox.send']);
   });
 
   it('shows the source URL that will be sent, before submit: a Source section, the caption under the URL', async () => {

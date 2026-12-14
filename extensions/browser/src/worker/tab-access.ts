@@ -10,20 +10,26 @@ export interface TabAccessDeps {
   tabs: { get(tabId: number): Promise<TabFacts> };
   /** The host match pattern of a URL on this build's browser; null for none. */
   pattern(url: string): string | null;
-  /** `chrome.permissions`: `request` prompts the user. */
-  permissions: { contains(p: Grant): Promise<boolean>; request(p: Grant): Promise<boolean> };
+  /**
+   * `chrome.permissions`, checked only: the worker never prompts (Firefox
+   * drops the user action once a handler has awaited, and the worker's
+   * gestures always have).
+   */
+  permissions: { contains(p: Grant): Promise<boolean> };
   /** The content-script registration (src/permissions/register.ts). */
   registration: { refresh(): Promise<void>; runsOn(url: string): Promise<boolean> };
 }
 
 /**
- * Makes a tab's content script answer: on the first clip of a site, host
- * access for it and `scripting` are asked for in one prompt (FR-14, ADR-092
- * rule 12), and the registration re-runs, which registers the script for
- * the site and injects it into its open tabs (never on the server's
- * origin). A private window, a page that is not http(s), or one whose URL
- * the browser withholds is refused here without a prompt: there is no
- * site to ask for. The caller refuses again once the URL is readable.
+ * Makes a tab's content script answer: host access for the tab's site and
+ * `scripting` must be held (FR-14, ADR-092 rule 12; the side panel asks
+ * for both in one prompt, in its click handler, before the clip reaches
+ * the worker); missing, the clip is refused with `GrantDenied`. Then the
+ * registration re-runs, which registers the script for the site and
+ * injects it into its open tabs (never on the server's origin). A private
+ * window, a page that is not http(s), or one whose URL the browser
+ * withholds is refused here before anything is checked. The caller
+ * refuses again once the URL is readable.
  */
 export class TabAccessWorker implements TabAccess {
   constructor(private readonly deps: TabAccessDeps) {}
@@ -35,10 +41,7 @@ export class TabAccessWorker implements TabAccess {
     const site = this.deps.pattern(url);
     if (site === null) throw new CaptureRefused('scheme');
     const grant = { permissions: ['scripting'], origins: [site] };
-    // A prompt the browser cannot show rejects; it passes through.
-    if (!(await this.deps.permissions.contains(grant)) && !(await this.deps.permissions.request(grant))) {
-      throw new GrantDenied();
-    }
+    if (!(await this.deps.permissions.contains(grant))) throw new GrantDenied();
     await this.deps.registration.refresh();
     // Granted, yet the script does not run there (the server's origin, or
     // the browser refused the registration): no capture.

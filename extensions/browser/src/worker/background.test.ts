@@ -376,10 +376,12 @@ describe('worker skeleton services', () => {
 
   const save = (patch: SettingsPatch) => saveSettings(fake, patch);
 
-  it('serves captures to the side panel: the first clip on a site asks for it with scripting; refused, only the site is kept', async () => {
+  it('serves captures to the side panel: the site and scripting are checked, never asked for; not held, only the site is kept', async () => {
     const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
     const { captureId } = await capture.request({ kind: 'page', tabId: 3, meta: {} });
-    expect(fake.chrome.permissions.request).toHaveBeenCalledWith({ permissions: ['scripting'], origins: ['https://example.com/*'] });
+    expect(fake.chrome.permissions.contains).toHaveBeenCalledWith({ permissions: ['scripting'], origins: ['https://example.com/*'] });
+    // The side panel asks, in its click handler; the worker never prompts.
+    expect(fake.chrome.permissions.request).not.toHaveBeenCalled();
     const [rejected] = await capture.list();
     expect(rejected).toMatchObject({ id: captureId, state: 'rejected', url: 'https://example.com' });
     expect(fake.chrome.tabs.sendMessage).not.toHaveBeenCalled();
@@ -387,7 +389,7 @@ describe('worker skeleton services', () => {
   });
 
   it('granted, but the browser exposes no registration API: no capture, nothing staged', async () => {
-    fake.chrome.permissions.request.mockResolvedValueOnce(true);
+    fake.chrome.permissions.contains.mockImplementation(async (p) => (p.permissions ?? []).includes('scripting'));
     const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
     await expect(capture.request({ kind: 'page', tabId: 3, meta: {} })).rejects.toMatchObject({
       name: 'NotImplemented',

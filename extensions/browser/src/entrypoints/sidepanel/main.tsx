@@ -8,6 +8,7 @@ import { createWorkerSource, watchActiveTab } from '../../data/rpc-source';
 import { ThisPageSections, PageSearch } from '../../routes/views/PageSections';
 import type { PageEvents } from '../../services/page';
 import { activePage, watchActivePage } from '../../page';
+import { requestClipAccess } from '../../access';
 import { EVENT_STREAM_PORT } from '../../services/events';
 import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
@@ -34,6 +35,8 @@ const events = createPortFeed({ connect: () => chrome.runtime.connect({ name: EV
 
 // The capture form's sends: worker services; the active tab from the browser.
 const services: FormServices = {
+  // The first clip of a site asks for it here, in the click handler.
+  clipAccess: { request: (url) => requestClipAccess(url) },
   capture: captureService.get(),
   inbox: inboxService.get(),
   suggest: suggestService.get(),

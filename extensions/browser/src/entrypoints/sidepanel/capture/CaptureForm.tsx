@@ -33,6 +33,13 @@ import { NothingToSend, Refused, send, type Senders } from './send';
 
 /** What the form calls: the worker's services and the browser's active tab. */
 export interface FormServices extends Senders {
+  /**
+   * Asks for `scripting` and host access for the site of `url` in one
+   * prompt (resolves true at once when both are held). Called first thing
+   * in the click handler, before any await: Firefox drops the user action
+   * after one, and the worker never prompts.
+   */
+  clipAccess: { request(url: string): Promise<boolean> };
   /** Suggested chips and `#`/`@` completion, asked through the worker (FR-17, FR-18). */
   suggest: Pick<SuggestService, 'draft' | 'prefix'>;
   activePage(): Promise<Page>;
@@ -259,7 +266,12 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   async function submit() {
     setSubmitted(true);
     if (!ready || sending) return;
+    // A clip needs the content script on the site; a note reads nothing there.
+    const asked = kind === 'note' ? null : services.clipAccess.request(page.url);
     setStatus({ kind: 'sending' });
+    // Refused or not shown, the clip still goes: the worker refuses it
+    // (GrantDenied) with its fixed reason.
+    if (asked) await asked.catch(() => false);
     // Feedback is the owner's: the server refuses a capture carrying another caller's.
     const feedback = owner ? suggestions.feedback() : [];
     try {

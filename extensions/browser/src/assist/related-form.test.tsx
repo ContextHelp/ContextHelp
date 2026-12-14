@@ -91,6 +91,7 @@ function heldRelated(first: RelatedAnswer = SEEN) {
 function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages = pageControl()) {
   const requests: CaptureRequest[] = [];
   const services: FormServices = {
+    clipAccess: { request: async () => true },
     capture: {
       request: async (r) => {
         requests.push(r);
