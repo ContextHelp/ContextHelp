@@ -67,6 +67,19 @@ jest.mock('./capture', () => {
 });
 
 type Fake = ReturnType<typeof fakeChrome>;
+
+const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE };
+const pageBus = (fake: Fake, sender: PlatformSenderLike, context: 'sidepanel' | 'content-script') =>
+  defineMessages({
+    context,
+    runtime: fake.from(sender),
+    streams: false,
+    defaultTimeoutMs: 500,
+    defaultMaxReplays: 0,
+  }) as unknown as MessageBus;
+/** Settings change only through the worker's settings service, as options saves them. */
+const saveSettings = (fake: Fake, patch: SettingsPatch) =>
+  settingsService.get({ bus: pageBus(fake, SIDE_PANEL, 'sidepanel'), timeoutMs: 500 }).update(patch);
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function chromeWorld() {
@@ -102,9 +115,43 @@ afterEach(() => {
 });
 
 describe('omnibox', () => {
+  const TYPED = 'acme layoffs';
+  let fetchSpy: jest.Mock;
+  /** Every request with the typed text: method, path and history parameter. */
+  const typedRequests = () =>
+    fetchSpy.mock.calls
+      .map(([u]) => new URL(String(u)))
+      .filter((u) => u.searchParams.get('q') === TYPED)
+      .map((u) => ({ path: u.pathname, history: u.searchParams.get('history') }));
+  /** A local server answering searches; `historyOff` sends `X-Search-History: off`. */
+  const serve = (historyOff = true) => {
+    fetchSpy = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ id: 'o1', type: 'article', summaries: ['Acme'] }], total: 1 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ...(historyOff ? { 'X-Search-History': 'off' } : {}) },
+        }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+  };
+  afterEach(() => {
+    delete (globalThis as { fetch?: unknown }).fetch;
+  });
+
+  /** Type `TYPED` and wait out the debounce; resolves the rows suggested. */
+  const type = async (omnibox: Fake['chrome']['omnibox']) => {
+    const suggest = jest.fn();
+    omnibox.onInputChanged.fire(TYPED, suggest);
+    await new Promise((r) => setTimeout(r, 300));
+    await flush();
+    await flush();
+    return suggest;
+  };
+
   it('Chrome: Enter opens the side panel on the focused window, inside the event, on the search', async () => {
+    serve();
     const fake = chromeWorld();
-    fake.chrome.tabs.query.mockResolvedValue([{ id: 11, windowId: 4 }]);
+    fake.chrome.tabs.query.mockResolvedValue([{ id: 11, windowId: 4, incognito: false }]);
     await startWorker();
     fake.chrome.omnibox.onInputStarted.fire();
     await flush();
@@ -117,9 +164,10 @@ describe('omnibox', () => {
   });
 
   it('Firefox: Enter opens the sidebar inside the event', async () => {
+    serve();
     const ff = firefoxWorld();
     mockTarget.browser = 'firefox';
-    ff.ns.tabs.query.mockResolvedValue([{ id: 11, windowId: 4 }]);
+    ff.ns.tabs.query.mockResolvedValue([{ id: 11, windowId: 4, incognito: false }]);
     await startWorker();
     ff.ns.omnibox.onInputStarted.fire();
     await flush();
@@ -128,11 +176,86 @@ describe('omnibox', () => {
   });
 
   it('suggests nothing and sends nothing for blank input', async () => {
+    serve();
     const fake = chromeWorld();
     await startWorker();
     const suggest = jest.fn();
     fake.chrome.omnibox.onInputChanged.fire('   ', suggest);
     expect(suggest).toHaveBeenCalledWith([]);
+  });
+
+  it('suggestions go through the lookup gate: probe confirmed, then history=false; never a recorded search', async () => {
+    serve();
+    const fake = chromeWorld();
+    fake.chrome.tabs.query.mockResolvedValue([{ id: 11, windowId: 4, incognito: false }]);
+    await startInstalledWorker(fake.chrome);
+    await saveSettings(fake, { lookupsEnabled: true });
+    await flush();
+    const suggest = await type(fake.chrome.omnibox);
+    expect(suggest).toHaveBeenCalledWith([{ content: 'o1', description: 'Acme' }]);
+    const q = fetchSpy.mock.calls.map(([u]) => new URL(String(u)).searchParams.get('q'));
+    expect(q[0]).toMatch(/^source=="ctxt-history-probe:/);
+    expect(typedRequests()).toEqual([{ path: '/api/v1/search', history: 'false' }]);
+  });
+
+  it.each<[string, boolean, boolean]>([
+    ['lookups off (the default)', false, true],
+    ['a server that does not confirm it keeps no history', true, false],
+  ])('input changes reach no recorded search: %s', async (_, lookupsOn, historyOff) => {
+    serve(historyOff);
+    const fake = chromeWorld();
+    fake.chrome.tabs.query.mockResolvedValue([{ id: 11, windowId: 4, incognito: false }]);
+    await startInstalledWorker(fake.chrome);
+    if (lookupsOn) await saveSettings(fake, { lookupsEnabled: true });
+    await flush();
+    const suggest = await type(fake.chrome.omnibox);
+    expect(suggest).toHaveBeenCalledWith([]);
+    expect(typedRequests()).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<Array<{ id?: number; windowId?: number; incognito?: boolean }>>]>([
+    ['private', async () => [{ id: 11, windowId: 4, incognito: true }]],
+    ['unknown: no incognito field', async () => [{ id: 11, windowId: 4 }]],
+    ['unknown: no focused tab', async () => []],
+    ['unknown: the read failed', async () => Promise.reject(new Error('no window'))],
+  ])('%s window: no search and no navigation, typing or on Enter', async (_, query) => {
+    serve();
+    const fake = chromeWorld();
+    await startInstalledWorker(fake.chrome);
+    await saveSettings(fake, { lookupsEnabled: true });
+    await flush();
+    fetchSpy.mockClear();
+    // Set after start: the badge reads the active tabs on start too.
+    fake.chrome.tabs.query.mockImplementation(query);
+    fake.chrome.omnibox.onInputStarted.fire();
+    const suggest = await type(fake.chrome.omnibox);
+    fake.chrome.omnibox.onInputEntered.fire(TYPED, 'currentTab');
+    await flush();
+    expect(suggest).toHaveBeenCalledWith([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
+    expect(fake.chrome.storage.session.data.has('state:sidebarRoute')).toBe(false);
+  });
+
+  it('a keystroke and Enter before the window read is in: nothing is searched or opened', async () => {
+    serve();
+    const fake = chromeWorld();
+    let answer!: (tabs: Array<{ id?: number; windowId?: number; incognito?: boolean }>) => void;
+    await startInstalledWorker(fake.chrome);
+    await saveSettings(fake, { lookupsEnabled: true });
+    await flush();
+    fetchSpy.mockClear();
+    fake.chrome.tabs.query.mockImplementation(() => new Promise((r) => (answer = r)));
+    const suggest = jest.fn();
+    fake.chrome.omnibox.onInputChanged.fire(TYPED, suggest);
+    fake.chrome.omnibox.onInputEntered.fire(TYPED, 'currentTab');
+    await new Promise((r) => setTimeout(r, 300));
+    answer([{ id: 11, windowId: 4, incognito: true }]);
+    await flush();
+    await flush();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
+    expect(fake.chrome.storage.session.data.has('state:sidebarRoute')).toBe(false);
   });
 });
 
@@ -238,7 +361,6 @@ describe('worker skeleton services', () => {
     await startInstalledWorker(fake.chrome);
   });
 
-  const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.html`, origin: BASE };
   const CONTENT_SCRIPT: PlatformSenderLike = {
     id: EXT_ID,
     tab: { id: 3 },
@@ -246,21 +368,13 @@ describe('worker skeleton services', () => {
     origin: 'https://example.com',
     frameId: 0,
   };
-  const bus = (sender: PlatformSenderLike, context: 'sidepanel' | 'content-script') =>
-    defineMessages({
-      context,
-      runtime: fake.from(sender),
-      streams: false,
-      defaultTimeoutMs: 500,
-      defaultMaxReplays: 0,
-    }) as unknown as MessageBus;
+  const bus = (sender: PlatformSenderLike, context: 'sidepanel' | 'content-script') => pageBus(fake, sender, context);
   const opts = (sender: PlatformSenderLike, context: 'sidepanel' | 'content-script') => ({
     bus: bus(sender, context),
     timeoutMs: 500,
   });
 
-  // Settings change only through the worker's settings service, as options saves them.
-  const save = (patch: SettingsPatch) => settingsService.get(opts(SIDE_PANEL, 'sidepanel')).update(patch);
+  const save = (patch: SettingsPatch) => saveSettings(fake, patch);
 
   it('serves captures to the side panel; a tab cannot be made ready yet, so nothing is staged', async () => {
     const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));

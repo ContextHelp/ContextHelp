@@ -290,6 +290,87 @@ describe('lookup worker', () => {
     });
   });
 
+  describe('typed search (omnibox suggestions)', () => {
+    const typed = (w: ReturnType<typeof world>) => w.api.lookup.mock.calls.filter(([q]) => q === 'rust notes');
+
+    it('probes first, then sends the text with history=false through lookup(), with the profile', async () => {
+      const w = world({ profile: 'work' });
+      w.api.lookup.mockImplementation(async (q) => ({
+        data: q === 'rust notes' ? ([{ id: 'o1' }] as LookupResponse['data']) : [],
+        total: 1,
+        historyOff: true,
+      }));
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ items: [{ id: 'o1' }] });
+      expect(w.api.lookup.mock.calls.map(([q]) => q)).toEqual(['source=="ctxt-history-probe:n0nce"', 'rust notes']);
+      expect(typed(w)[0][1]).toEqual({ limit: 5, profile: 'work' });
+    });
+
+    it('needs no tabs grant and no page: the page rules do not apply', async () => {
+      const w = world({ domainAllow: ['other.test'] });
+      w.grant.tabs = false;
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ items: expect.any(Array) });
+      expect(typed(w)).toHaveLength(1);
+    });
+
+    it.each<[string, Partial<LookupContext>, string]>([
+      ['lookups off', { lookupsEnabled: false }, 'lookups-off'],
+      ['a remote server', { serverUrl: 'https://ctxt.example.test' }, 'remote-server'],
+    ])('sends nothing, not even the probe, with %s', async (_, over, blocked) => {
+      const w = world(over);
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ blocked });
+      expect(w.api.lookup).not.toHaveBeenCalled();
+    });
+
+    it('sends no text to a server that did not confirm the probe, nor later', async () => {
+      const w = world();
+      w.api.lookup.mockImplementation(async () => ({ data: [], total: 0, historyOff: false }));
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ blocked: 'history-recorded' });
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ blocked: 'history-recorded' });
+      expect(typed(w)).toHaveLength(0);
+      expect(w.api.lookup).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops an answer without the header and turns lookups off for the server', async () => {
+      const w = world();
+      w.api.lookup.mockImplementation(async (q) => ({ data: [{ id: 'o1' }] as LookupResponse['data'], total: 1, historyOff: q !== 'rust notes' }));
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ blocked: 'history-recorded' });
+      await expect(w.worker.status()).resolves.toBe('history-recorded');
+      await expect(w.worker.search('rust notes', 5)).resolves.toEqual({ blocked: 'history-recorded' });
+      expect(typed(w)).toHaveLength(1);
+    });
+
+    it('rejects while the probe cannot reach the server, and sends no text', async () => {
+      const w = world();
+      w.api.lookup.mockRejectedValueOnce(new Error('unreachable'));
+      jest.spyOn(console, 'warn').mockImplementationOnce(() => {});
+      await expect(w.worker.search('rust notes', 5)).rejects.toMatchObject({ name: 'Unreachable' });
+      expect(typed(w)).toHaveLength(0);
+    });
+
+    it.each<[string, (w: ReturnType<typeof world>) => void]>([
+      ['lookups turned off', (w) => (w.ctx.lookupsEnabled = false)],
+      ['the server changed', (w) => (w.ctx.serverUrl = 'http://127.0.0.1:9000')],
+      ['the server made remote', (w) => (w.ctx.serverUrl = 'https://ctxt.example.test')],
+      ['the profile changed', (w) => (w.ctx.profile = 'home')],
+      ['the cache wiped', (w) => void w.worker.forget()],
+    ])('sends no text when, during the probe: %s', async (_, flip) => {
+      const w = world();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const answer = w.api.lookup.getMockImplementation()!;
+      w.api.lookup.mockImplementation(async (q, opts) => {
+        if (q.startsWith('source=="ctxt-history-probe:')) await gate;
+        return answer(q, opts);
+      });
+      const p = w.worker.search('rust notes', 5);
+      await new Promise((r) => setTimeout(r, 0));
+      flip(w);
+      release();
+      await expect(p).resolves.toHaveProperty('blocked');
+      expect(typed(w)).toHaveLength(0);
+    });
+  });
+
   describe('invalidation', () => {
     it('drops the canonical entry for a URL', async () => {
       const w = world();

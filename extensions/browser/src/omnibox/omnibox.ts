@@ -1,17 +1,20 @@
-// The `ctxt` keyword in the address bar (FR-12). Typing after it asks the
-// worker's knowledge search (the sidebar search box's own: the profile is
-// resolved in the worker, sizes bounded there) for a few rows; Enter opens
-// the side panel on the results, or on the object of a picked suggestion.
-// What is typed goes to the configured server like any sidebar search.
+// The `ctxt` keyword in the address bar (FR-12). Typing after it asks for
+// a few rows through the lookup gate: only while lookups are in effect for
+// a server on this computer that confirmed it keeps no search history, and
+// sent with history=false, so a typed prefix is never recorded. Enter opens
+// the side panel on the results (an explicit search, recorded as the
+// sidebar box's submit is), or on the object of a picked suggestion.
+// Nothing goes to the server from a private window, nor while the focused
+// window is not known to be a normal one.
 //
-// Enter is a user action: Chrome passes it to the event, Firefox counts a
-// picked suggestion as one from 142
-// (https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/User_actions).
+// Enter is a user action: Chrome passes it to the event, Firefox counts it
+// as one from 143 (https://bugzilla.mozilla.org/show_bug.cgi?id=1542358,
+// fixed in 143; MDN's User actions page says 142).
 // The panel opens before anything is awaited, so the window it opens on is
-// read ahead, while the user types.
+// read ahead, while the user types; Enter before that read is in sends
+// nothing.
 import type { KnowledgeObject } from '../api/types';
 import { toObjectSummary } from '../data/view';
-import type { KnowledgeService } from '../services/knowledge';
 import type { NavigateService } from '../services/navigate';
 import type { SidepanelService } from '../services/page';
 import { MAX_PARAM } from '../routes/targets';
@@ -41,13 +44,27 @@ export interface OmniboxLike {
   onInputCancelled: Event<() => void>;
 }
 
+/** The focused window as read: `incognito` absent when not known. */
+export interface FocusedWindow {
+  windowId?: number;
+  incognito?: boolean;
+}
+
 export interface OmniboxDeps {
-  /** The worker's knowledge search; it ignores a page's profile and reads its own. */
-  search: KnowledgeService['search'];
+  /**
+   * A search that records no history, through the lookup gate; null when
+   * the gate refuses. The profile is the worker's own.
+   */
+  suggest(q: string, limit: number): Promise<KnowledgeObject[] | null>;
   navigate: NavigateService['navigate'];
   sidepanel: Pick<SidepanelService, 'showSearch'>;
-  /** The focused window, for the panel to open on. */
-  currentWindowId(): Promise<number | undefined>;
+  /** The focused window: where the panel opens, and whether it is private. */
+  currentWindow(): Promise<FocusedWindow | undefined>;
+}
+
+/** A window known to be a normal one, i.e. one the omnibox may search from. */
+function normal(w: FocusedWindow | undefined): w is FocusedWindow & { incognito: false } {
+  return w?.incognito === false;
 }
 
 // Chrome reads a description as XML: a bare `<` or `&` fails the whole
@@ -73,7 +90,9 @@ export function describeObject(o: KnowledgeObject): string {
 export class Omnibox {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
-  private windowId: number | undefined;
+  /** The latest read of the focused window, and its answer once in. */
+  private read: Promise<FocusedWindow | undefined> = Promise.resolve(undefined);
+  private window: { read: Promise<FocusedWindow | undefined>; value: FocusedWindow | undefined } | undefined;
   /** Object ids last suggested: entering one opens the object. */
   private suggested = new Set<string>();
 
@@ -84,9 +103,13 @@ export class Omnibox {
     this.readWindow();
   }
 
+  /**
+   * Suggest rows for `text` after the debounce: the window read is awaited
+   * first, and nothing is sent unless it is a normal window.
+   */
   changed(text: string, suggest: (rows: Suggestion[]) => void): void {
     this.stop();
-    this.readWindow();
+    const read = this.readWindow();
     const q = text.trim();
     if (q === '' || q.length > MAX_PARAM) {
       suggest([]);
@@ -95,27 +118,38 @@ export class Omnibox {
     const seq = this.seq;
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.deps.search(q, { limit: SUGGESTIONS, profile: null }).then(
-        (page) => {
-          if (seq !== this.seq) return;
-          const rows = page.items.slice(0, SUGGESTIONS);
-          this.suggested = new Set(rows.map((o) => o.id));
-          suggest(rows.map((o) => ({ content: o.id, description: describeObject(o) })));
-        },
-        (err: unknown) => console.warn('omnibox: search:', (err as Error)?.name ?? 'error'),
-      );
+      void read
+        .then((w) => {
+          if (seq !== this.seq || !normal(w)) return null;
+          return this.deps.suggest(q, SUGGESTIONS);
+        })
+        .then(
+          (items) => {
+            if (seq !== this.seq) return;
+            const rows = (items ?? []).slice(0, SUGGESTIONS);
+            this.suggested = new Set(rows.map((o) => o.id));
+            suggest(rows.map((o) => ({ content: o.id, description: describeObject(o) })));
+          },
+          (err: unknown) => console.warn('omnibox: search:', (err as Error)?.name ?? 'error'),
+        );
     }, DEBOUNCE_MS);
   }
 
   /**
    * Open the panel on the current window: a picked suggestion as its
-   * object, anything else as a search. Not async before the panel opens.
+   * object, anything else as a search. Not async before the panel opens,
+   * so it goes only on the latest window read, once in and showing a
+   * normal window; else nothing is opened or sent.
    */
   entered(text: string, _disposition: string): Promise<void> {
     this.stop();
-    const at = this.windowId !== undefined ? { windowId: this.windowId } : {};
+    const w = this.window?.read === this.read ? this.window.value : undefined;
+    if (!normal(w)) return Promise.resolve();
+    const at = w.windowId !== undefined ? { windowId: w.windowId } : {};
     if (this.suggested.has(text)) return this.deps.navigate({ kind: 'object', id: text }, at);
-    return this.deps.sidepanel.showSearch(text, at);
+    const q = text.trim();
+    if (q === '' || q.length > MAX_PARAM) return Promise.resolve();
+    return this.deps.sidepanel.showSearch(q, at);
   }
 
   cancelled(): void {
@@ -129,15 +163,17 @@ export class Omnibox {
     this.seq++;
   }
 
-  private readWindow(): void {
-    this.deps.currentWindowId().then(
-      (id) => {
-        this.windowId = id;
-      },
-      () => {
-        this.windowId = undefined;
-      },
+  /** Read the focused window afresh; a failed read is an unknown window. */
+  private readWindow(): Promise<FocusedWindow | undefined> {
+    const read = this.deps.currentWindow().then(
+      (w) => w,
+      () => undefined,
     );
+    this.read = read;
+    void read.then((value) => {
+      if (this.read === read) this.window = { read, value };
+    });
+    return read;
   }
 }
 
