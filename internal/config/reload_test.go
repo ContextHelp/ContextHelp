@@ -106,6 +106,26 @@ func TestReloadAppliesProfileChange(t *testing.T) {
 	assert.Empty(t, p.Values, "a reloaded event carries no values")
 }
 
+// A namespaced profile name loads at start and reloads like a plain
+// one: added, then removed, with no restart.
+func TestReloadNamespacedProfile(t *testing.T) {
+	dir := t.TempDir()
+	path := writeInstance(t, dir, twoProfiles+"    acme:planner:\n      description: Planner\n")
+	events := newEventLog()
+	r := newInstanceReloadable(t, path, events)
+	require.Contains(t, r.Snapshot().Profile.Profiles, "acme:planner")
+
+	writeInstance(t, dir, twoProfiles+"    acme:planner:\n      description: Planner\n    acme:writer:\n      description: Writer\n")
+	require.NoError(t, r.Reload(r.Options()))
+	assert.Equal(t, "Writer", r.Snapshot().Profile.Profiles["acme:writer"].Description)
+	assert.Equal(t, []string{"profile.profiles"}, events.next(t).payload.(kitconfig.ReloadedPayload).Changed)
+
+	writeInstance(t, dir, twoProfiles)
+	require.NoError(t, r.Reload(r.Options()))
+	assert.NotContains(t, r.Snapshot().Profile.Profiles, "acme:writer")
+	assert.NotContains(t, r.Snapshot().Profile.Profiles, "acme:planner")
+}
+
 // Reloading an unchanged file is a no-op: the resolve step makes the
 // reloaded config equal the start config, so no section changed.
 func TestReloadUnchangedFileIsNoOp(t *testing.T) {
@@ -194,6 +214,12 @@ func TestReloadRefusesInvalidProfiles(t *testing.T) {
 	}{
 		{"two defaults", "      default: true\n    growth:\n      description: Growth team\n      default: true\n", "more than one default"},
 		{"invalid name", "    Bad:\n      description: Growth team\n", "invalid profile name"},
+		{"empty namespace", "    \":writer\":\n      description: Writer\n", "invalid profile name"},
+		{"empty name", "    \"acme:\":\n      description: Writer\n", "invalid profile name"},
+		{"two colons", "    acme::writer:\n      description: Writer\n", "invalid profile name"},
+		{"three parts", "    a:b:c:\n      description: Writer\n", "invalid profile name"},
+		{"other separator", "    acme/writer:\n      description: Writer\n", "invalid profile name"},
+		{"invalid namespace", "    Acme:writer:\n      description: Writer\n", "invalid profile name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

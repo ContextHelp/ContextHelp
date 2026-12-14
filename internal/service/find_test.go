@@ -337,3 +337,23 @@ func TestRecordSearchHistory_UnsupportedStoreIsQuiet(t *testing.T) {
 	svc.RecordSearchHistory(context.Background(), "q", "p", "fts", 0) // no viewer attached: ErrNoViewer
 	assert.Empty(t, buf.String(), "a viewer with no principal is not worth a warning")
 }
+
+// malformedProfileNames break the profile name rule: no name, an empty
+// part, more than one ':', another separator, a part out of shape.
+var malformedProfileNames = []string{":writer", "acme:", ":", "acme::writer", "a:b:c", "acme/writer", "Acme:writer", "acme:wri.ter", "has space"}
+
+// Find takes a namespaced profile name as its lens, and refuses a name
+// that breaks the profile name rule, stating the rule.
+func TestFind_ProfileName(t *testing.T) {
+	f := newSemanticFixture(t)
+	for _, name := range []string{"ops", "acme:writer"} {
+		_, err := f.svc.Find(ownerCtx(), FindRequest{Query: semanticQuery, Mode: FindModeFTS, Profile: name}, f.sem)
+		assert.NoError(t, err, name)
+	}
+	for _, name := range malformedProfileNames {
+		_, err := f.svc.Find(ownerCtx(), FindRequest{Query: semanticQuery, Mode: FindModeFTS, Profile: name}, f.sem)
+		if assert.ErrorIs(t, err, ErrInvalidFind, "%q", name) {
+			assert.Contains(t, err.Error(), config.ProfileNameRule, "%q", name)
+		}
+	}
+}

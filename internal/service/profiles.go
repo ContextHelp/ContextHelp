@@ -87,6 +87,17 @@ func (s *Service) profile(name string) (config.FocusProfile, bool) {
 	return p, ok
 }
 
+// checkProfileName refuses a profile name a request carries when it
+// breaks the profile name rule (config.ValidateProfileName); "" names
+// no profile and passes. The shape alone decides, for any caller, so
+// the refusal says nothing about which profiles exist.
+func checkProfileName(name string) error {
+	if name == "" {
+		return nil
+	}
+	return config.ValidateProfileName(name)
+}
+
 // profileSection is the instance's profile section: from the current
 // snapshot when one is set, else the service's config.
 func (s *Service) profileSection() config.ProfileConfig {

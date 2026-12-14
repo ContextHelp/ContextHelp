@@ -16,6 +16,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/auth/authtest"
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
@@ -174,6 +175,44 @@ func TestSuggestGetRejectsBadParams(t *testing.T) {
 			assert.Equal(t, tc.param, env.Error.Details["param"], "%s ?%s: %s", kind, tc.query, body)
 		}
 	}
+}
+
+// ?profile= takes a namespaced name, its ':' raw or percent-encoded,
+// and a JSON body takes it verbatim; a name that breaks the profile name
+// rule is refused naming the profile param and the rule.
+func TestSuggestNamespacedProfile(t *testing.T) {
+	env := newSuggestEnv(t)
+	env.svc.Cfg.Profile.Profiles = map[string]config.FocusProfile{
+		"acme:ml": {Schema: config.ProfileSchema{TopicVocabulary: []string{"golang"}}},
+	}
+	for _, query := range []string{"q=go&profile=acme:ml", "q=go&profile=acme%3Aml", "q=go&profile=acme%3aml"} {
+		code, body := env.do(t, http.MethodGet, "/api/v1/suggest/tags?"+query, nil)
+		require.Equal(t, http.StatusOK, code, "?%s: %s", query, body)
+		assert.Contains(t, suggestionValues(decodeSuggestions(t, body)), "golang", "?%s", query)
+	}
+	code, body := env.do(t, http.MethodPost, "/api/v1/suggest/tags", map[string]any{"content": "go golang", "profile": "acme:ml"})
+	require.Equal(t, http.StatusOK, code, "%s", body)
+	assert.Contains(t, suggestionValues(decodeSuggestions(t, body)), "golang")
+
+	for _, name := range []string{"acme%3A", "%3Aml", "acme%3A%3Aml", "a:b:c", "acme%2Fml"} {
+		code, body := env.do(t, http.MethodGet, "/api/v1/suggest/tags?q=go&profile="+name, nil)
+		assertErrorCode(t, http.StatusBadRequest, CodeInvalidParam, code, body)
+		var e ErrorEnvelope
+		require.NoError(t, json.Unmarshal(body, &e))
+		assert.Equal(t, "profile", e.Error.Details["param"], "%s: %s", name, body)
+		assert.Contains(t, e.Error.Message, config.ProfileNameRule, "%s", name)
+	}
+	code, body = env.do(t, http.MethodPost, "/api/v1/suggest/tags", map[string]any{"content": "go", "profile": "acme::ml"})
+	assertErrorCode(t, http.StatusBadRequest, "INVALID_REQUEST", code, body)
+	assert.Contains(t, string(body), "more than one ':'")
+}
+
+func suggestionValues(rows []service.Suggestion) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.Value
+	}
+	return out
 }
 
 func TestSuggestPostRejectsBadBodies(t *testing.T) {

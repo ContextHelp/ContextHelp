@@ -249,18 +249,69 @@ func TestDpkmsProfileAbsentConfigUsesDirectoryOwner(t *testing.T) {
 	}
 }
 
-// create refuses a profile name that is not a slug (exit 2); rm finds
-// no profile by it (exit 3). Neither changes the file.
+// create and rm take a namespaced name like a plain one: the file
+// gains the profile under its full name, a schema edit finds it, and rm
+// removes it.
+func TestDpkmsProfileNamespacedName(t *testing.T) {
+	path := profileConfig(t, "profile:\n  profiles:\n    ops:\n      description: Ops\n")
+
+	out, err := runProfile(t, path, "profile", "create", "acme:writer")
+	if err != nil {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Created profile: acme:writer") {
+		t.Errorf("output = %q", out)
+	}
+	loaded, err := config.LoadWithOverrides("dpkms", "", []string{path}, nil)
+	if err != nil {
+		t.Fatalf("load after create: %v", err)
+	}
+	if got := loaded.Profile.Profiles["acme:writer"].Description; got != "Profile for acme:writer" {
+		t.Errorf("created profile reads back with description %q:\n%s", got, readConfig(t, path))
+	}
+
+	if out, err := runProfile(t, path, "profile", "schema", "add-type", "acme:writer", "Decision"); err != nil {
+		t.Fatalf("schema add-type: %v\n%s", err, out)
+	} else if !strings.Contains(out, `Added entity type "decision" to profile "acme:writer" (v1)`) {
+		t.Errorf("schema output = %q", out)
+	}
+
+	if _, err := runProfile(t, path, "profile", "create", "acme:writer"); err == nil {
+		t.Error("a second create of the namespaced name succeeded")
+	}
+
+	out, err = runProfile(t, path, "profile", "rm", "acme:writer")
+	if err != nil {
+		t.Fatalf("rm: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Removed profile: acme:writer") {
+		t.Errorf("output = %q", out)
+	}
+	if got := readConfig(t, path); strings.Contains(got, "acme") || !strings.Contains(got, "description: Ops") {
+		t.Errorf("config after rm:\n%s", got)
+	}
+}
+
+// create refuses a name that is neither a name nor namespace:name
+// (exit 2), naming the part of the rule it broke; rm finds no profile by
+// it (exit 3). Neither changes the file.
 func TestDpkmsProfileRejectsInvalidName(t *testing.T) {
 	path := profileConfig(t, "profile:\n  profiles:\n    ops: {}\n")
 	before := readConfig(t, path)
-	for _, name := range []string{"a.b", "Work", "_x", "has space", "a:b", "", strings.Repeat("a", 65)} {
+	for name, broke := range map[string]string{
+		"a.b": "not a valid name part", "Work": "not a valid name part", "_x": "not a valid name part",
+		"has space": "not a valid name part", "": "empty", strings.Repeat("a", 65): "not a valid name part",
+		":writer": "empty namespace before ':'", "acme:": "empty name after ':'", ":": "empty namespace before ':'",
+		"acme::writer": "more than one ':'", "a:b:c": "more than one ':'",
+		"acme/writer": "not a valid name part", "Acme:writer": `namespace "Acme"`, "acme:wri.ter": `name "wri.ter"`,
+	} {
 		_, err := runProfile(t, path, "profile", "create", name)
 		var oe *output.Error
 		if !errors.As(err, &oe) || oe.ExitCode != output.ExitUsage {
 			t.Errorf("create %q: err = %v; want exit 2", name, err)
-		} else if !strings.Contains(oe.Message, "invalid profile name") {
-			t.Errorf("create %q: message %q; want it to name the invalid profile name", name, oe.Message)
+		} else if !strings.Contains(oe.Message, "invalid profile name") || !strings.Contains(oe.Message, broke) ||
+			!strings.Contains(oe.Message, config.ProfileNameRule) {
+			t.Errorf("create %q: message %q; want it to name %q and the rule", name, oe.Message, broke)
 		}
 		_, err = runProfile(t, path, "profile", "rm", name)
 		if !errors.As(err, &oe) || oe.ExitCode != output.ExitNotFound {

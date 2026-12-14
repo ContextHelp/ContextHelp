@@ -218,3 +218,19 @@ func TestListProfiles_NonOwnerRefused(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, string(body))
 	assert.Contains(t, string(body), `"mention_namespaces":["person"]`)
 }
+
+// GET /profiles lists a namespaced profile under its full name.
+func TestListProfiles_NamespacedNames(t *testing.T) {
+	profiles := config.ProfileConfig{Default: "acme:writer", Profiles: map[string]config.FocusProfile{
+		"acme:writer": {Description: "Writer"}, "ops": {},
+	}}
+	code, body := getProfiles(t, RouterConfig{}, profiles, "")
+	require.Equal(t, http.StatusOK, code, string(body))
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(body, &rows))
+	require.Len(t, rows, 2)
+	assert.Equal(t, "acme:writer", rows[0]["slug"])
+	assert.Equal(t, "Writer", rows[0]["description"])
+	assert.Equal(t, true, rows[0]["default"])
+	assert.Equal(t, "ops", rows[1]["slug"])
+}

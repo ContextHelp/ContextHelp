@@ -47,8 +47,11 @@ The definitions are the instance's: ctxt reads them (ctxt profile list,
 view, find --profile) and keeps no copy. A client's default profile is
 its own preference (ctxt profile set).
 
+A profile name is a name or namespace:name (see dpkms profile create).
+
 Examples:
   dpkms profile create research
+  dpkms profile create acme:writer
   dpkms profile schema add-type research decision
   dpkms profile rm research --confirm-token=<sha>`,
 }
@@ -58,8 +61,10 @@ var dpkmsProfileCreateCmd = &cobra.Command{
 	Short: "Create a focus profile in the instance config",
 	Long: `Add a focus profile with a placeholder description. Fails (exit 4)
 when the instance already defines one by that name. A profile name is
-lowercase letters, digits, hyphens and underscores, starting with a
-letter or digit, at most 64 characters (exit 2 otherwise).
+a name or namespace:name (acme:writer): each part lowercase
+letters, digits, hyphens and underscores, starting with a letter or
+digit, at most 64 characters, with exactly one ':' between namespace
+and name. Anything else exits 2, naming the part that broke.
 
 ` + profileOwnerHelp,
 	Args: cobra.ExactArgs(1),

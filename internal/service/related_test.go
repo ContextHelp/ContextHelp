@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/service/servicetest"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
@@ -316,6 +317,21 @@ func TestRelatedToDraft_ProfileIsALens(t *testing.T) {
 	}))
 	res := f.related(service.RelatedRequest{URL: relatedURL, Profile: "beta"})
 	assert.ElementsMatch(t, []hit{{"src-alpha", service.RelatedSameSource}, {"src", service.RelatedSameSource}}, hits(res))
+}
+
+// A namespaced profile name is a lens like a plain one; a name that
+// breaks the profile name rule is refused, stating the rule.
+func TestRelatedToDraft_ProfileName(t *testing.T) {
+	f := newRelatedFixture(t, false)
+	f.object("src", relatedURL, 1, nil, nil)
+	res := f.related(service.RelatedRequest{URL: relatedURL, Profile: "acme:writer"})
+	assert.Equal(t, []hit{{"src", service.RelatedSameSource}}, hits(res))
+	for _, name := range []string{":writer", "acme:", "acme::writer", "a:b:c", "acme/writer", "Acme:writer"} {
+		_, err := f.Svc.RelatedToDraft(f.ctx, service.RelatedRequest{URL: relatedURL, Profile: name}, f.Sem)
+		if assert.ErrorIs(t, err, service.ErrInvalidRelated, "%q", name) {
+			assert.Contains(t, err.Error(), config.ProfileNameRule, "%q", name)
+		}
+	}
 }
 
 // A missing URL and a limit out of range are refused as invalid.

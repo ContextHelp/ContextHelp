@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"regexp"
 
 	"gopkg.in/yaml.v3"
 )
@@ -18,23 +17,6 @@ var ErrProfileExists = errors.New("profile already exists")
 // ErrProfileNotInLayer is an edit of a profile the file does not
 // define: it is absent, or another config layer sets it.
 var ErrProfileNotInLayer = errors.New("profile is not defined in this file")
-
-// profileNameRe is the shape of a profile name: a slug. The config
-// reader splits keys on "." and folds case, so a name outside it would
-// not read back as written.
-var profileNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-
-// ValidateProfileName reports whether name is a valid profile name:
-// lowercase letters, digits, hyphens and underscores, starting with a
-// letter or digit, at most 64 characters. Validate checks every
-// profile.profiles key with it; the profile write commands refuse a
-// name it rejects.
-func ValidateProfileName(name string) error {
-	if !profileNameRe.MatchString(name) {
-		return fmt.Errorf("invalid profile name %q: use lowercase letters, digits, hyphens and underscores, starting with a letter or digit, at most 64 characters", name)
-	}
-	return nil
-}
 
 // ErrProfileNotFound is an edit of a profile the file does not define.
 var ErrProfileNotFound = errors.New("profile not found")

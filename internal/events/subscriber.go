@@ -121,6 +121,18 @@ func (s *Subscriber) apply(topic, slug string, notFound error, notFoundOutcome s
 	s.skip(slog.LevelInfo, topic, "applied", "profile", slug)
 }
 
+// validName reports whether id is a profile name (plain or
+// namespace:name), logging the refusal when it is not. A deleted event
+// skips it, like dpkms profile rm: removing a name the rule rejects is
+// the way out of a config the instance refuses.
+func (s *Subscriber) validName(topic, id string) bool {
+	if err := config.ValidateProfileName(id); err != nil {
+		s.skip(slog.LevelWarn, topic, "invalid profile name", "profile", id, "err", err)
+		return false
+	}
+	return true
+}
+
 func (s *Subscriber) onProfileCreated(_ context.Context, e bus.Event) {
 	const topic = "aps.profile.created"
 	p, err := decodeProfilePayload(e)
@@ -128,8 +140,7 @@ func (s *Subscriber) onProfileCreated(_ context.Context, e bus.Event) {
 		s.skip(slog.LevelWarn, topic, "bad payload", "err", err)
 		return
 	}
-	if err := config.ValidateProfileName(p.ID); err != nil {
-		s.skip(slog.LevelWarn, topic, "invalid profile name", "profile", p.ID)
+	if !s.validName(topic, p.ID) {
 		return
 	}
 	mapping, ok := deptPools[p.Department]
@@ -148,6 +159,9 @@ func (s *Subscriber) onProfileUpdated(_ context.Context, e bus.Event) {
 	p, err := decodeProfilePayload(e)
 	if err != nil {
 		s.skip(slog.LevelWarn, topic, "bad payload", "err", err)
+		return
+	}
+	if !s.validName(topic, p.ID) {
 		return
 	}
 	mapping, ok := deptPools[p.Department]

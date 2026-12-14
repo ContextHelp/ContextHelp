@@ -253,6 +253,38 @@ func TestFindDefaultProfileIsNotSent(t *testing.T) {
 	}
 }
 
+// --profile takes a namespaced name: its search strategy comes from the
+// instance's definition and the name travels whole. A name that breaks
+// the profile name rule is refused (exit 2), naming the rule.
+func TestFindNamespacedProfile(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithProfiles(config.ProfileConfig{Profiles: map[string]config.FocusProfile{
+		"acme:writer": {SearchStrategy: config.ProfileSearchStrategy{Mode: "fts"}},
+	}}))
+	rec := recordFind(t, db, dpkmstest.RoleAdmin)
+	if _, stderr, err := execFindAs(t, db, "acme:writer", "find", "deploy", "--format", "json"); err != nil {
+		t.Fatalf("find --profile acme:writer: %v\n%s", err, stderr)
+	}
+	body := rec.last(t)
+	if body["profile"] != "acme:writer" {
+		t.Errorf("profile sent as %v, want acme:writer", body["profile"])
+	}
+	if body["mode"] != "fts" {
+		t.Errorf("mode = %v, want fts from the namespaced profile's strategy", body["mode"])
+	}
+
+	for _, name := range []string{"acme::writer", "acme:", ":writer", "acme/writer"} {
+		_, stderr, err := execFindAs(t, db, name, "find", "deploy", "--format", "json")
+		var oe *output.Error
+		if !errors.As(err, &oe) || oe.ExitCode != output.ExitUsage {
+			t.Errorf("find --profile %q: err = %v; want exit 2\n%s", name, err, stderr)
+			continue
+		}
+		if !strings.Contains(oe.Message, "invalid profile name") || !strings.Contains(oe.Message, config.ProfileNameRule) {
+			t.Errorf("find --profile %q: message %q; want the rule", name, oe.Message)
+		}
+	}
+}
+
 // The active profile is a lens end to end: dpkms still answers objects
 // the profile does not own.
 func TestFindProfileDoesNotNarrowResults(t *testing.T) {
