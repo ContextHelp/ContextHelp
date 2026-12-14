@@ -16,10 +16,11 @@ Status column:
 No checklist step has been run by hand on Firefox yet: every step is to
 run manually.
 
-Scripted headless run, 2026-12-13, Firefox 162.0, Exo `f188b7d`, the
+Scripted headless run, 2026-12-13, Firefox 162.0, Exo `5b07db1`, the
 development and production Firefox zips of the current build, installed as
 a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
-`532fac5` (the zips are byte-identical to that pin's):
+`f188b7d` (against that pin's zips, only the content script differs: Exo's
+run-once guard at its top):
 
 - background: the event page starts (`running`, reason `ADDON_INSTALL`);
 - content script: injected after the optional grants, it returns the page
@@ -28,15 +29,17 @@ a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
   (`UntrustedSender`);
 - sidebar: opens on `sidepanel.html`, which renders, as does `options.html`.
 
-The browser console showed no error or load warning from the extension
-(no unknown-permission `sidePanel` warning), only Firefox's own (telemetry
-client id, a closed-port notice from its message conduits, once its
-new-tab startup cache) and, in both
-runs, a failed request to the placeholder server both zips were built with
-(`https://ctxt.example.test`, which does not resolve; Firefox reports it as
-a CORS failure). The run does not stand in for any checklist step below.
+The browser console showed no load warning from the extension (no
+unknown-permission `sidePanel` warning). Besides Firefox's own errors
+(telemetry client id, a closed-port notice from its message conduits), each
+run logged three `uncaught exception: Object { message }` from privileged
+code with no source file; the same three appear with the Exo `f188b7d`
+build of the same tree, and their origin is not identified. Both runs also
+show failed requests to the placeholder server both zips were built with
+(`https://ctxt.example.test`, which does not resolve; Firefox reports each
+as a CORS failure). The run does not stand in for any checklist step below.
 
-The same scripted check on Chrome for Testing 151 (the unpacked dev and
+The same scripted check on Chrome for Testing 149 (the unpacked dev and
 production builds, plus a content-script extract round trip) passed in
 both modes, every step on the first attempt. On earlier runs its first
 step sometimes found `chrome.runtime` undefined in the worker before the

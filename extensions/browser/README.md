@@ -799,15 +799,17 @@ third-party packages that reached the bundle: it leaves out the linked
 `@exo/*` packages, which it counts as workspace packages (resolved outside
 the project and outside `node_modules`: `@exo/cli`
 `src/toolchain/notices/packages.ts:68-75`, dropped from the notices at
-`src/toolchain/notices/render.ts:45`, Exo `f188b7d`), and every declared
+`src/toolchain/notices/render.ts:45`, Exo `5b07db1`), and every declared
 dependency the bundle does not reach yet, and gives no licence text for
 `wxt` and `@wxt-dev/browser`, which ship none. `src/zip.build.test.ts`
 builds a copy with exo's notices back on and checks that
 `THIRD_PARTY_NOTICES.txt` names every package exo measured, with its licence
-text. With `notices: false` exo adds nothing to the Firefox sources archive
-either (`notices.includeSources` is part of the same setting): it holds
-`package.json` and `src/` without tests, no `LICENSE` and no notices. It is
-not published in v1.
+text. The Firefox sources archive holds `package.json`, `src/` without
+tests and the project `LICENSE`, which exo archives whatever the notices
+setting; with `notices: false` it adds no notices file there
+(`notices.includeSources` is part of the same setting), and nothing else
+from `.exo/` (the `make` reports `zip.json` and `check.json` stay out). It
+is not published in v1.
 
 `THIRD_PARTY_NOTICES.txt` is read from the declared tree, not measured from
 the bundle; exo's list is its measured floor. The substrate
@@ -966,8 +968,9 @@ script, an extension page in a tab or a page's own script. It never calls
 the server and never sees the token.
 
 Nothing injects it yet. It is not declared in the manifest, and the worker
-does not register it so far: Exo's runtime registrar cannot yet leave the
-server origin out of the granted origins. Until it can, the worker's step
+does not register it so far: the registration has to leave the server
+origin out of the granted origins (Exo's registrar takes `excludeMatches`
+and a `refresh()` for that; not wired yet). Until then, the worker's step
 that makes a tab ready answers "not implemented", and a capture gesture
 stages nothing.
 
@@ -2095,7 +2098,7 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - No lockfile: `@exo/*` is not published, and the link install writes none.
 - Firefox: toolbar button, shortcuts and server grant do not work yet (see
   Browsers and the [smoke checklist](docs/firefox-smoke.md)).
-- The Firefox sources archive carries no `LICENSE` and no notices (see
+- The Firefox sources archive carries `LICENSE` but no notices file (see
   Licence and notices).
 
 ## License
