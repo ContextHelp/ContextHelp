@@ -569,6 +569,7 @@ Errors:
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
 | `409` | `CONFLICT` | the pipeline is archived |
+| `413` | `PAYLOAD_TOO_LARGE` | body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing enqueued |
 | `500` | `ANALYZE_FAILED` | anything else; retryable |
 
 A `500` body carries the code and the generic message `internal error
@@ -853,7 +854,8 @@ PIPELINE_NOT_PREVIEWABLE` (no allow-listed fetch step before the first
 step a preview does not run, e.g. a browser or `text.*` pipeline), `422 FETCH_BLOCKED` (the fetch policy refused the
 destination), `422 FETCH_TOO_LARGE` (the fetched body exceeds
 `fetch.max_response_bytes`), `502 FETCH_FAILED` (the source answered with an error or
-could not be reached or extracted), `500 PREVIEW_FAILED` (anything else).
+could not be reached or extracted; the message is fixed and names neither the source nor
+the failure), `500 PREVIEW_FAILED` (anything else).
 
 ### `GET /capture/recent`
 
@@ -2105,10 +2107,12 @@ Query-only lookup, for autocomplete. Scope: `read:objects`.
 | Parameter | Values | Default |
 |---|---|---|
 | `q` | required; tags: labels starting with it, ignoring case; mentions: entities whose slug, title or an alias contains it, ignoring case, those with a title, alias or name starting with it first; a query in mention form (`@person.ro`) is matched against the slug | none |
-| `profile` | a configured profile name | none |
+| `profile` | a configured profile name; owner only (see below) | none |
 | `limit` | 1 to 50 | 10 |
 
-The model is never asked and every row is existing. The answer's `model` names the model a `POST` from this caller would send its draft to, and `embedding` the embedder related and seen-before would use on it (see Response); neither is a backend this request used. An empty `q`, a `limit` outside 1 to 50, an unknown `profile`, a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
+The model is never asked and every row is existing. The answer's `model` names the model a `POST` from this caller would send its draft to, and `embedding` the embedder related and seen-before would use on it (see Response); neither is a backend this request used. An empty `q`, a `limit` outside 1 to 50, an unknown `profile` (owner only), a repeated parameter or an unknown one is 400 `INVALID_PARAM` naming it.
+
+A focus profile is the owner's configuration. From any other caller `profile` is ignored on both methods, as if absent: none of its terms reach the rows, its `mention_namespaces` narrow nothing, and a name that matches no profile is not refused, so the answer tells nothing about which profiles exist.
 
 ### `POST /suggest/tags`, `POST /suggest/mentions`
 
@@ -2123,11 +2127,11 @@ Suggestions for content. Scope: `read:objects`.
 | `content` | text of the capture; the first 256 KiB are read |
 | `url` | the page URL; its host and path words count as weak evidence |
 | `title` | the page title; a match in it weighs more than one in `content` |
-| `profile` | a configured profile name: its `tags` and `schema.topic_vocabulary` join the tag vocabulary and rank higher; its `mention_namespaces` keep mentions to those namespaces |
+| `profile` | a configured profile name: its `tags` and `schema.topic_vocabulary` join the tag vocabulary and rank higher; its `mention_namespaces` keep mentions to those namespaces. Owner only: ignored from any other caller (see `GET` above) |
 | `limit` | 1 to 50, default 10; `0` counts as absent |
 | `no_hosted_model` | optional, default `false`. When `true`, the draft is sent to no hosted model even with `providers.suggest.allow_hosted`: the answer is existing values only and `model` is `none`. A local model is not affected. The same request and configuration always give the same answer. A client without its user's opt-in for a hosted model sets it on every draft. |
 
-At least one of `content`, `title` and `url` is required. An unknown field, an unknown `profile` or a `limit` out of range is 400 `INVALID_REQUEST`; a body over 1 MiB is 413 `PAYLOAD_TOO_LARGE`. Any other failure, on either method, is 500 `INTERNAL_ERROR`.
+At least one of `content`, `title` and `url` is required. An unknown field, an unknown `profile` (owner only) or a `limit` out of range is 400 `INVALID_REQUEST`; a body over 1 MiB is 413 `PAYLOAD_TOO_LARGE`. Any other failure, on either method, is 500 `INTERNAL_ERROR`.
 
 Tags: an existing tag is offered when its label appears in the title, content or URL as whole words, ignoring case and joiners (`machine-learning` matches "Machine learning"). Prefixed tags (`lang:go`), stop words and one-character labels are never matched from text. Mentions: an entity is offered when its title, an alias or its name appears the same way, or when the content holds it as a literal `@namespace.name`. With a model, its tags and `@namespace.name` mentions are added: one equal to an existing tag (compared as `GET /tags` compares labels) or resolving to a visible entity is existing, the others are new.
 

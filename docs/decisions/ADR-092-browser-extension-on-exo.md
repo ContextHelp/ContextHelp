@@ -730,7 +730,7 @@ cookie.**
       the session area; a restart or reload never resets a limit, and an update does not
       either while that database still holds the day's counts (test duty; residuals below).
 
-      > *Amended 2026-12-13 (owner decision).* Content scripts can write `storage.local`
+      > *Amended 2026-12-13.* Content scripts can write `storage.local`
       > (rule 10), so a counter kept there could be reset or inflated by one. Every per-day
       > spend counter (captures now; across-pages walks and hosted pre-submit calls when
       > built) is a row of `DAY_COUNTERS` in `src/models/day-counter.ts` and is created only
@@ -741,7 +741,7 @@ cookie.**
       > local day starts at zero. Once the database is seeded, nothing writes a count lower
       > than the stored one for the same day, except the reseed residual below.
 
-      *Pre-stable decision (2026-12-13), not part of the owner ruling above.* Counts kept in
+      *Amended 2026-12-13, separately from the amendment above.* Counts kept in
       `storage.local` by earlier development builds are not carried over: the update that
       brings this database starts today's count at zero on development builds. Nothing has
       been published (rule 24), so no released install loses a count.
