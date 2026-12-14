@@ -40,12 +40,6 @@ var (
 		Reason: "browser-session only by design: an API credential never elevates, so a command would weaken that boundary"}
 )
 
-// Routes whose command lands later on this branch, by the command each
-// waits for.
-var (
-	pendingExtensionDebt = ExemptPendingCommand{Command: "ctxt events --follow"}
-)
-
 // maxOwnerWaivers is the number of owner-waived rows granted. It only
 // goes down.
 const maxOwnerWaivers = 40

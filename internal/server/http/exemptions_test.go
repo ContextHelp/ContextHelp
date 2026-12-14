@@ -207,6 +207,26 @@ func TestPendingExemptionsNameTheCommand(t *testing.T) {
 	}
 }
 
+// No pinned row waits for a command: each pending row was deleted by
+// the commit that shipped the command it named, so none reaches a
+// merge. A row that needs one now ships its command instead.
+func TestNoPendingExemptions(t *testing.T) {
+	var pending []string
+	for _, p := range pinnedExemptions {
+		if _, ok := p.Reason.(ExemptPendingCommand); ok {
+			pending = append(pending, routeKey(p.Method, p.Pattern))
+		}
+	}
+	for _, rt := range APIRouteSpecs() {
+		if _, ok := rt.Exempt.(ExemptPendingCommand); ok {
+			pending = append(pending, routeKey(rt.Method, rt.Pattern)+" (route row)")
+		}
+	}
+	if len(pending) > 0 {
+		t.Errorf("%d pending exemption(s) left; ship the command and delete the pin:\n%s", len(pending), strings.Join(pending, "\n"))
+	}
+}
+
 // pendingLabel is a bare letter-and-number label: a pending row names
 // a command instead.
 var pendingLabel = regexp.MustCompile(`\b[A-Z]\d+\b`)
