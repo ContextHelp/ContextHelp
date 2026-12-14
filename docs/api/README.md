@@ -64,6 +64,10 @@ Options:
 - `--grpc-port <number>` - gRPC port (default: 9090)
 - `--cookie-bridge-port <number>` - browser-extension cookie bridge port, loopback only (default: 9377)
 - `--public` - Allow remote connections
+- `--bind loopback|all` - Where the HTTP and gRPC listeners bind (overrides `server.bind` and `CH_SERVER_BIND`). When neither
+  is set, a private instance binds loopback and a protected or public one binds all. `all` needs a protected or public
+  instance: on a private one, serve refuses to start, before any listener binds, with an error naming `server.access`.
+  The check uses the access class after `--public` applies. Any other value exits 2. The cookie bridge always binds loopback.
 - `--workers <n>` - Number of worker threads
 
 ## See Also
