@@ -130,7 +130,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 | `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
 | `contextMenus` | install | the five menu items above: clip page, selection and element; quick note; open sidebar |
 | `tabs` | runtime, when page lookups are turned on; given back when they are turned off | read the active tab URL for lookups |
-| `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin | run the capture script on granted sites, never the server |
+| `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin, asked by the side panel's Clip button | run the capture script on granted sites, never the server |
 | server origin (`<all_urls>`) | runtime, when the user saves or tests the connection | send captures |
 
 No host is granted at install. `<all_urls>` is the only optional host
@@ -757,10 +757,10 @@ fixtures and the options, side panel and badge helpers.
 | `surface` | side panel and options render; no popup | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work` | fixme |
+| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
-| `offline` | a clip made while dpkms is down is delivered once it is back | fixme |
+| `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
@@ -772,7 +772,10 @@ prompt to answer, so a fresh request never settles. The scenarios set
 `exoGrants` (`@exo/e2e`) with `test.use({ exoGrants: grants(...) })` from
 `e2e/fixtures.ts`: the server's host grant, narrowed to the proxy's origin
 (`http://127.0.0.1:<port>/*`, not the declared `<all_urls>`), plus the
-optional permissions the scenario names (`tabs` for all three). Exo grants
+optional permissions the scenario names (`tabs` for `auth`, `badge` and
+`sidepanel`). `capture` and `offline` use `captureGrants('tabs', 'scripting')`,
+which adds the test site's origin (`http://127.0.0.1:<site port>/*`): the
+grants the first clip of a site asks for. Exo grants
 them in a first launch over a staged copy of the build and relaunches the
 real build on that profile, so the page's own requests resolve `true` with
 no prompt. A grant the manifest does not declare optional fails the launch
@@ -791,11 +794,6 @@ saves with lookups on (saving lookups off gives `tabs` back), and its note
 can name its source. With stub providers an object has no summary, so the
 panel names it by its source URL, and has no mentions, so the page's Related
 section says "Nothing related yet." after reading the object.
-
-**Page capture injection.** `capture` and `offline` stay fixme, written in
-full: clipping a page needs the content script injected into the tab, which
-waits on Exo's content-script registration (with the server excluded) at the
-pinned commit. `e2e green` stays an open acceptance item until they run.
 
 ## Licence and notices
 
@@ -990,12 +988,43 @@ the transport cannot tell those apart) and refuses them from a content
 script, an extension page in a tab or a page's own script. It never calls
 the server and never sees the token.
 
-Nothing injects it yet. It is not declared in the manifest, and the worker
-does not register it so far: the registration has to leave the server
-origin out of the granted origins (Exo's registrar takes `excludeMatches`
-and a `refresh()` for that; not wired yet). Until then, the worker's step
-that makes a tab ready answers "not implemented", and a capture gesture
-stages nothing.
+It is not declared in the manifest. The worker registers it at runtime
+(`src/permissions/register.ts`, on Exo's registrar) for the http and https
+sites the user granted, and never on the configured server's origin:
+
+- The registration matches `*://*/*`, cut by the browser to the granted
+  hosts. Its `excludeMatches` is the server's host pattern, read from the
+  settings on every round: with its port on Chrome, without one on Firefox
+  (like the server grant, so every port on the server's host is left out
+  there). With no server, or one the settings cannot read, the exclusion
+  covers every page and the registration is removed.
+- It starts once `scripting` is granted (the grant event starts it), runs
+  again when a host grant is added or removed, and when the server is
+  saved. On a new registration the script is also injected into the open
+  tabs it now covers, never into a tab on the server.
+- Chrome (and Firefox MV3) register through `scripting`; Exo's Firefox
+  MV2 backend (`contentScripts`) takes the same exclusion. Both are
+  tested.
+
+**First clip on a site.** The side panel asks, in one prompt, for host
+access to the tab's site and `scripting` (FR-14): first thing in the
+Clip click handler, before anything is awaited and before the clip
+reaches the worker (Firefox drops the user action once a handler has
+waited on anything). A site already granted resolves at once, with no
+prompt; a note asks for nothing. The worker never prompts: it reads the
+tab's facts from the browser and refuses a private window at once; a
+URL the browser already reports is checked (not http(s), the server's
+origin, the domain lists) before the grant is checked. Without host
+access to the site and `scripting` (the prompt refused, not shown, or a
+clip from a shortcut or menu item on a site not yet granted) it keeps a
+rejected capture with the site only, with the fixed reason "Access to
+this site was not granted, so nothing was captured. Allow access and
+clip again." Once access is held the tab is read again, and the same
+checks run before the page is read, with the tab still on the origin it
+was on. A tab whose URL the browser withholds (no `activeTab`, no host
+access, no `tabs`) is refused: there is no site to check. The in-page
+card never prompts: it runs only where the content script is already
+registered.
 
 - `page`: markdown of the page's content region. The region is the first
   of `article`, `main`, `[role=main]`, `.post-content` that has text; else
@@ -1041,6 +1070,32 @@ focus into it, by click or Tab). So a page cannot open a card while the
 user types in the page and catch the user's next Enter. A card opened by
 the keyboard command or the menu item takes focus on the picked stance,
 and Enter captures at once: the gesture was the user's.
+
+A card opened by a selection release appears under the pointer, so for
+its first 500 ms Capture does nothing, by click or by Enter
+(`CARD_ARM_MS` in `src/content/card/mount.ts`): the second click of a
+double-click, or a click a page lures right after a selection, cannot
+land on it. A card opened by the command or the menu item is armed at
+once.
+
+What a page can still learn and do (accepted, see ADR-092 rule 15): the
+card's host element is added to the document, so a page that watches its
+DOM learns that the extension is installed and that the worker admitted
+the page (not private, not the server, allowed by the domain lists): the
+host appears only after the worker answers. The host sits at the largest
+z-index, but a page can stack its own element above it, or over it with
+`pointer-events: none`, and steer a click onto Capture after the arming
+time. Such a click stages a pending capture only: nothing is sent until
+"Capture N" in the side panel, where the user sees it.
+
+**A stance is an opinion.** The stance picked on the card, or in the side
+panel, is sent to the configured server with the capture and kept there as
+the server owner's data (ADR-092 rule 17). On some pages it can reveal a
+political, religious or other opinion, which privacy laws such as Quebec's
+Law 25 and the GDPR may treat as sensitive personal information. A capture
+needs no stance ("none" is a choice). Whoever runs a ctxt server for other
+people should list the stance field, and the page-to-server path it takes,
+in their privacy assessment.
 
 - Stance: the full picker, opening on the highlight default from options
   (`defaultHighlightStance`), which the user can change before capturing.
@@ -2073,8 +2128,22 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 ## Known limits
 
 - Highlight repaint is not scoped to the active profile: the page-captures
-  lookup sends no profile and its cache is keyed by server and URL, so a
-  profile switch does not repaint.
+  lookup sends no profile (the server's `GET /captures` takes none) and its
+  cache is keyed by server and URL, so a profile switch does not repaint.
+  This stays for v1 (spec FR-21); a test pins it (`src/worker/revisit.test.ts`).
+- A clip from the side panel needs a tab whose URL the browser reports to
+  the worker (`activeTab` after a toolbar click or shortcut, host access,
+  or `tabs` with lookups on); otherwise it answers "This page cannot be
+  captured."
+- The side panel cannot see the domain lists, so its first-clip prompt
+  can ask for a site whose pages the worker then refuses (the domain
+  lists, or the server's own origin when only `scripting` is missing);
+  nothing is read or captured.
+- A shortcut or menu clip never prompts: on a site not yet granted it is
+  refused ("Access to this site was not granted…"); a clip from the side
+  panel asks.
+- A tab loaded before the extension was reloaded or updated keeps no
+  content script until it is reloaded or its site is newly granted.
 - Suggestions and completion need the server's `/api/v1/suggest/*`
   routes; without them the form shows no chips and completion offers only
   "Create … as new". They go only to a server on this computer; the
@@ -2082,13 +2151,10 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   nothing until a per-server opt-in exists.
 - Suggest is match-only for every server (no hosted opt-in yet): page URL
   and title, never page content.
-- Highlight repaint waits for the content script too: until it is
-  registered, the worker sends no page-captures lookup and paints nothing.
-  The hover card is read only (no stance change in place), and is not
-  reachable without a mouse.
-- Clips stop at the content script: nothing registers it in a tab yet, so a
-  clip from the form answers "This browser cannot capture from the page
-  yet." Note to inbox works for a tab whose URL the browser reports to the
+- Highlight repaint runs only in a tab the content script runs on: for
+  any other tab no page-captures lookup is sent. The hover card is read
+  only (no stance change in place), and is not reachable without a mouse.
+- Note to inbox works for a tab whose URL the browser reports to the
   worker (activeTab after a toolbar click, or host access).
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.

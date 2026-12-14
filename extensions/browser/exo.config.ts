@@ -74,9 +74,9 @@ export default defineConfig(({ mode, publicEnv }) => {
 
     // Asked for when a feature first needs it, never at install: `tabs`
     // when the user turns on page lookups, `scripting` and page host
-    // access on the first clip of each origin (the worker is to register the
-    // content script for granted origins, minus the server's; not wired yet,
-    // see src/entrypoints/background.ts), and the server origin when the
+    // access on the first clip of each origin (the worker registers the
+    // content script for granted origins, minus the server's; see
+    // src/permissions/register.ts), and the server origin when the
     // user saves or tests the connection. A granted origin is exempt from
     // CORS, so the server needs no extension-specific CORS rule.
     permissionPolicy: { tabs: 'runtime', scripting: 'runtime', hostAccess: 'runtime' },
