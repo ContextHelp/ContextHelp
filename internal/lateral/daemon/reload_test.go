@@ -6,8 +6,8 @@ import (
 
 	"hop.top/kit/go/runtime/bus"
 
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
-	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/jit"
 )
@@ -55,7 +55,7 @@ func TestApplyGate_FlipsRuntime(t *testing.T) {
 
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
 	defer b.Close(context.Background())
-	pub := adapterbus.New(b)
+	pub := events.NewDomainPublisher(b)
 
 	lc, err := daemon.NewLifecycle(daemon.LifecycleOptions{
 		Bus: b, Registry: reg, Publisher: pub,

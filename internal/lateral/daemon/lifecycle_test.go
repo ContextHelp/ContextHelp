@@ -10,8 +10,8 @@ import (
 
 	"hop.top/kit/go/runtime/bus"
 
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
-	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 )
 
 // recorderStrategy is a probe-counter test strategy.
@@ -47,7 +47,7 @@ func (r *recorderStrategy) snapshot() []lateral.CapturedEvent {
 func newTestLifecycle(t *testing.T) (*Lifecycle, *recorderStrategy, bus.Bus) {
 	t.Helper()
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
-	pub := adapterbus.New(b)
+	pub := events.NewDomainPublisher(b)
 	rec := &recorderStrategy{}
 	reg := lateral.NewRegistry()
 	reg.Register(rec)
@@ -160,7 +160,7 @@ func TestEnqueueDirect_NoMatchErrors(t *testing.T) {
 	l, err := NewLifecycle(LifecycleOptions{
 		Bus:       b,
 		Registry:  lateral.NewRegistry(),
-		Publisher: adapterbus.New(b),
+		Publisher: events.NewDomainPublisher(b),
 	})
 	if err != nil {
 		t.Fatalf("NewLifecycle err = %v", err)
@@ -229,7 +229,7 @@ func TestRun_SweepRunsOncePerTick(t *testing.T) {
 	var calls atomic.Int64
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
 	l, err := NewLifecycle(LifecycleOptions{
-		Bus: b, Registry: lateral.NewRegistry(), Publisher: adapterbus.New(b),
+		Bus: b, Registry: lateral.NewRegistry(), Publisher: events.NewDomainPublisher(b),
 		PollInterval: time.Hour, // the real ticker never fires in this test
 		Sweep: func(context.Context) error {
 			n := calls.Add(1)

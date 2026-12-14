@@ -8,8 +8,8 @@ import (
 
 	"hop.top/kit/go/runtime/bus"
 
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
-	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 	adapterllm "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/llm"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/github"
@@ -34,7 +34,7 @@ import (
 func TestSmoke_DaemonE2E_JIT(t *testing.T) {
 	// 1. Bus + publisher.
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
-	pub := adapterbus.New(b)
+	pub := events.NewDomainPublisher(b)
 	defer b.Close(context.Background())
 
 	// 2. LLM adapter — stub Completer returns a fixed sub-path list.
@@ -134,7 +134,7 @@ func TestSmoke_DaemonE2E_JIT(t *testing.T) {
 // bus pub/sub timing.
 func TestSmoke_DaemonE2E_Direct(t *testing.T) {
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
-	pub := adapterbus.New(b)
+	pub := events.NewDomainPublisher(b)
 	defer b.Close(context.Background())
 
 	stubLLM := &fixedCompleter{content: "/x"}

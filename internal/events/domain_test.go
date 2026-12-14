@@ -1,4 +1,4 @@
-package bus
+package events
 
 import (
 	"context"
@@ -18,9 +18,9 @@ func (s *stubPub) Publish(_ context.Context, e kitbus.Event) error {
 	return s.err
 }
 
-func TestPublish_BuildsEventWithExpectedFields(t *testing.T) {
+func TestDomainPublisherPublish_BuildsEventWithExpectedFields(t *testing.T) {
 	p := &stubPub{}
-	a := New(p)
+	a := NewDomainPublisher(p)
 	err := a.Publish(context.Background(), "ctxt.lateral.test.action", "lateral.test", map[string]any{"k": 1})
 	if err != nil {
 		t.Fatalf("Publish err = %v", err)
@@ -36,32 +36,32 @@ func TestPublish_BuildsEventWithExpectedFields(t *testing.T) {
 	}
 }
 
-func TestPublish_PropagatesError(t *testing.T) {
+func TestDomainPublisherPublish_PropagatesError(t *testing.T) {
 	want := errors.New("validation failed")
 	p := &stubPub{err: want}
-	a := New(p)
+	a := NewDomainPublisher(p)
 	err := a.Publish(context.Background(), "ctxt.lateral.test.action", "lateral.test", nil)
 	if !errors.Is(err, want) {
 		t.Errorf("err = %v; want %v", err, want)
 	}
 }
 
-func TestNew_PanicsOnNil(t *testing.T) {
+func TestDomainPublisherNew_PanicsOnNil(t *testing.T) {
 	defer func() {
 		if r := recover(); r == nil {
 			t.Fatal("expected panic on nil publisher")
 		}
 	}()
-	_ = New(nil)
+	_ = NewDomainPublisher(nil)
 }
 
 // Real-bus integration: confirm the adapter satisfies the
 // kitdomain.EventPublisher interface kit's domain types consume, by
 // publishing through an actual in-memory bus and observing the
 // subscriber.
-func TestPublish_RealBusRoundTrip(t *testing.T) {
+func TestDomainPublisherPublish_RealBusRoundTrip(t *testing.T) {
 	b := kitbus.New(kitbus.WithEnforce(kitbus.ModeOff))
-	a := New(b)
+	a := NewDomainPublisher(b)
 	got := make(chan kitbus.Event, 1)
 	b.Subscribe("ctxt.lateral.test.*", func(_ context.Context, e kitbus.Event) error {
 		got <- e
