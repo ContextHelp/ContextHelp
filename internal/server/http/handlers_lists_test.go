@@ -68,7 +68,7 @@ func runItemListSuite(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 }
 
 func TestItemList_SQLite(t *testing.T) {
-	runItemListSuite(t, func(t *testing.T) storage.StorageDriver { return storageutil.NewTestDriver(t) })
+	runItemListSuite(t, storageutil.NewTestDriver)
 }
 
 // itemBody is an item capture of the otter search list with link.
