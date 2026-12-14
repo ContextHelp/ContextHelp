@@ -45,10 +45,12 @@ jobs:
         with:
           path: pr
 
-      - name: Checkout main baseline
+      # Baseline is the branch the PR targets (next for most PRs); a
+      # manual run compares against next.
+      - name: Checkout baseline (PR base branch)
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.base_ref || 'next' }}
           path: baseline
 
       - name: Setup Go
@@ -77,8 +79,8 @@ jobs:
 
       - name: Build baseline ctxt
         working-directory: baseline
-        # Tolerate baseline missing the eval subcommand on first
-        # rollout (the workflow lands in the PR before main).
+        # Tolerate a base branch that lacks the eval subcommand; the
+        # comparison then reports no baseline instead of deltas.
         continue-on-error: true
         run: CGO_ENABLED=1 go build -tags fts5 -o ../bin/ctxt-baseline ./cmd/ctxt
 
@@ -110,6 +112,7 @@ jobs:
         env:
           OUT_DIR: out
           COMMENT_PATH: eval-comment.md
+          BASE_REF: ${{ github.base_ref || 'next' }}
 
       - name: Comment on PR
         uses: marocchino/sticky-pull-request-comment@v3.0.5
@@ -120,7 +123,7 @@ jobs:
       - name: Fail on regression
         if: steps.compare.outputs.regressed == 'true'
         run: |
-          echo "::error::Lateral eval regressed: precision or recall dropped > 0.1 from main."
+          echo "::error::Lateral eval regressed: precision or recall dropped > 0.1 from ${{ github.base_ref || 'next' }}."
           exit 1
 
       - name: Upload eval artifacts
