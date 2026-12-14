@@ -101,6 +101,41 @@ afterEach(() => {
   delete (globalThis as { browser?: unknown }).browser;
 });
 
+describe('omnibox', () => {
+  it('Chrome: Enter opens the side panel on the focused window, inside the event, on the search', async () => {
+    const fake = chromeWorld();
+    fake.chrome.tabs.query.mockResolvedValue([{ id: 11, windowId: 4 }]);
+    await startWorker();
+    fake.chrome.omnibox.onInputStarted.fire();
+    await flush();
+    fake.chrome.omnibox.onInputEntered.fire(' rust book ', 'currentTab');
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ windowId: 4 });
+    await flush();
+    await flush();
+    expect(fake.chrome.storage.session.data.get('state:sidebarRoute')).toEqual({ v: { path: '/browse?q=rust%20book', windowId: 4 } });
+    expect(fake.chrome.storage.local.data.has('state:sidebarRoute')).toBe(false);
+  });
+
+  it('Firefox: Enter opens the sidebar inside the event', async () => {
+    const ff = firefoxWorld();
+    mockTarget.browser = 'firefox';
+    ff.ns.tabs.query.mockResolvedValue([{ id: 11, windowId: 4 }]);
+    await startWorker();
+    ff.ns.omnibox.onInputStarted.fire();
+    await flush();
+    ff.ns.omnibox.onInputEntered.fire('rust', 'currentTab');
+    expect(ff.ns.sidebarAction.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('suggests nothing and sends nothing for blank input', async () => {
+    const fake = chromeWorld();
+    await startWorker();
+    const suggest = jest.fn();
+    fake.chrome.omnibox.onInputChanged.fire('   ', suggest);
+    expect(suggest).toHaveBeenCalledWith([]);
+  });
+});
+
 describe('worker skeleton on Chrome', () => {
   let fake: Fake;
   beforeEach(async () => {

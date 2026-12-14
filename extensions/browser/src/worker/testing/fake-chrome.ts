@@ -2,7 +2,7 @@
  * A fake `chrome` for starting the real worker entrypoint in tests: storage
  * areas that record every call, one-shot runtime messaging that stamps the
  * sender the way the browser does, and recording fakes for the side panel,
- * commands, context menus, tabs, the toolbar badge and permissions. Test-only.
+ * commands, the omnibox, context menus, tabs, the toolbar badge and permissions. Test-only.
  */
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 
@@ -97,6 +97,12 @@ export function fakeChrome(base = BASE) {
     storage,
     sidePanel: { setPanelBehavior: jest.fn(async () => undefined), open: jest.fn(async (_: object) => undefined) },
     commands: { onCommand: new Event<CommandListener>() },
+    omnibox: {
+      onInputStarted: new Event<() => void>(),
+      onInputChanged: new Event<(text: string, suggest: (rows: Array<{ content: string; description: string }>) => void) => void>(),
+      onInputEntered: new Event<(text: string, disposition: string) => void>(),
+      onInputCancelled: new Event<() => void>(),
+    },
     contextMenus: {
       create: jest.fn((_: object) => undefined),
       removeAll: jest.fn(async () => undefined),

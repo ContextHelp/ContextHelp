@@ -132,6 +132,12 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
     });
   });
 
+  // The address bar keyword (FR-12). It needs no permission and adds no
+  // install warning: the install set above stays exact.
+  it('registers the ctxt omnibox keyword', () => {
+    expect(manifest.omnibox).toEqual({ keyword: 'ctxt' });
+  });
+
   // The worker's extension-pages sender guard (ADR-092 rule 7) holds only
   // while no web page can reach an extension page: a page listed in
   // web_accessible_resources can be framed by any site and still passes as

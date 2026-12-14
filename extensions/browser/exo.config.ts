@@ -117,8 +117,11 @@ export default defineConfig(({ mode, publicEnv }) => {
     // Ctrl/Command+Shift+P opens a private window in Firefox. Chrome takes
     // at most four suggested keys; three are used
     // (https://developer.chrome.com/docs/extensions/reference/api/commands).
+    // The `ctxt` address bar keyword (src/omnibox/omnibox.ts) needs no
+    // permission and shows no install warning.
     manifest: {
       action: { default_title: 'ctxt' },
+      omnibox: { keyword: 'ctxt' },
       permissions: ['activeTab', 'alarms', 'contextMenus', 'sidePanel', 'storage'],
       optional_permissions: ['scripting', 'tabs'],
       commands: {
