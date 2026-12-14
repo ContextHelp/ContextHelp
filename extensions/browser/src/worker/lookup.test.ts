@@ -373,6 +373,131 @@ describe('lookup worker', () => {
     });
   });
 
+  describe('one request about a page through the gate (send)', () => {
+    const pageCaptures = () => jest.fn(async (_url: string, _ctx: LookupContext) => ({ historyOff: true, rows: 2 }));
+
+    it('probes first, then sends the canonical URL with the context of the same server and profile', async () => {
+      const w = world({ profile: 'work' });
+      const request = pageCaptures();
+      const sent = await w.worker.send('https://Example.com/a/?utm_source=x#frag', request);
+      expect(sent).toEqual({
+        url: PAGE,
+        scope: { serverOrigin: LOCAL, profile: 'work' },
+        res: { historyOff: true, rows: 2 },
+      });
+      expect(w.probeCalls()).toHaveLength(1);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0][0]).toBe(PAGE);
+      expect(request.mock.calls[0][1]).toMatchObject({ serverUrl: LOCAL, profile: 'work' });
+    });
+
+    it('rejects with Unreachable when the probe cannot reach the server, and sends nothing about the page', async () => {
+      const w = world();
+      w.api.lookup.mockRejectedValueOnce(new Error('network down'));
+      const request = pageCaptures();
+      await expect(w.worker.send(PAGE, request)).rejects.toMatchObject({ name: 'Unreachable' });
+      expect(request).not.toHaveBeenCalled();
+      await expect(w.worker.status()).resolves.toBe('unchecked');
+    });
+
+    it('a server that refused the probe gets nothing about the page', async () => {
+      const w = world();
+      w.api.lookup.mockImplementation(async () => ({ data: [], total: 0, historyOff: false }));
+      const request = pageCaptures();
+      await expect(w.worker.send(PAGE, request)).resolves.toEqual({ blocked: 'history-recorded' });
+      await expect(w.worker.send('https://example.com/b', request)).resolves.toEqual({ blocked: 'history-recorded' });
+      expect(request).not.toHaveBeenCalled();
+      expect(w.probeCalls()).toHaveLength(1);
+    });
+
+    it('an answer without the header is dropped and turns lookups off for the server', async () => {
+      const w = world();
+      const request = jest.fn(async () => ({ historyOff: false }));
+      await expect(w.worker.send(PAGE, request)).resolves.toEqual({ blocked: 'history-recorded' });
+      await expect(w.worker.status()).resolves.toBe('history-recorded');
+      await expect(w.worker.send('https://example.com/b', request)).resolves.toEqual({ blocked: 'history-recorded' });
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, (w: ReturnType<typeof world>) => void, string]>([
+      ['lookups off', (w) => (w.ctx.lookupsEnabled = false), 'lookups-off'],
+      ['a remote server', (w) => (w.ctx.serverUrl = 'https://ctxt.example.test'), 'remote-server'],
+      ['no tabs grant', (w) => (w.grant.tabs = false), 'no-grant'],
+      ['a denied domain', (w) => (w.ctx.domainDeny = ['example.com']), 'domain'],
+    ])('%s: blocked before any request, the probe included', async (_, close, reason) => {
+      const w = world();
+      close(w);
+      const request = pageCaptures();
+      await expect(w.worker.send(PAGE, request)).resolves.toEqual({ blocked: reason });
+      await expect(w.worker.target(PAGE)).resolves.toEqual({ blocked: reason });
+      expect(w.api.lookup).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('target names the canonical URL, server and profile without sending anything', async () => {
+      const w = world({ profile: 'work' });
+      await expect(w.worker.target('https://Example.com/a#x')).resolves.toEqual({
+        url: PAGE,
+        scope: { serverOrigin: LOCAL, profile: 'work' },
+      });
+      await expect(w.worker.target('chrome://settings')).resolves.toEqual({ blocked: 'not-lookable' });
+      expect(w.api.lookup).not.toHaveBeenCalled();
+    });
+
+    it('an answer that lands after the kept answers were wiped is not used', async () => {
+      const w = world();
+      const request = jest.fn(async () => {
+        await w.worker.forget();
+        return { historyOff: true };
+      });
+      await expect(w.worker.send(PAGE, request)).resolves.toEqual({ blocked: 'changed' });
+    });
+  });
+
+  describe('a server found recording history is announced', () => {
+    it.each<[string, (w: ReturnType<typeof world>) => Promise<unknown>]>([
+      [
+        'the probe',
+        async (w) => {
+          w.api.lookup.mockImplementation(async () => ({ data: [], total: 0, historyOff: false }));
+          await w.worker.forUrl(PAGE);
+        },
+      ],
+      [
+        'a URL lookup answer',
+        async (w) => {
+          w.api.lookup.mockImplementation(async (q) => ({ data: [], total: 0, historyOff: isProbe(q) }));
+          await w.worker.forUrl(PAGE);
+        },
+      ],
+      ['a send answer', (w) => w.worker.send(PAGE, async () => ({ historyOff: false }))],
+      [
+        'a typed search answer',
+        async (w) => {
+          w.api.lookup.mockImplementation(async (q) => ({ data: [], total: 0, historyOff: q !== 'rust notes' }));
+          await w.worker.search('rust notes', 5);
+        },
+      ],
+    ])('by %s, once, with the server origin', async (_, find) => {
+      const w = world();
+      const heard: string[] = [];
+      w.worker.onHistoryRecorded((origin) => heard.push(origin));
+      await find(w);
+      expect(heard).toEqual([LOCAL]);
+    });
+
+    it('not for a server that confirmed, and not after unsubscribing', async () => {
+      const w = world();
+      const heard: string[] = [];
+      const off = w.worker.onHistoryRecorded((origin) => heard.push(origin));
+      await w.worker.forUrl(PAGE);
+      expect(heard).toEqual([]);
+      off();
+      await w.worker.send('https://example.com/b', async () => ({ historyOff: false }));
+      expect(heard).toEqual([]);
+    });
+  });
+
   describe('invalidation', () => {
     it('drops the canonical entry for a URL', async () => {
       const w = world();

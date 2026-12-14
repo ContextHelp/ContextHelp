@@ -13,8 +13,12 @@ export interface RevisitTab {
 }
 
 export interface RevisitDeps {
-  /** The URL lookup rules (FR-10): the page-captures lookup goes through the same gate. */
-  lookups: Pick<LookupWorker, 'target' | 'send'>;
+  /**
+   * The URL lookup rules (FR-10): the page-captures lookup goes through the
+   * same gate; a server found recording history by any lookup clears what
+   * was painted from it.
+   */
+  lookups: Pick<LookupWorker, 'target' | 'send' | 'onHistoryRecorded'>;
   cache: PageCapturesCache;
   content: Pick<ContentTabs, 'paint' | 'unpaint'>;
   tabs: {
@@ -89,7 +93,11 @@ export class RevisitWorker {
   private readonly latest = new Map<number, number>();
   private epoch = 0;
 
-  constructor(private readonly deps: RevisitDeps) {}
+  constructor(private readonly deps: RevisitDeps) {
+    // At once, not on the next load: the tabs painted from that server are
+    // cleared and its pages dropped from the cache.
+    deps.lookups.onHistoryRecorded(() => void this.forget());
+  }
 
   async onUpdated(tabId: number, change: { status?: string }, tab: RevisitTab): Promise<void> {
     if (change.status !== 'complete' || tab.incognito || !tab.url) return;
@@ -99,7 +107,7 @@ export class RevisitWorker {
     const current = () => this.latest.get(tabId) === request && this.epoch === epoch;
     try {
       if (!lookupUrl(tab.url) || !(await this.deps.painterIn(tabId))) return;
-      const page = await this.forUrl(tab.url);
+      const page = await this.forUrl({ url: tab.url, incognito: tab.incognito });
       if (!page || page.request.highlights.length === 0 || !current()) return;
       const paint = page.request;
       // The tab may have moved on while the lookup ran.
@@ -144,10 +152,11 @@ export class RevisitWorker {
   /**
    * The page's paint request, from the cache while fresh, else from the
    * page-captures lookup; null when the page may not be looked up now or
-   * the lookup failed.
+   * the lookup failed. A page in a private window, or one not known to be
+   * in a normal window, is never looked up, whoever calls.
    */
-  async forUrl(raw: string): Promise<PagePaint | null> {
-    const page = await this.pageFor(raw);
+  async forUrl(tab: { url: string; incognito?: boolean }): Promise<PagePaint | null> {
+    const page = await this.pageFor(tab);
     return 'blocked' in page ? null : page;
   }
 
@@ -156,7 +165,8 @@ export class RevisitWorker {
    * when the page may not be looked up (`changed` when the gate changed
    * while the lookup was in flight). Paints nothing; a failed lookup throws.
    */
-  async pageFor(raw: string): Promise<PagePaint | { blocked: PageBlock }> {
+  async pageFor({ url: raw, incognito }: { url: string; incognito?: boolean }): Promise<PagePaint | { blocked: PageBlock }> {
+    if (incognito !== false) return { blocked: 'incognito' };
     const epoch = this.epoch;
     const target = await this.deps.lookups.target(raw);
     if (target.blocked) return { blocked: target.blocked };
