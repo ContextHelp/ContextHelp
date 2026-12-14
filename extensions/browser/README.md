@@ -916,10 +916,10 @@ what is asked and when.
 
 ## Content script
 
-The content script answers four requests from the worker:
+The content script answers five requests from the worker:
 `content.extract` with a kind, `content.openCard` (see the in-page card),
-`content.preview` (see the ingest preview) and `content.unmark` (see
-Pending captures). It accepts them from the extension's own contexts only
+`content.preview` (see the ingest preview), `content.unmark` (see
+Pending captures) and `content.items` (counts only: see List items). It accepts them from the extension's own contexts only
 (the worker, or an extension page outside a tab such as the side panel:
 the transport cannot tell those apart) and refuses them from a content
 script, an extension page in a tab or a page's own script. It never calls
@@ -1035,9 +1035,9 @@ them starts to use is listed in `card.css`;
 From the first capture on a page (the card's Capture), the content script
 stays in capture mode until Done or Esc (`src/content/mode/`). A toolbar
 floats at the bottom centre of the viewport, in a closed shadow root like
-the card: Highlight (on by default), Pick element, Note, Whole page, the
-active stance (the toolbar picker, starting from the stance the first
-capture used), and Done. Pick items comes with the item picker.
+the card: Highlight (on by default), Pick element, Pick items, Note, Whole
+page, the active stance (the toolbar picker, starting from the stance the
+first capture used), and Done.
 
 - While Highlight is on, each selection release the browser marks as the
   user's stages a pending capture at once, with the toolbar's stance,
@@ -1049,6 +1049,8 @@ capture used), and Done. Pick items comes with the item picker.
   with the toolbar's stance through `stageElement`, sending only its
   selector, and the picker stays armed for the next one. Esc disarms it
   and keeps capture mode on; a second Esc leaves.
+- Pick items arms the item picker (`src/content/items/`, FR-24); Pick
+  element and Pick items are one at a time. See List items below.
 - Whole page stages the page through `stagePage`; nothing of the page is
   sent with it.
 - Note opens a field, with the Note tab's notice that the text is saved
@@ -1067,6 +1069,73 @@ capture used), and Done. Pick items comes with the item picker.
   the toolbar does nothing.
 
 Capture mode uses no worker service beyond `capture.page`.
+
+### List items
+
+Pick items (FR-24) captures the items of a list or grid (search results,
+cards, papers in a listing), each as its own object linked into one list
+object on the server (S-18, `POST /capture/item`).
+
+- The first click inside a list finds its items
+  (`src/content/items/pattern.ts`): from the clicked element up to the
+  nearest ancestor whose parent holds at least 3 siblings like it (the
+  same tag, class sets at least half shared, subtree shapes at least half
+  shared, three levels deep). Layout is never read, so a CSS grid is found
+  as a list is; an item with an extra class or a missing field still
+  counts, an ad between items does not. A click inside an item's own
+  nested list (its tags) finds that nested list: the nearest repeat wins.
+  No repeat around the click: "No list here. Click an item in a list or
+  grid."
+- The field map comes from that first item (`src/content/items/fields.ts`):
+  title = the highest-level heading, else the longest link; link = the
+  title's link, else the first link (http(s) only, resolved against the
+  page); authors = an element whose class, `itemprop` or `rel` says
+  author, byline, creator or contributor; date = a `time` (its `datetime`),
+  else a date-like class; summary = a summary, abstract, snippet,
+  description, excerpt, teaser or blurb class, else the longest
+  paragraph. Each field is kept as a path from the item down and reused
+  for every other item; an item without that element lacks the field.
+- Every item of the list gets a dashed outline, solid and tinted once
+  selected, drawn in capture mode's closed shadow root (viewport-fixed,
+  never taking the pointer). A click on an item toggles it. While armed,
+  page clicks are swallowed (a pick never follows a link); Esc disarms the
+  picker and keeps capture mode on.
+- After the first pick, a bar above the toolbar shows "N selected", "All M
+  on this page", "All across pages" (shown, not available: it comes with
+  the across-pages walk) and a toggle per mapped field. Turning a field
+  off or on stages the selected items again with the fields kept.
+- Each selected item is a pending capture of kind `item` in the page
+  visit's sitting, staged through `stageItems` with the toolbar's stance;
+  a toggle off drops it through `unstageItems`. "All M on this page"
+  stages the rest as one batch. Nothing is counted or sent until "Capture
+  N", where each item is one `POST /capture/item` counted against the
+  daily limit, with the retry and failure rules of every capture (an item
+  already stored answers 200 with its object, and is done).
+- The item's text (cut to 16 KiB) is its `content`; the fields are cut to
+  their limits (title, authors, date 1024 characters, summary 4 KiB) so
+  one long item never costs the batch. The worker checks every field
+  again, and refuses a draft past a limit whole.
+- `source` is the item's link, normalized as page URLs are (no
+  credentials, fragment or tracking keys); `fields.link` is the same
+  normalized link. Without an http(s) link, or past 512 bytes normalized,
+  the item has no `source` and the server keys it on the list and its
+  content.
+- `list.url` is the page's normalized URL, taken from the sender, never
+  from the draft; `list.pages` is that one page.
+- `list.query`, the detected query, is the value of the first of these
+  query keys in the list URL, trimmed, compared without case: `q`,
+  `query`, `search`, `search_query`, `keywords`, `keyword`, `k`, `s`,
+  `term`, `text` (`src/url/list-query.ts`). An empty value moves on to the
+  next key; a value past 512 characters, or none of the keys, sends no
+  query. Nothing but the URL is read: not the page's search box, heading
+  or title.
+- The sidebar's pending list names each item by its title (else the
+  start of its text) and, while items are pending, shows the Scope block:
+  "N selected · All M on this page" and "All across pages" (not
+  available). N is the pending items of the visit; M comes from the page's
+  picker through the worker (`content.items`, counts only). "All M on this
+  page" there asks the page's picker to stage the rest, as the bar does.
+  × on an item there deselects it on the page.
 
 ### Highlight repaint
 
@@ -1138,7 +1207,7 @@ with object ids only.
 
 Content scripts reach exactly one worker service: `capture.page`
 (`src/services/page-capture.ts`), served with Exo's
-`allow: 'content-scripts'` (`src/worker/serve.ts`). It has six methods:
+`allow: 'content-scripts'` (`src/worker/serve.ts`). It has eight methods:
 
 - `defaults` answers what the card opens with: `{ stance, owner }`, the
   highlight stance from options and whether the caller is the server
@@ -1167,6 +1236,15 @@ Content scripts reach exactly one worker service: `capture.page`
   dropped block the selector names to the pending page capture that holds
   the sender tab's preview. The worker reads the block itself, as for
   Pick element (see Ingest preview).
+- `stageItems({ items, stance })` (Pick items): 1 to 500 items, each its
+  text and its fields (`title`, `link`, `authors`, `date`, `summary`),
+  every one checked and bounded by the worker; unknown fields are
+  dropped. The list is the sender's page. All or none: a batch that would
+  pass the 500 pending cap is refused whole (`StagingFull`).
+- `unstageItems({ captureIds })` (an item toggled off): drops only the
+  named captures that are pending items of the sender tab's open visit of
+  the sender's page; any other id is skipped. Nothing else can be removed
+  from a page.
 
 Every method:
 
@@ -1370,8 +1448,7 @@ to the tab's top frame. It is worker-only, like `content.extract`.
   page is still dry-run once per server and root, however many holds.
 
 The content script is not registered on any page yet (see above), so in
-the browser nothing is drawn until it is. List items (FR-24) wait for the
-item picker.
+the browser nothing is drawn until it is.
 
 ### Third-party runtime dependencies
 
@@ -1881,8 +1958,19 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - The note's `source` is the full tab URL, query string included: URLs are
   checked, not redacted, as for captures.
 - No badge count yet, so none is refetched on a switch.
-- No Pick items on the capture-mode toolbar: it comes with the item
-  picker.
+- Re-collecting a list stages every picked item again: the extension does
+  not ask the server which items it already holds. The server matches an
+  item by its source and stores no duplicate object (it links the stored
+  one into the list), but each re-collected item still counts against the
+  daily capture limit at "Capture N".
+- "All across pages" is shown and not available yet; so is the
+  confirmation above 50 items, which comes with it.
+- The domain lists apply to the list page, not to each item's link: an
+  item linking to a denied domain is staged and sent from an allowed page.
+- Picking a new list on the same page needs every item of the current
+  one deselected first; the field map is that of the first pick.
+- After "Capture N" the page's picker still shows the sent items as
+  selected; toggling one off removes nothing (it is no longer pending).
 - No "Already in memory from this page" list: it waits for the page
   lookups, still in review.
 - The pending list labels a picked element, a whole page and a note by
