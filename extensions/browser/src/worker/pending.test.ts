@@ -37,7 +37,7 @@ const draft = (selection: string): SelectionDraft => ({
 function world() {
   const clock = createFakeClock({ start: 1_000_000 });
   const adapter = createMemoryStorageAdapter();
-  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const calls: { origin: string; path: string; body: Record<string, unknown> }[] = [];
   const settings: CaptureSettings = {
     serverUrl: SERVER,
     // The worker's rule: the session's pick on this server, else the options default.
@@ -47,7 +47,7 @@ function world() {
   };
   let dailyLimit = 500;
   const fetchImpl = async (url: string, init: RequestInit) => {
-    calls.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    calls.push({ origin: new URL(url).origin, path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> });
     return { status: 202, ok: true, text: async () => JSON.stringify({ job_id: `job-${calls.length}` }) } as Response;
   };
   const connect = () => ({
@@ -150,6 +150,7 @@ function world() {
     jobs,
     tabs,
     pending,
+    capture,
     stage,
     stagePage,
     stageNote,
@@ -198,6 +199,41 @@ describe('pending captures of a page visit', () => {
     await w.jobs.settled();
     expect((await w.captures.get(id))?.state).toBe('pending');
     expect(w.calls).toEqual([]);
+  });
+
+  it("Capture N after a server change keeps the profile stamped for the capture's own server; Resend there never sends the other server's pick", async () => {
+    const w = world();
+    const id = await w.stage('one');
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.settings.serverUrl = 'http://kb-b.test:8080';
+    w.settings.profile = 'beta';
+    await w.pending.capture(sittingId);
+    await w.jobs.settled();
+    expect(await w.captures.get(id)).toMatchObject({ state: 'held', error: 'server-changed', serverOrigin: SERVER, profile: 'work' });
+    expect(w.calls).toEqual([]);
+    w.settings.serverUrl = SERVER;
+    w.settings.profile = '';
+    await w.capture.resend(id);
+    await w.jobs.settled();
+    const toA = w.calls.filter((c) => c.origin === SERVER);
+    expect(toA).toHaveLength(1);
+    expect(toA[0].body.profile).toBe('work');
+    expect(JSON.stringify(w.calls)).not.toMatch(/beta/);
+  });
+
+  it('Capture N on a sitting with captures of two servers stamps only those of the server in effect', async () => {
+    const w = world();
+    const onA = await w.stage('one');
+    w.settings.serverUrl = 'http://kb-b.test:8080';
+    w.settings.profile = 'beta';
+    const onB = await w.stage('two');
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.settings.profile = 'gamma';
+    await w.pending.capture(sittingId);
+    await w.jobs.settled();
+    expect(await w.captures.get(onA)).toMatchObject({ state: 'held', serverOrigin: SERVER, profile: 'work' });
+    expect((await w.captures.get(onB))?.profile).toBe('gamma');
+    expect(w.calls.map((c) => [c.origin, c.body.profile])).toEqual([['http://kb-b.test:8080', 'gamma']]);
   });
 
   it('the footer target is the target profile; a switch shows the new one', async () => {

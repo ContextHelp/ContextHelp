@@ -184,11 +184,12 @@ describe('19j: Resend after a server change re-stamps for the new server', () =>
     expect(w.taken()).toBe(0);
   });
 
-  it.each(['invalid', 'lost'])('j-refused: server setting %s -> refused, even for a capture of that server', async (how) => {
+  it.each(['invalid', 'unreadable', 'lost'])('j-refused: server setting %s -> refused, even for a capture of that server', async (how) => {
     const w = await world();
     await onA(w, 'acme-matter', 'a-pipe');
     const id = await w.heldAfterMove(NEWS, () => w.settings.update({ serverUrl: B }));
     if (how === 'invalid') await w.settingsDb.inner.set('state:serverUrl', 'not a url');
+    else if (how === 'unreadable') w.settingsDb.ctl.failGetKeys.add('state:serverUrl');
     else await w.settingsDb.inner.remove('state:serverUrl');
     const fresh = createSettingsStores({ adapter: w.settingsDb.adapter });
     Object.assign(w.stores, { serverUrl: fresh.stores.serverUrl });

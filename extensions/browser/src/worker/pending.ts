@@ -1,6 +1,6 @@
 import { isValidMention } from '../hint';
 import type { CaptureJobs } from '../jobs/registry';
-import type { Capture, CaptureStore } from '../models/captures';
+import { originOf, type Capture, type CaptureStore } from '../models/captures';
 import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
 import type { CarryInput, PendingCapture, PendingService, PendingView } from '../services/pending';
@@ -17,9 +17,10 @@ export interface PendingWorkerDeps {
   /**
    * The capture settings: the profile pending captures go into is the
    * worker's rule over them (`stampedProfile`: the session's pick on the server
-   * in effect, else the options default; FR-22), never the caller's.
+   * in effect, else the options default; FR-22), never the caller's. It is
+   * stamped only on captures bound to that server (`serverUrl`).
    */
-  settings: () => Promise<Pick<CaptureSettings, 'profile'>>;
+  settings: () => Promise<Pick<CaptureSettings, 'profile' | 'serverUrl'>>;
   /** Clears marks in a tab (× and Discard all). Absent: none are cleared. */
   content?: Pick<ContentTabs, 'unmark'>;
   /**
@@ -63,8 +64,10 @@ const itemOf = (c: Capture): PendingCapture => ({
  * or not the page is visited again: `purge` checks when the worker starts
  * and every 15 minutes (`SWEEP_MINUTES`, jobs/pending-sweep.ts), and also
  * before every stage and when the sidebar reads a page. "Capture N" applies the
- * sitting's carry and the target profile to every pending capture once the
- * batch is counted, then queues them, each its own submit job.
+ * sitting's carry to every pending capture once the batch is counted, and the
+ * target profile to those bound to the server in effect, then queues them,
+ * each its own submit job. A capture bound to another server keeps the
+ * profile stamped for that server when it was staged; the submit holds it.
  */
 export class PendingWorker implements PendingService {
   /** The preview holds of pending page captures, by capture id; as long-lived as the previews themselves. */
@@ -125,7 +128,9 @@ export class PendingWorker implements PendingService {
     if (!s) throw new Error(`sitting: ${sittingId} not found`);
     const ids = (await this.pendingOf(sittingId)).map((c) => c.id);
     if (ids.length === 0) return { count: 0 };
-    const profile = await this.targetProfile();
+    const settings = await this.deps.settings();
+    const profile = stampedProfile(settings);
+    const origin = originOf(settings.serverUrl);
     const r = await jobs.submit(ids, {
       prepare: async (batch) => {
         await sittings.setProfile(sittingId, profile);
@@ -135,7 +140,8 @@ export class PendingWorker implements PendingService {
           await captures.retarget(id, {
             hints: union(c.hints, s.carry.hints),
             mentions: union(c.mentions, s.carry.mentions),
-            profile,
+            // Another server's capture: its own stamp stays, never this server's pick.
+            profile: c.serverOrigin === origin ? profile : (c.profile ?? ''),
           });
         }
       },
