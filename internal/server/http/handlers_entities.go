@@ -141,10 +141,19 @@ func EntityBacklinks(svc *service.Service, gate *registry.InboundGate) http.Hand
 // stance is owner-private, so only the owner, who skips the entity gate,
 // is answered: a restricted principal gets 403 OWNER_ONLY_FIELD and no
 // counts, whatever the entity. An entity the store does not hold is a
-// 404.
+// 404. The read records no search history, so it always answers
+// X-Search-History: off (the extension asks it only once confirmed);
+// history, when sent, must be a boolean, as on GET /search.
 func EntityStanceSpread(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		spread, err := svc.EntityStanceSpread(r.Context(), chi.URLParam(r, "slug"), r.URL.Query().Get("profile"))
+		q := r.URL.Query()
+		if q.Has("history") {
+			if _, err := parseHistoryParam(q.Get("history")); err != nil {
+				writeParamError(w, badParam("history", "history must be true or false"))
+				return
+			}
+		}
+		spread, err := svc.EntityStanceSpread(r.Context(), chi.URLParam(r, "slug"), q.Get("profile"))
 		if writeOwnerOnlyField(w, err) {
 			return
 		}
@@ -156,6 +165,7 @@ func EntityStanceSpread(svc *service.Service) http.HandlerFunc {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
+		w.Header().Set(HeaderSearchHistory, "off")
 		WriteJSON(w, http.StatusOK, spread)
 	}
 }

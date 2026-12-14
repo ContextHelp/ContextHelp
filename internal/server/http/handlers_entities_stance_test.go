@@ -153,3 +153,33 @@ func TestEntityStanceSpread_UnknownEntity(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code, raw)
 	assert.Contains(t, raw, CodeNotFound)
 }
+
+// The spread records no search history and says so, history=false or
+// not: the extension sends it only once the server confirms.
+func TestEntityStanceSpread_NoHistory(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	seedStanceSpread(t, ts)
+
+	for _, q := range []string{"?history=false", ""} {
+		resp, err := http.Get(ts.URL + "/api/v1/entities/" + spreadMention + "/stance" + q)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, q)
+		assert.Equal(t, "off", resp.Header.Get(HeaderSearchHistory), q)
+	}
+}
+
+// history, when sent, must be a boolean, as on GET /search.
+func TestEntityStanceSpread_BadHistory(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	seedStanceSpread(t, ts)
+
+	code, _, raw := getStanceSpread(t, ts, "/api/v1/entities/"+spreadMention+"/stance?history=nope")
+	require.Equal(t, http.StatusBadRequest, code, raw)
+	var env ErrorEnvelope
+	require.NoError(t, json.Unmarshal([]byte(raw), &env), raw)
+	assert.Equal(t, CodeInvalidParam, env.Error.Code)
+	assert.Equal(t, "history", env.Error.Details["param"])
+}
