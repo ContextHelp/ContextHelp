@@ -69,12 +69,19 @@ export function world() {
       return tabFacts.get(tabId) ?? { url: pages.get(tabId)?.url, incognito: false };
     },
   };
+  /**
+   * What the browser reports for a tab once `ensure` ran: the URL is
+   * withheld until host access is granted, and the tab may have moved on.
+   */
+  const factsAfterEnsure = new Map<number, TabFacts>();
   const ensured: number[] = [];
   const extracted: { tabId: number; kind: ExtractKind; opts?: ExtractOptions }[] = [];
   const tabs = {
     deny: undefined as GrantDenied | undefined,
     async ensure(tabId: number) {
       ensured.push(tabId);
+      const after = factsAfterEnsure.get(tabId);
+      if (after) tabFacts.set(tabId, after);
       if (tabs.deny) throw tabs.deny;
     },
   };
@@ -125,6 +132,7 @@ export function world() {
     pages,
     tabs,
     tabFacts,
+    factsAfterEnsure,
     ensured,
     extracted,
     worker,

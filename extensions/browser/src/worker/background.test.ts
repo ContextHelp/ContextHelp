@@ -376,13 +376,24 @@ describe('worker skeleton services', () => {
 
   const save = (patch: SettingsPatch) => saveSettings(fake, patch);
 
-  it('serves captures to the side panel; a tab cannot be made ready yet, so nothing is staged', async () => {
+  it('serves captures to the side panel: the first clip on a site asks for it with scripting; refused, only the site is kept', async () => {
+    const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
+    const { captureId } = await capture.request({ kind: 'page', tabId: 3, meta: {} });
+    expect(fake.chrome.permissions.request).toHaveBeenCalledWith({ permissions: ['scripting'], origins: ['https://example.com/*'] });
+    const [rejected] = await capture.list();
+    expect(rejected).toMatchObject({ id: captureId, state: 'rejected', url: 'https://example.com' });
+    expect(fake.chrome.tabs.sendMessage).not.toHaveBeenCalled();
+    await expect(capture.submit([])).resolves.toBeUndefined();
+  });
+
+  it('granted, but the browser exposes no registration API: no capture, nothing staged', async () => {
+    fake.chrome.permissions.request.mockResolvedValueOnce(true);
     const capture = captureService.get(opts(SIDE_PANEL, 'sidepanel'));
     await expect(capture.request({ kind: 'page', tabId: 3, meta: {} })).rejects.toMatchObject({
       name: 'NotImplemented',
     });
+    expect(fake.chrome.tabs.sendMessage).not.toHaveBeenCalled();
     await expect(capture.list()).resolves.toEqual([]);
-    await expect(capture.submit([])).resolves.toBeUndefined();
   });
 
   it("reads the tab's facts from the browser: an incognito tab is refused before it is touched", async () => {
