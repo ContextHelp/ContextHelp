@@ -234,6 +234,38 @@ func TestReloadInstancesForeignStateIgnored(t *testing.T) {
 	}
 }
 
+// A config file named through a symlink is the file it points at: the
+// instance reading it is selected whichever side names the link.
+func TestReloadInstancesConfigThroughSymlink(t *testing.T) {
+	for _, viaLink := range []string{"request", "instance"} {
+		t.Run(viaLink, func(t *testing.T) {
+			rig := newReloadRig(t)
+			real := filepath.Join(t.TempDir(), "dpkms.yaml")
+			if err := os.WriteFile(real, []byte("profile: {}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(t.TempDir(), "linked.yaml")
+			if err := os.Symlink(real, link); err != nil {
+				t.Fatal(err)
+			}
+			recorded, asked := real, link
+			if viaLink == "instance" {
+				recorded, asked = link, real
+			}
+			rig.instance(t, reloadTestPort, recorded, true)
+			rig.answers(reloadTestPort, pidfile.ReloadApplied, "", "profile.profiles")
+
+			rep, err := ReloadInstances(context.Background(), rig.request(t, asked))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := onlyInstance(t, rep); got.State != ReloadApplied {
+				t.Errorf("got %+v, want the instance reading the linked file applied", got)
+			}
+		})
+	}
+}
+
 // Only instances reading the file are reloaded; none is an empty
 // report, not an error.
 func TestReloadInstancesOtherFileLeftAlone(t *testing.T) {
