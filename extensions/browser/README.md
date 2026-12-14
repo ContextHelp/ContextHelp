@@ -1590,9 +1590,16 @@ submits the pending captures, counted against the daily limit, and the
   The counts are kept per server and local calendar day in the
   extension's own database on this device (`ctxt-day-limits`,
   `src/models/day-counter.ts`), which only the background worker opens;
-  a browser restart, reload or update does not reset them. If the browser
+  a browser restart or reload does not reset them, and neither does an
+  update while that database still holds the day's counts. If the browser
   cannot read the counts, captures are refused as at the limit for the
-  rest of the day (or until the database can be read again).
+  rest of the day (or until the database can be read again). If the
+  browser evicts that database, or its `meta` record is lost, and an
+  update follows on the same day, that day's count starts again from zero.
+  The update that first brings this database also starts today's count at
+  zero on development builds. Only the 500 ceiling is enforced for now: a
+  lower limit set in options does not yet reach the counter (known gap,
+  follow-up).
   A retry of a failed or rejected capture keeps its idempotency key.
 - Redaction (when on in options) applies to every text field sent:
   title, note, hints, mentions, the captured text, and a selection's anchor
