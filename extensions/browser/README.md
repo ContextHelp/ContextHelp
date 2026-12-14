@@ -684,12 +684,10 @@ hosted model. Access is protected, with one API key declared by its hash
 (roles reader and writer); the key and the event bus token are random per
 run and only the hash is written to disk.
 
-dpkms binds HTTP and gRPC on all interfaces under protected access (only
-the cookie bridge stays on loopback), and has no setting to bind them to
-loopback; private access binds loopback but checks no key, so the auth
-specs could not run against it. While the suite runs, that dpkms is
-reachable from your network with a key nobody else knows. The counting
-proxy and the test site bind `127.0.0.1` only.
+`server.bind: loopback` keeps dpkms's HTTP and gRPC listeners on
+`127.0.0.1` (the cookie bridge is on loopback anyway), so nothing on your
+network reaches it; protected access still checks the key on every call.
+The counting proxy and the test site bind `127.0.0.1` too.
 
 The harness waits for `/health` and stops the whole process group at
 teardown. A detached watchdog (`e2e/watchdog.ts`) ends the group if its
@@ -704,7 +702,7 @@ fixtures and the options, side panel and badge helpers.
 | Spec | Checks | State |
 | --- | --- | --- |
 | `surface` | side panel and options render; no popup | runs |
-| `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers, watchdog on a SIGKILLed worker and at max lifetime | runs |
+| `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work` | fixme (1, 2) |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | fixme (1) |
 | `sidepanel` | This page shows the captured object and its Related section | fixme (1) |
