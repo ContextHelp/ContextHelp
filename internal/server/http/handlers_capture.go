@@ -20,8 +20,7 @@ import (
 func CapturePage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.CapturePageWire
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		if !decodeCaptureBody(w, r, svc, &req) {
 			return
 		}
 		submitCapture(w, r, svc, req)
@@ -37,8 +36,7 @@ func CapturePage(svc *service.Service) http.HandlerFunc {
 func CaptureSelection(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.CaptureSelectionWire
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		if !decodeCaptureBody(w, r, svc, &req) {
 			return
 		}
 		submitCapture(w, r, svc, req)
@@ -51,12 +49,28 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 func CaptureElement(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.CaptureElementWire
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		if !decodeCaptureBody(w, r, svc, &req) {
 			return
 		}
 		submitCapture(w, r, svc, req)
 	}
+}
+
+// decodeCaptureBody decodes a capture body into req, read up to the
+// analyze body limit (analyzeRequestBody). Over it is 413
+// PAYLOAD_TOO_LARGE; any other decode failure 400 BAD_REQUEST. It
+// reports whether req holds the body.
+func decodeCaptureBody(w http.ResponseWriter, r *http.Request, svc *service.Service, req any) bool {
+	err := json.NewDecoder(analyzeRequestBody(w, r, svc)).Decode(req)
+	if err == nil {
+		return true
+	}
+	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+		WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body over the analyze limit")
+		return false
+	}
+	WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	return false
 }
 
 // submitCapture runs one capture through the service and answers 202

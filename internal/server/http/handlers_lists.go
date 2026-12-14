@@ -1,8 +1,6 @@
 package http
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -32,12 +30,7 @@ import (
 func CaptureItem(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.CaptureItemWire
-		if err := json.NewDecoder(analyzeRequestBody(w, r, svc)).Decode(&req); err != nil {
-			if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-				WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body over the analyze limit")
-				return
-			}
-			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		if !decodeCaptureBody(w, r, svc, &req) {
 			return
 		}
 		res, err := svc.CaptureItem(r.Context(), req)
