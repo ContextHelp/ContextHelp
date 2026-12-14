@@ -569,7 +569,7 @@ Errors:
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
 | `409` | `CONFLICT` | the pipeline is archived |
-| `413` | `PAYLOAD_TOO_LARGE` | body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing enqueued |
+| `413` | `PAYLOAD_TOO_LARGE` | `POST /capture/page`, `POST /capture/selection` or `POST /capture/element` body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing enqueued |
 | `500` | `ANALYZE_FAILED` | anything else; retryable |
 
 A `500` body carries the code and the generic message `internal error
@@ -762,7 +762,7 @@ Errors are those of the other capture endpoints (above), plus:
 | `400` | `MISSING_LIST` | `list` or `list.url` missing |
 | `403` | `PRINCIPAL_REQUIRED` | a restricted caller with no principal; nothing stored, not even the list object |
 | `400` | `INVALID_REQUEST` | `source_key` or `attach_to` sent; `source` over 512 bytes or of the reserved list-key form; `list.url` too long to key (the list key is at most 512 bytes); more than 100 `list.pages`, or one over 512 bytes; nothing stored |
-| `413` | `PAYLOAD_TOO_LARGE` | body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing stored |
+| `413` | `PAYLOAD_TOO_LARGE` | `POST /capture/item` body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing stored |
 
 ### `POST /capture/preview`
 
