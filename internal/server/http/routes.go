@@ -85,7 +85,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold list", Handler: ListHolds(svc)},
 		{Method: post, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold place", Handler: PlaceHold(svc)},
 		{Method: del, Pattern: "/holds/{hold_id}", Scope: authn.ScopeDeleteObjects, CLI: "hold release", Handler: ReleaseHold(svc)},
-		{Method: get, Pattern: "/tags", Scope: authn.ScopeReadObjects, Exempt: pendingExtensionDebt, Handler: ListTags(svc)},
+		{Method: get, Pattern: "/tags", Scope: authn.ScopeReadObjects, CLI: "tags", Handler: ListTags(svc)},
 
 		// Suggestions for a capture draft: existing tags and entities
 		// (and, with a model, new values). Feedback is the caller's own
@@ -250,8 +250,8 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: del, Pattern: "/saved-searches/{name}", Scope: authn.ScopeDeleteSearches, Exempt: waiverSavedSearches, Handler: DeleteSavedSearch(svc)},
 
 		// Search history
-		{Method: get, Pattern: "/search-history", Scope: authn.ScopeReadObjects, Exempt: pendingExtensionDebt, Handler: ListSearchHistory(svc)},
-		{Method: del, Pattern: "/search-history", Scope: authn.ScopeDeleteSearches, Exempt: pendingExtensionDebt, Handler: ClearSearchHistory(svc)},
+		{Method: get, Pattern: "/search-history", Scope: authn.ScopeReadObjects, CLI: "history list", Handler: ListSearchHistory(svc)},
+		{Method: del, Pattern: "/search-history", Scope: authn.ScopeDeleteSearches, CLI: "history clear", Handler: ClearSearchHistory(svc)},
 
 		// Audit log, and the read audit of shared viewers (ADR-080 §9).
 		{Method: get, Pattern: "/audit-log", Scope: authn.ScopeAdminAudit, CLI: "log", Handler: ListAuditLog(svc)},

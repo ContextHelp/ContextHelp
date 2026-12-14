@@ -43,7 +43,7 @@ var (
 // Routes whose command lands later on this branch, by the command each
 // waits for.
 var (
-	pendingExtensionDebt = ExemptPendingCommand{Command: "ctxt tags, ctxt events --follow and ctxt history list, clear"}
+	pendingExtensionDebt = ExemptPendingCommand{Command: "ctxt events --follow"}
 )
 
 // maxOwnerWaivers is the number of owner-waived rows granted. It only
@@ -101,10 +101,7 @@ var pinnedExemptions = func() []PinnedExemption {
 		{post, "/steward/grants/{id}/elevate", permanentStewardElevation},
 		{del, "/steward/grants/{id}/elevate", permanentStewardElevation},
 
-		{get, "/tags", pendingExtensionDebt},
 		{get, "/events", pendingExtensionDebt},
-		{get, "/search-history", pendingExtensionDebt},
-		{del, "/search-history", pendingExtensionDebt},
 	}
 }()
 
