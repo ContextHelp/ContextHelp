@@ -13,7 +13,7 @@ dpkms owns everything that has to be durable, shared or authoritative:
 - **Search**: FTS, vector and hybrid search, RSQL queries, the search graph.
 - **API and access control**: REST, gRPC, SSE, MCP (`/api/v1/mcp/`, tools `search` and `schema`), static-token auth with roles and scopes, policy rules.
 - **Registries and federation**: registry sync, step registries, push-only federation to peers.
-- **Focus profiles**: the definitions live in `dpkms.yaml` (`profile.profiles`); `dpkms profile create|rm` and `dpkms profile schema add-*|remove-*` edit them, run as the user who owns that file. Changes apply when dpkms restarts. `GET /api/v1/profiles` serves them to the owner.
+- **Focus profiles**: the definitions live in `dpkms.yaml` (`profile.profiles`); `dpkms profile create|rm` and `dpkms profile schema add-*|remove-*` edit them, run as the user who owns that file. A running instance reloads them; with none running they apply at next start. `GET /api/v1/profiles` serves them to the owner.
 - **Operations**: `serve`, `ps`, `shutdown`, `backup`, `restore`, `housekeeping`, `upgrade`, `healthcheck`, `secret`, `key`.
 
 dpkms does not decide what the user wants to see next or read the user's local machine state.

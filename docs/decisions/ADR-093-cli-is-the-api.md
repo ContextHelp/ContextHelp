@@ -266,13 +266,16 @@ The extension's routes, each backed by a command (same path and shape):
 
   The definitions have two writers, both inside the instance; there is no HTTP write route:
   - `dpkms profile create|rm` and `dpkms profile schema add-*|remove-*`, operator commands
-    that edit the instance's own config file. Their changes apply when dpkms next starts.
+    that edit the instance's own config file, then ask a running instance that reads it to
+    reload (SIGHUP).
   - The instance's `aps.profile.*` event subscriber, which creates, updates and removes
-    definitions from aps profile events. It writes the config file and updates the
-    definitions the running instance holds, so its changes apply immediately. `GET /profiles`
-    and suggest read the definitions under the subscriber's lock.
+    definitions from aps profile events. It writes the config file and reloads it.
 
-  Reloading the config file after an operator edit, without a restart, comes later.
+  Both reach the running instance through one reload of the profile section, the only part
+  of the config that reloads: a reload that would change anything else is refused, and one
+  whose profile section does not validate keeps the current config. `GET /profiles` and
+  suggest read the profiles from the current config snapshot per request, so a request
+  already running finishes on the profiles it started with.
 
 - Each migrated route gets a CLI↔REST parity test and, where the answer is owner-aware, the
   owner and non-owner cases through the CLI.

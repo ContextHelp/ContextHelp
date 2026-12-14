@@ -21,7 +21,8 @@ CTXT_INSTANCE=work ctxt stats        # env var (same precedence as flag)
 # Lifecycle management
 dpkms shutdown                       # graceful stop (drains in-flight jobs)
 dpkms shutdown --port 8081           # stop specific instance
-dpkms reboot                         # SIGHUP drain+exit (caller must re-launch)
+dpkms reboot                         # SIGUSR2 drain+exit (caller must re-launch)
+kill -HUP <pid>                      # reload the profile section; serve keeps running
 ```
 
 ---

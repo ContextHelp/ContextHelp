@@ -104,7 +104,7 @@ After a successful run, `analyze`, `feed add`, `profile create`, `import <source
 | `dpkms serve` | Start background worker + REST/gRPC APIs |
 | `dpkms ps` | List all running dpkms instances |
 | `dpkms shutdown` | Gracefully stop a running instance (alias: `stop`) |
-| `dpkms reboot` | Gracefully restart a running instance (SIGHUP) |
+| `dpkms reboot` | Gracefully restart a running instance (SIGUSR2) |
 | `dpkms housekeeping` | Database maintenance and optimization |
 | `dpkms job` | Inspect/manage ingestion jobs |
 | `dpkms secret` | Manage secrets (get, set, list backend) |
@@ -568,7 +568,8 @@ dpkms serve <options>
 - A pidfile is written to `$XDG_DATA_HOME/contexthelp/run/<port>.pid` on start and removed on clean shutdown.
 - Stale pidfiles (from crashes) are cleaned up automatically by `dpkms ps`.
 - On startup, stale/interrupted jobs are reset to `pending` for retry.
-- SIGHUP triggers graceful drain + exit (for use with process supervisors or `dpkms reboot`).
+- SIGHUP reloads the profile section of the config; serve keeps running, also when the terminal it started in closes. A change outside the profile section is refused (logged as `config reload refused`); restart to apply it.
+- SIGUSR2 triggers graceful drain + exit (for use with process supervisors or `dpkms reboot`); SIGTERM and SIGINT stop.
 - Starting a second instance with the same `--name` is a fatal error.
 
 ### Multiple instances
@@ -619,7 +620,7 @@ Gracefully restart a running dpkms instance.
 dpkms reboot [--port <number>]
 ```
 
-Sends SIGHUP. The instance drains in-flight jobs and exits. The caller (or process supervisor) is responsible for re-launching `dpkms serve`.
+Sends SIGUSR2. The instance drains in-flight jobs and exits. The caller (or process supervisor) is responsible for re-launching `dpkms serve`.
 
 | Flag | Description |
 |------|-------------|

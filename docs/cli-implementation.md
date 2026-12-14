@@ -197,7 +197,7 @@ ctxt open obj_12345678
 # Profiles
 ctxt profile list
 ctxt profile view founder
-dpkms profile create myproject   # on the instance; applies when dpkms restarts
+dpkms profile create myproject   # on the instance; a running instance reloads it
 
 # Compositions
 ctxt compose brief --tagged ux,onboarding

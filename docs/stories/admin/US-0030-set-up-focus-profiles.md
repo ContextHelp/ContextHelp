@@ -22,8 +22,8 @@ tailor search, enrichment, and capture behaviour to specific roles or projects.
 Focus profiles are named presets held by the dpkms instance, in its own config
 (`dpkms.yaml`, `profile.profiles`). They carry `description`, `tags`, `mention_namespaces`,
 `rerank_boosts`, `search_strategy` and `schema`. `dpkms profile create|rm` and
-`dpkms profile schema add-*|remove-*` edit them, run as the user who owns that file; changes
-apply when dpkms restarts. `GET /api/v1/profiles` serves them to the owner, and
+`dpkms profile schema add-*|remove-*` edit them, run as the user who owns that file; a
+running instance reloads them, else they apply at next start. `GET /api/v1/profiles` serves them to the owner, and
 `ctxt profile list|view` read them from there. The client keeps only its default
 (`profile.default` in `ctxt.yaml`). The `--profile` flag on `ctxt analyze` passes the profile
 name in the `POST /analyze` payload so the server can apply rerank boosts and tag defaults.
