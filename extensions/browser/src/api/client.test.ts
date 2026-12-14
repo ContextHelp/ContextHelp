@@ -103,6 +103,7 @@ describe('cookies', () => {
     ['job', (c) => c.job('j')],
     ['search', (c) => c.search('x')],
     ['lookup', (c) => c.lookup('x')],
+    ['pageCaptures', (c) => c.pageCaptures('https://e.x/a')],
     ['object', (c) => c.object('o')],
     ['backlinks', (c) => c.backlinks('a.b')],
     ['analyze', (c) => c.analyze({ content: 'u', type: 'url', source: 's', idempotency_key: 'k' })],
@@ -317,6 +318,41 @@ describe('endpoints', () => {
     expect(u.searchParams.get('limit')).toBe('5');
     expect(u.searchParams.get('offset')).toBe('10');
     expect(u.searchParams.get('profile')).toBe('work');
+  });
+
+  describe('pageCaptures', () => {
+    const answer = (header: string | null, body: unknown = { data: null, total: 0, truncated: false }) =>
+      ({
+        ...respond(200, body),
+        headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? header : null) },
+      }) as unknown as Response;
+
+    it('asks for the selections captured from exactly that URL, recording no history', async () => {
+      const f = fakeFetch(answer('off'));
+      await client(f).pageCaptures('https://e.x/a?id=7');
+      const u = new URL(call(f)[0]);
+      expect(u.pathname).toBe('/api/v1/captures');
+      expect([...u.searchParams]).toEqual([
+        ['source', 'https://e.x/a?id=7'],
+        ['kind', 'selection'],
+        ['history', 'false'],
+      ]);
+      expect(call(f)[1].method).toBe('GET');
+      expect(call(f)[1].body).toBeUndefined();
+    });
+
+    it('answers the rows, an empty list for null, and whether the server confirmed no history', async () => {
+      const row = { object_id: 'o1', anchor: { exact: 'q', prefix: '', suffix: '' }, created_at: 't' };
+      await expect(
+        client(fakeFetch(answer('off', { data: [row], total: 1, truncated: true }))).pageCaptures('u'),
+      ).resolves.toEqual({ data: [row], total: 1, truncated: true, historyOff: true });
+      await expect(client(fakeFetch(answer(null))).pageCaptures('u')).resolves.toEqual({
+        data: [],
+        total: 0,
+        truncated: false,
+        historyOff: false,
+      });
+    });
   });
 
   describe('lookup', () => {

@@ -27,6 +27,8 @@ function world(over: Partial<LookupContext> = {}, answer: (q: string) => Partial
         ...answer(q),
       }),
     ),
+    // Repaint's lookup; never sent by the page reads.
+    pageCaptures: jest.fn(async () => ({ data: [], total: 0, truncated: false, historyOff: true })),
   };
   const ctx: LookupContext = {
     serverUrl: LOCAL,

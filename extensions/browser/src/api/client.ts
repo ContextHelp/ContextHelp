@@ -12,6 +12,7 @@ import type {
   Health,
   InboxRequest,
   Job,
+  PageCapturesResponse,
   KnowledgeObject,
   Profile,
   RecentCapturesResponse,
@@ -40,6 +41,11 @@ export const SEARCH_HISTORY_HEADER = 'X-Search-History';
 
 /** A search answer, and whether the server confirmed it recorded no history. */
 export interface LookupResponse extends SearchResponse {
+  historyOff: boolean;
+}
+
+/** A page-captures answer, and whether the server confirmed it recorded no history. */
+export interface PageCapturesLookup extends PageCapturesResponse {
   historyOff: boolean;
 }
 
@@ -182,6 +188,20 @@ export function createApiClient({
       );
       const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
       return { data: data.data ?? [], total: data.total, historyOff };
+    },
+
+    /**
+     * The page-captures lookup (S-14): the highlight captures whose source
+     * is exactly `source`, with history=false. The URL alone is sent;
+     * `historyOff` as for `lookup`.
+     */
+    async pageCaptures(source: string): Promise<PageCapturesLookup> {
+      const { data, headers } = await exchange<Nullable<PageCapturesResponse, 'data'>>(
+        'GET',
+        `/api/v1/captures${query({ source, kind: 'selection', history: 'false' })}`,
+      );
+      const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
+      return { data: data.data ?? [], total: data.total, truncated: data.truncated === true, historyOff };
     },
 
     object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),

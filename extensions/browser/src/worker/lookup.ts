@@ -1,4 +1,4 @@
-import type { LookupResponse } from '../api/client';
+import type { LookupResponse, PageCapturesLookup } from '../api/client';
 import type { KnowledgeObject } from '../api/types';
 import { Unreachable } from '../api/errors';
 import { eventKind, type ServerEvent } from '../api/sse';
@@ -29,7 +29,15 @@ export interface LookupContext {
   api: {
     lookup(q: string, opts?: { limit?: number; profile?: string }): Promise<LookupResponse>;
     object(id: string): Promise<KnowledgeObject>;
+    /** The page-captures lookup (S-14), for repaint. */
+    pageCaptures(source: string): Promise<PageCapturesLookup>;
   };
+}
+
+/** A URL that may be looked up now, canonical, and the server and profile it would go to. */
+export interface LookupTarget {
+  url: string;
+  scope: LookupScope;
 }
 
 export interface LookupWorkerDeps {
@@ -194,6 +202,50 @@ export class LookupWorker implements LookupService {
     // A server known to record history: nothing goes, not even a cached answer.
     if (this.probes.get(originOf(ctx.serverUrl)) === 'refused') return { blocked: 'history-recorded' };
     return { url, ctx };
+  }
+
+  /**
+   * Where `raw` would be looked up, when the gate allows it now: canonical
+   * URL, server and profile; else the gate's reason. The probe is not run:
+   * for a cache answer, fetched after the probe confirmed and wiped when it
+   * no longer may.
+   */
+  async target(raw: string): Promise<Blocked | (LookupTarget & { blocked?: undefined })> {
+    const g = await this.gate(raw);
+    if ('blocked' in g) return g;
+    return { url: g.url, scope: { serverOrigin: originOf(g.ctx.serverUrl), profile: g.ctx.profile } };
+  }
+
+  /**
+   * One request about the page at `raw` other than the URL lookup (repaint's
+   * page-captures lookup), through `request`, under the same rules: the
+   * gate, the history probe (asked first when this worker has not asked the
+   * server yet), the gate again after it, same server and profile. An
+   * answer without `X-Search-History: off` is dropped and turns lookups off
+   * for the server; one that arrived after the kept answers were wiped is
+   * dropped too. Rejects when the server cannot be reached.
+   */
+  async send<R extends { historyOff: boolean }>(
+    raw: string,
+    request: (url: string, ctx: LookupContext) => Promise<R>,
+  ): Promise<Blocked | (LookupTarget & { blocked?: undefined; res: R })> {
+    const epoch = this.epoch;
+    const first = await this.gate(raw);
+    if ('blocked' in first) return first;
+    const { url } = first;
+    const scope: LookupScope = { serverOrigin: originOf(first.ctx.serverUrl), profile: first.ctx.profile };
+    const probe = await this.probe(scope.serverOrigin, first.ctx);
+    if (probe === null) throw new Unreachable('network');
+    if (probe === 'refused') return { blocked: 'history-recorded' };
+    const again = await this.recheck(raw, scope, epoch);
+    if ('blocked' in again) return again;
+    const res = await request(url, again.ctx);
+    if (!res.historyOff) {
+      this.probes.set(scope.serverOrigin, 'refused');
+      return { blocked: 'history-recorded' };
+    }
+    if (epoch !== this.epoch) return this.stale(raw);
+    return { url, scope, res };
   }
 
   /**

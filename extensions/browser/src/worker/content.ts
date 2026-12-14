@@ -2,12 +2,15 @@ import type { MessageBus } from '@exo/types';
 import {
   CONTENT_EXTRACT,
   CONTENT_OPEN_CARD,
+  CONTENT_PAINT,
   CONTENT_PREVIEW,
   CONTENT_UNMARK,
+  CONTENT_UNPAINT,
   type ContentProtocol,
   type ExtractKind,
   type PreviewRequest,
 } from '../content/protocol';
+import type { PaintRequest, PaintResult } from '../content/repaint/request';
 import type { ContentClient, ExtractOptions } from './capture';
 import type { CardGestures } from './card-gestures';
 
@@ -46,6 +49,10 @@ export interface ContentTabs extends ContentClient {
    * when the tab has no content script any more (closed, navigated).
    */
   unmark(tabId: number, captureIds: string[]): Promise<number>;
+  /** Hand the tab's top frame its page's highlights to repaint; ids come back, no page text. */
+  paint(tabId: number, request: PaintRequest): Promise<PaintResult>;
+  /** Clear every repainted highlight in the tab's top frame. */
+  unpaint(tabId: number): Promise<void>;
 }
 
 export interface ContentClientOptions {
@@ -90,6 +97,12 @@ export function contentClient(
       } catch {
         return false;
       }
+    },
+    paint(tabId: number, request: PaintRequest) {
+      return bus.send(CONTENT_PAINT, request, { target: { tabId, frameId: 0 }, maxReplays: 0 });
+    },
+    async unpaint(tabId: number) {
+      await bus.send(CONTENT_UNPAINT, {}, { target: { tabId, frameId: 0 }, maxReplays: 0 });
     },
     async extract(tabId: number, kind: ExtractKind, { selector, frameId }: ExtractOptions = {}) {
       // A named element is read at once; only the picker waits for a click.
