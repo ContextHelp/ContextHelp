@@ -256,9 +256,10 @@ func (s *Service) Suggest(ctx context.Context, req SuggestRequest) (SuggestResul
 // checkSuggest validates req, fills its default limit, trims its query
 // and returns its profile (zero when none is named). A profile is the
 // owner's configuration: for any other caller the name is ignored, as
-// if none were named, and never refused, so its terms and namespaces
-// stay private and an unknown name tells nothing (as on related, where
-// a profile is a lens).
+// if none were named, and never refused as unknown, so its terms and
+// namespaces stay private and an unknown name tells nothing (as on
+// related, where a profile is a lens). A name that breaks the profile
+// name rule is refused for every caller: its shape alone decides.
 func (s *Service) checkSuggest(ctx context.Context, req *SuggestRequest) (config.FocusProfile, error) {
 	if req.Kind != SuggestKindTag && req.Kind != SuggestKindMention {
 		return config.FocusProfile{}, fmt.Errorf("%w: kind %q: want tag or mention", ErrInvalidSuggest, req.Kind)
@@ -272,6 +273,9 @@ func (s *Service) checkSuggest(ctx context.Context, req *SuggestRequest) (config
 	req.Query = strings.TrimSpace(req.Query)
 	if req.Query == "" && strings.TrimSpace(req.Content+req.Title+req.URL) == "" {
 		return config.FocusProfile{}, fmt.Errorf("%w: nothing to suggest for: give content, title or url", ErrInvalidSuggest)
+	}
+	if err := checkProfileName(req.Profile); err != nil {
+		return config.FocusProfile{}, fmt.Errorf("%w: %w", ErrInvalidSuggest, err)
 	}
 	if v, ok := sharing.FromContext(ctx); !ok || !v.IsUnrestricted() {
 		req.Profile = ""

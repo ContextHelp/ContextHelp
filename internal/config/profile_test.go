@@ -63,25 +63,65 @@ func TestProfileConfigActiveAfterLoad(t *testing.T) {
 	}
 }
 
-// A profile name is a slug: lowercase letters, digits, hyphens and
-// underscores, starting with a letter or digit, at most 64 characters.
+// A profile name is a name part, or namespace:name: two name parts and
+// exactly one ':' between them. A name part is lowercase letters,
+// digits, hyphens and underscores, starting with a letter or digit, at
+// most 64 characters. A refusal names the part of the rule it broke.
 func TestValidateProfileName(t *testing.T) {
-	for _, ok := range []string{"ops", "growth-2026", "a", "team_eng", strings.Repeat("a", 64)} {
+	part64 := strings.Repeat("a", 64)
+	for _, ok := range []string{
+		"ops", "growth-2026", "a", "0", "team_eng", part64,
+		"acme:writer", "a:b", "0:9", "team_eng:ops-2", part64 + ":" + part64,
+	} {
 		assert.NoError(t, ValidateProfileName(ok), ok)
 	}
-	for _, bad := range []string{"", "a.b", "Work", "-x", "_x", "has space", "a:b", "a/b", strings.Repeat("a", 65)} {
-		err := ValidateProfileName(bad)
-		if assert.Error(t, err, bad) {
-			assert.Contains(t, err.Error(), "invalid profile name")
+	for _, tc := range []struct{ name, broke string }{
+		{"", "empty"},
+		{":", "empty namespace before ':'"},
+		{":writer", "empty namespace before ':'"},
+		{"acme:", "empty name after ':'"},
+		{"a::b", "more than one ':'"},
+		{"a:b:c", "more than one ':'"},
+		{"::", "more than one ':'"},
+		{"a.b", "not a valid name part"},
+		{"Work", "not a valid name part"},
+		{"woRk", "not a valid name part"},
+		{"-x", "not a valid name part"},
+		{"_x", "not a valid name part"},
+		{"has space", "not a valid name part"},
+		{"a/b", "not a valid name part"},
+		{"a;b", "not a valid name part"},
+		{" a", "not a valid name part"},
+		{"a ", "not a valid name part"},
+		{strings.Repeat("a", 65), "not a valid name part"},
+		{"Acme:writer", `namespace "Acme" is not a valid name part`},
+		{"acme:Writer", `name "Writer" is not a valid name part`},
+		{"acMe:writer", `namespace "acMe" is not a valid name part`},
+		{"acme:wriTer", `name "wriTer" is not a valid name part`},
+		{"-acme:writer", `namespace "-acme" is not a valid name part`},
+		{"acme:_writer", `name "_writer" is not a valid name part`},
+		{"so.lo:writer", `namespace "so.lo" is not a valid name part`},
+		{"acme:wri/ter", `name "wri/ter" is not a valid name part`},
+		{"acme: writer", `name " writer" is not a valid name part`},
+		{"acme :writer", `namespace "acme " is not a valid name part`},
+		{strings.Repeat("a", 65) + ":b", "namespace"},
+		{"a:" + strings.Repeat("b", 65), `name "` + strings.Repeat("b", 65)},
+	} {
+		err := ValidateProfileName(tc.name)
+		if assert.Error(t, err, "%q", tc.name) {
+			msg := err.Error()
+			assert.True(t, strings.HasPrefix(msg, "invalid profile name "), "%q: %s", tc.name, msg)
+			assert.Contains(t, msg, tc.broke, "%q", tc.name)
+			assert.Contains(t, msg, ProfileNameRule, "%q: the refusal states the rule", tc.name)
 		}
 	}
 }
 
 // The config validator flags each profile.profiles key that is not a
-// valid profile name.
+// valid profile name; a namespaced name is valid.
 func TestValidateFlagsProfileNames(t *testing.T) {
 	c := &Config{Profile: ProfileConfig{Profiles: map[string]FocusProfile{
-		"ops": {}, "bad name": {},
+		"ops": {}, "acme:writer": {}, "bad name": {}, "acme::writer": {},
 	}}}
 	var fields []string
 	for _, e := range Validate(c) {
@@ -89,7 +129,26 @@ func TestValidateFlagsProfileNames(t *testing.T) {
 			fields = append(fields, e.Field)
 		}
 	}
-	assert.Equal(t, []string{`profile.profiles["bad name"]`}, fields)
+	assert.Equal(t, []string{`profile.profiles["acme::writer"]`, `profile.profiles["bad name"]`}, fields)
+}
+
+// A namespaced profile name in the config file loads under its full
+// name: the reader splits keys on "." only, so the ':' stays.
+func TestLoadNamespacedProfileName(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv(EnvConfigPath, "")
+	t.Setenv(EnvProfile, "")
+	path := filepath.Join(xdg, "ctxt.yaml")
+	body := "profile:\n  default: acme:writer\n  profiles:\n    ops: {}\n    acme:writer:\n      description: Writer\n"
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	cfg, err := LoadWithOverrides("ctxt", "", []string{path}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "Writer", cfg.Profile.Profiles["acme:writer"].Description)
+	assert.Contains(t, cfg.Profile.Profiles, "ops")
+	assert.Equal(t, "acme:writer", cfg.Profile.Default)
+	assert.NoError(t, ValidateProfiles(cfg.Profile))
+	assert.Empty(t, ValidateInstanceProfiles(cfg))
 }
 
 // Validate leaves profile.default alone (on a client it names one of

@@ -219,6 +219,30 @@ func TestSuggestTagsProfileVocabularyRanksHigher(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
 }
 
+// A namespaced profile name selects its profile's vocabulary like a
+// plain one; a name that breaks the profile name rule is refused,
+// stating the rule, for any caller.
+func TestSuggestProfileName(t *testing.T) {
+	svc := newTestService(t)
+	seedSuggest(t, svc)
+	svc.Cfg.Profile.Profiles = map[string]config.FocusProfile{
+		"acme:ml": {Schema: config.ProfileSchema{TopicVocabulary: []string{"workloads"}}},
+	}
+	rows, err := suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle, Profile: "acme:ml"})
+	require.NoError(t, err)
+	_, ok := find(rows, "workloads")
+	assert.True(t, ok, "namespaced profile vocabulary: %v", values(rows))
+
+	for _, ctx := range []context.Context{ownerCtx(), entityShareCtx(t)} {
+		for _, name := range []string{":ml", "acme:", "acme::ml", "a:b:c", "acme/ml", "Acme:ml"} {
+			_, err := suggestRows(ctx, svc, SuggestRequest{Kind: SuggestKindTag, Content: suggestArticle, Profile: name})
+			if assert.ErrorIs(t, err, ErrInvalidSuggest, "%q", name) {
+				assert.Contains(t, err.Error(), config.ProfileNameRule, "%q", name)
+			}
+		}
+	}
+}
+
 func TestSuggestMentionsFromContent(t *testing.T) {
 	svc := newTestService(t)
 	seedSuggest(t, svc)

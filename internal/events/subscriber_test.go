@@ -122,6 +122,43 @@ func TestOnProfileCreated_Refused(t *testing.T) {
 	assertNoSecrets(t, rig.logs.String())
 }
 
+// A namespaced id provisions, updates and removes a profile under its
+// full name, like a plain one.
+func TestOnProfileNamespacedID(t *testing.T) {
+	rig := newSubscriberRig(t, opsProfile)
+	rig.handle(t, "aps.profile.created", ProfilePayload{ID: "acme:writer", Name: "Writer", Department: "eng"})
+	rig.expectReloaded(t)
+	fp, ok := rig.r.Snapshot().Profile.Profiles["acme:writer"]
+	require.True(t, ok, "profile not served:\n%s", rig.file(t))
+	assert.Contains(t, fp.Tags, "agent:acme:writer")
+
+	rig.handle(t, "aps.profile.updated", ProfilePayload{ID: "acme:writer", Name: "Writer", Department: "legal"})
+	rig.expectReloaded(t)
+	assert.Equal(t, "Writer — legal", rig.r.Snapshot().Profile.Profiles["acme:writer"].Description)
+
+	rig.handle(t, "aps.profile.deleted", ProfilePayload{ID: "acme:writer"})
+	rig.expectReloaded(t)
+	assert.NotContains(t, rig.r.Snapshot().Profile.Profiles, "acme:writer")
+	assert.Contains(t, rig.r.Snapshot().Profile.Profiles, "ops")
+}
+
+// A created or updated event whose id is not a profile name writes
+// nothing and logs the rule it broke.
+func TestOnProfileMalformedNamespacedID(t *testing.T) {
+	rig := newSubscriberRig(t, opsProfile)
+	before := rig.file(t)
+	for _, id := range []string{":writer", "acme:", ":", "acme::writer", "a:b:c", "acme/writer", "Acme:writer", "acme:wri.ter"} {
+		for _, topic := range []string{"aps.profile.created", "aps.profile.updated"} {
+			const refused = `outcome="invalid profile name"`
+			n := strings.Count(rig.logs.String(), refused)
+			rig.handle(t, topic, ProfilePayload{ID: id, Name: "X", Department: "eng"})
+			assert.Equal(t, n+1, strings.Count(rig.logs.String(), refused), "%s %q:\n%s", topic, id, rig.logs.String())
+		}
+	}
+	rig.expectNoReload(t)
+	assert.Equal(t, before, rig.file(t))
+}
+
 // An updated event replaces an existing definition whole; the served
 // definition changes after the handler returns, with one reloaded
 // event.

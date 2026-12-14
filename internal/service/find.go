@@ -71,7 +71,8 @@ type FindRequest struct {
 	// Profile is the caller's focus profile: a lens, never a filter. It
 	// does not narrow any leg or the facet counts; what a search can see
 	// is the viewer's scope alone (ADR-080), and objects of every
-	// profile, or none, are candidates whatever Profile says.
+	// profile, or none, are candidates whatever Profile says. A name
+	// that breaks the profile name rule is refused.
 	Profile string `json:"profile,omitempty"`
 	// Filter narrows every leg to objects matching its metadata facets.
 	Filter FindFilter `json:"filter,omitzero"`
@@ -262,6 +263,9 @@ func resolveFind(req FindRequest) (string, storage.ObjectFilter, config.SearchCo
 	}
 	if req.Limit < 0 {
 		return invalid("limit must not be negative")
+	}
+	if err := checkProfileName(req.Profile); err != nil {
+		return invalid("%v", err)
 	}
 	filter := storage.ObjectFilter{
 		Limit:          req.Limit,

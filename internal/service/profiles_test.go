@@ -192,3 +192,20 @@ func TestStartDefaultProfileHolds(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, got[0].Default || got[1].Default, "an explicit none holds")
 }
+
+// Profiles lists namespaced names under their full name, sorted with
+// the plain ones.
+func TestProfilesListsNamespacedNames(t *testing.T) {
+	svc := newTestService(t)
+	svc.Cfg.Profile = config.ProfileConfig{Default: "acme:writer", Profiles: map[string]config.FocusProfile{
+		"acme:writer": {}, "acme:planner": {}, "ops": {}, "acme": {},
+	}}
+	got, err := svc.Profiles(t.Context())
+	require.NoError(t, err)
+	var slugs []string
+	for _, p := range got {
+		slugs = append(slugs, p.Slug)
+		assert.Equal(t, p.Slug == "acme:writer", p.Default, p.Slug)
+	}
+	assert.Equal(t, []string{"acme", "acme:planner", "acme:writer", "ops"}, slugs)
+}

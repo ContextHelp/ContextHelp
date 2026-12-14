@@ -56,7 +56,8 @@ type RelatedRequest struct {
 	// ctxt://entity/ URIs; unparseable ones are skipped.
 	Mentions []string
 	// Profile is the caller's focus profile: a lens, never a filter,
-	// as on search.
+	// as on search. A name that breaks the profile name rule is
+	// refused.
 	Profile string
 	// Limit caps the rows; 0 means RelatedDefaultLimit.
 	Limit int
@@ -282,6 +283,9 @@ func validateRelated(req RelatedRequest) (url string, limit int, err error) {
 		return "", 0, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRelated, RelatedMaxLimit)
 	case len(req.Mentions) > RelatedMaxMentions:
 		return "", 0, fmt.Errorf("%w: at most %d mentions", ErrInvalidRelated, RelatedMaxMentions)
+	}
+	if err := checkProfileName(req.Profile); err != nil {
+		return "", 0, fmt.Errorf("%w: %w", ErrInvalidRelated, err)
 	}
 	limit = req.Limit
 	if limit == 0 {
