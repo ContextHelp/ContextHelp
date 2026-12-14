@@ -1136,6 +1136,21 @@ object on the server (S-18, `POST /capture/item`).
   picker through the worker (`content.items`, counts only). "All M on this
   page" there asks the page's picker to stage the rest, as the bar does.
   × on an item there deselects it on the page.
+- More than 50 items at once ask first (spend bound, NFR-8): "All M on
+  this page" with M over 50 and a field toggle that would stage more than
+  50 again, on the bar; "Capture N" with more than 50 items and "All M on
+  this page" with M over 50, in the sidebar. The question names the count
+  and the server's embedder kind ("Select 51 items? Each is its own ingest
+  run on the server (embedder: local)."); Cancel stages, drops and sends
+  nothing. The kind is what the worker last learnt from the server's
+  suggest and related answers; "not known" until one has said. A yes in
+  the sidebar is passed on, so the page does not ask again.
+- The worker holds the bound too: `stageItems` with more than 50 items, or
+  "Capture N" with more than 50 of them items, without `confirmed` is
+  refused whole (`NeedsConfirmation`) before anything is staged or
+  counted. Single clicks stage one item each and never ask. The
+  `stageItems` answer carries the embedder kind with the capture ids; the
+  content-script service keeps its seven methods.
 
 ### Highlight repaint
 
