@@ -6,7 +6,8 @@
 > built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`;
 > rule 19 amended 2026-12-13 by capture gate decision with the anchor policy as built;
 > rule 15 amended 2026-12-13 by revisit gate decision: highlights drawn in the closed root;
-> rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it)
+> rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it,
+> replays uncapped and counted)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -681,6 +682,17 @@ cookie.**
       > captures too, with the same key. A Retry of a server-failed capture counts against the
       > daily capture limit (one capture, per server origin) and is refused whole when none is
       > left; a Retry of a capture that never reached the server is not counted again.
+
+      > *Amended 2026-12-13 (owner decision).* Replays of a failed job are not capped, and each
+      > re-run starts with a full worker retry budget (`retry_count` reset), on every endpoint
+      > that takes an idempotency key. A replay adds no spend capability beyond re-submitting
+      > the same content under a new key, which no limit stops either; the extension's own
+      > retries count against the per-server daily capture limit above. Replays are visible
+      > instead: the server counts each re-run on the job (`replay_count`, bumped in the same
+      > atomic update as failed -> pending, so concurrent replays that re-run once count once,
+      > and a replay answered with a pending, running or completed job counts nothing), shows it
+      > in the job detail, logs it with each re-run and sums it in the jobs stats. The count is
+      > observability only: nothing caps replays or acts on it.
 
     A server-wide spend cap is not a dpkms requirement (owner decision, 2026-12-12) and is out
     of scope; the bounds above are the extension's whole spend control.
