@@ -572,10 +572,10 @@ func (s *Service) prepareSubmission(ctx context.Context, req AnalyzeRequest) (An
 func analyzeTarget(req AnalyzeRequest) (detectedType, jobSource string) {
 	detectedType = req.Type
 	if detectedType == taxonomy.TypeText && isHTTPURL(req.Content) && !req.SuppliedContent {
-		detectedType = "url"
+		detectedType = taxonomy.TypeURL
 	}
 	jobSource = req.Source
-	if detectedType == "url" && !req.SuppliedContent {
+	if detectedType == taxonomy.TypeURL && !req.SuppliedContent {
 		jobSource = strings.TrimSpace(req.Content)
 	}
 	return detectedType, jobSource

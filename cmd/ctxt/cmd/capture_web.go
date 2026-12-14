@@ -354,15 +354,15 @@ func (in *textInputs) either(a, b string, trim bool) (string, error) {
 // read reads flag: a *-file flag through file, --note/--auth-state
 // through dash, --stdin from stdin.
 func (in *textInputs) read(flag string, trim bool) (string, bool, error) {
-	switch {
-	case flag == "stdin":
+	switch flag {
+	case "stdin":
 		on, _ := in.cmd.Flags().GetBool("stdin")
 		if !on {
 			return "", false, nil
 		}
 		s, err := in.fromStdin(flag)
 		return s, true, err
-	case flag == "note" || flag == "auth-state":
+	case "note", "auth-state":
 		return in.dash(flag)
 	default:
 		return in.file(flag, trim)

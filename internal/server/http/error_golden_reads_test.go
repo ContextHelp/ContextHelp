@@ -9,11 +9,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
-// gGet serves GET path through e's router as the owner.
-func gGet(e *gEnv, path string) *httptest.ResponseRecorder {
-	return e.do(http.MethodGet, path, nil)
-}
-
 // gFail returns a row runner that makes keys fail with err and then
 // serves method path with body.
 func gFail(err error, keys []string, method, path string, body any) func(*testing.T, *gEnv) *httptest.ResponseRecorder {

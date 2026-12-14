@@ -86,10 +86,7 @@ type RelatedDraftWire struct {
 
 // RelatedDraft is RelatedToDraft for a POST body.
 func (s *Service) RelatedDraft(ctx context.Context, w RelatedDraftWire, sem retrieval.SemanticSource) (*RelatedResult, error) {
-	return s.RelatedToDraft(ctx, RelatedRequest{
-		URL: w.URL, Title: w.Title, Content: w.Content, Mentions: w.Mentions,
-		Profile: w.Profile, Limit: w.Limit, NoHostedEmbedding: w.NoHostedEmbedding,
-	}, sem)
+	return s.RelatedToDraft(ctx, RelatedRequest(w), sem)
 }
 
 // RelatedHit is one related object and why it is related.

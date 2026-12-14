@@ -119,44 +119,8 @@ func logSitesIn(fset *token.FileSet, f *ast.File) []logSite {
 		if !ok {
 			return true
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
+		level, args, ok := logCall(call)
 		if !ok {
-			return true
-		}
-		recv := strings.ToLower(lastName(sel.X))
-		if recv != "slog" && !strings.Contains(recv, "log") {
-			return true
-		}
-		args := call.Args
-		level, ok := logLevels[sel.Sel.Name]
-		switch {
-		case ok:
-			if strings.HasSuffix(sel.Sel.Name, "Context") {
-				if len(args) == 0 {
-					return true
-				}
-				args = args[1:]
-			}
-		case sel.Sel.Name == "Log" || sel.Sel.Name == "LogAttrs":
-			if len(args) < 3 {
-				return true
-			}
-			switch lv := lastName(args[1]); lv {
-			case "LevelError":
-				level = "error"
-			case "LevelWarn":
-				level = "warn"
-			case "LevelDebug", "LevelInfo":
-				return true
-			default:
-				// A level chosen at run time may be above debug.
-				level = "variable"
-			}
-			args = args[2:]
-		default:
-			return true
-		}
-		if len(args) == 0 {
 			return true
 		}
 		s := logSite{pos: fset.Position(call.Pos()).String(), level: level, msg: exprText(args[0])}
@@ -165,23 +129,75 @@ func logSitesIn(fset *token.FileSet, f *ast.File) []logSite {
 				s.msg = v
 			}
 		}
-		rest := args[1:]
-		for i := 0; i < len(rest); i++ {
-			key, vals := "?", []ast.Expr{rest[i]}
-			if c, ok := rest[i].(*ast.CallExpr); ok && lastName(c.Fun) != "" && len(c.Args) >= 2 {
-				if cs, ok := c.Fun.(*ast.SelectorExpr); ok && lastName(cs.X) == "slog" {
-					key, vals = keyText(c.Args[0]), c.Args[1:]
-				}
-			} else if lit, ok := rest[i].(*ast.BasicLit); ok && lit.Kind == token.STRING && i+1 < len(rest) {
-				key, vals = keyText(lit), []ast.Expr{rest[i+1]}
-				i++
-			}
-			s.checkAttr(key, vals)
-		}
+		s.checkAttrs(args[1:])
 		out = append(out, s)
 		return true
 	})
 	return out
+}
+
+// logCall returns the level of call and its arguments from the message
+// on; ok is false unless call is an error-, warn- or run-time-level slog
+// call with a message.
+func logCall(call *ast.CallExpr) (level string, args []ast.Expr, ok bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", nil, false
+	}
+	recv := strings.ToLower(lastName(sel.X))
+	if recv != "slog" && !strings.Contains(recv, "log") {
+		return "", nil, false
+	}
+	args = call.Args
+	level, ok = logLevels[sel.Sel.Name]
+	switch {
+	case ok:
+		if strings.HasSuffix(sel.Sel.Name, "Context") {
+			if len(args) == 0 {
+				return "", nil, false
+			}
+			args = args[1:]
+		}
+	case sel.Sel.Name == "Log" || sel.Sel.Name == "LogAttrs":
+		if len(args) < 3 {
+			return "", nil, false
+		}
+		switch lastName(args[1]) {
+		case "LevelError":
+			level = "error"
+		case "LevelWarn":
+			level = "warn"
+		case "LevelDebug", "LevelInfo":
+			return "", nil, false
+		default:
+			// A level chosen at run time may be above debug.
+			level = "variable"
+		}
+		args = args[2:]
+	default:
+		return "", nil, false
+	}
+	if len(args) == 0 {
+		return "", nil, false
+	}
+	return level, args, true
+}
+
+// checkAttrs checks the attributes after a log message: slog.X(key, v)
+// calls and key, value pairs.
+func (s *logSite) checkAttrs(rest []ast.Expr) {
+	for i := 0; i < len(rest); i++ {
+		key, vals := "?", []ast.Expr{rest[i]}
+		if c, ok := rest[i].(*ast.CallExpr); ok && lastName(c.Fun) != "" && len(c.Args) >= 2 {
+			if cs, ok := c.Fun.(*ast.SelectorExpr); ok && lastName(cs.X) == "slog" {
+				key, vals = keyText(c.Args[0]), c.Args[1:]
+			}
+		} else if lit, ok := rest[i].(*ast.BasicLit); ok && lit.Kind == token.STRING && i+1 < len(rest) {
+			key, vals = keyText(lit), []ast.Expr{rest[i+1]}
+			i++
+		}
+		s.checkAttr(key, vals)
+	}
 }
 
 func (s *logSite) checkAttr(key string, vals []ast.Expr) {

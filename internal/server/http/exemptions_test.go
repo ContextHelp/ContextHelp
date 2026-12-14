@@ -252,7 +252,7 @@ func renderAttachmentA() string {
 			fmt.Fprintf(&b, "| %s | %s | %s |\n", w.Group, w.FollowUp, w.Until.Format(time.DateOnly))
 		}
 		n++
-		rows = append(rows, fmt.Sprintf("| %d | %s | `%s` | %s | %s |", n, p.Method, p.Pattern, w.Group, w.Until.Format(time.DateOnly)))
+		rows = append(rows, fmt.Sprintf("| %d | %s | %#q | %s | %s |", n, p.Method, p.Pattern, w.Group, w.Until.Format(time.DateOnly)))
 	}
 	b.WriteString("\n| # | Method | Pattern | Group | Until |\n|---|---|---|---|---|\n")
 	b.WriteString(strings.Join(rows, "\n"))

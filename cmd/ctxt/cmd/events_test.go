@@ -68,7 +68,7 @@ func (db *testDB) followFor(t *testing.T, stop int, wait time.Duration, args ...
 
 // fakeEvent is a CloudEvents envelope as GET /events sends it.
 func fakeEvent(typ, objectID string) string {
-	return fmt.Sprintf(`{"id":"0193a5c4-0000-7000-8000-%012d","source":"worker.pool","specversion":"1.0","type":"%s","datacontenttype":"application/json","time":"2026-03-04T10:00:00Z","data":{"object_id":"%s","type":"note"}}`,
+	return fmt.Sprintf(`{"id":"0193a5c4-0000-7000-8000-%012d","source":"worker.pool","specversion":"1.0","type":%q,"datacontenttype":"application/json","time":"2026-03-04T10:00:00Z","data":{"object_id":%q,"type":"note"}}`,
 		len(objectID), typ, objectID)
 }
 

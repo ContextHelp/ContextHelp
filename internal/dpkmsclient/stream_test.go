@@ -37,7 +37,7 @@ func sseServer(t *testing.T, body string, hold bool) (*httptest.Server, *http.Re
 }
 
 // collect runs Stream and returns the events it handed over.
-func collect(t *testing.T, c *dpkmsclient.Client, ctx context.Context, r dpkmsclient.Request) ([]dpkmsclient.Event, error) {
+func collect(ctx context.Context, t *testing.T, c *dpkmsclient.Client, r dpkmsclient.Request) ([]dpkmsclient.Event, error) {
 	t.Helper()
 	var got []dpkmsclient.Event
 	err := c.Stream(ctx, r, func(e dpkmsclient.Event) error {
@@ -60,7 +60,7 @@ func TestStream_FramesUntilServerCloses(t *testing.T) {
 	srv, seen := sseServer(t, body, false)
 	c := newClient(t, dpkmsclient.Endpoint{URL: srv.URL, Token: "tok"})
 
-	got, err := collect(t, c, context.Background(), dpkmsclient.Request{
+	got, err := collect(context.Background(), t, c, dpkmsclient.Request{
 		Path: "/api/v1/events", Query: url.Values{"x": {"1"}},
 		Header: http.Header{"Last-Event-ID": {"5"}},
 	})
@@ -148,7 +148,7 @@ func TestStream_RefusalsFollowTheTable(t *testing.T) {
 			dpkmsError(w, c.status, c.code, "refused")
 		})
 		cl := newClient(t, dpkmsclient.Endpoint{URL: srv.URL})
-		_, err := collect(t, cl, context.Background(), dpkmsclient.Request{Path: "/api/v1/events"})
+		_, err := collect(context.Background(), t, cl, dpkmsclient.Request{Path: "/api/v1/events"})
 		e := envelope(t, err)
 		if e.ExitCode != c.exit {
 			t.Errorf("%d: exit %d, want %d", c.status, e.ExitCode, c.exit)
@@ -167,7 +167,7 @@ func TestStream_ExpiredEventID(t *testing.T) {
 		dpkmsError(w, http.StatusGone, dpkmsclient.CodeEventIDExpired, "the event id is older than the retained events")
 	})
 	cl := newClient(t, dpkmsclient.Endpoint{URL: srv.URL})
-	_, err := collect(t, cl, context.Background(), dpkmsclient.Request{Path: "/api/v1/events"})
+	_, err := collect(context.Background(), t, cl, dpkmsclient.Request{Path: "/api/v1/events"})
 	e := envelope(t, err)
 	var re *dpkmsclient.RemoteError
 	if !errors.As(err, &re) || re.Code != dpkmsclient.CodeEventIDExpired {
@@ -191,7 +191,7 @@ func TestStream_ClosedByServer(t *testing.T) {
 	} {
 		srv, _ := sseServer(t, "data: {}\n\n: closed: "+c.reason+"\n\n", false)
 		cl := newClient(t, dpkmsclient.Endpoint{URL: srv.URL})
-		got, err := collect(t, cl, context.Background(), dpkmsclient.Request{Path: "/api/v1/events"})
+		got, err := collect(context.Background(), t, cl, dpkmsclient.Request{Path: "/api/v1/events"})
 		if len(got) != 1 {
 			t.Errorf("%s: %d events before the close, want 1", c.reason, len(got))
 		}
@@ -220,7 +220,7 @@ func TestStream_DroppedConnection(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	cl := newClient(t, dpkmsclient.Endpoint{URL: srv.URL})
-	got, err := collect(t, cl, context.Background(), dpkmsclient.Request{Path: "/api/v1/events"})
+	got, err := collect(context.Background(), t, cl, dpkmsclient.Request{Path: "/api/v1/events"})
 	if len(got) != 1 {
 		t.Errorf("%d events before the drop, want 1", len(got))
 	}

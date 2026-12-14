@@ -96,6 +96,8 @@ func defaultStarStatePath(instance, profile, viewer string) (string, error) {
 }
 
 const (
+	starNew       = "new"
+	starChanged   = "changed"
 	starUnchanged = "unchanged"
 	starFailed    = "failed"
 )
@@ -174,9 +176,9 @@ func runImportGitHubStars(cmd *cobra.Command) error {
 	for _, it := range items {
 		status := starUnchanged
 		if inPlan[it.SourceKey] {
-			status = "changed"
+			status = starChanged
 			if _, seen := state.Keys[it.SourceKey]; !seen {
-				status = "new"
+				status = starNew
 			}
 		}
 		r := &starRow{SourceKey: it.SourceKey, Status: status, Hints: it.Hints}
@@ -224,7 +226,7 @@ func runImportGitHubStars(cmd *cobra.Command) error {
 		switch r.Status {
 		case starUnchanged:
 			rep.Unchanged++
-		case "new", "changed":
+		case starNew, starChanged:
 			if !dryRun {
 				rep.Submitted++
 			}

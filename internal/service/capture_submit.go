@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
 
 // Wire types of the capture routes (ADR-093 §3). Each holds exactly the
@@ -207,7 +208,7 @@ func (w CapturePageWire) analyzeRequest() (AnalyzeRequest, error) {
 	}
 	req := AnalyzeRequest{Content: w.Content, Type: "text", SuppliedContent: true, Source: w.URL, SourceTitle: w.Title}
 	if w.Content == "" {
-		req.Content, req.Type, req.SuppliedContent = w.URL, "url", false
+		req.Content, req.Type, req.SuppliedContent = w.URL, taxonomy.TypeURL, false
 	}
 	return w.apply(w.keep(req)), nil
 }
