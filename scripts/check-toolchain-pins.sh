@@ -21,7 +21,7 @@
 #      every node image (compose, workflows, Dockerfile FROM) runs the pin;
 #      .nvmrc / .node-version equal it; package.json engines.node is the pin
 #      or a >= minimum the pin satisfies
-#   4b. pnpm: mise pins an exact version; every extensions/*/package.json
+#   4b. pnpm: mise pins an exact version; extensions/browser/package.json
 #      names it in packageManager and, if it sets engines.node, the exact
 #      node pin; no pnpm/action-setup step hardcodes its version; ci.yml's
 #      EXO_REF (the Exo commit the extensions job builds against) is a full
@@ -412,11 +412,11 @@ while IFS= read -r f; do
 done < <(find . \( -name node_modules -o -name .git -o -path ./build \) -prune -o -type f \( -name .nvmrc -o -name .node-version -o -name package.json \) -print | sort)
 
 # ── 4b. pnpm ─────────────────────────────────────────────────────────────────
-# The extensions job installs one pnpm, the mise.toml pin, for every project
-# under extensions/. pnpm/action-setup refuses a packageManager that differs
-# from its version, and a local pnpm silently switches to it, so each names
-# the pin. The zip CI uploads is built with the node pin, so an engines.node
-# there is that exact version, not a range.
+# The extensions job installs extensions/browser with one pnpm, the mise.toml
+# pin. pnpm/action-setup refuses a packageManager that differs from its
+# version, and a local pnpm silently switches to it, so it names the pin. The
+# zip CI uploads is built with the node pin, so an engines.node there is that
+# exact version, not a range. Other extensions are not installed in CI.
 while IFS= read -r f; do
 	f=${f#./}
 	pm=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$f" | head -1)
@@ -431,7 +431,7 @@ while IFS= read -r f; do
 	if [ -n "$eng" ] && [ "${eng#v}" != "$mise_node" ]; then
 		err "$f engines.node $eng: an extension names the exact mise.toml node pin $mise_node"
 	fi
-done < <(find extensions -mindepth 2 -maxdepth 2 -name package.json 2>/dev/null | sort)
+done < <(find extensions/browser -maxdepth 1 -name package.json 2>/dev/null)
 
 # pnpm/action-setup's `version:` comes from the toolchain job's pnpm-version
 # output (or, for a project pinning its own pnpm, from package_json_file).

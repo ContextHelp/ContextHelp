@@ -147,6 +147,35 @@ func TestCIExtensionsJob(t *testing.T) {
 	t.Run("zip uploads", func(t *testing.T) { checkBrowserZipUploads(t, ext) })
 	t.Run("e2e", func(t *testing.T) { checkBrowserE2E(t, ext) })
 	t.Run("build and release wiring", func(t *testing.T) { checkExtensionsWiring(t, wf) })
+	t.Run("browser only", func(t *testing.T) { checkExtensionsBrowserOnly(t, ext) })
+}
+
+// The job installs, caches and builds extensions/browser only. The Raycast
+// extension is not installed in CI and carries no lockfile, standalone
+// workspace or packageManager pin of its own.
+func checkExtensionsBrowserOnly(t *testing.T, ext ciJob) {
+	t.Helper()
+	for _, s := range ext.Steps {
+		if strings.Contains(strings.ToLower(s.Name+" "+s.Run), "raycast") {
+			t.Errorf("extensions job step %q runs %q; the job covers extensions/browser only", s.Name, s.Run)
+		}
+	}
+	_, pnpm := ext.step(t, "Setup pnpm")
+	if strings.Contains(pnpm.With["cache_dependency_path"], "extensions/raycast") {
+		t.Errorf("Setup pnpm caches on %q; the job installs no Raycast dependencies", pnpm.With["cache_dependency_path"])
+	}
+	mk := readRepoFile(t, "Makefile")
+	if regexp.MustCompile(`\binstall-raycast-ext\b`).MatchString(mk) {
+		t.Error("Makefile still has install-raycast-ext")
+	}
+	for _, f := range []string{"extensions/raycast/pnpm-lock.yaml", "extensions/raycast/pnpm-workspace.yaml"} {
+		if _, err := os.Stat(filepath.Join("..", f)); err == nil {
+			t.Errorf("%s exists; Raycast is not installed in CI", f)
+		}
+	}
+	if strings.Contains(readRepoFile(t, "extensions/raycast/package.json"), `"packageManager"`) {
+		t.Error("extensions/raycast/package.json names a packageManager; only extensions/browser is pinned")
+	}
 }
 
 func checkExtensionsNeeds(t *testing.T, wf ciWorkflow, ext ciJob) {

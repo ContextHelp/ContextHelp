@@ -1,8 +1,0 @@
-# Standalone workspace root: this directory is its own pnpm project, not part
-# of the repo-level toolchain.
-packages: []
-# Resolve only releases at least 14 days old (minutes).
-minimumReleaseAge: 20160
-allowBuilds:
-  # ray build bundles with esbuild; its install script places the binary.
-  esbuild: true

@@ -17,7 +17,7 @@ enter = "scripts/motd.sh"
 #     extensions under extensions/. CI's setup-node, the ui-dev compose image
 #     and any node base image or .nvmrc/.node-version must name this exact
 #     version.
-# pnpm: the extensions job's pnpm; every extensions/*/package.json names it
+# pnpm: the extensions job's pnpm; extensions/browser/package.json names it
 #     in packageManager. The other JS projects pin their own pnpm there.
 #
 # golangci-lint uses the `go:` backend (compiled from source with the Go pinned

@@ -497,12 +497,13 @@ func writePinsFile(t *testing.T, path, content string) {
 	}
 }
 
-// The extensions job runs one pnpm, the mise.toml pin, for every project
-// under extensions/. Each of them must name that pnpm in packageManager
+// The extensions job installs extensions/browser with one pnpm, the
+// mise.toml pin. Its package.json must name that pnpm in packageManager
 // (pnpm/action-setup refuses a mismatch, a local pnpm silently switches
 // versions), and an engines.node there is the exact node pin: the zip CI
-// uploads is built with that Node. Workflows take pnpm's version from the
-// toolchain job, never a literal.
+// uploads is built with that Node. Other extensions are not installed in
+// CI and keep their own package manager. Workflows take pnpm's version
+// from the toolchain job, never a literal.
 func TestCheckToolchainPins_PnpmPin(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
@@ -532,9 +533,11 @@ func TestCheckToolchainPins_PnpmPin(t *testing.T) {
 	}{
 		{"extension at pins", "extensions/browser/package.json", ext("pnpm@"+pnpm, node), ""},
 		{"extension pin with integrity", "extensions/browser/package.json", ext("pnpm@"+pnpm+"+sha512.abc", node), ""},
-		{"extension without engines", "extensions/raycast/package.json", ext("pnpm@"+pnpm, ""), ""},
+		{"extension without engines", "extensions/browser/package.json", ext("pnpm@"+pnpm, ""), ""},
 		{"extension pnpm off pin", "extensions/browser/package.json", ext("pnpm@1.2.3", node), "FAIL: extensions/browser/package.json packageManager pnpm@1.2.3"},
-		{"extension without packageManager", "extensions/raycast/package.json", ext("", ""), "FAIL: extensions/raycast/package.json has no packageManager"},
+		{"extension without packageManager", "extensions/browser/package.json", ext("", ""), "FAIL: extensions/browser/package.json has no packageManager"},
+		{"raycast without packageManager not checked", "extensions/raycast/package.json", ext("", ""), ""},
+		{"raycast pnpm off pin not checked", "extensions/raycast/package.json", ext("pnpm@1.2.3", ""), ""},
 		{"extension engines off pin", "extensions/browser/package.json", ext("pnpm@"+pnpm, "20.19.5"), "FAIL: extensions/browser/package.json engines.node 20.19.5"},
 		{"extension engines minimum", "extensions/browser/package.json", ext("pnpm@"+pnpm, ">="+major), "FAIL: extensions/browser/package.json engines.node >=" + major},
 		{"extension node_modules ignored", "extensions/browser/node_modules/x/package.json", ext("pnpm@1.2.3", "20.19.5"), ""},

@@ -458,7 +458,6 @@ test-astro-loader:
 # npm. CI checks out ci.yml's EXO_REF here; set EXO_LOCAL to use another.
 EXO_LOCAL ?= $(CURDIR)/build/exo
 BROWSER_EXT := extensions/browser
-RAYCAST_EXT := extensions/raycast
 
 ## build-exo: Install and build the Exo checkout at EXO_LOCAL (default build/exo)
 ##
@@ -529,11 +528,7 @@ BROWSER_EXT_E2E_ARGS ?=
 e2e-browser-ext: build-dpkms
 	cd $(BROWSER_EXT) && DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e --mode production $(BROWSER_EXT_E2E_ARGS)
 
-## install-raycast-ext: Install the Raycast extension from its lockfile
-install-raycast-ext:
-	cd $(RAYCAST_EXT) && $(PNPM) install --frozen-lockfile
-
-.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-browser-ext-chromium e2e-browser-ext install-raycast-ext
+.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-browser-ext-chromium e2e-browser-ext
 
 ## check-searchgraph-viewer-dist: Rebuild the viewer; fail if the committed bundle drifts
 ##
@@ -888,7 +883,6 @@ ci-extensions:
 	$(CI_STEP) ci-drop-replaces
 	$(CI_STEP) install-browser-ext-chromium
 	$(CI_STEP) e2e-browser-ext
-	$(CI_STEP) install-raycast-ext
 
 # Postgres the integration job's service runs. Credentials default to the
 # service's env block in ci.yml; export POSTGRES_* to point elsewhere.
