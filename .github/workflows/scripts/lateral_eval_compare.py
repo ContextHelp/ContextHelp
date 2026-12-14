@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Compare lateral eval metrics between PR and main baseline.
+"""Compare lateral eval metrics between a PR and its base branch.
 
 Reads JSON output from `ctxt lateral eval metrics --json` runs in
 $OUT_DIR (pr-*.json + baseline-*.json), produces a markdown table to
 $COMMENT_PATH, and sets ${GITHUB_OUTPUT}.regressed = "true|false" when
 any per-strategy precision or recall dropped > 0.1 from baseline.
+$BASE_REF names the base branch in the comment (default next). A
+strategy the baseline did not measure (missing file, failed run, or
+unknown strategy) has no delta and never counts as a regression.
 
 The script always exits 0 — gating happens in the calling workflow
 step (.github/workflows/lateral-eval.yml's `enforce` step), which
@@ -22,17 +25,24 @@ import sys
 def load_json(path: str) -> dict:
     try:
         with open(path) as fh:
-            return json.load(fh)
+            data = json.load(fh)
     except (OSError, json.JSONDecodeError):
         return {"strategies": {}}
+    return data if isinstance(data, dict) else {"strategies": {}}
+
+
+def delta(cur: float, base: "float | None") -> str:
+    return "n/a" if base is None else f"{cur - base:+.2f}"
 
 
 def main() -> int:
     out_dir = os.environ.get("OUT_DIR", "out")
+    base_ref = os.environ.get("BASE_REF") or "next"
     comment_path = os.environ.get("COMMENT_PATH", "eval-comment.md")
     regression_threshold = 0.1
 
     rows = []
+    missing = 0
     regressions: list[tuple[str, str, float, float]] = []
 
     for f in sorted(glob.glob(os.path.join(out_dir, "pr-*.json"))):
@@ -41,23 +51,30 @@ def main() -> int:
         pr = load_json(f)
         base = load_json(base_f)
         for sid, m in pr.get("strategies", {}).items():
-            bm = base.get("strategies", {}).get(sid, {})
+            p = m.get("precision", 0.0)
+            r = m.get("recall", 0.0)
+            bm = base.get("strategies", {}).get(sid)
+            if bm is None:
+                missing += 1
+                rows.append((name, sid, p, r, None, None))
+                continue
             bp = bm.get("precision", 0.0)
             br = bm.get("recall", 0.0)
-            dp = m.get("precision", 0.0) - bp
-            dr = m.get("recall", 0.0) - br
-            rows.append((name, sid, m.get("precision", 0.0), m.get("recall", 0.0), dp, dr))
-            if dp < -regression_threshold or dr < -regression_threshold:
-                regressions.append((name, sid, dp, dr))
+            rows.append((name, sid, p, r, bp, br))
+            if p - bp < -regression_threshold or r - br < -regression_threshold:
+                regressions.append((name, sid, p - bp, r - br))
 
-    lines = ["## Lateral Eval — precision/recall vs main", ""]
+    lines = [f"## Lateral Eval — precision/recall vs {base_ref}", ""]
     if not rows:
         lines.append("_No PR fixture metrics produced — check the eval step output._")
     else:
         lines.append("| Fixture | Strategy | Precision | Recall | Δ Precision | Δ Recall |")
         lines.append("|---|---|---|---|---|---|")
-        for name, sid, p, r, dp, dr in rows:
-            lines.append(f"| {name} | {sid} | {p:.2f} | {r:.2f} | {dp:+.2f} | {dr:+.2f} |")
+        for name, sid, p, r, bp, br in rows:
+            lines.append(f"| {name} | {sid} | {p:.2f} | {r:.2f} | {delta(p, bp)} | {delta(r, br)} |")
+        if missing:
+            lines.append("")
+            lines.append(f"_No baseline from `{base_ref}` for {missing} {'strategy' if missing == 1 else 'strategies'} (n/a): not compared._")
 
     if regressions:
         lines.append("")
