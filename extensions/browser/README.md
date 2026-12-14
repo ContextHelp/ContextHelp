@@ -1506,6 +1506,21 @@ The header over every sidebar screen, the form and every route view
   names a client; it never goes to another server. The options default is
   cleared too when the server moves to another origin, unless the same save
   enters one.
+- A profile slug or pipeline name goes to a server only if it was stamped
+  for that server's origin, on every path that sends one:
+  - capture submit (page, selection, element) and the inbox note carry the
+    profile and pipeline stamped when staged, for the server the capture
+    is bound to; a capture bound to another server is held, not sent;
+  - "Capture N" stamps the target profile only on pending captures bound
+    to the server in effect; one bound to another server keeps the profile
+    stamped for that server and is held;
+  - Retry and the requeue after a token change re-bind nothing: same
+    server only;
+  - Resend keeps the staged profile and pipeline on the server they were
+    stamped for, and stamps them again for another server, or is refused
+    and the capture stays held;
+  - panel requests carry no profile; suggestions, related, lookups and
+    search use the worker's profile for the server they go to.
 - The pick also sets where a command or menu capture goes, and those show
   no target before sending.
 - After a switch, search and this page are read again with the new profile,
@@ -1543,15 +1558,18 @@ are pending.
   pending and through "Capture N"; no body carries it while
   `SEND_SUGGESTIONS_FEEDBACK` is off.
 - Footer: "into <profile> · N pending" and "Capture N". The target is the
-  worker's profile rule over the capture settings (`profileOf`: the
+  worker's profile rule over the capture settings (`stampedProfile`: the
   session's pick on the server in effect, else the options default); the
   panel never sends one. After a profile switch the list is read again at
   once and the footer names the new profile; "Capture N" stamps it.
 - "Capture N" sends the sitting's pending captures as one batch: counted
-  against the daily limit, the carry and the target profile applied to
-  each, then each queued as its own `capture.submit` job, all sharing the
-  sitting id. A batch past the limit is refused whole, the panel says
-  what is left today, and the captures stay pending with no carry written.
+  against the daily limit, the carry applied to each and the target
+  profile to each bound to the server in effect, then each queued as its
+  own `capture.submit` job, all sharing the sitting id. A capture staged
+  before the server moved to another origin keeps the profile stamped for
+  its own server and is held (see Recent captures). A batch past the
+  limit is refused whole, the panel says what is left today, and the
+  captures stay pending with no carry written.
 
 A sitting is one visit of a page in a tab (`src/models/sittings.ts`,
 IndexedDB beside the captures: id, normalized URL, tab, start, end,
@@ -1567,7 +1585,8 @@ and before each new capture, so expired captures never count toward the
 another page while the extension was stopped, and deletes a visit's record
 (page, tab, times) once it has ended and holds no pending capture. Pending
 captures survive closing the panel and the worker being stopped until then.
-Pending captures go to the profile shown when you press Capture N. While
+Pending captures go to the profile shown when you press Capture N, except
+those staged for another server, which keep their own and are held. While
 that profile cannot be known (no pick in the side panel and the default
 profile setting unreadable), Capture N is refused and the captures stay
 pending, nothing counted.
