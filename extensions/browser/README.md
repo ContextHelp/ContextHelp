@@ -564,22 +564,41 @@ tab (FR-11), and a search box above it.
 
 Type `ctxt`, a space, then a query in the address bar.
 
-- What you type goes to the configured server and is recorded in its search
-  history, exactly as in the sidebar's search box: the same worker search
-  (`GET /api/v1/search`), the same profile (the sidebar's pick on that
-  server, else the options default), whatever the lookup settings.
+- What is recorded, and when:
+  - While you type, nothing is recorded. Suggestions are asked for only
+    through the lookup gate: lookups on, the server on this computer, and
+    the server's answer to the history probe confirming
+    (`X-Search-History: off`) that it records nothing for a `history=false`
+    search; the gate is
+    checked again after the probe, and the text goes with `history=false`.
+    When any of that fails there are no suggestions and the text is not
+    sent. An answer without the header is dropped and turns lookups off
+    for that server.
+  - Enter is an explicit search: the sidebar opens on the results
+    (`/browse?q=`), and the server records that query in its search
+    history, as it does when you submit the sidebar's search box. A picked
+    suggestion opens its object instead; no search is sent for it.
+- Private windows are never searched. When the focused window is private,
+  or the extension cannot tell (no focused tab, or the read failed or has
+  not come back yet), nothing goes to the server: no suggestions (the list
+  stays empty) and Enter opens nothing.
 - Suggestions: up to five rows, asked for 250 ms after the last keystroke.
   A reply to an older query, or one that arrives after Enter or Escape, is
-  dropped. Blank input sends nothing. A row shows the title the sidebar
-  shows; `<` and `&` appear as look-alikes (`‹`, `＆`) because Chrome reads
-  the text as markup.
-- Enter opens the sidebar on the results (`/browse?q=`); a picked suggestion
-  opens its object. The panel opens on the focused window. Firefox counts
-  the address bar as a user action only from 142; on 140 and 141 the
-  sidebar does not open, but an open one moves to the results.
-- The `omnibox` manifest key needs no permission and adds no install
-  warning; `src/manifest.build.test.ts` checks the keyword and the exact
-  install sets.
+  dropped. Blank or over-long input sends nothing. A row shows the title the
+  sidebar shows; `<` and `&` appear as look-alikes (`‹`, `＆`) because Chrome
+  reads the text as markup.
+- Titles of your saved objects appear in the browser's address bar list,
+  where anyone who can see your screen (a screen share, say) can read them.
+- Enter opens the panel on the focused window. Firefox counts Enter in the
+  address bar as a user action only from 143
+  ([bug 1542358](https://bugzilla.mozilla.org/show_bug.cgi?id=1542358), fixed
+  in 143; MDN's User actions page says 142). On 140 to 142 the sidebar does
+  not open, but an open one moves to the results.
+- The `omnibox` manifest key is not a permission. Chrome shows install
+  warnings for permissions
+  ([permission warnings](https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings)),
+  and `src/manifest.build.test.ts` checks the keyword and the exact install
+  sets, which this key leaves unchanged.
 
 ## Routes and navigation
 
