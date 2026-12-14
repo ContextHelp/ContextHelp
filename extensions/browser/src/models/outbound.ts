@@ -117,5 +117,10 @@ export const REDACTED_TEXT = [
   'anchor.exact',
   'anchor.prefix',
   'anchor.suffix',
+  // An item's mapped fields; `fields.link` is a URL, checked, not redacted.
+  'fields.title',
+  'fields.authors',
+  'fields.date',
+  'fields.summary',
 ] as const;
 export const REDACTED_LISTS = ['hints', 'mentions'] as const;

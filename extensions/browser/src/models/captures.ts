@@ -3,6 +3,7 @@ import type { SuggestionFeedback } from '../api/types';
 import type { StorageAdapter } from '@exo/types';
 import { isValidMention } from '../hint';
 import { objectSchema } from './schema';
+import { ITEM_FIELDS, type ItemFields } from './item-draft';
 
 /** The reader's stance on a capture (ADR-092 rule 16). */
 export type Stance = 'agree' | 'lean-agree' | 'neutral' | 'lean-disagree' | 'disagree';
@@ -14,7 +15,18 @@ export interface QuoteAnchor {
   suffix: string;
 }
 
-export type CaptureKind = 'page' | 'selection' | 'element' | 'note';
+export type CaptureKind = 'page' | 'selection' | 'element' | 'item' | 'note';
+
+/**
+ * The list an item capture was taken from (FR-24, S-18): the list page's
+ * normalized URL, the detected query when the URL has one, and the list
+ * pages covered (this page only until FR-25 walks more).
+ */
+export interface ListRef {
+  url: string;
+  query?: string;
+  pages: string[];
+}
 
 /**
  * pending: staged, never sent. queued: waiting for the submit job.
@@ -107,6 +119,10 @@ export interface Capture {
    * body. The extension's record only: never posted.
    */
   include?: string[];
+  /** An item's mapped fields (title, link, authors, date, summary); item only. */
+  fields?: ItemFields;
+  /** The list an item came from; item only. */
+  listRef?: ListRef;
   /** Server pipeline named at staging; absent = the server's default for the kind. */
   pipeline?: string;
   attachTo?: string;
@@ -174,7 +190,7 @@ export function transition(capture: Capture, next: CaptureState, patch: CaptureP
 
 // --- validation (Standard Schema, no schema library) ---
 
-const KINDS: readonly string[] = ['page', 'selection', 'element', 'note'];
+const KINDS: readonly string[] = ['page', 'selection', 'element', 'item', 'note'];
 const STATES: readonly string[] = Object.keys(EDGES);
 const STANCES: readonly string[] = ['agree', 'lean-agree', 'neutral', 'lean-disagree', 'disagree'];
 
@@ -192,6 +208,19 @@ const anchor = (v: unknown) =>
   (typeof v === 'object' &&
     v !== null &&
     ['exact', 'prefix', 'suffix'].every((k) => str((v as Record<string, unknown>)[k])));
+
+const itemFields = (v: unknown) =>
+  v === undefined ||
+  (typeof v === 'object' &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.entries(v).every(([k, x]) => (ITEM_FIELDS as readonly string[]).includes(k) && str(x)));
+const listRef = (v: unknown) => {
+  if (v === undefined) return true;
+  if (typeof v !== 'object' || v === null) return false;
+  const l = v as Record<string, unknown>;
+  return str(l.url) && optStr(l.query) && strList(l.pages);
+};
 
 /** At most 100 decisions, each a non-empty value, a tag or mention kind and a decision (server rule). */
 export function isFeedbackList(v: unknown): v is SuggestionFeedback[] {
@@ -225,6 +254,8 @@ const captureSchema = objectSchema<Capture>((c) => {
   if (!STATES.includes(c.state as string)) bad.push('state');
   if (c.stance !== undefined && !isStanceValue(c.stance)) bad.push('stance');
   if (!anchor(c.anchor)) bad.push('anchor');
+  if (!itemFields(c.fields)) bad.push('fields');
+  if (!listRef(c.listRef)) bad.push('listRef');
   if (c.suggestionsFeedback !== undefined && !isFeedbackList(c.suggestionsFeedback)) bad.push('suggestionsFeedback');
   return bad;
 });

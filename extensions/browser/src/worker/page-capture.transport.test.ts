@@ -24,6 +24,7 @@ import { settingsService } from '../services/settings';
 import { ApiService } from './api';
 import { CaptureRefused } from '../models/outbound';
 import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, PageSender, SelectionDraft } from './page-staging';
+import type { ItemsDraft, UnstageItemsDraft } from '../models/item-draft';
 import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
@@ -101,7 +102,10 @@ const DRAFT: SelectionDraft = {
 
 describe('page capture service over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
-  let staged: { from: PageSender; draft: SelectionDraft | ElementDraft | PageDraft | NoteDraft | IncludeDraft }[];
+  let staged: {
+    from: PageSender;
+    draft: SelectionDraft | ElementDraft | PageDraft | NoteDraft | IncludeDraft | ItemsDraft | UnstageItemsDraft;
+  }[];
   let asked: PageSender[];
   let refuse: Error | undefined;
   /** Every call any page or token service received. */
@@ -143,6 +147,11 @@ describe('page capture service over the extension transport', () => {
         staged.push({ from, draft });
         return { captureId: `c${staged.length}` };
       },
+      async stageItems(from: PageSender, draft: ItemsDraft) {
+        if (refuse) throw refuse;
+        staged.push({ from, draft });
+        return { captureIds: [`c${staged.length}`] };
+      },
       async selectionDefaults(from: PageSender) {
         if (refuse) throw refuse;
         asked.push(from);
@@ -176,7 +185,16 @@ describe('page capture service over the extension transport', () => {
       recent: async () => [],
     };
     offs.push(
-      servePageCapture(bus, new PageCaptureWorker(capture, gestures)),
+      servePageCapture(
+        bus,
+        new PageCaptureWorker(capture, gestures, {
+          async unstage(from: PageSender, draft: UnstageItemsDraft) {
+            if (refuse) throw refuse;
+            staged.push({ from, draft });
+            return { removed: draft.captureIds.length };
+          },
+        }),
+      ),
       servePageServices(bus, {
         capture: record('capture', pageCapture),
         lookup: record('lookup', {
@@ -198,6 +216,7 @@ describe('page capture service over the extension transport', () => {
           capture: async () => ({ count: 0 }),
           discardAll: async () => undefined,
           remove: async () => undefined,
+          selectAllItems: async () => undefined,
         }),
         page: record('page', {
           view: async () => ({ blocked: 'no-tab' as const }),
@@ -361,16 +380,22 @@ describe('page capture service over the extension transport', () => {
     expect(asked).toEqual([]);
   });
 
-  describe('capture-mode staging: Pick element, Whole page, Note; the preview\'s include anyway', () => {
+  describe('capture-mode staging: Pick element, Whole page, Note, Pick items; the preview\'s include anyway', () => {
     const CALLS: [string, (p: ReturnType<typeof pageCaptureFrom>) => Promise<unknown>, object][] = [
       ['stageElement', (p) => p.stageElement({ selector: 'main > table', stance: 'agree' }), { selector: 'main > table', stance: 'agree' }],
       ['stagePage', (p) => p.stagePage({ stance: null, note: 'n' }), { stance: null, note: 'n' }],
       ['stageNote', (p) => p.stageNote({ text: 'remember', stance: 'neutral' }), { text: 'remember', stance: 'neutral' }],
       ['include', (p) => p.include({ selector: 'div.ad-slot' }), { selector: 'div.ad-slot' }],
+      [
+        'stageItems',
+        (p) => p.stageItems({ items: [{ content: 'An item', fields: { title: 'An item' } }], stance: null }),
+        { items: [{ content: 'An item', fields: { title: 'An item' } }], stance: null },
+      ],
+      ['unstageItems', (p) => p.unstageItems({ captureIds: ['c9'] }), { captureIds: ['c9'] }],
     ];
 
     it.each(CALLS)('%s stages for the sender: its tab and document URL', async (_, call, draft) => {
-      await expect(call(pageCaptureFrom(rt.contentScript()))).resolves.toEqual({ captureId: 'c1' });
+      await expect(call(pageCaptureFrom(rt.contentScript()))).resolves.toBeTruthy();
       expect(staged).toEqual([{ from: { tabId: 3, url: `${PAGE}#intro` }, draft }]);
     });
 
@@ -403,9 +428,10 @@ describe('page capture service over the extension transport', () => {
     });
   });
 
-  it('has six methods: anything else is refused like a missing one', async () => {
+  it('has eight methods: anything else is refused like a missing one', async () => {
     const proxy = pageCaptureFrom(rt.contentScript()) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
-    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'includeTarget', 'unmark', 'discard', 'constructor']) {
+    const others = ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'includeTarget', 'unmark', 'discard'];
+    for (const m of [...others, 'unstage', 'stageItemsAll', 'constructor']) {
       await expect(proxy[m]()).rejects.toBeTruthy();
     }
     expect(staged).toEqual([]);
@@ -427,6 +453,7 @@ describe('page capture service over the extension transport', () => {
     ['pending', 'capture', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['pending', 'discardAll', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['pending', 'remove', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
+    ['pending', 'selectAllItems', (bus) => pendingService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],

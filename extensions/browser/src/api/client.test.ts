@@ -98,6 +98,7 @@ describe('cookies', () => {
     ['capturePreview', (c) => c.capturePreview({ url: 'u' })],
     ['captureSelection', (c) => c.captureSelection({ url: 'u', title: 't', selection: 's' })],
     ['captureElement', (c) => c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' })],
+    ['captureItem', (c) => c.captureItem({ content: 'c', list: { url: 'u' } })],
     ['inbox', (c) => c.inbox({ content: 'c' })],
     ['recentCaptures', (c) => c.recentCaptures()],
     ['job', (c) => c.job('j')],
@@ -255,6 +256,21 @@ describe('endpoints', () => {
     expect(call(f, 0)[0]).toBe('http://h:1/api/v1/capture/selection');
     expect(JSON.parse(call(f, 0)[1].body as string)).toMatchObject({ selection: 's', idempotency_key: 'k' });
     expect(call(f, 1)[0]).toBe('http://h:1/api/v1/capture/element');
+  });
+
+  it('captureItem posts the item body to its route and answers either shape', async () => {
+    const f = fakeFetch(() => Promise.resolve(respond(200, { object_id: 'o1', list_id: 'l1' })));
+    const body = {
+      content: 'Otters',
+      source: 'https://papers.example.com/p/1',
+      fields: { title: 'Otters' },
+      list: { url: 'https://papers.example.com/search?q=otters', query: 'otters', pages: ['https://papers.example.com/search?q=otters'] },
+      idempotency_key: 'k',
+    };
+    expect(await client(f).captureItem(body)).toEqual({ object_id: 'o1', list_id: 'l1' });
+    expect(call(f)[0]).toBe('http://h:1/api/v1/capture/item');
+    expect(call(f)[1].method).toBe('POST');
+    expect(JSON.parse(call(f)[1].body as string)).toEqual(body);
   });
 
   it('inbox posts and returns the stored object', async () => {

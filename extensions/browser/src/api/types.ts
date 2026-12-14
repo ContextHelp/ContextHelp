@@ -120,6 +120,42 @@ export type CaptureSelectionRequest = CaptureBase & { selection: string; anchor?
 /** POST /api/v1/capture/element */
 export type CaptureElementRequest = CaptureBase & { selector: string; content: string };
 
+/** The list an item was taken from (`POST /capture/item`). */
+export interface ItemListBody {
+  url: string;
+  query?: string;
+  pages?: string[];
+}
+
+/**
+ * POST /api/v1/capture/item: one item of a list or grid. No `url`, `title`,
+ * `source_key` or `attach_to`: the item is keyed on `source` and linked
+ * into its list.
+ */
+export interface CaptureItemRequest extends Retention {
+  content: string;
+  source?: string;
+  fields?: Partial<Record<'title' | 'link' | 'authors' | 'date' | 'summary', string>>;
+  list: ItemListBody;
+  pipeline?: string;
+  auth_state?: string;
+  hints?: string[];
+  mentions?: string[];
+  note?: string;
+  stance?: Stance;
+  profile?: string;
+  idempotency_key?: string;
+  suggestions_feedback?: SuggestionFeedback[];
+  sitting_id?: string;
+}
+
+/** 202 (`job_id`, a new item) or 200 (`object_id`, an item already stored) to `POST /capture/item`. */
+export interface CaptureItemResponse {
+  job_id?: string;
+  object_id?: string;
+  list_id?: string;
+}
+
 /** 202 answer to a capture or analyze submission. */
 export interface CaptureResponse {
   job_id: string;

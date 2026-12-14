@@ -1,4 +1,4 @@
-import { FileText, Highlighter, MousePointerClick, StickyNote } from 'lucide-react';
+import { FileText, Highlighter, ListChecks, MousePointerClick, StickyNote } from 'lucide-react';
 import { useId, type SyntheticEvent } from 'react';
 import { StancePicker } from '../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
@@ -20,6 +20,9 @@ export interface ToolbarProps {
   /** The element picker armed: each pick stages the element, until Esc or off. */
   picking: boolean;
   onPicking: (on: boolean) => void;
+  /** The item picker armed: each click in a list picks or drops an item, until Esc or off. */
+  pickingItems: boolean;
+  onPickingItems: (on: boolean) => void;
   /** The note field shown, and what is typed in it. */
   noteOpen: boolean;
   onNoteOpen: (on: boolean) => void;
@@ -38,8 +41,9 @@ export interface ToolbarProps {
  * The capture-mode toolbar (M3), drawn in a closed shadow root: Highlight
  * (stage each selection on release), Pick element (stays armed between
  * picks), Note, Whole page, the active stance (toolbar picker) and Done.
- * Esc also leaves; leaving discards nothing. Only the user's own clicks and
- * keys reach the controls. Pick items comes with the item picker.
+ * Pick items (FR-24: click an item of a list or grid, then toggle its
+ * siblings; stays armed until Esc or off). Esc also leaves; leaving
+ * discards nothing. Only the user's own clicks and keys reach the controls.
  */
 export function Toolbar({
   stance,
@@ -48,6 +52,8 @@ export function Toolbar({
   onHighlight,
   picking,
   onPicking,
+  pickingItems,
+  onPickingItems,
   noteOpen,
   onNoteOpen,
   note,
@@ -86,6 +92,10 @@ export function Toolbar({
           <Toggle size="sm" pressed={picking} onPressedChange={onPicking}>
             <MousePointerClick aria-hidden />
             Pick element
+          </Toggle>
+          <Toggle size="sm" pressed={pickingItems} onPressedChange={onPickingItems}>
+            <ListChecks aria-hidden />
+            Pick items
           </Toggle>
           <Toggle size="sm" pressed={noteOpen} onPressedChange={onNoteOpen}>
             <StickyNote aria-hidden />

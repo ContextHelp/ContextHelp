@@ -1,11 +1,15 @@
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 import type { PageCaptureService } from '../../services/page-capture';
 import type { Stance } from '../../ui/stance';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { refusalText } from '../refusal';
 import { readSelection } from '../card/mount';
 import { CONTAINED, TOP_Z } from '../layer';
+import { Bar } from '../items/Bar';
+import { Outlines } from '../items/Outlines';
+import { createItemPicker, type ItemPicker } from '../items/session';
 import { PickerCancelled, startPicker } from '../picker';
+import type { ItemsTarget } from '../protocol';
 import { createMarks, type Marks } from './marks';
 import { Toolbar } from './Toolbar';
 
@@ -17,7 +21,10 @@ export const TOOLBAR_OFFSET = '16px';
 
 export interface CaptureModeDeps {
   /** The one worker service a content script reaches; capture mode stages through it and nothing else. */
-  service: Pick<PageCaptureService, 'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote'>;
+  service: Pick<
+    PageCaptureService,
+    'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote' | 'stageItems' | 'unstageItems'
+  >;
   /** The shared stylesheet, inlined into the shadow root. */
   css: string;
   doc?: Document;
@@ -43,6 +50,8 @@ export interface CaptureMode {
   exit(): void;
   /** A pending capture left (removed, discarded or sent): its mark goes. False when it had none here. */
   unmark(captureId: string): boolean;
+  /** The item picker, as the worker's items request (the sidebar's Scope block) reaches it. */
+  readonly items: ItemsTarget;
   /** Off, and stop listening. */
   stop(): void;
 }
@@ -54,6 +63,8 @@ export interface CaptureMode {
  * picks; Esc disarms it), Whole page and Note stages a pending capture
  * through the page capture service; nothing is sent. An element or the
  * page goes by selector or not at all: the worker reads it from the page.
+ * Pick items (FR-24) stages list items the same way, outlining the
+ * candidates and showing the items bar in the same shadow root.
  * Each staged passage or element is marked on the page. Leaving discards
  * nothing. Only the user's own releases, keys and clicks act: a page script
  * can dispatch events, never trusted ones.
@@ -74,6 +85,14 @@ export function startCaptureMode({
   let picker: AbortController | null = null;
   let noteOpen = false;
   let note = '';
+  const items: ItemPicker = createItemPicker({
+    service,
+    doc,
+    stance: () => stance,
+    exclude: () => (ui ? [ui.host] : []),
+    onChange: () => render(),
+    isTrusted,
+  });
 
   /** Run a stage; its id, or null with the refusal on the toolbar. */
   async function staged(run: () => Promise<{ captureId: string }>): Promise<string | null> {
@@ -126,9 +145,31 @@ export function startCaptureMode({
     ctl?.abort();
   }
 
+  /** The candidates' boxes in the viewport, read at each render. */
+  function outlines() {
+    return items.candidates().map(({ element, selected }) => {
+      const r = element.getBoundingClientRect();
+      return { box: { top: r.top, left: r.left, width: r.width, height: r.height }, selected };
+    });
+  }
+
   function render() {
-    ui?.mount.render(
-      createElement(Toolbar, {
+    if (!ui) return;
+    const { mapped, enabled } = items.fields();
+    const scope = items.scope();
+    const bar = items.pattern
+      ? createElement(Bar, {
+          selected: scope.selected,
+          onPage: scope.onPage,
+          fields: mapped,
+          enabled,
+          onField: (f) => void items.toggleField(f),
+          onSelectAll: () => void items.selectAll(),
+          onDone: exit,
+          trusted: isTrusted,
+        })
+      : null;
+    const toolbar = createElement(Toolbar, {
         stance,
         onStance: (next) => {
           stance = next;
@@ -141,11 +182,20 @@ export function startCaptureMode({
         },
         picking: picker !== null,
         onPicking: (on) => {
-          if (on) void arm();
-          else {
+          if (on) {
+            items.disarm();
+            void arm();
+          } else {
             disarm();
             render();
           }
+        },
+        pickingItems: items.armed,
+        onPickingItems: (on) => {
+          if (on) {
+            disarm();
+            items.arm();
+          } else items.disarm();
         },
         noteOpen,
         onNoteOpen: (on) => {
@@ -160,19 +210,39 @@ export function startCaptureMode({
         onAddNote: () => void addNote(),
         onWholePage: () => void staged(() => service.stagePage({ stance })),
         onDone: exit,
-        error,
+        error: error ?? items.error,
         trusted: isTrusted,
-      }),
+      });
+    ui.mount.render(
+      createElement(
+        Fragment,
+        null,
+        createElement(Outlines, { outlines: outlines() }),
+        // Viewport-fixed, centred near the bottom; the host itself takes no room and no pointer.
+        createElement(
+          'div',
+          {
+            className: 'pointer-events-auto flex flex-col items-center gap-2',
+            style: { position: 'fixed', bottom: TOOLBAR_OFFSET, left: '50%', transform: 'translateX(-50%)' },
+          },
+          bar,
+          toolbar,
+        ),
+      ),
     );
   }
 
   function mount() {
     const host = doc.createElement('div');
+    // A zero-size layer at the viewport's corner with no transform, so the
+    // outlines and the toolbar inside it are fixed to the viewport.
     for (const [k, v] of [
       ['position', 'fixed'],
-      ['bottom', TOOLBAR_OFFSET],
-      ['left', '50%'],
-      ['transform', 'translateX(-50%)'],
+      ['top', '0'],
+      ['left', '0'],
+      ['width', '0'],
+      ['height', '0'],
+      ['pointer-events', 'none'],
       ['z-index', TOP_Z],
     ]) {
       host.style.setProperty(k, v, 'important');
@@ -194,6 +264,7 @@ export function startCaptureMode({
 
   function exit() {
     disarm();
+    items.disarm();
     if (!ui) return;
     ui.mount.unmount();
     ui.host.remove();
@@ -235,11 +306,17 @@ export function startCaptureMode({
 
     exit,
 
-    unmark: (captureId) => marks.remove(captureId),
+    unmark: (captureId) => marks.remove(captureId) || items.forget(captureId),
+
+    items: {
+      scope: () => items.scope(),
+      selectAll: () => items.selectAll(),
+    },
 
     stop() {
       doc.removeEventListener('keydown', onKeyDown);
       exit();
+      items.stop();
     },
   };
 }

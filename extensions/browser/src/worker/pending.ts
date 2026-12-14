@@ -3,7 +3,10 @@ import type { CaptureJobs } from '../jobs/registry';
 import { originOf, type Capture, type CaptureStore } from '../models/captures';
 import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
-import type { CarryInput, PendingCapture, PendingService, PendingView } from '../services/pending';
+import type { CarryInput, PendingCapture, PendingScope, PendingService, PendingView } from '../services/pending';
+import type { UnstageItemsDraft } from '../models/item-draft';
+import { checkUnstageDraft } from './item-staging';
+import type { PageSender } from './page-staging';
 import { isCapturable, normalizeUrl } from '../url/normalize';
 import { REPO_PIPELINE } from '../services/pipeline';
 import { stampedProfile, type CaptureSettings, type TabInfo } from './capture';
@@ -22,14 +25,20 @@ export interface PendingWorkerDeps {
    * stamped only on captures bound to that server (`serverUrl`).
    */
   settings: () => Promise<Pick<CaptureSettings, 'profile' | 'serverUrl'>>;
-  /** Clears marks in a tab (× and Discard all). Absent: none are cleared. */
-  content?: Pick<ContentTabs, 'unmark'>;
+  /**
+   * Clears marks in a tab (× and Discard all) and reaches its item picker
+   * (the Scope block). Absent: none are cleared, no picker is asked.
+   */
+  content?: Pick<ContentTabs, 'unmark'> & Partial<Pick<ContentTabs, 'items'>>;
   /**
    * The ingest preview (FR-23): a pending page capture holds its tab's
    * preview while it waits. Absent: no preview is held.
    */
   previews?: Pick<IngestPreviews, 'hold' | 'release'>;
 }
+
+/** Why "all on this page" did nothing: the page's picker is gone or did not answer. */
+export const ITEMS_NO_ANSWER = 'The page did not answer. Pick an item on the page again, then try again.';
 
 /** Where a pending page capture holds the preview: its tab, on its page. */
 interface Hold {
@@ -137,12 +146,54 @@ export class PendingWorker implements PendingService {
     if (!s) return null;
     const captures = await this.pendingOf(s.id);
     if (captures.length === 0) return null;
+    const scope = await this.scopeOf(s, tabId, captures);
     return {
       sittingId: s.id,
       profile: await this.targetProfile(),
       carry: { hints: [...s.carry.hints], mentions: [...s.carry.mentions] },
       captures: captures.map(itemOf),
+      ...(scope ? { scope } : {}),
     };
+  }
+
+  /** The Scope block: pending items, and the candidates the picker in the sitting's tab reports. */
+  private async scopeOf(s: Sitting, tabId: number, captures: Capture[]): Promise<PendingScope | null> {
+    const selected = captures.filter((c) => c.kind === 'item').length;
+    if (selected === 0) return null;
+    const { content } = this.deps;
+    const open = s.endedAt === undefined && s.tabId === tabId;
+    const counts = open && content?.items ? await content.items(tabId, 'scope') : null;
+    return counts ? { selected, onPage: Math.max(counts.onPage, selected) } : { selected };
+  }
+
+  async selectAllItems(sittingId: string): Promise<void> {
+    const s = await this.deps.sittings.get(sittingId);
+    const items = this.deps.content?.items;
+    if (!s || s.endedAt !== undefined || !items || (await this.pageIn(s.tabId)) !== s.urlNormalized) {
+      throw new Error(ITEMS_NO_ANSWER);
+    }
+    if (!(await items(s.tabId, 'all'))) throw new Error(ITEMS_NO_ANSWER);
+  }
+
+  /**
+   * The item picker toggled items off: drop the named captures that are
+   * pending items of the open sitting of the sender's tab on the sender's
+   * page; any other id is skipped. Marks are the page's own: it already
+   * dropped its outline. Nothing is sent.
+   */
+  async unstage(from: PageSender, draft: UnstageItemsDraft): Promise<{ removed: number }> {
+    const { captureIds } = checkUnstageDraft(draft);
+    const s = await this.deps.sittings.latest(normalizeUrl(from.url));
+    if (!s || s.endedAt !== undefined || s.tabId !== from.tabId) return { removed: 0 };
+    const mine = new Set((await this.pendingOf(s.id)).filter((c) => c.kind === 'item').map((c) => c.id));
+    let removed = 0;
+    for (const id of new Set(captureIds)) {
+      if (!mine.has(id)) continue;
+      await this.deps.captures.discard(id);
+      this.letGo([id]);
+      removed++;
+    }
+    return { removed };
   }
 
   async carry(sittingId: string, carry: CarryInput): Promise<void> {

@@ -4,6 +4,7 @@ import { Rejected, Unauthorized } from '../api/errors';
 import type {
   CaptureBase,
   CaptureElementRequest,
+  CaptureItemRequest,
   CapturePageRequest,
   CaptureSelectionRequest,
   InboxRequest,
@@ -21,7 +22,7 @@ export interface CaptureSubmitPayload {
 }
 
 /** What capture submit and the job poll call on the server. */
-export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'inbox' | 'job'>;
+export type CaptureClient = Pick<ApiClient, 'capturePage' | 'captureSelection' | 'captureElement' | 'captureItem' | 'inbox' | 'job'>;
 
 /** The configured server, a client for it and the outbound rules, read together. */
 export interface CaptureConnection {
@@ -44,6 +45,7 @@ export type CaptureRequest =
   | { method: 'capturePage'; body: CapturePageRequest }
   | { method: 'captureSelection'; body: CaptureSelectionRequest }
   | { method: 'captureElement'; body: CaptureElementRequest }
+  | { method: 'captureItem'; body: CaptureItemRequest }
   | { method: 'inbox'; body: InboxRequest };
 
 /**
@@ -97,6 +99,30 @@ export function captureRequest(
         ...profile,
         ...stance,
         idempotency_key: c.idempotencyKey,
+      },
+    };
+  }
+  if (c.kind === 'item') {
+    // No url, title, source_key or attach_to: an item is keyed on its source and linked into its list.
+    const fields = c.fields && Object.keys(c.fields).length ? { fields: { ...c.fields } } : {};
+    const list = c.listRef ?? { url: c.url, pages: [c.url] };
+    return {
+      method: 'captureItem',
+      body: {
+        content: body,
+        ...(c.sourceKey ? { source: c.sourceKey } : {}),
+        ...fields,
+        list: { url: list.url, ...(list.query ? { query: list.query } : {}), pages: [...list.pages] },
+        ...hints,
+        ...mentions,
+        ...(c.note ? { note: c.note } : {}),
+        ...profile,
+        ...stance,
+        ...(c.pipeline ? { pipeline: c.pipeline } : {}),
+        ...feedback,
+        auth_state: AUTH_STATE,
+        idempotency_key: c.idempotencyKey,
+        ...(c.sittingId ? { sitting_id: c.sittingId } : {}),
       },
     };
   }
@@ -206,6 +232,16 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
       await captures.transition(captureId, 'done', { objectId: obj.id, error: undefined });
       return;
     }
+    if (req.method === 'captureItem') {
+      const r = await api.captureItem(req.body);
+      // 200: an item already stored under its source; nothing was enqueued.
+      if (!r.job_id && r.object_id) {
+        await captures.transition(captureId, 'done', { objectId: r.object_id, error: undefined });
+        return;
+      }
+      await captures.transition(captureId, 'sent', { jobId: r.job_id, error: undefined });
+      return;
+    }
     const { job_id } = await callCapture(api, req);
     await captures.transition(captureId, 'sent', { jobId: job_id, error: undefined });
   } catch (e) {
@@ -223,7 +259,7 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
   }
 }
 
-function callCapture(api: CaptureClient, req: Exclude<CaptureRequest, { method: 'inbox' }>) {
+function callCapture(api: CaptureClient, req: Exclude<CaptureRequest, { method: 'inbox' | 'captureItem' }>) {
   switch (req.method) {
     case 'capturePage':
       return api.capturePage(req.body);

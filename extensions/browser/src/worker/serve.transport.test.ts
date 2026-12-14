@@ -388,6 +388,7 @@ describe('pending captures over the extension transport', () => {
       },
       discardAll: async () => void calls.push('discardAll'),
       remove: async () => void calls.push('remove'),
+      selectAllItems: async () => void calls.push('selectAllItems'),
     };
     const unused = {} as never;
     const services: PageServices = {
@@ -418,7 +419,8 @@ describe('pending captures over the extension transport', () => {
 
   it('serves the side panel', async () => {
     await expect(from(rt.sidePanel()).forTab(1)).resolves.toBeNull();
-    expect(w.calls).toEqual(['forTab']);
+    await expect(from(rt.sidePanel()).selectAllItems('s')).resolves.toBeUndefined();
+    expect(w.calls).toEqual(['forTab', 'selectAllItems']);
   });
 
   it.each([
@@ -431,6 +433,7 @@ describe('pending captures over the extension transport', () => {
     await expect(p.capture('s')).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(p.discardAll('s')).rejects.toBeInstanceOf(SenderNotAllowed);
     await expect(p.remove('s', 'c1')).rejects.toBeInstanceOf(SenderNotAllowed);
+    await expect(p.selectAllItems('s')).rejects.toBeInstanceOf(SenderNotAllowed);
     expect(w.calls).toEqual([]);
   });
 });

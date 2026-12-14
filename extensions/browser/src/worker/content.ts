@@ -1,6 +1,7 @@
 import type { MessageBus } from '@exo/types';
 import {
   CONTENT_EXTRACT,
+  CONTENT_ITEMS,
   CONTENT_OPEN_CARD,
   CONTENT_PAINT,
   CONTENT_PREVIEW,
@@ -8,6 +9,8 @@ import {
   CONTENT_UNPAINT,
   type ContentProtocol,
   type ExtractKind,
+  type ItemsRequest,
+  type ItemsScope,
   type PreviewRequest,
 } from '../content/protocol';
 import type { PaintRequest, PaintResult } from '../content/repaint/request';
@@ -22,6 +25,13 @@ export const OPEN_CARD_TIMEOUT_MS = 2_000;
 
 /** How long a preview request waits for the tab's answer. */
 export const PREVIEW_TIMEOUT_MS = 2_000;
+/** How long a scope read waits for the tab; the sidebar shows the count it has without it. */
+export const ITEMS_SCOPE_TIMEOUT_MS = 1_000;
+/** How long "all on this page" waits for the tab to stage every candidate. */
+export const ITEMS_ALL_TIMEOUT_MS = 30_000;
+/** Largest count a tab's answer may give: past it the answer is not believed. */
+export const MAX_ITEMS_COUNT = 100_000;
+
 /** How long an unmark waits for the tab; the captures are gone either way. */
 export const UNMARK_TIMEOUT_MS = 2_000;
 
@@ -53,7 +63,15 @@ export interface ContentTabs extends ContentClient {
   paint(tabId: number, request: PaintRequest): Promise<PaintResult>;
   /** Clear every repainted highlight in the tab's top frame. */
   unpaint(tabId: number): Promise<void>;
+  /**
+   * Ask the tab's item picker for its counts (`scope`) or to select every
+   * candidate (`all`). Counts only come back, checked: whole numbers within
+   * `MAX_ITEMS_COUNT`, else null; null too when no content script answered.
+   */
+  items(tabId: number, op: ItemsRequest['op']): Promise<ItemsScope | null>;
 }
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_ITEMS_COUNT;
 
 export interface ContentClientOptions {
   /** `OPEN_CARD_TIMEOUT_MS` unless set (tests). */
@@ -118,6 +136,19 @@ export function contentClient(
       );
       if (r.kind !== kind) throw new Error(`content: asked for ${kind}, got ${String(r.kind)}`);
       return r;
+    },
+    async items(tabId: number, op: ItemsRequest['op']) {
+      try {
+        const r: unknown = await bus.send(
+          CONTENT_ITEMS,
+          { op },
+          { target: { tabId, frameId: 0 }, maxReplays: 0, timeoutMs: op === 'all' ? ITEMS_ALL_TIMEOUT_MS : ITEMS_SCOPE_TIMEOUT_MS },
+        );
+        const { selected, onPage } = (r ?? {}) as { selected?: unknown; onPage?: unknown };
+        return isCount(selected) && isCount(onPage) && selected <= onPage ? { selected, onPage } : null;
+      } catch {
+        return null;
+      }
     },
     async unmark(tabId: number, captureIds: string[]) {
       try {

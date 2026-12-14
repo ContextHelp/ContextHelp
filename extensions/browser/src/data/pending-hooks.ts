@@ -27,6 +27,8 @@ export interface PendingState {
   setCarry(carry: CarryInput): Promise<void>;
   /** "Capture N". */
   capture(): Promise<void>;
+  /** The Scope block's "All M on this page": the page's item picker stages the rest. */
+  selectAllItems(): Promise<void>;
 }
 
 /**
@@ -75,5 +77,6 @@ export function usePending(tabId: number | undefined): PendingState {
     discardAll: run((v) => pending!.discardAll(v.sittingId)),
     setCarry: (carry) => run((v) => pending!.carry(v.sittingId, carry))(),
     capture: run((v) => pending!.capture(v.sittingId)),
+    selectAllItems: run((v) => pending!.selectAllItems(v.sittingId)),
   };
 }

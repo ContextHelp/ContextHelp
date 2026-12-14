@@ -197,6 +197,11 @@ export function fakeSource(data: FakeData = {}): FakeSource {
                 data.pending = null;
                 return { count };
               }),
+            selectAllItems: (sittingId: string) =>
+              call('pending.selectAllItems', sittingId, () => {
+                const scope = data.pending?.scope;
+                if (data.pending && scope?.onPage !== undefined) data.pending = { ...data.pending, scope: { ...scope, selected: scope.onPage } };
+              }),
             discardAll: (sittingId: string) =>
               call('pending.discardAll', sittingId, () => {
                 data.pending = null;

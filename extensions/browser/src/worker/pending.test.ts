@@ -79,10 +79,17 @@ function world() {
   const sittings = createSittingStore({ adapter, now: clock.now, newId: () => `sit-${++n}` });
   /** Every unmark the worker asked of a tab's content script. */
   const unmarked: { tabId: number; captureIds: string[] }[] = [];
+  /** Every items request a tab's picker got, and what it answers. */
+  const itemAsks: { tabId: number; op: string }[] = [];
+  const picker = { answer: { selected: 1, onPage: 4 } as { selected: number; onPage: number } | null };
   const content = {
     unmark: async (tabId: number, captureIds: string[]) => {
       unmarked.push({ tabId, captureIds: [...captureIds] });
       return captureIds.length;
+    },
+    items: async (tabId: number, op: 'scope' | 'all') => {
+      itemAsks.push({ tabId, op });
+      return picker.answer;
     },
   };
   /** Every preview request the tabs got, and every dry run sent (S-17). */
@@ -143,6 +150,13 @@ function world() {
     (await capture.stageNote({ tabId, url: tabs.get(tabId)!.url! }, { text, stance: null })).captureId;
   const stagePage = async (tabId = 1) =>
     (await capture.stagePage({ tabId, url: tabs.get(tabId)!.url! }, { stance: 'agree' })).captureId;
+  const stageItems = async (titles: string[], tabId = 1) =>
+    (
+      await capture.stageItems(
+        { tabId, url: tabs.get(tabId)!.url! },
+        { stance: null, items: titles.map((t) => ({ content: `${t} text`, fields: { title: t, link: `https://example.com/${t}` } })) },
+      )
+    ).captureIds;
   /** Let the preview requests queued per tab run. */
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
@@ -160,6 +174,9 @@ function world() {
     stage,
     stagePage,
     stageNote,
+    stageItems,
+    itemAsks,
+    picker,
     settle,
     previews,
     shown,
@@ -708,5 +725,110 @@ describe('the ingest preview of a pending page capture (FR-23)', () => {
     await w.settle();
     expect(shows(w)).toEqual(['server']);
     expect(w.dryRuns).toEqual([]);
+  });
+});
+
+describe('list items in the sitting (FR-24)', () => {
+  it('picked items are pending captures of kind item in the page visit, listed by title; nothing sent', async () => {
+    const w = world();
+    const sel = await w.stage('one');
+    const ids = await w.stageItems(['a', 'b']);
+    const view = (await w.pending.forTab(1))!;
+    expect(view.captures.map((c) => c.id)).toEqual([sel, ...ids]);
+    expect(view.captures.slice(1)).toEqual([
+      { id: ids[0], kind: 'item', title: 'a' },
+      { id: ids[1], kind: 'item', title: 'b' },
+    ]);
+    expect(new Set((await w.captures.list()).map((c) => c.sittingId))).toEqual(new Set([view.sittingId]));
+    expect(w.calls).toEqual([]);
+  });
+
+  it('Scope: N selected is the pending items; M on the page comes from the picker in the tab', async () => {
+    const w = world();
+    await w.stageItems(['a', 'b']);
+    w.picker.answer = { selected: 2, onPage: 12 };
+    expect((await w.pending.forTab(1))!.scope).toEqual({ selected: 2, onPage: 12 });
+    expect(w.itemAsks).toEqual([{ tabId: 1, op: 'scope' }]);
+  });
+
+  it('Scope: no answer from the page shows the selected count alone; no item pending, no Scope and no ask', async () => {
+    const w = world();
+    await w.stage('one');
+    expect((await w.pending.forTab(1))!.scope).toBeUndefined();
+    expect(w.itemAsks).toEqual([]);
+    await w.stageItems(['a']);
+    w.picker.answer = null;
+    expect((await w.pending.forTab(1))!.scope).toEqual({ selected: 1 });
+  });
+
+  it('all on this page: the sitting tab’s picker is asked to select every candidate', async () => {
+    const w = world();
+    await w.stageItems(['a']);
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.picker.answer = { selected: 4, onPage: 4 };
+    await w.pending.selectAllItems(sittingId);
+    expect(w.itemAsks.at(-1)).toEqual({ tabId: 1, op: 'all' });
+  });
+
+  it('all on this page: a tab that does not answer, or a sitting that ended, is refused with a reason', async () => {
+    const w = world();
+    await w.stageItems(['a']);
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.picker.answer = null;
+    await expect(w.pending.selectAllItems(sittingId)).rejects.toThrow(/pick an item on the page again/i);
+    w.tabs.set(1, { url: OTHER, incognito: false });
+    await w.pending.tabChanged(1);
+    w.itemAsks.length = 0;
+    await expect(w.pending.selectAllItems(sittingId)).rejects.toThrow();
+    expect(w.itemAsks).toEqual([]);
+  });
+
+  it('Capture N sends every item and the other captures as one batch sharing the sitting id, each counted', async () => {
+    const w = world();
+    await w.stage('one');
+    await w.stageItems(['a', 'b']);
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await expect(w.pending.capture(sittingId)).resolves.toEqual({ count: 3 });
+    await w.jobs.settled();
+    expect(w.calls.map((c) => c.path).sort()).toEqual(['/api/v1/capture/item', '/api/v1/capture/item', '/api/v1/capture/selection']);
+    expect(new Set(w.calls.map((c) => c.body.sitting_id))).toEqual(new Set([sittingId]));
+  });
+
+  it("Capture N after a server change holds the items staged for the other server with their own profile; those of the server in effect get its pick", async () => {
+    const w = world();
+    const [onA] = await w.stageItems(['a']);
+    w.settings.serverUrl = 'http://kb-b.test:8080';
+    w.settings.profile = 'beta';
+    const [onB] = await w.stageItems(['b']);
+    const { sittingId } = (await w.pending.forTab(1))!;
+    w.settings.profile = 'gamma';
+    await w.pending.capture(sittingId);
+    await w.jobs.settled();
+    expect(await w.captures.get(onA)).toMatchObject({ state: 'held', error: 'server-changed', serverOrigin: SERVER, profile: 'work' });
+    expect((await w.captures.get(onB))?.profile).toBe('gamma');
+    expect(w.calls.map((c) => [c.origin, c.path, c.body.profile])).toEqual([['http://kb-b.test:8080', '/api/v1/capture/item', 'gamma']]);
+  });
+
+  it('unstage (toggle off): drops only pending items of the sender tab’s open visit of its page', async () => {
+    const w = world();
+    const sel = await w.stage('one');
+    const [a, b] = await w.stageItems(['a', 'b']);
+    w.tabs.set(2, { url: PAGE, incognito: false });
+    // Another tab on the same page, a selection, an unknown id: skipped.
+    await expect(w.pending.unstage({ tabId: 2, url: PAGE }, { captureIds: [a] })).resolves.toEqual({ removed: 0 });
+    await expect(w.pending.unstage({ tabId: 1, url: `${PAGE}#x` }, { captureIds: [sel, 'nope', a] })).resolves.toEqual({ removed: 1 });
+    expect((await w.captures.list()).map((c) => c.id).sort()).toEqual([sel, b].sort());
+    // A malformed request removes nothing.
+    await expect(w.pending.unstage({ tabId: 1, url: PAGE }, { captureIds: 'x' } as never)).rejects.toBeInstanceOf(TypeError);
+    expect(w.unmarked).toEqual([]);
+    expect(w.calls).toEqual([]);
+  });
+
+  it('× on an item in the sidebar removes it and tells the page, which deselects it', async () => {
+    const w = world();
+    const [a] = await w.stageItems(['a', 'b']);
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await w.pending.remove(sittingId, a);
+    expect(w.unmarked).toEqual([{ tabId: 1, captureIds: [a] }]);
   });
 });
