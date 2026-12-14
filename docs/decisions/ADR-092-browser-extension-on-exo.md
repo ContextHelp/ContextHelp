@@ -424,6 +424,25 @@ cookie.**
     `scripting` and host access per origin on first capture there. Content scripts are
     registered at runtime per granted origin. Page lookups and highlight repaint default off
     against a remote server.
+
+    > *Amended 2026-12-13 (content-script registration).* The content script is registered
+    > through Exo's registrar (`registerForGrantedOrigins`, Exo `5b07db1`) for `*://*/*`, cut
+    > to the granted hosts, and never runs on the configured server's origin: its
+    > `excludeMatches` is the server's host pattern from `originMatchPattern` (port kept on
+    > Chrome, dropped on Firefox like the grant), re-read on every round. With no server or an
+    > unreadable one the exclusion is `<all_urls>` and the registration is removed. Grant
+    > changes re-run it (Exo listens); a saved server calls `refresh()`; the registrar starts
+    > once `scripting` is granted. The first clip on a site asks for `scripting` and that site
+    > in one prompt from the side panel's click handler, before any await and before the
+    > request reaches the worker (Firefox drops the user action after an await); the worker
+    > never prompts, it checks `permissions.contains` and refuses a missing grant with the
+    > existing grant-denied refusal (a shortcut or menu clip on a site not yet granted, too).
+    > The in-page card never prompts. Refusals are split around the grant check: a private
+    > window before it; scheme, server origin and domain lists before it when the URL is
+    > already readable, and again after it, before the page is read, with the tab still on
+    > its origin. Highlight repaint reaches only tabs the registration covers. Tests: the
+    > registrar over fake `scripting` (Chrome, Firefox MV3) and `contentScripts` (Firefox MV2)
+    > seams, and the worker entrypoint over a fake `chrome`.
 13. **No cookies.** The extension never reads or sends cookies. Every extension `fetch` sets
     `credentials: "omit"`: dpkms reads a session cookie whenever one is present, and the user
     may be signed in to the dpkms web UI in the same browser.
@@ -466,6 +485,19 @@ cookie.**
     could read them. Accepted because the hover card must show them without a round trip,
     and the values are never written into the page's DOM, styles or registries. Stance and
     note values stay out of the page.
+
+    > *Amended 2026-12-13 (in-page card host review).* Page detectability: the card's host
+    > element is added to the document only after the worker answers the card's defaults, so a
+    > page watching its DOM learns that the extension is installed and that the worker admitted
+    > the page (not private, not the server, allowed by the domain lists). Accepted: no
+    > content script can hide a node from the page it is in. Clickjacking: the host sits at the
+    > largest z-index, yet a page can stack an element above it or over it with
+    > `pointer-events: none` and steer a click onto Capture. Mitigations: a card opens only on a
+    > trusted release or a worker gesture; Enter acts only once the user reached into a
+    > release-opened card; Capture (click or Enter) does nothing for the first 500 ms of a
+    > release-opened card, which appears under the pointer. Residual, accepted: a steered click
+    > after that stages a pending capture only, which is sent only on "Capture N" in the side
+    > panel. A visibility check (IntersectionObserver v2) is Chrome-only and not adopted.
 
 ### Data and server responsibilities
 
