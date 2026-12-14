@@ -71,6 +71,12 @@ export interface RelatedWorkerDeps {
   /** The tab's facts from the browser, title included. */
   tabInfo: { get(tabId: number): Promise<TabFacts & { title?: string }> };
   embeddings: EmbeddingKinds;
+  /**
+   * The profile on `serverUrl` (empty: none): the session's pick made on
+   * it, else the options default; rejects when it cannot be known. A
+   * profile a page sends is ignored.
+   */
+  profile(serverUrl: string): Promise<string>;
 }
 
 /** Longest typed text sent; the server reads the start of it only. */
@@ -85,7 +91,6 @@ function checkRequest(r: RelatedRequest): void {
   if (r.mentions !== undefined && (!Array.isArray(r.mentions) || !r.mentions.every((m) => typeof m === 'string' && isValidMention(m))))
     bad('mentions');
   if (r.content !== undefined && typeof r.content !== 'string') bad('content');
-  if (r.profile !== undefined && r.profile !== null && typeof r.profile !== 'string') bad('profile');
 }
 
 /**
@@ -107,7 +112,7 @@ export class RelatedWorker implements RelatedService {
 
   async forDraft(request: RelatedRequest): Promise<RelatedAnswer> {
     checkRequest(request);
-    const { connect, lookupsEnabled, tabInfo, embeddings } = this.deps;
+    const { connect, lookupsEnabled, tabInfo, embeddings, profile: profileOn } = this.deps;
     if (!(await lookupsEnabled())) return { status: 'off', reason: 'lookups' };
     const { serverUrl, api, rules } = await connect();
     if (!isLocalhost(serverUrl)) return { status: 'off', reason: 'remote' };
@@ -124,6 +129,8 @@ export class RelatedWorker implements RelatedService {
       return { status: 'off', reason: 'page' };
     }
 
+    // Unknown (no pick, default unreadable): refused before anything goes out.
+    const profile = (await profileOn(serverUrl)).trim();
     await embeddings.probe(origin, () => api.suggestQuery('tags', PROBE_QUERY, { limit: 1 }));
     const kind = embeddings.get(origin);
     const withheld: Withheld | undefined = kind === undefined ? 'unknown' : kind === 'hosted' ? 'hosted' : undefined;
@@ -135,7 +142,7 @@ export class RelatedWorker implements RelatedService {
       ...(!withheld && title ? { title: r(title) } : {}),
       ...(!withheld && content ? { content: r(content) } : {}),
       ...(request.mentions?.length ? { mentions: request.mentions.map(r) } : {}),
-      ...(request.profile ? { profile: request.profile } : {}),
+      ...(profile ? { profile } : {}),
       limit: MAX_RELATED,
       no_hosted_embedding: true,
     };

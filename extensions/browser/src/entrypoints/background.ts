@@ -396,6 +396,7 @@ export default defineBackground(() => {
       },
     },
     embeddings,
+    profile: profileOn,
   });
   servePageServices(bus, {
     capture,
@@ -427,6 +428,8 @@ export default defineBackground(() => {
         return { url, title, incognito };
       },
       embeddings,
+      // The profile is the worker's rule, never the page's (FR-22).
+      profile: profileOn,
     }),
     { bus, allow: PAGES_ONLY },
   );

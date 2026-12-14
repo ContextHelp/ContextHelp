@@ -7,6 +7,7 @@ import { PREFIX_DEBOUNCE_MS, type Backends, type SuggestService } from './sugges
 /** What a field's completions are about: the tab the form shows and the capture's profile. */
 export interface CompletionContext {
   tabId?: number;
+  /** The profile shown: a switch asks again. Not sent; the worker reads its own (FR-22). */
   profile: string | null;
 }
 
@@ -42,7 +43,7 @@ export function usePrefixCompletions(
       return;
     }
     const t = setTimeout(() => {
-      suggest.prefix({ tabId, sigil: token.sigil, query: token.query, ...(profile ? { profile } : {}) }).then(
+      suggest.prefix({ tabId, sigil: token.sigil, query: token.query }).then(
         (a) => {
           if (seq !== latest.current) return; // stale: the token moved on
           setItems(a ? ranked(a.rows, token.query) : []);

@@ -36,11 +36,14 @@ export type Suggestion = { value: string; kind: 'tag' | 'mention'; existing: boo
  */
 export type SuggestAnswer = { rows: Suggestion[]; backends: Backends };
 
-/** Suggestions when a form opens: the worker reads the tab's URL and title itself. */
-export type DraftRequest = { tabId: number; profile?: string };
+/**
+ * Suggestions when a form opens: the worker reads the tab's URL and title
+ * itself, and the profile (the worker's rule, FR-22; a page names none).
+ */
+export type DraftRequest = { tabId: number };
 
 /** Completions for the `#`/`@` token at the caret; `tabId` is the page the form is about. */
-export type PrefixRequest = { tabId: number; sigil: '#' | '@'; query: string; profile?: string };
+export type PrefixRequest = { tabId: number; sigil: '#' | '@'; query: string };
 
 export interface SuggestService {
   /**
