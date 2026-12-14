@@ -34,7 +34,7 @@ process.env.TZ = 'America/Los_Angeles';
 
 module.exports = {
   testEnvironment: 'jsdom',
-  testMatch: ['<rootDir>/src/**/*.test.ts', '<rootDir>/src/**/*.test.tsx'],
+  testMatch: ['<rootDir>/{src,tests}/**/*.test.ts', '<rootDir>/{src,tests}/**/*.test.tsx'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'mjs', 'json', 'node'],
   transform: {
     // Compile the project's own TypeScript together with any JavaScript
