@@ -1,0 +1,170 @@
+/**
+ * Fixtures for the scenarios that run the extension against the real
+ * server: `server` (dpkms behind the counting proxy, see dpkms.ts) and
+ * `site` (a local page to visit and capture), plus the helpers that drive
+ * the extension the way a user does.
+ */
+import http from 'node:http';
+import type net from 'node:net';
+import { test as base, expect, type ExtensionFixture } from '@exo/e2e';
+import type { Page } from '@playwright/test';
+import { E2E_PROFILE, E2E_TOKEN, apiGet, startServer, type Server } from './dpkms';
+
+/**
+ * Why the scenarios are fixme. Settings are seeded only through the options
+ * page, whose Save asks for the server's host grant (and lookups for the
+ * tabs grant) with chrome.permissions.request; headless Chromium never
+ * settles that request (@exo/e2e README, "Permissions seeding").
+ */
+export const NO_HEADLESS_GRANT =
+  'Exo: no headless optional permission grant; chrome.permissions.request never settles headless, so the options page cannot save the server or turn lookups on';
+/** Page captures wait on content-script injection, which waits on the Exo registrar pin. */
+export const CAPTURE_INJECTION =
+  'page capture injection waits on the Exo registrar pin (content-script registration with server exclusion)';
+
+export const ARTICLE_TITLE = 'An article about apples';
+
+export interface Site {
+  /** http://127.0.0.1:<port>/article */
+  readonly article: string;
+  /** http://127.0.0.1:<port>/other: a second page, to navigate away to. */
+  readonly other: string;
+}
+
+const PAGES: Record<string, string> = {
+  '/article': `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${ARTICLE_TITLE}</title></head>
+<body><article><h1>${ARTICLE_TITLE}</h1>
+<p>Apples grow on trees. This page exists so the extension has something to capture.</p>
+<p>A second paragraph, so readability finds an article body worth keeping.</p></article></body></html>`,
+  '/other': `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Other page</title></head>
+<body><p>Somewhere else.</p></body></html>`,
+};
+
+async function startSite(): Promise<{ site: Site; close: () => Promise<void> }> {
+  const srv = http.createServer((req, res) => {
+    const body = PAGES[new URL(req.url ?? '/', 'http://site').pathname];
+    res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(body ?? 'not found');
+  });
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address() as net.AddressInfo;
+  const origin = `http://127.0.0.1:${port}`;
+  return {
+    site: { article: `${origin}/article`, other: `${origin}/other` },
+    close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+  };
+}
+
+export const test = base.extend<{ server: Server; site: Site }>({
+  // eslint-disable-next-line no-empty-pattern
+  server: async ({}, use) => {
+    const server = await startServer();
+    try {
+      await use(server);
+    } finally {
+      await server.stop();
+    }
+  },
+  // eslint-disable-next-line no-empty-pattern
+  site: async ({}, use) => {
+    const { site, close } = await startSite();
+    try {
+      await use(site);
+    } finally {
+      await close();
+    }
+  },
+});
+
+export { expect };
+
+/**
+ * Save the settings on the options page, as a user does: server URL (the
+ * proxy), API token, default profile and the lookups checkbox.
+ */
+export async function configure(
+  extension: ExtensionFixture,
+  server: Server,
+  { token = E2E_TOKEN, lookups = true }: { token?: string; lookups?: boolean } = {},
+): Promise<void> {
+  const options = await extension.openOptions();
+  await options.getByLabel('Server URL').fill(server.url);
+  await options.getByLabel('API token').fill(token);
+  await options.getByLabel('Default profile (optional)').fill(E2E_PROFILE);
+  const lookupsBox = options.getByRole('checkbox', { name: 'Look up the page you are on' });
+  if (lookups) {
+    await lookupsBox.click(); // asks for the tabs grant
+    await expect(lookupsBox).toBeChecked();
+  }
+  await options.getByRole('button', { name: 'Save' }).click(); // asks for the server's host grant
+  await expect(options.getByRole('status')).toHaveText(/^Saved\./);
+  await options.close();
+}
+
+/**
+ * Open the side panel document next to `page` and make `page` the active
+ * tab again, so the panel's "current page" is `page`. The fixture has no
+ * side panel opener yet; the panel is an ordinary extension page.
+ */
+export async function openPanel(extension: ExtensionFixture, page: Page): Promise<Page> {
+  const panel = await extension.context.newPage();
+  await panel.goto(extension.getURL('sidepanel.html'));
+  await page.bringToFront();
+  return panel;
+}
+
+/** Clip `page` from the panel's Page tab; resolves once the panel says it is captured. */
+export async function clipPage(panel: Page): Promise<void> {
+  await panel.getByRole('tab', { name: 'Page' }).click();
+  await expect(panel.getByRole('region', { name: 'Current page' })).toContainText(ARTICLE_TITLE);
+  await panel.getByRole('button', { name: 'Clip page' }).click();
+  await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
+}
+
+interface SearchResponse {
+  data: Array<{ id: string; source?: string; profile_id?: string }> | null;
+  total: number;
+}
+
+/** Objects whose source is `url`, asked of dpkms directly (not counted by the proxy). */
+export function searchBySource(server: Server, url: string): Promise<SearchResponse> {
+  return apiGet<SearchResponse>(server, `/api/v1/search?q=${encodeURIComponent(`source=="${url}"`)}`);
+}
+
+/**
+ * Put a captured page into dpkms over its API (not through the extension)
+ * and wait for its job; resolves with the object id.
+ */
+export async function seedCapture(server: Server, url: string): Promise<string> {
+  const res = await fetch(`${server.dpkms.url}/api/v1/capture/page`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${E2E_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, title: ARTICLE_TITLE, content: `# ${ARTICLE_TITLE}\n\nApples grow on trees.`, profile: E2E_PROFILE }),
+  });
+  expect(res.status).toBe(202);
+  const { job_id } = (await res.json()) as { job_id: string };
+  let resultId = '';
+  await expect
+    .poll(async () => {
+      const job = await apiGet<{ status: string; result_id: string }>(server, `/api/v1/jobs/${job_id}`);
+      resultId = job.result_id;
+      return job.status;
+    })
+    .toBe('completed');
+  return resultId;
+}
+
+/** The two worker APIs badgeText calls; there is no @types/chrome in this project. */
+declare const chrome: {
+  tabs: { query(q: { url: string }): Promise<Array<{ id?: number }>> };
+  action: { getBadgeText(d: { tabId: number }): Promise<string> };
+};
+
+/** The action badge text on the tab showing `url`, read in the worker (an assertion, not seeding). */
+export function badgeText(extension: ExtensionFixture, url: string): Promise<string> {
+  return extension.evaluate(async (u: string) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    if (tab?.id === undefined) return '';
+    return chrome.action.getBadgeText({ tabId: tab.id });
+  }, url);
+}

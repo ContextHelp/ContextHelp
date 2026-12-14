@@ -1,0 +1,343 @@
+/**
+ * E2E server harness: a real `dpkms serve` with a throwaway config, store
+ * and HOME, behind a Node reverse proxy that counts what reaches it.
+ *
+ * - Binary: DPKMS_BIN, else `go build -tags fts5 ./cmd/dpkms` into a temp
+ *   directory, once per worker process.
+ * - Config: sqlite store in the temp directory; protected access with one
+ *   static API key declared by hash (E2E_TOKEN, principal owner, roles
+ *   reader and writer), no sign-in ceremonies; profile `work` is the
+ *   default. Nothing is read from the caller's HOME, XDG or CTXT_* env.
+ * - Ports: free loopback ports; gRPC and cookie bridge OS-assigned.
+ * - Teardown: dpkms runs in its own process group, which is signalled
+ *   whole (TERM, then KILL after a grace period).
+ *
+ * The extension's server URL points at the proxy. The proxy counts a
+ * request once dpkms has answered it, keyed by method and path (query
+ * dropped), with the status. While dpkms is stopped the proxy drops the
+ * connection without counting, so the client sees a network failure, the
+ * same as an unreachable server.
+ */
+import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, rmSync } from 'node:fs';
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+/** The API key the e2e dpkms accepts. */
+export const E2E_TOKEN = 'e2e-token';
+/** The profile the e2e dpkms marks default. */
+export const E2E_PROFILE = 'work';
+
+const BUS_TOKEN = 'e2e-bus-token';
+const HEALTH_TIMEOUT_MS = 60_000;
+const STOP_GRACE_MS = 10_000;
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** The repository root: the nearest directory above this file holding go.mod. */
+function repoRoot(): string {
+  for (let dir = here; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'go.mod'))) return dir;
+    if (path.dirname(dir) === dir) throw new Error(`dpkms harness: no go.mod above ${here}`);
+  }
+}
+
+let built: Promise<string> | undefined;
+
+/** DPKMS_BIN, or a dpkms built from this checkout once per process. */
+export function dpkmsBinary(): Promise<string> {
+  const fromEnv = process.env.DPKMS_BIN;
+  if (fromEnv) {
+    if (!existsSync(fromEnv)) return Promise.reject(new Error(`DPKMS_BIN: no file at ${fromEnv}`));
+    return Promise.resolve(fromEnv);
+  }
+  built ??= (async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'ctxt-e2e-bin-'));
+    // Synchronous, on exit: the built binary goes with the worker.
+    process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+    const bin = path.join(dir, 'dpkms');
+    try {
+      await promisify(execFile)('go', ['build', '-buildvcs=false', '-tags', 'fts5', '-o', bin, './cmd/dpkms'], {
+        cwd: repoRoot(),
+        env: { ...process.env, GOWORK: 'off' },
+        maxBuffer: 16 * 1024 * 1024,
+      });
+    } catch (err) {
+      throw new Error(`dpkms harness: go build failed: ${(err as { stderr?: string }).stderr ?? String(err)}`);
+    }
+    return bin;
+  })();
+  return built;
+}
+
+/** A loopback port free right now (released before return). */
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as net.AddressInfo;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function sha256(s: string): string {
+  return createHash('sha256').update(s).digest('hex');
+}
+
+function configYaml(dir: string): string {
+  return `storage:
+  type: sqlite
+  path: ${JSON.stringify(path.join(dir, 'dpkms.db'))}
+server:
+  access: protected
+  auth:
+    sign_in: []
+    keys:
+      - hash: "sha256:${sha256(E2E_TOKEN)}"
+        principal: owner
+        roles: [reader, writer]
+profile:
+  profiles:
+    ${E2E_PROFILE}:
+      default: true
+      description: e2e
+browser:
+  enabled: false
+`;
+}
+
+/** The caller's env minus anything ctxt, dpkms, kit or XDG; HOME and XDG roots under dir. */
+function hermeticEnv(dir: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^(CTXT_|CH_|DPKMS_|KIT_|XDG_|GIT_)/.test(k) || k === 'HOME' || k === 'BUS_TOKEN') continue;
+    env[k] = v;
+  }
+  return {
+    ...env,
+    HOME: dir,
+    XDG_CONFIG_HOME: path.join(dir, 'config'),
+    XDG_DATA_HOME: path.join(dir, 'share'),
+    XDG_STATE_HOME: path.join(dir, 'state'),
+    XDG_CACHE_HOME: path.join(dir, 'cache'),
+    // No embedding service: a closed port fails fast instead of reaching out.
+    CTXT_EMBEDDING_ENDPOINT: 'http://127.0.0.1:1',
+    BUS_TOKEN,
+    TERM: 'dumb',
+  };
+}
+
+function exited(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => child.once('exit', () => resolve()));
+}
+
+/** Signal the child's whole process group; ignore a group already gone. */
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+  }
+}
+
+export interface Dpkms {
+  /** Direct URL, http://127.0.0.1:<port>; tests talk to the proxy instead. */
+  readonly url: string;
+  readonly port: number;
+  /** Temp directory holding config, store and HOME. */
+  readonly dir: string;
+  /** Start serve (again) on the same port and store; resolves once /health is 200. */
+  start(): Promise<void>;
+  /** Stop serve; resolves once the process group is gone. */
+  stop(): Promise<void>;
+  /** What serve has written to stdout and stderr, across restarts. */
+  log(): string;
+}
+
+/** Writes the config and starts dpkms serve. */
+export async function startDpkms(): Promise<Dpkms> {
+  const bin = await dpkmsBinary();
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ctxt-e2e-dpkms-'));
+  await mkdir(path.join(dir, 'config'), { recursive: true });
+  const cfg = path.join(dir, 'dpkms.yaml');
+  await writeFile(cfg, configYaml(dir), { mode: 0o600 });
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  let child: ChildProcess | undefined;
+  let output = '';
+
+  async function start(): Promise<void> {
+    if (child) throw new Error('dpkms harness: already running');
+    const proc = spawn(
+      bin,
+      ['--config', cfg, 'serve', '--port', String(port), '--grpc-port', '0', '--cookie-bridge-port', '0', '--name', 'ext-e2e'],
+      { cwd: dir, env: hermeticEnv(dir), detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    child = proc;
+    proc.stdout!.on('data', (b: Buffer) => (output += b.toString()));
+    proc.stderr!.on('data', (b: Buffer) => (output += b.toString()));
+    const deadline = Date.now() + HEALTH_TIMEOUT_MS;
+    for (;;) {
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        child = undefined;
+        signalGroup(proc, 'SIGKILL');
+        throw new Error(`dpkms harness: serve exited (${proc.exitCode ?? proc.signalCode}):\n${output}`);
+      }
+      try {
+        const res = await fetch(`${url}/health`);
+        if (res.status === 200) return;
+      } catch {
+        /* not listening yet */
+      }
+      if (Date.now() > deadline) {
+        await stop();
+        throw new Error(`dpkms harness: /health not 200 within ${HEALTH_TIMEOUT_MS} ms:\n${output}`);
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+
+  async function stop(): Promise<void> {
+    const proc = child;
+    if (!proc) return;
+    child = undefined;
+    const gone = exited(proc);
+    signalGroup(proc, 'SIGTERM');
+    const timer = setTimeout(() => signalGroup(proc, 'SIGKILL'), STOP_GRACE_MS);
+    await gone;
+    clearTimeout(timer);
+    // The leader is gone; anything it left in the group goes with it.
+    signalGroup(proc, 'SIGKILL');
+  }
+
+  try {
+    await start();
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true });
+    throw err;
+  }
+  return { url, port, dir, start, stop, log: () => output };
+}
+
+/** One request dpkms answered through the proxy. */
+export interface Counted {
+  method: string;
+  path: string;
+  status: number;
+}
+
+export interface CountingProxy {
+  /** http://127.0.0.1:<port>: the server URL the extension is given. */
+  readonly url: string;
+  /** Requests dpkms answered with this method and path (no query). */
+  count(method: string, path: string): number;
+  requests(method: string, path: string): Counted[];
+  /** Every answered request, in order. */
+  all(): Counted[];
+  reset(): void;
+  close(): Promise<void>;
+}
+
+/** A reverse proxy to `target` that counts answered requests. */
+export async function startProxy(target: string): Promise<CountingProxy> {
+  const upstream = new URL(target);
+  let log: Counted[] = [];
+  const server = http.createServer((req, res) => {
+    const method = req.method ?? 'GET';
+    const pathname = new URL(req.url ?? '/', 'http://proxy').pathname;
+    const up = http.request(
+      {
+        hostname: upstream.hostname,
+        port: upstream.port,
+        method,
+        path: req.url,
+        // Host names dpkms, a loopback name a protected instance answers to.
+        headers: { ...req.headers, host: upstream.host },
+      },
+      (upRes) => {
+        log.push({ method, path: pathname, status: upRes.statusCode ?? 0 });
+        res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+        upRes.pipe(res);
+      },
+    );
+    // dpkms down: drop the client connection, as an unreachable server would.
+    up.on('error', () => req.socket.destroy());
+    req.pipe(up);
+  });
+  // A held-open SSE stream must not keep close() waiting.
+  const sockets = new Set<net.Socket>();
+  server.on('connection', (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const { port } = server.address() as net.AddressInfo;
+  const match = (method: string, p: string) => log.filter((r) => r.method === method && r.path === p);
+  return {
+    url: `http://127.0.0.1:${port}`,
+    count: (method, p) => match(method, p).length,
+    requests: (method, p) => match(method, p),
+    all: () => [...log],
+    reset: () => {
+      log = [];
+    },
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/** dpkms and its counting proxy, started and stopped together. */
+export interface Server {
+  /** The proxy's URL: what the extension and tests talk to. */
+  readonly url: string;
+  readonly dpkms: Dpkms;
+  readonly proxy: CountingProxy;
+  /** Stop dpkms, close the proxy, remove the temp directory. */
+  stop(): Promise<void>;
+}
+
+export async function startServer(): Promise<Server> {
+  const dpkms = await startDpkms();
+  let proxy: CountingProxy;
+  try {
+    proxy = await startProxy(dpkms.url);
+  } catch (err) {
+    await dpkms.stop();
+    await rm(dpkms.dir, { recursive: true, force: true });
+    throw err;
+  }
+  return {
+    url: proxy.url,
+    dpkms,
+    proxy,
+    async stop() {
+      await proxy.close();
+      await dpkms.stop();
+      await rm(dpkms.dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** GET a dpkms API path with the e2e token, straight to dpkms (not counted). */
+export async function apiGet<T>(server: Server, pathAndQuery: string): Promise<T> {
+  const res = await fetch(`${server.dpkms.url}${pathAndQuery}`, { headers: { Authorization: `Bearer ${E2E_TOKEN}` } });
+  if (!res.ok) throw new Error(`GET ${pathAndQuery}: ${res.status} ${await res.text()}`);
+  return (await res.json()) as T;
+}
