@@ -40,6 +40,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage/sqlite"
 	"github.com/ideacrafterslabs/ctxt/internal/upgrade"
 
+	"hop.top/kit/go/console/output"
 	kitbus "hop.top/kit/go/runtime/bus"
 )
 
@@ -74,6 +75,9 @@ Examples:
   # Allow remote connections
   dpkms serve --public
 
+  # Protected instance kept on this computer only
+  dpkms serve --bind loopback
+
   # Use specific profile
   dpkms serve --profile founder
 
@@ -99,6 +103,8 @@ func init() {
 	serveCmd.Flags().Int("workers", config.DefaultServerWorkers,
 		"number of worker threads (overrides server.workers and "+config.EnvDPKMSWorkers+")")
 	serveCmd.Flags().Bool("public", false, "allow remote connections")
+	serveCmd.Flags().String("bind", "",
+		"where the HTTP and gRPC listeners bind: loopback or all; all needs a protected or public instance (overrides server.bind and CH_SERVER_BIND)")
 	serveCmd.Flags().String("profile", "", "default focus profile (overrides profile.default and "+config.EnvProfile+")")
 	serveCmd.Flags().String("steps-path", "", "path to external steps directory (overrides steps.path)")
 	serveCmd.Flags().Bool("dev", false, "enable CORS for the Vite dev server at http://localhost:5173 (overrides server.dev)")
@@ -126,12 +132,44 @@ const (
 )
 
 // serveBindHost is the address the HTTP and gRPC listeners of an
-// instance with effective access class access bind.
-func serveBindHost(srv config.ServerConfig, access string) string {
-	if srv.EffectiveBind(access) == config.BindAll {
-		return allInterfacesHost
+// instance with effective access class access bind. It refuses every
+// interface on a private instance, which has no inbound auth.
+func serveBindHost(srv config.ServerConfig, access string) (string, error) {
+	mode := srv.EffectiveBind(access)
+	if err := config.CheckBind(mode, access); err != nil {
+		return "", err
 	}
-	return loopbackHost
+	if mode == config.BindAll {
+		return allInterfacesHost, nil
+	}
+	return loopbackHost, nil
+}
+
+// resolveServeAccess resolves the effective access class of the
+// instance (--public folded in) and the address its HTTP and gRPC
+// listeners bind. A passed --bind replaces c.Server.Bind before either
+// is resolved; a value other than loopback or all is a usage error.
+// It runs before any resource is opened or listener bound.
+func resolveServeAccess(flags *pflag.FlagSet, c *config.Config) (access, host string, err error) {
+	if flags.Changed("bind") {
+		mode, _ := flags.GetString("bind")
+		if mode != config.BindLoopback && mode != config.BindAll {
+			e := output.UsageError(fmt.Sprintf("unknown --bind %q (want %s or %s)", mode, config.BindLoopback, config.BindAll))
+			e.SuggestedFix = "pass --bind loopback or --bind all"
+			return "", "", e
+		}
+		c.Server.Bind = mode
+	}
+	public, _ := flags.GetBool("public")
+	access, err = stack.ResolveInboundAuth(c, public)
+	if err != nil {
+		return "", "", err
+	}
+	host, err = serveBindHost(c.Server, access)
+	if err != nil {
+		return "", "", fmt.Errorf("config: %w", err)
+	}
+	return access, host, nil
 }
 
 func runServe(cmd *cobra.Command, args []string) error {
@@ -175,9 +213,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// Resolve the access class and check server.auth before any
 	// resource is initialized: a protected/public instance with a
 	// broken auth config refuses to start rather than exposing an open
-	// listener. Whether an owner credential exists is checked against
-	// the registry once storage is open (stack.Build).
-	access, err := stack.ResolveInboundAuth(cfg, public)
+	// listener. The HTTP and gRPC bind address (--bind, else
+	// server.bind, else by access class) is checked against the
+	// resolved class here too: every interface needs a protected or
+	// public instance. Whether an owner credential exists is checked
+	// against the registry once storage is open (stack.Build).
+	access, bind, err := resolveServeAccess(cmd.Flags(), cfg)
 	if err != nil {
 		return err
 	}
@@ -277,12 +318,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		},
 	}
 
-	// 5a. Determine the HTTP and gRPC bind address (server.bind, else
-	// by access class). Binding every interface needs a protected or
-	// public instance, whose inbound auth was checked above.
-	bind := serveBindHost(cfg.Server, access)
-
-	// 5b. Init federation worker set. Cycle detection runs here; an
+	// 5a. Init federation worker set. Cycle detection runs here; an
 	// invalid topology fails serve before any port is bound (US-0318 AC).
 	fedSet, err := federation.New(*cfg, storage.System(driver))
 	if err != nil {
@@ -292,7 +328,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Federation: %d async target(s) configured\n", n)
 	}
 
-	// 5c. Bind every listener once, before the stack (the Host
+	// 5b. Bind every listener once, before the stack (the Host
 	// allowlist names the port actually bound), the pidfile or any
 	// background goroutine, and hand each bound listener to its server.
 	// Nothing probes a port and re-binds it later: two instances started

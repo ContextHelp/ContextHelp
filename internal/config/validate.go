@@ -182,23 +182,38 @@ func validateAccess(c *Config) []ValidationError {
 		})
 	}
 
-	switch c.Server.Bind {
-	case "", BindLoopback:
-	case BindAll:
-		if c.Server.EffectiveAccess() == AccessPrivate {
-			errs = append(errs, ValidationError{
-				Field:   "server.bind",
-				Message: "all needs server.access: protected or public; a private instance has no inbound auth",
-			})
-		}
-	default:
-		errs = append(errs, ValidationError{
-			Field:   "server.bind",
-			Message: fmt.Sprintf("unknown bind mode %q; must be %s or %s", c.Server.Bind, BindLoopback, BindAll),
-		})
+	var bindErr ValidationError
+	if errors.As(CheckBind(c.Server.Bind, c.Server.EffectiveAccess()), &bindErr) {
+		errs = append(errs, bindErr)
 	}
 
 	return errs
+}
+
+// CheckBind checks bind mode bind (server.bind; empty = by access
+// class) against access, an effective access class: the mode must be
+// loopback or all, and all needs a protected or public instance. Config
+// validation and dpkms serve, against the class it resolved with
+// --public and --bind applied, both call it. A refusal is a
+// ValidationError.
+func CheckBind(bind, access string) error {
+	switch bind {
+	case "", BindLoopback:
+		return nil
+	case BindAll:
+		if access == AccessPrivate {
+			return ValidationError{
+				Field:   "server.bind",
+				Message: "all needs server.access: protected or public; a private instance has no inbound auth",
+			}
+		}
+		return nil
+	default:
+		return ValidationError{
+			Field:   "server.bind",
+			Message: fmt.Sprintf("unknown bind mode %q; must be %s or %s", bind, BindLoopback, BindAll),
+		}
+	}
 }
 
 // URL schemes server.public_url accepts.

@@ -91,3 +91,32 @@ func TestValidateServerBind(t *testing.T) {
 		})
 	}
 }
+
+// CheckBind is the one bind rule: config validation and serve (against
+// the access class it resolved, --public folded in) both call it.
+func TestCheckBind(t *testing.T) {
+	cases := []struct {
+		bind, access string
+		wantErr      string // "" = allowed
+	}{
+		{"", AccessPrivate, ""},
+		{"", AccessProtected, ""},
+		{BindLoopback, AccessPrivate, ""},
+		{BindLoopback, AccessPublic, ""},
+		{BindAll, AccessProtected, ""},
+		{BindAll, AccessPublic, ""},
+		{BindAll, AccessPrivate, "server.access"},
+		{"lan", AccessProtected, "unknown bind mode"},
+	}
+	for _, tc := range cases {
+		err := CheckBind(tc.bind, tc.access)
+		if tc.wantErr == "" {
+			assert.NoError(t, err, "bind %q, access %s", tc.bind, tc.access)
+			continue
+		}
+		var ve ValidationError
+		require.ErrorAs(t, err, &ve, "bind %q, access %s", tc.bind, tc.access)
+		assert.Equal(t, "server.bind", ve.Field)
+		assert.Contains(t, ve.Message, tc.wantErr)
+	}
+}
