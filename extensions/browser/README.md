@@ -1815,7 +1815,8 @@ Related never blocks the capture: a failed read shows nothing.
   `none`, `local` or `hosted`. Page content is never read for related.
 - The kind can be stale: a server switched to a hosted embedder after the
   probe said `local` still gets the title and typed text. Every related
-  request therefore carries `no_hosted_embedding: true`, and the server
+  request therefore carries `no_hosted_embedding: true` (the same
+  decision as suggest's `no_hosted_model`), and the server
   then runs no hosted embedder on them: the similar leg is skipped and the
   answer says `hosted`. From then on the worker sends no title and no typed
   text to that server; the answers to those requests still say `hosted`.
@@ -1855,7 +1856,12 @@ sidebar form. The form asks the worker's suggest service
   worker sends `POST /api/v1/suggest/tags` and `/suggest/mentions` with the
   tab's URL and title in a JSON body and no page content: suggest is
   match-only for every server, whatever suggest model it reports (`none`,
-  `local` or `hosted`).
+  `local` or `hosted`). Each body also carries `no_hosted_model: true`, so
+  the server sends the draft to no hosted model. There is no per-server
+  hosted opt-in yet; one decision (`refusesHosted` in
+  `src/models/hosted.ts`) sets this flag and the related
+  `no_hosted_embedding` for every server, and a server opted in later gets
+  neither.
   The worker reads URL and title from the tab itself; the form sends only
   the tab id. The title is redacted whatever the redaction setting; the URL
   goes canonical (fragment and tracking keys dropped) and is left out when
