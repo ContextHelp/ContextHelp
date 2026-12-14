@@ -80,15 +80,15 @@ function world() {
   /** Every unmark the worker asked of a tab's content script. */
   const unmarked: { tabId: number; captureIds: string[] }[] = [];
   /** Every items request a tab's picker got, and what it answers. */
-  const itemAsks: { tabId: number; op: string }[] = [];
+  const itemAsks: { tabId: number; op: string; confirmed?: boolean }[] = [];
   const picker = { answer: { selected: 1, onPage: 4 } as { selected: number; onPage: number } | null };
   const content = {
     unmark: async (tabId: number, captureIds: string[]) => {
       unmarked.push({ tabId, captureIds: [...captureIds] });
       return captureIds.length;
     },
-    items: async (tabId: number, op: 'scope' | 'all') => {
-      itemAsks.push({ tabId, op });
+    items: async (tabId: number, op: 'scope' | 'all', opts?: { confirmed?: boolean }) => {
+      itemAsks.push({ tabId, op, ...(opts?.confirmed ? { confirmed: true } : {}) });
       return picker.answer;
     },
   };
@@ -110,7 +110,18 @@ function world() {
     },
     includeOf: (tabId: number, url: string): Promise<string[] | null> => pending.includeOf(tabId, url),
   });
-  const pending = new PendingWorker({ captures, sittings, jobs, tabInfo, settings: async () => settings, content, previews });
+  /** The embedder kind the worker knows per server origin; absent: not known. */
+  const embeddings = new Map<string, 'none' | 'local' | 'hosted'>();
+  const pending = new PendingWorker({
+    captures,
+    sittings,
+    jobs,
+    tabInfo,
+    settings: async () => settings,
+    content,
+    previews,
+    embedding: (origin) => embeddings.get(origin),
+  });
   const capture = new CaptureWorker({
     captures,
     jobs,
@@ -154,7 +165,11 @@ function world() {
     (
       await capture.stageItems(
         { tabId, url: tabs.get(tabId)!.url! },
-        { stance: null, items: titles.map((t) => ({ content: `${t} text`, fields: { title: t, link: `https://example.com/${t}` } })) },
+        {
+          stance: null,
+          items: titles.map((t) => ({ content: `${t} text`, fields: { title: t, link: `https://example.com/${t}` } })),
+          confirmed: true,
+        },
       )
     ).captureIds;
   /** Let the preview requests queued per tab run. */
@@ -175,6 +190,7 @@ function world() {
     stagePage,
     stageNote,
     stageItems,
+    embeddings,
     itemAsks,
     picker,
     settle,
@@ -807,6 +823,65 @@ describe('list items in the sitting (FR-24)', () => {
     expect(await w.captures.get(onA)).toMatchObject({ state: 'held', error: 'server-changed', serverOrigin: SERVER, profile: 'work' });
     expect((await w.captures.get(onB))?.profile).toBe('gamma');
     expect(w.calls.map((c) => [c.origin, c.path, c.body.profile])).toEqual([['http://kb-b.test:8080', '/api/v1/capture/item', 'gamma']]);
+  });
+
+  describe('more than 50 items at once need the user\'s yes (spend bound)', () => {
+    const titles = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
+
+    it('the view names the embedder kind the worker knows for the server; null while not known', async () => {
+      const w = world();
+      await w.stageItems(['a']);
+      expect((await w.pending.forTab(1))!.embedding).toBeNull();
+      w.embeddings.set(SERVER, 'hosted');
+      expect((await w.pending.forTab(1))!.embedding).toBe('hosted');
+    });
+
+    it('Capture N with 50 items sends without a yes', async () => {
+      const w = world();
+      await w.stageItems(titles(50));
+      await w.stage('one');
+      const { sittingId } = (await w.pending.forTab(1))!;
+      await expect(w.pending.capture(sittingId)).resolves.toEqual({ count: 51 });
+      await w.jobs.settled();
+      expect(w.calls).toHaveLength(51);
+    });
+
+    it('Capture N with 51 items and no yes is refused whole: NeedsConfirmation, nothing counted or sent, all still pending', async () => {
+      const w = world();
+      await w.stageItems(titles(51));
+      const { sittingId } = (await w.pending.forTab(1))!;
+      await expect(w.pending.capture(sittingId)).rejects.toMatchObject({ name: 'NeedsConfirmation' });
+      await expect(w.pending.capture(sittingId, { confirmed: false })).rejects.toMatchObject({ name: 'NeedsConfirmation' });
+      await w.jobs.settled();
+      expect(w.calls).toEqual([]);
+      expect((await w.captures.list()).every((c) => c.state === 'pending')).toBe(true);
+    });
+
+    it('Capture N with 51 items and the yes sends all 51', async () => {
+      const w = world();
+      await w.stageItems(titles(51));
+      const { sittingId } = (await w.pending.forTab(1))!;
+      await expect(w.pending.capture(sittingId, { confirmed: true })).resolves.toEqual({ count: 51 });
+      await w.jobs.settled();
+      expect(w.calls.filter((c) => c.path === '/api/v1/capture/item')).toHaveLength(51);
+    });
+
+    it('all on this page confirmed in the sidebar tells the picker, which asks no more', async () => {
+      const w = world();
+      await w.stageItems(['a']);
+      const { sittingId } = (await w.pending.forTab(1))!;
+      w.picker.answer = { selected: 51, onPage: 51 };
+      await w.pending.selectAllItems(sittingId, { confirmed: true });
+      expect(w.itemAsks.at(-1)).toEqual({ tabId: 1, op: 'all', confirmed: true });
+    });
+
+    it('a confirmed option that is not a boolean is refused', async () => {
+      const w = world();
+      await w.stageItems(['a']);
+      const { sittingId } = (await w.pending.forTab(1))!;
+      await expect(w.pending.capture(sittingId, { confirmed: 'yes' } as never)).rejects.toThrow(TypeError);
+      await expect(w.pending.selectAllItems(sittingId, { confirmed: 1 } as never)).rejects.toThrow(TypeError);
+    });
   });
 
   it('unstage (toggle off): drops only pending items of the sender tab’s open visit of its page', async () => {

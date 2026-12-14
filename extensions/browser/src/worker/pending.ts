@@ -3,9 +3,10 @@ import type { CaptureJobs } from '../jobs/registry';
 import { originOf, type Capture, type CaptureStore } from '../models/captures';
 import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
-import type { CarryInput, PendingCapture, PendingScope, PendingService, PendingView } from '../services/pending';
+import type { CarryInput, Confirmed, PendingCapture, PendingScope, PendingService, PendingView } from '../services/pending';
+import type { Embedding } from '../assist/related';
 import type { UnstageItemsDraft } from '../models/item-draft';
-import { checkUnstageDraft } from './items';
+import { checkConfirmed, checkUnstageDraft } from './items';
 import type { PageSender } from './page-staging';
 import { isCapturable, normalizeUrl } from '../url/normalize';
 import { REPO_PIPELINE } from '../services/pipeline';
@@ -35,6 +36,21 @@ export interface PendingWorkerDeps {
    * preview while it waits. Absent: no preview is held.
    */
   previews?: Pick<IngestPreviews, 'hold' | 'release'>;
+  /**
+   * The embedder kind the worker knows for a server origin
+   * (`EmbeddingKinds.get`), shown with the question before more than 50
+   * items. Absent or undefined: not known.
+   */
+  embedding?: (origin: string) => Embedding | undefined;
+}
+
+/** The sidebar's yes to more than 50 items at once, checked: absent or a boolean. */
+function checkedYes(opts: unknown): boolean {
+  if (opts === undefined) return false;
+  if (typeof opts !== 'object' || opts === null) throw new TypeError('pending: invalid confirmation');
+  const v = (opts as { confirmed?: unknown }).confirmed;
+  if (v !== undefined && typeof v !== 'boolean') throw new TypeError('pending: invalid confirmation');
+  return v === true;
 }
 
 /** Why "all on this page" did nothing: the page's picker is gone or did not answer. */
@@ -147,9 +163,11 @@ export class PendingWorker implements PendingService {
     const captures = await this.pendingOf(s.id);
     if (captures.length === 0) return null;
     const scope = await this.scopeOf(s, tabId, captures);
+    const settings = await this.deps.settings();
     return {
       sittingId: s.id,
-      profile: await this.targetProfile(),
+      profile: stampedProfile(settings),
+      embedding: this.deps.embedding?.(originOf(settings.serverUrl)) ?? null,
       carry: { hints: [...s.carry.hints], mentions: [...s.carry.mentions] },
       captures: captures.map(itemOf),
       ...(scope ? { scope } : {}),
@@ -166,13 +184,14 @@ export class PendingWorker implements PendingService {
     return counts ? { selected, onPage: Math.max(counts.onPage, selected) } : { selected };
   }
 
-  async selectAllItems(sittingId: string): Promise<void> {
+  async selectAllItems(sittingId: string, opts?: Confirmed): Promise<void> {
+    const confirmed = checkedYes(opts);
     const s = await this.deps.sittings.get(sittingId);
     const items = this.deps.content?.items;
     if (!s || s.endedAt !== undefined || !items || (await this.pageIn(s.tabId)) !== s.urlNormalized) {
       throw new Error(ITEMS_NO_ANSWER);
     }
-    if (!(await items(s.tabId, 'all'))) throw new Error(ITEMS_NO_ANSWER);
+    if (!(await items(s.tabId, 'all', confirmed ? { confirmed } : undefined))) throw new Error(ITEMS_NO_ANSWER);
   }
 
   /**
@@ -200,12 +219,16 @@ export class PendingWorker implements PendingService {
     await this.deps.sittings.setCarry(sittingId, checkedCarry(carry));
   }
 
-  async capture(sittingId: string): Promise<{ count: number }> {
+  async capture(sittingId: string, opts?: Confirmed): Promise<{ count: number }> {
+    const confirmed = checkedYes(opts);
     const { sittings, captures, jobs } = this.deps;
     const s = await sittings.get(sittingId);
     if (!s) throw new Error(`sitting: ${sittingId} not found`);
-    const ids = (await this.pendingOf(sittingId)).map((c) => c.id);
+    const batch = await this.pendingOf(sittingId);
+    const ids = batch.map((c) => c.id);
     if (ids.length === 0) return { count: 0 };
+    // Spend bound (NFR-8): each item is its own ingest run; refused before anything is counted.
+    checkConfirmed(batch.filter((c) => c.kind === 'item').length, confirmed);
     const settings = await this.deps.settings();
     const profile = stampedProfile(settings);
     const origin = originOf(settings.serverUrl);

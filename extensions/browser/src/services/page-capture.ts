@@ -7,10 +7,20 @@
  * service).
  */
 import { defineService } from '@exo/messaging';
-import type { ItemsDraft, UnstageItemsDraft } from '../models/item-draft';
+import type { ItemsDraft, StagedItems, UnstageItemsDraft } from '../models/item-draft';
 import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft } from '../worker/page-staging';
 
-export type { ElementDraft, IncludeDraft, ItemsDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft, UnstageItemsDraft };
+export type {
+  ElementDraft,
+  IncludeDraft,
+  ItemsDraft,
+  NoteDraft,
+  PageDraft,
+  SelectionDefaults,
+  SelectionDraft,
+  StagedItems,
+  UnstageItemsDraft,
+};
 
 /**
  * What the card asks its defaults with: the gesture id of the worker's
@@ -71,9 +81,12 @@ export interface PageCaptureService {
    * all or none; ids in draft order. The list is the sender's page, never a
    * field. The same identity and refusals as `stageSelection`, every item
    * and field checked and bounded; a batch past the pending cap is refused
-   * whole (`StagingFull`). Nothing is sent until "Capture N".
+   * whole (`StagingFull`); more than 50 items without `confirmed` are
+   * refused whole (`NeedsConfirmation`). The answer names the server's
+   * embedder kind, for the picker's question. Nothing is sent until
+   * "Capture N".
    */
-  stageItems(draft: ItemsDraft): Promise<{ captureIds: string[] }>;
+  stageItems(draft: ItemsDraft): Promise<StagedItems>;
   /**
    * An item toggled off: drop the named captures, only those still pending,
    * of kind `item`, in the sender tab's open visit of the sender's page;

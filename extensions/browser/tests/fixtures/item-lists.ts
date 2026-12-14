@@ -54,3 +54,12 @@ export const IRREGULAR = `
 
 /** Fewer than three alike siblings anywhere: no list. */
 export const NO_LIST = `<article><h1>A post</h1><p id="only">Just one paragraph.</p><aside><p>Note.</p></aside></article>`;
+
+/** A search-results list of `n` results, each with a title link and a snippet. */
+export function longList(n: number): string {
+  const items = Array.from(
+    { length: n },
+    (_, i) => `<li class="result"><h3><a href="/p/${i + 1}">Paper ${i + 1}</a></h3><p class="snippet">About paper ${i + 1}.</p></li>`,
+  );
+  return `<main><ol class="results">${items.join('')}</ol></main>`;
+}

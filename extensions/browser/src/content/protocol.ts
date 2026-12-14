@@ -49,7 +49,8 @@ export type PreviewAnswer = { shown: boolean };
 /**
  * The sidebar's Scope block (FR-24), through the worker: how many items the
  * page's item picker has selected and how many candidates the page shows
- * (`scope`), or select every candidate on the page (`all`). Counts only
+ * (`scope`), or select every candidate on the page (`all`; `confirmed`:
+ * the user already said yes to more than 50 in the sidebar). Counts only
  * come back; the picker stages through the page capture service as for a
  * click.
  */
@@ -57,7 +58,7 @@ export const CONTENT_ITEMS = 'content.items';
 
 /** What the worker asks of the item picker. */
 // Type aliases, not interfaces: they cross the message bus.
-export type ItemsRequest = { op: 'scope' | 'all' };
+export type ItemsRequest = { op: 'scope' | 'all'; confirmed?: boolean };
 
 /** The item picker's counts: selected items and candidates on the page; both 0 with no list picked. */
 export type ItemsScope = { selected: number; onPage: number };
@@ -195,8 +196,11 @@ export function serveCardOpener(bus: MessageBus<ContentProtocol>, card: CardOpen
 /** The item picker, as the worker's items request reaches it. */
 export interface ItemsTarget {
   scope(): ItemsScope;
-  /** Select every candidate on the page (the sidebar's "all on this page"); the counts after. */
-  selectAll(): Promise<ItemsScope>;
+  /**
+   * Select every candidate on the page (the sidebar's "all on this page");
+   * the counts after. More than 50 not confirmed asks on the page first.
+   */
+  selectAll(opts?: { confirmed?: boolean }): Promise<ItemsScope>;
 }
 
 /**
@@ -206,7 +210,7 @@ export interface ItemsTarget {
 export function serveItems(bus: MessageBus<ContentProtocol>, items: ItemsTarget): Unsubscribe {
   return bus.onMessage(CONTENT_ITEMS, async ({ data, sender }) => {
     if (!fromWorker(sender)) throw new UntrustedSender();
-    const op = (data as { op?: unknown } | undefined)?.op;
-    return op === 'all' ? items.selectAll() : items.scope();
+    const { op, confirmed } = (data ?? {}) as { op?: unknown; confirmed?: unknown };
+    return op === 'all' ? items.selectAll({ confirmed: confirmed === true }) : items.scope();
   });
 }

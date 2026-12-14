@@ -7,7 +7,7 @@
 import { act, fireEvent, within } from '@testing-library/react';
 import { userClick, userKey } from '../../../tests/user-event';
 import type { ElementDraft, ItemsDraft, NoteDraft, PageDraft, SelectionDraft, UnstageItemsDraft } from '../../services/page-capture';
-import { SEARCH_LIST } from '../../../tests/fixtures/item-lists';
+import { SEARCH_LIST, longList } from '../../../tests/fixtures/item-lists';
 import { installDomShims } from '../../ui/testing/dom';
 import { startCard, type CardController } from '../card/mount';
 import { INBOX_TEXT_NOTICE } from '../../ui/note-notice';
@@ -69,7 +69,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
       calls.push('stageItems');
       if (state.refuse) throw state.refuse;
       items.push(d);
-      return { captureIds: d.items.map((_, i) => `i${items.length}-${i}`) };
+      return { captureIds: d.items.map((_, i) => `i${items.length}-${i}`), embedding: 'local' as const };
     },
     async unstageItems(d: UnstageItemsDraft) {
       calls.push('unstageItems');
@@ -367,6 +367,44 @@ describe('capture-mode toolbar: Pick element, Whole page, Note', () => {
       expect(within(bar()!).getByText('4 selected')).toBeTruthy();
       expect(within(bar()!).getByRole('button', { name: 'All 4 on this page' })).toHaveProperty('disabled', true);
       expect(w.mode.items.scope()).toEqual({ selected: 4, onPage: 4 });
+    });
+
+    it('All 51 on this page asks on the bar first: the count and the embedder; Cancel stages nothing, Select 51 stages the rest', async () => {
+      document.body.innerHTML = longList(51);
+      w = world();
+      await on();
+      await act(async () => {
+        fireEvent.click(button('Pick items'));
+      });
+      await act(async () => {
+        userClick(document.querySelector('li.result h3 a')!);
+      });
+      await settle();
+      await act(async () => {
+        fireEvent.click(within(bar()!).getByRole('button', { name: 'All 51 on this page' }));
+      });
+      await settle();
+      const question = within(bar()!).getByRole('status');
+      expect(question.textContent).toContain('Select 51 items? Each is its own ingest run on the server (embedder: local).');
+      expect(w.items).toHaveLength(1);
+      await act(async () => {
+        fireEvent.click(within(bar()!).getByRole('button', { name: 'Cancel' }));
+      });
+      expect(within(bar()!).queryByRole('status')).toBeNull();
+      expect(w.items).toHaveLength(1);
+      await act(async () => {
+        fireEvent.click(within(bar()!).getByRole('button', { name: 'All 51 on this page' }));
+      });
+      await settle();
+      await act(async () => {
+        fireEvent.click(within(bar()!).getByRole('button', { name: 'Select 51' }));
+      });
+      await settle();
+      expect(w.items.map((d) => [d.items.length, d.confirmed])).toEqual([
+        [1, undefined],
+        [50, true],
+      ]);
+      expect(within(bar()!).getByText('51 selected')).toBeTruthy();
     });
 
     it('a field toggle on the bar restages the selection without that field', async () => {

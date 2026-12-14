@@ -5,6 +5,7 @@
  * within them where it can (it cuts long text) so one long item never costs
  * the user the batch.
  */
+import type { Embedding } from '../assist/related';
 import type { Stance } from './captures';
 import { codePoints, utf8Bytes } from './selection-draft';
 
@@ -20,8 +21,49 @@ export type ItemFields = Partial<Record<ItemField, string>>;
 /** One picked item: its text and its fields. Its source is derived by the worker from `fields.link`. */
 export type ItemDraft = { content: string; fields: ItemFields };
 
-/** Items picked by one gesture (a click, or all on the page), with the toolbar's stance. */
-export type ItemsDraft = { items: ItemDraft[]; stance: Stance | null };
+/**
+ * Items picked by one gesture (a click, or all on the page), with the
+ * toolbar's stance. `confirmed`: the user said yes to staging this many
+ * (more than `CONFIRM_ITEMS_ABOVE` needs it).
+ */
+export type ItemsDraft = { items: ItemDraft[]; stance: Stance | null; confirmed?: boolean };
+
+/**
+ * What staging answers: the capture ids in item order, and the server's
+ * embedder kind as the worker knows it (null: not known yet), which the
+ * picker shows when it asks before a large batch.
+ */
+export type StagedItems = { captureIds: string[]; embedding: Embedding | null };
+
+/**
+ * Spend bound (NFR-8, ADR-092 rule 27): each item is its own ingest run,
+ * so staging or capturing more than this many items at once asks first,
+ * showing the count and the server's embedder kind.
+ */
+export const CONFIRM_ITEMS_ABOVE = 50;
+
+/**
+ * More than `CONFIRM_ITEMS_ABOVE` items staged or sent at once without the
+ * user's yes: nothing was staged or sent. Matched by name: it crosses RPC
+ * as plain data; the message is fixed.
+ */
+export class NeedsConfirmation extends Error {
+  override readonly name = 'NeedsConfirmation';
+  constructor() {
+    super(`More than ${CONFIRM_ITEMS_ABOVE} items at once need your yes first. Nothing was staged or sent.`);
+  }
+}
+
+/** How the question names the server's embedder kind. */
+export function embeddingLabel(e: Embedding | null): string {
+  return e ?? 'not known';
+}
+
+/** The question asked before staging or capturing `count` items at once. */
+export function confirmItemsText(action: 'stage' | 'capture', count: number, embedding: Embedding | null): string {
+  const verb = action === 'stage' ? 'Select' : 'Capture';
+  return `${verb} ${count} items? Each is its own ingest run on the server (embedder: ${embeddingLabel(embedding)}).`;
+}
 
 /** Items the picker asks to drop again (a toggle off): pending item captures of the sender's visit. */
 export type UnstageItemsDraft = { captureIds: string[] };

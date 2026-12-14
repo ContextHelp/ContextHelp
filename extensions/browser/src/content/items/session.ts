@@ -3,14 +3,19 @@
  * inside a list or grid finds its repeating items (./pattern.ts), maps the
  * fields of the clicked one (./fields.ts) and stages it; every sibling is
  * a candidate, and a click on one toggles it (staged, or dropped again).
- * "All on this page" stages every candidate left. Each staged item is a
+ * "All on this page" stages every candidate left. More than 50 items at
+ * once (all on a page of more than 50, or a field toggle restaging more
+ * than 50) asks first, with the count and the server's embedder kind from
+ * the last staging answer, and stages nothing until the user says yes
+ * (NFR-8). Each staged item is a
  * pending capture of kind `item`, through the page capture service, never
  * sent from here. Only the user's own clicks act (a page script can
  * dispatch events, never trusted ones); the worker's request (the
  * sidebar's "all on this page", an extension page click) is the other way
  * in. Draws nothing itself: capture mode renders the outlines and the bar.
  */
-import { ITEM_FIELDS, type ItemField } from '../../models/item-draft';
+import type { Embedding } from '../../assist/related';
+import { CONFIRM_ITEMS_ABOVE, ITEM_FIELDS, type ItemField } from '../../models/item-draft';
 import type { PageCaptureService } from '../../services/page-capture';
 import type { Stance } from '../../ui/stance';
 import { refusalText } from '../refusal';
@@ -45,6 +50,12 @@ export interface Candidate {
   selected: boolean;
 }
 
+/** The question before a large batch: how many items at once, and the server's embedder kind. */
+export interface ItemsConfirmation {
+  count: number;
+  embedding: Embedding | null;
+}
+
 export interface ItemPicker {
   /** Clicks on the page pick items. */
   readonly armed: boolean;
@@ -63,8 +74,18 @@ export interface ItemPicker {
   pick(target: Element): Promise<void>;
   /** Keep or drop a field; the selected items are staged again with the fields kept. */
   toggleField(field: ItemField): Promise<void>;
-  /** Stage every candidate not selected yet, in one batch (refused whole past the pending cap). */
-  selectAll(): Promise<ItemsScope>;
+  /**
+   * Stage every candidate not selected yet, in one batch (refused whole past
+   * the pending cap). A page of more than 50 asks first unless `confirmed`
+   * (the user already said yes in the sidebar).
+   */
+  selectAll(opts?: { confirmed?: boolean }): Promise<ItemsScope>;
+  /** The question waiting for the user's answer; null when none. */
+  confirmation(): ItemsConfirmation | null;
+  /** Yes: run what asked, marked confirmed. */
+  confirm(): Promise<void>;
+  /** No: nothing is staged or dropped. */
+  cancel(): void;
   /** A pending capture left elsewhere (×, Discard all): its item is no longer selected. */
   forget(captureId: string): boolean;
   stop(): void;
@@ -88,6 +109,10 @@ export function createItemPicker({
   let enabled = new Set<ItemField>();
   /** Selected candidates and their pending capture ids. */
   const selected = new Map<Element, string>();
+  /** The server's embedder kind from the last staging answer; null until one says. */
+  let embedding: Embedding | null = null;
+  /** The question waiting for the user, and what a yes runs. */
+  let asking: { count: number; run: () => Promise<void> } | null = null;
   /** One stage or drop at a time, in click order. */
   let chain: Promise<unknown> = Promise.resolve();
   const view: EventTarget = doc.defaultView ?? doc;
@@ -113,10 +138,12 @@ export function createItemPicker({
   const outside = (t: EventTarget | null): t is Element =>
     t instanceof Element && t !== doc.documentElement && !exclude().some((x) => x.contains(t));
 
-  async function stage(els: Element[]): Promise<void> {
+  async function stage(els: Element[], confirmed = false): Promise<void> {
     if (els.length === 0) return;
     const items = els.map((el) => itemDraft(el, map, enabled));
-    const { captureIds } = await service.stageItems({ items, stance: stance() });
+    const answer = await service.stageItems({ items, stance: stance(), ...(confirmed ? { confirmed } : {}) });
+    const { captureIds } = answer;
+    embedding = answer.embedding ?? null;
     els.forEach((el, i) => {
       const id = captureIds[i];
       if (typeof id === 'string') selected.set(el, id);
@@ -130,9 +157,19 @@ export function createItemPicker({
     for (const el of els) selected.delete(el);
   }
 
+  /** Ask before `run` when `count` is more than 50 and not confirmed; else run it now. */
+  async function askOr(count: number, confirmed: boolean, run: () => Promise<void>): Promise<void> {
+    if (count > CONFIRM_ITEMS_ABOVE && !confirmed) {
+      asking = { count, run };
+      return;
+    }
+    await run();
+  }
+
   function pick(target: Element): Promise<void> {
     return queue(() =>
       guarded(async () => {
+        asking = null;
         const hit = pattern?.items.find((el) => el.contains(target));
         if (hit) {
           if (selected.has(hit)) await drop([hit]);
@@ -226,22 +263,44 @@ export function createItemPicker({
           const next = new Set(enabled);
           if (next.has(field)) next.delete(field);
           else next.add(field);
-          enabled = next;
           const els = [...selected.keys()];
-          await drop(els);
-          await stage(els);
+          await askOr(els.length, false, async () => {
+            enabled = next;
+            await drop(els);
+            await stage(els, els.length > CONFIRM_ITEMS_ABOVE);
+          });
         }),
       );
     },
 
-    selectAll() {
+    selectAll(opts = {}) {
       return queue(async () => {
         await guarded(async () => {
           if (!pattern) return;
-          await stage(pattern.items.filter((el) => !selected.has(el)));
+          const all = pattern.items;
+          const rest = all.filter((el) => !selected.has(el));
+          await askOr(all.length, opts.confirmed === true, () => stage(rest, all.length > CONFIRM_ITEMS_ABOVE));
         });
         return picker.scope();
       });
+    },
+
+    confirmation: () => (asking ? { count: asking.count, embedding } : null),
+
+    confirm() {
+      return queue(() =>
+        guarded(async () => {
+          const run = asking?.run;
+          asking = null;
+          if (run) await run();
+        }),
+      );
+    },
+
+    cancel() {
+      if (!asking) return;
+      asking = null;
+      onChange();
     },
 
     forget(captureId) {

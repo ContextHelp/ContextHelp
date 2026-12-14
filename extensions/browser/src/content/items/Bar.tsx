@@ -1,9 +1,11 @@
 import type { SyntheticEvent } from 'react';
-import type { ItemField } from '../../models/item-draft';
+import { confirmItemsText, type ItemField } from '../../models/item-draft';
+import { Alert, AlertDescription } from '../../ui/primitives/alert';
 import { Button } from '../../ui/primitives/button';
 import { Card, CardContent } from '../../ui/primitives/card';
 import { Separator } from '../../ui/primitives/separator';
 import { Toggle } from '../../ui/primitives/toggle';
+import type { ItemsConfirmation } from './session';
 
 /** How each field is named on its toggle. */
 export const FIELD_LABELS: Record<ItemField, string> = {
@@ -24,6 +26,10 @@ export interface BarProps {
   enabled: ReadonlySet<ItemField>;
   onField: (field: ItemField) => void;
   onSelectAll: () => void;
+  /** The question before more than 50 items at once; null when none. */
+  confirmation: ItemsConfirmation | null;
+  onConfirm: () => void;
+  onCancel: () => void;
   /** Esc inside the bar: leave capture mode, as from the toolbar. */
   onDone: () => void;
   /** Whether an event came from the user; anything else is stopped before a control sees it. */
@@ -34,10 +40,23 @@ export interface BarProps {
  * The in-page items bar (FR-24, M5), above the capture-mode toolbar in its
  * closed shadow root after the first pick: "N selected", "All M on this
  * page", "All across pages" (not available yet: its own task), and a toggle
- * per mapped field. Esc leaves capture mode, as from the toolbar. Only the
- * user's own clicks and keys reach the controls.
+ * per mapped field. Before more than 50 items at once it asks, with the
+ * count and the server's embedder kind (NFR-8). Esc leaves capture mode, as
+ * from the toolbar. Only the user's own clicks and keys reach the controls.
  */
-export function Bar({ selected, onPage, fields, enabled, onField, onSelectAll, onDone, trusted }: BarProps) {
+export function Bar({
+  selected,
+  onPage,
+  fields,
+  enabled,
+  onField,
+  onSelectAll,
+  confirmation,
+  onConfirm,
+  onCancel,
+  onDone,
+  trusted,
+}: BarProps) {
   const guard = (e: SyntheticEvent) => {
     if (trusted(e.nativeEvent)) return;
     e.stopPropagation();
@@ -62,13 +81,35 @@ export function Bar({ selected, onPage, fields, enabled, onField, onSelectAll, o
             {selected} selected
           </span>
           <Separator orientation="vertical" className="h-6" />
-          <Button type="button" variant="outline" size="sm" disabled={selected >= onPage} onClick={onSelectAll}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={selected >= onPage || confirmation !== null}
+            onClick={onSelectAll}
+          >
             All {onPage} on this page
           </Button>
           <Button type="button" variant="ghost" size="sm" disabled>
             All across pages
           </Button>
         </div>
+        {confirmation && (
+          <Alert role="status">
+            <AlertDescription>
+              <p>{confirmItemsText('stage', confirmation.count, confirmation.embedding)}</p>
+              <div className="flex items-center gap-2">
+                {/* Focus moves to the question: the button that asked is disabled meanwhile. */}
+                <Button type="button" variant="ghost" size="sm" autoFocus onClick={onCancel}>
+                  Cancel
+                </Button>
+                <Button type="button" size="sm" onClick={onConfirm}>
+                  Select {confirmation.count}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
         {fields.length > 0 && (
           <div role="group" aria-label="Fields" className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Fields</span>

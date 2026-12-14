@@ -6,7 +6,7 @@
  */
 import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike, TabsLike } from '@exo/messaging';
-import { CONTENT_EXTRACT, CONTENT_NAMESPACE, CONTENT_UNMARK, serveContent, serveUnmark } from './protocol';
+import { CONTENT_EXTRACT, CONTENT_ITEMS, CONTENT_NAMESPACE, CONTENT_UNMARK, serveContent, serveItems, serveUnmark } from './protocol';
 import type { ContentProtocol } from './protocol';
 
 declare const require: (id: string) => unknown;
@@ -290,3 +290,42 @@ describe('content.unmark over the extension transport: extension contexts only, 
     expect(marked.size).toBe(3);
   });
 });
+
+describe('content.items over the extension transport: the sidebar\'s yes reaches the picker', () => {
+  const g = globalThis as { structuredClone?: (v: unknown) => unknown };
+  const had = g.structuredClone;
+  let chrome: ReturnType<typeof fakeChrome>;
+  let asked: unknown[];
+  let off: () => void;
+
+  beforeAll(() => {
+    g.structuredClone ??= (v) => JSON.parse(JSON.stringify(v));
+  });
+  afterAll(() => {
+    g.structuredClone = had;
+  });
+
+  beforeEach(() => {
+    chrome = fakeChrome();
+    asked = [];
+    off = serveItems(bus({ context: 'content-script', runtime: chrome.contentScript(PAGE_TAB) }), {
+      scope: () => ({ selected: 1, onPage: 51 }),
+      selectAll: async (opts) => {
+        asked.push(opts);
+        return { selected: 51, onPage: 51 };
+      },
+    });
+  });
+  afterEach(() => off());
+
+  it.each<[string, unknown, boolean]>([
+    ['confirmed', { op: 'all', confirmed: true }, true],
+    ['not confirmed', { op: 'all' }, false],
+    ['a confirmed flag that is not true', { op: 'all', confirmed: 'yes' }, false],
+  ])('all, %s: the picker is told whether the user already said yes', async (_, request, confirmed) => {
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    await expect(worker.send(CONTENT_ITEMS, request as never, { target: { tabId: PAGE_TAB } })).resolves.toEqual({ selected: 51, onPage: 51 });
+    expect(asked).toEqual([{ confirmed }]);
+  });
+});
+

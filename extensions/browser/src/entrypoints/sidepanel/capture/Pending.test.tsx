@@ -24,6 +24,7 @@ const view = (extra: Partial<PendingView> = {}): PendingView => ({
     { id: 'c2', kind: 'selection', title: 'A post', quote: 'second quote' },
     { id: 'c3', kind: 'selection', title: 'A post', quote: 'third quote', stance: 'disagree', note: 'why' },
   ],
+  embedding: null,
   ...extra,
 });
 
@@ -251,4 +252,101 @@ describe('the Scope block (FR-24)', () => {
     expect(within(s).getByText('2 selected')).toBeTruthy();
     expect(within(s).getByRole('button', { name: 'All on this page' })).toHaveProperty('disabled', true);
   });
+
+  describe('more than 50 items at once ask first (spend bound)', () => {
+    const many = (n: number, extra: Partial<PendingView> = {}) =>
+      view({
+        captures: Array.from({ length: n }, (_, i) => ({ id: `i${i}`, kind: 'item' as const, title: `Paper ${i}` })),
+        embedding: 'local',
+        ...extra,
+      });
+    const question = async () => (await screen.findByText(/items\? Each is its own ingest run/)).closest('[data-slot="alert"]') as HTMLElement;
+    const asked = () => screen.queryByText(/items\? Each is its own ingest run/);
+
+    it('Capture 50 with 50 items sends at once', async () => {
+      const { source } = mount({ pending: many(50) });
+      await list();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Capture 50' }));
+      });
+      await waitFor(() => expect(source.calls).toContain('pending.capture sit-1'));
+      expect(asked()).toBeNull();
+    });
+
+    it('Capture 51 asks with the count and the embedder; Cancel sends nothing', async () => {
+      const { source } = mount({ pending: many(51) });
+      await list();
+      await act(async () => {
+        fireEvent.click(within(footer()).getByRole('button', { name: 'Capture 51' }));
+      });
+      const q = await question();
+      expect(q.textContent).toContain('Capture 51 items? Each is its own ingest run on the server (embedder: local).');
+      expect(source.calls.filter((c) => c.startsWith('pending.capture'))).toEqual([]);
+      // While asked: focus on the question, the triggers off.
+      expect(document.activeElement).toBe(within(q).getByRole('button', { name: 'Cancel' }));
+      expect(within(footer()).getByRole('button', { name: 'Capture 51' })).toHaveProperty('disabled', true);
+      await act(async () => {
+        fireEvent.click(within(q).getByRole('button', { name: 'Cancel' }));
+      });
+      expect(asked()).toBeNull();
+      expect(source.calls.filter((c) => c.startsWith('pending.capture'))).toEqual([]);
+    });
+
+    it('Capture 51, then yes: sent with the yes', async () => {
+      const { source } = mount({ pending: many(51) });
+      await list();
+      await act(async () => {
+        fireEvent.click(within(footer()).getByRole('button', { name: 'Capture 51' }));
+      });
+      await act(async () => {
+        fireEvent.click(within(await question()).getByRole('button', { name: 'Capture 51' }));
+      });
+      await waitFor(() => expect(source.calls).toContain('pending.capture sit-1 confirmed'));
+    });
+
+    it('only items count: 50 items and other captures send at once', async () => {
+      const pending = many(50);
+      pending.captures.push({ id: 'c1', kind: 'selection', title: 'A post', quote: 'a quote' });
+      const { source } = mount({ pending });
+      await list();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Capture 51' }));
+      });
+      await waitFor(() => expect(source.calls).toContain('pending.capture sit-1'));
+    });
+
+    it('an embedder the worker has not learnt is shown as not known', async () => {
+      mount({ pending: many(51, { embedding: null }) });
+      await list();
+      await act(async () => {
+        fireEvent.click(within(footer()).getByRole('button', { name: 'Capture 51' }));
+      });
+      expect((await question()).textContent).toContain('(embedder: not known)');
+    });
+
+    it('All 50 on this page asks the worker at once', async () => {
+      const { source } = mount({ pending: many(1, { scope: { selected: 1, onPage: 50 } }) });
+      await act(async () => {
+        fireEvent.click(within(await scope()).getByRole('button', { name: 'All 50 on this page' }));
+      });
+      await waitFor(() => expect(source.calls).toContain('pending.selectAllItems sit-1'));
+      expect(asked()).toBeNull();
+    });
+
+    it('All 51 on this page asks first with the count and the embedder; yes tells the worker', async () => {
+      const { source } = mount({ pending: many(1, { scope: { selected: 1, onPage: 51 } }) });
+      await act(async () => {
+        fireEvent.click(within(await scope()).getByRole('button', { name: 'All 51 on this page' }));
+      });
+      const q = await question();
+      expect(q.textContent).toContain('Select 51 items? Each is its own ingest run on the server (embedder: local).');
+      expect(source.calls.filter((c) => c.startsWith('pending.selectAllItems'))).toEqual([]);
+      expect(within(await scope()).getByRole('button', { name: 'All 51 on this page' })).toHaveProperty('disabled', true);
+      await act(async () => {
+        fireEvent.click(within(q).getByRole('button', { name: 'Select 51' }));
+      });
+      await waitFor(() => expect(source.calls).toContain('pending.selectAllItems sit-1 confirmed'));
+    });
+  });
 });
+

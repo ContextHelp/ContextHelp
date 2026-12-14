@@ -33,8 +33,9 @@ import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureServic
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
-import type { ItemsDraft } from '../models/item-draft';
-import { checkItemsDraft, itemInputs } from './items';
+import type { Embedding } from '../assist/related';
+import type { ItemsDraft, StagedItems } from '../models/item-draft';
+import { checkConfirmed, checkItemsDraft, itemInputs } from './items';
 import { readRules, readServer, type ApiServiceDeps } from './api';
 import {
   DraftTooLarge,
@@ -269,6 +270,12 @@ export interface CaptureWorkerDeps {
    * to. Absent: nothing can be included.
    */
   heldPage?: (tabId: number, url: string) => string | undefined;
+  /**
+   * The embedder kind the worker knows for a server origin
+   * (`EmbeddingKinds.get`), named in the item picker's staging answer for
+   * its question before a large batch. Absent or undefined: not known.
+   */
+  embedding?: (origin: string) => Embedding | undefined;
   /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
   ownerTimeoutMs?: number;
   now?: () => number;
@@ -585,14 +592,17 @@ export class CaptureWorker implements CaptureService {
    * `stageSelection`. The list is the sender's page (normalized URL, the
    * query detected from it, `detectedQuery`), never a field of the draft;
    * each item's source is its link, normalized (`itemSource`). A batch that
-   * would pass the pending cap is refused whole with `StagingFull`; an item
-   * staged again within `DEDUPE_WINDOW_MS` answers the earlier capture.
+   * would pass the pending cap is refused whole with `StagingFull`, more
+   * than 50 items without the user's yes with `NeedsConfirmation` (NFR-8);
+   * an item staged again within `DEDUPE_WINDOW_MS` answers the earlier
+   * capture. The answer names the server's embedder kind as known here.
    * Nothing is counted or sent until "Capture N".
    */
-  async stageItems(from: PageSender, draft: ItemsDraft): Promise<{ captureIds: string[] }> {
+  async stageItems(from: PageSender, draft: ItemsDraft): Promise<StagedItems> {
     const d = checkItemsDraft(draft);
     const { s, serverOrigin, url } = await this.admit(from);
     if (d.tooMany) throw new StagingFull();
+    checkConfirmed(d.items.length, d.confirmed);
     // An item brings its content: only a pipeline named in options, as for a selection.
     const pipeline = pipelineOf('item', url, stampedPipeline(s));
     const common = { ...commonOf(metaOf({ stance: d.stance }), s, serverOrigin), ...(pipeline ? { pipeline } : {}) };
@@ -600,8 +610,7 @@ export class CaptureWorker implements CaptureService {
     for (const b of batch) b.input.fingerprint = await fingerprintOf(b.input, b.body, s.rules);
     const profile = common.profile ?? '';
     const ids = await this.serially(`${serverOrigin}\n${profile}`, () => this.stageBatch(batch, profile, from.tabId));
-    return { captureIds: ids };
-
+    return { captureIds: ids, embedding: this.deps.embedding?.(serverOrigin) ?? null };
   }
 
   /**

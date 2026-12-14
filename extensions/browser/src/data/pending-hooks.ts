@@ -25,10 +25,10 @@ export interface PendingState {
   remove(captureId: string): Promise<void>;
   discardAll(): Promise<void>;
   setCarry(carry: CarryInput): Promise<void>;
-  /** "Capture N". */
-  capture(): Promise<void>;
-  /** The Scope block's "All M on this page": the page's item picker stages the rest. */
-  selectAllItems(): Promise<void>;
+  /** "Capture N"; `confirmed`: the user said yes to more than 50 items at once. */
+  capture(confirmed?: boolean): Promise<void>;
+  /** The Scope block's "All M on this page": the page's item picker stages the rest; `confirmed` as for `capture`. */
+  selectAllItems(confirmed?: boolean): Promise<void>;
 }
 
 /**
@@ -76,7 +76,7 @@ export function usePending(tabId: number | undefined): PendingState {
     remove: (captureId) => run((v) => pending!.remove(v.sittingId, captureId))(),
     discardAll: run((v) => pending!.discardAll(v.sittingId)),
     setCarry: (carry) => run((v) => pending!.carry(v.sittingId, carry))(),
-    capture: run((v) => pending!.capture(v.sittingId)),
-    selectAllItems: run((v) => pending!.selectAllItems(v.sittingId)),
+    capture: (confirmed) => run((v) => pending!.capture(v.sittingId, confirmed ? { confirmed } : undefined))(),
+    selectAllItems: (confirmed) => run((v) => pending!.selectAllItems(v.sittingId, confirmed ? { confirmed } : undefined))(),
   };
 }

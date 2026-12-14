@@ -65,10 +65,11 @@ export interface ContentTabs extends ContentClient {
   unpaint(tabId: number): Promise<void>;
   /**
    * Ask the tab's item picker for its counts (`scope`) or to select every
-   * candidate (`all`). Counts only come back, checked: whole numbers within
+   * candidate (`all`; `confirmed`: the user said yes to more than 50 in the
+   * sidebar). Counts only come back, checked: whole numbers within
    * `MAX_ITEMS_COUNT`, else null; null too when no content script answered.
    */
-  items(tabId: number, op: ItemsRequest['op']): Promise<ItemsScope | null>;
+  items(tabId: number, op: ItemsRequest['op'], opts?: { confirmed?: boolean }): Promise<ItemsScope | null>;
 }
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_ITEMS_COUNT;
@@ -137,11 +138,11 @@ export function contentClient(
       if (r.kind !== kind) throw new Error(`content: asked for ${kind}, got ${String(r.kind)}`);
       return r;
     },
-    async items(tabId: number, op: ItemsRequest['op']) {
+    async items(tabId: number, op: ItemsRequest['op'], opts?: { confirmed?: boolean }) {
       try {
         const r: unknown = await bus.send(
           CONTENT_ITEMS,
-          { op },
+          { op, ...(op === 'all' && opts?.confirmed === true ? { confirmed: true } : {}) },
           { target: { tabId, frameId: 0 }, maxReplays: 0, timeoutMs: op === 'all' ? ITEMS_ALL_TIMEOUT_MS : ITEMS_SCOPE_TIMEOUT_MS },
         );
         const { selected, onPage } = (r ?? {}) as { selected?: unknown; onPage?: unknown };
