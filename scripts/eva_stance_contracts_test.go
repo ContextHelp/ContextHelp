@@ -111,7 +111,9 @@ func TestEvaStanceContractRejects(t *testing.T) {
 		},
 		"page-captures": {
 			{"missing data", doc("page-captures-owner.json", func(d map[string]any) { delete(d, "data") })},
-			{"missing truncated", doc("page-captures-owner.json", func(d map[string]any) { delete(d, "truncated") })},
+			{"missing next_cursor", doc("page-captures-owner.json", func(d map[string]any) { delete(d, "next_cursor") })},
+			{"next_cursor empty", doc("page-captures-owner.json", func(d map[string]any) { d["next_cursor"] = "" })},
+			{"next_cursor number", doc("page-captures-owner.json", func(d map[string]any) { d["next_cursor"] = num("1") })},
 			{"total string", doc("page-captures-owner.json", func(d map[string]any) { d["total"] = "2" })},
 			{"row missing anchor", row("page-captures-restricted.json", 0, func(r map[string]any) { delete(r, "anchor") })},
 			{"row anchor empty exact", row("page-captures-owner.json", 0, func(r map[string]any) { r["anchor"].(map[string]any)["exact"] = "" })},

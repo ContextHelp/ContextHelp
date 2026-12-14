@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -35,8 +36,13 @@ type ownerPageCapture struct {
 
 // PageCaptures handles GET /api/v1/captures?source=<url>&kind=selection:
 // the highlight captures of a page the caller sees (service.PageHighlights),
-// oldest first, at most service.MaxPageHighlights (truncated says more
-// exist). source is the page's canonical URL, matched exactly against
+// oldest first, a page of at most service.MaxPageHighlights.
+// next_cursor is an opaque string while more follow, null on the last
+// page; sent back as cursor with the same source it returns the next
+// page (as GET /lists/{id}/items). A cursor is a position only: every
+// page re-applies the lookup rules and the caller's own view. A cursor
+// not handed out for that source is 400 INVALID_PARAM naming cursor.
+// source is the page's canonical URL, matched exactly against
 // the objects' source or source_key, or as the prefix of a selection's
 // key (<source>#sel:<hash>): a selection keeps the tab URL as it was in
 // its source, tracking keys and fragment included. kind, when
@@ -64,7 +70,11 @@ func PageCaptures(svc *service.Service) http.HandlerFunc {
 				return
 			}
 		}
-		hs, truncated, err := svc.PageHighlights(r.Context(), source)
+		hs, next, err := svc.PageHighlights(r.Context(), source, q.Get("cursor"))
+		if errors.Is(err, service.ErrInvalidCursor) {
+			writeParamError(w, badParam("cursor", "cursor is not one this server handed out for this source"))
+			return
+		}
 		if err != nil {
 			captureServerError(w, r, codeListFailed, err)
 			return
@@ -83,6 +93,10 @@ func PageCaptures(svc *service.Service) http.HandlerFunc {
 			}
 			data = append(data, pc)
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": data, "total": len(data), "truncated": truncated})
+		body := map[string]any{"data": data, "total": len(data), "next_cursor": nil}
+		if next != "" {
+			body["next_cursor"] = next
+		}
+		WriteJSON(w, http.StatusOK, body)
 	}
 }

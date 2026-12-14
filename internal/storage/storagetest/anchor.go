@@ -13,8 +13,9 @@ import (
 // the worker's claim included ("" reads back as none); an ObjectFilter
 // with HasAnchor keeps only the objects of a source whose metadata
 // carries an anchor, and with PageSource the highlights of a page whose
-// source is the tab URL as it was, found by their selection key; and
-// deleting an object scrubs the anchor from the finished job that
+// source is the tab URL as it was, found by their selection key; with
+// SortCreatedID and AfterKey a page of highlights resumes strictly after
+// a position, ties on created_at broken by ID; and deleting an object scrubs the anchor from the finished job that
 // produced it, as the job's other user content.
 func AnchorConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
@@ -22,6 +23,7 @@ func AnchorConformance(t *testing.T, drv storage.StorageDriver) {
 	anchorJobs(t, drv, anchor)
 	anchorFilter(t, drv, anchor)
 	anchorPageSource(t, drv, anchor)
+	anchorKeyset(t, drv, anchor)
 	anchorScrub(t, drv, anchor)
 }
 
@@ -145,6 +147,57 @@ func anchorPageSource(t *testing.T, drv storage.StorageDriver, anchor storage.Qu
 	want := []string{"pgs-tab", "pgs-src", "pgs-key"}
 	if total != len(want) || len(ids) != len(want) || ids[0] != want[0] || ids[1] != want[1] || ids[2] != want[2] {
 		t.Fatalf("List PageSource: %v (total %d), want %v", ids, total, want)
+	}
+}
+
+// anchorKeyset: highlights of a page in (created_at, id) order, the
+// next page strictly after the last row's position, so rows sharing a
+// created_at are neither repeated nor skipped.
+func anchorKeyset(t *testing.T, drv storage.StorageDriver, anchor storage.QuoteAnchor) {
+	t.Helper()
+	ctx := context.Background()
+	now := fixtureTime()
+	const page = "https://example.com/keyset"
+	objs := drv.Objects()
+	for _, c := range []struct {
+		id string
+		at time.Time
+	}{{"ks-c", now}, {"ks-a", now}, {"ks-b", now}, {"ks-d", now.Add(time.Minute)}, {"ks-0", now.Add(-time.Minute)}} {
+		meta := map[string]any{"title": c.id}
+		anchor.SetOn(&meta)
+		if err := objs.Create(ctx, &storage.KnowledgeObject{
+			ID: c.id, Type: "text", RawContent: c.id, Source: page, ContentHash: "sha256:" + c.id,
+			Status: storage.ObjectStatusActive, Metadata: meta, CreatedAt: c.at, UpdatedAt: c.at,
+		}); err != nil {
+			t.Fatalf("Create object %s: %v", c.id, err)
+		}
+	}
+	var got []string
+	var after *storage.ObjectPosition
+	for range 10 {
+		rows, _, err := objs.List(ctx, storage.ObjectFilter{
+			PageSource: page, HasAnchor: true, Sort: storage.SortCreatedID, Dir: "asc", AfterKey: after, Limit: 2,
+		})
+		if err != nil {
+			t.Fatalf("List keyset: %v", err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, o := range rows {
+			got = append(got, o.ID)
+		}
+		last := rows[len(rows)-1]
+		after = &storage.ObjectPosition{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	want := []string{"ks-0", "ks-a", "ks-b", "ks-c", "ks-d"}
+	if len(got) != len(want) {
+		t.Fatalf("keyset pages: %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("keyset pages: %v, want %v", got, want)
+		}
 	}
 }
 

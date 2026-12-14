@@ -318,9 +318,14 @@ type ObjectFilter struct {
 	// After and Before bound created_at half-open: After <= created < Before.
 	After  *time.Time
 	Before *time.Time
-	Limit  int
-	Offset int
-	Sort   string // "created_at", "updated_at", "stance" (see ListOrder)
+	// AfterKey, when non-nil, keeps objects strictly after this position
+	// in (created_at, id) order: the keyset of the next page of a List
+	// sorted by SortCreatedID ascending. List only; second precision on
+	// SQLite, as After.
+	AfterKey *ObjectPosition
+	Limit    int
+	Offset   int
+	Sort     string // "created_at", "updated_at", "stance", SortCreatedID (see ListOrder)
 	Dir    string // "asc", "desc"
 	// Status selects one object status: "" means ObjectStatusActive,
 	// ObjectStatusAll lifts the filter. See StatusScope.
@@ -366,6 +371,16 @@ func (f ObjectFilter) SortsByStance() bool {
 // SortStance is the ObjectFilter.Sort that orders by the stance.
 const SortStance = "stance"
 
+// SortCreatedID is the ObjectFilter.Sort that orders by created_at, ties
+// broken by id: a total order a keyset (AfterKey) pages through.
+const SortCreatedID = "created_id"
+
+// ObjectPosition is an object's place in SortCreatedID order.
+type ObjectPosition struct {
+	CreatedAt time.Time
+	ID        string
+}
+
 // stanceRank orders the stances from agree (1) to disagree (5), an
 // object without one after them all.
 const stanceRank = "CASE stance WHEN 'agree' THEN 1 WHEN 'lean-agree' THEN 2 WHEN 'neutral' THEN 3" +
@@ -393,6 +408,12 @@ func (f ObjectFilter) ListOrder() string {
 			return stanceRankDesc + ", created_at DESC, id ASC"
 		}
 		return stanceRank + ", created_at DESC, id ASC"
+	}
+	if f.Sort == SortCreatedID {
+		if f.Dir == "asc" {
+			return "created_at ASC, id ASC"
+		}
+		return "created_at DESC, id DESC"
 	}
 	sortCol := "created_at"
 	if f.Sort == "updated_at" {

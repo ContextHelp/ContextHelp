@@ -391,6 +391,11 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 		conditions = append(conditions, "change_seq > ?")
 		args = append(args, *filter.ChangedAfter)
 	}
+	if k := filter.AfterKey; k != nil {
+		at := k.CreatedAt.Format(time.RFC3339)
+		conditions = append(conditions, "(datetime(created_at) > datetime(?) OR (datetime(created_at) = datetime(?) AND id > ?))")
+		args = append(args, at, at, k.ID)
+	}
 
 	// Metadata facet filters (US-0407).
 	mc, ma := metadataFacetConditionsSQLite(filter)
@@ -1681,6 +1686,15 @@ func tagKeysOf(f tagfilter.Filter) []string {
 func listOrderSQLite(filter storage.ObjectFilter) (string, []any) {
 	if filter.ChangedAfter != nil {
 		return filter.ListOrder(), nil
+	}
+	if filter.Sort == storage.SortCreatedID {
+		// created_at is RFC 3339 text in the writer's offset: the order
+		// compares instants, as AfterKey does, so a keyset neither skips
+		// nor repeats a row written under another offset.
+		if filter.Dir == "asc" {
+			return "datetime(created_at) ASC, id ASC", nil
+		}
+		return "datetime(created_at) DESC, id DESC", nil
 	}
 	match, args := tagMatchSQLite(filter.Tags, "tag_keys")
 	if match == "" {

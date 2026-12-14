@@ -4,11 +4,14 @@
 # with an anchor), as the caller sees them, oldest first (mirrors
 # internal/server/http.PageCaptures).
 #
-#   - data       at most 500 rows; [] (never null) when none. Per row:
-#                object_id, anchor {exact (never empty), prefix,
-#                suffix}, created_at.
+#   - data       a page of at most 500 rows; [] (never null) when none.
+#                Per row: object_id, anchor {exact (never empty),
+#                prefix, suffix}, created_at.
 #   - total      the number of rows in data
-#   - truncated  true when more highlights exist than were returned
+#   - next_cursor  the cursor of the next page (pass as cursor= with the
+#                same source), null when this page is the last; as on
+#                GET /lists/{id}/items. A position only: every page
+#                re-applies the lookup and the caller's view.
 #
 # Note and stance are the owner's (ADR-092 rule 17). The answer takes
 # one of two shapes, never a mix:
@@ -43,7 +46,7 @@ evaluators:
     mode: binary
     schema:
       type: object
-      required: [data, total, truncated]
+      required: [data, total, next_cursor]
       properties:
         data:
           type: array
@@ -73,8 +76,9 @@ evaluators:
           type: integer
           minimum: 0
           maximum: 500
-        truncated:
-          type: boolean
+        next_cursor:
+          type: [string, "null"]
+          minLength: 1
       anyOf:
         # The owner: note, stance and stance history on every row.
         - properties:
