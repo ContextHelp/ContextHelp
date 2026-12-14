@@ -446,13 +446,39 @@ type ListItemsQuery struct {
 	Limit  int
 }
 
+// ListItemsResult is one page of ListItems, the body GET
+// /lists/{id}/items serves: the items ([] when none) and the cursor of
+// the next page (null on the last).
+type ListItemsResult struct {
+	Data       []ListItem `json:"data"`
+	NextCursor *string    `json:"next_cursor"`
+}
+
 // ListItems returns the items of the list object listID the caller sees,
 // oldest first (created_at, then ID), and the cursor of the next page,
-// "" when this page is the last. A list the caller cannot see, an object
-// that is not a list and no object at all are all ErrListNotFound; an
-// item hidden from the caller is not listed and not counted, so a source
-// lookup cannot tell a hidden item from none.
-func (s *Service) ListItems(ctx context.Context, listID string, q ListItemsQuery) ([]ListItem, string, error) {
+// nil when this page is the last. A source over MaxPageSourceBytes is
+// *ParamError. A list the caller cannot see, an object that is not a
+// list and no object at all are all ErrListNotFound; an item hidden from
+// the caller is not listed and not counted, so a source lookup cannot
+// tell a hidden item from none.
+func (s *Service) ListItems(ctx context.Context, listID string, q ListItemsQuery) (ListItemsResult, error) {
+	if err := checkPageSource(q.Source); err != nil {
+		return ListItemsResult{}, err
+	}
+	items, next, err := s.listItems(ctx, listID, q)
+	if err != nil {
+		return ListItemsResult{}, err
+	}
+	res := ListItemsResult{Data: items}
+	if next != "" {
+		res.NextCursor = &next
+	}
+	return res, nil
+}
+
+// listItems is a page of ListItems as rows and the next cursor, "" on
+// the last page.
+func (s *Service) listItems(ctx context.Context, listID string, q ListItemsQuery) ([]ListItem, string, error) {
 	limit := q.Limit
 	if limit <= 0 {
 		limit = DefaultListItemsPage

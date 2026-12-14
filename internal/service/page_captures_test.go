@@ -70,12 +70,12 @@ func pcIDs(hs []PageHighlight) []string {
 // capture without an anchor.
 func TestPageHighlights_Owner(t *testing.T) {
 	svc, _ := pcEnv(t)
-	hs, next, err := svc.PageHighlights(ownerCtx(), pcPage, "")
+	hs, next, err := svc.pageHighlights(ownerCtx(), pcPage, "", MaxPageHighlights)
 	require.NoError(t, err)
 	assert.Empty(t, next, "one page holds them all: no cursor")
 	require.Equal(t, []string{"pc-hl-1", "pc-hl-2", "pc-hidden"}, pcIDs(hs))
 	h := hs[0]
-	assert.True(t, h.Owner)
+	assert.True(t, h.owner)
 	assert.Equal(t, storage.QuoteAnchor{Exact: "quote pc-hl-1", Prefix: "before ", Suffix: " after"}, h.Anchor)
 	assert.Equal(t, "note on pc-hl-1", h.Note)
 	require.NotNil(t, h.Stance)
@@ -93,11 +93,11 @@ func TestPageHighlights_RestrictedViewer(t *testing.T) {
 	svc, driver := pcEnv(t)
 	v, err := sharing.CompileFor(context.Background(), driver.Sharing(), pcViewer, "", time.Now())
 	require.NoError(t, err)
-	hs, _, err := svc.PageHighlights(sharing.WithViewer(context.Background(), v), pcPage, "")
+	hs, _, err := svc.pageHighlights(sharing.WithViewer(context.Background(), v), pcPage, "", MaxPageHighlights)
 	require.NoError(t, err)
 	require.Equal(t, []string{"pc-hl-1", "pc-hl-2"}, pcIDs(hs))
 	for _, h := range hs {
-		assert.False(t, h.Owner)
+		assert.False(t, h.owner)
 		assert.Nil(t, h.Stance)
 		assert.Nil(t, h.StanceHistory)
 		assert.Empty(t, h.Note, "the note is the owner's")
@@ -118,7 +118,7 @@ func TestPageHighlights_Pages(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"pc-hidden"}, pcIDs(hs))
 	assert.Empty(t, last)
-	assert.True(t, hs[0].Owner)
+	assert.True(t, hs[0].owner)
 }
 
 // Highlights sharing a created_at page by ID: none repeated, none
@@ -159,10 +159,10 @@ func TestPageHighlights_TamperedCursor(t *testing.T) {
 	edited := base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(raw), "pc-hl-1", "pc-hl-0", 1)))
 	require.NotEqual(t, next, edited, "fixture: the cursor names the last row")
 	for _, c := range []string{"!!", base64.RawURLEncoding.EncodeToString([]byte("not-a-cursor")), edited, next + "A"} {
-		_, _, err := svc.PageHighlights(ownerCtx(), pcPage, c)
+		_, err := svc.PageHighlights(ownerCtx(), pcPage, c)
 		require.ErrorIs(t, err, ErrInvalidCursor, "%q", c)
 	}
-	_, _, err = svc.PageHighlights(ownerCtx(), "https://example.com/other", next)
+	_, err = svc.PageHighlights(ownerCtx(), "https://example.com/other", next)
 	require.ErrorIs(t, err, ErrInvalidCursor, "a cursor is good for its page only")
 }
 
@@ -182,7 +182,7 @@ func TestPageHighlights_RestrictedCursorStaysScoped(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"pc-hl-2"}, pcIDs(hs))
 	assert.Empty(t, last, "pc-hidden is not the viewer's: nothing remains")
-	assert.False(t, hs[0].Owner)
+	assert.False(t, hs[0].owner)
 	assert.Empty(t, hs[0].Note)
 	assert.Nil(t, hs[0].Stance)
 }
@@ -190,6 +190,6 @@ func TestPageHighlights_RestrictedCursorStaysScoped(t *testing.T) {
 // A context no transport attached a viewer to reads nothing.
 func TestPageHighlights_NoViewerFailsClosed(t *testing.T) {
 	svc, _ := pcEnv(t)
-	_, _, err := svc.PageHighlights(context.Background(), pcPage, "")
+	_, err := svc.PageHighlights(context.Background(), pcPage, "")
 	require.Error(t, err)
 }

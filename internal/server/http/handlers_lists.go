@@ -54,22 +54,17 @@ func CaptureItem(svc *service.Service) http.HandlerFunc {
 	}
 }
 
-// ListItems handles GET /api/v1/lists/{id}/items: the items of a list
-// object the caller sees, oldest first, a page at a time. source keeps
-// only the item stored under that source (what an item capture sends as
-// source), so a client can skip items already captured. limit is 1 to
-// service.MaxListItemsPage (default service.DefaultListItemsPage);
-// cursor is the next_cursor of the previous page. A list the caller
-// cannot see is 404 NOT_FOUND, as no list at all; an item hidden from
-// the caller is not listed.
+// ListItems handles GET /api/v1/lists/{id}/items (service.ListItems;
+// ctxt items): the items of a list object the caller sees, oldest first,
+// a page at a time. source keeps only the item stored under that source
+// (what an item capture sends as source), so a client can skip items
+// already captured. limit is 1 to service.MaxListItemsPage (default
+// service.DefaultListItemsPage); cursor is the next_cursor of the
+// previous page. A list the caller cannot see is 404 NOT_FOUND, as no
+// list at all; an item hidden from the caller is not listed.
 func ListItems(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		source := q.Get("source")
-		if len(source) > maxPageSourceBytes {
-			writeParamError(w, badParam("source", "source is %d bytes, the limit is %d", len(source), maxPageSourceBytes))
-			return
-		}
 		limit := 0
 		if v := q.Get("limit"); v != "" {
 			n, err := strconv.Atoi(v)
@@ -79,24 +74,19 @@ func ListItems(svc *service.Service) http.HandlerFunc {
 			}
 			limit = n
 		}
-		items, next, err := svc.ListItems(r.Context(), chi.URLParam(r, "id"), service.ListItemsQuery{
-			Source: source, Cursor: q.Get("cursor"), Limit: limit,
+		res, err := svc.ListItems(r.Context(), chi.URLParam(r, "id"), service.ListItemsQuery{
+			Source: q.Get("source"), Cursor: q.Get("cursor"), Limit: limit,
 		})
-		switch {
-		case errors.Is(err, service.ErrInvalidCursor):
-			writeParamError(w, badParam("cursor", "cursor is not one this server handed out"))
-			return
-		case errors.Is(err, service.ErrListNotFound):
-			WriteError(w, http.StatusNotFound, CodeNotFound, "list not found")
-			return
-		case err != nil:
-			captureServerError(w, r, codeListFailed, err)
+		if err != nil {
+			listItemsErrors.write(w, r, err)
 			return
 		}
-		body := map[string]any{"data": items, "next_cursor": nil}
-		if next != "" {
-			body["next_cursor"] = next
-		}
-		WriteJSON(w, http.StatusOK, body)
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
+
+var listItemsErrors = errorTable{code: codeListFailed, rules: []errorRule{
+	paramErrorRule,
+	cursorRule("cursor is not one this server handed out"),
+	{name: "ErrListNotFound", is: []error{service.ErrListNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "list not found"},
+}}

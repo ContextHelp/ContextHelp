@@ -178,10 +178,10 @@ func TestPageCaptures_BadParams(t *testing.T) {
 	for q, param := range map[string]string{
 		"":        "source",
 		"source=": "source",
-		"source=" + strings.Repeat("u", maxPageSourceBytes+1): "source",
-		"source=https://e.com/&kind=page":                     "kind",
-		"source=https://e.com/&history=nope":                  "history",
-		"source=https://e.com/&cursor=not-a-cursor":           "cursor",
+		"source=" + strings.Repeat("u", service.MaxPageSourceBytes+1): "source",
+		"source=https://e.com/&kind=page":                             "kind",
+		"source=https://e.com/&history=nope":                          "history",
+		"source=https://e.com/&cursor=not-a-cursor":                   "cursor",
 	} {
 		resp, body := getPageCaptures(t, ts, q)
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode, "%q: %s", q, body)

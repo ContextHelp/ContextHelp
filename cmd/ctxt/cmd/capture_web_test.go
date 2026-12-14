@@ -388,7 +388,7 @@ func canonicalJSON(t *testing.T, b []byte) string {
 // page is captured as ./page or after --, as the help says; the bare
 // word selects the subcommand.
 func TestCaptureSubcommands_NoShadowing(t *testing.T) {
-	for _, verb := range []string{"page", "selection", "element", "item", "preview", "recent"} {
+	for _, verb := range []string{"page", "selection", "element", "item", "preview", "recent", "highlights"} {
 		assert.Equal(t, "capture "+verb, commandPath([]string{"capture", verb}), verb)
 		assert.Equal(t, "capture", commandPath([]string{"capture", "./" + verb}), verb)
 		assert.Equal(t, "capture", commandPath([]string{"capture", "--", verb}), verb)

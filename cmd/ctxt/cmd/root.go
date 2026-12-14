@@ -221,7 +221,7 @@ var commandGroups = map[string]string{
 	"watch": "capture", "job": "capture",
 
 	// KNOWLEDGE — read & navigate the graph
-	"find": "knowledge", "list": "knowledge", "show": "knowledge",
+	"find": "knowledge", "list": "knowledge", "show": "knowledge", "items": "knowledge",
 	"link": "knowledge",
 	"log":  "knowledge", "stats": "knowledge",
 

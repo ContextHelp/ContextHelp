@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -16,37 +17,138 @@ import (
 // MaxPageHighlights caps the highlights one page lookup returns.
 const MaxPageHighlights = 500
 
+// MaxPageSourceBytes bounds the source a page lookup (PageHighlights,
+// ListItems) names: a URL, not a payload.
+const MaxPageSourceBytes = 8 << 10
+
+// ParamError is a request value the service refuses before reading
+// anything: Param names it, the message says why. Transports answer it
+// as an invalid parameter.
+type ParamError struct {
+	Param string
+	Msg   string
+}
+
+func (e *ParamError) Error() string { return e.Msg }
+
+// checkPageSource refuses a page source over MaxPageSourceBytes.
+func checkPageSource(source string) error {
+	if len(source) > MaxPageSourceBytes {
+		return &ParamError{Param: "source", Msg: fmt.Sprintf("source is %d bytes, the limit is %d", len(source), MaxPageSourceBytes)}
+	}
+	return nil
+}
+
 // PageHighlight is one highlight capture of a page: the object, the
 // text-quote anchor a client repaints it by and when it was captured.
-// Note, Stance and StanceHistory are the owner's alone: Owner reports
-// whether they were read at all, and for any other caller they are
-// empty.
+// Note, Stance and StanceHistory are the owner's alone: they are read,
+// and marshalled, only when the service set the owner flag from the
+// caller's viewer. A highlight built any other way marshals as any
+// caller other than the owner gets it: no note, stance or stance
+// history key.
 type PageHighlight struct {
 	ObjectID      string
 	Anchor        storage.QuoteAnchor
 	Note          string
 	CreatedAt     time.Time
-	Owner         bool
 	Stance        *storage.Stance
 	StanceHistory []storage.StanceChange
+
+	owner bool
+}
+
+// Owner reports whether h carries the owner's fields.
+func (h PageHighlight) Owner() bool { return h.owner }
+
+// pageHighlightWire is a highlight as any caller gets it.
+type pageHighlightWire struct {
+	ObjectID  string              `json:"object_id"`
+	Anchor    storage.QuoteAnchor `json:"anchor"`
+	CreatedAt time.Time           `json:"created_at"`
+}
+
+// ownerPageHighlightWire is a highlight as the owner gets it: note,
+// stance and history always present ("", null and [] when none).
+type ownerPageHighlightWire struct {
+	pageHighlightWire
+	Note          string                 `json:"note"`
+	Stance        *storage.Stance        `json:"stance"`
+	StanceHistory []storage.StanceChange `json:"stance_history"`
+}
+
+// MarshalJSON writes h in the owner's shape when the owner flag is set,
+// else without the owner's keys.
+func (h PageHighlight) MarshalJSON() ([]byte, error) {
+	base := pageHighlightWire{ObjectID: h.ObjectID, Anchor: h.Anchor, CreatedAt: h.CreatedAt.UTC()}
+	if !h.owner {
+		return json.Marshal(base)
+	}
+	hist := h.StanceHistory
+	if hist == nil {
+		hist = []storage.StanceChange{}
+	}
+	return json.Marshal(ownerPageHighlightWire{pageHighlightWire: base, Note: h.Note, Stance: h.Stance, StanceHistory: hist})
+}
+
+// UnmarshalJSON reads a served highlight back as served: the owner's
+// shape (a stance_history key) sets the owner flag. A client reads it
+// to render; the server never decodes a highlight.
+func (h *PageHighlight) UnmarshalJSON(b []byte) error {
+	var w struct {
+		ownerPageHighlightWire
+		StanceHistory *[]storage.StanceChange `json:"stance_history"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*h = PageHighlight{ObjectID: w.ObjectID, Anchor: w.Anchor, CreatedAt: w.CreatedAt}
+	if w.StanceHistory != nil {
+		h.owner = true
+		h.Note, h.Stance, h.StanceHistory = w.Note, w.Stance, *w.StanceHistory
+	}
+	return nil
+}
+
+// PageHighlightsResult is one page of PageHighlights, the body GET
+// /captures serves: the rows ([] when none), their count and the cursor
+// of the next page (null on the last).
+type PageHighlightsResult struct {
+	Data       []PageHighlight `json:"data"`
+	Total      int             `json:"total"`
+	NextCursor *string         `json:"next_cursor"`
 }
 
 // PageHighlights returns the highlight captures of the page at source
 // (its canonical URL: the object's source, its source_key, or a
 // selection's key <source>#sel:<hash>; storage.ObjectFilter.PageSource)
 // the caller of ctx sees, oldest first (created_at, then ID), a page of
-// at most MaxPageHighlights, and the cursor of the next page, "" when
-// this page is the last. cursor is "" or a cursor an earlier page of the
-// same source handed out; any other is ErrInvalidCursor. A cursor is a
-// position only: every page re-reads the caller's own scoped store, so
-// a cursor handed out to another caller shows no more than a fresh
-// lookup would. A highlight is an object carrying an anchor
-// (storage.MetadataAnchor) the caller's view renders: a restricted
-// viewer whose grant hides the content gets no anchor, so not the
-// highlight. The note, the stance and its history are read for the
-// owner only, whatever the scoped row carries.
-func (s *Service) PageHighlights(ctx context.Context, source, cursor string) ([]PageHighlight, string, error) {
-	return s.pageHighlights(ctx, source, cursor, MaxPageHighlights)
+// at most MaxPageHighlights, and the cursor of the next page, nil when
+// this page is the last. source is required and at most
+// MaxPageSourceBytes (else *ParamError). cursor is "" or a cursor an
+// earlier page of the same source handed out; any other is
+// ErrInvalidCursor. A cursor is a position only: every page re-reads the
+// caller's own scoped store, so a cursor handed out to another caller
+// shows no more than a fresh lookup would. A highlight is an object
+// carrying an anchor (storage.MetadataAnchor) the caller's view renders:
+// a restricted viewer whose grant hides the content gets no anchor, so
+// not the highlight. The note, the stance and its history are read for
+// the owner only, whatever the scoped row carries.
+func (s *Service) PageHighlights(ctx context.Context, source, cursor string) (PageHighlightsResult, error) {
+	if source == "" {
+		return PageHighlightsResult{}, &ParamError{Param: "source", Msg: "source is required"}
+	}
+	if err := checkPageSource(source); err != nil {
+		return PageHighlightsResult{}, err
+	}
+	hs, next, err := s.pageHighlights(ctx, source, cursor, MaxPageHighlights)
+	if err != nil {
+		return PageHighlightsResult{}, err
+	}
+	res := PageHighlightsResult{Data: hs, Total: len(hs)}
+	if next != "" {
+		res.NextCursor = &next
+	}
+	return res, nil
 }
 
 func (s *Service) pageHighlights(ctx context.Context, source, cursor string, limit int) ([]PageHighlight, string, error) {
@@ -98,7 +200,7 @@ func (s *Service) pageHighlights(ctx context.Context, source, cursor string, lim
 				return nil, "", fmt.Errorf("page highlights: %w", err)
 			}
 		}
-		h := PageHighlight{ObjectID: o.ID, Anchor: hi.a, CreatedAt: o.CreatedAt, Owner: owner}
+		h := PageHighlight{ObjectID: o.ID, Anchor: hi.a, CreatedAt: o.CreatedAt, owner: owner}
 		if owner {
 			h.Note = o.InboxNote
 			h.Stance = o.Stance

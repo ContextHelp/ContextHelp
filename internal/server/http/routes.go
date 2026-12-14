@@ -236,9 +236,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/capture/item", Scope: authn.ScopeWriteObjects, CLI: "capture item", Handler: CaptureItem(svc)},
 		{Method: post, Pattern: "/capture/preview", Scope: authn.ScopeWriteObjects, CLI: "capture preview", Handler: CapturePreview(svc)},
 		{Method: get, Pattern: "/capture/recent", Scope: authn.ScopeReadJobs, CLI: "capture recent", Handler: ListRecentCaptures(svc)},
-		{Method: get, Pattern: "/captures", Scope: authn.ScopeReadObjects, Exempt: pendingHighlightsItems, Handler: PageCaptures(svc)},
+		{Method: get, Pattern: "/captures", Scope: authn.ScopeReadObjects, CLI: "capture highlights", Handler: PageCaptures(svc)},
 		// Items of a list object (item captures)
-		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, Exempt: pendingHighlightsItems, Handler: ListItems(svc)},
+		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, CLI: "items", Handler: ListItems(svc)},
 
 		// Focus profiles (configuration)
 		{Method: get, Pattern: "/profiles", Scope: authn.ScopeReadObjects, Exempt: pendingProfiles, Handler: ListProfiles(rc)},

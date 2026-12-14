@@ -103,9 +103,9 @@ func assertNoAnchor(t *testing.T, svc *Service, drv storage.StorageDriver, id st
 	require.True(t, stored.Encrypted, "fixture: the object is encrypted")
 	_, has := stored.Metadata[storage.MetadataAnchor]
 	assert.False(t, has, "anchor stored in clear on an encrypted object: %v", stored.Metadata[storage.MetadataAnchor])
-	hs, _, err := svc.PageHighlights(ownerCtx(), encAnchorPage, "")
+	res, err := svc.PageHighlights(ownerCtx(), encAnchorPage, "")
 	require.NoError(t, err)
-	for _, h := range hs {
+	for _, h := range res.Data {
 		assert.NotEqual(t, id, h.ObjectID, "encrypted object returned as a highlight: %+v", h)
 	}
 }

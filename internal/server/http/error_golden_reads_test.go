@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
 // gGet serves GET path through e's router as the owner.
@@ -26,7 +28,7 @@ func gReq(method, path string, body any) func(*testing.T, *gEnv) *httptest.Respo
 	return func(t *testing.T, e *gEnv) *httptest.ResponseRecorder { return e.do(method, path, body) }
 }
 
-var gLongSource = strings.Repeat("s", maxPageSourceBytes+1)
+var gLongSource = strings.Repeat("s", service.MaxPageSourceBytes+1)
 
 func goldenListRows() []gRow {
 	get := http.MethodGet

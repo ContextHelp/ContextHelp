@@ -56,10 +56,11 @@ Examples:
 Web captures, as the browser extension sends them:
   ctxt capture page|selection|element|item <...>   (see each --help)
   ctxt capture preview <url>, ctxt capture recent
+  ctxt capture highlights <url>                     (a page's highlights)
 
 A source literally named like a subcommand (page, selection, element,
-item, preview, recent, browsers, history, tabs, schedule) is captured as
-./page, or after --: ctxt capture -- page
+item, preview, recent, highlights, browsers, history, tabs, schedule) is
+captured as ./page, or after --: ctxt capture -- page
 
 Track 2 (not yet implemented): --ambient, --input, --skip, --window.`,
 	RunE: RunCapture,

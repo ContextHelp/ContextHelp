@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "created_at": "2026-01-01T09:00:00Z",
+      "object_id": "item-00",
+      "source": "https://example.com/joints/dovetail"
+    },
+    {
+      "created_at": "2026-01-01T09:00:00Z",
+      "object_id": "item-01",
+      "source": "https://example.com/joints/mortise"
+    }
+  ],
+  "next_cursor": null
+}

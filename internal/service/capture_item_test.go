@@ -49,7 +49,7 @@ func TestListItems_HiddenListNotFound(t *testing.T) {
 	seedList(t, driver, "jp-list", "https://example.com/list", "jp-vis", "jp-hid")
 	ctx := writerCtx(t, driver)
 	for _, src := range []string{"", "doc:vis", "doc:hid"} {
-		_, _, err := svc.ListItems(ctx, "jp-list", ListItemsQuery{Source: src})
+		_, _, err := svc.listItems(ctx, "jp-list", ListItemsQuery{Source: src})
 		require.ErrorIs(t, err, ErrListNotFound, "source %q", src)
 		require.ErrorIs(t, err, storage.ErrNotFound)
 	}
@@ -64,19 +64,19 @@ func TestListItems_HiddenItemsNotListed(t *testing.T) {
 	sharingtest.Grant(t, driver, sharing.Policy{Name: "jp-lists", Data: "type==list"}, jpWriter)
 	ctx := writerCtx(t, driver)
 
-	items, next, err := svc.ListItems(ctx, "jp-list", ListItemsQuery{})
+	items, next, err := svc.listItems(ctx, "jp-list", ListItemsQuery{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"jp-vis"}, itemIDsOf(items))
 	assert.Empty(t, next)
 
-	items, _, err = svc.ListItems(ctx, "jp-list", ListItemsQuery{Source: "doc:hid"})
+	items, _, err = svc.listItems(ctx, "jp-list", ListItemsQuery{Source: "doc:hid"})
 	require.NoError(t, err)
 	assert.Empty(t, items)
-	never, _, err := svc.ListItems(ctx, "jp-list", ListItemsQuery{Source: "doc:never"})
+	never, _, err := svc.listItems(ctx, "jp-list", ListItemsQuery{Source: "doc:never"})
 	require.NoError(t, err)
 	assert.Equal(t, never, items)
 
-	owner, _, err := svc.ListItems(ownerCtx(), "jp-list", ListItemsQuery{})
+	owner, _, err := svc.listItems(ownerCtx(), "jp-list", ListItemsQuery{})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"jp-vis", "jp-hid"}, itemIDsOf(owner))
 }
@@ -84,7 +84,7 @@ func TestListItems_HiddenItemsNotListed(t *testing.T) {
 // An object that is not a list is not found as a list.
 func TestListItems_NotAList(t *testing.T) {
 	svc, _ := jpEnv(t)
-	_, _, err := svc.ListItems(ownerCtx(), "jp-vis", ListItemsQuery{})
+	_, _, err := svc.listItems(ownerCtx(), "jp-vis", ListItemsQuery{})
 	require.ErrorIs(t, err, ErrListNotFound)
 }
 
@@ -93,18 +93,18 @@ func TestListItems_NotAList(t *testing.T) {
 func TestListItems_Cursor(t *testing.T) {
 	svc, driver := jpEnv(t)
 	seedList(t, driver, "jp-list", "https://example.com/list", "jp-vis", "jp-hid")
-	first, next, err := svc.ListItems(ownerCtx(), "jp-list", ListItemsQuery{Limit: 1})
+	first, next, err := svc.listItems(ownerCtx(), "jp-list", ListItemsQuery{Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, first, 1)
 	require.NotEmpty(t, next)
-	second, last, err := svc.ListItems(ownerCtx(), "jp-list", ListItemsQuery{Limit: 1, Cursor: next})
+	second, last, err := svc.listItems(ownerCtx(), "jp-list", ListItemsQuery{Limit: 1, Cursor: next})
 	require.NoError(t, err)
 	require.Len(t, second, 1)
 	assert.Empty(t, last)
 	assert.Equal(t, []string{"jp-hid", "jp-vis"}, []string{first[0].ObjectID, second[0].ObjectID}, "same created_at: by id")
 
 	for _, c := range []string{"%%%", "bm8tc2VwYXJhdG9y", "eHx5"} {
-		_, _, err := svc.ListItems(ownerCtx(), "jp-list", ListItemsQuery{Cursor: c})
+		_, _, err := svc.listItems(ownerCtx(), "jp-list", ListItemsQuery{Cursor: c})
 		require.ErrorIs(t, err, ErrInvalidCursor, "cursor %q", c)
 	}
 }
