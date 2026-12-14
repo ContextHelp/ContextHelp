@@ -200,15 +200,60 @@ export class LookupWorker implements LookupService {
    */
   private async gate(raw: string): Promise<{ blocked: PageBlock } | { url: string; ctx: LookupContext }> {
     const ctx = await this.deps.context();
-    if (!ctx.lookupsEnabled) return { blocked: 'lookups-off' };
-    if (!isLocalhost(ctx.serverUrl) || !inEffect(ctx)) return { blocked: 'remote-server' };
+    const server = this.serverGate(ctx);
+    if (server && server !== 'history-recorded') return { blocked: server };
     if (!(await this.deps.tabsGranted())) return { blocked: 'no-grant' };
     const url = lookupUrl(raw);
     if (!url) return { blocked: 'not-lookable' };
     if (!domainAllowed(new URL(url).hostname, ctx.domainAllow, ctx.domainDeny)) return { blocked: 'domain' };
     // A server known to record history: nothing goes, not even a cached answer.
-    if (this.probes.get(originOf(ctx.serverUrl)) === 'refused') return { blocked: 'history-recorded' };
+    if (server) return { blocked: server };
     return { url, ctx };
+  }
+
+  /**
+   * The rules about the server alone, page or not: lookups on, the server
+   * on this computer, not known to record history. Null when all allow it.
+   */
+  private serverGate(ctx: LookupContext): PageBlock | null {
+    if (!ctx.lookupsEnabled) return 'lookups-off';
+    if (!isLocalhost(ctx.serverUrl) || !inEffect(ctx)) return 'remote-server';
+    if (this.probes.get(originOf(ctx.serverUrl)) === 'refused') return 'history-recorded';
+    return null;
+  }
+
+  /**
+   * A typed search that must leave nothing in the server's history (the
+   * omnibox's suggestions), under the server rules of a lookup: lookups
+   * on, the server on this computer, the history probe confirmed (asked
+   * first when this worker has not asked the server yet), the rules again
+   * after it, same server and profile; sent with history=false. An answer
+   * without `X-Search-History: off` is dropped and turns lookups off for
+   * the server. No page is involved: the page rules (the `tabs` grant, the
+   * domain lists) do not apply. Rejects when the server cannot be reached.
+   */
+  async search(q: string, limit: number): Promise<RelatedLookup> {
+    const epoch = this.epoch;
+    const first = await this.deps.context();
+    const refused = this.serverGate(first);
+    if (refused) return { blocked: refused };
+    const scope: LookupScope = { serverOrigin: originOf(first.serverUrl), profile: first.profile };
+    const probe = await this.probe(scope.serverOrigin, first);
+    if (probe === null) throw new Unreachable('network');
+    if (probe === 'refused') return { blocked: 'history-recorded' };
+    const ctx = await this.deps.context();
+    const again = this.serverGate(ctx);
+    if (again) return { blocked: again };
+    if (epoch !== this.epoch || originOf(ctx.serverUrl) !== scope.serverOrigin || ctx.profile !== scope.profile) {
+      return { blocked: 'changed' };
+    }
+    const res = await ctx.api.lookup(q, { limit, ...(scope.profile ? { profile: scope.profile } : {}) });
+    if (!res.historyOff) {
+      this.probes.set(scope.serverOrigin, 'refused');
+      return { blocked: 'history-recorded' };
+    }
+    if (epoch !== this.epoch) return { blocked: this.serverGate(await this.deps.context()) ?? 'changed' };
+    return { items: res.data };
   }
 
   /**

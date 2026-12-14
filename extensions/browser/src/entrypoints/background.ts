@@ -413,19 +413,24 @@ export default defineBackground(() => {
     page,
     sidepanel,
   });
-  // The `ctxt` address bar keyword (FR-12): suggestions from the same
-  // knowledge search as the sidebar's box, Enter opens the sidebar on the
-  // results through navigate(). The focused window is read while the user
-  // types; only its id is used.
+  // The `ctxt` address bar keyword (FR-12): suggestions through the lookup
+  // gate (lookups on, a local server that confirmed it keeps no search
+  // history, history=false), so a typed prefix is never recorded; Enter
+  // opens the sidebar on the results through navigate(). The focused
+  // window is read while the user types: its id, and whether it is
+  // private; a private or unknown window sends nothing.
   registerOmnibox(
     chrome.omnibox,
     new Omnibox({
-      search: (q, params) => knowledge.search(q, params),
+      suggest: async (q, limit) => {
+        const r = await lookups.search(q, limit);
+        return r.blocked ? null : r.items;
+      },
       navigate: (t, at) => navigator.navigate(t, at),
       sidepanel,
-      currentWindowId: async () => {
+      currentWindow: async () => {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        return tab?.windowId;
+        return tab ? { windowId: tab.windowId, incognito: tab.incognito } : undefined;
       },
     }),
   );

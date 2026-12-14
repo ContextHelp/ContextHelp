@@ -1,9 +1,18 @@
 import { createPanel, type PanelTarget } from '@exo/cli/panel';
 import type { KnowledgeObject } from '../api/types';
-import type { SearchPage, SearchParams } from '../data/source';
 import { SidepanelWorker } from '../worker/page';
 import { sidebarNavigator } from '../worker/testing/navigator';
-import { DEBOUNCE_MS, MAX_DESCRIPTION, Omnibox, SUGGESTIONS, describeObject, registerOmnibox, type OmniboxLike, type Suggestion } from './omnibox';
+import {
+  DEBOUNCE_MS,
+  MAX_DESCRIPTION,
+  Omnibox,
+  SUGGESTIONS,
+  describeObject,
+  registerOmnibox,
+  type FocusedWindow,
+  type OmniboxLike,
+  type Suggestion,
+} from './omnibox';
 
 const obj = (id: string, extra: Partial<KnowledgeObject> = {}): KnowledgeObject => ({
   id,
@@ -24,27 +33,34 @@ function deferred<T>() {
 const sideOpen = jest.fn<Promise<void>, [PanelTarget]>();
 const panel = createPanel({ sidePanel: { open: sideOpen, setPanelBehavior: jest.fn() } });
 
-let search: jest.Mock<Promise<SearchPage>, [string, SearchParams]>;
-let windowId: jest.Mock<Promise<number | undefined>, []>;
+let search: jest.Mock<Promise<KnowledgeObject[] | null>, [string, number]>;
+let focused: jest.Mock<Promise<FocusedWindow | undefined>, []>;
+let navigate: jest.Mock;
+let showSearch: jest.Mock;
 let routes: ReturnType<typeof sidebarNavigator>['store']['writes'];
 let omnibox: Omnibox;
 
 function setup() {
   const { navigator, store } = sidebarNavigator(panel);
   routes = store.writes;
+  const sidepanel = new SidepanelWorker(navigator);
+  navigate = jest.fn((t, at) => navigator.navigate(t, at));
+  showSearch = jest.fn((q, at) => sidepanel.showSearch(q, at));
   omnibox = new Omnibox({
-    search: (q, p) => search(q, p),
-    navigate: (t, at) => navigator.navigate(t, at),
-    sidepanel: new SidepanelWorker(navigator),
-    currentWindowId: () => windowId(),
+    suggest: (q, limit) => search(q, limit),
+    navigate,
+    sidepanel: { showSearch },
+    currentWindow: () => focused(),
   });
 }
+
+const NORMAL: FocusedWindow = { windowId: 7, incognito: false };
 
 beforeEach(() => {
   jest.useFakeTimers();
   sideOpen.mockReset().mockResolvedValue(undefined);
-  search = jest.fn().mockResolvedValue({ items: [obj('o1', { summaries: ['Rust book\nmore'] }), obj('o2', { source: 'https://e.test/x' })] });
-  windowId = jest.fn().mockResolvedValue(7);
+  search = jest.fn().mockResolvedValue([obj('o1', { summaries: ['Rust book\nmore'] }), obj('o2', { source: 'https://e.test/x' })]);
+  focused = jest.fn().mockResolvedValue(NORMAL);
   setup();
 });
 
@@ -58,14 +74,16 @@ const flush = async () => {
 };
 
 describe('omnibox suggestions', () => {
-  it('asks the knowledge search for five rows after the debounce and suggests them', async () => {
+  it('asks the gated search for five rows after the debounce and suggests them', async () => {
     const suggest = jest.fn<void, [Suggestion[]]>();
     omnibox.changed('  rust ', suggest);
     jest.advanceTimersByTime(DEBOUNCE_MS - 1);
+    await flush();
     expect(search).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1);
+    await flush();
     expect(search).toHaveBeenCalledTimes(1);
-    expect(search).toHaveBeenCalledWith('rust', { limit: SUGGESTIONS, profile: null });
+    expect(search).toHaveBeenCalledWith('rust', SUGGESTIONS);
     expect(SUGGESTIONS).toBe(5);
     await flush();
     expect(suggest).toHaveBeenCalledWith([
@@ -82,23 +100,26 @@ describe('omnibox suggestions', () => {
     jest.advanceTimersByTime(100);
     omnibox.changed('rus', suggest);
     jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
     expect(search).toHaveBeenCalledTimes(1);
     expect(search.mock.calls[0][0]).toBe('rus');
   });
 
   it('drops a response that arrives after a newer request', async () => {
-    const first = deferred<SearchPage>();
-    const second = deferred<SearchPage>();
+    const first = deferred<KnowledgeObject[] | null>();
+    const second = deferred<KnowledgeObject[] | null>();
     search.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const oldSuggest = jest.fn();
     const newSuggest = jest.fn();
     omnibox.changed('old', oldSuggest);
     jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
     omnibox.changed('new', newSuggest);
     jest.advanceTimersByTime(DEBOUNCE_MS);
-    second.resolve({ items: [obj('n1', { summaries: ['New'] })] });
     await flush();
-    first.resolve({ items: [obj('x1', { summaries: ['Old'] })] });
+    second.resolve([obj('n1', { summaries: ['New'] })]);
+    await flush();
+    first.resolve([obj('x1', { summaries: ['Old'] })]);
     await flush();
     expect(oldSuggest).not.toHaveBeenCalled();
     expect(newSuggest).toHaveBeenCalledTimes(1);
@@ -106,19 +127,21 @@ describe('omnibox suggestions', () => {
   });
 
   it('suggests nothing once the input was entered or cancelled', async () => {
-    const pending = deferred<SearchPage>();
+    const pending = deferred<KnowledgeObject[] | null>();
     search.mockReturnValueOnce(pending.promise);
     const suggest = jest.fn();
     omnibox.changed('rust', suggest);
     jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
     omnibox.cancelled();
-    pending.resolve({ items: [obj('o1')] });
+    pending.resolve([obj('o1')]);
     await flush();
     expect(suggest).not.toHaveBeenCalled();
 
     omnibox.changed('rust', suggest);
     omnibox.cancelled();
     jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
     expect(search).toHaveBeenCalledTimes(1);
   });
 
@@ -142,6 +165,86 @@ describe('omnibox suggestions', () => {
     expect(suggest).not.toHaveBeenCalled();
     expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
     warn.mockRestore();
+  });
+
+  it('suggests no rows when the lookup gate refuses', async () => {
+    search.mockResolvedValueOnce(null);
+    const suggest = jest.fn();
+    omnibox.changed('rust', suggest);
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
+    expect(suggest).toHaveBeenCalledWith([]);
+    await omnibox.entered('o1', 'currentTab');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(routes).toEqual([{ path: '/browse?q=o1', windowId: 7 }]);
+  });
+});
+
+describe('omnibox in a private or unknown window', () => {
+  it.each<[string, () => Promise<FocusedWindow | undefined>]>([
+    ['private', async () => ({ windowId: 7, incognito: true })],
+    ['unknown: no incognito field', async () => ({ windowId: 7 })],
+    ['unknown: no focused tab', async () => undefined],
+    ['unknown: the read failed', async () => Promise.reject(new Error('no window'))],
+  ])('%s: typing and Enter send nothing', async (_, read) => {
+    focused.mockImplementation(read);
+    const suggest = jest.fn();
+    omnibox.started();
+    omnibox.changed('rust', suggest);
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
+    expect(search).not.toHaveBeenCalled();
+    expect(suggest).toHaveBeenCalledWith([]);
+    await omnibox.entered('rust', 'currentTab');
+    await omnibox.entered('o1', 'currentTab');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(showSearch).not.toHaveBeenCalled();
+    expect(sideOpen).not.toHaveBeenCalled();
+    expect(routes).toEqual([]);
+  });
+
+  it('a search waits for the window read: none goes when it shows a private window', async () => {
+    const read = deferred<FocusedWindow | undefined>();
+    focused.mockReturnValue(read.promise);
+    const suggest = jest.fn();
+    omnibox.changed('rust', suggest);
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
+    expect(search).not.toHaveBeenCalled();
+    read.resolve({ windowId: 7, incognito: true });
+    await flush();
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('the latest read decides: a window that turned private sends nothing', async () => {
+    omnibox.started();
+    await flush();
+    focused.mockResolvedValue({ windowId: 8, incognito: true });
+    const suggest = jest.fn();
+    omnibox.changed('rust', suggest);
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
+    await omnibox.entered('rust', 'currentTab');
+    expect(search).not.toHaveBeenCalled();
+    expect(showSearch).not.toHaveBeenCalled();
+    expect(sideOpen).not.toHaveBeenCalled();
+  });
+
+  it('Enter before the latest read is in sends nothing, even after a normal read earlier', async () => {
+    omnibox.started();
+    await flush();
+    const read = deferred<FocusedWindow | undefined>();
+    focused.mockReturnValue(read.promise);
+    omnibox.changed('rust', jest.fn());
+    await omnibox.entered('rust', 'currentTab');
+    read.resolve(NORMAL);
+    await flush();
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    await flush();
+    expect(search).not.toHaveBeenCalled();
+    expect(showSearch).not.toHaveBeenCalled();
+    expect(sideOpen).not.toHaveBeenCalled();
+    expect(routes).toEqual([]);
   });
 });
 
@@ -195,20 +298,28 @@ describe('omnibox enter', () => {
   it('reads the window again as the user types', async () => {
     omnibox.started();
     await flush();
-    windowId.mockResolvedValue(9);
+    focused.mockResolvedValue({ windowId: 9, incognito: false });
     omnibox.changed('r', jest.fn());
     await flush();
     await omnibox.entered('r', 'currentTab');
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 9 });
   });
 
-  it('with no known window still hands the search to an open sidebar', async () => {
-    windowId.mockResolvedValue(undefined);
-    sideOpen.mockRejectedValue(new Error('No window'));
+  it('opens nothing for blank or over-long text', async () => {
     omnibox.started();
     await flush();
-    await expect(omnibox.entered('rust', 'currentTab')).rejects.toThrow();
-    expect(routes).toEqual([{ path: '/browse?q=rust', windowId: undefined }]);
+    await omnibox.entered('   ', 'currentTab');
+    await omnibox.entered('x'.repeat(513), 'currentTab');
+    expect(sideOpen).not.toHaveBeenCalled();
+    expect(routes).toEqual([]);
+  });
+
+  it('opens a hand-typed object id as a search unless it was suggested', async () => {
+    omnibox.started();
+    await flush();
+    await omnibox.entered('o1', 'currentTab');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(routes).toEqual([{ path: '/browse?q=o1', windowId: 7 }]);
   });
 });
 
