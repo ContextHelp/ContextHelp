@@ -48,13 +48,14 @@ func runShutdown(cmd *cobra.Command, _ []string) error {
 	if handled, err := maybeRunShutdownPod(cmd, defaultDpkmsPodDeps); handled || err != nil {
 		return err
 	}
-	return signalInstance(cmd, syscall.SIGTERM, "SIGTERM")
+	return signalInstance(cmd, syscall.SIGTERM, "SIGTERM", nil)
 }
 
 // signalInstance sends sig (named sigName in the confirmation) to the
 // running dpkms instance on --port, or on server.port when the flag is
-// unset.
-func signalInstance(cmd *cobra.Command, sig syscall.Signal, sigName string) error {
+// unset. A non-nil check runs on the instance first; its error refuses
+// the signal.
+func signalInstance(cmd *cobra.Command, sig syscall.Signal, sigName string, check func(runDir string, info pidfile.Info) error) error {
 	port, _ := cmd.Flags().GetInt("port")
 	if port == 0 {
 		port = cfg.Server.Port
@@ -72,6 +73,11 @@ func signalInstance(cmd *cobra.Command, sig syscall.Signal, sigName string) erro
 
 	for _, info := range instances {
 		if info.Port == port {
+			if check != nil {
+				if err := check(runDir, info); err != nil {
+					return err
+				}
+			}
 			proc, err := os.FindProcess(info.PID)
 			if err != nil {
 				return fmt.Errorf("find process %d: %w", info.PID, err)

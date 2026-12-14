@@ -18,6 +18,10 @@ By default targets the instance listening on server.port (config file,
 overridden by CH_SERVER_PORT). Use --port to target a specific instance
 when multiple are running.
 
+An instance started by an older dpkms, which ends at once on SIGUSR2,
+is refused: stop it (dpkms shutdown) and start it again. To apply an
+edit to the profile section without a restart, use dpkms reload.
+
 Examples:
   dpkms reboot
   dpkms reboot --port 8081`,

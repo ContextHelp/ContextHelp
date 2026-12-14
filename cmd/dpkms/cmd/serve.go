@@ -55,10 +55,11 @@ var serveCmd = &cobra.Command{
 The worker processes jobs enqueued by 'ctxt analyze' and executes
 the configured pipelines to create knowledge objects.
 
-SIGHUP reloads the profile section of the configuration; it does not
-stop the server. A serve started in a terminal keeps running when the
-terminal closes: use 'dpkms reboot' to restart it and 'dpkms shutdown'
-(or 'dpkms stop') to end it.
+SIGHUP reloads the profile section of the configuration ('dpkms reload'
+sends it and reports the outcome); it does not stop the server. A serve
+started in a terminal keeps running when the terminal closes: use
+'dpkms reboot' to restart it and 'dpkms shutdown' (or 'dpkms stop') to
+end it. With the pod runner, serve does not watch SIGHUP.
 
 Examples:
   # Start with default settings
@@ -195,6 +196,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if daemon, _ := cmd.Flags().GetBool("daemon"); daemon {
 		return daemonize()
 	}
+
+	// SIGHUP reloads the config once the watch below registers; until
+	// then it is dropped, never left to end a starting serve.
+	holdReloadSignal()
 
 	// Resolve instance name: flag > derive from DB basename.
 	instanceName, err := resolveInstanceName(cmd)
@@ -527,6 +532,18 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err := pidfile.CheckNameConflict(runDir, instanceName); err != nil {
 		return err
 	}
+	// The reload watch and its recorded state come before the pidfile:
+	// a command that finds the pidfile finds an instance that takes
+	// SIGHUP as reload and records the outcome beside it.
+	reloadCtx, stopReload := context.WithCancel(context.Background())
+	defer stopReload()
+	if watchConfigReload(reloadCtx, st.Config) {
+		stopRecord, err := recordReloads(runDir, port, st.Bus)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not record reload state (config reload commands will not signal this instance): %v\n", err)
+		}
+		defer stopRecord()
+	}
 	// Absolute, so dpkms profile run from another directory finds the
 	// instance reading the file it edits.
 	configPath := cfgFile
@@ -681,9 +698,6 @@ func runServe(cmd *cobra.Command, args []string) error {
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, stopSignals...)
 	runner.signals = sigCh
-	reloadCtx, stopReload := context.WithCancel(context.Background())
-	defer stopReload()
-	watchConfigReload(reloadCtx, st.Config)
 
 	fmt.Println()
 	fmt.Println("dPKMS is ready. Press Ctrl+C to stop.")

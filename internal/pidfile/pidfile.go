@@ -122,6 +122,9 @@ func scan(dir string, self int) ([]Info, error) {
 			// renaming a live entry over this very path.
 			if locked {
 				_ = os.Remove(path)
+				if port, ok := PortFromFilename(e.Name()); ok {
+					_ = RemoveReload(dir, port)
+				}
 			}
 			continue
 		}

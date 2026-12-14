@@ -62,6 +62,44 @@ func LogReloads(b bus.Bus, log *slog.Logger) func() {
 	})
 }
 
+// ReloadOutcome is one reload's outcome, stated without values:
+// Applied with the config paths it changed, or refused (Applied false)
+// with the kit's Reason and, for a change outside the reloadable
+// section, the offending paths.
+type ReloadOutcome struct {
+	Applied  bool
+	Reason   string
+	Sections []string
+}
+
+// ProfilesChanged reports whether the outcome changed a profile
+// section.
+func (o ReloadOutcome) ProfilesChanged() bool {
+	return o.Applied && slices.ContainsFunc(o.Sections, isProfileSection)
+}
+
+// OnReload calls fn with the outcome of every reload published on b,
+// in order, and returns the unsubscribe func. The bus runs it in the
+// reloading goroutine, so fn has seen an outcome before Reload returns.
+func OnReload(b bus.Bus, fn func(ReloadOutcome)) func() {
+	return b.Subscribe(TopicDpkmsConfigReloadAll, func(_ context.Context, e bus.Event) error {
+		switch p := e.Payload.(type) {
+		case kitconfig.ReloadedPayload:
+			fn(ReloadOutcome{Applied: true, Sections: nonEmpty(p.Changed)})
+		case kitconfig.ReloadFailedPayload:
+			fn(ReloadOutcome{Reason: string(p.Reason), Sections: nonEmpty(p.Offending)})
+		}
+		return nil
+	})
+}
+
+func nonEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return slices.Clone(s)
+}
+
 // ProfileCaches drops every cache derived from profile definitions when
 // a reload changed the profile section. A cache that derives state from
 // profiles registers its drop func here; it also keys on the snapshot
