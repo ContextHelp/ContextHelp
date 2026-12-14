@@ -202,9 +202,16 @@ func reloadTargets(req ReloadRequest) ([]pidfile.Info, error) {
 	return out, nil
 }
 
+// absClean names the file p as the instances compare it: absolute,
+// with symlinks resolved, so a file named through a link matches the
+// file it points at. A path that does not resolve stays absolute.
 func absClean(p string) string {
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
 	}
-	return filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
 }
