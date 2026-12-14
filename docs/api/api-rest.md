@@ -314,6 +314,45 @@ same page captured twice carries the same `source`.
 | `GET /captures` | `read:objects` | `source` | nothing: the highlight captures of a page, for repaint |
 | `GET /lists/{id}/items` | `read:objects` | | nothing: the items of a list object, to skip items already captured |
 
+**Commands.** Each capture route is a `ctxt` command that sends the same
+body to the same route; `--format json` prints the body the route
+answers:
+
+| Endpoint | Command |
+| --- | --- |
+| `POST /capture/page` | `ctxt capture page <url>` (`--stdin` or `--content-file F` for the text; none: the server fetches) |
+| `POST /capture/selection` | `ctxt capture selection <url>` (`--text-file F` or `--stdin`, `--anchor-file F`) |
+| `POST /capture/element` | `ctxt capture element <url> --selector S` (`--content-file F` or `--stdin`) |
+| `POST /capture/item` | `ctxt capture item --list-url U` (`--fields-file F`, `--list-query-file F`, `--source`) |
+| `POST /capture/preview` | `ctxt capture preview <url>` |
+| `GET /capture/recent` | `ctxt capture recent` |
+
+Titles, notes, selections, content, item fields, list queries and
+`auth_state` are read from a file or stdin (`--note-file F`, `--note -`,
+`--auth-state-file F`, `--auth-state -`), never from the command line. A
+URL may come from `--url-file F` (`--list-url-file`, `--source-file` on
+`item`) to keep it out of shell history. The shared flags fill these body
+fields: `--stance` sets `stance`, `--idempotency-key` sets
+`idempotency_key` (default: a fresh key per run), `--source-key` sets
+`source_key`, `--attach-to` sets `attach_to`, `--sitting` sets
+`sitting_id`, each `--feedback kind:value=accept|dismiss` adds an item to
+`suggestions_feedback`, `--expires` sets `expires_at`, `--expires-scope`
+sets `expiry_scope`, `--encrypt` sets `encrypt`, and `--encrypt-scope`
+sets `encrypt_scope` and `encrypt`. `capture item` takes no
+`--source-key` or `--attach-to`, as the route refuses both. `ctxt capture --inbox` sends
+`idempotency_key` and `stance` to `POST /inbox`, and `ctxt capture` /
+`ctxt analyze` send `stance` (and `ctxt capture` an `idempotency_key`) to
+`POST /analyze`.
+
+**Fields.** A page, selection, element or item body ignores any field it
+does not take, `/analyze`'s own (`raw`, `force`, `known_hash`, `data`,
+`metadata`, ...) included; what the route decides (whether the content is
+supplied or fetched, the page an excerpt is part of, the list an item
+joins) is never read from the body. `encrypt`, `encrypt_scope`,
+`expires_at`, `expiry_scope` and `auth_state` are taken as sent.
+`POST /capture/preview` refuses any field but `url` and `pipeline`
+(`400 BAD_REQUEST`).
+
 **CORS.** A remote server sends no CORS headers and needs none: the
 extension reaches it through a host permission the user grants at
 runtime. On localhost (`Host` is `localhost`, `127.0.0.1` or `::1`) the
