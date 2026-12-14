@@ -52,7 +52,7 @@ export const NO_CAPTURES = 'No captures from this page yet.';
 export const NOT_YOURS = "Someone else's capture: stance not shown";
 
 /** The stance filter leaves nothing on the page. */
-export const NONE_WITH_STANCE = 'No captures with this stance on the page.'
+export const NONE_WITH_STANCE = 'No captures with this stance on the page.';
 
 /** Mentions of the page's object a stance spread is read for. */
 export const SPREAD_MENTIONS = 3;
@@ -219,10 +219,22 @@ function PageCaptures() {
   const captures = usePageCaptures();
   const [shown, setShown] = useState<Stance | null>(null);
   if (!captures.supported) return null;
-  if (captures.error != null) return <ReadError error={captures.error} />;
   const view = captures.data;
-  if (!view) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
-  if (view.blocked) return <Reason block={view.blocked} />;
+  const state =
+    captures.error != null ? (
+      <ReadError error={captures.error} />
+    ) : !view ? (
+      <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />
+    ) : view.blocked ? (
+      <Reason block={view.blocked} />
+    ) : null;
+  if (state || !view || view.blocked)
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <Separator />
+        {state}
+      </div>
+    );
   const gone = new Set(view.missing);
   const matches = (c: PageCapture) => shown === null || (c.own && c.stance === shown);
   const onPage = view.items.filter((c) => !gone.has(c.id) && matches(c));
@@ -235,8 +247,11 @@ function PageCaptures() {
       ) : (
         <>
           <StanceFilter counts={stanceCounts(view.items)} total={view.items.length} value={shown} onChange={setShown} />
-          <CaptureList label="Captures from this page" items={onPage} />
-          {onPage.length === 0 && <p className="py-2 text-sm text-muted-foreground">{NONE_WITH_STANCE}</p>}
+          {onPage.length > 0 ? (
+            <CaptureList label="Captures from this page" items={onPage} />
+          ) : (
+            shown !== null && <p className="py-2 text-sm text-muted-foreground">{NONE_WITH_STANCE}</p>
+          )}
           {notOnPage.length > 0 && (
             <div className="flex min-w-0 flex-col gap-1">
               <h3 className="text-xs font-medium text-muted-foreground">{NOT_ON_PAGE}</h3>

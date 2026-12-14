@@ -234,6 +234,14 @@ describe('this page: captures with stance and note, stance filter, not on page a
     fireEvent.click(within(await filter()).getByRole('radio', { name: 'Lean disagree 1' }));
     expect(await screen.findByText(NONE_WITH_STANCE)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: NOT_ON_PAGE })).getByText('quote c5')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Captures from this page' })).toBeNull();
+  });
+
+  it('every capture gone from the page: no empty list and no filter message under All', async () => {
+    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: { ...CAPTURES, missing: CAPTURES.items.map((c) => c.id) } });
+    await screen.findByRole('list', { name: NOT_ON_PAGE });
+    expect(screen.queryByRole('list', { name: 'Captures from this page' })).toBeNull();
+    expect(screen.queryByText(NONE_WITH_STANCE)).toBeNull();
   });
 
   it('anchors that did not resolve are listed as not on page anymore, apart from the rest', async () => {
