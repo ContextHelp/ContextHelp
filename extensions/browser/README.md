@@ -353,8 +353,9 @@ soon as the typed server is on another origin.
   redaction is on.
 - The worker enforces both before sending anything about a page, whichever
   page asked (`src/models/outbound.ts`): capture staging, note to inbox and
-  the `capture.submit` job check the page host against the domain lists, then
-  redact title, note, hints, mentions and captured text. A refused page sends
+  the `capture.submit` job check the page host, and an item's link host,
+  against the domain lists, then redact title, note, hints, mentions,
+  captured text and a list's detected query. A refused page sends
   nothing: the request rejects with `CaptureOff` and the side panel shows
   "Capture is off for this site in Options."; a queued capture is marked
   rejected with that text. Page URLs are checked, not redacted (the
@@ -1120,15 +1121,27 @@ object on the server (S-18, `POST /capture/item`).
   normalized link. Without an http(s) link, or past 512 bytes normalized,
   the item has no `source` and the server keys it on the list and its
   content.
+- The domain lists apply to each item's link as to the page: an item
+  whose http(s) link is to a host the lists refuse (a deny match, `*.host`
+  on the bare host too, or a host off a non-empty allow list) is not
+  staged. Its id in the `stageItems` answer is null and it is counted in
+  `refused.domain`; the bar says how many were not staged. "Capture N"
+  checks the link again, so a list changed after staging rejects the item
+  as capture off, unsent. A link that is not http(s) names no host and is
+  never sent.
 - `list.url` is the page's normalized URL, taken from the sender, never
   from the draft; `list.pages` is that one page.
 - `list.query`, the detected query, is the value of the first of these
   query keys in the list URL, trimmed, compared without case: `q`,
-  `query`, `search`, `search_query`, `keywords`, `keyword`, `k`, `s`,
-  `term`, `text` (`src/url/list-query.ts`). An empty value moves on to the
-  next key; a value past 512 characters, or none of the keys, sends no
-  query. Nothing but the URL is read: not the page's search box, heading
-  or title.
+  `query`, `search`, `search_query`, `keywords`, `keyword`, `term`
+  (`src/url/list-query.ts`). `s`, `k` and `text` are left out: they often
+  hold a session id, a key or token, or a share body. An empty value moves
+  on to the next key; a value past 512 characters, or none of the keys,
+  sends no query. Nothing but the URL is read: not the page's search box,
+  heading or title. The query is redacted like other text before it is
+  sent (`list.query` in the outbound redaction).
+- Items can carry third parties' names (authors, bylines); redaction is
+  not PII removal.
 - The sidebar's pending list names each item by its title (else the
   start of its text) and, while items are pending, shows the Scope block:
   "N selected · All M on this page" and "All across pages" (not
@@ -1149,8 +1162,8 @@ object on the server (S-18, `POST /capture/item`).
   "Capture N" with more than 50 of them items, without `confirmed` is
   refused whole (`NeedsConfirmation`) before anything is staged or
   counted. Single clicks stage one item each and never ask. The
-  `stageItems` answer carries the embedder kind with the capture ids; the
-  content-script service keeps its seven methods.
+  `stageItems` answer carries the embedder kind and the refused count with
+  the capture ids; the content-script service keeps its seven methods.
 
 ### Highlight repaint
 
@@ -1975,13 +1988,15 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - No badge count yet, so none is refetched on a switch.
 - Re-collecting a list stages every picked item again: the extension does
   not ask the server which items it already holds. The server matches an
-  item by its source and stores no duplicate object (it links the stored
-  one into the list), but each re-collected item still counts against the
-  daily capture limit at "Capture N".
-- "All across pages" is shown and not available yet; so is the
-  confirmation above 50 items, which comes with it.
-- The domain lists apply to the list page, not to each item's link: an
-  item linking to a denied domain is staged and sent from an allowed page.
+  item with a source by that source and stores no duplicate object (it
+  links the stored one into the list); an item without a source is matched
+  by its list and a hash of its content, so changed text ("3 hours ago", a
+  rotating excerpt) or another list URL makes a new object. Each
+  re-collected item counts against the daily capture limit at "Capture N".
+- "All across pages" is shown and not available yet.
+- Item links keep their query strings (normalized: no credentials,
+  fragment or tracking keys); a token in a page-supplied link (`?token=`,
+  `?sig=`) is sent as it is, as for page URLs.
 - Picking a new list on the same page needs every item of the current
   one deselected first; the field map is that of the first pick.
 - After "Capture N" the page's picker still shows the sent items as
