@@ -11,16 +11,44 @@ import type { Page } from '@playwright/test';
 import { E2E_PROFILE, E2E_TOKEN, apiGet, startServer, type Server } from './dpkms';
 
 /**
- * Why the scenarios are fixme. Settings are seeded only through the options
- * page, whose Save asks for the server's host grant (and lookups for the
- * tabs grant) with chrome.permissions.request; headless Chromium never
- * settles that request (@exo/e2e README, "Permissions seeding").
+ * Why the capture scenarios are fixme. Page captures wait on content-script
+ * injection, which waits on the Exo registrar pin.
  */
-export const NO_HEADLESS_GRANT =
-  'Exo: no headless optional permission grant; chrome.permissions.request never settles headless, so the options page cannot save the server or turn lookups on';
-/** Page captures wait on content-script injection, which waits on the Exo registrar pin. */
 export const CAPTURE_INJECTION =
   'page capture injection waits on the Exo registrar pin (content-script registration with server exclusion)';
+
+/**
+ * Test timeout for a granted scenario: dpkms starts, then the browser
+ * launches twice (grant phase, test phase) before the test body runs.
+ */
+export const GRANTED_TIMEOUT_MS = 90_000;
+
+/** The optional API permissions a scenario may be granted up front. */
+export type OptionalPermission = 'tabs' | 'scripting';
+
+/**
+ * Host grant for the server: its origin as a Chrome match pattern (the
+ * port kept), the same pattern the options page asks for on Save. Narrower
+ * than the declared optional `<all_urls>`.
+ */
+export function serverGrant(server: Server): string {
+  return `${new URL(server.url).origin}/*`;
+}
+
+/**
+ * `exoGrants` for a scenario, for `test.use`: the server's host grant plus
+ * the named optional permissions, nothing else. Headless Chromium never
+ * settles a chrome.permissions.request for a fresh grant, so the options
+ * page could not save; @exo/e2e grants these before launch (from the build's
+ * optional set only; anything undeclared fails the launch), and the page's
+ * own requests then resolve true with no prompt. Settings are still saved
+ * through the options page, as a user does.
+ */
+export function grants(...permissions: OptionalPermission[]) {
+  return async ({ server }: { server: Server }, use: (values: string[]) => Promise<void>) => {
+    await use([...permissions, serverGrant(server)]);
+  };
+}
 
 export const ARTICLE_TITLE = 'An article about apples';
 
@@ -51,7 +79,12 @@ async function startSite(): Promise<{ site: Site; close: () => Promise<void> }> 
   const origin = `http://127.0.0.1:${port}`;
   return {
     site: { article: `${origin}/article`, other: `${origin}/other` },
-    close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+    // The browser keeps its connections alive; close would wait on them.
+    close: () =>
+      new Promise<void>((resolve) => {
+        srv.close(() => resolve());
+        srv.closeAllConnections();
+      }),
   };
 }
 

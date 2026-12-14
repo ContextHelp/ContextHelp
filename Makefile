@@ -519,13 +519,15 @@ install-browser-ext-chromium:
 ##
 ## Builds bin/dpkms and hands it to the suite as DPKMS_BIN: e2e/dpkms.ts
 ## starts it with a throwaway config, store and HOME behind a counting
-## proxy. exo test:e2e builds the extension first, in production mode,
-## which needs a default server URL: a reserved .test name nothing answers
-## (specs point the extension at the proxy). Needs Playwright's Chromium
-## (install-browser-ext-chromium).
+## proxy. exo test:e2e --mode production builds the extension first; a
+## production build needs a default server URL: a reserved .test name
+## nothing answers (specs point the extension at the proxy). Extra
+## Playwright args: BROWSER_EXT_E2E_ARGS (e.g. --grep badge). Needs
+## Playwright's Chromium (install-browser-ext-chromium).
 BROWSER_EXT_E2E_SERVER_URL := https://ctxt.example.test
+BROWSER_EXT_E2E_ARGS ?=
 e2e-browser-ext: build-dpkms
-	cd $(BROWSER_EXT) && DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e
+	cd $(BROWSER_EXT) && DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e --mode production $(BROWSER_EXT_E2E_ARGS)
 
 ## install-raycast-ext: Install the Raycast extension from its lockfile
 install-raycast-ext:

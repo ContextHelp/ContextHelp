@@ -1,12 +1,17 @@
-import { NO_HEADLESS_GRANT, configure, expect, openPanel, test } from './fixtures';
+import { GRANTED_TIMEOUT_MS, configure, expect, grants, openPanel, test } from './fixtures';
+
+// The note's source is the shown tab, whose URL the panel reads with the
+// tabs grant (the harness opens the panel by URL: no toolbar click, no
+// activeTab). Lookups stay on: saving them off gives tabs back.
+test.use({ exoGrants: grants('tabs') });
+test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
 
 // Scenario 5: a wrong token puts the side panel in its unauthorized state,
 // and the refused capture is not retried: exactly one POST, answered 401.
-test.fixme(
+test(
   'wrong token: unauthorized state, one refused POST, no retry',
-  { annotation: { type: 'fixme', description: NO_HEADLESS_GRANT } },
   async ({ extension, server, site, page }) => {
-    await configure(extension, server, { token: 'wrong-token', lookups: false });
+    await configure(extension, server, { token: 'wrong-token', lookups: true });
     await page.goto(site.article);
     const panel = await openPanel(extension, page);
 

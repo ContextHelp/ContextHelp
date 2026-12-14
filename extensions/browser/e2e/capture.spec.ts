@@ -1,10 +1,10 @@
-import { CAPTURE_INJECTION, NO_HEADLESS_GRANT, clipPage, configure, expect, openPanel, searchBySource, test } from './fixtures';
+import { CAPTURE_INJECTION, clipPage, configure, expect, openPanel, searchBySource, test } from './fixtures';
 
 // Scenario 1: clipping a page from the side panel stores one object for its
 // URL, in the default profile.
 test.fixme(
   'clip page: captured, one object for the URL in profile work',
-  { annotation: [{ type: 'fixme', description: NO_HEADLESS_GRANT }, { type: 'fixme', description: CAPTURE_INJECTION }] },
+  { annotation: { type: 'fixme', description: CAPTURE_INJECTION } },
   async ({ extension, server, site, page }) => {
     await configure(extension, server);
     await page.goto(site.article);
