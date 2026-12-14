@@ -152,6 +152,7 @@ Core endpoints:
 - `GET /objects`
 - `GET /objects/facets`
 - `GET /tags`
+- `GET|DELETE /search-history`
 - `GET /objects/{id}`
 - `GET /objects/{id}/related`
 - `PATCH /objects/{id}`
@@ -1038,6 +1039,8 @@ Server-Sent Events stream of bus events. For an external listener (a recipe that
 - **Heartbeat.** While the stream is idle the server writes an SSE comment line, `: heartbeat`, every `server.events_heartbeat` (default `15s`; zero or negative selects the default). Clients ignore comment lines; proxies and clients use them to tell a quiet stream from a dead one.
 - Not provided: `event:` fields and a topic filter.
 
+**Command.** `ctxt events --follow [--types T,...] [--last-event-id N]` follows the stream as the extension sees it, with the caller's credential, until Ctrl-C or the server ends it (both exit 0). `--follow` is required: without it the command exits 2 and sends nothing, because the stream has no one-shot read. `--format json` prints each event's envelope as served, one per line; text prints its time, type and data. `--types` keeps the listed types and is applied by the CLI (the stream has no filter); `object.ingested` stands for `ctxt.runtime.object.ingested`. `--last-event-id N` sends `Last-Event-ID: N`. When the command ends it prints the last `id:` it saw to stderr, for the next `--last-event-id`. It never reconnects on its own. Exit codes: 5 for a refused credential, or `: closed: credential no longer valid` mid-stream; 6 for a server failure, any other `: closed:` comment or a dropped connection; 2 for `400 INVALID_EVENT_ID`; a `410 EVENT_ID_EXPIRED` keeps its code (exit 1) and says to re-read state and follow again without the id.
+
 #### Event ids and resume
 
 Object events (`object.ingested`, `object.updated`, `object.deleted`, `object.raw_stored`) are written to the `event_outbox` table in the transaction of the change that caused them ([ADR-075](../decisions/ADR-075-external-hook-surface.md) §4), and the stream serves them from it.
@@ -1280,6 +1283,33 @@ Ordered by count, highest first, then by label (byte order). An empty `prefix`, 
 ```
 
 No match returns `{"data": []}`.
+
+**Command.** `ctxt tags [--prefix P | --prefix-file F] [--limit N]`; `--format json` prints the answer as served, text a label and count table. `--prefix-file F` (`-` for stdin) reads the prefix from a file. The prefix is sent as given, so an empty one is refused by the server (exit 2).
+
+### `GET /search-history`, `DELETE /search-history`
+
+The searches recorded for the caller (see `search.history.enabled` in [config-and-permissions](../manual/reference/config-and-permissions.md)).
+
+`GET` lists them, newest first. Scope: `read:objects`. A principal other than the owner gets its own searches only.
+
+| Parameter | Values | Default |
+|---|---|---|
+| `profile_id` | keep one profile's searches | all |
+| `limit` | searches to return | 50 |
+| `offset` | searches to skip | 0 |
+
+```json
+{"data": [{"id": "sh_1a2b3c4d", "query": "burn rate", "profile_id": "work", "strategies_used": "fts,vector", "result_count": 3, "owner_principal": "owner", "searched_at": "2026-03-04T10:00:00Z"}]}
+```
+
+`DELETE` removes searches and answers `204` with no body: one profile's with `profile_id`, otherwise all of them, those recorded with no profile included. Scope: `delete:searches`. The owner's request removes every principal's searches; a principal other than the owner removes only the ones it ran. A backend without search history answers `501 NOT_IMPLEMENTED`.
+
+| Route | Command |
+|---|---|
+| `GET /search-history` | `ctxt history list [--profile-id ID] [--limit N] [--offset N]`; `--format json` prints the answer as served |
+| `DELETE /search-history` | `ctxt history clear [--profile-id ID] --confirm-token=<token>`: destructive, refused until the token its refusal prints is passed back; `--format json` prints `{"cleared": true}`, with `profile_id` when given; the text answer says whose searches went (every principal's for the owner, the caller's own for anyone else, both cases when the key holds no `read:system` to ask `GET /whoami`) |
+
+A refusal follows the shared exit table: `403` without `delete:searches` exits 5.
 
 ### `GET /objects/{id}/related`
 
