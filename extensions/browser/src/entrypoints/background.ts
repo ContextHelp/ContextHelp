@@ -12,6 +12,7 @@ import { activeTabId } from '../gestures';
 import { createPendingSweep } from '../jobs/pending-sweep';
 import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
+import { Omnibox, registerOmnibox, type OmniboxLike } from '../omnibox/omnibox';
 import { createCaptureStore, originOf } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
 import { createLookupStore } from '../models/lookups';
@@ -56,7 +57,7 @@ declare const chrome: {
   };
   tabs: TabsLike & {
     get(tabId: number): Promise<{ url?: string; title?: string; incognito: boolean; windowId?: number; active?: boolean }>;
-    query(q: { active?: boolean; windowId?: number; lastFocusedWindow?: boolean }): Promise<BadgeTab[]>;
+    query(q: { active?: boolean; windowId?: number; lastFocusedWindow?: boolean }): Promise<Array<BadgeTab & { windowId?: number }>>;
     onUpdated: {
       addListener(
         fn: (
@@ -70,9 +71,10 @@ declare const chrome: {
     onRemoved: { addListener(fn: (tabId: number) => void): void };
   };
   action: BadgeAction;
+  omnibox: OmniboxLike;
 };
 
-// Service worker: panel behaviour, commands, context menus, the HTTP client,
+// Service worker: panel behaviour, commands, context menus, the omnibox, the HTTP client,
 // capture staging and submit, URL lookups, the known-page badge and
 // highlight repaint, and the services extension pages call, the sidebar's
 // knowledge and page sections among them (NotSupported where the server has
@@ -398,6 +400,7 @@ export default defineBackground(() => {
     embeddings,
     profile: profileOn,
   });
+  const sidepanel = new SidepanelWorker(navigator);
   servePageServices(bus, {
     capture,
     related,
@@ -408,8 +411,24 @@ export default defineBackground(() => {
     session,
     pending,
     page,
-    sidepanel: new SidepanelWorker(navigator),
+    sidepanel,
   });
+  // The `ctxt` address bar keyword (FR-12): suggestions from the same
+  // knowledge search as the sidebar's box, Enter opens the sidebar on the
+  // results through navigate(). The focused window is read while the user
+  // types; only its id is used.
+  registerOmnibox(
+    chrome.omnibox,
+    new Omnibox({
+      search: (q, params) => knowledge.search(q, params),
+      navigate: (t, at) => navigator.navigate(t, at),
+      sidepanel,
+      currentWindowId: async () => {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        return tab?.windowId;
+      },
+    }),
+  );
   // Suggested chips and #/@ completion for the sidebar's form (FR-17, FR-18):
   // extension pages only. Each request names the form's tab; the worker
   // reads its URL and title and applies the domain lists, the lookups
