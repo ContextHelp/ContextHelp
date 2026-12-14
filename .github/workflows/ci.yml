@@ -413,6 +413,8 @@ jobs:
     name: Extensions
     needs: toolchain
     runs-on: ubuntu-latest
+    # Bounds a hung dpkms start or browser in the e2e steps.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
