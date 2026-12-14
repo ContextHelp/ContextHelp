@@ -43,7 +43,6 @@ var (
 // Routes whose command lands later on this branch, by the command each
 // waits for.
 var (
-	pendingCaptureCommands = ExemptPendingCommand{Command: "ctxt capture page, selection, element, item, preview, recent"}
 	pendingHighlightsItems = ExemptPendingCommand{Command: "ctxt capture highlights and ctxt items <list-id>"}
 	pendingSuggestRelated  = ExemptPendingCommand{Command: "ctxt suggest tags, ctxt suggest mentions and ctxt related --draft"}
 	pendingStanceSpread    = ExemptPendingCommand{Command: "ctxt entity stance <slug>"}
@@ -114,12 +113,6 @@ var pinnedExemptions = func() []PinnedExemption {
 		{post, "/related", pendingSuggestRelated},
 		{get, "/entities/{slug}/stance", pendingStanceSpread},
 		{get, "/events", pendingExtensionDebt},
-		{post, "/capture/page", pendingCaptureCommands},
-		{post, "/capture/selection", pendingCaptureCommands},
-		{post, "/capture/element", pendingCaptureCommands},
-		{post, "/capture/item", pendingCaptureCommands},
-		{post, "/capture/preview", pendingCaptureCommands},
-		{get, "/capture/recent", pendingCaptureCommands},
 		{get, "/captures", pendingHighlightsItems},
 		{get, "/lists/{id}/items", pendingHighlightsItems},
 		{get, "/profiles", pendingProfiles},

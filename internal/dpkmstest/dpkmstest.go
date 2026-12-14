@@ -138,6 +138,7 @@ type options struct {
 	authPrincipal, authScope string
 	content                  *providers.ContentProvider
 	noReadRate               bool
+	privateFetch             bool
 }
 
 // Option configures Start.
@@ -199,6 +200,13 @@ func WithContentProvider(cp providers.ContentProvider) Option {
 	return func(o *options) { o.content = &cp }
 }
 
+// WithPrivateFetch turns the fetch guard's private-network block off
+// (fetch.allow_private), so a server-side fetch may reach a local
+// fixture server the test starts.
+func WithPrivateFetch() Option {
+	return func(o *options) { o.privateFetch = true }
+}
+
 // Unreachable returns a Server whose URL points at a closed port: no
 // stack is built and every request fails with connection refused. For
 // tests of a client that cannot reach its instance.
@@ -257,6 +265,9 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 	cfg.Sharing.Authority.Principal, cfg.Sharing.Authority.Scope = o.authPrincipal, o.authScope
 	if o.noReadRate {
 		cfg.Server.Limits.Reader.RatePerMinute = -1
+	}
+	if o.privateFetch {
+		cfg.Fetch.AllowPrivate = true
 	}
 	srv.Config = cfg
 

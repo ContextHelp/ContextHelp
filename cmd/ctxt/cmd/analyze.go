@@ -110,6 +110,7 @@ func init() {
 	analyzeCmd.Flags().String("note", "", "free-form text stored with the object, e.g. a transcript (@file reads a file, @@ starts a literal @)")
 	analyzeCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	analyzeCmd.Flags().Bool("wait", false, "block until job completes")
+	analyzeCmd.Flags().String("stance", "", "the owner's stance: "+storage.StanceNames())
 	addEnqueueLLMTimeoutFlag(analyzeCmd)
 
 	// Mirror flags on rootCmd (local, not persistent) so `ctxt <content> --type url` works
@@ -128,6 +129,7 @@ func init() {
 	rootCmd.Flags().String("note", "", "free-form text stored with the object, e.g. a transcript (@file reads a file, @@ starts a literal @)")
 	rootCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	rootCmd.Flags().Bool("wait", false, "block until job completes")
+	rootCmd.Flags().String("stance", "", "the owner's stance: "+storage.StanceNames())
 	addEnqueueLLMTimeoutFlag(rootCmd)
 
 	// Bind viper keys: RunAnalyze reads from cmd.Flags() directly, so viper bindings
@@ -311,6 +313,7 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 		Hints:    userHints,
 		Note:     note,
 		Data:     data,
+		Stance:   flagString(cmd, "stance", "analyze.stance"),
 	}
 	if callTimeout > 0 {
 		req.LLMTimeout = callTimeout.String()

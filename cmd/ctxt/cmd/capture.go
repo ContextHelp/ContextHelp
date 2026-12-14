@@ -53,6 +53,14 @@ Examples:
   # Route through the inbox instead of running the pipeline now
   ctxt capture ./meeting.m4a --inbox
 
+Web captures, as the browser extension sends them:
+  ctxt capture page|selection|element|item <...>   (see each --help)
+  ctxt capture preview <url>, ctxt capture recent
+
+A source literally named like a subcommand (page, selection, element,
+item, preview, recent, browsers, history, tabs, schedule) is captured as
+./page, or after --: ctxt capture -- page
+
 Track 2 (not yet implemented): --ambient, --input, --skip, --window.`,
 	RunE: RunCapture,
 }
@@ -99,6 +107,10 @@ func init() {
 	captureCmd.Flags().Bool("no-fanout", false, "skip post-ingest fan-out enrichment")
 	captureCmd.Flags().Bool("no-dedup", false, "skip duplicate detection")
 	captureCmd.Flags().String("source-key", "", "external dedup key (Slack ts, tweet ID, etc.)")
+	// capture has subcommands, so the kit root registers no
+	// --idempotency-key on it (leaves only): it is registered here.
+	captureCmd.Flags().String("idempotency-key", "", "key of this submission; dpkms answers a replay with the first job or inbox object (default: a fresh key)")
+	captureCmd.Flags().String("stance", "", "the owner's stance: "+storage.StanceNames())
 	captureCmd.Flags().String("expires", "", "auto-expire capture at this time (RFC3339, date, or expression like 'in 7d', 'tomorrow 9am')")
 	captureCmd.Flags().String("ttl", "", "auto-expire capture after this duration (e.g. 30m, 24h, 7d, 2w)")
 	captureCmd.Flags().String("expires-scope", "", "optional natural-language description of what to expire (e.g. 'PII and phone numbers', 'raw content, keep summary'); default expires whole object")
@@ -153,6 +165,11 @@ func validateCaptureFlags(cmd *cobra.Command, args []string) error {
 	}
 	if _, _, err := resolveCaptureExpiry(cmd, time.Now()); err != nil {
 		return err
+	}
+	if s, _ := cmd.Flags().GetString("stance"); s != "" {
+		if _, err := storage.ParseStance(s); err != nil {
+			return output.UsageError("--stance: " + err.Error())
+		}
 	}
 	return nil
 }
@@ -306,20 +323,26 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 	note, _ := cmd.Flags().GetString("note")
 	wait, _ := cmd.Flags().GetBool("wait")
 	inbox, _ := cmd.Flags().GetBool("inbox")
+	stance, _ := cmd.Flags().GetString("stance")
+	idemKey := submissionKey(cmd)
 
 	// Build request body. Server-side JSON contract uses `hints`
 	// and `mentions` arrays — both are caller-asserted user inputs that
 	// merge with auto-extracted entries during pipeline execution.
 	wireContent, contentEncoding := contentenc.Encode(content)
 	reqBody := map[string]any{
-		"content":    wireContent,
-		"type":       contentType,
-		"pipeline":   pipeline,
-		"source":     source,
-		"raw":        rawMode,
-		"no_fanout":  noFanout,
-		"force":      noDedup,
-		"source_key": sourceKey,
+		"content":         wireContent,
+		"type":            contentType,
+		"pipeline":        pipeline,
+		"source":          source,
+		"raw":             rawMode,
+		"no_fanout":       noFanout,
+		"force":           noDedup,
+		"source_key":      sourceKey,
+		"idempotency_key": idemKey,
+	}
+	if stance != "" {
+		reqBody["stance"] = stance
 	}
 	if contentEncoding != "" {
 		reqBody["content_encoding"] = contentEncoding
@@ -366,7 +389,11 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		if contentEncoding != "" {
 			return fmt.Errorf("binary content is not supported with --inbox; capture it without --inbox")
 		}
-		return postInboxCapture(ctx, client, content, source, contentType, hints, mentions, expiresAt, expiryScope, encryptFlag || encryptScope != "", encryptScope, cmd)
+		return postInboxCapture(ctx, client, inboxCapture{
+			content: content, source: source, contentType: contentType, hints: hints, mentions: mentions,
+			expiresAt: expiresAt, expiryScope: expiryScope, encrypt: encryptFlag || encryptScope != "", encryptScope: encryptScope,
+			idempotencyKey: idemKey, stance: stance,
+		}, cmd)
 	}
 
 	var result dpkmsclient.AnalyzeResult
@@ -393,33 +420,42 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 // --wait is intentionally ignored on this path: the inbox endpoint does NOT
 // enqueue a job — it only stores the object in inbox state for later triage
 // (svc.CaptureToInbox). There is no job to poll.
-func postInboxCapture(
-	ctx context.Context,
-	client *dpkmsclient.Client,
-	content, source, contentType string,
-	hints, mentions []string,
-	expiresAt *time.Time,
-	expiryScope string,
-	encrypt bool,
-	encryptScope string,
-	cmd *cobra.Command,
-) error {
+// inboxCapture is what capture --inbox sends.
+type inboxCapture struct {
+	content, source, contentType string
+	hints, mentions              []string
+	expiresAt                    *time.Time
+	expiryScope                  string
+	encrypt                      bool
+	encryptScope                 string
+	// idempotencyKey dedupes a retried note: a replay answers the first
+	// inbox object.
+	idempotencyKey string
+	stance         string
+}
+
+func postInboxCapture(ctx context.Context, client *dpkmsclient.Client, in inboxCapture, cmd *cobra.Command) error {
 	body := map[string]any{
-		"content":  content,
-		"type":     contentType,
-		"source":   source,
-		"mentions": mentions,
+		"content":         in.content,
+		"type":            in.contentType,
+		"source":          in.source,
+		"mentions":        in.mentions,
+		"idempotency_key": in.idempotencyKey,
 	}
-	if expiresAt != nil {
-		body["expires_at"] = expiresAt.Format(time.RFC3339)
-		if expiryScope != "" {
-			body["expiry_scope"] = expiryScope
+	if in.stance != "" {
+		body["stance"] = in.stance
+	}
+	hints := in.hints
+	if in.expiresAt != nil {
+		body["expires_at"] = in.expiresAt.Format(time.RFC3339)
+		if in.expiryScope != "" {
+			body["expiry_scope"] = in.expiryScope
 		}
 	}
-	if encrypt {
+	if in.encrypt {
 		body["encrypt"] = true
-		if encryptScope != "" {
-			body["encrypt_scope"] = encryptScope
+		if in.encryptScope != "" {
+			body["encrypt_scope"] = in.encryptScope
 		}
 	}
 	if note, _ := cmd.Flags().GetString("note"); note != "" {

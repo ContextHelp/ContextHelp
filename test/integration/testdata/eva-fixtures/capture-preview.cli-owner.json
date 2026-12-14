@@ -1,0 +1,23 @@
+{
+  "fetched": {
+    "content_type": "text/html",
+    "metadata": {
+      "content_type": "text/html; charset=utf-8",
+      "final_url": "http://127.0.0.1:0/otters",
+      "title": "Otters"
+    },
+    "source": "http://127.0.0.1:0/otters",
+    "steps": [
+      "url_fetcher",
+      "content_type_router",
+      "html_cleaner",
+      "typedetect"
+    ],
+    "subtype": "short",
+    "title": "Otters",
+    "type": "url"
+  },
+  "pipeline": "url.generic",
+  "strategy": "url_fetcher",
+  "word_estimate": 6
+}

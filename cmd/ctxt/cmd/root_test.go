@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+	kitcli "hop.top/kit/go/console/cli"
+
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/testguard"
 	"github.com/spf13/viper"
@@ -31,6 +34,7 @@ func TestMain(m *testing.M) {
 		// unconfigured run embeds against a closed port and degrades to
 		// FTS. Tests that need a provider set their own (flag or env).
 		os.Setenv("CTXT_EMBEDDING_ENDPOINT", testguard.ClosedServerURL)
+		installKitIdempotencyFlags(rootCmd)
 	}, "ctxt")
 	// Every route whose row names a ctxt command must have been reached
 	// by that command in this package's tests (ADR-093 §2).
@@ -184,4 +188,28 @@ func TestRootSuggestionsEnabled(t *testing.T) {
 	if rootCmd.SuggestionsMinimumDistance != 2 {
 		t.Errorf("SuggestionsMinimumDistance want 2, got %d", rootCmd.SuggestionsMinimumDistance)
 	}
+}
+
+// installKitIdempotencyFlags registers --idempotency-key where the kit
+// root does at Execute (every runnable conditional write or destructive
+// leaf), for the in-process runs here, which skip prepareTree. It marks
+// each leaf as kit does, so a later kit install skips it.
+func installKitIdempotencyFlags(c *cobra.Command) {
+	for _, sub := range c.Commands() {
+		installKitIdempotencyFlags(sub)
+	}
+	if c.HasSubCommands() || !c.Runnable() || c.Flags().Lookup("idempotency-key") != nil {
+		return
+	}
+	if i, ok := kitcli.GetIdempotency(c); !ok || i != kitcli.IdempotencyConditional {
+		return
+	}
+	if s, ok := kitcli.GetSideEffect(c); !ok || (s != kitcli.SideEffectWrite && s != kitcli.SideEffectDestructive) {
+		return
+	}
+	c.Flags().String("idempotency-key", "", "Idempotency key for replay.")
+	if c.Annotations == nil {
+		c.Annotations = map[string]string{}
+	}
+	c.Annotations["kit.cli.idempotency.autoflag"] = "true"
 }

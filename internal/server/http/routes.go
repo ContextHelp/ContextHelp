@@ -230,12 +230,12 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: del, Pattern: "/aliases/{alias}", Scope: authn.ScopeDeleteAliases, Exempt: waiverAliases, Handler: DeleteAlias(svc)},
 
 		// Capture (browser extension)
-		{Method: post, Pattern: "/capture/page", Scope: authn.ScopeWriteObjects, Exempt: pendingCaptureCommands, Handler: CapturePage(svc)},
-		{Method: post, Pattern: "/capture/selection", Scope: authn.ScopeWriteObjects, Exempt: pendingCaptureCommands, Handler: CaptureSelection(svc)},
-		{Method: post, Pattern: "/capture/element", Scope: authn.ScopeWriteObjects, Exempt: pendingCaptureCommands, Handler: CaptureElement(svc)},
-		{Method: post, Pattern: "/capture/item", Scope: authn.ScopeWriteObjects, Exempt: pendingCaptureCommands, Handler: CaptureItem(svc)},
-		{Method: post, Pattern: "/capture/preview", Scope: authn.ScopeWriteObjects, Exempt: pendingCaptureCommands, Handler: CapturePreview(svc)},
-		{Method: get, Pattern: "/capture/recent", Scope: authn.ScopeReadJobs, Exempt: pendingCaptureCommands, Handler: ListRecentCaptures(svc)},
+		{Method: post, Pattern: "/capture/page", Scope: authn.ScopeWriteObjects, CLI: "capture page", Handler: CapturePage(svc)},
+		{Method: post, Pattern: "/capture/selection", Scope: authn.ScopeWriteObjects, CLI: "capture selection", Handler: CaptureSelection(svc)},
+		{Method: post, Pattern: "/capture/element", Scope: authn.ScopeWriteObjects, CLI: "capture element", Handler: CaptureElement(svc)},
+		{Method: post, Pattern: "/capture/item", Scope: authn.ScopeWriteObjects, CLI: "capture item", Handler: CaptureItem(svc)},
+		{Method: post, Pattern: "/capture/preview", Scope: authn.ScopeWriteObjects, CLI: "capture preview", Handler: CapturePreview(svc)},
+		{Method: get, Pattern: "/capture/recent", Scope: authn.ScopeReadJobs, CLI: "capture recent", Handler: ListRecentCaptures(svc)},
 		{Method: get, Pattern: "/captures", Scope: authn.ScopeReadObjects, Exempt: pendingHighlightsItems, Handler: PageCaptures(svc)},
 		// Items of a list object (item captures)
 		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, Exempt: pendingHighlightsItems, Handler: ListItems(svc)},
