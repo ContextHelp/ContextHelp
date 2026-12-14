@@ -18,7 +18,7 @@
     "check:dev": "exo check --strict --mode development",
     "check:staging": "exo check --strict --mode staging",
     "check:prod": "exo check --strict --mode production",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
     "e2e": "exo test:e2e",
     "zip": "node scripts/third-party-notices.mjs && exo zip --mode development",
