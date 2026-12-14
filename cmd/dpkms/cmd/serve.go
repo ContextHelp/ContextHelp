@@ -117,8 +117,22 @@ func init() {
 	// passed flag overriding (see resolveServeSettings, serveListenSpecs).
 }
 
-// loopbackHost is the address a private instance's listeners bind.
-const loopbackHost = "127.0.0.1"
+// Listener bind addresses: loopbackHost for a private instance, the
+// cookie bridge and server.bind: loopback; allInterfacesHost for
+// server.bind: all, the protected and public default.
+const (
+	loopbackHost      = "127.0.0.1"
+	allInterfacesHost = "0.0.0.0"
+)
+
+// serveBindHost is the address the HTTP and gRPC listeners of an
+// instance with effective access class access bind.
+func serveBindHost(srv config.ServerConfig, access string) string {
+	if srv.EffectiveBind(access) == config.BindAll {
+		return allInterfacesHost
+	}
+	return loopbackHost
+}
 
 func runServe(cmd *cobra.Command, args []string) error {
 	// Opt-in pod runner decision runs before --daemon re-exec, storage lock,
@@ -263,13 +277,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 		},
 	}
 
-	// 5a. Determine bind address. Only private instances stay on
-	// loopback; protected/public bind all interfaces (and are already
-	// guaranteed to have inbound auth configured above).
-	bind := loopbackHost
-	if access != config.AccessPrivate {
-		bind = "0.0.0.0"
-	}
+	// 5a. Determine the HTTP and gRPC bind address (server.bind, else
+	// by access class). Binding every interface needs a protected or
+	// public instance, whose inbound auth was checked above.
+	bind := serveBindHost(cfg.Server, access)
 
 	// 5b. Init federation worker set. Cycle detection runs here; an
 	// invalid topology fails serve before any port is bound (US-0318 AC).

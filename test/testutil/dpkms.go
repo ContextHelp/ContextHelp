@@ -177,7 +177,8 @@ func withReadyTimeout(d time.Duration) DpkmsOption {
 //     fails.
 //
 // A protected instance binds 0.0.0.0, as dpkms serve does for every
-// non-private access class; tests reach it on 127.0.0.1. Skipped under
+// non-private access class unless server.bind is loopback (pass it with
+// WithDpkmsConfig); tests reach it on 127.0.0.1. Skipped under
 // -short. The test package must run through testguard.
 func StartDpkms(t testing.TB, opts ...DpkmsOption) *Dpkms {
 	t.Helper()

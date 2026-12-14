@@ -83,6 +83,12 @@
 #   dpkms auth key create --principal owner --maintenance-override
 # (dpkms stopped; the override is audited).
 #  access: private
+# Where REST and gRPC bind: loopback (127.0.0.1) | all (0.0.0.0). Unset,
+# private binds loopback and protected/public bind all. loopback keeps a
+# protected instance used only on this computer off the network, keys
+# still required; all needs protected or public access. The cookie
+# bridge always binds 127.0.0.1. Env: CH_SERVER_BIND.
+#  bind: loopback
 # The URL people open the instance at: the base of every invite and
 # sign-in link. Required on a non-private instance unless sign_in is [].
 #  public_url: https://dpkms.example.net

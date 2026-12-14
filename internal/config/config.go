@@ -807,6 +807,16 @@ const (
 	AccessPublic = "public"
 )
 
+// Bind modes for ServerConfig.Bind: where serve's HTTP and gRPC
+// listeners bind. The cookie bridge binds loopback whatever the mode.
+const (
+	// BindLoopback binds 127.0.0.1: only this computer can connect.
+	BindLoopback = "loopback"
+	// BindAll binds every interface (0.0.0.0). Requires protected or
+	// public access: a private instance has no inbound auth.
+	BindAll = "all"
+)
+
 // Built-in listener ports of dpkms serve, used when no flag, env var or
 // config file sets one. Unlike a set port they are preferred, not
 // required: serve moves off a busy default to a free port.
@@ -866,6 +876,12 @@ type ServerConfig struct {
 	// or "public". Empty means unset; EffectiveAccess resolves the
 	// default and the legacy server.public shorthand.
 	Access string `mapstructure:"access" yaml:"access"`
+	// Bind is where the HTTP and gRPC listeners bind: "loopback" or
+	// "all". Empty follows the access class (EffectiveBind): loopback
+	// for private, all for protected and public. Loopback keeps a
+	// protected instance used only on this computer off the network;
+	// its inbound auth is unchanged.
+	Bind string `mapstructure:"bind" yaml:"bind,omitempty"`
 	// MaxAnalyzeBytes caps the content of one POST /analyze or
 	// /pipelines/enqueue request on a protected or public instance; the
 	// body limit is this plus room for the note, data and metadata. A
@@ -1015,6 +1031,19 @@ func (s ServerConfig) EffectiveAccess() string {
 		return AccessPublic
 	}
 	return AccessPrivate
+}
+
+// EffectiveBind resolves the bind mode of an instance whose effective
+// access class is access: server.bind when set, else loopback for a
+// private instance and all for protected and public ones.
+func (s ServerConfig) EffectiveBind(access string) string {
+	if s.Bind != "" {
+		return s.Bind
+	}
+	if access == AccessPrivate {
+		return BindLoopback
+	}
+	return BindAll
 }
 
 // Authenticators server.auth.methods may list (ADR-079 §2). Carried
@@ -2151,6 +2180,7 @@ var envBindings = []struct{ Key, Env string }{
 	{"server.cookie_bridge_port", "CH_COOKIE_BRIDGE_PORT"},
 	{"server.workers", EnvDPKMSWorkers},
 	{"server.public", "CH_PUBLIC"},
+	{"server.bind", "CH_SERVER_BIND"},
 	{"profile.default", EnvProfile},
 	{"jobs.poll_interval", "DPKMS_POLL_INTERVAL"},
 	{"jobs.stale_timeout", "DPKMS_STALE_TIMEOUT"},
