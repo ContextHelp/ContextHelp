@@ -402,8 +402,9 @@ jobs:
         run: make check-ui-dist
 
   # Extensions (extensions/): the browser extension is checked, tested,
-  # built and zipped against Exo at EXO_REF, and the zip uploaded; the
-  # Raycast extension installs from its lockfile. Node and pnpm are the
+  # built and zipped against Exo at EXO_REF, and the zip uploaded; its
+  # Playwright e2e runs in Chromium against a dpkms built here; the
+  # Raycast extension installs from its lockfile. Node, pnpm and Go are the
   # mise.toml pins (toolchain job outputs); every action is pinned to a
   # full commit SHA. Exo is a private repository read with the
   # EXO_READ_TOKEN secret, so the job fails at its first step without it
@@ -498,6 +499,25 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
+
+      # dpkms for the e2e suite: e2e-browser-ext builds bin/dpkms and the
+      # suite starts it (e2e/dpkms.ts).
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ needs.toolchain.outputs.go-version }}
+          cache: true
+
+      # Strips local-path replaces of the CI_DROP_REPLACES modules, so
+      # published tags resolve via the module proxy; no-op without them.
+      - name: Drop local-path replaces
+        run: make ci-drop-replaces
+
+      - name: Install Playwright Chromium
+        run: make install-browser-ext-chromium
+
+      - name: E2E browser extension
+        run: make e2e-browser-ext
 
       - name: Install Raycast extension dependencies
         run: make install-raycast-ext

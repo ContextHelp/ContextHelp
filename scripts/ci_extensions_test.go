@@ -144,6 +144,7 @@ func TestCIExtensionsJob(t *testing.T) {
 	t.Run("Exo checkout", func(t *testing.T) { checkExoCheckout(t, ext) })
 	t.Run("toolchain setup", func(t *testing.T) { checkExtensionsToolchain(t, ext) })
 	t.Run("zip uploads", func(t *testing.T) { checkBrowserZipUploads(t, ext) })
+	t.Run("e2e", func(t *testing.T) { checkBrowserE2E(t, ext) })
 	t.Run("build and release wiring", func(t *testing.T) { checkExtensionsWiring(t, wf) })
 }
 
@@ -246,6 +247,45 @@ func checkZipUploadWith(t *testing.T, browser string, up ciStep) {
 	} {
 		if up.With[k] != v {
 			t.Errorf("%s upload with.%s = %q, want %q", browser, k, up.With[k], v)
+		}
+	}
+}
+
+// The e2e suite runs after the zip, in Playwright's Chromium (installed
+// with its OS packages), against a dpkms built from this checkout with the
+// pinned Go: e2e-browser-ext builds bin/dpkms and hands it over as DPKMS_BIN.
+func checkBrowserE2E(t *testing.T, ext ciJob) {
+	t.Helper()
+	zi, _ := ext.step(t, "Zip browser extension")
+	gi, goSetup := ext.step(t, "Setup Go")
+	if goSetup.With["go-version"] != "${{ needs.toolchain.outputs.go-version }}" {
+		t.Errorf("Setup Go go-version = %q, want the toolchain output", goSetup.With["go-version"])
+	}
+	di, drop := ext.step(t, "Drop local-path replaces")
+	ci, chromium := ext.step(t, "Install Playwright Chromium")
+	ei, e2e := ext.step(t, "E2E browser extension")
+	if drop.Run != "make ci-drop-replaces" || chromium.Run != "make install-browser-ext-chromium" || e2e.Run != "make e2e-browser-ext" {
+		t.Errorf("e2e steps run %q, %q, %q; want make ci-drop-replaces, install-browser-ext-chromium, e2e-browser-ext", drop.Run, chromium.Run, e2e.Run)
+	}
+	if !(zi < ei && gi < di && di < ei && ci < ei) {
+		t.Errorf("e2e must run after the zip, Setup Go, dropping replaces and the Chromium install (steps %d %d %d %d, e2e %d)", zi, gi, di, ci, ei)
+	}
+
+	mk := readRepoFile(t, "Makefile")
+	for target, want := range map[string]string{
+		"install-browser-ext-chromium": "exec playwright install --with-deps chromium",
+		"e2e-browser-ext":              "DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e",
+	} {
+		m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(target) + `:(.*)\n((?:\t.*\n)+)`).FindStringSubmatch(mk)
+		if m == nil {
+			t.Errorf("Makefile has no recipe for %s", target)
+			continue
+		}
+		if !strings.Contains(m[2], want) {
+			t.Errorf("%s recipe does not run %q:\n%s", target, want, m[2])
+		}
+		if target == "e2e-browser-ext" && !strings.Contains(m[1], "build-dpkms") {
+			t.Errorf("e2e-browser-ext does not depend on build-dpkms: %q", m[1])
 		}
 	}
 }
