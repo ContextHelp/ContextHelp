@@ -27,9 +27,8 @@
 #    model: nomic-embed-text
 #    endpoint: http://localhost:11434
 
-# ctxt.yaml: the default focus profile.
+# ctxt.yaml: the default focus profile (ctxt profile set). The profiles
+# themselves are the instance's: create one with `dpkms profile create
+# personal`; ctxt refuses a profiles block in ctxt.yaml.
 #profile:
 #  default: personal
-#  profiles:
-#    personal:
-#      description: Everything I capture

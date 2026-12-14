@@ -329,10 +329,14 @@
 #    direct_backlink_boost: 0.08
 #    hop_backlink_boost: 0.03
 
-# Focus profiles (both). CTXT_PROFILE and --profile pick one; ctxt profile
-# create|set edit this block.
+# Focus profiles. CTXT_PROFILE and --profile pick one per run.
 #profile:
+# Both: the default profile. ctxt.yaml: this client's choice (ctxt profile
+# set|unset). dpkms.yaml: the instance's default.
 #  default: engineer
+# dpkms.yaml only: the definitions. dpkms profile create|rm and dpkms
+# profile schema add-*|remove-* edit them; ctxt reads them from the
+# instance (ctxt profile list|view) and refuses a profiles block in ctxt.yaml.
 #  profiles:
 #    engineer:
 #      description: Engineering focus
