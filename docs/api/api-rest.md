@@ -91,11 +91,19 @@ Common error codes:
 - `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
 
-The error code is the contract; the message text is not. A `500` body
-carries the route's code and the generic message `internal error
-(request id <id>)`, never the underlying error; the server logs the
-detail under that id. Every response carries the id in `X-Request-ID`:
-the client's own `X-Request-ID` when it matches `^[A-Za-z0-9._-]{1,64}$`,
+The error code is the contract; the message text is not. A `500` from
+a migrated route, and a `500` from a panic, carries the route's code
+and the generic message `internal error (request id <id>)`, never the
+underlying error. Other `500`s from the server's own checks carry a
+fixed message. The exception, until 2027-03-31: the handlers listed in
+ADR-093 Attachment B (waiver W-500) still put the underlying error's
+text in their `500` body, and `GET /search` in its `400`.
+
+At error level the server logs only the error's class (a fixed label),
+the code, the route pattern and the request id. The underlying error's
+text is logged at debug level only, so it is kept only when debug
+logging is on. Every response carries the id in `X-Request-ID`: the
+client's own `X-Request-ID` when it matches `^[A-Za-z0-9._-]{1,64}$`,
 otherwise one the server mints.
 
 ## Conventions
@@ -522,8 +530,8 @@ Errors:
 | `500` | `ANALYZE_FAILED` | anything else; retryable |
 
 A `500` body carries the code and the generic message `internal error
-(request id <id>)`, never the underlying error; the server logs the
-detail.
+(request id <id>)`, never the underlying error; the error's text is
+logged at debug level only.
 
 ### `POST /capture/item`
 
