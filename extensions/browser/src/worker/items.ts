@@ -116,7 +116,7 @@ export function itemSource(link: string | undefined): string | undefined {
 export const ITEM_TITLE_FALLBACK_CHARS = 120;
 
 /** What every item of a gesture carries besides its own content: the capture worker's stamp. */
-export type ItemCommon = Omit<NewCapture, 'kind' | 'url' | 'title' | 'sourceKey' | 'fingerprint' | 'fields' | 'listRef'>;
+export type ItemCommon = Omit<NewCapture, 'kind' | 'url' | 'title' | 'sourceKey' | 'fingerprint' | 'fields' | 'listRef' | 'linkHost'>;
 
 /**
  * One capture input and body per checked item, picked on the page at
@@ -124,7 +124,10 @@ export type ItemCommon = Omit<NewCapture, 'kind' | 'url' | 'title' | 'sourceKey'
  * the domain lists refuse (`linkAllowed`): it is never staged or sent. The
  * list is that page (normalized URL, the query detected from it,
  * `detectedQuery`); each item's source is its link, normalized
- * (`itemSource`); an item with no title is listed by the start of its text.
+ * (`itemSource`), or, for an http(s) link too long to be one, only its
+ * host (`linkHost`, re-checked at send, never sent); an item with no title
+ * is listed by the start of its text. The list is stored as picked; its
+ * search text is redacted on the way out (`outboundCapture`).
  */
 export function itemInputs(
   items: ItemDraft[],
@@ -139,6 +142,8 @@ export function itemInputs(
     const source = itemSource(item.fields.link);
     const { link: _, ...rest } = item.fields;
     const fields = source ? { ...rest, link: source } : rest;
+    // An http(s) link too long to send still names a host: kept so the send re-checks the domain lists.
+    const linkHost = !source && item.fields.link && isCapturable(item.fields.link) ? new URL(item.fields.link).hostname : '';
     const input: NewCapture = {
       ...common,
       kind: 'item',
@@ -148,6 +153,7 @@ export function itemInputs(
       fingerprint: '',
       fields,
       listRef: { url: list, ...(query ? { query } : {}), pages: [list] },
+      ...(linkHost ? { linkHost } : {}),
     };
     return { input, body: item.content };
   });

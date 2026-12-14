@@ -123,6 +123,12 @@ export interface Capture {
   fields?: ItemFields;
   /** The list an item came from; item only. */
   listRef?: ListRef;
+  /**
+   * Host of an item's http(s) link too long to send (no source, no link
+   * field): kept only so the domain lists are checked again at send; never
+   * sent. Item only.
+   */
+  linkHost?: string;
   /** Server pipeline named at staging; absent = the server's default for the kind. */
   pipeline?: string;
   attachTo?: string;
@@ -245,7 +251,7 @@ const captureSchema = objectSchema<Capture>((c) => {
   const bad: string[] = [];
   for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId', 'serverOrigin'])
     if (!str(c[k])) bad.push(k);
-  for (const k of ['profile', 'note', 'selector', 'pipeline', 'attachTo', 'jobId', 'objectId', 'error'])
+  for (const k of ['profile', 'note', 'selector', 'pipeline', 'attachTo', 'linkHost', 'jobId', 'objectId', 'error'])
     if (!optStr(c[k])) bad.push(k);
   for (const k of ['hints', 'mentions']) if (!strList(c[k])) bad.push(k);
   if (c.include !== undefined && !strList(c.include)) bad.push('include');

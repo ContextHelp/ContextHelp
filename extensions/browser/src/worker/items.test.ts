@@ -7,7 +7,7 @@
  * every field; the list is the sender's page; nothing is counted or sent
  * until "Capture N".
  */
-import { CaptureOff } from '../models/outbound';
+import { CAPTURE_OFF, CaptureOff } from '../models/outbound';
 import {
   CONFIRM_ITEMS_ABOVE,
   MAX_ITEM_CONTENT_BYTES,
@@ -101,6 +101,27 @@ describe('stageItems', () => {
       url: 'https://papers.example.com/latest?page=2',
       pages: ['https://papers.example.com/latest?page=2'],
     });
+  });
+
+  it('a secret-shaped search in the list URL never leaves the worker in clear: list url, pages and query are redacted', async () => {
+    const GH = 'ghp_' + 'f'.repeat(36);
+    const page = `https://papers.example.com/search?q=${GH}%20Project%20Nightjar&page=2`;
+    const sent = 'https://papers.example.com/search?q=%5BGITHUB_PAT_REDACTED%5D%20%5BREDACTED%5D&page=2';
+    const w = world();
+    w.settings.rules.redactCustom = ['Project Nightjar'];
+    at(w, { url: page });
+    const first = await ids(w.worker.stageItems({ tabId: 3, url: page }, { ...DRAFT, items: [DRAFT.items[0]] }));
+    const again = await ids(w.worker.stageItems({ tabId: 3, url: page }, { ...DRAFT, items: [DRAFT.items[1]] }));
+    // The local copy keeps the list as picked, like other captured text.
+    expect((await w.captures.get(first[0]))!.listRef).toEqual({ url: page, query: `${GH} Project Nightjar`, pages: [page] });
+    await w.send(...first, ...again);
+    expect(w.calls).toHaveLength(2);
+    for (const call of w.calls) {
+      expect(JSON.stringify(call)).not.toContain(GH);
+      expect(JSON.stringify(call)).not.toContain('Nightjar');
+      // Same page, same redaction: the same list (the server keys it on url and query).
+      expect(call.body).toMatchObject({ list: { url: sent, query: '[GITHUB_PAT_REDACTED] [REDACTED]', pages: [sent] } });
+    }
   });
 
   it('an item without a usable link has no source and no link field; its title falls back to its text', async () => {
@@ -211,6 +232,24 @@ describe('stageItems', () => {
       const long = `${OFF}/${'a'.repeat(600)}`;
       const answer = await w.worker.stageItems(FROM, { stance: null, items: [{ content: 'x', fields: { link: long } }] });
       expect(answer).toMatchObject({ captureIds: [null], refused: { domain: 1 } });
+    });
+
+    it('a link too long to be a source keeps its host, re-checked on send and never sent', async () => {
+      const w = world();
+      at(w);
+      const long = `${OFF}/${'a'.repeat(600)}`;
+      const [kept, denied] = await ids(
+        w.worker.stageItems(FROM, { stance: null, items: [{ content: 'kept', fields: { link: long } }, { content: 'denied', fields: { link: long } }] }),
+      );
+      expect(await w.captures.get(kept)).toMatchObject({ sourceKey: '', linkHost: 'elsewhere.test' });
+      await w.send(kept);
+      expect(w.calls).toHaveLength(1);
+      expect(JSON.stringify(w.calls[0])).not.toContain('elsewhere');
+      // The user denies the link's host after staging, before Capture N.
+      w.settings.rules.domainDeny = ['elsewhere.test'];
+      await w.send(denied);
+      expect(w.calls).toHaveLength(1);
+      expect(await w.captures.get(denied)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
     });
 
     it('a link that is not http(s) is not a host the lists name: the item stages without it', async () => {
