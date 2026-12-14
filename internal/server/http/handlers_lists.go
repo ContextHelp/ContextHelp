@@ -5,34 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
-// captureItemRequest is the body for POST /api/v1/capture/item: one item
-// of a list or grid. source is the item's normalized link; without one
-// the server keys the item on the list URL and its content
-// (service.ItemSource). The item's own source key is its source, so
-// source_key is refused, and it is linked to its list, so attach_to is
-// refused.
-type captureItemRequest struct {
-	Content      string             `json:"content"`
-	Fields       service.ItemFields `json:"fields"`
-	Source       string             `json:"source,omitempty"`
-	List         *service.ItemList  `json:"list"`
-	Pipeline     string             `json:"pipeline,omitempty"`
-	AuthState    string             `json:"auth_state,omitempty"`
-	ExpiresAt    *time.Time         `json:"expires_at,omitempty"`
-	ExpiryScope  string             `json:"expiry_scope,omitempty"`
-	Encrypt      bool               `json:"encrypt,omitempty"`
-	EncryptScope string             `json:"encrypt_scope,omitempty"`
-	captureSubmission
-}
-
-// CaptureItem handles POST /api/v1/capture/item. The item's content is
+// CaptureItem handles POST /api/v1/capture/item (service.CaptureItem on
+// a service.CaptureItemWire; unknown fields are ignored). The item's
+// content is
 // ingested as supplied text, under its link as source (the list URL
 // without one), titled by its title field, and linked into the list
 // object of (list.url, list.query), created on the first item.
@@ -50,7 +31,7 @@ type captureItemRequest struct {
 // INVALID_REQUEST.
 func CaptureItem(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req captureItemRequest
+		var req service.CaptureItemWire
 		if err := json.NewDecoder(analyzeRequestBody(w, r, svc)).Decode(&req); err != nil {
 			if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
 				WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body over the analyze limit")
@@ -59,59 +40,17 @@ func CaptureItem(svc *service.Service) http.HandlerFunc {
 			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 			return
 		}
-		switch {
-		case req.Content == "":
-			WriteError(w, http.StatusBadRequest, "MISSING_CONTENT", "content is required")
-			return
-		case req.List == nil || req.List.URL == "":
-			WriteError(w, http.StatusBadRequest, "MISSING_LIST", "list.url is required")
-			return
-		case req.SourceKey != "":
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "source_key is not accepted on an item: send source")
-			return
-		case req.AttachTo != "":
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "attach_to is not accepted on an item: it is linked to its list")
-			return
-		}
-		if !checkCaptureFeedback(w, r, req.SuggestionsFeedback) {
-			return
-		}
-		source := req.Fields.Link
-		if source == "" {
-			source = req.List.URL
-		}
-		ar := req.apply(service.AnalyzeRequest{
-			Content:         req.Content,
-			Type:            "text",
-			SuppliedContent: true,
-			Pipeline:        req.Pipeline,
-			Source:          source,
-			SourceTitle:     req.Fields.Title,
-			AuthState:       req.AuthState,
-			ExpiresAt:       req.ExpiresAt,
-			ExpiryScope:     req.ExpiryScope,
-			Encrypt:         req.Encrypt,
-			EncryptScope:    req.EncryptScope,
-		})
-		res, err := svc.CaptureItem(r.Context(), ar, service.ItemCapture{
-			Source: req.Source, Fields: req.Fields, List: *req.List,
-		})
+		res, err := svc.CaptureItem(r.Context(), req)
 		if err != nil {
 			writeCaptureError(w, r, err)
 			return
 		}
-		recordCaptureFeedback(r, svc, req.SuggestionsFeedback, res.Replayed || res.Existing)
-		out := map[string]string{}
-		if res.ListID != "" {
-			out["list_id"] = res.ListID
+		logFeedbackDropped(r, res.FeedbackErr)
+		status := http.StatusOK
+		if res.Accepted() {
+			status = http.StatusAccepted
 		}
-		if res.JobID == "" {
-			out["object_id"] = res.ObjectID
-			WriteJSON(w, http.StatusOK, out)
-			return
-		}
-		out["job_id"] = res.JobID
-		WriteJSON(w, http.StatusAccepted, out)
+		WriteJSON(w, status, res)
 	}
 }
 

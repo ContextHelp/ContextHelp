@@ -5,208 +5,70 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
-// captureSubmission carries the optional submission fields every capture
-// body shares; each maps onto the AnalyzeRequest field of the same name.
-type captureSubmission struct {
-	Hints []string `json:"hints,omitempty"`
-	// Mentions are @namespace.slug or ctxt://entity/... strings, taken as
-	// the inbox takes them (mentions.ParseSlice: an empty or unparseable
-	// one is dropped, an entity not yet recorded becomes a thin one).
-	Mentions       []string `json:"mentions,omitempty"`
-	Note           string   `json:"note,omitempty"`
-	Profile        string   `json:"profile,omitempty"`
-	SourceKey      string   `json:"source_key,omitempty"`
-	IdempotencyKey string   `json:"idempotency_key,omitempty"`
-	AttachTo       string   `json:"attach_to,omitempty"`
-	SittingID      string   `json:"sitting_id,omitempty"`
-	// SuggestionsFeedback is the accept/dismiss decisions on suggested
-	// tags and mentions made while drafting this capture; recorded only
-	// once the capture is accepted.
-	SuggestionsFeedback []service.SuggestionFeedback `json:"suggestions_feedback,omitempty"`
-	Stance              string                       `json:"stance,omitempty"`
-}
-
-// apply copies the shared submission fields onto req.
-func (c captureSubmission) apply(req service.AnalyzeRequest) service.AnalyzeRequest {
-	req.Hints = c.Hints
-	req.Mentions = c.Mentions
-	req.Note = c.Note
-	req.Profile = c.Profile
-	req.SourceKey = c.SourceKey
-	req.IdempotencyKey = c.IdempotencyKey
-	req.AttachTo = c.AttachTo
-	req.SittingID = c.SittingID
-	req.Stance = c.Stance
-	return req
-}
-
-// partOfPage links a selection or element captured from url to the page
-// object of url, unless the body attaches it elsewhere.
-func (c captureSubmission) partOfPage(req service.AnalyzeRequest, url string) service.AnalyzeRequest {
-	if c.AttachTo == "" {
-		req.PageSource = url
-	}
-	return req
-}
-
-// capturePageRequest is the body for POST /api/v1/capture/page.
-type capturePageRequest struct {
-	URL          string     `json:"url"`
-	Title        string     `json:"title"`
-	Content      string     `json:"content"`
-	Pipeline     string     `json:"pipeline,omitempty"`
-	AuthState    string     `json:"auth_state,omitempty"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	ExpiryScope  string     `json:"expiry_scope,omitempty"`
-	Encrypt      bool       `json:"encrypt,omitempty"`
-	EncryptScope string     `json:"encrypt_scope,omitempty"`
-	captureSubmission
-}
-
-// captureFragment carries the fields a selection and an element body
-// share: the page they were taken from and how the capture is kept.
-type captureFragment struct {
-	URL          string     `json:"url"`
-	Title        string     `json:"title"`
-	Pipeline     string     `json:"pipeline,omitempty"`
-	AuthState    string     `json:"auth_state,omitempty"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	ExpiryScope  string     `json:"expiry_scope,omitempty"`
-	Encrypt      bool       `json:"encrypt,omitempty"`
-	EncryptScope string     `json:"encrypt_scope,omitempty"`
-	captureSubmission
-}
-
-// enqueue captures content, supplied text under the URL as source,
-// linked part-of the page object of the URL unless attached elsewhere;
-// anchor is a selection's text-quote anchor (zero for an element).
-func (f captureFragment) enqueue(w http.ResponseWriter, r *http.Request, svc *service.Service, content string, anchor storage.QuoteAnchor) {
-	enqueueCapture(w, r, svc, f.partOfPage(f.apply(service.AnalyzeRequest{
-		Anchor:          anchor,
-		Content:         content,
-		Type:            "text",
-		SuppliedContent: true,
-		Pipeline:        f.Pipeline,
-		Source:          f.URL,
-		SourceTitle:     f.Title,
-		AuthState:       f.AuthState,
-		ExpiresAt:       f.ExpiresAt,
-		ExpiryScope:     f.ExpiryScope,
-		Encrypt:         f.Encrypt,
-		EncryptScope:    f.EncryptScope,
-	}), f.URL), f.SuggestionsFeedback)
-}
-
-// captureSelectionRequest is the body for POST /api/v1/capture/selection.
-// Anchor is the selection's text-quote anchor, kept for repainting the
-// highlight on revisit (GET /api/v1/captures).
-type captureSelectionRequest struct {
-	Selection string               `json:"selection"`
-	Anchor    *storage.QuoteAnchor `json:"anchor,omitempty"`
-	captureFragment
-}
-
-// captureElementRequest is the body for POST /api/v1/capture/element.
-type captureElementRequest struct {
-	Selector string `json:"selector"`
-	Content  string `json:"content"`
-	captureFragment
-}
-
-// CapturePage handles POST /api/v1/capture/page.
-// With content, the client-extracted page text is ingested as is, type
-// text under the URL as source, whatever it looks like (never fetched);
-// without, the server fetches the URL on the url.* pipeline routing picks
-// for it. A source_key naming the page object of the URL (a stub
-// included) updates it in place; without one the capture is its own
-// object.
+// CapturePage handles POST /api/v1/capture/page (service.SubmitCapture
+// on a service.CapturePageWire). With content, the client-extracted page
+// text is ingested as is, type text under the URL as source, whatever it
+// looks like (never fetched); without, the server fetches the URL on the
+// url.* pipeline routing picks for it. A source_key naming the page
+// object of the URL (a stub included) updates it in place; without one
+// the capture is its own object. Unknown body fields are ignored.
 func CapturePage(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req capturePageRequest
+		var req service.CapturePageWire
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 			return
 		}
-		if req.URL == "" {
-			WriteError(w, http.StatusBadRequest, "MISSING_URL", "url is required")
-			return
-		}
-
-		ar := service.AnalyzeRequest{
-			Content:         req.Content,
-			Type:            "text",
-			SuppliedContent: true,
-			Pipeline:        req.Pipeline,
-			Source:          req.URL,
-			SourceTitle:     req.Title,
-			AuthState:       req.AuthState,
-			ExpiresAt:       req.ExpiresAt,
-			ExpiryScope:     req.ExpiryScope,
-			Encrypt:         req.Encrypt,
-			EncryptScope:    req.EncryptScope,
-		}
-		if req.Content == "" {
-			ar.Content = req.URL
-			ar.Type = "url"
-			ar.SuppliedContent = false
-		}
-		enqueueCapture(w, r, svc, req.apply(ar), req.SuggestionsFeedback)
+		submitCapture(w, r, svc, req)
 	}
 }
 
-// CaptureSelection handles POST /api/v1/capture/selection.
-// Captures selected text from a web page, linked part-of the page object
-// of its URL (a stub when none) or of the object attach_to names (never a
-// list: 400 INVALID_REQUEST). A url or source_key of the list-key form
+// CaptureSelection handles POST /api/v1/capture/selection
+// (service.SubmitCapture on a service.CaptureSelectionWire). Captures
+// selected text from a web page, linked part-of the page object of its
+// URL (a stub when none) or of the object attach_to names (never a list:
+// 400 INVALID_REQUEST). A url or source_key of the list-key form
 // (service.IsListSourceKey) is 400 INVALID_REQUEST.
 func CaptureSelection(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req captureSelectionRequest
+		var req service.CaptureSelectionWire
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 			return
 		}
-		if req.Selection == "" {
-			WriteError(w, http.StatusBadRequest, "MISSING_SELECTION", "selection is required")
-			return
-		}
-		var anchor storage.QuoteAnchor
-		if req.Anchor != nil {
-			// Sent, it must hold an anchor: {} is refused, not dropped.
-			if err := req.Anchor.Validate(); err != nil {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "anchor: "+err.Error())
-				return
-			}
-			anchor = *req.Anchor
-		}
-
-		req.enqueue(w, r, svc, req.Selection, anchor)
+		submitCapture(w, r, svc, req)
 	}
 }
 
-// CaptureElement handles POST /api/v1/capture/element.
-// Captures the text content of a specific DOM element, linked as a
-// selection is.
+// CaptureElement handles POST /api/v1/capture/element
+// (service.SubmitCapture on a service.CaptureElementWire). Captures the
+// text content of a specific DOM element, linked as a selection is.
 func CaptureElement(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req captureElementRequest
+		var req service.CaptureElementWire
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 			return
 		}
-		if req.Content == "" {
-			WriteError(w, http.StatusBadRequest, "MISSING_CONTENT", "content is required")
-			return
-		}
-
-		req.enqueue(w, r, svc, req.Content, storage.QuoteAnchor{})
+		submitCapture(w, r, svc, req)
 	}
+}
+
+// submitCapture runs one capture through the service and answers 202
+// with its job ID, or the refusal.
+func submitCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.CaptureWire) {
+	res, err := svc.SubmitCapture(r.Context(), req)
+	if err != nil {
+		writeCaptureError(w, r, err)
+		return
+	}
+	logFeedbackDropped(r, res.FeedbackErr)
+	WriteJSON(w, http.StatusAccepted, res)
 }
 
 // Error codes of the capture endpoints beside the shared ones.
@@ -227,49 +89,15 @@ func captureServerError(w http.ResponseWriter, r *http.Request, code string, err
 	errorTable{code: code}.write(w, r, err)
 }
 
-// enqueueCapture runs a browser capture through Analyze and answers 202
-// with the job ID; an empty req.Pipeline is routed by the service as on
-// /analyze. fb is checked before anything is enqueued (invalid: 400; from
-// a caller other than the owner: 403) and recorded once the capture is
-// accepted, not again on a replay. A failed record keeps the 202.
-func enqueueCapture(w http.ResponseWriter, r *http.Request, svc *service.Service, req service.AnalyzeRequest, fb []service.SuggestionFeedback) {
-	if !checkCaptureFeedback(w, r, fb) {
+// logFeedbackDropped logs a capture's suggestions feedback that was not
+// recorded after the capture was accepted: its kind only, never its
+// text, which may carry the submitted values.
+func logFeedbackDropped(r *http.Request, err error) {
+	if err == nil {
 		return
 	}
-	res, err := svc.AnalyzeSubmission(r.Context(), req)
-	if err != nil {
-		writeCaptureError(w, r, err)
-		return
-	}
-	recordCaptureFeedback(r, svc, fb, res.Replayed)
-	WriteJSON(w, http.StatusAccepted, map[string]string{"job_id": res.ID()})
-}
-
-// checkCaptureFeedback checks a capture's suggestions feedback before
-// anything is enqueued, writing the refusal and returning false when it
-// is invalid (400) or sent by a caller other than the owner (403).
-func checkCaptureFeedback(w http.ResponseWriter, r *http.Request, fb []service.SuggestionFeedback) bool {
-	if err := service.CheckSuggestionsFeedback(r.Context(), fb); err != nil {
-		if errors.Is(err, service.ErrInvalidSuggest) {
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-			return false
-		}
-		captureServerError(w, r, codeAnalyzeFailed, err)
-		return false
-	}
-	return true
-}
-
-// recordCaptureFeedback records fb once a capture is accepted, not again
-// when it replayed an earlier one. A failed record is logged.
-func recordCaptureFeedback(r *http.Request, svc *service.Service, fb []service.SuggestionFeedback, replayed bool) {
-	if replayed {
-		return
-	}
-	if err := svc.RecordSuggestionsFeedback(r.Context(), fb); err != nil {
-		slog.WarnContext(r.Context(), "capture: suggestions feedback not recorded",
-			"route", logRoute(r), "err_type", feedbackErrType(err))
-	}
+	slog.WarnContext(r.Context(), "capture: suggestions feedback not recorded",
+		"route", logRoute(r), "err_type", feedbackErrType(err))
 }
 
 // CodePrincipalRequired is the 403 code of an item capture by a
@@ -282,6 +110,18 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, service.ErrCaptureMissingURL):
+		WriteError(w, http.StatusBadRequest, "MISSING_URL", err.Error())
+	case errors.Is(err, service.ErrCaptureMissingSelection):
+		WriteError(w, http.StatusBadRequest, "MISSING_SELECTION", err.Error())
+	case errors.Is(err, service.ErrCaptureMissingContent):
+		WriteError(w, http.StatusBadRequest, "MISSING_CONTENT", err.Error())
+	case errors.Is(err, service.ErrCaptureMissingList):
+		WriteError(w, http.StatusBadRequest, "MISSING_LIST", err.Error())
+	case errors.Is(err, service.ErrInvalidSuggest):
+		// invalid suggestions feedback, refused before anything is
+		// enqueued.
+		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 	case errors.Is(err, service.ErrPipelineNotFound):
 		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrPipelineContentConflict):
@@ -291,7 +131,8 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, service.ErrInvalidSubmission):
 		// a hint the tag rule refuses, a note or key over its limit, a
-		// stance outside the set, an attach_to naming a list
+		// stance outside the set, an empty anchor, an item with
+		// source_key or attach_to, an attach_to naming a list
 		// (service.ErrAttachTargetIsList), a source_key or url of the
 		// reserved list-key form (service.ErrReservedListKey).
 		WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
@@ -320,52 +161,36 @@ func feedbackErrType(err error) string {
 	}
 }
 
-// ListRecentCaptures handles GET /api/v1/capture/recent.
-// Returns the last 10 URL-sourced jobs (source starting with "http"):
-// page captures with or without content, selections and elements. Jobs
-// are owner-only: a restricted principal is answered 403 NOT_SHARED.
+// ListRecentCaptures handles GET /api/v1/capture/recent
+// (service.RecentCaptures): the last 10 URL-sourced jobs. Jobs are
+// owner-only: a restricted principal is answered 403 NOT_SHARED.
 func ListRecentCaptures(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		jobs, _, err := svc.ListJobs(r.Context(), storage.JobFilter{
-			SourcePrefix: "http",
-			Limit:        10,
-		})
+		res, err := svc.RecentCaptures(r.Context())
 		if err != nil {
 			captureServerError(w, r, codeListFailed, err)
 			return
 		}
-		if jobs == nil {
-			jobs = []*storage.Job{}
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{"items": jobs, "total": len(jobs)})
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
 
-// capturePreviewRequest is the body for POST /api/v1/capture/preview: a
-// URL only. Content is never accepted (unknown fields are refused).
-type capturePreviewRequest struct {
-	URL      string `json:"url"`
-	Pipeline string `json:"pipeline,omitempty"`
-}
-
-// CapturePreview handles POST /api/v1/capture/preview: a dry run of the
+// CapturePreview handles POST /api/v1/capture/preview
+// (service.PreviewCapture on a service.CapturePreviewWire; unknown fields
+// are refused, 400 BAD_REQUEST): a dry run of the
 // server-side fetch a page capture without content would make. Answers
 // 200 with the pipeline, the fetch strategy, what would be kept and a
 // word estimate; stores no job and no object.
 func CapturePreview(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req capturePreviewRequest
+		var req service.CapturePreviewWire
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body (url and pipeline only): "+err.Error())
 			return
 		}
-		if req.URL == "" {
-			WriteError(w, http.StatusBadRequest, "MISSING_URL", "url is required")
-			return
-		}
-		preview, err := svc.PreviewCapture(r.Context(), req.URL, req.Pipeline)
+		preview, err := svc.PreviewCapture(r.Context(), req)
 		if err != nil {
 			previewErrors.write(w, r, err)
 			return
@@ -376,6 +201,7 @@ func CapturePreview(svc *service.Service) http.HandlerFunc {
 
 // previewErrors is POST /capture/preview's error table.
 var previewErrors = errorTable{code: "PREVIEW_FAILED", rules: []errorRule{
+	{name: "ErrCaptureMissingURL", is: []error{service.ErrCaptureMissingURL}, status: http.StatusBadRequest, code: "MISSING_URL"},
 	{name: "ErrInvalidURL", is: []error{service.ErrInvalidURL}, status: http.StatusBadRequest, code: "INVALID_URL"},
 	{name: "ErrPipelineNotFound", is: []error{service.ErrPipelineNotFound}, status: http.StatusUnprocessableEntity, code: "PIPELINE_NOT_FOUND"},
 	{name: "ErrPipelineArchived", is: []error{service.ErrPipelineArchived}, status: http.StatusConflict, code: "CONFLICT"},

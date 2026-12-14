@@ -66,16 +66,19 @@ type CaptureFetched struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
-// PreviewCapture dry-runs a server-fetched capture of rawURL: it routes
-// the URL as a capture without content would be routed (pipelineName,
-// when set, overrides routing), then runs that pipeline's fetch stage
+// PreviewCapture dry-runs a server-fetched capture of w.URL (required:
+// ErrCaptureMissingURL): it routes the URL as a capture without content
+// would be routed (w.Pipeline, when set, overrides routing), then runs that pipeline's fetch stage
 // (pipeline.FetchStage): only steps marked preview-safe, whose fetches go
 // through the fetch guard and size cap (fetch.*) as on a capture.
 // Nothing is stored: no job, no object, no model call, no embedding. The
 // user has not chosen to keep the page yet, so the steps run under
 // safefetch.WithHostOnlyLogs: logs and errors name the host only.
-func (s *Service) PreviewCapture(ctx context.Context, rawURL, pipelineName string) (CapturePreview, error) {
-	rawURL = strings.TrimSpace(rawURL)
+func (s *Service) PreviewCapture(ctx context.Context, w CapturePreviewWire) (CapturePreview, error) {
+	if w.URL == "" {
+		return CapturePreview{}, ErrCaptureMissingURL
+	}
+	rawURL, pipelineName := strings.TrimSpace(w.URL), w.Pipeline
 	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return CapturePreview{}, fmt.Errorf("preview: %w", ErrInvalidURL)
 	}

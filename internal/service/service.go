@@ -422,6 +422,11 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 	return res.ID(), err
 }
 
+// analyzeHook, when set, sees every request AnalyzeSubmission receives,
+// before anything else; a test sets it (SetAnalyzeHook) to record what a
+// transport handed the service.
+var analyzeHook func(AnalyzeRequest)
+
 // AnalyzeSubmission enqueues a content analysis job and returns its ID.
 // When req.Raw is true, skips AI enrichment and stores the object
 // immediately with Status "raw": no job exists, the result carries the
@@ -434,6 +439,9 @@ func (s *Service) Analyze(ctx context.Context, req AnalyzeRequest) (string, erro
 // because it bypasses the pipeline entirely and persists the object
 // directly.
 func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
+	if analyzeHook != nil {
+		analyzeHook(req)
+	}
 	req, llmTimeout, err := s.prepareSubmission(ctx, req)
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)

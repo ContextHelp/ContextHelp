@@ -124,7 +124,7 @@ type AnalyzeRequest struct {
 	// the link fields. The zero value is none.
 	Anchor storage.QuoteAnchor `json:"-"`
 	// listOf is the list object an item capture links its result into
-	// (CaptureItem): one the caller sees, or the one it just created
+	// (captureItem): one the caller sees, or the one it just created
 	// under its own list key. It is recorded on the job as UserListOf,
 	// the one way a job puts its result into a list; the worker links
 	// only while the caller sees it. Unexported: no caller sets it, and

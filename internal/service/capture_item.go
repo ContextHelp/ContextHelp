@@ -191,7 +191,7 @@ func (f ItemFields) data() map[string]any {
 	return map[string]any{itemDataKey: m}
 }
 
-// CaptureItem captures one item of a list. req is the item as an analyze
+// captureItem captures one item of a list. req is the item as an analyze
 // request (supplied content, its source and title); item adds its
 // source, fields and list.
 //
@@ -217,7 +217,7 @@ func (f ItemFields) data() map[string]any {
 // Existing set, no job. Otherwise the item is enqueued like any capture,
 // keyed on its source, and the worker links it into the list (contains,
 // contained-in back) once stored.
-func (s *Service) CaptureItem(ctx context.Context, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
+func (s *Service) captureItem(ctx context.Context, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
 	principal := listPrincipal(ctx)
 	if principal == storage.JobPrincipalUnresolved {
 		return ItemResult{}, fmt.Errorf("capture item: %w", ErrItemNoPrincipal)

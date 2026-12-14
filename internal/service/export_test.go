@@ -13,3 +13,12 @@ func SetDBSourceHook(t testing.TB, hook func(io.Reader) io.Reader) {
 	dbSourceHook = hook
 	t.Cleanup(func() { dbSourceHook = prev })
 }
+
+// SetAnalyzeHook makes hook see every request AnalyzeSubmission
+// receives. Reset on cleanup.
+func SetAnalyzeHook(t testing.TB, hook func(AnalyzeRequest)) {
+	t.Helper()
+	prev := analyzeHook
+	analyzeHook = hook
+	t.Cleanup(func() { analyzeHook = prev })
+}
