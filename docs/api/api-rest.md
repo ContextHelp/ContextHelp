@@ -326,6 +326,8 @@ answers:
 | `POST /capture/item` | `ctxt capture item --list-url U` (`--fields-file F`, `--list-query-file F`, `--source`) |
 | `POST /capture/preview` | `ctxt capture preview <url>` |
 | `GET /capture/recent` | `ctxt capture recent` |
+| `GET /captures` | `ctxt capture highlights <url>` (`--cursor C`, `--all`) |
+| `GET /lists/{id}/items` | `ctxt items <list-id>` (`--source S` or `--source-file F`, `--limit N`, `--cursor C`, `--all`) |
 
 Titles, notes, selections, content, item fields, list queries and
 `auth_state` are read from a file or stdin (`--note-file F`, `--note -`,
@@ -887,6 +889,11 @@ GET /api/v1/captures?source=https%3A%2F%2Fexample.com%2Farticle&kind=selection&h
 | `history` | no | `true`, `false`, `1` or `0`, as on `GET /search`. The lookup never records search history, whatever the value |
 | `cursor` | no | the `next_cursor` of the previous page, with the same `source`. A cursor not handed out for that `source` (edited, made up, or from another page) is `400 INVALID_PARAM` naming `cursor` |
 
+The command is `ctxt capture highlights <url>` (or `--url-file F`); it
+always sends `kind=selection`. `--cursor C` asks for the page after `C`,
+and `--all` reads every page and prints their rows as one body, with
+`next_cursor` `null`.
+
 The owner gets each row as below. A restricted or shared viewer gets
 `object_id`, `anchor` and `created_at` only: no `note`, `stance` or
 `stance_history` key.
@@ -972,6 +979,11 @@ GET /api/v1/lists/9d2e…/items?source=https%3A%2F%2Fpapers.example.com%2Fp%2F1
 | `source` | no | keeps only the item stored under this source: what the item capture sent as `source` (or the key the server derived without one), matched exactly (at most 8 KiB) |
 | `limit` | no | 1 to 500, default 100 |
 | `cursor` | no | the `next_cursor` of the previous page |
+
+The command is `ctxt items <list-id>`: `--source S` (or `--source-file F`)
+sets `source`, `--limit N` sets `limit` and `--cursor C` sets `cursor`;
+`--all` reads every page and prints their rows as one body, with
+`next_cursor` `null`. A list the caller cannot see exits 3, as no list.
 
 ```json
 {
