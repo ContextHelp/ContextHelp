@@ -5,7 +5,7 @@ import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type Fak
 import { createApiClient } from '../api/client';
 import type { JobStatus } from '../api/types';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { seededCaptureCounter } from '../worker/testing/day-counter';
 import { CAPTURE_POLL, POLL_MINUTES, pollSentCaptures } from './job-poll';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
@@ -108,7 +108,7 @@ function world(): World {
   w.jobs = createCaptureJobs({
     adapter,
     captures: w.captures,
-    limit: createDailyLimit({ adapter, now: clock.now }),
+    limit: seededCaptureCounter({ adapter, now: clock.now }),
     connect,
     alarms: w.alarms,
     now: clock.now,

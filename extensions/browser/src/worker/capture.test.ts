@@ -10,7 +10,7 @@ import { createApiClient } from '../api/client';
 import type { ExtractKind, ExtractResult } from '../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../jobs/registry';
 import { createCaptureStore, GRANT_DENIED, type CaptureStore, type Stance } from '../models/captures';
-import { createDailyLimit, DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
+import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
 import type { PickedProfile } from '../server-change';
 import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';

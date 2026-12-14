@@ -11,7 +11,8 @@ import {
 } from '@exo/testing';
 import { createApiClient } from '../api/client';
 import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
-import { createDailyLimit, type DailyLimit } from '../models/daily-limit';
+import type { DayCounter } from '../models/day-counter';
+import { seededCaptureCounter } from '../worker/testing/day-counter';
 import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
 import {
   ATTACH_LIST,
@@ -102,7 +103,7 @@ interface World {
   connect: ReturnType<typeof fakeServer>['connect'];
   /** The daily limit set in options. */
   dailyLimit: number;
-  limit: DailyLimit;
+  limit: DayCounter;
   /** A new worker over the same storage, as after eviction. */
   respawn(): void;
 }
@@ -116,7 +117,7 @@ function world(): World {
   w.respawn = () => {
     w.alarms = createFakeAlarms(clock);
     w.captures = createCaptureStore({ adapter, now: clock.now });
-    w.limit = createDailyLimit({ adapter, now: clock.now, limit: () => w.dailyLimit });
+    w.limit = seededCaptureCounter({ adapter, now: clock.now, limit: () => w.dailyLimit });
     w.jobs = createCaptureJobs({
       adapter,
       captures: w.captures,

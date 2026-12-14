@@ -12,9 +12,6 @@ import { valueSchema } from '../models/schema';
  */
 export const SETTINGS_DATABASE = 'ctxt-settings';
 
-/** The keys the settings were kept under in `storage.local`, removed once. */
-export const LEGACY_SETTINGS_KEYS: readonly string[] = SETTING_FIELDS.map((f) => `state:${f}`);
-
 /** How long a field the database did not answer waits before it is read again. */
 export const RETRY_MS = 30_000;
 
@@ -35,6 +32,8 @@ export interface GuardedOptions {
   now?: () => number;
   /** Where a failed read is reported, once per container: field and cause only. */
   log?: (line: string) => void;
+  /** What the store holds, first in the logged line. */
+  label?: string;
 }
 
 /**
@@ -51,7 +50,7 @@ export interface GuardedOptions {
  * Swaps and writes run on one chain, so a swap never drops a queued write.
  */
 export function guarded<T>(open: (onEvent: (e: PersistedEvent) => void) => PersistedState<T>, opts: GuardedOptions): GuardedStore<T> {
-  const { field, retryMs = RETRY_MS, now = Date.now, log = (line: string) => console.warn(line) } = opts;
+  const { field, retryMs = RETRY_MS, now = Date.now, log = (line: string) => console.warn(line), label = 'settings' } = opts;
   let initialHydration = false;
   let written = false;
   let logged = false;
@@ -71,7 +70,7 @@ export function guarded<T>(open: (onEvent: (e: PersistedEvent) => void) => Persi
   const fail = (cause: FieldCause): Read<T> => {
     if (!logged) {
       logged = true;
-      log(`settings: ${field}: ${cause}`);
+      log(`${label}: ${field}: ${cause}`);
     }
     return { ok: false, field, cause };
   };
@@ -191,36 +190,4 @@ export async function seedSettings(set: SettingsStoreSet, defaults: StoredSettin
   if (!(await allReadable(set.stores))) return false;
   await set.meta.set({ seeded: true });
   return true;
-}
-
-interface LocalArea {
-  local: { remove(keys: readonly string[]): Promise<void> };
-}
-
-declare const browser: { storage?: LocalArea };
-declare const chrome: { storage?: LocalArea };
-
-/** The extension storage namespace: `browser` where it exists (Firefox), else `chrome`. */
-function extensionStorage(): LocalArea | undefined {
-  try {
-    const area = browser.storage;
-    if (area) return area;
-  } catch {
-    // No `browser` global (Chrome).
-  }
-  try {
-    return chrome.storage;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Before `meta` exists, delete the settings an earlier build kept in
- * `storage.local`. They are not carried over: a content script could have
- * written them. The day counter's key is not among them.
- */
-export async function removeLegacySettings(set: SettingsStoreSet, storage = extensionStorage()): Promise<void> {
-  if ((await set.meta.read()).ok || !storage) return;
-  await storage.local.remove(LEGACY_SETTINGS_KEYS);
 }

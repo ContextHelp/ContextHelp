@@ -10,7 +10,7 @@ import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter } from '@
 import type { ExtractResult } from '../content/protocol';
 import { createCaptureJobs } from '../jobs/registry';
 import { createCaptureStore } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { seededCaptureCounter } from './testing/day-counter';
 import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
 import { REPO_PIPELINE } from '../services/pipeline';
 import { serverConnection, type ApiServiceDeps } from './api';
@@ -67,7 +67,7 @@ async function world() {
   const adapter = createMemoryStorageAdapter();
   const captures = createCaptureStore({ adapter, now: clock.now });
   let taken = 0;
-  const limit = createDailyLimit({ adapter, now: clock.now });
+  const limit = seededCaptureCounter({ adapter, now: clock.now });
   const counted = {
     take: async (want: Record<string, number>) => {
       taken += Object.values(want).reduce((a, b) => a + b, 0);

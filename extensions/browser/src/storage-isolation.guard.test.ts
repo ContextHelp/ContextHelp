@@ -1,15 +1,15 @@
 /**
- * Storage the content scripts can reach stays out of use (ADR-092 rule 10).
- * Static checks over the non-test sources:
+ * Storage the content scripts can reach stays out of use (ADR-092 rules 10
+ * and 27). Static checks over the non-test sources:
  *
- * - G1: nothing reads or writes `storage.local` or `storage.sync`, and no new
- *   `persisted` store or daily limit appears, except the exact call sites
- *   listed here (each must match exactly once, so a stale entry fails too).
- *   The Exo helpers that bind `storage.local` are not used at all.
- * - G2: while the day counter still sits in `storage.local` (its entry is in
- *   the G1 list), nothing registers or injects the content script.
+ * - G1: nothing reads or writes `storage.local` or `storage.sync`: no call
+ *   site is allowed. No new `persisted` store or day counter appears except
+ *   the exact call sites listed here (each must match exactly once, so a
+ *   stale entry fails too), and no counter-like store is kept outside the
+ *   day counter module. The Exo helpers that bind `storage.local` are not
+ *   used at all.
  * - G4: no module an extension page or the content script loads opens the
- *   settings store.
+ *   settings store or the day counters.
  *
  * Comments are skipped; strings are not (an import specifier is one).
  */
@@ -65,9 +65,14 @@ const G1: Rule[] = [
   { name: 'exo-resilience', re: /['"`]@exo\/storage\/resilience['"`]/g },
   { name: 'exo-local-binding', re: /\b(createSyncStorageAdapter|createSnapshotManager|createStorageDriversProvider)\b/g },
   // A call, not the function's own declaration.
-  { name: 'daily-limit', re: /(?<!\bfunction\s+)\bcreateDailyLimit\s*\(/g },
+  { name: 'day-counter', re: /(?<!\bfunction\s+)\bcreateDayCounter\s*\(/g },
   { name: 'persisted', re: /\bpersisted\s*(<.*?>)?\s*\(/g },
+  // A per-day spend counter kept anywhere but the day counter module.
+  { name: 'counter-key', re: /\bpersisted\s*(<.*?>)?\s*\(\s*['"`][^'"`]*(count|limit)[^'"`]*['"`]/gi },
 ];
+
+/** The rules that name `storage.local` or `storage.sync`: no entry may cover them. */
+const AREA_RULES = ['chrome-adapter', 'storage-area', 'area-call'];
 
 interface Allowed {
   file: string;
@@ -77,24 +82,13 @@ interface Allowed {
   covers: string[];
 }
 
-/**
- * The day counter's adapter in the worker. While it is listed, G2 holds:
- * the content script is not registered (the counter must leave
- * `storage.local` first).
- */
-const DAY_COUNTER_ENTRY: Allowed = {
-  file: 'entrypoints/background.ts',
-  snippet: "createDailyLimit({ adapter: createChromeStorageAdapter('local') })",
-  covers: ['daily-limit', 'chrome-adapter'],
-};
-
-/** Phase A: the counter in `local`, the one legacy-key removal, and the reviewed stores. */
+/** No `storage.local` or `storage.sync` call site; the reviewed stores. */
 const ALLOWED: Allowed[] = [
-  DAY_COUNTER_ENTRY,
-  { file: 'worker/settings-store.ts', snippet: 'storage.local.remove(LEGACY_SETTINGS_KEYS)', covers: ['storage-area', 'area-call'] },
   { file: 'worker/settings-store.ts', snippet: 'persisted<StoredSettings[K]>(', covers: ['persisted'] },
   { file: 'worker/settings-store.ts', snippet: 'persisted<SettingsMeta>(', covers: ['persisted'] },
-  { file: 'models/daily-limit.ts', snippet: "persisted<DayCounts>('captureDailyCounts'", covers: ['persisted'] },
+  { file: 'models/day-counter.ts', snippet: 'persisted<DayRecord>(', covers: ['persisted'] },
+  { file: 'models/day-counter.ts', snippet: 'persisted<DayLimitsMeta>(', covers: ['persisted'] },
+  { file: 'models/day-counter.ts', snippet: 'createDayCounter({', covers: ['day-counter'] },
   { file: 'worker/token.ts', snippet: "persisted<BoundToken>('apiToken'", covers: ['persisted'] },
   { file: 'routes/pending.ts', snippet: "persisted<PendingRoute | null>('sidebarRoute'", covers: ['persisted'] },
   { file: 'routes/pending.ts', snippet: "persisted<SwitcherRequest | null>('sidebarSwitcher'", covers: ['persisted'] },
@@ -144,6 +138,10 @@ describe('G1: no storage.local or storage.sync outside the listed call sites', (
     expect(judge(scanAll(G1), ALLOWED)).toEqual({ offenders: [], stale: [] });
   });
 
+  it('no entry allows storage.local or storage.sync', () => {
+    expect(ALLOWED.filter((a) => a.covers.some((r) => AREA_RULES.includes(r)))).toEqual([]);
+  });
+
   it.each([
     ["import { snapshot } from '@exo/storage/resilience';", 'exo-resilience'],
     ["import { createSnapshotManager } from '@exo/storage';", 'exo-local-binding'],
@@ -153,8 +151,11 @@ describe('G1: no storage.local or storage.sync outside the listed call sites', (
     ['await chrome.storage.local.set({ serverUrl: x });', 'storage-area'],
     ['await browser.storage.sync.get(null);', 'storage-area'],
     ["import { usePersisted } from '@exo/adapter-react/storage';", 'react-storage'],
-    ['const walks = createDailyLimit({ adapter });', 'daily-limit'],
+    ["await chrome.storage.local.get('state:captureDailyCounts');", 'storage-area'],
+    ["await local.remove(['state:serverUrl']);", 'area-call'],
+    ["const walks = createDayCounter({ key: 'walks', adapter });", 'day-counter'],
     ["const counter = persisted('walkCounts', {}, { adapter });", 'persisted'],
+    ["const hosted = persisted<Spend>('hostedDailyLimit', {}, { adapter });", 'counter-key'],
   ])('red: %s', (code, rule) => {
     const { offenders } = judge(scan('scratch.ts', code, G1), ALLOWED);
     expect(offenders.join('\n')).toContain(`[${rule}]`);
@@ -167,76 +168,6 @@ describe('G1: no storage.local or storage.sync outside the listed call sites', (
 
   it('a comment is not a hit', () => {
     expect(scan('x.ts', '// chrome.storage.local.set(x)\n/* persisted("a") */', G1)).toEqual([]);
-  });
-});
-
-/** G2: registering or injecting the content script. */
-const G2: Rule[] = [
-  { name: 'register-import', re: /\bimport\s*\{[^}]*\bregisterContentScript\b[^}]*\}\s*from/g },
-  { name: 'granted-origins', re: /\bregisterForGrantedOrigins\b/g },
-  { name: 'execute-script', re: /\bexecuteScript\b/g },
-  { name: 'register-scripts', re: /\bregisterContentScripts\b/g },
-  { name: 'content-scripts-register', re: /\bcontentScripts\s*(\?\.|\.)\s*register\b/g },
-];
-
-const G2_EXEMPT: Record<string, string[]> = {
-  // The registrar names Exo's function in its own type, and is the one place
-  // that will call it.
-  'permissions/register.ts': ['granted-origins'],
-};
-
-function g2Offenders(hits: Hit[]): string[] {
-  return hits
-    .filter((h) => !(G2_EXEMPT[h.file] ?? []).includes(h.rule))
-    .map((h) => `${h.file}:${h.line} [${h.rule}] ${h.text}`);
-}
-
-const dayCounterInLocal = () => judge(scanAll(G1), ALLOWED).offenders.length === 0 && ALLOWED.includes(DAY_COUNTER_ENTRY);
-
-describe('G2: the content script is not registered while the day counter is in storage.local', () => {
-  it('the day counter entry is listed (G2 in force)', () => {
-    expect(dayCounterInLocal()).toBe(true);
-  });
-
-  it('nothing registers or injects the content script', () => {
-    expect(g2Offenders(scanAll(G2))).toEqual([]);
-  });
-
-  it.each([
-    ["import { registerContentScript } from '../permissions/register';", 'register-import'],
-    ["import { registerForGrantedOrigins } from '@exo/cli/scripting';", 'granted-origins'],
-    ['await chrome.scripting.executeScript({ target: { tabId }, files });', 'execute-script'],
-    ['await browser.contentScripts.register({ js, matches });', 'content-scripts-register'],
-    ['await chrome.scripting.registerContentScripts([spec]);', 'register-scripts'],
-  ])('red: %s', (code, rule) => {
-    expect(g2Offenders(scan('worker/scratch.ts', code, G2)).join('\n')).toContain(`[${rule}]`);
-  });
-
-  it('green: a comment naming registerContentScripts', () => {
-    expect(g2Offenders(scan('worker/scratch.ts', '// a later move to chrome.scripting.registerContentScripts', G2))).toEqual([]);
-  });
-
-  it("red: the worker's tabs.ensure stub calling executeScript", () => {
-    const real = read('entrypoints/background.ts');
-    const stub = /const tabs: TabAccess = \{ ensure: \(\) => Promise\.reject\(new NotImplemented\([^)]*\)\) \};/;
-    expect(real).toMatch(stub);
-    const scratch = real.replace(
-      stub,
-      'const tabs: TabAccess = { ensure: async (tabId) => void (await chrome.scripting.executeScript({ target: { tabId }, files: CONTENT_SCRIPT.js })) };',
-    );
-    expect(scratch).not.toBe(real);
-    expect(g2Offenders(scan('entrypoints/background.ts', scratch, G2)).join('\n')).toContain('[execute-script]');
-  });
-
-  it('the built manifest declares no static content script (manifest.build.test.ts is one of its cases)', () => {
-    const test = read('manifest.build.test.ts');
-    expect(test).toMatch(/it\('declares no static content script', \(\) => \{\s*expect\(manifest\.content_scripts \?\? \[\]\)\.toEqual\(\[\]\);/);
-  });
-
-  it('red: a manifest fixture with a content_scripts entry', () => {
-    const declares = (m: { content_scripts?: unknown[] }) => (m.content_scripts ?? []).length > 0;
-    expect(declares({ content_scripts: [{ matches: ['<all_urls>'], js: ['c.js'] }] })).toBe(true);
-    expect(declares({})).toBe(false);
   });
 });
 
@@ -288,10 +219,10 @@ const SETTING_KEYS = [
 ];
 const SETTINGS_CONTAINER = new RegExp(`\\bpersisted\\s*(<.*?>)?\\s*\\(\\s*['"\`](${SETTING_KEYS.join('|')})['"\`]`);
 
-describe('G4: no extension page or content script loads the settings store', () => {
-  it('the worker loads it', () => {
-    expect(appFiles).toContain(SETTINGS_STORE);
-    expect([...reach('entrypoints/background.ts')]).toContain(SETTINGS_STORE);
+describe('G4: no extension page or content script loads the settings store or the day counters', () => {
+  it.each([SETTINGS_STORE, DAY_COUNTER])('the worker loads %s', (f) => {
+    expect(appFiles).toContain(f);
+    expect([...reach('entrypoints/background.ts')]).toContain(f);
   });
 
   it.each(['entrypoints/content.ts', 'entrypoints/sidepanel/main.tsx', 'entrypoints/options/main.tsx'])(

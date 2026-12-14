@@ -3,18 +3,15 @@
  * The worker-only settings store: per-field containers in the extension's
  * own IndexedDB (an in-memory adapter here), read through `guarded()`, which
  * never answers a default for a field it could not read. Install seeding,
- * the legacy key removal and the stored-value caps.
+ * and the stored-value caps.
  */
 import { createMemoryStorageAdapter } from '@exo/testing';
 import { persisted } from '@exo/storage';
-import type { StorageAdapter } from '@exo/types';
 import { SETTINGS_DEFAULTS, type StoredSettings } from '../models/settings';
 import {
-  LEGACY_SETTINGS_KEYS,
   SETTINGS_DATABASE,
   createSettingsStores,
   guarded,
-  removeLegacySettings,
   seedSettings,
   storedSettingSchema,
 } from './settings-store';
@@ -229,25 +226,6 @@ describe('9: install seeding', () => {
     expect(await set.stores.domainDeny.read()).toMatchObject({ ok: false, cause: 'invalid' });
     expect(await set.meta.read()).toMatchObject({ ok: false, cause: 'lost' });
     expect(await set.stores.serverUrl.read()).toEqual({ ok: true, value: DEFAULTS.serverUrl });
-  });
-});
-
-describe('legacy settings removal', () => {
-  it('names the 11 former keys and not the day counter', () => {
-    expect([...LEGACY_SETTINGS_KEYS].sort()).toEqual(Object.keys(DEFAULTS).map((k) => `state:${k}`).sort());
-    expect(LEGACY_SETTINGS_KEYS).not.toContain('state:captureDailyCounts');
-  });
-
-  it('removes them once while meta is absent; never once meta is written', async () => {
-    const remove = jest.fn(async (_: string[]) => undefined);
-    const adapter: StorageAdapter = createMemoryStorageAdapter();
-    const set = createSettingsStores({ adapter });
-    await removeLegacySettings(set, { local: { remove } });
-    expect(remove).toHaveBeenCalledWith([...LEGACY_SETTINGS_KEYS]);
-    await set.meta.set({ seeded: true });
-    remove.mockClear();
-    await removeLegacySettings(createSettingsStores({ adapter }), { local: { remove } });
-    expect(remove).not.toHaveBeenCalled();
   });
 });
 

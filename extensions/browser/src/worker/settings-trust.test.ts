@@ -17,6 +17,7 @@ import { captureService, lookupService } from '../services/contracts';
 import { inboxService } from '../services/inbox';
 import { pageCaptureService } from '../services/page-capture';
 import { sessionService } from '../services/session';
+import { DAILY_CAPTURE_LIMIT, localDay } from '../models/daily-limit';
 import { BASE, EXT_ID, fakeChrome, startWorker, stopWorker } from './testing/fake-chrome';
 import { controllableAdapter, writeHostileSettings } from './testing/storage';
 
@@ -481,7 +482,7 @@ describe('13: persistent storage asked at start', () => {
 });
 
 describe('G3: storage.local and storage.sync calls at runtime', () => {
-  it('touch only the day counter, plus one legacy removal on a start before meta', async () => {
+  it('none: through install, settings, a capture, a restart and an update', async () => {
     const calls: string[] = [];
     for (const area of ['local', 'sync'] as const) {
       const a = fake.storage[area] as unknown as Record<string, (...x: unknown[]) => unknown>;
@@ -501,10 +502,80 @@ describe('G3: storage.local and storage.sync calls at runtime', () => {
     fake.chrome.runtime.onInstalled.fire({ reason: 'update' });
     await options().update({ redactEnabled: false });
     for (let i = 0; i < 10; i++) await tick();
-    const legacy = calls.filter((c) => c.startsWith('local.remove') && c.includes('state:serverUrl'));
-    expect(legacy).toHaveLength(1);
-    const rest = calls.filter((c) => !legacy.includes(c));
-    expect(rest.filter((c) => !c.includes('captureDailyCounts'))).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('rule 27: the day counter in the worker database', () => {
+  const dayDb = () => db('ctxt-day-limits');
+  const today = () => localDay(Date.now());
+  const counted = async () => ((await dayDb().inner.get('state:captures')) as { counts: Record<string, number> } | undefined)?.counts[A];
+
+  async function seededDay() {
+    await until(async () => (await dayDb().inner.get('state:meta')) !== undefined, 'day limits seeding');
+  }
+
+  it('a fresh install starts at zero; each capture is counted there; a restart or an update keeps the count', async () => {
+    await boot();
+    await seededDay();
+    await setupA();
+    await clipAndWait();
+    expect(await counted()).toBe(1);
+    await boot({ install: false });
+    fake.chrome.runtime.onInstalled.fire({ reason: 'update' });
+    for (let i = 0; i < 10; i++) await tick();
+    expect(await counted()).toBe(1);
+    await clipAndWait('another quote');
+    expect(await counted()).toBe(2);
+  });
+
+  it('a content script resetting the former storage.local count changes nothing', async () => {
+    await boot();
+    await seededDay();
+    await setupA();
+    await dayDb().inner.set('state:captures', { day: today(), counts: { [A]: DAILY_CAPTURE_LIMIT } });
+    await fake.storage.local.set({ 'state:captureDailyCounts': { day: today(), counts: {} } });
+    await boot({ install: false });
+    const { captureId } = await card().stageSelection({ selection: 'q', title: '', stance: null });
+    await expect(capture().submit([captureId])).rejects.toMatchObject({ name: 'LimitReached' });
+    expect(captureSends()).toEqual([]);
+  });
+
+  it('an update from a build that counted in storage.local starts this build at zero', async () => {
+    await boot();
+    await setupA();
+    // The earlier build: settings seeded, no day limits database, its count in storage.local.
+    mockDbs.delete('ctxt-day-limits');
+    await fake.storage.local.set({ 'state:captureDailyCounts': { day: today(), counts: { [A]: DAILY_CAPTURE_LIMIT } } });
+    await boot({ install: false });
+    fake.chrome.runtime.onInstalled.fire({ reason: 'update' });
+    await seededDay();
+    await clipAndWait();
+    expect(await counted()).toBe(1);
+  });
+
+  it('an unreadable day counter refuses every capture: nothing is sent', async () => {
+    await boot();
+    await seededDay();
+    await setupA();
+    dayDb().ctl.failGetKeys.add('state:captures');
+    await boot({ install: false });
+    const { captureId } = await card().stageSelection({ selection: 'q', title: '', stance: null });
+    await expect(capture().submit([captureId])).rejects.toMatchObject({ name: 'LimitReached' });
+    await expect(inbox().send({ tabId: 3, content: 'n' })).rejects.toMatchObject({ name: 'LimitReached' });
+    expect(captureSends()).toEqual([]);
+  });
+
+  it('a lost day counter (store dropped after seeding) refuses for the rest of the day', async () => {
+    await boot();
+    await seededDay();
+    await setupA();
+    await dayDb().inner.remove('state:captures');
+    await boot({ install: false });
+    const { captureId } = await card().stageSelection({ selection: 'q', title: '', stance: null });
+    await expect(capture().submit([captureId])).rejects.toMatchObject({ name: 'LimitReached' });
+    expect(await dayDb().inner.get('state:captures')).toEqual({ day: today(), counts: {}, saturated: true });
+    expect(captureSends()).toEqual([]);
   });
 });
 

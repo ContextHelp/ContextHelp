@@ -9,7 +9,7 @@ import { createApiClient } from '../api/client';
 import type { Job } from '../api/types';
 import { createCaptureJobs } from '../jobs/registry';
 import { createCaptureStore, type NewCapture } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { seededCaptureCounter } from './testing/day-counter';
 import { isLimitReached } from '../services/contracts';
 import { CaptureWorker } from './capture';
 
@@ -73,7 +73,7 @@ function world() {
   const jobs = createCaptureJobs({
     adapter,
     captures,
-    limit: createDailyLimit({ adapter, now: clock.now, limit: () => dailyLimit }),
+    limit: seededCaptureCounter({ adapter, now: clock.now, limit: () => dailyLimit }),
     connect,
     alarms: createFakeAlarms(clock),
     now: clock.now,
