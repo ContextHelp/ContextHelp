@@ -1844,7 +1844,9 @@ The stance spread of the entity: how the owner's active objects that mention it 
 }
 ```
 
-Every stance is named, `0` when no object holds it; `none` counts the objects without a stance, and `total` sums them all. `?profile=<name>` narrows the count to that profile's objects.
+Every stance is named, `0` when no object holds it; `none` counts the objects without a stance, and `total` sums them all. `?profile=<name>` narrows the count to that profile's objects. `?history=` takes `true`, `false`, `1` or `0`, as on `GET /search`; any other value is 400 `INVALID_PARAM`.
+
+The read records no search history, whatever `history` says, and a 200 always carries `X-Search-History: off`. A client that turns lookups off when a response lacks the header (as after a history probe on `GET /search`) can rely on it here.
 
 The objects counted are those `GET /search?q=mention=="ctxt://entity/<slug>"` matches, so `total` equals that search's `total`, and each stance's count equals the `total` of the same search with `;stance=in=(<stance>)` added.
 
@@ -1852,6 +1854,7 @@ The stance is owner-private, so the spread counts only the owner's own objects. 
 
 | Status | Code | When |
 |---|---|---|
+| 400 | `INVALID_PARAM` | `history` is not a boolean |
 | 403 | `OWNER_ONLY_FIELD` | A restricted principal; nothing is counted |
 | 404 | `NOT_FOUND` | The owner names an entity the store does not hold |
 | 500 | `INTERNAL_ERROR` | Anything else |
