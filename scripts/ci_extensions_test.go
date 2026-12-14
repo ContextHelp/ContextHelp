@@ -27,9 +27,10 @@ type ciStep struct {
 }
 
 type ciJob struct {
-	Needs   yaml.Node         `yaml:"needs"`
-	Outputs map[string]string `yaml:"outputs"`
-	Steps   []ciStep          `yaml:"steps"`
+	Needs          yaml.Node         `yaml:"needs"`
+	Outputs        map[string]string `yaml:"outputs"`
+	TimeoutMinutes int               `yaml:"timeout-minutes"`
+	Steps          []ciStep          `yaml:"steps"`
 }
 
 type ciWorkflow struct {
@@ -254,8 +255,13 @@ func checkZipUploadWith(t *testing.T, browser string, up ciStep) {
 // The e2e suite runs after the zip, in Playwright's Chromium (installed
 // with its OS packages), against a dpkms built from this checkout with the
 // pinned Go: e2e-browser-ext builds bin/dpkms and hands it over as DPKMS_BIN.
+// The job has a timeout, so a hung server start or browser cannot hold a
+// runner for the platform's six-hour default.
 func checkBrowserE2E(t *testing.T, ext ciJob) {
 	t.Helper()
+	if ext.TimeoutMinutes <= 0 || ext.TimeoutMinutes > 60 {
+		t.Errorf("extensions job timeout-minutes = %d, want 1..60", ext.TimeoutMinutes)
+	}
 	zi, _ := ext.step(t, "Zip browser extension")
 	gi, goSetup := ext.step(t, "Setup Go")
 	if goSetup.With["go-version"] != "${{ needs.toolchain.outputs.go-version }}" {
