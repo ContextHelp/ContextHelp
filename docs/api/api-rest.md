@@ -382,7 +382,7 @@ The seven optional submission fields mean what they mean on `POST /analyze`:
 - `stance`: the owner's stance, one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; absent or `null` is none. Another value: `400 INVALID_REQUEST`, naming the allowed set. The same passage captured again under its `source_key` with a new stance updates the stored object's stance and appends to its history; no duplicate is created. A capture without a stance leaves a stored one alone. From a restricted principal: `403 OWNER_ONLY_FIELD`, nothing stored.
 - `anchor` (`/capture/selection` only): the selection's text-quote anchor, `{ "exact": "…", "prefix": "…", "suffix": "…" }`, kept so a client can find and repaint the highlight when the page is visited again (`GET /captures`). `exact` is the quoted text and is required (not blank); `prefix` and `suffix` are the text just before and after it and may be empty. Limits: `exact` at most 16 KiB; `prefix` and `suffix` at most 64 characters (Unicode code points) each, enough for a client keeping 32 per side and too little to carry page text the user did not select; all valid UTF-8 without NUL. An anchor that breaks a limit, an empty `{}`, or an anchor on a capture with `encrypt` or `encrypt_scope` (the anchor is stored in clear and quotes the content) is `400 INVALID_REQUEST` naming the anchor; nothing is enqueued. The anchor is stored as the object's `metadata.anchor` and replaced by a later capture that updates or repeats the object. An anchor is never stored on an encrypted object: it is refused on an encrypted capture (above), and dropped, the rest of the capture applied, when a capture updates or repeats an object that is encrypted; such an object is never returned as a highlight. The server does not redact the anchor. Clients are expected to redact it as they do the note; the browser extension does not send anchors until it does. A viewer of a shared object sees it only when the share shows the object's content; a scoped expiry redaction removes it, and deleting the object clears it from the job.
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. A capture never runs twice to completion, but a replay of a failed job re-runs it: the job goes back to `pending` under the same key and the answer is the same `job_id` (keys are unique per principal, so the re-run is that job, not a new one; poll it as before). The replay re-runs the job as first submitted, whatever the replayed body holds, with fresh worker retries. The move from `failed` is atomic, so concurrent replays of one failed job enqueue exactly one run. A re-run that fails again may be replayed again; a `pending`, `running` or `completed` job is never re-run, and the replay answers it as it is. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
-- The failed-job replay applies to every endpoint that takes an `idempotency_key`: `POST /analyze`, `POST /pipelines/enqueue`, every capture endpoint, `POST /capture/item` and the inbox (a keyed note is a `completed` job, so its replay never re-runs), Go client (`internal/dpkmsclient`) calls included. Each re-run is a full pipeline run.
+- The failed-job replay applies to every endpoint that takes an `idempotency_key`: `POST /analyze`, `POST /pipelines/enqueue`, every capture endpoint, `POST /capture/item` and the inbox (a keyed note is a `completed` job, so its replay never re-runs), Go client (`internal/dpkmsclient`) calls included. Each re-run is a full pipeline run. Replays are not capped; each re-run is counted on the job (`replay_count`, see `GET /jobs/{id}`).
 
 A capture that sends content (page text, a selection, an element) and a
 `source_key` that an object the caller sees already holds, in the
@@ -1025,6 +1025,7 @@ Query Parameters:
       "error": "provider timeout",
       "retry_count": 1,
       "max_retries": 3,
+      "replay_count": 0,
       "created_at": "2026-10-01T12:00:00Z",
       "updated_at": "2026-10-01T12:00:09Z",
       "started_at": "2026-10-01T12:00:01Z",
@@ -1038,6 +1039,8 @@ Query Parameters:
 ### `GET /jobs/{id}`
 
 Returns one job in the same shape. Scope: `read:jobs`. An unknown ID is 404 `NOT_FOUND`. CLI: `ctxt job status`.
+
+`replay_count` counts the replays of the job's `idempotency_key` that re-ran it after it failed (see the capture `idempotency_key`); `0` for a job never re-run. It goes up by one with each move from `failed` back to `pending`, in the same atomic update: concurrent replays that re-run the job once count once, and a replay answered with a `pending`, `running` or `completed` job counts nothing. It is for observability only: nothing caps replays or acts on the count. Each re-run is also logged (`replay_count` field), and `GET /stats` sums the counts as `jobs.replays`.
 
 ### `POST /jobs/{id}/retry`
 
@@ -1911,7 +1914,7 @@ Query parameter: `profile` scopes the resurfacing count to one focus profile; wi
 {
   "knowledge_objects": 3,
   "objects_by_type": {"article": 1, "entity_page": 1, "note": 1},
-  "jobs": {"total": 3, "pending": 1, "running": 0, "completed": 2, "failed": 0},
+  "jobs": {"total": 3, "pending": 1, "running": 0, "completed": 2, "failed": 0, "replays": 0},
   "entities": 1,
   "feeds": 2,
   "feeds_active": 1,
@@ -1921,6 +1924,7 @@ Query parameter: `profile` scopes the resurfacing count to one focus profile; wi
 ```
 
 - `knowledge_objects` counts every object, whatever its status.
+- `jobs.replays` sums `replay_count` over every job: the replays of an `idempotency_key` that re-ran a failed job. A restricted principal gets `0`, like the other job counts.
 - `entities` counts only the entities the principal may list: the inbound entitlement gate applies as it does to `GET /entities`.
 - `resurfacing_candidates` counts entries neither surfaced nor dismissed. It is `null` on a storage backend without a resurfacing queue (Postgres, for now): unknown, not zero.
 
