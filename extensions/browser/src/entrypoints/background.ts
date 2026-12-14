@@ -27,7 +27,6 @@ import { profileFor } from '../server-change';
 import { SETTINGS_CHANGED } from '../data/settings-events';
 import { SETTINGS_DEFAULTS, SettingsUnavailable, type StoredSettings } from '../models/settings';
 import { DEFAULT_INSTANCE_NAME, DEFAULT_SERVER_URL } from '../settings';
-import { NotImplemented } from '../services/contracts';
 import { ApiService, readRules, serverConnection, streamConnection, type ApiServiceDeps } from '../worker/api';
 import { CaptureWorker, readCaptureSettings, readHighlightStance, stampedProfile, type TabAccess, type TabInfo } from '../worker/capture';
 import { CardGestures } from '../worker/card-gestures';
@@ -47,6 +46,7 @@ import { LookupWorker } from '../worker/lookup';
 import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
+import { TabAccessWorker } from '../worker/tab-access';
 import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
 import { apiToken } from '../worker/token';
 
@@ -76,6 +76,7 @@ declare const chrome: {
   omnibox: OmniboxLike;
   permissions: {
     contains(p: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
+    request(p: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
     onAdded: { addListener(fn: () => void): void };
   };
 };
@@ -206,10 +207,15 @@ export default defineBackground(() => {
   // Repair after eviction: a queued capture whose dispatch was lost.
   jobs.drain().catch((err: unknown) => console.error('capture jobs: drain:', err));
 
-  // Not wired yet: nothing registers the content script (see the end of
-  // this function), so no tab can be made ready and every capture gesture
-  // ends here; gestures take NotImplemented as no capture.
-  const tabs: TabAccess = { ensure: () => Promise.reject(new NotImplemented('capture: content script in tab')) };
+  // A tab is made ready by asking, on the first clip of its site, for host
+  // access there and `scripting` in one prompt; the registration then puts
+  // the content script on that site (never on the server's origin).
+  const tabs: TabAccess = new TabAccessWorker({
+    tabs: { get: (tabId) => chrome.tabs.get(tabId) },
+    pattern: serverPattern,
+    permissions: chrome.permissions,
+    registration,
+  });
   // tabs.get needs no permission; the URL is withheld without host access
   // or activeTab, and a capture of a tab whose URL is withheld is refused.
   const tabInfo: TabInfo = {

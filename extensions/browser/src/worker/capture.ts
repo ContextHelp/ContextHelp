@@ -450,21 +450,35 @@ export class CaptureWorker implements CaptureService {
     // Refused before the tab is touched, like the profile.
     stampedPipeline(s);
 
-    // The page URL is the browser's, never the content script's.
-    const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
-    checkDomain(url, s.rules);
+    // The page URL is the browser's, never the content script's. The
+    // browser withholds it until host access (or activeTab) is held, so
+    // the refusals are split around `ensure`: a private window is always
+    // known and refused first; a URL already readable is refused here
+    // too, so no grant is ever asked for a page that would be refused.
+    const before = await tabInfo.get(tabId);
+    if (before.incognito) throw new CaptureRefused('incognito');
+    if (before.url !== undefined) checkDomain(capturableUrl(before, serverOrigin), s.rules);
 
     try {
       await tabs.ensure(tabId);
     } catch (e) {
       if (!isGrantDenied(e)) throw e;
-      // Kept until discarded, so only the site, not the page.
+      // Kept until discarded, so only the site, not the page; a site never
+      // readable leaves no record.
+      const site = before.url ?? capturableUrl(await tabInfo.get(tabId), serverOrigin);
       const refused = await captures.refuse(
-        { ...common, kind, url: originOfPage(url), title: '', sourceKey: '', fingerprint: '' },
+        { ...common, kind, url: originOfPage(site), title: '', sourceKey: '', fingerprint: '' },
         GRANT_DENIED,
       );
       return { captureId: refused.id };
     }
+
+    // Read again once access is held, before anything is read from the
+    // page: scheme, server, the domain lists, and the tab still on the
+    // origin it was on.
+    const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
+    checkDomain(url, s.rules);
+    if (before.url !== undefined && originOfPage(before.url) !== originOfPage(url)) throw new CaptureRefused('origin');
 
     const r = await content.extract(tabId, kind);
     if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');

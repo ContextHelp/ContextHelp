@@ -405,8 +405,8 @@ describe('refused before the tab is touched', () => {
     await expectUntouched(w);
   });
 
-  it.each([['chrome://settings/'], ['file:///home/me/notes.txt'], ['about:blank'], [undefined]])(
-    'a tab at %s (not http/https, or not readable): CaptureRefused, nothing stored, nothing sent',
+  it.each([['chrome://settings/'], ['file:///home/me/notes.txt'], ['about:blank']])(
+    'a tab at %s (not http/https): CaptureRefused, nothing stored, nothing sent',
     async (url) => {
       const w = world();
       w.tabFacts.set(1, { url, incognito: false });
@@ -419,6 +419,101 @@ describe('refused before the tab is touched', () => {
     const w = world();
     w.tabFacts.set(1, { url: `${SERVER}/s/secret-share`, incognito: false });
     expect((await refusal(w)).message).not.toMatch(/secret-share|kb\.test/);
+  });
+});
+
+describe('URL withheld until host access: refused after ensure, before extract', () => {
+  const WITHHELD: TabFacts = { url: undefined, incognito: false };
+
+  /** Made ready, but nothing extracted, stored or sent. */
+  async function expectNotRead(w: World) {
+    expect(w.ensured).toEqual([1]);
+    expect(w.extracted).toEqual([]);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.calls).toEqual([]);
+  }
+
+  async function reasonOf(w: World, page: ExtractResult = ARTICLE) {
+    const err = await w.request(page).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CaptureRefused);
+    return (err as CaptureRefused).reason;
+  }
+
+  it('incognito is always readable: refused before ensure, even with the URL withheld', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: undefined, incognito: true });
+    expect(await reasonOf(w)).toBe('incognito');
+    expect(w.ensured).toEqual([]);
+    expect(w.extracted).toEqual([]);
+  });
+
+  it('a page on the configured server, readable only once granted: refused before extract', async () => {
+    const w = world();
+    w.tabFacts.set(1, WITHHELD);
+    w.factsAfterEnsure.set(1, { url: `${SERVER}/s/abc123`, incognito: false });
+    expect(await reasonOf(w, { ...ARTICLE, url: `${SERVER}/s/abc123` })).toBe('server');
+    await expectNotRead(w);
+  });
+
+  it.each([['chrome://settings/'], ['about:blank'], [undefined]])(
+    'a tab at %s once granted (not http/https, or still withheld): refused before extract',
+    async (url) => {
+      const w = world();
+      w.tabFacts.set(1, WITHHELD);
+      w.factsAfterEnsure.set(1, { url, incognito: false });
+      expect(await reasonOf(w)).toBe('scheme');
+      await expectNotRead(w);
+    },
+  );
+
+  it('a page the domain lists refuse, readable only once granted: CaptureOff before extract', async () => {
+    const w = world();
+    w.settings.rules.domainDeny = ['blocked.test'];
+    w.tabFacts.set(1, WITHHELD);
+    w.factsAfterEnsure.set(1, { url: 'https://blocked.test/post', incognito: false });
+    await expect(w.request({ ...ARTICLE, url: 'https://blocked.test/post' })).rejects.toBeInstanceOf(CaptureOff);
+    await expectNotRead(w);
+  });
+
+  it('readable only once granted, and allowed: staged with the URL the browser reports then', async () => {
+    const w = world();
+    w.tabFacts.set(1, WITHHELD);
+    w.factsAfterEnsure.set(1, { url: 'https://example.com/post?id=7', incognito: false });
+    const c = await w.captures.get(await w.request(ARTICLE));
+    expect(c?.url).toBe('https://example.com/post?id=7');
+    expect(w.extracted).toHaveLength(1);
+  });
+
+  it('a tab that moved to another origin while access was granted: refused before extract', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: 'https://example.com/post', incognito: false });
+    w.factsAfterEnsure.set(1, { url: 'https://other.test/post', incognito: false });
+    expect(await reasonOf(w, { ...ARTICLE, url: 'https://other.test/post' })).toBe('origin');
+    await expectNotRead(w);
+  });
+
+  it('a tab that moved within its origin: staged with the URL it is at now', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: 'https://example.com/post', incognito: false });
+    w.factsAfterEnsure.set(1, { url: 'https://example.com/other', incognito: false });
+    const c = await w.captures.get(await w.request(ARTICLE));
+    expect(c?.url).toBe('https://example.com/other');
+  });
+
+  it('grant denied with the URL withheld throughout: refused, no record kept', async () => {
+    const w = world();
+    w.tabFacts.set(1, WITHHELD);
+    w.tabs.deny = new GrantDenied();
+    expect(await reasonOf(w)).toBe('scheme');
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.extracted).toEqual([]);
+  });
+
+  it('a readable page is still refused before ensure, so no grant is asked for it', async () => {
+    const w = world();
+    w.tabFacts.set(1, { url: `${SERVER}/ui`, incognito: false });
+    expect(await reasonOf(w)).toBe('server');
+    expect(w.ensured).toEqual([]);
   });
 });
 
