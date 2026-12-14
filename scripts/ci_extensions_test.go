@@ -273,7 +273,7 @@ func checkBrowserE2E(t *testing.T, ext ciJob) {
 	if drop.Run != "make ci-drop-replaces" || chromium.Run != "make install-browser-ext-chromium" || e2e.Run != "make e2e-browser-ext" {
 		t.Errorf("e2e steps run %q, %q, %q; want make ci-drop-replaces, install-browser-ext-chromium, e2e-browser-ext", drop.Run, chromium.Run, e2e.Run)
 	}
-	if !(zi < ei && gi < di && di < ei && ci < ei) {
+	if zi >= ei || gi >= di || di >= ei || ci >= ei {
 		t.Errorf("e2e must run after the zip, Setup Go, dropping replaces and the Chromium install (steps %d %d %d %d, e2e %d)", zi, gi, di, ci, ei)
 	}
 
