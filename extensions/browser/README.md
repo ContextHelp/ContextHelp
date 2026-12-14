@@ -124,7 +124,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 
 | Grant | When | Why |
 |---|---|---|
-| `storage` | install | the API token, in memory until the browser closes, and the per-day capture counts; the extension gives web pages and its content scripts no access to the token. Settings are not kept in this area: they are in the extension's own database on this device |
+| `storage` | install | the API token, in memory until the browser closes; the extension gives web pages and its content scripts no access to it. Settings and daily limits are not kept in this area: they are in the extension's own database on this device |
 | `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
@@ -270,8 +270,7 @@ and stops what that setting controls (for example, it sends nothing until
 the server address is saved again) instead of using a default, and saving
 the options page leaves that setting alone unless you enter it again
 ("Enter a new value"). A fresh install starts from this build's server and
-the defaults above. Development installs from before this change enter their
-settings again once; the old copies are deleted at the first start.
+the defaults above.
 
 Changing the server to another origin (scheme, host or port) clears the
 default profile and the default pipeline, the profile picked in the side
@@ -1588,6 +1587,12 @@ submits the pending captures, counted against the daily limit, and the
   never retried.
 - A batch that would pass the daily limit is refused whole with
   `LimitReached`, saying what is left today; the captures stay pending.
+  The counts are kept per server and local calendar day in the
+  extension's own database on this device (`ctxt-day-limits`,
+  `src/models/day-counter.ts`), which only the background worker opens;
+  a browser restart, reload or update does not reset them. If the browser
+  cannot read the counts, captures are refused as at the limit for the
+  rest of the day (or until the database can be read again).
   A retry of a failed or rejected capture keeps its idempotency key.
 - Redaction (when on in options) applies to every text field sent:
   title, note, hints, mentions, the captured text, and a selection's anchor
