@@ -280,7 +280,7 @@ func checkBrowserE2E(t *testing.T, ext ciJob) {
 	mk := readRepoFile(t, "Makefile")
 	for target, want := range map[string]string{
 		"install-browser-ext-chromium": "exec playwright install --with-deps chromium",
-		"e2e-browser-ext":              "DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e",
+		"e2e-browser-ext":              "DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e --mode production",
 	} {
 		m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(target) + `:(.*)\n((?:\t.*\n)+)`).FindStringSubmatch(mk)
 		if m == nil {

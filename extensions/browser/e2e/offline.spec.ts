@@ -1,10 +1,10 @@
-import { CAPTURE_INJECTION, NO_HEADLESS_GRANT, configure, expect, openPanel, searchBySource, test } from './fixtures';
+import { CAPTURE_INJECTION, configure, expect, openPanel, searchBySource, test } from './fixtures';
 
 // Scenario 4: a page clipped while dpkms is down is delivered once dpkms is
 // back, exactly once (the proxy counts only requests dpkms answered).
 test.fixme(
   'offline clip is delivered once when the server returns',
-  { annotation: [{ type: 'fixme', description: NO_HEADLESS_GRANT }, { type: 'fixme', description: CAPTURE_INJECTION }] },
+  { annotation: { type: 'fixme', description: CAPTURE_INJECTION } },
   async ({ extension, server, site, page }) => {
     test.setTimeout(120_000);
     await configure(extension, server);
