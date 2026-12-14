@@ -65,30 +65,34 @@ func (*Strategy) Family() lateral.StrategyFamily { return lateral.FamilyPlatform
 // Preconditions — none beyond what readParent already enforces.
 func (*Strategy) Preconditions() []string { return nil }
 
-// Applies returns Matches=true on x.com and twitter.com (apex or any
-// subdomain). Specificity is +1 for domain match, +1 for subdomain
-// match (so e.g. mobile.twitter.com scores 2, parity with no-subdomain
-// captures going through plain twitter.com).
+// contentHosts are the hosts that serve user content (profiles, posts).
+// Every other host under x.com / twitter.com (help., api., developer.,
+// business., ...) is site infrastructure and is not claimed.
+var contentHosts = map[string]string{
+	"x.com":              "x.com",
+	"www.x.com":          "x.com",
+	"mobile.x.com":       "x.com",
+	"twitter.com":        "twitter.com",
+	"www.twitter.com":    "twitter.com",
+	"mobile.twitter.com": "twitter.com",
+}
+
+// Applies returns Matches=true on the user-content hosts of x.com and
+// twitter.com (apex, www, mobile). Specificity is +1 for domain match,
+// +1 when the host is not the bare apex (so e.g. mobile.twitter.com
+// scores 2, parity with no-subdomain captures going through plain
+// twitter.com).
 func (*Strategy) Applies(_ context.Context, ev lateral.CapturedEvent) lateral.AppliesResult {
 	host := hostOf(ev.SourceURL)
-	if host == "" {
+	apex, ok := contentHosts[host]
+	if !ok {
 		return lateral.AppliesResult{}
 	}
-	switch {
-	case host == "x.com" || strings.HasSuffix(host, ".x.com"):
-		spec := 1
-		if host != "x.com" {
-			spec++
-		}
-		return lateral.AppliesResult{Matches: true, Specificity: spec}
-	case host == "twitter.com" || strings.HasSuffix(host, ".twitter.com"):
-		spec := 1
-		if host != "twitter.com" {
-			spec++
-		}
-		return lateral.AppliesResult{Matches: true, Specificity: spec}
+	spec := 1
+	if host != apex {
+		spec++
 	}
-	return lateral.AppliesResult{}
+	return lateral.AppliesResult{Matches: true, Specificity: spec}
 }
 
 // Probe parses the captured URL and proposes sub-path candidates.

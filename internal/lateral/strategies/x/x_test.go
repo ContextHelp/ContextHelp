@@ -18,6 +18,16 @@ func TestApplies(t *testing.T) {
 		{"https://mobile.twitter.com/jadb", true, 2},
 		{"https://example.com/x", false, 0},
 		{"", false, 0},
+		{"https://www.x.com/jadb", true, 1},
+		{"https://mobile.x.com/jadb", true, 2},
+		{"https://www.twitter.com/jadb", true, 1},
+		// Non-content subdomains must not be claimed.
+		{"https://help.x.com/en/using-x", false, 0},
+		{"https://api.x.com/2/tweets", false, 0},
+		{"https://developer.x.com/en/docs", false, 0},
+		{"https://business.twitter.com/en", false, 0},
+		{"https://notx.com/jadb", false, 0},
+		{"https://x.com.evil.example/jadb", false, 0},
 	}
 	s := New()
 	for _, tc := range cases {
@@ -129,4 +139,23 @@ func contains(haystack []string, needle string) bool {
 
 func startsWith(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
+}
+
+func TestProbe_ReservedPathsNoCandidates(t *testing.T) {
+	s := New()
+	for _, u := range []string{
+		"https://x.com/i/flow/login",
+		"https://x.com/home",
+		"https://x.com/explore",
+		"https://x.com/settings/account",
+		"https://x.com/tos",
+	} {
+		cands, err := s.Probe(context.Background(), lateral.CapturedEvent{SourceURL: u}, lateral.ActiveContext{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cands) != 0 {
+			t.Fatalf("%s: want no candidates, got %d", u, len(cands))
+		}
+	}
 }
