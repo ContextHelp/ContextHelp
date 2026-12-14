@@ -6,7 +6,7 @@ import { startCard } from '../content/card/mount';
 import { startCaptureMode } from '../content/mode/mode';
 import { hidePreview, showPreview } from '../content/preview/overlay';
 import { servePreview } from '../content/preview/serve';
-import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveUnmark } from '../content/protocol';
+import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveItems, serveUnmark } from '../content/protocol';
 import type { ContentProtocol } from '../content/protocol';
 import { startRepaint } from '../content/repaint/paint';
 import { servePainter } from '../content/repaint/serve';
@@ -31,6 +31,8 @@ function pageCapture(): PageCaptureService {
     stagePage: (draft) => get().stagePage(draft),
     stageNote: (draft) => get().stageNote(draft),
     include: (draft) => get().include(draft),
+    stageItems: (draft) => get().stageItems(draft),
+    unstageItems: (draft) => get().unstageItems(draft),
   };
 }
 
@@ -40,8 +42,9 @@ function pageCapture(): PageCaptureService {
 // or when the worker asks (a command or menu click), and gets its defaults
 // and stages through the one worker service content scripts reach; after
 // its first capture, capture mode stages each further selection, a picked
-// element, the whole page or a note the same way (the worker reads an
-// element or the page itself); the ingest preview includes a dropped block
+// element, the whole page, a note or list items the same way (the worker
+// reads an element or the page itself; list items come with their fields,
+// checked by the worker); the ingest preview includes a dropped block
 // anyway the same way (the worker reads the block). The worker hands it the
 // page's highlights to repaint, with a read-only hover card; it answers ids
 // only. It never
@@ -69,6 +72,8 @@ export default defineContentScript({
     servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss, includeAnyway }), remove: hidePreview });
     // The worker's word that pending captures left (×, Discard all): their marks go.
     serveUnmark(bus, { remove: (captureId) => mode.unmark(captureId) });
+    // The sidebar's Scope block, through the worker: the item picker's counts, and all on this page.
+    serveItems(bus, mode.items);
     servePainter(bus, startRepaint({ css }));
   },
 });

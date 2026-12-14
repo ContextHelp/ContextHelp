@@ -2,6 +2,7 @@
 import type { MessageBus } from '@exo/types';
 import {
   CONTENT_EXTRACT,
+  CONTENT_ITEMS,
   CONTENT_PAINT,
   CONTENT_PREVIEW,
   CONTENT_UNMARK,
@@ -10,7 +11,7 @@ import {
   type ExtractResult,
 } from '../content/protocol';
 import { CardGestures } from './card-gestures';
-import { PICK_TIMEOUT_MS, PREVIEW_TIMEOUT_MS, contentClient } from './content';
+import { ITEMS_ALL_TIMEOUT_MS, ITEMS_SCOPE_TIMEOUT_MS, MAX_ITEMS_COUNT, PICK_TIMEOUT_MS, PREVIEW_TIMEOUT_MS, contentClient } from './content';
 
 function fakeBus(answer: unknown) {
   const sent: { type: string; data: unknown; options: unknown }[] = [];
@@ -80,6 +81,41 @@ describe('contentClient', () => {
   it('refuses an answer for another kind than asked', async () => {
     const { bus } = fakeBus(PAGE);
     await expect(contentClient(bus, new CardGestures()).extract(4, 'selection')).rejects.toThrow('content: asked for selection, got page');
+  });
+});
+
+describe('contentClient.items', () => {
+  it('scope: asks the top frame for the picker counts, briefly', async () => {
+    const { bus, sent } = fakeBus({ selected: 2, onPage: 12 });
+    await expect(contentClient(bus, new CardGestures()).items(4, 'scope')).resolves.toEqual({ selected: 2, onPage: 12 });
+    expect(sent).toEqual([
+      { type: CONTENT_ITEMS, data: { op: 'scope' }, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0, timeoutMs: ITEMS_SCOPE_TIMEOUT_MS } },
+    ]);
+  });
+
+  it('all: waits longer, the page stages every candidate', async () => {
+    const { bus, sent } = fakeBus({ selected: 12, onPage: 12 });
+    await expect(contentClient(bus, new CardGestures()).items(4, 'all')).resolves.toEqual({ selected: 12, onPage: 12 });
+    expect(sent[0].options).toMatchObject({ timeoutMs: ITEMS_ALL_TIMEOUT_MS });
+  });
+
+  it.each<[string, unknown]>([
+    ['no answer', undefined],
+    ['text counts', { selected: '2', onPage: 3 }],
+    ['a fraction', { selected: 1.5, onPage: 3 }],
+    ['more selected than on the page', { selected: 4, onPage: 3 }],
+    ['a count past the limit', { selected: 0, onPage: MAX_ITEMS_COUNT + 1 }],
+    ['page text', { selected: 1, onPage: 3, title: 'secret' }],
+  ])('an answer with %s is not believed past its counts', async (name, answer) => {
+    const { bus } = fakeBus(answer);
+    const r = await contentClient(bus, new CardGestures()).items(4, 'scope');
+    if (name === 'page text') expect(r).toEqual({ selected: 1, onPage: 3 });
+    else expect(r).toBeNull();
+  });
+
+  it('no content script: null, not an error', async () => {
+    const bus = { send: async () => Promise.reject(new Error('Receiving end does not exist.')) } as unknown as MessageBus<ContentProtocol>;
+    await expect(contentClient(bus, new CardGestures()).items(4, 'all')).resolves.toBeNull();
   });
 });
 

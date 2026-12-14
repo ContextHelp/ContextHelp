@@ -46,6 +46,22 @@ export type PreviewRequest =
 /** Whether a preview is on the page now; no page content comes back. */
 export type PreviewAnswer = { shown: boolean };
 
+/**
+ * The sidebar's Scope block (FR-24), through the worker: how many items the
+ * page's item picker has selected and how many candidates the page shows
+ * (`scope`), or select every candidate on the page (`all`). Counts only
+ * come back; the picker stages through the page capture service as for a
+ * click.
+ */
+export const CONTENT_ITEMS = 'content.items';
+
+/** What the worker asks of the item picker. */
+// Type aliases, not interfaces: they cross the message bus.
+export type ItemsRequest = { op: 'scope' | 'all' };
+
+/** The item picker's counts: selected items and candidates on the page; both 0 with no list picked. */
+export type ItemsScope = { selected: number; onPage: number };
+
 /** The worker hands the tab its page's highlights to repaint (FR-21). */
 export const CONTENT_PAINT = 'content.paint';
 /** The worker clears every repainted highlight from the tab. */
@@ -94,6 +110,7 @@ export interface ContentProtocol {
    */
   [CONTENT_PAINT]: (request: PaintRequest) => PaintResult;
   [CONTENT_UNPAINT]: (request: Record<string, never>) => { ok: true };
+  [CONTENT_ITEMS]: (request: ItemsRequest) => ItemsScope;
 }
 
 export class UntrustedSender extends Error {
@@ -172,5 +189,24 @@ export function serveCardOpener(bus: MessageBus<ContentProtocol>, card: CardOpen
     if (typeof gesture !== 'string' || gesture.length === 0 || gesture.length > MAX_GESTURE) return { opened: false };
     const opened = await card.open({ gesture }).catch(() => false);
     return { opened };
+  });
+}
+
+/** The item picker, as the worker's items request reaches it. */
+export interface ItemsTarget {
+  scope(): ItemsScope;
+  /** Select every candidate on the page (the sidebar's "all on this page"); the counts after. */
+  selectAll(): Promise<ItemsScope>;
+}
+
+/**
+ * Answer the worker's items request on `bus`. Only `scope` and `all` are
+ * understood; anything else answers the counts and does nothing.
+ */
+export function serveItems(bus: MessageBus<ContentProtocol>, items: ItemsTarget): Unsubscribe {
+  return bus.onMessage(CONTENT_ITEMS, async ({ data, sender }) => {
+    if (!fromWorker(sender)) throw new UntrustedSender();
+    const op = (data as { op?: unknown } | undefined)?.op;
+    return op === 'all' ? items.selectAll() : items.scope();
   });
 }

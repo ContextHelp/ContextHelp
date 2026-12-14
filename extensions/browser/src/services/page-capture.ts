@@ -7,9 +7,10 @@
  * service).
  */
 import { defineService } from '@exo/messaging';
+import type { ItemsDraft, UnstageItemsDraft } from '../models/item-draft';
 import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft } from '../worker/page-staging';
 
-export type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft };
+export type { ElementDraft, IncludeDraft, ItemsDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft, UnstageItemsDraft };
 
 /**
  * What the card asks its defaults with: the gesture id of the worker's
@@ -64,6 +65,21 @@ export interface PageCaptureService {
    * capture) and `DraftTooLarge`; nothing is sent until "Capture N".
    */
   include(draft: IncludeDraft): Promise<{ captureId: string }>;
+  /**
+   * Capture mode's Pick items (FR-24): stage each picked item (its text and
+   * mapped fields) as a pending capture of kind `item` of the sender's page,
+   * all or none; ids in draft order. The list is the sender's page, never a
+   * field. The same identity and refusals as `stageSelection`, every item
+   * and field checked and bounded; a batch past the pending cap is refused
+   * whole (`StagingFull`). Nothing is sent until "Capture N".
+   */
+  stageItems(draft: ItemsDraft): Promise<{ captureIds: string[] }>;
+  /**
+   * An item toggled off: drop the named captures, only those still pending,
+   * of kind `item`, in the sender tab's open visit of the sender's page;
+   * any other id is skipped. Nothing is sent. Answers how many went.
+   */
+  unstageItems(draft: UnstageItemsDraft): Promise<{ removed: number }>;
 }
 
 export const pageCaptureService = defineService<PageCaptureService>('capture.page');

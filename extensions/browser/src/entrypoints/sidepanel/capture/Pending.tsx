@@ -13,6 +13,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../../../ui/primitive
 import { ReadError, ViewTitle } from '../../../routes/views/shared';
 import { useActivePage, type ActivePageSource } from './active-page';
 import { HintField } from './HintField';
+import { Scope } from './Scope';
 
 /** A pending capture's line: the quoted passage, else the page title. */
 const labelOf = (c: PendingCapture): string => c.quote ?? c.title;
@@ -36,7 +37,8 @@ function without(carry: CarryInput, chip: string): CarryInput {
  * Pending captures of the page in the shown tab (capture mode, M3): each
  * with × to remove it, Discard all, carry-over chips applied to every one
  * of them, and a footer naming the target profile beside "Capture N", which
- * sends them all as one batch. Nothing here is sent before "Capture N".
+ * sends them all as one batch. While list items are pending, the Scope
+ * block above the list offers the rest of the page's items. Nothing here is sent before "Capture N".
  * Shows nothing while none are pending. The carry field completes `#`/`@`
  * tokens through the worker's prefix lookup, about the target profile.
  */
@@ -68,6 +70,7 @@ export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest
         </Button>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3 px-4">
+        {view.scope && <Scope scope={view.scope} onSelectAll={() => void pending.selectAllItems()} />}
         <div role="list" aria-label="Pending captures" className="divide-y">
           {view.captures.map((c) => (
             <div role="listitem" key={c.id} className="flex min-w-0 items-start gap-2 py-2">

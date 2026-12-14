@@ -107,6 +107,7 @@ const DONE: Record<CaptureKind, string> = {
   page: 'Captured.',
   selection: 'Captured.',
   element: 'Captured.',
+  item: 'Captured.',
   note: 'Note captured.',
 };
 

@@ -199,3 +199,56 @@ describe('pending captures in the sidebar', () => {
     expect(source.calls).toContain('pending.forTab 9');
   });
 });
+
+describe('the Scope block (FR-24)', () => {
+  const items = (extra: Partial<PendingView> = {}) =>
+    view({
+      captures: [
+        { id: 'i1', kind: 'item', title: 'Tool use in sea otters' },
+        { id: 'i2', kind: 'item', title: 'Otter dens' },
+      ],
+      scope: { selected: 2, onPage: 12 },
+      ...extra,
+    });
+  const scope = () => screen.findByRole('region', { name: 'Scope' });
+
+  it('no Scope block while no list item is pending', async () => {
+    mount({ pending: view() });
+    await list();
+    expect(screen.queryByRole('region', { name: 'Scope' })).toBeNull();
+  });
+
+  it('N selected · All M on this page; All across pages shown, not available; items listed by title', async () => {
+    mount({ pending: items() });
+    const s = await scope();
+    expect(within(s).getByText('2 selected')).toBeTruthy();
+    expect(within(s).getByRole('button', { name: 'All 12 on this page' })).toHaveProperty('disabled', false);
+    expect(within(s).getByRole('button', { name: 'All across pages' })).toHaveProperty('disabled', true);
+    expect(within(await list()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('Tool use in sea otters'),
+      expect.stringContaining('Otter dens'),
+    ]);
+  });
+
+  it('All M on this page asks the worker for the sitting, nothing is sent', async () => {
+    const { source } = mount({ pending: items() });
+    const s = await scope();
+    await act(async () => {
+      fireEvent.click(within(s).getByRole('button', { name: 'All 12 on this page' }));
+    });
+    await waitFor(() => expect(source.calls).toContain('pending.selectAllItems sit-1'));
+    expect(source.calls.filter((c) => /pending\.capture /.test(c))).toEqual([]);
+  });
+
+  it('every item selected, or no count from the page: All on this page is off', async () => {
+    mount({ pending: items({ scope: { selected: 12, onPage: 12 } }) });
+    expect(within(await scope()).getByRole('button', { name: 'All 12 on this page' })).toHaveProperty('disabled', true);
+  });
+
+  it('no count from the page: the selected count alone, all off', async () => {
+    mount({ pending: items({ scope: { selected: 2 } }) });
+    const s = await scope();
+    expect(within(s).getByText('2 selected')).toBeTruthy();
+    expect(within(s).getByRole('button', { name: 'All on this page' })).toHaveProperty('disabled', true);
+  });
+});

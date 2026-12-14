@@ -6,13 +6,15 @@ declare const __dirname: string;
 const mockServeContent = jest.fn(() => () => {});
 const mockServeCardOpener = jest.fn(() => () => {});
 const mockServeUnmark = jest.fn(() => () => {});
+const mockServeItems = jest.fn(() => () => {});
+const mockItems = { scope: jest.fn(), selectAll: jest.fn() };
 const mockServePainter = jest.fn(() => () => {});
 const mockStartRepaint = jest.fn((_d: unknown) => ({ paint: jest.fn(), unpaint: jest.fn(), stop: jest.fn() }));
 const mockDefineMessages = jest.fn((opts: unknown) => ({ opts }));
 const mockSetLevel = jest.fn();
 const mockStartCard = jest.fn();
 const mockUnmark = jest.fn((_: string) => true);
-const mockStartCaptureMode = jest.fn((_: unknown) => ({ mode: true, unmark: (id: string) => mockUnmark(id) }));
+const mockStartCaptureMode = jest.fn((_: unknown) => ({ mode: true, unmark: (id: string) => mockUnmark(id), items: mockItems }));
 const mockGetService = jest.fn();
 const mockServePreview = jest.fn(() => () => {});
 const mockShowPreview = jest.fn();
@@ -47,6 +49,7 @@ jest.mock('./protocol', () => ({
   serveContent: (bus: unknown) => (mockServeContent as jest.Mock)(bus),
   serveCardOpener: (bus: unknown, card: unknown) => (mockServeCardOpener as jest.Mock)(bus, card),
   serveUnmark: (bus: unknown, marks: unknown) => (mockServeUnmark as jest.Mock)(bus, marks),
+  serveItems: (bus: unknown, items: unknown) => (mockServeItems as jest.Mock)(bus, items),
 }));
 
 const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
@@ -164,6 +167,33 @@ describe('content entrypoint', () => {
     expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
     expect(marks.remove('c7')).toBe(true);
     expect(mockUnmark).toHaveBeenLastCalledWith('c7');
+  });
+
+  it("answers the worker's items request (the sidebar's Scope block) with capture mode's item picker", () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    mockServeItems.mockClear();
+    def.main();
+    expect(mockServeItems).toHaveBeenCalledTimes(1);
+    const [bus, items] = mockServeItems.mock.calls[0] as unknown as [unknown, unknown];
+    expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
+    expect(items).toBe(mockItems);
+  });
+
+  it('the item picker stages and drops items through the same lazily opened service', async () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    def.main();
+    const deps = mockStartCaptureMode.mock.calls.at(-1)![0] as {
+      service: Record<'stageItems' | 'unstageItems', (d: object) => Promise<unknown>>;
+    };
+    const proxy = {
+      stageItems: jest.fn(async () => ({ captureIds: ['i'] })),
+      unstageItems: jest.fn(async () => ({ removed: 1 })),
+    };
+    mockGetService.mockReturnValue(proxy);
+    const draft = { items: [{ content: 'x', fields: {} }], stance: null };
+    await expect(deps.service.stageItems(draft)).resolves.toEqual({ captureIds: ['i'] });
+    await expect(deps.service.unstageItems({ captureIds: ['i'] })).resolves.toEqual({ removed: 1 });
+    expect(proxy.stageItems).toHaveBeenCalledWith(draft);
   });
 
   it('the capture-mode staging methods go through the same lazily opened service', async () => {

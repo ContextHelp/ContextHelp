@@ -1,6 +1,6 @@
 import { currentSender } from '@exo/messaging';
 import { CaptureRefused } from '../models/outbound';
-import type { DefaultsRequest, PageCaptureService } from '../services/page-capture';
+import type { DefaultsRequest, ItemsDraft, PageCaptureService, UnstageItemsDraft } from '../services/page-capture';
 import type { CaptureWorker } from './capture';
 import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, PageSender, SelectionDefaults, SelectionDraft } from './page-staging';
 import { CardTooLate, MAX_GESTURE_ID, type CardGestures } from './card-gestures';
@@ -19,9 +19,11 @@ export class PageCaptureWorker implements PageCaptureService {
   constructor(
     private readonly capture: Pick<
       CaptureWorker,
-      'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote' | 'include' | 'selectionDefaults'
+      'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote' | 'include' | 'stageItems' | 'selectionDefaults'
     >,
     private readonly gestures: Pick<CardGestures, 'claim'>,
+    /** Drops an item toggled off (`PendingWorker.unstage`); absent, nothing is dropped. */
+    private readonly items?: { unstage(from: PageSender, draft: UnstageItemsDraft): Promise<{ removed: number }> },
   ) {}
 
   async defaults(request: DefaultsRequest = {}): Promise<SelectionDefaults> {
@@ -51,6 +53,15 @@ export class PageCaptureWorker implements PageCaptureService {
 
   include(draft: IncludeDraft): Promise<{ captureId: string }> {
     return fromSender((from) => this.capture.include(from, draft));
+  }
+
+  stageItems(draft: ItemsDraft): Promise<{ captureIds: string[] }> {
+    return fromSender((from) => this.capture.stageItems(from, draft));
+  }
+
+  unstageItems(draft: UnstageItemsDraft): Promise<{ removed: number }> {
+    return fromSender(async (from) => (this.items ? this.items.unstage(from, draft) : { removed: 0 }));
+
   }
 }
 

@@ -32,7 +32,10 @@ import { profileFor, type PickedProfile } from '../server-change';
 import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
-import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
+import { fingerprint, isCapturable, normalizeUrl, sourceKey } from '../url/normalize';
+import { detectedQuery } from '../url/list-query';
+import { cutChars, type ItemsDraft } from '../models/item-draft';
+import { checkItemsDraft, itemSource } from './item-staging';
 import { readRules, readServer, type ApiServiceDeps } from './api';
 import {
   DraftTooLarge,
@@ -93,6 +96,9 @@ export class NothingToInclude extends Error {
     super('There is no pending page capture to add this block to. Clip the page, then include it.');
   }
 }
+
+/** An item with no title is listed by this much of its text. */
+export const ITEM_TITLE_FALLBACK_CHARS = 120;
 
 /** How long the card's defaults wait for the server to say whether the caller is the owner. */
 export const OWNER_CHECK_TIMEOUT_MS = 1_000;
@@ -285,11 +291,11 @@ function bodyOf(r: ExtractResult, pipeline: string | undefined): string {
 }
 
 /**
- * The pipeline named in options, else host routing for a page; a selection
- * or element brings its own content, so no fetching pipeline is routed to
- * it and the server picks its default.
+ * The pipeline named in options, else host routing for a page; a selection,
+ * element or item brings its own content, so no fetching pipeline is routed
+ * to it and the server picks its default.
  */
-function pipelineOf(kind: ExtractKind, url: string, defaultPipeline: string): string | undefined {
+function pipelineOf(kind: Capture['kind'], url: string, defaultPipeline: string): string | undefined {
   if (defaultPipeline) return defaultPipeline;
   return kind === 'page' ? routePipeline(url) : undefined;
 }
@@ -574,6 +580,84 @@ export class CaptureWorker implements CaptureService {
     const c = id === undefined ? null : await this.deps.captures.get(id);
     if (!c || c.state !== 'pending' || c.kind !== 'page' || c.pipeline === REPO_PIPELINE) throw new NothingToInclude();
     return c;
+  }
+
+  /**
+   * The item picker (FR-24): stage each picked item as a pending capture of
+   * kind `item` in the sender's tab, in its sitting, all or none. The draft
+   * is checked and bounded first; the sender is admitted as for
+   * `stageSelection`. The list is the sender's page (normalized URL, the
+   * query detected from it, `detectedQuery`), never a field of the draft;
+   * each item's source is its link, normalized (`itemSource`). A batch that
+   * would pass the pending cap is refused whole with `StagingFull`; an item
+   * staged again within `DEDUPE_WINDOW_MS` answers the earlier capture.
+   * Nothing is counted or sent until "Capture N".
+   */
+  async stageItems(from: PageSender, draft: ItemsDraft): Promise<{ captureIds: string[] }> {
+    const d = checkItemsDraft(draft);
+    const { s, serverOrigin, url } = await this.admit(from);
+    if (d.tooMany) throw new StagingFull();
+    const list = normalizeUrl(url);
+    const query = detectedQuery(list);
+    const common = commonOf(metaOf({ stance: d.stance }), s, serverOrigin);
+    // An item brings its content: only a pipeline named in options, as for a selection.
+    const pipeline = pipelineOf('item', url, stampedPipeline(s));
+    const staged: { input: NewCapture; body: string }[] = [];
+    for (const item of d.items) {
+      const source = itemSource(item.fields.link);
+      const { link: _, ...rest } = item.fields;
+      const fields = source ? { ...rest, link: source } : rest;
+      const input: NewCapture = {
+        ...common,
+        kind: 'item',
+        url,
+        title: fields.title ?? cutChars(item.content, ITEM_TITLE_FALLBACK_CHARS),
+        sourceKey: source ?? '',
+        fingerprint: '',
+        fields,
+        listRef: { url: list, ...(query ? { query } : {}), pages: [list] },
+        ...(pipeline ? { pipeline } : {}),
+      };
+      input.fingerprint = await fingerprintOf(input, item.content, s.rules);
+      staged.push({ input, body: item.content });
+    }
+    const profile = common.profile ?? '';
+    return this.serially(`${serverOrigin}\n${profile}`, () => this.stageItemsChecked(staged, profile, from.tabId));
+  }
+
+  /** `stageChecked` for a batch: the dedupe per item, the cap for the batch as a whole, then the writes. */
+  private async stageItemsChecked(
+    batch: { input: NewCapture; body: string }[],
+    profile: string,
+    tabId: number,
+  ): Promise<{ captureIds: string[] }> {
+    await this.deps.purge?.();
+    const all = await this.deps.captures.list();
+    const since = this.now() - DEDUPE_WINDOW_MS;
+    const serverOrigin = batch[0].input.serverOrigin;
+    const known = new Map<string, string>();
+    for (const c of all) {
+      if (c.serverOrigin === serverOrigin && c.createdAt > since && !known.has(c.fingerprint)) known.set(c.fingerprint, c.id);
+    }
+    const fresh = new Set(batch.map((b) => b.input.fingerprint).filter((f) => !known.has(f)));
+    const waiting = all.filter(
+      (c) => c.state === 'pending' && c.serverOrigin === serverOrigin && (c.profile ?? '') === profile,
+    ).length;
+    if (waiting + fresh.size > PENDING_CAPTURE_LIMIT) throw new StagingFull();
+    const sittingId = fresh.size && this.deps.sittingFor ? await this.deps.sittingFor(batch[0].input.url, tabId) : '';
+    const ids: string[] = [];
+    for (const { input, body } of batch) {
+      let id = known.get(input.fingerprint);
+      if (!id) {
+        const c = await this.deps.captures.stage({ ...input, sittingId }, body);
+        this.deps.staged?.(c, tabId);
+        known.set(input.fingerprint, c.id);
+        id = c.id;
+      }
+      ids.push(id);
+    }
+    return { captureIds: ids };
+
   }
 
   /**

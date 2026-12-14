@@ -482,7 +482,7 @@ export default defineBackground(() => {
   });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
-  servePageCapture(bus, new PageCaptureWorker(capture, cardGestures));
+  servePageCapture(bus, new PageCaptureWorker(capture, cardGestures, pending));
 
   // The server's event stream reaches pages over this port, from extension
   // pages only; any other opener is disconnected before the relay sees it.

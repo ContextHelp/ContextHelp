@@ -73,7 +73,7 @@ export type NoteDraft = { text: string; stance: Stance | null };
 export type IncludeDraft = { selector: string };
 
 /** A draft field the worker bounds. */
-export type DraftField = 'selection' | 'title' | 'note' | 'anchor' | 'selector' | 'text' | 'include';
+export type DraftField = 'selection' | 'title' | 'note' | 'anchor' | 'selector' | 'text' | 'include' | 'item';
 
 const TOO_LARGE_TEXT: Record<DraftField, string> = {
   selection: 'This selection is too large to capture.',
@@ -83,6 +83,7 @@ const TOO_LARGE_TEXT: Record<DraftField, string> = {
   selector: 'This element cannot be captured from here.',
   text: 'The note is too long to capture.',
   include: 'This block does not fit in the capture.',
+  item: 'An item is too large to capture.',
 };
 
 /**

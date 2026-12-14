@@ -3,6 +3,8 @@ import type {
   AnalyzeRequest,
   AnalyzeResponse,
   CaptureElementRequest,
+  CaptureItemRequest,
+  CaptureItemResponse,
   CapturePageRequest,
   CapturePreviewRequest,
   CapturePreviewResponse,
@@ -156,6 +158,9 @@ export function createApiClient({
 
     captureElement: (req: CaptureElementRequest): Promise<CaptureResponse> =>
       request('POST', '/api/v1/capture/element', { body: req }),
+
+    captureItem: (req: CaptureItemRequest): Promise<CaptureItemResponse> =>
+      request('POST', '/api/v1/capture/item', { body: req }),
 
     inbox: (req: InboxRequest): Promise<KnowledgeObject> => request('POST', '/api/v1/inbox', { body: req }),
 

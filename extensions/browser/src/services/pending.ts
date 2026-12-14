@@ -18,6 +18,13 @@ export type PendingCapture = {
   note?: string;
 };
 
+/**
+ * The Scope block (FR-24) while list items are pending: how many are
+ * selected (the sitting's pending items) and how many candidates the page
+ * shows (from the page's item picker; absent when it did not answer).
+ */
+export type PendingScope = { selected: number; onPage?: number };
+
 /** Hints and mentions applied to every pending capture of a sitting. */
 export type CarryInput = { hints: string[]; mentions: string[] };
 
@@ -28,6 +35,8 @@ export type PendingView = {
   profile: string;
   carry: CarryInput;
   captures: PendingCapture[];
+  /** Present while at least one list item is pending. */
+  scope?: PendingScope;
 };
 
 export interface PendingService {
@@ -54,6 +63,13 @@ export interface PendingService {
   remove(sittingId: string, captureId: string): Promise<void>;
   /** Drop every pending capture of the sitting and clear their marks the same way; nothing is sent. */
   discardAll(sittingId: string): Promise<void>;
+  /**
+   * The Scope block's "all M on this page": ask the item picker in the
+   * sitting's tab, while it still shows the sitting's page, to select every
+   * candidate; it stages them as a click would. Nothing is sent. Refused
+   * with a reason when the sitting ended or the page does not answer.
+   */
+  selectAllItems(sittingId: string): Promise<void>;
 }
 
 export const pendingService = defineService<PendingService>('capture.pending');

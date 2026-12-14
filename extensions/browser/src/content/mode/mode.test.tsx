@@ -6,7 +6,8 @@
  */
 import { act, fireEvent, within } from '@testing-library/react';
 import { userClick, userKey } from '../../../tests/user-event';
-import type { ElementDraft, NoteDraft, PageDraft, SelectionDraft } from '../../services/page-capture';
+import type { ElementDraft, ItemsDraft, NoteDraft, PageDraft, SelectionDraft, UnstageItemsDraft } from '../../services/page-capture';
+import { SEARCH_LIST } from '../../../tests/fixtures/item-lists';
 import { installDomShims } from '../../ui/testing/dom';
 import { startCard, type CardController } from '../card/mount';
 import { INBOX_TEXT_NOTICE } from '../../ui/note-notice';
@@ -36,6 +37,8 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
   const staged: SelectionDraft[] = [];
   const other: { method: string; draft: ElementDraft | PageDraft | NoteDraft }[] = [];
   const calls: string[] = [];
+  const items: ItemsDraft[] = [];
+  const dropped: UnstageItemsDraft[] = [];
   const state = { refuse: undefined as Error | undefined };
   const service = {
     async stageSelection(d: SelectionDraft) {
@@ -61,6 +64,17 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
       if (state.refuse) throw state.refuse;
       other.push({ method: 'stageNote', draft: d });
       return { captureId: `n${other.length}` };
+    },
+    async stageItems(d: ItemsDraft) {
+      calls.push('stageItems');
+      if (state.refuse) throw state.refuse;
+      items.push(d);
+      return { captureIds: d.items.map((_, i) => `i${items.length}-${i}`) };
+    },
+    async unstageItems(d: UnstageItemsDraft) {
+      calls.push('unstageItems');
+      dropped.push(d);
+      return { removed: d.captureIds.length };
     },
     async defaults() {
       calls.push('defaults');
@@ -93,6 +107,8 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
   return {
     staged,
     other,
+    items,
+    dropped,
     calls,
     state,
     marked,
@@ -303,8 +319,112 @@ describe('capture-mode toolbar: Pick element, Whole page, Note', () => {
   it('the toolbar offers Highlight, Pick element, Note, Whole page, the stance and Done', async () => {
     w = world();
     await on();
-    for (const name of ['Highlight', 'Pick element', 'Note', 'Whole page', 'Done']) expect(button(name)).toBeTruthy();
-    expect(within(w.toolbar()!).queryByRole('button', { name: /pick items/i })).toBeNull();
+    for (const name of ['Highlight', 'Pick element', 'Pick items', 'Note', 'Whole page', 'Done']) expect(button(name)).toBeTruthy();
+  });
+
+  describe('Pick items (FR-24)', () => {
+    const bar = () => within(w.toolbar()!).queryByRole('group', { name: 'Items' });
+    const outlines = () => Array.from(w.toolbar()!.querySelectorAll('[data-candidate]'));
+
+    async function pickItems() {
+      document.body.innerHTML = SEARCH_LIST;
+      w = world();
+      await on();
+      await act(async () => {
+        fireEvent.click(button('Pick items'));
+      });
+    }
+
+    it('no bar and no outlines before the first pick; then candidates outlined, the bar in the same closed root', async () => {
+      await pickItems();
+      expect(button('Pick items').getAttribute('aria-pressed')).toBe('true');
+      expect(bar()).toBeNull();
+      expect(outlines()).toEqual([]);
+      await act(async () => {
+        userClick(document.querySelector('li.result:nth-child(2) h3 a')!);
+      });
+      await settle();
+      expect(w.items).toHaveLength(1);
+      expect(w.items[0]).toMatchObject({ stance: 'agree', items: [{ fields: { title: 'Otter dens' } }] });
+      expect(outlines().map((o) => o.getAttribute('data-candidate'))).toEqual(['', 'selected', '', '']);
+      expect(within(bar()!).getByText('1 selected')).toBeTruthy();
+      expect(within(bar()!).getByRole('button', { name: 'All across pages' })).toHaveProperty('disabled', true);
+      // Outlines, bar and toolbar share capture mode's one shadow root.
+      expect(w.toolbar()!.querySelector('[aria-label="Capture mode"]')).toBeTruthy();
+    });
+
+    it('All M on this page stages the rest in one batch; the count follows', async () => {
+      await pickItems();
+      await act(async () => {
+        userClick(document.querySelector('li.result h3 a')!);
+      });
+      await settle();
+      await act(async () => {
+        fireEvent.click(within(bar()!).getByRole('button', { name: 'All 4 on this page' }));
+      });
+      await settle();
+      expect(w.items.map((d) => d.items.length)).toEqual([1, 3]);
+      expect(within(bar()!).getByText('4 selected')).toBeTruthy();
+      expect(within(bar()!).getByRole('button', { name: 'All 4 on this page' })).toHaveProperty('disabled', true);
+      expect(w.mode.items.scope()).toEqual({ selected: 4, onPage: 4 });
+    });
+
+    it('a field toggle on the bar restages the selection without that field', async () => {
+      await pickItems();
+      await act(async () => {
+        userClick(document.querySelector('li.result h3 a')!);
+      });
+      await settle();
+      await act(async () => {
+        fireEvent.click(within(bar()!).getByRole('button', { name: 'Summary' }));
+      });
+      await settle();
+      expect(w.dropped).toHaveLength(1);
+      expect(w.items[1].items[0].fields.summary).toBeUndefined();
+    });
+
+    it('× in the sidebar (the worker’s unmark) deselects the item here', async () => {
+      await pickItems();
+      await act(async () => {
+        userClick(document.querySelector('li.result h3 a')!);
+      });
+      await settle();
+      await act(async () => {
+        expect(w.mode.unmark('i1-0')).toBe(true);
+      });
+      expect(within(bar()!).getByText('0 selected')).toBeTruthy();
+    });
+
+    it('Esc inside the bar: the first disarms the picker, the second leaves capture mode; the items stay staged', async () => {
+      await pickItems();
+      await act(async () => {
+        userClick(document.querySelector('li.result h3 a')!);
+      });
+      await settle();
+      const escInBar = () =>
+        act(async () => {
+          fireEvent.keyDown(within(bar()!).getByRole('button', { name: 'All 4 on this page' }), { key: 'Escape' });
+        });
+      await escInBar();
+      expect(w.mode.active).toBe(true);
+      expect(button('Pick items').getAttribute('aria-pressed')).toBe('false');
+      await escInBar();
+      expect(w.mode.active).toBe(false);
+      expect(w.dropped).toEqual([]);
+      expect(w.mode.items.scope().selected).toBe(1);
+    });
+
+    it('Pick items and Pick element are one at a time', async () => {
+      await pickItems();
+      await act(async () => {
+        fireEvent.click(button('Pick element'));
+      });
+      expect(button('Pick items').getAttribute('aria-pressed')).toBe('false');
+      await act(async () => {
+        fireEvent.click(button('Pick items'));
+      });
+      expect(button('Pick element').getAttribute('aria-pressed')).toBe('false');
+    });
   });
 
   it('Pick element stays armed between picks: each pick stages the element by selector only and marks it', async () => {

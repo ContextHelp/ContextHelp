@@ -25,7 +25,7 @@ import {
 } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
-type Mode = 'up' | 'down' | 500 | 401 | 400 | 'attach-gone' | 'attach-list';
+type Mode = 'up' | 'down' | 500 | 401 | 400 | 'attach-gone' | 'attach-list' | 'item-stored';
 
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
@@ -58,6 +58,9 @@ function fakeServer() {
             message: 'invalid submission: attach_to names a list: a list gains members only through an item capture',
           },
         });
+      // An item already stored under its source (POST /capture/item, 200).
+      case 'item-stored':
+        return respond(200, { object_id: 'obj-item', list_id: 'list-1' });
       default:
         return path === '/api/v1/inbox'
           ? respond(201, { id: 'obj-1', type: 'note', created_at: '', updated_at: '' })
@@ -980,5 +983,135 @@ describe('capture submit: attach_to (FR-19, S-13)', () => {
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: 'url is required' });
+  });
+});
+
+const ITEM: NewCapture = {
+  kind: 'item',
+  url: 'https://papers.example.com/search?q=otters',
+  title: 'Tool use in sea otters',
+  sourceKey: 'https://papers.example.com/p/1',
+  fingerprint: 'e'.repeat(64),
+  hints: ['go'],
+  mentions: [],
+  sittingId: 'sit-1',
+  serverOrigin: 'http://h:1',
+  profile: 'work',
+  stance: 'lean-agree',
+  fields: {
+    title: 'Tool use in sea otters',
+    link: 'https://papers.example.com/p/1',
+    authors: 'A. Lutra',
+    date: '2026-03-01',
+    summary: 'Sea otters crack shellfish on rocks.',
+  },
+  listRef: {
+    url: 'https://papers.example.com/search?q=otters',
+    query: 'otters',
+    pages: ['https://papers.example.com/search?q=otters'],
+  },
+};
+
+describe('item captures (FR-24, S-18)', () => {
+  it('posts POST /capture/item with the documented body: source, fields, list, key, sitting', async () => {
+    const w = world();
+    const c = await staged(w, ITEM, 'Tool use in sea otters A. Lutra');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(w.server.calls).toEqual([
+      {
+        origin: 'http://h:1',
+        path: '/api/v1/capture/item',
+        body: {
+          content: 'Tool use in sea otters A. Lutra',
+          source: 'https://papers.example.com/p/1',
+          fields: ITEM.fields,
+          list: ITEM.listRef,
+          hints: ['go'],
+          profile: 'work',
+          stance: 'lean-agree',
+          auth_state: 'unknown',
+          idempotency_key: c.idempotencyKey,
+          sitting_id: 'sit-1',
+        },
+      },
+    ]);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'sent', jobId: 'job-1' });
+  });
+
+  it('an item without a link sends no source: the server keys it on the list and its content', () => {
+    const { fields: _, ...rest } = ITEM;
+    const req = captureRequest({ ...rest, sourceKey: '', id: 'c', idempotencyKey: 'k', state: 'queued', createdAt: 1, updatedAt: 1 }, 'x');
+    expect(req.method).toBe('captureItem');
+    expect(req.body).not.toHaveProperty('source');
+    expect(req.body).not.toHaveProperty('fields');
+    expect(req.body).not.toHaveProperty('source_key');
+    expect(req.body).not.toHaveProperty('url');
+    expect(req.body).not.toHaveProperty('title');
+  });
+
+  it('an item already stored (200 with object_id) is done with that object, no job to poll', async () => {
+    const w = world();
+    w.server.mode = 'item-stored';
+    const c = await staged(w, ITEM, 'x');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'done', objectId: 'obj-item' });
+    expect(posts(w)).toHaveLength(1);
+  });
+
+  it('each item counts against the daily limit; a batch past it is refused whole and stays pending', async () => {
+    const w = world();
+    w.dailyLimit = 2;
+    const a = await staged(w, ITEM, 'a');
+    const b = await staged(w, { ...ITEM, sourceKey: 'https://papers.example.com/p/2' }, 'b');
+    const c = await staged(w, { ...ITEM, sourceKey: 'https://papers.example.com/p/3' }, 'c');
+    await expect(w.jobs.submit([a.id, b.id, c.id])).resolves.toMatchObject({ ok: false, left: 2 });
+    await w.jobs.settled();
+    expect(w.server.calls).toEqual([]);
+    for (const x of [a, b, c]) expect((await w.captures.get(x.id))?.state).toBe('pending');
+    await expect(w.jobs.submit([a.id, b.id])).resolves.toEqual({ ok: true });
+  });
+
+  it('retry rules as for page captures: 5xx retried with the same key; a server-failed item counts again', async () => {
+    const w = world();
+    w.server.mode = 500;
+    const c = await staged(w, ITEM, 'x');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    w.server.mode = 'up';
+    await advance(w, HOUR);
+    const keys = posts(w).map((p) => p.body.idempotency_key);
+    expect(new Set(keys)).toEqual(new Set([c.idempotencyKey]));
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'sent' });
+    // The server failed the job: a retry replays the key and counts one.
+    const jobId = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', jobId, { status: 'failed', error: 'boom' });
+    w.dailyLimit = 1;
+    await expect(w.jobs.retry(c.id)).resolves.toMatchObject({ ok: false });
+    expect((await w.captures.get(c.id))?.state).toBe('failed');
+  });
+
+  it('the domain lists apply to the list page; title, content and text fields are redacted, links are not', async () => {
+    const w = world();
+    const GH = 'ghp_' + 'c'.repeat(36);
+    const c = await staged(
+      w,
+      { ...ITEM, title: GH, fields: { title: GH, authors: GH, date: GH, summary: GH, link: 'https://papers.example.com/p/1' } },
+      `body ${GH}`,
+    );
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const body = w.server.calls[0].body as { content: string; fields: Record<string, string> };
+    expect(JSON.stringify(body)).not.toContain(GH);
+    expect(body.fields.link).toBe('https://papers.example.com/p/1');
+
+    const d = world();
+    d.server.rules.domainDeny = ['papers.example.com'];
+    const x = await staged(d, ITEM, 'x');
+    await d.jobs.submit([x.id]);
+    await d.jobs.settled();
+    expect(await d.captures.get(x.id)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
+    expect(d.server.calls).toEqual([]);
   });
 });
