@@ -1,4 +1,4 @@
-import { defineBackground } from '@exo/cli';
+import { defineBackground, detectSeam, registerForGrantedOrigins } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import { permissions } from '@exo/permissions';
@@ -20,6 +20,8 @@ import { PageCapturesCache } from '../models/page-captures';
 import { activeProfile } from '../models/session';
 import { createSittingStore } from '../models/sittings';
 import { registerPanelBehavior } from '../panel';
+import { ContentScriptRegistration } from '../permissions/register';
+import { serverPattern } from '../origin';
 import { pendingRoute, pendingSwitcher } from '../routes/pending';
 import { profileFor } from '../server-change';
 import { SETTINGS_CHANGED } from '../data/settings-events';
@@ -72,6 +74,10 @@ declare const chrome: {
   };
   action: BadgeAction;
   omnibox: OmniboxLike;
+  permissions: {
+    contains(p: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
+    onAdded: { addListener(fn: () => void): void };
+  };
 };
 
 // Service worker: panel behaviour, commands, context menus, the omnibox, the HTTP client,
@@ -95,6 +101,30 @@ export default defineBackground(() => {
   // storage.sync, never this. A setting that cannot be read fails closed.
   const settingsSet = createSettingsStores({ adapter: createIndexedDbAdapter({ database: SETTINGS_DATABASE }) });
   const stored = settingsSet.stores;
+
+  // The content script on the http(s) sites the user granted, never on the
+  // configured server's origin (re-read on every round; no server or an
+  // unreadable one: nowhere). Starts once `scripting` is granted, which a
+  // grant event announces; grants added or removed re-run it, a server
+  // change refreshes it (onWritten below).
+  const registration = new ContentScriptRegistration({
+    registrar: (specs, options) => registerForGrantedOrigins(specs, undefined, options),
+    available: () => {
+      const seam = detectSeam();
+      return seam.scripting !== undefined || seam.contentScripts !== undefined;
+    },
+    serverUrl: async () => {
+      const r = await stored.serverUrl.read();
+      return r.ok ? r.value : null;
+    },
+    pattern: serverPattern,
+    granted: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
+    onError: (id) => console.error('content script: not registered:', id),
+  });
+  // Fresh install: nothing to read until the settings are seeded (below).
+  void registration.start();
+  chrome.permissions.onAdded.addListener(() => void registration.start());
+
   // The token is read only here; extension pages get settings and server
   // calls over these services, and content scripts are refused. One bus
   // carries both services; its event hub admits extension pages only.
@@ -109,7 +139,10 @@ export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener(({ reason }) => {
     if (reason !== 'install') return;
     seedSettings(settingsSet, INSTALL_DEFAULTS)
-      .then(settingsChanged)
+      .then(() => {
+        settingsChanged();
+        void registration.refresh();
+      })
       .catch((err: unknown) => console.error('settings: seeding:', err instanceof Error ? err.message : String(err)));
   });
   // The per-day spend counters, in the worker's own database (ADR-092
@@ -291,15 +324,18 @@ export default defineBackground(() => {
   });
   // Revisit (FR-21): a loaded page's highlight captures, fetched through
   // the same lookup gate and kept in memory 10 minutes (they carry notes
-  // and stances, which stay off disk), handed to the tab to paint. Not
-  // wired to any tab yet: nothing registers the content script (see the
-  // end of this function), so no tab can paint and no lookup is sent.
+  // and stances, which stay off disk), handed to the tab to paint. Only a
+  // tab the content script runs on can paint (the registration below);
+  // for any other no lookup is sent.
   const revisit = new RevisitWorker({
     lookups,
     cache: new PageCapturesCache(),
     content,
     tabs: chrome.tabs,
-    painterIn: async () => false,
+    painterIn: async (tabId) => {
+      const { url } = await chrome.tabs.get(tabId);
+      return url !== undefined && registration.runsOn(url);
+    },
   });
   // Answers are kept only while lookups are in effect: on start expired
   // ones go, or all of them when lookups are off or the grant is gone.
@@ -374,8 +410,12 @@ export default defineBackground(() => {
       onWritten: (written) => {
         // A new server: the lookups cache is deleted, the server is probed
         // again before any URL goes to it, and its badges start empty.
-        if (written.has('serverUrl'))
+        // The content script leaves the new server's pages and may run on
+        // the old one's, if granted.
+        if (written.has('serverUrl')) {
+          void registration.refresh();
           void lookups.serverChanged().then(() => Promise.all([badge.refresh(), revisit.refresh()]));
+        }
         else if (['lookupsEnabled', 'domainAllow', 'domainDeny'].some((f) => written.has(f as keyof StoredSettings)))
           void forgetLookups();
         else if (written.has('defaultProfile')) void badge.refresh();
@@ -515,14 +555,6 @@ export default defineBackground(() => {
   // After eviction or a restart: the poll matches the captures sent now.
   void jobs.syncPoll();
 
-  // Not wired yet: nothing registers the content script, so it runs on no
-  // page. src/permissions/register.ts holds the registration; calling it
-  // here must leave out the configured server origin: `<all_urls>` covers
-  // captured sites and the server alike, so "granted" alone would inject
-  // the capture script into the server's own pages. Exo's registrar takes
-  // per-spec excludeMatches (a function is re-read on each round) and
-  // returns a handle whose refresh() re-runs it after the server URL
-  // changes. Test the server origin excluded.
 });
 
 /**

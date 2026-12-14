@@ -680,3 +680,130 @@ describe('pending captures are deleted 24 h after the visit ends, with nobody us
     expect((await sittings.get(still.sittingId))?.endedAt).toBeUndefined();
   });
 });
+
+describe('content script registration: granted sites, never the server', () => {
+  type Registered = { id: string; js?: string[]; matches?: string[]; excludeMatches?: string[] };
+  const SITE = 'https://example.com/*';
+
+  /** chrome.scripting and host grants as the browser keeps them; `contains` covers exact patterns. */
+  function withScripting(ns: Fake['chrome'], granted: string[]) {
+    const registered: Registered[] = [];
+    const scripting = {
+      getRegisteredContentScripts: jest.fn(async (f?: { ids?: string[] }) =>
+        registered.filter((r) => !f?.ids || f.ids.includes(r.id)).map((r) => ({ ...r })),
+      ),
+      registerContentScripts: jest.fn(async (s: Registered[]) => void registered.push(...s.map((r) => ({ ...r })))),
+      updateContentScripts: jest.fn(async (s: Registered[]) => {
+        for (const u of s) {
+          const i = registered.findIndex((r) => r.id === u.id);
+          registered[i] = { ...registered[i], ...u };
+        }
+      }),
+      unregisterContentScripts: jest.fn(async () => void registered.splice(0)),
+      executeScript: jest.fn(async () => undefined),
+    };
+    const p = ns.permissions as typeof ns.permissions & { getAll?: () => Promise<{ origins: string[] }> };
+    p.getAll = async () => ({ origins: [...granted] });
+    p.contains.mockImplementation(async ({ origins = [], permissions = [] }) =>
+      origins.every((o) => granted.includes(o)) && permissions.every((n) => n === 'scripting'),
+    );
+    return { scripting, registered, granted };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await flush();
+  };
+
+  it('Chrome: registered on start for the granted sites, the configured server excluded', async () => {
+    const fake = chromeWorld();
+    const s = withScripting(fake.chrome, [SITE, 'http://localhost:8080/*']);
+    (fake.chrome as { scripting?: unknown }).scripting = s.scripting;
+    await startInstalledWorker(fake.chrome);
+    await settle();
+    expect(s.registered).toEqual([
+      { id: 'ctxt-content', js: ['content-scripts/content.js'], matches: [SITE], excludeMatches: ['http://localhost:8080/*'] },
+    ]);
+  });
+
+  it('Chrome: a server saved in options is excluded instead, at once', async () => {
+    const fake = chromeWorld();
+    const s = withScripting(fake.chrome, ['*://*/*']);
+    (fake.chrome as { scripting?: unknown }).scripting = s.scripting;
+    await startInstalledWorker(fake.chrome);
+    await settle();
+    await saveSettings(fake, { serverUrl: 'http://127.0.0.1:9000' });
+    await settle();
+    expect(s.registered).toEqual([
+      { id: 'ctxt-content', js: ['content-scripts/content.js'], matches: ['*://*/*'], excludeMatches: ['http://127.0.0.1:9000/*'] },
+    ]);
+  });
+
+  it('Chrome: nothing registered until scripting is granted; the grant event starts it', async () => {
+    const fake = chromeWorld();
+    const s = withScripting(fake.chrome, [SITE]);
+    await startInstalledWorker(fake.chrome);
+    await settle();
+    expect(s.registered).toEqual([]);
+    (fake.chrome as { scripting?: unknown }).scripting = s.scripting;
+    fake.chrome.permissions.onAdded.fire({ permissions: ['scripting'], origins: [SITE] });
+    await settle();
+    expect(s.registered[0]).toMatchObject({ matches: [SITE], excludeMatches: ['http://localhost:8080/*'] });
+  });
+
+  it('Firefox: the exclusion has no port, like the server grant', async () => {
+    mockTarget.browser = 'firefox';
+    const f = firefoxWorld();
+    const s = withScripting(f.ns as unknown as Fake['chrome'], ['*://*/*']);
+    (f.ns as { scripting?: unknown }).scripting = s.scripting;
+    await startInstalledWorker(f.ns as unknown as Fake['chrome']);
+    await settle();
+    expect(s.registered[0]).toMatchObject({ matches: ['*://*/*'], excludeMatches: ['http://localhost/*'] });
+  });
+
+  describe('only a tab the content script runs on is looked up to paint', () => {
+    let fetchSpy: jest.Mock;
+    const capturesAsked = () =>
+      fetchSpy.mock.calls.map(([u]) => new URL(String(u))).filter((u) => u.pathname === '/api/v1/captures').map((u) => u.searchParams.get('source'));
+
+    async function lookupsOnWith(granted: string[]) {
+      const fake = chromeWorld();
+      const s = withScripting(fake.chrome, granted);
+      (fake.chrome as { scripting?: unknown }).scripting = s.scripting;
+      fetchSpy = jest.fn(
+        async () =>
+          new Response(JSON.stringify({ data: [], total: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'X-Search-History': 'off' },
+          }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+      await startInstalledWorker(fake.chrome);
+      s.granted.push('tabs');
+      fake.chrome.permissions.contains.mockImplementation(async ({ origins = [] }) => origins.every((o) => s.granted.includes(o)));
+      await saveSettings(fake, { lookupsEnabled: true });
+      await settle();
+      return fake;
+    }
+    afterEach(() => {
+      delete (globalThis as { fetch?: unknown }).fetch;
+    });
+
+    const load = async (fake: Fake, tabId: number, url: string) => {
+      fake.chrome.tabs.get.mockResolvedValue({ id: tabId, url, incognito: false });
+      fake.chrome.tabs.onUpdated.fire(tabId, { status: 'complete' }, { id: tabId, url, incognito: false } as never);
+      await settle();
+    };
+
+    it('a granted site: asked for its highlights', async () => {
+      const fake = await lookupsOnWith([SITE, 'http://localhost:8080/*']);
+      await load(fake, 3, 'https://example.com/a');
+      expect(capturesAsked()).toEqual(['https://example.com/a']);
+    });
+
+    it('a site not granted, and the server itself: never asked', async () => {
+      const fake = await lookupsOnWith([SITE, 'http://localhost:8080/*']);
+      await load(fake, 3, 'https://other.example/a');
+      await load(fake, 4, 'http://localhost:8080/ui');
+      expect(capturesAsked()).toEqual([]);
+    });
+  });
+});
