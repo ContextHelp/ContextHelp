@@ -205,8 +205,7 @@ Mounts outside `apiRoutes` are not capabilities and not exemptions: `/health`, `
 ### Neutral or Considerations
 - Waiver end dates are commitments: an expired one fails CI until the command ships or the owner
   extends it in a reviewed change.
-- The exact wire schema of the four additive `GET /profiles` keys is added to this ADR by the
-  change that implements them.
+- The exact wire schema of the four additive `GET /profiles` keys is under Implementation Notes.
 
 ---
 
@@ -229,6 +228,44 @@ The extension's routes, each backed by a command (same path and shape):
 | `GET /tags` | `ctxt tags` |
 | `GET` / `DELETE /search-history` | `ctxt history list`, `ctxt history clear` |
 | `POST /inbox`, `POST /analyze`, `PATCH /objects/{id}` (stance, `If-Match`) | `ctxt capture --inbox`, `ctxt capture` / `ctxt analyze`, `ctxt edit --stance` |
+
+- `GET /profiles` (owner-only) carries, per row and beside `slug`, `description`, `tags`,
+  `default`, four additive keys. No `omitempty`: every key is always present and inherit
+  sentinels are carried verbatim; only the client's search resolver interprets them.
+
+  ```json
+  {
+    "mention_namespaces": ["string"],
+    "rerank_boosts": {"<entity type>": 1.5},
+    "search_strategy": {
+      "mode": "",
+      "rrf": {"k": 0, "fts_weight": 0, "vector_weight": 0},
+      "candidate_pool": {"fts": 0, "vector": 0},
+      "min_score": -1
+    },
+    "schema": {
+      "version": 0,
+      "entity_types": [],
+      "topic_vocabulary": [],
+      "classification_rules": [{"pattern": "string", "type": "string"}]
+    }
+  }
+  ```
+
+  | Key | JSON type | Unset / inherit encoding |
+  |---|---|---|
+  | `mention_namespaces` | array of string | `[]`, never `null` |
+  | `rerank_boosts` | object, string → number | `{}`, never `null`; 1.0 = no boost |
+  | `search_strategy.mode` | string: `""`, `fts`, `vector`, `hybrid` | `""` = inherit |
+  | `search_strategy.rrf.{k,fts_weight,vector_weight}` | integer, number, number | `0` = inherit |
+  | `search_strategy.candidate_pool.{fts,vector}` | integer, integer | `0` = inherit |
+  | `search_strategy.min_score` | number | negative or `0` = inherit; carried verbatim, so `-1` and `0` stay distinct |
+  | `schema.version` | integer | `0` when no schema |
+  | `schema.entity_types`, `schema.topic_vocabulary` | array of string | `[]`, never `null` |
+  | `schema.classification_rules` | array of `{pattern, type}` | `[]`, never `null` |
+
+  The definitions are written only by `dpkms profile create|rm` and `dpkms profile schema
+  add-*|remove-*` on the instance's own config; there is no HTTP write route.
 
 - Each migrated route gets a CLI↔REST parity test and, where the answer is owner-aware, the
   owner and non-owner cases through the CLI.

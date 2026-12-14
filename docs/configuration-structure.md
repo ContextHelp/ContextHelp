@@ -45,9 +45,10 @@ Put each setting where the binary that acts on it reads it:
 
 - **`dpkms.yaml`**: what `dpkms serve` runs with: listener ports,
   `server.workers`, `server.access`, `server.auth`, `jobs`, `storage`,
-  `secrets`, `browser`, `steps`, `upgrade`.
+  `secrets`, `browser`, `steps`, `upgrade`, and the focus profile
+  definitions (`profile.profiles`).
 - **`ctxt.yaml`**: what the client needs: which instance to talk to
-  (`server.urls`, `server.token`), `profile`, `capture`,
+  (`server.urls`, `server.token`), `profile.default`, `capture`,
   `watch`, `search` (sent with each `ctxt find` query), `resurfacing`,
   `embeddings`, `uri`, `backup`.
 
@@ -141,16 +142,7 @@ server:
       url: https://dpkms.example.net
 
 profile:
-  default: engineer
-  profiles:
-    engineer:
-      description: Engineering focus
-      tags: ["technical", "code"]
-      search_strategy:
-        mode: vector
-        rrf:
-          fts_weight: 0.2
-          vector_weight: 0.8
+  default: engineer            # must name a profile the instance defines
 
 registries:
   - name: uxpatterns
@@ -212,7 +204,7 @@ registry/<name>` (value on stdin); see
 | `storage` | Backend (`type`), database location (`path`), blob store (`blob`) |
 | `server` | Serve side: listener ports, `workers`, `dev`, `access`, `auth`, `quotas`, `allowed_hosts`, `ui`. Client side: `url`, `urls`, `token` |
 | `jobs` | Worker pool timing: `poll_interval`, `stale_timeout`, `max_retries`, `max_hops`, `drain_timeout` |
-| `profile` | Focus profiles: `default`, `profiles.<name>` |
+| `profile` | Focus profiles: `default`; `profiles.<name>` in `dpkms.yaml` only (a ctxt config holding `profile.profiles` is refused) |
 | `registries` | List of registries: `name`, `url`, `auth`, `sync_mode`, `trust_level`, `entitlement_url` |
 | `registries_global` | `require_signatures` |
 | `providers` | Backend per provider: `video`, `document`, `ocr`, `transcription`, `vision`, `diarization`, `llm`, `embedding` |
@@ -275,9 +267,14 @@ CTXT_CONFIG=~/.config/contexthelp/dpkms.yaml ctxt config doctor
 
 Config files carry no schema version and are never migrated or rewritten
 on load. Only commands that change configuration on request (`ctxt setup`,
-`ctxt profile create|rm|set|unset`, `ctxt profile schema ...`,
-`ctxt registry delete`, `ctxt watch enable|disable`) write a file, and each
-changes only the keys it is about:
+`ctxt profile set|unset`, `ctxt registry delete`, `ctxt watch enable|disable`,
+`dpkms profile create|rm`, `dpkms profile schema add-*|remove-*`) write a
+file, and each changes only the keys it is about.
+
+`dpkms profile` writes the instance's config file (the last `-c <path>`,
+else the resolved `dpkms.yaml`), refuses with exit 5 unless run as the
+user who owns that file, and its changes apply when dpkms restarts. The
+rest of this section is about the ctxt commands:
 
 - **Which file**: the last `-c <path>` when one is given, else the user
   file (`$CTXT_CONFIG`, or `$XDG_CONFIG_HOME/contexthelp/ctxt.yaml`).
@@ -286,7 +283,7 @@ changes only the keys it is about:
 - **What lands in it**: the edit alone. Values from other files,
   `-c key=value`, environment variables and built-in defaults stay out.
   Comments, key order, quoting and blank lines are kept.
-- **Entries from another file**: a profile or registry that another config
+- **Entries from another file**: a registry that another config
   file defines can't be removed or edited through this one. The command
   fails, names the file it writes, and changes nothing; edit the file that
   defines the entry.

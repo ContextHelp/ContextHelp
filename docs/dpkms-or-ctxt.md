@@ -13,6 +13,7 @@ dpkms owns everything that has to be durable, shared or authoritative:
 - **Search**: FTS, vector and hybrid search, RSQL queries, the search graph.
 - **API and access control**: REST, gRPC, SSE, MCP (`/api/v1/mcp/`, tools `search` and `schema`), static-token auth with roles and scopes, policy rules.
 - **Registries and federation**: registry sync, step registries, push-only federation to peers.
+- **Focus profiles**: the definitions live in `dpkms.yaml` (`profile.profiles`); `dpkms profile create|rm` and `dpkms profile schema add-*|remove-*` edit them, run as the user who owns that file. Changes apply when dpkms restarts. `GET /api/v1/profiles` serves them to the owner.
 - **Operations**: `serve`, `ps`, `shutdown`, `backup`, `restore`, `housekeeping`, `upgrade`, `healthcheck`, `secret`, `key`.
 
 dpkms does not decide what the user wants to see next or read the user's local machine state.
@@ -24,7 +25,7 @@ ctxt owns the user-facing workflow and anything that needs the local machine:
 - **Capture and enqueue**: `ctxt analyze`, `ctxt capture <url|file>`, `ctxt import ...`, `ctxt ingest`, `ctxt inbox` — all send content to dpkms (`/api/v1/analyze`, `/api/v1/capture/*`, `/api/v1/inbox`).
 - **Local capture**: clipboard and directory watchers (`ctxt watch`), browser tabs and history (`ctxt capture tabs|history`, `ctxt capture schedule install`). These read local state, filter it with `capture.url_filter`, and send it to dpkms. See [ambient.md](ambient.md).
 - **Reading and composing**: `ctxt find`, `list`, `show`, `stats`, `log`, `page`, `entity`; `ctxt compose brief|plan|summary|draft` renders compositions locally from objects read over the API.
-- **Focus profiles** (`ctxt profile`), hints and mentions attached at capture time.
+- **Focus profiles**: `ctxt profile list|view` read the instance's definitions; `ctxt profile set|unset` keep this client's default (`profile.default`); `ctxt find --profile` computes the per-request search values from the served definition. Hints and mentions attached at capture time.
 - **Instance selection**: `ctxt instance use|list|current`, `server.urls` and the token ctxt sends.
 - **Interfaces**: `ctxt tui`, `ctxt shell`, `ctxt ui open` (signs the browser into the dpkms web UI).
 

@@ -19,24 +19,28 @@ tailor search, enrichment, and capture behaviour to specific roles or projects.
 
 ## Context
 
-Focus profiles are named presets stored in the ctxt config file
-(`~/.config/contexthelp/config.yaml`). They carry `description`, `tags`, `mention_namespaces`,
-and `rerank_boosts`. All `ctxt profile` subcommands operate on the local config file — there
-is no server-side REST endpoint. The `--profile` flag on `ctxt analyze` passes the profile name
-in the `POST /analyze` payload so the server can apply rerank boosts and tag defaults.
+Focus profiles are named presets held by the dpkms instance, in its own config
+(`dpkms.yaml`, `profile.profiles`). They carry `description`, `tags`, `mention_namespaces`,
+`rerank_boosts`, `search_strategy` and `schema`. `dpkms profile create|rm` and
+`dpkms profile schema add-*|remove-*` edit them, run as the user who owns that file; changes
+apply when dpkms restarts. `GET /api/v1/profiles` serves them to the owner, and
+`ctxt profile list|view` read them from there. The client keeps only its default
+(`profile.default` in `ctxt.yaml`). The `--profile` flag on `ctxt analyze` passes the profile
+name in the `POST /analyze` payload so the server can apply rerank boosts and tag defaults.
 
 ---
 
 ## Acceptance Criteria
 
-- [ ] `ctxt profile create <name>` adds the profile to the config file
-- [ ] `ctxt profile rm <name>` removes the profile from the config file
-- [ ] `ctxt profile set <name>` persists the default profile in config
+- [ ] `dpkms profile create <name>` adds the profile to the instance's config file
+- [ ] `dpkms profile rm <name>` removes the profile from the instance's config file
+- [ ] `ctxt profile create|rm` write nothing and exit 2, naming the dpkms command
+- [ ] `ctxt profile set <name>` persists this client's default profile in config
 - [ ] `ctxt profile unset <name>` clears the default profile
-- [ ] `ctxt profile list` shows all profiles and marks the default with `*`
+- [ ] `ctxt profile list` shows the instance's profiles and marks the instance default with `*`
 - [ ] `ctxt profile view <name>` displays `description`, `tags`, `mention_namespaces`,
   `rerank_boosts`
-- [ ] `ctxt profile list --output json` returns JSON with `default` and `profiles` keys
+- [ ] `ctxt profile list --format json` prints the `GET /profiles` body unchanged
 - [ ] `ctxt analyze --profile <name>` passes profile name in request payload to server
 - [ ] Creating a duplicate profile returns an error
 - [ ] Deleting a non-existent profile returns an error

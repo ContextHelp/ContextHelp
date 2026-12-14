@@ -216,17 +216,18 @@ Search and query your knowledge base:
 
 ### 5. Use Focus Profiles
 
-Manage focus profiles for contextual filtering:
+Profiles are defined on the instance; ctxt reads them (owner only):
 
 ```bash
+# Create a profile on the instance (run as the owner of dpkms.yaml;
+# applies when dpkms restarts)
+./bin/dpkms profile create myproject
+
 # List profiles
 ./bin/ctxt profile list
 
 # View profile details
 ./bin/ctxt profile view founder
-
-# Create a profile (adds a placeholder entry to the resolved config file)
-./bin/ctxt profile create myproject
 
 # Set default profile
 ./bin/ctxt profile set founder

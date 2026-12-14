@@ -210,7 +210,7 @@ Automatically infer user's current context via behavior analysis.
 - Registry subscriptions can be context-limited
 
 **Sovereignty:**
-- Profiles stored locally, no forced sync
+- Profiles stored in the user's own instance config (`dpkms.yaml`), no forced sync
 - Users control all profile boundaries
 - Export/import preserves profile metadata
 
@@ -326,7 +326,7 @@ Automatically infer user's current context via behavior analysis.
 
 **Profile Configuration:**
 ```yaml
-# User config: ~/.config/ctxt/config.yaml
+# Instance config: dpkms.yaml (edited with dpkms profile create|rm)
 profiles:
   engineer:
     type: role
