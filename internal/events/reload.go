@@ -156,6 +156,10 @@ func nonEmpty(s []string) []string {
 // a reload changed the profile section. A cache that derives state from
 // profiles registers its drop func here; it also keys on the snapshot
 // it was built from, since the event arrives after the swap.
+//
+// No cache registers yet: every profile reader takes the snapshot per
+// request. The set stays as the one place a future profile-derived
+// cache hooks into reloads, instead of subscribing to the bus itself.
 type ProfileCaches struct {
 	mu    sync.Mutex
 	drops []func()
