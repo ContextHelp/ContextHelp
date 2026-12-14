@@ -8,12 +8,13 @@ import { fireEvent } from '@testing-library/react';
 import type { ItemsDraft, UnstageItemsDraft } from '../../models/item-draft';
 import { GRID, IRREGULAR, NO_LIST, SEARCH_LIST, longList } from '../../../tests/fixtures/item-lists';
 import type { PageCaptureService } from '../../services/page-capture';
+import { itemsOffText } from '../../models/item-draft';
 import { createItemPicker, NO_LIST_TEXT, type ItemPicker } from './session';
 
 const $ = (sel: string) => document.querySelector(sel)!;
 const live: ItemPicker[] = [];
 
-function world({ trusted = true, refuse }: { trusted?: boolean; refuse?: Error } = {}) {
+function world({ trusted = true, refuse, off }: { trusted?: boolean; refuse?: Error; off?: (link: string) => boolean } = {}) {
   const staged: ItemsDraft[] = [];
   const dropped: UnstageItemsDraft[] = [];
   let n = 0;
@@ -22,7 +23,13 @@ function world({ trusted = true, refuse }: { trusted?: boolean; refuse?: Error }
     async stageItems(d: ItemsDraft) {
       if (state.refuse) throw state.refuse;
       staged.push(d);
-      return { captureIds: d.items.map(() => `i${++n}`), embedding: 'local' as const };
+      // As the worker answers an item whose link the domain lists refuse: no id, counted.
+      const refused = d.items.map((i) => !!off?.(i.fields.link ?? ''));
+      return {
+        captureIds: refused.map((r) => (r ? null : `i${++n}`)),
+        refused: { domain: refused.filter(Boolean).length },
+        embedding: 'local' as const,
+      };
     },
     async unstageItems(d: UnstageItemsDraft) {
       dropped.push(d);
@@ -130,6 +137,25 @@ describe('item picker', () => {
     await w.click($('li.result h3 a'));
     expect(w.picker.error).toBeTruthy();
     expect(w.picker.scope().selected).toBe(0);
+  });
+
+  it('items whose link capture is off for are not selected, and the bar says how many', async () => {
+    document.body.innerHTML = IRREGULAR;
+    const w = world({ off: (link) => /\/r\/[23]$/.test(link) });
+    w.picker.arm();
+    await w.click($('div.item h3 a'));
+    expect(w.picker.error).toBeNull();
+    await w.picker.selectAll();
+    expect(w.picker.scope()).toEqual({ selected: 2, onPage: 4 });
+    expect(w.picker.error).toBe(itemsOffText(2));
+    // The next pick clears it.
+    await w.click($('div.item h3 a'));
+    expect(w.picker.error).toBeNull();
+  });
+
+  it('itemsOffText counts one item or several', () => {
+    expect(itemsOffText(1)).toBe('1 item links to a site capture is off for in Options, so it was not staged.');
+    expect(itemsOffText(3)).toBe('3 items link to sites capture is off for in Options, so they were not staged.');
   });
 
   it('a click is swallowed: the page link does not get it', async () => {

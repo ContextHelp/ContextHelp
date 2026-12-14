@@ -595,8 +595,10 @@ export class CaptureWorker implements CaptureService {
    * would pass the pending cap is refused whole with `StagingFull`, more
    * than 50 items without the user's yes with `NeedsConfirmation` (NFR-8);
    * an item staged again within `DEDUPE_WINDOW_MS` answers the earlier
-   * capture. The answer names the server's embedder kind as known here.
-   * Nothing is counted or sent until "Capture N".
+   * capture. An item whose link the domain lists refuse is not staged: its
+   * id is null and it is counted under `refused.domain`. The answer names
+   * the server's embedder kind as known here. Nothing is counted or sent
+   * until "Capture N".
    */
   async stageItems(from: PageSender, draft: ItemsDraft): Promise<StagedItems> {
     const d = checkItemsDraft(draft);
@@ -606,11 +608,17 @@ export class CaptureWorker implements CaptureService {
     // An item brings its content: only a pipeline named in options, as for a selection.
     const pipeline = pipelineOf('item', url, stampedPipeline(s));
     const common = { ...commonOf(metaOf({ stance: d.stance }), s, serverOrigin), ...(pipeline ? { pipeline } : {}) };
-    const batch = itemInputs(d.items, url, common);
+    const inputs = itemInputs(d.items, url, common, s.rules);
+    const batch = inputs.filter((b) => b !== null);
     for (const b of batch) b.input.fingerprint = await fingerprintOf(b.input, b.body, s.rules);
     const profile = common.profile ?? '';
-    const ids = await this.serially(`${serverOrigin}\n${profile}`, () => this.stageBatch(batch, profile, from.tabId));
-    return { captureIds: ids, embedding: this.deps.embedding?.(serverOrigin) ?? null };
+    const ids = batch.length ? await this.serially(`${serverOrigin}\n${profile}`, () => this.stageBatch(batch, profile, from.tabId)) : [];
+    let next = 0;
+    return {
+      captureIds: inputs.map((b) => (b ? ids[next++] : null)),
+      refused: { domain: inputs.length - batch.length },
+      embedding: this.deps.embedding?.(serverOrigin) ?? null,
+    };
   }
 
   /**

@@ -15,7 +15,7 @@
  * in. Draws nothing itself: capture mode renders the outlines and the bar.
  */
 import type { Embedding } from '../../assist/related';
-import { CONFIRM_ITEMS_ABOVE, ITEM_FIELDS, type ItemField } from '../../models/item-draft';
+import { CONFIRM_ITEMS_ABOVE, ITEM_FIELDS, itemsOffText, type ItemField } from '../../models/item-draft';
 import type { PageCaptureService } from '../../services/page-capture';
 import type { Stance } from '../../ui/stance';
 import { refusalText } from '../refusal';
@@ -111,6 +111,8 @@ export function createItemPicker({
   const selected = new Map<Element, string>();
   /** The server's embedder kind from the last staging answer; null until one says. */
   let embedding: Embedding | null = null;
+  /** Items the last staging refused for their link, said once the pick is done. */
+  let off = 0;
   /** The question waiting for the user, and what a yes runs. */
   let asking: { count: number; run: () => Promise<void> } | null = null;
   /** One stage or drop at a time, in click order. */
@@ -125,9 +127,10 @@ export function createItemPicker({
 
   /** Run `fn`; a refusal is shown, never thrown. */
   async function guarded(fn: () => Promise<void>): Promise<void> {
+    off = 0;
     try {
       await fn();
-      error = null;
+      error = off ? itemsOffText(off) : null;
     } catch (e) {
       error = e instanceof NoList ? NO_LIST_TEXT : refusalText(e);
     } finally {
@@ -144,6 +147,7 @@ export function createItemPicker({
     const answer = await service.stageItems({ items, stance: stance(), ...(confirmed ? { confirmed } : {}) });
     const { captureIds } = answer;
     embedding = answer.embedding ?? null;
+    off += answer.refused?.domain ?? 0;
     els.forEach((el, i) => {
       const id = captureIds[i];
       if (typeof id === 'string') selected.set(el, id);

@@ -22,6 +22,7 @@ import {
   type ItemsDraft,
   type UnstageItemsDraft,
 } from '../models/item-draft';
+import { linkAllowed, type OutboundRules } from '../models/outbound';
 import { utf8Bytes } from '../models/selection-draft';
 import { detectedQuery } from '../url/list-query';
 import { isCapturable, normalizeUrl } from '../url/normalize';
@@ -119,15 +120,22 @@ export type ItemCommon = Omit<NewCapture, 'kind' | 'url' | 'title' | 'sourceKey'
 
 /**
  * One capture input and body per checked item, picked on the page at
- * `url`, not fingerprinted yet. The list is that page (normalized URL, the
- * query detected from it, `detectedQuery`); each item's source is its
- * link, normalized (`itemSource`); an item with no title is listed by the
- * start of its text.
+ * `url`, not fingerprinted yet; null for an item whose link is to a host
+ * the domain lists refuse (`linkAllowed`): it is never staged or sent. The
+ * list is that page (normalized URL, the query detected from it,
+ * `detectedQuery`); each item's source is its link, normalized
+ * (`itemSource`); an item with no title is listed by the start of its text.
  */
-export function itemInputs(items: ItemDraft[], url: string, common: ItemCommon): { input: NewCapture; body: string }[] {
+export function itemInputs(
+  items: ItemDraft[],
+  url: string,
+  common: ItemCommon,
+  rules: OutboundRules,
+): ({ input: NewCapture; body: string } | null)[] {
   const list = normalizeUrl(url);
   const query = detectedQuery(list);
   return items.map((item) => {
+    if (item.fields.link && !linkAllowed(item.fields.link, rules)) return null;
     const source = itemSource(item.fields.link);
     const { link: _, ...rest } = item.fields;
     const fields = source ? { ...rest, link: source } : rest;

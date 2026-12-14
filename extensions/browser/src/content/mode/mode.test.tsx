@@ -69,7 +69,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
       calls.push('stageItems');
       if (state.refuse) throw state.refuse;
       items.push(d);
-      return { captureIds: d.items.map((_, i) => `i${items.length}-${i}`), embedding: 'local' as const };
+      return { captureIds: d.items.map((_, i) => `i${items.length}-${i}`), refused: { domain: 0 }, embedding: 'local' as const };
     },
     async unstageItems(d: UnstageItemsDraft) {
       calls.push('unstageItems');
