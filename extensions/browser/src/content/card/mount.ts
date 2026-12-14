@@ -30,7 +30,17 @@ export interface CardDeps {
    * a selection release is its gesture, not the card's.
    */
   mode?: Pick<CaptureMode, 'active' | 'start' | 'release'>;
+  /** Milliseconds on a monotonic clock; `performance.now` by default. */
+  now?: () => number;
 }
+
+/**
+ * A card opened by a selection release appears under the pointer; for
+ * this long its Capture does nothing, so the second click of a
+ * double-click (or a click a page lures right after a selection) cannot
+ * land on it. A card the worker asked for (a gesture) is armed at once.
+ */
+export const CARD_ARM_MS = 500;
 
 export interface CardController {
   /**
@@ -96,6 +106,7 @@ export function startCard({
   rectsOf = browserRects,
   isTrusted = (e) => e.isTrusted,
   mode,
+  now = () => performance.now(),
 }: CardDeps): CardController {
   const view = doc.defaultView ?? window;
   let current: { host: HTMLElement; mount: ShadowMount } | null = null;
@@ -141,6 +152,8 @@ export function startCard({
     doc.documentElement.append(host);
     const mount = mountInShadow(host, { css });
     current = { host, mount };
+    const shownAt = now();
+    const armed = () => gesture !== undefined || now() - shownAt >= CARD_ARM_MS;
 
     const onCapture = async ({ stance, note }: CardSubmit) => {
       const { captureId } = await service.stageSelection({ ...draft, stance, ...(note ? { note } : {}) });
@@ -157,6 +170,7 @@ export function startCard({
         initialStance: defaults.stance,
         owner: defaults.owner === true,
         requested: gesture !== undefined,
+        armed,
         onCapture,
         onCancel: close,
       }),

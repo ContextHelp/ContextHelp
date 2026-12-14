@@ -8,7 +8,7 @@ import type { SelectionDraft } from '../../services/page-capture';
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS } from '../../models/selection-draft';
 import { classesIn, installDomShims } from '../../ui/testing/dom';
 import type { Stance } from '../../ui/stance';
-import { startCard, type CardController } from './mount';
+import { CARD_ARM_MS, startCard, type CardController } from './mount';
 import { CARD_GAP, placeCard, type Box } from './place';
 
 installDomShims();
@@ -41,9 +41,11 @@ interface WorldOptions {
   trust?: 'browser' | 'test';
   /** What the worker answers for `owner`; `missing` answers without it. */
   owner?: boolean | 'missing';
+  /** A clock the test sets; by default every reading is a second after the last, so cards are armed. */
+  clock?: { t: number };
 }
 
-function world(initial: Stance | null = 'neutral', { trust = 'test', owner = true }: WorldOptions = {}) {
+function world(initial: Stance | null = 'neutral', { trust = 'test', owner = true, clock }: WorldOptions = {}) {
   const staged: SelectionDraft[] = [];
   const state = {
     stance: initial,
@@ -81,6 +83,10 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
     css: '',
     rectsOf: () => ({ bounds: BOUNDS, rects: LINES }),
     ...(trust === 'test' ? { isTrusted: () => true } : {}),
+    now: clock ? () => clock.t : (() => {
+      let t = 0;
+      return () => (t += 1000);
+    })(),
   });
   return {
     staged,
@@ -313,6 +319,49 @@ describe('a page cannot open or drive the card', () => {
     });
     await act(async () => {
       fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Enter' });
+    });
+    expect(w.staged).toHaveLength(1);
+  });
+
+  it(`a click on Capture within ${CARD_ARM_MS} ms of a release-opened card appearing does nothing`, async () => {
+    const clock = { t: 0 };
+    w = world('neutral', { clock });
+    select();
+    await release();
+    const capture = within(w.root()).getByRole('button', { name: 'Capture' });
+    // The second click of a double-click lands where the card just appeared.
+    clock.t = CARD_ARM_MS - 1;
+    await act(async () => {
+      fireEvent.pointerDown(capture);
+      fireEvent.click(capture);
+    });
+    expect(w.staged).toEqual([]);
+    clock.t = CARD_ARM_MS;
+    await act(async () => {
+      fireEvent.click(capture);
+    });
+    expect(w.staged).toHaveLength(1);
+  });
+
+  it('Enter within the arming time does nothing either, even once the user reached in', async () => {
+    const clock = { t: 0 };
+    w = world('neutral', { clock });
+    select();
+    await release();
+    clock.t = 100;
+    await enter(w.root());
+    expect(w.staged).toEqual([]);
+  });
+
+  it('a card the worker asked for (a gesture) is armed at once', async () => {
+    const clock = { t: 0 };
+    w = world('neutral', { clock });
+    select();
+    await act(async () => {
+      await w.card.open({ gesture: 'g1' });
+    });
+    await act(async () => {
+      fireEvent.click(within(w.root()).getByRole('button', { name: 'Capture' }));
     });
     expect(w.staged).toHaveLength(1);
   });

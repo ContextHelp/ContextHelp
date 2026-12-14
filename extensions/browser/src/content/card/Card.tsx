@@ -37,6 +37,8 @@ export interface CaptureCardProps {
   requested: boolean;
   /** Stage the capture; a rejection is shown in the card, which stays open. */
   onCapture: (v: CardSubmit) => Promise<void>;
+  /** Whether Capture may act yet (see CARD_ARM_MS); always, when absent. */
+  armed?: () => boolean;
   onCancel: () => void;
   /** Slots for suggested chips and the related strip (later tasks); empty now. */
   chips?: ReactNode;
@@ -70,6 +72,7 @@ export function CaptureCard({
   initialStance,
   owner,
   requested,
+  armed = () => true,
   onCapture,
   onCancel,
   chips,
@@ -98,7 +101,7 @@ export function CaptureCard({
   }, [requested]);
 
   async function capture() {
-    if (busy) return;
+    if (busy || !armed()) return;
     setBusy(true);
     setError(null);
     try {

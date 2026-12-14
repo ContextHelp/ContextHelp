@@ -102,6 +102,11 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
     rectsOf: () => ({ bounds: { top: 0, left: 0, width: 1, height: 1 }, rects: [] }),
     mode,
     ...trusted,
+    // Every reading a second after the last: the card is armed by its first click.
+    now: (() => {
+      let t = 0;
+      return () => (t += 1000);
+    })(),
   });
   const live = () => roots.filter((r) => r.host.isConnected) as unknown as HTMLElement[];
   return {
