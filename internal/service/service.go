@@ -2445,7 +2445,8 @@ func (s *Service) DeleteSavedSearch(ctx context.Context, name string) error {
 
 // --- Search History (US-0055) ---
 
-// AppendSearchHistory records one search query execution.
+// AppendSearchHistory records one search query execution as the
+// caller's principal: the owner principal for the owner.
 func (s *Service) AppendSearchHistory(ctx context.Context, query, profileID, strategies string, resultCount int) error {
 	e := &storage.SearchHistoryEntry{
 		ID:             "sh_" + uuid.New().String()[:8],
@@ -2453,6 +2454,7 @@ func (s *Service) AppendSearchHistory(ctx context.Context, query, profileID, str
 		ProfileID:      profileID,
 		StrategiesUsed: strategies,
 		ResultCount:    resultCount,
+		OwnerPrincipal: storage.ViewerPrincipal(s.viewer(ctx)),
 		SearchedAt:     time.Now().Truncate(time.Second),
 	}
 	return s.Store(ctx).SearchHistory().Append(ctx, e)
@@ -2484,15 +2486,31 @@ func (s *Service) ListSearchHistory(ctx context.Context, filter storage.SearchHi
 	return s.Store(ctx).SearchHistory().List(ctx, filter)
 }
 
-// ClearSearchHistory removes the caller's own search history: one
-// profile's entries, or with profileID empty all of them, those recorded
-// with no profile included. It never touches another principal's entries.
-func (s *Service) ClearSearchHistory(ctx context.Context, profileID string) error {
-	f := storage.SearchHistoryFilter{ProfileID: profileID}
-	if v := s.viewer(ctx); v != nil {
-		f.OwnerPrincipal = v.PrincipalID()
+// HistoryClear says which recorded searches ClearSearchHistory removes.
+type HistoryClear struct {
+	// ProfileID keeps one profile's searches; empty is all of them,
+	// those recorded with no profile included.
+	ProfileID string
+	// AllPrincipals clears every principal's searches instead of the
+	// caller's own. It is the owner's alone.
+	AllPrincipals bool
+}
+
+// ClearSearchHistory removes the caller's own recorded searches, the
+// owner's included: the owner's clear removes the owner principal's
+// entries and never another principal's. With req.AllPrincipals it
+// removes every principal's; any caller but the owner is refused that
+// with storage.ErrRestrictedViewer, as every owner-private write is,
+// and nothing is removed.
+func (s *Service) ClearSearchHistory(ctx context.Context, req HistoryClear) error {
+	st := s.Store(ctx).SearchHistory()
+	if req.AllPrincipals {
+		return st.ClearAll(ctx, req.ProfileID)
 	}
-	return s.Store(ctx).SearchHistory().Clear(ctx, f)
+	return st.Clear(ctx, storage.SearchHistoryFilter{
+		OwnerPrincipal: storage.ViewerPrincipal(s.viewer(ctx)),
+		ProfileID:      req.ProfileID,
+	})
 }
 
 // --- Semantic search ---

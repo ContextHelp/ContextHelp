@@ -664,8 +664,14 @@ type SearchHistoryStore interface {
 	Append(ctx context.Context, e *SearchHistoryEntry) error
 	// List returns history entries matching the filter, ordered by searched_at desc.
 	List(ctx context.Context, f SearchHistoryFilter) ([]*SearchHistoryEntry, error)
-	// Clear removes the entries matching f's OwnerPrincipal and ProfileID;
-	// an empty field matches every value, so an empty ProfileID clears
-	// entries recorded with no profile too. Limit and Offset are ignored.
+	// Clear removes f.OwnerPrincipal's entries, one profile's with
+	// f.ProfileID, otherwise all of them, those recorded with no profile
+	// included. f must name a principal: an empty OwnerPrincipal is an
+	// error, never every principal's entries. Limit and Offset are
+	// ignored.
 	Clear(ctx context.Context, f SearchHistoryFilter) error
+	// ClearAll removes every principal's entries: profileID's, or with
+	// profileID empty all of them. It is the owner's alone; a restricted
+	// or nil viewer is refused.
+	ClearAll(ctx context.Context, profileID string) error
 }

@@ -26,3 +26,7 @@ func (s *SearchHistoryStore) List(
 func (s *SearchHistoryStore) Clear(_ context.Context, _ storage.SearchHistoryFilter) error {
 	return fmt.Errorf("search_history: postgres backend: %w", storage.ErrNotImplemented)
 }
+
+func (s *SearchHistoryStore) ClearAll(_ context.Context, _ string) error {
+	return fmt.Errorf("search_history: postgres backend: %w", storage.ErrNotImplemented)
+}

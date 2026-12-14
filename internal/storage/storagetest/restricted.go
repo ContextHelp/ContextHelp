@@ -587,6 +587,7 @@ func restrictedConfPrincipalQueues(t *testing.T, scoped, drv storage.StorageDriv
 	if all, err := drv.SearchHistory().List(ctx, storage.SearchHistoryFilter{OwnerPrincipal: storage.OwnerPrincipal}); err != nil || len(all) != 1 || all[0].ID != "rv-sh-owner" {
 		t.Errorf("owner history after a restricted Clear = %+v, %v, want the owner's entry kept", all, err)
 	}
+	restrictedConfClearAllRefused(t, scoped, drv)
 
 	if err := drv.Resurfacing().Upsert(ctx, &storage.ResurfacingEntry{ID: "rv-rs-owner", ObjectID: "rv-visible", Score: 1, CreatedAt: now}); err != nil {
 		t.Fatalf("owner Upsert: %v", err)
@@ -597,6 +598,19 @@ func restrictedConfPrincipalQueues(t *testing.T, scoped, drv storage.StorageDriv
 	queue, err := scoped.Resurfacing().List(ctx, storage.ResurfacingFilter{})
 	if err != nil || len(queue) != 1 || queue[0].ID != "rv-rs-mine" {
 		t.Errorf("restricted resurfacing List = %+v, %v, want the viewer's own entry", queue, err)
+	}
+}
+
+// restrictedConfClearAllRefused checks clearing every principal's
+// history is the owner's alone: a restricted viewer is refused and the
+// owner's entry stays.
+func restrictedConfClearAllRefused(t *testing.T, scoped, drv storage.StorageDriver) {
+	ctx := context.Background()
+	if err := scoped.SearchHistory().ClearAll(ctx, ""); !errors.Is(err, storage.ErrRestrictedViewer) {
+		t.Errorf("restricted ClearAll = %v, want ErrRestrictedViewer", err)
+	}
+	if all, err := drv.SearchHistory().List(ctx, storage.SearchHistoryFilter{}); err != nil || len(all) != 1 || all[0].ID != "rv-sh-owner" {
+		t.Errorf("history after a refused restricted ClearAll = %+v, %v, want the owner's entry kept", all, err)
 	}
 }
 

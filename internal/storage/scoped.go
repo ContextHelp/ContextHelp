@@ -404,13 +404,15 @@ var restrictedWrites = map[string][]string{
 	"Watches":      {"CreateWatch", "UpdateWatch", "DeleteWatch", "UpsertFileRecord", "DeleteFileRecord"},
 }
 
-// ownerPrivateWrites names, per scoped accessor, the writes of owner-
-// private fields: they fail closed with ErrRestrictedViewer for every
+// ownerPrivateWrites names, per scoped accessor, the owner-private
+// writes: they fail closed with ErrRestrictedViewer for every
 // restricted or nil viewer, without reaching the driver, even on an
 // object the viewer sees. The stance is the owner's alone (its reads are
-// refused through restrictedReads).
+// refused through restrictedReads), and so is clearing every
+// principal's search history.
 var ownerPrivateWrites = map[string][]string{
-	"Objects": {"SetStance"},
+	"Objects":       {"SetStance"},
+	"SearchHistory": {"ClearAll"},
 }
 
 // OwnerPrivateWrites returns, per scoped store accessor, the writes of

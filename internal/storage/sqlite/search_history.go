@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -49,19 +50,28 @@ func (s *SearchHistoryStore) List(
 	return rowscan.AllScanner(rows, scanSearchHistoryEntry)
 }
 
+// Clear removes f.OwnerPrincipal's entries; a filter naming no
+// principal is refused (ClearAll is every principal's).
 func (s *SearchHistoryStore) Clear(ctx context.Context, f storage.SearchHistoryFilter) error {
-	query := `DELETE FROM search_history WHERE 1=1`
-	var args []any
-	if f.OwnerPrincipal != "" {
-		query += andOwnerPrincipal
-		args = append(args, f.OwnerPrincipal)
+	if f.OwnerPrincipal == "" {
+		return errors.New("search_history clear: no principal named")
 	}
-	if f.ProfileID != "" {
+	query := `DELETE FROM search_history WHERE 1=1` + andOwnerPrincipal
+	args := []any{f.OwnerPrincipal}
+	return s.clear(ctx, query, args, f.ProfileID)
+}
+
+// ClearAll removes every principal's entries, profileID's when set.
+func (s *SearchHistoryStore) ClearAll(ctx context.Context, profileID string) error {
+	return s.clear(ctx, `DELETE FROM search_history WHERE 1=1`, nil, profileID)
+}
+
+func (s *SearchHistoryStore) clear(ctx context.Context, query string, args []any, profileID string) error {
+	if profileID != "" {
 		query += andProfileScoped
-		args = append(args, f.ProfileID)
+		args = append(args, profileID)
 	}
-	_, err := s.db.ExecContext(ctx, query, args...)
-	if err != nil {
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
 		return fmt.Errorf("search_history clear: %w", err)
 	}
 	return nil

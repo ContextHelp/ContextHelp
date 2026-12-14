@@ -1,11 +1,13 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/stretchr/testify/assert"
@@ -92,6 +94,75 @@ func TestClearSearchHistory_AllProfiles(t *testing.T) {
 	left, err := ts.svc.ListSearchHistory(ctx, storage.SearchHistoryFilter{})
 	require.NoError(t, err)
 	assert.Empty(t, left)
+}
+
+// seedPrincipalHistory records one owner search and one of another
+// principal's, both under profile work, straight into the driver.
+func seedPrincipalHistory(t *testing.T, ts *testServerBundle) {
+	t.Helper()
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, e := range []storage.SearchHistoryEntry{
+		{ID: "sh_owner", Query: "q", ProfileID: "work", SearchedAt: now},
+		{ID: "sh_guest", Query: "q", ProfileID: "work", OwnerPrincipal: "prn_guest", SearchedAt: now},
+	} {
+		e := e
+		require.NoError(t, ts.svc.Store(ownerCtx()).SearchHistory().Append(context.Background(), &e))
+	}
+}
+
+func deleteHistory(t *testing.T, ts *testServerBundle, query string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/search-history"+query, nil)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func historyIDsLeft(t *testing.T, ts *testServerBundle) []string {
+	t.Helper()
+	all, err := ts.svc.Store(ownerCtx()).SearchHistory().List(context.Background(), storage.SearchHistoryFilter{})
+	require.NoError(t, err)
+	ids := make([]string, 0, len(all))
+	for _, e := range all {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}
+
+// The owner's DELETE removes the owner's own searches only, with and
+// without profile_id, and all_principals=false is the same clear.
+func TestClearSearchHistory_OwnerLeavesOtherPrincipals(t *testing.T) {
+	for _, query := range []string{"", "?profile_id=work", "?all_principals=false"} {
+		ts := newTestServerBundle(t)
+		seedPrincipalHistory(t, ts)
+		require.Equal(t, http.StatusNoContent, deleteHistory(t, ts, query), query)
+		assert.Equal(t, []string{"sh_guest"}, historyIDsLeft(t, ts), query)
+		ts.Close()
+	}
+}
+
+// all_principals=true removes every principal's searches, one profile's
+// with profile_id.
+func TestClearSearchHistory_AllPrincipals(t *testing.T) {
+	for _, query := range []string{"?all_principals=true", "?all_principals=true&profile_id=work"} {
+		ts := newTestServerBundle(t)
+		seedPrincipalHistory(t, ts)
+		require.Equal(t, http.StatusNoContent, deleteHistory(t, ts, query), query)
+		assert.Empty(t, historyIDsLeft(t, ts), query)
+		ts.Close()
+	}
+}
+
+// An all_principals value that is not a boolean is 400 and clears nothing.
+func TestClearSearchHistory_AllPrincipalsInvalid(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	seedPrincipalHistory(t, ts)
+	for _, v := range []string{"", "yes", "TRUE"} {
+		assert.Equal(t, http.StatusBadRequest, deleteHistory(t, ts, "?all_principals="+v), v)
+	}
+	assert.Len(t, historyIDsLeft(t, ts), 2)
 }
 
 // A search through /search is recorded and listable through /search-history.

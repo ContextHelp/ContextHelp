@@ -45,12 +45,13 @@ var historyCmd = &cobra.Command{
 	Use:   "history",
 	Short: "List or clear the searches recorded on the instance",
 	Long: `The searches recorded on the dpkms instance (/api/v1/search-history).
-The owner lists and clears every principal's searches; any other
-principal only the ones it ran.
+The owner lists every principal's searches; any other principal only
+the ones it ran. Every caller, the owner included, clears only its own
+searches unless the owner passes --all-principals.
 
   list    the searches, newest first
-  clear   remove recorded searches (destructive): every principal's
-          for the owner, the caller's alone for anyone else`,
+  clear   remove your own recorded searches (destructive); the owner
+          clears every principal's with --all-principals`,
 }
 
 var historyListCmd = &cobra.Command{
@@ -74,18 +75,23 @@ Examples:
 var historyClearCmd = &cobra.Command{
 	Use:   "clear",
 	Short: "Remove recorded searches",
-	Long: `Remove recorded searches on the instance (DELETE /api/v1/search-history):
-one profile's with --profile-id, otherwise all of them, those recorded
-with no profile included. The owner's clear removes every principal's
-searches; a principal other than the owner clears only the ones it ran.
-The caller needs the delete:searches scope.
+	Long: `Remove your own recorded searches on the instance (DELETE
+/api/v1/search-history): one profile's with --profile-id, otherwise all
+of them, those recorded with no profile included. Every caller clears
+only the searches it ran, the owner included.
+
+--all-principals removes every principal's searches instead
+(all_principals=true), one profile's with --profile-id. It is the
+owner's alone: any other principal is refused (exit 5) and nothing is
+removed. The caller needs the delete:searches scope.
 
 Destructive. Requires --confirm-token: run it once without and the
 refusal prints the token.
 
 Examples:
   ctxt history clear --confirm-token=<token>
-  ctxt history clear --profile-id work --confirm-token=<token>`,
+  ctxt history clear --profile-id work --confirm-token=<token>
+  ctxt history clear --all-principals --confirm-token=<token>`,
 	Args: cobra.NoArgs,
 	RunE: runHistoryClear,
 }
@@ -106,7 +112,9 @@ func init() {
 	lf.Int("limit", 0, "searches to list (server default 50)")
 	lf.Int("offset", 0, "skip this many searches first")
 
-	historyClearCmd.Flags().String("profile-id", "", "clear only the searches run under this profile")
+	cf := historyClearCmd.Flags()
+	cf.String("profile-id", "", "clear only the searches run under this profile")
+	cf.Bool("all-principals", false, "clear every principal's searches, not only your own (owner only)")
 
 	for _, c := range []*cobra.Command{tagsCmd, historyListCmd} {
 		cliconv.WithSideEffect(c, cliconv.SideEffectRead)
@@ -125,6 +133,7 @@ func init() {
 	})
 	cliconv.WithExamples(historyClearCmd, []cliconv.Example{
 		{Title: "Clear one profile's searches", Command: "ctxt history clear --profile-id work --confirm-token=<token>"},
+		{Title: "Clear every principal's searches (owner only)", Command: "ctxt history clear --all-principals --confirm-token=<token>"},
 	})
 	cliconv.WithNextSteps(historyClearCmd, []cliconv.NextStep{
 		{When: "after clear", Suggest: "ctxt history list", Reason: "confirm the history is empty"},
@@ -241,9 +250,13 @@ func printHistory(w io.Writer, entries []storage.SearchHistoryEntry) {
 
 func runHistoryClear(cmd *cobra.Command, _ []string) error {
 	profile, _ := cmd.Flags().GetString("profile-id")
+	all, _ := cmd.Flags().GetBool("all-principals")
 	q := url.Values{}
 	if profile != "" {
 		q.Set("profile_id", profile)
+	}
+	if all {
+		q.Set("all_principals", "true")
 	}
 	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
 	if err != nil {
@@ -258,54 +271,27 @@ func runHistoryClear(cmd *cobra.Command, _ []string) error {
 		if profile != "" {
 			res["profile_id"] = profile
 		}
+		if all {
+			res["all_principals"] = true
+		}
 		return outputJSON(out, res)
 	}
-	fmt.Fprintln(out, clearedText(profile, callerIsOwner(cmd, client)))
+	fmt.Fprintln(out, clearedText(profile, all))
 	return nil
 }
 
-// ownerAnswer is what whoami told about the caller: the instance owner,
-// another principal, or unknown when the key cannot ask.
-type ownerAnswer int
-
-const (
-	ownerUnknown ownerAnswer = iota
-	ownerYes
-	ownerNo
-)
-
-// callerIsOwner asks GET /whoami whether the key acts for the instance
-// owner, whose clear removes every principal's searches. whoami needs
-// read:system, which a key narrowed to delete:searches lacks; any
-// failure answers ownerUnknown rather than failing a clear already done.
-func callerIsOwner(cmd *cobra.Command, client *dpkmsclient.Client) ownerAnswer {
-	var who whoamiReply
-	if err := client.Get(cmdContext(cmd), "/api/v1/whoami", nil, &who); err != nil || who.Principal == "" {
-		return ownerUnknown
-	}
-	if who.Principal == storage.OwnerPrincipal {
-		return ownerYes
-	}
-	return ownerNo
-}
-
-// clearedText says whose searches a clear removed.
-func clearedText(profile string, owner ownerAnswer) string {
-	switch owner {
-	case ownerYes:
+// clearedText says whose searches a clear removed: the server refuses
+// --all-principals to anyone but the owner, so a clear that succeeded
+// removed what was asked.
+func clearedText(profile string, all bool) string {
+	if all {
 		if profile != "" {
 			return "Cleared every principal's recorded searches under profile " + profile + " on this instance."
 		}
-		return "Cleared all recorded searches on this instance, every principal's."
-	case ownerNo:
-		if profile != "" {
-			return "Cleared your own recorded searches under profile " + profile + "."
-		}
-		return "Cleared your own recorded searches."
+		return "Cleared every principal's recorded searches on this instance."
 	}
-	what := "Cleared the recorded searches"
 	if profile != "" {
-		what += " under profile " + profile
+		return "Cleared your own recorded searches under profile " + profile + "."
 	}
-	return what + ": every principal's if this key acts for the owner, its own otherwise."
+	return "Cleared your own recorded searches."
 }
