@@ -608,6 +608,19 @@ talking to dpkms only over `/api/v1`. Supersedes the March WXT plan.
 - **Distribution.** release-please component (`ctxt-browser-v`), read-only mirror, AGPL-3.0;
   `@exo/*` (MIT) via a dev-only link overlay until published.
 
+### **ADR-093 – The CLI Is the API: Every Server Capability Is a Command First (Accepted)**
+Every capability is a service function and a `ctxt` and/or `dpkms` command first, served by a thin
+adapter row in `apiRoutes` (decode, one service call, encode). No route without a command.
+- **Enforced.** Each row names its command or a typed exemption; a test fails any row its command
+  did not reach. Exemptions are pinned, shrink-only; owner waivers are dated and described.
+- **Exempt for good.** Federation push, UI session and login codes, MCP, steward elevation.
+- **Transports.** REST for these surfaces; gRPC/MCP per surface when needed, through the same
+  service and command.
+- **Errors.** Code is the contract: generic 500 message with a validated request id; error-level
+  logs carry class, code, route and id only, full text at debug.
+- **Amends** ADR-077 §5 and §6 (profiles held by dpkms, written by `dpkms profile`) and ADR-092
+  (`no_hosted_model` on suggest).
+
 ---
 
 ## Purpose of This Directory

@@ -7,6 +7,7 @@
 > **Supersedes:** None
 > **References:** ADR-023 (authentication and authorization), ADR-077 (ctxt is a pure API client), ADR-079 (principals and the kit/ctxt split), ADR-080 (sharing and per-viewer visibility)
 > **Plan:** [`docs/plans/2026-09-27-ctxt-remote-client.md`](../plans/2026-09-27-ctxt-remote-client.md)
+> **See also:** ADR-093 (2026-12-14): how commands are served; status here unchanged
 
 ---
 
@@ -58,6 +59,10 @@ Not re-verified against beta.16, so not relied on here: F3, F5-F7, F13-F18 and t
 On `next`, ctxt consumes another service's kit projection as a client (`internal/bosfeed/bosfeed.go:38,57`, `internal/bosingest/rest.go:25,62`); it serves none.
 
 kit beta.16 requires Go 1.27.4 or later; ctxt's `go.mod` declares 1.26.1, so any kit bump to beta.16 carries a toolchain bump.
+
+## Note (2026-12-14)
+
+The status stays "Not adopted". ADR-093 makes every capability a service function and a `ctxt` or `dpkms` command first, served by a thin adapter row in `apiRoutes`, the route table this ADR keeps; it does not use kit's command projection. F4 and F12 were last observed on beta.16; beta.18 was not probed.
 
 ## Revisit if
 

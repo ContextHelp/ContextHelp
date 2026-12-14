@@ -8,6 +8,7 @@
 > **Amends:** ADR-075 §2 "Hook hosts" (the CLI stops being a host; see Consequences)
 > **Amended by:** ADR-082 §10 (2026-10-16): only the local owner bypasses the inbound entitlement and metering gate; the `admin` role does not
 > **Amended by:** ADR-082 §9 (2026-10-16): the PACT holder key is not a token and never comes from config or the environment (future work, gated on the PACT library's published tag); *amended 2026-10-20:* it is a 0600 file under `$XDG_STATE_HOME/ctxt/pact/`, and holder refusals have exit classes (§2)
+> **Amended by:** ADR-093 (2026-12-14): profile definitions are instance configuration held and served owner-only by dpkms; ctxt reads them and keeps no copy (§6); `dpkms profile` writes them, an exception to §5
 > **References:** ADR-023 (authentication and authorization), ADR-056 (unified enqueue API), ADR-066 (ambient capture substrate), ADR-070 (pipeline and index versioning), ADR-071 (embedding index versioning), ADR-074 (same-owner device sync), ADR-075 (external hook surface)
 > **Plan:** [`docs/plans/2026-09-27-ctxt-remote-client.md`](../plans/2026-09-27-ctxt-remote-client.md) holds the per-command audit, the endpoint map, the missing endpoints and the phased tasks.
 
@@ -115,10 +116,13 @@ The rule follows the ctxt/dpkms boundary (`docs/dpkms-or-ctxt.md`): ctxt decides
   - `ctxt upgrade run` calls `POST /api/v1/upgrade/runs`, which accepts a pipeline filter only.
   - The raw SQL `--where` escape hatch is deleted, because the storage schema is not part of the API.
   - `ctxt upgrade plan` and `ctxt upgrade status` stay as reads.
+- *Exception (ADR-093, owner decision 2026-12-14):* profile definitions are written by `dpkms profile create|rm` and `dpkms profile schema …`, operator commands that edit the instance's own configuration file where the instance runs; they are not served over HTTP. `dpkms profile` is the first dpkms command that edits that file.
 
 ### 6. Brain settings travel with the request
 
 Profile definitions, search strategy, resurfacing and lint thresholds are ctxt configuration. ctxt resolves them locally and sends the values it resolved in the request body, for example `rrf_k`, the weights and pools and `min_score` for search. dpkms applies what it receives. It does not read a second copy of the brain's configuration.
+
+*Amended by ADR-093 (2026-12-14):* profile definitions are instance configuration. dpkms holds them in its own config and serves them owner-only (`GET /profiles`); each row carries the full definition (`slug`, `description`, `tags`, `default`, `mention_namespaces`, `rerank_boosts`, `search_strategy`, `schema`). ctxt reads them from dpkms (`ctxt profile list|view`, `ctxt find --profile`, every command that resolves a profile) and keeps no copy of the definitions: ctxt's config refuses `profile.profiles` with a pointer to `dpkms profile`. A principal that is not the owner cannot read definitions, so ctxt commands that need one exit 5. Which profile a client uses by default is that client's preference (`ctxt profile set|unset`, ctxt's `profile.default`). Clients without ctxt configuration (the browser extension) select one by name and ignore the definition keys. Only per-request search values (`rrf_k`, weights, pools, `min_score`) are still resolved and sent by the client. Profiles are written by dpkms operator commands on the instance's own config (`dpkms profile create|rm`, `dpkms profile schema …`); there is no HTTP write route. Search strategy, resurfacing and lint thresholds other than a profile's own fields stay ctxt configuration, as before.
 
 ### 7. Local capture stays local
 

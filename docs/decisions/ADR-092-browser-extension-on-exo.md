@@ -9,7 +9,8 @@
 > rule 12 amended 2026-12-13 by capture-wiring gate decision: content-script registration;
 > rule 15 amended 2026-12-13 by capture-wiring gate decision: in-page card host review;
 > rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it,
-> replays uncapped and counted)
+> replays uncapped and counted; rule 18 amended 2026-12-14 by ADR-093: routes backed by
+> commands, `no_hosted_model` on suggest)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -572,6 +573,17 @@ cookie.**
       server calls no model for a request without content.
     - **Feedback travels with the capture.** Accepted and dismissed suggestions are reported
       only inside submitted capture bodies, never as a separate request before submit.
+
+    > *Amended 2026-12-14 (ADR-093, owner decision).* Every server route the extension calls is
+    > backed by a `ctxt` command over the same service function, with the same path and shape
+    > (route-to-command table in ADR-093, Implementation Notes). Two opt-ins exist and stay
+    > separate: the extension's per-server, per-kind opt-in above, and the CLI's per-command
+    > `--allow-hosted`. `POST /suggest/tags` and `POST /suggest/mentions` take the optional
+    > request field `no_hosted_model` (default false; when true the server sends the draft to no
+    > hosted model and answers `model: "none"`). The extension sends `no_hosted_model: true` on
+    > suggest calls to a server until the user has opted in for that server; once opted in, it
+    > stops sending it for that server. It keeps sending `no_hosted_embedding: true` on related
+    > as before.
 19. **Text-quote anchors for repaint.** A highlight carries `exact`, `prefix` and `suffix`.
     On revisit the extension repaints by anchor; an anchor that no longer resolves is listed
     as missing, never painted elsewhere.
