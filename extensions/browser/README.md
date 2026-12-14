@@ -1131,7 +1131,7 @@ with object ids only.
 
 Content scripts reach exactly one worker service: `capture.page`
 (`src/services/page-capture.ts`), served with Exo's
-`allow: 'content-scripts'` (`src/worker/serve.ts`). It has five methods:
+`allow: 'content-scripts'` (`src/worker/serve.ts`). It has six methods:
 
 - `defaults` answers what the card opens with: `{ stance, owner }`, the
   highlight stance from options and whether the caller is the server
@@ -1156,6 +1156,10 @@ Content scripts reach exactly one worker service: `capture.page`
 - `stageNote({ text, stance })` (Note): the typed text, trimmed, staged as
   a pending note (to the inbox at "Capture N", the tab URL as its source);
   its title is the tab's, as the browser reports it.
+- `include({ selector })` (the ingest preview's include anyway): adds the
+  dropped block the selector names to the pending page capture that holds
+  the sender tab's preview. The worker reads the block itself, as for
+  Pick element (see Ingest preview).
 
 Every method:
 
@@ -1232,16 +1236,45 @@ card: page styles do not reach it and the page cannot read it.
   element to outline. The label shows alone, pinned to the top right, and
   nothing is dimmed. This holds until the Readability result is mapped
   back to a page region (planned).
-- **Include anyway.** Hidden for now: pending captures do not keep
-  `include[]` yet. When it ships, a dimmed block offers "include anyway".
-  The block gets a selector that matches it alone, and only that selector
-  goes to the worker, which stores it in the pending capture's
-  `include[]`. At submit the worker extracts the page again with
-  `include[]`, so the page never supplies the body. Every included
-  block's markdown follows the region's in page order, and the whole body
-  stays capped at 512 KiB. A selector that no longer matches exactly one
-  element adds nothing. Only a click the browser saw from the user
-  counts. If the worker refuses, the block stays dimmed.
+- **Include anyway.** While a pending page capture holds the page, each
+  dimmed block offers "include anyway". With only the sidebar form holding
+  the page there is no capture to add to, so blocks offer nothing. Only a
+  click the browser saw from the user counts. While an include is in
+  flight its button is disabled, so a second click sends nothing. Keys and
+  clicks on the button do not reach the page's bubbling handlers, as with
+  the card.
+  - **Only the selector goes.** The block gets a selector that matches it
+    alone, and `capture.page.include({ selector })` hands it to the worker.
+    The worker refuses the same pages as every staging method.
+  - **The worker reads the block.** It asks the tab's top frame for the
+    block (`content.extract`, element, `dropped`). The content script
+    answers only for a block its readable page drops. The block's
+    markdown is appended to the stored body after a blank line, and the
+    selector to the capture's `include[]`. On an unchanged page that is
+    exactly the body the preview shows with the block included.
+  - **What stays.** The profile, pipeline and idempotency key are kept as
+    staged. The fingerprint is recomputed for the new body. `include[]` is
+    kept by the extension only and is never posted.
+  - **Order.** Blocks follow the region in the order they were included.
+    A block already included changes nothing. The preview lists included
+    blocks in page order, so with several blocks its text order can differ
+    from the body's. The words are the same, so the label's ~N is the
+    posted count.
+  - **Limits.** Selectors of at most 512 characters, at most 32 blocks per
+    capture, and a body of at most 512 KiB. A block cut at the cap is
+    refused. Nothing is sent before "Capture N".
+  - **Refusals.** A refused include, or a block no selector matches alone,
+    leaves the block dimmed and says why under its label: a named worker
+    refusal (`CaptureRefused`, `CaptureOff`, `DraftTooLarge`,
+    `NothingToInclude`, ...) shows its own fixed text, as the card and
+    toolbar do; anything else says "Could not include this block. Try
+    again." Clicking include anyway again clears the message. The worker
+    refuses with `NothingToInclude` when no pending page capture with a
+    body holds the tab: none was staged, it was sent or discarded, or the
+    server fetches the page.
+  - **When the capture lets go.** On submit or discard, the preview comes
+    off, or is drawn again without include anyway while the form still
+    holds the page.
 - **Server-fetched pipelines.** For a pipeline that fetches the page on
   the server (`url.repo`), nothing is outlined and the worker builds the
   label; the content script only draws it. The label comes from a dry
