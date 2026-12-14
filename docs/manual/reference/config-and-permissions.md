@@ -51,6 +51,7 @@ The other serve settings follow the same order (flag, env var, file, default):
 | Setting | Flag | Env var | Config key | Default |
 |---|---|---|---|---|
 | Job workers | `--workers` | `DPKMS_WORKERS` | `server.workers` | 4 |
+| HTTP and gRPC bind: `loopback` (127.0.0.1) or `all` (0.0.0.0) | | `CH_SERVER_BIND` | `server.bind` | by access class: private `loopback`, protected and public `all` |
 | Dev-server CORS | `--dev` | | `server.dev` | false |
 | Reminder check interval | `--reminder-interval` | | `server.reminder_interval` | 1m |
 | Idle event-stream heartbeat | | | `server.events_heartbeat` | 15s |
@@ -59,6 +60,8 @@ The other serve settings follow the same order (flag, env var, file, default):
 | External steps directory | `--steps-path` | | `steps.path` | `~/.config/contexthelp/steps` |
 | Default focus profile | `--profile` | `CTXT_PROFILE` | `profile.default` | the only profile, if one is defined |
 | Search history recording | | | `search.history.enabled` | true |
+
+`server.bind: loopback` keeps a protected or public instance off the network, for one only this computer uses or one behind a reverse proxy on the same host; its callers still need keys. `all` needs protected or public access, since a private instance authenticates nobody. The cookie bridge binds 127.0.0.1 either way. See the access table in [SECURITY.md](../../SECURITY.md#access-classes).
 
 `search.history.enabled` is read by dpkms. Searches a person runs (`ctxt find`, `POST /find`, `GET /search`) are recorded per principal; MCP search tool calls from agents are never recorded. When it is `false`, `ctxt find` and `GET /search` record nothing in search history; entries already stored stay until cleared. Clear your own history with `DELETE /api/v1/search-history` (all of it, entries recorded with no profile included) or `DELETE /api/v1/search-history?profile_id=<id>` (one profile); it never removes another principal's entries and needs `delete:searches`. Set the option in `dpkms.yaml`, or per run with `dpkms serve -c search.history.enabled=false`; there is no env var.
 
@@ -175,8 +178,9 @@ Entries are host names or IP addresses, with an optional port. They are
 not URLs: no scheme, path or wildcard.
 
 Protected and public instances check `Host` only when
-`server.allowed_hosts` is set. Set it to the names your clients and
-reverse proxy use; `127.0.0.1:<port>` and `localhost:<port>` stay allowed.
+`server.allowed_hosts` is set, whatever `server.bind` says. Set it to
+the names your clients and reverse proxy use; `127.0.0.1:<port>` and
+`localhost:<port>` stay allowed.
 
 To open the web UI of a remote instance in a browser, put it behind a
 reverse proxy that signs you in and adds the token:

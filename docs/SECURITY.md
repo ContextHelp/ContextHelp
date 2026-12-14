@@ -505,16 +505,25 @@ storage:
 
 `server.access` decides who can reach a dpkms instance:
 
-| `server.access` | Binds | Inbound auth |
-|---|---|---|
-| `private` (default) | `127.0.0.1` only | none; every local caller gets every scope |
-| `protected` | all interfaces | required; for a trusted network or behind a reverse proxy |
-| `public` | all interfaces | required; internet-facing, and anonymous `/healthz` shows only the health verdict |
+| `server.access` | Binds by default | `server.bind` accepts | Inbound auth |
+|---|---|---|---|
+| `private` (default) | `127.0.0.1` only | `loopback` | none; every local caller gets every scope |
+| `protected` | all interfaces | `loopback`, `all` | required; for a trusted network or behind a reverse proxy |
+| `public` | all interfaces | `loopback`, `all` | required; internet-facing, and anonymous `/healthz` shows only the health verdict |
 
 `dpkms serve --public` (or the deprecated `server.public: true`) is
 shorthand for `public`. A protected or public instance without
 `server.auth` fails `ctxt config validate`, and `dpkms serve` refuses to
 start before binding a port.
+
+`server.bind` (env `CH_SERVER_BIND`) moves the REST and gRPC listeners
+without changing the access class: `loopback` binds `127.0.0.1`, `all`
+binds `0.0.0.0`. Unset, they bind as the table says. Use `loopback` for a
+protected instance only this computer uses (a laptop holding keys, a test
+harness), or for a public one behind a reverse proxy on the same host.
+Keys are still required on loopback. `all` on a private instance fails
+validation, since nothing would authenticate its callers. The cookie
+bridge binds `127.0.0.1` whatever either setting says.
 
 ### Static tokens and roles
 
