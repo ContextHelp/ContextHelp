@@ -2,53 +2,80 @@ package policy
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"hop.top/kit/go/runtime/bus"
 	kitpolicy "hop.top/kit/go/runtime/policy"
+	"hop.top/kit/go/runtime/policy/withcel"
 )
 
-// Private instances keep kit's default resolution: ctx principal, then
-// $KIT_POLICY_ROLE/$USER env fallback.
+// adminOnly allows the gated topic only to an admin principal.
+const adminOnly = `policies:
+  - name: admin-only
+    on: kit.runtime.entity.pre_validated
+    when: 'principal.role == "admin"'
+    effect: allow
+    otherwise: deny
+`
+
+// decide builds an engine with the instance's principal options and
+// fires the gated topic under ctx; nil means allowed.
+func decide(ctx context.Context, t *testing.T, refuseEnv bool) error {
+	t.Helper()
+	cfg, err := kitpolicy.ParseConfig([]byte(adminOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := withcel.New(cfg, principalOptions(refuseEnv)...)
+	if err != nil {
+		t.Fatalf("engine: %v", err)
+	}
+	return eng.OnEntityChange(ctx, bus.NewEvent("kit.runtime.entity.pre_validated", "test", map[string]any{}))
+}
+
+func denied(err error) bool {
+	var d *kitpolicy.PolicyDeniedError
+	return errors.As(err, &d)
+}
+
+// Private instances take the env principal when the context carries
+// none: $KIT_POLICY_ROLE grants the role.
 func TestResolverEnvFallbackAllowedOnPrivate(t *testing.T) {
 	t.Setenv("KIT_POLICY_ROLE", "admin")
 	t.Setenv("USER", "localuser")
 
-	p := ctxtPrincipalResolver(false)(context.Background())
-	if p.Role != "admin" {
-		t.Errorf("role = %q, want admin (env fallback)", p.Role)
-	}
-	if p.ID != "localuser" {
-		t.Errorf("id = %q, want localuser (env fallback)", p.ID)
+	if err := decide(context.Background(), t, false); err != nil {
+		t.Fatalf("private instance: env role admin refused: %v", err)
 	}
 }
 
 // Non-private instances refuse the env fallback: with no context
-// principal the resolver returns an anonymous principal — a remote
-// caller must never inherit the daemon operator's $USER or
-// $KIT_POLICY_ROLE identity.
+// principal the caller is anonymous, so a remote caller never inherits
+// the daemon operator's $USER or $KIT_POLICY_ROLE identity.
 func TestResolverRefusesEnvFallbackOnNonPrivate(t *testing.T) {
 	t.Setenv("KIT_POLICY_ROLE", "admin")
 	t.Setenv("USER", "localuser")
 
-	p := ctxtPrincipalResolver(true)(context.Background())
-	if p.ID != "" || p.Role != "" {
-		t.Fatalf("env fallback must be refused, got %+v", p)
-	}
-	if p.Source != "none" {
-		t.Errorf("source = %q, want none", p.Source)
+	if err := decide(context.Background(), t, true); !denied(err) {
+		t.Fatalf("non-private instance: env role must be refused, got %v", err)
 	}
 }
 
 // The authenticated context principal always wins, env refusal or not.
 func TestResolverContextPrincipalAlwaysWins(t *testing.T) {
 	t.Setenv("KIT_POLICY_ROLE", "admin")
-	ctx := context.WithValue(context.Background(), kitpolicy.ContextPrincipalKey,
+	reader := context.WithValue(context.Background(), kitpolicy.ContextPrincipalKey,
 		kitpolicy.Principal{ID: "ops", Role: "reader", Source: "static"})
+	admin := context.WithValue(context.Background(), kitpolicy.ContextPrincipalKey,
+		kitpolicy.Principal{ID: "ops", Role: "admin", Source: "static"})
 
 	for _, refuseEnv := range []bool{false, true} {
-		p := ctxtPrincipalResolver(refuseEnv)(ctx)
-		if p.ID != "ops" || p.Role != "reader" {
-			t.Errorf("refuseEnv=%v: principal = %+v, want ctx principal ops/reader", refuseEnv, p)
+		if err := decide(reader, t, refuseEnv); !denied(err) {
+			t.Errorf("refuseEnv=%v: ctx reader allowed over env admin: %v", refuseEnv, err)
+		}
+		if err := decide(admin, t, refuseEnv); err != nil {
+			t.Errorf("refuseEnv=%v: ctx admin refused: %v", refuseEnv, err)
 		}
 	}
 }
