@@ -2139,6 +2139,17 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   can ask for a site whose pages the worker then refuses (the domain
   lists, or the server's own origin when only `scripting` is missing);
   nothing is read or captured.
+- Once a site is granted, the content script is registered and runs on
+  it even when the site is on the domain deny list: the registration
+  leaves out only the server's origin. Nothing is read, staged or sent
+  from such a page, because the worker refuses it there: capture
+  (`checkDomain` and `linkAllowed`, `src/models/outbound.ts:63-64` and
+  `:72-74`), lookups (`src/worker/lookup.ts:240`) and suggest
+  (`src/assist/suggest-worker.ts:148`) all check `domainAllowed` (spec
+  FR-13). Leaving deny-listed sites out of the registration is planned.
+- After the server URL changes to an origin open in a granted tab, the
+  script already injected there stays in that tab until it is reloaded;
+  captures there are still refused (the server origin check).
 - A shortcut or menu clip never prompts: on a site not yet granted it is
   refused ("Access to this site was not granted…"); a clip from the side
   panel asks.
