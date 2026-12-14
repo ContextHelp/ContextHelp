@@ -29,7 +29,7 @@
                     colors: {
                         // Theme-independent colors (same in light/dark)
                         'brand-orange': '#FF6B35',
-                        'brand-purple': '#5D4CDB',
+                        'brand-teal': '#0F766E',
                         'brand-green': '#00CC88',
                         'brand-black': '#0A0A0A',
                         'brand-white': '#FAFAFA',
@@ -175,6 +175,14 @@
             font-family: 'IBM Plex Mono', monospace;
         }
 
+        /* Type scale (brand-guidelines: H1 48 / H2 36 / H3 28); utilities override */
+        body h1 { font-size: 3rem; }
+        body h2 { font-size: 2.25rem; }
+        body h3 { font-size: 1.75rem; }
+
+        /* Card inset so content never sits flush on the border */
+        .terminal-box, .ascii-border, .faq-item { padding: 1.5rem; }
+
         /* Selection style */
         ::selection {
             background: #FF6B35;
@@ -272,30 +280,30 @@
 
             <div class="grid md:grid-cols-2 gap-6">
                 <div class="problem-card ascii-border p-8 bg-brand-white card-lift">
-                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-purple mb-4 bracket-label">Notion / Wikis</div>
+                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-teal mb-4 bracket-label">Notion / Wikis</div>
                     <p class="text-lg leading-relaxed">
-                        You publish to Notion or wikis—but <strong>agents can't query by entity or taxonomy, only scrape HTML</strong>
+                        You publish to Notion or wikis, but <strong>agents can't query by entity or taxonomy, only scrape HTML</strong>
                     </p>
                 </div>
 
                 <div class="problem-card ascii-border p-8 bg-brand-white card-lift">
-                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-purple mb-4 bracket-label">Slack / Discord</div>
+                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-teal mb-4 bracket-label">Slack / Discord</div>
                     <p class="text-lg leading-relaxed">
-                        You share insights in Slack or Discord—<strong>gone in 48 hours, no semantic index</strong>
+                        You share insights in Slack or Discord: <strong>gone in 48 hours, no semantic index</strong>
                     </p>
                 </div>
 
                 <div class="problem-card ascii-border p-8 bg-brand-white card-lift">
-                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-purple mb-4 bracket-label">Expertise</div>
+                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-teal mb-4 bracket-label">Expertise</div>
                     <p class="text-lg leading-relaxed">
-                        You build up years of expertise—but there's <strong>no way to package it so systems can actually use it</strong>
+                        You build up years of expertise, but there's <strong>no way to package it so systems can actually use it</strong>
                     </p>
                 </div>
 
                 <div class="problem-card ascii-border p-8 bg-brand-white card-lift">
-                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-purple mb-4 bracket-label">Integration</div>
+                    <div class="font-mono text-xs uppercase tracking-widest font-bold text-brand-teal mb-4 bracket-label">Integration</div>
                     <p class="text-lg leading-relaxed">
-                        You want teams to integrate your context—but <strong>bulk dumps defeat JIT resolution</strong>
+                        You want teams to integrate your context, but <strong>bulk dumps defeat JIT resolution</strong>
                     </p>
                 </div>
             </div>
@@ -327,7 +335,7 @@
                     <div class="md:col-span-10">
                         <h3 class="text-3xl md:text-4xl font-bold mb-4">Curate your registry</h3>
                         <p class="text-xl text-brand-white/80 leading-relaxed mb-6">
-                            Structure entities, taxonomies, edges, and safe summaries. Publish structured context that agents can query and resolve—not static docs they have to scrape.
+                            Structure entities, taxonomies, edges, and safe summaries. Publish structured context that agents can query and resolve, not static docs they have to scrape.
                         </p>
                         <div class="font-mono text-sm bg-brand-white/10 border border-brand-white/20 px-4 py-3 inline-block">
                             entities → taxonomies → edges → summaries
@@ -359,7 +367,7 @@
                 <!-- Step 3 -->
                 <div class="how-step grid md:grid-cols-12 gap-8 items-start">
                     <div class="md:col-span-2">
-                        <div class="w-20 h-20 border-4 border-brand-purple bg-brand-black text-brand-purple flex items-center justify-center text-4xl font-bold">
+                        <div class="w-20 h-20 border-4 border-brand-teal bg-brand-black text-brand-teal flex items-center justify-center text-4xl font-bold">
                             3
                         </div>
                     </div>
@@ -403,7 +411,7 @@
                 </div>
 
                 <div class="benefit-card ascii-border p-8 bg-brand-white card-lift">
-                    <div class="text-6xl mb-6 font-mono text-brand-purple">@@@</div>
+                    <div class="text-6xl mb-6 font-mono text-brand-teal">@@@</div>
                     <h3 class="text-2xl font-bold mb-4">Traceable by design</h3>
                     <p class="leading-relaxed text-brand-gray">
                         Every resolution carries receipts and provenance. Know where your context went, which agents used it, and what it contributed to.
@@ -426,11 +434,11 @@
                 <div class="use-case-card border-l-8 border-brand-orange bg-brand-white p-8 card-lift">
                     <h3 class="text-2xl md:text-3xl font-bold mb-3">Community curators</h3>
                     <p class="text-lg leading-relaxed">
-                        You run a Discord, forum, or online community and want to <strong>make the best insights queryable by agents</strong>—not just archived for humans to search later.
+                        You run a Discord, forum, or online community and want to <strong>make the best insights queryable by agents</strong>, not just archived for humans to search later.
                     </p>
                 </div>
 
-                <div class="use-case-card border-l-8 border-brand-purple bg-brand-white p-8 card-lift">
+                <div class="use-case-card border-l-8 border-brand-teal bg-brand-white p-8 card-lift">
                     <h3 class="text-2xl md:text-3xl font-bold mb-3">Domain experts</h3>
                     <p class="text-lg leading-relaxed">
                         You've built deep expertise in a niche—OWASP security patterns, SOC 2 compliance templates, or a design system taxonomy—and want to package it as <strong>a registry that systems can resolve against</strong>, not just a doc site.
@@ -491,7 +499,7 @@
                         <span class="text-3xl font-mono group-open:rotate-45 transition-transform">+</span>
                     </summary>
                     <p class="mt-4 leading-relaxed text-brand-gray">
-                        Both. Individuals can curate and publish registries. Orgs subscribe and set the rules for how their systems can query your registry—whether they self-host or use context.help cloud.
+                        Both. Individuals can curate and publish registries. Orgs subscribe and set the rules for how their systems can query your registry, whether they self-host or use context.help cloud.
                     </p>
                 </details>
 
@@ -501,7 +509,7 @@
                         <span class="text-3xl font-mono group-open:rotate-45 transition-transform">+</span>
                     </summary>
                     <p class="mt-4 leading-relaxed text-brand-gray">
-                        Nope. You can use context.help cloud if you don't want to manage infrastructure. Self-hosting is an option for teams that need it—not a requirement.
+                        Nope. You can use context.help cloud if you don't want to manage infrastructure. Self-hosting is an option for teams that need it, not a requirement.
                     </p>
                 </details>
 
@@ -511,7 +519,7 @@
                         <span class="text-3xl font-mono group-open:rotate-45 transition-transform">+</span>
                     </summary>
                     <p class="mt-4 leading-relaxed text-brand-gray">
-                        Index-first distribution means systems get safe summaries by default—not full content. You set quotas to prevent bulk scraping. And every resolution creates a receipt, so you can audit exactly who pulled what, when.
+                        Index-first distribution means systems get safe summaries by default, not full content. You set quotas to prevent bulk scraping. And every resolution creates a receipt, so you can audit exactly who pulled what, when.
                     </p>
                 </details>
 
@@ -521,7 +529,7 @@
                         <span class="text-3xl font-mono group-open:rotate-45 transition-transform">+</span>
                     </summary>
                     <p class="mt-4 leading-relaxed text-brand-gray">
-                        Yes. That's the point. Registries expose resolver-native APIs. Agents can query, filter, and pull context based on task, policy, and preference graphs—not just dump everything into RAG.
+                        Yes. That's the point. Registries expose resolver-native APIs. Agents can query, filter, and pull context based on task, policy, and preference graphs, not just dump everything into RAG.
                     </p>
                 </details>
 
