@@ -54,7 +54,7 @@
   "devDependencies": {
     "@exo/e2e": "^0.1.0",
     "@exo/testing": "^0.1.0",
-    "@playwright/test": "^1.49.0",
+    "@playwright/test": "1.62.1",
     "@swc/core": "^1.15.46",
     "@swc/jest": "^0.2.39",
     "@tailwindcss/postcss": "4.3.5",
