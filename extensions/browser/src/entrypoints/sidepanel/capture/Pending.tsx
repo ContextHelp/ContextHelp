@@ -4,6 +4,7 @@ import { usePrefixCompletions } from '../../../assist/Autocomplete';
 import type { SuggestService } from '../../../assist/suggest';
 import { usePending } from '../../../data/pending-hooks';
 import { parseHint } from '../../../hint';
+import { CONFIRM_ITEMS_ABOVE, confirmItemsText } from '../../../models/item-draft';
 import type { CarryInput, PendingCapture } from '../../../services/pending';
 import { StanceBadge } from '../../../ui/composites/StanceBadge';
 import { TagChips, type Chip } from '../../../ui/composites/TagChips';
@@ -39,17 +40,37 @@ function without(carry: CarryInput, chip: string): CarryInput {
  * of them, and a footer naming the target profile beside "Capture N", which
  * sends them all as one batch. While list items are pending, the Scope
  * block above the list offers the rest of the page's items. Nothing here is sent before "Capture N".
+ * "Capture N" with more than 50 items, and "All M on this page" with M
+ * over 50, ask first with the count and the server's embedder kind (NFR-8).
  * Shows nothing while none are pending. The carry field completes `#`/`@`
  * tokens through the worker's prefix lookup, about the target profile.
  */
 export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest?: Pick<SuggestService, 'prefix'> }) {
   const pending = usePending(tabId);
   const [hint, setHint] = useState('');
+  /** The question before more than 50 items at once: which action, and how many. */
+  const [asking, setAsking] = useState<{ action: 'stage' | 'capture'; count: number } | null>(null);
   const completions = usePrefixCompletions(suggest, { tabId, profile: pending.view?.profile || null }, ignoreBackends);
   const { view } = pending;
   if (pending.error != null) return <ReadError error={pending.error} />;
   if (!view) return null;
   const n = view.captures.length;
+  const itemCount = view.captures.filter((c) => c.kind === 'item').length;
+
+  const capture = () => {
+    if (itemCount > CONFIRM_ITEMS_ABOVE) setAsking({ action: 'capture', count: itemCount });
+    else void pending.capture();
+  };
+  const selectAll = () => {
+    const onPage = view.scope?.onPage ?? 0;
+    if (onPage > CONFIRM_ITEMS_ABOVE) setAsking({ action: 'stage', count: onPage });
+    else void pending.selectAllItems();
+  };
+  const yes = () => {
+    if (!asking) return;
+    setAsking(null);
+    void (asking.action === 'capture' ? pending.capture(true) : pending.selectAllItems(true));
+  };
 
   const addCarry = () => {
     const { hints, mentions } = parseHint(hint);
@@ -70,7 +91,7 @@ export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest
         </Button>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3 px-4">
-        {view.scope && <Scope scope={view.scope} onSelectAll={() => void pending.selectAllItems()} />}
+        {view.scope && <Scope scope={view.scope} onSelectAll={selectAll} asking={asking !== null} />}
         <div role="list" aria-label="Pending captures" className="divide-y">
           {view.captures.map((c) => (
             <div role="listitem" key={c.id} className="flex min-w-0 items-start gap-2 py-2">
@@ -108,6 +129,22 @@ export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest
           label="Applied to every pending capture"
           onRemove={(chip) => void pending.setCarry(without(view.carry, chip))}
         />
+        {asking && (
+          <Alert role="status">
+            <AlertDescription>
+              <p>{confirmItemsText(asking.action, asking.count, view.embedding)}</p>
+              <div className="flex items-center gap-2">
+                {/* Focus moves to the question: it sits above the footer that asked. */}
+                <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setAsking(null)}>
+                  Cancel
+                </Button>
+                <Button type="button" size="sm" onClick={yes}>
+                  {asking.action === 'capture' ? 'Capture' : 'Select'} {asking.count}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
         {pending.failure && (
           <Alert variant="destructive">
             <AlertDescription>{pending.failure}</AlertDescription>
@@ -118,7 +155,7 @@ export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest
         <p className="min-w-0 truncate text-xs text-muted-foreground">
           into <span className="font-medium text-foreground">{view.profile || 'default profile'}</span> · {n} pending
         </p>
-        <Button type="button" onClick={() => void pending.capture()}>
+        <Button type="button" disabled={asking !== null} onClick={capture}>
           Capture {n}
         </Button>
       </CardFooter>

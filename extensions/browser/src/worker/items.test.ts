@@ -8,7 +8,13 @@
  * until "Capture N".
  */
 import { CaptureOff } from '../models/outbound';
-import { MAX_ITEM_CONTENT_BYTES, MAX_ITEM_LINE_CHARS, MAX_ITEMS_PER_STAGE, type ItemsDraft } from '../models/item-draft';
+import {
+  CONFIRM_ITEMS_ABOVE,
+  MAX_ITEM_CONTENT_BYTES,
+  MAX_ITEM_LINE_CHARS,
+  MAX_ITEMS_PER_STAGE,
+  type ItemsDraft,
+} from '../models/item-draft';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { PENDING_CAPTURE_LIMIT, StagingFull } from './capture';
 import { checkItemsDraft, itemSource } from './items';
@@ -147,6 +153,53 @@ describe('stageItems', () => {
     expect(await w.captures.list()).toHaveLength(1);
   });
 
+  describe('more than 50 items at once need the user\'s yes (spend bound)', () => {
+    const many = (n: number, confirmed?: boolean): ItemsDraft => ({
+      stance: null,
+      items: Array.from({ length: n }, (_, i) => ({ content: `Paper ${i}`, fields: { title: `Paper ${i}`, link: `https://papers.example.com/p/${i}` } })),
+      ...(confirmed === undefined ? {} : { confirmed }),
+    });
+
+    it('the bound is 50', () => {
+      expect(CONFIRM_ITEMS_ABOVE).toBe(50);
+    });
+
+    it('50 items stage without a yes; the answer names the embedder kind the worker knows', async () => {
+      const w = world();
+      at(w);
+      w.embeddings.set(SERVER, 'local');
+      const r = await w.worker.stageItems(FROM, many(50));
+      expect(r.captureIds).toHaveLength(50);
+      expect(r.embedding).toBe('local');
+    });
+
+    it('51 items without a yes are refused whole: NeedsConfirmation, nothing stored', async () => {
+      const w = world();
+      at(w);
+      await expect(w.worker.stageItems(FROM, many(51))).rejects.toMatchObject({ name: 'NeedsConfirmation' });
+      await expect(w.worker.stageItems(FROM, many(51, false))).rejects.toMatchObject({ name: 'NeedsConfirmation' });
+      expect(await w.captures.list()).toEqual([]);
+    });
+
+    it('51 items with a yes stage; an embedder not known yet is null', async () => {
+      const w = world();
+      at(w);
+      const r = await w.worker.stageItems(FROM, many(51, true));
+      expect(r.captureIds).toHaveLength(51);
+      expect(r.embedding).toBeNull();
+    });
+
+    it('a page refused for staging gets the refusal, not the question', async () => {
+      const w = world();
+      at(w, { incognito: true });
+      await expect(w.worker.stageItems(FROM, many(51))).rejects.toMatchObject({ name: 'CaptureRefused' });
+    });
+
+    it('a confirmed flag that is not a boolean is refused', () => {
+      expect(() => checkItemsDraft({ ...many(1), confirmed: 'yes' })).toThrow(TypeError);
+    });
+  });
+
   describe('refusals, before anything is stored', () => {
     it('an incognito tab', async () => {
       const w = world();
@@ -186,6 +239,7 @@ describe('stageItems', () => {
       const many = (n: number, tag: string) => ({
         stance: null,
         items: Array.from({ length: n }, (_, i) => ({ content: `${tag} ${i}`, fields: {} })),
+        confirmed: true,
       });
       await w.worker.stageItems(FROM, many(PENDING_CAPTURE_LIMIT - 1, 'a'));
       await expect(w.worker.stageItems(FROM, many(2, 'b'))).rejects.toBeInstanceOf(StagingFull);

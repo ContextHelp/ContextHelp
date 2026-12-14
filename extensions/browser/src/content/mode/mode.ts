@@ -165,6 +165,9 @@ export function startCaptureMode({
           enabled,
           onField: (f) => void items.toggleField(f),
           onSelectAll: () => void items.selectAll(),
+          confirmation: items.confirmation(),
+          onConfirm: () => void items.confirm(),
+          onCancel: () => items.cancel(),
           onDone: exit,
           trusted: isTrusted,
         })

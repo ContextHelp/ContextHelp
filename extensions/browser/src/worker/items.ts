@@ -9,7 +9,9 @@
  */
 import { isStanceValue, type NewCapture } from '../models/captures';
 import {
+  CONFIRM_ITEMS_ABOVE,
   ITEM_FIELDS,
+  NeedsConfirmation,
   cutChars,
   MAX_ITEM_CONTENT_BYTES,
   MAX_ITEM_SOURCE_BYTES,
@@ -59,16 +61,28 @@ function checkItem(v: unknown): ItemDraft {
  * non-empty text within its limit and only the known fields, each a string
  * within its limit; a stance or null. Anything else is a `TypeError`, a
  * value past a limit `DraftTooLarge`; a batch past the pending cap is
- * refused by the stage itself (`StagingFull`).
+ * refused by the stage itself (`StagingFull`). `confirmed`, when present,
+ * is a boolean.
  */
-export function checkItemsDraft(d: unknown, max = MAX_ITEMS_PER_STAGE): ItemsDraft & { tooMany: boolean } {
+export function checkItemsDraft(d: unknown, max = MAX_ITEMS_PER_STAGE): Required<ItemsDraft> & { tooMany: boolean } {
   if (typeof d !== 'object' || d === null) invalid('not an object');
   const v = d as Record<string, unknown>;
   if (v.stance !== null && !isStanceValue(v.stance)) invalid('stance');
+  if (v.confirmed !== undefined && typeof v.confirmed !== 'boolean') invalid('confirmed');
   if (!Array.isArray(v.items) || v.items.length === 0) invalid('items');
+  const confirmed = v.confirmed === true;
   // Past the cap: refused whole by the stage, before any item is read.
-  if (v.items.length > max) return { items: [], stance: v.stance, tooMany: true };
-  return { items: v.items.map(checkItem), stance: v.stance, tooMany: false };
+  if (v.items.length > max) return { items: [], stance: v.stance, confirmed, tooMany: true };
+  return { items: v.items.map(checkItem), stance: v.stance, confirmed, tooMany: false };
+}
+
+/**
+ * The spend bound (NFR-8): more than `CONFIRM_ITEMS_ABOVE` items at once
+ * without the user's yes are refused whole, before anything is staged or
+ * sent.
+ */
+export function checkConfirmed(count: number, confirmed: boolean): void {
+  if (count > CONFIRM_ITEMS_ABOVE && !confirmed) throw new NeedsConfirmation();
 }
 
 /** Most ids one unstage names: the pending cap. */

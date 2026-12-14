@@ -191,14 +191,14 @@ export function fakeSource(data: FakeData = {}): FakeSource {
               call('pending.carry', [sittingId, ...carry.hints.map((h) => `#${h}`), ...carry.mentions].join(' '), () => {
                 if (data.pending) data.pending = { ...data.pending, carry: { hints: [...carry.hints], mentions: [...carry.mentions] } };
               }),
-            capture: (sittingId: string) =>
-              call('pending.capture', sittingId, () => {
+            capture: (sittingId: string, opts?: { confirmed?: boolean }) =>
+              call('pending.capture', `${sittingId}${opts?.confirmed ? ' confirmed' : ''}`, () => {
                 const count = data.pending?.captures.length ?? 0;
                 data.pending = null;
                 return { count };
               }),
-            selectAllItems: (sittingId: string) =>
-              call('pending.selectAllItems', sittingId, () => {
+            selectAllItems: (sittingId: string, opts?: { confirmed?: boolean }) =>
+              call('pending.selectAllItems', `${sittingId}${opts?.confirmed ? ' confirmed' : ''}`, () => {
                 const scope = data.pending?.scope;
                 if (data.pending && scope?.onPage !== undefined) data.pending = { ...data.pending, scope: { ...scope, selected: scope.onPage } };
               }),

@@ -1,6 +1,6 @@
 import { currentSender } from '@exo/messaging';
 import { CaptureRefused } from '../models/outbound';
-import type { DefaultsRequest, ItemsDraft, PageCaptureService, UnstageItemsDraft } from '../services/page-capture';
+import type { DefaultsRequest, ItemsDraft, PageCaptureService, StagedItems, UnstageItemsDraft } from '../services/page-capture';
 import type { CaptureWorker } from './capture';
 import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, PageSender, SelectionDefaults, SelectionDraft } from './page-staging';
 import { CardTooLate, MAX_GESTURE_ID, type CardGestures } from './card-gestures';
@@ -55,7 +55,7 @@ export class PageCaptureWorker implements PageCaptureService {
     return fromSender((from) => this.capture.include(from, draft));
   }
 
-  stageItems(draft: ItemsDraft): Promise<{ captureIds: string[] }> {
+  stageItems(draft: ItemsDraft): Promise<StagedItems> {
     return fromSender((from) => this.capture.stageItems(from, draft));
   }
 

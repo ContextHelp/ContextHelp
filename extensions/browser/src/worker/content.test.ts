@@ -99,6 +99,15 @@ describe('contentClient.items', () => {
     expect(sent[0].options).toMatchObject({ timeoutMs: ITEMS_ALL_TIMEOUT_MS });
   });
 
+  it('all with the sidebar\'s yes: the picker is told, and only for all', async () => {
+    const { bus, sent } = fakeBus({ selected: 51, onPage: 51 });
+    const client = contentClient(bus, new CardGestures());
+    await client.items(4, 'all', { confirmed: true });
+    await client.items(4, 'scope', { confirmed: true });
+    await client.items(4, 'all', { confirmed: false });
+    expect(sent.map((m) => m.data)).toEqual([{ op: 'all', confirmed: true }, { op: 'scope' }, { op: 'all' }]);
+  });
+
   it.each<[string, unknown]>([
     ['no answer', undefined],
     ['text counts', { selected: '2', onPage: 3 }],

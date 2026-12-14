@@ -4,6 +4,7 @@
  * and sends or discards them; content scripts never reach this service.
  */
 import { defineService } from '@exo/messaging';
+import type { Embedding } from '../assist/related';
 import type { CaptureKind, Stance } from '../models/captures';
 
 /** A pending capture as the sidebar lists it. */
@@ -25,6 +26,9 @@ export type PendingCapture = {
  */
 export type PendingScope = { selected: number; onPage?: number };
 
+/** The user's yes to more than 50 items at once (NFR-8), given after the question. */
+export type Confirmed = { confirmed?: boolean };
+
 /** Hints and mentions applied to every pending capture of a sitting. */
 export type CarryInput = { hints: string[]; mentions: string[] };
 
@@ -35,6 +39,8 @@ export type PendingView = {
   profile: string;
   carry: CarryInput;
   captures: PendingCapture[];
+  /** The server's embedder kind as the worker knows it (null: not known yet), for the question before more than 50 items. */
+  embedding: Embedding | null;
   /** Present while at least one list item is pending. */
   scope?: PendingScope;
 };
@@ -52,9 +58,10 @@ export interface PendingService {
    * "Capture N": every pending capture of the sitting, with the carry and
    * the target profile applied, counted against the daily limit and sent
    * as one batch, each its own body sharing the sitting id. Refused whole
-   * with `LimitReached`; the captures stay pending.
+   * with `LimitReached`, or with `NeedsConfirmation` when more than 50 of
+   * them are items and `confirmed` is not set; the captures stay pending.
    */
-  capture(sittingId: string): Promise<{ count: number }>;
+  capture(sittingId: string, opts?: Confirmed): Promise<{ count: number }>;
   /**
    * × on one capture: drop it if it is still pending in this sitting, and
    * clear its mark on the page while the sitting's tab still shows it.
@@ -66,10 +73,12 @@ export interface PendingService {
   /**
    * The Scope block's "all M on this page": ask the item picker in the
    * sitting's tab, while it still shows the sitting's page, to select every
-   * candidate; it stages them as a click would. Nothing is sent. Refused
-   * with a reason when the sitting ended or the page does not answer.
+   * candidate; it stages them as a click would. `confirmed`: the user
+   * already said yes to more than 50 here, so the page does not ask again.
+   * Nothing is sent. Refused with a reason when the sitting ended or the
+   * page does not answer.
    */
-  selectAllItems(sittingId: string): Promise<void>;
+  selectAllItems(sittingId: string, opts?: Confirmed): Promise<void>;
 }
 
 export const pendingService = defineService<PendingService>('capture.pending');

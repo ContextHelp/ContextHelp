@@ -5,6 +5,7 @@
  */
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type FakeClock } from '@exo/testing';
 import { createApiClient } from '../../api/client';
+import type { Embedding } from '../../assist/related';
 import type { ExtractKind, ExtractResult } from '../../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../../jobs/registry';
 import { createCaptureStore, type CaptureStore, type Stance } from '../../models/captures';
@@ -90,6 +91,8 @@ export function world() {
   };
   /** The pending page capture holding the tab's preview, as the pending list answers it; none by default. */
   let heldPage: (tabId: number, url: string) => string | undefined = () => undefined;
+  /** The embedder kind the worker knows per server origin; absent: not known. */
+  const embeddings = new Map<string, Embedding>();
   const worker = new CaptureWorker({
     captures,
     jobs,
@@ -108,6 +111,7 @@ export function world() {
     },
     ownerTimeoutMs: 20,
     heldPage: (tabId, url) => heldPage(tabId, url),
+    embedding: (origin) => embeddings.get(origin),
     now: clock.now,
   });
 
@@ -124,6 +128,7 @@ export function world() {
     ensured,
     extracted,
     worker,
+    embeddings,
     setDailyLimit: (n: number) => (dailyLimit = n),
     /** Answer every extract with `fn`'s result, unchecked. */
     setAnswer: (fn: typeof answer) => (answer = fn),

@@ -6,7 +6,8 @@
  */
 import { fireEvent } from '@testing-library/react';
 import type { ItemsDraft, UnstageItemsDraft } from '../../models/item-draft';
-import { GRID, IRREGULAR, NO_LIST, SEARCH_LIST } from '../../../tests/fixtures/item-lists';
+import { GRID, IRREGULAR, NO_LIST, SEARCH_LIST, longList } from '../../../tests/fixtures/item-lists';
+import type { PageCaptureService } from '../../services/page-capture';
 import { createItemPicker, NO_LIST_TEXT, type ItemPicker } from './session';
 
 const $ = (sel: string) => document.querySelector(sel)!;
@@ -17,11 +18,11 @@ function world({ trusted = true, refuse }: { trusted?: boolean; refuse?: Error }
   const dropped: UnstageItemsDraft[] = [];
   let n = 0;
   const state = { refuse };
-  const service = {
+  const service: Pick<PageCaptureService, 'stageItems' | 'unstageItems'> = {
     async stageItems(d: ItemsDraft) {
       if (state.refuse) throw state.refuse;
       staged.push(d);
-      return { captureIds: d.items.map(() => `i${++n}`) };
+      return { captureIds: d.items.map(() => `i${++n}`), embedding: 'local' as const };
     },
     async unstageItems(d: UnstageItemsDraft) {
       dropped.push(d);
@@ -45,7 +46,7 @@ function world({ trusted = true, refuse }: { trusted?: boolean; refuse?: Error }
     fireEvent.click(el);
     await new Promise((r) => setTimeout(r, 0));
   };
-  return { picker, staged, dropped, click, ui, state, changes: () => changes };
+  return { picker, service, staged, dropped, click, ui, state, changes: () => changes };
 }
 
 afterEach(() => {
@@ -180,5 +181,96 @@ describe('item picker', () => {
     expect(w.picker.forget('i1')).toBe(true);
     expect(w.picker.forget('i1')).toBe(false);
     expect(w.picker.scope().selected).toBe(0);
+  });
+
+  describe('more than 50 items at once asks first (spend bound)', () => {
+    const first = 'li.result:nth-child(1) h3 a';
+
+    it('all 50 on this page stages without asking', async () => {
+      document.body.innerHTML = longList(50);
+      const w = world();
+      w.picker.arm();
+      await w.click($(first));
+      await w.picker.selectAll();
+      expect(w.picker.confirmation()).toBeNull();
+      expect(w.staged.map((d) => d.items.length)).toEqual([1, 49]);
+      expect(w.staged[1].confirmed).toBeUndefined();
+    });
+
+    it('all 51 on this page asks with the count and the embedder before anything is staged', async () => {
+      document.body.innerHTML = longList(51);
+      const w = world();
+      w.picker.arm();
+      await w.click($(first));
+      await expect(w.picker.selectAll()).resolves.toEqual({ selected: 1, onPage: 51 });
+      expect(w.picker.confirmation()).toEqual({ count: 51, embedding: 'local' });
+      expect(w.staged).toHaveLength(1);
+    });
+
+    it('confirmed, the rest is staged in one batch marked confirmed', async () => {
+      document.body.innerHTML = longList(51);
+      const w = world();
+      w.picker.arm();
+      await w.click($(first));
+      await w.picker.selectAll();
+      await w.picker.confirm();
+      expect(w.picker.confirmation()).toBeNull();
+      expect(w.staged.map((d) => [d.items.length, d.confirmed])).toEqual([
+        [1, undefined],
+        [50, true],
+      ]);
+      expect(w.picker.scope()).toEqual({ selected: 51, onPage: 51 });
+    });
+
+    it('declined, nothing is staged and the question goes', async () => {
+      document.body.innerHTML = longList(51);
+      const w = world();
+      w.picker.arm();
+      await w.click($(first));
+      await w.picker.selectAll();
+      w.picker.cancel();
+      expect(w.picker.confirmation()).toBeNull();
+      expect(w.staged).toHaveLength(1);
+      expect(w.picker.scope().selected).toBe(1);
+    });
+
+    it('already confirmed in the sidebar, all on this page stages without asking again', async () => {
+      document.body.innerHTML = longList(51);
+      const w = world();
+      w.picker.arm();
+      await w.click($(first));
+      await w.picker.selectAll({ confirmed: true });
+      expect(w.picker.confirmation()).toBeNull();
+      expect(w.staged[1]).toMatchObject({ confirmed: true });
+      expect(w.staged[1].items).toHaveLength(50);
+    });
+
+    it('a field toggle that would restage 51 asks first; nothing is dropped until confirmed', async () => {
+      document.body.innerHTML = longList(51);
+      const w = world();
+      w.picker.arm();
+      await w.click($(first));
+      await w.picker.selectAll({ confirmed: true });
+      await w.picker.toggleField('summary');
+      expect(w.picker.confirmation()).toEqual({ count: 51, embedding: 'local' });
+      expect(w.dropped).toEqual([]);
+      expect(w.picker.fields().enabled.has('summary')).toBe(true);
+      await w.picker.confirm();
+      expect(w.picker.fields().enabled.has('summary')).toBe(false);
+      expect(w.dropped[0].captureIds).toHaveLength(51);
+      expect(w.staged[2]).toMatchObject({ confirmed: true });
+      expect(w.staged[2].items).toHaveLength(51);
+    });
+
+    it('the embedder the worker has not learnt is shown as not known', async () => {
+      document.body.innerHTML = longList(51);
+      const w = world();
+      const stage = w.service.stageItems;
+      w.service.stageItems = async (d) => ({ ...(await stage(d)), embedding: null });
+      w.picker.arm();
+      await w.click($(first));
+      await w.picker.selectAll();
+      expect(w.picker.confirmation()).toEqual({ count: 51, embedding: null });
+    });
   });
 });
