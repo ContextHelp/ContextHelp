@@ -221,7 +221,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/inbox/{id}/discard", Scope: authn.ScopeProcessInbox, CLI: "inbox discard", Handler: DiscardInbox(svc)},
 
 		// SSE event stream (real-time updates)
-		{Method: get, Pattern: "/events", Scope: authn.ScopeReadObjects, Exempt: pendingExtensionDebt, Handler: HandleSSE(svc, rc.SSE)},
+		{Method: get, Pattern: "/events", Scope: authn.ScopeReadObjects, CLI: "events", Handler: HandleSSE(svc, rc.SSE)},
 
 		// Aliases (core alias store)
 		{Method: post, Pattern: "/aliases", Scope: authn.ScopeWriteObjects, Exempt: waiverAliases, Handler: CreateAlias(svc)},

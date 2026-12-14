@@ -134,6 +134,8 @@ func (c *Client) statusError(status int, body []byte) error {
 	case re.Code == authn.CodeCredentialForOtherPrincipal:
 		// The key is genuine; only the owner may ask for this.
 		e.SuggestedFix = credentialForOtherFix
+	case re.Code == CodeEventIDExpired:
+		e.SuggestedFix = "re-read current state (ctxt find, ctxt list), then follow again without --last-event-id"
 	case re.Code == codeContentProviderUnavailable:
 		e.SuggestedFix = "set providers.content (or providers.llm) on the dpkms instance to a model that can run, " +
 			"or use a named type (brief, plan, summary, draft), which lists sources without one"

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"io"
 	"os"
 	"strings"
@@ -55,18 +56,7 @@ func commandPath(args []string) string {
 // executeCommand runs a cobra command with args and captures all output
 // (both cobra output and fmt.Print* calls to os.Stdout).
 func executeCommand(args ...string) (string, error) {
-	// Reset all flags to their defaults to avoid state leakage between tests.
-	resetAllFlags(rootCmd)
-	// Reset viper state too — kit/cli + previous BindPFlag bindings persist
-	// the last --output/--format value across tests otherwise. Use the helper
-	// that resets only the keys we manage, leaving "config" alone so that
-	// the --config flag parsed for each call still reaches initConfig.
-	for _, k := range []string{"format", "output", "output.format", "verbose", "quiet", "no-color", "no-hints", "profile", "profile.default", "offline", "offline.enabled"} {
-		viper.Set(k, "")
-	}
-	// An override of "" would outrank the --instance flag and CTXT_INSTANCE
-	// the run binds; a nil override falls through to them.
-	viper.Set("instance", nil)
+	resetRunState()
 
 	// Capture os.Stdout — drain concurrently to avoid pipe-buffer deadlock
 	// when commands emit large output (e.g. bash completion scripts).
@@ -95,6 +85,46 @@ func executeCommand(args ...string) (string, error) {
 
 	out := <-done
 	return string(out), err
+}
+
+// resetRunState resets every flag and the viper keys a run binds, so no
+// state leaks from one command run into the next.
+func resetRunState() {
+	// Reset all flags to their defaults to avoid state leakage between tests.
+	resetAllFlags(rootCmd)
+	// Reset viper state too — kit/cli + previous BindPFlag bindings persist
+	// the last --output/--format value across tests otherwise. Use the helper
+	// that resets only the keys we manage, leaving "config" alone so that
+	// the --config flag parsed for each call still reaches initConfig.
+	for _, k := range []string{"format", "output", "output.format", "verbose", "quiet", "no-color", "no-hints", "profile", "profile.default", "offline", "offline.enabled"} {
+		viper.Set(k, "")
+	}
+	// An override of "" would outrank the --instance flag and CTXT_INSTANCE
+	// the run binds; a nil override falls through to them.
+	viper.Set("instance", nil)
+}
+
+// executeCommandIO runs args under ctx with the command's own output
+// (cmd.OutOrStdout, cmd.ErrOrStderr) going to stdout and stderr; for a
+// command that runs until ctx ends, such as a stream.
+func executeCommandIO(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
+	resetRunState()
+	rootCmd.SetArgs(args)
+	rootCmd.SetOut(stdout)
+	rootCmd.SetErr(stderr)
+	// cobra hands the root's context to a command only when it has none,
+	// so the command run gets ctx itself and its earlier one back after:
+	// a canceled context never reaches a later run.
+	rootCmd.SetContext(ctx)
+	if c, _, err := rootCmd.Find(args); err == nil && c != rootCmd {
+		prev := c.Context()
+		c.SetContext(ctx)
+		defer c.SetContext(prev)
+	}
+	defer rootCmd.SetContext(context.Background())
+	finished := dpkmstest.RunningCommand(commandPath(args))
+	defer finished()
+	return rootCmd.Execute()
 }
 
 func TestRootHelp(t *testing.T) {

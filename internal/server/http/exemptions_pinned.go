@@ -100,8 +100,6 @@ var pinnedExemptions = func() []PinnedExemption {
 		{del, "/ui/session", permanentUISession},
 		{post, "/steward/grants/{id}/elevate", permanentStewardElevation},
 		{del, "/steward/grants/{id}/elevate", permanentStewardElevation},
-
-		{get, "/events", pendingExtensionDebt},
 	}
 }()
 
