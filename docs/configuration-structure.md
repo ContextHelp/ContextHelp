@@ -75,6 +75,8 @@ server:
   cookie_bridge_port: 9377     # always binds 127.0.0.1
   workers: 4                   # job workers; --workers wins
   access: private              # private | protected | public
+  # bind: loopback             # REST + gRPC: loopback | all; unset = by access
+                               # (private loopback, else all); all needs protected/public
   reminder_interval: 1m
   events_heartbeat: 15s
   events_retention: 168h       # event outbox retention (7 days)

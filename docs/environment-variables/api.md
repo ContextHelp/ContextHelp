@@ -1,6 +1,6 @@
 # API Environment Variables
 
-Listener ports of `dpkms serve`: REST (HTTP), gRPC and the browser-extension
+Listener ports and bind address of `dpkms serve`: REST (HTTP), gRPC and the browser-extension
 cookie bridge.
 
 ---
@@ -69,13 +69,31 @@ CH_COOKIE_BRIDGE_PORT=9378
 
 ## Bind address
 
-No env var. The REST and gRPC listeners bind by access class
+### CH_SERVER_BIND
+
+- **Type:** `loopback` or `all`
+- **Default:** unset (by access class, below)
+- **Config key:** `server.bind`
+- **Flag:** none
+
+Where the REST and gRPC listeners bind. Unset, they bind by access class
 (`server.access` in the config file):
 
 | `server.access` | Bind address |
 |-----------------|--------------|
 | `private` (default) | `127.0.0.1` |
 | `protected`, `public` | `0.0.0.0` (inbound auth required) |
+
+`loopback` binds `127.0.0.1` with any access class; inbound auth stays
+as the class requires. `all` binds `0.0.0.0` and needs `protected` or
+`public` access. Precedence is env var, then `-c` override, then config
+file; an empty env var counts as unset. The cookie bridge always binds
+`127.0.0.1`.
+
+```bash
+# Protected instance used only on this computer
+CH_SERVER_BIND=loopback
+```
 
 ---
 

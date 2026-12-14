@@ -58,7 +58,7 @@ service unit or the container environment.
 |-------|------|---------------|
 | **Basic Setup** | [core.md](core.md) | `CTXT_CONFIG`, `CTXT_INSTANCE` |
 | **Storage** | [storage.md](storage.md) | `CH_STORAGE_TYPE`, `CTXT_BLOB_*`, `PG*` |
-| **API** | [api.md](api.md) | `CH_SERVER_PORT`, `CH_GRPC_PORT`, `CH_COOKIE_BRIDGE_PORT` |
+| **API** | [api.md](api.md) | `CH_SERVER_PORT`, `CH_GRPC_PORT`, `CH_COOKIE_BRIDGE_PORT`, `CH_SERVER_BIND` |
 | **Workers** | [workers.md](workers.md) | `DPKMS_WORKERS`, `DPKMS_POLL_INTERVAL`, `DPKMS_MAX_RETRIES` |
 | **AI** | [ai-providers.md](ai-providers.md) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CTXT_EMBEDDING_*` |
 | **Local capture** | [capture.md](capture.md) | `CTXT_NO_CLIPBOARD`, `CTXT_AMBIENT_HISTORY_STATE_FILE` |
