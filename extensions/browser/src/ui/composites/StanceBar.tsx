@@ -5,6 +5,8 @@ export type StanceCounts = Partial<Record<Stance | 'none', number>>;
 
 export interface StanceBarProps {
   counts: StanceCounts;
+  /** Spoken name, when the counts alone would mislead (a stance not shown to the caller); default: the counts. */
+  label?: string;
   className?: string;
 }
 
@@ -20,12 +22,12 @@ export function describeCounts(counts: StanceCounts): string {
  * Horizontal bar, one segment per stance sized by its count; all gray when
  * there is none. Fills the width its container gives it.
  */
-export function StanceBar({ counts, className }: StanceBarProps) {
+export function StanceBar({ counts, label, className }: StanceBarProps) {
   const segments = [...STANCES, 'none' as const].filter((s) => (counts[s] ?? 0) > 0);
   return (
     <div
       role="img"
-      aria-label={describeCounts(counts)}
+      aria-label={label ?? describeCounts(counts)}
       className={cn('flex h-1.5 w-full overflow-hidden rounded-full bg-stance-none', className)}
     >
       {segments.map((s) => (

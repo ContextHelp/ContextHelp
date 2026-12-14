@@ -8,6 +8,7 @@
  * does. Identity comes from the stamped sender only; every other worker
  * service refuses a content script.
  */
+import { pageService } from '../services/page';
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
@@ -221,6 +222,8 @@ describe('page capture service over the extension transport', () => {
         page: record('page', {
           view: async () => ({ blocked: 'no-tab' as const }),
           related: async () => ({ items: [] }),
+          captures: async () => ({ blocked: 'no-tab' as const }),
+          stanceSpread: async () => ({ blocked: 'no-tab' as const }),
           uiLink: async () => null,
         }),
         sidepanel: record('sidepanel', { showSearch: async () => undefined }),
@@ -457,6 +460,8 @@ describe('page capture service over the extension transport', () => {
     ['settings', 'get', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['settings', 'update', (bus) => settingsService.get({ bus, timeoutMs: 200 }) as never],
     ['api', 'tags', (bus) => apiService.get({ bus, timeoutMs: 200 }) as never],
+    ['page', 'captures', (bus) => pageService.get({ bus, timeoutMs: 200 }) as never],
+    ['page', 'stanceSpread', (bus) => pageService.get({ bus, timeoutMs: 200 }) as never],
   ];
 
   it.each(OTHER)('a content script cannot call %s.%s', async (_, method, get) => {

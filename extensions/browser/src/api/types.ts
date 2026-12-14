@@ -330,6 +330,12 @@ export interface EntitySummary {
   namespace?: string;
 }
 
+/** GET /api/v1/entities/{slug}/stance: the owner's objects mentioning the entity, by stance (S-15). */
+export interface EntityStanceSpread {
+  total: number;
+  by_stance: Record<Stance | 'none', number>;
+}
+
 export interface TagSummary {
   label: string;
   count?: number;

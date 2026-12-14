@@ -1,6 +1,6 @@
 import type { KnowledgeObject } from '../api/types';
 import { createMemoryStorageAdapter } from '@exo/testing';
-import type { LookupResponse } from '../api/client';
+import type { EntityStanceLookup, LookupResponse } from '../api/client';
 import { LOOKUP_TTL_MS, createLookupStore } from '../models/lookups';
 import { LookupWorker, lookupQuery, type LookupContext } from './lookup';
 import { lookupsOnDisk } from './testing/lookups-on-disk';
@@ -22,6 +22,8 @@ function fakeApi(answer: (q: string) => Answer = () => ({})) {
     object: jest.fn(async (): Promise<KnowledgeObject> => Promise.reject(new Error('not read by a URL lookup'))),
     // Repaint's lookup; never sent by URL lookups.
     pageCaptures: jest.fn(async () => ({ data: [], total: 0, next_cursor: null, historyOff: true })),
+    // The sidebar's spread; never sent by URL lookups.
+    entityStance: jest.fn(async (): Promise<EntityStanceLookup> => Promise.reject(new Error('not sent by a URL lookup'))),
   };
 }
 

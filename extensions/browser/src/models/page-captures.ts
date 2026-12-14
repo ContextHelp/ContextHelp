@@ -85,6 +85,11 @@ export type PageHighlights = {
   overLimit: string[];
   /** The server holds more highlights than its first page (S-14 answer's `next_cursor` not null). */
   truncated: boolean;
+  /**
+   * Ids of highlights answered without the owner's fields (no `stance`
+   * key): someone else's capture, which counts toward no stance value.
+   */
+  notOwn: string[];
 };
 
 /**
@@ -96,6 +101,7 @@ export type PageHighlights = {
 export function pageHighlights(url: string, rows: readonly PageCaptureRow[], truncated = false): PageHighlights {
   const highlights: PaintHighlight[] = [];
   const overLimit: string[] = [];
+  const notOwn: string[] = [];
   const seen = new Set<string>();
   // `{"url":…,"highlights":[]}` plus one comma per highlight after the first.
   let bytes = utf8Bytes(JSON.stringify({ url, highlights: [] }));
@@ -110,8 +116,12 @@ export function pageHighlights(url: string, rows: readonly PageCaptureRow[], tru
     }
     bytes += size;
     highlights.push(h);
+    // The owner gets `stance` on every row, null when none (S-14). Display
+    // only: the server is the boundary (S-10, S-14) and sends no `stance`
+    // on another owner's row; a row with one is shown as the caller's own.
+    if (!('stance' in row)) notOwn.push(h.id);
   }
-  return { highlights, overLimit, truncated };
+  return { highlights, overLimit, truncated, notOwn };
 }
 
 interface Entry {

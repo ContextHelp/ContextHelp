@@ -129,13 +129,23 @@ describe('worker RPC knowledge source', () => {
     const page = {
       view: async (p: unknown) => (calls.push(`view ${JSON.stringify(p)}`), { title: 'T', total: 0 }),
       related: async (p: unknown) => (calls.push(`related ${JSON.stringify(p)}`), { items: [] }),
+      captures: async (p: unknown) => (calls.push(`captures ${JSON.stringify(p)}`), { items: [], missing: [], overLimit: 0, moreOnServer: false }),
+      stanceSpread: async (p: unknown) => (calls.push(`spread ${JSON.stringify(p)}`), { ownerOnly: true as const }),
       uiLink: async () => (calls.push('uiLink'), null),
     };
     const s = createRpcSource({ ...deps(), page, windowId: 4 });
     await s.thisPage!.view({ profile: 'evil' });
     await s.thisPage!.related({ profile: 'evil', objectId: 'o1' });
+    await s.thisPage!.captures({ profile: 'evil' });
+    await s.thisPage!.stanceSpread({ profile: 'evil', objectId: 'o1', slug: 'a.b' });
     await s.uiLink!();
-    expect(calls).toEqual(['view {"windowId":4}', 'related {"objectId":"o1","windowId":4}', 'uiLink']);
+    expect(calls).toEqual([
+      'view {"windowId":4}',
+      'related {"objectId":"o1","windowId":4}',
+      'captures {"windowId":4}',
+      'spread {"objectId":"o1","slug":"a.b","windowId":4}',
+      'uiLink',
+    ]);
   });
 
   it('a tab change reaches subscribers as a page change, until they leave', () => {

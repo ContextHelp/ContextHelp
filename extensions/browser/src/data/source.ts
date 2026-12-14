@@ -1,5 +1,5 @@
 import type { EntitySummary, Job, JobStatus, KnowledgeObject, Profile } from '../api/types';
-import type { PageBlock, PageView, RelatedView } from '../services/page';
+import type { PageBlock, PageCapture, PageCapturesView, PageView, RelatedView, SpreadView, StanceTally } from '../services/page';
 import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
 import type { PendingService } from '../services/pending';
@@ -30,6 +30,10 @@ export interface KnowledgeSource {
     view(params?: ThisPageParams): Promise<PageView>;
     /** Objects related to the page's object by its mentions: a history-off search behind the lookup gate, or why not. */
     related(params: ThisPageParams & { objectId: string }): Promise<RelatedView>;
+    /** The page's highlight captures (stance, note, whose), with what is not shown; or why not read. */
+    captures(params?: ThisPageParams): Promise<PageCapturesView>;
+    /** The caller's stance spread for a mention of the page's object (S-15); or why not. */
+    stanceSpread(params: ThisPageParams & { objectId: string; slug: string }): Promise<SpreadView>;
   };
   /**
    * The server's UI link when it serves one (`<server>/ui/` answers 200).
@@ -131,7 +135,7 @@ export interface KnowledgeList extends Page<KnowledgeObject> {
   title: string;
 }
 
-export type { PageBlock, PageView, RelatedView };
+export type { PageBlock, PageCapture, PageCapturesView, PageView, RelatedView, SpreadView, StanceTally };
 
 /** Objects that mention an entity. */
 export type BacklinksPage = Page<KnowledgeObject>;

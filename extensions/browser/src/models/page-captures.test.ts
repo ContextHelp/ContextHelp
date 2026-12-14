@@ -37,6 +37,7 @@ describe('pageHighlights', () => {
     expect(pageHighlights(URL, [row()])).toEqual({
       overLimit: [],
       truncated: false,
+      notOwn: [],
       highlights: [
         {
           id: 'o1',
@@ -76,6 +77,12 @@ describe('pageHighlights', () => {
       note: '',
       capturedAt: '2026-11-03T09:01:00Z',
     });
+  });
+
+  it("marks the rows answered without the owner's fields (someone else's capture) as not the caller's", () => {
+    const viewer = { object_id: 'o2', anchor: row().anchor, created_at: '2026-11-03T09:01:00Z' } as PageCaptureRow;
+    const ownNone = row({ object_id: 'o3', stance: null, note: '', stance_history: [] });
+    expect(pageHighlights(URL, [row(), viewer, ownNone]).notOwn).toEqual(['o2']);
   });
 
   it('drops rows it cannot paint: no anchor, empty quote, unknown stance, no id', () => {
@@ -161,8 +168,8 @@ describe('PageCapturesCache', () => {
   it('drops a page, the pages listing an object, or everything', () => {
     const cache = new PageCapturesCache({ now: () => 0 });
     cache.put(ORIGIN, URL, H);
-    cache.put(ORIGIN, 'https://example.com/b', { highlights: [], overLimit: [], truncated: false });
-    cache.put(ORIGIN, 'https://example.com/c', { highlights: [], overLimit: ['o1'], truncated: false });
+    cache.put(ORIGIN, 'https://example.com/b', { highlights: [], overLimit: [], truncated: false, notOwn: [] });
+    cache.put(ORIGIN, 'https://example.com/c', { highlights: [], overLimit: ['o1'], truncated: false, notOwn: [] });
     expect(cache.invalidateObject('o1')).toEqual([URL, 'https://example.com/c']);
     expect(cache.fresh(ORIGIN, URL)).toBeNull();
     expect(cache.invalidate('https://example.com/b')).toBe(true);

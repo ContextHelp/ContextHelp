@@ -2,6 +2,7 @@ import { eventKind, type ServerEvent } from '../api/sse';
 import type { PaintRequest, PaintResult } from '../content/repaint/request';
 import { pageHighlights, type PageCapturesCache, type PageHighlights } from '../models/page-captures';
 import { normalizeUrl } from '../url/normalize';
+import type { PageBlock } from '../services/page';
 import type { ContentTabs } from './content';
 import { lookupUrl, type LookupWorker } from './lookup';
 
@@ -35,8 +36,11 @@ export interface RevisitDeps {
  */
 export type NotShown = { missing: string[]; overLimit: string[]; truncated: boolean };
 
-/** A page's paint request, with what the limit kept out of it. */
-export type PagePaint = { request: PaintRequest; overLimit: string[]; truncated: boolean };
+/**
+ * A page's paint request, with what the limit kept out of it and the ids
+ * of highlights that are someone else's (no owner fields).
+ */
+export type PagePaint = { request: PaintRequest; overLimit: string[]; truncated: boolean; notOwn: string[] };
 
 const NONE: NotShown = { missing: [], overLimit: [], truncated: false };
 
@@ -53,8 +57,8 @@ function canonical(raw: string): string | null {
   }
 }
 
-function pagePaint(url: string, { highlights, overLimit, truncated }: PageHighlights): PagePaint {
-  return { request: { url, highlights }, overLimit, truncated };
+function pagePaint(url: string, { highlights, overLimit, truncated, notOwn }: PageHighlights): PagePaint {
+  return { request: { url, highlights }, overLimit, truncated, notOwn };
 }
 
 /** The ids of `answer` that were sent: the answer comes from a process the page shares. */
@@ -81,7 +85,7 @@ function sentIds(answer: unknown, key: keyof PaintResult, sent: Set<string>): st
  */
 export class RevisitWorker {
   private readonly painted = new Set<number>();
-  private readonly notShownIn = new Map<number, NotShown>();
+  private readonly notShownIn = new Map<number, NotShown & { url: string }>();
   private readonly latest = new Map<number, number>();
   private epoch = 0;
 
@@ -105,6 +109,7 @@ export class RevisitWorker {
       const answer = await this.deps.content.paint(tabId, paint);
       if (!current()) return;
       this.notShownIn.set(tabId, {
+        url: paint.url,
         missing: sentIds(answer, 'missing', new Set(paint.highlights.map((h) => h.id))),
         overLimit: page.overLimit,
         truncated: page.truncated,
@@ -123,7 +128,17 @@ export class RevisitWorker {
 
   /** The highlights of the tab's page that are not painted, and why. */
   notShown(tabId: number): NotShown {
-    return this.notShownIn.get(tabId) ?? NONE;
+    const kept = this.notShownIn.get(tabId);
+    return kept ? { missing: kept.missing, overLimit: kept.overLimit, truncated: kept.truncated } : NONE;
+  }
+
+  /**
+   * Ids whose anchor did not resolve when the tab last painted `url` (its
+   * canonical URL); none when the tab painted another page or nothing.
+   */
+  missingOn(tabId: number, url: string): string[] {
+    const kept = this.notShownIn.get(tabId);
+    return kept && kept.url === url ? [...kept.missing] : [];
   }
 
   /**
@@ -132,13 +147,24 @@ export class RevisitWorker {
    * the lookup failed.
    */
   async forUrl(raw: string): Promise<PagePaint | null> {
+    const page = await this.pageFor(raw);
+    return 'blocked' in page ? null : page;
+  }
+
+  /**
+   * `forUrl` for the side panel: the same gate and cache, with the reason
+   * when the page may not be looked up (`changed` when the gate changed
+   * while the lookup was in flight). Paints nothing; a failed lookup throws.
+   */
+  async pageFor(raw: string): Promise<PagePaint | { blocked: PageBlock }> {
     const epoch = this.epoch;
     const target = await this.deps.lookups.target(raw);
-    if (target.blocked) return null;
+    if (target.blocked) return { blocked: target.blocked };
     const hit = this.deps.cache.fresh(target.scope.serverOrigin, target.url);
     if (hit) return pagePaint(target.url, hit);
     const sent = await this.deps.lookups.send(raw, (url, ctx) => ctx.api.pageCaptures(url));
-    if (sent.blocked || epoch !== this.epoch) return null;
+    if (sent.blocked) return { blocked: sent.blocked };
+    if (epoch !== this.epoch) return { blocked: 'changed' };
     const page = pageHighlights(sent.url, sent.res.data, sent.res.next_cursor !== null);
     this.deps.cache.put(sent.scope.serverOrigin, sent.url, page);
     return pagePaint(sent.url, page);

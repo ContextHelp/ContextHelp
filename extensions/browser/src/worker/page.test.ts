@@ -1,6 +1,10 @@
-import type { KnowledgeObject } from '../api/types';
+import { Rejected } from '../api/errors';
+import type { EntityStanceSpread, KnowledgeObject } from '../api/types';
+import type { PaintHighlight } from '../content/repaint/request';
+import type { PageBlock } from '../services/page';
 import { ACTIVE_TAB_CHANGED } from '../services/page';
-import type { PageLookup, RelatedLookup } from './lookup';
+import type { PageLookup, RelatedLookup, SpreadLookup } from './lookup';
+import type { PagePaint } from './revisit';
 import { ActiveTabBroadcaster, PageWorker, RELATED_MENTIONS, SidepanelWorker, probeUi, relatedQuery } from './page';
 
 const SERVER = 'http://localhost:8080';
@@ -18,7 +22,26 @@ interface Tab {
   incognito?: boolean;
 }
 
-function world(opts: { tabs?: Tab[]; lookup?: PageLookup; lookupsOn?: boolean } = {}) {
+function hl(id: string, extra: Partial<PaintHighlight> = {}): PaintHighlight {
+  return { id, anchor: { exact: `quote ${id}`, prefix: '', suffix: '' }, stance: 'agree', note: '', capturedAt: '2026-11-03T09:01:00Z', ...extra };
+}
+
+const SPREAD: EntityStanceSpread = {
+  total: 6,
+  by_stance: { agree: 2, 'lean-agree': 1, neutral: 1, 'lean-disagree': 0, disagree: 1, none: 1 },
+};
+
+function world(
+  opts: {
+    tabs?: Tab[];
+    lookup?: PageLookup;
+    lookupsOn?: boolean;
+    paint?: PagePaint | { blocked: PageBlock };
+    missing?: string[];
+    spread?: () => Promise<EntityStanceSpread>;
+    spreadBlocked?: PageBlock;
+  } = {},
+) {
   const tabs = opts.tabs ?? [{ id: 7, windowId: 1, url: 'https://example.com/a', title: 'Page A', active: true }];
   const query = jest.fn(async (q: { active: true; windowId?: number; lastFocusedWindow?: boolean }) =>
     tabs.filter((t) => t.active && (q.windowId === undefined || t.windowId === q.windowId)),
@@ -36,6 +59,12 @@ function world(opts: { tabs?: Tab[]; lookup?: PageLookup; lookupsOn?: boolean } 
         return { items: [obj('r1'), obj('r2')] };
       },
     ),
+    // The spread: gate, probe, object check and send all in the lookup worker.
+    spread: jest.fn(async (_url: string, _objectId: string, _slug: string): Promise<SpreadLookup> => {
+      if (opts.lookup?.blocked) return { blocked: opts.lookup.blocked };
+      if (opts.spreadBlocked) return { blocked: opts.spreadBlocked };
+      return { spread: { ...(await (opts.spread ? opts.spread() : SPREAD)), historyOff: true } };
+    }),
     active: jest.fn(async () => opts.lookupsOn ?? true),
   };
   const knowledge = {
@@ -43,13 +72,26 @@ function world(opts: { tabs?: Tab[]; lookup?: PageLookup; lookupsOn?: boolean } 
     search: jest.fn(async (_q: string, _p: { profile: null; limit: number }) => ({ items: [obj('o1'), obj('r1'), obj('r2')], total: 3 })),
   };
   const fetchImpl = jest.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => ({ status: 200 }) as Response);
+  const revisit = {
+    pageFor: jest.fn(
+      async (_url: string): Promise<PagePaint | { blocked: PageBlock }> =>
+        opts.paint ?? {
+          request: { url: 'https://example.com/a', highlights: [hl('h1'), hl('h2', { stance: 'disagree', note: 'too strong' }), hl('h3', { stance: null })] },
+          overLimit: ['h4', 'h5'],
+          truncated: true,
+          notOwn: ['h3'],
+        },
+    ),
+    missingOn: jest.fn((_tabId: number, _url: string) => opts.missing ?? ['h2']),
+  };
   const worker = new PageWorker({
     tabs: { query },
     lookups,
     knowledge,
     uiProbe: () => probeUi(SERVER, fetchImpl),
+    revisit,
   });
-  return { worker, query, lookups, knowledge, fetchImpl };
+  return { worker, query, lookups, knowledge, fetchImpl, revisit, spread: lookups.spread };
 }
 
 describe('page worker (sidebar this page)', () => {
@@ -142,6 +184,103 @@ describe('page worker (sidebar this page)', () => {
       expect(w.lookups.page).not.toHaveBeenCalled();
       expect(w.lookups.related).not.toHaveBeenCalled();
       expect(w.knowledge.objects.get).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('captures of the page (side panel)', () => {
+    it("lists the page's highlights from the revisit read, with whose they are and what is not shown", async () => {
+      const w = world();
+      await expect(w.worker.captures({ windowId: 1 })).resolves.toEqual({
+        items: [
+          { id: 'h1', quote: 'quote h1', stance: 'agree', note: '', own: true, capturedAt: '2026-11-03T09:01:00Z' },
+          { id: 'h2', quote: 'quote h2', stance: 'disagree', note: 'too strong', own: true, capturedAt: '2026-11-03T09:01:00Z' },
+          { id: 'h3', quote: 'quote h3', stance: null, note: '', own: false, capturedAt: '2026-11-03T09:01:00Z' },
+        ],
+        missing: ['h2'],
+        overLimit: 2,
+        moreOnServer: true,
+      });
+      expect(w.revisit.pageFor).toHaveBeenCalledWith('https://example.com/a');
+      // Missing ids are asked for the tab and the canonical URL the read answered for.
+      expect(w.revisit.missingOn).toHaveBeenCalledWith(7, 'https://example.com/a');
+    });
+
+    it.each([true, false])('more on the server (next_cursor not null) is %p as the revisit read says', async (more) => {
+      const w = world({ paint: { request: { url: 'https://example.com/a', highlights: [hl('h1')] }, overLimit: [], truncated: more, notOwn: [] } });
+      await expect(w.worker.captures({ windowId: 1 })).resolves.toMatchObject({ moreOnServer: more });
+    });
+
+    it('keeps only missing ids that are highlights of this page', async () => {
+      const w = world({ missing: ['h1', 'elsewhere'] });
+      await expect(w.worker.captures({})).resolves.toMatchObject({ missing: ['h1'] });
+    });
+
+    it('a closed gate passes the reason on', async () => {
+      const w = world({ paint: { blocked: 'lookups-off' } });
+      await expect(w.worker.captures({ windowId: 1 })).resolves.toEqual({ blocked: 'lookups-off' });
+      expect(w.revisit.missingOn).not.toHaveBeenCalled();
+    });
+
+    it('no tab, or a private window: nothing read', async () => {
+      const none = world({ tabs: [] });
+      await expect(none.worker.captures({ windowId: 1 })).resolves.toEqual({ blocked: 'no-tab' });
+      const priv = world({ tabs: [{ id: 9, windowId: 5, url: 'https://example.com/s', active: true, incognito: true }] });
+      await expect(priv.worker.captures({ windowId: 5 })).resolves.toEqual({ blocked: 'incognito' });
+      expect(none.revisit.pageFor).not.toHaveBeenCalled();
+      expect(priv.revisit.pageFor).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stance spread for a mention (S-15)', () => {
+    it("answers the spread through the lookup worker, for the window's active tab", async () => {
+      const w = world();
+      await expect(w.worker.stanceSpread({ windowId: 1, objectId: 'o1', slug: 'b' })).resolves.toEqual({
+        total: 6,
+        byStance: SPREAD.by_stance,
+      });
+      expect(w.lookups.spread).toHaveBeenCalledWith('https://example.com/a', 'o1', 'b');
+      // Nothing about the page is read or sent outside the lookup worker.
+      expect(w.lookups.page).not.toHaveBeenCalled();
+      expect(w.knowledge.objects.get).not.toHaveBeenCalled();
+    });
+
+    it.each<PageBlock>(['history-recorded', 'changed', 'not-this-page', 'lookups-off'])(
+      "the lookup worker's refusal (%s) is the answer",
+      async (reason) => {
+        const w = world({ spreadBlocked: reason });
+        await expect(w.worker.stanceSpread({ objectId: 'o1', slug: 'a' })).resolves.toEqual({ blocked: reason });
+      },
+    );
+
+    it('a blocked page, no tab or a private window: the reason, nothing asked', async () => {
+      const blocked = world({ lookup: { blocked: 'domain' } });
+      await expect(blocked.worker.stanceSpread({ objectId: 'o1', slug: 'a' })).resolves.toEqual({ blocked: 'domain' });
+      const priv = world({ tabs: [{ id: 9, windowId: 5, url: 'https://example.com/s', active: true, incognito: true }] });
+      await expect(priv.worker.stanceSpread({ windowId: 5, objectId: 'o1', slug: 'a' })).resolves.toEqual({ blocked: 'incognito' });
+      expect(priv.lookups.page).not.toHaveBeenCalled();
+      expect(priv.spread).not.toHaveBeenCalled();
+    });
+
+    it('a caller that is not the owner (403 OWNER_ONLY_FIELD): ownerOnly, so the panel hides the spread', async () => {
+      const w = world({
+        spread: () => Promise.reject(new Rejected(403, { error: { code: 'OWNER_ONLY_FIELD', message: 'owner only', details: { field: 'stance' } } })),
+      });
+      await expect(w.worker.stanceSpread({ objectId: 'o1', slug: 'a' })).resolves.toEqual({ ownerOnly: true });
+      const other = world({ spread: () => Promise.reject(new Rejected(404, { error: { code: 'NOT_FOUND', message: 'no' } })) });
+      await expect(other.worker.stanceSpread({ objectId: 'o1', slug: 'a' })).rejects.toBeInstanceOf(Rejected);
+    });
+
+    it('a malformed answer is refused, not shown', async () => {
+      const w = world({ spread: async () => ({ total: 'x', by_stance: {} }) as unknown as EntityStanceSpread });
+      await expect(w.worker.stanceSpread({ objectId: 'o1', slug: 'a' })).rejects.toThrow();
+    });
+
+    it('refuses a slug that is not a short string a search could quote', async () => {
+      const w = world();
+      for (const slug of ['', 'a"b', 'c\\d', 'x'.repeat(513), 7 as unknown as string]) {
+        await expect(w.worker.stanceSpread({ objectId: 'o1', slug })).rejects.toThrow();
+      }
+      expect(w.query).not.toHaveBeenCalled();
     });
   });
 

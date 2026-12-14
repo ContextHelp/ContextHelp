@@ -1,7 +1,7 @@
 import { useId, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { ToggleGroup, ToggleGroupItem } from '../primitives/toggle-group';
-import { STANCE_FILL, STANCE_ICON, STANCE_LABEL, STANCES, stanceForKey, type Stance } from '../stance';
+import { STANCE_ICON, STANCE_LABEL, STANCE_PICKED_ITEM, STANCES, stanceForKey, stanceSwatch, type Stance } from '../stance';
 
 /** Shown beside a compact picker while no stance is picked. */
 export const STANCE_UNSET_HINT = 'optional · none set';
@@ -82,22 +82,9 @@ export function StancePicker({
             value={s}
             aria-label={STANCE_LABEL[s]}
             title={`${STANCE_LABEL[s]} (${i + 1})`}
-            className={cn(
-              // Picked: no item fill (the toggle's --accent would sink a swatch
-              // under 3:1); the ring and a foreground bar carry it instead.
-              'relative gap-1.5 data-[state=on]:bg-transparent data-[state=on]:ring-2 data-[state=on]:ring-ring',
-              'data-[state=on]:after:absolute data-[state=on]:after:inset-x-1.5 data-[state=on]:after:bottom-0.5 data-[state=on]:after:h-0.5 data-[state=on]:after:rounded-full data-[state=on]:after:bg-foreground',
-              size === 'toolbar' && 'px-1',
-            )}
+            className={cn(STANCE_PICKED_ITEM, size === 'toolbar' && 'px-1')}
           >
-            <span
-              aria-hidden
-              className={cn(
-                'inline-flex items-center justify-center rounded-sm text-stance-foreground',
-                size === 'toolbar' ? 'size-5' : 'size-4',
-                STANCE_FILL[s],
-              )}
-            >
+            <span aria-hidden className={stanceSwatch(s, size === 'toolbar' ? 'lg' : 'sm')}>
               <Icon className={size === 'toolbar' ? 'size-3.5' : 'size-3'} />
             </span>
             {size === 'full' && <span>{STANCE_LABEL[s]}</span>}

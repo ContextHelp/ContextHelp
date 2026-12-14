@@ -14,7 +14,7 @@ import { object } from '../src/data/testing/fake-source';
 import { createHashHistory, type RouteHistory } from '../src/routes/history';
 import { RouteRoot } from '../src/routes/RouteRoot';
 import type { KnowledgeService } from '../src/services/knowledge';
-import type { PageService, PageView, RelatedView } from '../src/services/page';
+import type { PageCapturesView, PageService, PageView, RelatedView, SpreadView } from '../src/services/page';
 
 const ARTICLE = object('o1', {
   summaries: ['Known article\nWhy it matters'],
@@ -81,7 +81,7 @@ function fakeKnowledge(calls: string[]): KnowledgeService {
   };
 }
 
-/** The worker's page contract, faked: the active tab was captured as ARTICLE. */
+/** The worker's page contract, faked: the active tab was captured as ARTICLE, with one own highlight. */
 function fakePage(calls: string[]): PageService {
   return {
     view: async (params): Promise<PageView> => {
@@ -91,6 +91,19 @@ function fakePage(calls: string[]): PageService {
     related: async (params): Promise<RelatedView> => {
       calls.push(`page.related ${JSON.stringify(params)}`);
       return params.objectId === ARTICLE.id ? { items: [RELATED] } : { items: [] };
+    },
+    captures: async (params): Promise<PageCapturesView> => {
+      calls.push(`page.captures ${JSON.stringify(params)}`);
+      return {
+        items: [{ id: 'h1', quote: 'A quoted line', stance: 'agree', note: 'Fair point', own: true, capturedAt: '2026-01-01T00:00:00Z' }],
+        missing: [],
+        overLimit: 0,
+        moreOnServer: false,
+      };
+    },
+    stanceSpread: async (params): Promise<SpreadView> => {
+      calls.push(`page.stanceSpread ${JSON.stringify(params)}`);
+      return { total: 2, byStance: { agree: 1, 'lean-agree': 0, neutral: 0, 'lean-disagree': 0, disagree: 1, none: 0 } };
     },
     uiLink: async () => null,
   };
@@ -154,6 +167,12 @@ describe('dashboard readiness: route components in a full-width page with hash h
     const thisPage = await section('This page');
     expect(await within(thisPage).findByRole('button', { name: 'Known article' })).toBeTruthy();
     expect(within(thisPage).getByText('Profile: work')).toBeTruthy();
+    const captures = await within(thisPage).findByRole('list', { name: 'Captures from this page' });
+    expect(within(captures).getByText('A quoted line')).toBeTruthy();
+    expect(within(thisPage).getByRole('radiogroup', { name: 'Filter by stance' })).toBeTruthy();
+    const spread = await within(thisPage).findByRole('list', { name: 'Stance spread' });
+    expect(within(spread).getByText('@people.ada')).toBeTruthy();
+    expect(calls).toContain('page.stanceSpread {"objectId":"o1","slug":"people.ada"}');
     const related = await section('Related');
     fireEvent.click(await within(related).findByRole('button', { name: 'Related one' }));
     await atRoute(history, '/objects/r1');
@@ -210,10 +229,23 @@ describe('dashboard readiness: route components in a full-width page with hash h
     expect(calls).toContain('lists.get ["l1"]');
   });
 
-  it.each(['/objects/o1', '/page', '/browse?q=rust', '/entities/people.ada'])(
+  /** What each view shows once every read under it has answered. */
+  const settled: Record<string, () => Promise<unknown>> = {
+    '/objects/o1': () => screen.findByRole('heading', { name: 'Known article', level: 2 }),
+    '/page': async () => {
+      await screen.findByRole('list', { name: 'Captures from this page' });
+      await screen.findByRole('list', { name: 'Stance spread' });
+      await within(await section('Related')).findByRole('button', { name: 'Related one' });
+    },
+    '/browse?q=rust': () => screen.findByRole('button', { name: 'Search hit' }),
+    '/entities/people.ada': () => screen.findByRole('button', { name: 'Backlink one' }),
+  };
+
+  it.each(Object.keys(settled))(
     '%s takes its width from the container: no panel width anywhere in the view',
     async (path) => {
       mountDashboard(path);
+      await settled[path]();
       await waitFor(() => expect(screen.queryAllByRole('status', { name: 'Loading' })).toHaveLength(0));
       const root = within(screen.getByTestId('dashboard')).getByTestId('route-root');
       expect(root.className).toContain('w-full');

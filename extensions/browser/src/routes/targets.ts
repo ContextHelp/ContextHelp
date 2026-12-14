@@ -21,6 +21,15 @@ export const HOME: Target = { kind: 'home' };
 /** Longest id, slug or browse query a path carries; longer ones match no route. */
 export const MAX_PARAM = 512;
 
+/** Prefix of an entity mention URI; the rest is the entity slug. */
+export const ENTITY_URI = 'ctxt://entity/';
+
+/** The slug of an entity mention (`ctxt://entity/<slug>`, or `@slug`); null for anything else. */
+export function mentionSlug(mention: string): string | null {
+  const slug = mention.startsWith(ENTITY_URI) ? mention.slice(ENTITY_URI.length) : mention.startsWith('@') ? mention.slice(1) : '';
+  return slug && slug.length <= MAX_PARAM ? slug : null;
+}
+
 /**
  * A target or opening that names no route. `kind` survives extension
  * messaging; the message never carries the value.

@@ -1,18 +1,24 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { KnowledgeObject } from '../../api/types';
-import { usePageRelated, useThisPage, useUiLink } from '../../data/hooks';
+import { usePageCaptures, usePageRelated, useStanceSpreads, useThisPage, useUiLink } from '../../data/hooks';
 import { toObjectSummary } from '../../data/view';
-import type { PageBlock } from '../../data/source';
+import type { PageBlock, PageCapture } from '../../data/source';
 import { RelatedList } from '../../ui/composites/RelatedList';
 import { SearchBox } from '../../ui/composites/SearchBox';
+import { StanceBadge } from '../../ui/composites/StanceBadge';
+import { StanceBar } from '../../ui/composites/StanceBar';
+import type { Stance } from '../../ui/stance';
 import { TagChips } from '../../ui/composites/TagChips';
 import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
 import { Card, CardContent, CardHeader } from '../../ui/primitives/card';
+import { Separator } from '../../ui/primitives/separator';
 import { Skeleton } from '../../ui/primitives/skeleton';
 import { useNavigate } from '../router';
-import { HOME, MAX_PARAM } from '../targets';
+import { HOME, MAX_PARAM, mentionSlug } from '../targets';
 import { ReadError, ViewTitle } from './shared';
+import { StanceFilter, stanceCounts } from './StanceFilter';
+import { StanceSpread } from './StanceSpread';
 
 /** Why the page or its related rows were not looked up, as the sidebar says it (FR-10); nothing more about the page is sent. */
 export const BLOCK_REASON: Record<PageBlock, string> = {
@@ -36,14 +42,20 @@ export const BLOCK_REASON: Record<PageBlock, string> = {
  */
 export const UNCAPTURED_RELATED = 'Nothing related until this page is captured: its title is not sent to find others.';
 
-/** Prefix of an entity mention URI; the rest is the entity slug. */
-const ENTITY_URI = 'ctxt://entity/';
+/** Heading of the captures whose anchor did not resolve when the page was painted (FR-21). */
+export const NOT_ON_PAGE = 'Not on page anymore';
 
-/** The slug of an entity mention (`ctxt://entity/<slug>`, or `@slug`); null for anything else. */
-export function mentionSlug(mention: string): string | null {
-  const slug = mention.startsWith(ENTITY_URI) ? mention.slice(ENTITY_URI.length) : mention.startsWith('@') ? mention.slice(1) : '';
-  return slug && slug.length <= MAX_PARAM ? slug : null;
-}
+/** The page has no highlight captures. */
+export const NO_CAPTURES = 'No captures from this page yet.';
+
+/** Spoken for the gray bar of someone else's capture: its stance is not shown to the caller. */
+export const NOT_YOURS = "Someone else's capture: stance not shown";
+
+/** The stance filter leaves nothing on the page. */
+export const NONE_WITH_STANCE = 'No captures with this stance on the page.'
+
+/** Mentions of the page's object a stance spread is read for. */
+export const SPREAD_MENTIONS = 3;
 
 /** A page section: a card named by its heading. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -115,6 +127,7 @@ function PageObject({ object, clip }: { object: KnowledgeObject; clip: boolean }
         <span>{object.profile_id ? `Profile: ${object.profile_id}` : 'Global'}</span>
       </div>
       <TagChips label="Tags" chips={(row.tags ?? []).map((t) => ({ value: `#${t}`, state: 'accepted' }))} />
+      {mentions.length > 0 && <PageSpread objectId={object.id} mentions={mentions} />}
       {mentions.length > 0 && (
         <ul aria-label="Mentions" className="flex flex-wrap gap-1.5">
           {mentions.map((slug) => (
@@ -141,6 +154,108 @@ function PageObject({ object, clip }: { object: KnowledgeObject; clip: boolean }
         <UiLink />
       </div>
     </>
+  );
+}
+
+/**
+ * The caller's stance spread for the first mentions of the page's object
+ * (S-15), each count a link to its search in the panel. Hidden whole for a
+ * caller that is not the owner: the server refuses it the spread.
+ */
+function PageSpread({ objectId, mentions }: { objectId: string; mentions: string[] }) {
+  const navigate = useNavigate();
+  const slugs = [...new Set(mentions.filter((m) => !/["\\]/.test(m)))].slice(0, SPREAD_MENTIONS);
+  const spreads = useStanceSpreads(objectId, slugs);
+  if (spreads.some((s) => s.data && 'ownerOnly' in s.data && s.data.ownerOnly)) return null;
+  const rows = slugs.flatMap((slug, i) => {
+    const s = spreads[i];
+    if (!s?.supported) return [];
+    if (s.error != null) return [{ slug, node: <ReadError error={s.error} /> }];
+    const d = s.data;
+    if (!d || d.blocked || d.ownerOnly) return [];
+    return [{ slug, node: <StanceSpread slug={slug} total={d.total} byStance={d.byStance} onSearch={(q) => navigate({ kind: 'browse', q })} /> }];
+  });
+  if (rows.length === 0) return null;
+  return (
+    <ul aria-label="Stance spread" className="flex min-w-0 flex-col gap-2">
+      {rows.map((r) => (
+        <li key={r.slug} className="min-w-0">
+          {r.node}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One highlight capture: the quote, a stance bar, the stance with the note beside it; someone else's shows a gray bar only. */
+function CaptureRow({ capture }: { capture: PageCapture }) {
+  const { quote, stance, note, own } = capture;
+  return (
+    <li className="flex min-w-0 flex-col gap-1.5 py-2">
+      <p className="line-clamp-3 min-w-0 break-words">{quote}</p>
+      <StanceBar counts={own && stance ? { [stance]: 1 } : own ? { none: 1 } : {}} label={own ? undefined : NOT_YOURS} />
+      {own && <StanceBadge stance={stance} note={note} className="self-start" />}
+    </li>
+  );
+}
+
+function CaptureList({ label, items }: { label: string; items: PageCapture[] }) {
+  return (
+    <ul aria-label={label} className="flex min-w-0 flex-col divide-y">
+      {items.map((c) => (
+        <CaptureRow key={c.id} capture={c} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Every highlight captured from the page (FR-11 a): a stance filter with a
+ * count per value over the caller's own captures, the captures with stance
+ * bar and note, those whose anchor did not resolve listed apart ("not on
+ * page anymore", FR-21), and how many are past the paint limit.
+ */
+function PageCaptures() {
+  const captures = usePageCaptures();
+  const [shown, setShown] = useState<Stance | null>(null);
+  if (!captures.supported) return null;
+  if (captures.error != null) return <ReadError error={captures.error} />;
+  const view = captures.data;
+  if (!view) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
+  if (view.blocked) return <Reason block={view.blocked} />;
+  const gone = new Set(view.missing);
+  const matches = (c: PageCapture) => shown === null || (c.own && c.stance === shown);
+  const onPage = view.items.filter((c) => !gone.has(c.id) && matches(c));
+  const notOnPage = view.items.filter((c) => gone.has(c.id) && matches(c));
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <Separator />
+      {view.items.length === 0 ? (
+        <p className="py-2 text-sm text-muted-foreground">{NO_CAPTURES}</p>
+      ) : (
+        <>
+          <StanceFilter counts={stanceCounts(view.items)} total={view.items.length} value={shown} onChange={setShown} />
+          <CaptureList label="Captures from this page" items={onPage} />
+          {onPage.length === 0 && <p className="py-2 text-sm text-muted-foreground">{NONE_WITH_STANCE}</p>}
+          {notOnPage.length > 0 && (
+            <div className="flex min-w-0 flex-col gap-1">
+              <h3 className="text-xs font-medium text-muted-foreground">{NOT_ON_PAGE}</h3>
+              <CaptureList label={NOT_ON_PAGE} items={notOnPage} />
+            </div>
+          )}
+        </>
+      )}
+      {view.overLimit > 0 && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {view.overLimit} more {view.overLimit === 1 ? 'capture is' : 'captures are'} not shown: over the limit for one page.
+        </p>
+      )}
+      {view.moreOnServer && (
+        <p role="status" className="text-xs text-muted-foreground">
+          The server holds more captures from this page than it sent.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -191,7 +306,10 @@ export function ThisPageSections({ clip = false }: { clip?: boolean }) {
         ) : view.blocked ? (
           <Reason block={view.blocked} />
         ) : view.object ? (
-          <PageObject object={view.object} clip={clip} />
+          <>
+            <PageObject object={view.object} clip={clip} />
+            <PageCaptures />
+          </>
         ) : (
           <>
             <p className="py-2 text-sm text-muted-foreground">Not captured yet.</p>
@@ -201,6 +319,7 @@ export function ThisPageSections({ clip = false }: { clip?: boolean }) {
                 Capture this page
               </Button>
             )}
+            <PageCaptures />
           </>
         )}
       </Section>

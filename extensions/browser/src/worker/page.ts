@@ -1,18 +1,24 @@
 import type { MessageBus } from '@exo/types';
-import type { KnowledgeObject } from '../api/types';
+import type { EntityStanceSpread, KnowledgeObject } from '../api/types';
 import { MAX_PARAM } from '../routes/targets';
+import { STANCES } from '../ui/stance';
 import type { NavigateService, Opening } from '../services/navigate';
 import {
   ACTIVE_TAB_CHANGED,
   type ActiveTab,
   type PageEvents,
+  type PageBlock,
+  type PageCapturesView,
   type PageParams,
   type PageService,
   type PageView,
   type RelatedView,
   type SidepanelService,
+  type SpreadView,
+  type StanceTally,
 } from '../services/page';
-import type { PageLookup, RelatedLookup } from './lookup';
+import type { PageLookup, RelatedLookup, SpreadLookup } from './lookup';
+import type { PagePaint } from './revisit';
 
 /** Mentions of the page's object a related search asks about. */
 export const RELATED_MENTIONS = 3;
@@ -34,6 +40,8 @@ export interface PageWorkerDeps {
   lookups: {
     page(url: string): Promise<PageLookup>;
     related(url: string, objectId: string, build: (o: KnowledgeObject) => string | null, limit: number): Promise<RelatedLookup>;
+    /** The stance spread of a mention of one of the page's objects (GET /entities/{slug}/stance). */
+    spread(url: string, objectId: string, slug: string): Promise<SpreadLookup>;
     /** Whether lookups are in effect (on, and the server on this computer). */
     active(): Promise<boolean>;
   };
@@ -41,6 +49,14 @@ export interface PageWorkerDeps {
   knowledge: { objects: { get(id: string): Promise<KnowledgeObject> } };
   /** The server's UI link when it serves one (see probeUi). */
   uiProbe(): Promise<string | null>;
+  /**
+   * The revisit worker: the page's highlights through the page-captures
+   * lookup's gate and cache, and the anchors a tab's paint did not resolve.
+   */
+  revisit: {
+    pageFor(url: string): Promise<PagePaint | { blocked: PageBlock }>;
+    missingOn(tabId: number, url: string): string[];
+  };
 }
 
 /**
@@ -68,6 +84,28 @@ export async function probeUi(serverUrl: string, fetchImpl: typeof fetch): Promi
   } catch {
     return null;
   }
+}
+
+/** The spread's slug: a short string a `mention=="…"` search can quote. */
+function slugOf(v: unknown): string {
+  if (typeof v !== 'string' || v === '' || v.length > MAX_PARAM || /["\\]/.test(v)) {
+    throw new Error(`page: slug must be a string of 1-${MAX_PARAM} characters, without quotes or backslashes`);
+  }
+  return v;
+}
+
+/** The server's spread as the panel gets it; anything but counts for every stance is refused. */
+function tallyOf(spread: EntityStanceSpread): SpreadView {
+  const by = (spread as { by_stance?: unknown })?.by_stance;
+  const count = (v: unknown): number => {
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('page: malformed stance spread');
+    return v;
+  };
+  if (typeof by !== 'object' || by === null) throw new Error('page: malformed stance spread');
+  const byStance = Object.fromEntries(
+    [...STANCES, 'none' as const].map((s) => [s, count((by as Record<string, unknown>)[s])]),
+  ) as StanceTally;
+  return { total: count(spread.total), byStance };
 }
 
 function windowOf(params: PageParams | undefined): number | undefined {
@@ -113,6 +151,58 @@ export class PageWorker implements PageService {
     if (!tab) return { blocked: 'no-tab' };
     if (tab.incognito) return { blocked: 'incognito' };
     return this.deps.lookups.related(tab.url ?? '', params.objectId, (o) => relatedQuery(o.mentions ?? []), RELATED_LIMIT);
+  }
+
+  /**
+   * The page's highlight captures for the side panel: the revisit read
+   * (same gate, same cache; nothing reaches the tab), what did not resolve
+   * when the tab last painted this page, and how many are past the limit.
+   */
+  async captures(params: PageParams): Promise<PageCapturesView> {
+    const tab = await this.tab(params);
+    if (!tab) return { blocked: 'no-tab' };
+    if (tab.incognito) return { blocked: 'incognito' };
+    const page = await this.deps.revisit.pageFor(tab.url ?? '');
+    if ('blocked' in page) return { blocked: page.blocked };
+    const { highlights, url } = page.request;
+    const notOwn = new Set(page.notOwn);
+    const ids = new Set(highlights.map((h) => h.id));
+    const missing = tab.id === undefined ? [] : this.deps.revisit.missingOn(tab.id, url).filter((id) => ids.has(id));
+    return {
+      items: highlights.map((h) => ({
+        id: h.id,
+        quote: h.anchor.exact,
+        stance: h.stance,
+        note: h.note,
+        own: !notOwn.has(h.id),
+        capturedAt: h.capturedAt,
+      })),
+      missing,
+      overLimit: page.overLimit.length,
+      moreOnServer: page.truncated,
+    };
+  }
+
+  /**
+   * The stance spread of a mention of the page's object, through the
+   * lookup worker (its gate, history probe and re-check; the object must
+   * be one the lookup found for the window's page and carry the mention).
+   * A caller that is not the owner is refused by the server (403
+   * OWNER_ONLY_FIELD): `ownerOnly`.
+   */
+  async stanceSpread(params: PageParams & { objectId: string; slug: string }): Promise<SpreadView> {
+    const slug = slugOf(params?.slug);
+    const tab = await this.tab(params);
+    if (!tab) return { blocked: 'no-tab' };
+    if (tab.incognito) return { blocked: 'incognito' };
+    try {
+      const r = await this.deps.lookups.spread(tab.url ?? '', params.objectId, slug);
+      return r.blocked ? { blocked: r.blocked } : tallyOf(r.spread);
+    } catch (e) {
+      const r = e as { kind?: unknown; status?: unknown; code?: unknown } | null;
+      if (r?.kind === 'rejected' && r.status === 403 && r.code === 'OWNER_ONLY_FIELD') return { ownerOnly: true };
+      throw e;
+    }
   }
 
   /** Probed only while lookups are in effect: else no link, and nothing sent. */

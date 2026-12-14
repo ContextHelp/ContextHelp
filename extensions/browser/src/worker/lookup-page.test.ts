@@ -1,11 +1,15 @@
 import { createMemoryStorageAdapter } from '@exo/testing';
-import { createApiClient, type LookupResponse } from '../api/client';
+import { createApiClient, type EntityStanceLookup, type LookupResponse } from '../api/client';
 import type { KnowledgeObject } from '../api/types';
 import { createLookupStore } from '../models/lookups';
 import { LookupWorker, type LookupContext } from './lookup';
 
 const LOCAL = 'http://localhost:8080';
 const PAGE = 'https://example.com/a';
+const SPREAD = {
+  total: 3,
+  by_stance: { agree: 2, 'lean-agree': 0, neutral: 0, 'lean-disagree': 0, disagree: 1, none: 0 },
+};
 
 /**
  * The sidebar's page reads (FR-10, FR-11): the same gate as the badge,
@@ -29,6 +33,7 @@ function world(over: Partial<LookupContext> = {}, answer: (q: string) => Partial
     ),
     // Repaint's lookup; never sent by the page reads.
     pageCaptures: jest.fn(async () => ({ data: [], total: 0, next_cursor: null, historyOff: true })),
+    entityStance: jest.fn(async (_slug: string): Promise<EntityStanceLookup> => ({ ...SPREAD, historyOff: true })),
   };
   const ctx: LookupContext = {
     serverUrl: LOCAL,
@@ -287,5 +292,136 @@ describe('page lookups: the reason after the probe round trip is the real one', 
     await w.worker.forget();
     reply.resolve();
     await expect(p).resolves.toEqual({ blocked: 'domain' });
+  });
+});
+
+describe('stance spread for the sidebar (history off, behind the lookup gate)', () => {
+  const spreads = (w: ReturnType<typeof world>) => w.api.entityStance.mock.calls.length;
+
+  it("asks for the spread of a mention the page's object carries, after the probe, on the lookup's server", async () => {
+    const w = world();
+    await expect(w.worker.spread(PAGE, 'o1', 'b')).resolves.toEqual({ spread: { ...SPREAD, historyOff: true } });
+    expect(w.api.entityStance).toHaveBeenCalledWith('b');
+    expect(w.api.object).toHaveBeenCalledWith('o1');
+  });
+
+  it('an object the lookup did not find for the page, or a mention it does not carry: not-this-page, spread never asked', async () => {
+    const w = world();
+    await expect(w.worker.spread(PAGE, 'elsewhere', 'a')).resolves.toEqual({ blocked: 'not-this-page' });
+    expect(w.api.object).not.toHaveBeenCalled();
+    await expect(w.worker.spread(PAGE, 'o1', 'zz')).resolves.toEqual({ blocked: 'not-this-page' });
+    expect(spreads(w)).toBe(0);
+  });
+
+  it('a worker restarted with the page lookup still cached, the server recording history: no spread request', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    // The server now records history; the fresh worker has no probe answer in memory.
+    w.api.lookup.mockImplementation(async () => ({ data: [], total: 0, historyOff: false }));
+    const fresh = w.restart();
+    await expect(fresh.spread(PAGE, 'o1', 'a')).resolves.toEqual({ blocked: 'history-recorded' });
+    // The cached lookup answered the page, the probe went, and it refused.
+    expect(w.api.lookup.mock.calls.filter(([q]) => isProbe(q))).toHaveLength(2);
+    expect(spreads(w)).toBe(0);
+    await expect(fresh.status()).resolves.toBe('history-recorded');
+  });
+
+  it('a worker restarted with the page lookup still cached probes the server before the spread', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const fresh = w.restart();
+    const order: string[] = [];
+    w.api.lookup.mockImplementation(async (q: string) => {
+      order.push(isProbe(q) ? 'probe' : 'lookup');
+      return { data: [], total: 0, historyOff: true };
+    });
+    w.api.entityStance.mockImplementation(async () => {
+      order.push('spread');
+      return { ...SPREAD, historyOff: true };
+    });
+    await expect(fresh.spread(PAGE, 'o1', 'a')).resolves.toMatchObject({ spread: { total: 3 } });
+    expect(order).toEqual(['probe', 'spread']);
+  });
+
+  it('an answer without X-Search-History: off is dropped and turns lookups off for the server', async () => {
+    const w = world();
+    w.api.entityStance.mockResolvedValue({ ...SPREAD, historyOff: false });
+    await expect(w.worker.spread(PAGE, 'o1', 'a')).resolves.toEqual({ blocked: 'history-recorded' });
+    await expect(w.worker.status()).resolves.toBe('history-recorded');
+    const sent = w.api.lookup.mock.calls.length;
+    await expect(w.worker.page('https://example.com/b')).resolves.toEqual({ blocked: 'history-recorded' });
+    await expect(w.worker.spread(PAGE, 'o1', 'a')).resolves.toEqual({ blocked: 'history-recorded' });
+    expect(w.api.lookup.mock.calls.length).toBe(sent);
+    expect(spreads(w)).toBe(1);
+  });
+
+  it('a probe answer without the header: no spread request at all, history-recorded', async () => {
+    const w = world({}, () => ({ historyOff: false }));
+    await expect(w.worker.spread(PAGE, 'o1', 'a')).resolves.toEqual({ blocked: 'history-recorded' });
+    expect(w.api.object).not.toHaveBeenCalled();
+    expect(spreads(w)).toBe(0);
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>) => unknown, string]>([
+    ['lookups turned off', (w) => (w.ctx.lookupsEnabled = false), 'lookups-off'],
+    ['the domain denied', (w) => (w.ctx.domainDeny = ['example.com']), 'domain'],
+    ['the server made remote', (w) => (w.ctx.serverUrl = 'https://ctxt.example.test'), 'remote-server'],
+    ['the tabs grant lost', (w) => (w.grant.tabs = false), 'no-grant'],
+    ['another local server', (w) => (w.ctx.serverUrl = 'http://127.0.0.1:9000'), 'changed'],
+    ['another profile', (w) => (w.ctx.profile = 'work'), 'changed'],
+    ['the kept answers wiped (epoch)', (w) => w.worker.forget(), 'changed'],
+  ])('the gate changes between the check and the send (%s): no spread request', async (_, flip, reason) => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const read = deferred<KnowledgeObject>();
+    w.api.object.mockImplementationOnce(() => read.promise);
+    const p = w.worker.spread(PAGE, 'o1', 'a');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(w.api.object).toHaveBeenCalledTimes(1);
+    await flip(w);
+    read.resolve({ id: 'o1', type: 'article', created_at: '', updated_at: '', mentions: ['ctxt://entity/a'] });
+    await expect(p).resolves.toEqual({ blocked: reason });
+    expect(spreads(w)).toBe(0);
+  });
+
+  it('the kept answers wiped while the spread is in flight: the answer is dropped', async () => {
+    const w = world();
+    await w.worker.page(PAGE);
+    const answer = deferred<EntityStanceLookup>();
+    w.api.entityStance.mockImplementationOnce(() => answer.promise);
+    const p = w.worker.spread(PAGE, 'o1', 'a');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(spreads(w)).toBe(1);
+    w.ctx.lookupsEnabled = false;
+    await w.worker.forget();
+    answer.resolve({ ...SPREAD, historyOff: true });
+    await expect(p).resolves.toEqual({ blocked: 'lookups-off' });
+  });
+
+  it('sends history=false for the spread on the wire', async () => {
+    const urls: string[] = [];
+    const json = (body: unknown) =>
+      ({
+        status: 200,
+        ok: true,
+        text: async () => JSON.stringify(body),
+        headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? 'off' : null) },
+      }) as unknown as Response;
+    const api = createApiClient({
+      baseUrl: LOCAL,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.includes('/api/v1/objects/o1')) return json({ id: 'o1', mentions: ['ctxt://entity/a'] });
+        if (url.includes('/stance')) return json(SPREAD);
+        return json({ data: [{ id: 'o1' }], total: 1 });
+      },
+    });
+    const w = world({ api });
+    await expect(w.worker.spread(PAGE, 'o1', 'a')).resolves.toMatchObject({ spread: { total: 3, historyOff: true } });
+    const sent = urls.filter((u) => new URL(u).pathname.endsWith('/stance'));
+    expect(sent).toHaveLength(1);
+    expect(new URL(sent[0]).pathname).toBe('/api/v1/entities/a/stance');
+    expect(new URL(sent[0]).searchParams.get('history')).toBe('false');
   });
 });

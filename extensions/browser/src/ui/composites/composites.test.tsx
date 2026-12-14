@@ -224,6 +224,11 @@ describe('StanceBadge and StanceBar', () => {
     expect(agree.style.flexGrow).toBe('8');
     expect(describeCounts({})).toBe('No stance');
   });
+
+  it('takes a spoken name over the counts when one is given', () => {
+    render(<StanceBar counts={{}} label="Not shown" />);
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Not shown');
+  });
 });
 
 describe('ProfileSwitcher', () => {

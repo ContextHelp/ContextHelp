@@ -1,5 +1,6 @@
 import { defineService } from '@exo/messaging';
 import type { KnowledgeObject } from '../api/types';
+import type { Stance } from '../ui/stance';
 import type { Opening } from './navigate';
 
 /**
@@ -76,6 +77,46 @@ export type PageView =
  */
 export type RelatedView = { blocked: PageBlock } | { blocked?: undefined; items: KnowledgeObject[] };
 
+/**
+ * A highlight captured from the page (S-14), as the side panel lists it:
+ * the quote, stance and note; `own` false for someone else's capture,
+ * which carries no stance or note and counts toward no stance value.
+ */
+export type PageCapture = {
+  /** The capture's object id. */
+  id: string;
+  /** The quoted text (the anchor's `exact`). */
+  quote: string;
+  stance: Stance | null;
+  note: string;
+  own: boolean;
+  capturedAt: string;
+};
+
+/**
+ * The page's highlight captures, or why they were not asked for. `missing`:
+ * ids whose anchor did not resolve when the tab last painted the page ("not
+ * on page anymore"); `overLimit`: how many past the paint limit are neither
+ * painted nor listed; `moreOnServer`: the server holds more than its first
+ * page (its answer's `next_cursor` was not null).
+ */
+export type PageCapturesView =
+  | { blocked: PageBlock }
+  | { blocked?: undefined; items: PageCapture[]; missing: string[]; overLimit: number; moreOnServer: boolean };
+
+/** Every stance value and `none`, each counted. */
+export type StanceTally = Record<Stance | 'none', number>;
+
+/**
+ * The caller's stance spread for a mention of the page's object (S-15), or
+ * why not: `ownerOnly` when the server refused a caller that is not the
+ * owner (the panel hides the spread).
+ */
+export type SpreadView =
+  | { blocked: PageBlock }
+  | { blocked?: undefined; ownerOnly: true }
+  | { blocked?: undefined; ownerOnly?: undefined; total: number; byStance: StanceTally };
+
 /** Which window's active tab a page read is about; the worker resolves the tab. */
 export interface PageParams {
   windowId?: number;
@@ -99,6 +140,18 @@ export interface PageService {
    * never goes to the server before a capture (ADR-092 rule 8).
    */
   related(params: PageParams & { objectId: string }): Promise<RelatedView>;
+  /**
+   * The highlight captures of the window's page, through the page-captures
+   * lookup's gate and cache (the ones revisit paints from), with what is
+   * not shown: anchors that did not resolve, highlights past the limit.
+   */
+  captures(params: PageParams): Promise<PageCapturesView>;
+  /**
+   * The stance spread of `slug`, a mention of `objectId`: only for an
+   * object the lookup found for the window's page and a mention it carries
+   * (`not-this-page` otherwise); the gate runs again first.
+   */
+  stanceSpread(params: PageParams & { objectId: string; slug: string }): Promise<SpreadView>;
   /** `<server>/ui/` when lookups are in effect and the server serves its UI there (200), else null. */
   uiLink(): Promise<string | null>;
 }
