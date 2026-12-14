@@ -101,6 +101,12 @@ export interface Capture {
   anchor?: QuoteAnchor;
   /** CSS selector of a captured element. */
   selector?: string;
+  /**
+   * A pending page capture's blocks included anyway from the ingest preview
+   * (FR-23), as selectors, in the order included; their markdown is in the
+   * body. The extension's record only: never posted.
+   */
+  include?: string[];
   /** Server pipeline named at staging; absent = the server's default for the kind. */
   pipeline?: string;
   attachTo?: string;
@@ -213,6 +219,7 @@ const captureSchema = objectSchema<Capture>((c) => {
   for (const k of ['profile', 'note', 'selector', 'pipeline', 'attachTo', 'jobId', 'objectId', 'error'])
     if (!optStr(c[k])) bad.push(k);
   for (const k of ['hints', 'mentions']) if (!strList(c[k])) bad.push(k);
+  if (c.include !== undefined && !strList(c.include)) bad.push('include');
   for (const k of ['createdAt', 'updatedAt']) if (!num(c[k])) bad.push(k);
   if (!KINDS.includes(c.kind as string)) bad.push('kind');
   if (!STATES.includes(c.state as string)) bad.push('state');
@@ -367,6 +374,33 @@ export function createCaptureStore({
         hints: [...to.hints],
         mentions: [...to.mentions],
         ...(to.profile ? { profile: to.profile } : {}),
+        updatedAt: now(),
+      };
+      assertValid(next);
+      await captures.save(next);
+      return next;
+    },
+
+    /**
+     * Include anyway: `selector` joins a pending capture's `include[]` and
+     * `body` (the stored body with the block's markdown appended) replaces
+     * its body, with the fingerprint for it. Only while pending: once
+     * queued the body is what is sent. Body first, then the record read
+     * again, so a capture queued in between keeps its state.
+     */
+    async include(id: string, change: { selector: string; body: string; fingerprint: string }): Promise<Capture> {
+      if ((await load(id)).state !== 'pending') throw new InvalidTransition('pending', 'pending');
+      const previous = await payloads.find(id);
+      await payloads.save({ id, body: change.body });
+      const c = await load(id);
+      if (c.state !== 'pending') {
+        if (previous) await payloads.save(previous);
+        throw new InvalidTransition(c.state, 'pending');
+      }
+      const next: Capture = {
+        ...c,
+        include: [...(c.include ?? []), change.selector],
+        fingerprint: change.fingerprint,
         updatedAt: now(),
       };
       assertValid(next);

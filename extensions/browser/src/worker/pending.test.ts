@@ -101,6 +101,7 @@ function world() {
       dryRuns.push(req);
       return { pipeline: req.pipeline ?? '', strategy: 'github_repo_fetcher', fetched: { source: req.url, steps: ['github_repo_fetcher'] }, word_estimate: 9 };
     },
+    includeOf: (tabId: number, url: string): Promise<string[] | null> => pending.includeOf(tabId, url),
   });
   const pending = new PendingWorker({ captures, sittings, jobs, tabInfo, settings: async () => settings, content, previews });
   const capture = new CaptureWorker({
@@ -110,7 +111,11 @@ function world() {
     tabInfo,
     content: {
       // A sidebar form request: what `request` set; else the whole page, the readable page of the tab's document.
-      extract: async (tabId: number, kind: string): Promise<ExtractResult> => {
+      extract: async (tabId: number, kind: string, opts?: { selector?: string; dropped?: boolean }): Promise<ExtractResult> => {
+        // Include anyway: the dropped block the selector names.
+        if (kind === 'element' && opts?.dropped) {
+          return { kind: 'element', url: tabs.get(tabId)!.url!, title: 'A post', selector: opts.selector, content: `block ${opts.selector}` };
+        }
         if (extracted) return extracted;
         if (kind !== 'page') throw new Error('not used');
         const url = tabs.get(tabId)!.url!;
@@ -124,6 +129,7 @@ function world() {
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),
     purge: () => pending.purge(),
+    heldPage: (tabId, url) => pending.heldPage(tabId, url),
     now: clock.now,
   });
   const stage = async (text: string, tabId = 1) =>
@@ -630,9 +636,43 @@ describe('the ingest preview of a pending page capture (FR-23)', () => {
     const { sittingId } = (await w.pending.forTab(1))!;
     await w.pending.remove(sittingId, id);
     await w.settle();
-    expect(shows(w)).toEqual(['page', 'page']);
+    expect(shows(w)).toEqual(['page', 'page', 'page']);
     await w.previews.release(1, `${FORM_HOLDER}:1`);
-    expect(shows(w)).toEqual(['page', 'page', 'none']);
+    expect(shows(w)).toEqual(['page', 'page', 'page', 'none']);
+  });
+
+  it('include anyway: offered while the page capture holds the preview, added to that capture, gone once it lets go', async () => {
+    const w = world();
+    const req = () => w.shown.filter((x) => x.tabId === 1).map((x) => x.request);
+    await w.previews.hold(1, `${FORM_HOLDER}:1`);
+    // The form alone: nothing to include into.
+    expect(req()).toStrictEqual([{ show: 'page' }]);
+    expect(w.pending.heldPage(1, PAGE)).toBeUndefined();
+    await expect(w.capture.include({ tabId: 1, url: PAGE }, { selector: 'div.ad' })).rejects.toMatchObject({ name: 'NothingToInclude' });
+
+    const id = await w.stagePage();
+    await w.settle();
+    expect(req().at(-1)).toStrictEqual({ show: 'page', includable: true });
+    expect(w.pending.heldPage(1, `${PAGE}#comments`)).toBe(id);
+    expect(w.pending.heldPage(2, PAGE)).toBeUndefined();
+    expect(w.pending.heldPage(1, OTHER)).toBeUndefined();
+
+    await expect(w.capture.include({ tabId: 1, url: PAGE }, { selector: 'div.ad' })).resolves.toEqual({ captureId: id });
+    expect(await w.pending.includeOf(1, PAGE)).toEqual(['div.ad']);
+    expect(await w.captures.body(id)).toBe(`the article at ${PAGE}\n\nblock div.ad`);
+    // A preview drawn again starts from what is included.
+    await w.previews.hold(1, `${FORM_HOLDER}:2`);
+    expect(req().at(-1)).toStrictEqual({ show: 'page', includable: true, include: ['div.ad'] });
+    expect(w.calls).toEqual([]);
+
+    const { sittingId } = (await w.pending.forTab(1))!;
+    await w.pending.capture(sittingId);
+    await w.settle();
+    expect(w.pending.heldPage(1, PAGE)).toBeUndefined();
+    expect(await w.pending.includeOf(1, PAGE)).toBeNull();
+    expect(req().at(-1)).toStrictEqual({ show: 'page' });
+    await w.jobs.settled();
+    expect(w.calls.map((c) => c.body.content)).toEqual([`the article at ${PAGE}\n\nblock div.ad`]);
   });
 
   it('the tab leaving the page releases the hold there; the pending capture is kept', async () => {
@@ -656,7 +696,8 @@ describe('the ingest preview of a pending page capture (FR-23)', () => {
     await w.pending.remove(sittingId, id);
     await w.stagePage();
     await w.settle();
-    expect(shows(w)).toEqual(['server', 'server', 'server']);
+    // Form, capture, drawn again when the capture let go (the form stays), the next capture.
+    expect(shows(w)).toEqual(['server', 'server', 'server', 'server']);
     expect(w.dryRuns).toEqual([{ url: REPO, pipeline: 'url.repo' }]);
   });
 

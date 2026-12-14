@@ -7,6 +7,7 @@
  * The page itself is never a field: an element or the page is read by the
  * worker through the content extract path, a note's title from the tab.
  */
+import { MAX_PREVIEW_SELECTOR } from '../content/protocol';
 import { ANCHOR_CONTEXT, type QuoteAnchor } from '../content/selection';
 import { isStanceValue, type Stance } from '../models/captures';
 import { MAX_MARKDOWN_BYTES } from '../models/markdown';
@@ -65,8 +66,14 @@ export type PageDraft = { stance: Stance | null; note?: string };
 /** Note: the typed text; the title is the tab's. */
 export type NoteDraft = { text: string; stance: Stance | null };
 
+/**
+ * Include anyway (FR-23): the dropped block by selector; the worker reads
+ * its markdown from the page and adds it to the pending page capture.
+ */
+export type IncludeDraft = { selector: string };
+
 /** A draft field the worker bounds. */
-export type DraftField = 'selection' | 'title' | 'note' | 'anchor' | 'selector' | 'text';
+export type DraftField = 'selection' | 'title' | 'note' | 'anchor' | 'selector' | 'text' | 'include';
 
 const TOO_LARGE_TEXT: Record<DraftField, string> = {
   selection: 'This selection is too large to capture.',
@@ -75,6 +82,7 @@ const TOO_LARGE_TEXT: Record<DraftField, string> = {
   anchor: 'This selection is too large to capture.',
   selector: 'This element cannot be captured from here.',
   text: 'The note is too long to capture.',
+  include: 'This block does not fit in the capture.',
 };
 
 /**
@@ -149,4 +157,15 @@ export function checkNoteDraft(d: unknown): NoteDraft {
   const text = v.text.trim();
   if (utf8Bytes(text) > MAX_NOTE_TEXT_BYTES) throw new DraftTooLarge('text');
   return { text, stance: v.stance };
+}
+
+/**
+ * Include anyway's draft: a selector the preview can carry back
+ * (`MAX_PREVIEW_SELECTOR`), else `DraftTooLarge`.
+ */
+export function checkIncludeDraft(d: unknown): IncludeDraft {
+  const v = fieldsOf(d);
+  if (!isText(v.selector) || !v.selector.trim()) invalid('selector');
+  if (v.selector.length > MAX_PREVIEW_SELECTOR) throw new DraftTooLarge('include');
+  return { selector: v.selector };
 }

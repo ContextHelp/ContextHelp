@@ -6,14 +6,16 @@
  * is sent. A pipeline that fetches the page on the server gets a label (the
  * dry run's, S-17, when the worker sent one) and no outline. The worker shows and removes it
  * (`content.preview`, ./serve.ts). The preview sends nothing: it has no
- * service, bus or HTTP client; include anyway goes through its seam.
+ * service, bus or HTTP client; include anyway goes through its seam, offered
+ * only while a pending page capture holds the page (`includable`).
  */
 import { createElement, type MouseEvent } from 'react';
 import { readableReport, type DroppedBlock } from '../../models/readable-page';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import type { Box } from '../card/place';
-import { TOP_Z } from '../layer';
+import { CONTAINED, TOP_Z } from '../layer';
 import { buildSelector } from '../picker';
+import { refusalText } from '../refusal';
 import { ingestLabel } from './label-text';
 import { IngestPreview } from './Preview';
 
@@ -25,16 +27,23 @@ export type PreviewSource =
       pipeline?: string;
       /** The pending capture's `include[]`: blocks already included anyway. */
       include?: readonly string[];
+      /**
+       * A pending page capture holds the page: dropped blocks offer include
+       * anyway. Without it (only the form holds the page) they do not.
+       */
+      includable?: boolean;
     }
   /** The dry-run label (S-17), built by the worker; nothing is outlined. */
   | { kind: 'server'; label: string };
 
 /**
- * The include-anyway seam: ask the worker to add `selector` to the pending
- * capture's `include[]`. Only the selector goes: at submit the worker
- * extracts the page again with it, so the page never supplies the body.
- * Rejecting leaves the block dimmed. Not wired yet (the pending store has
- * no include[]): without it the control is hidden.
+ * The include-anyway seam: ask the worker to add the block `selector`
+ * names to the pending page capture (`capture.page.include`). Only the
+ * selector goes: the worker reads the block's markdown from the page
+ * itself, appends it to the stored body and the selector to the capture's
+ * `include[]`, so the page never supplies the body. Rejecting leaves the
+ * block dimmed and says why on it: a named worker refusal's text, else a
+ * generic line.
  */
 export type IncludeAnyway = (block: { selector: string }) => Promise<void>;
 
@@ -44,7 +53,7 @@ export interface PreviewDeps {
   doc?: Document;
   /** An element's box in page coordinates; the browser's by default. */
   boxOf?: (el: Element) => Box;
-  /** Absent: dropped blocks offer no include anyway. */
+  /** Absent: dropped blocks offer no include anyway (nor without `includable`). */
   includeAnyway?: IncludeAnyway;
   /** Whether a click came from the user; the browser's `isTrusted` by default. */
   isTrusted?: (e: Event) => boolean;
@@ -57,10 +66,10 @@ export interface PreviewController {
   remove(): void;
 }
 
-/** Events that stop at the host, as with the card. */
-const CONTAINED = ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click'];
-
 let active: PreviewController | null = null;
+
+/** What a block says when its include failed for no named reason. */
+const INCLUDE_FAILED = 'Could not include this block. Try again.';
 
 function browserBox(el: Element): Box {
   const r = el.getBoundingClientRect();
@@ -93,29 +102,41 @@ export function showPreview(
   const mount: ShadowMount = mountInShadow(host, { css });
 
   let include = source.kind === 'page' ? [...(source.include ?? [])] : [];
+  const canInclude = source.kind === 'page' && source.includable === true && includeAnyway !== undefined;
   let kept: Element | null = null;
   let dropped: DroppedBlock[] = [];
   let removed = false;
+  /** Blocks whose include is in flight: their control is disabled, a second click sends nothing. */
+  const inFlight = new Set<Element>();
+  /** Blocks whose last include failed, with why: they say so until tried again. */
+  const failed = new Map<Element, string>();
 
   async function includeBlock(index: number, e: MouseEvent<HTMLButtonElement>) {
-    if (!includeAnyway || !isTrusted(e.nativeEvent)) return;
+    if (!canInclude || !includeAnyway || !isTrusted(e.nativeEvent)) return;
     const block = dropped[index];
-    if (!block) return;
+    if (!block || inFlight.has(block.element)) return;
+    const el = block.element;
+    failed.delete(el);
     let selector: string;
     try {
-      selector = buildSelector(block.element);
-    } catch {
+      selector = buildSelector(el);
+    } catch (err) {
       // No selector names the block alone: it cannot be stored to include.
+      failed.set(el, refusalText(err, INCLUDE_FAILED));
+      render();
       return;
     }
+    inFlight.add(el);
+    render();
     try {
       await includeAnyway({ selector });
-    } catch {
-      return;
+      include = [...include, selector];
+    } catch (err) {
+      failed.set(el, refusalText(err, INCLUDE_FAILED));
+    } finally {
+      inFlight.delete(el);
     }
-    if (removed) return;
-    include = [...include, selector];
-    render();
+    if (!removed) render();
   }
 
   function render() {
@@ -130,8 +151,13 @@ export function showPreview(
       createElement(IngestPreview, {
         label: ingestLabel({ pipeline: source.pipeline, strategy: report.via, words: report.words }),
         kept: kept ? boxOf(kept) : null,
-        dropped: dropped.map((d) => ({ reason: d.reason, box: boxOf(d.element) })),
-        onInclude: includeAnyway ? (i, e) => void includeBlock(i, e) : undefined,
+        dropped: dropped.map((d) => ({
+          reason: d.reason,
+          box: boxOf(d.element),
+          busy: inFlight.has(d.element),
+          failure: failed.get(d.element),
+        })),
+        onInclude: canInclude ? (i, e) => void includeBlock(i, e) : undefined,
       }),
     );
   }

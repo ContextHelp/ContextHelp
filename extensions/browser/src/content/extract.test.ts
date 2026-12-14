@@ -1,6 +1,7 @@
 import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
 import { userClick } from '../../tests/user-event';
 import { NoSelection } from './selection';
+import { readablePage } from '../models/readable-page';
 import { ElementNotFound, extract } from './extract';
 import { CONTENT_EXTRACT, MAX_SELECTOR_BYTES, UntrustedSender, serveContent } from './protocol';
 import type { ContentProtocol } from './protocol';
@@ -93,6 +94,25 @@ describe('extract', () => {
     expect(document.documentElement.children.length).toBe(before);
   });
 
+  it('a dropped block (include anyway): the markdown it adds; appended, the body the preview shows', async () => {
+    load('article-chrome.html');
+    const before = readablePage(document).markdown;
+    const r = await extract('element', { href: PAGE_URL }, { selector: 'div.ad-slot', dropped: true });
+    expect(r).toMatchObject({ kind: 'element', selector: 'div.ad-slot', truncated: false });
+    expect(r.content).toBe('Sponsored: waterproof jackets at half price this week.');
+    // The worker appends it after a blank line: exactly what readablePage posts with the block included.
+    expect(`${before}\n\n${r.content}`).toBe(readablePage(document, { include: ['div.ad-slot'] }).markdown);
+  });
+
+  it.each([
+    ['kept: a paragraph of the region', 'article > p:first-of-type'],
+    ['kept: the region itself', 'article.story'],
+    ['not on the page', '#nowhere'],
+  ])('a block asked as dropped that is %s: ElementNotFound', async (_, selector) => {
+    load('article-chrome.html');
+    await expect(extract('element', { href: PAGE_URL }, { selector, dropped: true })).rejects.toBeInstanceOf(ElementNotFound);
+  });
+
   it('rejects an unknown kind', async () => {
     await expect(extract('bogus' as never, { href: PAGE_URL })).rejects.toThrow(/unknown extract kind/);
   });
@@ -141,6 +161,7 @@ describe('serveContent', () => {
     const worker = { context: 'background', trusted: true };
     const call = (data: object) => handlers[0]({ data, sender: worker });
     await expect(call({ kind: 'element', selector: '#rainfall' })).resolves.toMatchObject({ selector: '#rainfall' });
+    await expect(call({ kind: 'element', selector: '#rainfall', dropped: true })).rejects.toBeInstanceOf(ElementNotFound);
     await expect(call({ kind: 'element', selector: 7 })).rejects.toBeInstanceOf(TypeError);
     await expect(call({ kind: 'element', selector: 'a'.repeat(MAX_SELECTOR_BYTES + 1) })).rejects.toBeInstanceOf(TypeError);
   });

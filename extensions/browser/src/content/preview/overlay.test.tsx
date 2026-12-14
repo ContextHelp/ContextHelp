@@ -10,7 +10,13 @@ import { countWords, readablePage } from '../../models/readable-page';
 import { installDomShims } from '../../ui/testing/dom';
 import type { Box } from '../card/place';
 import { extract } from '../extract';
+import { buildSelector, SelectorNotUnique } from '../picker';
 import { hidePreview, showPreview, type IncludeAnyway, type PreviewController } from './overlay';
+
+jest.mock('../picker', () => {
+  const actual = jest.requireActual<typeof import('../picker')>('../picker');
+  return { ...actual, buildSelector: jest.fn(actual.buildSelector) };
+});
 
 installDomShims();
 
@@ -79,6 +85,8 @@ function show(...args: Parameters<typeof showPreview>): PreviewController {
 }
 
 const PAGE = { kind: 'page' } as const;
+/** A page a pending page capture holds: its dropped blocks offer include anyway. */
+const HELD = { kind: 'page', includable: true } as const;
 const DEPS = { css: '', boxOf };
 
 describe('outline = the region whose markdown is posted', () => {
@@ -150,7 +158,7 @@ describe('include anyway', () => {
     load('article-chrome.html');
     const before = readablePage(document).markdown;
     const { calls, deps } = world();
-    show(PAGE, deps);
+    show(HELD, deps);
     const words = label();
     await act(async () => {
       fireEvent.click(adButton());
@@ -171,7 +179,7 @@ describe('include anyway', () => {
 
   it('each include anyway is described by the reason beside it', () => {
     load('article-chrome.html');
-    show(PAGE, world().deps);
+    show(HELD, world().deps);
     const button = adButton();
     expect(button.className).not.toMatch(/\bp-0\b|\bh-auto\b/);
     const reason = root().querySelector(`[id="${button.getAttribute('aria-describedby')}"]`);
@@ -180,14 +188,21 @@ describe('include anyway', () => {
 
   it('starts from the blocks the pending capture already includes', () => {
     load('article-chrome.html');
-    show({ kind: 'page', include: ['div.ad-slot'] }, world().deps);
+    show({ ...HELD, include: ['div.ad-slot'] }, world().deps);
     expect(dimmed().map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'signup', 'nav']);
+  });
+
+  it('no pending page capture holds the page (the form alone): no include anyway action', () => {
+    load('article-chrome.html');
+    show(PAGE, world().deps);
+    expect(dimmed()).toHaveLength(6);
+    expect(within(root()).queryAllByRole('button', { name: 'include anyway' })).toEqual([]);
   });
 
   it('a refused include leaves the block dimmed and the label as it was', async () => {
     load('article-chrome.html');
     const { calls, deps } = world('fail');
-    show(PAGE, deps);
+    show(HELD, deps);
     const words = label();
     await act(async () => {
       fireEvent.click(adButton());
@@ -197,10 +212,135 @@ describe('include anyway', () => {
     expect(label()).toBe(words);
   });
 
+  it('an unnamed failure says the generic line on that block, which stays dimmed; the others say nothing', async () => {
+    load('article-chrome.html');
+    show(HELD, world('fail').deps);
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    const ad = dimmed()[3];
+    expect(ad.dataset.reason).toBe('ad');
+    expect(within(ad).getByRole('alert').textContent).toBe('Could not include this block. Try again.');
+    expect(dimmed().filter((b) => b !== ad).flatMap((b) => within(b).queryAllByRole('alert'))).toEqual([]);
+  });
+
+  it.each([
+    ['DraftTooLarge', 'This block does not fit in the capture.'],
+    ['NothingToInclude', 'There is no pending page capture to add this block to. Clip the page, then include it.'],
+  ])('a named worker refusal (%s) says its reason on that block', async (name, message) => {
+    load('article-chrome.html');
+    // As it crosses RPC: name and fixed message, no class.
+    const refusal = Object.assign(new Error(message), { name });
+    const includeAnyway: IncludeAnyway = async () => {
+      throw refusal;
+    };
+    show(HELD, { ...DEPS, includeAnyway, isTrusted: () => true });
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(within(dimmed()[3]).getByRole('alert').textContent).toBe(message);
+  });
+
+  it('a block no selector names alone says so too, and nothing is sent', async () => {
+    load('article-chrome.html');
+    jest.mocked(buildSelector).mockImplementationOnce(() => {
+      throw new SelectorNotUnique();
+    });
+    const { calls, deps } = world();
+    show(HELD, deps);
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(calls).toEqual([]);
+    expect(dimmed()).toHaveLength(6);
+    expect(within(dimmed()[3]).getByRole('alert').textContent).toBe('Could not include this block. Try again.');
+  });
+
+  it('trying again clears the message; an include that then goes through stops dimming the block', async () => {
+    load('article-chrome.html');
+    let answer: 'ok' | 'fail' = 'fail';
+    const calls: string[] = [];
+    const includeAnyway: IncludeAnyway = async ({ selector }) => {
+      calls.push(selector);
+      if (answer === 'fail') throw new Error('Timeout');
+    };
+    show(HELD, { ...DEPS, includeAnyway, isTrusted: () => true });
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(within(dimmed()[3]).queryByRole('alert')).not.toBeNull();
+    answer = 'ok';
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(calls).toHaveLength(2);
+    expect(dimmed().map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'signup', 'nav']);
+    expect(within(root()).queryAllByRole('alert')).toEqual([]);
+  });
+
+  it('while an include is in flight its control is disabled and a second click sends nothing', async () => {
+    load('article-chrome.html');
+    const calls: string[] = [];
+    let settle: () => void = () => undefined;
+    const includeAnyway: IncludeAnyway = ({ selector }) => {
+      calls.push(selector);
+      return new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+    };
+    show(HELD, { ...DEPS, includeAnyway, isTrusted: () => true });
+    const button = adButton();
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(calls).toHaveLength(1);
+    expect(adButton()).toHaveProperty('disabled', true);
+    act(() => {
+      fireEvent.click(adButton());
+    });
+    expect(calls).toHaveLength(1);
+    // The other blocks stay offered.
+    expect(within(dimmed()[0]).getByRole('button', { name: 'include anyway' })).toHaveProperty('disabled', false);
+    await act(async () => {
+      settle();
+    });
+    expect(dimmed().map((b) => b.dataset.reason)).toEqual(['nav', 'aside', 'related', 'signup', 'nav']);
+  });
+
+  it('a refused include gives the control back', async () => {
+    load('article-chrome.html');
+    show(HELD, world('fail').deps);
+    await act(async () => {
+      fireEvent.click(adButton());
+    });
+    expect(adButton()).toHaveProperty('disabled', false);
+  });
+
+  it("Enter and Space on include anyway never reach the page's key handlers", () => {
+    load('article-chrome.html');
+    show(HELD, world().deps);
+    const seen: string[] = [];
+    const listen = (e: Event) => seen.push(`${e.type}:${(e as KeyboardEvent).key}`);
+    const types = ['keydown', 'keyup', 'keypress'];
+    for (const t of types) document.addEventListener(t, listen);
+    try {
+      const button = adButton();
+      for (const key of ['Enter', ' ']) {
+        fireEvent.keyDown(button, { key });
+        fireEvent.keyPress(button, { key, charCode: key === 'Enter' ? 13 : 32 });
+        fireEvent.keyUp(button, { key });
+      }
+    } finally {
+      for (const t of types) document.removeEventListener(t, listen);
+    }
+    expect(seen).toEqual([]);
+  });
+
   it('a click the browser did not see from the user includes nothing', async () => {
     load('article-chrome.html');
     const { calls, deps } = world();
-    show(PAGE, { ...deps, isTrusted: undefined });
+    show(HELD, { ...deps, isTrusted: undefined });
     await act(async () => {
       fireEvent.click(adButton());
     });
@@ -265,7 +405,7 @@ describe('no content leaves the page before submit', () => {
     Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
     try {
       load('article-chrome.html');
-      show(PAGE, { ...DEPS, includeAnyway: async () => undefined, isTrusted: () => true });
+      show(HELD, { ...DEPS, includeAnyway: async () => undefined, isTrusted: () => true });
       await act(async () => {
         fireEvent.click(within(dimmed()[3]).getByRole('button', { name: 'include anyway' }));
       });

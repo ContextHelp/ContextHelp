@@ -277,11 +277,15 @@ describe('worker start: the in-page card', () => {
     expect((await sidebar.forTab(3))?.captures).toHaveLength(2);
   });
 
-  it("Whole page holds the page's ingest preview in its tab; Discard all takes it off; nothing is sent", async () => {
+  it("Whole page holds the page's ingest preview in its tab, includable; include anyway reads the block; Discard all takes it off; nothing is sent", async () => {
     // The tab's content script: the readable page for an extract, and the preview it is asked to show.
     const asked: Array<{ type: string; data: unknown }> = [];
     fake.chrome.tabs.sendMessage.mockImplementation((async (_tabId: number, m: { type: string; data: unknown }) => {
       asked.push({ type: m.type, data: m.data });
+      if (m.type === 'content.extract' && (m.data as { kind: string }).kind === 'element') {
+        const { selector } = m.data as { selector: string };
+        return { ok: true, res: { kind: 'element', url: 'https://example.com/a', title: 'A', selector, content: 'the ad' } };
+      }
       if (m.type === 'content.extract') {
         return { ok: true, res: { kind: 'page', url: 'https://example.com/a', title: 'A', content: 'the article' } };
       }
@@ -289,14 +293,19 @@ describe('worker start: the in-page card', () => {
       return { ok: true, res: { removed: 0 } };
     }) as never);
     const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
-    await card.stagePage({ stance: 'agree' });
+    const { captureId } = await card.stagePage({ stance: 'agree' });
     await new Promise((r) => setTimeout(r, 20));
     const previews = () => asked.filter((x) => x.type === 'content.preview').map((x) => x.data);
-    expect(previews()).toEqual([{ show: 'page' }]);
+    expect(previews()).toEqual([{ show: 'page', includable: true }]);
+    await expect(card.include({ selector: 'div.ad-slot' })).resolves.toEqual({ captureId });
+    expect(asked.filter((x) => x.type === 'content.extract').map((x) => x.data)).toEqual([
+      { kind: 'page' },
+      { kind: 'element', selector: 'div.ad-slot', dropped: true },
+    ]);
     const sidebar = pendingService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
     await sidebar.discardAll((await sidebar.forTab(3))!.sittingId);
     await new Promise((r) => setTimeout(r, 20));
-    expect(previews()).toEqual([{ show: 'page' }, { show: 'none' }]);
+    expect(previews()).toEqual([{ show: 'page', includable: true }, { show: 'none' }]);
     expect(fetched).toEqual([]);
   });
 

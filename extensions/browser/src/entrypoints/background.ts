@@ -192,11 +192,14 @@ export default defineBackground(() => {
   // A code-host page is dry-run (S-17) after the same refusals and domain
   // lists as a capture, only to a server on this computer, on the
   // repository root and pipeline only, once per root (IngestPreviews).
+  // While a pending page capture holds the tab, its dropped blocks offer
+  // include anyway (the pending list knows which capture holds it).
   const previews = new IngestPreviews({
     tabInfo,
     settings: captureSettings,
     content,
     dryRun: async (req) => (await streamConnection(apiDeps)).api.capturePreview(req),
+    includeOf: (tabId: number, url: string): Promise<string[] | null> => pending.includeOf(tabId, url),
   });
   // Pending captures of a page visit (capture mode). Their target profile is
   // the worker's rule over the capture settings (the session's pick on the
@@ -318,6 +321,8 @@ export default defineBackground(() => {
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),
     purge: () => pending.purge(),
+    // Include anyway adds to the pending page capture holding the tab's preview.
+    heldPage: (tabId, url) => pending.heldPage(tabId, url),
   });
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a

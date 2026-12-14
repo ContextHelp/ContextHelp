@@ -1,7 +1,8 @@
 /**
  * The content script's end of the worker's preview request (FR-23). The
  * request is checked and copied: only the pipeline name, include
- * selectors or the server label are passed on, each bounded. The answer
+ * selectors, whether blocks can be included, or the server label are
+ * passed on, each bounded. The answer
  * says whether a preview is shown and nothing else.
  */
 import type { MessageBus, Unsubscribe } from '@exo/types';
@@ -46,7 +47,13 @@ function checkRequest(d: unknown): PreviewSource | null {
       for (const sel of include as unknown[]) {
         if (!isText(sel) || sel.length === 0 || sel.length > MAX_PREVIEW_SELECTOR) invalid('include selector');
       }
-      return { kind: 'page', ...(v.pipeline ? { pipeline: v.pipeline } : {}), include: [...(include as string[])] };
+      if (v.includable !== undefined && typeof v.includable !== 'boolean') invalid('includable');
+      return {
+        kind: 'page',
+        ...(v.pipeline ? { pipeline: v.pipeline } : {}),
+        include: [...(include as string[])],
+        ...(v.includable ? { includable: true } : {}),
+      };
     }
     default:
       invalid('show');

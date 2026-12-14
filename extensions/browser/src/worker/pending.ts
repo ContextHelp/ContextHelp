@@ -5,6 +5,7 @@ import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
 import type { CarryInput, PendingCapture, PendingService, PendingView } from '../services/pending';
 import { isCapturable, normalizeUrl } from '../url/normalize';
+import { REPO_PIPELINE } from '../services/pipeline';
 import { stampedProfile, type CaptureSettings, type TabInfo } from './capture';
 import type { ContentTabs } from './content';
 import { CAPTURE_HOLDER, type IngestPreviews } from './preview';
@@ -88,6 +89,32 @@ export class PendingWorker implements PendingService {
     if (!isCapturable(capture.url)) return;
     this.holds.set(capture.id, { tabId, page: normalizeUrl(capture.url) });
     void previews.hold(tabId, `${CAPTURE_HOLDER}:${capture.id}`).catch(() => undefined);
+  }
+
+  /**
+   * The pending page capture holding `tabId`'s ingest preview on the page
+   * at `url`: the latest staged there, the one include anyway adds to
+   * (FR-23). Undefined when none holds it (none staged, or it was removed,
+   * discarded, captured, or the tab left the page).
+   */
+  heldPage(tabId: number, url: string): string | undefined {
+    if (!isCapturable(url)) return undefined;
+    const page = normalizeUrl(url);
+    let held: string | undefined;
+    for (const [id, h] of this.holds) if (h.tabId === tabId && h.page === page) held = id;
+    return held;
+  }
+
+  /**
+   * What the preview on `tabId` at `url` can include anyway: the `include[]`
+   * of the pending page capture holding it (`heldPage`), or null when no
+   * capture with a body holds it (the page's blocks offer no include).
+   */
+  async includeOf(tabId: number, url: string): Promise<string[] | null> {
+    const id = this.heldPage(tabId, url);
+    const c = id === undefined ? null : await this.deps.captures.get(id);
+    if (!c || c.state !== 'pending' || c.kind !== 'page' || c.pipeline === REPO_PIPELINE) return null;
+    return [...(c.include ?? [])];
   }
 
   /** The sitting a capture staged now from `url` in `tabId` joins; opened when there is none. */

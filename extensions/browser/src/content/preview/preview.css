@@ -12,5 +12,6 @@
 @source '../../ui/shadow.tsx';
 @source '../../ui/portal.tsx';
 @source '../../ui/lib/cn.ts';
+@source '../../ui/primitives/alert.tsx';
 @source '../../ui/primitives/badge.tsx';
 @source '../../ui/primitives/button.tsx';

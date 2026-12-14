@@ -30,6 +30,7 @@ function pageCapture(): PageCaptureService {
     stageElement: (draft) => get().stageElement(draft),
     stagePage: (draft) => get().stagePage(draft),
     stageNote: (draft) => get().stageNote(draft),
+    include: (draft) => get().include(draft),
   };
 }
 
@@ -40,8 +41,10 @@ function pageCapture(): PageCaptureService {
 // and stages through the one worker service content scripts reach; after
 // its first capture, capture mode stages each further selection, a picked
 // element, the whole page or a note the same way (the worker reads an
-// element or the page itself). The worker hands it the page's highlights
-// to repaint, with a read-only hover card; it answers ids only. It never
+// element or the page itself); the ingest preview includes a dropped block
+// anyway the same way (the worker reads the block). The worker hands it the
+// page's highlights to repaint, with a read-only hover card; it answers ids
+// only. It never
 // calls the server, never reads
 // extension storage and never sees the token.
 // Not in the manifest and not registered yet, so nothing injects it: the
@@ -61,8 +64,9 @@ export default defineContentScript({
     const mode = startCaptureMode({ service, css });
     const card = startCard({ service, css, mode });
     serveCardOpener(bus, { open: (request) => card.open(request) });
-    // Include anyway is hidden until pending captures keep include[].
-    servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss }), remove: hidePreview });
+    // Include anyway: a trusted click hands the block's selector to the worker.
+    const includeAnyway = (block: { selector: string }) => service.include(block).then(() => undefined);
+    servePreview(bus, { show: (source) => void showPreview(source, { css: previewCss, includeAnyway }), remove: hidePreview });
     // The worker's word that pending captures left (×, Discard all): their marks go.
     serveUnmark(bus, { remove: (captureId) => mode.unmark(captureId) });
     servePainter(bus, startRepaint({ css }));

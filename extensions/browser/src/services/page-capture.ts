@@ -1,14 +1,15 @@
 /**
  * The one worker service a content script reaches: the in-page card reads
  * what it opens with and stages a selection with it, and the capture-mode
- * toolbar stages an element, the whole page or a note. Nothing else crosses
+ * toolbar stages an element, the whole page or a note, and the ingest
+ * preview includes a dropped block anyway. Nothing else crosses
  * from a page to the worker (spec, Contexts: the narrow content-script
  * service).
  */
 import { defineService } from '@exo/messaging';
-import type { ElementDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft } from '../worker/page-staging';
+import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft } from '../worker/page-staging';
 
-export type { ElementDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft };
+export type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, SelectionDefaults, SelectionDraft };
 
 /**
  * What the card asks its defaults with: the gesture id of the worker's
@@ -53,6 +54,16 @@ export interface PageCaptureService {
    * the inbox note limit is `DraftTooLarge`.
    */
   stageNote(draft: NoteDraft): Promise<{ captureId: string }>;
+  /**
+   * The ingest preview's "include anyway" (FR-23): add the dropped block the
+   * selector names to the pending page capture holding the sender's tab's
+   * preview. Only the selector crosses: the worker reads the block's
+   * markdown from the tab's top frame itself, appends it to the stored body
+   * and the selector to the capture's `include[]`. The same identity and
+   * refusals as `stageSelection`, plus `NothingToInclude` (no such pending
+   * capture) and `DraftTooLarge`; nothing is sent until "Capture N".
+   */
+  include(draft: IncludeDraft): Promise<{ captureId: string }>;
 }
 
 export const pageCaptureService = defineService<PageCaptureService>('capture.page');

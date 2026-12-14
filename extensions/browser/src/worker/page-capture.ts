@@ -2,11 +2,11 @@ import { currentSender } from '@exo/messaging';
 import { CaptureRefused } from '../models/outbound';
 import type { DefaultsRequest, PageCaptureService } from '../services/page-capture';
 import type { CaptureWorker } from './capture';
-import type { ElementDraft, NoteDraft, PageDraft, PageSender, SelectionDefaults, SelectionDraft } from './page-staging';
+import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, PageSender, SelectionDefaults, SelectionDraft } from './page-staging';
 import { CardTooLate, MAX_GESTURE_ID, type CardGestures } from './card-gestures';
 
 /**
- * The in-page card's and the capture-mode toolbar's service. Identity is
+ * The in-page card's, the capture-mode toolbar's and the ingest preview's service. Identity is
  * the browser-stamped sender: its tab and document URL, read before the
  * first await. A sender outside a tab's top frame is refused: the card and
  * the toolbar live in the top frame. The draft is
@@ -19,7 +19,7 @@ export class PageCaptureWorker implements PageCaptureService {
   constructor(
     private readonly capture: Pick<
       CaptureWorker,
-      'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote' | 'selectionDefaults'
+      'stageSelection' | 'stageElement' | 'stagePage' | 'stageNote' | 'include' | 'selectionDefaults'
     >,
     private readonly gestures: Pick<CardGestures, 'claim'>,
   ) {}
@@ -47,6 +47,10 @@ export class PageCaptureWorker implements PageCaptureService {
 
   stageNote(draft: NoteDraft): Promise<{ captureId: string }> {
     return fromSender((from) => this.capture.stageNote(from, draft));
+  }
+
+  include(draft: IncludeDraft): Promise<{ captureId: string }> {
+    return fromSender((from) => this.capture.include(from, draft));
   }
 }
 

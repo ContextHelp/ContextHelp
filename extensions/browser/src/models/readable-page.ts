@@ -243,3 +243,15 @@ export function readableReport(doc: Document = document, options: ReadableOption
   const dropped = picked.region ? droppedBlocks(doc, picked.region, included) : [];
   return { markdown, truncated, via: picked.via, region: picked.region, words: countWords(markdown), dropped };
 }
+
+/**
+ * Include anyway's block (FR-23): the markdown `el` adds to the body when
+ * included, capped, if `el` is a block the readable page drops (not one
+ * already included); else null. Appended to the posted markdown after a
+ * blank line, it is what `readablePage` with the block in `include` posts.
+ */
+export function droppedBlockMarkdown(doc: Document, el: Element): { markdown: string; truncated: boolean } | null {
+  const { chosen: picked } = body(doc, {});
+  if (!picked.region || !droppedBlocks(doc, picked.region, []).some((d) => d.element === el)) return null;
+  return capMarkdown(blockMarkdown(el));
+}

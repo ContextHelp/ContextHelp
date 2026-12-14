@@ -70,6 +70,16 @@ describe('servePreview', () => {
     expect(f.shown).toStrictEqual([{ kind: 'page', pipeline: 'text.long', include: ['div.ad-slot'] }]);
   });
 
+  it('a page a pending capture holds: includable is passed on; anything but a boolean is refused', async () => {
+    const f = fake();
+    const ask = handlerOf(f.previewer);
+    await expect(ask({ show: 'page', include: ['div.ad-slot'], includable: true })).resolves.toEqual({ shown: true });
+    expect(f.shown).toStrictEqual([{ kind: 'page', include: ['div.ad-slot'], includable: true }]);
+    await expect(ask({ show: 'page', includable: 'yes' })).rejects.toBeInstanceOf(TypeError);
+    await expect(ask({ show: 'page', includable: false })).resolves.toEqual({ shown: true });
+    expect(f.shown.at(-1)).toStrictEqual({ kind: 'page', include: [] });
+  });
+
   it('no pipeline: the label says the default', async () => {
     const f = fake();
     await handlerOf(f.previewer)({ show: 'page' });
