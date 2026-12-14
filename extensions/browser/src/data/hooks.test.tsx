@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { EventFeed, RelayedEvent } from './events';
-import { useCaptures, useEntity, useJobs, useObject, useProfiles, useSearch, useSession } from './hooks';
+import { useCaptures, useEntity, useJobs, useList, useObject, useProfiles, useSearch, useSession } from './hooks';
 import { DataProvider } from './provider';
 import { createRpcSource } from './rpc-source';
 import { fakeSource, object, type FakeSource } from './testing/fake-source';
@@ -270,5 +270,36 @@ describe('other hooks', () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Search q="q" testId="x" />)).toThrow(/inside a DataProvider/);
     spy.mockRestore();
+  });
+});
+
+describe('reads waiting on the session', () => {
+  it('are loading, not empty: no empty state shows for a read that has not run', async () => {
+    const source = fakeSource({ results: { '': [object('o1')] } });
+    let answer: (s: Awaited<ReturnType<FakeSource['session']['get']>>) => void = () => {};
+    source.session.get = () => new Promise((resolve) => (answer = resolve));
+    function Reads() {
+      const search = useSearch('x');
+      const entity = useEntity('people.ada');
+      const list = useList('l1');
+      const state = (r: { isLoading: boolean }) => (r.isLoading ? 'loading' : 'idle');
+      return <p data-testid="v">{[search, entity.backlinks, list.items].map(state).join(',')}</p>;
+    }
+    render(wrap(source, <Reads />));
+    expect(screen.getByTestId('v').textContent).toBe('loading,loading,loading');
+    expect(source.calls.some((c) => /^(search|entities\.backlinks|lists\.get)/.test(c))).toBe(false);
+    act(() => answer({ activeProfile: null }));
+    await waitFor(() => expect(source.calls).toContain('search x profile= cursor='));
+  });
+
+  it('an empty query or no id is not loading', () => {
+    const source = fakeSource();
+    source.session.get = () => new Promise(() => {});
+    function Reads() {
+      const states = [useSearch(''), useEntity(null).backlinks, useList(null).items];
+      return <p data-testid="v">{states.map((r) => (r.isLoading ? 'loading' : 'idle')).join(',')}</p>;
+    }
+    render(wrap(source, <Reads />));
+    expect(screen.getByTestId('v').textContent).toBe('idle,idle,idle');
   });
 });

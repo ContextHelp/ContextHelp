@@ -14,5 +14,5 @@
     "emitDecoratorMetadata": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "exo.config.ts"]
+  "include": ["src", "tests", "exo.config.ts"]
 }

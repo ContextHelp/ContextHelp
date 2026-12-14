@@ -108,6 +108,15 @@ function useProfile(explicit: string | null | undefined): { profile: string | nu
   return { profile: session.activeProfile, ready: !session.isLoading };
 }
 
+/**
+ * Loading for a read that `wanted` to run: its own fetch, or the session
+ * it waits on. A read held back by the session has not run, so it is not
+ * empty and its empty state must not show.
+ */
+function loading(query: { isLoading: boolean }, wanted: boolean, ready: boolean): boolean {
+  return query.isLoading || (wanted && !ready);
+}
+
 export function useProfiles(): Loadable<Profile[]> {
   const { source, client } = useData();
   return loadable(useQuery({ queryKey: keys.profiles(), queryFn: () => source.profiles() }, client));
@@ -150,7 +159,7 @@ export function useSearch(q: string, opts: SearchOptions = {}): SearchState {
   return {
     ...loadable({
       data: pages?.flatMap((p) => p.items),
-      isLoading: query.isLoading,
+      isLoading: loading(query, q.trim() !== '', ready),
       error: query.error,
     }),
     total: pages?.[0]?.total,
@@ -198,11 +207,11 @@ export function useEntity(slug: string | null, opts: { profile?: string | null }
     client,
   );
   return {
-    ...loadable(entity),
+    ...loadable({ data: entity.data, isLoading: loading(entity, !!slug, ready), error: entity.error }),
     backlinks: {
       ...loadable({
         data: backlinks.data?.pages.flatMap((p) => p.items),
-        isLoading: backlinks.isLoading,
+        isLoading: loading(backlinks, !!slug, ready),
         error: backlinks.error,
       }),
       hasMore: backlinks.hasNextPage,
@@ -232,7 +241,7 @@ export function useList(id: string | null, opts: { profile?: string | null } = {
   const first = query.data?.pages[0];
   const state = loadable({
     data: query.data?.pages.flatMap((p) => p.items),
-    isLoading: query.isLoading,
+    isLoading: loading(query, !!id, ready),
     error: query.error,
   });
   return {
