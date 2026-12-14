@@ -273,8 +273,9 @@ file stays written). No outcome within 2s is reported as not confirmed
 elsewhere refuses the reload, keeps its current config and logs
 `config reload refused` with the changed sections: restart it with
 `dpkms reboot` to apply the rest. A profile section that does not validate
-(an invalid name, more than one default) is refused the same way, and a
-start with it fails; `dpkms profile rm` removes a profile under any name the
+(an invalid name, more than one default) is refused the same way, naming
+the rule it broke (`profile section invalid (more than one default)`, and
+`rule=` on the log line), and a start with it fails; `dpkms profile rm` removes a profile under any name the
 file holds. Requests already running finish on the profiles they started
 with. After a hand edit, `dpkms reload` asks the instances reading the file
 (or the one on `--port`) to reload and reports the same outcomes. An
