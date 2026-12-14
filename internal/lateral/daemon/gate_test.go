@@ -6,8 +6,8 @@ import (
 
 	"hop.top/kit/go/runtime/bus"
 
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
-	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/rollout"
 )
@@ -25,7 +25,7 @@ func TestLifecycle_GateSkipsDisabledStrategy(t *testing.T) {
 
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
 	defer b.Close(context.Background())
-	pub := adapterbus.New(b)
+	pub := events.NewDomainPublisher(b)
 
 	gate := rollout.NewStrategyGate()
 	lc, err := daemon.NewLifecycle(daemon.LifecycleOptions{

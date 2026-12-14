@@ -9,7 +9,6 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
-	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 )
 
 type authorProbe struct{}
@@ -48,7 +47,7 @@ func TestLifecycle_IngestedEventCarriesAuthorsToSink(t *testing.T) {
 	reg := lateral.NewRegistry()
 	reg.Register(authorProbe{})
 	sink := &collectSink{}
-	l, err := NewLifecycle(LifecycleOptions{Bus: b, Registry: reg, Publisher: adapterbus.New(b), Sink: sink})
+	l, err := NewLifecycle(LifecycleOptions{Bus: b, Registry: reg, Publisher: events.NewDomainPublisher(b), Sink: sink})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,8 +29,8 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
-	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/apistore"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/autopromote"
@@ -213,7 +213,7 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "lateral: invalid bus topic: %v\n", err)
 	})
 	defer func() { _ = b.Close(context.Background()) }()
-	pub := adapterbus.New(b)
+	pub := events.NewDomainPublisher(b)
 
 	// Build the registry. v1 default config = all strategies disabled
 	// at registration time (jit cfg.Enabled=false; github default-on
