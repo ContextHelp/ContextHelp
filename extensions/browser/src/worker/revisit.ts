@@ -139,7 +139,7 @@ export class RevisitWorker {
     if (hit) return pagePaint(target.url, hit);
     const sent = await this.deps.lookups.send(raw, (url, ctx) => ctx.api.pageCaptures(url));
     if (sent.blocked || epoch !== this.epoch) return null;
-    const page = pageHighlights(sent.url, sent.res.data, sent.res.truncated === true);
+    const page = pageHighlights(sent.url, sent.res.data, sent.res.next_cursor !== null);
     this.deps.cache.put(sent.scope.serverOrigin, sent.url, page);
     return pagePaint(sent.url, page);
   }

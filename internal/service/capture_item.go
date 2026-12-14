@@ -47,7 +47,8 @@ const (
 // storage.ErrNotFound.
 var ErrListNotFound = fmt.Errorf("list: %w", storage.ErrNotFound)
 
-// ErrInvalidCursor is a ListItems cursor this server did not hand out.
+// ErrInvalidCursor is a ListItems or PageHighlights cursor this server
+// did not hand out.
 var ErrInvalidCursor = errors.New("invalid cursor")
 
 // ItemList is the list an item was captured from: the list page's URL,

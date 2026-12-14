@@ -107,11 +107,16 @@ export interface PageCaptureRow {
   stance_history?: StanceChange[];
 }
 
-/** GET /api/v1/captures: at most 500 rows, oldest first; `truncated` when more exist. */
+/**
+ * GET /api/v1/captures: a page of at most 500 rows, oldest first;
+ * `next_cursor` is an opaque string while more follow, null on the last
+ * page (sent back as `cursor` it fetches the next page), as on
+ * GET /api/v1/lists/{id}/items.
+ */
 export interface PageCapturesResponse {
   data: PageCaptureRow[];
   total: number;
-  truncated: boolean;
+  next_cursor: string | null;
 }
 
 /** POST /api/v1/capture/selection */

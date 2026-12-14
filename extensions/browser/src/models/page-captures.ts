@@ -83,7 +83,7 @@ export type PageHighlights = {
   highlights: PaintHighlight[];
   /** Ids of paintable rows past either limit, in order. */
   overLimit: string[];
-  /** The server said more highlights exist than it answered (S-14 `truncated`). */
+  /** The server holds more highlights than its first page (S-14 answer's `next_cursor` not null). */
   truncated: boolean;
 };
 

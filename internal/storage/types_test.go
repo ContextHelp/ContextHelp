@@ -299,6 +299,8 @@ func TestObjectFilterListOrder(t *testing.T) {
 		{name: "updated_at ascending", filter: ObjectFilter{Sort: "updated_at", Dir: "asc"}, want: "updated_at ASC"},
 		{name: "unknown sort column falls back", filter: ObjectFilter{Sort: "title; DROP TABLE objects"}, want: "created_at DESC"},
 		{name: "unknown direction falls back", filter: ObjectFilter{Dir: "ASC"}, want: "created_at DESC"},
+		{name: "created then id", filter: ObjectFilter{Sort: SortCreatedID, Dir: "asc"}, want: "created_at ASC, id ASC"},
+		{name: "created then id descending", filter: ObjectFilter{Sort: SortCreatedID}, want: "created_at DESC, id DESC"},
 		{name: "change paging overrides sort", filter: ObjectFilter{ChangedAfter: &seq, Sort: "updated_at", Dir: "asc"}, want: "change_seq ASC"},
 	}
 	for _, tc := range tests {

@@ -310,6 +310,11 @@ func objectListConditionsPG(filter storage.ObjectFilter, start int, scope *stora
 		args = append(args, *filter.ChangedAfter)
 		idx++
 	}
+	if k := filter.AfterKey; k != nil {
+		conditions = append(conditions, fmt.Sprintf("(created_at > $%d OR (created_at = $%d AND id > $%d))", idx, idx, idx+1))
+		args = append(args, k.CreatedAt.UTC(), k.ID)
+		idx += 2
+	}
 
 	// Metadata facet filters (US-0407).
 	mc, ma := metadataFacetConditionsPG(filter, &idx)

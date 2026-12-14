@@ -34,7 +34,8 @@ interface Server {
   probeHeader: boolean;
   capturesHeader: boolean;
   rows: PageCaptureRow[];
-  truncated?: boolean;
+  /** The next-page cursor the server answers, when more remain. */
+  cursor?: string;
   fail?: Error;
 }
 
@@ -48,7 +49,12 @@ function world(over: Partial<LookupContext> = {}) {
     })),
     pageCaptures: jest.fn(async (_source: string): Promise<PageCapturesResponse & { historyOff: boolean }> => {
       if (server.fail) throw server.fail;
-      return { data: server.rows, total: server.rows.length, truncated: server.truncated ?? false, historyOff: server.capturesHeader };
+      return {
+        data: server.rows,
+        total: server.rows.length,
+        next_cursor: server.cursor ?? null,
+        historyOff: server.capturesHeader,
+      };
     }),
     // Repaint never reads an object.
     object: jest.fn(async (): Promise<KnowledgeObject> => Promise.reject(new Error('not read by repaint'))),
@@ -129,10 +135,10 @@ describe('revisit: fetch and paint', () => {
     expect(w.revisit.notShown(TAB)).toEqual({ missing: [], overLimit: [], truncated: false });
   });
 
-  it('highlights past the 500 limit are reported not shown (limit), by id, from the cache too; the server saying more exist is kept', async () => {
+  it('highlights past the 500 limit are reported not shown (limit), by id, from the cache too; the server next_cursor (more exist) is kept', async () => {
     const w = world();
     w.server.rows = Array.from({ length: PAINT_MAX_HIGHLIGHTS + 3 }, (_, i) => row(`o${i}`, `quote ${i}`));
-    w.server.truncated = true;
+    w.server.cursor = 'next-page';
     const limited = { missing: [], overLimit: ['o500', 'o501', 'o502'], truncated: true };
     await w.complete();
     expect(w.content.paint.mock.calls[0][1].highlights).toHaveLength(PAINT_MAX_HIGHLIGHTS);
@@ -186,7 +192,7 @@ describe('revisit: fetch and paint', () => {
     const w = world();
     w.api.pageCaptures.mockImplementationOnce(async () => {
       w.tabUrls.set(TAB, 'https://example.com/other');
-      return { data: w.server.rows, total: 2, truncated: false, historyOff: true };
+      return { data: w.server.rows, total: 2, next_cursor: null, historyOff: true };
     });
     await w.complete();
     expect(w.content.paint).not.toHaveBeenCalled();
@@ -217,7 +223,7 @@ describe('revisit: fetch and paint', () => {
     w.api.pageCaptures.mockImplementationOnce(
       () =>
         new Promise((r) => {
-          release = () => r({ data: w.server.rows, total: 2, truncated: false, historyOff: true });
+          release = () => r({ data: w.server.rows, total: 2, next_cursor: null, historyOff: true });
         }),
     );
     const done = w.complete();
