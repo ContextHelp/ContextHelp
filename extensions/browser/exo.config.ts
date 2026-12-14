@@ -147,9 +147,10 @@ export default defineConfig(({ mode, publicEnv }) => {
     // substrate list, each with its licence text) into public/. exo's own
     // notices list only the measured bundle, without the linked @exo/*
     // packages or licence text for every package, so they stay off; that
-    // also drops modules.json from each dist and LICENSE from the sources
-    // archive. src/zip.build.test.ts still builds with them on to check ours
-    // covers every package exo measured.
+    // also drops modules.json from each dist. exo archives the project
+    // LICENSE either way, the sources archive included.
+    // src/zip.build.test.ts still builds with them on to check ours covers
+    // every package exo measured.
     notices: false,
 
     // No install-time host access. One optional grant covers both page

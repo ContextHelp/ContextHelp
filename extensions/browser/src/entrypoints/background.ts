@@ -519,8 +519,10 @@ export default defineBackground(() => {
   // page. src/permissions/register.ts holds the registration; calling it
   // here must leave out the configured server origin: `<all_urls>` covers
   // captured sites and the server alike, so "granted" alone would inject
-  // the capture script into the server's own pages. Exo's registrar has no
-  // way to leave one origin out yet. Test the server origin excluded.
+  // the capture script into the server's own pages. Exo's registrar takes
+  // per-spec excludeMatches (a function is re-read on each round) and
+  // returns a handle whose refresh() re-runs it after the server URL
+  // changes. Test the server origin excluded.
 });
 
 /**

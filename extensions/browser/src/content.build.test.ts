@@ -8,6 +8,8 @@
 // shows what the build emitted. A decorated model field emitted as a real
 // class field shadows splice's accessor: splice throws "Decorated property
 // ... shadowed" and extraction silently falls back to Readability.
+// Each bundle is then run a second time in the same page, as when the worker
+// injects a tab the registered copy already started in: it must start once.
 // Hermetic: fixture server URL, a throwaway HOME, no untracked env files, no
 // network, a stub runtime.
 
@@ -162,8 +164,15 @@ describe.each(Object.keys(BUNDLES))('built content script (%s)', (name) => {
   };
   let consoleError: jest.SpyInstance;
   let reply: unknown;
+  let started = 0;
+  let again = 0;
+  // Symbols the bundle leaves on the page's global (exo's per-frame run-once
+  // flag among them): removed afterwards so the next bundle starts in a
+  // fresh page, as in another frame.
+  let symbolsBefore: Set<symbol>;
 
   beforeAll(async () => {
+    symbolsBefore = new Set(Object.getOwnPropertySymbols(globalThis));
     document.title = 'Guard page';
     document.body.innerHTML = PAGE;
     window.addEventListener('error', onError);
@@ -180,12 +189,24 @@ describe.each(Object.keys(BUNDLES))('built content script (%s)', (name) => {
     // Let splice's post-construction shadow check (a microtask) run.
     await new Promise((r) => setTimeout(r, 0));
     reply = replies.find((r) => r !== undefined);
+    started = listeners.size;
+    (0, eval)(sources.get(name) as string);
+    await new Promise((r) => setTimeout(r, 0));
+    again = listeners.size;
   });
 
   afterAll(() => {
+    for (const key of Object.getOwnPropertySymbols(globalThis)) {
+      if (!symbolsBefore.has(key)) delete (globalThis as Record<symbol, unknown>)[key];
+    }
     window.removeEventListener('error', onError);
     consoleError.mockRestore();
     delete (globalThis as Record<string, unknown>).chrome;
+  });
+
+  it('starts once per page: a second run of the bundle adds no listener', () => {
+    expect(started).toBeGreaterThan(0);
+    expect(again).toBe(started);
   });
 
   it('raises no shadowed-decorator error', () => {

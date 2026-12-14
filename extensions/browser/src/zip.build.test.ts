@@ -36,6 +36,7 @@ const fs = require('node:fs') as {
   readdirSync(p: string): string[];
   readFileSync(p: string): Bytes;
   readFileSync(p: string, enc: 'utf8'): string;
+  mkdirSync(p: string, opts: { recursive: boolean }): void;
   rmSync(p: string, opts: { recursive: boolean; force: boolean }): void;
   symlinkSync(target: string, p: string): void;
   writeFileSync(p: string, data: string): void;
@@ -57,6 +58,8 @@ const SKIP = new Set(['node_modules', '.exo', 'test-results', 'playwright-report
 const GENERATED = new Set(['LICENSE', 'THIRD_PARTY_NOTICES.txt']);
 // React's development JSX runtime; the Release check in the README greps the same.
 const DEV_JSX = /jsxDEV|jsx-dev-runtime/;
+// Make target reports written into .exo/ (see the repo Makefile).
+const STALE_REPORTS = ['zip.json', 'check.json'];
 
 /** Entries of a zip archive in order, duplicates kept (stored or deflated). */
 function readZip(file: string): [string, string][] {
@@ -88,8 +91,8 @@ let zips: Map<string, Map<string, string>>;
 let names: Map<string, string[]>;
 // sha256 of every archive in .exo/ (sources included) after each run.
 let digests: [Map<string, string>, Map<string, string>];
-// Entry names of the Firefox sources archive.
-let sources: string[];
+// Entries of the Firefox sources archive, in order.
+let sources: [string, string][];
 // exo's THIRD_PARTY_NOTICES per browser, from the measuring build.
 let measured: Map<string, string>;
 
@@ -107,6 +110,10 @@ beforeAll(() => {
       },
     });
     fs.symlinkSync(join(ROOT, 'node_modules'), join(work, 'node_modules'));
+    // Reports `make check-browser-ext` and `make zip-browser-ext` leave in
+    // .exo/, exo's scratch root, before a later zip runs.
+    fs.mkdirSync(join(work, '.exo'), { recursive: true });
+    for (const report of STALE_REPORTS) fs.writeFileSync(join(work, '.exo', report), '[]\n');
     const pkg = JSON.parse(fs.readFileSync(join(work, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     const run = (script: string) => {
       execFileSync('/bin/sh', ['-c', pkg.scripts[script]], {
@@ -142,7 +149,7 @@ beforeAll(() => {
       .map((f) => [f, readZip(join(out, f))] as const);
     zips = new Map(raw.map(([f, entries]) => [f, new Map(entries)]));
     names = new Map(raw.map(([f, entries]) => [f, entries.map(([n]) => n)]));
-    sources = readZip(join(out, 'ctxt-browser-0.1.0-sources.zip')).map(([n]) => n);
+    sources = readZip(join(out, 'ctxt-browser-0.1.0-sources.zip'));
 
     // The shipped config turns exo's notices off; this copy turns them back
     // on and builds, so each dist gets exo's THIRD_PARTY_NOTICES: the
@@ -272,19 +279,26 @@ describe('zip artifacts', () => {
   });
 
   // The Firefox sources archive (not published in v1): the sources exo
-  // archives, package.json and src/ minus tests, nothing built.
-  it('carry only package.json and non-test src/ files in the sources archive', () => {
-    expect([...new Set(sources.map((n) => n.split('/')[0]))].sort()).toEqual(['package.json', 'src']);
-    expect(sources.filter((n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n))).toEqual([]);
-    expect(sources).toContain('src/entrypoints/background.ts');
+  // archives, package.json and src/ minus tests, plus the project LICENSE,
+  // nothing built and none of the make reports left in .exo/.
+  it('carry only LICENSE, package.json and non-test src/ files in the sources archive', () => {
+    const files = sources.map(([n]) => n);
+    expect([...new Set(files.map((n) => n.split('/')[0]))].sort()).toEqual(['LICENSE', 'package.json', 'src']);
+    expect(files.filter((n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n))).toEqual([]);
+    expect(files.filter((n) => STALE_REPORTS.includes(basename(n)))).toEqual([]);
+    expect(files).toContain('src/entrypoints/background.ts');
   });
 
-  // Pending: exo adds LICENSE and notices to the sources archive only with
-  // its own notices on, and notices.includeSources is part of that config,
-  // so `notices: false` drops both (exo @exo/cli src/config.ts:362,
-  // src/toolchain/notices/settings.ts:80-81, archive/package.ts:126-132 at
-  // f188b7d).
-  it.todo('carry LICENSE and THIRD_PARTY_NOTICES.txt in the sources archive (blocked: exo adds files to it only with its notices on)');
+  // exo archives the project license whatever the notices setting; with
+  // `notices: false` it stages no notices file, and ours lives in public/,
+  // which is not source, so the archive has no notices file to duplicate.
+  it('carry the AGPL extension LICENSE once and no notices file in the sources archive', () => {
+    const license = fs.readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+    expect(license).toContain('GNU AFFERO GENERAL PUBLIC LICENSE');
+    const root = sources.filter(([n]) => !n.includes('/'));
+    expect(root.filter(([n]) => /^(licen[cs]e|copying)/i.test(n))).toEqual([['LICENSE', license]]);
+    expect(root.filter(([n]) => /notice/i.test(n)).map(([n]) => n)).toEqual([]);
+  });
 
   it("bundle no development JSX runtime though the shell's NODE_ENV is development", () => {
     for (const [zip, entries] of zips) {

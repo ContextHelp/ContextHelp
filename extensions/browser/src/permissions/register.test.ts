@@ -25,7 +25,14 @@ function seam(granted: string[]) {
   return { s, registered };
 }
 
-// Through Exo's real registrar, over a fake browser seam.
+// Through Exo's real registrar, over a fake browser seam. Exo resolves with
+// a refresh handle the registration does not use yet; the first round is
+// what these tests wait for.
+const viaExo =
+  (s: RegistrarSeam) =>
+  (specs: Parameters<typeof registerForGrantedOrigins>[0]): Promise<void> =>
+    registerForGrantedOrigins(specs, s).then(() => undefined);
+
 describe('content script registration', () => {
   it('is the built content script, for any page the user grants', () => {
     expect(CONTENT_SCRIPT).toEqual({ id: 'ctxt-content', js: ['content-scripts/content.js'], matches: ['<all_urls>'] });
@@ -33,7 +40,7 @@ describe('content script registration', () => {
 
   it('registers the content script for the granted origins only', async () => {
     const { s, registered } = seam(['https://example.com/*']);
-    await registerContentScript((specs) => registerForGrantedOrigins(specs, s));
+    await registerContentScript(viaExo(s));
     expect(registered).toEqual([
       { id: 'ctxt-content', js: ['content-scripts/content.js'], matches: ['https://example.com/*'] },
     ]);
@@ -41,7 +48,7 @@ describe('content script registration', () => {
 
   it('registers nothing while no origin is granted', async () => {
     const { s, registered } = seam([]);
-    await registerContentScript((specs) => registerForGrantedOrigins(specs, s));
+    await registerContentScript(viaExo(s));
     expect(registered).toEqual([]);
   });
 });
