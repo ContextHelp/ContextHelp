@@ -348,8 +348,7 @@ cookie.**
     > is sent or where it goes: the domain lists, the server, the default profile and the
     > default pipeline refuse; redaction turns on with the built-in patterns. Pages receive no
     > value for such a setting, and saving options leaves it untouched unless the user enters
-    > it. The per-day capture counter still sits in `storage.local` (rule 27) until it moves
-    > out; while it does, nothing registers or injects the content script. Residuals, not
+    > it. Every per-day spend counter follows rule 27. Residuals, not
     > verified: Firefox's parent-side refusal of `storage.session` calls from a compromised
     > content process [ff-session-onchanged-pin], and its principal check on extension-origin
     > IndexedDB opened over IPC from one.
@@ -677,8 +676,20 @@ cookie.**
       and 500 captures (every submitted capture counts). Options can lower these limits, not
       raise them. A walk or batch that would pass a limit is refused whole before anything
       is sent, and the extension says why and what is left today. The day counters live in
-      `storage.local`, not the session area of rule 10, so a browser restart, reload or
-      update never resets a limit (test duty).
+      the worker's extension-origin IndexedDB, never `storage.local` or the session area; a
+      restart, reload or update never resets a limit (test duty).
+
+      > *Amended 2026-12-13 (owner decision).* Content scripts can write `storage.local`
+      > (rule 10), so a counter kept there could be reset or inflated by one. Every per-day
+      > spend counter (captures now; across-pages walks and hosted pre-submit calls when
+      > built) is a row of `DAY_COUNTERS` in `src/models/day-counter.ts` and is created only
+      > through `createDayCounter`. It lives in the worker-only `ctxt-day-limits` database,
+      > never in `storage.local`, `storage.sync`, `storage.session` or worker memory. A failed
+      > read means "at limit for this server today": a corrupt or missing record saturates the
+      > day, an unreadable one is at limit until the database answers again, and the next
+      > local day starts at zero. Nothing ever writes a count lower than the stored one for
+      > the same day. Counts kept in `storage.local` by earlier development builds are not
+      > carried over.
     - Hosted calls before submit are limited too: at most 300 a day per server (same day and
       lowering rules) of suggest, related and seen-before requests that send draft content to
       a kind the server reports as `hosted`. Past that, suggest stays match-only and related
