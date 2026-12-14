@@ -21,6 +21,21 @@ const (
 	CapabilitySearchPrefix = "search:"
 )
 
+// ViewerPrincipal is the principal v acts as on the per-principal rows
+// (search history, saved searches, the resurfacing queue): the
+// OwnerPrincipal for the unrestricted viewer, which is the owner's
+// (ADR-079 §1), the principal v was compiled for otherwise, and "" for
+// a nil viewer.
+func ViewerPrincipal(v Viewer) string {
+	switch {
+	case v == nil:
+		return ""
+	case v.IsUnrestricted():
+		return OwnerPrincipal
+	}
+	return v.PrincipalID()
+}
+
 // Viewer is what ScopedDriver needs to know about the caller: whether it
 // bypasses visibility, and otherwise the predicate selecting the objects
 // it may read, the capabilities it holds and the principal it is.

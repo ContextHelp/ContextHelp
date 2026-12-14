@@ -301,6 +301,12 @@ func (s faultHistory) Clear(ctx context.Context, f storage.SearchHistoryFilter) 
 	}
 	return s.SearchHistoryStore.Clear(ctx, f)
 }
+func (s faultHistory) ClearAll(ctx context.Context, profileID string) error {
+	if err := s.d.fault("SearchHistory", "ClearAll"); err != nil {
+		return err
+	}
+	return s.SearchHistoryStore.ClearAll(ctx, profileID)
+}
 
 // Outbox passes the base driver's event outbox through, with Head and
 // Since failing on "Outbox.Head" / "Outbox.Since"; nil when the base

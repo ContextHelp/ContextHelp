@@ -89,6 +89,34 @@ func ownerConfSearchHistory(t *testing.T, st storage.SearchHistoryStore) {
 	assertIDs(t, "List guest+work", ids, []string{"own-sh-guest"})
 	ids, _ = list(storage.SearchHistoryFilter{OwnerPrincipal: "prn_nobody"})
 	assertIDs(t, "List unknown principal", ids, []string{})
+
+	// Clear removes the named principal's entries only; a filter naming
+	// no principal is refused, never read as every principal's.
+	if err := st.Clear(ctx, storage.SearchHistoryFilter{}); err == nil {
+		t.Error("Clear naming no principal: want an error")
+	}
+	ids, _ = list(storage.SearchHistoryFilter{})
+	assertIDs(t, "after a refused Clear", ids, []string{"own-sh-guest-home", "own-sh-guest", "own-sh-owner"})
+	if err := st.Clear(ctx, storage.SearchHistoryFilter{OwnerPrincipal: storage.OwnerPrincipal}); err != nil {
+		t.Fatalf("Clear owner: %v", err)
+	}
+	ids, _ = list(storage.SearchHistoryFilter{})
+	assertIDs(t, "after Clear owner", ids, []string{"own-sh-guest-home", "own-sh-guest"})
+
+	// ClearAll removes every principal's entries: one profile's, then all.
+	if err := st.Append(ctx, &storage.SearchHistoryEntry{ID: "own-sh-owner-2", Query: "q4", ProfileID: "work", SearchedAt: t0}); err != nil {
+		t.Fatalf("Append own-sh-owner-2: %v", err)
+	}
+	if err := st.ClearAll(ctx, "work"); err != nil {
+		t.Fatalf("ClearAll work: %v", err)
+	}
+	ids, _ = list(storage.SearchHistoryFilter{})
+	assertIDs(t, "after ClearAll work", ids, []string{"own-sh-guest-home"})
+	if err := st.ClearAll(ctx, ""); err != nil {
+		t.Fatalf("ClearAll: %v", err)
+	}
+	ids, _ = list(storage.SearchHistoryFilter{})
+	assertIDs(t, "after ClearAll", ids, []string{})
 }
 
 func ownerConfSavedSearches(t *testing.T, st storage.SavedSearchStore) {

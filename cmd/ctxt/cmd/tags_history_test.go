@@ -168,15 +168,19 @@ func historyIDs(t *testing.T, db *testDB) []string {
 
 // history clear removes what DELETE /search-history removes for the
 // same principal and query: the CLI and REST each run on an identically
-// seeded instance, with and without --profile-id, and leave the same
-// searches behind. The JSON and text answers say what was cleared.
+// seeded instance, with and without --profile-id and --all-principals,
+// and leave the same searches behind. The JSON answer says what was
+// cleared.
 func TestHistoryClearCmd_Parity(t *testing.T) {
 	for _, c := range []struct {
 		args  []string
 		query string
+		json  string
 	}{
-		{nil, ""},
-		{[]string{"--profile-id", "work"}, "?profile_id=work"},
+		{nil, "", `{"cleared":true}`},
+		{[]string{"--profile-id", "work"}, "?profile_id=work", `{"cleared":true,"profile_id":"work"}`},
+		{[]string{"--all-principals"}, "?all_principals=true", `{"cleared":true,"all_principals":true}`},
+		{[]string{"--all-principals", "--profile-id", "work"}, "?all_principals=true&profile_id=work", `{"cleared":true,"all_principals":true,"profile_id":"work"}`},
 	} {
 		rest := setupTestDB(t, dpkmstest.WithKeys())
 		seedHistory(t, rest)
@@ -190,40 +194,60 @@ func TestHistoryClearCmd_Parity(t *testing.T) {
 		out, err := cli.exec(append([]string{"history", "clear", "--format", "json"}, c.args...)...)
 		require.NoError(t, err, out)
 		assert.ElementsMatch(t, historyIDs(t, rest), historyIDs(t, cli), "%v", c.args)
-		if c.query == "" {
-			assert.JSONEq(t, `{"cleared":true}`, out)
-		} else {
-			assert.JSONEq(t, `{"cleared":true,"profile_id":"work"}`, out)
-		}
+		assert.JSONEq(t, c.json, out, "%v", c.args)
 	}
-
 }
 
-// The owner's history clear removes every principal's searches, the
-// reader's included, and the text answer says so: with --profile-id
-// that profile's searches of every principal, otherwise all of them.
-func TestHistoryClearCmd_OwnerClearsEveryPrincipal(t *testing.T) {
-	db := setupTestDB(t, dpkmstest.WithKeys())
+// seedReaderWork adds a reader search under profile work.
+func seedReaderWork(t *testing.T, db *testDB) {
+	t.Helper()
 	require.NoError(t, db.Driver.SearchHistory().Append(context.Background(), &storage.SearchHistoryEntry{
 		ID: "sh_rdr2", Query: "reader work query", ProfileID: "work", OwnerPrincipal: dpkmstest.PrincipalReader, SearchedAt: historyClock,
 	}))
+}
+
+// The owner's history clear removes the owner's own searches only, and
+// the text answer says so: with --profile-id that profile's, otherwise
+// all of them. The reader's searches stay.
+func TestHistoryClearCmd_OwnerClearsItsOwn(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	seedReaderWork(t, db)
 	seedHistory(t, db)
 
 	out, err := db.exec("history", "clear", "--profile-id", "work")
 	require.NoError(t, err, out)
-	assert.Equal(t, "Cleared every principal's recorded searches under profile work on this instance.\n", out)
-	assert.ElementsMatch(t, []string{"sh_own2", "sh_rdr1"}, historyIDs(t, db))
+	assert.Equal(t, "Cleared your own recorded searches under profile work.\n", out)
+	assert.ElementsMatch(t, []string{"sh_own2", "sh_rdr1", "sh_rdr2"}, historyIDs(t, db))
 
 	out, err = db.exec("history", "clear")
 	require.NoError(t, err, out)
-	assert.Equal(t, "Cleared all recorded searches on this instance, every principal's.\n", out)
+	assert.Equal(t, "Cleared your own recorded searches.\n", out)
+	assert.ElementsMatch(t, []string{"sh_rdr1", "sh_rdr2"}, historyIDs(t, db))
+}
+
+// The owner's history clear --all-principals removes every principal's
+// searches, the reader's included: with --profile-id that profile's,
+// otherwise all of them.
+func TestHistoryClearCmd_OwnerAllPrincipals(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	seedReaderWork(t, db)
+	seedHistory(t, db)
+
+	out, err := db.exec("history", "clear", "--all-principals", "--profile-id", "work")
+	require.NoError(t, err, out)
+	assert.Equal(t, "Cleared every principal's recorded searches under profile work on this instance.\n", out)
+	assert.ElementsMatch(t, []string{"sh_own2", "sh_rdr1"}, historyIDs(t, db))
+
+	out, err = db.exec("history", "clear", "--all-principals")
+	require.NoError(t, err, out)
+	assert.Equal(t, "Cleared every principal's recorded searches on this instance.\n", out)
 	assert.Empty(t, historyIDs(t, db))
 }
 
 // historyClearer is a principal other than the owner that holds
 // delete:searches; its key carries scopes when given, its role's
-// otherwise.
-func historyClearer(t *testing.T, db *testDB, scopes ...authn.Scope) {
+// otherwise. It returns the key.
+func historyClearer(t *testing.T, db *testDB, scopes ...authn.Scope) string {
 	t.Helper()
 	ctx := context.Background()
 	const id = "test-clearer"
@@ -237,11 +261,11 @@ func historyClearer(t *testing.T, db *testDB, scopes ...authn.Scope) {
 	require.NoError(t, db.Driver.SearchHistory().Append(ctx, &storage.SearchHistoryEntry{
 		ID: "sh_clr1", Query: "clearer query", OwnerPrincipal: id, SearchedAt: historyClock,
 	}))
+	return secret
 }
 
 // Any other principal's history clear removes its own searches only,
-// and the text answer says it was its own. A key that cannot ask who
-// it acts for (no read:system) gets an answer naming both cases.
+// and the text answer says it was its own, whatever its key may ask.
 func TestHistoryClearCmd_OtherPrincipalClearsItsOwn(t *testing.T) {
 	db := setupTestDB(t, dpkmstest.WithKeys())
 	seedHistory(t, db)
@@ -256,19 +280,47 @@ func TestHistoryClearCmd_OtherPrincipalClearsItsOwn(t *testing.T) {
 	historyClearer(t, db, authn.ScopeDeleteSearches)
 	out, err = db.exec("history", "clear", "--profile-id", "work")
 	require.NoError(t, err, out)
-	assert.Equal(t, "Cleared the recorded searches under profile work: every principal's if this key acts for the owner, its own otherwise.\n", out)
+	assert.Equal(t, "Cleared your own recorded searches under profile work.\n", out)
 }
 
-// The help names what clear removes for the owner and for anyone else;
-// none of it reads as if the owner's clear stayed within its own
-// searches.
+// --all-principals is the owner's alone: a principal other than the
+// owner that holds delete:searches is refused (403, exit 5) over REST
+// and the CLI alike, and nothing is removed, its own searches included.
+func TestHistoryClearCmd_AllPrincipalsOwnerOnly(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	seedHistory(t, db)
+	secret := historyClearer(t, db)
+	want := []string{"sh_own1", "sh_own2", "sh_rdr1", "sh_clr1"}
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, db.Server.URL+"/api/v1/search-history?all_principals=true", nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	assert.ElementsMatch(t, want, historyIDs(t, db))
+
+	_, err = db.exec("history", "clear", "--all-principals")
+	assert.Equal(t, output.ExitUnauthorized, ExitCodeFor(err), "%v", err)
+	assert.ElementsMatch(t, want, historyIDs(t, db))
+}
+
+// The help names what clear removes: the caller's own searches, the
+// owner's included, and every principal's only with --all-principals,
+// which is the owner's alone.
 func TestHistoryCmds_HelpNamesWhoseSearches(t *testing.T) {
 	for _, c := range []*cobra.Command{historyCmd, historyClearCmd} {
 		text := c.Short + "\n" + c.Long
-		assert.Contains(t, text, "every principal's", c.Name())
-		assert.NotContains(t, text, "your own", c.Name())
-		assert.NotContains(t, text, "your search history", c.Name())
+		assert.Contains(t, text, "--all-principals", c.Name())
+		assert.Contains(t, text, "owner", c.Name())
+		assert.NotContains(t, text, "The owner lists and clears every principal's", c.Name())
+		assert.NotContains(t, text, "owner's clear removes every principal's", c.Name())
 	}
+	f := historyClearCmd.Flags().Lookup("all-principals")
+	require.NotNil(t, f)
+	assert.Contains(t, f.Usage, "owner")
 	assert.NotContains(t, historyCmd.Short, "your")
 }
 

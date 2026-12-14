@@ -116,7 +116,8 @@ func (v restrictedSavedSearches) Delete(ctx context.Context, name string) error 
 
 // restrictedSearchHistory is the SearchHistoryStore of a restricted
 // viewer: Append records as the viewer's principal, List and Clear are
-// pinned to it. A viewer with no principal refuses.
+// pinned to it. A viewer with no principal refuses. ClearAll, every
+// principal's entries, is owner-private and always refuses.
 type restrictedSearchHistory struct {
 	inner     SearchHistoryStore
 	principal string
@@ -148,6 +149,10 @@ func (v restrictedSearchHistory) Clear(ctx context.Context, f SearchHistoryFilte
 	}
 	f.OwnerPrincipal = v.principal
 	return v.inner.Clear(ctx, f)
+}
+
+func (v restrictedSearchHistory) ClearAll(context.Context, string) error {
+	return restrictedWrite("SearchHistory", "ClearAll")
 }
 
 // restrictedResurfacing is the ResurfacingQueueStore of a restricted

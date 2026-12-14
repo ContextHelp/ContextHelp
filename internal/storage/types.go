@@ -1121,6 +1121,7 @@ type SearchHistoryEntry struct {
 type SearchHistoryFilter struct {
 	ProfileID string
 	// OwnerPrincipal, when set, keeps that principal's entries only.
+	// Clear requires it.
 	OwnerPrincipal string
 	Limit          int
 	Offset         int

@@ -475,6 +475,7 @@ func (m *mockSearchHistoryStore) List(
 	return nil, nil
 }
 func (m *mockSearchHistoryStore) Clear(_ context.Context, _ SearchHistoryFilter) error { return nil }
+func (m *mockSearchHistoryStore) ClearAll(_ context.Context, _ string) error           { return nil }
 
 func (m *mockObjectStore) CountByType(_ context.Context) (map[string]int, error) {
 	return map[string]int{}, nil
