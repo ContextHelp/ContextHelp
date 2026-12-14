@@ -91,6 +91,13 @@ Common error codes:
 - `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
 
+The error code is the contract; the message text is not. A `500` body
+carries the route's code and the generic message `internal error
+(request id <id>)`, never the underlying error; the server logs the
+detail under that id. Every response carries the id in `X-Request-ID`:
+the client's own `X-Request-ID` when it matches `^[A-Za-z0-9._-]{1,64}$`,
+otherwise one the server mints.
+
 ## Conventions
 
 - All timestamps are ISO-8601 UTC.
@@ -514,8 +521,9 @@ Errors:
 | `409` | `CONFLICT` | the pipeline is archived |
 | `500` | `ANALYZE_FAILED` | anything else; retryable |
 
-A `500` body carries the code and the generic message `internal error`,
-never the underlying error; the server logs the detail.
+A `500` body carries the code and the generic message `internal error
+(request id <id>)`, never the underlying error; the server logs the
+detail.
 
 ### `POST /capture/item`
 
@@ -807,7 +815,7 @@ source (plain text) or a `file://` source is not listed.
 
 Owner-only: a restricted principal is answered `403 NOT_SHARED`. Any
 other failure is `500 LIST_FAILED` with the generic message `internal
-error`.
+error (request id <id>)`.
 
 ```json
 { "items": [ { "id": "…", "type": "ingest:url", "source": "https://example.com/article", "status": "pending" } ], "total": 1 }
@@ -900,7 +908,7 @@ Errors:
 | Status | Code | Meaning |
 | --- | --- | --- |
 | `400` | `INVALID_PARAM` | `source` missing, empty or over 8 KiB; `kind` other than `selection`; `history` not a boolean. `details.param` names it |
-| `500` | `LIST_FAILED` | anything else; the message is `internal error` |
+| `500` | `LIST_FAILED` | anything else; the message is `internal error (request id <id>)` |
 
 ### `GET /lists/{id}/items`
 
@@ -948,7 +956,7 @@ Errors:
 | --- | --- | --- |
 | `400` | `INVALID_PARAM` | `source` over 8 KiB; `limit` outside 1–500; a `cursor` the server did not hand out. `details.param` names it |
 | `404` | `NOT_FOUND` | no list by that id the caller sees (message `list not found`) |
-| `500` | `LIST_FAILED` | anything else; the message is `internal error` |
+| `500` | `LIST_FAILED` | anything else; the message is `internal error (request id <id>)` |
 
 ---
 

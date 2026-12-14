@@ -54,6 +54,7 @@ ctxt job status <job_id>
 ```bash
 dpkms pipeline step list
 dpkms pipeline step list --source registry
+dpkms pipeline step show <step-name>
 dpkms pipeline step install <step-name> --path <step-dir>
 dpkms pipeline step install <step-name> --registry <registry-url>
 dpkms pipeline step uninstall <step-name>

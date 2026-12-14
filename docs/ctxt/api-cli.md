@@ -970,9 +970,9 @@ stderr names the class in `code`.
 |------|-------|---------|
 | 0 | `OK` | Success |
 | 1 | `GENERIC` | Failure ctxt does not classify |
-| 2 | `USAGE` | Invalid flags, arguments or input |
+| 2 | `USAGE` | Invalid flags, arguments or input, including a request dpkms refuses as too large (413) |
 | 3 | `NOT_FOUND` | The named object, entity, profile or registry does not exist |
-| 4 | `CONFLICT` | The request conflicts with current state (name taken, policy veto) |
+| 4 | `CONFLICT` | The request conflicts with current state (name taken, policy veto), or a conditional edit lost to a newer version (412) |
 | 5 | `UNAUTHORIZED` | dpkms or a registry refused the request (401, 403), or no entitlement covers the namespace |
 | 6 | `TRANSIENT` | A server error or dropped connection; a retry may work |
 | 7 | `CONSENT_REFUSED` | A confirmation was declined |
