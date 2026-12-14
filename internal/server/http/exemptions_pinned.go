@@ -40,14 +40,15 @@ var (
 		Reason: "browser-session only by design: an API credential never elevates, so a command would weaken that boundary"}
 )
 
-// Routes whose command lands later on this branch, by slice.
+// Routes whose command lands later on this branch, by the command each
+// waits for.
 var (
-	pendingCaptureCommands = ExemptPendingSlice{Slice: "S2"}
-	pendingHighlightsItems = ExemptPendingSlice{Slice: "S3"}
-	pendingSuggestRelated  = ExemptPendingSlice{Slice: "S4"}
-	pendingStanceSpread    = ExemptPendingSlice{Slice: "S5"}
-	pendingProfiles        = ExemptPendingSlice{Slice: "S6"}
-	pendingExtensionDebt   = ExemptPendingSlice{Slice: "S8"}
+	pendingCaptureCommands = ExemptPendingCommand{Command: "ctxt capture page, selection, element, item, preview, recent"}
+	pendingHighlightsItems = ExemptPendingCommand{Command: "ctxt capture highlights and ctxt items <list-id>"}
+	pendingSuggestRelated  = ExemptPendingCommand{Command: "ctxt suggest tags, ctxt suggest mentions and ctxt related --draft"}
+	pendingStanceSpread    = ExemptPendingCommand{Command: "ctxt entity stance <slug>"}
+	pendingProfiles        = ExemptPendingCommand{Command: "ctxt profile list"}
+	pendingExtensionDebt   = ExemptPendingCommand{Command: "ctxt tags, ctxt events --follow and ctxt history list, clear"}
 )
 
 // maxOwnerWaivers is the number of owner-waived rows granted. It only

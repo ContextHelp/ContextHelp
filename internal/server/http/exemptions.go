@@ -4,7 +4,7 @@ import "time"
 
 // ExemptReason says why an apiRoutes row has no command behind it
 // (ADR-093 §2). It is a closed set of typed values, never free text:
-// ExemptOwnerWaiver, ExemptPermanent and ExemptPendingSlice. Every
+// ExemptOwnerWaiver, ExemptPermanent and ExemptPendingCommand. Every
 // exempt row is pinned, row by row, in exemptions_pinned.go.
 type ExemptReason interface {
 	// ExemptKind names the kind: "waiver", "permanent" or "pending".
@@ -48,15 +48,16 @@ type ExemptPermanent struct {
 // ExemptKind implements ExemptReason.
 func (ExemptPermanent) ExemptKind() string { return "permanent" }
 
-// ExemptPendingSlice marks a route whose command lands later on the same
-// branch, in the named slice. It never reaches a merge: the branch adds
-// a test that no pending row remains before it merges.
-type ExemptPendingSlice struct {
-	Slice string
+// ExemptPendingCommand marks a route whose command lands later on the
+// same branch. Command names that command in plain words. It never
+// reaches a merge: the branch adds a test that no pending row remains
+// before it merges.
+type ExemptPendingCommand struct {
+	Command string
 }
 
 // ExemptKind implements ExemptReason.
-func (ExemptPendingSlice) ExemptKind() string { return "pending" }
+func (ExemptPendingCommand) ExemptKind() string { return "pending" }
 
 // PinnedExemption is one pinned exempt row: method, pattern and reason.
 type PinnedExemption struct {

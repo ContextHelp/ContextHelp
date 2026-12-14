@@ -188,6 +188,29 @@ func TestPermanentExemptionsAreClosed(t *testing.T) {
 	}
 }
 
+// A pending row names the command it waits for in plain words, so the
+// pin says what clears it: a ctxt or dpkms command line, never a label.
+func TestPendingExemptionsNameTheCommand(t *testing.T) {
+	for _, p := range pinnedExemptions {
+		pend, ok := p.Reason.(ExemptPendingCommand)
+		if !ok {
+			continue
+		}
+		key := routeKey(p.Method, p.Pattern)
+		cmd := strings.TrimSpace(pend.Command)
+		if !strings.HasPrefix(cmd, "ctxt ") && !strings.HasPrefix(cmd, "dpkms ") {
+			t.Errorf("%s: pending command %q does not name a ctxt or dpkms command", key, pend.Command)
+		}
+		if pendingLabel.MatchString(cmd) {
+			t.Errorf("%s: pending command %q carries a label, not a command", key, pend.Command)
+		}
+	}
+}
+
+// pendingLabel is a bare letter-and-number label: a pending row names
+// a command instead.
+var pendingLabel = regexp.MustCompile(`\b[A-Z]\d+\b`)
+
 // adrPath is ADR-093, which carries the waiver list as Attachment A.
 var adrPath = filepath.Join("..", "..", "..", "docs", "decisions", "ADR-093-cli-is-the-api.md")
 
