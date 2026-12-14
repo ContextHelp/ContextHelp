@@ -33,7 +33,8 @@ func (s *Service) suggestTallies(ctx context.Context, kind string, keys []string
 	}
 	t, err := fs.Tallies(ctx, principal, kind, keys)
 	if err != nil {
-		slog.Warn("suggest: feedback not read", "err", err)
+		slog.WarnContext(ctx, "suggest: feedback not read", "class", storage.ErrorClass(err))
+		slog.DebugContext(ctx, "suggest: feedback not read", "err", err)
 		return nil
 	}
 	return t

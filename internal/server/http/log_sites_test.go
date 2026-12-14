@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -314,25 +313,4 @@ func TestLogSitesRefusedElevationEnd(t *testing.T) {
 			serveSite(h, http.MethodGet, "/api/v1/objects/"+rawSegment, id)
 		},
 	}.check(t)
-}
-
-// errClass names an error by a fixed label, never its text.
-func TestErrClass(t *testing.T) {
-	for _, c := range []struct {
-		err  error
-		want string
-	}{
-		{errUserContent, "unclassified"},
-		{context.Canceled, "canceled"},
-		{fmt.Errorf("read %q: %w", userMarker, context.DeadlineExceeded), "deadline_exceeded"},
-		{fmt.Errorf("get %q: %w", userMarker, storage.ErrNotFound), "not_found"},
-		{fmt.Errorf("x: %w", storage.ErrAlreadyExists), "already_exists"},
-		{errGoldenNoViewer, "no_viewer"},
-		{errGoldenRestricted, "restricted_viewer"},
-		{fmt.Errorf("x: %w", storage.ErrNotImplemented), "not_implemented"},
-	} {
-		if got := errClass(c.err); got != c.want {
-			t.Errorf("errClass(%v) = %q, want %q", c.err, got, c.want)
-		}
-	}
 }

@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/go-chi/chi/v5"
@@ -33,27 +32,9 @@ func logFailure(ctx context.Context, level slog.Level, msg, code, route string, 
 	slog.DebugContext(ctx, msg, append(args, "err", err)...)
 }
 
-// errClass names err by a fixed label, never its text: the sentinel it
-// wraps, or "unclassified".
-func errClass(err error) string {
-	switch {
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "deadline_exceeded"
-	case errors.Is(err, storage.ErrNoViewer):
-		return "no_viewer"
-	case errors.Is(err, storage.ErrRestrictedViewer):
-		return "restricted_viewer"
-	case errors.Is(err, storage.ErrNotFound):
-		return "not_found"
-	case errors.Is(err, storage.ErrAlreadyExists):
-		return "already_exists"
-	case errors.Is(err, storage.ErrNotImplemented):
-		return "not_implemented"
-	}
-	return "unclassified"
-}
+// errClass names err by a fixed label, never its text
+// (storage.ErrorClass).
+func errClass(err error) string { return storage.ErrorClass(err) }
 
 // logRouteCtx is logRoute for a site that has only the request's
 // context: the method chi routed on and the matched pattern.

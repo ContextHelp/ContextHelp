@@ -422,7 +422,8 @@ func (s *Service) mergeListPages(ctx context.Context, list *storage.KnowledgeObj
 		ObjectID: list.ID, Type: list.Type, Fields: []string{"metadata"},
 	})
 	if err := s.Store(ctx).Objects().Update(uctx, list); err != nil {
-		slog.WarnContext(ctx, "capture item: list pages not recorded", "list", list.ID, "err", err)
+		slog.WarnContext(ctx, "capture item: list pages not recorded", "list", list.ID, "class", storage.ErrorClass(err))
+		slog.DebugContext(ctx, "capture item: list pages not recorded", "list", list.ID, "err", err)
 		return
 	}
 	s.publish(ctx, ev)
