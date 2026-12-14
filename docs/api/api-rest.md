@@ -830,6 +830,7 @@ GET /api/v1/captures?source=https%3A%2F%2Fexample.com%2Farticle&kind=selection&h
 | `source` | yes | the page's canonical URL (at most 8 KiB), matched against the objects' `source` and `source_key` (see Which objects). The server does not normalize it: send the canonical URL the client keys its captures by |
 | `kind` | no | `selection`, the only kind answered |
 | `history` | no | `true`, `false`, `1` or `0`, as on `GET /search`. The lookup never records search history, whatever the value |
+| `cursor` | no | the `next_cursor` of the previous page, with the same `source`. A cursor not handed out for that `source` (edited, made up, or from another page) is `400 INVALID_PARAM` naming `cursor` |
 
 The owner gets each row as below. A restricted or shared viewer gets
 `object_id`, `anchor` and `created_at` only: no `note`, `stance` or
@@ -854,7 +855,7 @@ history probe on `GET /search`) can rely on it here.
     }
   ],
   "total": 1,
-  "truncated": false
+  "next_cursor": null
 }
 ```
 
@@ -866,8 +867,21 @@ history probe on `GET /search`) can rely on it here.
   was in `source`, tracking keys and fragment included, so it is found
   by its key. The match is exact text, not a pattern. A page capture,
   an element, or a selection sent without `anchor` is not a highlight
-  and is not listed. At most 500 are returned; `truncated: true` says
-  more exist (the oldest 500 are returned). `total` counts `data`.
+  and is not listed.
+- **Order and pages.** Oldest first (`created_at`, then `object_id`), at
+  most 500 a page; `total` counts `data`. `next_cursor` is an opaque string while more follow, `null` on the
+  last page; pass it back as `cursor` with the same `source`. A cursor is
+  a position only: every page re-applies the lookup and the caller's
+  view.
+- **Cursors are positions, not grants.** A cursor names where the last
+  page stopped and nothing else: it carries a checksum that refuses an
+  edited cursor or one moved to another `source`, not a secret, so a
+  well-formed cursor can be made by anyone. That is harmless because
+  every page re-applies the same lookup rules (canonical `source`, no
+  search history) and the caller's own view: a cursor made up, or handed
+  out to another caller, positioned at a row the caller cannot see,
+  returns no more than a fresh lookup by this caller would from there.
+  Nothing is stored for a cursor.
 - **Visibility.** Rows come from the caller's view of the store: a
   restricted principal gets only the highlights it may read, rendered
   under its grants. One whose grant hides the object's content gets no
@@ -914,8 +928,10 @@ GET /api/v1/lists/9d2e…/items?source=https%3A%2F%2Fpapers.example.com%2Fp%2F1
 ```
 
 - **Order and pages.** Oldest first (`created_at`, then `object_id`).
-  `next_cursor` is an opaque string while more items follow, `null` on
-  the last page; pass it back as `cursor` with the same `source`.
+  `next_cursor` is an opaque string while more follow, `null` on the
+  last page; pass it back as `cursor` with the same `source`. A cursor is
+  a position only: every page re-applies the lookup and the caller's
+  view.
 - **Rows.** `object_id`, `source` (the item's source key) and
   `created_at` only: no content, note or stance. Fetch an item on `GET
   /objects/{id}`, where stance and notes follow their owner-only rules.

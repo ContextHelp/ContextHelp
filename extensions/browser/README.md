@@ -1226,8 +1226,10 @@ with object ids only.
   1 MiB per message, quote at most 16 KiB, context at most 32 characters
   each side. Highlights past either limit are not dropped silently: the
   worker keeps their ids per tab as "not shown (limit)", beside the
-  anchors that did not resolve, and whether the server said it holds more
-  than it answered (`notShown(tab)` in `src/worker/revisit.ts`). The content script checks the same limits and refuses the
+  anchors that did not resolve, and whether the server holds more than its
+  first page (its answer's `next_cursor` was not null; `notShown(tab)` in
+  `src/worker/revisit.ts`). The worker reads the first page only and never
+  sends the cursor back. The content script checks the same limits and refuses the
   whole request otherwise, and refuses one meant for another page (the
   tab moved on).
 - Anchors (`src/content/repaint/anchor.ts`): the page text is read as the
