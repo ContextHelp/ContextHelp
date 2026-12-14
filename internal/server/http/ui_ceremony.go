@@ -220,8 +220,8 @@ func (u *uiSessionRoutes) recordInviteMembership(ctx context.Context, principalI
 	}
 	members, err := u.sharing.Audiences().ListMemberships(ctx, principalID, time.Now())
 	if err != nil {
-		slog.ErrorContext(ctx, "audit: invite membership not recorded", "principal", principalID, "request_id", RequestIDFrom(ctx))
-		slog.DebugContext(ctx, "audit: invite membership not recorded", "principal", principalID, "request_id", RequestIDFrom(ctx), "err", err)
+		logFailure(ctx, slog.LevelError, "audit: invite membership not recorded", codeAuditNotRecorded, logRouteCtx(ctx), err,
+			"principal", principalID)
 		return
 	}
 	for _, m := range members {

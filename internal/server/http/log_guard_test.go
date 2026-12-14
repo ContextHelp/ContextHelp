@@ -17,6 +17,13 @@ import (
 // non-test files: no error- or warn-level log call carries an error
 // value or the raw request path. There is no exemption list; error text
 // goes to a debug record, the route as its pattern.
+//
+// The guard reads syntax, not types, so it knows an error value by its
+// name. The naming rule it enforces: in this package a variable or
+// field holding an error is named err, cause, or ends in err or Err
+// (ferr, werr, e.Err). An error held under any other name escapes the
+// guard; review keeps new code to these names. A call whose level is
+// not a literal (slog.Log(ctx, level, ...)) is checked as above debug.
 func TestLogNoErrorTextAboveDebug(t *testing.T) {
 	sites := logSitesAboveDebug(t, ".")
 	if len(sites) < 10 {
@@ -46,6 +53,11 @@ func f() {
 	slog.Warn("ok", "err_type", feedbackErrType(err))
 	slog.Warn("f", "err_type", describe(err))
 	slog.Info("ok", "err", err)
+	slog.Log(ctx, level, "g", "err", err)
+	slog.Error("h", "cause", cause)
+	slog.Warn("i", "e", ferr)
+	slog.Error("ok", "class", errClass(err))
+	slog.Log(ctx, slog.LevelDebug, "dbg", "err", err)
 }`
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "x.go", src, 0)
@@ -56,7 +68,7 @@ func f() {
 	for _, s := range logSitesIn(fset, f) {
 		got = append(got, fmt.Sprintf("%s:%v:%v", s.msg, s.errText, s.rawPath))
 	}
-	want := "a:true:false b:false:true c:true:false d:true:false e:false:true ok:false:false ok:false:false f:true:false"
+	want := "a:true:false b:false:true c:true:false d:true:false e:false:true ok:false:false ok:false:false f:true:false g:true:false h:true:false i:true:false ok:false:false"
 	if strings.Join(got, " ") != want {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, " "), want)
 	}
@@ -93,10 +105,10 @@ var logLevels = map[string]string{"Error": "error", "ErrorContext": "error", "Wa
 
 // errorClassifiers map an error to a fixed label (never its text), so an
 // error passed to one is not error text.
-var errorClassifiers = map[string]bool{"feedbackErrType": true}
+var errorClassifiers = map[string]bool{"feedbackErrType": true, "errClass": true}
 
-// errLike names a value that holds an error: err, e.Err, ...Err.
-var errLike = regexp.MustCompile(`^(err|.*Err)$`)
+// errLike names a value that holds an error: err, cause, ferr, e.Err.
+var errLike = regexp.MustCompile(`^(err|cause|.*[eE]rr)$`)
 
 // logSitesIn returns every error- or warn-level slog call in f: on the
 // slog package, or on a receiver whose name says it is a logger.
@@ -134,8 +146,11 @@ func logSitesIn(fset *token.FileSet, f *ast.File) []logSite {
 				level = "error"
 			case "LevelWarn":
 				level = "warn"
-			default:
+			case "LevelDebug", "LevelInfo":
 				return true
+			default:
+				// A level chosen at run time may be above debug.
+				level = "variable"
 			}
 			args = args[2:]
 		default:

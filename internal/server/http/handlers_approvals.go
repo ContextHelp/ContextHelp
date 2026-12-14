@@ -106,8 +106,7 @@ func writeApprovalError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, storage.ErrNotFound):
 		WriteError(w, http.StatusNotFound, CodeNotFound, "no such approval request")
 	default:
-		slog.ErrorContext(r.Context(), "approval request failed", "route", logRoute(r), "request_id", RequestIDFrom(r.Context()))
-		slog.DebugContext(r.Context(), "approval request failed", "route", logRoute(r), "request_id", RequestIDFrom(r.Context()), "err", err)
+		logFailure(r.Context(), slog.LevelError, "approval request failed", "INTERNAL_ERROR", logRoute(r), err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "could not complete the approval request")
 	}
 }

@@ -3,11 +3,14 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 
@@ -15,27 +18,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// A panic answers through the error table's 500: the generic message
+// naming the request id, never the panic value, which is logged at
+// debug only; the error record carries exactly class, code, route
+// pattern and request id.
 func TestRecovererMiddleware(t *testing.T) {
-	// Create a handler that panics.
-	panicking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panic("something went terribly wrong")
+	r := chi.NewRouter()
+	r.Use(RequestID)
+	r.Use(Recoverer)
+	r.Get("/api/v1/objects/{id}", func(http.ResponseWriter, *http.Request) {
+		panic("render " + userMarker)
 	})
 
-	// Wrap with Recoverer.
-	handler := Recoverer(panicking)
-
-	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
+	records := recordLogs(t, slog.LevelDebug)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/objects/"+rawSegment, nil)
+	req.Header.Set("X-Request-ID", "boom-1")
 	w := httptest.NewRecorder()
-
-	// Should not propagate the panic.
-	handler.ServeHTTP(w, req)
+	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
-
+	assert.NotContains(t, w.Body.String(), userMarker)
 	var env ErrorEnvelope
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&env))
 	assert.Equal(t, "INTERNAL_ERROR", env.Error.Code)
-	assert.Equal(t, "internal server error", env.Error.Message)
+	assert.Equal(t, internalErrorMessage("boom-1"), env.Error.Message)
+	assertServerErrorLogged(t, records(), "panic", "INTERNAL_ERROR", "GET /api/v1/objects/{id}", "boom-1")
 }
 
 func TestRecovererMiddlewareNoPanic(t *testing.T) {

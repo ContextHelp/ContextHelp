@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"regexp"
 
@@ -37,12 +38,15 @@ func RequestIDFrom(ctx context.Context) string {
 	return id
 }
 
-// Recoverer catches panics and returns a 500 error.
+// Recoverer catches panics and answers them as the error table answers
+// a 500 (writeServerError): the generic message naming the request id;
+// the panic value, which can carry user content, is logged at debug
+// only.
 func Recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
+				writeServerError(w, r, "INTERNAL_ERROR", "panic", fmt.Errorf("panic: %v", rec))
 			}
 		}()
 		next.ServeHTTP(w, r)

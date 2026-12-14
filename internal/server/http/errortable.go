@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -106,13 +107,16 @@ func internalErrorMessage(requestID string) string {
 
 // logRoute names r's route for logs: the method and the matched
 // pattern, never the raw path, which can carry ids and query text.
-func logRoute(r *http.Request) string {
-	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+func logRoute(r *http.Request) string { return routeLabel(r.Context(), r.Method) }
+
+// routeLabel is method and the pattern chi matched in ctx so far.
+func routeLabel(ctx context.Context, method string) string {
+	if rctx := chi.RouteContext(ctx); rctx != nil {
 		if p := rctx.RoutePattern(); p != "" {
-			return r.Method + " " + p
+			return method + " " + p
 		}
 	}
-	return r.Method + " (unrouted)"
+	return method + " (unrouted)"
 }
 
 // writeServerError answers a 500 with code and the generic message, and

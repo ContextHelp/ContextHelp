@@ -93,8 +93,8 @@ func Visibility(method, pattern string, scope authn.Scope, cfg VisibilityConfig)
 			// elevated one durably, and does nothing once released.
 			defer func() {
 				if err := rcpt.Finish(cfg.Audit); err != nil {
-					slog.Warn("audit: entry committed after the answer failed", "route", route, "request_id", RequestIDFrom(r.Context()))
-					slog.Debug("audit: entry committed after the answer failed", "route", route, "request_id", RequestIDFrom(r.Context()), "err", err)
+					logFailure(r.Context(), slog.LevelWarn, "audit: entry committed after the answer failed", codeAuditNotRecorded,
+						logRoute(r), err)
 				}
 			}()
 			serve := func(w http.ResponseWriter, r *http.Request) {
@@ -212,8 +212,7 @@ type backstopRun struct {
 func answer(w http.ResponseWriter, r *http.Request, rec *recorder, run backstopRun, cfg VisibilityConfig, rcpt *sharing.Receipt) {
 	res, err := sharing.Backstop(rec.body.Bytes(), sharing.HTTPPaths(run.shape), run.ledger)
 	if err != nil {
-		slog.Error("visibility: backstop cannot check the response", "route", run.route, "request_id", RequestIDFrom(r.Context()))
-		slog.Debug("visibility: backstop cannot check the response", "route", run.route, "request_id", RequestIDFrom(r.Context()), "err", err)
+		logFailure(r.Context(), slog.LevelError, "visibility: backstop cannot check the response", "INTERNAL_ERROR", logRoute(r), err)
 		if run.reached {
 			rcpt.Defer(sharing.CheckBackstop, sharing.ReasonResponseUnreadable)
 		}
@@ -319,8 +318,7 @@ func viewAs(w http.ResponseWriter, r *http.Request, viewers *sharing.Resolver, v
 		WriteError(w, http.StatusNotFound, CodeNotFound, "no principal or share policy named "+strconv.Quote(target))
 		return v, sharing.ReasonViewAsUnknownTarget
 	case err != nil:
-		slog.Error("view-as: resolve failed", "target", target, "request_id", RequestIDFrom(r.Context()))
-		slog.Debug("view-as: resolve failed", "target", target, "request_id", RequestIDFrom(r.Context()), "err", err)
+		logFailure(r.Context(), slog.LevelError, "view-as: resolve failed", "INTERNAL_ERROR", logRoute(r), err, "target", target)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "view-as resolution failed")
 		return v, sharing.ReasonViewAsResolutionFailed
 	}

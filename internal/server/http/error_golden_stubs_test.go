@@ -235,6 +235,12 @@ func (s faultEdges) ListTo(ctx context.Context, t, id string) ([]*storage.Edge, 
 	}
 	return s.EdgeStore.ListTo(ctx, t, id)
 }
+func (s faultEdges) RelatedObjectIDs(ctx context.Context, id string, depth, limit int) ([]string, error) {
+	if err := s.d.fault("Edges", "RelatedObjectIDs"); err != nil {
+		return nil, err
+	}
+	return s.EdgeStore.RelatedObjectIDs(ctx, id, depth, limit)
+}
 func (s faultEdges) DeleteByObject(ctx context.Context, id string) error {
 	if err := s.d.fault("Edges", "DeleteByObject"); err != nil {
 		return err

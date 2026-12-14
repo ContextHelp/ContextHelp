@@ -83,8 +83,8 @@ func endRefusedElevation(ctx context.Context, princ *authn.Principal, grant stri
 		return
 	}
 	if _, err := sessions.EndElevation(ctx, princ, grant, authn.ElevationEndedRefused); err != nil {
-		slog.Warn("auth: ending a refused steward elevation failed", "principal", princ.ID, "request_id", RequestIDFrom(ctx))
-		slog.Debug("auth: ending a refused steward elevation failed", "principal", princ.ID, "request_id", RequestIDFrom(ctx), "err", err)
+		logFailure(ctx, slog.LevelWarn, "auth: ending a refused steward elevation failed", codeElevationNotEnded, logRouteCtx(ctx), err,
+			"principal", princ.ID)
 	}
 }
 

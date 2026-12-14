@@ -73,8 +73,8 @@ func RequireAuth(chain *authn.Chain, sec *security.Emitter, devCORS bool, viewer
 					refuseElevation(w, r, res.Principal, refusal, sec, sessions, audit)
 					return
 				}
-				slog.Error("auth: viewer resolution failed", "principal", res.Principal.ID, "request_id", RequestIDFrom(ctx))
-				slog.Debug("auth: viewer resolution failed", "principal", res.Principal.ID, "request_id", RequestIDFrom(ctx), "err", err)
+				logFailure(r.Context(), slog.LevelError, "auth: viewer resolution failed", "INTERNAL_ERROR", logRoute(r), err,
+					"principal", res.Principal.ID)
 				WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "viewer resolution failed")
 				return
 			}

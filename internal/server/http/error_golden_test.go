@@ -119,7 +119,25 @@ func gCode(t *testing.T, rr *httptest.ResponseRecorder) string {
 	return env.Error.Code
 }
 
-func TestErrorGoldenTrackRoutes(t *testing.T) {
+// goldenAuditIDs are the row ids of the error-code audit, all 175: the
+// golden runs each once (G and D once per kind), so a dropped row
+// fails here.
+var goldenAuditIDs = strings.Fields(
+	"P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11 S12 S13 S14 E1 E2 E3 " +
+		"E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 I1 I2 I3 I4 I5 I6 I7 I8 I9 I10 I11 I12 I13 I14 I15 I16 I17 V1 V2 " +
+		"V3 V4 V5 V6 V7 V8 V9 V10 R1 R2 C1 C2 C3 C4 C5 C6 C7 L1 L2 L3 L4 L5 L6 G1 G2 G3 G4 G5 D1 D2 D3 D4 D5 " +
+		"Q1 Q2 Q3 Q4 Q5 Q6 T1 T2 T3 T4 N1 N2 N3 N4 N5 N6 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 EQ1 EQ2 EQ3 " +
+		"EQ4 EQ5 EQ6 EQ7 EQ8 EQ9 O1 O2 PA1 PA2 PA3 PA4 PA5 PA6 PA7 PA8 PA9 PA10 PA11 LO1 LO2 LO3 LO4 LO5 LO6 " +
+		"LO7 F1 F2 F3 F4 F5 SE1 SE2 SE3 FI1 FI2 FI3 FI4 FI5 FI6 FI7 TG1 TG2 TG3 EV1 EV2 EV3 EV4 SH1 SH2 SD1 " +
+		"SD2")
+
+// goldenRowCount is every row the golden runs: the audit's 175, 10 more
+// for G and D running for tags and mentions, a restricted and a
+// no-viewer row on each of the 25 routes whose 500 echoed the error,
+// and the 6 of GET /objects/{id}/related.
+const goldenRowCount = 175 + 10 + 2*25 + 6
+
+func goldenAuditRows() []gRow {
 	var rows []gRow
 	for _, group := range [][]gRow{
 		goldenCaptureRows(),
@@ -129,9 +147,59 @@ func TestErrorGoldenTrackRoutes(t *testing.T) {
 		goldenIngestRows(),
 		goldenObjectRows(),
 		goldenSearchRows(),
-		goldenRestrictedRows(),
 	} {
 		rows = append(rows, group...)
+	}
+	return rows
+}
+
+// The audit rows are exactly the audit's ids, the rest exactly the 25
+// routes' restricted and no-viewer pairs and the related rows.
+func TestErrorGoldenRowSet(t *testing.T) {
+	audit := map[string]bool{}
+	for _, row := range goldenAuditRows() {
+		base, _, _ := strings.Cut(row.id, "/")
+		audit[base] = true
+	}
+	want := map[string]bool{}
+	for _, id := range goldenAuditIDs {
+		want[id] = true
+		if !audit[id] {
+			t.Errorf("audit row %s has no golden row", id)
+		}
+	}
+	if len(want) != 175 {
+		t.Errorf("%d audit ids, want 175", len(want))
+	}
+	for id := range audit {
+		if !want[id] {
+			t.Errorf("golden row %s is not an audit row", id)
+		}
+	}
+	restricted := map[string]bool{}
+	for _, row := range goldenRestrictedRows() {
+		restricted[row.id] = true
+	}
+	for _, d := range d9Routes {
+		if !restricted[d.Key+"/restricted"] || !restricted[d.Key+"/noviewer"] {
+			t.Errorf("%s: restricted or no-viewer row missing", d.Key)
+		}
+	}
+	if n := len(goldenTrackRows()); n != goldenRowCount {
+		t.Errorf("%d golden rows, want %d", n, goldenRowCount)
+	}
+}
+
+func goldenTrackRows() []gRow {
+	rows := goldenAuditRows()
+	rows = append(rows, goldenRestrictedRows()...)
+	return append(rows, goldenObjectRelatedRows()...)
+}
+
+func TestErrorGoldenTrackRoutes(t *testing.T) {
+	rows := goldenTrackRows()
+	if len(rows) != goldenRowCount {
+		t.Fatalf("%d golden rows, want %d", len(rows), goldenRowCount)
 	}
 	seen := map[string]bool{}
 	for _, row := range rows {

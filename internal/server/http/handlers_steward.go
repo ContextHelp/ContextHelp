@@ -258,8 +258,7 @@ func writeStewardError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, storage.ErrStewardGrantNotApproved):
 		WriteError(w, http.StatusConflict, codeGrantClosed, "the steward grant is already revoked")
 	default:
-		slog.ErrorContext(r.Context(), "steward grant request failed", "route", logRoute(r), "request_id", RequestIDFrom(r.Context()))
-		slog.DebugContext(r.Context(), "steward grant request failed", "route", logRoute(r), "request_id", RequestIDFrom(r.Context()), "err", err)
+		logFailure(r.Context(), slog.LevelError, "steward grant request failed", "INTERNAL_ERROR", logRoute(r), err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "could not complete the steward grant request")
 	}
 }
