@@ -5,12 +5,22 @@
  * - Binary: DPKMS_BIN, else `go build -tags fts5 ./cmd/dpkms` into a temp
  *   directory, once per worker process.
  * - Config: sqlite store in the temp directory; protected access with one
- *   static API key declared by hash (E2E_TOKEN, principal owner, roles
- *   reader and writer), no sign-in ceremonies; profile `work` is the
- *   default. Nothing is read from the caller's HOME, XDG or CTXT_* env.
- * - Ports: free loopback ports; gRPC and cookie bridge OS-assigned.
+ *   API key declared by hash (E2E_TOKEN, principal owner, roles reader and
+ *   writer), no sign-in ceremonies; profile `work` is the default; every
+ *   provider role pinned to the stub, so nothing calls a hosted model.
+ * - Secrets: E2E_TOKEN and BUS_TOKEN are random per run (per worker
+ *   process); only the key's hash is written to disk.
+ * - Env: an allowlist (PATH, TMPDIR, locale, TZ, user name) plus HOME and
+ *   XDG roots under the temp directory. No *_API_KEY, CTXT_*, DPKMS_* or
+ *   other caller setting reaches dpkms.
+ * - Ports: the HTTP port is probed free on loopback; gRPC and cookie
+ *   bridge are OS-assigned. Protected access makes dpkms bind HTTP and
+ *   gRPC on all interfaces (only the cookie bridge stays on loopback);
+ *   dpkms has no bind-address setting for protected access.
  * - Teardown: dpkms runs in its own process group, which is signalled
- *   whole (TERM, then KILL after a grace period).
+ *   whole (TERM, then KILL after a grace period). A detached watchdog
+ *   (watchdog.ts) ends the group if the worker dies without stopping it,
+ *   SIGKILL included, or once MAX_LIFETIME_MS has passed.
  *
  * The extension's server URL points at the proxy. The proxy counts a
  * request once dpkms has answered it, keyed by method and path (query
@@ -19,7 +29,7 @@
  * same as an unreachable server.
  */
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import http from 'node:http';
@@ -29,14 +39,33 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-/** The API key the e2e dpkms accepts. */
-export const E2E_TOKEN = 'e2e-token';
+/** The API key the e2e dpkms accepts: random per run, never written to disk. */
+export const E2E_TOKEN = randomBytes(32).toString('hex');
+/** The event bus token dpkms requires: random per run. */
+export const BUS_TOKEN = randomBytes(32).toString('hex');
 /** The profile the e2e dpkms marks default. */
 export const E2E_PROFILE = 'work';
+/** Every providers.<role> the config pins to the stub backend. */
+export const PROVIDER_ROLES = [
+  'video',
+  'frames',
+  'document',
+  'ocr',
+  'transcription',
+  'vision',
+  'diarization',
+  'llm',
+  'summarization',
+  'content',
+  'embedding',
+] as const;
 
-const BUS_TOKEN = 'e2e-bus-token';
 const HEALTH_TIMEOUT_MS = 60_000;
 const STOP_GRACE_MS = 10_000;
+/** No e2e dpkms outlives this, whatever happens to its worker. */
+const MAX_LIFETIME_MS = 30 * 60_000;
+/** Caller env passed through to dpkms; everything else is dropped. */
+const ENV_ALLOW = ['PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'USER', 'LOGNAME'];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -112,16 +141,14 @@ profile:
       description: e2e
 browser:
   enabled: false
-`;
+providers:
+${PROVIDER_ROLES.map((r) => `  ${r}:\n    backend: stub\n`).join('')}`;
 }
 
-/** The caller's env minus anything ctxt, dpkms, kit or XDG; HOME and XDG roots under dir. */
-function hermeticEnv(dir: string): NodeJS.ProcessEnv {
+/** dpkms's env: ENV_ALLOW from parent, HOME and XDG roots under dir, the bus token. */
+export function hermeticEnv(dir: string, parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (/^(CTXT_|CH_|DPKMS_|KIT_|XDG_|GIT_)/.test(k) || k === 'HOME' || k === 'BUS_TOKEN') continue;
-    env[k] = v;
-  }
+  for (const k of ENV_ALLOW) if (parent[k] !== undefined) env[k] = parent[k];
   return {
     ...env,
     HOME: dir,
@@ -129,11 +156,23 @@ function hermeticEnv(dir: string): NodeJS.ProcessEnv {
     XDG_DATA_HOME: path.join(dir, 'share'),
     XDG_STATE_HOME: path.join(dir, 'state'),
     XDG_CACHE_HOME: path.join(dir, 'cache'),
-    // No embedding service: a closed port fails fast instead of reaching out.
-    CTXT_EMBEDDING_ENDPOINT: 'http://127.0.0.1:1',
     BUS_TOKEN,
     TERM: 'dumb',
   };
+}
+
+/**
+ * Start watchdog.ts for process group pgid: it signals the group once
+ * parentPid is no longer its parent or maxLifetimeMs has passed, and exits
+ * by itself once the group is gone. Detached and unreferenced, so it
+ * survives its parent and never keeps it alive.
+ */
+export function startWatchdog(
+  pgid: number,
+  { maxLifetimeMs = MAX_LIFETIME_MS, graceMs = STOP_GRACE_MS }: { maxLifetimeMs?: number; graceMs?: number } = {},
+): void {
+  const args = [String(process.pid), String(pgid), String(Date.now() + maxLifetimeMs), String(graceMs)];
+  spawn(process.execPath, [path.join(here, 'watchdog.ts'), ...args], { detached: true, stdio: 'ignore' }).unref();
 }
 
 function exited(child: ChildProcess): Promise<void> {
@@ -157,6 +196,8 @@ export interface Dpkms {
   readonly port: number;
   /** Temp directory holding config, store and HOME. */
   readonly dir: string;
+  /** The running serve's pid (also its process group), if any. */
+  pid(): number | undefined;
   /** Start serve (again) on the same port and store; resolves once /health is 200. */
   start(): Promise<void>;
   /** Stop serve; resolves once the process group is gone. */
@@ -185,6 +226,7 @@ export async function startDpkms(): Promise<Dpkms> {
       { cwd: dir, env: hermeticEnv(dir), detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     child = proc;
+    if (proc.pid !== undefined) startWatchdog(proc.pid);
     proc.stdout!.on('data', (b: Buffer) => (output += b.toString()));
     proc.stderr!.on('data', (b: Buffer) => (output += b.toString()));
     const deadline = Date.now() + HEALTH_TIMEOUT_MS;
@@ -227,7 +269,7 @@ export async function startDpkms(): Promise<Dpkms> {
     await rm(dir, { recursive: true, force: true });
     throw err;
   }
-  return { url, port, dir, start, stop, log: () => output };
+  return { url, port, dir, pid: () => child?.pid, start, stop, log: () => output };
 }
 
 /** One request dpkms answered through the proxy. */
