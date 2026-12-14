@@ -29,11 +29,20 @@ export type ItemDraft = { content: string; fields: ItemFields };
 export type ItemsDraft = { items: ItemDraft[]; stance: Stance | null; confirmed?: boolean };
 
 /**
- * What staging answers: the capture ids in item order, and the server's
- * embedder kind as the worker knows it (null: not known yet), which the
- * picker shows when it asks before a large batch.
+ * What staging answers: the capture ids in item order, null for an item
+ * refused; how many were refused, by reason (`domain`: its link is to a
+ * host the domain lists refuse); and the server's embedder kind as the
+ * worker knows it (null: not known yet), which the picker shows when it
+ * asks before a large batch.
  */
-export type StagedItems = { captureIds: string[]; embedding: Embedding | null };
+export type StagedItems = { captureIds: (string | null)[]; refused: { domain: number }; embedding: Embedding | null };
+
+/** What the bar says when `n` picked items were refused for their link. */
+export function itemsOffText(n: number): string {
+  return n === 1
+    ? '1 item links to a site capture is off for in Options, so it was not staged.'
+    : `${n} items link to sites capture is off for in Options, so they were not staged.`;
+}
 
 /**
  * Spend bound (NFR-8, ADR-092 rule 27): each item is its own ingest run,

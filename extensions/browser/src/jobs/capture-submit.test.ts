@@ -1114,4 +1114,31 @@ describe('item captures (FR-24, S-18)', () => {
     expect(await d.captures.get(x.id)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
     expect(d.server.calls).toEqual([]);
   });
+
+  it.each([
+    ['a denied link host', { domainDeny: ['elsewhere.test'] }],
+    ['a link host off the allow list', { domainAllow: ['papers.example.com'] }],
+    ['the bare link host of a denied *. entry', { domainDeny: ['*.elsewhere.test'] }],
+  ])('the domain lists apply to the item link on every attempt: %s is rejected as capture off', async (_, rules) => {
+    const w = world();
+    Object.assign(w.server.rules, rules);
+    const link = 'https://elsewhere.test/p/9';
+    const c = await staged(w, { ...ITEM, sourceKey: link, fields: { ...ITEM.fields, link } }, 'x');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
+    expect(w.server.calls).toEqual([]);
+  });
+
+  it('the detected query is redacted like other text before it is sent', async () => {
+    const w = world();
+    const GH = 'ghp_' + 'd'.repeat(36);
+    w.server.rules.redactCustom = ['Project Nightjar'];
+    const c = await staged(w, { ...ITEM, listRef: { ...ITEM.listRef!, query: `${GH} Project Nightjar` } }, 'x');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const body = w.server.calls[0].body as { list: { query: string } };
+    expect(body.list.query).toBe('[GITHUB_PAT_REDACTED] [REDACTED]');
+    expect((await w.captures.get(c.id))!.listRef!.query).toBe(`${GH} Project Nightjar`);
+  });
 });

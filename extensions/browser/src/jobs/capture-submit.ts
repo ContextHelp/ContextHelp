@@ -11,7 +11,7 @@ import type {
 } from '../api/types';
 import { sameOrigin } from '../env/server-url.ts';
 import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
-import { CAPTURE_OFF, CaptureOff, checkDomain, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
+import { CAPTURE_OFF, CaptureOff, checkDomain, linkAllowed, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
 import { SettingsUnavailable } from '../models/settings';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
@@ -157,8 +157,9 @@ export function captureRequest(
 
 /**
  * The request checked and redacted for sending: `CaptureOff` when the
- * domain lists refuse the page, then title, note, hints, mentions, the
- * captured text and an anchor redacted. URLs are checked, not redacted.
+ * domain lists refuse the page or an item's link, then title, note, hints,
+ * mentions, the captured text, an anchor and a list's detected query
+ * redacted. URLs are checked, not redacted.
  */
 export function outboundCapture(
   c: Capture,
@@ -167,6 +168,7 @@ export function outboundCapture(
   opts: CaptureRequestOptions = {},
 ): CaptureRequest {
   checkDomain(c.url, rules);
+  if (c.kind === 'item' && ![c.sourceKey, c.fields?.link ?? ''].every((l) => linkAllowed(l, rules))) throw new CaptureOff();
   const req = captureRequest(c, body, opts);
   return { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, redactor(rules)) } as CaptureRequest;
 }

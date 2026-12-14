@@ -65,6 +65,16 @@ export function checkDomain(url: string, rules: OutboundRules): void {
 }
 
 /**
+ * Whether the domain lists allow a link a capture carries (an item's
+ * link): an http(s) link by its host, as a page; any other link names no
+ * host the lists cover, and is never sent as a link.
+ */
+export function linkAllowed(link: string, rules: OutboundRules): boolean {
+  const host = hostOf(link);
+  return host === '' || domainAllowed(host, rules.domainAllow, rules.domainDeny);
+}
+
+/**
  * Text redaction per the settings: the bundled secret-shape rules plus
  * the user's exact text when on, the identity when off.
  */
@@ -122,5 +132,7 @@ export const REDACTED_TEXT = [
   'fields.authors',
   'fields.date',
   'fields.summary',
+  // The list's detected query: search text from the list URL, stored as text.
+  'list.query',
 ] as const;
 export const REDACTED_LISTS = ['hints', 'mentions'] as const;

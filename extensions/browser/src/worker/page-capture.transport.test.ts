@@ -150,7 +150,7 @@ describe('page capture service over the extension transport', () => {
       async stageItems(from: PageSender, draft: ItemsDraft) {
         if (refuse) throw refuse;
         staged.push({ from, draft });
-        return { captureIds: [`c${staged.length}`], embedding: null };
+        return { captureIds: [`c${staged.length}`], refused: { domain: 0 }, embedding: null };
       },
       async selectionDefaults(from: PageSender) {
         if (refuse) throw refuse;

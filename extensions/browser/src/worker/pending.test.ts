@@ -171,7 +171,7 @@ function world() {
           confirmed: true,
         },
       )
-    ).captureIds;
+    ).captureIds as string[];
   /** Let the preview requests queued per tab run. */
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {

@@ -14,6 +14,7 @@ import {
   MAX_ITEM_LINE_CHARS,
   MAX_ITEMS_PER_STAGE,
   type ItemsDraft,
+  type StagedItems,
 } from '../models/item-draft';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { PENDING_CAPTURE_LIMIT, StagingFull } from './capture';
@@ -42,6 +43,13 @@ const DRAFT: ItemsDraft = {
   ],
 };
 
+/** The ids of a stage that refused nothing. */
+async function ids(staged: Promise<StagedItems>): Promise<string[]> {
+  const a = await staged;
+  expect(a.refused).toEqual({ domain: 0 });
+  return a.captureIds as string[];
+}
+
 function at(w: World, facts: { url?: string; incognito?: boolean } = {}) {
   w.tabFacts.set(FROM.tabId, { url: LIST, incognito: false, title: 'Results', ...facts });
 }
@@ -50,7 +58,7 @@ describe('stageItems', () => {
   it('stages one pending item capture per item: list from the sender page, source from the normalized link', async () => {
     const w = world();
     at(w);
-    const { captureIds } = await w.worker.stageItems(FROM, DRAFT);
+    const captureIds = await ids(w.worker.stageItems(FROM, DRAFT));
     expect(captureIds).toHaveLength(2);
     const c = (await w.captures.get(captureIds[0]))!;
     expect(c).toMatchObject({
@@ -71,7 +79,7 @@ describe('stageItems', () => {
   it('counts nothing and sends nothing until Capture N; then one POST /capture/item per item', async () => {
     const w = world();
     at(w);
-    const { captureIds } = await w.worker.stageItems(FROM, DRAFT);
+    const captureIds = await ids(w.worker.stageItems(FROM, DRAFT));
     await w.jobs.settled();
     expect(w.calls).toEqual([]);
     expect(await w.limit.used(SERVER)).toBe(0);
@@ -88,7 +96,7 @@ describe('stageItems', () => {
   it('a list URL with no known search parameter sends no query', async () => {
     const w = world();
     at(w, { url: 'https://papers.example.com/latest?page=2' });
-    const { captureIds } = await w.worker.stageItems({ tabId: 3, url: 'https://papers.example.com/latest?page=2' }, DRAFT);
+    const captureIds = await ids(w.worker.stageItems({ tabId: 3, url: 'https://papers.example.com/latest?page=2' }, DRAFT));
     expect((await w.captures.get(captureIds[0]))!.listRef).toEqual({
       url: 'https://papers.example.com/latest?page=2',
       pages: ['https://papers.example.com/latest?page=2'],
@@ -98,10 +106,10 @@ describe('stageItems', () => {
   it('an item without a usable link has no source and no link field; its title falls back to its text', async () => {
     const w = world();
     at(w);
-    const { captureIds } = await w.worker.stageItems(FROM, {
+    const captureIds = await ids(w.worker.stageItems(FROM, {
       stance: null,
       items: [{ content: 'Just text, no link at all', fields: { link: 'javascript:alert(1)' } }],
-    });
+    }));
     const c = (await w.captures.get(captureIds[0]))!;
     expect(c.sourceKey).toBe('');
     expect(c.fields).toEqual({});
@@ -120,7 +128,7 @@ describe('stageItems', () => {
       tabId: 99,
       items: [{ ...DRAFT.items[0], source: 'https://bank.example/x', fields: { ...DRAFT.items[0].fields, extra: 'planted' } }],
     } as unknown as ItemsDraft;
-    const { captureIds } = await w.worker.stageItems(FROM, planted);
+    const captureIds = await ids(w.worker.stageItems(FROM, planted));
     const c = (await w.captures.get(captureIds[0]))!;
     expect(JSON.stringify(c)).not.toContain('bank.example');
     expect(JSON.stringify(c)).not.toContain('planted');
@@ -132,7 +140,7 @@ describe('stageItems', () => {
     at(w);
     w.settings.profile = 'research';
     const planted = { ...DRAFT, profile: 'planted' } as unknown as ItemsDraft;
-    const { captureIds } = await w.worker.stageItems(FROM, planted);
+    const captureIds = await ids(w.worker.stageItems(FROM, planted));
     for (const id of captureIds) expect((await w.captures.get(id))?.profile).toBe('research');
   });
 
@@ -151,6 +159,67 @@ describe('stageItems', () => {
     const b = await w.worker.stageItems(FROM, { ...DRAFT, items: [DRAFT.items[0]] });
     expect(b.captureIds).toEqual(a.captureIds);
     expect(await w.captures.list()).toHaveLength(1);
+  });
+
+  describe('the domain lists apply to each item link', () => {
+    const OFF = 'https://elsewhere.test/p/9';
+    const mixed = (link: string): ItemsDraft => ({
+      stance: null,
+      items: [DRAFT.items[1], { content: 'Off-list item', fields: { title: 'Off-list', link } }],
+    });
+
+    it.each<[string, Partial<{ domainAllow: string[]; domainDeny: string[] }>, string]>([
+      ['a deny match', { domainDeny: ['elsewhere.test'] }, OFF],
+      ['an allow-list miss', { domainAllow: ['papers.example.com'] }, OFF],
+      ['a denied *.host on the bare host', { domainDeny: ['*.elsewhere.test'] }, OFF],
+      ['a denied *.host on a subdomain', { domainDeny: ['*.elsewhere.test'] }, 'https://a.elsewhere.test/p/9'],
+    ])('%s: that item is refused, not staged, and counted in the answer; the others stage', async (_, rules, link) => {
+      const w = world();
+      at(w);
+      Object.assign(w.settings.rules, rules);
+      const answer = await w.worker.stageItems(FROM, mixed(link));
+      expect(answer.captureIds).toEqual([expect.any(String), null]);
+      expect(answer.refused).toEqual({ domain: 1 });
+      const stored = await w.captures.list();
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject({ sourceKey: 'https://papers.example.com/p/2' });
+      expect(JSON.stringify(stored)).not.toContain('elsewhere');
+    });
+
+    it('a link the lists allow stages; an answer with nothing refused counts 0', async () => {
+      const w = world();
+      at(w);
+      w.settings.rules.domainDeny = ['elsewhere.test'];
+      const answer = await w.worker.stageItems(FROM, DRAFT);
+      expect(answer.captureIds).toEqual([expect.any(String), expect.any(String)]);
+      expect(answer.refused).toEqual({ domain: 0 });
+    });
+
+    it('every item refused: nothing stored, no sitting opened', async () => {
+      const w = world();
+      at(w);
+      w.settings.rules.domainDeny = ['elsewhere.test'];
+      const answer = await w.worker.stageItems(FROM, { stance: null, items: [{ content: 'x', fields: { link: OFF } }] });
+      expect(answer).toMatchObject({ captureIds: [null], refused: { domain: 1 } });
+      expect(await w.captures.list()).toEqual([]);
+    });
+
+    it('a link too long to be a source is still checked', async () => {
+      const w = world();
+      at(w);
+      w.settings.rules.domainDeny = ['elsewhere.test'];
+      const long = `${OFF}/${'a'.repeat(600)}`;
+      const answer = await w.worker.stageItems(FROM, { stance: null, items: [{ content: 'x', fields: { link: long } }] });
+      expect(answer).toMatchObject({ captureIds: [null], refused: { domain: 1 } });
+    });
+
+    it('a link that is not http(s) is not a host the lists name: the item stages without it', async () => {
+      const w = world();
+      at(w);
+      w.settings.rules.domainAllow = ['papers.example.com'];
+      const answer = await w.worker.stageItems(FROM, { stance: null, items: [{ content: 'x', fields: { link: 'mailto:a@b.c' } }] });
+      expect(answer).toMatchObject({ captureIds: [expect.any(String)], refused: { domain: 0 } });
+    });
   });
 
   describe('more than 50 items at once need the user\'s yes (spend bound)', () => {

@@ -11,9 +11,10 @@ import { codePoints } from '../models/selection-draft';
 /**
  * Query keys that hold the search text on common search and listing pages,
  * matched case-insensitively. Page-number and sort keys (`p`, `page`,
- * `sort`) are not among them.
+ * `sort`) are not among them, nor keys too broad to be search text: `s`
+ * (often a session id), `k` (often a key or token), `text` (share bodies).
  */
-export const SEARCH_QUERY_KEYS = ['q', 'query', 'search', 'search_query', 'keywords', 'keyword', 'k', 's', 'term', 'text'] as const;
+export const SEARCH_QUERY_KEYS = ['q', 'query', 'search', 'search_query', 'keywords', 'keyword', 'term'] as const;
 
 /** Longest query kept, in code points; a longer value is not a search a person typed. */
 export const MAX_QUERY_CHARS = 512;
