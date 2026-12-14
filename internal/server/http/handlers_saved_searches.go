@@ -2,7 +2,6 @@ package http
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -14,12 +13,11 @@ import (
 // failure: 501 NOT_IMPLEMENTED when the backend has no such store (the
 // Postgres placeholders), 500 otherwise. what names the store for the
 // 501's message.
-func writeSearchStateError(w http.ResponseWriter, err error, what string) {
-	if errors.Is(err, storage.ErrNotImplemented) {
-		WriteError(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", what+" are not supported by this storage backend")
-		return
-	}
-	WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+func writeSearchStateError(w http.ResponseWriter, r *http.Request, err error, what string) {
+	errorTable{code: "INTERNAL_ERROR", rules: []errorRule{{
+		name: "ErrNotImplemented", is: []error{storage.ErrNotImplemented}, status: http.StatusNotImplemented,
+		code: "NOT_IMPLEMENTED", message: what + " are not supported by this storage backend",
+	}}}.write(w, r, err)
 }
 
 // CreateSavedSearch handles POST /api/v1/saved-searches
@@ -52,7 +50,7 @@ func CreateSavedSearch(svc *service.Service) http.HandlerFunc {
 			Notify:    req.Notify,
 		})
 		if err != nil {
-			writeSearchStateError(w, err, "saved searches")
+			writeSearchStateError(w, r, err, "saved searches")
 			return
 		}
 		WriteJSON(w, http.StatusCreated, ss)
@@ -70,7 +68,7 @@ func ListSavedSearches(svc *service.Service) http.HandlerFunc {
 		}
 		results, err := svc.ListSavedSearches(r.Context(), filter)
 		if err != nil {
-			writeSearchStateError(w, err, "saved searches")
+			writeSearchStateError(w, r, err, "saved searches")
 			return
 		}
 		if results == nil {
@@ -86,7 +84,7 @@ func GetSavedSearch(svc *service.Service) http.HandlerFunc {
 		name := chi.URLParam(r, "name")
 		ss, err := svc.GetSavedSearch(r.Context(), name)
 		if err != nil {
-			writeSearchStateError(w, err, "saved searches")
+			writeSearchStateError(w, r, err, "saved searches")
 			return
 		}
 		if ss == nil {
@@ -102,7 +100,7 @@ func DeleteSavedSearch(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
 		if err := svc.DeleteSavedSearch(r.Context(), name); err != nil {
-			writeSearchStateError(w, err, "saved searches")
+			writeSearchStateError(w, r, err, "saved searches")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

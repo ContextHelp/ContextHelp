@@ -91,9 +91,13 @@ func statusClass(status int) (code string, exit int) {
 		return output.CodeUnauthorized, output.ExitUnauthorized
 	case status == http.StatusNotFound:
 		return output.CodeNotFound, output.ExitNotFound
-	case status == http.StatusConflict:
+	case status == http.StatusConflict, status == http.StatusPreconditionFailed:
+		// 412: a conditional write (If-Match) lost to a newer version.
 		return output.CodeConflict, output.ExitConflict
-	case status == http.StatusBadRequest, status == http.StatusUnprocessableEntity:
+	case status == http.StatusBadRequest, status == http.StatusUnprocessableEntity,
+		status == http.StatusRequestEntityTooLarge:
+		// 413: the request is too large to send as given; the caller
+		// changes it.
 		return output.CodeUsage, output.ExitUsage
 	case status == http.StatusTooManyRequests:
 		return output.CodeRateLimited, output.ExitRateLimited

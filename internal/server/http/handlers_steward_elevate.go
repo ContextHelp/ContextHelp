@@ -130,7 +130,8 @@ func (s *stewardRoutes) Elevate(w http.ResponseWriter, r *http.Request) {
 			writeStewardRefusal(w, p, refusal)
 			return
 		}
-		slog.ErrorContext(ctx, "steward elevation: viewer resolution failed", "principal", p.ID, "err", err)
+		slog.ErrorContext(ctx, "steward elevation: viewer resolution failed", "principal", p.ID, "request_id", RequestIDFrom(ctx))
+		slog.DebugContext(ctx, "steward elevation: viewer resolution failed", "principal", p.ID, "request_id", RequestIDFrom(ctx), "err", err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "viewer resolution failed")
 		return
 	}
@@ -147,7 +148,8 @@ func (s *stewardRoutes) Elevate(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "the session ended")
 		return
 	case err != nil:
-		slog.ErrorContext(ctx, "steward elevation failed", "principal", p.ID, "err", err)
+		slog.ErrorContext(ctx, "steward elevation failed", "principal", p.ID, "request_id", RequestIDFrom(ctx))
+		slog.DebugContext(ctx, "steward elevation failed", "principal", p.ID, "request_id", RequestIDFrom(ctx), "err", err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "could not elevate the session")
 		return
 	}
@@ -172,7 +174,8 @@ func (s *stewardRoutes) EndElevation(w http.ResponseWriter, r *http.Request) {
 		writeBrowserOnly(w)
 		return
 	case err != nil:
-		slog.ErrorContext(ctx, "steward elevation end failed", "principal", p.ID, "err", err)
+		slog.ErrorContext(ctx, "steward elevation end failed", "principal", p.ID, "request_id", RequestIDFrom(ctx))
+		slog.DebugContext(ctx, "steward elevation end failed", "principal", p.ID, "request_id", RequestIDFrom(ctx), "err", err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "could not end the elevation")
 		return
 	case !ended:

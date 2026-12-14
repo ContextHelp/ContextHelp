@@ -83,9 +83,11 @@ func goldenPreviewRows() []gRow {
 	}
 }
 
-// gPreviewWriter answers err as POST /capture/preview's handler would.
+// gPreviewWriter answers err as POST /capture/preview's handler would:
+// the service wraps every preview failure in a sentinel the table maps,
+// so no request reaches the 500 through the route.
 func gPreviewWriter(err error) *httptest.ResponseRecorder {
 	rr := httptest.NewRecorder()
-	writePreviewError(rr, err)
+	previewErrors.write(rr, httptest.NewRequest(http.MethodPost, "/api/v1/capture/preview", nil), err)
 	return rr
 }

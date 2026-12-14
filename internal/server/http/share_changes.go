@@ -156,7 +156,8 @@ func writeChangeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAlreadyExists):
 		writeRegistryError(w, err, "sharing change")
 	default:
-		slog.ErrorContext(r.Context(), "sharing change failed", "route", r.Method+" "+r.URL.Path, "err", err)
+		slog.ErrorContext(r.Context(), "sharing change failed", "route", logRoute(r), "request_id", RequestIDFrom(r.Context()))
+		slog.DebugContext(r.Context(), "sharing change failed", "route", logRoute(r), "request_id", RequestIDFrom(r.Context()), "err", err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "could not change the sharing registry")
 	}
 }

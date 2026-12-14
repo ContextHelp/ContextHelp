@@ -68,18 +68,7 @@ func CaptureInbox(svc *service.Service) http.HandlerFunc {
 		}
 		obj, err := svc.CaptureToInbox(r.Context(), captureReq)
 		if err != nil {
-			if writeOwnerOnlyField(w, err) {
-				return
-			}
-			if errors.Is(err, service.ErrInvalidSubmission) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			if errors.Is(err, service.ErrIdempotencyKeyConflict) {
-				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-				return
-			}
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			inboxErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusCreated, obj)
@@ -267,3 +256,10 @@ func ManifestJSON() http.HandlerFunc {
 		w.Write([]byte(manifest)) //nolint:errcheck
 	}
 }
+
+// inboxErrors is POST /inbox's error table.
+var inboxErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	ownerOnlyFieldRule,
+	{name: "ErrInvalidSubmission", is: []error{service.ErrInvalidSubmission}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "ErrIdempotencyKeyConflict", is: []error{service.ErrIdempotencyKeyConflict}, status: http.StatusConflict, code: "CONFLICT"},
+}}

@@ -312,11 +312,8 @@ func ListObjects(svc *service.Service) http.HandlerFunc {
 		}
 
 		objs, total, err := svc.ListObjects(r.Context(), filter)
-		if writeOwnerOnlySort(w, err) {
-			return
-		}
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			listObjectsErrors.write(w, r, err)
 			return
 		}
 		if objs == nil {
@@ -364,12 +361,12 @@ func ObjectFacets(svc *service.Service) http.HandlerFunc {
 		}
 		counts, err := svc.FacetCounts(r.Context(), filter)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			internalErrors.write(w, r, err)
 			return
 		}
 		stance, err := svc.StanceFacets(r.Context(), filter)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			internalErrors.write(w, r, err)
 			return
 		}
 		resp := map[string]any{"data": counts}
@@ -398,7 +395,7 @@ func ListTags(svc *service.Service) http.HandlerFunc {
 		}
 		tags, err := svc.TagCounts(r.Context(), q.Get("prefix"), limit)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			internalErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{"data": tags})
@@ -431,14 +428,18 @@ func RelatedObjects(svc *service.Service) http.HandlerFunc {
 				WriteError(w, http.StatusNotFound, CodeNotFound, "object not found")
 				return
 			}
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			internalErrors.write(w, r, err)
 			return
 		}
 		objs, err := svc.RelatedObjects(r.Context(), id, depth, limit)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			internalErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{"data": objs})
 	}
 }
+
+// listObjectsErrors is GET /objects' error table: a restricted viewer's
+// sort by the owner-private stance is a 400.
+var listObjectsErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{ownerOnlySortRule}}

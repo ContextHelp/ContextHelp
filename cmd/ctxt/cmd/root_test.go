@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/testguard"
 	"github.com/spf13/viper"
 )
@@ -19,7 +20,7 @@ import (
 // red run whose routing falls through to the default — posts into whatever
 // real ctxt server listens on 127.0.0.1:8080.
 func TestMain(m *testing.M) {
-	os.Exit(testguard.Main(m, func() {
+	code := testguard.Main(m, func() {
 		// Disable clipboard access for all tests — avoids non-deterministic
 		// behaviour when tests run with clipboard content present.
 		os.Setenv("CTXT_NO_CLIPBOARD", "1")
@@ -30,7 +31,20 @@ func TestMain(m *testing.M) {
 		// unconfigured run embeds against a closed port and degrades to
 		// FTS. Tests that need a provider set their own (flag or env).
 		os.Setenv("CTXT_EMBEDDING_ENDPOINT", testguard.ClosedServerURL)
-	}, "ctxt"))
+	}, "ctxt")
+	// Every route whose row names a ctxt command must have been reached
+	// by that command in this package's tests (ADR-093 §2).
+	os.Exit(dpkmstest.CheckReachability(os.Stderr, "ctxt", code))
+}
+
+// commandPath is the path of the command args select, without the
+// binary name ("capture page"); "" when args select none.
+func commandPath(args []string) string {
+	c, _, err := rootCmd.Find(args)
+	if err != nil || c == nil || c == rootCmd {
+		return ""
+	}
+	return strings.TrimPrefix(c.CommandPath(), rootCmd.Name()+" ")
 }
 
 // resetAllFlags resets all flags on a command and its subcommands to defaults.
@@ -66,7 +80,11 @@ func executeCommand(args ...string) (string, error) {
 		done <- data
 	}()
 
+	// Requests the in-process dpkms serves during the run count as this
+	// command's (the reachability guard in TestMain).
+	finished := dpkmstest.RunningCommand(commandPath(args))
 	err := rootCmd.Execute()
+	finished()
 
 	w.Close()
 	os.Stdout = oldStdout

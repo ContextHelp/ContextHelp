@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
@@ -296,7 +297,7 @@ func (c *APIClient) ListSteps(ctx context.Context, source string) ([]*storage.Re
 }
 
 func (c *APIClient) GetStep(ctx context.Context, name string) (*storage.RegisteredStep, error) {
-	resp, err := c.get(ctx, c.baseURL+"/api/v1/steps/"+name)
+	resp, err := c.get(ctx, c.baseURL+"/api/v1/steps/"+url.PathEscape(name))
 	if err != nil {
 		return nil, err
 	}
@@ -370,8 +371,9 @@ func (c *APIClient) FetchRegistry(ctx context.Context, url string) error {
 	return nil
 }
 
-func (c *APIClient) UpdateRegistry(ctx context.Context, url string) error {
-	resp, err := c.postJSON(ctx, c.baseURL+"/api/v1/steps/registries/"+url+"/update", []byte("{}"))
+func (c *APIClient) UpdateRegistry(ctx context.Context, registryURL string) error {
+	// The registry URL is one path segment: its slashes are escaped.
+	resp, err := c.postJSON(ctx, c.baseURL+"/api/v1/steps/registries/"+url.PathEscape(registryURL)+"/update", []byte("{}"))
 	if err != nil {
 		return err
 	}

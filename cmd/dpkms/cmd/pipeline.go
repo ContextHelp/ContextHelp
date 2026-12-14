@@ -98,6 +98,13 @@ var stepListCmd = &cobra.Command{
 	RunE:  runStepList,
 }
 
+var stepShowCmd = &cobra.Command{
+	Use:   "show <name>",
+	Short: "Show one installed step",
+	Args:  cobra.ExactArgs(1),
+	RunE:  runStepShow,
+}
+
 var stepInstallCmd = &cobra.Command{
 	Use:   "install <name> (--path <dir> | --registry <url>)",
 	Short: "Install a step from a local directory or a registry",
@@ -202,6 +209,7 @@ func init() {
 
 	pipelineCmd.AddCommand(stepCmd)
 	stepCmd.AddCommand(stepListCmd)
+	stepCmd.AddCommand(stepShowCmd)
 	stepCmd.AddCommand(stepInstallCmd)
 	stepCmd.AddCommand(stepUninstallCmd)
 	stepCmd.AddCommand(stepRegistryCmd)
@@ -230,6 +238,7 @@ func init() {
 	pipelineUnarchiveCmd.Flags().StringVarP(&pipelineNote, "note", "n", "", "note explaining the unarchive")
 
 	stepListCmd.Flags().StringVar(&stepSource, "source", "", "filter by source")
+	stepShowCmd.Flags().BoolVar(&pipelineShowRaw, "raw", false, "output raw JSON")
 
 	stepInstallCmd.Flags().StringVar(&stepRegistry, "registry", "", "install from this registry URL (listed under registries in dpkms.yaml)")
 	stepInstallCmd.Flags().StringVar(&stepPath, "path", "", "install from this local step directory")
@@ -241,6 +250,7 @@ func init() {
 	cliconv.WithSideEffect(pipelineListCmd, cliconv.SideEffectRead)
 	cliconv.WithSideEffect(pipelineShowCmd, cliconv.SideEffectRead)
 	cliconv.WithSideEffect(stepListCmd, cliconv.SideEffectRead)
+	cliconv.WithSideEffect(stepShowCmd, cliconv.SideEffectRead)
 	cliconv.WithSideEffect(stepRegistryListCmd, cliconv.SideEffectRead)
 
 	// Reversible mutations: create is undone by remove, archive by
@@ -415,6 +425,17 @@ func runStepList(cmd *cobra.Command, _ []string) error {
 	}
 
 	return printStepTable(steps)
+}
+
+func runStepShow(cmd *cobra.Command, args []string) error {
+	step, err := apiClient.GetStep(cmd.Context(), args[0])
+	if err != nil {
+		return err
+	}
+	if pipelineShowRaw {
+		return printJSON(step)
+	}
+	return printStepTable([]*storage.RegisteredStep{step})
 }
 
 func runStepInstall(cmd *cobra.Command, args []string) error {

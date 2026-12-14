@@ -19,6 +19,12 @@
 // registered model's own provider run over a recorded transport instead.
 // No worker pool runs: enqueued jobs stay pending. Import it from test
 // files only.
+//
+// Every instance records the requests it serves while a command runs
+// (RunningCommand): the matched route pattern and the status, against
+// the command. A command package's TestMain checks with
+// CheckReachability that every route naming one of its commands was
+// reached by that command (ADR-093 §2).
 package dpkmstest
 
 import (
@@ -299,7 +305,7 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		t.Fatalf("dpkmstest: seed default registry: %v", err)
 	}
 
-	hs.Config.Handler = st.Router
+	hs.Config.Handler = recordRoutes(st.Router)
 	hs.Start()
 	return srv
 }

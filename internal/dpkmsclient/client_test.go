@@ -78,6 +78,8 @@ func TestStatusClasses(t *testing.T) {
 		{http.StatusForbidden, "ENTITLEMENT_REQUIRED", output.CodeUnauthorized, 5},
 		{http.StatusNotFound, "NOT_FOUND", output.CodeNotFound, 3},
 		{http.StatusConflict, "POLICY_DENIED", output.CodeConflict, 4},
+		{http.StatusPreconditionFailed, "PRECONDITION_FAILED", output.CodeConflict, 4},
+		{http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", output.CodeUsage, 2},
 		{http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", output.CodeUsage, 2},
 		{http.StatusTooManyRequests, "QUOTA_EXHAUSTED", output.CodeRateLimited, 64},
 		{http.StatusInternalServerError, "INTERNAL_ERROR", output.CodeTransient, 6},

@@ -20,7 +20,7 @@ func GetObject(svc *service.Service) http.HandlerFunc {
 		id := chi.URLParam(r, "id")
 		obj, err := svc.GetObject(r.Context(), id)
 		if err != nil {
-			writeObjectError(w, err)
+			objectErrors.write(w, r, err)
 			return
 		}
 		setVersionETag(w, obj.Version)
@@ -54,20 +54,42 @@ func parseIfMatch(r *http.Request) (int64, error) {
 	return v, nil
 }
 
-// writeObjectError answers a failed object operation: 404 for a missing
+// objectErrors answers a failed object operation: 404 for a missing
 // object, 409 for an active hold, 410 for an erased/tombstoned source key,
 // 500 otherwise.
-func writeObjectError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, storage.ErrNotFound):
-		WriteError(w, http.StatusNotFound, CodeNotFound, "object not found")
-	case errors.Is(err, storage.ErrObjectHeld):
-		WriteError(w, http.StatusConflict, "hold_in_force", err.Error())
-	case errors.Is(err, storage.ErrSourceErased):
-		WriteError(w, http.StatusGone, "source_erased", err.Error())
-	default:
-		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
-	}
+var objectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "object not found"},
+	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "hold_in_force"},
+	{name: "ErrSourceErased", is: []error{storage.ErrSourceErased}, status: http.StatusGone, code: "source_erased"},
+}}
+
+// patchObjectErrors is PATCH /objects/{id}'s table: a stale If-Match is
+// matched first, since VersionMismatchError unwraps to
+// storage.ErrObjectChanged; then the patch's own refusals, then the
+// object answers.
+var patchObjectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "VersionMismatchError", as: func(err error) bool {
+		var mismatch *service.VersionMismatchError
+		return errors.As(err, &mismatch)
+	}, write: writeVersionMismatch},
+	ownerOnlyFieldRule,
+	{name: "ErrInvalidMention", is: []error{service.ErrInvalidMention}, status: http.StatusBadRequest, code: "INVALID_MENTION"},
+	{name: "ErrInvalidPatch", is: []error{service.ErrInvalidPatch, service.ErrInvalidSubmission}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+}}.with(objectErrors.rules...)
+
+// writeVersionMismatch answers a stale If-Match: 412 naming the current
+// version in details and the ETag.
+func writeVersionMismatch(w http.ResponseWriter, err error) {
+	var mismatch *service.VersionMismatchError
+	errors.As(err, &mismatch)
+	setVersionETag(w, mismatch.Current)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusPreconditionFailed)
+	// Past WriteHeader, a failed encode has no recipient (see WriteError).
+	_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
+		Code: "PRECONDITION_FAILED", Message: mismatch.Error(),
+		Details: map[string]any{"version": mismatch.Current},
+	}})
 }
 
 // decodeStrict decodes a JSON body into v, rejecting unknown fields and
@@ -106,27 +128,8 @@ func UpdateObject(svc *service.Service) http.HandlerFunc {
 		}
 		patch.IfVersion = ifVersion
 		obj, err := svc.PatchObject(r.Context(), id, patch)
-		var mismatch *service.VersionMismatchError
-		switch {
-		case errors.As(err, &mismatch):
-			setVersionETag(w, mismatch.Current)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusPreconditionFailed)
-			_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
-				Code: "PRECONDITION_FAILED", Message: mismatch.Error(),
-				Details: map[string]any{"version": mismatch.Current},
-			}})
-			return
-		case writeOwnerOnlyField(w, err):
-			return
-		case errors.Is(err, service.ErrInvalidMention):
-			WriteError(w, http.StatusBadRequest, "INVALID_MENTION", err.Error())
-			return
-		case errors.Is(err, service.ErrInvalidPatch), errors.Is(err, service.ErrInvalidSubmission):
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-			return
-		case err != nil:
-			writeObjectError(w, err)
+		if err != nil {
+			patchObjectErrors.write(w, r, err)
 			return
 		}
 		setVersionETag(w, obj.Version)
@@ -140,7 +143,7 @@ func DeleteObject(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if err := svc.DeleteObject(r.Context(), id); err != nil {
-			writeObjectError(w, err)
+			objectErrors.write(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -171,7 +174,7 @@ func DeleteBySource(svc *service.Service) http.HandlerFunc {
 			Source:    q.Get("source"),
 		})
 		if err != nil {
-			writeObjectError(w, err)
+			objectErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, res)
@@ -199,7 +202,7 @@ func ReprocessObject(svc *service.Service) http.HandlerFunc {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 			return
 		case err != nil:
-			writeObjectError(w, err)
+			objectErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusAccepted, map[string]string{

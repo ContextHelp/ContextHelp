@@ -326,7 +326,8 @@ func (st *sseStream) write(e bus.Event, seq int64, id string) bool {
 		}
 	}
 	if err != nil {
-		slog.Warn("events: skipping event", "topic", e.Topic, "err", err)
+		slog.Warn("events: skipping event", "topic", e.Topic)
+		slog.Debug("events: skipping event", "topic", e.Topic, "err", err)
 		return true
 	}
 	if id != "" {
@@ -376,7 +377,8 @@ func (st *sseStream) drain() bool {
 		rows, err := st.outbox.Since(st.ctx, st.cursor, st.pageSize)
 		if err != nil {
 			if st.ctx.Err() == nil {
-				slog.Warn("events: outbox read", "err", err)
+				slog.Warn("events: outbox read failed")
+				slog.Debug("events: outbox read failed", "err", err)
 				fmt.Fprint(st.w, ": closed: events no longer retained\n\n")
 				st.flusher.Flush()
 			}

@@ -221,14 +221,10 @@ const (
 
 // captureServerError answers a capture endpoint's server-side failure: a
 // refused owner-only read is 403 NOT_SHARED; anything else is a 500 with
-// code and a generic message, the error itself logged, never echoed.
+// code and the generic message, the error logged at debug only, never
+// echoed (see errorTable.write).
 func captureServerError(w http.ResponseWriter, r *http.Request, code string, err error) {
-	if errors.Is(err, storage.ErrRestrictedViewer) && !errors.Is(err, storage.ErrNoViewer) {
-		WriteError(w, http.StatusForbidden, CodeNotShared, notSharedMessage)
-		return
-	}
-	slog.ErrorContext(r.Context(), "capture failed", "route", r.Method+" "+r.URL.Path, "code", code, "err", err)
-	WriteError(w, http.StatusInternalServerError, code, "internal error")
+	errorTable{code: code}.write(w, r, err)
 }
 
 // enqueueCapture runs a browser capture through Analyze and answers 202
@@ -272,7 +268,7 @@ func recordCaptureFeedback(r *http.Request, svc *service.Service, fb []service.S
 	}
 	if err := svc.RecordSuggestionsFeedback(r.Context(), fb); err != nil {
 		slog.WarnContext(r.Context(), "capture: suggestions feedback not recorded",
-			"route", r.Method+" "+r.URL.Path, "err_type", feedbackErrType(err))
+			"route", logRoute(r), "err_type", feedbackErrType(err))
 	}
 }
 
@@ -371,30 +367,20 @@ func CapturePreview(svc *service.Service) http.HandlerFunc {
 		}
 		preview, err := svc.PreviewCapture(r.Context(), req.URL, req.Pipeline)
 		if err != nil {
-			writePreviewError(w, err)
+			previewErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, preview)
 	}
 }
 
-func writePreviewError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, service.ErrInvalidURL):
-		WriteError(w, http.StatusBadRequest, "INVALID_URL", err.Error())
-	case errors.Is(err, service.ErrPipelineNotFound):
-		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
-	case errors.Is(err, service.ErrPipelineArchived):
-		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-	case errors.Is(err, service.ErrPipelineNotPreviewable):
-		WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_PREVIEWABLE", err.Error())
-	case errors.Is(err, service.ErrFetchBlocked):
-		WriteError(w, http.StatusUnprocessableEntity, "FETCH_BLOCKED", err.Error())
-	case errors.Is(err, service.ErrFetchTooLarge):
-		WriteError(w, http.StatusUnprocessableEntity, "FETCH_TOO_LARGE", err.Error())
-	case errors.Is(err, service.ErrFetchFailed):
-		WriteError(w, http.StatusBadGateway, "FETCH_FAILED", err.Error())
-	default:
-		WriteError(w, http.StatusInternalServerError, "PREVIEW_FAILED", err.Error())
-	}
-}
+// previewErrors is POST /capture/preview's error table.
+var previewErrors = errorTable{code: "PREVIEW_FAILED", rules: []errorRule{
+	{name: "ErrInvalidURL", is: []error{service.ErrInvalidURL}, status: http.StatusBadRequest, code: "INVALID_URL"},
+	{name: "ErrPipelineNotFound", is: []error{service.ErrPipelineNotFound}, status: http.StatusUnprocessableEntity, code: "PIPELINE_NOT_FOUND"},
+	{name: "ErrPipelineArchived", is: []error{service.ErrPipelineArchived}, status: http.StatusConflict, code: "CONFLICT"},
+	{name: "ErrPipelineNotPreviewable", is: []error{service.ErrPipelineNotPreviewable}, status: http.StatusUnprocessableEntity, code: "PIPELINE_NOT_PREVIEWABLE"},
+	{name: "ErrFetchBlocked", is: []error{service.ErrFetchBlocked}, status: http.StatusUnprocessableEntity, code: "FETCH_BLOCKED"},
+	{name: "ErrFetchTooLarge", is: []error{service.ErrFetchTooLarge}, status: http.StatusUnprocessableEntity, code: "FETCH_TOO_LARGE"},
+	{name: "ErrFetchFailed", is: []error{service.ErrFetchFailed}, status: http.StatusBadGateway, code: "FETCH_FAILED"},
+}}

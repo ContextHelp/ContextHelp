@@ -154,18 +154,20 @@ func EntityStanceSpread(svc *service.Service) http.HandlerFunc {
 			}
 		}
 		spread, err := svc.EntityStanceSpread(r.Context(), chi.URLParam(r, "slug"), q.Get("profile"))
-		if writeOwnerOnlyField(w, err) {
-			return
-		}
-		if errors.Is(err, storage.ErrNotFound) {
-			WriteError(w, http.StatusNotFound, CodeNotFound, "entity not found")
-			return
-		}
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			stanceSpreadErrors.write(w, r, err)
 			return
 		}
 		w.Header().Set(HeaderSearchHistory, "off")
 		WriteJSON(w, http.StatusOK, spread)
 	}
 }
+
+// stanceSpreadErrors is GET /entities/{slug}/stance's error table. The
+// service answers a restricted viewer with ErrOwnerOnlyField (403
+// OWNER_ONLY_FIELD); a refusal that reaches the handler unrewritten is
+// NOT_SHARED, as on every route.
+var stanceSpreadErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	ownerOnlyFieldRule,
+	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "entity not found"},
+}}

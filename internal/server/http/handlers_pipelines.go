@@ -227,28 +227,7 @@ func Enqueue(svc *service.Service) http.HandlerFunc {
 
 		jobID, err := svc.Enqueue(r.Context(), req)
 		if err != nil {
-			if writeOwnerOnlyField(w, err) {
-				return
-			}
-			if errors.Is(err, service.ErrInvalidContentEncoding) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			// An unknown pipeline can surface from two layers with two
-			// distinct sentinels: the service's own pre-flight registry
-			// check, and the queue's validator deeper in Enqueue. Match
-			// both, otherwise a genuinely invalid request falls through
-			// to a generic 500.
-			if errors.Is(err, service.ErrPipelineNotFound) || errors.Is(err, jobs.ErrPipelineNotFound) ||
-				errors.Is(err, service.ErrInvalidSubmission) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			if errors.Is(err, service.ErrPipelineArchived) {
-				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-				return
-			}
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			enqueueErrors.write(w, r, err)
 			return
 		}
 
@@ -257,3 +236,15 @@ func Enqueue(svc *service.Service) http.HandlerFunc {
 		})
 	}
 }
+
+// enqueueErrors is POST /pipelines/enqueue's error table. An unknown
+// pipeline is a 400 here (a 422 on /analyze), from either layer that
+// reports it: the service's pre-flight registry check or the queue's
+// validator deeper in Enqueue.
+var enqueueErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	ownerOnlyFieldRule,
+	{name: "ErrInvalidContentEncoding", is: []error{service.ErrInvalidContentEncoding}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "ErrPipelineNotFound", is: []error{service.ErrPipelineNotFound, jobs.ErrPipelineNotFound, service.ErrInvalidSubmission},
+		status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "ErrPipelineArchived", is: []error{service.ErrPipelineArchived}, status: http.StatusConflict, code: "CONFLICT"},
+}}

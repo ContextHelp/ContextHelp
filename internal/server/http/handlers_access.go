@@ -102,7 +102,8 @@ func (a accessRoutes) route(method, pattern string, next http.HandlerFunc) http.
 		}
 		defer func() {
 			if err := rcpt.Finish(a.rc.Audit); err != nil {
-				slog.Warn("audit: entry committed after the answer failed", "error", err)
+				slog.Warn("audit: entry committed after the answer failed", "request_id", RequestIDFrom(r.Context()))
+				slog.Debug("audit: entry committed after the answer failed", "request_id", RequestIDFrom(r.Context()), "err", err)
 			}
 		}()
 		guarded(w, r.WithContext(sharing.WithReceipt(r.Context(), rcpt)))

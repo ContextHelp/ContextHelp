@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	neturl "net/url"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
@@ -37,13 +38,14 @@ func FetchRegistry(svc *service.Service) http.HandlerFunc {
 // UpdateRegistry handles registry manual update.
 func UpdateRegistry(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		url := r.PathValue("url")
-		if url == "" {
+		// The registry URL is one escaped path segment.
+		url, err := neturl.PathUnescape(r.PathValue("url"))
+		if err != nil || url == "" {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "url is required")
 			return
 		}
 
-		if err := svc.UpdateRegistry(r.Context(), url); err != nil {
+		if err = svc.UpdateRegistry(r.Context(), url); err != nil {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}

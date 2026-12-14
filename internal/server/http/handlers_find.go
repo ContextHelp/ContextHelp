@@ -68,27 +68,35 @@ func Find(svc *service.Service, sem retrieval.SemanticSource) http.HandlerFunc {
 		}
 
 		res, err := svc.Find(r.Context(), req, sem)
-		var unavailable *service.SemanticUnavailableError
-		switch {
-		case err == nil:
-			if !req.RecordHistory {
-				w.Header().Set(HeaderSearchHistory, "off")
-			}
-			WriteJSON(w, http.StatusOK, res)
-		case errors.Is(err, service.ErrInvalidFind):
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-		case errors.As(err, &unavailable):
-			details := map[string]any{"status": unavailable.Report.Status}
-			if unavailable.Report.ModelID != "" {
-				details["model_id"] = unavailable.Report.ModelID
-			}
-			WriteJSON(w, http.StatusUnprocessableEntity, ErrorEnvelope{Error: ErrorBody{
-				Code:    "SEMANTIC_UNAVAILABLE",
-				Message: unavailable.Error(),
-				Details: details,
-			}})
-		default:
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		if err != nil {
+			findErrors.write(w, r, err)
+			return
 		}
+		if !req.RecordHistory {
+			w.Header().Set(HeaderSearchHistory, "off")
+		}
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
+
+// findErrors is POST /find's error table: a semantic search the
+// instance cannot serve is a 422 naming the embedding state.
+var findErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrInvalidFind", is: []error{service.ErrInvalidFind}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "SemanticUnavailableError", as: func(err error) bool {
+		var unavailable *service.SemanticUnavailableError
+		return errors.As(err, &unavailable)
+	}, write: func(w http.ResponseWriter, err error) {
+		var unavailable *service.SemanticUnavailableError
+		errors.As(err, &unavailable)
+		details := map[string]any{"status": unavailable.Report.Status}
+		if unavailable.Report.ModelID != "" {
+			details["model_id"] = unavailable.Report.ModelID
+		}
+		WriteJSON(w, http.StatusUnprocessableEntity, ErrorEnvelope{Error: ErrorBody{
+			Code:    "SEMANTIC_UNAVAILABLE",
+			Message: unavailable.Error(),
+			Details: details,
+		}})
+	}},
+}}

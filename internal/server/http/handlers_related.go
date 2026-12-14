@@ -78,12 +78,8 @@ func RelatedDraft(svc *service.Service, sem retrieval.SemanticSource) http.Handl
 			Mentions: body.Mentions, Profile: body.Profile, Limit: body.Limit,
 			NoHostedEmbedding: body.NoHostedEmbedding,
 		}, sem)
-		switch {
-		case errors.Is(err, service.ErrInvalidRelated):
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-			return
-		case err != nil:
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		if err != nil {
+			relatedDraftErrors.write(w, r, err)
 			return
 		}
 		out := relatedAnswer{Data: make([]any, len(res.Hits)), SeenBefore: res.SeenBefore, Embedding: res.Embedding}
@@ -122,3 +118,8 @@ func decodeRelatedBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
+
+// relatedDraftErrors is POST /related's error table.
+var relatedDraftErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrInvalidRelated", is: []error{service.ErrInvalidRelated}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+}}

@@ -71,7 +71,8 @@ func (f *viewerEvents) project(ctx context.Context, e bus.Event) (events.Event, 
 			return events.Event{}, false, nil
 		case err != nil:
 			// Fail closed: an unreadable object is not delivered.
-			slog.Warn("events: viewer read failed", "object", id, "err", err)
+			slog.Warn("events: viewer read failed", "object", id)
+			slog.Debug("events: viewer read failed", "object", id, "err", err)
 			return events.Event{}, false, nil
 		}
 		f.seen.add(id)

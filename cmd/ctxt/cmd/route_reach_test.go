@@ -1,0 +1,220 @@
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+)
+
+// Commands against the in-process dpkms for routes no other command
+// test reaches over the real API: each command runs once through its
+// own route and the instance's answer is checked in the output.
+
+// hold place, list and release over /holds.
+func TestHoldCommands_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_held", Status: "active", RawContent: "kept for counsel", TextContent: "kept for counsel"})
+
+	out, err := db.exec("hold", "place", "--object", "obj_held", "--hold-id", "lit-1", "--reason", "litigation hold")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Placed hold lit-1 on 1 target(s)")
+
+	out, err = db.exec("hold", "list")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "lit-1")
+	assert.Contains(t, out, "object=obj_held")
+
+	out, err = db.exec("hold", "release", "--hold-id", "lit-1", "--reason", "matter closed")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Released 1 hold(s) for lit-1")
+
+	out, err = db.exec("hold", "list")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "No active holds.")
+}
+
+// expire set and clear over /objects/{id}/expiry.
+func TestExpireCommands_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_ttl", Status: "active", RawContent: "gone soon", TextContent: "gone soon"})
+
+	out, err := db.exec("expire", "set", "obj_ttl", "7d")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Expiry set for obj_ttl at ")
+	obj, err := db.Driver.Objects().Get(context.Background(), "obj_ttl")
+	require.NoError(t, err)
+	assert.NotNil(t, obj.ExpiresAt, "expiry stored")
+
+	out, err = db.exec("expire", "clear", "obj_ttl")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Expiry cleared for obj_ttl")
+	obj, err = db.Driver.Objects().Get(context.Background(), "obj_ttl")
+	require.NoError(t, err)
+	assert.Nil(t, obj.ExpiresAt, "expiry cleared")
+}
+
+// feed add, sync and delete over /feeds. Sync only enqueues a job: no
+// worker runs in the fixture, so nothing is fetched.
+func TestFeedCommands_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+
+	out, err := db.exec("feed", "add", "https://example.com/feed.xml")
+	require.NoError(t, err, out)
+	feedID := ""
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "Feed ID: "); ok {
+			feedID = strings.TrimSpace(v)
+		}
+	}
+	require.NotEmpty(t, feedID, "add printed no feed id: %s", out)
+
+	out, err = db.exec("feed", "sync", feedID)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Sync job: ")
+
+	out, err = db.exec("feed", "delete", feedID)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Feed "+feedID+" removed")
+}
+
+// import batch and import batch status over /import.
+func TestImportBatchCommands_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	file := filepath.Join(t.TempDir(), "notes.jsonl")
+	require.NoError(t, os.WriteFile(file, []byte(`{"content":"first imported note"}`+"\n"+`{"content":"second imported note"}`+"\n"), 0o600))
+
+	out, err := db.exec("import", "batch", "--file", file)
+	require.NoError(t, err, out)
+	batchID := ""
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "Batch ID: "); ok {
+			batchID = strings.TrimSpace(v)
+		}
+	}
+	require.NotEmpty(t, batchID, "import printed no batch id: %s", out)
+
+	out, err = db.exec("import", "batch", "status", batchID)
+	require.NoError(t, err, out)
+	assert.Regexp(t, `Total:\s+2`, out, "status reports the batch's two records")
+}
+
+// capture --inbox over POST /inbox: the object waits in the inbox.
+func TestCaptureInbox_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	out, err := db.exec("capture", "an idea to triage later", "--inbox")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Inbox object: ")
+	id := strings.TrimSpace(strings.SplitN(strings.SplitN(out, "Inbox object: ", 2)[1], "\n", 2)[0])
+	obj, err := db.Driver.Objects().Get(context.Background(), id)
+	require.NoError(t, err)
+	assert.Equal(t, "inbox", obj.Status)
+}
+
+// ui open --no-browser mints a sign-in code over POST /ui/login-codes.
+func TestUIOpen_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	swapUISeams(t, &fakeOpener{}, func(io.Writer) bool { return false })
+	out, err := db.exec("ui", "open", "--no-browser")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, db.Server.URL+"/ui/auth#code=")
+}
+
+// principal identity add and remove (owner, for another principal), and
+// auth identity remove (the principal, for its own identity).
+func TestIdentityCommands_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	reader := db.Server.Principal(dpkmstest.RoleReader)
+
+	add := func(subject string) string {
+		t.Helper()
+		out, err := db.exec("principal", "identity", "add", reader, "--method", "oidc",
+			"--issuer", "https://login.example.com", "--subject", subject)
+		require.NoError(t, err, out)
+		id := strings.TrimSpace(firstLine(out))
+		require.True(t, strings.HasPrefix(id, "idn_"), "add printed %q, want the identity id first", out)
+		return id
+	}
+	first, second := add("reader-sub-1"), add("reader-sub-2")
+
+	out, err := db.exec("principal", "identity", "remove", reader, first)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, first)
+
+	db.useRole(t, dpkmstest.RoleReader)
+	out, err = db.exec("auth", "identity", "remove", second)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Removed identity "+second+".")
+
+	idns, err := db.Driver.Auth().Identities().ListByPrincipal(context.Background(), reader)
+	require.NoError(t, err)
+	for _, idn := range idns {
+		if idn.ID == first || idn.ID == second {
+			assert.NotNil(t, idn.RevokedAt, "identity %s still active", idn.ID)
+		}
+	}
+}
+
+// auth session end over DELETE /self/sessions/{session}: the reader
+// ends its own browser session.
+func TestAuthSessionEnd_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	reader := db.Server.Principal(dpkmstest.RoleReader)
+	idns, err := db.Driver.Auth().Identities().ListByPrincipal(context.Background(), reader)
+	require.NoError(t, err)
+	require.NotEmpty(t, idns)
+	minted, err := db.Server.Stack.UISessions.MintFor(context.Background(), reader, idns[0].ID, authn.ClientInfo{})
+	require.NoError(t, err)
+
+	db.useRole(t, dpkmstest.RoleReader)
+	out, err := db.exec("auth", "session", "end", minted.Session.ID)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Ended session "+minted.Session.ID+".")
+
+	out, err = db.exec("auth", "session", "list", "--format", "json")
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, minted.Session.ID, "ended session still listed as active")
+}
+
+// approval reject (the owner) and approval withdraw (the requester),
+// each on a steward request the requester filed.
+func TestApprovalRejectAndWithdraw_AgainstInstance(t *testing.T) {
+	db, requesterKey := stewardDB(t)
+	file := func() string {
+		t.Helper()
+		db.useToken(t, requesterKey)
+		out, err := db.exec("steward", "request", "--steward", cliSteward, "--scope", scopeFile(t),
+			"--expires", "7d", "--reason", cliReason)
+		require.NoError(t, err, out)
+		id := strings.TrimSpace(firstLine(out))
+		require.True(t, strings.HasPrefix(id, "apr_"), "request printed %q", out)
+		return id
+	}
+	rejected, withdrawn := file(), file()
+
+	db.useRole(t, dpkmstest.RoleAdmin)
+	out, err := db.exec("approval", "show", rejected, "--format", "json")
+	require.NoError(t, err, out)
+	var shown approvalReply
+	require.NoError(t, json.Unmarshal([]byte(out), &shown), out)
+	out, err = db.exec("approval", "reject", rejected, "--digest", shown.PayloadDigest, "--note", "wrong matter", "--format", "json")
+	require.NoError(t, err, out)
+	var decided approvalReply
+	require.NoError(t, json.Unmarshal([]byte(out), &decided), out)
+	assert.Equal(t, "rejected", decided.State)
+
+	db.useToken(t, requesterKey)
+	out, err = db.exec("approval", "withdraw", withdrawn)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Withdrew approval request "+withdrawn+".")
+}

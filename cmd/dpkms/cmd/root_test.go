@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/testguard"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -21,12 +22,25 @@ import (
 // listen), and refuses any request to the default local server ports. See
 // internal/testguard.
 func TestMain(m *testing.M) {
-	os.Exit(testguard.Main(m, func() {
+	code := testguard.Main(m, func() {
 		// Keep embedding calls off the developer's real Ollama: an
 		// unconfigured run embeds against a closed port. Tests that need
 		// a provider set their own (flag or env).
 		os.Setenv("CTXT_EMBEDDING_ENDPOINT", testguard.ClosedServerURL)
-	}, "dpkms"))
+	}, "dpkms")
+	// Every route whose row names a dpkms command must have been reached
+	// by that command in this package's tests (ADR-093 §2).
+	os.Exit(dpkmstest.CheckReachability(os.Stderr, "dpkms", code))
+}
+
+// commandPath is the path of the command args select, without the
+// binary name ("pipeline list"); "" when args select none.
+func commandPath(args []string) string {
+	c, _, err := rootCmd.Find(args)
+	if err != nil || c == nil || c == rootCmd {
+		return ""
+	}
+	return strings.TrimPrefix(c.CommandPath(), rootCmd.Name()+" ")
 }
 
 // resetAllFlags resets all flags on a command and its subcommands to
@@ -91,7 +105,11 @@ func executeCommand(args ...string) (string, error) {
 		done <- data
 	}()
 
+	// Requests the in-process dpkms serves during the run count as this
+	// command's (the reachability guard in TestMain).
+	finished := dpkmstest.RunningCommand(commandPath(args))
 	err := rootCmd.Execute()
+	finished()
 
 	w.Close()
 	os.Stdout = oldStdout

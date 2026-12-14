@@ -58,6 +58,7 @@ func (c changeLog) recordAs(ctx context.Context, actor, event string, payload ma
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := c.store.Append(ctx, entry); err != nil {
-		slog.ErrorContext(ctx, "audit: sharing change not recorded", "event", event, "actor", entry.Actor, "err", err)
+		slog.ErrorContext(ctx, "audit: sharing change not recorded", "event", event, "actor", entry.Actor, "request_id", RequestIDFrom(ctx))
+		slog.DebugContext(ctx, "audit: sharing change not recorded", "event", event, "actor", entry.Actor, "request_id", RequestIDFrom(ctx), "err", err)
 	}
 }

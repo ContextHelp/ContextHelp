@@ -83,7 +83,8 @@ func endRefusedElevation(ctx context.Context, princ *authn.Principal, grant stri
 		return
 	}
 	if _, err := sessions.EndElevation(ctx, princ, grant, authn.ElevationEndedRefused); err != nil {
-		slog.Warn("auth: ending a refused steward elevation failed", "principal", princ.ID, "err", err)
+		slog.Warn("auth: ending a refused steward elevation failed", "principal", princ.ID, "request_id", RequestIDFrom(ctx))
+		slog.Debug("auth: ending a refused steward elevation failed", "principal", princ.ID, "request_id", RequestIDFrom(ctx), "err", err)
 	}
 }
 
@@ -205,7 +206,8 @@ func seesStewardObjects(r *http.Request) bool {
 }
 
 // logStewardRefusal logs a refused elevation; the cause may name
-// internals and is never shown to the caller.
+// internals and is never shown to the caller, nor logged above debug.
 func logStewardRefusal(princ *authn.Principal, refusal *sharing.StewardRefusal) {
-	slog.Warn("auth: steward grant refused", "principal", princ.ID, "reason", refusal.Reason, "deferred", refusal.Deferred, "err", refusal.Err)
+	slog.Warn("auth: steward grant refused", "principal", princ.ID, "reason", refusal.Reason, "deferred", refusal.Deferred)
+	slog.Debug("auth: steward grant refused", "principal", princ.ID, "reason", refusal.Reason, "deferred", refusal.Deferred, "err", refusal.Err)
 }

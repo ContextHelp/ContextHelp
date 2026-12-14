@@ -17,6 +17,6 @@ func TestAPIRouteSpecsMirrorTable(t *testing.T) {
 	specs := APIRouteSpecs()
 	require.Len(t, specs, len(table))
 	for i, rt := range table {
-		assert.Equal(t, RouteSpec{Method: rt.Method, Pattern: rt.Pattern, Scope: rt.Scope}, specs[i])
+		assert.Equal(t, RouteSpec{Method: rt.Method, Pattern: rt.Pattern, Scope: rt.Scope, CLI: rt.CLI, Exempt: rt.Exempt}, specs[i])
 	}
 }

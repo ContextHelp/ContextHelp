@@ -51,13 +51,8 @@ func SuggestQuery(svc *service.Service, kind string, gate *registry.InboundGate)
 			Kind: kind, Query: q.Get("q"), Profile: q.Get("profile"), Limit: limit,
 			Visible: entityVisible(r, gate),
 		})
-		if errors.Is(err, service.ErrInvalidSuggest) {
-			// q and limit are checked above: what is left is the profile.
-			writeParamError(w, badParam("profile", "%s", err.Error()))
-			return
-		}
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			suggestQueryErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{
@@ -83,12 +78,8 @@ func SuggestDraft(svc *service.Service, kind string, gate *registry.InboundGate)
 			Kind: kind, Content: body.Content, Title: body.Title, URL: body.URL,
 			Profile: body.Profile, Limit: body.Limit, Visible: entityVisible(r, gate),
 		})
-		if errors.Is(err, service.ErrInvalidSuggest) {
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-			return
-		}
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			suggestDraftErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{
@@ -139,3 +130,17 @@ func rowsOrEmpty(rows []service.Suggestion) []service.Suggestion {
 	}
 	return rows
 }
+
+// suggestQueryErrors is GET /suggest/{tags,mentions}' error table: q and
+// limit are checked before the call, so an invalid suggest names the
+// profile (400 INVALID_PARAM), whatever its cause.
+var suggestQueryErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrInvalidSuggest", is: []error{service.ErrInvalidSuggest}, write: func(w http.ResponseWriter, err error) {
+		writeParamError(w, badParam("profile", "%s", err.Error()))
+	}},
+}}
+
+// suggestDraftErrors is POST /suggest/{tags,mentions}' error table.
+var suggestDraftErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrInvalidSuggest", is: []error{service.ErrInvalidSuggest}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+}}

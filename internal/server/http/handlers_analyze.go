@@ -44,46 +44,7 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 
 		res, err := svc.AnalyzeSubmission(r.Context(), req)
 		if err != nil {
-			if errors.Is(err, service.ErrInvalidContentEncoding) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			// surface unsupported types as 422 so callers see a
-			// clear, actionable error instead of a generic 500. Previously
-			// this path silently enqueued a job referencing a non-existent
-			// pipeline and the worker dropped the job.
-			if errors.Is(err, service.ErrPipelineNotFound) {
-				WriteError(w, http.StatusUnprocessableEntity, "PIPELINE_NOT_FOUND", err.Error())
-				return
-			}
-			if errors.Is(err, service.ErrPipelineArchived) {
-				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-				return
-			}
-			// a raw re-submission whose body the stored object refuses
-			// (held, encrypted, a captured original).
-			if errors.Is(err, storage.ErrObjectHeld) {
-				WriteError(w, http.StatusConflict, "OBJECT_HELD", err.Error())
-				return
-			}
-			if errors.Is(err, upgrade.ErrCannotReanalyze) {
-				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-				return
-			}
-			// the object kept changing under the replacement: retry.
-			if errors.Is(err, storage.ErrObjectChanged) {
-				WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
-				return
-			}
-			if writeOwnerOnlyField(w, err) {
-				return
-			}
-			// a note or data over its limit is the caller's to fix.
-			if errors.Is(err, service.ErrInvalidSubmission) {
-				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-				return
-			}
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			analyzeErrors.write(w, r, err)
 			return
 		}
 
@@ -93,3 +54,21 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 		WriteJSON(w, http.StatusAccepted, res)
 	}
 }
+
+// analyzeErrors is POST /analyze's error table.
+var analyzeErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrInvalidContentEncoding", is: []error{service.ErrInvalidContentEncoding}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	// An unsupported type is a 422 the caller can act on, not a job
+	// the worker would drop.
+	{name: "ErrPipelineNotFound", is: []error{service.ErrPipelineNotFound}, status: http.StatusUnprocessableEntity, code: "PIPELINE_NOT_FOUND"},
+	{name: "ErrPipelineArchived", is: []error{service.ErrPipelineArchived}, status: http.StatusConflict, code: "CONFLICT"},
+	// A raw re-submission whose body the stored object refuses (held,
+	// encrypted, a captured original).
+	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "OBJECT_HELD"},
+	{name: "ErrCannotReanalyze", is: []error{upgrade.ErrCannotReanalyze}, status: http.StatusConflict, code: "CONFLICT"},
+	// The object kept changing under the replacement: retry.
+	{name: "ErrObjectChanged", is: []error{storage.ErrObjectChanged}, status: http.StatusConflict, code: "CONFLICT"},
+	ownerOnlyFieldRule,
+	// A note or data over its limit is the caller's to fix.
+	{name: "ErrInvalidSubmission", is: []error{service.ErrInvalidSubmission}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+}}
