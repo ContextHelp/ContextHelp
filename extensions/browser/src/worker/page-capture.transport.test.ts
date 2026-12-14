@@ -23,7 +23,7 @@ import { sessionService } from '../services/session';
 import { settingsService } from '../services/settings';
 import { ApiService } from './api';
 import { CaptureRefused } from '../models/outbound';
-import type { ElementDraft, NoteDraft, PageDraft, PageSender, SelectionDraft } from './page-staging';
+import type { ElementDraft, IncludeDraft, NoteDraft, PageDraft, PageSender, SelectionDraft } from './page-staging';
 import { CardGestures } from './card-gestures';
 import { PageCaptureWorker } from './page-capture';
 import { CONTENT_SCRIPTS_ONLY, servePageCapture, servePageServices, serveTokenServices, workerBus } from './serve';
@@ -101,7 +101,7 @@ const DRAFT: SelectionDraft = {
 
 describe('page capture service over the extension transport', () => {
   let rt: ReturnType<typeof fakeRuntime>;
-  let staged: { from: PageSender; draft: SelectionDraft | ElementDraft | PageDraft | NoteDraft }[];
+  let staged: { from: PageSender; draft: SelectionDraft | ElementDraft | PageDraft | NoteDraft | IncludeDraft }[];
   let asked: PageSender[];
   let refuse: Error | undefined;
   /** Every call any page or token service received. */
@@ -134,6 +134,11 @@ describe('page capture service over the extension transport', () => {
         return { captureId: `c${staged.length}` };
       },
       async stageNote(from: PageSender, draft: NoteDraft) {
+        if (refuse) throw refuse;
+        staged.push({ from, draft });
+        return { captureId: `c${staged.length}` };
+      },
+      async include(from: PageSender, draft: IncludeDraft) {
         if (refuse) throw refuse;
         staged.push({ from, draft });
         return { captureId: `c${staged.length}` };
@@ -356,11 +361,12 @@ describe('page capture service over the extension transport', () => {
     expect(asked).toEqual([]);
   });
 
-  describe('capture-mode staging: Pick element, Whole page, Note', () => {
+  describe('capture-mode staging: Pick element, Whole page, Note; the preview\'s include anyway', () => {
     const CALLS: [string, (p: ReturnType<typeof pageCaptureFrom>) => Promise<unknown>, object][] = [
       ['stageElement', (p) => p.stageElement({ selector: 'main > table', stance: 'agree' }), { selector: 'main > table', stance: 'agree' }],
       ['stagePage', (p) => p.stagePage({ stance: null, note: 'n' }), { stance: null, note: 'n' }],
       ['stageNote', (p) => p.stageNote({ text: 'remember', stance: 'neutral' }), { text: 'remember', stance: 'neutral' }],
+      ['include', (p) => p.include({ selector: 'div.ad-slot' }), { selector: 'div.ad-slot' }],
     ];
 
     it.each(CALLS)('%s stages for the sender: its tab and document URL', async (_, call, draft) => {
@@ -397,9 +403,9 @@ describe('page capture service over the extension transport', () => {
     });
   });
 
-  it('has five methods: anything else is refused like a missing one', async () => {
+  it('has six methods: anything else is refused like a missing one', async () => {
     const proxy = pageCaptureFrom(rt.contentScript()) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
-    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'include', 'unmark', 'discard', 'constructor']) {
+    for (const m of ['list', 'retry', 'submit', 'request', 'stage', 'selectionDefaults', 'settings', 'includeTarget', 'unmark', 'discard', 'constructor']) {
       await expect(proxy[m]()).rejects.toBeTruthy();
     }
     expect(staged).toEqual([]);

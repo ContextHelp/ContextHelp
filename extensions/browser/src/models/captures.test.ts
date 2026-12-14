@@ -184,6 +184,27 @@ describe('capture store', () => {
     await expect(s.retarget(c.id, { hints: [], mentions: [], profile: '' })).rejects.toThrow(InvalidTransition);
   });
 
+  it('include: a pending capture gains the selector, the new body and its fingerprint; key and state stay', async () => {
+    const s = store();
+    const c = await s.stage({ ...NEW, kind: 'page' }, 'body');
+    const r = await s.include(c.id, { selector: 'div.ad', body: 'body\n\nad', fingerprint: 'a'.repeat(64) });
+    expect(r).toMatchObject({ include: ['div.ad'], fingerprint: 'a'.repeat(64), state: 'pending', idempotencyKey: c.idempotencyKey });
+    await s.include(c.id, { selector: 'aside', body: 'body\n\nad\n\naside', fingerprint: 'b'.repeat(64) });
+    expect((await s.get(c.id))!.include).toEqual(['div.ad', 'aside']);
+    expect(await s.body(c.id)).toBe('body\n\nad\n\naside');
+  });
+
+  it('include refuses a capture that is no longer pending; its body stays', async () => {
+    const s = store();
+    const c = await s.stage({ ...NEW, kind: 'page' }, 'body');
+    await s.transition(c.id, 'queued');
+    await expect(s.include(c.id, { selector: 'div.ad', body: 'changed', fingerprint: 'a'.repeat(64) })).rejects.toThrow(
+      InvalidTransition,
+    );
+    expect(await s.body(c.id)).toBe('body');
+    expect((await s.get(c.id))!.include).toBeUndefined();
+  });
+
   it('retry: failed -> queued keeps the idempotency key and clears the error', async () => {
     const s = store();
     const c = await s.stage(NEW, 'x');

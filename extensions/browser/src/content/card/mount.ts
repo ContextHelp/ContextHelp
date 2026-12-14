@@ -2,20 +2,11 @@ import { createElement } from 'react';
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models/selection-draft';
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
-import { TOP_Z } from '../layer';
+import { CONTAINED, TOP_Z } from '../layer';
 import { quoteAnchor } from '../selection';
 import type { CaptureMode } from '../mode/mode';
 import { CaptureCard, type CardSubmit } from './Card';
 import type { Box } from './place';
-
-/**
- * Events that stop at the card's host, so they never reach the page's
- * bubbling handlers. Page listeners in the capture phase on `window` or
- * `document` run before the host and still see these events, keys typed in
- * the note included: the closed shadow root hides the card's DOM, not its
- * input.
- */
-export const CONTAINED = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'input'];
 
 export interface CardDeps {
   /**

@@ -8,6 +8,7 @@ import { Textarea } from '../../ui/primitives/textarea';
 import { noteNotice } from '../../ui/note-notice';
 import { STANCE_FILL, type Stance } from '../../ui/stance';
 import { placeCard, type Box } from './place';
+import { refusalText } from '../refusal';
 
 /** What the card hands over on Capture; the page and tab are the worker's to know. */
 export interface CardSubmit {
@@ -52,16 +53,6 @@ function pickerEntry(root: HTMLElement | null): HTMLElement | null {
     root?.querySelector<HTMLElement>('[role="radio"]') ??
     null
   );
-}
-
-/** Worker refusals the card shows as they come: each carries fixed, URL-free text. */
-const REFUSALS = new Set(['CaptureRefused', 'CaptureOff', 'StagingFull', 'DraftTooLarge']);
-
-/** The page-facing text of a refusal: worker refusals carry fixed, URL-free text. */
-export function refusalText(e: unknown): string {
-  const name = typeof e === 'object' && e !== null ? (e as { name?: unknown }).name : undefined;
-  if (REFUSALS.has(name as string) && e instanceof Error) return e.message;
-  return 'Nothing was captured. Try again.';
 }
 
 /**

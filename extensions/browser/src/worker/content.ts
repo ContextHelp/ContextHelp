@@ -104,12 +104,12 @@ export function contentClient(
     async unpaint(tabId: number) {
       await bus.send(CONTENT_UNPAINT, {}, { target: { tabId, frameId: 0 }, maxReplays: 0 });
     },
-    async extract(tabId: number, kind: ExtractKind, { selector, frameId }: ExtractOptions = {}) {
+    async extract(tabId: number, kind: ExtractKind, { selector, frameId, dropped }: ExtractOptions = {}) {
       // A named element is read at once; only the picker waits for a click.
       const picks = kind === 'element' && selector === undefined;
       const r = await bus.send(
         CONTENT_EXTRACT,
-        { kind, ...(selector !== undefined ? { selector } : {}) },
+        { kind, ...(selector !== undefined ? { selector } : {}), ...(dropped ? { dropped } : {}) },
         {
           target: { tabId, ...(frameId !== undefined ? { frameId } : {}) },
           maxReplays: 0,

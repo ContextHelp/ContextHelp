@@ -88,6 +88,8 @@ export function world() {
       return { ...r, kind };
     },
   };
+  /** The pending page capture holding the tab's preview, as the pending list answers it; none by default. */
+  let heldPage: (tabId: number, url: string) => string | undefined = () => undefined;
   const worker = new CaptureWorker({
     captures,
     jobs,
@@ -105,6 +107,7 @@ export function world() {
       return isOwner();
     },
     ownerTimeoutMs: 20,
+    heldPage: (tabId, url) => heldPage(tabId, url),
     now: clock.now,
   });
 
@@ -124,6 +127,7 @@ export function world() {
     setDailyLimit: (n: number) => (dailyLimit = n),
     /** Answer every extract with `fn`'s result, unchecked. */
     setAnswer: (fn: typeof answer) => (answer = fn),
+    setHeldPage: (fn: typeof heldPage) => (heldPage = fn),
     setHighlightStance: (v: typeof highlightStance) => (highlightStance = v),
     highlightReads: () => highlightReads,
     setIsOwner: (f: () => Promise<boolean>) => (isOwner = f),

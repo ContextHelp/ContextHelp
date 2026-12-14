@@ -6,6 +6,10 @@ import { IngestLabel, SkippedLabel } from './Label';
 export interface DroppedView {
   reason: DropReason;
   box: Box;
+  /** Its include is in flight: the control is disabled. */
+  busy?: boolean;
+  /** Why its last include failed: the block says so. */
+  failure?: string;
 }
 
 export interface PreviewProps {
@@ -40,6 +44,8 @@ export function IngestPreview({ label, kept, dropped, onInclude }: PreviewProps)
         >
           <SkippedLabel
             reason={d.reason}
+            busy={d.busy}
+            failure={d.failure}
             className="absolute top-1 left-1"
             onInclude={onInclude ? (e) => onInclude(i, e) : undefined}
           />

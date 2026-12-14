@@ -21,6 +21,12 @@ export interface IngestPreviewDeps {
   content: Pick<ContentTabs, 'preview'>;
   /** The server's dry run (S-17), `POST /api/v1/capture/preview`. */
   dryRun: (request: CapturePreviewRequest) => Promise<CapturePreviewResponse>;
+  /**
+   * The `include[]` of the pending page capture holding `tabId` on the page
+   * at `url` (`PendingWorker.includeOf`); null when none does. Absent: no
+   * preview offers include anyway.
+   */
+  includeOf?: (tabId: number, url: string) => Promise<string[] | null>;
 }
 
 /**
@@ -42,7 +48,10 @@ export interface IngestPreviewDeps {
  *
  * The pending list holds a tab as `capture:<id>` when it stages a page
  * capture and releases it on submit or discard: `hold` and `release` are
- * its one call point.
+ * its one call point. While a pending page capture holds the tab, a page
+ * preview is `includable` and carries that capture's `include[]`: its
+ * dropped blocks offer include anyway (FR-23). A capture letting go while
+ * another holder stays draws the preview again, without it.
  */
 export class IngestPreviews {
   private readonly holders = new Map<number, Set<string>>();
@@ -66,11 +75,22 @@ export class IngestPreviews {
     });
   }
 
-  /** `holder` lets go of `tabId`; the last one takes the preview off. */
+  /**
+   * `holder` lets go of `tabId`; the last one takes the preview off. A
+   * pending capture letting go while another holder stays draws it again:
+   * include anyway may no longer have a capture to add to.
+   */
   release(tabId: number, holder: string): Promise<void> {
     const set = this.holders.get(tabId);
     if (!set?.delete(holder)) return Promise.resolve();
-    if (set.size > 0) return Promise.resolve();
+    if (set.size > 0) {
+      if (!holder.startsWith(`${CAPTURE_HOLDER}:`)) return Promise.resolve();
+      return this.serially(tabId, async () => {
+        if (!this.holders.get(tabId)?.size) return;
+        const request = await this.requestFor(tabId);
+        if (request !== null) await this.deps.content.preview(tabId, request);
+      });
+    }
     this.holders.delete(tabId);
     return this.serially(tabId, async () => {
       await this.deps.content.preview(tabId, { show: 'none' });
@@ -93,7 +113,14 @@ export class IngestPreviews {
     } catch {
       return null;
     }
-    if (pipeline !== REPO_PIPELINE) return { show: 'page', ...(pipeline ? { pipeline } : {}) };
+    if (pipeline !== REPO_PIPELINE) {
+      const include = (await this.deps.includeOf?.(tabId, url).catch(() => null)) ?? null;
+      return {
+        show: 'page',
+        ...(pipeline ? { pipeline } : {}),
+        ...(include !== null ? { includable: true, ...(include.length ? { include } : {}) } : {}),
+      };
+    }
     // The server fetches only code hosts; the options' default does not widen that.
     if (routePipeline(url) !== REPO_PIPELINE) return null;
     const root = repoRoot(url);

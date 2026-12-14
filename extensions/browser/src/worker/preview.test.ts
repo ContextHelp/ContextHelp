@@ -35,6 +35,7 @@ function world({
   settings = {} as Partial<CaptureSettings>,
   dryRun = async (_: CapturePreviewRequest): Promise<CapturePreviewResponse> => DRY_RUN,
   shown = true,
+  includeOf = undefined as ((tabId: number, url: string) => Promise<string[] | null>) | undefined,
 } = {}) {
   const sent: Array<{ tabId: number; request: PreviewRequest }> = [];
   const dryRuns: CapturePreviewRequest[] = [];
@@ -58,12 +59,13 @@ function world({
       dryRuns.push(req);
       return dryRun(req);
     },
+    ...(includeOf ? { includeOf } : {}),
   });
   return { previews, sent, dryRuns, tabs };
 }
 
 /** Every key a preview request may carry: labels and selectors, no page content. */
-const ALLOWED = new Set(['show', 'pipeline', 'include', 'label']);
+const ALLOWED = new Set(['show', 'pipeline', 'include', 'includable', 'label']);
 
 describe('shown while held', () => {
   it('a page the extension extracts: the content script draws it from the page itself', async () => {
@@ -241,6 +243,52 @@ describe('the dry run: URL only, to a local server, once per repository', () => 
   });
 });
 
+describe('include anyway: offered while a pending page capture holds the page', () => {
+  it("a held page capture: includable, with its include[]; asked for the tab and the page it shows", async () => {
+    const asked: [number, string][] = [];
+    const w = world({ includeOf: async (tabId, url) => (asked.push([tabId, url]), ['div.ad-slot']) });
+    await w.previews.hold(4, 'capture:c1');
+    expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'page', includable: true, include: ['div.ad-slot'] } }]);
+    expect(asked).toEqual([[4, ARTICLE]]);
+  });
+
+  it('nothing included yet: includable, no include list', async () => {
+    const w = world({ includeOf: async () => [] });
+    await w.previews.hold(4, 'capture:c1');
+    expect(w.sent.map((s) => s.request)).toStrictEqual([{ show: 'page', includable: true }]);
+  });
+
+  it('no pending page capture holds it, or the lookup fails: not includable', async () => {
+    const none = world({ includeOf: async () => null });
+    await none.previews.hold(4, FORM_HOLDER);
+    expect(none.sent.map((s) => s.request)).toStrictEqual([{ show: 'page' }]);
+    const failing = world({ includeOf: async () => Promise.reject(new Error('store')) });
+    await failing.previews.hold(4, FORM_HOLDER);
+    expect(failing.sent.map((s) => s.request)).toStrictEqual([{ show: 'page' }]);
+  });
+
+  it('a server-fetched page is never includable', async () => {
+    const w = world({ tab: { url: REPO, incognito: false }, includeOf: async () => [] });
+    await w.previews.hold(4, 'capture:c1');
+    expect(w.sent.map((s) => s.request.show)).toEqual(['server']);
+    expect(w.sent[0].request).not.toHaveProperty('includable');
+  });
+
+  it('the capture letting go while the form stays: drawn again, no longer includable', async () => {
+    let held: string[] | null = [];
+    const w = world({ includeOf: async () => held });
+    await w.previews.hold(4, FORM_HOLDER);
+    await w.previews.hold(4, 'capture:c1');
+    held = null;
+    await w.previews.release(4, 'capture:c1');
+    expect(w.sent.map((s) => s.request)).toStrictEqual([
+      { show: 'page', includable: true },
+      { show: 'page', includable: true },
+      { show: 'page' },
+    ]);
+  });
+});
+
 describe('removed when released', () => {
   it('the last holder letting go (submit or discard) takes the preview off', async () => {
     const w = world();
@@ -257,6 +305,14 @@ describe('removed when released', () => {
     expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'page']);
     await w.previews.release(4, 'capture:c1');
     expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'page', 'none']);
+  });
+
+  it('a pending capture letting go while the form stays: the preview stays, drawn again', async () => {
+    const w = world();
+    await w.previews.hold(4, FORM_HOLDER);
+    await w.previews.hold(4, 'capture:c1');
+    await w.previews.release(4, 'capture:c1');
+    expect(w.sent.map((s) => s.request.show)).toEqual(['page', 'page', 'page']);
   });
 
   it('releasing a tab not held sends nothing', async () => {

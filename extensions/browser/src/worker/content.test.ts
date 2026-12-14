@@ -46,6 +46,18 @@ describe('contentClient', () => {
     ]);
   });
 
+  it('include anyway: a dropped block by selector, in the top frame', async () => {
+    const { bus, sent } = fakeBus({ ...PAGE, kind: 'element', selector: 'div.ad' });
+    await contentClient(bus, new CardGestures()).extract(4, 'element', { selector: 'div.ad', frameId: 0, dropped: true });
+    expect(sent).toEqual([
+      {
+        type: CONTENT_EXTRACT,
+        data: { kind: 'element', selector: 'div.ad', dropped: true },
+        options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0 },
+      },
+    ]);
+  });
+
   it('capture mode: the page, in the top frame', async () => {
     const { bus, sent } = fakeBus(PAGE);
     await contentClient(bus, new CardGestures()).extract(4, 'page', { frameId: 0 });

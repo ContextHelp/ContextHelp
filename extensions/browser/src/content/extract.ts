@@ -1,6 +1,6 @@
 /** extract(kind): the content script's answer for each capture kind. */
 import { normalizeUrl } from '../url/normalize';
-import { readablePage } from '../models/readable-page';
+import { droppedBlockMarkdown, readablePage } from '../models/readable-page';
 import { elementMarkdown, startPicker } from './picker';
 import type { ExtractKind, ExtractResult } from './protocol';
 import { nearestHeading, quoteAnchor, selectionRange, selectionText } from './selection';
@@ -32,6 +32,12 @@ function elementBy(selector: string): Element {
 export interface ExtractOptions {
   /** Element only: read this element instead of starting the picker. */
   selector?: string;
+  /**
+   * Element with `selector` only: the element must be a block the readable
+   * page drops, and the answer is the markdown including it adds (include
+   * anyway, FR-23); any other element is `ElementNotFound`.
+   */
+  dropped?: boolean;
 }
 
 export async function extract(kind: ExtractKind, loc: PageLocation = location, opts: ExtractOptions = {}): Promise<ExtractResult> {
@@ -48,6 +54,11 @@ export async function extract(kind: ExtractKind, loc: PageLocation = location, o
       return { ...base, selection, ...(heading ? { heading } : {}), anchor: quoteAnchor(range) };
     }
     case 'element': {
+      if (opts.selector !== undefined && opts.dropped) {
+        const block = droppedBlockMarkdown(document, elementBy(opts.selector));
+        if (!block) throw new ElementNotFound();
+        return { ...base, selector: opts.selector, content: block.markdown, truncated: block.truncated };
+      }
       if (opts.selector !== undefined) {
         const { markdown, truncated } = elementMarkdown(elementBy(opts.selector));
         return { ...base, selector: opts.selector, content: markdown, truncated };

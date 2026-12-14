@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import type { ExtractKind, ExtractResult } from '../content/protocol';
+import { MAX_PREVIEW_INCLUDE, type ExtractKind, type ExtractResult } from '../content/protocol';
 import type { ServerCapture } from '../data/source';
 import { outcomeOf } from '../jobs/job-poll';
 import { outboundCapture } from '../jobs/capture-submit';
@@ -17,6 +17,7 @@ import {
   type Stance,
 } from '../models/captures';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
+import { MAX_MARKDOWN_BYTES } from '../models/markdown';
 import {
   MAX_ANCHOR_EXACT_BYTES,
   MAX_NOTE_BYTES,
@@ -34,11 +35,14 @@ import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
 import { readRules, readServer, type ApiServiceDeps } from './api';
 import {
+  DraftTooLarge,
   checkElementDraft,
+  checkIncludeDraft,
   checkNoteDraft,
   checkPageDraft,
   checkSelectionDraft,
   type ElementDraft,
+  type IncludeDraft,
   type NoteDraft,
   type PageDraft,
   type PageSender,
@@ -74,6 +78,19 @@ export class StagingFull extends Error {
   override readonly name = 'StagingFull';
   constructor() {
     super(`${PENDING_CAPTURE_LIMIT} captures are already waiting. Capture or discard some, then clip again.`);
+  }
+}
+
+/**
+ * Include anyway found no block to add to: no pending page capture with a
+ * body holds the sender's tab on its page (none staged, already submitted
+ * or discarded, a page the server fetches), or the block has no text.
+ * Nothing was changed. Matched by name; the message is fixed.
+ */
+export class NothingToInclude extends Error {
+  override readonly name = 'NothingToInclude';
+  constructor() {
+    super('There is no pending page capture to add this block to. Clip the page, then include it.');
   }
 }
 
@@ -114,6 +131,11 @@ export interface TabAccess {
 export interface ExtractOptions {
   selector?: string;
   frameId?: number;
+  /**
+   * With `selector`: the element must be a block the readable page drops,
+   * and its own markdown is answered (include anyway, FR-23).
+   */
+  dropped?: boolean;
 }
 
 /** The content script protocol, as the worker calls it per tab. */
@@ -239,6 +261,12 @@ export interface CaptureWorkerDeps {
    * the pending cap, so expired captures never count. Absent: no sweep.
    */
   purge?: () => Promise<void>;
+  /**
+   * The pending page capture holding the ingest preview of `tabId` on the
+   * page at `url` (`PendingWorker.heldPage`), the one include anyway adds
+   * to. Absent: nothing can be included.
+   */
+  heldPage?: (tabId: number, url: string) => string | undefined;
   /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
   ownerTimeoutMs?: number;
   now?: () => number;
@@ -498,6 +526,54 @@ export class CaptureWorker implements CaptureService {
       fingerprint: '',
     };
     return this.stageInput(input, d.text, s, from.tabId);
+  }
+
+  /**
+   * Include anyway (FR-23): add the dropped block `draft.selector` names
+   * to the pending page capture that holds the sender's tab's preview. The
+   * draft is checked first; the sender is admitted as for `stageSelection`;
+   * the worker reads the block's markdown itself from the top frame through
+   * the content extract path (the content script answers only for a block
+   * its readable page drops), then appends it to the stored body and the
+   * selector to the capture's `include[]`. Profile, pipeline and key stay
+   * as staged; the fingerprint follows the body. A block already included
+   * changes nothing. Refused (`CaptureRefused`, `CaptureOff`,
+   * `NothingToInclude`, `DraftTooLarge`, `TypeError`) before anything
+   * changes; nothing is sent until "Capture N".
+   */
+  async include(from: PageSender, draft: IncludeDraft): Promise<{ captureId: string }> {
+    const { selector } = checkIncludeDraft(draft);
+    const { s, url } = await this.admit(from);
+    const target = await this.includeTarget(from.tabId, url);
+    const key = `${target.serverOrigin}\n${target.profile ?? ''}`;
+    return this.serially(key, async () => {
+      const c = await this.includeTarget(from.tabId, url);
+      if (c.id !== target.id) throw new NothingToInclude();
+      const include = c.include ?? [];
+      if (include.includes(selector)) return { captureId: c.id };
+      if (include.length >= MAX_PREVIEW_INCLUDE) throw new DraftTooLarge('include');
+      const r = await this.deps.content.extract(from.tabId, 'element', { selector, frameId: 0, dropped: true });
+      if (r.kind !== 'element' || r.selector !== selector) throw new CaptureRefused('origin');
+      if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+      if (r.truncated) throw new DraftTooLarge('include');
+      const block = (r.content ?? '').trim();
+      if (!block) throw new NothingToInclude();
+      const was = (await this.deps.captures.body(c.id)) ?? '';
+      const body = was ? `${was}\n\n${block}` : block;
+      if (utf8Bytes(body) > MAX_MARKDOWN_BYTES) throw new DraftTooLarge('include');
+      const { id: _i, idempotencyKey: _k, state: _s, jobId: _j, objectId: _o, error: _e, createdAt: _c, updatedAt: _u, ...input } = c;
+      const fp = await fingerprintOf(input, body, s.rules);
+      await this.deps.captures.include(c.id, { selector, body, fingerprint: fp });
+      return { captureId: c.id };
+    });
+  }
+
+  /** The pending page capture with a body that holds `tabId`'s preview on `url`; else `NothingToInclude`. */
+  private async includeTarget(tabId: number, url: string): Promise<Capture> {
+    const id = this.deps.heldPage?.(tabId, url);
+    const c = id === undefined ? null : await this.deps.captures.get(id);
+    if (!c || c.state !== 'pending' || c.kind !== 'page' || c.pipeline === REPO_PIPELINE) throw new NothingToInclude();
+    return c;
   }
 
   /**

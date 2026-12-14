@@ -34,11 +34,12 @@ export const MAX_PREVIEW_LABEL = 512;
  * What the worker asks the preview to show. Labels and selectors only: a
  * page preview is drawn from the page itself, a server-fetched one is a
  * label (the dry run's, S-17, when one was sent) and no outline, `none`
- * takes it off.
+ * takes it off. `includable`: a pending page capture holds the page, so
+ * dropped blocks offer include anyway; `include` is its `include[]`.
  */
 // Type alias, not an interface: it crosses the message bus.
 export type PreviewRequest =
-  | { show: 'page'; pipeline?: string; include?: string[] }
+  | { show: 'page'; pipeline?: string; include?: string[]; includable?: boolean }
   | { show: 'server'; label: string }
   | { show: 'none' };
 
@@ -71,9 +72,11 @@ export type ExtractResult = {
 /**
  * What the worker asks to extract. `selector` (element only) names the
  * element capture mode already picked: it is read without the picker.
+ * `dropped` (with `selector`) asks for a block the readable page drops,
+ * as include anyway adds it (FR-23).
  */
 // Type alias for the bus's serializable bound.
-export type ExtractRequest = { kind: ExtractKind; selector?: string };
+export type ExtractRequest = { kind: ExtractKind; selector?: string; dropped?: boolean };
 
 export interface ContentProtocol {
   [CONTENT_EXTRACT]: (request: ExtractRequest) => ExtractResult;
@@ -119,7 +122,8 @@ export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocatio
   return bus.onMessage(CONTENT_EXTRACT, async ({ data, sender }) => {
     if (!fromWorker(sender)) throw new UntrustedSender();
     const selector = selectorOf(data);
-    return extract(data.kind, loc, selector !== undefined ? { selector } : {});
+    const dropped = (data as { dropped?: unknown } | undefined)?.dropped === true;
+    return extract(data.kind, loc, selector !== undefined ? { selector, ...(dropped ? { dropped } : {}) } : {});
   });
 }
 

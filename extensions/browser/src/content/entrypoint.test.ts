@@ -121,7 +121,7 @@ describe('content entrypoint', () => {
     expect(defaults).toHaveBeenLastCalledWith({ gesture: 'g-1' });
   });
 
-  it("answers the worker's preview request on the content protocol bus, drawn with the preview stylesheet and no include seam", () => {
+  it("answers the worker's preview request on the content protocol bus, drawn with the preview stylesheet; include anyway goes through the page capture service", async () => {
     const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
     mockServePreview.mockClear();
     def.main();
@@ -132,7 +132,15 @@ describe('content entrypoint', () => {
     ];
     expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
     previewer.show({ kind: 'page', include: [] });
-    expect(mockShowPreview).toHaveBeenLastCalledWith({ kind: 'page', include: [] }, { css: '.preview{}' });
+    expect(mockShowPreview).toHaveBeenLastCalledWith(
+      { kind: 'page', include: [] },
+      { css: '.preview{}', includeAnyway: expect.any(Function) },
+    );
+    const { includeAnyway } = mockShowPreview.mock.calls.at(-1)![1] as { includeAnyway(b: { selector: string }): Promise<void> };
+    const include = jest.fn(async () => ({ captureId: 'c1' }));
+    mockGetService.mockReturnValue({ include });
+    await expect(includeAnyway({ selector: 'div.ad-slot' })).resolves.toBeUndefined();
+    expect(include).toHaveBeenLastCalledWith({ selector: 'div.ad-slot' });
     previewer.remove();
     expect(mockHidePreview).toHaveBeenCalledTimes(1);
   });
