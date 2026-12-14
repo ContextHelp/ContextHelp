@@ -27,9 +27,9 @@
                         'mono': ['IBM Plex Mono', 'monospace'],
                     },
                     colors: {
-                        // 37signals-inspired palette with neon purple
-                        'neon': '#A855F7', // Bright purple/violet
-                        'neon-dark': '#7C3AED',
+                        // Brand palette: bright cyan fill, teal text on light grounds
+                        'neon': '#00D9FF', // brand bright cyan
+                        'accent': '#0F766E', // teal, readable on white
                         'ink': '#000000',
                         'paper': '#FFFFFF',
                         'border': '#000000',
@@ -64,17 +64,17 @@
 
         /* Neon glow effect for accents */
         .glow-neon {
-            box-shadow: 0 0 20px rgba(168, 85, 247, 0.5);
+            box-shadow: 0 4px 12px rgba(26, 35, 50, 0.12);
         }
 
         .glow-neon-strong {
-            box-shadow: 0 0 30px rgba(168, 85, 247, 0.8);
+            box-shadow: 0 8px 20px rgba(26, 35, 50, 0.18);
         }
 
         /* 37signals-style buttons - bold and simple */
         .btn-primary {
             border: 3px solid #000000;
-            background: #A855F7;
+            background: #00D9FF;
             color: #000000;
             font-weight: 700;
             text-transform: uppercase;
@@ -107,7 +107,7 @@
         .btn-secondary:hover {
             transform: translate(2px, 2px);
             box-shadow: 3px 3px 0 #000000;
-            background: #A855F7;
+            background: #00D9FF;
         }
 
         .btn-secondary:active {
@@ -127,20 +127,10 @@
             box-shadow: 3px 3px 0 #000000;
         }
 
-        /* Text shimmer effect */
+        /* Emphasis: solid ink with cyan highlight */
         .text-shimmer {
-            background: linear-gradient(90deg, #000000 0%, #A855F7 50%, #000000 100%);
-            background-size: 200% auto;
-            color: transparent;
-            background-clip: text;
-            -webkit-background-clip: text;
-            animation: shimmer 3s linear infinite;
-        }
-
-        @keyframes shimmer {
-            to {
-                background-position: 200% center;
-            }
+            color: #000000;
+            box-shadow: inset 0 -0.22em 0 #00D9FF;
         }
 
         /* Spotlight effect */
@@ -156,7 +146,7 @@
             left: -100%;
             width: 100%;
             height: 100%;
-            background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.3), transparent);
+            background: linear-gradient(90deg, transparent, rgba(0, 217, 255, 0.3), transparent);
             animation: spotlight 3s ease-in-out infinite;
         }
 
@@ -180,12 +170,12 @@
         }
 
         ::-webkit-scrollbar-thumb:hover {
-            background: #A855F7;
+            background: #00D9FF;
         }
 
         /* Selection */
         ::selection {
-            background: #A855F7;
+            background: #00D9FF;
             color: #000000;
         }
 
@@ -194,7 +184,7 @@
             font-family: 'IBM Plex Mono', monospace;
             border: 3px solid #000000;
             background: #000000;
-            color: #A855F7;
+            color: #00D9FF;
         }
 
         /* Card hover lift - simplified */
@@ -216,8 +206,8 @@
 
         /* Neon border accent */
         .border-neon {
-            border: 3px solid #A855F7;
-            box-shadow: 0 0 10px rgba(168, 85, 247, 0.3);
+            border: 3px solid #00D9FF;
+            box-shadow: 0 2px 8px rgba(26, 35, 50, 0.12);
         }
 
         /* Bold section headers - 37signals style */
@@ -225,6 +215,14 @@
             font-weight: 700;
             line-height: 1.1;
         }
+
+        /* Type scale (brand-guidelines: H1 48 / H2 36 / H3 28); utilities override */
+        body h1 { font-size: 3rem; }
+        body h2 { font-size: 2.25rem; }
+        body h3 { font-size: 1.75rem; }
+
+        /* Card inset so content never sits flush on the border */
+        .bento-card, .feature-card, .use-case-card, .border-brutal, .faq-item { padding: 2rem; }
 
         /* Fade in for animations */
         .fade-in {
@@ -241,9 +239,9 @@
                 context.help
             </div>
             <div class="hidden md:flex items-center gap-10">
-                <a href="#features" class="text-base font-bold hover:text-neon transition-colors">Features</a>
-                <a href="#use-cases" class="text-base font-bold hover:text-neon transition-colors">Use cases</a>
-                <a href="#faq" class="text-base font-bold hover:text-neon transition-colors">FAQ</a>
+                <a href="#features" class="text-base font-bold hover:text-accent transition-colors">Features</a>
+                <a href="#use-cases" class="text-base font-bold hover:text-accent transition-colors">Use cases</a>
+                <a href="#faq" class="text-base font-bold hover:text-accent transition-colors">FAQ</a>
             </div>
             <a href="#cta" class="btn-primary px-6 py-3 text-sm inline-block">
                 Get Early Access
@@ -264,7 +262,7 @@
                 <!-- Social proof counter -->
                 <div class="mb-8 fade-in hero-social">
                     <p class="font-mono text-sm">
-                        Join <strong class="text-neon font-bold">1,247</strong> people on the waitlist
+                        Join <strong class="text-accent font-bold">1,247</strong> people on the waitlist
                     </p>
                 </div>
 
@@ -275,7 +273,7 @@
 
                 <p class="text-2xl md:text-3xl font-bold leading-tight mb-12 max-w-4xl mx-auto fade-in hero-subtitle">
                     Build queryable registries. Set access rules. Charge for resolutions.<br/>
-                    <span class="text-neon">Your context, your rules, your revenue.</span>
+                    <span class="text-accent">Your context, your rules, your revenue.</span>
                 </p>
 
                 <div class="flex flex-col sm:flex-row gap-5 justify-center mb-4 fade-in hero-cta">
@@ -306,7 +304,7 @@
         <div class="max-w-7xl mx-auto px-6">
             <div class="text-center mb-16">
                 <h2 class="text-5xl md:text-7xl font-bold leading-tight mb-6">
-                    Knowledge gets <span class="text-neon">trapped</span><br/>
+                    Knowledge gets <span class="text-accent">trapped</span><br/>
                     in broken formats
                 </h2>
             </div>
@@ -315,7 +313,7 @@
             <div class="grid md:grid-cols-2 gap-6 max-w-6xl mx-auto">
                 <!-- Large card -->
                 <div class="problem-card md:col-span-2 bento-card p-10">
-                    <div class="font-mono text-xs uppercase tracking-widest font-bold mb-4 text-neon">The Core Problem</div>
+                    <div class="font-mono text-xs uppercase tracking-widest font-bold mb-4 text-accent">The Core Problem</div>
                     <h3 class="text-3xl md:text-4xl font-bold mb-4">
                         The tools we have treat knowledge like documents for humans to read, not feeds for systems to resolve.
                     </h3>
@@ -531,17 +529,17 @@
 
             <div class="grid md:grid-cols-3 gap-6">
                 <div class="border-brutal p-8 bg-paper">
-                    <div class="font-mono text-sm font-bold mb-3 text-neon">01</div>
+                    <div class="font-mono text-sm font-bold mb-3 text-accent">01</div>
                     <h3 class="text-2xl font-bold mb-3">Subscriptions</h3>
                     <p class="text-base">Charge for access to your curated context</p>
                 </div>
                 <div class="border-brutal p-8 bg-paper">
-                    <div class="font-mono text-sm font-bold mb-3 text-neon">02</div>
+                    <div class="font-mono text-sm font-bold mb-3 text-accent">02</div>
                     <h3 class="text-2xl font-bold mb-3">Metered usage</h3>
                     <p class="text-base">Orgs pay for what their systems actually use</p>
                 </div>
                 <div class="border-brutal p-8 bg-paper">
-                    <div class="font-mono text-sm font-bold mb-3 text-neon">03</div>
+                    <div class="font-mono text-sm font-bold mb-3 text-accent">03</div>
                     <h3 class="text-2xl font-bold mb-3">Extensions</h3>
                     <p class="text-base">Sell steps, pipelines, and templates</p>
                 </div>
@@ -615,7 +613,7 @@
         <div class="max-w-6xl mx-auto px-6">
             <div class="text-center mb-16">
                 <h2 class="text-5xl md:text-6xl font-bold mb-6">Early adopters get</h2>
-                <p class="text-xl md:text-2xl font-bold text-neon">Limited founding member slots available</p>
+                <p class="text-xl md:text-2xl font-bold text-accent">Limited founding member slots available</p>
             </div>
 
             <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -746,9 +744,9 @@
             <div class="pt-8 border-t-2 border-ink flex flex-col md:flex-row justify-between items-center gap-4">
                 <p class="text-sm font-mono">© 2026 context.help</p>
                 <div class="flex gap-8 font-mono text-sm font-bold">
-                    <a href="#" class="hover:text-neon transition-colors">Twitter</a>
-                    <a href="#" class="hover:text-neon transition-colors">GitHub</a>
-                    <a href="#" class="hover:text-neon transition-colors">Discord</a>
+                    <a href="#" class="hover:text-accent transition-colors">Twitter</a>
+                    <a href="#" class="hover:text-accent transition-colors">GitHub</a>
+                    <a href="#" class="hover:text-accent transition-colors">Discord</a>
                 </div>
             </div>
         </div>

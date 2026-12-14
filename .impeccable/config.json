@@ -11,6 +11,12 @@
         ],
         "createdAt": "2026-11-21T05:33:38.163Z",
         "reason": "agent decided: Netscape bookmark export test fixture; H1 + DT/H3 folder headings are the file format, not page design"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-14T23:26:12.939Z",
+        "reason": "docs/web/brand-guidelines.md:80,85 specifies Inter for headings and body; docs/web/assets/README.md:139 lists Inter as the brand font"
       }
     ]
   }
