@@ -458,7 +458,7 @@ describe('revisit: the page for the side panel', () => {
   });
 });
 
-// Known limit, kept in v1 by owner ruling (spec FR-21): repaint is not
+// Known limit, kept in v1 (spec FR-21): repaint is not
 // scoped to the active profile. GET /captures takes no profile and the
 // cache is keyed by server origin and URL, so after a profile switch the
 // page repaints from what was read under the previous profile.
