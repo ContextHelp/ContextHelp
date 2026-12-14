@@ -13,7 +13,9 @@ import (
 // the job failed -> pending: concurrent replays of one failed job move it
 // exactly once, and a job that is pending, running, completed or
 // cancelled is never moved. Each failure allows one replay, whatever the
-// retries the earlier runs used.
+// retries the earlier runs used. The same update counts the replay on
+// the job (replay_count): once per accepted replay, never for a replay
+// that moved nothing; ReplayTotal sums the counts over every job.
 func JobReplayConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	h := &jobReplayHarness{jobRetryHarness{t: t, jobs: drv.Jobs()}}
@@ -22,6 +24,7 @@ func JobReplayConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("replay of a missing job moves nothing", h.replayMissing)
 	t.Run("concurrent replays move the job once", h.replayConcurrent)
 	t.Run("a re-run that fails may be replayed again", h.replayOncePerFailure)
+	t.Run("replay total sums every job's replays", h.replayTotal)
 }
 
 type jobReplayHarness struct{ jobRetryHarness }
@@ -33,6 +36,16 @@ func (h *jobReplayHarness) replay(id string) bool {
 		h.t.Fatalf("Replay %s: %v", id, err)
 	}
 	return moved
+}
+
+// replays is job id's replay_count as Get reads it.
+func (h *jobReplayHarness) replays(id string) int {
+	h.t.Helper()
+	j, err := h.jobs.Get(context.Background(), id)
+	if err != nil {
+		h.t.Fatalf("Get %s: %v", id, err)
+	}
+	return j.ReplayCount
 }
 
 // failed creates job id and runs it to a failure with every retry used.
@@ -59,6 +72,9 @@ func (h *jobReplayHarness) replayFailed(*testing.T) {
 	if j.Status != storage.JobPending || j.Error != "" || j.RetryCount != 0 || j.Claim != "" || j.StartedAt != nil {
 		h.t.Errorf("replayed job: status %q error %q retries %d claim %q started %v; want pending, no error, 0 retries, unclaimed",
 			j.Status, j.Error, j.RetryCount, j.Claim, j.StartedAt)
+	}
+	if j.ReplayCount != 1 {
+		h.t.Errorf("replay_count after one accepted replay = %d, want 1", j.ReplayCount)
 	}
 	held := h.acquire("rp-failed")
 	h.must(h.jobs.Complete(context.Background(), held.ID, "res"))
@@ -88,6 +104,11 @@ func (h *jobReplayHarness) replayRefusesNonFailed(*testing.T) {
 	h.must(h.jobs.Cancel(ctx, "rp-cancel"))
 	if h.replay("rp-cancel") {
 		h.t.Error("Replay moved a cancelled job")
+	}
+	for _, id := range []string{"rp-pending", "rp-cancel"} {
+		if n := h.replays(id); n != 0 {
+			h.t.Errorf("%s replay_count = %d after replays that moved nothing, want 0", id, n)
+		}
 	}
 }
 
@@ -125,6 +146,9 @@ func (h *jobReplayHarness) replayConcurrent(*testing.T) {
 	if moved != 1 || errs != 0 {
 		h.t.Fatalf("%d concurrent replays: %d moved, %d errors; want exactly 1 moved, 0 errors", n, moved, errs)
 	}
+	if c := h.replays("rp-race"); c != 1 {
+		h.t.Errorf("replay_count after %d concurrent replays = %d, want 1", n, c)
+	}
 	held := h.acquire("rp-race")
 	if j, err := h.jobs.AcquireNext(context.Background()); err != nil || j != nil {
 		h.t.Errorf("second AcquireNext = %+v, %v; want no job in flight", j, err)
@@ -146,5 +170,34 @@ func (h *jobReplayHarness) replayOncePerFailure(*testing.T) {
 	if !h.replay("rp-again") {
 		h.t.Error("replay after the re-run failed moved nothing")
 	}
+	if n := h.replays("rp-again"); n != 2 {
+		h.t.Errorf("replay_count after two accepted replays = %d, want 2", n)
+	}
 	h.must(h.jobs.Cancel(ctx, "rp-again"))
+}
+
+// replayTotal measures a delta, so it holds whatever jobs the store
+// already has: two accepted replays of one job add 2, a replay that
+// moved nothing adds 0.
+func (h *jobReplayHarness) replayTotal(*testing.T) {
+	ctx := context.Background()
+	total := func() int {
+		h.t.Helper()
+		n, err := h.jobs.ReplayTotal(ctx)
+		if err != nil {
+			h.t.Fatalf("ReplayTotal: %v", err)
+		}
+		return n
+	}
+	before := total()
+	h.failed("rp-total")
+	h.replay("rp-total")
+	h.replay("rp-total") // pending: moves nothing
+	h.acquire("rp-total")
+	h.must(h.jobs.Fail(ctx, "rp-total", "again"))
+	h.replay("rp-total")
+	if got := total() - before; got != 2 {
+		h.t.Errorf("ReplayTotal grew by %d, want 2", got)
+	}
+	h.must(h.jobs.Cancel(ctx, "rp-total"))
 }

@@ -417,8 +417,13 @@ type JobStore interface {
 	// whether this call moved it; a job that is not failed (pending,
 	// running, completed, cancelled) or is missing is left as it is,
 	// false without error. Concurrent replays of one failed job move it
-	// once; a re-run that fails may be replayed again.
+	// once; a re-run that fails may be replayed again. The same update
+	// adds one to the job's ReplayCount, so it counts accepted replays
+	// only.
 	Replay(ctx context.Context, id string) (moved bool, err error)
+	// ReplayTotal sums ReplayCount over every job: the replays that
+	// re-ran a failed job, for the jobs metrics (observability only).
+	ReplayTotal(ctx context.Context) (int, error)
 	// Requeue is the worker's retry of the running job it claimed: it
 	// requeues job id only while it is running under claim. A job running
 	// under another claim (or settled) is ErrClaimLost; no retries left is

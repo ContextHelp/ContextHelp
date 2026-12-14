@@ -153,7 +153,7 @@ func (s *JobStore) Get(ctx context.Context, id string) (*storage.Job, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of, replay_count
 	FROM jobs WHERE id = $1`, id)
 	j, err := scanJob(row)
 	if err != nil {
@@ -199,7 +199,7 @@ func (s *JobStore) List(ctx context.Context, filter storage.JobFilter) ([]*stora
 	query := `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of, replay_count
 	FROM jobs ` + where + " ORDER BY created_at DESC"
 
 	if filter.Limit > 0 {
@@ -236,7 +236,7 @@ func (s *JobStore) AcquireNext(ctx context.Context) (*storage.Job, error) {
 	) AND status = 'pending'
 	RETURNING id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of`, now, claim)
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of, replay_count`, now, claim)
 
 	j, err := scanJob(row)
 	if err != nil {
@@ -312,13 +312,14 @@ func (s *JobStore) Retry(ctx context.Context, id string) error {
 }
 
 // Replay moves a failed job back to pending in one conditional update,
-// so of concurrent replays only one sees a row change.
+// so of concurrent replays only one sees a row change; the same update
+// counts the replay.
 func (s *JobStore) Replay(ctx context.Context, id string) (bool, error) {
 	now := time.Now().UTC()
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
 		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
 		claim_token = '', lease_expires_at = NULL,
-		retry_count = 0, updated_at = $1
+		retry_count = 0, replay_count = replay_count + 1, updated_at = $1
 	WHERE id = $2 AND status = 'failed'`, now, id)
 	if err != nil {
 		return false, fmt.Errorf("replay job: %w", err)
@@ -328,6 +329,15 @@ func (s *JobStore) Replay(ctx context.Context, id string) (bool, error) {
 		return false, fmt.Errorf("replay job: %w", err)
 	}
 	return n == 1, nil
+}
+
+// ReplayTotal sums replay_count over every job.
+func (s *JobStore) ReplayTotal(ctx context.Context) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(replay_count), 0) FROM jobs`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("replay total: %w", err)
+	}
+	return n, nil
 }
 
 func (s *JobStore) Requeue(ctx context.Context, id, claim string) error {
@@ -417,7 +427,7 @@ func scanJob(row *sql.Row) (*storage.Job, error) {
 
 	err := row.Scan(&j.ID, &j.Type, &status, &j.Payload, &j.Pipeline, &j.Source,
 		&j.ResultID, &j.Error, &j.RetryCount, &j.MaxRetries,
-		&j.CreatedAt, &j.UpdatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &j.UserEncrypt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserListOf)
+		&j.CreatedAt, &j.UpdatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &j.UserEncrypt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserListOf, &j.ReplayCount)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errJobNotFound
@@ -483,7 +493,7 @@ func scanJobRow(rows *sql.Rows) (*storage.Job, error) {
 
 	err := rows.Scan(&j.ID, &j.Type, &status, &j.Payload, &j.Pipeline, &j.Source,
 		&j.ResultID, &j.Error, &j.RetryCount, &j.MaxRetries,
-		&j.CreatedAt, &j.UpdatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &j.UserEncrypt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserListOf)
+		&j.CreatedAt, &j.UpdatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &j.UserEncrypt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserListOf, &j.ReplayCount)
 	if err != nil {
 		return nil, fmt.Errorf("scan job row: %w", err)
 	}
@@ -547,7 +557,7 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, principal, key strin
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_list_of, replay_count
 	FROM jobs WHERE user_principal = $1 AND idempotency_key = $2`, principal, key)
 	j, err := scanJob(row)
 	if err != nil {

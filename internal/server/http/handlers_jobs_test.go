@@ -319,3 +319,34 @@ func TestRetryJobRunningRefused(t *testing.T) {
 	assert.Equal(t, storage.JobRunning, job.Status)
 	assert.Equal(t, 0, job.RetryCount)
 }
+
+// The job detail carries replay_count: always present (0 for a job never
+// replayed), counting each accepted replay of its idempotency key.
+func TestGetJobReplayCount(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	ctx := ownerCtx()
+	jobs := ts.svc.Store(ctx).Jobs()
+
+	get := func() map[string]json.RawMessage {
+		t.Helper()
+		resp, err := http.Get(ts.URL + "/api/v1/jobs/job-r")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var raw map[string]json.RawMessage
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&raw))
+		return raw
+	}
+
+	seedJob(t, ts, "job-r")
+	assert.JSONEq(t, "0", string(get()["replay_count"]), "replay_count absent or not 0 on a fresh job")
+
+	_, err := jobs.AcquireNext(ctx)
+	require.NoError(t, err)
+	require.NoError(t, jobs.Fail(ctx, "job-r", "broke"))
+	moved, err := jobs.Replay(ctx, "job-r")
+	require.NoError(t, err)
+	require.True(t, moved)
+	assert.JSONEq(t, "1", string(get()["replay_count"]))
+}

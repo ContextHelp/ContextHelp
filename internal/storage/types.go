@@ -458,6 +458,10 @@ type Job struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 	StartedAt       *time.Time `json:"started_at,omitempty"`
 	CompletedAt     *time.Time `json:"completed_at,omitempty"`
+	// ReplayCount counts the replays of the job's idempotency key that
+	// re-ran it (failed -> pending, JobStore.Replay). Observability only:
+	// nothing caps it or acts on it.
+	ReplayCount int `json:"replay_count"`
 	// UserMentions are caller-asserted @namespace.slug mentions passed
 	// alongside the analyze request (e.g. `ctxt analyze --mentions
 	// "@client.acme"`). The pipeline merges these with auto-extracted

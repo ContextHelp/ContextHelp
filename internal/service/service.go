@@ -1364,6 +1364,7 @@ func (s *Service) rerunFailed(ctx context.Context, id string) error {
 		return nil
 	}
 	if job, err := s.store.Jobs().Get(ctx, id); err == nil && job != nil {
+		slog.Info("idempotency replay re-runs failed job", "job", id, "replay_count", job.ReplayCount)
 		_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicJobEnqueued, "service.replay", job))
 	}
 	return nil

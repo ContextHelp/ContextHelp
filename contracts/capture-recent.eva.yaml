@@ -14,9 +14,11 @@
 # Per item, the always-present floor: id, type (e.g. ingest:url,
 # ingest:text), status, payload (the URL for a URL-only page capture,
 # else the captured text), pipeline, source (the page URL), result_id,
-# error, retry_count, max_retries, created_at, updated_at; started_at
-# and completed_at once a worker ran it. The user_* fields and
-# idempotency_key appear only when the capture set them: among them
+# error, retry_count, max_retries, replay_count (the replays of the
+# idempotency key that re-ran the job after it failed; 0 if none),
+# created_at, updated_at; started_at and completed_at once a worker ran
+# it. The user_* fields and idempotency_key appear only when the capture
+# set them: among them
 # user_part_of (the object the result is linked part-of: the attach_to
 # target, or the page object, possibly a stub, of a selection's or
 # element's URL), user_sitting_id (the capture's sitting), user_stance
@@ -73,6 +75,7 @@ evaluators:
               - error
               - retry_count
               - max_retries
+              - replay_count
               - created_at
               - updated_at
             properties:
@@ -103,6 +106,9 @@ evaluators:
                 type: integer
                 minimum: 0
               max_retries:
+                type: integer
+                minimum: 0
+              replay_count:
                 type: integer
                 minimum: 0
               created_at:

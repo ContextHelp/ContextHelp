@@ -186,7 +186,7 @@ func testStats(t *testing.T, srv *dpkmstest.Server, resurfacing bool) {
 	want := statsBody{
 		KnowledgeObjects: 5,
 		ObjectsByType:    map[string]int{"note": 2, "article": 1, "entity_page": 2},
-		Jobs:             map[string]int{"total": 7, "pending": 2, "running": 1, "completed": 3, "failed": 1},
+		Jobs:             map[string]int{"total": 7, "pending": 2, "running": 1, "completed": 3, "failed": 1, "replays": 0},
 		Entities:         3,
 		Feeds:            2,
 		ActiveFeeds:      1,

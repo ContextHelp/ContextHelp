@@ -424,6 +424,12 @@ var migrations = []migration{
 	// Migration 081: jobs.user_list_of, the list an item capture's result
 	// joins: the one way a job puts its result into a list.
 	{Version: 81, fn: migrate081JobListOf},
+	// Migration 082: jobs.replay_count, the replays of a job's
+	// idempotency key that re-ran it. Column add only; a replay is a
+	// no-op.
+	{Version: 82, fn: func(ctx context.Context, d *Driver) error {
+		return addJobsColumnIfMissing(ctx, d, "replay_count", "INTEGER NOT NULL DEFAULT 0")
+	}},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key
