@@ -142,10 +142,36 @@ export class LookupWorker implements LookupService {
   private readonly probes = new Map<string, Probe>();
   private readonly probing = new Map<string, Promise<Probe | null>>();
   private readonly inflight = new Map<string, Promise<PageLookup>>();
+  private readonly recorded = new Set<(serverOrigin: string) => void>();
   // Bumped on a server change: answers from before it are not kept.
   private epoch = 0;
 
   constructor(private readonly deps: LookupWorkerDeps) {}
+
+  /**
+   * Calls `fn` with the server's origin each time a server is found to
+   * record history (the probe or a later answer without
+   * `X-Search-History: off`), so what was fetched from it can go at once.
+   * Returns the unsubscribe.
+   */
+  onHistoryRecorded(fn: (serverOrigin: string) => void): () => void {
+    this.recorded.add(fn);
+    return () => this.recorded.delete(fn);
+  }
+
+  /** `origin` records history: nothing more goes to it, and the listeners hear of it. */
+  private refuse(origin: string): void {
+    const known = this.probes.get(origin) === 'refused';
+    this.probes.set(origin, 'refused');
+    if (known) return;
+    for (const fn of [...this.recorded]) {
+      try {
+        fn(origin);
+      } catch (err) {
+        warn('history listener', err);
+      }
+    }
+  }
 
   /**
    * Whether lookups are in effect for the configured server (on, and the
@@ -255,7 +281,7 @@ export class LookupWorker implements LookupService {
     }
     const res = await ctx.api.lookup(q, { limit, ...(scope.profile ? { profile: scope.profile } : {}) });
     if (!res.historyOff) {
-      this.probes.set(scope.serverOrigin, 'refused');
+      this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
     }
     if (epoch !== this.epoch) return { blocked: this.serverGate(await this.deps.context()) ?? 'changed' };
@@ -299,7 +325,7 @@ export class LookupWorker implements LookupService {
     if ('blocked' in again) return again;
     const res = await request(url, again.ctx);
     if (!res.historyOff) {
-      this.probes.set(scope.serverOrigin, 'refused');
+      this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
     }
     if (epoch !== this.epoch) return this.stale(raw);
@@ -398,7 +424,7 @@ export class LookupWorker implements LookupService {
     if ('blocked' in again) return again;
     const res = await send(again.ctx);
     if (!res.historyOff) {
-      this.probes.set(scope.serverOrigin, 'refused');
+      this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
     }
     if (epoch !== this.epoch) return this.stale(raw);
@@ -475,7 +501,7 @@ export class LookupWorker implements LookupService {
     });
     if (epoch !== this.epoch) return this.stale(url);
     if (!res.historyOff) {
-      this.probes.set(scope.serverOrigin, 'refused');
+      this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
     }
     const objectIds = res.data.map((o) => o.id);
@@ -501,7 +527,8 @@ export class LookupWorker implements LookupService {
       .then(
         (res): Probe => {
           const answer: Probe = res.historyOff ? 'confirmed' : 'refused';
-          if (epoch === this.epoch) this.probes.set(origin, answer);
+          if (answer === 'refused') this.refuse(origin);
+          else if (epoch === this.epoch) this.probes.set(origin, answer);
           return answer;
         },
         (err: unknown) => {

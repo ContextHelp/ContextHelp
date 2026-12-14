@@ -15,6 +15,7 @@ import { LookupWorker, type LookupContext } from './lookup';
 import { RevisitWorker } from './revisit';
 
 const LOCAL = 'http://localhost:8080';
+const flush = () => new Promise((r) => setTimeout(r, 0));
 const PAGE = 'https://example.com/a';
 const TAB = 4;
 
@@ -94,13 +95,13 @@ function world(over: Partial<LookupContext> = {}) {
     content,
     tabs: {
       get: async (id) => ({ url: tabUrls.get(id), incognito: false }),
-      query: async () => [...tabUrls].map(([id, url]) => ({ id, url })),
+      query: async () => [...tabUrls].map(([id, url]) => ({ id, url, incognito: false })),
     },
     painterIn: async () => painterIn.yes,
   });
   const complete = (url = PAGE, tabId = TAB, extra: { incognito?: boolean } = {}) => {
     tabUrls.set(tabId, url);
-    return revisit.onUpdated(tabId, { status: 'complete' }, { id: tabId, url, ...extra });
+    return revisit.onUpdated(tabId, { status: 'complete' }, { id: tabId, url, incognito: false, ...extra });
   };
   /** Every request the server saw, as [route, argument]. */
   const requests = () => [
@@ -249,6 +250,38 @@ describe('revisit: fetch and paint', () => {
   });
 });
 
+describe('revisit: forUrl and pageFor refuse a private or unknown window themselves', () => {
+  it.each<[string, { incognito?: boolean }]>([
+    ['incognito', { incognito: true }],
+    ['not known to be a normal window', {}],
+  ])('%s: null, nothing sent, nothing kept', async (_, tab) => {
+    const w = world();
+    const gate = jest.spyOn(w.lookups, 'target');
+    await expect(w.revisit.forUrl({ url: PAGE, ...tab })).resolves.toBeNull();
+    // Refused before the lookup gate is even asked.
+    expect(gate).not.toHaveBeenCalled();
+    expect(w.requests()).toEqual([]);
+    expect(w.cache.size()).toBe(0);
+  });
+
+  it.each<[string, { incognito?: boolean }]>([
+    ['incognito', { incognito: true }],
+    ['not known to be a normal window', {}],
+  ])('pageFor, %s: blocked incognito, nothing sent', async (_, tab) => {
+    const w = world();
+    const gate = jest.spyOn(w.lookups, 'target');
+    await expect(w.revisit.pageFor({ url: PAGE, ...tab })).resolves.toEqual({ blocked: 'incognito' });
+    expect(gate).not.toHaveBeenCalled();
+    expect(w.requests()).toEqual([]);
+  });
+
+  it('a normal window: the page paint request', async () => {
+    const w = world();
+    const page = await w.revisit.forUrl({ url: PAGE, incognito: false });
+    expect(page?.request.highlights.map((h) => h.id)).toEqual(['o1', 'o2']);
+  });
+});
+
 describe('revisit: closed gates send nothing and paint nothing', () => {
   const nothing = (w: ReturnType<typeof world>) => {
     expect(w.requests()).toEqual([]);
@@ -332,6 +365,31 @@ describe('revisit: closed gates send nothing and paint nothing', () => {
     expect(w.api.pageCaptures).toHaveBeenCalledTimes(2);
   });
 
+  it('a server found recording history by any lookup clears the painted tabs and the cache at once', async () => {
+    const w = world();
+    await w.complete();
+    expect(w.content.paint).toHaveBeenCalledTimes(1);
+    expect(w.cache.size()).toBe(1);
+    // The badge's URL lookup, not repaint, hears the server record history.
+    w.api.lookup.mockImplementation(async (q) => ({ data: [], total: 0, historyOff: q.startsWith('source=="ctxt-history-probe') }));
+    await w.lookups.forUrl('https://example.com/b');
+    await expect(w.lookups.status()).resolves.toBe('history-recorded');
+    await flush();
+    expect(w.content.unpaint).toHaveBeenCalledWith(TAB);
+    expect(w.cache.size()).toBe(0);
+  });
+
+  it('a repaint answer without the header clears what was painted from that server too', async () => {
+    const w = world();
+    await w.complete('https://example.com/b', 7);
+    expect(w.content.paint).toHaveBeenCalledTimes(1);
+    w.server.capturesHeader = false;
+    await w.complete();
+    await flush();
+    expect(w.content.unpaint).toHaveBeenCalledWith(7);
+    expect(w.cache.size()).toBe(0);
+  });
+
   it.each<[string, (ctx: LookupContext) => void]>([
     ['lookups turned off', (ctx) => (ctx.lookupsEnabled = false)],
     ['another server', (ctx) => (ctx.serverUrl = 'http://localhost:9090')],
@@ -352,9 +410,9 @@ describe('revisit: the page for the side panel', () => {
   it('gives the page highlights through the same gate and cache, with whose they are', async () => {
     const w = world();
     w.server.rows = [row('o1', 'quote one'), { object_id: 'o2', anchor: { exact: 'quote two', prefix: '', suffix: '' }, created_at: '2026-11-03T09:01:00Z' }];
-    const page = await w.revisit.pageFor('https://Example.com/a/?utm_source=x');
+    const page = await w.revisit.pageFor({ url: 'https://Example.com/a/?utm_source=x', incognito: false });
     expect(page).toMatchObject({ request: { url: PAGE }, overLimit: [], truncated: false, notOwn: ['o2'] });
-    await w.revisit.pageFor(PAGE);
+    await w.revisit.pageFor({ url: PAGE, incognito: false });
     expect(w.api.pageCaptures).toHaveBeenCalledTimes(1);
     // Nothing reaches the tab: the panel's read paints nothing.
     expect(w.content.paint).not.toHaveBeenCalled();
@@ -366,18 +424,18 @@ describe('revisit: the page for the side panel', () => {
   ])('the server answer next_cursor %p: the page says more on the server %p', async (cursor, more) => {
     const w = world();
     w.server.cursor = cursor;
-    await expect(w.revisit.pageFor(PAGE)).resolves.toMatchObject({ truncated: more });
+    await expect(w.revisit.pageFor({ url: PAGE, incognito: false })).resolves.toMatchObject({ truncated: more });
   });
 
   it('a closed gate answers why and sends nothing', async () => {
     const w = world({ lookupsEnabled: false });
-    await expect(w.revisit.pageFor(PAGE)).resolves.toEqual({ blocked: 'lookups-off' });
+    await expect(w.revisit.pageFor({ url: PAGE, incognito: false })).resolves.toEqual({ blocked: 'lookups-off' });
     const ungranted = world();
     ungranted.grant.tabs = false;
-    await expect(ungranted.revisit.pageFor(PAGE)).resolves.toEqual({ blocked: 'no-grant' });
+    await expect(ungranted.revisit.pageFor({ url: PAGE, incognito: false })).resolves.toEqual({ blocked: 'no-grant' });
     const unconfirmed = world();
     unconfirmed.server.capturesHeader = false;
-    await expect(unconfirmed.revisit.pageFor(PAGE)).resolves.toEqual({ blocked: 'history-recorded' });
+    await expect(unconfirmed.revisit.pageFor({ url: PAGE, incognito: false })).resolves.toEqual({ blocked: 'history-recorded' });
     expect(w.requests()).toEqual([]);
     expect(ungranted.requests()).toEqual([]);
   });
@@ -391,11 +449,27 @@ describe('revisit: the page for the side panel', () => {
           release = () => r({ data: w.server.rows, total: 2, next_cursor: null, historyOff: true });
         }),
     );
-    const p = w.revisit.pageFor(PAGE);
+    const p = w.revisit.pageFor({ url: PAGE, incognito: false });
     await new Promise((r) => setTimeout(r, 0));
     await w.revisit.forget();
     release();
     await expect(p).resolves.toEqual({ blocked: 'changed' });
     expect(w.cache.size()).toBe(0);
+  });
+});
+
+// Known limit, kept in v1 by owner ruling (spec FR-21): repaint is not
+// scoped to the active profile. GET /captures takes no profile and the
+// cache is keyed by server origin and URL, so after a profile switch the
+// page repaints from what was read under the previous profile.
+describe('revisit: not scoped to the active profile (known limit)', () => {
+  it('a profile switch reuses the cached page and asks the server with no profile', async () => {
+    const w = world();
+    await w.complete();
+    w.ctx.profile = 'work';
+    await w.complete();
+    expect(w.api.pageCaptures.mock.calls).toEqual([[PAGE]]);
+    expect(w.content.paint).toHaveBeenCalledTimes(2);
+    expect(w.content.paint.mock.calls[1][1].highlights.map((h) => h.id)).toEqual(['o1', 'o2']);
   });
 });

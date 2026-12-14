@@ -54,7 +54,7 @@ export interface PageWorkerDeps {
    * lookup's gate and cache, and the anchors a tab's paint did not resolve.
    */
   revisit: {
-    pageFor(url: string): Promise<PagePaint | { blocked: PageBlock }>;
+    pageFor(tab: { url: string; incognito?: boolean }): Promise<PagePaint | { blocked: PageBlock }>;
     missingOn(tabId: number, url: string): string[];
   };
 }
@@ -162,7 +162,7 @@ export class PageWorker implements PageService {
     const tab = await this.tab(params);
     if (!tab) return { blocked: 'no-tab' };
     if (tab.incognito) return { blocked: 'incognito' };
-    const page = await this.deps.revisit.pageFor(tab.url ?? '');
+    const page = await this.deps.revisit.pageFor({ url: tab.url ?? '', incognito: tab.incognito });
     if ('blocked' in page) return { blocked: page.blocked };
     const { highlights, url } = page.request;
     const notOwn = new Set(page.notOwn);

@@ -42,7 +42,7 @@ function world(
     spreadBlocked?: PageBlock;
   } = {},
 ) {
-  const tabs = opts.tabs ?? [{ id: 7, windowId: 1, url: 'https://example.com/a', title: 'Page A', active: true }];
+  const tabs = opts.tabs ?? [{ id: 7, windowId: 1, url: 'https://example.com/a', title: 'Page A', active: true, incognito: false }];
   const query = jest.fn(async (q: { active: true; windowId?: number; lastFocusedWindow?: boolean }) =>
     tabs.filter((t) => t.active && (q.windowId === undefined || t.windowId === q.windowId)),
   );
@@ -74,7 +74,7 @@ function world(
   const fetchImpl = jest.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => ({ status: 200 }) as Response);
   const revisit = {
     pageFor: jest.fn(
-      async (_url: string): Promise<PagePaint | { blocked: PageBlock }> =>
+      async (_tab: { url: string; incognito?: boolean }): Promise<PagePaint | { blocked: PageBlock }> =>
         opts.paint ?? {
           request: { url: 'https://example.com/a', highlights: [hl('h1'), hl('h2', { stance: 'disagree', note: 'too strong' }), hl('h3', { stance: null })] },
           overLimit: ['h4', 'h5'],
@@ -200,7 +200,7 @@ describe('page worker (sidebar this page)', () => {
         overLimit: 2,
         moreOnServer: true,
       });
-      expect(w.revisit.pageFor).toHaveBeenCalledWith('https://example.com/a');
+      expect(w.revisit.pageFor).toHaveBeenCalledWith({ url: 'https://example.com/a', incognito: false });
       // Missing ids are asked for the tab and the canonical URL the read answered for.
       expect(w.revisit.missingOn).toHaveBeenCalledWith(7, 'https://example.com/a');
     });
