@@ -203,7 +203,7 @@ describe('SettingsService.update', () => {
     expect(res).toEqual({ settings: expect.objectContaining({ hasToken: false }), tokenCleared: true });
   });
 
-  it("drops the session's pick, the default profile and the default pipeline when the server origin changes (FR-22)", async () => {
+  it("drops the session's pick, the default profile and the default pipeline when the server origin changes", async () => {
     const { stores, service } = setup(ORIGIN, NO_TOKEN);
     stores.defaultProfile.value = 'work';
     stores.defaultPipeline.value = 'quick';

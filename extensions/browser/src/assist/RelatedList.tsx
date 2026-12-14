@@ -3,7 +3,7 @@ import { Help, LABEL } from '../entrypoints/sidepanel/capture/field';
 import { RelatedList as ObjectList } from '../ui/composites/RelatedList';
 import { toSummaries, type RelatedAnswer } from './related';
 
-/** Why similar rows are missing: the server's embedder is hosted and no opt-in exists yet (FR-17 amendment). */
+/** Why similar rows are missing: the server's embedder is hosted and no opt-in exists yet. */
 export const HOSTED_EMBEDDER =
   "Similar captures are left out: this server's embedder is hosted, so the page title and what you typed are not sent.";
 /** Why similar rows are missing: the server has not named its embedder (the probe failed), so it may be hosted. */
@@ -22,7 +22,7 @@ export interface RelatedSectionProps {
 }
 
 /**
- * The form's Related section (FR-19): up to five object rows, same source
+ * The form's Related section: up to five object rows, same source
  * first, each with its reason and the caller's stance bar. Says why when
  * lookups are off or similar rows are left out; shows nothing for a page
  * that is never looked up, or while there is no answer (a failed read

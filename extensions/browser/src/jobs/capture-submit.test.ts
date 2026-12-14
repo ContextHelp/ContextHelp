@@ -944,7 +944,7 @@ describe('captureRequest', () => {
   });
 });
 
-describe('capture submit: attach_to (FR-19, S-13)', () => {
+describe('capture submit: attach_to', () => {
   it('a capture added to an earlier one sends attach_to; one without sends none', async () => {
     const w = world();
     const a = await staged(w, { ...SELECTION, attachTo: 'o9' });
@@ -1013,7 +1013,7 @@ const ITEM: NewCapture = {
   },
 };
 
-describe('item captures (FR-24, S-18)', () => {
+describe('item captures', () => {
   it('posts POST /capture/item with the documented body: source, fields, list, key, sitting', async () => {
     const w = world();
     const c = await staged(w, ITEM, 'Tool use in sea otters A. Lutra');

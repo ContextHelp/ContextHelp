@@ -23,7 +23,7 @@ import {
 
 export { MAX_SELECTOR_BYTES };
 
-/** A note typed on the toolbar, in UTF-8 bytes: the inbox note limit (NFR-4, `InboxWorker`). */
+/** A note typed on the toolbar, in UTF-8 bytes: the inbox note limit (`InboxWorker`). */
 export const MAX_NOTE_TEXT_BYTES = MAX_MARKDOWN_BYTES;
 
 /**
@@ -37,8 +37,8 @@ export interface PageSender {
 
 /**
  * What the in-page card opens with: the highlight stance from options, and
- * whether the caller is the server owner (which note notice it shows,
- * FR-16; false when unknown). Nothing else.
+ * whether the caller is the server owner (which note notice it shows;
+ * false when unknown). Nothing else.
  */
 // Type aliases, not interfaces: they cross the message bus.
 export type SelectionDefaults = { stance: Stance | null; owner: boolean };
@@ -67,7 +67,7 @@ export type PageDraft = { stance: Stance | null; note?: string };
 export type NoteDraft = { text: string; stance: Stance | null };
 
 /**
- * Include anyway (FR-23): the dropped block by selector; the worker reads
+ * Include anyway: the dropped block by selector; the worker reads
  * its markdown from the page and adds it to the pending page capture.
  */
 export type IncludeDraft = { selector: string };

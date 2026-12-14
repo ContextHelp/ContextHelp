@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /**
- * Capture mode in the worker (FR-20): every gesture on a page visit stages
+ * Capture mode in the worker: every gesture on a page visit stages
  * a pending capture in that visit's sitting and sends nothing; "Capture N"
  * sends the sitting's pending captures as one batch, each its own body,
  * sharing the sitting id, with the carry applied to every one. Pending
@@ -92,7 +92,7 @@ function world() {
       return picker.answer;
     },
   };
-  /** Every preview request the tabs got, and every dry run sent (S-17). */
+  /** Every preview request the tabs got, and every dry run sent. */
   const shown: { tabId: number; request: PreviewRequest }[] = [];
   const dryRuns: CapturePreviewRequest[] = [];
   const previews = new IngestPreviews({
@@ -217,7 +217,7 @@ describe('pending captures of a page visit', () => {
     expect(w.calls).toEqual([]);
   });
 
-  it("the target is the worker's profile rule: the session pick on this server, else the options default (FR-22)", async () => {
+  it("the target is the worker's profile rule: the session pick on this server, else the options default", async () => {
     const w = world();
     const id = await w.stage('one');
     w.settings.profile = 'client-b';
@@ -604,7 +604,7 @@ describe('deleted 24 h after the visit ends, whether or not anyone comes back', 
   });
 });
 
-describe('the ingest preview of a pending page capture (FR-23)', () => {
+describe('the ingest preview of a pending page capture', () => {
   /** The requests tab `tabId` got, in order: 'page', 'server' or 'none'. */
   const shows = (w: ReturnType<typeof world>, tabId = 1) => w.shown.filter((x) => x.tabId === tabId).map((x) => x.request.show);
 
@@ -744,7 +744,7 @@ describe('the ingest preview of a pending page capture (FR-23)', () => {
   });
 });
 
-describe('list items in the sitting (FR-24)', () => {
+describe('list items in the sitting', () => {
   it('picked items are pending captures of kind item in the page visit, listed by title; nothing sent', async () => {
     const w = world();
     const sel = await w.stage('one');

@@ -1,5 +1,5 @@
 /**
- * Field map (FR-24): built from the first pick (title = most prominent
+ * Field map: built from the first pick (title = most prominent
  * heading/link, link href, byline, date, summary) and reused for every
  * other item; the user toggles fields off and on.
  */

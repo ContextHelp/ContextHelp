@@ -2,7 +2,7 @@ import { createChromeStorageAdapter, persisted } from '@exo/storage';
 import type { PickedProfile } from '../server-change';
 
 /**
- * The profile picked in the sidebar for this browser session (FR-22); null
+ * The profile picked in the sidebar for this browser session; null
  * while none is picked, so the options default applies. Bound to the server
  * it was picked on (`profileFor`, src/server-change.ts) and dropped when
  * options change the server (src/worker/settings.ts), as the token is: a

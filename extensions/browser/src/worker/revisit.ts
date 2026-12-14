@@ -14,7 +14,7 @@ export interface RevisitTab {
 
 export interface RevisitDeps {
   /**
-   * The URL lookup rules (FR-10): the page-captures lookup goes through the
+   * The URL lookup rules: the page-captures lookup goes through the
    * same gate; a server found recording history by any lookup clears what
    * was painted from it.
    */
@@ -72,8 +72,8 @@ function sentIds(answer: unknown, key: keyof PaintResult, sent: Set<string>): st
 }
 
 /**
- * Revisit (FR-21), the worker's half. When a tab's page finishes loading,
- * its highlight captures are fetched with the page-captures lookup (S-14)
+ * Revisit, the worker's half. When a tab's page finishes loading,
+ * its highlight captures are fetched with the page-captures lookup
  * through the URL lookup gate (lookups in effect, a local server, domain
  * allowed, `tabs` grant, the history probe confirmed, `history=false`, the
  * canonical URL and nothing else) and kept in memory for 10 minutes. The

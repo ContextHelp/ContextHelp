@@ -22,7 +22,7 @@ export interface PendingWorkerDeps {
   /**
    * The capture settings: the profile pending captures go into is the
    * worker's rule over them (`stampedProfile`: the session's pick on the server
-   * in effect, else the options default; FR-22), never the caller's. It is
+   * in effect, else the options default), never the caller's. It is
    * stamped only on captures bound to that server (`serverUrl`).
    */
   settings: () => Promise<Pick<CaptureSettings, 'profile' | 'serverUrl'>>;
@@ -32,7 +32,7 @@ export interface PendingWorkerDeps {
    */
   content?: Pick<ContentTabs, 'unmark'> & Partial<Pick<ContentTabs, 'items'>>;
   /**
-   * The ingest preview (FR-23): a pending page capture holds its tab's
+   * The ingest preview: a pending page capture holds its tab's
    * preview while it waits. Absent: no preview is held.
    */
   previews?: Pick<IngestPreviews, 'hold' | 'release'>;
@@ -82,7 +82,7 @@ const itemOf = (c: Capture): PendingCapture => ({
 });
 
 /**
- * Sittings and their pending captures (FR-20), in the worker. A sitting is
+ * Sittings and their pending captures, in the worker. A sitting is
  * one visit of a page: the first capture staged there opens it, every later
  * one joins it. When its tab leaves the page (or closes) the sitting ends;
  * its pending captures are kept 24 h and a capture staged on return joins
@@ -118,8 +118,8 @@ export class PendingWorker implements PendingService {
 
   /**
    * The pending page capture holding `tabId`'s ingest preview on the page
-   * at `url`: the latest staged there, the one include anyway adds to
-   * (FR-23). Undefined when none holds it (none staged, or it was removed,
+   * at `url`: the latest staged there, the one include anyway adds to.
+   * Undefined when none holds it (none staged, or it was removed,
    * discarded, captured, or the tab left the page).
    */
   heldPage(tabId: number, url: string): string | undefined {
@@ -227,7 +227,7 @@ export class PendingWorker implements PendingService {
     const batch = await this.pendingOf(sittingId);
     const ids = batch.map((c) => c.id);
     if (ids.length === 0) return { count: 0 };
-    // Spend bound (NFR-8): each item is its own ingest run; refused before anything is counted.
+    // Spend bound: each item is its own ingest run; refused before anything is counted.
     checkConfirmed(batch.filter((c) => c.kind === 'item').length, confirmed);
     const settings = await this.deps.settings();
     const profile = stampedProfile(settings);

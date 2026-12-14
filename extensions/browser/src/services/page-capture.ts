@@ -3,7 +3,7 @@
  * what it opens with and stages a selection with it, and the capture-mode
  * toolbar stages an element, the whole page or a note, and the ingest
  * preview includes a dropped block anyway. Nothing else crosses
- * from a page to the worker (spec, Contexts: the narrow content-script
+ * from a page to the worker (the narrow content-script
  * service).
  */
 import { defineService } from '@exo/messaging';
@@ -33,7 +33,7 @@ export type DefaultsRequest = { gesture?: string };
 export interface PageCaptureService {
   /**
    * What the card opens with: the highlight stance from options and
-   * whether the caller is the server owner (for the FR-16 note notice;
+   * whether the caller is the server owner (for the note notice;
    * false when unknown), and no other setting. The sender's page is
    * checked as for `stageSelection`; a refused page gets the refusal
    * (`CaptureRefused`, `CaptureOff`), not the defaults. With a gesture, the
@@ -66,7 +66,7 @@ export interface PageCaptureService {
    */
   stageNote(draft: NoteDraft): Promise<{ captureId: string }>;
   /**
-   * The ingest preview's "include anyway" (FR-23): add the dropped block the
+   * The ingest preview's "include anyway": add the dropped block the
    * selector names to the pending page capture holding the sender's tab's
    * preview. Only the selector crosses: the worker reads the block's
    * markdown from the tab's top frame itself, appends it to the stored body
@@ -76,7 +76,7 @@ export interface PageCaptureService {
    */
   include(draft: IncludeDraft): Promise<{ captureId: string }>;
   /**
-   * Capture mode's Pick items (FR-24): stage each picked item (its text and
+   * Capture mode's Pick items: stage each picked item (its text and
    * mapped fields) as a pending capture of kind `item` of the sender's page,
    * all or none; ids in draft order. The list is the sender's page, never a
    * field. The same identity and refusals as `stageSelection`, every item

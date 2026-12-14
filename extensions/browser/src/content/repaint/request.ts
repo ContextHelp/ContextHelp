@@ -1,5 +1,5 @@
 /**
- * What the worker hands the content script to repaint a page (FR-21): the
+ * What the worker hands the content script to repaint a page: the
  * page's highlights with their anchors and what the hover card shows,
  * nothing else. Bounded: the worker cuts what it sends to these limits,
  * and the script checks them again, since the request lands in a process

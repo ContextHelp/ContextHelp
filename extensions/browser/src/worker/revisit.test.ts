@@ -1,8 +1,8 @@
 /** @jest-environment node */
 /**
- * Revisit (FR-21), the worker's half: when a tab finishes loading, the
- * page's highlight captures (S-14) are fetched under the URL lookup rules
- * (FR-10, NFR-1) and handed to the tab's content script to paint. Every
+ * Revisit, the worker's half: when a tab finishes loading, the
+ * page's highlight captures are fetched under the URL lookup rules
+ * and handed to the tab's content script to paint. Every
  * closed gate means zero requests and nothing painted.
  */
 import { createMemoryStorageAdapter } from '@exo/testing';
@@ -458,7 +458,7 @@ describe('revisit: the page for the side panel', () => {
   });
 });
 
-// Known limit, kept in v1 (spec FR-21): repaint is not
+// Known limit, kept in v1: repaint is not
 // scoped to the active profile. GET /captures takes no profile and the
 // cache is keyed by server origin and URL, so after a profile switch the
 // page repaints from what was read under the previous profile.

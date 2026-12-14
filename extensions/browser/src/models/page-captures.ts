@@ -1,7 +1,7 @@
 /**
- * The page-captures lookup (S-14) on the worker's side: rows turned into
+ * The page-captures lookup on the worker's side: rows turned into
  * the highlights a content script gets to paint, and the cache that keeps
- * them for a while (FR-21).
+ * them for a while.
  *
  * The cache lives in the worker's memory, not IndexedDB: the rows carry
  * the owner's notes and stances, which stay off disk; losing them when the
@@ -20,7 +20,7 @@ import { ANCHOR_CONTEXT } from '../content/selection';
 import { isStanceValue, type Stance } from './captures';
 import { MAX_ANCHOR_EXACT_BYTES, codePoints, utf8Bytes } from './selection-draft';
 
-/** How long a page's highlights are kept (FR-21). */
+/** How long a page's highlights are kept. */
 export const PAGE_CAPTURES_TTL_MS = 10 * 60_000;
 
 const tail = (s: string, n: number) => Array.from(s).slice(-n).join('');
@@ -83,7 +83,7 @@ export type PageHighlights = {
   highlights: PaintHighlight[];
   /** Ids of paintable rows past either limit, in order. */
   overLimit: string[];
-  /** The server holds more highlights than its first page (S-14 answer's `next_cursor` not null). */
+  /** The server holds more highlights than its first page (the answer's `next_cursor` not null). */
   truncated: boolean;
   /**
    * Ids of highlights answered without the owner's fields (no `stance`
@@ -116,8 +116,8 @@ export function pageHighlights(url: string, rows: readonly PageCaptureRow[], tru
     }
     bytes += size;
     highlights.push(h);
-    // The owner gets `stance` on every row, null when none (S-14). Display
-    // only: the server is the boundary (S-10, S-14) and sends no `stance`
+    // The owner gets `stance` on every row, null when none. Display
+    // only: the server is the boundary and sends no `stance`
     // on another owner's row; a row with one is shown as the caller's own.
     if (!('stance' in row)) notOwn.push(h.id);
   }

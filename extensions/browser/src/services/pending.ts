@@ -1,5 +1,5 @@
 /**
- * Pending captures of a page visit (capture mode, FR-20), served by the
+ * Pending captures of a page visit (capture mode), served by the
  * worker to extension pages only. The sidebar lists them, sets the carry
  * and sends or discards them; content scripts never reach this service.
  */
@@ -20,13 +20,13 @@ export type PendingCapture = {
 };
 
 /**
- * The Scope block (FR-24) while list items are pending: how many are
+ * The Scope block while list items are pending: how many are
  * selected (the sitting's pending items) and how many candidates the page
  * shows (from the page's item picker; absent when it did not answer).
  */
 export type PendingScope = { selected: number; onPage?: number };
 
-/** The user's yes to more than 50 items at once (NFR-8), given after the question. */
+/** The user's yes to more than 50 items at once, given after the question. */
 export type Confirmed = { confirmed?: boolean };
 
 /** Hints and mentions applied to every pending capture of a sitting. */

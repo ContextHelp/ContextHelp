@@ -1,6 +1,6 @@
 import { hasCredentialQueryKey } from '../url/normalize';
 
-/** The server pipeline that fetches a repository itself; its captures carry no page content (FR-6). */
+/** The server pipeline that fetches a repository itself; its captures carry no page content. */
 export const REPO_PIPELINE = 'url.repo';
 
 const REPO_HOSTS = ['github.com', 'gitlab.com', 'bitbucket.org'] as const;

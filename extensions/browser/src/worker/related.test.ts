@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /**
- * Related and seen-before in the worker (FR-19, ADR-092 rules 8, 18): the
+ * Related and seen-before in the worker (ADR-092 rules 8, 18): the
  * tab is read from the browser, the lookup, domain and redaction rules
  * apply, and the title and typed text go out only when the server's
  * embedder is known not to be hosted. Every body is asserted as posted,
@@ -178,7 +178,7 @@ describe('related worker: what is sent', () => {
   });
 });
 
-describe('related worker: the profile is the worker’s (FR-22)', () => {
+describe('related worker: the profile is the worker’s', () => {
   it("sends the worker's profile on the server in effect; a page's is ignored", async () => {
     const w = world({ profile: 'research' });
     await w.worker.forDraft({ ...DRAFT, profile: 'work' } as never);
@@ -200,7 +200,7 @@ describe('related worker: the profile is the worker’s (FR-22)', () => {
   });
 });
 
-describe('related worker: the server refuses a hosted embedder too (FR-19 amendment)', () => {
+describe('related worker: the server refuses a hosted embedder too', () => {
   it.each([undefined, 'hosted', 'local', 'none'] as const)('every related body carries no_hosted_embedding: true (kind %s)', async (kind) => {
     const w = world();
     if (kind) w.embeddings.note(w.serverOrigin, kind);

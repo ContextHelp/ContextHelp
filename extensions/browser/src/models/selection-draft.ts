@@ -6,7 +6,7 @@
  */
 import { MAX_MARKDOWN_BYTES } from './markdown';
 
-/** The selection text, in UTF-8 bytes: the page payload cap (NFR-4). */
+/** The selection text, in UTF-8 bytes: the page payload cap. */
 export const MAX_SELECTION_BYTES = MAX_MARKDOWN_BYTES;
 
 /** The note, in UTF-8 bytes: the server's note limit on a capture (`MaxAnalyzeNoteBytes`). */

@@ -52,7 +52,7 @@ function openByClick() {
   return screen.getByRole('menu');
 }
 
-describe('sidebar header (FR-22): on every screen', () => {
+describe('sidebar header: on every screen', () => {
   it('shows initial, name, chevron, the shortcut hint and the health dot over the start view', async () => {
     setup({}, { shortcut: '⌥⇧P' });
     await ready();
@@ -94,7 +94,7 @@ describe('sidebar header (FR-22): on every screen', () => {
   });
 });
 
-describe('sidebar header (FR-22): switching', () => {
+describe('sidebar header: switching', () => {
   it('a click opens the list from the profiles read; a number key picks; focus returns to the trigger', async () => {
     const w = setup();
     await ready();
@@ -192,7 +192,7 @@ describe('sidebar header (FR-22): switching', () => {
   });
 });
 
-describe('sidebar header (FR-22): refetch with the profile', () => {
+describe('sidebar header: refetch with the profile', () => {
   it('search and this page are read again with the new profile', async () => {
     const w = setup({
       results: { personal: [object('a')], work: [object('b', { summaries: ['From work'] })] },

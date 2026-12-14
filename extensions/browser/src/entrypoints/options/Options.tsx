@@ -43,7 +43,7 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
   defaultStance: 'Default stance for other captures',
 };
 
-/** FR-15: the visible message per connection state. */
+/** The visible message per connection state. */
 const CONNECTION: Record<ConnectionState, string> = {
   connected: 'Connected: the server answered and accepted the API token.',
   unreachable:
@@ -57,7 +57,7 @@ type Message = { kind: 'ok' | 'error'; text: string } | null;
 /** The tabs grant was refused when lookups were turned on. */
 const TABS_DENIED = 'Lookups stay off: the browser did not allow reading the address of your tabs.';
 
-/** The saved server did not confirm it skips search history for lookups (FR-10). */
+/** The saved server did not confirm it skips search history for lookups. */
 const HISTORY_RECORDED =
   'Lookups are off for this server: it does not confirm that it skips search history for them. Update the server.';
 
@@ -241,7 +241,7 @@ export function Options() {
         : { ...(live('defaultProfile') ? { defaultProfile: profile } : {}), ...(live('defaultPipeline') ? { defaultPipeline: pipeline } : {}) }),
       ...(live('domainAllow') ? { domainAllow: parseList(allow) } : {}),
       ...(live('domainDeny') ? { domainDeny: parseList(deny) } : {}),
-      // Off while the server is not local (FR-13).
+      // Off while the server is not local.
       ...(serverLive && live('lookupsEnabled') ? { lookupsEnabled: local && lookups } : {}),
       ...(live('redactEnabled') ? { redactEnabled: redact } : {}),
       ...(live('redactCustom') ? { redactCustom: parseList(redactCustom) } : {}),

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /**
- * Include anyway (FR-23): the ingest preview asks the worker to add a
+ * Include anyway: the ingest preview asks the worker to add a
  * dropped block to the pending page capture that holds the tab's preview.
  * The page names the block (a selector) and nothing else; the worker reads
  * the block's markdown itself through the content extract path, appends it

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /**
- * Item staging (FR-24): each picked item becomes a pending capture of kind
+ * Item staging: each picked item becomes a pending capture of kind
  * `item` in the current sitting, through the worker, under the refusals of
  * `stageSelection` (incognito, the server's own pages, the sender's origin,
  * the domain lists, the 500 pending cap). The worker checks and bounds

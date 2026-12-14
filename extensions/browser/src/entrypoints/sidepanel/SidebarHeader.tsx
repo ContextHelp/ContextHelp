@@ -10,7 +10,7 @@ import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
 import { Skeleton } from '../../ui/primitives/skeleton';
 
-/** FR-15: the header's health per connection state; the label is read out with the profile. */
+/** The header's health per connection state; the label is read out with the profile. */
 export const HEALTH: Record<ConnectionState | 'checking' | 'unknown', { tone: HealthTone; label: string }> = {
   connected: { tone: 'ok', label: 'Connected' },
   unreachable: { tone: 'error', label: 'Server unreachable' },
@@ -36,7 +36,7 @@ export interface SidebarHeaderProps {
 }
 
 /**
- * The sidebar's header, over every screen (FR-22, FR-15): the session's
+ * The sidebar's header, over every screen: the session's
  * profile in the switcher (profiles from the server, the options default
  * marked) carrying the connection health, tested at most every 30 s.
  * Clicking it or the switch-profile command opens the list; picking

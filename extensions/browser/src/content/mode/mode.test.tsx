@@ -1,5 +1,5 @@
 /**
- * Capture mode in the content script (FR-20): after the first capture on a
+ * Capture mode in the content script: after the first capture on a
  * page the toolbar stays, in a closed shadow root, until Done or Esc; each
  * trusted release stages a pending capture through the page capture
  * service (nothing else is called); leaving keeps every pending capture.
@@ -327,7 +327,7 @@ describe('capture-mode toolbar: Pick element, Whole page, Note', () => {
     for (const name of ['Highlight', 'Pick element', 'Pick items', 'Note', 'Whole page', 'Done']) expect(button(name)).toBeTruthy();
   });
 
-  describe('Pick items (FR-24)', () => {
+  describe('Pick items', () => {
     const bar = () => within(w.toolbar()!).queryByRole('group', { name: 'Items' });
     const outlines = () => Array.from(w.toolbar()!.querySelectorAll('[data-candidate]'));
 

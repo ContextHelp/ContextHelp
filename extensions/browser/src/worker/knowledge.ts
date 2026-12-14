@@ -47,7 +47,7 @@ function offset(cursor: unknown): number {
 }
 
 /**
- * Knowledge reads for extension pages (DR-3), with the token,
+ * Knowledge reads for extension pages, with the token,
  * in the worker. Every argument from a page is checked before a request:
  * ids and slugs go as one encoded path segment, a cursor only as the
  * offset it stands for, page sizes bounded. Search reads the profile here

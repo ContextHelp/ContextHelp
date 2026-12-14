@@ -54,7 +54,7 @@ src/badge/           known-page badge on the toolbar button
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
-tests/               dashboard-ready.test.tsx: route components on hash history in a full-width page (DR-8)
+tests/               dashboard-ready.test.tsx: route components on hash history in a full-width page
 e2e/                 Playwright specs (exo test:e2e)
 docs/                firefox-smoke.md: manual Firefox checklist
 scripts/             Exo link overlay, third-party notices generator
@@ -502,7 +502,7 @@ later full-tab page) and in-page UI. They never import from
 ## Side panel: this page, related, search
 
 Under the capture form the sidebar shows the page in its window's active
-tab (FR-11), and a search box above it.
+tab, and a search box above it.
 
 - This page: the object first captured from the page, with its type,
   title, status, profile (or "Global"), tags and mentions. A mention opens
@@ -518,7 +518,7 @@ tab (FR-11), and a search box above it.
   "Nothing related until this page is captured: its title is not sent to
   find others." Its title is not sent before a capture; there is no
   similar-by-title fallback. Draft text in the capture form is never sent.
-- Captures from this page (FR-11 a): every highlight captured from the
+- Captures from this page ([US-0423](../../docs/stories/capture/US-0423-stance-highlights.md)): every highlight captured from the
   page, from the same page-captures read revisit paints from (same rules,
   same 10-minute memory cache; the sidebar's read sends nothing to the
   tab). Each shows its quote, a stance bar, and the stance with the note
@@ -535,7 +535,7 @@ tab (FR-11), and a search box above it.
     says how many. When the server's answer says more follow (`next_cursor`
     not null): "The server holds more captures from this page than it
     sent."
-- Stance spread (FR-11 a2, S-15): for the first three mentions of the
+- Stance spread (`GET /entities/{slug}/stance`): for the first three mentions of the
   page's object, "15 captures · 8 for, 3 against" with a stance bar
   (for: agree, lean agree; against: lean disagree, disagree). Each count
   opens its search in the sidebar: `mention=="ctxt://entity/<slug>"`, with
@@ -649,7 +649,7 @@ Type `ctxt`, a space, then a query in the address bar.
 
 ## Routes and navigation
 
-One navigation model for every surface (spec DR-4):
+One navigation model for every surface:
 
 - Targets and paths (`src/routes/targets.ts`): home `/` (the surface's
   start view; the sidebar's capture form), `/objects/:id`,
@@ -668,7 +668,7 @@ One navigation model for every surface (spec DR-4):
   modules and `fetch` under `src/routes`), take their width from the
   container. `RouteRoot` brings `src/ui/styles.css`. An object's source is
   server data: it shows as a link only for an http(s) URL, as text otherwise.
-- Dashboard readiness (spec DR-8): `tests/dashboard-ready.test.tsx` mounts
+- Dashboard readiness: `tests/dashboard-ready.test.tsx` mounts
   the route components the way a full-tab page will: a full-width container,
   hash history, one `DataProvider` over the RPC source with the worker's
   knowledge and page contracts faked. It asserts they render, navigate through
@@ -758,7 +758,7 @@ fixtures and the options, side panel and badge helpers.
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded | runs |
-| `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | runs |
+| `badge` | badge `1` within 1.5 s of revisiting a captured page | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
@@ -1007,7 +1007,7 @@ sites the user granted, and never on the configured server's origin:
   tested.
 
 **First clip on a site.** The side panel asks, in one prompt, for host
-access to the tab's site and `scripting` (FR-14): first thing in the
+access to the tab's site and `scripting` (ADR-092 rule 12): first thing in the
 Clip click handler, before anything is awaited and before the clip
 reaches the worker (Firefox drops the user action once a handler has
 waited on anything). A site already granted resolves at once, with no
@@ -1170,7 +1170,7 @@ first capture used), and Done.
   with the toolbar's stance through `stageElement`, sending only its
   selector, and the picker stays armed for the next one. Esc disarms it
   and keeps capture mode on; a second Esc leaves.
-- Pick items arms the item picker (`src/content/items/`, FR-24); Pick
+- Pick items arms the item picker (`src/content/items/`); Pick
   element and Pick items are one at a time. See List items below.
 - Whole page stages the page through `stagePage`; nothing of the page is
   sent with it.
@@ -1193,9 +1193,9 @@ Capture mode uses no worker service beyond `capture.page`.
 
 ### List items
 
-Pick items (FR-24) captures the items of a list or grid (search results,
+Pick items ([US-0425](../../docs/stories/capture/US-0425-list-item-capture.md)) captures the items of a list or grid (search results,
 cards, papers in a listing), each as its own object linked into one list
-object on the server (S-18, `POST /capture/item`).
+object on the server (`POST /capture/item`).
 
 - The first click inside a list finds its items
   (`src/content/items/pattern.ts`): from the clicked element up to the
@@ -1294,7 +1294,7 @@ object on the server (S-18, `POST /capture/item`).
   picker through the worker (`content.items`, counts only). "All M on this
   page" there asks the page's picker to stage the rest, as the bar does.
   × on an item there deselects it on the page.
-- More than 50 items at once ask first (spend bound, NFR-8): "All M on
+- More than 50 items at once ask first (spend bound, ADR-092 rule 27): "All M on
   this page" with M over 50 and a field toggle that would stage more than
   50 again, on the bar; "Capture N" with more than 50 items and "All M on
   this page" with M over 50, in the sidebar. The question names the count
@@ -1847,7 +1847,8 @@ Related never blocks the capture: a failed read shows nothing.
 
 ### Suggestions
 
-Suggested tags and mentions (FR-17) and `#`/`@` completion (FR-18) for the
+Suggested tags and mentions and `#`/`@` completion
+([US-0424](../../docs/stories/capture/US-0424-capture-assist.md) (a), (b)) for the
 sidebar form. The form asks the worker's suggest service
 (`src/assist/suggest.ts`, served to extension pages only;
 `src/assist/suggest-worker.ts`); it never calls the server.
@@ -1960,7 +1961,7 @@ The header over every sidebar screen, the form and every route view
 ### Pending captures
 
 Above the form, the panel lists the pending captures of the page in the
-shown tab (`Pending.tsx`, mock M3), read from the worker's
+shown tab (`Pending.tsx`), read from the worker's
 `capture.pending` service (`src/services/pending.ts`, extension pages
 only) through the data layer, again every 1.5 s while the panel is open
 (a local read; nothing reaches the server). It shows nothing while none
@@ -2136,7 +2137,7 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
 - Highlight repaint is not scoped to the active profile: the page-captures
   lookup sends no profile (the server's `GET /captures` takes none) and its
   cache is keyed by server and URL, so a profile switch does not repaint.
-  This stays for v1 (spec FR-21); a test pins it (`src/worker/revisit.test.ts`).
+  This stays for v1; a test pins it (`src/worker/revisit.test.ts`).
 - A clip from the side panel needs a tab whose URL the browser reports to
   the worker (`activeTab` after a toolbar click or shortcut, host access,
   or `tabs` with lookups on); otherwise it answers "This page cannot be
@@ -2151,8 +2152,8 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   from such a page, because the worker refuses it there: capture
   (`checkDomain` and `linkAllowed`, `src/models/outbound.ts:63-64` and
   `:72-74`), lookups (`src/worker/lookup.ts:240`) and suggest
-  (`src/assist/suggest-worker.ts:148`) all check `domainAllowed` (spec
-  FR-13). Leaving deny-listed sites out of the registration is planned.
+  (`src/assist/suggest-worker.ts:148`) all check `domainAllowed`.
+  Leaving deny-listed sites out of the registration is planned.
 - After the server URL changes to an origin open in a granted tab, the
   script already injected there stays in that tab until it is reloaded;
   captures there are still refused (the server origin check).

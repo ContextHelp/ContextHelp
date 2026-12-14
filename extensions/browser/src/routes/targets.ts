@@ -1,5 +1,5 @@
 /**
- * Where a view opens: one target per route (DR-4). Paths are the shared
+ * Where a view opens: one target per route. Paths are the shared
  * route grammar; the sidebar keeps them in memory, a full-tab page in the
  * location hash. A path segment is always one encoded id or slug, so an id
  * such as "../settings" stays an id and never reaches another route.

@@ -721,7 +721,7 @@ describe('readCaptureSettings', () => {
     });
   });
 
-  it("takes the session's pick on this server over the options default (FR-22)", async () => {
+  it("takes the session's pick on this server over the options default", async () => {
     await expect(readCaptureSettings(stores({}, { slug: 'research', serverOrigin: 'https://kb.example' }))).resolves.toMatchObject({
       profile: 'research',
     });
@@ -750,7 +750,7 @@ describe('readCaptureSettings', () => {
   });
 });
 
-describe('capture request: stance and mentions (FR-5, FR-16)', () => {
+describe('capture request: stance and mentions', () => {
   it('sends the picked stance as the typed value, on every kind', async () => {
     const w = world();
     const a = await w.request(ARTICLE, { stance: 'agree' });
@@ -803,7 +803,7 @@ describe('capture request: stance and mentions (FR-5, FR-16)', () => {
   });
 });
 
-describe('stance (FR-16)', () => {
+describe('stance', () => {
   it('is sent as the typed value, on every kind', async () => {
     const w = world();
     const a = await w.request(ARTICLE, { stance: 'lean-disagree' });
@@ -1381,7 +1381,7 @@ describe('staging cap: pending captures per profile and server', () => {
   });
 });
 
-describe('capture request: attach_to (FR-19, S-13)', () => {
+describe('capture request: attach_to', () => {
   it('"Add to it": the object id is kept on the staged capture and sent as attach_to', async () => {
     const w = world();
     const a = await w.request(SEL_A, { attachTo: 'o9' });

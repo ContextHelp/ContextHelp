@@ -22,7 +22,7 @@ export interface PageEvents {
 }
 
 /**
- * Why the page in the active tab was not looked up (FR-10 rules), so the
+ * Why the page in the active tab was not looked up, so the
  * sidebar can say so; from then on nothing more about the page is sent.
  * - `no-tab`: the window shows no tab the browser names.
  * - `incognito`: the tab is in a private window; private pages are never looked up.
@@ -78,7 +78,7 @@ export type PageView =
 export type RelatedView = { blocked: PageBlock } | { blocked?: undefined; items: KnowledgeObject[] };
 
 /**
- * A highlight captured from the page (S-14), as the side panel lists it:
+ * A highlight captured from the page, as the side panel lists it:
  * the quote, stance and note; `own` false for someone else's capture,
  * which carries no stance or note and counts toward no stance value.
  */
@@ -108,7 +108,7 @@ export type PageCapturesView =
 export type StanceTally = Record<Stance | 'none', number>;
 
 /**
- * The caller's stance spread for a mention of the page's object (S-15), or
+ * The caller's stance spread for a mention of the page's object, or
  * why not: `ownerOnly` when the server refused a caller that is not the
  * owner (the panel hides the spread).
  */
@@ -123,7 +123,7 @@ export interface PageParams {
 }
 
 /**
- * The sidebar's page sections (FR-11), served by the worker to extension
+ * The sidebar's page sections, served by the worker to extension
  * pages only. Pages never pass a URL or a title: the worker reads the
  * window's active tab itself and applies the lookup rules to every
  * request about it.

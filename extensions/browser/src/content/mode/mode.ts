@@ -32,7 +32,7 @@ export interface CaptureModeDeps {
   isTrusted?: (e: Event) => boolean;
   /** The pending passages painted on the page; the CSS Custom Highlight API by default. */
   marks?: Marks;
-  /** The element picker (FR-3); `startPicker` by default. */
+  /** The element picker; `startPicker` by default. */
   pick?: typeof startPicker;
 }
 
@@ -57,13 +57,13 @@ export interface CaptureMode {
 }
 
 /**
- * Capture mode in the content script (FR-20, M3): from the first capture
+ * Capture mode in the content script: from the first capture
  * on a page until Done or Esc, a toolbar in a closed shadow root. Each
  * trusted selection release, element pick (the picker stays armed between
  * picks; Esc disarms it), Whole page and Note stages a pending capture
  * through the page capture service; nothing is sent. An element or the
  * page goes by selector or not at all: the worker reads it from the page.
- * Pick items (FR-24) stages list items the same way, outlining the
+ * Pick items stages list items the same way, outlining the
  * candidates and showing the items bar in the same shadow root.
  * Each staged passage or element is marked on the page. Leaving discards
  * nothing. Only the user's own releases, keys and clicks act: a page script

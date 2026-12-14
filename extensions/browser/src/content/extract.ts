@@ -35,7 +35,7 @@ export interface ExtractOptions {
   /**
    * Element with `selector` only: the element must be a block the readable
    * page drops, and the answer is the markdown including it adds (include
-   * anyway, FR-23); any other element is `ElementNotFound`.
+   * anyway); any other element is `ElementNotFound`.
    */
   dropped?: boolean;
 }

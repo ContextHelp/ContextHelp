@@ -1,5 +1,5 @@
 /**
- * Include anyway (FR-23), page to server: the worker appends blocks in the
+ * Include anyway, page to server: the worker appends blocks in the
  * order the user includes them; the preview's model lists them in page
  * order. The words the label shows must still be the words posted. Real
  * content extract on a fixture page, real worker, fake server.

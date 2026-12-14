@@ -20,7 +20,7 @@ import { ReadError, ViewTitle } from './shared';
 import { StanceFilter, stanceCounts } from './StanceFilter';
 import { StanceSpread } from './StanceSpread';
 
-/** Why the page or its related rows were not looked up, as the sidebar says it (FR-10); nothing more about the page is sent. */
+/** Why the page or its related rows were not looked up, as the sidebar says it; nothing more about the page is sent. */
 export const BLOCK_REASON: Record<PageBlock, string> = {
   'no-tab': 'No page in this window.',
   incognito: 'This page is not looked up: it is in a private window.',
@@ -42,7 +42,7 @@ export const BLOCK_REASON: Record<PageBlock, string> = {
  */
 export const UNCAPTURED_RELATED = 'Nothing related until this page is captured: its title is not sent to find others.';
 
-/** Heading of the captures whose anchor did not resolve when the page was painted (FR-21). */
+/** Heading of the captures whose anchor did not resolve when the page was painted. */
 export const NOT_ON_PAGE = 'Not on page anymore';
 
 /** The page has no highlight captures. */
@@ -158,8 +158,8 @@ function PageObject({ object, clip }: { object: KnowledgeObject; clip: boolean }
 }
 
 /**
- * The caller's stance spread for the first mentions of the page's object
- * (S-15), each count a link to its search in the panel. Hidden whole for a
+ * The caller's stance spread for the first mentions of the page's object,
+ * each count a link to its search in the panel. Hidden whole for a
  * caller that is not the owner: the server refuses it the spread.
  */
 function PageSpread({ objectId, mentions }: { objectId: string; mentions: string[] }) {
@@ -210,10 +210,10 @@ function CaptureList({ label, items }: { label: string; items: PageCapture[] }) 
 }
 
 /**
- * Every highlight captured from the page (FR-11 a): a stance filter with a
+ * Every highlight captured from the page: a stance filter with a
  * count per value over the caller's own captures, the captures with stance
  * bar and note, those whose anchor did not resolve listed apart ("not on
- * page anymore", FR-21), and how many are past the paint limit.
+ * page anymore"), and how many are past the paint limit.
  */
 function PageCaptures() {
   const captures = usePageCaptures();
@@ -298,11 +298,11 @@ function RelatedSection({ objectId }: { objectId: string }) {
 }
 
 /**
- * The page in the active tab (FR-11): what was captured from it (title,
+ * The page in the active tab: what was captured from it (title,
  * tags, status, profile, mentions that open their entity and backlinks)
  * and objects related by its mentions. A page not captured yet shows its
  * title and an empty Related section saying why: its title is never sent
- * before a capture (ADR-092 rule 8). When the page is not looked up, the reason (FR-10) and
+ * before a capture (ADR-092 rule 8). When the page is not looked up, the reason and
  * nothing else: no request about it was made. `clip` adds the way back to the
  * capture form (views other than the form itself).
  */

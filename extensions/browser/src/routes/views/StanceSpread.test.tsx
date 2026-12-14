@@ -13,7 +13,7 @@ const MENTION = 'mention=="ctxt://entity/people.ada"';
 const FOR = `${MENTION};stance=in=(agree,lean-agree)`;
 const AGAINST = `${MENTION};stance=in=(lean-disagree,disagree)`;
 
-describe('stance spread for a mention (S-15)', () => {
+describe('stance spread for a mention', () => {
   it('builds the mention search, narrowed by stance=in=(…)', () => {
     expect(spreadQuery('people.ada')).toBe(MENTION);
     expect(spreadQuery('people.ada', ['agree', 'lean-agree'])).toBe(FOR);

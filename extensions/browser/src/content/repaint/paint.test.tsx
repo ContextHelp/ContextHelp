@@ -1,5 +1,5 @@
 /**
- * Repaint on revisit (FR-21) as the content script runs it: resolved
+ * Repaint on revisit as the content script runs it: resolved
  * anchors drawn as boxes in their stance colour inside a closed shadow
  * root, so no stance reaches anything the page can read (ADR-092 rule 15);
  * unresolved ones reported, never painted; a read-only hover card in the
@@ -279,7 +279,7 @@ describe('the hover card', () => {
 });
 
 describe('formatDay', () => {
-  it('writes a day as the spec does ("Nov 3"), with the year when it is not this year', () => {
+  it('writes a day as "Nov 3", with the year when it is not this year', () => {
     const now = new Date('2026-12-13T12:00:00Z');
     expect(formatDay('2026-11-03T09:01:00Z', 'en-US', now)).toBe('Nov 3');
     expect(formatDay('2025-11-03T09:01:00Z', 'en-US', now)).toBe('Nov 3, 2025');

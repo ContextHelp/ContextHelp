@@ -2,7 +2,7 @@
 /**
  * The ingest preview, as the worker drives it: shown on a tab while the
  * form or a pending capture holds it, taken off when the last holder lets
- * go (submit, discard). A server-fetched page gets the dry run (S-17)
+ * go (submit, discard). A server-fetched page gets the dry run
  * first and a label without outline. The content script gets labels and
  * selectors only, never page content.
  */
@@ -81,7 +81,7 @@ describe('shown while held', () => {
     expect(w.sent).toStrictEqual([{ tabId: 4, request: { show: 'page', pipeline: 'text.long' } }]);
   });
 
-  it('a server-fetched URL: the dry run first, URL and pipeline only; then the S-17 label and no outline', async () => {
+  it('a server-fetched URL: the dry run first, URL and pipeline only; then the dry-run label and no outline', async () => {
     const w = world({ tab: { url: REPO, incognito: false }, settings: { serverUrl: LOCAL } });
     await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(true);
     expect(w.dryRuns).toStrictEqual([{ url: REPO, pipeline: 'url.repo' }]);

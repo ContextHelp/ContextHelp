@@ -48,7 +48,7 @@ const services: FormServices = {
   watchSettings: (onChange) => watchSettingsChanged(onChange),
 };
 // The form's draft lives as long as the panel page: opening a related
-// object and coming back keeps it (FR-19).
+// object and coming back keeps it.
 const draft = createFormDraft();
 const openOptions = () => void chrome.runtime.openOptionsPage();
 

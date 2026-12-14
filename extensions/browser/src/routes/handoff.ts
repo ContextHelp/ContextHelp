@@ -26,7 +26,7 @@ export type RouteStore = HandoffStore<PendingRoute>;
 
 /**
  * The worker asking the sidebar to open its profile list (the
- * switch-profile command, FR-22), handed over like a route.
+ * switch-profile command), handed over like a route.
  */
 export interface SwitcherRequest {
   /** The window the request is for; absent: only a sidebar that does not know its own window takes it. */

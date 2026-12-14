@@ -26,7 +26,7 @@ export interface CardDeps {
    */
   isTrusted?: (e: Event) => boolean;
   /**
-   * Capture mode (FR-20): the card's capture turns it on, and while it is on
+   * Capture mode: the card's capture turns it on, and while it is on
    * a selection release is its gesture, not the card's.
    */
   mode?: Pick<CaptureMode, 'active' | 'start' | 'release'>;

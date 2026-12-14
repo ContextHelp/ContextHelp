@@ -32,7 +32,7 @@ export function ensureTabsAccess(): Promise<boolean> {
 
 /**
  * Ask for `scripting` and host access for the site of `url` in one prompt:
- * what the first clip of a site needs (FR-14, ADR-092 rule 12). Call first
+ * what the first clip of a site needs (ADR-092 rule 12). Call first
  * thing in the click handler: the request is made before anything is
  * awaited (Firefox drops the user action after an await, so no contains()
  * check runs first; a held grant resolves true with no prompt). False, with

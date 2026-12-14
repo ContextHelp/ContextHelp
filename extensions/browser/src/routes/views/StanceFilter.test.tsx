@@ -6,7 +6,7 @@ import { StanceFilter, stanceCounts } from './StanceFilter';
 const mine = (stance: Stance | null) => ({ stance, own: true });
 const theirs = { stance: null, own: false };
 
-describe('stance filter (FR-11 a)', () => {
+describe('stance filter', () => {
   it("counts match the caller's own captures per stance; someone else's and none count toward no value", () => {
     const items = [mine('agree'), mine('agree'), mine('disagree'), mine(null), theirs, { stance: 'agree' as const, own: false }];
     expect(stanceCounts(items)).toEqual({ agree: 2, 'lean-agree': 0, neutral: 0, 'lean-disagree': 0, disagree: 1 });

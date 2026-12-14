@@ -58,7 +58,7 @@ describe('request headers', () => {
     expect(JSON.parse(init.body as string)).toEqual(page);
   });
 
-  it('capture preview (S-17) sends the URL and the pipeline only: no title, no page content', async () => {
+  it('capture preview sends the URL and the pipeline only: no title, no page content', async () => {
     const answer = {
       pipeline: 'url.repo',
       strategy: 'github_repo_fetcher',

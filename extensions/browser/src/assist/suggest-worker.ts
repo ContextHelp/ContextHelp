@@ -81,7 +81,7 @@ function mentionQuery(query: string): string {
  * request is about the tab the form shows, read here from the browser: a
  * tab never captured (incognito, not http(s), the server's own pages), a
  * page the domain lists refuse, or a server not on this computer sends
- * nothing (NFR-1, ADR-092 rule 8). Suggest is
+ * nothing (ADR-092 rule 8). Suggest is
  * match-only (URL and title, no draft content) for every server, whatever
  * suggest model it reports, and every draft `POST` carries
  * `no_hosted_model` while the server is not opted in to hosted

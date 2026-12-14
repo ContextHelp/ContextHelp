@@ -12,7 +12,7 @@ export type StanceFilterCounts = Record<Stance, number>;
 /**
  * Counts per stance over the caller's own captures: someone else's capture
  * (no stance shown to the caller) and one without a stance count toward no
- * value (FR-11 a).
+ * value.
  */
 export function stanceCounts(items: readonly { stance: Stance | null; own: boolean }[]): StanceFilterCounts {
   const counts = Object.fromEntries(STANCES.map((s) => [s, 0])) as StanceFilterCounts;

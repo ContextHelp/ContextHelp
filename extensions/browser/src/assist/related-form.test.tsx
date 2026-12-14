@@ -1,5 +1,5 @@
 /**
- * Related and seen-before in the sidebar capture form (FR-19), as the panel
+ * Related and seen-before in the sidebar capture form, as the panel
  * mounts it: the real Sidebar and CaptureForm over a fake source and fake
  * worker services. What the worker answers comes from the fake source;
  * what the form sends is recorded.
@@ -140,7 +140,7 @@ const relatedList = () => screen.findByRole('list', { name: 'Related captures' }
 const rowIds = (list: HTMLElement) =>
   Array.from(list.querySelectorAll('[data-object-id]')).map((el) => el.getAttribute('data-object-id'));
 
-describe('related list (FR-19)', () => {
+describe('related list', () => {
   it('rows ordered by reason: same source, then shared mention, then similar; at most 5', async () => {
     setup({
       related: ok([
@@ -180,7 +180,7 @@ describe('related list (FR-19)', () => {
     );
   });
 
-  it('asks again after a switch in the header; the profile sent is the worker’s, not the page’s (FR-22)', async () => {
+  it('asks again after a switch in the header; the profile sent is the worker’s, not the page’s', async () => {
     const r = heldRelated(ok([row('a1', 'same_source')]));
     setup({ activeProfile: 'personal' }, r.related);
     await ready();
@@ -326,7 +326,7 @@ describe('embedder kind, worker behind the form (ADR-092 rule 18)', () => {
   });
 });
 
-describe('seen before (FR-19)', () => {
+describe('seen before', () => {
   const banner = () => screen.findByRole('region', { name: 'Seen before' });
 
   it('known URL: "You captured this page on <date> · <n> captures"', async () => {
@@ -400,8 +400,8 @@ describe('seen before (FR-19)', () => {
 });
 
 /**
- * "Add to it" never uses a related answer from another tab, URL or profile
- * (FR-19 amendment): while the new answer is pending, a submit carries no
+ * "Add to it" never uses a related answer from another tab, URL or profile:
+ * while the new answer is pending, a submit carries no
  * attach_to.
  */
 describe('seen before: a pending refetch for another page or profile drops "Add to it"', () => {

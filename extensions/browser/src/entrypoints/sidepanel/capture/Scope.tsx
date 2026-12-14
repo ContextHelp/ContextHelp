@@ -2,7 +2,7 @@ import type { PendingScope } from '../../../services/pending';
 import { Button } from '../../../ui/primitives/button';
 
 /**
- * The Scope block of the pending list (FR-24, M5), while list items are
+ * The Scope block of the pending list, while list items are
  * pending: "N selected · All M on this page", and "All across pages", not
  * available yet (its own task). M comes from the page's item picker; with
  * no answer from the page, the count stands alone and "all" is off; it is

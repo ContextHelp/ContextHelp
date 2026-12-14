@@ -1,5 +1,5 @@
 /**
- * Item captures in the worker (FR-24). The item picker's drafts are
+ * Item captures in the worker. The item picker's drafts are
  * checked here: they come from a script that shares the page's process, so
  * every item and field is checked, bounded and copied, and unknown fields
  * (a url, a source, a list, hints) are dropped. The list is the sender's
@@ -78,7 +78,7 @@ export function checkItemsDraft(d: unknown, max = MAX_ITEMS_PER_STAGE): Required
 }
 
 /**
- * The spend bound (NFR-8): more than `CONFIRM_ITEMS_ABOVE` items at once
+ * The spend bound: more than `CONFIRM_ITEMS_ABOVE` items at once
  * without the user's yes are refused whole, before anything is staged or
  * sent.
  */

@@ -3,7 +3,7 @@ import { utf8Bytes } from './selection-draft';
 import { isStanceValue, type Stance } from './captures';
 
 /**
- * The FR-13 settings besides the server and instance name. The worker keeps
+ * The options-page settings besides the server and instance name. The worker keeps
  * them, with those two, in its own database, out of reach of pages and
  * content scripts (src/worker/settings-store.ts). The API token is not a
  * setting: the worker keeps it in its session store, bound to the server
@@ -21,7 +21,7 @@ export interface Settings {
   redactEnabled: boolean;
   /** Exact text to redact, matched literally (src/redact userRules). */
   redactCustom: string[];
-  /** Stance a new highlight starts with (FR-16); null = none. */
+  /** Stance a new highlight starts with; null = none. */
   defaultHighlightStance: Stance | null;
   /** Stance page, element and note captures start with; null = none. */
   defaultStance: Stance | null;

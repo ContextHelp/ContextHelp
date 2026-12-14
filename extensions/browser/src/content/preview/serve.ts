@@ -1,5 +1,5 @@
 /**
- * The content script's end of the worker's preview request (FR-23). The
+ * The content script's end of the worker's preview request. The
  * request is checked and copied: only the pipeline name, include
  * selectors, whether blocks can be included, or the server label are
  * passed on, each bounded. The answer

@@ -20,7 +20,7 @@ export interface KnowledgeSource {
   lists: { get(id: string, params?: PageParams): Promise<KnowledgeList> };
   jobs: { list(params: { cursor?: string }): Promise<JobsPage> };
   /**
-   * The page in this page's window's active tab (FR-11). Optional: absent,
+   * The page in this page's window's active tab. Optional: absent,
    * hooks hide the sections. The worker resolves the tab and applies the
    * lookup rules (lookups on, a local server, the domain lists, the
    * history opt-out); pages never pass a URL or a title. `profile` only
@@ -32,7 +32,7 @@ export interface KnowledgeSource {
     related(params: ThisPageParams & { objectId: string }): Promise<RelatedView>;
     /** The page's highlight captures (stance, note, whose), with what is not shown; or why not read. */
     captures(params?: ThisPageParams): Promise<PageCapturesView>;
-    /** The caller's stance spread for a mention of the page's object (S-15); or why not. */
+    /** The caller's stance spread for a mention of the page's object; or why not. */
     stanceSpread(params: ThisPageParams & { objectId: string; slug: string }): Promise<SpreadView>;
   };
   /**
@@ -70,7 +70,7 @@ export interface KnowledgeSource {
    */
   pending?: PendingService;
   /**
-   * The saved server and token as the connection test finds them (FR-15).
+   * The saved server and token as the connection test finds them.
    * Optional: absent, the page shows no health.
    */
   connection?: { test(): Promise<ConnectionState> };
@@ -80,7 +80,7 @@ export interface KnowledgeSource {
    */
   caller?: { isOwner(): Promise<boolean> };
   /**
-   * Related objects and seen-before for the capture form's draft (FR-19).
+   * Related objects and seen-before for the capture form's draft.
    * Optional: absent, the form shows neither. The worker reads the tab and
    * decides what of the draft is sent.
    */

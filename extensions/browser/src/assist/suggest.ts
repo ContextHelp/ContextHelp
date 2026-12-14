@@ -1,6 +1,6 @@
 /**
- * Suggested tags and mentions for an open capture form (FR-17) and the
- * `#`/`@` autocomplete (FR-18): the contract extension pages call, and the
+ * Suggested tags and mentions for an open capture form and the
+ * `#`/`@` autocomplete: the contract extension pages call, and the
  * pure helpers both sides share. The worker runs the requests
  * (suggest-worker.ts); pages never call the server.
  */
@@ -9,7 +9,7 @@ import type { BackendKind, SuggestionFeedback } from '../api/types';
 
 export type { BackendKind, SuggestionFeedback };
 
-/** Longest typed token (after the sigil) sent as `?q`; a longer one is not sent (NFR-1). */
+/** Longest typed token (after the sigil) sent as `?q`; a longer one is not sent. */
 export const PREFIX_MAX_CHARS = 64;
 /** Rows asked per suggest request. */
 export const SUGGEST_LIMIT = 8;
@@ -38,7 +38,7 @@ export type SuggestAnswer = { rows: Suggestion[]; backends: Backends };
 
 /**
  * Suggestions when a form opens: the worker reads the tab's URL and title
- * itself, and the profile (the worker's rule, FR-22; a page names none).
+ * itself, and the profile (the worker's rule; a page names none).
  */
 export type DraftRequest = { tabId: number };
 

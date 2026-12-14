@@ -1,6 +1,6 @@
 /**
  * The preview label's words, without React: the content script draws them
- * and the worker builds the dry-run label (S-17) from them.
+ * and the worker builds the dry-run label from them.
  */
 import type { CapturePreviewResponse } from '../../api/types';
 
@@ -41,7 +41,7 @@ export function ingestLabel({ pipeline, strategy, words }: { pipeline?: string; 
   return `Will be ingested · ${pipeline || DEFAULT_PIPELINE} · ${strategyWords(strategy)} · ${wordCount(words)}`;
 }
 
-/** The dry run's label (S-17) for a pipeline that fetches the page itself. */
+/** The dry run's label for a pipeline that fetches the page itself. */
 export function serverLabel(preview: CapturePreviewResponse): string {
   const what = clip(preview.fetched.title || preview.fetched.source, MAX_FETCHED_CHARS);
   return `Will be ingested · ${preview.pipeline} · ${strategyWords(preview.strategy)} · ${wordCount(preview.word_estimate)} · fetched by the server: ${what}`;

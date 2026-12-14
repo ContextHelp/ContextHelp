@@ -1,5 +1,5 @@
 /**
- * The detected query of a list page (FR-24, S-18 `list.query`): the value
+ * The detected query of a list page: the value
  * of the first known search parameter in the list URL's query string, in
  * the order of `SEARCH_QUERY_KEYS`, trimmed; none when the URL has none of
  * them, or only empty ones, or the value is past `MAX_QUERY_CHARS`. Read

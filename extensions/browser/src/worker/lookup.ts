@@ -30,9 +30,9 @@ export interface LookupContext {
   api: {
     lookup(q: string, opts?: { limit?: number; profile?: string }): Promise<LookupResponse>;
     object(id: string): Promise<KnowledgeObject>;
-    /** The page-captures lookup (S-14), for repaint. */
+    /** The page-captures lookup, for repaint. */
     pageCaptures(source: string): Promise<PageCapturesLookup>;
-    /** The stance spread of an entity (S-15), for the sidebar. */
+    /** The stance spread of an entity, for the sidebar. */
     entityStance(slug: string): Promise<EntityStanceLookup>;
   };
 }
@@ -117,7 +117,7 @@ const warn = (what: string, err: unknown) =>
   console.warn(`lookup: ${what}:`, (err as { kind?: string })?.kind ?? (err instanceof Error ? err.name : 'error'));
 
 /**
- * URL lookups (FR-10): what the server knows about a page, from the
+ * URL lookups: what the server knows about a page, from the
  * `lookups` cache while fresh, else from GET /search with history=false.
  *
  * Gated on settings read afresh, and read again right before the URL is
@@ -353,7 +353,7 @@ export class LookupWorker implements LookupService {
   }
 
   /**
-   * The sidebar's related search for the page at `raw` (FR-11 b), under
+   * The sidebar's related search for the page at `raw`, under
    * the rules of `aboutObject`: the query is built from the object
    * (`build`; null asks nothing) and goes with history=false.
    */
@@ -373,7 +373,7 @@ export class LookupWorker implements LookupService {
   }
 
   /**
-   * The stance spread of `slug` for the sidebar (FR-11 a2, S-15), under
+   * The stance spread of `slug` for the sidebar, under
    * the rules of `aboutObject`: the object must carry the mention. The
    * slug comes from the page's object, so the request says what page is
    * open: it goes as a lookup does, with history=false.

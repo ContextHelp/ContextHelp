@@ -1,5 +1,5 @@
 /**
- * Element picker (FR-3): hover outlines an element, click picks it, Esc
+ * Element picker: hover outlines an element, click picks it, Esc
  * cancels. The outline lives in a closed shadow root on an
  * attribute-free host, so the page sees one bare element and nothing
  * else. Result: a CSS selector that resolves to exactly the picked
@@ -219,7 +219,7 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
   });
 }
 
-/** `el` as markdown, capped (NFR-4): what a pick or a named element yields. */
+/** `el` as markdown, capped: what a pick or a named element yields. */
 export function elementMarkdown(el: Element): { markdown: string; truncated: boolean } {
   return capMarkdown(htmlToMarkdown(el.outerHTML).trim());
 }

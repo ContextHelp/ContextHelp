@@ -1,6 +1,6 @@
 /**
- * Who can read a capture note, said next to every note field (spec FR-16,
- * NFR-1): the owner's wording only when the worker says the caller is the
+ * Who can read a capture note, said next to every note field
+ * (ADR-092 rule 17): the owner's wording only when the worker says the caller is the
  * owner; the restricted wording otherwise, unknown and errors included.
  */
 

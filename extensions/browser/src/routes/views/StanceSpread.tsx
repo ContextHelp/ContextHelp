@@ -9,7 +9,7 @@ import { ENTITY_URI, MAX_PARAM } from '../targets';
  * The search a spread count stands for: the objects mentioning the entity
  * (`mention=="ctxt://entity/<slug>"`), narrowed to `stances` with
  * `;stance=in=(…)` when given. The server's spread counts exactly these
- * searches' totals (S-15).
+ * searches' totals.
  */
 export function spreadQuery(slug: string, stances?: readonly Stance[]): string {
   const mention = `mention=="${ENTITY_URI}${slug}"`;
@@ -28,7 +28,7 @@ export interface StanceSpreadProps {
 }
 
 /**
- * The caller's stance spread for a mention on the page (S-15): the entity,
+ * The caller's stance spread for a mention on the page: the entity,
  * a stance bar, and "15 captures · 8 for, 3 against", each count a link to
  * the search it counts. A count of zero, or a search too long for a route,
  * is plain text.

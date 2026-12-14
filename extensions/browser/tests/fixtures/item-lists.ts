@@ -1,5 +1,5 @@
 /**
- * Item picker fixtures (FR-24): a search-results list, a CSS grid, a list
+ * Item picker fixtures: a search-results list, a CSS grid, a list
  * whose items hold lists of their own, and an irregular list (a featured
  * item, an ad between results, a result missing fields). Test-only.
  */

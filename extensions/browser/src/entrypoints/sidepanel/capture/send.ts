@@ -16,7 +16,7 @@ export interface Draft {
   stance: Stance | null;
   /** Decisions on suggested chips; clips only (the inbox takes none). */
   feedback?: SuggestionFeedback[];
-  /** "Add to it": the object a clip becomes part of (FR-19); never on a note. */
+  /** "Add to it": the object a clip becomes part of; never on a note. */
   attachTo?: string;
 }
 

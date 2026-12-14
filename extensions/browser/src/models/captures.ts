@@ -18,9 +18,9 @@ export interface QuoteAnchor {
 export type CaptureKind = 'page' | 'selection' | 'element' | 'item' | 'note';
 
 /**
- * The list an item capture was taken from (FR-24, S-18): the list page's
+ * The list an item capture was taken from: the list page's
  * normalized URL, the detected query when the URL has one, and the list
- * pages covered (this page only until FR-25 walks more).
+ * pages covered (this page only until select-all across pages walks more).
  */
 export interface ListRef {
   url: string;
@@ -114,8 +114,8 @@ export interface Capture {
   /** CSS selector of a captured element. */
   selector?: string;
   /**
-   * A pending page capture's blocks included anyway from the ingest preview
-   * (FR-23), as selectors, in the order included; their markdown is in the
+   * A pending page capture's blocks included anyway from the ingest preview,
+   * as selectors, in the order included; their markdown is in the
    * body. The extension's record only: never posted.
    */
   include?: string[];

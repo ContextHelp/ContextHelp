@@ -26,7 +26,7 @@ export interface CaptureCardProps {
   viewport: { width: number; height: number };
   /** The stance the card opens with (the options default for a highlight). */
   initialStance: Stance | null;
-  /** The worker confirmed the caller is the server owner: the owner's note notice, else the restricted one (FR-16). */
+  /** The worker confirmed the caller is the server owner: the owner's note notice, else the restricted one. */
   owner: boolean;
   /**
    * Opened at the worker's request (a command or menu click): the card takes

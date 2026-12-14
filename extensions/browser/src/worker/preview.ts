@@ -19,7 +19,7 @@ export interface IngestPreviewDeps {
   tabInfo: TabInfo;
   settings: () => Promise<CaptureSettings>;
   content: Pick<ContentTabs, 'preview'>;
-  /** The server's dry run (S-17), `POST /api/v1/capture/preview`. */
+  /** The server's dry run, `POST /api/v1/capture/preview`. */
   dryRun: (request: CapturePreviewRequest) => Promise<CapturePreviewResponse>;
   /**
    * The `include[]` of the pending page capture holding `tabId` on the page
@@ -30,7 +30,7 @@ export interface IngestPreviewDeps {
 }
 
 /**
- * The ingest preview per tab (FR-23), driven by the worker. A holder (the
+ * The ingest preview per tab, driven by the worker. A holder (the
  * sidebar form, a pending capture) holds a tab while it would capture the
  * page; the preview is drawn on each hold, so a tab that moved to another
  * page gets it again, and taken off when the last holder releases (submit,
@@ -38,7 +38,7 @@ export interface IngestPreviewDeps {
  * the refusals and domain lists of `CaptureWorker` apply first. The
  * pipeline is the one a page capture gets; one that fetches the page on
  * the server gets a label and no outline. Its label comes from a dry run
- * (S-17) only on a code host, to a server on this computer, with the URL
+ * only on a code host, to a server on this computer, with the URL
  * cut to the repository root, never for a credential-shaped URL, and at
  * most once per server and root while the worker lives (a failure is
  * kept too); otherwise the label is shown without a request. `url.repo`
@@ -50,7 +50,7 @@ export interface IngestPreviewDeps {
  * capture and releases it on submit or discard: `hold` and `release` are
  * its one call point. While a pending page capture holds the tab, a page
  * preview is `includable` and carries that capture's `include[]`: its
- * dropped blocks offer include anyway (FR-23). A capture letting go while
+ * dropped blocks offer include anyway. A capture letting go while
  * another holder stays draws the preview again, without it.
  */
 export class IngestPreviews {

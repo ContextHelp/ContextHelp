@@ -42,12 +42,12 @@ function pageOf(key: readonly unknown[]): string {
 /**
  * Related objects and seen-before for the form's draft, through the one
  * data provider (the worker's related service). Keyed by the active
- * profile, so a switch asks again (FR-22); the profile sent is the
+ * profile, so a switch asks again; the profile sent is the
  * worker's, never the page's. While new
  * mentions or typed text are asked about, the last answer stays shown;
  * for another tab, URL or profile it does not, so its seen-before is never
- * shown (nor added to) on a page or profile it was not found for (FR-19
- * amendment). A failure leaves no answer: related never blocks or errors
+ * shown (nor added to) on a page or profile it was not found for.
+ * A failure leaves no answer: related never blocks or errors
  * the capture.
  */
 export function useRelated(draft: RelatedDraft): RelatedState {

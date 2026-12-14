@@ -202,7 +202,7 @@ export function createApiClient({
     },
 
     /**
-     * The page-captures lookup (S-14): the highlight captures whose source
+     * The page-captures lookup: the highlight captures whose source
      * or source key is `source`, or whose source key is a selection key on
      * it (`<source>#sel:`), with history=false. The URL alone is sent: the
      * first page only, never a cursor; the answer's `next_cursor` is passed
@@ -224,7 +224,7 @@ export function createApiClient({
     entity: (slug: string): Promise<EntitySummary> => request('GET', `/api/v1/entities/${id(slug)}`),
 
     /**
-     * The stance spread of an entity (S-15): the owner's objects that
+     * The stance spread of an entity: the owner's objects that
      * mention it, counted by stance. Owner only: anyone else gets 403
      * `OWNER_ONLY_FIELD`. No profile, so the counts match the unscoped
      * `mention==` searches the panel links to. The slug comes from the

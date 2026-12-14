@@ -231,7 +231,7 @@ describe('page worker (sidebar this page)', () => {
     });
   });
 
-  describe('stance spread for a mention (S-15)', () => {
+  describe('stance spread for a mention', () => {
     it("answers the spread through the lookup worker, for the window's active tab", async () => {
       const w = world();
       await expect(w.worker.stanceSpread({ windowId: 1, objectId: 'o1', slug: 'b' })).resolves.toEqual({

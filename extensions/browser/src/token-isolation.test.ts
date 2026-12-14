@@ -114,7 +114,7 @@ describe('token isolation', () => {
 });
 
 /**
- * The session's active profile (FR-22) sits in the session area, which no
+ * The session's active profile sits in the session area, which no
  * one widens: pages read and switch it through the worker's session
  * service, content scripts not at all. No page or content script loads the
  * store or names its key.

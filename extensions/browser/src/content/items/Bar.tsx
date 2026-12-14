@@ -37,11 +37,11 @@ export interface BarProps {
 }
 
 /**
- * The in-page items bar (FR-24, M5), above the capture-mode toolbar in its
+ * The in-page items bar, above the capture-mode toolbar in its
  * closed shadow root after the first pick: "N selected", "All M on this
  * page", "All across pages" (not available yet: its own task), and a toggle
  * per mapped field. Before more than 50 items at once it asks, with the
- * count and the server's embedder kind (NFR-8). Esc leaves capture mode, as
+ * count and the server's embedder kind. Esc leaves capture mode, as
  * from the toolbar. Only the user's own clicks and keys reach the controls.
  */
 export function Bar({

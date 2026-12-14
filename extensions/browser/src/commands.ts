@@ -1,6 +1,6 @@
 // Keyboard commands (declared in exo.config.ts). A clip command opens the
 // panel and asks the capture service for a capture of the tab it was
-// pressed on; switch-profile opens the panel on its profile list (FR-22).
+// pressed on; switch-profile opens the panel on its profile list.
 // A command press is a user gesture: navigate() must open the panel inside
 // it, before any await. Chrome opens the panel on the window the command came from;
 // Firefox opens its sidebar in the current window.

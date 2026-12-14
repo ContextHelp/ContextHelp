@@ -1,6 +1,6 @@
 /**
- * The content script's end of the worker's paint and unpaint requests
- * (FR-21). Kept out of protocol.ts so the request check, and what it
+ * The content script's end of the worker's paint and unpaint requests.
+ * Kept out of protocol.ts so the request check, and what it
  * imports, ships only with the highlight layer.
  */
 import type { MessageBus, Unsubscribe } from '@exo/types';

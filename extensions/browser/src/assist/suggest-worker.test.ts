@@ -75,7 +75,7 @@ const rowsReply = (c: Call) =>
     ? { body: { data: [{ value: 'go', kind: 'tag', existing: true, count: 3 }, { value: 'two words', kind: 'tag', existing: true }], model: 'none', embedding: 'local' } }
     : { body: { data: [{ value: '@person.ada', kind: 'mention', existing: false, count: 0 }], model: 'none', embedding: 'local' } };
 
-describe('suggest worker: draft (FR-17, match-only)', () => {
+describe('suggest worker: draft (match-only)', () => {
   it('POSTs URL and title as JSON to both suggest endpoints, no content, nothing in the query string', async () => {
     const { worker, calls } = setup({ profile: 'work', reply: rowsReply });
     const answer = await worker.draft({ tabId: 5 });
@@ -168,7 +168,7 @@ describe('suggest worker: draft (FR-17, match-only)', () => {
   });
 });
 
-describe('suggest worker: the profile is the worker’s (FR-22)', () => {
+describe('suggest worker: the profile is the worker’s', () => {
   it("draft and prefix send the worker's profile on the server in effect; a page's is ignored", async () => {
     const { worker, calls, profileAsked } = setup({ profile: 'research', reply: rowsReply });
     await worker.draft({ tabId: 5, profile: 'work' } as never);
@@ -200,7 +200,7 @@ describe('suggest worker: the profile is the worker’s (FR-22)', () => {
   });
 });
 
-describe('suggest worker: prefix (FR-18, NFR-1)', () => {
+describe('suggest worker: prefix', () => {
   it('GETs the typed token as q, tags without the sigil, and reads both backends', async () => {
     const { worker, calls } = setup({ profile: 'work', reply: () => ({ body: { data: [{ value: 'go', kind: 'tag', existing: true, count: 2 }], model: 'local', embedding: 'hosted' } }) });
     const answer = await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });

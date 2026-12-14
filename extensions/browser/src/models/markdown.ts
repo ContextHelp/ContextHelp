@@ -1,10 +1,10 @@
 /**
- * HTML to markdown for captured content, and the payload cap (NFR-4).
+ * HTML to markdown for captured content, and the payload cap.
  * Pure string transforms: the caller picks the region to convert.
  */
 import TurndownService from 'turndown';
 
-/** Page and element markdown is capped at 512 KiB of UTF-8 (NFR-4). */
+/** Page and element markdown is capped at 512 KiB of UTF-8. */
 export const MAX_MARKDOWN_BYTES = 512 * 1024;
 export const TRUNCATION_MARKER = '\n\n[truncated by ctxt-browser]';
 

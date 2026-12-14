@@ -1,5 +1,5 @@
 /**
- * The sidebar's pending captures (M3): the page's pending captures with ×
+ * The sidebar's pending captures: the page's pending captures with ×
  * and Discard all, carry-over chips applied to all, and the footer naming
  * the target profile beside "Capture N". Reads and writes go through the
  * data layer's source (the worker's pending service in the extension).
@@ -77,7 +77,7 @@ describe('pending captures in the sidebar', () => {
     expect(within(footer()).getByRole('button', { name: 'Capture 2' })).toBeTruthy();
   });
 
-  it('the footer names the profile the session switched to (FR-22)', async () => {
+  it('the footer names the profile the session switched to', async () => {
     const source = fakeSource({ pending: view(), activeProfile: 'work' });
     function Switch() {
       const s = useSession();
@@ -201,7 +201,7 @@ describe('pending captures in the sidebar', () => {
   });
 });
 
-describe('the Scope block (FR-24)', () => {
+describe('the Scope block', () => {
   const items = (extra: Partial<PendingView> = {}) =>
     view({
       captures: [

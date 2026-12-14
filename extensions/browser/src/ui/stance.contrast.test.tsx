@@ -1,5 +1,5 @@
 /**
- * FR-16: every stance swatch stands out (>= 3:1, the non-text contrast
+ * Every stance swatch stands out (>= 3:1, the non-text contrast
  * minimum) from the ground it sits on at rest, in the light and the dark
  * theme: the surfaces a picker is drawn on (page, card, popover) and the
  * --accent a picked item would paint behind its swatch; as rendered, the

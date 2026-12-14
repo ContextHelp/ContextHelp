@@ -25,9 +25,9 @@ export interface RpcSourceDeps {
   api?: Pick<ApiService, 'isOwner'>;
   /** The worker's connection test (settings service). */
   testConnection?(): Promise<ConnectionState>;
-  /** The worker's related service proxy (FR-19). */
+  /** The worker's related service proxy. */
   related?: RelatedService;
-  /** The worker's session service proxy: the active profile (FR-22). */
+  /** The worker's session service proxy: the active profile. */
   session?: SessionService;
   /** The worker's settings service proxy, for "make default". */
   settings?: Pick<SettingsService, 'update'>;
@@ -39,7 +39,7 @@ export interface RpcSourceDeps {
   settingsChanged?(listener: () => void): () => void;
   /** The worker's pending captures service proxy (`pendingService.get()`). */
   pending?: PendingService;
-  /** The worker's page service proxy: the page sections (FR-11). */
+  /** The worker's page service proxy: the page sections. */
   page?: PageService;
   /** This page's window: page reads are about its active tab. Absent: the last focused window's. */
   windowId?: number;
@@ -117,7 +117,7 @@ export function createRpcSource({
   // The window rides every page read; the worker resolves its active tab.
   const at = windowId === undefined ? {} : { windowId };
   const watches: Array<(listener: (c: SourceChange) => void) => () => void> = [];
-  // A server change drops the pick in the worker; the page re-reads it (FR-22).
+  // A server change drops the pick in the worker; the page re-reads it.
   if (settingsChanged) watches.push((listener) => settingsChanged(() => listener({ kind: 'session' })));
   if (tabChanged) watches.push((listener) => tabChanged(() => listener({ kind: 'page' })));
   return {

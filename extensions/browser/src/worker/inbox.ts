@@ -18,7 +18,7 @@ const utf8 = new TextEncoder();
 const bytes = (s: string): number => utf8.encode(s).length;
 
 /**
- * Typed text over the cap page markdown has (NFR-4) is refused: content,
+ * Typed text over the cap page markdown has is refused: content,
  * note and the hints together are each held to it.
  */
 function checkSize(content: string, note: string, hints: readonly string[]): void {

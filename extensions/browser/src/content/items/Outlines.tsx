@@ -7,7 +7,7 @@ export interface OutlineView {
 }
 
 /**
- * Candidate outlines (FR-24): a dashed outline on each item of the picked
+ * Candidate outlines: a dashed outline on each item of the picked
  * list, solid and tinted once selected. Drawn in capture mode's closed
  * shadow root over the page, viewport-fixed; never takes the pointer, so
  * the click lands on the page, where the item picker takes it.

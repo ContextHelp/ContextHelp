@@ -256,7 +256,7 @@ export function useList(id: string | null, opts: { profile?: string | null } = {
 }
 
 /**
- * The active tab's page (FR-11): why it was not looked up, or what the
+ * The active tab's page: why it was not looked up, or what the
  * server holds for it. Unsupported while the source has no such read.
  * Read again when the tab changes (source change `page`), on a profile
  * switch (a new cache entry) and on object events.
@@ -296,8 +296,8 @@ export function usePageRelated(objectId: string | null, opts: { profile?: string
 }
 
 /**
- * The highlight captures of the active tab's page, with what is not shown
- * (FR-11 a, FR-21); read again with the page sections.
+ * The highlight captures of the active tab's page, with what is not shown;
+ * read again with the page sections.
  */
 export function usePageCaptures(opts: { profile?: string | null } = {}): Loadable<PageCapturesView> {
   const { source, client } = useData();
@@ -315,8 +315,8 @@ export function usePageCaptures(opts: { profile?: string | null } = {}): Loadabl
 }
 
 /**
- * The stance spread for each of `slugs`, mentions of the page's object
- * (S-15), in order; nothing read without an object.
+ * The stance spread for each of `slugs`, mentions of the page's object,
+ * in order; nothing read without an object.
  */
 export function useStanceSpreads(objectId: string | null, slugs: readonly string[], opts: { profile?: string | null } = {}): Loadable<SpreadView>[] {
   const { source, client } = useData();

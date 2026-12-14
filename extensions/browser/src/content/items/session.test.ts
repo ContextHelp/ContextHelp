@@ -1,5 +1,5 @@
 /**
- * Pick items in the page (FR-24): the first click finds the list and
+ * Pick items in the page: the first click finds the list and
  * stages the clicked item; candidates toggle on click; all on this page
  * stages the rest in one batch; field toggles restage the selection; only
  * the user's own clicks act; nothing is sent from the page.

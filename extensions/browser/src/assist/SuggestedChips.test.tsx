@@ -1,6 +1,6 @@
 /**
- * The sidebar capture form with suggestions (FR-17) and `#`/`@`
- * autocomplete (FR-18), over a fake worker suggest service.
+ * The sidebar capture form with suggestions and `#`/`@`
+ * autocomplete, over a fake worker suggest service.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fakeSource, type FakeData } from '../data/testing/fake-source';
@@ -116,7 +116,7 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
 
 const options = () => screen.queryAllByRole('option').filter((o) => !o.closest('[hidden]'));
 
-describe('suggested chips (FR-17)', () => {
+describe('suggested chips', () => {
   it('asks once the form opens, for the tab it shows, with no page content', async () => {
     const w = setup();
     await ready();
@@ -208,7 +208,7 @@ describe('suggested chips (FR-17)', () => {
   });
 });
 
-describe('autocomplete (FR-18)', () => {
+describe('autocomplete', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 

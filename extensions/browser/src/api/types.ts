@@ -30,7 +30,7 @@ export interface CaptureBase extends Retention {
   source_key?: string;
   /** Replays carrying the same key resolve to the first job. */
   idempotency_key?: string;
-  /** Object the capture becomes part of, instead of the page object (S-13). */
+  /** Object the capture becomes part of, instead of the page object. */
   attach_to?: string;
   /** Accept/dismiss decisions on suggested tags and mentions; owner only. */
   suggestions_feedback?: SuggestionFeedback[];
@@ -49,7 +49,7 @@ export interface SuggestionFeedback {
 export type CapturePageRequest = CaptureBase & { content: string };
 
 /**
- * POST /api/v1/capture/preview (S-17): a dry run of a server-fetched
+ * POST /api/v1/capture/preview: a dry run of a server-fetched
  * capture. The URL and an optional pipeline only; the server refuses any
  * other field, so no page content can ride along.
  */
@@ -330,7 +330,7 @@ export interface EntitySummary {
   namespace?: string;
 }
 
-/** GET /api/v1/entities/{slug}/stance: the owner's objects mentioning the entity, by stance (S-15). */
+/** GET /api/v1/entities/{slug}/stance: the owner's objects mentioning the entity, by stance. */
 export interface EntityStanceSpread {
   total: number;
   by_stance: Record<Stance | 'none', number>;
@@ -341,7 +341,7 @@ export interface TagSummary {
   count?: number;
 }
 
-/** POST /api/v1/related: a draft's URL, mentions and, when allowed, title and content (S-12). */
+/** POST /api/v1/related: a draft's URL, mentions and, when allowed, title and content. */
 export interface RelatedDraftRequest {
   url: string;
   title?: string;

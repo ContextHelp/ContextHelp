@@ -8,7 +8,7 @@ export type StanceSlot = Stance | 'none';
 export type HighlightBox = { slot: StanceSlot; top: number; left: number; width: number; height: number };
 
 /**
- * The repainted highlights (FR-21): a translucent box in the stance colour
+ * The repainted highlights: a translucent box in the stance colour
  * over each line box of a highlight, drawn inside the closed shadow root so
  * no stance reaches the page (ADR-092 rule 15). Takes no pointer: the page
  * under it stays selectable and clickable. The in-page card previews a

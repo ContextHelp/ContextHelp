@@ -223,7 +223,7 @@ describe('other hooks', () => {
     await waitFor(() => expect(screen.getByTestId('v').textContent).toBe('research'));
   });
 
-  it('useSession re-reads the worker session after the server changes in options (FR-22)', async () => {
+  it('useSession re-reads the worker session after the server changes in options', async () => {
     // The worker's view: the pick holds on server A only.
     let server = 'A';
     let reads = 0;

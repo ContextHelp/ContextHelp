@@ -1,4 +1,4 @@
-// The `ctxt` keyword in the address bar (FR-12). Typing after it asks for
+// The `ctxt` keyword in the address bar. Typing after it asks for
 // a few rows through the lookup gate: only while lookups are in effect for
 // a server on this computer that confirmed it keeps no search history, and
 // sent with history=false, so a typed prefix is never recorded. Enter opens

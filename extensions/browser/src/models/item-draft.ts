@@ -1,5 +1,5 @@
 /**
- * List items (FR-24): what the item picker hands the worker for each picked
+ * List items: what the item picker hands the worker for each picked
  * item, and the size limits on it. The worker checks every limit (the draft
  * comes from a script that shares the page's process); the picker keeps
  * within them where it can (it cuts long text) so one long item never costs
@@ -45,7 +45,7 @@ export function itemsOffText(n: number): string {
 }
 
 /**
- * Spend bound (NFR-8, ADR-092 rule 27): each item is its own ingest run,
+ * Spend bound (ADR-092 rule 27): each item is its own ingest run,
  * so staging or capturing more than this many items at once asks first,
  * showing the count and the server's embedder kind.
  */

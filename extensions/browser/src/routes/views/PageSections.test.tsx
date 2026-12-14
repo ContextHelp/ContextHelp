@@ -40,7 +40,7 @@ function mount(data: FakeData, path = '/') {
 
 const section = (name: string) => screen.findByRole('region', { name });
 
-describe('sidebar page sections (FR-11)', () => {
+describe('sidebar page sections', () => {
   it('a known page renders its object (title, tags, status, profile) and related by its mentions', async () => {
     const { source } = mount({
       page: { title: 'Tab title', total: 1, object: KNOWN },
@@ -190,7 +190,7 @@ const CAPTURES: PageCapturesView = {
   moreOnServer: false,
 };
 
-describe('this page: captures with stance and note, stance filter, not on page anymore (FR-11 a, FR-21)', () => {
+describe('this page: captures with stance and note, stance filter, not on page anymore', () => {
   const captures = () => screen.findByRole('list', { name: 'Captures from this page' });
   const filter = () => screen.findByRole('radiogroup', { name: 'Filter by stance' });
 
@@ -300,7 +300,7 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 });
 
-describe('this page: stance spread per mention (FR-11 a2, S-15)', () => {
+describe('this page: stance spread per mention', () => {
   const SPREAD = { total: 15, byStance: { agree: 5, 'lean-agree': 3, neutral: 2, 'lean-disagree': 1, disagree: 2, none: 2 } };
 
   it("shows the spread for the page object's mentions and runs the matching search in the panel", async () => {

@@ -40,12 +40,12 @@ export interface FormServices extends Senders {
    * after one, and the worker never prompts.
    */
   clipAccess: { request(url: string): Promise<boolean> };
-  /** Suggested chips and `#`/`@` completion, asked through the worker (FR-17, FR-18). */
+  /** Suggested chips and `#`/`@` completion, asked through the worker. */
   suggest: Pick<SuggestService, 'draft' | 'prefix'>;
   activePage(): Promise<Page>;
   /** Calls back when the active tab changes; returns the unsubscribe. */
   watchActivePage(onChange: () => void): () => void;
-  /** The ingest preview on the tab the form would capture (FR-23). */
+  /** The ingest preview on the tab the form would capture. */
   preview: FormPreview;
   /** The worker's settings view: the stance defaults, only where it could read them. */
   settings: { get(): Promise<Pick<SettingsView, 'defaultStance' | 'defaultHighlightStance'>> };
@@ -195,9 +195,9 @@ const Refusal = ({ text }: { text: string }) => (
 );
 
 /**
- * The capture form, the sidebar's start view (mock M2), under the sidebar's
+ * The capture form, the sidebar's start view, under the sidebar's
  * header (profile and health): kind tabs Page / Highlight / Element / Note,
- * the body, and a footer naming the target profile (the session's, FR-22)
+ * the body, and a footer naming the target profile (the session's)
  * beside the submit. On the Page tab the page shows the ingest preview
  * until submit. One submit is one
  * capture, sent at once. The stance starts at the default from options for
@@ -211,7 +211,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const owner = useIsOwner();
   const page = useActivePage(services);
 
-  // Kept outside the form: opening a related object and coming back keeps it (FR-19).
+  // Kept outside the form: opening a related object and coming back keeps it.
   const [draft, updateDraft] = useFormDraft(draftStore);
   const { kind, pickedStance, hint, note, text } = draft;
   const setKind = (v: CaptureKind) => updateDraft({ kind: v });

@@ -132,7 +132,7 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
     });
   });
 
-  // The address bar keyword (FR-12). It needs no permission and adds no
+  // The address bar keyword. It needs no permission and adds no
   // install warning: the install set above stays exact.
   it('registers the ctxt omnibox keyword', () => {
     expect(manifest.omnibox).toEqual({ keyword: 'ctxt' });

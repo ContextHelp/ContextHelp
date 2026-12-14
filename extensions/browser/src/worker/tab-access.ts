@@ -22,7 +22,7 @@ export interface TabAccessDeps {
 
 /**
  * Makes a tab's content script answer: host access for the tab's site and
- * `scripting` must be held (FR-14, ADR-092 rule 12; the side panel asks
+ * `scripting` must be held (ADR-092 rule 12; the side panel asks
  * for both in one prompt, in its click handler, before the clip reaches
  * the worker); missing, the clip is refused with `GrantDenied`. Then the
  * registration re-runs, which registers the script for the site and

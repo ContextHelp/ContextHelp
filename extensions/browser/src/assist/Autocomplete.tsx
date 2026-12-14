@@ -7,7 +7,7 @@ import { PREFIX_DEBOUNCE_MS, type Backends, type SuggestService } from './sugges
 /** What a field's completions are about: the tab the form shows and the capture's profile. */
 export interface CompletionContext {
   tabId?: number;
-  /** The profile shown: a switch asks again. Not sent; the worker reads its own (FR-22). */
+  /** The profile shown: a switch asks again. Not sent; the worker reads its own. */
   profile: string | null;
 }
 
@@ -70,7 +70,7 @@ function ranked(rows: Array<{ value: string; count: number }>, query: string): A
   ).map((r) => ({ value: r.value, ...(r.count ? { count: r.count } : {}) }));
 }
 
-/** Values committed through "Create … as new", shown as new until the capture is sent (FR-18). */
+/** Values committed through "Create … as new", shown as new until the capture is sent. */
 export interface CreatedValues {
   /** Hand to the composite's `onCreate`. */
   onCreate: (value: string) => void;

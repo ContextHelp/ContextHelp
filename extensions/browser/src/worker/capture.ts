@@ -136,7 +136,7 @@ export interface ExtractOptions {
   frameId?: number;
   /**
    * With `selector`: the element must be a block the readable page drops,
-   * and its own markdown is answered (include anyway, FR-23).
+   * and its own markdown is answered (include anyway).
    */
   dropped?: boolean;
 }
@@ -157,7 +157,7 @@ export interface CaptureSettings {
   serverUrl: string;
   /**
    * The profile stamped on what is staged now: the session's pick made on
-   * this server's origin (FR-22), else the options default (empty: none);
+   * this server's origin, else the options default (empty: none);
    * null when there is no such pick and the default cannot be read.
    */
   profile: string | null;
@@ -248,7 +248,7 @@ export interface CaptureWorkerDeps {
    */
   isOwner: () => Promise<boolean>;
   /**
-   * The sitting (page visit, FR-20) a capture staged now from `url` in
+   * The sitting (page visit) a capture staged now from `url` in
    * `tabId` joins (`PendingWorker.sittingFor`). Absent: captures are staged
    * outside any sitting.
    */
@@ -552,7 +552,7 @@ export class CaptureWorker implements CaptureService {
   }
 
   /**
-   * Include anyway (FR-23): add the dropped block `draft.selector` names
+   * Include anyway: add the dropped block `draft.selector` names
    * to the pending page capture that holds the sender's tab's preview. The
    * draft is checked first; the sender is admitted as for `stageSelection`;
    * the worker reads the block's markdown itself from the top frame through
@@ -600,14 +600,14 @@ export class CaptureWorker implements CaptureService {
   }
 
   /**
-   * The item picker (FR-24): stage each picked item as a pending capture of
+   * The item picker: stage each picked item as a pending capture of
    * kind `item` in the sender's tab, in its sitting, all or none. The draft
    * is checked and bounded first; the sender is admitted as for
    * `stageSelection`. The list is the sender's page (normalized URL, the
    * query detected from it, `detectedQuery`), never a field of the draft;
    * each item's source is its link, normalized (`itemSource`). A batch that
    * would pass the pending cap is refused whole with `StagingFull`, more
-   * than 50 items without the user's yes with `NeedsConfirmation` (NFR-8);
+   * than 50 items without the user's yes with `NeedsConfirmation`;
    * an item staged again within `DEDUPE_WINDOW_MS` answers the earlier
    * capture. An item whose link the domain lists refuse is not staged: its
    * id is null and it is counted under `refused.domain`. The answer names
@@ -643,7 +643,7 @@ export class CaptureWorker implements CaptureService {
    * admitted, and nothing is stored. A refused page gets the refusal, not
    * the defaults. `owner` is true only when the server says so in time
    * (`OWNER_CHECK_TIMEOUT_MS`); an error or no answer is false, so the card
-   * shows the restricted note wording (FR-16).
+   * shows the restricted note wording.
    */
   async selectionDefaults(from: PageSender): Promise<SelectionDefaults> {
     await this.admit(from);

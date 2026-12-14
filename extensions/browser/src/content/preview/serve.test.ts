@@ -86,7 +86,7 @@ describe('servePreview', () => {
     expect(f.shown).toStrictEqual([{ kind: 'page', include: [] }]);
   });
 
-  it('a server-fetched pipeline: the label alone (S-17), no outline', async () => {
+  it('a server-fetched pipeline: the label alone, no outline', async () => {
     const f = fake();
     await expect(handlerOf(f.previewer)({ show: 'server', label: 'Will be ingested · url.repo' })).resolves.toStrictEqual({
       shown: true,

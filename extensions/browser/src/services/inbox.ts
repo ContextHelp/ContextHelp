@@ -20,7 +20,7 @@ export interface InboxNote {
 }
 
 /**
- * Note to inbox (FR-4), served by the worker to extension pages. The
+ * Note to inbox, served by the worker to extension pages. The
  * worker reads the named tab, refuses a closed tab, text over the size cap
  * and the pages a capture refuses, applies the domain lists and redaction,
  * and counts the note against the daily limit before any server call.

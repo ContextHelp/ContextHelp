@@ -1,5 +1,5 @@
 /**
- * Related objects and seen-before for a capture in progress (FR-19, S-12):
+ * Related objects and seen-before for a capture in progress:
  * the worker service extension pages ask, and how its rows are shown.
  * Pages never call the server: the worker reads the tab, applies the
  * lookup, domain and redaction rules and decides what of the draft is sent.
@@ -29,7 +29,7 @@ export type SeenBefore = { objectId: string; capturedAt: string; count: number }
 /**
  * What the page asks with: the tab the form shows (the worker reads its URL
  * and title from the browser), the draft's mentions and typed text. The
- * profile, a lens, is the worker's (FR-22): a page names none.
+ * profile, a lens, is the worker's: a page names none.
  */
 export type RelatedRequest = {
   tabId: number;

@@ -1,7 +1,7 @@
 /**
  * Selection capture: the text, the heading it sits under and a
  * text-quote anchor (`exact`, `prefix`, `suffix`) for repainting the
- * highlight on revisit (FR-2, FR-21).
+ * highlight on revisit.
  */
 
 /** Context kept on each side of the quote, in characters. */

@@ -14,7 +14,7 @@ export interface PendingSweepOptions {
 }
 
 /**
- * capture.purge: the 24 h deletion of pending captures (FR-20) needs no
+ * capture.purge: the 24 h deletion of pending captures needs no
  * user activity. One sweep when the worker starts, then one on an alarm
  * every SWEEP_MINUTES; the alarm wakes an evicted worker. Each start
  * creates the alarm again, which restarts its period: the start's own sweep

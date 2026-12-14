@@ -54,7 +54,7 @@ export interface SettingsServiceStores {
   activeProfile: Store<PickedProfile | null>;
 }
 
-/** FR-15: what "Test connection" found. */
+/** What "Test connection" found. */
 export type ConnectionState = 'connected' | 'unreachable' | 'unauthorized';
 
 /** The server calls the connection test makes, on the saved server with the saved token. */
@@ -160,7 +160,7 @@ export class SettingsService {
     const originChanged =
       valid.serverUrl !== undefined && (!server.ok || originOf(server.value) !== originOf(valid.serverUrl));
 
-    // Cleared before the server is written (FR-22: nothing picked or saved
+    // Cleared before the server is written (nothing picked or saved
     // for one server goes to another).
     const picked = activeProfile.get();
     if (picked && valid.serverUrl !== undefined && (originChanged || profileFor(picked, valid.serverUrl) === null)) {

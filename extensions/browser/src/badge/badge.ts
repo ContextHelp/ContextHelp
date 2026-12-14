@@ -1,7 +1,7 @@
 import type { Lookup } from '../services/contracts';
 import { BADGE_BACKGROUND, BADGE_TEXT } from '../ui/badge-colors';
 
-/** Quiet time per tab before its page is looked up (FR-10). */
+/** Quiet time per tab before its page is looked up. */
 export const BADGE_DEBOUNCE_MS = 500;
 
 /** The browser's toolbar action, the badge part. */
@@ -41,7 +41,7 @@ interface TabState {
 }
 
 /**
- * The known-page badge (FR-10): the number of objects whose source is the
+ * The known-page badge: the number of objects whose source is the
  * tab's page, on the toolbar button of that tab; empty for none.
  *
  * Runs when a tab finishes loading or is activated, only while the `tabs`

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /**
- * The session's profile is bound to the server it was picked on (FR-22),
+ * The session's profile is bound to the server it was picked on,
  * and a server change in options clears the options default too: after
  * it, the next clip, the next in-page card stage, the next inbox note and
  * the session read carry neither. The worker stamps the profile; a caller
@@ -104,7 +104,7 @@ function world(defaultProfile: string) {
 
 const ok = (value: string) => ({ status: 'ok', value });
 
-describe('session profile across a server change (FR-22)', () => {
+describe('session profile across a server change', () => {
   it('pick, change server: the next clip, card stage, inbox note and session read carry no profile of the first server', async () => {
     const w = world('work');
     await w.session.setActiveProfile('client-acme');

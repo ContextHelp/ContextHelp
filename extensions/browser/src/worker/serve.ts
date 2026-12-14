@@ -86,7 +86,7 @@ export interface PageServices {
   knowledge: KnowledgeService;
   navigate: NavigateService;
   inbox: InboxService;
-  /** Related objects and seen-before for a draft (FR-19). */
+  /** Related objects and seen-before for a draft. */
   related: RelatedService;
   session: SessionService;
   pending: PendingService;

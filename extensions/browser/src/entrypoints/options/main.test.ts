@@ -1,5 +1,5 @@
 /**
- * The options page is built on the shared UI layer (DR-1): its stylesheet
+ * The options page is built on the shared UI layer: its stylesheet
  * and controls come from src/ui, not a page sheet of its own.
  */
 declare const require: (id: string) => unknown;

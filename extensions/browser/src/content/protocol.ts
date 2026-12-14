@@ -16,7 +16,7 @@ export const CONTENT_NAMESPACE = 'ctxt.content';
 export const CONTENT_EXTRACT = 'content.extract';
 /** The worker asks the tab to open the in-page card for its current selection. */
 export const CONTENT_OPEN_CARD = 'content.openCard';
-/** The worker asks the tab to show or remove the ingest preview (FR-23). */
+/** The worker asks the tab to show or remove the ingest preview. */
 export const CONTENT_PREVIEW = 'content.preview';
 /** The worker tells the tab which pending captures left (×, Discard all): their marks go. */
 export const CONTENT_UNMARK = 'content.unmark';
@@ -33,7 +33,7 @@ export const MAX_PREVIEW_LABEL = 512;
 /**
  * What the worker asks the preview to show. Labels and selectors only: a
  * page preview is drawn from the page itself, a server-fetched one is a
- * label (the dry run's, S-17, when one was sent) and no outline, `none`
+ * label (the dry run's, when one was sent) and no outline, `none`
  * takes it off. `includable`: a pending page capture holds the page, so
  * dropped blocks offer include anyway; `include` is its `include[]`.
  */
@@ -47,7 +47,7 @@ export type PreviewRequest =
 export type PreviewAnswer = { shown: boolean };
 
 /**
- * The sidebar's Scope block (FR-24), through the worker: how many items the
+ * The sidebar's Scope block, through the worker: how many items the
  * page's item picker has selected and how many candidates the page shows
  * (`scope`), or select every candidate on the page (`all`; `confirmed`:
  * the user already said yes to more than 50 in the sidebar). Counts only
@@ -63,7 +63,7 @@ export type ItemsRequest = { op: 'scope' | 'all'; confirmed?: boolean };
 /** The item picker's counts: selected items and candidates on the page; both 0 with no list picked. */
 export type ItemsScope = { selected: number; onPage: number };
 
-/** The worker hands the tab its page's highlights to repaint (FR-21). */
+/** The worker hands the tab its page's highlights to repaint. */
 export const CONTENT_PAINT = 'content.paint';
 /** The worker clears every repainted highlight from the tab. */
 export const CONTENT_UNPAINT = 'content.unpaint';
@@ -76,7 +76,7 @@ export type ExtractResult = {
   /** normalizeUrl(location.href). */
   url: string;
   title: string;
-  /** Page or element markdown, capped (NFR-4). */
+  /** Page or element markdown, capped. */
   content?: string;
   truncated?: boolean;
   selection?: string;
@@ -90,7 +90,7 @@ export type ExtractResult = {
  * What the worker asks to extract. `selector` (element only) names the
  * element capture mode already picked: it is read without the picker.
  * `dropped` (with `selector`) asks for a block the readable page drops,
- * as include anyway adds it (FR-23).
+ * as include anyway adds it.
  */
 // Type alias for the bus's serializable bound.
 export type ExtractRequest = { kind: ExtractKind; selector?: string; dropped?: boolean };

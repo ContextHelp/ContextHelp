@@ -33,7 +33,7 @@ export interface SeenBeforeProps {
 }
 
 /**
- * The seen-before section (FR-19): the page was captured before; the next
+ * The seen-before section: the page was captured before; the next
  * capture is either added to that object (**Add to it**, sent as
  * `attach_to`) or a **New capture** (the default). One exclusive choice,
  * written as the stance picker writes its own: a single toggle group, one

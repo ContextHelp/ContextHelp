@@ -1,7 +1,7 @@
 import { defineModel } from '@exo/storage';
 import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
 
-/** How long a lookup answer is used before the server is asked again (FR-10). */
+/** How long a lookup answer is used before the server is asked again. */
 export const LOOKUP_TTL_MS = 10 * 60 * 1000;
 
 /**

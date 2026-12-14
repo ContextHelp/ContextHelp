@@ -1,13 +1,13 @@
 /**
- * Pick items (FR-24) in the content script: while armed, the user's click
+ * Pick items in the content script: while armed, the user's click
  * inside a list or grid finds its repeating items (./pattern.ts), maps the
  * fields of the clicked one (./fields.ts) and stages it; every sibling is
  * a candidate, and a click on one toggles it (staged, or dropped again).
  * "All on this page" stages every candidate left. More than 50 items at
  * once (all on a page of more than 50, or a field toggle restaging more
  * than 50) asks first, with the count and the server's embedder kind from
- * the last staging answer, and stages nothing until the user says yes
- * (NFR-8). Each staged item is a
+ * the last staging answer, and stages nothing until the user says yes.
+ * Each staged item is a
  * pending capture of kind `item`, through the page capture service, never
  * sent from here. Only the user's own clicks act (a page script can
  * dispatch events, never trusted ones); the worker's request (the

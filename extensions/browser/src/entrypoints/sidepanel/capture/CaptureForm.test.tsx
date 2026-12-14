@@ -148,7 +148,7 @@ beforeEach(() => {
   mockSaved.defaultHighlightStance = 'neutral';
 });
 
-describe('capture form: profile (FR-22)', () => {
+describe('capture form: profile', () => {
   const footer = (name: string) => screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === `into ${name}`);
 
   it("the footer names the session's profile; the clip names none (the worker stamps it)", async () => {
@@ -376,7 +376,7 @@ describe('capture form: note to inbox', () => {
   });
 });
 
-describe('capture form: stance (FR-16)', () => {
+describe('capture form: stance', () => {
   it("reads the defaults from the worker's settings view, and again after a settings save", async () => {
     mockSaved.defaultStance = 'agree';
     const w = setup();
@@ -486,7 +486,7 @@ describe('capture form: keyboard', () => {
   });
 });
 
-describe('capture form: ingest preview (FR-23)', () => {
+describe('capture form: ingest preview', () => {
   it('the Page tab on a page that can be captured holds the preview on its tab', async () => {
     const w = setup();
     await ready();

@@ -1,5 +1,5 @@
 /**
- * The field map (FR-24): built once from the first picked item (title =
+ * The field map: built once from the first picked item (title =
  * the most prominent heading, else the longest link; link = its href;
  * authors = a byline; date = a time; summary = a summary-like block, else
  * the longest paragraph) and reused for every other item of the list. Each

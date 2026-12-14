@@ -49,7 +49,7 @@ export function bindToken(
   return { bound: NO_TOKEN, cleared: saved.token !== '' };
 }
 
-/** A profile picked in the sidebar (FR-22), and the origin of the server it was picked on. */
+/** A profile picked in the sidebar, and the origin of the server it was picked on. */
 export interface PickedProfile {
   slug: string;
   serverOrigin: string;

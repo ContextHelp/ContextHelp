@@ -1,5 +1,5 @@
 /**
- * Dashboard readiness (spec DR-8): the sidebar's route components mounted
+ * Dashboard readiness: the sidebar's route components mounted
  * the way a full-tab page will mount them. A generic full-width container,
  * hash history, one DataProvider over the RPC source, the worker's
  * knowledge and page contracts faked. Nothing from src/entrypoints: no
@@ -32,7 +32,7 @@ const ENTITIES: EntitySummary[] = [{ slug: 'people.ada', title: 'Ada' }];
 
 const page = <T,>(items: T[]) => ({ items });
 
-/** The worker's knowledge contract (DR-3), faked: reads served, methods with no server side refused. */
+/** The worker's knowledge contract, faked: reads served, methods with no server side refused. */
 function fakeKnowledge(calls: string[]): KnowledgeService {
   const rec = (name: string, args: unknown[]) => calls.push(`${name} ${JSON.stringify(args)}`);
   return {
@@ -151,7 +151,7 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-describe('dashboard readiness: route components in a full-width page with hash history (DR-8)', () => {
+describe('dashboard readiness: route components in a full-width page with hash history', () => {
   it('object: renders title, type, summary, tags and source from the knowledge contract', async () => {
     const { calls } = mountDashboard('/objects/o1');
     expect(await screen.findByRole('heading', { name: 'Known article', level: 2 })).toBeTruthy();

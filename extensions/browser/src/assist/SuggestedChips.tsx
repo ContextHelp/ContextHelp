@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TagChips, type Chip } from '../ui/composites/TagChips';
 import { feedbackOf, type Backends, type SuggestService, type Suggestion, type SuggestionFeedback } from './suggest';
 
-/** Under the chips while the server's suggest model is hosted: no draft goes to it (FR-17, no opt-in yet). */
+/** Under the chips while the server's suggest model is hosted: no draft goes to it (no opt-in yet). */
 export const MATCH_ONLY_HOSTED = "Suggestions use this page's URL and title only: this server's suggest model is hosted.";
 
 /** What the chips are about: the tab the form shows, and the profile the capture goes into. */
@@ -10,7 +10,7 @@ export interface SuggestContext {
   tabId?: number;
   /** The tab's URL: a new page asks again. */
   url: string;
-  /** The profile shown: a switch asks again. Not sent; the worker reads its own (FR-22). */
+  /** The profile shown: a switch asks again. Not sent; the worker reads its own. */
   profile: string | null;
 }
 

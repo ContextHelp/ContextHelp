@@ -4,7 +4,7 @@ import { STANCE_FILL, STANCE_ICON, STANCE_LABEL, type Stance } from '../stance';
 
 export interface StanceBadgeProps {
   stance: Stance | null;
-  /** The reader's note, shown beside the stance (FR-16); empty shows none. */
+  /** The reader's note, shown beside the stance; empty shows none. */
   note?: string;
   className?: string;
 }

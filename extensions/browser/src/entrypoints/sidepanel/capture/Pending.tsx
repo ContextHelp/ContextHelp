@@ -35,13 +35,13 @@ function without(carry: CarryInput, chip: string): CarryInput {
 }
 
 /**
- * Pending captures of the page in the shown tab (capture mode, M3): each
+ * Pending captures of the page in the shown tab (capture mode): each
  * with × to remove it, Discard all, carry-over chips applied to every one
  * of them, and a footer naming the target profile beside "Capture N", which
  * sends them all as one batch. While list items are pending, the Scope
  * block above the list offers the rest of the page's items. Nothing here is sent before "Capture N".
  * "Capture N" with more than 50 items, and "All M on this page" with M
- * over 50, ask first with the count and the server's embedder kind (NFR-8).
+ * over 50, ask first with the count and the server's embedder kind.
  * Shows nothing while none are pending. The carry field completes `#`/`@`
  * tokens through the worker's prefix lookup, about the target profile.
  */

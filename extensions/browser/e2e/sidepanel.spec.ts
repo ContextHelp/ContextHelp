@@ -19,8 +19,8 @@ test(
     await expect(thisPage).toContainText(site.article);
     await expect(thisPage).toContainText('Profile: work');
     await expect(thisPage).not.toContainText('Not captured yet.');
-    // Two regions are named Related: the capture form's (FR-19) and, after
-    // This page, the page's own (FR-11).
+    // Two regions are named Related: the capture form's and, after
+    // This page, the page's own.
     const related = panel.getByRole('region', { name: 'Related' });
     await expect(related).toHaveCount(2);
     // The page's Related reads the object and searches by its mentions;

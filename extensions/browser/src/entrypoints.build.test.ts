@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-// Entrypoints are additive (DR-5): a page dropped under src/entrypoints/
+// Entrypoints are additive: a page dropped under src/entrypoints/
 // builds with no config change, and the emitted manifest of every target is
 // unchanged by it: no new permission, host, CSP or web-accessible entry.
 // The shared stylesheet's Tailwind sources reach the new page too. Builds a

@@ -360,7 +360,7 @@ const SIDE_PANEL: PlatformSenderLike = { id: EXT_ID, url: `${BASE}/sidepanel.htm
 const ok = (value: string) => ({ status: 'ok', value });
 const sidePanel = () => sessionService.get({ bus: busFrom(SIDE_PANEL, 'options'), timeoutMs: 500 });
 
-describe('worker start: session (FR-22)', () => {
+describe('worker start: session', () => {
   it("keeps the panel's active profile in the session area only; a reopened panel reads it back", async () => {
     await optionsPage().update({ defaultProfile: 'work' });
     await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work') });

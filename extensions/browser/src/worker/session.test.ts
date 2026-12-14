@@ -42,7 +42,7 @@ function stores(
 
 const ok = (value: string) => ({ status: 'ok', value });
 
-describe('session service (FR-22)', () => {
+describe('session service', () => {
   it('starts at the options default while none is picked this session', async () => {
     await expect(new SessionWorker(stores(null, 'work')).get()).resolves.toEqual({
       activeProfile: 'work',

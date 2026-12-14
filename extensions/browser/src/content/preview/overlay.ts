@@ -1,10 +1,10 @@
 /**
- * The ingest preview (FR-23), drawn by the content script over the page in
+ * The ingest preview, drawn by the content script over the page in
  * the form or pending list: what the extraction keeps, outlined with its
  * label, and the blocks it drops, dimmed. The kept root comes from the same
  * readable-page model that builds the posted body, so the outline is what
  * is sent. A pipeline that fetches the page on the server gets a label (the
- * dry run's, S-17, when the worker sent one) and no outline. The worker shows and removes it
+ * dry run's, when the worker sent one) and no outline. The worker shows and removes it
  * (`content.preview`, ./serve.ts). The preview sends nothing: it has no
  * service, bus or HTTP client; include anyway goes through its seam, offered
  * only while a pending page capture holds the page (`includable`).
@@ -33,7 +33,7 @@ export type PreviewSource =
        */
       includable?: boolean;
     }
-  /** The dry-run label (S-17), built by the worker; nothing is outlined. */
+  /** The dry-run label, built by the worker; nothing is outlined. */
   | { kind: 'server'; label: string };
 
 /**

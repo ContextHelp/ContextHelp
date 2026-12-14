@@ -1,5 +1,5 @@
 /**
- * Anchor resolution on revisit (FR-21, ADR-092 rule 19): a text-quote
+ * Anchor resolution on revisit (ADR-092 rule 19): a text-quote
  * anchor taken when the selection was captured is found again on the page
  * as it is now, or reported as missing; never painted elsewhere.
  */

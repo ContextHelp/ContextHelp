@@ -38,10 +38,10 @@ export interface ToolbarProps {
 }
 
 /**
- * The capture-mode toolbar (M3), drawn in a closed shadow root: Highlight
+ * The capture-mode toolbar, drawn in a closed shadow root: Highlight
  * (stage each selection on release), Pick element (stays armed between
  * picks), Note, Whole page, the active stance (toolbar picker) and Done.
- * Pick items (FR-24: click an item of a list or grid, then toggle its
+ * Pick items (click an item of a list or grid, then toggle its
  * siblings; stays armed until Esc or off). Esc also leaves; leaving
  * discards nothing. Only the user's own clicks and keys reach the controls.
  */

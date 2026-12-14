@@ -4,8 +4,8 @@
  * Order: the selector fallback chain (a model-data change when a site
  * renames its markup), then Mozilla Readability over a copy of the
  * document, then a text-density heuristic, then `body`. The chosen region
- * and the blocks left out of it are reported for the ingest preview
- * (FR-23): the preview outlines exactly the region whose markdown is posted.
+ * and the blocks left out of it are reported for the ingest preview:
+ * the preview outlines exactly the region whose markdown is posted.
  */
 import { Extract, Page } from '@exo/splice';
 import { Readability, isProbablyReaderable } from '@mozilla/readability';
@@ -245,7 +245,7 @@ export function readableReport(doc: Document = document, options: ReadableOption
 }
 
 /**
- * Include anyway's block (FR-23): the markdown `el` adds to the body when
+ * Include anyway's block: the markdown `el` adds to the body when
  * included, capped, if `el` is a block the readable page drops (not one
  * already included); else null. Appended to the posted markdown after a
  * blank line, it is what `readablePage` with the block in `include` posts.

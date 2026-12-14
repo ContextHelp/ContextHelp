@@ -1,5 +1,5 @@
 /**
- * ADR-092 rule 27 / NFR-8: submitted captures (every kind) per server per
+ * ADR-092 rule 27: submitted captures (every kind) per server per
  * local calendar day. Options may lower it, never raise it. The counter
  * itself is worker-only (`day-counter.ts`); this module is safe for pages.
  */

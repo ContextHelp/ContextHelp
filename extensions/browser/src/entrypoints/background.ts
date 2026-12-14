@@ -238,7 +238,7 @@ export default defineBackground(() => {
   const cardGestures = new CardGestures();
   const content = contentClient(contentBus(chrome.runtime, chrome.tabs), cardGestures);
   // The ingest preview on a tab the form or a pending page capture holds.
-  // A code-host page is dry-run (S-17) after the same refusals and domain
+  // A code-host page is dry-run after the same refusals and domain
   // lists as a capture, only to a server on this computer, on the
   // repository root and pipeline only, once per root (IngestPreviews).
   // While a pending page capture holds the tab, its dropped blocks offer
@@ -252,7 +252,7 @@ export default defineBackground(() => {
   });
   // Pending captures of a page visit (capture mode). Their target profile is
   // the worker's rule over the capture settings (the session's pick on the
-  // server in effect, else the options default; FR-22). × and Discard all
+  // server in effect, else the options default). × and Discard all
   // clear the captures' marks in the sitting's tab. A pending page capture
   // holds its tab's ingest preview until ×, Discard all or Capture N.
   // The embedder kind per server (ADR-092 rule 18), one for every worker:
@@ -281,9 +281,9 @@ export default defineBackground(() => {
   // by id. Called from the tab listeners below, beside the badge's.
   const leftPage = (tabId: number) =>
     void pending.tabChanged(tabId).catch((err: unknown) => console.error('capture: sitting:', err));
-  // URL lookups (FR-10), cached in IndexedDB. Each lookup reads afresh the
+  // URL lookups, cached in IndexedDB. Each lookup reads afresh the
   // server and its token, the profile captures go into (the session's pick
-  // on that very server, else the options default; FR-22), the lookups
+  // on that very server, else the options default), the lookups
   // switch, the domain lists and the tabs grant, and reads them again right
   // before the URL is sent. Pages only; content scripts never
   // reach it. The badge needs the runtime tabs grant, asked for when the
@@ -329,7 +329,7 @@ export default defineBackground(() => {
     action: chrome.action,
     tabs: chrome.tabs,
   });
-  // Revisit (FR-21): a loaded page's highlight captures, fetched through
+  // Revisit: a loaded page's highlight captures, fetched through
   // the same lookup gate and kept in memory 10 minutes (they carry notes
   // and stances, which stay off disk), handed to the tab to paint. Only a
   // tab the content script runs on can paint (the registration below);
@@ -374,7 +374,7 @@ export default defineBackground(() => {
       return { serverUrl: url, api: client };
     },
     highlightStance: () => readHighlightStance(stored.defaultHighlightStance),
-    // The sidebar's source for its note hint (FR-16).
+    // The sidebar's source for its note hint.
     isOwner: () => api.isOwner(),
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),
@@ -430,7 +430,7 @@ export default defineBackground(() => {
     },
   );
   serveTokenServices(bus, { settings, api });
-  // The sidebar's active profile (FR-22): session area, worker only, bound
+  // The sidebar's active profile: session area, worker only, bound
   // to the server it was picked on.
   const session = new SessionWorker({ activeProfile, defaultProfile: stored.defaultProfile, serverUrl: stored.serverUrl });
   // Knowledge reads with the token; search reads the profile here, never
@@ -446,7 +446,7 @@ export default defineBackground(() => {
     // cache; nothing goes to the tab.
     revisit,
   });
-  // Related and seen-before for the sidebar's draft (FR-19): lookups rules,
+  // Related and seen-before for the sidebar's draft: lookups rules,
   // and the draft only to an embedder known not to be hosted.
   const related = new RelatedWorker({
     connect: async () => {
@@ -480,7 +480,7 @@ export default defineBackground(() => {
     page,
     sidepanel,
   });
-  // The `ctxt` address bar keyword (FR-12): suggestions through the lookup
+  // The `ctxt` address bar keyword: suggestions through the lookup
   // gate (lookups on, a local server that confirmed it keeps no search
   // history, history=false), so a typed prefix is never recorded; Enter
   // opens the sidebar on the results through navigate(). The focused
@@ -501,10 +501,10 @@ export default defineBackground(() => {
       },
     }),
   );
-  // Suggested chips and #/@ completion for the sidebar's form (FR-17, FR-18):
+  // Suggested chips and #/@ completion for the sidebar's form:
   // extension pages only. Each request names the form's tab; the worker
   // reads its URL and title and applies the domain lists, the lookups
-  // opt-in for a non-loopback server and pre-submit redaction (NFR-1).
+  // opt-in for a non-loopback server and pre-submit redaction.
   suggestService.serve(
     new SuggestWorker({
       connect: () => streamConnection(apiDeps),
@@ -519,7 +519,7 @@ export default defineBackground(() => {
         return { url, title, incognito };
       },
       embeddings,
-      // The profile is the worker's rule, never the page's (FR-22).
+      // The profile is the worker's rule, never the page's.
       profile: profileOn,
     }),
     { bus, allow: PAGES_ONLY },

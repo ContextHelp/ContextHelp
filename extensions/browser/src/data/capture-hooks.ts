@@ -4,7 +4,7 @@ import { useData } from './provider';
 import { NotSupported, type ConnectionState } from './source';
 import type { Loadable } from './hooks';
 
-/** How long a connection test answers for (FR-15 header). */
+/** How long a connection test answers for. */
 export const CONNECTION_TTL_MS = 30_000;
 
 function loadable<T>(q: { data: T | undefined; isLoading: boolean; error: unknown }, supported: boolean): Loadable<T> {

@@ -116,7 +116,7 @@ function windowOf(params: PageParams | undefined): number | undefined {
 }
 
 /**
- * The sidebar's page sections (FR-11), in the worker. It reads the
+ * The sidebar's page sections, in the worker. It reads the
  * window's active tab itself (pages pass at most a window id) and sends
  * nothing about the page unless the lookup gate allows it: not a private
  * window, lookups on, a local server, the tabs grant, a lookable URL, the

@@ -1,5 +1,5 @@
 /**
- * Item pattern detection (FR-24): from the clicked element up to the
+ * Item pattern detection: from the clicked element up to the
  * nearest ancestor whose siblings share its structure (tag + class
  * signature, >= 3 siblings, similar subtree shape); grids the same way.
  */

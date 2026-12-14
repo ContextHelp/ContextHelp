@@ -5,7 +5,7 @@
  * each event's kind; the page never opens the stream itself
  * (src/token-isolation.test.ts). Any number of subscribers share one port:
  * it connects on the first and closes after the last. Nothing here is
- * global, so several providers and modules can share one feed (DR-6).
+ * global, so several providers and modules can share one feed.
  */
 import { PersistentPort, type PortLike } from '@exo/messaging';
 import { isRelayedEvent, type RelayedEvent } from '../services/events';

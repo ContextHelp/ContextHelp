@@ -17,8 +17,8 @@ export interface HoverCardProps {
 }
 
 /**
- * The card a repainted highlight shows on hover (FR-21): its stance with
- * the note beside it (FR-16), the day it was captured, and the stance it
+ * The card a repainted highlight shows on hover: its stance with
+ * the note beside it, the day it was captured, and the stance it
  * had before. Read only: it takes no pointer and no focus, and is drawn
  * beside the highlight, never over it.
  */

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /**
- * The page-captures answer (S-14) as the worker turns it into a paint
+ * The page-captures answer as the worker turns it into a paint
  * request: owner fields kept, every size bounded, nothing but what the
  * hover card shows. And the in-memory cache it is kept in (TTL 10 min).
  */

@@ -190,7 +190,7 @@ export function outboundCapture(
 /** `error` of a capture whose `attach_to` names an object the caller cannot see, or none. */
 export const ATTACH_NOT_FOUND =
   'The capture you chose to add to is gone or not shared with you, so nothing was saved. Clip again as a new capture.';
-/** `error` of a capture whose `attach_to` names a list object (S-18: lists gain members only by item capture). */
+/** `error` of a capture whose `attach_to` names a list object (lists gain members only by item capture). */
 export const ATTACH_LIST = 'A list cannot take this capture, so nothing was saved. Clip again as a new capture.';
 
 /** What a rejected capture records: the attach refusals in words, else the server message. */

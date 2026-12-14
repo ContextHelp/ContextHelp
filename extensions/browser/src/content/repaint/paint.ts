@@ -60,7 +60,7 @@ const box = (r: DOMRect | DOMRectReadOnly): Box => ({ top: r.top, left: r.left, 
 const within = (r: Box, x: number, y: number) => x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
 
 /**
- * Repaint on revisit (FR-21), in the content script. Each resolved anchor
+ * Repaint on revisit, in the content script. Each resolved anchor
  * is drawn as translucent boxes in its stance colour over the range's line
  * boxes, inside a closed shadow root (ADR-092 rule 15): the page's DOM is
  * not changed, no stylesheet, class, attribute or highlight name is added

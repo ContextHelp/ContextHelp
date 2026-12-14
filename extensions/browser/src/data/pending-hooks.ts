@@ -34,7 +34,7 @@ export interface PendingState {
 /**
  * The pending captures of the page in `tabId` and what the sidebar does
  * with them. Read again at once when the session's profile switches: the
- * footer names the worker's target, which follows it (FR-22).
+ * footer names the worker's target, which follows it.
  */
 export function usePending(tabId: number | undefined): PendingState {
   const { source, client } = useData();

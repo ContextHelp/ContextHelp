@@ -1,5 +1,5 @@
 /**
- * The ingest preview (FR-23) for the tab the capture form shows. The side
+ * The ingest preview for the tab the capture form shows. The side
  * panel holds tabs over a port of its own: the form holds the tab while it
  * would capture the page and releases it on submit, another kind or another
  * tab; the worker shows the preview on the page while any holder keeps it.

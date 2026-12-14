@@ -349,7 +349,7 @@ describe('include anyway', () => {
   });
 });
 
-describe('server-fetched pipeline (S-17)', () => {
+describe('server-fetched pipeline', () => {
   const LABEL = 'Will be ingested · url.repo · GitHub repository · ~312 words · fetched by the server: octo-labs/splitbrain';
 
   it('shows the dry-run label as the worker built it and draws no outline and no dimming', () => {

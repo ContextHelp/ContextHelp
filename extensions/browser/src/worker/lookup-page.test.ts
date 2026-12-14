@@ -12,7 +12,7 @@ const SPREAD = {
 };
 
 /**
- * The sidebar's page reads (FR-10, FR-11): the same gate as the badge,
+ * The sidebar's page reads: the same gate as the badge,
  * with the reason when nothing was sent.
  */
 function world(over: Partial<LookupContext> = {}, answer: (q: string) => Partial<LookupResponse> = () => ({})) {

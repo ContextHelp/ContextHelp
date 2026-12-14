@@ -1,5 +1,5 @@
 /**
- * The side panel is built on the shared UI layer (DR-1): one stylesheet,
+ * The side panel is built on the shared UI layer: one stylesheet,
  * src/ui's, and controls from its primitives and composites.
  */
 declare const require: (id: string) => unknown;

@@ -1,6 +1,6 @@
 /**
- * Text-quote anchors resolved against the page as it is now (FR-21,
- * ADR-092 rule 19). The page's text is read the way the capture read it
+ * Text-quote anchors resolved against the page as it is now
+ * (ADR-092 rule 19). The page's text is read the way the capture read it
  * (`quoteAnchor`: text nodes in document order, whitespace runs collapsed
  * to one space), then the quote is looked for:
  *

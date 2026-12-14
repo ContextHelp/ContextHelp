@@ -10,7 +10,7 @@ export interface PreviewHoldsOptions {
 }
 
 /**
- * The side panel's preview holds (FR-23), over one port opened on the
+ * The side panel's preview holds, over one port opened on the
  * first hold and kept while the panel lives: the worker lets go of every
  * tab the port held when it closes, so a panel closed without cleanup
  * leaves no preview behind. A port the worker closed (it restarted) is

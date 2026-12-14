@@ -3,7 +3,7 @@ import type { CaptureKind, Stance } from '../models/captures';
 
 /**
  * The capture form's draft. Held outside the form so opening a related
- * object in the side panel and coming back keeps it (FR-19): the panel
+ * object in the side panel and coming back keeps it: the panel
  * remounts its start view per route.
  */
 export interface FormDraft {

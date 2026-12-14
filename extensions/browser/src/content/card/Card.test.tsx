@@ -429,7 +429,7 @@ describe('what the card sends: no hints, bounded fields', () => {
   });
 });
 
-describe('the note notice (FR-16)', () => {
+describe('the note notice', () => {
   const OWNER = 'notes are private to you';
   const RESTRICTED = "the server owner can read your notes; people they share with cannot. you won't see it again";
 

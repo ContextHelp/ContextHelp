@@ -1,5 +1,5 @@
 /**
- * Item pattern detection (FR-24): from the clicked element, walk up to the
+ * Item pattern detection: from the clicked element, walk up to the
  * nearest ancestor whose siblings share its structure: the same tag, a
  * like class set, at least `MIN_ITEMS` of them, and a similar subtree
  * shape. Layout is never read, so a CSS grid is found as a list is. Reads

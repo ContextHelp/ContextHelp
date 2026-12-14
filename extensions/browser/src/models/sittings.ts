@@ -2,7 +2,7 @@ import { defineModel } from '@exo/storage';
 import type { StandardSchemaV1, StorageAdapter } from '@exo/types';
 
 /**
- * A sitting: one visit of a page in capture mode (FR-20). Every capture
+ * A sitting: one visit of a page in capture mode. Every capture
  * staged on that visit carries its id; "Capture N" sends them as one batch
  * sharing it. Its carry (hints, mentions, target profile) applies to every
  * pending capture of the sitting when they are sent.

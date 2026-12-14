@@ -15,7 +15,7 @@ export type SessionView = {
 };
 
 /**
- * The sidebar's active profile (FR-22), served by the worker to extension
+ * The sidebar's active profile, served by the worker to extension
  * pages only. Switching never changes the options default ("make default"
  * goes through the settings service). `setActiveProfile(null)` goes back to
  * the options default. Rejects a slug that is not a short single-line string,
