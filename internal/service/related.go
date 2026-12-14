@@ -122,18 +122,9 @@ type RelatedResult struct {
 // costs no read per row; no other caller's hits carry one, on the hit
 // or on its Object.
 func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem retrieval.SemanticSource) (*RelatedResult, error) {
-	url := strings.TrimSpace(req.URL)
-	switch {
-	case url == "":
-		return nil, fmt.Errorf("%w: url is required", ErrInvalidRelated)
-	case req.Limit < 0 || req.Limit > RelatedMaxLimit:
-		return nil, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRelated, RelatedMaxLimit)
-	case len(req.Mentions) > RelatedMaxMentions:
-		return nil, fmt.Errorf("%w: at most %d mentions", ErrInvalidRelated, RelatedMaxMentions)
-	}
-	limit := req.Limit
-	if limit == 0 {
-		limit = RelatedDefaultLimit
+	url, limit, err := validateRelated(req)
+	if err != nil {
+		return nil, err
 	}
 	// req.Profile is a lens: it narrows no leg.
 
@@ -200,6 +191,25 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 		}
 	}
 	return res, nil
+}
+
+// validateRelated checks a related request and returns its trimmed URL
+// and its limit, RelatedDefaultLimit when the request sets none.
+func validateRelated(req RelatedRequest) (url string, limit int, err error) {
+	url = strings.TrimSpace(req.URL)
+	switch {
+	case url == "":
+		return "", 0, fmt.Errorf("%w: url is required", ErrInvalidRelated)
+	case req.Limit < 0 || req.Limit > RelatedMaxLimit:
+		return "", 0, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidRelated, RelatedMaxLimit)
+	case len(req.Mentions) > RelatedMaxMentions:
+		return "", 0, fmt.Errorf("%w: at most %d mentions", ErrInvalidRelated, RelatedMaxMentions)
+	}
+	limit = req.Limit
+	if limit == 0 {
+		limit = RelatedDefaultLimit
+	}
+	return url, limit, nil
 }
 
 // mentionNode is the search matching objects that mention any of the

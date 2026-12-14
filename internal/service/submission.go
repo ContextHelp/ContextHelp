@@ -79,6 +79,27 @@ func validateSubmission(req AnalyzeRequest) error {
 	if req.Raw && strings.TrimSpace(req.LLMTimeout) != "" {
 		return fmt.Errorf("%w: llm_timeout does not apply with raw: a raw capture runs no model", ErrInvalidSubmission)
 	}
+	if err := validateNoteAndData(req); err != nil {
+		return err
+	}
+	if err := validateSubmissionKeys(req); err != nil {
+		return err
+	}
+	if len(req.Metadata) > 0 {
+		b, err := json.Marshal(req.Metadata)
+		if err != nil {
+			return fmt.Errorf("%w: metadata is not JSON: %w", ErrInvalidSubmission, err)
+		}
+		if len(b) > MaxAnalyzeMetadataBytes {
+			return fmt.Errorf("%w: metadata is %d bytes encoded, the limit is %d", ErrInvalidSubmission, len(b), MaxAnalyzeMetadataBytes)
+		}
+	}
+	return nil
+}
+
+// validateNoteAndData checks the note's and the data's size, and that
+// both are text.
+func validateNoteAndData(req AnalyzeRequest) error {
 	if len(req.Note) > MaxAnalyzeNoteBytes {
 		return fmt.Errorf("%w: note is %d bytes, the limit is %d", ErrInvalidSubmission, len(req.Note), MaxAnalyzeNoteBytes)
 	}
@@ -96,6 +117,12 @@ func validateSubmission(req AnalyzeRequest) error {
 			return fmt.Errorf("%w: data is %d bytes encoded, the limit is %d", ErrInvalidSubmission, len(b), MaxAnalyzeDataBytes)
 		}
 	}
+	return nil
+}
+
+// validateSubmissionKeys refuses a source key or URL of a list's key
+// form, and checks the idempotency, source and ambient id limits.
+func validateSubmissionKeys(req AnalyzeRequest) error {
 	// A list's source key is written by an item capture only: a source
 	// key, or a URL a stub page object would be keyed on, of that form
 	// is refused, so no other object can take a list's key.
@@ -122,15 +149,6 @@ func validateSubmission(req AnalyzeRequest) error {
 	} {
 		if len(v) > MaxAnalyzeAmbientIDBytes {
 			return fmt.Errorf("%w: %s is %d bytes, the limit is %d", ErrInvalidSubmission, name, len(v), MaxAnalyzeAmbientIDBytes)
-		}
-	}
-	if len(req.Metadata) > 0 {
-		b, err := json.Marshal(req.Metadata)
-		if err != nil {
-			return fmt.Errorf("%w: metadata is not JSON: %w", ErrInvalidSubmission, err)
-		}
-		if len(b) > MaxAnalyzeMetadataBytes {
-			return fmt.Errorf("%w: metadata is %d bytes encoded, the limit is %d", ErrInvalidSubmission, len(b), MaxAnalyzeMetadataBytes)
 		}
 	}
 	return nil
