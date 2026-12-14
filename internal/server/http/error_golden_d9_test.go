@@ -70,7 +70,7 @@ func d9(method, pattern, path, code string, body any, faults []string, h func(e 
 
 func (d d9Route) with(setup func(*testing.T, *gEnv)) d9Route { d.setup = setup; return d }
 
-// d9Routes lists the 25 routes, in the audit's order.
+// d9Routes lists the 25 routes whose 500 answer sent the error text.
 var d9Routes = func() []d9Route {
 	get, post, patch, del := http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete
 	const ie = "INTERNAL_ERROR"

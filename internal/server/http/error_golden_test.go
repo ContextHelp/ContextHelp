@@ -24,11 +24,11 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
-// The error golden pins (status, code) for every error case of the
-// routes the CLI migration touches, row by row as the error-code audit
-// lists them, before any handler is refactored. A row id is the audit's
-// (P1, EQ6, ...); per-kind rows run once per kind. The message is not
-// pinned: the code is the contract.
+// The error golden pins (status, code) for every error path of the
+// routes the CLI migration touches, one row per error path of each
+// route, before any handler is refactored. A row id names the route
+// group and the path within it (P1, EQ6, ...); per-kind rows run once
+// per kind. The message is not pinned: the code is the contract.
 
 // errGoldenInternal is a store failure carrying internal driver text.
 var errGoldenInternal = errors.New("UNIQUE constraint failed: objects.golden_internal_column")
@@ -119,10 +119,10 @@ func gCode(t *testing.T, rr *httptest.ResponseRecorder) string {
 	return env.Error.Code
 }
 
-// goldenAuditIDs are the row ids of the error-code audit, all 175: the
-// golden runs each once (G and D once per kind), so a dropped row
-// fails here.
-var goldenAuditIDs = strings.Fields(
+// goldenErrorPathIDs are the ids of the per-route error-path rows, all
+// 175: the golden runs each once (G and D once per kind), so a dropped
+// row fails here.
+var goldenErrorPathIDs = strings.Fields(
 	"P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11 S12 S13 S14 E1 E2 E3 " +
 		"E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 I1 I2 I3 I4 I5 I6 I7 I8 I9 I10 I11 I12 I13 I14 I15 I16 I17 V1 V2 " +
 		"V3 V4 V5 V6 V7 V8 V9 V10 R1 R2 C1 C2 C3 C4 C5 C6 C7 L1 L2 L3 L4 L5 L6 G1 G2 G3 G4 G5 D1 D2 D3 D4 D5 " +
@@ -131,13 +131,13 @@ var goldenAuditIDs = strings.Fields(
 		"LO7 F1 F2 F3 F4 F5 SE1 SE2 SE3 FI1 FI2 FI3 FI4 FI5 FI6 FI7 TG1 TG2 TG3 EV1 EV2 EV3 EV4 SH1 SH2 SD1 " +
 		"SD2")
 
-// goldenRowCount is every row the golden runs: the audit's 175, 10 more
+// goldenRowCount is every row the golden runs: the 175 error-path rows, 10 more
 // for G and D running for tags and mentions, a restricted and a
 // no-viewer row on each of the 25 routes whose 500 echoed the error,
 // and the 6 of GET /objects/{id}/related.
 const goldenRowCount = 175 + 10 + 2*25 + 6
 
-func goldenAuditRows() []gRow {
+func goldenErrorPathRows() []gRow {
 	var rows []gRow
 	for _, group := range [][]gRow{
 		goldenCaptureRows(),
@@ -153,27 +153,27 @@ func goldenAuditRows() []gRow {
 	return rows
 }
 
-// The audit rows are exactly the audit's ids, the rest exactly the 25
+// The error-path rows are exactly goldenErrorPathIDs, the rest exactly the 25
 // routes' restricted and no-viewer pairs and the related rows.
 func TestErrorGoldenRowSet(t *testing.T) {
-	audit := map[string]bool{}
-	for _, row := range goldenAuditRows() {
+	paths := map[string]bool{}
+	for _, row := range goldenErrorPathRows() {
 		base, _, _ := strings.Cut(row.id, "/")
-		audit[base] = true
+		paths[base] = true
 	}
 	want := map[string]bool{}
-	for _, id := range goldenAuditIDs {
+	for _, id := range goldenErrorPathIDs {
 		want[id] = true
-		if !audit[id] {
-			t.Errorf("audit row %s has no golden row", id)
+		if !paths[id] {
+			t.Errorf("error-path row %s has no golden row", id)
 		}
 	}
 	if len(want) != 175 {
-		t.Errorf("%d audit ids, want 175", len(want))
+		t.Errorf("%d error-path ids, want 175", len(want))
 	}
-	for id := range audit {
+	for id := range paths {
 		if !want[id] {
-			t.Errorf("golden row %s is not an audit row", id)
+			t.Errorf("golden row %s is not an error-path row", id)
 		}
 	}
 	restricted := map[string]bool{}
@@ -191,7 +191,7 @@ func TestErrorGoldenRowSet(t *testing.T) {
 }
 
 func goldenTrackRows() []gRow {
-	rows := goldenAuditRows()
+	rows := goldenErrorPathRows()
 	rows = append(rows, goldenRestrictedRows()...)
 	return append(rows, goldenObjectRelatedRows()...)
 }

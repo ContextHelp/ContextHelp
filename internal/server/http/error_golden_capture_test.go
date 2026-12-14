@@ -64,7 +64,7 @@ func (c gCaptureRoute) postNoViewer(e *gEnv, body any) *httptest.ResponseRecorde
 var gBadFeedback = []map[string]any{{"value": "go", "kind": "topic", "accepted": true}}
 
 // gSubmissionRows are the rows every capture submission shares, from the
-// feedback check on: ids name the audit rows in order (invalid feedback,
+// feedback check on: ids name the error-path rows in order (invalid feedback,
 // restricted feedback, feedback check failure, restricted stance,
 // unknown pipeline, content conflict, archived pipeline, invalid
 // submission).
