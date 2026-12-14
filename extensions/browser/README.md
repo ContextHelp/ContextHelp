@@ -355,11 +355,13 @@ soon as the typed server is on another origin.
   page asked (`src/models/outbound.ts`): capture staging, note to inbox and
   the `capture.submit` job check the page host, and an item's link host,
   against the domain lists, then redact title, note, hints, mentions,
-  captured text and a list's detected query. A refused page sends
+  captured text and a list's search text (`list.query`, and the same
+  values in `list.url` and `list.pages`). A refused page sends
   nothing: the request rejects with `CaptureOff` and the side panel shows
   "Capture is off for this site in Options."; a queued capture is marked
   rejected with that text. Page URLs are checked, not redacted (the
-  AWS secret rule matches common URL paths). The custom list itself is never
+  AWS secret rule matches common URL paths), but for the search-key
+  values of an item's list URL and pages. The custom list itself is never
   sent to the server. With redaction on, text matching an entry is replaced
   before sending; with it off, captured text goes out as written.
 - The worker refuses an invalid change whole (bad server URL, a domain entry
@@ -1120,17 +1122,23 @@ object on the server (S-18, `POST /capture/item`).
   credentials, fragment or tracking keys); `fields.link` is the same
   normalized link. Without an http(s) link, or past 512 bytes normalized,
   the item has no `source` and the server keys it on the list and its
-  content.
+  content. A link past 512 bytes keeps only its host on this device
+  (never sent), so the domain lists can check it again at "Capture N".
 - The domain lists apply to each item's link as to the page: an item
   whose http(s) link is to a host the lists refuse (a deny match, `*.host`
   on the bare host too, or a host off a non-empty allow list) is not
   staged. Its id in the `stageItems` answer is null and it is counted in
   `refused.domain`; the bar says how many were not staged. "Capture N"
-  checks the link again, so a list changed after staging rejects the item
-  as capture off, unsent. A link that is not http(s) names no host and is
+  checks the link again (its host, for a link past 512 bytes), so a list
+  changed after staging rejects the item as capture off, unsent. A link that is not http(s) names no host and is
   never sent.
 - `list.url` is the page's normalized URL, taken from the sender, never
-  from the draft; `list.pages` is that one page.
+  from the draft; `list.pages` is that one page. Before sending, the value
+  of each of the query keys below in `list.url` and every `list.pages`
+  entry is redacted as `list.query` is (`redactQueryValues` in
+  `src/url/list-query.ts`); every other query pair goes as it is, and a URL
+  with nothing to redact goes byte for byte. This device keeps the list as
+  picked.
 - `list.query`, the detected query, is the value of the first of these
   query keys in the list URL, trimmed, compared without case: `q`,
   `query`, `search`, `search_query`, `keywords`, `keyword`, `term`
@@ -1139,7 +1147,16 @@ object on the server (S-18, `POST /capture/item`).
   on to the next key; a value past 512 characters, or none of the keys,
   sends no query. Nothing but the URL is read: not the page's search box,
   heading or title. The query is redacted like other text before it is
-  sent (`list.query` in the outbound redaction).
+  sent (`list.query` in the outbound redaction), and so is the same value
+  in `list.url` and `list.pages`: with redaction on, a secret-shaped or
+  custom-listed search term goes out in none of the three. Redaction is
+  secret-shape masking, so other search terms reach the server as typed,
+  in all three.
+- The server keys the list object on the sent `list.url` and `list.query`
+  (and the profile): the same page under the same redaction settings
+  sends the same values, so it stays one list. Changing the redaction
+  settings can change what is sent, and so start a new list; two searches
+  that differ only in redacted text are one list.
 - Items can carry third parties' names (authors, bylines); redaction is
   not PII removal.
 - The sidebar's pending list names each item by its title (else the
