@@ -1,11 +1,10 @@
-import { CAPTURE_INJECTION, configure, expect, openPanel, searchBySource, test } from './fixtures';
+import { captureGrants, configure, expect, openPanel, searchBySource, test } from './fixtures';
+
+test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 
 // Scenario 4: a page clipped while dpkms is down is delivered once dpkms is
 // back, exactly once (the proxy counts only requests dpkms answered).
-test.fixme(
-  'offline clip is delivered once when the server returns',
-  { annotation: { type: 'fixme', description: CAPTURE_INJECTION } },
-  async ({ extension, server, site, page }) => {
+test('offline clip is delivered once when the server returns', async ({ extension, server, site, page }) => {
     test.setTimeout(120_000);
     await configure(extension, server);
     await page.goto(site.article);
@@ -25,5 +24,4 @@ test.fixme(
       .toBe(1);
     await expect.poll(async () => (await searchBySource(server, site.article)).total).toBe(1);
     expect(server.proxy.count('POST', '/api/v1/capture/page')).toBe(1);
-  },
-);
+  });

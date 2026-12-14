@@ -11,13 +11,6 @@ import type { Page } from '@playwright/test';
 import { E2E_PROFILE, E2E_TOKEN, apiGet, startServer, type Server } from './dpkms';
 
 /**
- * Why the capture scenarios are fixme. Page captures wait on content-script
- * injection, which waits on the Exo registrar pin.
- */
-export const CAPTURE_INJECTION =
-  'page capture injection waits on the Exo registrar pin (content-script registration with server exclusion)';
-
-/**
  * Test timeout for a granted scenario: dpkms starts, then the browser
  * launches twice (grant phase, test phase) before the test body runs.
  */
@@ -47,6 +40,25 @@ export function serverGrant(server: Server): string {
 export function grants(...permissions: OptionalPermission[]) {
   return async ({ server }: { server: Server }, use: (values: string[]) => Promise<void>) => {
     await use([...permissions, serverGrant(server)]);
+  };
+}
+
+/**
+ * Host grant for the test site: its origin as a match pattern (the port
+ * kept). The first clip of a site asks for this and `scripting` together.
+ */
+export function siteGrant(site: Site): string {
+  return `${new URL(site.article).origin}/*`;
+}
+
+/**
+ * `exoGrants` for a page capture: `grants(...)` plus the test site's host,
+ * the grants a user gives on the way (the server's host on Save, `tabs`
+ * for lookups, `scripting` and the site on the first clip).
+ */
+export function captureGrants(...permissions: OptionalPermission[]) {
+  return async ({ server, site }: { server: Server; site: Site }, use: (values: string[]) => Promise<void>) => {
+    await use([...permissions, serverGrant(server), siteGrant(site)]);
   };
 }
 
@@ -187,11 +199,19 @@ export async function seedCapture(server: Server, url: string): Promise<string> 
   return resultId;
 }
 
-/** The two worker APIs badgeText calls; there is no @types/chrome in this project. */
+/** The worker APIs the assertions below call; there is no @types/chrome in this project. */
 declare const chrome: {
   tabs: { query(q: { url: string }): Promise<Array<{ id?: number }>> };
   action: { getBadgeText(d: { tabId: number }): Promise<string> };
+  scripting: { getRegisteredContentScripts(): Promise<Array<{ id: string; matches?: string[]; excludeMatches?: string[] }>> };
 };
+
+/** The worker's registered content scripts (an assertion, not seeding). */
+export function registeredContentScripts(
+  extension: ExtensionFixture,
+): Promise<Array<{ id: string; matches?: string[]; excludeMatches?: string[] }>> {
+  return extension.evaluate(() => chrome.scripting.getRegisteredContentScripts());
+}
 
 /** The action badge text on the tab showing `url`, read in the worker (an assertion, not seeding). */
 export function badgeText(extension: ExtensionFixture, url: string): Promise<string> {
