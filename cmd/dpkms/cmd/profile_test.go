@@ -48,7 +48,9 @@ func runProfile(t *testing.T, path string, args ...string) (string, error) {
 	return out, err
 }
 
-const restartLine = "applies when dpkms restarts (dpkms reboot under a supervisor, or stop and start dpkms serve)"
+// restartLine is the report with no instance running: the test run dir
+// holds no pidfile.
+const restartLine = "applies at next start"
 
 func TestDpkmsProfileCreate(t *testing.T) {
 	path := profileConfig(t, "# my instance\nprofile:\n  profiles:\n    ops:\n      description: Ops\n")
@@ -88,7 +90,7 @@ func TestDpkmsProfileCreateJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
 		t.Fatalf("decode %q: %v", out, err)
 	}
-	if got["name"] != "growth" || got["created"] != true || got["applies"] != "restart" {
+	if got["name"] != "growth" || got["created"] != true || got["applies"] != "next_start" {
 		t.Errorf("json = %v", got)
 	}
 }
@@ -247,25 +249,38 @@ func TestDpkmsProfileAbsentConfigUsesDirectoryOwner(t *testing.T) {
 	}
 }
 
-// create and rm refuse a profile name that is not a slug (exit 2) and
-// leave the file unchanged.
+// create refuses a profile name that is not a slug (exit 2); rm finds
+// no profile by it (exit 3). Neither changes the file.
 func TestDpkmsProfileRejectsInvalidName(t *testing.T) {
 	path := profileConfig(t, "profile:\n  profiles:\n    ops: {}\n")
 	before := readConfig(t, path)
 	for _, name := range []string{"a.b", "Work", "_x", "has space", "a:b", "", strings.Repeat("a", 65)} {
-		for _, verb := range []string{"create", "rm"} {
-			_, err := runProfile(t, path, "profile", verb, name)
-			var oe *output.Error
-			if !errors.As(err, &oe) || oe.ExitCode != output.ExitUsage {
-				t.Errorf("%s %q: err = %v; want exit 2", verb, name, err)
-				continue
-			}
-			if !strings.Contains(oe.Message, "invalid profile name") {
-				t.Errorf("%s %q: message %q; want it to name the invalid profile name", verb, name, oe.Message)
-			}
+		_, err := runProfile(t, path, "profile", "create", name)
+		var oe *output.Error
+		if !errors.As(err, &oe) || oe.ExitCode != output.ExitUsage {
+			t.Errorf("create %q: err = %v; want exit 2", name, err)
+		} else if !strings.Contains(oe.Message, "invalid profile name") {
+			t.Errorf("create %q: message %q; want it to name the invalid profile name", name, oe.Message)
+		}
+		_, err = runProfile(t, path, "profile", "rm", name)
+		if !errors.As(err, &oe) || oe.ExitCode != output.ExitNotFound {
+			t.Errorf("rm %q: err = %v; want NOT_FOUND (exit 3)", name, err)
 		}
 	}
 	if readConfig(t, path) != before {
 		t.Fatal("an invalid name changed the file")
+	}
+}
+
+// rm removes a profile the instance config holds under a name the name
+// rule now rejects: the way out of a config the instance refuses.
+func TestDpkmsProfileRmInvalidExistingName(t *testing.T) {
+	path := profileConfig(t, "profile:\n  profiles:\n    Old.Name:\n      description: legacy\n    ops: {}\n")
+	out, err := runProfile(t, path, "profile", "rm", "Old.Name")
+	if err != nil {
+		t.Fatalf("rm: %v\n%s", err, out)
+	}
+	if got := readConfig(t, path); strings.Contains(got, "Old.Name") || !strings.Contains(got, "ops") {
+		t.Errorf("config after rm:\n%s", got)
 	}
 }

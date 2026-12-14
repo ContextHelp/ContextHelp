@@ -117,10 +117,13 @@ type Service struct {
 	// suggestModelTimeout bounds one suggestion model call; zero is
 	// defaultSuggestModelTimeout.
 	suggestModelTimeout time.Duration
-	// profileSource is where profile definitions are read when another
-	// writer changes them while serving (WithProfileSource); nil reads
-	// Cfg.
-	profileSource ProfileSource
+	// configSnapshot hands out the running instance's current config
+	// (WithConfigSnapshot); profile reads take it once per call. nil
+	// reads Cfg.
+	configSnapshot func() *config.Config
+	// startDefault is the default profile the operator chose at start
+	// (WithStartDefaultProfile); nil leaves it to the config.
+	startDefault *string
 }
 
 func utcTimePtr(t *time.Time) *time.Time {

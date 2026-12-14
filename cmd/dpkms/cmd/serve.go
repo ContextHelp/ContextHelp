@@ -14,7 +14,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/charmbracelet/huh"
@@ -55,6 +54,11 @@ var serveCmd = &cobra.Command{
 
 The worker processes jobs enqueued by 'ctxt analyze' and executes
 the configured pipelines to create knowledge objects.
+
+SIGHUP reloads the profile section of the configuration; it does not
+stop the server. A serve started in a terminal keeps running when the
+terminal closes: use 'dpkms reboot' to restart it and 'dpkms shutdown'
+(or 'dpkms stop') to end it.
 
 Examples:
   # Start with default settings
@@ -198,8 +202,13 @@ func runServe(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Resolve default profile: flag > config default > inline bool > interactive.
-	resolveDefaultProfile(cmd)
+	// The start default profile: --profile, else the start picker when
+	// the config names none. profile.default itself reloads.
+	startProfile := startDefaultProfile(cmd.Flags(), cfg.Profile, isTTY(), pickStartProfile)
+	cfgOpts, err := config.LoadOptions(binName, "", cfgPaths, cfgOverrides)
+	if err != nil {
+		return err
+	}
 
 	settings := resolveServeSettings(cmd.Flags(), cfg)
 	if err := settings.validate(); err != nil {
@@ -365,21 +374,23 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// server builds the same stack.
 	embResolver := newEmbeddingResolver()
 	st, err := stack.Build(stack.Inputs{
-		Config:        cfg,
-		Driver:        driver,
-		KeyProvider:   keyProvider,
-		Access:        access,
-		PolicyBus:     hubBus,
-		Embeddings:    embResolver,
-		Browser:       browserClient,
-		StepsPath:     stepsPath,
-		ConfigPath:    config.GetConfigPath(binName),
-		Probes:        healthProbes,
-		DevCORS:       settings.dev,
-		HTTPPort:      port,
-		Warnings:      os.Stderr,
-		Notes:         os.Stdout,
-		StrictSharing: strictSharing,
+		Config:              cfg,
+		Driver:              driver,
+		KeyProvider:         keyProvider,
+		Access:              access,
+		PolicyBus:           hubBus,
+		Embeddings:          embResolver,
+		Browser:             browserClient,
+		StepsPath:           stepsPath,
+		ConfigPath:          config.GetConfigPath(binName),
+		ConfigOptions:       &cfgOpts,
+		Probes:              healthProbes,
+		DevCORS:             settings.dev,
+		HTTPPort:            port,
+		Warnings:            os.Stderr,
+		Notes:               os.Stdout,
+		StrictSharing:       strictSharing,
+		StartDefaultProfile: startProfile,
 	})
 	if err != nil {
 		return err
@@ -516,7 +527,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err := pidfile.CheckNameConflict(runDir, instanceName); err != nil {
 		return err
 	}
+	// Absolute, so dpkms profile run from another directory finds the
+	// instance reading the file it edits.
 	configPath := cfgFile
+	if configPath != "" {
+		configPath = absPath(configPath)
+	}
 	var browserPort int
 	if browserMgr != nil {
 		browserPort = browserMgr.Port()
@@ -663,8 +679,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// released right after, so a signal is never parked on a channel
 	// nobody reads: during cleanup below it takes its default action.
 	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(sigCh, stopSignals...)
 	runner.signals = sigCh
+	reloadCtx, stopReload := context.WithCancel(context.Background())
+	defer stopReload()
+	watchConfigReload(reloadCtx, st.Config)
 
 	fmt.Println()
 	fmt.Println("dPKMS is ready. Press Ctrl+C to stop.")
@@ -834,53 +853,46 @@ func daemonize() error {
 	return nil
 }
 
-// resolveDefaultProfile ensures cfg.Profile.Default is set before the server
-// starts. Priority:
-//  1. --profile flag, even empty (no default profile)
-//  2. profile.default from CTXT_PROFILE or config file (cfg.Profile.Default, set by Load())
-//  3. If exactly one profile is defined, use it automatically.
-//  4. If multiple profiles and none flagged as default, prompt the user to pick.
-//
-// Steps 1-2 are config.ProfileConfig.Active, the rule ctxt's commands share.
-// Non-interactive contexts (no TTY) fall through without error if no default is
-// set — the server starts with no active profile.
-func resolveDefaultProfile(cmd *cobra.Command) {
-	flag, _ := cmd.Flags().GetString("profile")
-	flagSet := cmd.Flags().Changed("profile")
-	cfg.Profile.Default = cfg.Profile.Active(flag, flagSet)
-	if flagSet || cfg.Profile.Default != "" {
-		return
+// startDefaultProfile returns the default profile the operator chose
+// at start, held until restart, or nil to leave it to the config
+// (profile.default from the file or CTXT_PROFILE, else the one profile
+// marked default: true, else the only profile), which a reload can
+// change. The choice is, in order:
+//  1. --profile, even empty (no default profile);
+//  2. with no default in the config and several profiles, the profile
+//     picked at the start prompt (interactive only; "(none)" picks no
+//     default, cancelling leaves it to the config).
+func startDefaultProfile(flags *pflag.FlagSet, pc config.ProfileConfig, interactive bool, pick profilePicker) *string {
+	if flags.Changed("profile") {
+		flag, _ := flags.GetString("profile")
+		return &flag
 	}
-
-	profiles := cfg.Profile.Profiles
-	if len(profiles) == 0 {
-		return // no profiles defined; nothing to resolve
+	if pc.EffectiveDefault() != "" || len(pc.Profiles) < 2 || !interactive {
+		return nil
 	}
-
-	names := make([]string, 0, len(profiles))
-	for name := range profiles {
+	names := make([]string, 0, len(pc.Profiles))
+	for name := range pc.Profiles {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-
-	// Single profile: use it automatically.
-	if len(names) == 1 {
-		cfg.Profile.Default = names[0]
-		return
+	selected, ok := pick(names, pc.Profiles)
+	if !ok {
+		return nil
 	}
+	return &selected
+}
 
-	// Multiple profiles, no default — interactive picker (requires a TTY).
-	if !isTTY() {
-		return // headless: start without a default profile
-	}
+// profilePicker asks the operator for a default profile among names;
+// ok is false when they decline.
+type profilePicker func(names []string, profiles map[string]config.FocusProfile) (name string, ok bool)
 
-	// Build huh select options: one per profile + a "(none)" option.
+// pickStartProfile is the terminal prompt for startDefaultProfile.
+func pickStartProfile(names []string, profiles map[string]config.FocusProfile) (string, bool) {
 	opts := make([]huh.Option[string], 0, len(names)+1)
 	for _, name := range names {
-		p := profiles[name]
 		label := name
-		if p.Description != "" {
-			label = name + " — " + p.Description
+		if d := profiles[name].Description; d != "" {
+			label = name + " — " + d
 		}
 		opts = append(opts, huh.NewOption(label, name))
 	}
@@ -895,17 +907,12 @@ func resolveDefaultProfile(cmd *cobra.Command) {
 				Value(&selected),
 		),
 	)
-
+	// Cancelling (Ctrl+C / Esc) is a valid answer, not a startup
+	// failure: the default stays with the config.
 	if err := form.Run(); err != nil {
-		// User canceled (Ctrl+C / Esc) — proceed without a profile. The
-		// prompt is a convenience for picking a default; declining it is a
-		// valid choice, not a startup failure.
-		return
+		return "", false
 	}
-
-	if selected != "" {
-		cfg.Profile.Default = selected
-	}
+	return selected, true
 }
 
 // isTTY reports whether stdin is an interactive terminal.

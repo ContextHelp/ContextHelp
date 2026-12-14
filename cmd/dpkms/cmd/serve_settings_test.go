@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,41 +124,80 @@ func TestServeSettings_UnpassedFlagKeepsConfig(t *testing.T) {
 	})
 }
 
-// resolveDefaultProfile settles cfg.Profile.Default: --profile, then
-// profile.default (config file or CTXT_PROFILE), then the only profile.
-func TestResolveDefaultProfile(t *testing.T) {
+// startDefaultProfile holds only the operator's start choice (--profile,
+// the start picker); profile.default (config file or CTXT_PROFILE) and
+// the only profile stay with the config, so a reload can change them.
+func TestStartDefaultProfile(t *testing.T) {
 	const twoProfiles = "profile:\n  default: b\n  profiles:\n    a: {}\n    b: {}\n"
+	const twoUnmarked = "profile:\n  profiles:\n    a: {}\n    b: {}\n"
+	none, a := "", "a"
 	for _, tc := range []struct {
-		name string
-		body string
-		env  map[string]string
-		args []string
-		want string
+		name        string
+		body        string
+		env         map[string]string
+		args        []string
+		interactive bool
+		pick        string
+		cancel      bool
+		wantStart   *string
+		wantDefault string
 	}{
-		{name: "config default", body: twoProfiles, want: "b"},
-		{name: "env over config", body: twoProfiles, env: map[string]string{config.EnvProfile: "a"}, want: "a"},
-		{name: "flag over config", body: twoProfiles, args: []string{"--profile", "a"}, want: "a"},
-		{name: "flag over env", body: twoProfiles, env: map[string]string{config.EnvProfile: "b"}, args: []string{"--profile", "a"}, want: "a"},
-		{name: "empty flag selects none", body: "profile:\n  default: solo\n  profiles:\n    solo: {}\n", args: []string{"--profile", ""}, want: ""},
-		{name: "single profile", body: "profile:\n  profiles:\n    solo: {}\n", want: "solo"},
-		{name: "no profiles", want: ""},
+		{name: "config default", body: twoProfiles, wantDefault: "b"},
+		{name: "env over config", body: twoProfiles, env: map[string]string{config.EnvProfile: "a"}, wantDefault: "a"},
+		{name: "flag over config", body: twoProfiles, args: []string{"--profile", "a"}, wantStart: &a, wantDefault: "a"},
+		{name: "flag over env", body: twoProfiles, env: map[string]string{config.EnvProfile: "b"}, args: []string{"--profile", "a"}, wantStart: &a, wantDefault: "a"},
+		{name: "empty flag selects none", body: "profile:\n  default: solo\n  profiles:\n    solo: {}\n", args: []string{"--profile", ""}, wantStart: &none, wantDefault: ""},
+		{name: "single profile", body: "profile:\n  profiles:\n    solo: {}\n", wantDefault: "solo"},
+		{name: "no profiles", wantDefault: ""},
+		{name: "headless several unmarked", body: twoUnmarked, wantDefault: ""},
+		{name: "picker choice", body: twoUnmarked, interactive: true, pick: "a", wantStart: &a, wantDefault: "a"},
+		{name: "picker none", body: twoUnmarked, interactive: true, pick: "", wantStart: &none, wantDefault: ""},
+		{name: "picker canceled", body: twoUnmarked, interactive: true, cancel: true, wantDefault: ""},
+		{name: "picker skipped with a default", body: twoProfiles, interactive: true, pick: "a", wantDefault: "b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prev := cfg
-			t.Cleanup(func() { cfg = prev })
-			cfg = loadServeConfig(t, tc.body, tc.env)
+			c := loadServeConfig(t, tc.body, tc.env)
 
 			resetAllFlags(serveCmd)
 			t.Cleanup(func() { resetAllFlags(serveCmd) })
 			if err := serveCmd.ParseFlags(tc.args); err != nil {
 				t.Fatalf("parse %v: %v", tc.args, err)
 			}
-			resolveDefaultProfile(serveCmd)
-			if cfg.Profile.Default != tc.want {
-				t.Errorf("cfg.Profile.Default = %q, want %q", cfg.Profile.Default, tc.want)
+			picked := false
+			pick := func([]string, map[string]config.FocusProfile) (string, bool) {
+				picked = true
+				return tc.pick, !tc.cancel
+			}
+			before := c.Profile.Default
+			got := startDefaultProfile(serveCmd.Flags(), c.Profile, tc.interactive, pick)
+			if c.Profile.Default != before {
+				t.Errorf("config mutated: profile.default %q -> %q", before, c.Profile.Default)
+			}
+			switch {
+			case got == nil && tc.wantStart != nil, got != nil && tc.wantStart == nil:
+				t.Fatalf("start default = %v, want %v", ptrString(got), ptrString(tc.wantStart))
+			case got != nil && *got != *tc.wantStart:
+				t.Fatalf("start default = %q, want %q", *got, *tc.wantStart)
+			}
+			if picked && !tc.interactive {
+				t.Error("picker ran without a terminal")
+			}
+			eff := c.Profile.EffectiveDefault()
+			if got != nil {
+				eff = *got
+			}
+			if eff != tc.wantDefault {
+				t.Errorf("effective default = %q, want %q", eff, tc.wantDefault)
 			}
 		})
 	}
+}
+
+func ptrString(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%q", *p)
 }
 
 // TestServeSettingsRejectNonPositiveWorkers: workers 0 or negative, from the

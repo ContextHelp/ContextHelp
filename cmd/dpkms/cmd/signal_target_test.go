@@ -1,3 +1,5 @@
+//go:build !windows
+
 package cmd
 
 import (
@@ -77,7 +79,7 @@ func TestSignalCommands_DefaultTargetsServerPort(t *testing.T) {
 		sig  syscall.Signal
 	}{
 		{"shutdown", syscall.SIGTERM},
-		{"reboot", syscall.SIGHUP},
+		{"reboot", syscall.SIGUSR2},
 	} {
 		t.Run(tc.name+"/config file", func(t *testing.T) {
 			dir := hermeticConfigEnv(t)

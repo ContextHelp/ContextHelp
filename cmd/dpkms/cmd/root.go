@@ -36,6 +36,10 @@ ContextHelp's knowledge management capabilities.`
 var (
 	cfgFile string
 	cfg     *config.Config
+	// cfgPaths and cfgOverrides are the -c layers cfg was loaded with;
+	// serve reloads the profile section from the same layers.
+	cfgPaths     []string
+	cfgOverrides map[string]any
 
 	version   string
 	buildTime string
@@ -367,8 +371,10 @@ func initConfig() {
 	if err != nil {
 		initConfigErr = err
 		cfg, cfgFile = nil, ""
+		cfgPaths, cfgOverrides = nil, nil
 		return
 	}
+	cfgPaths, cfgOverrides = paths, overrides
 
 	if err := config.EnsureConfigDir(binName); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to ensure config directory: %v\n", err)

@@ -85,8 +85,10 @@ func TestProfileFocusProfileRoundTrip(t *testing.T) {
 		Schema: config.ProfileSchema{Version: 2, EntityTypes: []string{"decision"}, TopicVocabulary: []string{"security"},
 			ClassificationRules: []config.ClassificationRule{{Pattern: "(?i)deploy", Type: "task"}}},
 	}
+	// A second profile keeps "full" from being the default as the only
+	// profile.
 	srv := dpkmstest.Start(t, storageutil.NewTestDriver(t), dpkmstest.WithKeys(),
-		dpkmstest.WithProfiles(config.ProfileConfig{Profiles: map[string]config.FocusProfile{"full": def}}))
+		dpkmstest.WithProfiles(config.ProfileConfig{Profiles: map[string]config.FocusProfile{"full": def, "other": {}}}))
 	p, ok, err := roleClient(t, srv, dpkmstest.RoleAdmin).Profile(context.Background(), "full")
 	if err != nil || !ok {
 		t.Fatalf("Profile(full) = %v, %v", ok, err)

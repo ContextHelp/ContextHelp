@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	kitbus "hop.top/kit/go/runtime/bus"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
@@ -18,22 +20,40 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
-// profileStack builds a private stack whose config holds profiles and
-// whose profile event subscriber writes back to a temp config file.
+// profileStack builds a private stack over an instance config file
+// holding profiles, loaded through the loader options dpkms serve uses,
+// so the profile event subscriber's edits and Reload reach the served
+// profiles. It returns the stack and the file.
 func profileStack(t *testing.T, profiles map[string]config.FocusProfile) *Stack {
 	t.Helper()
+	st, _ := profileStackFile(t, profiles, nil)
+	return st
+}
+
+func profileStackFile(t *testing.T, profiles map[string]config.FocusProfile, hub kitbus.Bus) (*Stack, string) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dpkms.yaml")
+	writeProfiles(t, path, profiles)
+	opts, err := config.LoadOptions("dpkms", "", []string{path}, nil)
+	if err != nil {
+		t.Fatalf("LoadOptions: %v", err)
+	}
 	cfg := stubProviders(&config.Config{})
-	cfg.Profile.Profiles = profiles
 	access, err := ResolveInboundAuth(cfg, false)
 	if err != nil {
 		t.Fatalf("ResolveInboundAuth: %v", err)
 	}
+	if hub == nil {
+		hub = kitbus.New()
+	}
 	st, err := Build(Inputs{
-		Config:     cfg,
-		Driver:     storageutil.NewTestDriver(t),
-		Access:     access,
-		PolicyBus:  kitbus.New(),
-		ConfigPath: filepath.Join(t.TempDir(), "dpkms.yaml"),
+		Config:        cfg,
+		Driver:        storageutil.NewTestDriver(t),
+		Access:        access,
+		PolicyBus:     hub,
+		ConfigPath:    path,
+		ConfigOptions: &opts,
 	})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -42,7 +62,26 @@ func profileStack(t *testing.T, profiles map[string]config.FocusProfile) *Stack 
 	// Closing the bus waits for the subscriber's handlers still in
 	// flight, so none writes the config after the temp dir is removed.
 	t.Cleanup(func() { _ = st.Bus.Close(context.Background()) })
-	return st
+	return st, path
+}
+
+// writeProfiles writes the instance config file: a data dir in the
+// file's directory and the profile section.
+func writeProfiles(t *testing.T, path string, profiles map[string]config.FocusProfile) {
+	t.Helper()
+	doc := map[string]any{
+		"storage": map[string]any{"data_dir": filepath.Join(filepath.Dir(path), "data")},
+	}
+	if profiles != nil {
+		doc["profile"] = map[string]any{"profiles": profiles}
+	}
+	raw, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // listProfiles fetches GET /api/v1/profiles as the private owner.

@@ -16,19 +16,23 @@ import (
 )
 
 // The instance's focus profiles live in its own config file (ADR-077
-// §6). These operator commands edit that file; no HTTP route writes a
-// profile. ctxt reads the definitions over GET /profiles.
-
-// profileAppliesLine tells the operator when an edit takes effect: the
-// instance reads its profiles once, at start.
-const profileAppliesLine = "applies when dpkms restarts (dpkms reboot under a supervisor, or stop and start dpkms serve)"
+// §6). These operator commands edit that file, then ask a running
+// instance that reads it to reload (profile_apply.go); no HTTP route
+// writes a profile. ctxt reads the definitions over GET /profiles.
 
 // profileOwnerHelp is the paragraph every write verb's Long carries.
 const profileOwnerHelp = `Edits the instance's config file (-c, else the user config file) in
 place. Refused (exit 5) when run as a user other than the file's owner
 (the owner of the directory it would be created in, when it does not
 exist yet): a write as root or another user would leave a file the
-instance may not read. Windows: no owner check. The change ` + profileAppliesLine + `.`
+instance may not read. Windows: no owner check.
+
+A running instance that reads the file reloads it (SIGHUP) and the
+command reports the change applied; with none running it applies at
+next start. An instance that keeps its old profiles refused the reload
+(other config changes need a restart, or the profile section does not
+validate): the file stays written and the command exits 1. Windows: no
+reload signal, the change applies at next start.`
 
 var dpkmsProfileCmd = &cobra.Command{
 	Use:   "profile",
@@ -62,7 +66,9 @@ var dpkmsProfileRmCmd = &cobra.Command{
 	Use:   "rm <profile>",
 	Short: "Remove a focus profile from the instance config",
 	Long: `Remove a focus profile. When it was the instance's default, the
-default is cleared too.
+default is cleared too. Any name the config holds is accepted, also one
+the profile name rule rejects, so a config the instance refuses to
+start with can be repaired.
 
 ` + profileOwnerHelp + `
 
@@ -116,7 +122,6 @@ func init() {
 		{Title: "Create a profile", Command: "dpkms profile create research"},
 	})
 	cliconv.WithNextSteps(dpkmsProfileCreateCmd, []cliconv.NextStep{
-		{Suggest: "dpkms reboot", Reason: "the instance reads its profiles at start"},
 		{Suggest: "ctxt profile view <profile>", Reason: "read the definition back from the instance"},
 	})
 
@@ -127,7 +132,7 @@ func init() {
 		{Title: "Remove a profile", Command: "dpkms profile rm research --confirm-token=<sha>"},
 	})
 	cliconv.WithNextSteps(dpkmsProfileRmCmd, []cliconv.NextStep{
-		{Suggest: "dpkms reboot", Reason: "the instance reads its profiles at start"},
+		{Suggest: "ctxt profile list", Reason: "list the profiles the instance serves"},
 	})
 
 	for _, c := range []*cobra.Command{dpkmsSchemaAddTypeCmd, dpkmsSchemaAddTopicCmd, dpkmsSchemaAddRuleCmd} {
@@ -236,17 +241,6 @@ func layerError(err error, path string) error {
 	return err
 }
 
-// reportProfileEdit prints what changed and when it applies, in the form
-// asked for.
-func reportProfileEdit(cmd *cobra.Command, doc map[string]any, line string) error {
-	if isJSONOutput() {
-		doc["applies"] = "restart"
-		return outputJSON(cmd.OutOrStdout(), doc)
-	}
-	_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n", line, profileAppliesLine)
-	return err
-}
-
 func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 	name := args[0]
 	if err := checkProfileName(name); err != nil {
@@ -261,20 +255,19 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 		e.SuggestedFix = "choose a different name, or run `ctxt profile view " + name + "` to inspect the existing one"
 		return e
 	}
-	if err := config.CreateProfile(path, name); err != nil {
+	if err := config.CreateProfile(path, name, config.PlaceholderProfile(name)); err != nil {
 		if errors.Is(err, config.ErrProfileExists) {
 			return output.ConflictError(err.Error())
 		}
 		return fmt.Errorf("create profile: %w", err)
 	}
-	return reportProfileEdit(cmd, map[string]any{"name": name, "created": true}, "Created profile: "+name)
+	return reportProfileEdit(cmd, path, profileHas(name), map[string]any{"name": name, "created": true}, "Created profile: "+name)
 }
 
+// runDpkmsProfileRm takes any name the config holds, including one the
+// name rule rejects: removing it is how an operator repairs the config.
 func runDpkmsProfileRm(cmd *cobra.Command, args []string) error {
 	name := args[0]
-	if err := checkProfileName(name); err != nil {
-		return err
-	}
 	path, err := profileConfigPath()
 	if err != nil {
 		return err
@@ -285,7 +278,7 @@ func runDpkmsProfileRm(cmd *cobra.Command, args []string) error {
 	if err := config.RemoveProfile(path, name); err != nil {
 		return fmt.Errorf("remove profile: %w", layerError(err, path))
 	}
-	return reportProfileEdit(cmd, map[string]any{"name": name, "removed": true}, "Removed profile: "+name)
+	return reportProfileEdit(cmd, path, profileLacks(name), map[string]any{"name": name, "removed": true}, "Removed profile: "+name)
 }
 
 // editSchema runs one schema edit on the instance config and reports
@@ -302,7 +295,7 @@ func editSchema(cmd *cobra.Command, name string, mutate func(*config.ProfileSche
 	if err != nil {
 		return layerError(err, path)
 	}
-	return reportProfileEdit(cmd, map[string]any{"profile": name, "version": version},
+	return reportProfileEdit(cmd, path, schemaAt(name, version), map[string]any{"profile": name, "version": version},
 		fmt.Sprintf("%s (v%d)", line, version))
 }
 

@@ -1,16 +1,16 @@
 package events
 
 import (
-	"hop.top/kit/go/runtime/bus"
+	"log/slog"
 
-	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"hop.top/kit/go/runtime/bus"
 )
 
-// SetupSubscriber registers the profile auto-provisioning subscriber on the bus.
-// Call after bus creation in serve startup. cfgPath is the path to config.yaml
-// for write-back on profile mutations.
-func SetupSubscriber(b bus.Bus, cfg *config.Config, cfgPath string) *Subscriber {
-	sub := NewSubscriber(cfg, cfgPath)
-	sub.Register(b)
-	return sub
+// SetupSubscriber registers the profile auto-provisioning subscriber on
+// the bus and returns the func that removes it. Call after bus creation
+// in serve startup. cfgPath is the instance config file the profile
+// entries are edited in; reload reloads the running config after each
+// edit.
+func SetupSubscriber(b bus.Bus, cfgPath string, reload func() error, log *slog.Logger) func() {
+	return NewSubscriber(cfgPath, reload, log).Register(b)
 }

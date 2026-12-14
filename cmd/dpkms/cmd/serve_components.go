@@ -9,7 +9,6 @@ import (
 	gohttp "net/http"
 	"os"
 	"sort"
-	"syscall"
 	"time"
 )
 
@@ -97,8 +96,8 @@ func (r *componentRunner) run(parent context.Context) error {
 				fmt.Fprintf(r.log, "Received %s while stopping; exiting without waiting for %v\n", sig, sortedNames(running))
 				return errors.Join(failure, fmt.Errorf("shutdown interrupted by %s; still running: %v", sig, sortedNames(running)))
 			}
-			if sig == syscall.SIGHUP {
-				fmt.Fprintln(r.log, "Received SIGHUP — restarting...")
+			if isRestartSignal(sig) {
+				fmt.Fprintln(r.log, "Received SIGUSR2 — restarting...")
 			} else {
 				fmt.Fprintln(r.log, "Shutting down gracefully...")
 			}
