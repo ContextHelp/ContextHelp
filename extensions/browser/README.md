@@ -168,7 +168,12 @@ changes to the real registry once `@exo/*` is published.
 
 `EXO_LOCAL` is the Exo working tree (the directory containing `packages/`).
 `scripts/link-exo.sh` runs `pnpm install` with `scripts/local-exo.pnpmfile.cjs`,
-which rewrites every `@exo/*` dependency to a `link:` path under `EXO_LOCAL`.
+which rewrites every `@exo/*` dependency to a `link:` path under `EXO_LOCAL`,
+except `@exo/e2e`, installed as a `file:` copy: a link would resolve its
+`@playwright/test` peer from the Exo checkout, a second Playwright with another
+browser revision, and no spec would run. The copy resolves the peer to this
+project's exact pin. The overlay is dev tooling kept in this repo; it goes
+away with the published packages.
 No lockfile is read or written, so no machine-specific path is committed.
 Rebuild the Exo packages after pulling Exo changes.
 
@@ -182,7 +187,8 @@ CI's `extensions` job checks out Exo at `EXO_REF` (a full commit SHA in
 (development mode, every configured browser), and uploads one artifact per
 browser: `ctxt-browser-chrome`, and `ctxt-browser-firefox` once `browsers`
 lists `firefox`; a declared browser without a zip, or one that did not pass
-the strict check, fails the job. These artifacts are development builds, a
+the strict check, fails the job. It then builds `dpkms`, installs Playwright's
+Chromium and runs the e2e suite (see E2E). These artifacts are development builds, a
 development aid: never publish them (see Release). Run the same steps from the repo root with
 `EXO_LOCAL=/path/to/exo make ci-extensions`; the checkout must be at
 `EXO_REF`, and the first target runs `pnpm install` and `pnpm build` in it.
@@ -651,8 +657,59 @@ pnpm check               # exo check --strict (development; Chrome only, see Bro
 pnpm lint                # import boundary of src/ui and src/data
 pnpm build               # development -> .exo/dist-{chrome,firefox}-mv3-development/
 pnpm zip                 # both zips in .exo/
-pnpm e2e                 # side panel and options smoke, Chrome (needs Playwright Chromium)
+pnpm e2e                 # Playwright e2e in Chromium, see E2E
 ```
+
+## E2E
+
+`pnpm e2e` (`exo test:e2e`) builds the extension, then runs `e2e/*.spec.ts`
+in Playwright's Chromium, headless. From the repo root:
+
+```sh
+make install-browser-ext-chromium   # once: Playwright's Chromium, with OS packages
+make e2e-browser-ext                # builds bin/dpkms, runs pnpm e2e against it
+```
+
+Running `pnpm e2e` here directly needs `EXO_PUBLIC_CTXT_SERVER_URL` (the
+e2e build is a production build; the make target passes a reserved `.test`
+name nothing answers) and, optionally, `DPKMS_BIN`: without it the harness
+runs `go build -tags fts5 ./cmd/dpkms` once per worker.
+
+`e2e/dpkms.ts` is the server harness: a real `dpkms serve` on a free
+loopback port, with a throwaway config, sqlite store and `HOME` (nothing read
+from yours), protected access with one static API key (`e2e-token`, roles
+reader and writer) and profile `work` as the default. It waits for
+`/health`, and stops the whole process group at teardown. In front of it, a
+reverse proxy counts every request dpkms answers, per method and path, with
+its status; while dpkms is stopped the proxy drops the connection and counts
+nothing. Specs give the extension the proxy's URL and assert on the counts.
+`e2e/fixtures.ts` adds the `server` and `site` (a local page to capture)
+fixtures and the options, side panel and badge helpers.
+
+| Spec | Checks | State |
+| --- | --- | --- |
+| `surface` | side panel and options render; no popup | runs |
+| `harness` | dpkms through the proxy, no extension: `/health`, static token accepted, wrong token 401, stop and restart; counts | runs |
+| `capture` | Clip page: captured, one object for the URL, profile `work` | fixme (1, 2) |
+| `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | fixme (1) |
+| `sidepanel` | This page shows the captured object and its Related section | fixme (1) |
+| `offline` | a clip made while dpkms is down is delivered once it is back | fixme (1, 2) |
+| `auth` | wrong token: unauthorized state, one POST answered 401, no retry | fixme (1) |
+
+The fixme specs are written in full and skipped, each with its reason:
+
+1. **No headless optional permission grant.** Settings are saved only
+   through the options page, as a user does; Save asks for the server's host
+   grant, and lookups for the `tabs` grant, with `chrome.permissions.request`.
+   Headless Chromium has no prompt to answer, so the request never settles
+   (the `@exo/e2e` README says the same). Grants are not seeded any other way
+   (no worker-side writes, no profile edits): this is an Exo gap.
+2. **Page capture injection.** Clipping a page needs the content script
+   injected into the tab, which waits on Exo's content-script registration
+   (with the server excluded) at the pinned commit.
+
+`badge` and `sidepanel` put their object into dpkms over the API, and `auth`
+sends a note, so they wait on (1) only.
 
 ## Licence and notices
 
