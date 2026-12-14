@@ -152,7 +152,7 @@ describe('pending captures in the sidebar', () => {
     await waitFor(() => expect(source.calls).toContain('pending.carry sit-1 @acme.widgets'));
   });
 
-  it('carry field completes #/@ tokens through the worker prefix lookup, for the tab and target profile', async () => {
+  it('carry field completes #/@ tokens through the worker prefix lookup, for the tab (the worker reads the profile)', async () => {
     const asked: PrefixRequest[] = [];
     mount({ pending: view() }, {
       prefix: async (r) => {
@@ -166,7 +166,7 @@ describe('pending captures in the sidebar', () => {
     fireEvent.change(input, { target: { value: '#go', selectionStart: 3, selectionEnd: 3 } });
     input.setSelectionRange(3, 3);
     fireEvent.keyUp(input);
-    await waitFor(() => expect(asked).toEqual([{ tabId: 4, sigil: '#', query: 'go', profile: 'work' }]));
+    await waitFor(() => expect(asked).toEqual([{ tabId: 4, sigil: '#', query: 'go' }]));
     await waitFor(() =>
       expect(screen.queryAllByRole('option').filter((o) => !o.closest('[hidden]')).map((o) => o.textContent)).toContain('#golang2'),
     );

@@ -39,18 +39,18 @@ export interface SuggestWorkerDeps {
   tab(tabId: number): Promise<SuggestTab>;
   /** The embedder kind per server, shared with the related worker: every answer sets it. */
   embeddings: EmbeddingKinds;
+  /**
+   * The profile on `serverUrl` (empty: none): the session's pick made on
+   * it, else the options default; rejects when it cannot be known. A
+   * profile a page sends is ignored.
+   */
+  profile(serverUrl: string): Promise<string>;
 }
 
 
 function checkTabId(v: unknown): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new TypeError('suggest: invalid tab');
   return v;
-}
-
-function checkProfile(v: unknown): string | undefined {
-  if (v === undefined) return undefined;
-  if (typeof v !== 'string') throw new TypeError('suggest: invalid profile');
-  return v || undefined;
 }
 
 /** Server rows as pages show them: tags with `#`; a tag label no `#token` can hold is left out. */
@@ -94,10 +94,10 @@ export class SuggestWorker implements SuggestService {
 
   async draft(request: DraftRequest): Promise<SuggestAnswer | null> {
     const tabId = checkTabId(request?.tabId);
-    const profile = checkProfile(request.profile);
     const ctx = await this.allowed(tabId);
     if (!ctx) return null;
     const { tab, rules, serverUrl, api } = ctx;
+    const profile = await this.profileOn(serverUrl);
     // Pre-submit text is always redacted, whatever the capture setting (rule 14).
     const all = [...DEFAULT_RULES, ...userRules(rules.redactCustom)];
     const title = redact(tab.title ?? '', all).text.trim();
@@ -114,7 +114,6 @@ export class SuggestWorker implements SuggestService {
 
   async prefix(request: PrefixRequest): Promise<SuggestAnswer | null> {
     const tabId = checkTabId(request?.tabId);
-    const profile = checkProfile(request.profile);
     const { sigil, query } = request;
     if (sigil !== '#' && sigil !== '@') throw new TypeError('suggest: invalid sigil');
     if (typeof query !== 'string') throw new TypeError('suggest: invalid query');
@@ -122,9 +121,15 @@ export class SuggestWorker implements SuggestService {
     if (!q || charCount(q) > PREFIX_MAX_CHARS) return null;
     const ctx = await this.allowed(tabId);
     if (!ctx) return null;
+    const profile = await this.profileOn(ctx.serverUrl);
     const res = await ctx.api.suggestQuery(sigil === '#' ? 'tags' : 'mentions', q, { profile, limit: SUGGEST_LIMIT });
     this.deps.embeddings.fromSuggest(originOf(ctx.serverUrl), res);
     return { rows: rowsOf(res), backends: this.remember(ctx.serverUrl, backendOf(res.model)) };
+  }
+
+  /** The worker's profile on the server (none: undefined); rejects, sending nothing, when unknown. */
+  private async profileOn(serverUrl: string): Promise<string | undefined> {
+    return (await this.deps.profile(serverUrl)).trim() || undefined;
   }
 
   /** The tab, rules and server when a request about the tab may go out; else null. */

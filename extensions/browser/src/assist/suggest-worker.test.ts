@@ -3,6 +3,7 @@
  */
 import { createApiClient } from '../api/client';
 import type { OutboundRules } from '../models/outbound';
+import { SettingsUnavailable } from '../models/settings';
 import { EmbeddingKinds } from '../worker/related';
 import { SuggestWorker, type SuggestTab } from './suggest-worker';
 
@@ -18,6 +19,7 @@ function setup({
   tab = { url: 'https://example.com/post?utm_source=x#top', title: 'A post', incognito: false },
   reply = (_c: Call): { status?: number; body: unknown } => ({ body: { data: [], model: 'local', embedding: 'none' } }),
   embeddings = new EmbeddingKinds(),
+  profile = '' as string | null,
 }: {
   server?: string;
   rules?: Partial<OutboundRules>;
@@ -25,6 +27,8 @@ function setup({
   tab?: SuggestTab | null;
   reply?: (c: Call) => { status?: number; body: unknown };
   embeddings?: EmbeddingKinds;
+  /** The worker's profile on a server (the session's pick there, else the default); null: unknown. */
+  profile?: string | null;
 } = {}) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -39,6 +43,7 @@ function setup({
     const r = reply(c);
     return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
   }) as typeof fetch;
+  const profileAsked: string[] = [];
   const worker = new SuggestWorker({
     connect: async () => ({ serverUrl: server, api: createApiClient({ baseUrl: server, token: 't1', fetchImpl }) }),
     rules: async () => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [], ...rules }),
@@ -48,8 +53,13 @@ function setup({
       return tab;
     },
     embeddings,
+    profile: async (serverUrl) => {
+      profileAsked.push(serverUrl);
+      if (profile === null) throw new SettingsUnavailable('defaultProfile');
+      return profile;
+    },
   });
-  return { worker, calls, embeddings };
+  return { worker, calls, embeddings, profileAsked };
 }
 
 const rowsReply = (c: Call) =>
@@ -59,8 +69,8 @@ const rowsReply = (c: Call) =>
 
 describe('suggest worker: draft (FR-17, match-only)', () => {
   it('POSTs URL and title as JSON to both suggest endpoints, no content, nothing in the query string', async () => {
-    const { worker, calls } = setup({ reply: rowsReply });
-    const answer = await worker.draft({ tabId: 5, profile: 'work' });
+    const { worker, calls } = setup({ profile: 'work', reply: rowsReply });
+    const answer = await worker.draft({ tabId: 5 });
     expect(calls.map((c) => [c.method, c.url])).toEqual([
       ['POST', 'http://localhost:8080/api/v1/suggest/tags'],
       ['POST', 'http://localhost:8080/api/v1/suggest/mentions'],
@@ -134,10 +144,42 @@ describe('suggest worker: draft (FR-17, match-only)', () => {
   });
 });
 
+describe('suggest worker: the profile is the worker’s (FR-22)', () => {
+  it("draft and prefix send the worker's profile on the server in effect; a page's is ignored", async () => {
+    const { worker, calls, profileAsked } = setup({ profile: 'research', reply: rowsReply });
+    await worker.draft({ tabId: 5, profile: 'work' } as never);
+    await worker.prefix({ tabId: 5, sigil: '#', query: 'go', profile: 'work' } as never);
+    expect(profileAsked).toEqual(['http://localhost:8080', 'http://localhost:8080']);
+    expect(calls.slice(0, 2).map((c) => (c.body as { profile?: string }).profile)).toEqual(['research', 'research']);
+    expect(calls[2].url).toBe('http://localhost:8080/api/v1/suggest/tags?q=go&profile=research&limit=8');
+  });
+
+  it('no profile (empty): none is sent', async () => {
+    const { worker, calls } = setup({ profile: '' });
+    await worker.draft({ tabId: 5 });
+    await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });
+    expect(calls[0].body).not.toHaveProperty('profile');
+    expect(calls[2].url).toBe('http://localhost:8080/api/v1/suggest/tags?q=go&limit=8');
+  });
+
+  it('a profile that cannot be known (no pick, default unreadable): nothing is sent, refused', async () => {
+    const { worker, calls } = setup({ profile: null });
+    await expect(worker.draft({ tabId: 5 })).rejects.toBeInstanceOf(SettingsUnavailable);
+    await expect(worker.prefix({ tabId: 5, sigil: '#', query: 'go' })).rejects.toBeInstanceOf(SettingsUnavailable);
+    expect(calls).toEqual([]);
+  });
+
+  it('a request that may not go out does not read the profile', async () => {
+    const { worker, profileAsked } = setup({ server: 'https://kb.example.test' });
+    expect(await worker.draft({ tabId: 5 })).toBeNull();
+    expect(profileAsked).toEqual([]);
+  });
+});
+
 describe('suggest worker: prefix (FR-18, NFR-1)', () => {
   it('GETs the typed token as q, tags without the sigil, and reads both backends', async () => {
-    const { worker, calls } = setup({ reply: () => ({ body: { data: [{ value: 'go', kind: 'tag', existing: true, count: 2 }], model: 'local', embedding: 'hosted' } }) });
-    const answer = await worker.prefix({ tabId: 5, sigil: '#', query: 'go', profile: 'work' });
+    const { worker, calls } = setup({ profile: 'work', reply: () => ({ body: { data: [{ value: 'go', kind: 'tag', existing: true, count: 2 }], model: 'local', embedding: 'hosted' } }) });
+    const answer = await worker.prefix({ tabId: 5, sigil: '#', query: 'go' });
     expect(calls).toEqual([
       { method: 'GET', url: 'http://localhost:8080/api/v1/suggest/tags?q=go&profile=work&limit=8', auth: 'Bearer t1' },
     ]);
@@ -187,6 +229,7 @@ describe('suggest worker: prefix (FR-18, NFR-1)', () => {
       lookupsEnabled: async () => false,
       tab: async () => ({ url: 'https://example.com/', title: 'A', incognito: false }),
       embeddings: new EmbeddingKinds(),
+      profile: async () => '',
     });
     await worker.prefix({ tabId: 1, sigil: '#', query: 'a' });
     impl = silent;

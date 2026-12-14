@@ -42,7 +42,8 @@ function pageOf(key: readonly unknown[]): string {
 /**
  * Related objects and seen-before for the form's draft, through the one
  * data provider (the worker's related service). Keyed by the active
- * profile, so a switch asks again with the new one (FR-22). While new
+ * profile, so a switch asks again (FR-22); the profile sent is the
+ * worker's, never the page's. While new
  * mentions or typed text are asked about, the last answer stays shown;
  * for another tab, URL or profile it does not, so its seen-before is never
  * shown (nor added to) on a page or profile it was not found for (FR-19
@@ -65,7 +66,6 @@ export function useRelated(draft: RelatedDraft): RelatedState {
           tabId: tabId!,
           ...(draft.mentions.length ? { mentions: draft.mentions } : {}),
           ...(content ? { content } : {}),
-          profile,
         }),
       enabled: !!related && tabId !== undefined && !sessionLoading,
       placeholderData: (prev, prevQuery) => (prevQuery && pageOf(prevQuery.queryKey) === pageOf(queryKey) ? prev : undefined),

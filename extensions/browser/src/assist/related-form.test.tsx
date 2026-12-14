@@ -175,18 +175,20 @@ describe('related list (FR-19)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go @person.ada' } });
     fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'orbits' } });
     await waitFor(() =>
-      expect(w.relatedCalls().at(-1)).toBe('related tab=5 profile=work mentions=@person.ada content=orbits'),
+      expect(w.relatedCalls().at(-1)).toBe('related tab=5 mentions=@person.ada content=orbits'),
     );
   });
 
-  it('refetches with the active profile after a switch in the header (FR-22)', async () => {
-    const w = setup({ related: ok([row('a1', 'same_source')]), activeProfile: 'personal' });
+  it('asks again after a switch in the header; the profile sent is the worker’s, not the page’s (FR-22)', async () => {
+    const r = heldRelated(ok([row('a1', 'same_source')]));
+    setup({ activeProfile: 'personal' }, r.related);
     await ready();
     await relatedList();
-    await waitFor(() => expect(w.relatedCalls().at(-1)).toMatch(/profile=personal /));
+    const asked = r.asked.length;
     fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
-    await waitFor(() => expect(w.relatedCalls().at(-1)).toMatch(/profile=work /));
+    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
+    for (const req of r.asked) expect(req).not.toHaveProperty('profile');
   });
 
   it('embedding hosted: the form says why similar captures are left out', async () => {
@@ -288,6 +290,7 @@ function serverBehind(probeKind: string) {
     lookupsEnabled: async () => true,
     tabInfo: { get: async () => ({ url: PAGE.url, incognito: false, title: PAGE.title }) },
     embeddings: new EmbeddingKinds(),
+    profile: async () => '',
   });
   return {
     related: { forDraft: (r: Parameters<RelatedWorker['forDraft']>[0]) => worker.forDraft(r) },
@@ -451,9 +454,10 @@ describe('seen before: a pending refetch for another page or profile drops "Add 
     const w = setup({ activeProfile: 'personal' }, r.related);
     await chooseAddToIt();
     r.hold();
+    const asked = r.asked.length;
     fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
-    await waitFor(() => expect(r.asked.at(-1)?.profile).toBe('work'));
+    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
     const req = await clip(w);
     expect(req.meta).not.toHaveProperty('attachTo');
     expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();

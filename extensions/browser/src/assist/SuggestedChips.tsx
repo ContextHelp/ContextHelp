@@ -10,6 +10,7 @@ export interface SuggestContext {
   tabId?: number;
   /** The tab's URL: a new page asks again. */
   url: string;
+  /** The profile shown: a switch asks again. Not sent; the worker reads its own (FR-22). */
   profile: string | null;
 }
 
@@ -47,7 +48,7 @@ export function useSuggestedChips(
     setDecided(new Map());
     if (!suggest || tabId === undefined) return;
     let live = true;
-    suggest.draft({ tabId, ...(profile ? { profile } : {}) }).then(
+    suggest.draft({ tabId }).then(
       (a) => {
         if (!live || !a) return;
         setRows(a.rows);

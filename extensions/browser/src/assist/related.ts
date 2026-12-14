@@ -28,15 +28,14 @@ export type SeenBefore = { objectId: string; capturedAt: string; count: number }
 
 /**
  * What the page asks with: the tab the form shows (the worker reads its URL
- * and title from the browser), the draft's mentions and typed text, and the
- * profile, a lens.
+ * and title from the browser), the draft's mentions and typed text. The
+ * profile, a lens, is the worker's (FR-22): a page names none.
  */
 export type RelatedRequest = {
   tabId: number;
   mentions?: string[];
   /** Text the user typed for the capture; sent only as `draftSent` says. */
   content?: string;
-  profile?: string | null;
 };
 
 /**

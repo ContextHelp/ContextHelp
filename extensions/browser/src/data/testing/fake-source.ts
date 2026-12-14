@@ -114,7 +114,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
             forDraft: (r) =>
               call(
                 'related',
-                `tab=${r.tabId} profile=${r.profile ?? ''} mentions=${(r.mentions ?? []).join(',')} content=${r.content ?? ''}`,
+                `tab=${r.tabId} mentions=${(r.mentions ?? []).join(',')} content=${r.content ?? ''}`,
                 () => data.related!,
               ),
           },

@@ -9,6 +9,7 @@
 import { createApiClient } from '../api/client';
 import type { RelatedDraftResponse, SuggestResponse } from '../api/types';
 import type { OutboundRules } from '../models/outbound';
+import { SettingsUnavailable } from '../models/settings';
 import type { TabFacts } from './capture';
 import { EmbeddingKinds, RelatedWorker } from './related';
 
@@ -31,7 +32,15 @@ const ANSWER: RelatedDraftResponse = {
 type Probe = string | 'missing' | { held: Promise<string> };
 
 function world(
-  opts: { serverUrl?: string; lookups?: boolean; rules?: Partial<OutboundRules>; answer?: RelatedDraftResponse; probe?: Probe } = {},
+  opts: {
+    serverUrl?: string;
+    lookups?: boolean;
+    rules?: Partial<OutboundRules>;
+    answer?: RelatedDraftResponse;
+    probe?: Probe;
+    /** The worker's profile on a server (the session's pick there, else the default); null: unknown. */
+    profile?: string | null;
+  } = {},
 ) {
   const posted: Array<{ path: string; search: string; body: Record<string, unknown> }> = [];
   const probes: Array<{ origin: string; path: string; search: string; method: string; body: unknown }> = [];
@@ -53,9 +62,15 @@ function world(
   const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [], ...opts.rules };
   const tabs = new Map<number, TabFacts & { title?: string }>([[TAB, { url: PAGE, incognito: false, title: `Orbital ${GH}` }]]);
   const embeddings = new EmbeddingKinds();
+  const profileAsked: string[] = [];
   const worker = new RelatedWorker({
     connect: async () => ({ serverUrl, rules, api: createApiClient({ baseUrl: serverUrl, token: 't', fetchImpl }) }),
     lookupsEnabled: async () => opts.lookups ?? true,
+    profile: async (server) => {
+      profileAsked.push(server);
+      if (opts.profile === null) throw new SettingsUnavailable('defaultProfile');
+      return opts.profile ?? 'work';
+    },
     tabInfo: {
       get: async (id) => {
         const t = tabs.get(id);
@@ -69,6 +84,7 @@ function world(
     worker,
     posted,
     probes,
+    profileAsked,
     tabs,
     embeddings,
     serverOrigin: new URL(serverUrl).origin,
@@ -77,7 +93,7 @@ function world(
   };
 }
 
-const DRAFT = { tabId: TAB, mentions: ['@person.ada'], content: `my note ${GH}`, profile: 'work' };
+const DRAFT = { tabId: TAB, mentions: ['@person.ada'], content: `my note ${GH}` };
 
 describe('related worker: what is sent', () => {
   it('embedder not known yet: URL (from the tab), mentions and profile only; no title, no typed text', async () => {
@@ -147,10 +163,32 @@ describe('related worker: what is sent', () => {
   });
 
   it('no profile and no mentions: neither field is sent; blank typed text is not sent', async () => {
-    const w = world();
+    const w = world({ profile: '' });
     w.embeddings.note(w.serverOrigin, 'local');
-    await w.worker.forDraft({ tabId: TAB, content: '   ', profile: null });
+    await w.worker.forDraft({ tabId: TAB, content: '   ' });
     expect(w.posted[0].body).toEqual({ url: PAGE, title: expect.any(String), limit: 5, no_hosted_embedding: true });
+  });
+});
+
+describe('related worker: the profile is the worker’s (FR-22)', () => {
+  it("sends the worker's profile on the server in effect; a page's is ignored", async () => {
+    const w = world({ profile: 'research' });
+    await w.worker.forDraft({ ...DRAFT, profile: 'work' } as never);
+    expect(w.profileAsked).toEqual([LOCAL]);
+    expect(w.posted[0].body.profile).toBe('research');
+  });
+
+  it('a profile that cannot be known (no pick, default unreadable): nothing is sent, refused', async () => {
+    const w = world({ profile: null });
+    w.embeddings.note(w.serverOrigin, 'local');
+    await expect(w.worker.forDraft(DRAFT)).rejects.toBeInstanceOf(SettingsUnavailable);
+    expect(w.posted).toEqual([]);
+  });
+
+  it('lookups off: the profile is not even read', async () => {
+    const w = world({ lookups: false });
+    await w.worker.forDraft(DRAFT);
+    expect(w.profileAsked).toEqual([]);
   });
 });
 
@@ -195,6 +233,7 @@ describe('related worker: the server refuses a hosted embedder too (FR-19 amendm
       lookupsEnabled: async () => true,
       tabInfo: { get: async () => ({ url: PAGE, incognito: false, title: 'Orbital' }) },
       embeddings,
+      profile: async () => '',
     });
     return { worker, embeddings, embedded, posted, switchTo: (k: 'local' | 'hosted') => (embedder = k) };
   }
