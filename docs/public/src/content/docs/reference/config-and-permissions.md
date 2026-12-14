@@ -117,7 +117,7 @@ A token needs at least one known role; an unknown or missing role fails `ctxt co
 | `delete:objects` | admin | `DELETE /objects/{id}` |
 | `delete:edges` | admin | `DELETE /edges` |
 | `delete:aliases` | admin | `DELETE /aliases/{alias}` |
-| `delete:searches` | admin | `DELETE /saved-searches/{name}`, `DELETE /search-history` |
+| `delete:searches` | admin | `DELETE /saved-searches/{name}`, `DELETE /search-history` (the caller's own; `all_principals=true` is the owner's alone) |
 | `delete:feeds` | admin | `DELETE /feeds/{id}` |
 | `process:inbox` | admin | `POST /inbox/{id}/triage`, `inbox/{id}/discard`, `inbox/clear` |
 | `cancel:jobs` | admin | `POST /jobs/{id}/cancel` (`ctxt job cancel`) |

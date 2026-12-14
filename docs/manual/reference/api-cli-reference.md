@@ -46,7 +46,7 @@ ctxt show <object_id> [--raw] [--format json|yaml]
 ctxt export <object_id> [--format yaml]
 ctxt tags [--prefix <p> | --prefix-file <file>] [--limit N]            # GET /tags
 ctxt history list [--profile-id <id>] [--limit N] [--offset N]          # GET /search-history
-ctxt history clear [--profile-id <id>] --confirm-token=<token>          # DELETE /search-history
+ctxt history clear [--profile-id <id>] [--all-principals] --confirm-token=<token>  # DELETE /search-history
 ctxt events --follow [--types <t>,...] [--last-event-id N]              # GET /events (SSE); Ctrl-C ends it, exit 0
 ```
 
