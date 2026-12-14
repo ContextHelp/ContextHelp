@@ -6,6 +6,8 @@
 > built with the Exo `7cfc22f` bump; rules 7, 10, 12 and 24 citations rechecked at Exo `f188b7d`, `5b07db1` and `e0f8bdd`;
 > rule 19 amended 2026-12-13 by capture gate decision with the anchor policy as built;
 > rule 15 amended 2026-12-13 by revisit gate decision: highlights drawn in the closed root;
+> rule 12 amended 2026-12-13 by capture-wiring gate decision: content-script registration;
+> rule 15 amended 2026-12-13 by capture-wiring gate decision: in-page card host review;
 > rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it,
 > replays uncapped and counted)
 > **Date:** 2026-12-12
@@ -443,6 +445,9 @@ cookie.**
     > its origin. Highlight repaint reaches only tabs the registration covers. Tests: the
     > registrar over fake `scripting` (Chrome, Firefox MV3) and `contentScripts` (Firefox MV2)
     > seams, and the worker entrypoint over a fake `chrome`.
+    > Known limit: on a granted site that is on the domain deny list the script still runs,
+    > since only the server's origin is excluded; the worker's domain checks refuse capture,
+    > lookups and suggest there, so nothing is read, staged or sent.
 13. **No cookies.** The extension never reads or sends cookies. Every extension `fetch` sets
     `credentials: "omit"`: dpkms reads a session cookie whenever one is present, and the user
     may be signed in to the dpkms web UI in the same browser.
