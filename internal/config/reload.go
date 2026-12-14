@@ -20,14 +20,42 @@ import (
 // Reloadable that validates every candidate with ValidateServe, the
 // start config included: start and reload refuse the same files. Pass
 // the publisher, topics and source as reload options.
-func NewReloadable(opts kitconfig.Options, options ...kitconfig.ReloadOption) (*kitconfig.Reloadable[Config], error) {
+//
+// noteRule, when non-nil, gets the profile rule each validated
+// candidate breaks (RefusedRule: a fixed name, "" for none). It runs in
+// the reloading goroutine under Reload's lock, before the refusal event
+// is published, so a publisher can name the rule of the refusal it
+// reports.
+func NewReloadable(opts kitconfig.Options, noteRule func(rule string), options ...kitconfig.ReloadOption) (*kitconfig.Reloadable[Config], error) {
 	var cfg Config
 	if err := kitconfig.Load(&cfg, opts); err != nil {
 		return nil, fmt.Errorf("failed to load config: %w", err)
 	}
-	options = append(options, kitconfig.WithReloadValidate(ValidateServe))
+	validate := ValidateServe
+	if noteRule != nil {
+		validate = func(c *Config) error {
+			err := ValidateServe(c)
+			noteRule(RefusedRule(err))
+			return err
+		}
+	}
+	options = append(options, kitconfig.WithReloadValidate(validate))
 	return kitconfig.New(&cfg, opts, options...)
 }
+
+// RefusedRule is the fixed name of the profile rule err reports, ""
+// when it reports none.
+func RefusedRule(err error) string {
+	var rule *ProfileRuleError
+	if errors.As(err, &rule) {
+		return rule.Rule
+	}
+	return ""
+}
+
+// ErrConfigFixed refuses a reload of an instance that holds its config
+// fixed (built without loader options). Its text is fixed.
+var ErrConfigFixed = errors.New("config: this instance holds its config fixed; the change applies at next start")
 
 // ValidateServe is the validation hook of a running instance's
 // Reloadable: the checks every load runs, then the profile rules.
@@ -153,10 +181,14 @@ func (e *ReloadRefusedError) Unwrap() error { return e.cause }
 //   - any other failed check, or a file that does not load or resolve:
 //     a fixed sentence.
 //
-// The running instance keeps its config in every case. nil stays nil.
+// The running instance keeps its config in every case. nil stays nil,
+// and an error wrapping ErrConfigFixed restates as ErrConfigFixed.
 func ReloadError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrConfigFixed) {
+		return ErrConfigFixed
 	}
 	var imm *kitconfig.ErrImmutableChanged
 	var rule *ProfileRuleError

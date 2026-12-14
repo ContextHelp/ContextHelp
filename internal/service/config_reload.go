@@ -63,6 +63,9 @@ type InstanceReload struct {
 	State string `json:"state"`
 	// Reason is the config library's reason for a refusal.
 	Reason string `json:"reason,omitempty"`
+	// Rule is the fixed name of the profile rule a refused candidate
+	// broke, as the instance recorded it.
+	Rule string `json:"rule,omitempty"`
 	// Sections are the config paths the reload changed (applied) or
 	// that made it refuse.
 	Sections []string `json:"sections,omitempty"`
@@ -82,6 +85,9 @@ func (r InstanceReload) Refusal() string {
 	case "immutable_changed":
 		return "restart needed: " + strings.Join(r.Sections, ", ") + " changed (only the profile section reloads)"
 	case "validation_error":
+		if r.Rule != "" {
+			return "profile section invalid (" + r.Rule + ")"
+		}
 		return "the config does not validate" + seeLog
 	case "load_error":
 		return "the config does not load" + seeLog
@@ -137,7 +143,7 @@ func ReloadInstances(ctx context.Context, req ReloadRequest) (ReloadReport, erro
 		case !ok:
 			res.State = ReloadUnconfirmed
 		case after.Outcome == pidfile.ReloadRefused:
-			res.State, res.Reason, res.Sections = ReloadRefused, after.Reason, after.Sections
+			res.State, res.Reason, res.Rule, res.Sections = ReloadRefused, after.Reason, after.Rule, after.Sections
 		default:
 			res.State, res.Sections = ReloadApplied, after.Sections
 		}

@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	kitconfig "hop.top/kit/go/core/config"
 	"hop.top/kit/go/runtime/bus"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 )
 
 func newTestEvent(topic string, payload ProfilePayload) bus.Event {
@@ -185,4 +188,35 @@ func TestOnProfileCreated_ReloadRefused(t *testing.T) {
 	assert.Same(t, snap, rig.r.Snapshot())
 	assert.Contains(t, rig.logs.String(), "level=WARN")
 	assertNoSecrets(t, rig.logs.String())
+}
+
+// A refused reload's detail, even at debug, states the refusal without
+// values: the rule's fixed name, never the profile names the validator
+// quoted.
+func TestOnProfileCreated_ReloadRefusalDetailHasNoValues(t *testing.T) {
+	rig := newReloadRig(t, opsProfile)
+	var logs syncBuffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sub := NewSubscriber(rig.path, func() error {
+		return fmt.Errorf("config reload: validate: %w", &config.ProfileRuleError{
+			Rule: config.ProfileRuleDefaultConflict, Detail: `profile.default "orphan" conflicts with profile "ada" default:true`})
+	}, log)
+
+	sub.onProfileCreated(context.Background(), newTestEvent("aps.profile.created", ProfilePayload{ID: "zed", Name: "Zed", Department: "eng"}))
+	got := logs.String()
+	assert.Contains(t, got, "level=WARN")
+	assert.Contains(t, got, "profile section invalid (default conflict)")
+	assert.NotContains(t, got, "orphan")
+	assert.NotContains(t, got, `"ada"`)
+}
+
+// A stack that holds its config fixed says so, also at debug.
+func TestOnProfileCreated_FixedConfigSaysSo(t *testing.T) {
+	rig := newReloadRig(t, opsProfile)
+	var logs syncBuffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sub := NewSubscriber(rig.path, func() error { return config.ErrConfigFixed }, log)
+
+	sub.onProfileCreated(context.Background(), newTestEvent("aps.profile.created", ProfilePayload{ID: "zed", Name: "Zed", Department: "eng"}))
+	assert.Contains(t, logs.String(), "holds its config fixed")
 }

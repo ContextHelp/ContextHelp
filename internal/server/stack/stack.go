@@ -12,7 +12,6 @@ package stack
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -273,17 +272,13 @@ func (s *Stack) Close() {
 	_ = s.Shutdown(ctx)
 }
 
-// errConfigFixed refuses a reload of a stack built without loader
-// options.
-var errConfigFixed = errors.New("config: this instance holds its config fixed; the change applies at next start")
-
 // holdConfig wraps the config in the stack's Reloadable, its reload
 // events on the service bus, and subscribes the reload logger, the
 // profile cache invalidator and the aps profile subscriber.
 func (s *Stack) holdConfig(in Inputs, cfg *config.Config) error {
-	reload := func() error { return errConfigFixed }
+	reload := func() error { return config.ErrConfigFixed }
 	if in.ConfigOptions != nil {
-		r, err := config.NewReloadable(*in.ConfigOptions, events.ReloadOptions(s.Bus)...)
+		r, err := events.NewReloadable(*in.ConfigOptions, s.Bus)
 		if err != nil {
 			return fmt.Errorf("config: %w", err)
 		}

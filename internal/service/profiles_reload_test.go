@@ -47,7 +47,7 @@ func TestSuggestInFlightKeepsOldSnapshot(t *testing.T) {
 	writeProfileFile(t, path, "alpha")
 	opts, err := config.LoadOptions("dpkms", "", []string{path}, nil)
 	require.NoError(t, err)
-	r, err := config.NewReloadable(opts)
+	r, err := config.NewReloadable(opts, nil)
 	require.NoError(t, err)
 
 	svc := newTestService(t)

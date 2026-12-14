@@ -9,6 +9,9 @@ import (
 
 	kitconfig "hop.top/kit/go/core/config"
 	"hop.top/kit/go/runtime/bus"
+	kitdomain "hop.top/kit/go/runtime/domain"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 )
 
 // A running dpkms publishes its config reload outcomes on the
@@ -26,22 +29,58 @@ const (
 	ReloadSource = "dpkms.serve"
 )
 
-// ReloadOptions are the reload options of a running instance's config
-// Reloadable: its events go to b under the dpkms topics and source.
-func ReloadOptions(b bus.Bus) []kitconfig.ReloadOption {
-	return []kitconfig.ReloadOption{
-		kitconfig.WithReloadPublisher(NewDomainPublisher(b)),
+// NewReloadable is config.NewReloadable for a running instance: its
+// reload events go to b under the dpkms topics and source, and a
+// candidate the profile rules refuse is published as a
+// ReloadRefusedPayload naming the rule.
+func NewReloadable(opts kitconfig.Options, b bus.Bus) (*kitconfig.Reloadable[config.Config], error) {
+	pub := &rulePublisher{next: NewDomainPublisher(b)}
+	return config.NewReloadable(opts, pub.note,
+		kitconfig.WithReloadPublisher(pub),
 		kitconfig.WithReloadTopicPrefix(ReloadTopicPrefix),
-		kitconfig.WithReloadSource(ReloadSource),
+		kitconfig.WithReloadSource(ReloadSource))
+}
+
+// ReloadRefusedPayload is the reload_failed payload of a candidate the
+// profile rules refused: the kit's payload and the rule's fixed name.
+type ReloadRefusedPayload struct {
+	kitconfig.ReloadFailedPayload
+	Rule string `json:"rule"`
+}
+
+// rulePublisher puts the rule the validator noted on the validation
+// refusal it publishes next. Reload holds its lock from the validator
+// through the event, so the noted rule is that refusal's.
+type rulePublisher struct {
+	next kitdomain.EventPublisher
+	mu   sync.Mutex
+	rule string
+}
+
+func (p *rulePublisher) note(rule string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rule = rule
+}
+
+func (p *rulePublisher) Publish(ctx context.Context, topic, source string, payload any) error {
+	if f, ok := payload.(kitconfig.ReloadFailedPayload); ok && f.Reason == kitconfig.ReloadFailReasonValidationError {
+		p.mu.Lock()
+		rule := p.rule
+		p.mu.Unlock()
+		if rule != "" {
+			payload = ReloadRefusedPayload{ReloadFailedPayload: f, Rule: rule}
+		}
 	}
+	return p.next.Publish(ctx, topic, source, payload)
 }
 
 // LogReloads subscribes log to the reload events on b and returns the
 // unsubscribe func. One line per outcome: info "config reloaded" with
 // the changed sections ("no changes" for none), warn "config reload
-// refused" with the reason and the sections. A section is a dotted
-// config path; no value, profile slug or error text from the file is
-// ever logged.
+// refused" with the reason, the profile rule it broke and the sections.
+// A section is a dotted config path and a rule a fixed name; no value,
+// profile slug or error text from the file is ever logged.
 func LogReloads(b bus.Bus, log *slog.Logger) func() {
 	return b.Subscribe(TopicDpkmsConfigReloadAll, func(_ context.Context, e bus.Event) error {
 		switch p := e.Payload.(type) {
@@ -52,23 +91,34 @@ func LogReloads(b bus.Bus, log *slog.Logger) func() {
 			}
 			log.Info("config reloaded", "sections_changed", changed)
 		case kitconfig.ReloadFailedPayload:
-			args := []any{"reason", string(p.Reason)}
-			if len(p.Offending) > 0 {
-				args = append(args, "sections", strings.Join(p.Offending, ","))
-			}
-			log.Warn("config reload refused", args...)
+			logRefused(log, p, "")
+		case ReloadRefusedPayload:
+			logRefused(log, p.ReloadFailedPayload, p.Rule)
 		}
 		return nil
 	})
 }
 
+func logRefused(log *slog.Logger, p kitconfig.ReloadFailedPayload, rule string) {
+	args := []any{"reason", string(p.Reason)}
+	if rule != "" {
+		args = append(args, "rule", rule)
+	}
+	if len(p.Offending) > 0 {
+		args = append(args, "sections", strings.Join(p.Offending, ","))
+	}
+	log.Warn("config reload refused", args...)
+}
+
 // ReloadOutcome is one reload's outcome, stated without values:
 // Applied with the config paths it changed, or refused (Applied false)
-// with the kit's Reason and, for a change outside the reloadable
-// section, the offending paths.
+// with the kit's Reason, the profile rule a candidate broke (a fixed
+// name) and, for a change outside the reloadable section, the offending
+// paths.
 type ReloadOutcome struct {
 	Applied  bool
 	Reason   string
+	Rule     string
 	Sections []string
 }
 
@@ -88,6 +138,8 @@ func OnReload(b bus.Bus, fn func(ReloadOutcome)) func() {
 			fn(ReloadOutcome{Applied: true, Sections: nonEmpty(p.Changed)})
 		case kitconfig.ReloadFailedPayload:
 			fn(ReloadOutcome{Reason: string(p.Reason), Sections: nonEmpty(p.Offending)})
+		case ReloadRefusedPayload:
+			fn(ReloadOutcome{Reason: string(p.Reason), Rule: p.Rule, Sections: nonEmpty(p.Offending)})
 		}
 		return nil
 	})

@@ -45,6 +45,9 @@ type ReloadState struct {
 	// Reason is the config library's reason for a refusal
 	// (immutable_changed, validation_error, load_error, ...).
 	Reason string `json:"reason,omitempty"`
+	// Rule is the fixed name of the profile rule a validation refusal
+	// broke ("invalid profile name", ...), empty for any other outcome.
+	Rule string `json:"rule,omitempty"`
 	// Sections are the config paths the reload changed (applied) or
 	// that made it refuse (refused, immutable_changed).
 	Sections []string `json:"sections,omitempty"`

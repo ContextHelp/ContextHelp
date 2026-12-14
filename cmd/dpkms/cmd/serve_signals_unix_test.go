@@ -81,7 +81,7 @@ func TestSIGHUPReloadsProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := config.NewReloadable(opts)
+	r, err := config.NewReloadable(opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

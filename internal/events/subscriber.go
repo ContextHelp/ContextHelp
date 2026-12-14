@@ -113,8 +113,9 @@ func (s *Subscriber) apply(topic, slug string, notFound error, notFoundOutcome s
 		return
 	}
 	if err := s.reload(); err != nil {
-		// The reload logger states why, without values.
-		s.skip(slog.LevelWarn, topic, "written; the running instance refused the reload", "profile", slug, "err", err)
+		// The reload logger states why; the detail restates it without
+		// values, since the reload error can quote the file.
+		s.skip(slog.LevelWarn, topic, "written; the running instance refused the reload", "profile", slug, "err", config.ReloadError(err))
 		return
 	}
 	s.skip(slog.LevelInfo, topic, "applied", "profile", slug)
