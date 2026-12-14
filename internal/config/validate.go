@@ -154,7 +154,9 @@ func validateSecretsBackend(backend string) []ValidationError {
 //   - the class must be one of private | protected | public (empty = unset,
 //     resolved to private by EffectiveAccess);
 //   - an explicit access: private combined with server.public / --public is
-//     a hard error (the two contradict each other).
+//     a hard error (the two contradict each other);
+//   - server.bind is loopback or all (empty = by access class), and all
+//     needs a protected or public instance.
 //
 // Whether a non-private instance holds a credential is a question for
 // its database, not its config: dpkms serve refuses to start without an
@@ -177,6 +179,22 @@ func validateAccess(c *Config) []ValidationError {
 		errs = append(errs, ValidationError{
 			Field:   "server.public",
 			Message: "conflicts with server.access: private — drop server.public / --public, or set access: protected|public",
+		})
+	}
+
+	switch c.Server.Bind {
+	case "", BindLoopback:
+	case BindAll:
+		if c.Server.EffectiveAccess() == AccessPrivate {
+			errs = append(errs, ValidationError{
+				Field:   "server.bind",
+				Message: "all needs server.access: protected or public; a private instance has no inbound auth",
+			})
+		}
+	default:
+		errs = append(errs, ValidationError{
+			Field:   "server.bind",
+			Message: fmt.Sprintf("unknown bind mode %q; must be %s or %s", c.Server.Bind, BindLoopback, BindAll),
 		})
 	}
 
