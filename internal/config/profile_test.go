@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -60,4 +61,33 @@ func TestProfileConfigActiveAfterLoad(t *testing.T) {
 			assert.Equal(t, tc.want, cfg.Profile.Active(tc.flag, tc.flagSet))
 		})
 	}
+}
+
+// A profile name is a slug: lowercase letters, digits, hyphens and
+// underscores, starting with a letter or digit, at most 64 characters.
+func TestValidateProfileName(t *testing.T) {
+	for _, ok := range []string{"ops", "growth-2026", "a", "team_eng", strings.Repeat("a", 64)} {
+		assert.NoError(t, ValidateProfileName(ok), ok)
+	}
+	for _, bad := range []string{"", "a.b", "Work", "-x", "_x", "has space", "a:b", "a/b", strings.Repeat("a", 65)} {
+		err := ValidateProfileName(bad)
+		if assert.Error(t, err, bad) {
+			assert.Contains(t, err.Error(), "invalid profile name")
+		}
+	}
+}
+
+// The config validator flags each profile.profiles key that is not a
+// valid profile name.
+func TestValidateFlagsProfileNames(t *testing.T) {
+	c := &Config{Profile: ProfileConfig{Profiles: map[string]FocusProfile{
+		"ops": {}, "bad name": {},
+	}}}
+	var fields []string
+	for _, e := range Validate(c) {
+		if strings.HasPrefix(e.Field, "profile.profiles") {
+			fields = append(fields, e.Field)
+		}
+	}
+	assert.Equal(t, []string{`profile.profiles["bad name"]`}, fields)
 }

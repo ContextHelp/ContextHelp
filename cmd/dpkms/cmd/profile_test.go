@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 )
 
@@ -187,5 +188,84 @@ func TestDpkmsProfileRefusesForeignConfigOwner(t *testing.T) {
 		if readConfig(t, path) != before {
 			t.Fatalf("%v changed the file (output %q)", args, out)
 		}
+	}
+}
+
+// With no config file yet, the owner check falls back to the nearest
+// existing directory: run as another user than its owner, create is
+// refused with exit 5 and writes nothing; run as its owner, it goes
+// ahead.
+func TestDpkmsProfileAbsentConfigUsesDirectoryOwner(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub", "dpkms.yaml")
+	prevOwner, prevEUID := configFileOwner, effectiveUID
+	t.Cleanup(func() { configFileOwner, effectiveUID = prevOwner, prevEUID })
+	var asked []string
+	configFileOwner = func(p string) (int, string, bool, error) {
+		asked = append(asked, p)
+		if p == dir {
+			return 501, "alice", true, nil
+		}
+		return 0, "", false, nil
+	}
+
+	// -c must name an existing file; a config path that does not exist
+	// yet comes from the environment (or the default user config path).
+	t.Setenv(config.EnvConfigPath, path)
+	create := func() (string, error) {
+		t.Helper()
+		before := len(dpkmstest.RouteHits())
+		out, err := executeCommand("profile", "create", "growth")
+		if n := len(dpkmstest.RouteHits()); n != before {
+			t.Errorf("profile create made %d API request(s)", n-before)
+		}
+		return out, err
+	}
+
+	effectiveUID = func() int { return 0 }
+	_, err := create()
+	var oe *output.Error
+	if !errors.As(err, &oe) || oe.ExitCode != output.ExitUnauthorized {
+		t.Fatalf("err = %v; want exit 5", err)
+	}
+	if msg := oe.Message; !strings.Contains(msg, "alice") || !strings.Contains(msg, dir) || strings.Contains(msg, "\n") {
+		t.Errorf("message %q; want one line naming the directory and its owner", msg)
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("refused create wrote %s (stat err %v)", path, statErr)
+	}
+	if len(asked) < 3 || asked[0] != path || asked[1] != filepath.Dir(path) || asked[2] != dir {
+		t.Errorf("owner asked of %v; want the file, then each parent up to %s", asked, dir)
+	}
+
+	effectiveUID = func() int { return 501 }
+	if out, err := create(); err != nil {
+		t.Fatalf("create as the directory owner: %v\n%s", err, out)
+	}
+	if !strings.Contains(readConfig(t, path), "growth") {
+		t.Error("create as the directory owner did not write the profile")
+	}
+}
+
+// create and rm refuse a profile name that is not a slug (exit 2) and
+// leave the file unchanged.
+func TestDpkmsProfileRejectsInvalidName(t *testing.T) {
+	path := profileConfig(t, "profile:\n  profiles:\n    ops: {}\n")
+	before := readConfig(t, path)
+	for _, name := range []string{"a.b", "Work", "_x", "has space", "a:b", "", strings.Repeat("a", 65)} {
+		for _, verb := range []string{"create", "rm"} {
+			_, err := runProfile(t, path, "profile", verb, name)
+			var oe *output.Error
+			if !errors.As(err, &oe) || oe.ExitCode != output.ExitUsage {
+				t.Errorf("%s %q: err = %v; want exit 2", verb, name, err)
+				continue
+			}
+			if !strings.Contains(oe.Message, "invalid profile name") {
+				t.Errorf("%s %q: message %q; want it to name the invalid profile name", verb, name, oe.Message)
+			}
+		}
+	}
+	if readConfig(t, path) != before {
+		t.Fatal("an invalid name changed the file")
 	}
 }

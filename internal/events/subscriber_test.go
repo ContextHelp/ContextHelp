@@ -212,3 +212,18 @@ func TestSubscriberProfilesIsACopy(t *testing.T) {
 	require.Len(t, cfg.Profile.Profiles, 1)
 	require.Contains(t, cfg.Profile.Profiles, "a")
 }
+
+// A created event whose ID is not a valid profile name provisions
+// nothing and writes no config.
+func TestOnProfileCreated_InvalidName(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := &config.Config{}
+	sub := NewSubscriber(cfg, cfgPath)
+	for _, id := range []string{"a.b", "Alice", "has space"} {
+		e := newTestEvent("aps.profile.created", ProfilePayload{ID: id, Name: "X", Department: "eng"})
+		require.NoError(t, sub.onProfileCreated(context.Background(), e))
+	}
+	require.Empty(t, cfg.Profile.Profiles)
+	_, err := os.Stat(cfgPath)
+	require.True(t, os.IsNotExist(err), "config written: %v", err)
+}

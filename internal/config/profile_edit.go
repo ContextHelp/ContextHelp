@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"regexp"
 )
 
 // The instance's profile definitions live in its own config file
@@ -15,6 +16,23 @@ var ErrProfileExists = errors.New("profile already exists")
 // ErrProfileNotInLayer is an edit of a profile the file does not
 // define: it is absent, or another config layer sets it.
 var ErrProfileNotInLayer = errors.New("profile is not defined in this file")
+
+// profileNameRe is the shape of a profile name: a slug. The config
+// reader splits keys on "." and folds case, so a name outside it would
+// not read back as written.
+var profileNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// ValidateProfileName reports whether name is a valid profile name:
+// lowercase letters, digits, hyphens and underscores, starting with a
+// letter or digit, at most 64 characters. Validate checks every
+// profile.profiles key with it; the profile write commands refuse a
+// name it rejects.
+func ValidateProfileName(name string) error {
+	if !profileNameRe.MatchString(name) {
+		return fmt.Errorf("invalid profile name %q: use lowercase letters, digits, hyphens and underscores, starting with a letter or digit, at most 64 characters", name)
+	}
+	return nil
+}
 
 // CreateProfile adds profile name to the config file at path with a
 // placeholder description. A missing file is created.

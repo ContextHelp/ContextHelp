@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"reflect"
@@ -94,6 +95,11 @@ func Validate(c *Config) []ValidationError {
 		errs = append(errs, ValidationError{Field: "upgrade.rederive.pause", Message: fmt.Sprintf("must not be negative, got %s", c.Upgrade.Rederive.Pause)})
 	}
 
+	for _, name := range slices.Sorted(maps.Keys(c.Profile.Profiles)) {
+		if err := ValidateProfileName(name); err != nil {
+			errs = append(errs, ValidationError{Field: fmt.Sprintf("profile.profiles[%q]", name), Message: err.Error()})
+		}
+	}
 	if c.Profile.Default != "" {
 		if _, ok := c.Profile.Profiles[c.Profile.Default]; !ok {
 			errs = append(errs, ValidationError{Field: "profile.default", Message: fmt.Sprintf("profile %q not defined in profiles map", c.Profile.Default)})

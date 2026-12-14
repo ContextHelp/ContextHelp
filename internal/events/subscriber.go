@@ -93,6 +93,11 @@ func (s *Subscriber) onProfileCreated(_ context.Context, e bus.Event) error {
 		return nil
 	}
 
+	if err := config.ValidateProfileName(p.ID); err != nil {
+		log.Printf("[events] profile.created: %v; skipping", err)
+		return nil
+	}
+
 	mapping, ok := deptPools[p.Department]
 	if !ok {
 		log.Printf("[events] profile.created: unknown dept %q for %s; skipping", p.Department, p.ID)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -24,9 +25,10 @@ const profileAppliesLine = "applies when dpkms restarts (dpkms reboot under a su
 
 // profileOwnerHelp is the paragraph every write verb's Long carries.
 const profileOwnerHelp = `Edits the instance's config file (-c, else the user config file) in
-place. Refused (exit 5) when run as a user other than the file's owner:
-a write as root or another user would leave a file the instance may
-not read. Windows: no owner check. The change ` + profileAppliesLine + `.`
+place. Refused (exit 5) when run as a user other than the file's owner
+(the owner of the directory it would be created in, when it does not
+exist yet): a write as root or another user would leave a file the
+instance may not read. Windows: no owner check. The change ` + profileAppliesLine + `.`
 
 var dpkmsProfileCmd = &cobra.Command{
 	Use:   "profile",
@@ -47,7 +49,9 @@ var dpkmsProfileCreateCmd = &cobra.Command{
 	Use:   "create <profile>",
 	Short: "Create a focus profile in the instance config",
 	Long: `Add a focus profile with a placeholder description. Fails (exit 4)
-when the instance already defines one by that name.
+when the instance already defines one by that name. A profile name is
+lowercase letters, digits, hyphens and underscores, starting with a
+letter or digit, at most 64 characters (exit 2 otherwise).
 
 ` + profileOwnerHelp,
 	Args: cobra.ExactArgs(1),
@@ -160,20 +164,51 @@ var (
 )
 
 // profileConfigPath is the instance config file the profile commands
-// edit, after refusing (exit 5) a run as anyone but its owner.
+// edit, after refusing (exit 5) a run as anyone but its owner. A file
+// that does not exist yet is judged by the owner of its nearest existing
+// directory, where the write would create it.
 func profileConfigPath() (string, error) {
 	path := resolveConfigPath()
-	uid, owner, ok, err := configFileOwner(path)
-	if err != nil {
-		return "", fmt.Errorf("config owner: %w", err)
+	for p := path; ; {
+		uid, owner, ok, err := configFileOwner(p)
+		if err != nil {
+			return "", fmt.Errorf("config owner: %w", err)
+		}
+		if ok {
+			if uid != effectiveUID() {
+				return "", foreignOwnerError(path, p, owner)
+			}
+			return path, nil
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return path, nil
+		}
+		p = parent
 	}
-	if ok && uid != effectiveUID() {
-		e := output.UnauthorizedError(fmt.Sprintf(
-			"%s is owned by %s: run dpkms profile as %s, or the instance may not read its own config", path, owner, owner))
-		e.SuggestedFix = "re-run as " + owner
-		return "", e
+}
+
+// foreignOwnerError refuses a write to the config file path; owned is
+// the path whose owner decided it (the file, or the directory it would
+// be created in).
+func foreignOwnerError(path, owned, owner string) error {
+	msg := fmt.Sprintf("%s is owned by %s: run dpkms profile as %s, or the instance may not read its own config", path, owner, owner)
+	if owned != path {
+		msg = fmt.Sprintf("%s does not exist yet and %s is owned by %s: run dpkms profile as %s, or the instance may not read its own config",
+			path, owned, owner, owner)
 	}
-	return path, nil
+	e := output.UnauthorizedError(msg)
+	e.SuggestedFix = "re-run as " + owner
+	return e
+}
+
+// checkProfileName refuses (exit 2) a name that is not a valid profile
+// name.
+func checkProfileName(name string) error {
+	if err := config.ValidateProfileName(name); err != nil {
+		return output.UsageError(err.Error())
+	}
+	return nil
 }
 
 // instanceProfile reports whether the instance's merged config defines
@@ -214,6 +249,9 @@ func reportProfileEdit(cmd *cobra.Command, doc map[string]any, line string) erro
 
 func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 	name := args[0]
+	if err := checkProfileName(name); err != nil {
+		return err
+	}
 	path, err := profileConfigPath()
 	if err != nil {
 		return err
@@ -234,6 +272,9 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 
 func runDpkmsProfileRm(cmd *cobra.Command, args []string) error {
 	name := args[0]
+	if err := checkProfileName(name); err != nil {
+		return err
+	}
 	path, err := profileConfigPath()
 	if err != nil {
 		return err
