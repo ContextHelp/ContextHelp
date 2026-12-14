@@ -310,11 +310,7 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 	var conditions []string
 	var args []any
 
-	if st, ok := filter.StatusScope(); ok {
-		term := "status = ?"
-		if page && st == storage.ObjectStatusActive {
-			term = "likely(status = ?)"
-		}
+	if term, st, ok := statusCondition(filter, page); ok {
 		conditions = append(conditions, term)
 		args = append(args, st)
 	}
@@ -338,12 +334,9 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 		// mentions column stores a JSON array of canonical ctxt:// URI strings.
 		// Accept either input form (@ns.slug or ctxt://entity/...) by parsing
 		// to the canonical URI and matching against json_each.value.
-		if u, ok := mentions.Parse(filter.Mention); ok {
-			conditions = append(conditions, "EXISTS (SELECT 1 FROM json_each(mentions) WHERE json_each.value = ?)")
-			args = append(args, u.String())
-		} else {
-			conditions = append(conditions, "1 = 0")
-		}
+		mc, ma := mentionCondition(filter.Mention)
+		conditions = append(conditions, mc)
+		args = append(args, ma...)
 	}
 	if filter.ProfileID != "" {
 		conditions = append(conditions, "profile_id = ?")
@@ -407,6 +400,31 @@ func objectListConditions(filter storage.ObjectFilter, page bool, scope *storage
 		args = append(args, sargs...)
 	}
 	return conditions, args
+}
+
+// statusCondition is the status term of objectListConditions and its
+// status; ok is false when the filter lifts the status filter. The page
+// query of the active status gets the likely() hint.
+func statusCondition(filter storage.ObjectFilter, page bool) (term, status string, ok bool) {
+	st, ok := filter.StatusScope()
+	if !ok {
+		return "", "", false
+	}
+	if page && st == storage.ObjectStatusActive {
+		return "likely(status = ?)", st, true
+	}
+	return "status = ?", st, true
+}
+
+// mentionCondition is the term matching objects that mention m, in
+// either input form, by its canonical URI; one matching nothing when m
+// does not parse.
+func mentionCondition(m string) (string, []any) {
+	u, ok := mentions.Parse(m)
+	if !ok {
+		return "1 = 0", nil
+	}
+	return "EXISTS (SELECT 1 FROM json_each(mentions) WHERE json_each.value = ?)", []any{u.String()}
 }
 
 func (s *ObjectStore) Update(ctx context.Context, obj *storage.KnowledgeObject) error {

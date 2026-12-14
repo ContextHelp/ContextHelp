@@ -326,7 +326,7 @@ type ObjectFilter struct {
 	Limit    int
 	Offset   int
 	Sort     string // "created_at", "updated_at", "stance", SortCreatedID (see ListOrder)
-	Dir    string // "asc", "desc"
+	Dir      string // "asc", "desc"
 	// Status selects one object status: "" means ObjectStatusActive,
 	// ObjectStatusAll lifts the filter. See StatusScope.
 	Status string // "" → default to "active"; "inbox"; "discarded"; "raw"; "all"
