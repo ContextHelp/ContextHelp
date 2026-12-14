@@ -90,12 +90,12 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// Suggestions for a capture draft: existing tags and entities
 		// (and, with a model, new values). Feedback is the caller's own
 		// state.
-		{Method: get, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, Exempt: pendingSuggestRelated, Handler: SuggestQuery(svc, service.SuggestKindTag, rc.Entitlements)},
-		{Method: post, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, Exempt: pendingSuggestRelated, Handler: SuggestDraft(svc, service.SuggestKindTag, rc.Entitlements)},
-		{Method: get, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, Exempt: pendingSuggestRelated, Handler: SuggestQuery(svc, service.SuggestKindMention, rc.Entitlements)},
-		{Method: post, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, Exempt: pendingSuggestRelated, Handler: SuggestDraft(svc, service.SuggestKindMention, rc.Entitlements)},
+		{Method: get, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, CLI: "suggest tags", Handler: SuggestQuery(svc, service.SuggestKindTag, rc.Entitlements)},
+		{Method: post, Pattern: "/suggest/tags", Scope: authn.ScopeReadObjects, CLI: "suggest tags", Handler: SuggestDraft(svc, service.SuggestKindTag, rc.Entitlements)},
+		{Method: get, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, CLI: "suggest mentions", Handler: SuggestQuery(svc, service.SuggestKindMention, rc.Entitlements)},
+		{Method: post, Pattern: "/suggest/mentions", Scope: authn.ScopeReadObjects, CLI: "suggest mentions", Handler: SuggestDraft(svc, service.SuggestKindMention, rc.Entitlements)},
 		{Method: get, Pattern: "/objects/{id}", Scope: authn.ScopeReadObjects, CLI: "show", Handler: GetObject(svc)},
-		{Method: get, Pattern: "/objects/{id}/related", Scope: authn.ScopeReadObjects, CLI: "show", Handler: RelatedObjects(svc)},
+		{Method: get, Pattern: "/objects/{id}/related", Scope: authn.ScopeReadObjects, CLI: "related", Handler: RelatedObjects(svc)},
 		{Method: patch, Pattern: "/objects/{id}", Scope: authn.ScopeWriteObjects, CLI: "edit", Handler: UpdateObject(svc)},
 		{Method: put, Pattern: "/objects/{id}/expiry", Scope: authn.ScopeWriteObjects, CLI: "expire set", Handler: SetObjectExpiry(svc)},
 		{Method: del, Pattern: "/objects/{id}/expiry", Scope: authn.ScopeWriteObjects, CLI: "expire clear", Handler: ClearObjectExpiry(svc)},
@@ -125,7 +125,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/search", Scope: authn.ScopeReadObjects, CLI: "list", Handler: Search(svc)},
 		{Method: post, Pattern: "/find", Scope: authn.ScopeReadObjects, CLI: "find", Handler: Find(svc, rc.Semantic)},
 		// Related objects for a capture draft; the draft rides in the body.
-		{Method: post, Pattern: "/related", Scope: authn.ScopeReadObjects, Exempt: pendingSuggestRelated, Handler: RelatedDraft(svc, rc.Semantic)},
+		{Method: post, Pattern: "/related", Scope: authn.ScopeReadObjects, CLI: "related", Handler: RelatedDraft(svc, rc.Semantic)},
 		{Method: get, Pattern: "/search/graph", Scope: authn.ScopeReadObjects, Exempt: waiverEntities,
 			Handler: SearchGraph(svc, rc.Semantic, GateEntityVisibility(rc.Entitlements))},
 

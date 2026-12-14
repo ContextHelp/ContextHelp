@@ -139,6 +139,7 @@ type options struct {
 	content                  *providers.ContentProvider
 	noReadRate               bool
 	privateFetch             bool
+	transcript               *Transcript
 }
 
 // Option configures Start.
@@ -316,7 +317,7 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		t.Fatalf("dpkmstest: seed default registry: %v", err)
 	}
 
-	hs.Config.Handler = recordRoutes(st.Router)
+	hs.Config.Handler = transcribe(o.transcript, recordRoutes(st.Router))
 	hs.Start()
 	return srv
 }

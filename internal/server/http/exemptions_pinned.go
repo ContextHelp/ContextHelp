@@ -43,10 +43,9 @@ var (
 // Routes whose command lands later on this branch, by the command each
 // waits for.
 var (
-	pendingSuggestRelated = ExemptPendingCommand{Command: "ctxt suggest tags, ctxt suggest mentions and ctxt related --draft"}
-	pendingStanceSpread   = ExemptPendingCommand{Command: "ctxt entity stance <slug>"}
-	pendingProfiles       = ExemptPendingCommand{Command: "ctxt profile list"}
-	pendingExtensionDebt  = ExemptPendingCommand{Command: "ctxt tags, ctxt events --follow and ctxt history list, clear"}
+	pendingStanceSpread  = ExemptPendingCommand{Command: "ctxt entity stance <slug>"}
+	pendingProfiles      = ExemptPendingCommand{Command: "ctxt profile list"}
+	pendingExtensionDebt = ExemptPendingCommand{Command: "ctxt tags, ctxt events --follow and ctxt history list, clear"}
 )
 
 // maxOwnerWaivers is the number of owner-waived rows granted. It only
@@ -105,11 +104,6 @@ var pinnedExemptions = func() []PinnedExemption {
 		{del, "/steward/grants/{id}/elevate", permanentStewardElevation},
 
 		{get, "/tags", pendingExtensionDebt},
-		{get, "/suggest/tags", pendingSuggestRelated},
-		{post, "/suggest/tags", pendingSuggestRelated},
-		{get, "/suggest/mentions", pendingSuggestRelated},
-		{post, "/suggest/mentions", pendingSuggestRelated},
-		{post, "/related", pendingSuggestRelated},
 		{get, "/entities/{slug}/stance", pendingStanceSpread},
 		{get, "/events", pendingExtensionDebt},
 		{get, "/profiles", pendingProfiles},

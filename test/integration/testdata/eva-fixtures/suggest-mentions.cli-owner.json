@@ -1,0 +1,13 @@
+{
+  "data": [
+    {
+      "count": 1,
+      "existing": true,
+      "kind": "mention",
+      "score": 1,
+      "value": "@person.ada"
+    }
+  ],
+  "embedding": "hosted",
+  "model": "none"
+}
