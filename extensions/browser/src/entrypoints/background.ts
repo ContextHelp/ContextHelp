@@ -2,7 +2,7 @@ import { defineBackground } from '@exo/cli';
 import { panel } from '@exo/cli/panel';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import { permissions } from '@exo/permissions';
-import { createChromeStorageAdapter, createIndexedDbAdapter } from '@exo/storage';
+import { createIndexedDbAdapter } from '@exo/storage';
 import { suggestService } from '../assist/suggest';
 import { SuggestWorker } from '../assist/suggest-worker';
 import type { Opening, Target } from '../services/navigate';
@@ -14,7 +14,7 @@ import { createCaptureJobs } from '../jobs/registry';
 import { registerMenus } from '../menus';
 import { Omnibox, registerOmnibox, type OmniboxLike } from '../omnibox/omnibox';
 import { createCaptureStore, originOf } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { DAY_LIMITS_DATABASE, createDayLimits } from '../models/day-counter';
 import { createLookupStore } from '../models/lookups';
 import { PageCapturesCache } from '../models/page-captures';
 import { activeProfile } from '../models/session';
@@ -45,7 +45,7 @@ import { LookupWorker } from '../worker/lookup';
 import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
-import { SETTINGS_DATABASE, createSettingsStores, removeLegacySettings, seedSettings } from '../worker/settings-store';
+import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -112,10 +112,15 @@ export default defineBackground(() => {
       .then(settingsChanged)
       .catch((err: unknown) => console.error('settings: seeding:', err instanceof Error ? err.message : String(err)));
   });
-  // An earlier build kept the settings in storage.local; dropped, not carried over.
-  removeLegacySettings(settingsSet).catch((err: unknown) =>
-    console.error('settings: legacy removal:', err instanceof Error ? err.message : String(err)),
-  );
+  // The per-day spend counters, in the worker's own database: a restart,
+  // reload or update never resets a limit (ADR-092 rule 27). Seeded on
+  // install, and on the update that brings this database (counts kept by
+  // an earlier build are not carried over); once seeded, never again.
+  const dayLimits = createDayLimits({ adapter: createIndexedDbAdapter({ database: DAY_LIMITS_DATABASE }) });
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason !== 'install' && reason !== 'update') return;
+    dayLimits.seed().catch((err: unknown) => console.error('day limits: seeding:', err instanceof Error ? err.message : String(err)));
+  });
   askPersistentStorage();
 
   // Every request about a page passes the domain lists and redaction in
@@ -132,8 +137,8 @@ export default defineBackground(() => {
   };
   const api = new ApiService(apiDeps);
 
-  // Captures and their job queue live in IndexedDB, the day counters in
-  // storage.local, so neither eviction nor a restart loses or resets them.
+  // Captures and their job queue live in IndexedDB, like the day counters,
+  // so a restart neither loses nor resets them.
   // Each submit attempt reads server, token and rules afresh.
   // Sittings (page visits in capture mode) beside the captures they group.
   const captureDb = createIndexedDbAdapter({ database: 'ctxt-captures' });
@@ -156,7 +161,7 @@ export default defineBackground(() => {
   const jobs = createCaptureJobs({
     adapter: createIndexedDbAdapter({ database: 'ctxt-capture-jobs' }),
     captures,
-    limit: createDailyLimit({ adapter: createChromeStorageAdapter('local') }),
+    limit: dayLimits.counters.captures,
     connect: () => serverConnection(apiDeps),
     pagesConnected: () => relay.pages(),
   });

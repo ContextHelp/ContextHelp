@@ -9,7 +9,7 @@ import type { Embedding } from '../../assist/related';
 import type { ExtractKind, ExtractResult } from '../../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../../jobs/registry';
 import { createCaptureStore, type CaptureStore, type Stance } from '../../models/captures';
-import { createDailyLimit } from '../../models/daily-limit';
+import { seededCaptureCounter } from './day-counter';
 import type { OutboundRules } from '../../models/outbound';
 import type { CaptureMeta } from '../../services/contracts';
 import { CaptureWorker, type CaptureSettings, type ExtractOptions, type GrantDenied, type TabFacts } from '../capture';
@@ -50,7 +50,7 @@ export function world() {
     api: createApiClient({ baseUrl: settings.serverUrl, token: 'tok', fetchImpl: fetchImpl as unknown as typeof fetch }),
   });
   const captures: CaptureStore = createCaptureStore({ adapter, now: clock.now });
-  const limit = createDailyLimit({ adapter, now: clock.now, limit: () => dailyLimit });
+  const limit = seededCaptureCounter({ adapter, now: clock.now, limit: () => dailyLimit });
   const jobs: CaptureJobs = createCaptureJobs({
     adapter,
     captures,

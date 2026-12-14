@@ -11,7 +11,8 @@ import {
 } from '@exo/jobs';
 import type { StorageAdapter } from '@exo/types';
 import { InvalidTransition, originOf, type CaptureStore, type ResendStamp } from '../models/captures';
-import type { DailyLimit, DailyLimitResult } from '../models/daily-limit';
+import type { DailyLimitResult } from '../models/daily-limit';
+import type { DayCounter } from '../models/day-counter';
 import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
 import { CAPTURE_POLL, createCapturePoll, scheduleStore } from './job-poll';
 
@@ -19,7 +20,7 @@ export interface CaptureJobsOptions extends CaptureSubmitDeps {
   /** Where the job queue persists (IndexedDB in the worker). */
   adapter: StorageAdapter;
   /** Per-server daily count of submitted captures (ADR-092 rule 27). */
-  limit: DailyLimit;
+  limit: DayCounter;
   /** chrome.alarms; detected when omitted, null disables retry wakes. */
   alarms?: AlarmsLike | null;
   now?: () => number;

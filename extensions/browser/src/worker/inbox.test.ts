@@ -9,7 +9,7 @@ import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter } from '@
 import { createApiClient } from '../api/client';
 import { createCaptureJobs } from '../jobs/registry';
 import { createCaptureStore } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { seededCaptureCounter } from './testing/day-counter';
 import { MAX_MARKDOWN_BYTES } from '../models/markdown';
 import { CaptureOff, CaptureRefused, REFUSED_TEXT, type OutboundRules } from '../models/outbound';
 import { isLimitReached } from '../services/contracts';
@@ -54,7 +54,7 @@ function world() {
   const jobs = createCaptureJobs({
     adapter,
     captures,
-    limit: createDailyLimit({ adapter, now: clock.now, limit: () => dailyLimit }),
+    limit: seededCaptureCounter({ adapter, now: clock.now, limit: () => dailyLimit }),
     connect: () => ({
       serverUrl: settings.serverUrl,
       rules: settings.rules,

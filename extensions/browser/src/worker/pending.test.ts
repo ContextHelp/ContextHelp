@@ -12,7 +12,7 @@ import type { CapturePreviewRequest } from '../api/types';
 import type { ExtractResult, PreviewRequest } from '../content/protocol';
 import { createCaptureJobs } from '../jobs/registry';
 import { createCaptureStore } from '../models/captures';
-import { createDailyLimit } from '../models/daily-limit';
+import { seededCaptureCounter } from './testing/day-counter';
 import type { OutboundRules } from '../models/outbound';
 import { SITTING_RETENTION_MS, createSittingStore } from '../models/sittings';
 import { isLimitReached, type CaptureMeta } from '../services/contracts';
@@ -59,7 +59,7 @@ function world() {
   const jobs = createCaptureJobs({
     adapter,
     captures,
-    limit: createDailyLimit({ adapter, now: clock.now, limit: () => dailyLimit }),
+    limit: seededCaptureCounter({ adapter, now: clock.now, limit: () => dailyLimit }),
     connect,
     alarms: createFakeAlarms(clock),
     now: clock.now,
