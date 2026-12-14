@@ -13,6 +13,7 @@ import { sameOrigin } from '../env/server-url.ts';
 import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
 import { CAPTURE_OFF, CaptureOff, checkDomain, linkAllowed, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
 import { SettingsUnavailable } from '../models/settings';
+import { redactQueryValues } from '../url/list-query';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';
@@ -157,9 +158,14 @@ export function captureRequest(
 
 /**
  * The request checked and redacted for sending: `CaptureOff` when the
- * domain lists refuse the page or an item's link, then title, note, hints,
- * mentions, the captured text, an anchor and a list's detected query
- * redacted. URLs are checked, not redacted.
+ * domain lists refuse the page or an item's link (its host, kept when the
+ * link was too long to send), then title, note, hints, mentions, the
+ * captured text, an anchor and a list's detected query redacted. URLs are
+ * checked, not redacted, but for a list's: the search text in `list.url`
+ * and each of `list.pages` is redacted as `list.query` is
+ * (`redactQueryValues`), so it never goes out in clear in one field and
+ * redacted in another. The server keys the list on the sent url and query:
+ * the same list page under the same redaction rules stays one list.
  */
 export function outboundCapture(
   c: Capture,
@@ -168,9 +174,17 @@ export function outboundCapture(
   opts: CaptureRequestOptions = {},
 ): CaptureRequest {
   checkDomain(c.url, rules);
-  if (c.kind === 'item' && ![c.sourceKey, c.fields?.link ?? ''].every((l) => linkAllowed(l, rules))) throw new CaptureOff();
+  if (c.kind === 'item') {
+    const links = [c.sourceKey, c.fields?.link ?? '', c.linkHost ? `https://${c.linkHost}/` : ''];
+    if (!links.every((l) => linkAllowed(l, rules))) throw new CaptureOff();
+  }
   const req = captureRequest(c, body, opts);
-  return { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, redactor(rules)) } as CaptureRequest;
+  const r = redactor(rules);
+  const out = { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, r) } as CaptureRequest;
+  if (out.method !== 'captureItem') return out;
+  const { list } = out.body;
+  const pages = list.pages ? { pages: list.pages.map((p) => redactQueryValues(p, r)) } : {};
+  return { ...out, body: { ...out.body, list: { ...list, url: redactQueryValues(list.url, r), ...pages } } };
 }
 
 /** `error` of a capture whose `attach_to` names an object the caller cannot see, or none. */

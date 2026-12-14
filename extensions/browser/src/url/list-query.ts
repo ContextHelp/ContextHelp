@@ -30,3 +30,34 @@ export function detectedQuery(url: string): string | undefined {
   }
   return undefined;
 }
+
+const isSearchKey = (key: string) => (SEARCH_QUERY_KEYS as readonly string[]).includes(key.toLowerCase());
+
+/**
+ * `url` with the value of every known search parameter (`SEARCH_QUERY_KEYS`,
+ * the detected query's among them) passed through `r`, the outbound text
+ * redaction: the list URL and its pages carry the search text redacted as
+ * `list.query` is. A value `r` changes is written back percent-encoded;
+ * every other pair keeps its exact spelling and order, and a URL with
+ * nothing to redact comes back byte for byte. Deterministic: the same URL
+ * under the same rules gives the same result, so the list the server keys
+ * on it stays the same list. Throws TypeError on an unparsable URL.
+ */
+export function redactQueryValues(url: string, r: (text: string) => string): string {
+  const u = new URL(url);
+  let changed = false;
+  const pairs = u.search
+    .slice(1)
+    .split('&')
+    .map((pair) => {
+      const [entry] = [...new URLSearchParams(pair)];
+      if (!entry || !isSearchKey(entry[0])) return pair;
+      const out = r(entry[1]);
+      if (out === entry[1]) return pair;
+      changed = true;
+      return `${pair.split('=', 1)[0]}=${encodeURIComponent(out)}`;
+    });
+  if (!changed) return url;
+  u.search = `?${pairs.join('&')}`;
+  return u.href;
+}

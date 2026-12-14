@@ -133,6 +133,8 @@ export const REDACTED_TEXT = [
   'fields.date',
   'fields.summary',
   // The list's detected query: search text from the list URL, stored as text.
+  // The same text in `list.url` and `list.pages` is redacted in place there
+  // (`redactQueryValues`, applied by `outboundCapture`).
   'list.query',
 ] as const;
 export const REDACTED_LISTS = ['hints', 'mentions'] as const;
