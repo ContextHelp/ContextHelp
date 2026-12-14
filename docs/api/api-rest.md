@@ -1292,6 +1292,8 @@ Any other parameter is a 400 `INVALID_PARAM`. An unknown `{id}` is a 404 `NOT_FO
 {"data": [{"id": "o-b", "type": "note", "...": "..."}]}
 ```
 
+**Command.** `ctxt related <object-id> [--depth N] [--limit N]`; `--format json` prints the answer as served. It sends no text anywhere. A positional argument is always an object id, even one named `draft`.
+
 ### `PATCH /objects/{id}`
 
 Changes an object's editable metadata and returns the stored object, as `GET /objects/{id}` does (with `stance_history` and the `ETag`). Scope: `write:objects`. REST only; gRPC has no equivalent method.
@@ -1564,7 +1566,7 @@ The similar-content leg sends the draft's title and content to the default embed
 - A local embedder is used by default.
 - A hosted embedder is used only when `providers.suggest.allow_hosted` is `true` (default `false`).
 
-The server enforces only this gate: the owner's key and the operator's flag. It cannot see whether the user opted in to a hosted embedder; asking is the client's job. A request can refuse a hosted embedder for itself with `no_hosted_embedding` (see Request). Any client holding the owner's key, such as the CLI or a script, sends owner drafts to a hosted embedder whenever the flag is on.
+The server enforces only this gate: the owner's key and the operator's flag. It cannot see whether the user opted in to a hosted embedder; asking is the client's job. A request can refuse a hosted embedder for itself with `no_hosted_embedding` (see Request). The CLI sets it unless run with `--allow-hosted`; any other client holding the owner's key, such as a script, sends owner drafts to a hosted embedder whenever the flag is on.
 
 When the gate allows no embedder, the similar-content leg is skipped. The same-source and shared-mention legs still answer, and the request does not fail. A suggest answer's `embedding` field tells a client in advance which embedder, if any, a draft would reach.
 
@@ -1613,6 +1615,8 @@ When the gate allows no embedder, the similar-content leg is skipped. The same-s
 - `embedding` is `none`, `local` or `hosted`: the server's embedder for this caller's draft content, the same value a suggest answer's `embedding` reports (see Embedder egress). It is `none` only when the gate allows no embedder. It does not say whether this request embedded anything: a draft with no title or content, a hosted embedder refused with `no_hosted_embedding`, or the first two legs filling `limit` embed nothing and still name the embedder. A failed embed names it too. A client that stops sending title and content after reading `hosted` keeps reading `hosted`.
 
 Every row and `seen_before` cover only the objects the caller's viewer sees (ADR-080). Rows never carry another owner's stance.
+
+**Command.** `ctxt related --draft --url U [--title-file F] (--content-file F | --stdin) [--mention @ns.slug ...] [--limit N] [--allow-hosted]`; `--format json` prints the answer as served. `--draft` and an object id are exclusive (exit 2). The title and text come only from a file or stdin; `--url-file F` keeps the URL out of shell history. Without `--allow-hosted` the body carries `no_hosted_embedding: true` and stderr says `hosted models not allowed for this command (pass --allow-hosted)`. With it the field is left out, and before the draft is sent the CLI calls `GET /suggest/tags` with a fixed one-letter `q` (never any of the user's text) and prints the `model` and `embedding` it answers to stderr.
 
 #### Errors
 
@@ -2044,6 +2048,8 @@ The request content is read to rank and is then dropped: it is not stored, logge
 - What is sent is the title, a blank line, then the content. The URL is never sent. The tag call sends the first 1,000 bytes of that text, and only when the text is at least 100 bytes long. The mention call sends the first 2,000 bytes, and only when the text is at least 50 bytes long. Each cut falls on a UTF-8 character boundary. Each call also carries a fixed instruction.
 - Each request makes at most one model call. A call is cut off after 1 second, and a model that fails or is cut off is treated as no model. A call that is cut off has still sent its text.
 
+- A request can refuse a hosted model for itself with `no_hosted_model` (see the `POST` fields). The server then sends the draft to no hosted model, whatever the flag says; a local model is still asked.
+
 Without a model (`providers.llm.backend: stub`, a backend that cannot run, or none of the above allowing a call) only existing values are offered; it is never an error. Every answer carries `model`, but it means different things on the two methods (see Response). A `POST` answer names the model the draft was sent to. A `GET` answer names the model a `POST` from the same caller would use, so a client can disclose it before sending any draft.
 
 **Embedder egress.** Related objects and seen-before checks for a draft embed its content with the default embedding model (`ctxt embeddings`). The same rules decide whether draft content may reach that embedder:
@@ -2083,6 +2089,7 @@ Suggestions for content. Scope: `read:objects`.
 | `title` | the page title; a match in it weighs more than one in `content` |
 | `profile` | a configured profile name: its `tags` and `schema.topic_vocabulary` join the tag vocabulary and rank higher; its `mention_namespaces` keep mentions to those namespaces |
 | `limit` | 1 to 50, default 10; `0` counts as absent |
+| `no_hosted_model` | optional, default `false`. When `true`, the draft is sent to no hosted model even with `providers.suggest.allow_hosted`: the answer is existing values only and `model` is `none`. A local model is not affected. The same request and configuration always give the same answer. A client without its user's opt-in for a hosted model sets it on every draft. |
 
 At least one of `content`, `title` and `url` is required. An unknown field, an unknown `profile` or a `limit` out of range is 400 `INVALID_REQUEST`; a body over 1 MiB is 413 `PAYLOAD_TOO_LARGE`. Any other failure, on either method, is 500 `INTERNAL_ERROR`.
 
@@ -2114,6 +2121,17 @@ Tags: an existing tag is offered when its label appears in the title, content or
 | `count` | objects carrying the tag, or objects mentioning the entity, among those the viewer may see; `0` when new |
 
 Every existing row comes before every new row; within each group, by `score` (highest first), then `count`, then `value`. No suggestion returns an empty `data` array. Entities follow the inbound entitlement gate as `GET /entities` does (an index browse, unmetered), and tag counts the viewer's visibility as `GET /tags` does. A restricted viewer needs the `entities` capability for mention suggestions, as for `GET /entities` (403 `NOT_SHARED` without it); tag suggestions are open to it.
+
+### Commands
+
+| Endpoint | Command |
+| --- | --- |
+| `GET /suggest/tags`, `GET /suggest/mentions` | `ctxt suggest tags`, `ctxt suggest mentions` with `--q-file F` (or `--q -` for stdin) |
+| `POST /suggest/tags`, `POST /suggest/mentions` | `ctxt suggest tags --draft`, `ctxt suggest mentions --draft` |
+
+`--format json` prints the answer as served. The prefix, the title and the draft text come only from a file or stdin (`--q-file`, `--q -`, `--title-file`, `--content-file`, `--stdin`); the URL comes from `--url` or `--url-file`. `--limit` sets `limit`, the global `--profile` sets `profile`. A prefix and `--draft` are exclusive (exit 2).
+
+A draft carries `no_hosted_model: true` unless the command runs with `--allow-hosted`. stderr then shows `model: <model>; embedding: <embedding>; draft sent to: <where>` from the answer and `hosted models not allowed for this command (pass --allow-hosted)`. With `--allow-hosted` the field is left out, and before the draft is sent the CLI calls `GET /suggest/tags` with a fixed one-letter `q` (never any of the user's text) and prints the `model` and `embedding` it answers to stderr. A server that refuses `no_hosted_model` as an unknown field (one older than the field) fails the command with exit 2, `server does not accept no_hosted_model; upgrade dpkms or pass --allow-hosted`; the CLI does not resend the draft without it.
 
 ### Feedback
 
