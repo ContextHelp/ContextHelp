@@ -280,7 +280,9 @@ soon as the typed server is on another origin.
   off, and the toggle disabled with the reason shown, while the server is not
   on a loopback host. Turning them on asks the browser for the optional `tabs`
   permission; if it is refused, lookups stay off and the page says so.
-  Turning them off gives the permission back.
+  Turning them off gives the permission back. Lookups are also off while
+  the lookups setting, the server address, the domain lists or the default
+  profile cannot be read.
 - With lookups on, the toolbar button shows how many objects have the page
   as their source or their source key (empty for none), once a tab finishes
   loading or is activated, 500 ms after its last update, one lookup per tab
@@ -1185,7 +1187,8 @@ to the tab's top frame. It is worker-only, like `content.extract`.
   gets it again. It is removed when the last holder lets go.
 - A tab is previewed only where a page capture would be staged. Private
   windows, pages that are not http(s), pages of the ctxt server and
-  pages the domain lists refuse get no preview and no dry run.
+  pages the domain lists refuse get no preview and no dry run, nor does
+  any tab while the default pipeline setting cannot be read.
 - Requests for one tab run in order, so a release always lands after
   the hold before it.
 - The capture form holds the active tab while the Page tab could
@@ -1561,7 +1564,10 @@ and before each new capture, so expired captures never count toward the
 another page while the extension was stopped, and deletes a visit's record
 (page, tab, times) once it has ended and holds no pending capture. Pending
 captures survive closing the panel and the worker being stopped until then.
-Pending captures go to the profile shown when you press Capture N.
+Pending captures go to the profile shown when you press Capture N. While
+that profile cannot be known (no pick in the side panel and the default
+profile setting unreadable), Capture N is refused and the captures stay
+pending, nothing counted.
 
 ### Note to inbox
 
@@ -1642,11 +1648,12 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   sending a capture does not delete it. The Recent captures view offers
   Discard for captures held because the server changed, captures the
   server refused, and captures the server accepted but failed to process.
-  It offers no Discard for any other capture: captures staged but not yet
-  submitted, captures queued or being sent, captures that ran out of
+  It offers no Discard for any other capture: captures queued or being sent, captures that ran out of
   attempts before the server accepted them (these offer Retry), captures
   waiting for a new API token, and captures the server has processed.
-  Those stay on this device until the extension is removed. Held captures
+  Those stay on this device until the extension is removed. Pending
+  captures, staged but not yet sent, are deleted 24 h after their page
+  visit ends (see Pending captures), or by × and Discard all. Held captures
   are kept with no time limit. The view lists only the 20 newest captures
   and jobs: an older held, refused or failed capture is no longer listed,
   so it cannot be discarded, and it stays on this device until the
