@@ -28,9 +28,25 @@ const (
 )
 
 // signalTarget spawns a disposable child process and records it in a
-// pidfile under an isolated run dir as the dpkms instance on port. The
-// only process shutdown/reboot can reach is this child.
+// pidfile under an isolated run dir as the dpkms instance on port, with
+// the reload state a current serve records. The only process
+// shutdown/reboot can reach is this child.
 func signalTarget(t *testing.T, port int) *exec.Cmd {
+	t.Helper()
+	child := olderSignalTarget(t, port)
+	runDir, err := config.RunDir(os.Getenv(config.EnvDataDir))
+	if err != nil {
+		t.Fatalf("run dir: %v", err)
+	}
+	if err := pidfile.WriteReload(runDir, port, pidfile.ReloadState{PID: child.Process.Pid, Outcome: pidfile.ReloadWatching}); err != nil {
+		t.Fatalf("write reload state: %v", err)
+	}
+	return child
+}
+
+// olderSignalTarget is signalTarget without reload state: an instance
+// started by a build from before config reload.
+func olderSignalTarget(t *testing.T, port int) *exec.Cmd {
 	t.Helper()
 	child := exec.Command("sleep", "60")
 	if err := child.Start(); err != nil {
@@ -149,5 +165,30 @@ func TestSignalCommands_HelpNamesDefaultSource(t *testing.T) {
 				t.Errorf("%s help still cites server-url as the default: %q", c.Name(), text)
 			}
 		}
+	}
+}
+
+// reboot refuses an instance that records no reload state: it was
+// started by an older build, where SIGUSR2 ends the process with no
+// drain. The instance is left running; shutdown still stops it.
+func TestRebootRefusesOlderInstance(t *testing.T) {
+	dir := hermeticConfigEnv(t)
+	t.Setenv("CTXT_DATA_DIR", dir)
+	t.Setenv("CH_SERVER_PORT", "")
+	child := olderSignalTarget(t, signalTestFlagPort)
+
+	_, err := runWithConfigFlag(t, "reboot", "--port", fmt.Sprint(signalTestFlagPort))
+	if err == nil || !strings.Contains(err.Error(), "started by an older dpkms") {
+		t.Fatalf("reboot: err = %v; want the older-instance refusal", err)
+	}
+	if err := child.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("the older instance was signaled: %v", err)
+	}
+
+	if _, err := runWithConfigFlag(t, "shutdown", "--port", fmt.Sprint(signalTestFlagPort)); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if got := waitSignaled(t, child); got != syscall.SIGTERM {
+		t.Errorf("signal = %v, want SIGTERM", got)
 	}
 }

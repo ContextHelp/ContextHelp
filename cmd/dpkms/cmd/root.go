@@ -146,7 +146,7 @@ func init() {
 // group. Edit here to move a command between groups.
 var commandGroups = map[string]string{
 	// LIFECYCLE — control running instances
-	"serve": "lifecycle", "shutdown": "lifecycle", "reboot": "lifecycle",
+	"serve": "lifecycle", "shutdown": "lifecycle", "reboot": "lifecycle", "reload": "lifecycle",
 	"ps": "lifecycle",
 
 	// DATA — backup, restore, housekeeping

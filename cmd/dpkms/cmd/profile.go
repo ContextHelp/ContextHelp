@@ -27,12 +27,16 @@ place. Refused (exit 5) when run as a user other than the file's owner
 exist yet): a write as root or another user would leave a file the
 instance may not read. Windows: no owner check.
 
-A running instance that reads the file reloads it (SIGHUP) and the
-command reports the change applied; with none running it applies at
-next start. An instance that keeps its old profiles refused the reload
-(other config changes need a restart, or the profile section does not
-validate): the file stays written and the command exits 1. Windows: no
-reload signal, the change applies at next start.`
+A running instance that reads the file reloads it (SIGHUP, as dpkms
+reload) and the command reports what the instance recorded: applied
+(saying so when no profile changed there, as for rm of a name it did
+not serve), or, with none running, applies at next start. A refused
+reload (other config changes need a restart, or the profile section
+does not validate) prints the instance's reason; the file stays written
+and the command exits 1. So does an instance started by an older dpkms,
+which does not reload its config and is not signaled. No outcome
+within 2s is reported as not confirmed (exit 0). Windows: no reload
+signal, the change applies at next start.`
 
 var dpkmsProfileCmd = &cobra.Command{
 	Use:   "profile",
@@ -261,7 +265,7 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 		}
 		return fmt.Errorf("create profile: %w", err)
 	}
-	return reportProfileEdit(cmd, path, profileHas(name), map[string]any{"name": name, "created": true}, "Created profile: "+name)
+	return reportProfileEdit(cmd, path, "it already served "+name, map[string]any{"name": name, "created": true}, "Created profile: "+name)
 }
 
 // runDpkmsProfileRm takes any name the config holds, including one the
@@ -278,7 +282,7 @@ func runDpkmsProfileRm(cmd *cobra.Command, args []string) error {
 	if err := config.RemoveProfile(path, name); err != nil {
 		return fmt.Errorf("remove profile: %w", layerError(err, path))
 	}
-	return reportProfileEdit(cmd, path, profileLacks(name), map[string]any{"name": name, "removed": true}, "Removed profile: "+name)
+	return reportProfileEdit(cmd, path, "it did not serve "+name, map[string]any{"name": name, "removed": true}, "Removed profile: "+name)
 }
 
 // editSchema runs one schema edit on the instance config and reports
@@ -295,7 +299,7 @@ func editSchema(cmd *cobra.Command, name string, mutate func(*config.ProfileSche
 	if err != nil {
 		return layerError(err, path)
 	}
-	return reportProfileEdit(cmd, path, schemaAt(name, version), map[string]any{"profile": name, "version": version},
+	return reportProfileEdit(cmd, path, "its profiles did not change", map[string]any{"profile": name, "version": version},
 		fmt.Sprintf("%s (v%d)", line, version))
 }
 

@@ -204,3 +204,41 @@ func TestReloadEventsOnTheGivenBus(t *testing.T) {
 	assert.Nil(t, p.Values)
 	assert.Zero(t, leaked.Load(), "no other bus sees a reload event")
 }
+
+// OnReload hands each reload outcome to its func in order, stated
+// without values: applied with the changed sections, or refused with
+// the kit's reason and, for a change outside the profile section, the
+// offending paths.
+func TestOnReloadOutcomes(t *testing.T) {
+	rig := newReloadRig(t, opsProfile)
+	var got []ReloadOutcome
+	unsub := OnReload(rig.bus, func(o ReloadOutcome) { got = append(got, o) })
+	defer unsub()
+	rig.watch()
+
+	rig.write(t, opsProfile+"    growth:\n      description: Growth team\n")
+	require.NoError(t, rig.reload())
+	rig.next(t)
+	require.NoError(t, rig.reload())
+	rig.next(t)
+	rig.write(t, opsProfile+"    Bad:\n      description: x\n")
+	require.Error(t, rig.reload())
+	rig.next(t)
+	body := "storage:\n  data_dir: " + filepath.Join(rig.dir, "data") + "\nserver:\n  workers: 7\n" + opsProfile
+	require.NoError(t, os.WriteFile(rig.path, []byte(body), 0o600))
+	require.Error(t, rig.reload())
+	rig.next(t)
+
+	want := []ReloadOutcome{
+		{Applied: true, Sections: []string{"profile.profiles"}},
+		{Applied: true},
+		{Reason: "validation_error"},
+		{Reason: "immutable_changed", Sections: []string{"server.workers"}},
+	}
+	assert.Equal(t, want, got)
+	for _, o := range got {
+		assert.False(t, o.ProfilesChanged() && !o.Applied, "a refused reload changes no profile")
+	}
+	assert.True(t, got[0].ProfilesChanged())
+	assert.False(t, got[1].ProfilesChanged())
+}
