@@ -9,6 +9,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // entityShareCtx is a restricted viewer who sees notes and the entities
@@ -104,4 +105,57 @@ func TestSuggestIgnoresProfileForRestrictedCaller(t *testing.T) {
 		_, err = suggestRows(ownerCtx(), svc, SuggestRequest{Kind: SuggestKindTag, Query: "secret", Profile: "nope"})
 		assert.ErrorIs(t, err, ErrInvalidSuggest, "the owner is told a profile does not exist")
 	})
+}
+
+// A context with no viewer attached (an in-process caller that never
+// said who it is) is not the owner. checkSuggest drops the profile
+// name before any lookup, so neither the profile's terms nor the
+// unknown-profile error are reachable; Suggest then refuses the call
+// itself, as every read through Store(ctx) does without a viewer, with
+// the same error whichever name is given. Every serving path attaches
+// a viewer (the owner's is Unrestricted), so the owner's profile is
+// never dropped there.
+func TestSuggestIgnoresProfileWithoutViewer(t *testing.T) {
+	svc := newTestService(t)
+	seedSuggest(t, svc)
+	svc.Cfg.Profile.Profiles = map[string]config.FocusProfile{
+		"private": {
+			Tags:              []string{"secret-launch"},
+			Schema:            config.ProfileSchema{TopicVocabulary: []string{"secret-codename"}},
+			MentionNamespaces: []string{"org"},
+		},
+	}
+	bare := context.Background()
+	all := func(string) bool { return true }
+	reqs := map[string]SuggestRequest{
+		"tag query":     {Kind: SuggestKindTag, Query: "secret"},
+		"tag draft":     {Kind: SuggestKindTag, Content: suggestArticle + " secret-launch secret-codename."},
+		"mention query": {Kind: SuggestKindMention, Query: "rob", Visible: all},
+		"mention draft": {Kind: SuggestKindMention, Content: suggestArticle, Visible: all},
+	}
+	for label, req := range reqs {
+		_, plainErr := svc.Suggest(bare, req)
+		require.ErrorIs(t, plainErr, storage.ErrRestrictedViewer, "%s: no viewer is refused", label)
+		for _, name := range []string{"private", "nope"} {
+			r := req
+			r.Profile = name
+			prof, err := svc.checkSuggest(bare, &r)
+			require.NoError(t, err, "%s %q: no unknown-profile error", label, name)
+			assert.Empty(t, r.Profile, "%s %q: the name is dropped", label, name)
+			assert.Zero(t, prof, "%s %q: no profile terms", label, name)
+
+			r = req
+			r.Profile = name
+			res, err := svc.Suggest(bare, r)
+			assert.Empty(t, res.Rows, "%s %q", label, name)
+			require.ErrorIs(t, err, storage.ErrRestrictedViewer, "%s %q", label, name)
+			assert.NotErrorIs(t, err, ErrInvalidSuggest, "%s %q: not the unknown-profile answer", label, name)
+			assert.Equal(t, plainErr.Error(), err.Error(), "%s %q: the same refusal as no profile", label, name)
+		}
+	}
+	for _, name := range []string{"private", "nope"} {
+		_, err := svc.SuggestDraft(bare, SuggestKindTag, SuggestDraftWire{Content: suggestArticle, Profile: name}, nil)
+		require.ErrorIs(t, err, storage.ErrRestrictedViewer, "wire %q", name)
+		assert.NotErrorIs(t, err, ErrInvalidSuggest, "wire %q", name)
+	}
 }
