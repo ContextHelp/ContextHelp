@@ -24,8 +24,8 @@ export const CONTENT_SCRIPT: ContentScriptSpec = {
 
 /**
  * Register the content script for the granted origins. Not called yet: the
- * granted set includes the server origin once the user connects, and the
- * registrar cannot leave one origin out.
+ * granted set includes the server origin once the user connects, so the
+ * call must leave that origin out (src/entrypoints/background.ts).
  */
 export function registerContentScript(register: Registrar): Promise<void> {
   return register([CONTENT_SCRIPT]);
