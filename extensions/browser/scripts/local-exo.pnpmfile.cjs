@@ -10,7 +10,11 @@ function readPackage(pkg) {
   for (const field of ['dependencies', 'devDependencies']) {
     for (const name of Object.keys(pkg[field] ?? {})) {
       if (name.startsWith('@exo/')) {
-        pkg[field][name] = `link:${path.join(root, 'packages', name.slice(5))}`;
+        // @exo/e2e is copied, not linked: a link resolves its
+        // @playwright/test peer from the exo checkout, loading a second
+        // Playwright with a different browser revision.
+        const protocol = name === '@exo/e2e' ? 'file' : 'link';
+        pkg[field][name] = `${protocol}:${path.join(root, 'packages', name.slice(5))}`;
       }
     }
   }
