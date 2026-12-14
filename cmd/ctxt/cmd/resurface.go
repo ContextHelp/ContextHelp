@@ -183,9 +183,12 @@ func runResurfaceRefresh(cmd *cobra.Command, _ []string) error {
 	ctx := asOwner(cmdContext(cmd))
 	rcfg := resurfacingCfg()
 
-	profileName, profile, ok := activeProfile(cmd)
+	profileName, profile, ok, err := activeProfile(cmd)
+	if err != nil {
+		return err
+	}
 	if !ok && profileName != "" {
-		return fmt.Errorf("active profile %q not found in config", profileName)
+		return profileNotFound(profileName)
 	}
 
 	job := resurfacing.NewJob(svc.Store(ctx), rcfg)

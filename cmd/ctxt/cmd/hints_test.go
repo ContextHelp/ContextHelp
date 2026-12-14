@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/spf13/viper"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 )
 
 // executeOnTTY runs a command the way executeCommand does, but with
@@ -47,17 +50,27 @@ func executeOnTTY(t *testing.T, args ...string) (string, error) {
 	return string(<-done), err
 }
 
-const profileHint = "Run `ctxt profile set <name>` to make it the active profile."
+const profileHint = "Run `ctxt profile list` to see the instance's profiles and this client's default."
+
+// hintedDB is an instance defining the profiles the hint tests pin.
+func hintedDB(t *testing.T) *testDB {
+	t.Helper()
+	profiles := map[string]config.FocusProfile{"hinted": {}}
+	for i := range 5 {
+		profiles["p"+string(rune('a'+i))] = config.FocusProfile{}
+	}
+	return setupTestDB(t, dpkmstest.WithProfiles(config.ProfileConfig{Profiles: profiles}))
+}
 
 // TestHintsShownOnTerminal: after a successful command, its hint
 // prints on a terminal in table format.
 func TestHintsShownOnTerminal(t *testing.T) {
-	db := setupTestDB(t)
-	out, err := executeOnTTY(t, "--config", db.ConfigPath, "profile", "create", "hinted")
+	db := hintedDB(t)
+	out, err := executeOnTTY(t, "--config", db.ConfigPath, "profile", "set", "hinted")
 	if err != nil {
-		t.Fatalf("profile create: %v\n%s", err, out)
+		t.Fatalf("profile set: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Created profile: hinted") || !strings.Contains(out, profileHint) {
+	if !strings.Contains(out, "Set default profile to: hinted") || !strings.Contains(out, profileHint) {
 		t.Fatalf("hint missing on a terminal:\n%q", out)
 	}
 }
@@ -79,9 +92,9 @@ func TestHintsSuppressed(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := setupTestDB(t)
+			db := hintedDB(t)
 			t.Setenv("HOP_QUIET_HINTS", tc.env)
-			args := append([]string{"--config", db.ConfigPath, "profile", "create", "p" + string(rune('a'+i))}, tc.args...)
+			args := append([]string{"--config", db.ConfigPath, "profile", "set", "p" + string(rune('a'+i))}, tc.args...)
 			var out string
 			var err error
 			if tc.tty {
@@ -91,9 +104,9 @@ func TestHintsSuppressed(t *testing.T) {
 				out, err = executeCommand(args...)
 			}
 			if err != nil {
-				t.Fatalf("profile create: %v\n%s", err, out)
+				t.Fatalf("profile set: %v\n%s", err, out)
 			}
-			if strings.Contains(out, "Run `ctxt profile set") {
+			if strings.Contains(out, profileHint) {
 				t.Fatalf("hint printed under %s:\n%q", tc.name, out)
 			}
 		})
@@ -124,7 +137,7 @@ func TestHintsImportDryRun(t *testing.T) {
 // TestHintsRegistered: each high-traffic command has a hint.
 func TestHintsRegistered(t *testing.T) {
 	installHints(rootCmd)
-	for _, key := range []string{"analyze", "feed add", "profile create", "watch start", "import chrome", "import slack", "import batch"} {
+	for _, key := range []string{"analyze", "feed add", "profile set", "watch start", "import chrome", "import slack", "import batch"} {
 		if len(root.Hints.Lookup(key)) == 0 {
 			t.Errorf("no hint registered for %q", key)
 		}

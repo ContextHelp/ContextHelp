@@ -204,8 +204,17 @@ func runFind(cmd *cobra.Command, args []string) error {
 		ctx = context.Background()
 	}
 	limit := viper.GetInt("find.limit")
-	profile := activeProfileName(cmd)
-	searchCfg := resolveFindSearch(profile)
+	// The active profile's search strategy is the instance's definition;
+	// only the per-request values are resolved here.
+	_, def, ok, err := activeProfile(cmd)
+	if err != nil {
+		return err
+	}
+	var strategy *config.ProfileSearchStrategy
+	if ok {
+		strategy = &def.SearchStrategy
+	}
+	searchCfg := resolveFindSearch(strategy)
 
 	// --graph always runs the traced hybrid search, whatever the mode.
 	if graph {
@@ -274,14 +283,16 @@ func rejectFindEmbeddingFlags(cmd *cobra.Command) error {
 }
 
 // resolveFindSearch resolves the search strategy: global config, then the
-// active profile's search_strategy, then find's own flags.
-func resolveFindSearch(profile string) config.SearchConfig {
+// active profile's search_strategy as the instance serves it (nil: no
+// profile active, or the instance defines none by that name), then
+// find's own flags.
+func resolveFindSearch(strategy *config.ProfileSearchStrategy) config.SearchConfig {
 	searchCfg := config.DefaultSearchConfig()
 	if cfg != nil {
 		searchCfg = cfg.Search
-		if p, ok := cfg.Profile.Profiles[profile]; ok {
-			searchCfg = config.ResolveSearchConfig(searchCfg, p.SearchStrategy)
-		}
+	}
+	if strategy != nil {
+		searchCfg = config.ResolveSearchConfig(searchCfg, *strategy)
 	}
 	if k := viper.GetInt("find.rrf_k"); k > 0 {
 		searchCfg.RRF.K = k

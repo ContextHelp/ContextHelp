@@ -43,7 +43,7 @@ func registerHints() {
 	h := root.Hints
 	h.Register("analyze", output.Hint{Message: "Run `ctxt job status <job-id>` to follow the job."})
 	h.Register("feed add", output.Hint{Message: "Run `ctxt feed list` to see the feed and its last sync."})
-	h.Register("profile create", output.Hint{Message: "Run `ctxt profile set <name>` to make it the active profile."})
+	h.Register("profile set", output.Hint{Message: "Run `ctxt profile list` to see the instance's profiles and this client's default."})
 	h.Register("watch start", output.Hint{Message: "Run `ctxt watch status` in another shell to check progress; Ctrl-C stops the watcher."})
 
 	for _, c := range importCmd.Commands() {

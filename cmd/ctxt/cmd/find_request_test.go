@@ -19,6 +19,7 @@ import (
 
 	"hop.top/kit/go/console/output"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/repl"
 )
@@ -95,31 +96,17 @@ func execFindAs(t *testing.T, db *testDB, profile string, args ...string) (stdou
 	return execFind(t, db, append([]string{"--profile", profile}, args...)...)
 }
 
-// writeFindProfileConfig writes a ctxt config naming the local store and
-// a growth profile whose search strategy sets every knob.
-func writeFindProfileConfig(t *testing.T, db *testDB, extra string) {
-	t.Helper()
-	raw, err := os.ReadFile(db.ConfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(raw) + `profile:
-  profiles:
-    growth:
-      search_strategy:
-        mode: fts
-        rrf:
-          k: 7
-          fts_weight: 0.3
-          vector_weight: 0.9
-        candidate_pool:
-          fts: 11
-          vector: 13
-        min_score: 0.25
-` + extra
-	if err := os.WriteFile(db.ConfigPath, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+// growthProfile gives the instance a growth profile whose search
+// strategy sets every knob.
+func growthProfile() dpkmstest.Option {
+	return dpkmstest.WithProfiles(config.ProfileConfig{Profiles: map[string]config.FocusProfile{
+		"growth": {SearchStrategy: config.ProfileSearchStrategy{
+			Mode:          "fts",
+			RRF:           config.RRFConfig{K: 7, FTSWeight: 0.3, VectorWeight: 0.9},
+			CandidatePool: config.CandidatePoolConfig{FTS: 11, Vector: 13},
+			MinScore:      0.25,
+		}},
+	}})
 }
 
 func jsonNumber(t *testing.T, m map[string]any, key string) float64 {
@@ -131,14 +118,15 @@ func jsonNumber(t *testing.T, m map[string]any, key string) float64 {
 	return v
 }
 
-// The active profile, its search strategy and find's own flags reach
-// POST /api/v1/find as resolved values (ADR-077 §6): the profile scopes
-// the search, its knobs fill the search block, and a flag outranks the
+// The active profile, its search strategy as the instance serves it and
+// find's own flags reach POST /api/v1/find as resolved values (ADR-077
+// §6): the profile scopes the search, the served knobs fill the search
+// block (rrf_k 7 comes from the instance), and a flag outranks the
 // profile.
 func TestFindSendsResolvedRequest(t *testing.T) {
-	db := setupTestDB(t, dpkmstest.WithKeys())
-	writeFindProfileConfig(t, db, "search:\n  reranker:\n    hop_backlink_boost: 0.07\n")
-	rec := recordFind(t, db, dpkmstest.RoleReader)
+	db := setupTestDB(t, dpkmstest.WithKeys(), growthProfile())
+	appendConfig(t, db, "search:\n  reranker:\n    hop_backlink_boost: 0.07\n")
+	rec := recordFind(t, db, dpkmstest.RoleAdmin)
 	withClock(t, time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC))
 
 	if _, stderr, err := execFindAs(t, db, "growth", "find", "deploy", "--limit", "4",
@@ -244,8 +232,8 @@ func TestFindWithoutProfileSendsNone(t *testing.T) {
 // an implicit default must not reach dpkms as a find input. Only an
 // explicit --profile travels, as the caller's lens.
 func TestFindDefaultProfileIsNotSent(t *testing.T) {
-	db := setupTestDB(t)
-	writeFindProfileConfig(t, db, "  default: growth\n")
+	db := setupTestDB(t, growthProfile())
+	writeClientDefault(t, db, "growth")
 	rec := recordFind(t, db, dpkmstest.RoleAdmin)
 	if _, stderr, err := execFind(t, db, "find", "deploy", "--format", "json"); err != nil {
 		t.Fatalf("find: %v\n%s", err, stderr)
@@ -337,8 +325,7 @@ func TestFindEmbeddingFlagsNeedGraph(t *testing.T) {
 // ctxt://search/<q> runs find over POST /api/v1/find with the active
 // profile, like find itself.
 func TestURISearchOverFind(t *testing.T) {
-	db := setupTestDB(t)
-	writeFindProfileConfig(t, db, "")
+	db := setupTestDB(t, growthProfile())
 	rec := recordFind(t, db, dpkmstest.RoleAdmin)
 	if _, stderr, err := execFindAs(t, db, "growth", "ctxt://search/deploy"); err != nil {
 		t.Fatalf("ctxt://search: %v\n%s", err, stderr)

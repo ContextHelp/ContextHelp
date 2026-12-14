@@ -1,10 +1,8 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -17,95 +15,68 @@ import (
 
 var profileSchemaCmd = &cobra.Command{
 	Use:   "schema",
-	Short: "Manage per-profile schema vocabulary",
-	Long: `Manage entity types, topic vocabulary, and classification rules
-for a focus profile's metadata extraction schema.
+	Short: "Read a profile's schema vocabulary",
+	Long: `Read the entity types, topic vocabulary, and classification rules
+of a focus profile's metadata extraction schema, as the instance
+defines it, and suggest additions from recent ingestions. The operator
+edits the schema on the instance with dpkms profile schema.
 
 Examples:
   ctxt profile schema show founder
-  ctxt profile schema add-type founder decision
-  ctxt profile schema add-topic founder security
-  ctxt profile schema add-rule founder "(?i)deploy" task
-  ctxt profile schema remove-type founder decision --confirm-token=<sha>
-  ctxt profile schema remove-topic founder security --confirm-token=<sha>
-  ctxt profile schema evolve founder`,
+  ctxt profile schema evolve founder
+  dpkms profile schema add-type founder decision`,
 }
 
 var schemaShowCmd = &cobra.Command{
 	Use:   "show <profile>",
 	Short: "Display current schema for a profile",
 	Long: `Print the entity types, topic vocabulary, classification rules,
-and version stamp for the named profile's metadata extraction schema.
-Read-only.`,
+and version stamp of the named profile's metadata extraction schema, as
+the instance defines it. Exit 3 when the instance defines no such
+profile; exit 5 for a principal other than the owner. Read-only.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSchemaShow,
 }
 
-var schemaAddTypeCmd = &cobra.Command{
-	Use:   "add-type <profile> <type>",
-	Short: "Add an entity type to the profile schema",
-	Long: `Append a new entity type to the profile schema's allowed
-vocabulary. Rejects duplicates. The schema version is bumped and the
-change is persisted by rewriting the resolved config file.`,
-	Args: cobra.ExactArgs(2),
-	RunE: runSchemaAddType,
+// schemaMovedCmd is a ctxt schema verb that used to edit the definition:
+// it writes nothing and points at its dpkms counterpart.
+func schemaMovedCmd(verb string, args int) *cobra.Command {
+	use := map[string]string{
+		"add-type":     "add-type <profile> <type>",
+		"add-topic":    "add-topic <profile> <topic>",
+		"add-rule":     "add-rule <profile> <pattern> <type>",
+		"remove-type":  "remove-type <profile> <type>",
+		"remove-topic": "remove-topic <profile> <topic>",
+	}[verb]
+	return &cobra.Command{
+		Use:   use,
+		Short: "Moved: dpkms profile schema " + verb,
+		Long: `Profile definitions live on the instance. This command writes
+nothing and exits 2, naming the dpkms command to run there.`,
+		Args: cobra.ExactArgs(args),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return movedToInstance("schema " + verb + " " + strings.Join(a, " "))
+		},
+	}
 }
 
-var schemaAddTopicCmd = &cobra.Command{
-	Use:   "add-topic <profile> <type>",
-	Short: "Add a topic to the profile schema vocabulary",
-	Long: `Append a new topic to the profile schema's topic vocabulary.
-Rejects duplicates. The schema version is bumped and the change is
-persisted by rewriting the resolved config file.`,
-	Args: cobra.ExactArgs(2),
-	RunE: runSchemaAddTopic,
-}
-
-var schemaAddRuleCmd = &cobra.Command{
-	Use:   "add-rule <profile> <pattern> <type>",
-	Short: "Add a classification rule (regex pattern -> type)",
-	Long: `Append a classification rule that maps a regex pattern to an
-entity type. The pattern is compiled before persisting; invalid
-regexes are rejected. The schema version is bumped and the change is
-persisted by rewriting the resolved config file.`,
-	Args: cobra.ExactArgs(3),
-	RunE: runSchemaAddRule,
-}
-
-var schemaRemoveTypeCmd = &cobra.Command{
-	Use:   "remove-type <profile> <type>",
-	Short: "Remove an entity type from the profile schema",
-	Long: `Drop the named entity type from the profile schema's allowed
-vocabulary. Fails when the type is not present. The schema version
-is bumped and the change is persisted by rewriting the resolved
-config file.
-
-` + cliconv.DestructiveTokenHelp,
-	Args: cobra.ExactArgs(2),
-	RunE: runSchemaRemoveType,
-}
-
-var schemaRemoveTopicCmd = &cobra.Command{
-	Use:   "remove-topic <profile> <topic>",
-	Short: "Remove a topic from the profile schema vocabulary",
-	Long: `Drop the named topic from the profile schema's topic
-vocabulary. Fails when the topic is not present. The schema version
-is bumped and the change is persisted by rewriting the resolved
-config file.
-
-` + cliconv.DestructiveTokenHelp,
-	Args: cobra.ExactArgs(2),
-	RunE: runSchemaRemoveTopic,
-}
+var (
+	schemaAddTypeCmd     = schemaMovedCmd("add-type", 2)
+	schemaAddTopicCmd    = schemaMovedCmd("add-topic", 2)
+	schemaAddRuleCmd     = schemaMovedCmd("add-rule", 3)
+	schemaRemoveTypeCmd  = schemaMovedCmd("remove-type", 2)
+	schemaRemoveTopicCmd = schemaMovedCmd("remove-topic", 2)
+)
 
 var schemaEvolveCmd = &cobra.Command{
 	Use:   "evolve <profile>",
 	Short: "Suggest schema improvements from recent ingestions",
 	Long: `Analyse the 100 most recently created objects of the dpkms
 instance ctxt resolves and suggest new entity types or topics worth
-adding to the profile schema. The analysis runs locally and is
-read-only against the schema itself; suggestions are printed alongside
-the exact 'ctxt profile schema add-*' invocations that would apply them.`,
+adding to the profile's schema, as the instance defines it. The
+analysis runs locally and changes nothing; suggestions are printed
+alongside the exact 'dpkms profile schema add-*' invocations that would
+apply them on the instance.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSchemaEvolve,
 }
@@ -126,135 +97,48 @@ func init() {
 		{Title: "Show schema as JSON", Command: "ctxt profile schema show founder --format json"},
 	})
 
-	cliconv.WithSideEffect(schemaAddTypeCmd, cliconv.SideEffectWrite)
-	cliconv.WithIdempotency(schemaAddTypeCmd, cliconv.IdempotencyNo)
-	cliconv.WithExamples(schemaAddTypeCmd, []cliconv.Example{
-		{Title: "Add an entity type", Command: "ctxt profile schema add-type founder decision"},
-		{Title: "Add then inspect", Command: "ctxt profile schema add-type founder risk && ctxt profile schema show founder"},
-	})
-	cliconv.WithNextSteps(schemaAddTypeCmd, []cliconv.NextStep{
-		{Suggest: "ctxt profile schema show <profile>", Reason: "confirm the type landed and the version bumped"},
-		{Suggest: "ctxt profile schema add-rule <profile> <pattern> <type>", Reason: "attach a regex rule so the new type is auto-classified"},
-	})
+	// The moved verbs write nothing.
+	for _, c := range []*cobra.Command{schemaAddTypeCmd, schemaAddTopicCmd, schemaAddRuleCmd, schemaRemoveTypeCmd, schemaRemoveTopicCmd} {
+		cliconv.WithSideEffect(c, cliconv.SideEffectRead)
+		cliconv.WithIdempotency(c, cliconv.IdempotencyYes)
+		verb := strings.Fields(c.Use)[0]
+		args := strings.TrimPrefix(c.Use, verb)
+		cliconv.WithExamples(c, []cliconv.Example{
+			{Title: "Run it on the instance instead", Command: "dpkms profile schema " + verb + args},
+		})
+	}
 
-	cliconv.WithSideEffect(schemaAddTopicCmd, cliconv.SideEffectWrite)
-	cliconv.WithIdempotency(schemaAddTopicCmd, cliconv.IdempotencyNo)
-	cliconv.WithExamples(schemaAddTopicCmd, []cliconv.Example{
-		{Title: "Add a topic", Command: "ctxt profile schema add-topic founder security"},
-		{Title: "Add then inspect", Command: "ctxt profile schema add-topic founder pricing && ctxt profile schema show founder"},
-	})
-	cliconv.WithNextSteps(schemaAddTopicCmd, []cliconv.NextStep{
-		{Suggest: "ctxt profile schema show <profile>", Reason: "verify the topic was appended and the schema version bumped"},
-		{Suggest: "ctxt profile schema evolve <profile>", Reason: "ask for more topic suggestions based on recent ingestions"},
-	})
-
-	cliconv.WithSideEffect(schemaAddRuleCmd, cliconv.SideEffectWrite)
-	cliconv.WithIdempotency(schemaAddRuleCmd, cliconv.IdempotencyNo)
-	cliconv.WithExamples(schemaAddRuleCmd, []cliconv.Example{
-		{Title: "Map a regex to a type", Command: "ctxt profile schema add-rule founder \"(?i)deploy\" task"},
-		{Title: "Add then inspect", Command: "ctxt profile schema add-rule founder \"(?i)decision\" decision && ctxt profile schema show founder"},
-	})
-	cliconv.WithNextSteps(schemaAddRuleCmd, []cliconv.NextStep{
-		{Suggest: "ctxt profile schema show <profile>", Reason: "verify the rule landed in the classification list"},
-		{Suggest: "ctxt profile schema add-type <profile> <type>", Reason: "ensure the rule's target type is in the allowed vocabulary"},
-	})
-
-	cliconv.WithSideEffect(schemaRemoveTypeCmd, cliconv.SideEffectDestructive)
-	cliconv.WithDestructiveToken(schemaRemoveTypeCmd)
-	cliconv.WithIdempotency(schemaRemoveTypeCmd, cliconv.IdempotencyYes)
-	cliconv.WithExamples(schemaRemoveTypeCmd, []cliconv.Example{
-		{Title: "Remove an entity type", Command: "ctxt profile schema remove-type founder decision --confirm-token=<sha>"},
-	})
-	cliconv.WithNextSteps(schemaRemoveTypeCmd, []cliconv.NextStep{
-		{Suggest: "ctxt profile schema show <profile>", Reason: "confirm the type was dropped and the schema version bumped"},
-		{Suggest: "ctxt profile schema evolve <profile>", Reason: "see whether recent ingestions suggest a replacement type"},
-	})
-
-	cliconv.WithSideEffect(schemaRemoveTopicCmd, cliconv.SideEffectDestructive)
-	cliconv.WithDestructiveToken(schemaRemoveTopicCmd)
-	cliconv.WithIdempotency(schemaRemoveTopicCmd, cliconv.IdempotencyYes)
-	cliconv.WithExamples(schemaRemoveTopicCmd, []cliconv.Example{
-		{Title: "Remove a topic", Command: "ctxt profile schema remove-topic founder security --confirm-token=<sha>"},
-	})
-	cliconv.WithNextSteps(schemaRemoveTopicCmd, []cliconv.NextStep{
-		{Suggest: "ctxt profile schema show <profile>", Reason: "confirm the topic was dropped and the schema version bumped"},
-		{Suggest: "ctxt profile schema evolve <profile>", Reason: "review fresh topic suggestions before re-adding"},
-	})
-
-	cliconv.WithSideEffect(schemaEvolveCmd, cliconv.SideEffectWrite)
+	cliconv.WithSideEffect(schemaEvolveCmd, cliconv.SideEffectRead)
 	cliconv.WithIdempotency(schemaEvolveCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(schemaEvolveCmd, []cliconv.Example{
 		{Title: "Suggest schema improvements", Command: "ctxt profile schema evolve founder"},
 		{Title: "Emit suggestions as JSON", Command: "ctxt profile schema evolve founder --format json"},
 	})
 	cliconv.WithNextSteps(schemaEvolveCmd, []cliconv.NextStep{
-		{When: "for each suggested type", Suggest: "ctxt profile schema add-type <profile> <type>", Reason: "apply a recommended entity type"},
-		{When: "for each suggested topic", Suggest: "ctxt profile schema add-topic <profile> <topic>", Reason: "apply a recommended topic"},
+		{When: "for each suggested type", Suggest: "dpkms profile schema add-type <profile> <type>", Reason: "apply a recommended entity type on the instance"},
+		{When: "for each suggested topic", Suggest: "dpkms profile schema add-topic <profile> <topic>", Reason: "apply a recommended topic on the instance"},
 	})
 }
 
-func getProfile(name string) (*config.FocusProfile, error) {
-	p, ok := cfg.Profile.Profiles[name]
+// instanceSchema is the schema of the instance's profile name: exit 3
+// when the instance defines no such profile.
+func instanceSchema(cmd *cobra.Command, name string) (config.ProfileSchema, error) {
+	p, ok, err := instanceProfile(cmd, name)
+	if err != nil {
+		return config.ProfileSchema{}, err
+	}
 	if !ok {
-		return nil, fmt.Errorf("profile not found: %s", name)
+		return config.ProfileSchema{}, profileNotFound(name)
 	}
-	return &p, nil
-}
-
-// editProfileSchema applies mutate to the named profile's schema as the
-// write target's own layer holds it, bumps the version, and writes back
-// only the version and the schema fields mutate names. The profile must
-// be defined in that file: a profile from another layer is edited there.
-func editProfileSchema(name string, mutate func(s *config.ProfileSchema) (fields []string, err error)) (int, error) {
-	if _, err := getProfile(name); err != nil {
-		return 0, err
-	}
-	l, err := config.OpenLayer(configPath())
-	if err != nil {
-		return 0, err
-	}
-	if !l.Has("profile", "profiles", name) {
-		return 0, errNotInLayer("profile", name, l.Path())
-	}
-	schemaKey := func(field ...string) []string {
-		return append([]string{"profile", "profiles", name, "schema"}, field...)
-	}
-	var s config.ProfileSchema
-	if _, err := l.Decode(&s, schemaKey()...); err != nil {
-		return 0, err
-	}
-	fields, err := mutate(&s)
-	if err != nil {
-		return 0, err
-	}
-	s.Version++
-	values := map[string]any{
-		"entity_types":         s.EntityTypes,
-		"topic_vocabulary":     s.TopicVocabulary,
-		"classification_rules": s.ClassificationRules,
-	}
-	for _, f := range fields {
-		if err := l.Set(values[f], schemaKey(f)...); err != nil {
-			return 0, err
-		}
-	}
-	if err := l.Set(s.Version, schemaKey("version")...); err != nil {
-		return 0, err
-	}
-	if err := l.Save(); err != nil {
-		return 0, fmt.Errorf("failed to save schema: %w", err)
-	}
-	return s.Version, nil
+	return p.Schema, nil
 }
 
 func runSchemaShow(cmd *cobra.Command, args []string) error {
 	name := args[0]
-	p, err := getProfile(name)
+	s, err := instanceSchema(cmd, name)
 	if err != nil {
 		return err
 	}
-
-	s := p.Schema
 	if isJSONOutput() {
 		return outputJSON(os.Stdout, map[string]any{
 			"profile": name,
@@ -302,116 +186,9 @@ func runSchemaShow(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runSchemaAddType(cmd *cobra.Command, args []string) error {
-	name, typ := args[0], strings.ToLower(args[1])
-	version, err := editProfileSchema(name, func(s *config.ProfileSchema) ([]string, error) {
-		for _, t := range s.EntityTypes {
-			if t == typ {
-				return nil, fmt.Errorf("entity type %q already exists in profile %q", typ, name)
-			}
-		}
-		s.EntityTypes = append(s.EntityTypes, typ)
-		return []string{"entity_types"}, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Added entity type %q to profile %q (v%d)\n", typ, name, version)
-	return nil
-}
-
-func runSchemaAddTopic(cmd *cobra.Command, args []string) error {
-	name, topic := args[0], strings.ToLower(args[1])
-	version, err := editProfileSchema(name, func(s *config.ProfileSchema) ([]string, error) {
-		for _, t := range s.TopicVocabulary {
-			if t == topic {
-				return nil, fmt.Errorf("topic %q already exists in profile %q", topic, name)
-			}
-		}
-		s.TopicVocabulary = append(s.TopicVocabulary, topic)
-		return []string{"topic_vocabulary"}, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Added topic %q to profile %q (v%d)\n", topic, name, version)
-	return nil
-}
-
-func runSchemaAddRule(cmd *cobra.Command, args []string) error {
-	name, pattern, typ := args[0], args[1], strings.ToLower(args[2])
-
-	// Validate pattern compiles.
-	if _, err := regexp.Compile(pattern); err != nil {
-		return fmt.Errorf("invalid regex pattern %q: %w", pattern, err)
-	}
-
-	version, err := editProfileSchema(name, func(s *config.ProfileSchema) ([]string, error) {
-		s.ClassificationRules = append(s.ClassificationRules,
-			config.ClassificationRule{Pattern: pattern, Type: typ})
-		return []string{"classification_rules"}, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Added classification rule %q -> %q to profile %q (v%d)\n",
-		pattern, typ, name, version)
-	return nil
-}
-
-func runSchemaRemoveType(cmd *cobra.Command, args []string) error {
-	name, typ := args[0], strings.ToLower(args[1])
-	version, err := editProfileSchema(name, func(s *config.ProfileSchema) ([]string, error) {
-		kept, found := without(s.EntityTypes, typ)
-		if !found {
-			return nil, fmt.Errorf("entity type %q not found in profile %q", typ, name)
-		}
-		s.EntityTypes = kept
-		return []string{"entity_types"}, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Removed entity type %q from profile %q (v%d)\n", typ, name, version)
-	return nil
-}
-
-func runSchemaRemoveTopic(cmd *cobra.Command, args []string) error {
-	name, topic := args[0], strings.ToLower(args[1])
-	version, err := editProfileSchema(name, func(s *config.ProfileSchema) ([]string, error) {
-		kept, found := without(s.TopicVocabulary, topic)
-		if !found {
-			return nil, fmt.Errorf("topic %q not found in profile %q", topic, name)
-		}
-		s.TopicVocabulary = kept
-		return []string{"topic_vocabulary"}, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Removed topic %q from profile %q (v%d)\n", topic, name, version)
-	return nil
-}
-
-// without returns list minus every occurrence of v, and whether v was in it.
-func without(list []string, v string) ([]string, bool) {
-	kept := make([]string, 0, len(list))
-	for _, x := range list {
-		if x != v {
-			kept = append(kept, x)
-		}
-	}
-	return kept, len(kept) != len(list)
-}
-
 func runSchemaEvolve(cmd *cobra.Command, args []string) error {
 	name := args[0]
-	p, err := getProfile(name)
+	schema, err := instanceSchema(cmd, name)
 	if err != nil {
 		return err
 	}
@@ -422,11 +199,7 @@ func runSchemaEvolve(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx := cmd.Context()
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	objects, _, err := client.ListObjects(ctx, dpkmsclient.ObjectFilter{
+	objects, _, err := client.ListObjects(cmdContext(cmd), dpkmsclient.ObjectFilter{
 		Limit: schemaevolution.ScanLimit,
 		Sort:  "created_at",
 		Dir:   "desc",
@@ -434,7 +207,7 @@ func runSchemaEvolve(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	suggestions := schemaevolution.Suggest(name, p.Schema, objects)
+	suggestions := schemaevolution.Suggest(name, schema, objects)
 
 	if isJSONOutput() {
 		return outputJSON(os.Stdout, suggestions)
@@ -463,12 +236,12 @@ func runSchemaEvolve(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Println()
-	fmt.Println("  Apply with:")
+	fmt.Println("  Apply on the instance with:")
 	for _, s := range suggestions.NewTypes {
-		fmt.Printf("    ctxt profile schema add-type %s %s\n", name, s.Value)
+		fmt.Printf("    dpkms profile schema add-type %s %s\n", name, s.Value)
 	}
 	for _, s := range suggestions.NewTopics {
-		fmt.Printf("    ctxt profile schema add-topic %s %s\n", name, s.Value)
+		fmt.Printf("    dpkms profile schema add-topic %s %s\n", name, s.Value)
 	}
 
 	return nil

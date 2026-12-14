@@ -43,7 +43,6 @@ var (
 // Routes whose command lands later on this branch, by the command each
 // waits for.
 var (
-	pendingProfiles      = ExemptPendingCommand{Command: "ctxt profile list"}
 	pendingExtensionDebt = ExemptPendingCommand{Command: "ctxt tags, ctxt events --follow and ctxt history list, clear"}
 )
 
@@ -104,7 +103,6 @@ var pinnedExemptions = func() []PinnedExemption {
 
 		{get, "/tags", pendingExtensionDebt},
 		{get, "/events", pendingExtensionDebt},
-		{get, "/profiles", pendingProfiles},
 		{get, "/search-history", pendingExtensionDebt},
 		{del, "/search-history", pendingExtensionDebt},
 	}

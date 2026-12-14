@@ -1,203 +1,83 @@
 package cmd
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"hop.top/kit/go/console/output"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 )
 
+// schema show prints the schema the instance defines for the profile.
+func TestSchemaShowReadsInstance(t *testing.T) {
+	db := profilesDB(t)
+	out, err := db.exec("profile", "schema", "show", "work")
+	if err != nil {
+		t.Fatalf("schema show: %v\n%s", err, out)
+	}
+	for _, want := range []string{`Schema for profile "work" (version 2)`, "- decision", "- risk", "- security", "(?i)deploy -> task"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("schema show lacks %q:\n%s", want, out)
+		}
+	}
+
+	out, err = db.exec("profile", "schema", "show", "work", "--format", "json")
+	if err != nil {
+		t.Fatalf("schema show json: %v\n%s", err, out)
+	}
+	var got struct {
+		Profile string               `json:"profile"`
+		Schema  config.ProfileSchema `json:"schema"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	want := instanceProfilesFixture().Profiles["work"].Schema
+	if got.Profile != "work" || got.Schema.Version != want.Version || len(got.Schema.EntityTypes) != 2 ||
+		len(got.Schema.ClassificationRules) != 1 {
+		t.Errorf("schema show json = %+v", got)
+	}
+}
+
+// An unset schema prints the empty-schema lines.
 func TestSchemaShowEmpty(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "dev")
+	db := profilesDB(t)
+	out, err := db.exec("profile", "schema", "show", "home")
 	if err != nil {
-		t.Fatalf("create: %v", err)
+		t.Fatalf("schema show: %v\n%s", err, out)
 	}
-
-	out, err := db.exec("profile", "schema", "show", "dev")
-	if err != nil {
-		t.Fatalf("schema show: %v", err)
-	}
-	if !strings.Contains(out, "version 0") {
-		t.Errorf("expected version 0, got: %s", out)
-	}
-	if !strings.Contains(out, "(none") {
-		t.Error("expected empty schema indicators")
+	for _, want := range []string{"version 0", "(none — uses global defaults)", "(none — unconstrained)", "(none)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("schema show lacks %q:\n%s", want, out)
+		}
 	}
 }
 
 func TestSchemaShowNotFound(t *testing.T) {
-	db := setupTestDB(t)
-	_, err := db.exec("profile", "schema", "show", "ghost")
-	if err == nil {
-		t.Error("schema show for nonexistent profile should fail")
-	}
-}
-
-func TestSchemaAddType(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "eng")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	out, err := db.exec("profile", "schema", "add-type", "eng", "incident")
-	if err != nil {
-		t.Fatalf("add-type: %v", err)
-	}
-	if !strings.Contains(out, "Added entity type") {
-		t.Errorf("unexpected output: %s", out)
-	}
-	if !strings.Contains(out, "v1") {
-		t.Error("version should be 1 after first add")
-	}
-
-	// Duplicate should fail.
-	_, err = db.exec("profile", "schema", "add-type", "eng", "incident")
-	if err == nil {
-		t.Error("duplicate add-type should fail")
-	}
-}
-
-func TestSchemaAddTopic(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "research")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	out, err := db.exec("profile", "schema", "add-topic", "research", "ml")
-	if err != nil {
-		t.Fatalf("add-topic: %v", err)
-	}
-	if !strings.Contains(out, "Added topic") {
-		t.Errorf("unexpected output: %s", out)
-	}
-
-	// Duplicate should fail.
-	_, err = db.exec("profile", "schema", "add-topic", "research", "ml")
-	if err == nil {
-		t.Error("duplicate add-topic should fail")
-	}
-}
-
-func TestSchemaAddRule(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "ops")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	out, err := db.exec("profile", "schema", "add-rule", "ops",
-		"(?i)deploy", "task")
-	if err != nil {
-		t.Fatalf("add-rule: %v", err)
-	}
-	if !strings.Contains(out, "classification rule") {
-		t.Errorf("unexpected output: %s", out)
-	}
-
-	// Invalid regex should fail.
-	_, err = db.exec("profile", "schema", "add-rule", "ops",
-		"[invalid", "task")
-	if err == nil {
-		t.Error("invalid regex should fail")
-	}
-}
-
-func TestSchemaRemoveType(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "p1")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	_, err = db.exec("profile", "schema", "add-type", "p1", "bug")
-	if err != nil {
-		t.Fatalf("add-type: %v", err)
-	}
-
-	out, err := db.exec("profile", "schema", "remove-type",
-		"--confirm=yes", "p1", "bug")
-	if err != nil {
-		t.Fatalf("remove-type: %v", err)
-	}
-	if !strings.Contains(out, "Removed entity type") {
-		t.Errorf("unexpected output: %s", out)
-	}
-
-	// Removing nonexistent type should fail.
-	_, err = db.exec("profile", "schema", "remove-type",
-		"--confirm=yes", "p1", "bug")
-	if err == nil {
-		t.Error("removing nonexistent type should fail")
-	}
-}
-
-func TestSchemaRemoveTopic(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "p2")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	_, err = db.exec("profile", "schema", "add-topic", "p2", "auth")
-	if err != nil {
-		t.Fatalf("add-topic: %v", err)
-	}
-
-	out, err := db.exec("profile", "schema", "remove-topic",
-		"--confirm=yes", "p2", "auth")
-	if err != nil {
-		t.Fatalf("remove-topic: %v", err)
-	}
-	if !strings.Contains(out, "Removed topic") {
-		t.Errorf("unexpected output: %s", out)
-	}
-
-	// Removing nonexistent topic should fail.
-	_, err = db.exec("profile", "schema", "remove-topic",
-		"--confirm=yes", "p2", "auth")
-	if err == nil {
-		t.Error("removing nonexistent topic should fail")
-	}
-}
-
-func TestSchemaVersionIncrements(t *testing.T) {
-	db := setupTestDB(t)
-
-	_, err := db.exec("profile", "create", "v")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	_, _ = db.exec("profile", "schema", "add-type", "v", "a")
-	_, _ = db.exec("profile", "schema", "add-type", "v", "b")
-	_, _ = db.exec("profile", "schema", "add-topic", "v", "x")
-
-	out, err := db.exec("profile", "schema", "show", "v")
-	if err != nil {
-		t.Fatalf("show: %v", err)
-	}
-	if !strings.Contains(out, "version 3") {
-		t.Errorf("expected version 3 after 3 mutations, got: %s", out)
-	}
+	db := profilesDB(t)
+	_, err := db.exec("profile", "schema", "show", "absent")
+	assertExit(t, "schema show of an absent profile", err, output.ExitNotFound)
 }
 
 func TestSchemaHelp(t *testing.T) {
-	db := setupTestDB(t)
-	out, err := db.exec("profile", "schema", "--help")
+	out, err := executeCommand("profile", "schema", "--help")
 	if err != nil {
 		t.Fatalf("schema --help: %v", err)
 	}
-	for _, sub := range []string{
-		"show", "add-type", "add-topic", "add-rule",
-		"remove-type", "remove-topic", "evolve",
-	} {
-		if !strings.Contains(out, sub) {
-			t.Errorf("help should list subcommand %q", sub)
+	for _, want := range []string{"show", "evolve", "dpkms profile schema"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("schema help lacks %q:\n%s", want, out)
 		}
 	}
+}
+
+// With an instance that defines no profiles, schema show is NOT_FOUND
+// rather than an empty schema: ctxt has no local copy to fall back on.
+func TestSchemaShowNoLocalFallback(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	_, err := db.exec("profile", "schema", "show", "work")
+	assertExit(t, "schema show on an instance without profiles", err, output.ExitNotFound)
 }

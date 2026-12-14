@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/signal"
@@ -13,6 +14,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
 )
 
 var statsCmd = &cobra.Command{
@@ -23,8 +25,9 @@ reminders, and resurfacing candidates.
 
 Counts come from the dpkms API of the resolved instance (--server,
 --instance, CTXT_INSTANCE, the current instance, then config) and need
-the read:objects scope. Profiles are this client's configuration; the
-resurfacing count is the default profile's.
+the read:objects scope. The profile count is the instance's, shown only
+to its owner; the default and the resurfacing count are this client's
+default profile's.
 
 Examples:
   ctxt stats
@@ -50,24 +53,37 @@ func init() {
 	statsCmd.Flags().Bool("watch", false, "re-print every 3s (Ctrl-C to exit)")
 }
 
-// statsData is one snapshot: the instance's counts plus this client's
-// profiles.
+// statsData is one snapshot: the instance's counts, the number of its
+// profiles, and this client's default profile.
 type statsData struct {
 	*dpkmsclient.Stats
-	Profiles       int    `json:"profiles"`
+	// Profiles counts the instance's profiles; nil (omitted) when the
+	// caller may not read them (GET /profiles is owner-only).
+	Profiles       *int   `json:"profiles,omitempty"`
 	DefaultProfile string `json:"default_profile,omitempty"`
 }
 
 // gatherStats fetches the instance's counts, scoping the resurfacing
-// count to the active profile, and adds the configured profiles.
+// count to the active profile, and counts the instance's profiles. A
+// principal other than the owner gets the counts without the profile
+// count instead of a failure.
 func gatherStats(ctx context.Context, client *dpkmsclient.Client, profile string) (*statsData, error) {
 	st, err := client.Stats(ctx, profile)
 	if err != nil {
 		return nil, fmt.Errorf("stats: %w", err)
 	}
 	d := &statsData{Stats: st}
+	profiles, err := client.Profiles(ctx)
+	var oe *output.Error
+	switch {
+	case err == nil:
+		n := len(profiles)
+		d.Profiles = &n
+	case errors.As(err, &oe) && oe.ExitCode == output.ExitUnauthorized:
+	default:
+		return nil, fmt.Errorf("stats: %w", err)
+	}
 	if cfg != nil {
-		d.Profiles = len(cfg.Profile.Profiles)
 		d.DefaultProfile = cfg.Profile.Default
 	}
 	return d, nil
@@ -116,7 +132,11 @@ func printStats(w io.Writer, d *statsData) {
 		"Jobs", d.Jobs.Total, d.Jobs.Pending, d.Jobs.Running, d.Jobs.Completed, d.Jobs.Failed, d.Jobs.Replays)
 	fmt.Fprintf(w, "%-22s%5d\n", "Entities", d.Entities)
 	fmt.Fprintf(w, "%-22s%5d  (active: %d)\n", "Feeds", d.Feeds, d.ActiveFeeds)
-	fmt.Fprintf(w, "%-22s%5d%s\n", "Profiles", d.Profiles, defaultProfile)
+	if d.Profiles == nil {
+		fmt.Fprintf(w, "%-22s%5s%s\n", "Profiles", "-", defaultProfile)
+	} else {
+		fmt.Fprintf(w, "%-22s%5d%s\n", "Profiles", *d.Profiles, defaultProfile)
+	}
 	fmt.Fprintf(w, "%-22s%5d  pending\n", "Reminders", d.Reminders)
 	if d.Resurfacing == nil {
 		fmt.Fprintf(w, "%-22s%5s  candidates (not tracked by this instance's storage)\n", "Resurfacing", "-")

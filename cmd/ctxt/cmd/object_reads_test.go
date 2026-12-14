@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	uri "hop.top/cite/scheme"
@@ -390,14 +391,11 @@ func TestListCursorOverAPI(t *testing.T) {
 // instance with the config's storage path pointing somewhere new, and
 // none of them creates a database there.
 func TestObjectReadsNeverOpenLocalStore(t *testing.T) {
-	db := setupTestDB(t)
+	db := setupTestDB(t, opsProfile())
 	seedReadCorpus(t, db)
 	seedObj(t, db, &storage.KnowledgeObject{ID: "o-cls", Summaries: []string{"The server crashed"}})
 	withClassifier(t)
 	local := pointStorageElsewhere(t, db)
-	if _, err := db.exec("profile", "create", "ops"); err != nil {
-		t.Fatalf("profile create: %v", err)
-	}
 
 	for _, tc := range []struct {
 		args []string
@@ -432,23 +430,14 @@ func TestObjectReadsExitCodes(t *testing.T) {
 		{"list"}, {"list", "--facets"}, {"show", "o-x"}, {"export", "o-x"}, {"classify", "o-x"},
 		{"content", "brief", "--since", "2000-01-01"}, {"profile", "schema", "evolve", "ops"},
 	}
-	profile := func(t *testing.T, db *testDB) {
-		t.Helper()
-		if _, err := db.exec("profile", "create", "ops"); err != nil {
-			t.Fatalf("profile create: %v", err)
-		}
-	}
-
 	down := setupTestDB(t, dpkmstest.Unreachable())
-	profile(t, down)
 	for _, args := range commands {
 		if out, err := down.exec(args...); exitOf(err) != output.ExitPrerequisite {
 			t.Errorf("unreachable %v: exit %d (%v); want 70\n%s", args, exitOf(err), err, out)
 		}
 	}
 
-	locked := setupTestDB(t, dpkmstest.WithKeys())
-	profile(t, locked)
+	locked := setupTestDB(t, dpkmstest.WithKeys(), opsProfile())
 	locked.useRole(t, "none")
 	for _, args := range commands {
 		if out, err := locked.exec(args...); exitOf(err) != output.ExitUnauthorized {
@@ -623,7 +612,7 @@ func TestComposeOverAPI(t *testing.T) {
 // TestSchemaEvolveOverAPI: evolve reads recent objects from the instance
 // and suggests what the profile's schema lacks.
 func TestSchemaEvolveOverAPI(t *testing.T) {
-	db := setupTestDB(t)
+	db := setupTestDB(t, opsProfile())
 	for i, m := range []map[string]any{
 		{"type": "incident", "topics": []any{"k8s"}},
 		{"type": "incident", "topics": []any{"k8s", "auth"}},
@@ -635,10 +624,6 @@ func TestSchemaEvolveOverAPI(t *testing.T) {
 			Metadata: map[string]any{"enrichment.structured_metadata": m},
 		})
 	}
-	if _, err := db.exec("profile", "create", "ops"); err != nil {
-		t.Fatal(err)
-	}
-
 	out, err := db.exec("profile", "schema", "evolve", "ops", "--format", "json")
 	if err != nil {
 		t.Fatalf("evolve: %v\n%s", err, out)
@@ -652,4 +637,23 @@ func TestSchemaEvolveOverAPI(t *testing.T) {
 		len(res.NewTopics) != 2 || res.NewTopics[0].Value != "auth" || res.NewTopics[1].Value != "k8s" {
 		t.Errorf("evolve = %+v", res)
 	}
+
+	// The apply hints name the dpkms commands that edit the instance.
+	out, err = db.exec("profile", "schema", "evolve", "ops")
+	if err != nil {
+		t.Fatalf("evolve: %v\n%s", err, out)
+	}
+	for _, want := range []string{"dpkms profile schema add-type ops incident", "dpkms profile schema add-topic ops auth"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("evolve hints lack %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "ctxt profile schema add-") {
+		t.Errorf("evolve still names a ctxt write verb:\n%s", out)
+	}
+}
+
+// opsProfile gives the instance one empty profile, ops.
+func opsProfile() dpkmstest.Option {
+	return dpkmstest.WithProfiles(config.ProfileConfig{Profiles: map[string]config.FocusProfile{"ops": {}}})
 }

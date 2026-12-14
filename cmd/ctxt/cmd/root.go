@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	kitcli "hop.top/kit/go/console/cli"
+	"hop.top/kit/go/console/output"
 )
 
 // binName selects which file in the shared `contexthelp/` config
@@ -486,6 +487,9 @@ func initConfig() {
 	// config.GetConfigPath in that case.
 	var err error
 	cfg, cfgFile, err = config.Bootstrap(binName, paths, overrides, parseErr)
+	if err == nil {
+		err = refuseClientProfiles(cfg)
+	}
 	if err != nil {
 		initConfigErr = err
 		cfg, cfgFile = nil, ""
@@ -500,6 +504,21 @@ func initConfig() {
 	}
 
 	tel = telemetry.New(cfg)
+}
+
+// clientProfilesRefusal is the one line answering a ctxt config that
+// defines focus profiles: the instance holds the definitions (ADR-077
+// §6), ctxt keeps no copy, and there is no shim reading a local one.
+const clientProfilesRefusal = "profile definitions live on the instance: use dpkms profile create|rm (ctxt profile list reads them)"
+
+// refuseClientProfiles refuses a merged ctxt config with any
+// profile.profiles entry, from any layer. profile.default (this client's
+// preference) stays.
+func refuseClientProfiles(c *config.Config) error {
+	if c != nil && len(c.Profile.Profiles) > 0 {
+		return output.UsageError(clientProfilesRefusal)
+	}
+	return nil
 }
 
 // dataDir is the resolved storage.data_dir (-c > CTXT_DATA_DIR > file >

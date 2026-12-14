@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/testguard"
@@ -240,21 +242,22 @@ func TestIndexCommandOverAPI(t *testing.T) {
 	assertStoreNotCreated(t, local)
 }
 
-// stats counts server-side: every object by type, jobs by status, and
-// the resurfacing candidates of the active profile, which travels with
-// the request. Profiles stay the client's own config.
+// stats counts server-side: every object by type, jobs by status, the
+// instance's profiles, and the resurfacing candidates of the active
+// profile, which travels with the request. The default is this client's.
 func TestStatsOverAPI(t *testing.T) {
-	db := setupTestDB(t, dpkmstest.WithKeys())
+	db := setupTestDB(t, dpkmstest.WithKeys(), dpkmstest.WithProfiles(config.ProfileConfig{
+		Profiles: map[string]config.FocusProfile{"home": {}, "work": {}},
+	}))
 	seedPagesIndexStats(t, db)
 	db.useRole(t, dpkmstest.RoleAdmin)
 	local := detachLocalStore(t, db)
-	// The client config: the reader's endpoint plus two profiles, home the
-	// default.
+	// The client config: the owner's endpoint, home this client's default.
 	cfg, err := os.ReadFile(db.ClientConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg = append(cfg, []byte("profile:\n  default: home\n  profiles:\n    home: {}\n    work: {}\n")...)
+	cfg = append(cfg, []byte("profile:\n  default: home\n")...)
 	if err := os.WriteFile(db.ClientConfigPath, cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -323,6 +326,37 @@ func TestStatsErrors(t *testing.T) {
 	down := setupTestDB(t, dpkmstest.Unreachable())
 	_, err := down.exec("stats")
 	assertExit(t, "stats, nothing answering", err, output.ExitPrerequisite)
+}
+
+// A restricted principal reads the counts without the profile count:
+// GET /profiles is owner-only, and stats leaves the count out instead of
+// failing.
+func TestStatsNonOwnerOmitsProfileCount(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys(), dpkmstest.WithProfiles(config.ProfileConfig{
+		Profiles: map[string]config.FocusProfile{"home": {}},
+	}))
+	db.useRole(t, dpkmstest.RoleReader)
+	out, err := db.exec("stats", "--format", "json")
+	if err != nil {
+		t.Fatalf("stats as reader: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if _, ok := got["profiles"]; ok {
+		t.Errorf("stats as reader carries a profile count: %v", got["profiles"])
+	}
+	if _, ok := got["knowledge_objects"]; !ok {
+		t.Errorf("stats as reader lacks the counts: %v", got)
+	}
+	out, err = db.exec("stats")
+	if err != nil {
+		t.Fatalf("stats as reader: %v\n%s", err, out)
+	}
+	if !regexp.MustCompile(`Profiles\s+-`).MatchString(out) {
+		t.Errorf("text stats should show no profile count:\n%s", out)
+	}
 }
 
 // --server pins the endpoint for page, index and stats.

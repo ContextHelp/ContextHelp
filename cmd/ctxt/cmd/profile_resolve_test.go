@@ -3,13 +3,15 @@ package cmd
 import (
 	"context"
 	"encoding/json"
-	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -67,22 +69,17 @@ var profileCases = []profileCase{
 	{name: "empty flag selects none", configured: "ops", args: []string{"--profile", ""}, want: ""},
 }
 
-// writeProfilesConfig appends a growth + ops profile block, with
-// configured as profile.default, to db's ctxt config.
-func writeProfilesConfig(t *testing.T, db *testDB, configured string) {
+// growthOpsDB is an instance defining growth and ops, with configured
+// as this client's profile.default ("" sets none).
+func growthOpsDB(t *testing.T, configured string) *testDB {
 	t.Helper()
-	raw, err := os.ReadFile(db.ConfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(raw) + "profile:\n"
+	db := setupTestDB(t, dpkmstest.WithProfiles(config.ProfileConfig{Profiles: map[string]config.FocusProfile{
+		"growth": {}, "ops": {},
+	}}))
 	if configured != "" {
-		body += "  default: " + configured + "\n"
+		writeClientDefault(t, db, configured)
 	}
-	body += "  profiles:\n    growth: {}\n    ops: {}\n"
-	if err := os.WriteFile(db.ConfigPath, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return db
 }
 
 // find sends the profile only when --profile is passed: profile.default
@@ -90,9 +87,8 @@ func writeProfilesConfig(t *testing.T, db *testDB, configured string) {
 func TestFindProfilePrecedence(t *testing.T) {
 	for _, tc := range profileCases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := setupTestDB(t)
+			db := growthOpsDB(t, tc.configured)
 			t.Setenv(config.EnvProfile, tc.env)
-			writeProfilesConfig(t, db, tc.configured)
 			rec := recordFind(t, db, dpkmstest.RoleAdmin)
 			args := append([]string{"find", "deploy", "--format", "json"}, tc.args...)
 			if _, stderr, err := execFind(t, db, args...); err != nil {
@@ -122,9 +118,8 @@ func TestFindProfilePrecedence(t *testing.T) {
 func TestResurfaceProfilePrecedence(t *testing.T) {
 	for _, tc := range profileCases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := setupTestDB(t)
+			db := growthOpsDB(t, tc.configured)
 			t.Setenv(config.EnvProfile, tc.env)
-			writeProfilesConfig(t, db, tc.configured)
 			seedResurfacing(t, db, "growth", "ops")
 
 			args := append([]string{"resurface", "--format", "json"}, tc.args...)
@@ -170,5 +165,64 @@ func seedResurfacing(t *testing.T, db *testDB, profiles ...string) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// The served definition resolves to the same search config as the
+// definition the instance holds, over every inherit sentinel: the served
+// path agrees with what a local copy would have given.
+func TestServedStrategyResolvesLikeTheDefinition(t *testing.T) {
+	global := config.DefaultSearchConfig()
+	global.MinScore = 0.1
+	for _, tc := range []struct {
+		name string
+		ss   config.ProfileSearchStrategy
+	}{
+		{"all inherit", config.ProfileSearchStrategy{}},
+		{"min_score -1 inherits", config.ProfileSearchStrategy{MinScore: -1}},
+		{"min_score 0 inherits", config.ProfileSearchStrategy{MinScore: 0}},
+		{"min_score set", config.ProfileSearchStrategy{MinScore: 0.4}},
+		{"rrf k 0 inherits, weights set", config.ProfileSearchStrategy{RRF: config.RRFConfig{FTSWeight: 0.2, VectorWeight: 0.8}}},
+		{"rrf k set", config.ProfileSearchStrategy{RRF: config.RRFConfig{K: 7}}},
+		{"one pool set", config.ProfileSearchStrategy{CandidatePool: config.CandidatePoolConfig{Vector: 9}}},
+		{"mode set", config.ProfileSearchStrategy{Mode: "vector"}},
+		{"every field", config.ProfileSearchStrategy{Mode: "fts", RRF: config.RRFConfig{K: 3, FTSWeight: 0.6, VectorWeight: 0.4},
+			CandidatePool: config.CandidatePoolConfig{FTS: 5, Vector: 6}, MinScore: 0.3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupTestDB(t, dpkmstest.WithKeys(), dpkmstest.WithProfiles(config.ProfileConfig{
+				Profiles: map[string]config.FocusProfile{"p": {SearchStrategy: tc.ss}},
+			}))
+			c, err := dpkmsclient.New(dpkmsclient.Endpoint{URL: db.Server.URL, Token: db.Server.Token(dpkmstest.RoleAdmin)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			served, ok, err := c.Profile(context.Background(), "p")
+			if err != nil || !ok {
+				t.Fatalf("Profile(p) = %v, %v", ok, err)
+			}
+			got := config.ResolveSearchConfig(global, served.FocusProfile().SearchStrategy)
+			want := config.ResolveSearchConfig(global, tc.ss)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("served resolves to %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+// A restricted principal whose ctxt config sets only profile.default
+// gets exit 5 from plain find (no --profile): the active profile's
+// definition is the instance's, and only its owner reads it.
+func TestFindDefaultProfileNonOwnerExit5(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys(), dpkmstest.WithProfiles(instanceProfilesFixture()))
+	writeClientDefault(t, db, "work")
+	db.useRole(t, dpkmstest.RoleReader)
+	_, err := db.exec("find", "deploy")
+	assertExit(t, "plain find with profile.default as a restricted principal", err, output.ExitUnauthorized)
+
+	// Without an active profile the reader finds as before: no profile
+	// read, no refusal.
+	if out, err := db.exec("--profile", "", "find", "deploy"); err != nil {
+		t.Errorf("find with no profile as a reader: %v\n%s", err, out)
 	}
 }
