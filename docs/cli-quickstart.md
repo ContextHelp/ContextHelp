@@ -220,7 +220,7 @@ Profiles are defined on the instance; ctxt reads them (owner only):
 
 ```bash
 # Create a profile on the instance (run as the owner of dpkms.yaml;
-# applies when dpkms restarts)
+# a running instance reloads it, else it applies at next start)
 ./bin/dpkms profile create myproject
 
 # List profiles

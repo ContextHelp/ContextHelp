@@ -273,8 +273,10 @@ file, and each changes only the keys it is about.
 
 `dpkms profile` writes the instance's config file (the last `-c <path>`,
 else the resolved `dpkms.yaml`), refuses with exit 5 unless run as the
-user who owns that file, and its changes apply when dpkms restarts. The
-rest of this section is about the ctxt commands:
+user who owns that file. A running instance that reads the file reloads
+its profile section and the command reports the change applied; with
+none running it applies at next start. The rest of this section is
+about the ctxt commands:
 
 - **Which file**: the last `-c <path>` when one is given, else the user
   file (`$CTXT_CONFIG`, or `$XDG_CONFIG_HOME/contexthelp/ctxt.yaml`).

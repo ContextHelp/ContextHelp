@@ -4,7 +4,7 @@ status: partial
 
 # US-0321: Multi-Instance dpkms ps + Lifecycle
 
-> **Implementation status:** Built: `dpkms ps`, `stop`/`shutdown`, pidfile handling. Not built: `reboot` relaunch (SIGHUP only), per-instance isolation tests.
+> **Implementation status:** Built: `dpkms ps`, `stop`/`shutdown`, pidfile handling. Not built: `reboot` relaunch (SIGUSR2 drain and exit only; SIGHUP reloads the profile section), per-instance isolation tests.
 
 **System Types:** dpkms (self-hosted)
 **Personas:** [Operations](../../personas/operations.md)

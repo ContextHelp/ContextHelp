@@ -2353,10 +2353,10 @@ Focus profiles influence:
 ```
 
 - Scope `read:objects`. A private instance needs no key.
-- `default` is true for the profile named by `profile.default` or marked `default: true`.
+- `default` is true for the instance's default profile: `dpkms serve --profile` (or the start prompt) when given, else `profile.default`, else the one profile marked `default: true`, else the only profile.
 - `tags` is always an array, empty when the profile sets none. No profiles configured: `[]`.
 - Owner-only: any other principal gets 403 `NOT_SHARED`.
-- The list is read once at server start. To pick up profile changes, restart the server: `dpkms reboot` sends SIGHUP, the server drains and exits, and your supervisor (or you) relaunches `dpkms serve`.
+- Each request reads the current profile section. `dpkms profile` edits reload a running instance; after a hand edit of the config file, SIGHUP reloads it. A reload that would change anything outside the profile section is refused and the list stays as it was.
 
 ---
 

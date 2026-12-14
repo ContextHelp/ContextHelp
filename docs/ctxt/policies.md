@@ -127,7 +127,7 @@ The CEL `when` expression sees four bindings (see ADR-0008 §4):
 | `payload.Op` | string | `"create"`, `"update"`, or `"delete"` |
 | `payload.EntityID` | string | The pipeline name (`Pipeline.GetID` returns the name, not the UUID) |
 | `payload.Phase` | string | Always `"pre_persisted"` for ctxt today |
-| `principal.id` | string | Resolved from kit's `DefaultPrincipalResolver` (today: `$USER`). Aps profile lookup is a follow-up — see `internal/policy/policy.go` `ctxtPrincipalResolver` |
+| `principal.id` | string | The request's principal. With none, a private instance falls back to `$USER` (kit's `WithEnvPrincipal`); a protected or public instance refuses the fallback (`WithServerMode`). See `internal/policy/policy.go` `principalOptions` |
 | `principal.role` | string | From `KIT_POLICY_ROLE` env var. Empty when unset |
 | `context.note` | string | Value from `--note|-n` on the CLI, plumbed through `X-Ctxt-Note` HTTP header |
 | `context.request_attrs.action` | string | `"archive"` or `"unarchive"` for those subcommands; absent on plain create / delete / update |

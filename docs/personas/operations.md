@@ -241,8 +241,13 @@ dpkms serve --name personal --port 8081 --data-dir ~/.local/share/contexthelp-pe
 
 dpkms ps                         # running instances from <data dir>/run/ pidfiles
 dpkms shutdown --port 8081       # SIGTERM: drain in-flight jobs, exit
-dpkms reboot --port 8081         # SIGHUP: drain and exit; a supervisor relaunches
+dpkms reboot --port 8081         # SIGUSR2: drain and exit; a supervisor relaunches
 ```
+
+- SIGHUP does not stop `dpkms serve`: it reloads the profile section of the
+  config. A serve started in a terminal keeps running when the terminal
+  closes; restart it with `dpkms reboot`, end it with `dpkms shutdown` (or
+  `dpkms stop`).
 
 - There is no `dpkms start` or per-profile instance selection; `serve` starts an
   instance and `--name` labels it (defaults to the database basename).
@@ -252,6 +257,22 @@ dpkms reboot --port 8081         # SIGHUP: drain and exit; a supervisor relaunch
   `$XDG_DATA_HOME/contexthelp`). `dpkms ps` removes stale entries.
 - Clients pick an instance with `--instance`, `CTXT_INSTANCE` or
   `ctxt instance use`.
+
+#### Reload profiles
+
+`dpkms profile create|rm` and `dpkms profile schema …` write the instance's
+config file, then ask a running instance that reads that file to reload it
+(SIGHUP) and report `applied` once it serves the change. With none running
+the change applies at next start. Only the profile section reloads
+(`profile.default`, `profile.profiles`); an instance whose file also changed
+elsewhere refuses the reload, keeps its current config and logs
+`config reload refused` with the changed sections: restart it with
+`dpkms reboot` to apply the rest. A profile section that does not validate
+(an invalid name, more than one default) is refused the same way, and a
+start with it fails; `dpkms profile rm` removes a profile under any name the
+file holds. Requests already running finish on the profiles they started
+with. `kill -HUP <pid>` reloads after a hand edit. Windows has no reload
+signal: changes apply at next start.
 
 #### Steps
 
