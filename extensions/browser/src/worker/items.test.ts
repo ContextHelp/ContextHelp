@@ -17,7 +17,7 @@ import {
   type StagedItems,
 } from '../models/item-draft';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
-import { PENDING_CAPTURE_LIMIT, StagingFull } from './capture';
+import { DEDUPE_WINDOW_MS, PENDING_CAPTURE_LIMIT, StagingFull } from './capture';
 import { checkItemsDraft, itemSource } from './items';
 import { DraftTooLarge } from './page-staging';
 import { SERVER, world, type World } from './testing/capture-world';
@@ -91,6 +91,27 @@ describe('stageItems', () => {
       list: { url: LIST_N, query: 'otters', pages: [LIST_N] },
     });
     expect(await w.limit.used(SERVER)).toBe(2);
+  });
+
+  it('re-collecting the same list stages every picked item again and sends the same sources: the server dedupes', async () => {
+    const w = world();
+    at(w);
+    const first = await ids(w.worker.stageItems(FROM, DRAFT));
+    await w.send(...first);
+    w.clock.advance(DEDUPE_WINDOW_MS);
+    const again = await ids(w.worker.stageItems(FROM, DRAFT));
+    // No "already collected" filter on this device: each picked item is a new pending capture.
+    expect(again).toHaveLength(DRAFT.items.length);
+    for (const id of again) {
+      expect(first).not.toContain(id);
+      expect((await w.captures.get(id))?.state).toBe('pending');
+    }
+    await w.send(...again);
+    // Nothing but the item posts: no lookup of what the server already holds.
+    expect(w.calls.map((c) => c.path)).toEqual(Array(4).fill('/api/v1/capture/item'));
+    const sent = (calls: typeof w.calls) => calls.map((c) => ({ source: c.body.source, list: c.body.list }));
+    expect(sent(w.calls.slice(2))).toEqual(sent(w.calls.slice(0, 2)));
+    expect(sent(w.calls.slice(0, 2)).map((c) => c.source)).toEqual(['https://papers.example.com/p/1', 'https://papers.example.com/p/2']);
   });
 
   it('a list URL with no known search parameter sends no query', async () => {
