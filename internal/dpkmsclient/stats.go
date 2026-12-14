@@ -29,6 +29,9 @@ type JobCounts struct {
 	Running   int `json:"running"`
 	Completed int `json:"completed"`
 	Failed    int `json:"failed"`
+	// Replays counts the replays of an idempotency key that re-ran a
+	// failed job, summed over every job.
+	Replays int `json:"replays"`
 }
 
 // Stats returns the instance's counts. profile scopes the resurfacing

@@ -34,6 +34,9 @@ type JobCounts struct {
 	Running   int `json:"running"`
 	Completed int `json:"completed"`
 	Failed    int `json:"failed"`
+	// Replays counts the replays of an idempotency key that re-ran a
+	// failed job, summed over every job (Job.ReplayCount).
+	Replays int `json:"replays"`
 }
 
 // StatsRequest scopes Stats.
@@ -81,6 +84,11 @@ func (s *Service) Stats(ctx context.Context, req StatsRequest) (*Stats, error) {
 		*c.into = n
 		st.Jobs.Total += n
 	}
+	replays, err := s.Store(ctx).Jobs().ReplayTotal(ctx)
+	if err != nil && !errors.Is(err, storage.ErrRestrictedViewer) {
+		return nil, fmt.Errorf("count job replays: %w", err)
+	}
+	st.Jobs.Replays = replays
 
 	entities, err := s.Store(ctx).Entities().List(ctx, storage.EntityFilter{})
 	if err != nil {

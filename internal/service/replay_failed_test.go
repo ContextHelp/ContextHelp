@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -174,4 +175,101 @@ func TestEnqueueReplayOfFailedJobReruns(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, id, again)
 	assert.Equal(t, storage.JobPending, jobStatus(t, svc, id))
+}
+
+// replays is job id's replay_count as the job detail reads it.
+func replays(t *testing.T, svc *Service, id string) int {
+	t.Helper()
+	j, err := svc.GetJob(ownerCtx(), id)
+	require.NoError(t, err)
+	return j.ReplayCount
+}
+
+// statsReplays is the jobs replay counter Stats exports.
+func statsReplays(t *testing.T, svc *Service) int {
+	t.Helper()
+	st, err := svc.Stats(ownerCtx(), StatsRequest{})
+	require.NoError(t, err)
+	return st.Jobs.Replays
+}
+
+// Each accepted replay counts once on the job and in the Stats counter;
+// a replay answered with a pending, running or completed job counts
+// nothing.
+func TestReplayCountsOncePerAcceptedReplay(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	first, err := svc.AnalyzeSubmission(ctx, replayReq)
+	require.NoError(t, err)
+	id := first.JobID
+	assert.Equal(t, 0, replays(t, svc, id))
+
+	_, err = svc.AnalyzeSubmission(ctx, replayReq) // pending
+	require.NoError(t, err)
+	assert.Equal(t, 0, replays(t, svc, id), "replay of a pending job counted")
+
+	runToFailure(t, svc, id)
+	_, err = svc.AnalyzeSubmission(ctx, replayReq) // failed -> pending
+	require.NoError(t, err)
+	assert.Equal(t, 1, replays(t, svc, id))
+
+	j, err := svc.Queue.AcquireNext(context.Background())
+	require.NoError(t, err)
+	_, err = svc.AnalyzeSubmission(ctx, replayReq) // running
+	require.NoError(t, err)
+	require.NoError(t, svc.Queue.Complete(context.Background(), j.ID, "res"))
+	_, err = svc.AnalyzeSubmission(ctx, replayReq) // completed
+	require.NoError(t, err)
+	assert.Equal(t, 1, replays(t, svc, id), "replay of a running or completed job counted")
+	assert.Equal(t, 1, statsReplays(t, svc))
+}
+
+// 16 concurrent replays of one failed job count one replay.
+func TestConcurrentReplaysCountOnce(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	first, err := svc.AnalyzeSubmission(ctx, replayReq)
+	require.NoError(t, err)
+	runToFailure(t, svc, first.JobID)
+
+	const n = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := svc.AnalyzeSubmission(ownerCtx(), replayReq)
+			assert.NoError(t, err)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	assert.Equal(t, 1, replays(t, svc, first.JobID))
+	assert.Equal(t, 1, statsReplays(t, svc))
+}
+
+// The re-run is logged with the job's replay count, so heavy replaying
+// shows in the logs.
+func TestReplayLogsReplayCount(t *testing.T) {
+	var logs lockedLog
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	first, err := svc.AnalyzeSubmission(ctx, replayReq)
+	require.NoError(t, err)
+	runToFailure(t, svc, first.JobID)
+	_, err = svc.AnalyzeSubmission(ctx, replayReq)
+	require.NoError(t, err)
+	runToFailure(t, svc, first.JobID)
+	_, err = svc.AnalyzeSubmission(ctx, replayReq)
+	require.NoError(t, err)
+
+	out := logs.String()
+	assert.Contains(t, out, "job="+first.JobID)
+	assert.Contains(t, out, "replay_count=2", "logs:\n%s", out)
 }

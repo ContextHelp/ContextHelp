@@ -356,7 +356,7 @@ var restrictedReads = map[string][]string{
 	"FeedItems":    {"ExistsByGUID"},
 	"Feeds":        {"Get", "GetByURL", "List"},
 	"Holds":        {"ListActive", "ListActiveBySourceKey", "ListAllActive", "IsHeld"},
-	"Jobs":         {"Get", "GetByIdempotencyKey", "List"},
+	"Jobs":         {"Get", "GetByIdempotencyKey", "List", "ReplayTotal"},
 	"Metering":     {"Aggregate", "List"},
 	// StanceHistory: the stance history is owner-private.
 	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired", "StanceHistory", "StanceCounts", "StanceCountsBySQL"},

@@ -270,7 +270,7 @@ func TestStatsOverAPI(t *testing.T) {
 	want := map[string]any{
 		"knowledge_objects":      3.0,
 		"objects_by_type":        map[string]any{"note": 1.0, "article": 1.0, "entity_page": 1.0},
-		"jobs":                   map[string]any{"total": 3.0, "pending": 1.0, "running": 0.0, "completed": 2.0, "failed": 0.0},
+		"jobs":                   map[string]any{"total": 3.0, "pending": 1.0, "running": 0.0, "completed": 2.0, "failed": 0.0, "replays": 0.0},
 		"entities":               1.0,
 		"feeds":                  2.0,
 		"feeds_active":           1.0,
