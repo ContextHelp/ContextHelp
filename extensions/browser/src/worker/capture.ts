@@ -58,7 +58,7 @@ import type { GuardedStore } from './settings-store';
 /** A re-clip of the same content within this window answers the earlier capture. */
 export const DEDUPE_WINDOW_MS = 60_000;
 
-/** The user refused host access for the tab's site. Thrown by `TabAccess`; matched by name. */
+/** Host access for the tab's site (or `scripting`) is not held. Thrown by `TabAccess`; matched by name. */
 export class GrantDenied extends Error {
   override readonly name = 'GrantDenied';
   constructor() {
@@ -120,8 +120,8 @@ const isGrantDenied = (e: unknown): e is GrantDenied =>
 export interface TabAccess {
   /**
    * Host access for the tab's origin granted and the content script in
-   * place. Rejects with `GrantDenied` when the user refuses; any other
-   * rejection passes through to the caller.
+   * place. Rejects with `GrantDenied` when the grant is not held (it never
+   * prompts); any other rejection passes through to the caller.
    */
   ensure(tabId: number): Promise<void>;
 }
@@ -454,7 +454,7 @@ export class CaptureWorker implements CaptureService {
     // browser withholds it until host access (or activeTab) is held, so
     // the refusals are split around `ensure`: a private window is always
     // known and refused first; a URL already readable is refused here
-    // too, so no grant is ever asked for a page that would be refused.
+    // too, before the grant is checked.
     const before = await tabInfo.get(tabId);
     if (before.incognito) throw new CaptureRefused('incognito');
     if (before.url !== undefined) checkDomain(capturableUrl(before, serverOrigin), s.rules);

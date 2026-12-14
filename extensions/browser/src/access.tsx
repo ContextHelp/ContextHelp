@@ -2,10 +2,13 @@
 // origin is an optional host (covered by `<all_urls>`), requested when the
 // user saves or tests the connection. Chrome exempts granted origins from
 // CORS. The optional `tabs` grant is requested when the user turns lookups on
-// and given back when they go off.
+// and given back when they go off. `scripting` and a site's host access are
+// requested by the side panel when the user clips that site.
 import { useMemo } from 'react';
 import { useGranted } from '@exo/adapter-react/permissions';
-import { permissions } from '@exo/permissions';
+import { detectPermissions, permissions } from '@exo/permissions';
+import type { PermissionsLike } from '@exo/types';
+import { serverPattern } from './origin';
 
 /** Whether the browser currently lets the extension reach the server origin. */
 export function AccessState({ pattern }: { pattern: string }) {
@@ -25,6 +28,20 @@ export function ensureAccess(pattern: string): Promise<boolean> {
  */
 export function ensureTabsAccess(): Promise<boolean> {
   return permissions.api('tabs').ensure({ reason: 'Show what your ctxt server knows about the page you are on' });
+}
+
+/**
+ * Ask for `scripting` and host access for the site of `url` in one prompt:
+ * what the first clip of a site needs (FR-14, ADR-092 rule 12). Call first
+ * thing in the click handler: the request is made before anything is
+ * awaited (Firefox drops the user action after an await, so no contains()
+ * check runs first; a held grant resolves true with no prompt). False, with
+ * nothing asked, for a URL with no host pattern. The worker only checks.
+ */
+export function requestClipAccess(url: string, seam: PermissionsLike = detectPermissions()): Promise<boolean> {
+  const site = serverPattern(url);
+  if (site === null || !seam.request) return Promise.resolve(false);
+  return seam.request({ permissions: ['scripting'], origins: [site] });
 }
 
 /** Give the `tabs` grant back once lookups are off; a failure leaves it held, lookups stay off. */

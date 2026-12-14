@@ -207,13 +207,14 @@ export default defineBackground(() => {
   // Repair after eviction: a queued capture whose dispatch was lost.
   jobs.drain().catch((err: unknown) => console.error('capture jobs: drain:', err));
 
-  // A tab is made ready by asking, on the first clip of its site, for host
-  // access there and `scripting` in one prompt; the registration then puts
-  // the content script on that site (never on the server's origin).
+  // A tab is ready once host access for its site and `scripting` are held
+  // (the side panel asks for both in its click handler; the worker only
+  // checks); the registration then puts the content script on that site
+  // (never on the server's origin).
   const tabs: TabAccess = new TabAccessWorker({
     tabs: { get: (tabId) => chrome.tabs.get(tabId) },
     pattern: serverPattern,
-    permissions: chrome.permissions,
+    permissions: { contains: (p) => chrome.permissions.contains(p) },
     registration,
   });
   // tabs.get needs no permission; the URL is withheld without host access

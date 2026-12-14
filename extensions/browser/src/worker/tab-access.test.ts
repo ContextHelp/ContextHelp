@@ -1,8 +1,10 @@
 /** @jest-environment node */
 /**
  * TabAccess.ensure, real: host access for the tab's site (with
- * `scripting`) asked for once, then the content script registered there.
- * A tab whose site is unknown, private or not http(s) is never asked for.
+ * `scripting`) checked, never asked for (the side panel asks in its click
+ * handler, before the request reaches the worker), then the content script
+ * registered there. A tab whose site is unknown, private or not http(s) is
+ * not even checked.
  */
 import { hostPattern } from '../env/definitions';
 import { CaptureRefused } from '../models/outbound';
@@ -15,15 +17,11 @@ const SITE = 'https://example.com/*';
 
 function world(tab: { url?: string; incognito: boolean } = { url: PAGE, incognito: false }) {
   const held = new Set<string>();
-  const answer = { grant: true };
   const contains = jest.fn(async (p: { permissions?: string[]; origins?: string[] }) =>
     [...(p.permissions ?? []), ...(p.origins ?? [])].every((x) => held.has(x)),
   );
-  const request = jest.fn(async (p: { permissions?: string[]; origins?: string[] }) => {
-    if (!answer.grant) return false;
-    for (const x of [...(p.permissions ?? []), ...(p.origins ?? [])]) held.add(x);
-    return true;
-  });
+  // chrome.permissions as the worker gets it: request is there, never to be called.
+  const request = jest.fn(async (_p: { permissions?: string[]; origins?: string[] }) => true);
   const registration = {
     refresh: jest.fn(async () => undefined),
     runsOn: jest.fn(async (url: string) => held.has('scripting') && held.has(hostPattern(url, 'chrome'))),
@@ -37,35 +35,32 @@ function world(tab: { url?: string; incognito: boolean } = { url: PAGE, incognit
         return null;
       }
     },
-    permissions: { contains, request },
+    permissions: Object.assign({ contains }, { request }),
     registration,
   });
-  return { held, answer, contains, request, registration, access };
+  return { held, contains, request, registration, access };
 }
 
 describe('TabAccess.ensure', () => {
-  it('first clip on a site: asks once for scripting and that site, then registers the content script there', async () => {
-    const w = world();
-    await w.access.ensure(1);
-    expect(w.request).toHaveBeenCalledTimes(1);
-    expect(w.request).toHaveBeenCalledWith({ permissions: ['scripting'], origins: [SITE] });
-    expect(w.registration.refresh).toHaveBeenCalledTimes(1);
-    expect(w.registration.refresh.mock.invocationCallOrder[0]).toBeGreaterThan(w.request.mock.invocationCallOrder[0]);
-  });
-
-  it('a site already granted: no prompt', async () => {
+  it('a site granted (scripting and the site): checked, never asked for, then the content script registered there', async () => {
     const w = world();
     w.held.add('scripting');
     w.held.add(SITE);
     await w.access.ensure(1);
+    expect(w.contains).toHaveBeenCalledWith({ permissions: ['scripting'], origins: [SITE] });
     expect(w.request).not.toHaveBeenCalled();
     expect(w.registration.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('the user refuses: GrantDenied, nothing registered', async () => {
+  it.each<[string, string[]]>([
+    ['nothing granted', []],
+    ['the site without scripting', [SITE]],
+    ['scripting without the site', ['scripting']],
+  ])('%s: GrantDenied, the worker never prompts, nothing registered', async (_, held) => {
     const w = world();
-    w.answer.grant = false;
+    for (const x of held) w.held.add(x);
     await expect(w.access.ensure(1)).rejects.toBeInstanceOf(GrantDenied);
+    expect(w.request).not.toHaveBeenCalled();
     expect(w.registration.refresh).not.toHaveBeenCalled();
   });
 
@@ -88,13 +83,5 @@ describe('TabAccess.ensure', () => {
     w.held.add(SITE);
     w.registration.runsOn.mockResolvedValue(false);
     await expect(w.access.ensure(1)).rejects.toBeInstanceOf(NotImplemented);
-  });
-
-  it('a prompt the browser cannot show (no user gesture) passes through, not as a refusal', async () => {
-    const w = world();
-    const err = new Error('permissions.request may only be called from a user input handler');
-    w.request.mockRejectedValueOnce(err);
-    await expect(w.access.ensure(1)).rejects.toBe(err);
-    expect(w.registration.refresh).not.toHaveBeenCalled();
   });
 });
