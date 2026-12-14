@@ -516,14 +516,23 @@ shorthand for `public`. A protected or public instance without
 `server.auth` fails `ctxt config validate`, and `dpkms serve` refuses to
 start before binding a port.
 
-`server.bind` (env `CH_SERVER_BIND`) moves the REST and gRPC listeners
-without changing the access class: `loopback` binds `127.0.0.1`, `all`
-binds `0.0.0.0`. Unset, they bind as the table says. Use `loopback` for a
-protected instance only this computer uses (a laptop holding keys, a test
-harness), or for a public one behind a reverse proxy on the same host.
-Keys are still required on loopback. `all` on a private instance fails
-validation, since nothing would authenticate its callers. The cookie
-bridge binds `127.0.0.1` whatever either setting says.
+`dpkms serve --bind`, `CH_SERVER_BIND` and `server.bind` move the REST
+and gRPC listeners without changing the access class: `loopback` binds
+`127.0.0.1`, `all` binds `0.0.0.0`. The flag wins over the env var, the
+env var over the file. With none set, they bind as the table says:
+private on `127.0.0.1`, protected and public on all interfaces. Use
+`loopback` for a protected instance only this computer uses (a laptop
+holding keys, a test harness), or for a public one behind a reverse proxy
+on the same host. Keys are still required on loopback.
+
+`all` on a private instance is refused, since nothing would authenticate
+its callers: `ctxt config validate` fails, and `dpkms serve` refuses to
+start before binding a port, with an error naming `server.access`. The
+check uses the access class after `--public` applies, and an explicit
+`server.access: private` combined with `--public` is refused on its own.
+A `--bind` value other than `loopback` or `all` exits 2; a host address
+is not accepted. The cookie bridge binds `127.0.0.1` whatever any of
+these settings says.
 
 ### Static tokens and roles
 

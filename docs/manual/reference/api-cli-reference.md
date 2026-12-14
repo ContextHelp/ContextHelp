@@ -86,7 +86,7 @@ ctxt registry delete <name> --confirm-token=<sha>
 ### Pipeline and infrastructure (`dpkms`)
 
 ```bash
-dpkms serve [--port 8080] [--grpc-port 9090] [--cookie-bridge-port 9377] [--workers N] [--public]
+dpkms serve [--port 8080] [--grpc-port 9090] [--cookie-bridge-port 9377] [--workers N] [--public] [--bind loopback|all]
 dpkms pipeline list|show|create|archive|unarchive|remove
 dpkms pipeline enqueue [--pipeline <name>] [--type <type>] [--wait] <content>
 dpkms pipeline step list|install|uninstall
@@ -94,6 +94,8 @@ dpkms pipeline step registry list|add|update|autoupdate
 dpkms housekeeping vacuum|reindex|compact|prune
 dpkms session list [--all] [--principal <p>] | revoke <id> | revoke --principal <p>
 ```
+
+`--bind` sets where the HTTP and gRPC listeners bind: `loopback` (127.0.0.1) or `all` (0.0.0.0). The flag wins over `CH_SERVER_BIND`, which wins over `server.bind`; with none set, a private instance binds `loopback` and a protected or public one binds `all`. `all` needs a protected or public instance: on a private one, serve refuses to start before any listener binds, naming `server.access`. The check uses the access class after `--public` applies. Any other value exits 2. The cookie bridge always binds 127.0.0.1. See [Config and permissions](config-and-permissions.md#server-settings).
 
 ### Web UI
 
