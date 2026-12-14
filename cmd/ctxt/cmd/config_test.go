@@ -420,3 +420,17 @@ func TestConfigValidateRejectsServerURL(t *testing.T) {
 		t.Errorf("error should say server.url is no longer supported; got: %v", err)
 	}
 }
+
+// A ctxt config naming only a default profile is valid: the
+// definitions are the instance's, so ctxt cannot check the name
+// against them.
+func TestConfigValidateDefaultProfileOnly(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "ctxt.yaml")
+	if err := os.WriteFile(cfgPath, []byte("profile:\n  default: personal\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := executeCommand("--config", cfgPath, "config", "validate")
+	if err != nil || !strings.Contains(out, "Configuration is valid") || strings.Contains(out, "profile.default") {
+		t.Fatalf("config validate: err=%v\n%s", err, out)
+	}
+}

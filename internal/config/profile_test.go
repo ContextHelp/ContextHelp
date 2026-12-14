@@ -91,3 +91,19 @@ func TestValidateFlagsProfileNames(t *testing.T) {
 	}
 	assert.Equal(t, []string{`profile.profiles["bad name"]`}, fields)
 }
+
+// Validate leaves profile.default alone (on a client it names one of
+// the instance's profiles); ValidateInstanceProfiles requires it to be
+// defined in the same config.
+func TestValidateInstanceProfilesDefault(t *testing.T) {
+	c := &Config{Profile: ProfileConfig{Default: "personal"}}
+	for _, e := range Validate(c) {
+		assert.NotEqual(t, "profile.default", e.Field, e.Error())
+	}
+	errs := ValidateInstanceProfiles(c)
+	require.Len(t, errs, 1)
+	assert.Equal(t, "profile.default", errs[0].Field)
+
+	c.Profile.Profiles = map[string]FocusProfile{"personal": {}}
+	assert.Empty(t, ValidateInstanceProfiles(c))
+}

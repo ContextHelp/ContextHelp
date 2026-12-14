@@ -100,11 +100,6 @@ func Validate(c *Config) []ValidationError {
 			errs = append(errs, ValidationError{Field: fmt.Sprintf("profile.profiles[%q]", name), Message: err.Error()})
 		}
 	}
-	if c.Profile.Default != "" {
-		if _, ok := c.Profile.Profiles[c.Profile.Default]; !ok {
-			errs = append(errs, ValidationError{Field: "profile.default", Message: fmt.Sprintf("profile %q not defined in profiles map", c.Profile.Default)})
-		}
-	}
 
 	nsRe := regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 	for i, ns := range c.Conventions.AllowedMentionNamespaces {
@@ -585,6 +580,20 @@ func (c *Config) validateServerEndpoints() error {
 // endpointName is the shape of a server.urls entry name: the URI-safe
 // slug dpkms instance names use.
 var endpointName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// ValidateInstanceProfiles checks what holds only where the profile
+// definitions live, the instance's config: profile.default names a
+// defined profile. A client's profile.default names one of the
+// instance's profiles, so Validate does not check it.
+func ValidateInstanceProfiles(c *Config) []ValidationError {
+	if c.Profile.Default == "" {
+		return nil
+	}
+	if _, ok := c.Profile.Profiles[c.Profile.Default]; !ok {
+		return []ValidationError{{Field: "profile.default", Message: fmt.Sprintf("profile %q not defined in profiles map", c.Profile.Default)}}
+	}
+	return nil
+}
 
 // validateEndpointName requires a lowercase slug that is not all digits:
 // --instance reads a bare number as a local instance's port.

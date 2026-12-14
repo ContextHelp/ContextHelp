@@ -62,14 +62,6 @@ func TestValidate(t *testing.T) {
 			wantField: "jobs.poll_interval",
 		},
 		{
-			name: "default profile not in profiles map",
-			mutate: func(c *Config) {
-				c.Profile.Default = "missing"
-				c.Profile.Profiles = map[string]FocusProfile{"other": {}}
-			},
-			wantField: "profile.default",
-		},
-		{
 			name: "invalid namespace format",
 			mutate: func(c *Config) {
 				c.Conventions.AllowedMentionNamespaces = []string{"BadNS"}

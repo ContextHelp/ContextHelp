@@ -307,3 +307,18 @@ func TestConfigValidate_PostgresUnreachable(t *testing.T) {
 		t.Errorf("no warning: %q", out)
 	}
 }
+
+// On the instance the definitions are local: config validate flags a
+// profile.default that names no profile in the config.
+func TestConfigValidate_DefaultProfileUndefined(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	body := "storage:\n  type: sqlite\n  path: " + filepath.Join(dir, "test.db") + "\nprofile:\n  default: personal\n"
+	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := (&testDB{ConfigPath: cfgPath}).run("config", "validate")
+	if err == nil || !strings.Contains(out, `profile.default: profile "personal" not defined`) {
+		t.Fatalf("config validate: err=%v; want the undefined default flagged\n%s", err, out)
+	}
+}

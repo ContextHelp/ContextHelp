@@ -48,6 +48,7 @@ func init() {
 func runConfigValidate(cmd *cobra.Command, _ []string) error {
 	out := cmd.OutOrStdout()
 	errs := config.Validate(cfg)
+	errs = append(errs, config.ValidateInstanceProfiles(cfg)...)
 	for _, e := range federation.ValidateLocalTargets(*cfg) {
 		errs = append(errs, config.ValidationError{Field: "federations", Message: e.Error()})
 	}
