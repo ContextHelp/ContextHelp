@@ -29,7 +29,8 @@ export interface DayCounterRow {
 /**
  * Every per-day spend counter, one row each, created only through
  * `createDayCounter`. A failed read means "at the limit for this server
- * today"; nothing writes a count lower than the stored one for the same day.
+ * today"; once seeded, nothing writes a count lower than the stored one for
+ * the same day (a reseed after a lost `meta` can: see DayLimits.seed).
  */
 export const DAY_COUNTERS = [
   { key: 'captures', limit: DAILY_CAPTURE_LIMIT, atLimit: 'refuse-batch' },
@@ -197,7 +198,9 @@ export interface DayLimits {
   /**
    * With `meta` absent (a new install, or the first start of a build that
    * keeps counters here), seed every counter, then write `meta`. With
-   * `meta` present nothing is written, so no count is ever lowered. Answers
+   * `meta` present nothing is written, so no count is lowered. With `meta`
+   * evicted or lost, a seed on the same day clears a saturated record, so
+   * that day's count starts again (ADR-092 rule 27, residuals). Answers
    * whether `meta` was written now.
    */
   seed(): Promise<boolean>;

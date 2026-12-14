@@ -112,10 +112,14 @@ export default defineBackground(() => {
       .then(settingsChanged)
       .catch((err: unknown) => console.error('settings: seeding:', err instanceof Error ? err.message : String(err)));
   });
-  // The per-day spend counters, in the worker's own database: a restart,
-  // reload or update never resets a limit (ADR-092 rule 27). Seeded on
-  // install, and on the update that brings this database (counts kept by
-  // an earlier build are not carried over); once seeded, never again.
+  // The per-day spend counters, in the worker's own database (ADR-092
+  // rule 27): a restart or reload never resets a limit, nor does an update
+  // while the database holds the day's counts. Seeded on install, and on
+  // the update that brings this database (counts kept by an earlier build
+  // are not carried over: today starts at zero); once seeded, never again,
+  // unless eviction or a lost `meta` record is followed by an update on
+  // the same day, which resets that day's count. The options limit does
+  // not reach the counter yet (known gap, follow-up): only the ceiling.
   const dayLimits = createDayLimits({ adapter: createIndexedDbAdapter({ database: DAY_LIMITS_DATABASE }) });
   chrome.runtime.onInstalled.addListener(({ reason }) => {
     if (reason !== 'install' && reason !== 'update') return;
