@@ -39,6 +39,9 @@ func profileStack(t *testing.T, profiles map[string]config.FocusProfile) *Stack 
 		t.Fatalf("Build: %v", err)
 	}
 	t.Cleanup(st.Close)
+	// Closing the bus waits for the subscriber's handlers still in
+	// flight, so none writes the config after the temp dir is removed.
+	t.Cleanup(func() { _ = st.Bus.Close(context.Background()) })
 	return st
 }
 
@@ -96,8 +99,11 @@ func TestProfilesReadWhileSubscriberWrites(t *testing.T) {
 	}()
 	wg.Wait()
 
-	publishProfile(t, st, "aps.profile.updated", events.ProfilePayload{ID: "alice", Name: "Alice", Department: "legal", Description: "final"})
-	waitForProfile(t, st, "alice", "final")
+	// The handlers run asynchronously and in no set order, so an earlier
+	// update still in flight may land after the final one: publish it
+	// again on each poll. Every earlier event lands at most once.
+	final := events.ProfilePayload{ID: "alice", Name: "Alice", Department: "legal", Description: "final"}
+	waitForProfile(t, st, "alice", "final", func() { publishProfile(t, st, "aps.profile.updated", final) })
 }
 
 // A profile the subscriber creates on an instance that started with
@@ -105,14 +111,18 @@ func TestProfilesReadWhileSubscriberWrites(t *testing.T) {
 func TestProfilesServeSubscriberCreate(t *testing.T) {
 	st := profileStack(t, nil)
 	publishProfile(t, st, "aps.profile.created", events.ProfilePayload{ID: "carol", Name: "Carol", Department: "eng", Description: "new"})
-	waitForProfile(t, st, "carol", "new")
+	waitForProfile(t, st, "carol", "new", nil)
 }
 
-// waitForProfile polls GET /profiles until slug carries description.
-func waitForProfile(t *testing.T, st *Stack, slug, description string) {
+// waitForProfile polls GET /profiles until slug carries description,
+// calling each (when set) before every poll.
+func waitForProfile(t *testing.T, st *Stack, slug, description string, each func()) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
+		if each != nil {
+			each()
+		}
 		for _, p := range listProfiles(t, st) {
 			if p.Slug == slug && p.Description == description {
 				return
