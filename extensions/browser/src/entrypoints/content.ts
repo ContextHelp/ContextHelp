@@ -50,9 +50,10 @@ function pageCapture(): PageCaptureService {
 // only. It never
 // calls the server, never reads
 // extension storage and never sees the token.
-// Not in the manifest and not registered yet, so nothing injects it: the
-// worker registers it at runtime for granted origins (see
-// src/entrypoints/background.ts). `matches` is only the build input.
+// Not in the manifest: the worker registers it at runtime on the http(s)
+// sites the user has granted, the configured server's origin always left
+// out, and nothing is registered while no usable server is set (see
+// src/permissions/register.ts). `matches` is only the build input.
 export default defineContentScript({
   matches: ['<all_urls>'],
   main() {
