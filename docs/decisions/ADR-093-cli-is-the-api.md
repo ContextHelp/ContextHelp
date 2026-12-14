@@ -264,8 +264,15 @@ The extension's routes, each backed by a command (same path and shape):
   | `schema.entity_types`, `schema.topic_vocabulary` | array of string | `[]`, never `null` |
   | `schema.classification_rules` | array of `{pattern, type}` | `[]`, never `null` |
 
-  The definitions are written only by `dpkms profile create|rm` and `dpkms profile schema
-  add-*|remove-*` on the instance's own config; there is no HTTP write route.
+  The definitions have two writers, both inside the instance; there is no HTTP write route:
+  - `dpkms profile create|rm` and `dpkms profile schema add-*|remove-*`, operator commands
+    that edit the instance's own config file. Their changes apply when dpkms next starts.
+  - The instance's `aps.profile.*` event subscriber, which creates, updates and removes
+    definitions from aps profile events. It writes the config file and updates the
+    definitions the running instance holds, so its changes apply immediately. `GET /profiles`
+    and suggest read the definitions under the subscriber's lock.
+
+  Reloading the config file after an operator edit, without a restart, comes later.
 
 - Each migrated route gets a CLI↔REST parity test and, where the answer is owner-aware, the
   owner and non-owner cases through the CLI.
