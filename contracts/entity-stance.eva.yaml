@@ -12,7 +12,10 @@
 # total is the sum of by_stance; this contract pins the wire shape, not
 # that sum. Owner-only: a restricted principal is answered 403
 # OWNER_ONLY_FIELD and no counts, and an entity the store does not hold
-# 404 NOT_FOUND (shared error envelope, not covered here).
+# 404 NOT_FOUND (shared error envelope, not covered here). The read
+# records no search history: a 200 always carries X-Search-History: off
+# (history, when sent, must be a boolean), pinned by the handler tests,
+# not here.
 #
 # The envelope is INTENTIONALLY EXTENSIBLE: new fields are tolerated as
 # additions; this contract enforces the floor (the keys + value types).

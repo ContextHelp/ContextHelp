@@ -518,6 +518,32 @@ tab (FR-11), and a search box above it.
   "Nothing related until this page is captured: its title is not sent to
   find others." Its title is not sent before a capture; there is no
   similar-by-title fallback. Draft text in the capture form is never sent.
+- Captures from this page (FR-11 a): every highlight captured from the
+  page, from the same page-captures read revisit paints from (same rules,
+  same 10-minute memory cache; the sidebar's read sends nothing to the
+  tab). Each shows its quote, a stance bar, and the stance with the note
+  beside it. Someone else's capture (the server answers it without a
+  stance) shows a gray bar and no stance or note, and counts toward no
+  value. A filter row above: "All" and each stance with its count over
+  your own captures; a stance no capture holds is dimmed and cannot be
+  picked; keys 1–5 pick, as in the stance picker.
+  - "Not on page anymore": captures whose anchor did not resolve when the
+    tab last painted this page, listed apart. Until repaint is wired to
+    tabs (no tab paints yet) this list stays empty.
+  - Captures past the paint limit (500 per page, 1 MiB per message) are not
+    listed; "N more captures are not shown: over the limit for one page."
+    says how many. When the server's answer says more follow (`next_cursor`
+    not null): "The server holds more captures from this page than it
+    sent."
+- Stance spread (FR-11 a2, S-15): for the first three mentions of the
+  page's object, "15 captures · 8 for, 3 against" with a stance bar
+  (for: agree, lean agree; against: lean disagree, disagree). Each count
+  opens its search in the sidebar: `mention=="ctxt://entity/<slug>"`, with
+  `;stance=in=(agree,lean-agree)` or `;stance=in=(lean-disagree,disagree)`.
+  The spread is read without a profile, so its counts are those searches'
+  totals and span all your profiles, even while the panel shows one. A
+  token that is not the owner's gets 403 `OWNER_ONLY_FIELD` and the spread
+  is hidden.
 - Each section has its own loading, empty and error state; a result opens
   in the sidebar.
 - Every request a page visit can send, all to the configured server, all
@@ -537,7 +563,19 @@ tab (FR-11), and a search box above it.
      rules are checked again right before it is sent. An answer without
      `X-Search-History: off` shows no rows and turns lookups off for that
      server.
-  5. "Open in dpkms UI": `GET <server>/ui/`, once per sidebar session, only
+  5. Captures: `GET /api/v1/captures?source=<url>&kind=selection&history=false`,
+     the canonical URL, shared with revisit's cache. An answer without
+     `X-Search-History: off` shows nothing and turns lookups off.
+  6. Stance spread: `GET /api/v1/entities/<slug>/stance?history=false`, for
+     up to three mentions, under the related search's rules: only for the
+     object the URL lookup found for the tab's page and a mention that
+     object carries, after the history probe (asked again when the worker
+     restarted with the lookup still cached), to the same server and
+     profile, with the rules checked again right before it is sent. The
+     slug goes, not the URL, but it tells the server which page is open.
+     An answer without `X-Search-History: off` shows nothing and turns
+     lookups off for that server.
+  7. "Open in dpkms UI": `GET <server>/ui/`, once per sidebar session, only
      while lookups are on; no page data, no cookies, no token, redirects not
      followed. The link shows only when it answers 200. With lookups off
      there is no link and no request.
@@ -1228,7 +1266,9 @@ with object ids only.
   worker keeps their ids per tab as "not shown (limit)", beside the
   anchors that did not resolve, and whether the server holds more than its
   first page (its answer's `next_cursor` was not null; `notShown(tab)` in
-  `src/worker/revisit.ts`). The worker reads the first page only and never
+  `src/worker/revisit.ts`; the side panel reads the unresolved ids for the
+  page the tab last painted with `missingOn(tab, url)`, and the over-limit
+  count from its own read). The worker reads the first page only and never
   sends the cursor back. The content script checks the same limits and refuses the
   whole request otherwise, and refuses one meant for another page (the
   tab moved on).
