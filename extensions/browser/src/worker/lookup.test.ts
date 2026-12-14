@@ -20,6 +20,8 @@ function fakeApi(answer: (q: string) => Answer = () => ({})) {
     }),
     // The URL lookup never reads an object.
     object: jest.fn(async (): Promise<KnowledgeObject> => Promise.reject(new Error('not read by a URL lookup'))),
+    // Repaint's lookup; never sent by URL lookups.
+    pageCaptures: jest.fn(async () => ({ data: [], total: 0, truncated: false, historyOff: true })),
   };
 }
 

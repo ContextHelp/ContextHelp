@@ -18,9 +18,10 @@ const { join, resolve, relative } = require('node:path') as {
 };
 
 const SRC = resolve(__dirname, '../..');
-/** The in-page UI inlining this sheet: the card and the capture-mode toolbar. */
+/** The in-page UI inlining this sheet: the card, the capture-mode toolbar and the repaint layer. */
 const MODE = resolve(__dirname, '../mode');
-const OWN = [__dirname, MODE];
+const REPAINT = resolve(__dirname, '../repaint');
+const OWN = [__dirname, MODE, REPAINT];
 const SHEET = join(__dirname, 'card.css');
 
 describe('the card stylesheet', () => {
@@ -42,10 +43,10 @@ describe('the card stylesheet', () => {
     const sources = await scanSources(SHEET);
     const scanned = sources.filter((s) => !s.negated).map((s) => resolve(s.base, s.pattern));
     const covered = (f: string) => scanned.some((p) => p === f || f.startsWith(`${p.replace(/\/$/, '')}/`));
-    /** Every module the card and the toolbar reach through relative value imports. */
+    /** Every module the card, the toolbar and the repaint layer reach through relative value imports. */
     const ui = [...new Set(OWN.flatMap(reachedModules))].filter((f) => f.startsWith(join(SRC, 'ui') + '/'));
     expect(ui.map((f) => relative(SRC, f))).toEqual(
-      expect.arrayContaining(['ui/composites/StancePicker.tsx', 'ui/stance.ts', 'ui/primitives/separator.tsx']),
+      expect.arrayContaining(['ui/composites/StancePicker.tsx', 'ui/composites/StanceBadge.tsx', 'ui/stance.ts', 'ui/primitives/separator.tsx']),
     );
     for (const dir of OWN) expect(covered(join(dir, 'x.tsx'))).toBe(true);
     expect(ui.filter((f) => !covered(f)).map((f) => relative(SRC, f))).toEqual([]);

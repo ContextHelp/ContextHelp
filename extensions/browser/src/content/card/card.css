@@ -1,10 +1,11 @@
 /*
- * The in-page UI's stylesheet (the card and the capture-mode toolbar),
- * inlined into each shadow root by the content script. The shared tokens and
- * theme, with utilities scanned from the card, the toolbar and the src/ui
- * files they render only: the content script does not carry every class of
- * every extension page. A src/ui file either starts to use is added here
- * (card-css.test.ts fails until it is).
+ * The in-page UI's stylesheet (the card, the capture-mode toolbar and the
+ * repaint hover card), inlined into each shadow root by the content script.
+ * The shared tokens and theme, with utilities scanned from the card, the
+ * toolbar, the repaint layer and the src/ui files they render only: the
+ * content script does not carry every class of every extension page. A
+ * src/ui file either starts to use is added here (card-css.test.ts fails
+ * until it is).
  */
 @import 'tailwindcss' source(none);
 @import '../../ui/tokens.css';
@@ -13,12 +14,16 @@
 @source not './**/*.test.*';
 @source '../mode/';
 @source not '../mode/**/*.test.*';
+@source '../repaint/';
+@source not '../repaint/**/*.test.*';
 @source '../../ui/stance.ts';
 @source '../../ui/shadow.tsx';
 @source '../../ui/portal.tsx';
 @source '../../ui/lib/cn.ts';
 @source '../../ui/note-notice.ts';
+@source '../../ui/composites/StanceBadge.tsx';
 @source '../../ui/composites/StancePicker.tsx';
+@source '../../ui/primitives/badge.tsx';
 @source '../../ui/primitives/alert.tsx';
 @source '../../ui/primitives/button.tsx';
 @source '../../ui/primitives/card.tsx';

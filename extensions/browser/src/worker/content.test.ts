@@ -1,6 +1,14 @@
 /** @jest-environment node */
 import type { MessageBus } from '@exo/types';
-import { CONTENT_EXTRACT, CONTENT_PREVIEW, CONTENT_UNMARK, type ContentProtocol, type ExtractResult } from '../content/protocol';
+import {
+  CONTENT_EXTRACT,
+  CONTENT_PAINT,
+  CONTENT_PREVIEW,
+  CONTENT_UNMARK,
+  CONTENT_UNPAINT,
+  type ContentProtocol,
+  type ExtractResult,
+} from '../content/protocol';
 import { CardGestures } from './card-gestures';
 import { PICK_TIMEOUT_MS, PREVIEW_TIMEOUT_MS, contentClient } from './content';
 
@@ -102,5 +110,31 @@ describe('contentClient.preview', () => {
   ])('%s: false', async (_, answer) => {
     const { bus: b } = bus(answer);
     await expect(contentClient(b, new CardGestures()).preview(4, { show: 'none' })).resolves.toBe(false);
+  });
+});
+
+describe('contentClient paint', () => {
+  const REQ = {
+    url: 'https://a.test/',
+    highlights: [
+      { id: 'o1', anchor: { exact: 'q', prefix: '', suffix: '' }, stance: null, note: '', capturedAt: '2026-11-03T09:01:00Z' },
+    ],
+  };
+
+  it('sends paint and unpaint to the top frame of the tab, never replayed', async () => {
+    const sent: { type: string; data: unknown; options: unknown }[] = [];
+    const bus = {
+      send: async (type: string, data: unknown, options: unknown) => {
+        sent.push({ type, data, options });
+        return type === CONTENT_PAINT ? { painted: ['o1'], missing: [] } : { ok: true };
+      },
+    } as unknown as MessageBus<ContentProtocol>;
+    const client = contentClient(bus, new CardGestures());
+    await expect(client.paint(4, REQ)).resolves.toEqual({ painted: ['o1'], missing: [] });
+    await client.unpaint(4);
+    expect(sent).toEqual([
+      { type: CONTENT_PAINT, data: REQ, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0 } },
+      { type: CONTENT_UNPAINT, data: {}, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0 } },
+    ]);
   });
 });

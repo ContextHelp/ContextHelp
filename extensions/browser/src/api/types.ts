@@ -85,6 +85,35 @@ export interface QuoteAnchorBody {
   suffix: string;
 }
 
+/** One change of an object's stance, oldest first in `stance_history`. */
+export interface StanceChange {
+  previous: Stance | null;
+  next: Stance | null;
+  changed_at: string;
+  principal?: string;
+}
+
+/**
+ * A highlight capture of a page, as GET /api/v1/captures answers it. The
+ * owner's rows carry `note`, `stance` and `stance_history`; a viewer's
+ * carry none of the three keys.
+ */
+export interface PageCaptureRow {
+  object_id: string;
+  anchor: QuoteAnchorBody;
+  created_at: string;
+  note?: string;
+  stance?: Stance | null;
+  stance_history?: StanceChange[];
+}
+
+/** GET /api/v1/captures: at most 500 rows, oldest first; `truncated` when more exist. */
+export interface PageCapturesResponse {
+  data: PageCaptureRow[];
+  total: number;
+  truncated: boolean;
+}
+
 /** POST /api/v1/capture/selection */
 export type CaptureSelectionRequest = CaptureBase & { selection: string; anchor?: QuoteAnchorBody };
 

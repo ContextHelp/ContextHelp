@@ -8,6 +8,7 @@ import { MAX_SELECTOR_BYTES, utf8Bytes } from '../models/selection-draft';
 import type { QuoteAnchor } from './selection';
 import { extract } from './extract';
 import type { PageLocation } from './extract';
+import type { PaintRequest, PaintResult } from './repaint/request';
 
 export { MAX_SELECTOR_BYTES };
 
@@ -44,6 +45,11 @@ export type PreviewRequest =
 /** Whether a preview is on the page now; no page content comes back. */
 export type PreviewAnswer = { shown: boolean };
 
+/** The worker hands the tab its page's highlights to repaint (FR-21). */
+export const CONTENT_PAINT = 'content.paint';
+/** The worker clears every repainted highlight from the tab. */
+export const CONTENT_UNPAINT = 'content.unpaint';
+
 export type ExtractKind = 'page' | 'selection' | 'element';
 
 // Type alias for the bus's serializable bound (see QuoteAnchor).
@@ -79,6 +85,12 @@ export interface ContentProtocol {
   [CONTENT_PREVIEW]: (request: PreviewRequest) => PreviewAnswer;
   /** No page data back: how many of the named captures had a mark here. */
   [CONTENT_UNMARK]: (request: { captureIds: string[] }) => { removed: number };
+  /**
+   * The page's highlights, bounded (see repaint/request.ts); the script
+   * resolves their anchors on its own page and answers ids only.
+   */
+  [CONTENT_PAINT]: (request: PaintRequest) => PaintResult;
+  [CONTENT_UNPAINT]: (request: Record<string, never>) => { ok: true };
 }
 
 export class UntrustedSender extends Error {

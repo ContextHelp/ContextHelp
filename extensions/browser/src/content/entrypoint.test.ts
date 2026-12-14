@@ -6,6 +6,8 @@ declare const __dirname: string;
 const mockServeContent = jest.fn(() => () => {});
 const mockServeCardOpener = jest.fn(() => () => {});
 const mockServeUnmark = jest.fn(() => () => {});
+const mockServePainter = jest.fn(() => () => {});
+const mockStartRepaint = jest.fn((_d: unknown) => ({ paint: jest.fn(), unpaint: jest.fn(), stop: jest.fn() }));
 const mockDefineMessages = jest.fn((opts: unknown) => ({ opts }));
 const mockSetLevel = jest.fn();
 const mockStartCard = jest.fn();
@@ -32,7 +34,15 @@ jest.mock('./preview/overlay', () => ({
 jest.mock('./preview/serve', () => ({
   servePreview: (bus: unknown, p: unknown) => (mockServePreview as jest.Mock)(bus, p),
 }));
+jest.mock('../ui/tokens.css?inline', () => ({ __esModule: true, default: ':root{--stance-agree:#010101;--stance-lean-agree:#020202;--stance-neutral:#030303;--stance-lean-disagree:#040404;--stance-disagree:#050505;--stance-none:#060606;}' }), { virtual: true });
+jest.mock('./repaint/paint', () => ({
+  ...(jest.requireActual('./repaint/paint') as object),
+  startRepaint: (d: unknown) => mockStartRepaint(d),
+}));
 jest.mock('@exo/splice', () => ({ Logger: { setLevel: (l: number) => mockSetLevel(l) }, LogLevel: { ERROR: 3 } }));
+jest.mock('./repaint/serve', () => ({
+  servePainter: (bus: unknown, painter: unknown) => (mockServePainter as jest.Mock)(bus, painter),
+}));
 jest.mock('./protocol', () => ({
   CONTENT_NAMESPACE: 'ctxt.content',
   serveContent: (bus: unknown) => (mockServeContent as jest.Mock)(bus),
@@ -44,6 +54,26 @@ const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'u
 const { join } = require('node:path') as { join(...parts: string[]): string };
 
 describe('content entrypoint', () => {
+  it('serves repaint on the content bus, with the shipped stylesheet and the stance colours from the tokens', () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    def.main();
+    expect(mockStartRepaint).toHaveBeenCalledWith({
+      css: '.shipped{}',
+      colors: {
+        light: {
+          agree: '#010101',
+          'lean-agree': '#020202',
+          neutral: '#030303',
+          'lean-disagree': '#040404',
+          disagree: '#050505',
+          none: '#060606',
+        },
+        dark: {},
+      },
+    });
+    expect(mockServePainter).toHaveBeenCalledWith({ opts: { context: 'content-script', namespace: 'ctxt.content' } }, mockStartRepaint.mock.results.at(-1)!.value);
+  });
+
   it('serves the content protocol on a content-script bus', () => {
     const def = (require('../entrypoints/content') as { default: { matches: string[]; main(): void } }).default;
     expect(def.matches).toEqual(['<all_urls>']);

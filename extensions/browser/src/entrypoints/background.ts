@@ -15,6 +15,7 @@ import { registerMenus } from '../menus';
 import { createCaptureStore } from '../models/captures';
 import { createDailyLimit } from '../models/daily-limit';
 import { createLookupStore } from '../models/lookups';
+import { PageCapturesCache } from '../models/page-captures';
 import { activeProfile } from '../models/session';
 import { createSittingStore } from '../models/sittings';
 import { registerPanelBehavior } from '../panel';
@@ -53,6 +54,7 @@ import { SettingsService } from '../worker/settings';
 import { LookupWorker } from '../worker/lookup';
 import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
+import { RevisitWorker } from '../worker/revisit';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -76,9 +78,10 @@ declare const chrome: {
 };
 
 // Service worker: panel behaviour, commands, context menus, the HTTP client,
-// capture staging and submit, URL lookups and the known-page badge, and the
-// services extension pages call, the sidebar's knowledge and page sections
-// among them (NotSupported where the server has no such feature).
+// capture staging and submit, URL lookups, the known-page badge and
+// highlight repaint, and the services extension pages call, the sidebar's
+// knowledge and page sections among them (NotSupported where the server has
+// no such feature).
 export default defineBackground(() => {
   // Every request about a page passes the domain lists and redaction in
   // the worker, whichever page sent it.
@@ -107,6 +110,7 @@ export default defineBackground(() => {
     captures,
     onPages: () => void jobs.syncPoll(),
     onObjectEvent: async (e) => {
+      await revisit.onServerEvent(e);
       if ((await lookups.onServerEvent(e)).length > 0) await badge.refresh();
     },
   });
@@ -216,6 +220,18 @@ export default defineBackground(() => {
     action: chrome.action,
     tabs: chrome.tabs,
   });
+  // Revisit (FR-21): a loaded page's highlight captures, fetched through
+  // the same lookup gate and kept in memory 10 minutes (they carry notes
+  // and stances, which stay off disk), handed to the tab to paint. Not
+  // wired to any tab yet: nothing registers the content script (see the
+  // end of this function), so no tab can paint and no lookup is sent.
+  const revisit = new RevisitWorker({
+    lookups,
+    cache: new PageCapturesCache(),
+    content,
+    tabs: chrome.tabs,
+    painterIn: async () => false,
+  });
   // Answers are kept only while lookups are in effect: on start expired
   // ones go, or all of them when lookups are off or the grant is gone.
   // Lookups switched, a domain list changed or the tabs grant lost: every
@@ -224,7 +240,7 @@ export default defineBackground(() => {
   // session pick, refetches them.
   const forgetLookups = async () => {
     await lookups.forget();
-    await badge.refresh();
+    await Promise.all([badge.refresh(), revisit.refresh()]);
   };
   void lookups.sweep().catch((err: unknown) => console.warn('lookups: sweep:', (err as Error)?.name ?? 'error'));
   for (const store of [lookupsEnabled, domainAllow, domainDeny]) store.subscribe(() => void forgetLookups());
@@ -364,13 +380,14 @@ export default defineBackground(() => {
     }),
     { bus, allow: PAGES_ONLY },
   );
-  // One listener per tab event: the page visit's sitting, the badge, and
-  // pages read their page again.
+  // One listener per tab event: the page visit's sitting, the badge,
+  // pages read their page again, and revisit.
   const activeTab = new ActiveTabBroadcaster({ bus, tabs: chrome.tabs });
   chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.url !== undefined || change.status === 'loading') leftPage(tabId);
     badge.onUpdated(tabId, change, tab);
     void activeTab.onUpdated(tabId, change, tab);
+    void revisit.onUpdated(tabId, change, tab);
   });
   chrome.tabs.onActivated.addListener((info) => {
     badge.onActivated(info);
@@ -379,6 +396,7 @@ export default defineBackground(() => {
   chrome.tabs.onRemoved.addListener((tabId) => {
     leftPage(tabId);
     badge.onRemoved(tabId);
+    revisit.onRemoved(tabId);
   });
   // The one service content scripts reach: the in-page card reads its
   // defaults and stages a selection of its own tab, nothing else.
@@ -396,9 +414,13 @@ export default defineBackground(() => {
   // before any URL goes to it, and its badges start empty.
   serverUrl.subscribe(() => {
     relay.restart();
-    void lookups.serverChanged().then(() => badge.refresh());
+    void lookups.serverChanged().then(() => Promise.all([badge.refresh(), revisit.refresh()]));
   });
-  apiToken.subscribe(() => relay.restart());
+  // The highlights are the caller's view of the store: another token may see others.
+  apiToken.subscribe(() => {
+    relay.restart();
+    void revisit.forget();
+  });
   // After eviction or a restart: the poll matches the captures sent now.
   void jobs.syncPoll();
 
