@@ -466,12 +466,12 @@ later full-tab page) and in-page UI. They never import from
   over the settings service, the owner check over the api
   service, the active profile over the session service and "make default"
   over the settings service, the page sections over the page service
-  (`createWorkerSource(watched, { windowId, tabChanged })`). A change to any
-  `watched` setting (the sidebar passes the saved server and options
-  default) re-reads the session; `tabChanged` re-reads the page sections.
-  Cache keys carry the active profile, so a switch reads afresh; the worker
-  reads the profile itself for search and the page sections, never the one a
-  page passes. A source
+  (`createWorkerSource(settingsChanged, { windowId, tabChanged })`). The
+  worker's `settings:changed` (any settings write) re-reads the session;
+  `tabChanged` re-reads the page sections. Cache keys carry the active
+  profile, so a switch reads afresh; the worker reads the profile itself for
+  search, the page sections, suggested chips, completions and related, never
+  the one a page passes. A source
   method that throws `NotSupported` makes the hook report `supported: false`:
   hide the feature. Multi-row reads come in pages (`{ items, cursor? }`):
   `useSearch` and `useEntity(...).backlinks` expose `hasMore` and
@@ -548,7 +548,8 @@ tab (FR-11), and a search box above it.
 - Search: what you type in the search box goes to the configured server
   (`GET /api/v1/search`), whatever the lookup settings, with the profile the
   worker reads (the sidebar's pick on that server, else the options
-  default). It is recorded in the server's search history like any search.
+  default; with no pick and a default that cannot be read, nothing is
+  searched). It is recorded in the server's search history like any search.
   Results open in the sidebar (`/browse?q=`).
 - The worker broadcasts `activeTab.changed` (window and tab ids only, no
   URL or title; nothing for a tab in a private window) on its bus when a tab
@@ -1501,16 +1502,18 @@ The header over every sidebar screen, the form and every route view
   on that origin, and dropped when options save a server on another origin
   (with or without a new token). From then on captures, notes and
   profile-scoped reads use the options default, or no profile. An open
-  sidebar re-reads the session when the saved server or options default
-  changes. A slug often
+  sidebar re-reads the session after any settings write. A slug often
   names a client; it never goes to another server. The options default is
-  not bound yet and survives a server change.
+  cleared too when the server moves to another origin, unless the same save
+  enters one.
 - The pick also sets where a command or menu capture goes, and those show
   no target before sending.
 - After a switch, search and this page are read again with the new profile,
   the form's footer names it, and captures and notes sent from then on use
-  it, including those started by a command or menu. Suggested chips and
-  tag and mention completions are asked for the active profile. `useActiveProfile()` gives the target for
+  it, including those started by a command or menu. Suggested chips, tag
+  and mention completions and related are asked again; the worker sends
+  its own profile (the same rule), never one a page names, and sends
+  nothing while that profile cannot be known. `useActiveProfile()` gives the target for
   any capture list.
 
 ### Pending captures
