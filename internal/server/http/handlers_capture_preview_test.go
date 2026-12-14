@@ -14,6 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ideacrafterslabs/ctxt/internal/browser"
 	"github.com/ideacrafterslabs/ctxt/internal/github"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
@@ -390,7 +393,7 @@ func captureLogs(t *testing.T) *syncBuffer {
 }
 
 // A preview logs the host it fetched only, on success or failure, and
-// names only the host in an error answer: never the path, query or
+// names at most the host in an error answer: never the path, query or
 // fragment of the URL. (A successful answer returns the source the
 // caller posted.)
 func TestCapturePreview_LogsHostOnly(t *testing.T) {
@@ -444,5 +447,37 @@ func TestCapturePreview_LogsHostOnly(t *testing.T) {
 	host := strings.TrimPrefix(page.URL, "http://")
 	if !strings.Contains(got, host) {
 		t.Errorf("logs do not name the host %s:\n%s", host, got)
+	}
+}
+
+// A failed fetch is answered 502 FETCH_FAILED with a fixed message:
+// the step's error (status, URL, transport detail) is not echoed. Its
+// class is logged at debug only, and no log line carries the error
+// text.
+func TestCapturePreview_FetchFailureFixedMessage(t *testing.T) {
+	const canary = "canary-5e1d"
+	gone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
+	defer gone.Close()
+	ts := newPreviewServer(t, builtins.BuildOpts{FetchGuard: loopbackGuard()})
+	logs := captureLogs(t)
+
+	code, data := postPreview(t, ts, map[string]any{"url": gone.URL + "/" + canary})
+	require.Equal(t, http.StatusBadGateway, code, "%s", data)
+	var env ErrorEnvelope
+	require.NoError(t, json.Unmarshal(data, &env))
+	assert.Equal(t, "FETCH_FAILED", env.Error.Code)
+	assert.Equal(t, fetchFailedMessage, env.Error.Message)
+	for _, leak := range []string{canary, strings.TrimPrefix(gone.URL, "http://"), "404"} {
+		assert.NotContains(t, string(data), leak, "answer echoes the step error")
+	}
+
+	got := logs.String()
+	assert.Contains(t, got, "level=DEBUG")
+	assert.Contains(t, got, "class=sentinel:ErrFetchFailed")
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "class=sentinel:ErrFetchFailed") {
+			assert.Contains(t, line, "level=DEBUG", "class logged above debug: %s", line)
+			assert.NotContains(t, line, "404", "error text logged: %s", line)
+		}
 	}
 }

@@ -213,6 +213,10 @@ func CapturePreview(svc *service.Service) http.HandlerFunc {
 	}
 }
 
+// fetchFailedMessage is the message of POST /capture/preview's 502
+// FETCH_FAILED.
+const fetchFailedMessage = "fetching the source failed"
+
 // previewErrors is POST /capture/preview's error table.
 var previewErrors = errorTable{code: "PREVIEW_FAILED", rules: []errorRule{
 	{name: "ErrCaptureMissingURL", is: []error{service.ErrCaptureMissingURL}, status: http.StatusBadRequest, code: "MISSING_URL"},
@@ -222,5 +226,5 @@ var previewErrors = errorTable{code: "PREVIEW_FAILED", rules: []errorRule{
 	{name: "ErrPipelineNotPreviewable", is: []error{service.ErrPipelineNotPreviewable}, status: http.StatusUnprocessableEntity, code: "PIPELINE_NOT_PREVIEWABLE"},
 	{name: "ErrFetchBlocked", is: []error{service.ErrFetchBlocked}, status: http.StatusUnprocessableEntity, code: "FETCH_BLOCKED"},
 	{name: "ErrFetchTooLarge", is: []error{service.ErrFetchTooLarge}, status: http.StatusUnprocessableEntity, code: "FETCH_TOO_LARGE"},
-	{name: "ErrFetchFailed", is: []error{service.ErrFetchFailed}, status: http.StatusBadGateway, code: "FETCH_FAILED"},
+	{name: "ErrFetchFailed", is: []error{service.ErrFetchFailed}, status: http.StatusBadGateway, code: "FETCH_FAILED", message: fetchFailedMessage},
 }}

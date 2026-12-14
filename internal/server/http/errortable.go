@@ -84,6 +84,8 @@ func (t errorTable) write(w http.ResponseWriter, r *http.Request, err error) {
 			rule.write(w, err)
 		case rule.status == http.StatusInternalServerError:
 			writeServerError(w, r, rule.code, "sentinel:"+rule.name, err)
+		case rule.status > http.StatusInternalServerError:
+			writeGatewayError(w, r, rule)
 		default:
 			msg := rule.message
 			if msg == "" {
@@ -94,6 +96,22 @@ func (t errorTable) write(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	writeServerError(w, r, t.code, "unclassified", err)
+}
+
+// writeGatewayError answers a matched rule past 500 (a failure upstream
+// of the server, 501 to 504): never the error's text, which can quote
+// what was fetched or the backend's detail, but the rule's fixed message
+// (the generic one when it has none). The class alone is logged, at
+// debug; the error itself is not logged.
+func writeGatewayError(w http.ResponseWriter, r *http.Request, rule errorRule) {
+	id := RequestIDFrom(r.Context())
+	slog.DebugContext(r.Context(), "request failed", "class", "sentinel:"+rule.name, "code", rule.code,
+		"route", logRoute(r), "request_id", id)
+	msg := rule.message
+	if msg == "" {
+		msg = internalErrorMessage(id)
+	}
+	WriteError(w, rule.status, rule.code, msg)
 }
 
 // internalErrorMessage is the message of every 500 the error table
