@@ -16,11 +16,11 @@ Status column:
 No checklist step has been run by hand on Firefox yet: every step is to
 run manually.
 
-Scripted headless run, 2026-12-13, Firefox 162.0, Exo `5b07db1`, the
+Scripted headless run, 2026-12-13, Firefox 162.0, Exo `e0f8bdd`, the
 development and production Firefox zips of the current build, installed as
 a temporary add-on over WebDriver BiDi. Passed in both modes, as at Exo
-`f188b7d` (against that pin's zips, only the content script differs: Exo's
-run-once guard at its top):
+`5b07db1` (same zips: the bump changed only Exo's e2e harness and
+`test:e2e`, and two zip runs at `e0f8bdd` hash the same as at `5b07db1`):
 
 - background: the event page starts (`running`, reason `ADDON_INSTALL`);
 - content script: injected after the optional grants, it returns the page
@@ -33,15 +33,16 @@ The browser console showed no load warning from the extension (no
 unknown-permission `sidePanel` warning). Besides Firefox's own errors
 (telemetry client id, a closed-port notice from its message conduits), each
 run logged three `uncaught exception: Object { message }` from privileged
-code with no source file; the same three appear with the Exo `f188b7d`
-build of the same tree, and their origin is not identified. Both runs also
+code with no source file; the same three appear with the Exo `5b07db1` and
+`f188b7d` builds of the same tree, and their origin is not identified. Both runs also
 show failed requests to the placeholder server both zips were built with
 (`https://ctxt.example.test`, which does not resolve; Firefox reports each
 as a CORS failure). The run does not stand in for any checklist step below.
 
-The same scripted check on Chrome for Testing 149 (the unpacked dev and
+The same scripted check on Chrome for Testing 151 (the unpacked dev and
 production builds, plus a content-script extract round trip) passed in
-both modes, every step on the first attempt. On earlier runs its first
+both modes, every step on the first attempt, with the extension id
+`mibindpgfialdklihhfhnmhgagckgeeg` the manifest `key` pins. On earlier runs its first
 step sometimes found `chrome.runtime` undefined in the worker before the
 worker was up (development build) and passed on one retry. The cause is
 not investigated; treat a second failure as a real one.

@@ -717,10 +717,16 @@ make install-browser-ext-chromium   # once: Playwright's Chromium, with OS packa
 make e2e-browser-ext                # builds bin/dpkms, runs pnpm e2e against it
 ```
 
-Running `pnpm e2e` here directly needs `EXO_PUBLIC_CTXT_SERVER_URL` (the
-e2e build is a production build; the make target passes a reserved `.test`
-name nothing answers) and, optionally, `DPKMS_BIN`: without it the harness
-runs `go build -tags fts5 ./cmd/dpkms` once per worker.
+The make target runs `exo test:e2e --mode production`; extra Playwright
+arguments go in `BROWSER_EXT_E2E_ARGS` (`make e2e-browser-ext
+BROWSER_EXT_E2E_ARGS='--grep badge'`). Running `pnpm e2e` here directly
+needs `EXO_PUBLIC_CTXT_SERVER_URL` (a production build needs a default
+server; the make target passes a reserved `.test` name nothing answers)
+and, optionally, `DPKMS_BIN`: without it the harness runs
+`go build -tags fts5 ./cmd/dpkms` once per worker. Playwright arguments
+follow the command as they are (`pnpm e2e --grep badge`); a flag exo owns
+(`--mode`, `--debug`, `--json`, `--quiet`) goes to Playwright only after
+`--`.
 
 `e2e/dpkms.ts` is the server harness: a real `dpkms serve` with a throwaway
 config, sqlite store and `HOME`, and profile `work` as the default. Nothing of
@@ -750,29 +756,46 @@ fixtures and the options, side panel and badge helpers.
 | --- | --- | --- |
 | `surface` | side panel and options render; no popup | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work` | fixme (1, 2) |
-| `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | fixme (1) |
-| `sidepanel` | This page shows the captured object and its Related section | fixme (1) |
-| `offline` | a clip made while dpkms is down is delivered once it is back | fixme (1, 2) |
-| `auth` | wrong token: unauthorized state, one POST answered 401, no retry | fixme (1) |
+| `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
+| `capture` | Clip page: captured, one object for the URL, profile `work` | fixme |
+| `badge` | badge `1` within 1.5 s of revisiting a captured page (NFR-5) | runs |
+| `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
+| `offline` | a clip made while dpkms is down is delivered once it is back | fixme |
+| `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
 
-The fixme specs are written in full and skipped, each with its reason, and
-`e2e green` stays an open acceptance item until both are fixed:
+**Grants.** Settings are saved only through the options page, as a user
+does: Save asks for the server's host grant, and turning lookups on asks
+for `tabs`, with `chrome.permissions.request`. Headless Chromium has no
+prompt to answer, so a fresh request never settles. The scenarios set
+`exoGrants` (`@exo/e2e`) with `test.use({ exoGrants: grants(...) })` from
+`e2e/fixtures.ts`: the server's host grant, narrowed to the proxy's origin
+(`http://127.0.0.1:<port>/*`, not the declared `<all_urls>`), plus the
+optional permissions the scenario names (`tabs` for all three). Exo grants
+them in a first launch over a staged copy of the build and relaunches the
+real build on that profile, so the page's own requests resolve `true` with
+no prompt. A grant the manifest does not declare optional fails the launch
+before anything runs. A granted test launches the browser twice, so these
+specs have a 90 s timeout.
 
-1. **No headless optional permission grant.** Settings are saved only
-   through the options page, as a user does; Save asks for the server's host
-   grant, and lookups for the `tabs` grant, with `chrome.permissions.request`.
-   Headless Chromium has no prompt to answer, so the request never settles
-   (the `@exo/e2e` README says the same). Grants are not seeded any other way
-   (no worker-side writes, no profile edits): this is an Exo gap.
-2. **Page capture injection.** Clipping a page needs the content script
-   injected into the tab, which waits on Exo's content-script registration
-   (with the server excluded) at the pinned commit.
+The id stays `mibindpgfialdklihhfhnmhgagckgeeg` in the staged copy because
+the Chrome manifest pins `key`. dpkms answers CORS for any extension origin
+when it is reached on loopback (`internal/server/http/middleware_cors.go`),
+so on the harness the host grant is not what lets the request through; for
+a remote server it is.
 
-`badge` and `sidepanel` put their object into dpkms over the API, and `auth`
-sends a note, so they wait on (1) only.
+The harness opens the side panel as a tab by URL: no toolbar click, so no
+`activeTab`. The panel reads the shown tab's URL with `tabs` only, so `auth`
+saves with lookups on (saving lookups off gives `tabs` back), and its note
+can name its source. With stub providers an object has no summary, so the
+panel names it by its source URL, and has no mentions, so the page's Related
+section says "Nothing related yet." after reading the object.
+
+**Page capture injection.** `capture` and `offline` stay fixme, written in
+full: clipping a page needs the content script injected into the tab, which
+waits on Exo's content-script registration (with the server excluded) at the
+pinned commit. `e2e green` stays an open acceptance item until they run.
 
 ## Licence and notices
 
@@ -799,7 +822,7 @@ third-party packages that reached the bundle: it leaves out the linked
 `@exo/*` packages, which it counts as workspace packages (resolved outside
 the project and outside `node_modules`: `@exo/cli`
 `src/toolchain/notices/packages.ts:68-75`, dropped from the notices at
-`src/toolchain/notices/render.ts:45`, Exo `5b07db1`), and every declared
+`src/toolchain/notices/render.ts:45`, Exo `e0f8bdd`), and every declared
 dependency the bundle does not reach yet, and gives no licence text for
 `wxt` and `@wxt-dev/browser`, which ship none. `src/zip.build.test.ts`
 builds a copy with exo's notices back on and checks that
