@@ -242,12 +242,14 @@ dpkms serve --name personal --port 8081 --data-dir ~/.local/share/contexthelp-pe
 dpkms ps                         # running instances from <data dir>/run/ pidfiles
 dpkms shutdown --port 8081       # SIGTERM: drain in-flight jobs, exit
 dpkms reboot --port 8081         # SIGUSR2: drain and exit; a supervisor relaunches
+dpkms reload --port 8081         # reload the profile section after a hand edit
 ```
 
 - SIGHUP does not stop `dpkms serve`: it reloads the profile section of the
   config. A serve started in a terminal keeps running when the terminal
   closes; restart it with `dpkms reboot`, end it with `dpkms shutdown` (or
-  `dpkms stop`).
+  `dpkms stop`). Not with the pod runner: a serve started with
+  `--runner pod` does not watch SIGHUP, so it is not a reload there.
 
 - There is no `dpkms start` or per-profile instance selection; `serve` starts an
   instance and `--name` labels it (defaults to the database basename).
@@ -262,8 +264,11 @@ dpkms reboot --port 8081         # SIGUSR2: drain and exit; a supervisor relaunc
 
 `dpkms profile create|rm` and `dpkms profile schema …` write the instance's
 config file, then ask a running instance that reads that file to reload it
-(SIGHUP) and report `applied` once it serves the change. With none running
-the change applies at next start. Only the profile section reloads
+(SIGHUP) and report the outcome the instance recorded beside its pidfile
+(`<port>.reload`): `applied` (noting when no profile changed there, as for
+`rm` of a name it did not serve), or refused with its reason (exit 1; the
+file stays written). No outcome within 2s is reported as not confirmed
+(exit 0). With none running the change applies at next start. Only the profile section reloads
 (`profile.default`, `profile.profiles`); an instance whose file also changed
 elsewhere refuses the reload, keeps its current config and logs
 `config reload refused` with the changed sections: restart it with
@@ -271,8 +276,13 @@ elsewhere refuses the reload, keeps its current config and logs
 (an invalid name, more than one default) is refused the same way, and a
 start with it fails; `dpkms profile rm` removes a profile under any name the
 file holds. Requests already running finish on the profiles they started
-with. `kill -HUP <pid>` reloads after a hand edit. Windows has no reload
-signal: changes apply at next start.
+with. After a hand edit, `dpkms reload` asks the instances reading the file
+(or the one on `--port`) to reload and reports the same outcomes. An
+instance started by an older dpkms does not reload its config and is not
+signaled (exit 1): stop it with `dpkms shutdown` and start it again;
+`dpkms reboot` refuses it too. Windows has no reload signal: changes apply at
+next start. A serve started with the pod runner does not watch SIGHUP: a
+profile change there needs a restart.
 
 #### Steps
 

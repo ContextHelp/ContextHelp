@@ -1,4 +1,4 @@
-# `dpkms` Lifecycle & Service Management (`shutdown`, `reboot`, `ps`, `healthcheck`, `install`)
+# `dpkms` Lifecycle & Service Management (`shutdown`, `reboot`, `reload`, `ps`, `healthcheck`, `install`)
 
 List, probe, stop, restart, and install `dpkms` instances as host OS services. To launch manually, see [serve.md](serve.md).
 
@@ -8,6 +8,7 @@ List, probe, stop, restart, and install `dpkms` instances as host OS services. T
 |---|---|---|---|
 | `dpkms ps` / `healthcheck` | — | `read` | `yes` |
 | `dpkms shutdown` / `reboot` | `stop` / — | `write` | `yes` |
+| `dpkms reload` | — | `write` | `yes` |
 | `dpkms install` | — | `write-local` | `yes` (with `--force`) |
 
 ## Subcommands & Flags
@@ -43,6 +44,14 @@ dpkms reboot   [--port <n>]
 | `--runner` / `--pod` | `shutdown`, `ps` | Target `local` (default) or `pod` runner |
 | `--stop-pod` | `shutdown` | With `--runner pod`, also stop the pod after `dpkms` exits |
 
+### `dpkms reload` — Apply a config edit without a restart
+
+```bash
+dpkms reload [--port <n>]
+```
+
+Reloads the profile section of the running instances reading the config file (`-c`, else the user config file), or of the one on `--port`. Exit 0: reloaded, not confirmed within 2s (stderr), or none running. Exit 1: refused (the reason is printed; a change outside the profile section needs `dpkms reboot`), or an instance started by an older dpkms (stop it and start it again). Not for a serve started with the pod runner.
+
 ### `dpkms install` — Register OS service (launchd / systemd)
 
 ```bash
@@ -64,6 +73,7 @@ dpkms install --uninstall
 dpkms ps --format json
 dpkms healthcheck --quiet && echo "healthy"
 dpkms reboot --port 8080
+dpkms reload --format json
 dpkms shutdown --runner pod --pod dev-pod --stop-pod
 dpkms install --status
 ```

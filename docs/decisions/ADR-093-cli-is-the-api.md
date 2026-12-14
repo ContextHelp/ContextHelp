@@ -275,7 +275,10 @@ The extension's routes, each backed by a command (same path and shape):
   of the config that reloads: a reload that would change anything else is refused, and one
   whose profile section does not validate keeps the current config. `GET /profiles` and
   suggest read the profiles from the current config snapshot per request, so a request
-  already running finishes on the profiles it started with.
+  already running finishes on the profiles it started with. After a hand edit of the file,
+  `dpkms reload` triggers the same reload; it and `dpkms profile` report the outcome the
+  instance records beside its pidfile. Reloading is a local operator command, with no HTTP
+  or gRPC route.
 
 - Each migrated route gets a CLI↔REST parity test and, where the answer is owner-aware, the
   owner and non-owner cases through the CLI.
