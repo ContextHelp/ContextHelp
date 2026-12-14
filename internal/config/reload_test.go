@@ -67,7 +67,7 @@ func newInstanceReloadable(t *testing.T, path string, events *eventLog) *kitconf
 	t.Helper()
 	opts, err := LoadOptions("dpkms", "", []string{path}, nil)
 	require.NoError(t, err)
-	r, err := NewReloadable(opts,
+	r, err := NewReloadable(opts, nil,
 		kitconfig.WithReloadPublisher(events),
 		kitconfig.WithReloadTopicPrefix("dpkms.config.snapshot"),
 		kitconfig.WithReloadSource("dpkms.serve"))
@@ -265,10 +265,30 @@ func TestNewReloadableValidatesStartConfig(t *testing.T) {
 	path := writeInstance(t, dir, "profile:\n  profiles:\n    Bad:\n      description: x\n")
 	opts, err := LoadOptions("dpkms", "", []string{path}, nil)
 	require.NoError(t, err)
-	_, err = NewReloadable(opts)
+	_, err = NewReloadable(opts, nil)
 	var rule *ProfileRuleError
 	require.ErrorAs(t, err, &rule)
 	assert.Equal(t, "invalid profile name", rule.Rule)
+}
+
+// The validator hands the rule each candidate breaks to the caller's
+// hook, a fixed name ("" when it breaks none), before the reload
+// returns: the hook sees the rule of the refusal Reload reports.
+func TestNewReloadableNotesRefusedRule(t *testing.T) {
+	dir := t.TempDir()
+	path := writeInstance(t, dir, twoProfiles)
+	opts, err := LoadOptions("dpkms", "", []string{path}, nil)
+	require.NoError(t, err)
+	var noted []string
+	r, err := NewReloadable(opts, func(rule string) { noted = append(noted, rule) })
+	require.NoError(t, err)
+	noted = nil // the start candidate passed
+
+	writeInstance(t, dir, twoProfiles+"    Bad:\n      description: x\n")
+	require.Error(t, r.Reload(r.Options()))
+	writeInstance(t, dir, twoProfiles)
+	require.NoError(t, r.Reload(r.Options()))
+	assert.Equal(t, []string{ProfileRuleInvalidName, ""}, noted)
 }
 
 // The start load through LoadOptions resolves exactly as
@@ -282,7 +302,7 @@ func TestLoadOptionsMatchesLoadWithOverrides(t *testing.T) {
 
 	opts, err := LoadOptions("dpkms", "", []string{path}, map[string]any{"server": map[string]any{"workers": 3}})
 	require.NoError(t, err)
-	r, err := NewReloadable(opts)
+	r, err := NewReloadable(opts, nil)
 	require.NoError(t, err)
 	assert.Equal(t, want, r.Snapshot())
 	assert.True(t, r.Snapshot().Server.PortSet())

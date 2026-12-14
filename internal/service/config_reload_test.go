@@ -153,6 +153,29 @@ func TestReloadInstancesRefused(t *testing.T) {
 	}
 }
 
+// A reload the profile rules refused is reported with the rule the
+// instance recorded.
+func TestReloadInstancesRefusedRule(t *testing.T) {
+	rig := newReloadRig(t)
+	path := filepath.Join(rig.runDir, "dpkms.yaml")
+	rig.instance(t, reloadTestPort, path, true)
+	rig.answer[reloadTestPort] = func() pidfile.ReloadState {
+		return pidfile.ReloadState{PID: os.Getpid(), Seq: 5, Outcome: pidfile.ReloadRefused, Reason: "validation_error", Rule: "invalid profile name"}
+	}
+
+	rep, err := ReloadInstances(context.Background(), rig.request(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := onlyInstance(t, rep)
+	if got.Rule != "invalid profile name" {
+		t.Errorf("got %+v, want the recorded rule", got)
+	}
+	if msg := got.Refusal(); msg != "profile section invalid (invalid profile name)" {
+		t.Errorf("refusal = %q", msg)
+	}
+}
+
 // No outcome recorded within the wait is reported as not confirmed,
 // never as refused.
 func TestReloadInstancesUnconfirmed(t *testing.T) {

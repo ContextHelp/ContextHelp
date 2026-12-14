@@ -57,6 +57,14 @@ func TestRecordReloadsKeepsState(t *testing.T) {
 		t.Errorf("after a refused reload: %+v", s)
 	}
 
+	publish(events.TopicDpkmsConfigReloadFailed, events.ReloadRefusedPayload{
+		ReloadFailedPayload: kitconfig.ReloadFailedPayload{Reason: kitconfig.ReloadFailReasonValidationError},
+		Rule:                "more than one default",
+	})
+	if s := read(); s.Seq != 3 || s.Outcome != pidfile.ReloadRefused || s.Reason != "validation_error" || s.Rule != "more than one default" {
+		t.Errorf("after a refused rule: %+v", s)
+	}
+
 	stop()
 	if _, err := pidfile.ReadReload(runDir, applyTestPort); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("state after stop: %v, want removed", err)

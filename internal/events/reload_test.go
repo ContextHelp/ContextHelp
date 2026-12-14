@@ -3,6 +3,7 @@ package events
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -55,7 +56,7 @@ func newReloadRig(t *testing.T, profiles string) *reloadRig {
 	rig.write(t, profiles)
 	opts, err := config.LoadOptions("dpkms", "", []string{rig.path}, nil)
 	require.NoError(t, err)
-	rig.r, err = config.NewReloadable(opts, ReloadOptions(rig.bus)...)
+	rig.r, err = NewReloadable(opts, rig.bus)
 	require.NoError(t, err)
 	return rig
 }
@@ -130,7 +131,7 @@ func TestReloadLogNamesSectionsOnly(t *testing.T) {
 	rig.write(t, opsProfile+"    Bad:\n      description: Growth team\n")
 	require.Error(t, rig.reload())
 	wait()
-	assert.Contains(t, rig.logs.String(), `level=WARN msg="config reload refused" reason=validation_error`)
+	assert.Contains(t, rig.logs.String(), `level=WARN msg="config reload refused" reason=validation_error rule="invalid profile name"`)
 
 	body := "storage:\n  data_dir: " + filepath.Join(rig.dir, "data") + "\nserver:\n  workers: 7\n" + opsProfile
 	require.NoError(t, os.WriteFile(rig.path, []byte(body), 0o600))
@@ -205,6 +206,34 @@ func TestReloadEventsOnTheGivenBus(t *testing.T) {
 	assert.Zero(t, leaked.Load(), "no other bus sees a reload event")
 }
 
+// A candidate the profile rules refuse is published with the rule's
+// fixed name beside the kit's reason, and nothing from the file; the
+// next refusal for another reason carries no stale rule.
+func TestReloadRefusalEventNamesRule(t *testing.T) {
+	rig := newReloadRig(t, opsProfile)
+	rig.watch()
+
+	rig.write(t, opsProfile+"    growth:\n      description: Growth team\n      default: true\n    ada:\n      description: Ada\n      default: true\n")
+	require.Error(t, rig.reload())
+	e := rig.next(t)
+	assert.Equal(t, TopicDpkmsConfigReloadFailed, e.Topic)
+	p, ok := e.Payload.(ReloadRefusedPayload)
+	require.True(t, ok, "payload %T", e.Payload)
+	assert.Equal(t, kitconfig.ReloadFailReasonValidationError, p.Reason)
+	assert.Equal(t, config.ProfileRuleSeveralDefaults, p.Rule)
+	raw, err := json.Marshal(p)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"rule":"more than one default"`)
+	assertNoSecrets(t, string(raw))
+
+	body := "storage:\n  data_dir: " + filepath.Join(rig.dir, "data") + "\nserver:\n  workers: 7\n" + opsProfile
+	require.NoError(t, os.WriteFile(rig.path, []byte(body), 0o600))
+	require.Error(t, rig.reload())
+	e = rig.next(t)
+	_, ok = e.Payload.(kitconfig.ReloadFailedPayload)
+	assert.True(t, ok, "an immutable change carries no rule: payload %T", e.Payload)
+}
+
 // OnReload hands each reload outcome to its func in order, stated
 // without values: applied with the changed sections, or refused with
 // the kit's reason and, for a change outside the profile section, the
@@ -232,7 +261,7 @@ func TestOnReloadOutcomes(t *testing.T) {
 	want := []ReloadOutcome{
 		{Applied: true, Sections: []string{"profile.profiles"}},
 		{Applied: true},
-		{Reason: "validation_error"},
+		{Reason: "validation_error", Rule: config.ProfileRuleInvalidName},
 		{Reason: "immutable_changed", Sections: []string{"server.workers"}},
 	}
 	assert.Equal(t, want, got)
