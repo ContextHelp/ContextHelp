@@ -118,3 +118,32 @@ func TestSuggestAndProfilesReadOneSource(t *testing.T) {
 	_, err = svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "unlisted"})
 	assert.ErrorIs(t, err, ErrInvalidSuggest)
 }
+
+// stubProfileSource is a ProfileSource holding fixed definitions.
+type stubProfileSource map[string]config.FocusProfile
+
+func (s stubProfileSource) Profiles() map[string]config.FocusProfile { return s }
+
+// With a profile source set, Profiles and Suggest read its definitions
+// and not the service's config copy; profile.default still comes from
+// the config.
+func TestProfileSourceReplacesConfigCopy(t *testing.T) {
+	svc := newTestService(t)
+	svc.Cfg.Profile = config.ProfileConfig{
+		Default:  "live",
+		Profiles: map[string]config.FocusProfile{"stale": {Description: "copy"}},
+	}
+	WithProfileSource(stubProfileSource{"live": {Description: "from source", Tags: []string{"t"}}})(svc)
+
+	got, err := svc.Profiles(t.Context())
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "live", got[0].Slug)
+	assert.Equal(t, "from source", got[0].Description)
+	assert.True(t, got[0].Default)
+
+	_, err = svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "live"})
+	require.NoError(t, err)
+	_, err = svc.checkSuggest(&SuggestRequest{Kind: SuggestKindTag, Content: "x", Profile: "stale"})
+	assert.ErrorIs(t, err, ErrInvalidSuggest)
+}

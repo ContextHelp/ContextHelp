@@ -50,13 +50,27 @@ type ProfileCandidatePool struct {
 	Vector int `json:"vector"`
 }
 
+// ProfileSource hands out the instance's current profile definitions
+// when something other than the service writes them while it serves
+// (the aps profile event subscriber). Profiles returns a copy the caller
+// owns, taken under the writer's lock.
+type ProfileSource interface {
+	Profiles() map[string]config.FocusProfile
+}
+
+// WithProfileSource makes src the one place the service reads profile
+// definitions from, instead of its own config copy.
+func WithProfileSource(src ProfileSource) Option {
+	return func(s *Service) { s.profileSource = src }
+}
+
 // Profiles returns the instance's focus profiles, sorted by slug. The
 // route serving it is owner-only.
 func (s *Service) Profiles(_ context.Context) ([]Profile, error) {
-	pc := s.Cfg.Profile
-	out := make([]Profile, 0, len(pc.Profiles))
-	for slug, p := range pc.Profiles {
-		out = append(out, newProfile(slug, p, p.Default || slug == pc.Default))
+	defs := s.profileDefs()
+	out := make([]Profile, 0, len(defs))
+	for slug, p := range defs {
+		out = append(out, newProfile(slug, p, p.Default || slug == s.Cfg.Profile.Default))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Slug < out[j].Slug })
 	return out, nil
@@ -65,8 +79,17 @@ func (s *Service) Profiles(_ context.Context) ([]Profile, error) {
 // profile is the definition named name, the one source Profiles and
 // Suggest read.
 func (s *Service) profile(name string) (config.FocusProfile, bool) {
-	p, ok := s.Cfg.Profile.Profiles[name]
+	p, ok := s.profileDefs()[name]
 	return p, ok
+}
+
+// profileDefs is the instance's profile definitions: the source's copy
+// when one is set, else the service's config.
+func (s *Service) profileDefs() map[string]config.FocusProfile {
+	if s.profileSource != nil {
+		return s.profileSource.Profiles()
+	}
+	return s.Cfg.Profile.Profiles
 }
 
 func newProfile(slug string, p config.FocusProfile, isDefault bool) Profile {

@@ -198,3 +198,17 @@ func TestBusIntegration(t *testing.T) {
 		return ok
 	}, 2*time.Second, 10*time.Millisecond, "profile not created via bus integration")
 }
+
+// Profiles is a copy: changing it leaves the subscriber's map alone.
+func TestSubscriberProfilesIsACopy(t *testing.T) {
+	cfg := &config.Config{Profile: config.ProfileConfig{Profiles: map[string]config.FocusProfile{
+		"a": {Description: "kept"},
+	}}}
+	sub := NewSubscriber(cfg, filepath.Join(t.TempDir(), "config.yaml"))
+	got := sub.Profiles()
+	require.Equal(t, "kept", got["a"].Description)
+	delete(got, "a")
+	got["b"] = config.FocusProfile{}
+	require.Len(t, cfg.Profile.Profiles, 1)
+	require.Contains(t, cfg.Profile.Profiles, "a")
+}

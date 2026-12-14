@@ -611,7 +611,7 @@ func Build(in Inputs) (*Stack, error) {
 	bus := kitbus.New(kitbus.WithInvalidTopicReporter(func(err error) {
 		slog.Warn("event bus: topic outside kit grammar", "err", err)
 	}))
-	events.SetupSubscriber(bus, cfg, in.ConfigPath)
+	profileEvents := events.SetupSubscriber(bus, cfg, in.ConfigPath)
 	s.Bus = bus
 
 	// kit/runtime/policy on the caller's bus. Misconfig (bad YAML,
@@ -640,6 +640,9 @@ func Build(in Inputs) (*Stack, error) {
 		contentProvider = *in.ContentProvider
 	}
 	svcOpts = append(svcOpts, service.WithContentProvider(contentProvider))
+	// The profile event subscriber writes profile definitions while the
+	// service serves them: the service reads them through its lock.
+	svcOpts = append(svcOpts, service.WithProfileSource(profileEvents))
 	// Suggestions ask the model ingest tags with (providers.llm). Unset
 	// or auto, that is Ollama at the configured endpoint (local by
 	// default, hosted when the endpoint is off the private network); the

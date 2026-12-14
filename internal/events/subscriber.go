@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"sync"
 
 	"hop.top/kit/go/runtime/bus"
@@ -38,16 +39,28 @@ type ProfilePayload struct {
 	Description string `json:"description"`
 }
 
-// Subscriber reacts to inbound bus events and provisions config.
+// Subscriber reacts to inbound bus events and provisions config. It
+// writes cfg.Profile.Profiles under mu; anything else reading that map
+// while the subscriber is registered reads it through Profiles.
 type Subscriber struct {
 	cfg     *config.Config
 	cfgPath string
-	mu      sync.Mutex
+	mu      sync.RWMutex
 }
 
 // NewSubscriber creates a subscriber that mutates cfg and persists to cfgPath.
 func NewSubscriber(cfg *config.Config, cfgPath string) *Subscriber {
 	return &Subscriber{cfg: cfg, cfgPath: cfgPath}
+}
+
+// Profiles is a copy of the profile definitions, taken under the lock
+// the event handlers write them under. The handlers replace whole
+// definitions and never change one in place, so the copy shares the
+// values' slices and maps safely.
+func (s *Subscriber) Profiles() map[string]config.FocusProfile {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.cfg.Profile.Profiles)
 }
 
 // Register wires all aps.profile.* handlers onto the bus and returns a
