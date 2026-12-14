@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -450,10 +451,14 @@ func TestCapturePreview_LogsHostOnly(t *testing.T) {
 	}
 }
 
+// requestIDField matches the request_id key and value of a text log line.
+var requestIDField = regexp.MustCompile(`request_id=\S+`)
+
 // A failed fetch is answered 502 FETCH_FAILED with a fixed message:
 // the step's error (status, URL, transport detail) is not echoed. Its
 // class is logged at debug only, and no log line carries the error
-// text.
+// text. The request id is random hex and can hold any digit run, so it
+// is cut from the line before matching.
 func TestCapturePreview_FetchFailureFixedMessage(t *testing.T) {
 	const canary = "canary-5e1d"
 	gone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
@@ -477,7 +482,10 @@ func TestCapturePreview_FetchFailureFixedMessage(t *testing.T) {
 	for _, line := range strings.Split(got, "\n") {
 		if strings.Contains(line, "class=sentinel:ErrFetchFailed") {
 			assert.Contains(t, line, "level=DEBUG", "class logged above debug: %s", line)
-			assert.NotContains(t, line, "404", "error text logged: %s", line)
+			rest := requestIDField.ReplaceAllString(line, "")
+			for _, leak := range []string{"err=", "status 404", "Not Found", canary, strings.TrimPrefix(gone.URL, "http://")} {
+				assert.NotContains(t, rest, leak, "error text logged: %s", line)
+			}
 		}
 	}
 }
