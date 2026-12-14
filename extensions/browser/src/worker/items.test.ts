@@ -11,7 +11,7 @@ import { CaptureOff } from '../models/outbound';
 import { MAX_ITEM_CONTENT_BYTES, MAX_ITEM_LINE_CHARS, MAX_ITEMS_PER_STAGE, type ItemsDraft } from '../models/item-draft';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { PENDING_CAPTURE_LIMIT, StagingFull } from './capture';
-import { checkItemsDraft, itemSource } from './item-staging';
+import { checkItemsDraft, itemSource } from './items';
 import { DraftTooLarge } from './page-staging';
 import { SERVER, world, type World } from './testing/capture-world';
 

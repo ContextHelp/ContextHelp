@@ -1,13 +1,16 @@
 /**
- * The item picker's drafts (FR-24), checked by the worker: they come from
- * a script that shares the page's process, so every item and field is
- * checked, bounded and copied, and unknown fields (a url, a source, a
- * list, hints) are dropped. The list is the sender's page, never a field;
- * an item's source is its link, normalized here.
+ * Item captures in the worker (FR-24). The item picker's drafts are
+ * checked here: they come from a script that shares the page's process, so
+ * every item and field is checked, bounded and copied, and unknown fields
+ * (a url, a source, a list, hints) are dropped. The list is the sender's
+ * page, never a field; an item's source is its link, normalized here.
+ * Admission, stamping and the batch stage are the capture worker's
+ * (`CaptureWorker.stageItems`).
  */
-import { isStanceValue } from '../models/captures';
+import { isStanceValue, type NewCapture } from '../models/captures';
 import {
   ITEM_FIELDS,
+  cutChars,
   MAX_ITEM_CONTENT_BYTES,
   MAX_ITEM_SOURCE_BYTES,
   MAX_ITEMS_PER_STAGE,
@@ -18,6 +21,7 @@ import {
   type UnstageItemsDraft,
 } from '../models/item-draft';
 import { utf8Bytes } from '../models/selection-draft';
+import { detectedQuery } from '../url/list-query';
 import { isCapturable, normalizeUrl } from '../url/normalize';
 import { DraftTooLarge } from './page-staging';
 
@@ -91,4 +95,38 @@ export function itemSource(link: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** An item with no title is listed by this much of its text. */
+export const ITEM_TITLE_FALLBACK_CHARS = 120;
+
+/** What every item of a gesture carries besides its own content: the capture worker's stamp. */
+export type ItemCommon = Omit<NewCapture, 'kind' | 'url' | 'title' | 'sourceKey' | 'fingerprint' | 'fields' | 'listRef'>;
+
+/**
+ * One capture input and body per checked item, picked on the page at
+ * `url`, not fingerprinted yet. The list is that page (normalized URL, the
+ * query detected from it, `detectedQuery`); each item's source is its
+ * link, normalized (`itemSource`); an item with no title is listed by the
+ * start of its text.
+ */
+export function itemInputs(items: ItemDraft[], url: string, common: ItemCommon): { input: NewCapture; body: string }[] {
+  const list = normalizeUrl(url);
+  const query = detectedQuery(list);
+  return items.map((item) => {
+    const source = itemSource(item.fields.link);
+    const { link: _, ...rest } = item.fields;
+    const fields = source ? { ...rest, link: source } : rest;
+    const input: NewCapture = {
+      ...common,
+      kind: 'item',
+      url,
+      title: fields.title ?? cutChars(item.content, ITEM_TITLE_FALLBACK_CHARS),
+      sourceKey: source ?? '',
+      fingerprint: '',
+      fields,
+      listRef: { url: list, ...(query ? { query } : {}), pages: [list] },
+    };
+    return { input, body: item.content };
+  });
 }
