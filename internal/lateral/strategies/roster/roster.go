@@ -47,6 +47,12 @@ type Deps struct {
 	Substack  substack.SubstackClient
 	Beehiiv   beehiiv.BeehiivClient
 	YouTube   youtube.YouTubeClient
+
+	// Authors looks an author up over the network for a capture that
+	// carried none. Nil (the default) keeps every strategy off the
+	// network; only youtube, arxiv and medium use it. X, LinkedIn,
+	// Substack and Beehiiv never call their platform.
+	Authors lateral.AuthorResolver
 }
 
 // Gates carries the per-strategy enabled flags. The zero value enables
@@ -106,12 +112,12 @@ func Register(reg *lateral.Registry, g Gates, deps Deps) {
 		// Single-strategy platforms.
 		{g.XStrategy, func() lateral.LateralStrategy { return x.New() }},
 		{g.LinkedInStrategy, func() lateral.LateralStrategy { return linkedin.New() }},
-		{g.ArxivStrategy, func() lateral.LateralStrategy { return arxiv.New(deps.Arxiv) }},
+		{g.ArxivStrategy, func() lateral.LateralStrategy { a := arxiv.New(deps.Arxiv); a.Authors = deps.Authors; return a }},
 		{g.WikipediaStrategy, func() lateral.LateralStrategy { return wikipedia.New(deps.Wikipedia) }},
-		{g.YouTubeStrategy, func() lateral.LateralStrategy { return youtube.New(deps.YouTube) }},
+		{g.YouTubeStrategy, func() lateral.LateralStrategy { y := youtube.New(deps.YouTube); y.Authors = deps.Authors; return y }},
 
 		// Medium family.
-		{g.MediumStrategy, func() lateral.LateralStrategy { return medium.NewParent(deps.Medium) }},
+		{g.MediumStrategy, func() lateral.LateralStrategy { m := medium.NewParent(deps.Medium); m.Authors = deps.Authors; return m }},
 		{g.MediumPublicationStrategy, func() lateral.LateralStrategy { return medium.NewPublication(deps.Medium) }},
 		{g.MediumProfileStrategy, func() lateral.LateralStrategy { return medium.NewProfile(deps.Medium) }},
 

@@ -84,6 +84,12 @@ type Config struct {
 	// kill-switch). Operators set values via
 	// `strategies.<name>.sample_percent` in the YAML config.
 	SamplePercent map[string]int
+
+	// AuthorLookup enables the network fallback that looks an author up
+	// (youtube, arxiv, medium) when a capture carried none. Default off:
+	// lateral makes no author request unless the operator opts in via
+	// `strategies.author_lookup.enabled`.
+	AuthorLookup bool
 }
 
 // strategiesFile is the on-disk shape of `lateral.strategies.*`. The
@@ -97,6 +103,10 @@ type strategiesFile struct {
 	JIT struct {
 		Enabled *bool `yaml:"enabled"`
 	} `yaml:"jit"`
+
+	AuthorLookup struct {
+		Enabled *bool `yaml:"enabled"`
+	} `yaml:"author_lookup"`
 
 	GitHub struct {
 		EnableParent           *bool `yaml:"enable_parent"`
@@ -239,6 +249,10 @@ func applyStrategiesLayer(cfg *Config, path string) error {
 func mergeStrategies(cfg *Config, s strategiesFile) {
 	if s.JIT.Enabled != nil {
 		cfg.JIT.Enabled = *s.JIT.Enabled
+	}
+
+	if s.AuthorLookup.Enabled != nil {
+		cfg.AuthorLookup = *s.AuthorLookup.Enabled
 	}
 
 	if s.GitHub.EnableParent != nil {
