@@ -91,13 +91,29 @@ func (l *LateralLifecycle) validate() error {
 	if !exp.After(disc) {
 		return invalidCandidate("lifecycle.expires_at must be after discovered_at")
 	}
+	if disc.After(time.Now().Add(clockSkew)) {
+		return invalidCandidate("lifecycle.discovered_at is in the future")
+	}
+	if l.ColdSince != nil {
+		if _, err := time.Parse(time.RFC3339, *l.ColdSince); err != nil {
+			return invalidCandidate("lifecycle.cold_since must be RFC 3339 or null")
+		}
+	}
 	return nil
 }
 
+// clockSkew is how far ahead of the instance's clock a discovery time may be.
+const clockSkew = 5 * time.Minute
+
+// asMap is the stored form: the caller's times, normalised to UTC.
 func (l *LateralLifecycle) asMap() map[string]any {
-	m := map[string]any{"state": l.State, "discovered_at": l.DiscoveredAt, "expires_at": l.ExpiresAt, "cold_since": nil}
+	utc := func(v string) string {
+		t, _ := time.Parse(time.RFC3339, v) // validated
+		return t.UTC().Format(time.RFC3339)
+	}
+	m := map[string]any{"state": l.State, "discovered_at": utc(l.DiscoveredAt), "expires_at": utc(l.ExpiresAt), "cold_since": nil}
 	if l.ColdSince != nil {
-		m["cold_since"] = *l.ColdSince
+		m["cold_since"] = utc(*l.ColdSince)
 	}
 	return m
 }
@@ -142,6 +158,11 @@ func (s *Service) referToEntity(ctx context.Context, req LateralCandidateRequest
 		ToType: "entity", ToID: target,
 		EdgeType: edgeRefersToCanonical, Weight: 1, CreatedAt: now,
 	}); err != nil {
+		// Storage keeps one such edge per (parent, entity): a writer that
+		// raced past the check above lost, and the edge exists.
+		if errors.Is(err, storage.ErrAlreadyExists) {
+			return &LateralCandidateResult{Edge: edgeRefersToCanonical, Existing: true}, nil
+		}
 		return nil, fmt.Errorf("refers_to_canonical edge: %w", err)
 	}
 	return &LateralCandidateResult{Edge: edgeRefersToCanonical}, nil
@@ -160,7 +181,7 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 	}
 	if req.IdentityKey != "" {
 		if id, ok := s.candidateByKey(ctx, req.IdentityKey); ok {
-			return &LateralCandidateResult{CandidateID: id, Edge: edgeDiscoveredBy, Existing: true}, nil
+			return s.existingCandidate(ctx, id, req.ParentID, now)
 		}
 	}
 	obj := &storage.KnowledgeObject{
@@ -190,7 +211,7 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 		// A concurrent add of the same identity key won the race.
 		if errors.Is(err, storage.ErrAlreadyExists) && req.IdentityKey != "" {
 			if id, ok := s.candidateByKey(ctx, req.IdentityKey); ok {
-				return &LateralCandidateResult{CandidateID: id, Edge: edgeDiscoveredBy, Existing: true}, nil
+				return s.existingCandidate(ctx, id, req.ParentID, now)
 			}
 		}
 		return nil, fmt.Errorf("create lateral candidate: %w", err)
@@ -204,6 +225,29 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 		return nil, fmt.Errorf("discovered_by edge: %w", err)
 	}
 	return &LateralCandidateResult{CandidateID: obj.ID, Edge: edgeDiscoveredBy}, nil
+}
+
+// existingCandidate answers an add whose identity key already has a
+// candidate: nothing new is stored, but the candidate must be linked
+// discovered_by to this parent, so an interrupted first add is completed
+// and a second parent discovering the same key gets its own edge.
+func (s *Service) existingCandidate(ctx context.Context, id, parentID string, now time.Time) (*LateralCandidateResult, error) {
+	have, err := s.Store(ctx).Edges().ListFrom(ctx, nodeObject, id)
+	if err != nil {
+		return nil, fmt.Errorf("list candidate edges: %w", err)
+	}
+	for _, e := range have {
+		if e.EdgeType == edgeDiscoveredBy && e.ToType == nodeObject && e.ToID == parentID {
+			return &LateralCandidateResult{CandidateID: id, Edge: edgeDiscoveredBy, Existing: true}, nil
+		}
+	}
+	if err := s.Store(ctx).Edges().Create(ctx, &storage.Edge{
+		ID: uuid.NewString(), FromType: nodeObject, FromID: id, ToType: nodeObject, ToID: parentID,
+		EdgeType: edgeDiscoveredBy, Weight: 1, CreatedAt: now,
+	}); err != nil && !errors.Is(err, storage.ErrAlreadyExists) {
+		return nil, fmt.Errorf("discovered_by edge: %w", err)
+	}
+	return &LateralCandidateResult{CandidateID: id, Edge: edgeDiscoveredBy, Existing: true}, nil
 }
 
 // candidateSourceKey is the external dedup key of a candidate: one
@@ -255,6 +299,10 @@ func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*Late
 	}
 	slug := entitySlugFromKey(key)
 	now := time.Now().UTC().Truncate(time.Second)
+	life, _ := obj.Metadata["lifecycle"].(map[string]any)
+	if state, _ := life["state"].(string); state != lifecycleProbationary && state != lifecyclePromoted {
+		return nil, invalidCandidate("only a probationary candidate can be promoted, this one is " + state)
+	}
 
 	existing, err := s.keyedEntity(ctx, key, slug)
 	if err != nil {
@@ -262,7 +310,7 @@ func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*Late
 	}
 	if !existing {
 		if _, gerr := s.Store(ctx).Entities().Get(ctx, slug); gerr == nil {
-			return nil, fmt.Errorf("entity %q already exists and is not this candidate's: %w", slug, storage.ErrAlreadyExists)
+			return nil, fmt.Errorf("slug %q is taken by an entity that is not this candidate's (it may not be visible to you): %w", slug, storage.ErrAlreadyExists)
 		} else if !errors.Is(gerr, storage.ErrNotFound) {
 			return nil, fmt.Errorf("look up entity: %w", gerr)
 		}
@@ -277,7 +325,7 @@ func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*Late
 				return nil, err
 			}
 			if !existing {
-				return nil, fmt.Errorf("entity %q or its identity key was taken meanwhile: %w", slug, cerr)
+				return nil, fmt.Errorf("slug %q or identity key %q was taken meanwhile: %w", slug, key, cerr)
 			}
 		} else if cerr != nil {
 			return nil, fmt.Errorf("create entity: %w", cerr)
@@ -299,7 +347,7 @@ func (s *Service) keyedEntity(ctx context.Context, key, slug string) (bool, erro
 	case err != nil:
 		return false, fmt.Errorf("look up identity key: %w", err)
 	case holder.Slug != slug:
-		return false, fmt.Errorf("identity key %q is held by entity %q: %w", key, holder.Slug, storage.ErrAlreadyExists)
+		return false, fmt.Errorf("identity key %q is taken by entity %q: %w", key, holder.Slug, storage.ErrAlreadyExists)
 	}
 	return true, nil
 }

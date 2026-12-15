@@ -30,7 +30,7 @@ func TestLateralCandidateAddOverAPI(t *testing.T) {
 	}
 
 	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
-		"--type", "x_profile", "--strategy", "XStrategy", "--identity-key", "x/profile/jack", "--title", "jack", "--expires-at", "2027-06-01T00:00:00Z",
+		"--type", "x_profile", "--strategy", "XStrategy", "--identity-key", "x/profile/jack", "--title", "jack", "--expires-at", laterExpiry(),
 		"--preview", `{"username":"jack"}`, "--format", "json")
 	if err != nil {
 		t.Fatalf("add: %v", err)
@@ -49,7 +49,7 @@ func TestLateralCandidateAddOverAPI(t *testing.T) {
 	}
 
 	again, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
-		"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", "2027-06-01T00:00:00Z")
+		"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", laterExpiry())
 	if err != nil || !strings.Contains(again, "already recorded") {
 		t.Fatalf("repeat: %q, %v", again, err)
 	}
@@ -58,10 +58,10 @@ func TestLateralCandidateAddOverAPI(t *testing.T) {
 	if err != nil || !strings.Contains(known, "refers_to_canonical") {
 		t.Fatalf("refers-to: %q, %v", known, err)
 	}
-	if _, err := db.exec("lateral", "candidate", "add", "--parent", "nope", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", "2027-06-01T00:00:00Z"); err == nil {
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "nope", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", laterExpiry()); err == nil {
 		t.Fatal("unknown parent accepted")
 	}
-	if _, err := db.exec("lateral", "candidate", "add", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", "2027-06-01T00:00:00Z"); err == nil {
+	if _, err := db.exec("lateral", "candidate", "add", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", laterExpiry()); err == nil {
 		t.Fatal("missing --parent accepted")
 	}
 }
@@ -74,7 +74,7 @@ func TestLateralCandidateAddRefusedForNonOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.useRole(t, dpkmstest.RoleWriter)
-	if _, err := db.exec("lateral", "candidate", "add", "--parent", "p", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", "2027-06-01T00:00:00Z"); err == nil {
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "p", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", laterExpiry()); err == nil {
 		t.Fatal("a non-owner recorded a candidate")
 	}
 }
@@ -87,7 +87,7 @@ func TestLateralCandidatePromoteOverAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
-		"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", "2027-06-01T00:00:00Z", "--format", "json")
+		"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--format", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestLateralCandidateAddNeedsTheCallersLifecycle(t *testing.T) {
 		t.Fatal("a candidate without --expires-at accepted")
 	}
 	if _, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/a", "--type", "x_profile",
-		"--discovered-at", "2026-12-01T00:00:00Z", "--expires-at", "2026-11-01T00:00:00Z"); err == nil {
+		"--discovered-at", time.Now().UTC().Add(-time.Hour).Format(time.RFC3339), "--expires-at", time.Now().UTC().Add(-48*time.Hour).Format(time.RFC3339)); err == nil {
 		t.Fatal("an expiry before the discovery accepted")
 	}
 }
@@ -180,7 +180,7 @@ func TestLateralCandidatePromoteConflictIsExitConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack", "--type", "x_profile",
-		"--identity-key", "x/profile/jack", "--expires-at", "2027-06-01T00:00:00Z", "--format", "json")
+		"--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--format", "json")
 	require.NoError(t, err)
 	var added struct {
 		CandidateID string `json:"candidate_id"`
@@ -193,3 +193,6 @@ func TestLateralCandidatePromoteConflictIsExitConflict(t *testing.T) {
 		t.Fatalf("the other entity was changed: %+v", e)
 	}
 }
+
+// laterExpiry is an expiry comfortably ahead of whenever the tests run.
+func laterExpiry() string { return time.Now().UTC().Add(90 * 24 * time.Hour).Format(time.RFC3339) }

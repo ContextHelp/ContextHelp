@@ -1,8 +1,11 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -10,7 +13,8 @@ import (
 // The lateral brain owns the lifecycle policy (state, window); the
 // instance stores what it is given.
 func testLifecycle() *LateralLifecycle {
-	return &LateralLifecycle{State: "probationary", DiscoveredAt: "2026-12-01T10:00:00Z", ExpiresAt: "2027-02-01T10:00:00Z"}
+	now := time.Now().UTC().Truncate(time.Second)
+	return &LateralLifecycle{State: "probationary", DiscoveredAt: now.Add(-time.Hour).Format(time.RFC3339), ExpiresAt: now.Add(60 * 24 * time.Hour).Format(time.RFC3339)}
 }
 
 func candReq(key string) LateralCandidateRequest {
@@ -26,7 +30,8 @@ func TestAddLateralCandidate_StoresTheCallersLifecycleAndDiscoveredByEdge(t *tes
 	ctx := ownerCtx()
 	seedLinkObjects(t, svc, "parent")
 
-	res, err := svc.AddLateralCandidate(ctx, candReq("x/profile/jack"))
+	req := candReq("x/profile/jack")
+	res, err := svc.AddLateralCandidate(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +48,9 @@ func TestAddLateralCandidate_StoresTheCallersLifecycleAndDiscoveredByEdge(t *tes
 		meta["discovered_by"] != "parent" || meta["identity_key"] != "x/profile/jack" {
 		t.Fatalf("object %+v", obj)
 	}
-	if life["state"] != "probationary" || life["discovered_at"] != "2026-12-01T10:00:00Z" || life["expires_at"] != "2027-02-01T10:00:00Z" {
-		t.Fatalf("lifecycle not stored as given: %+v", life)
+	want := testLifecycleFor(req.Lifecycle)
+	if life["state"] != "probationary" || life["discovered_at"] != want.DiscoveredAt || life["expires_at"] != want.ExpiresAt {
+		t.Fatalf("lifecycle not stored as given: %+v want %+v", life, want)
 	}
 	edges, _ := svc.store.Edges().ListFrom(ctx, "object", res.CandidateID)
 	if len(edges) != 1 || edges[0].EdgeType != "discovered_by" || edges[0].ToID != "parent" {
@@ -56,13 +62,18 @@ func TestAddLateralCandidate_LifecycleIsValidatedNotDefaulted(t *testing.T) {
 	svc := newTestService(t)
 	ctx := ownerCtx()
 	seedLinkObjects(t, svc, "parent")
+	ok := testLifecycle()
+	rel := func(d time.Duration) string { return time.Now().UTC().Add(d).Format(time.RFC3339) }
+	badCold := "yesterday"
 	bad := map[string]*LateralLifecycle{
-		"missing":          nil,
-		"wrong state":      {State: "promoted", DiscoveredAt: "2026-12-01T10:00:00Z", ExpiresAt: "2027-02-01T10:00:00Z"},
-		"no expires_at":    {State: "probationary", DiscoveredAt: "2026-12-01T10:00:00Z"},
-		"bad timestamp":    {State: "probationary", DiscoveredAt: "yesterday", ExpiresAt: "2027-02-01T10:00:00Z"},
-		"expires before":   {State: "probationary", DiscoveredAt: "2026-12-01T10:00:00Z", ExpiresAt: "2026-11-01T10:00:00Z"},
-		"expires at start": {State: "probationary", DiscoveredAt: "2026-12-01T10:00:00Z", ExpiresAt: "2026-12-01T10:00:00Z"},
+		"missing":             nil,
+		"wrong state":         {State: "promoted", DiscoveredAt: ok.DiscoveredAt, ExpiresAt: ok.ExpiresAt},
+		"no expires_at":       {State: "probationary", DiscoveredAt: ok.DiscoveredAt},
+		"bad timestamp":       {State: "probationary", DiscoveredAt: "yesterday", ExpiresAt: ok.ExpiresAt},
+		"expires before":      {State: "probationary", DiscoveredAt: ok.DiscoveredAt, ExpiresAt: rel(-48 * time.Hour)},
+		"expires at start":    {State: "probationary", DiscoveredAt: ok.DiscoveredAt, ExpiresAt: ok.DiscoveredAt},
+		"discovered tomorrow": {State: "probationary", DiscoveredAt: rel(24 * time.Hour), ExpiresAt: rel(48 * time.Hour)},
+		"bad cold_since":      {State: "probationary", DiscoveredAt: ok.DiscoveredAt, ExpiresAt: ok.ExpiresAt, ColdSince: &badCold},
 	}
 	for name, lc := range bad {
 		req := candReq("")
@@ -168,7 +179,7 @@ func TestPromoteLateralCandidate_CreatesKeyedEntityAndMarksPromoted(t *testing.T
 	}
 	obj, _ := svc.store.Objects().Get(ctx, id)
 	life, _ := obj.Metadata["lifecycle"].(map[string]any)
-	if life["state"] != "promoted" || life["promoted_at"] == nil || life["expires_at"] != "2027-02-01T10:00:00Z" {
+	if life["state"] != "promoted" || life["promoted_at"] == nil || life["expires_at"] != testLifecycleFor(candReq("").Lifecycle).ExpiresAt {
 		t.Fatalf("lifecycle %+v", life)
 	}
 	again, err := svc.PromoteLateralCandidate(ctx, id)
@@ -247,5 +258,142 @@ func TestPromoteLateralCandidate_Refusals(t *testing.T) {
 	}
 	if _, err := svc.PromoteLateralCandidate(ctx, keyless.CandidateID); !errors.Is(err, ErrInvalidLateralCandidate) {
 		t.Errorf("no identity key: %v", err)
+	}
+}
+
+// testLifecycleFor is a lifecycle as the service stores it: times in UTC.
+func testLifecycleFor(l *LateralLifecycle) LateralLifecycle {
+	norm := func(v string) string {
+		t, _ := time.Parse(time.RFC3339, v)
+		return t.UTC().Format(time.RFC3339)
+	}
+	return LateralLifecycle{State: l.State, DiscoveredAt: norm(l.DiscoveredAt), ExpiresAt: norm(l.ExpiresAt)}
+}
+
+// Times are stored in UTC whatever offset the caller used.
+func TestAddLateralCandidate_NormalisesTimesToUTC(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent")
+	req := candReq("x/profile/utc")
+	loc := time.FixedZone("x", 5*3600)
+	now := time.Now()
+	req.Lifecycle = &LateralLifecycle{State: "probationary", DiscoveredAt: now.Add(-time.Hour).In(loc).Format(time.RFC3339), ExpiresAt: now.Add(240 * time.Hour).In(loc).Format(time.RFC3339)}
+	res, err := svc.AddLateralCandidate(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, _ := svc.store.Objects().Get(ctx, res.CandidateID)
+	life, _ := obj.Metadata["lifecycle"].(map[string]any)
+	for _, k := range []string{"discovered_at", "expires_at"} {
+		if v, _ := life[k].(string); !strings.HasSuffix(v, "Z") {
+			t.Errorf("%s = %q, want UTC", k, v)
+		}
+	}
+}
+
+// An add that was interrupted after the object but before its edge is
+// completed by the next add, and another parent discovering the same key
+// gets its own discovered_by edge to the one candidate.
+func TestAddLateralCandidate_ExistingCandidateGetsItsDiscoveredByEdges(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent", "parent2")
+	first, err := svc.AddLateralCandidate(ctx, candReq("x/profile/jack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.store.Edges().DeleteByObject(ctx, first.CandidateID); err != nil { // the interrupted add
+		t.Fatal(err)
+	}
+	again, err := svc.AddLateralCandidate(ctx, candReq("x/profile/jack"))
+	if err != nil || !again.Existing || again.CandidateID != first.CandidateID {
+		t.Fatalf("again %+v, %v", again, err)
+	}
+	second := candReq("x/profile/jack")
+	second.ParentID = "parent2"
+	other, err := svc.AddLateralCandidate(ctx, second)
+	if err != nil || !other.Existing || other.CandidateID != first.CandidateID {
+		t.Fatalf("second parent %+v, %v", other, err)
+	}
+	edges, _ := svc.store.Edges().ListFrom(ctx, "object", first.CandidateID)
+	got := map[string]int{}
+	for _, e := range edges {
+		if e.EdgeType == "discovered_by" {
+			got[e.ToID]++
+		}
+	}
+	if got["parent"] != 1 || got["parent2"] != 1 || len(got) != 2 {
+		t.Fatalf("discovered_by edges %+v", got)
+	}
+	// And a repeat adds no duplicate.
+	if _, err := svc.AddLateralCandidate(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	edges, _ = svc.store.Edges().ListFrom(ctx, "object", first.CandidateID)
+	if len(edges) != 2 {
+		t.Fatalf("%d edges after a repeat, want 2", len(edges))
+	}
+}
+
+// An expired candidate is not promoted: promotion needs a probationary one.
+func TestPromoteLateralCandidate_ExpiredIsNotPromoted(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent")
+	id := addJack(t, svc)
+	obj, _ := svc.store.Objects().Get(ctx, id)
+	obj.Metadata["lifecycle"].(map[string]any)["state"] = "expired"
+	if err := svc.store.Objects().Update(ctx, obj); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PromoteLateralCandidate(ctx, id); !errors.Is(err, ErrInvalidLateralCandidate) {
+		t.Fatalf("expired candidate: %v, want ErrInvalidLateralCandidate", err)
+	}
+	if _, err := svc.store.Entities().Get(ctx, "x.profile.jack"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("an expired candidate left an entity: %v", err)
+	}
+}
+
+// The refers_to_canonical edge is unique in storage: a writer that raced
+// past the existence check gets "existing", not an error.
+type blindEdges struct{ storage.EdgeStore }
+
+func (blindEdges) ListFrom(context.Context, string, string) ([]*storage.Edge, error) { return nil, nil }
+
+type blindDriver struct{ storage.StorageDriver }
+
+func (d blindDriver) Edges() storage.EdgeStore { return blindEdges{d.StorageDriver.Edges()} }
+
+func TestAddLateralCandidate_RacedRefersToIsExisting(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent")
+	if err := svc.store.Entities().Upsert(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "jack"}); err != nil {
+		t.Fatal(err)
+	}
+	req := LateralCandidateRequest{ParentID: "parent", RefersToEntity: "x.profile.jack"}
+	if _, err := svc.AddLateralCandidate(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	svc.store = blindDriver{svc.store} // the existence check can no longer see the edge
+	again, err := svc.AddLateralCandidate(ctx, req)
+	if err != nil || !again.Existing || again.Edge != "refers_to_canonical" {
+		t.Fatalf("raced add: %+v, %v", again, err)
+	}
+}
+
+// The 409 of a taken slug or key says so plainly.
+func TestPromoteLateralCandidate_ConflictMessageNamesTheTakenSlugOrKey(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent")
+	id := addJack(t, svc)
+	if err := svc.store.Entities().Upsert(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.PromoteLateralCandidate(ctx, id)
+	if !errors.Is(err, storage.ErrAlreadyExists) || !strings.Contains(err.Error(), "x.profile.jack") || !strings.Contains(err.Error(), "taken") {
+		t.Fatalf("message %v", err)
 	}
 }
