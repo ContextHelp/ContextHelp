@@ -103,8 +103,8 @@ func TestKnownAuthorIsEdgeOnlyUnknownIsNew(t *testing.T) {
 			[]lateral.Author{{Handle: "pat", Platform: "medium"}}},
 		{"substack", func(e lateral.CapturedEvent) ([]lateral.Candidate, error) {
 			return substack.NewPost(nil).Probe(ctx, e, lateral.ActiveContext{})
-		}, "https://on.substack.com/p/a-post", substack.CandidateTypeAuthor,
-			[]lateral.Author{{Handle: "hamish", Platform: "substack"}}},
+		}, "https://www.astralcodexten.com/p/questionable-metaphors", substack.CandidateTypeAuthor,
+			authorxtest.Authors(t, "substack_post_profile", "https://www.astralcodexten.com/p/questionable-metaphors")},
 		{"x", func(e lateral.CapturedEvent) ([]lateral.Candidate, error) {
 			return x.New().Probe(ctx, e, lateral.ActiveContext{})
 		}, "https://x.com/i/web/status/1", x.CandidateTypeProfile,
@@ -124,6 +124,7 @@ func TestKnownAuthorIsEdgeOnlyUnknownIsNew(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ev := lateral.CapturedEvent{SourceURL: tc.url}
+			ev.Hints.MetaPlatform = "substack" // a custom-domain Substack capture names its platform
 			ev.Hints.Authors = tc.authors
 			cs, err := tc.probe(ev)
 			if err != nil {

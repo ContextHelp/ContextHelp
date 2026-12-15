@@ -80,3 +80,17 @@ func TestExtract_NoAuthorOnPlainDocument(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// A real Substack post on a custom domain whose JSON-LD author carries a
+// substack.com/@handle profile link.
+func TestExtract_SubstackPostWithProfileLink(t *testing.T) {
+	u := "https://www.astralcodexten.com/p/questionable-metaphors"
+	got := Extract(u, fetch(t, "substack_post_profile", u))
+	if len(got) == 0 {
+		t.Fatal("no author")
+	}
+	want := lateral.Author{Name: "Scott Alexander", Handle: "astralcodexten", Platform: "substack", ProfileURL: "https://substack.com/@astralcodexten"}
+	if got[0] != want {
+		t.Fatalf("got %+v want %+v", got[0], want)
+	}
+}
