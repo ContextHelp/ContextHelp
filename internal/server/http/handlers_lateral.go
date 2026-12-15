@@ -58,3 +58,22 @@ func PromoteLateralCandidate(svc *service.Service) http.HandlerFunc {
 		WriteJSON(w, status, res)
 	}
 }
+
+// ListLateralCandidates handles GET /api/v1/lateral/candidates?state=&min_discoveries=&limit=:
+// the candidates in a state with at least that many distinct discoveries,
+// oldest first, with the facts a promotion policy reads. Owner only.
+func ListLateralCandidates(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		list, err := svc.ListLateralCandidates(r.Context(), service.LateralCandidateQuery{
+			State:          q.Get("state"),
+			MinDiscoveries: parseIntDefault(q.Get("min_discoveries"), 0),
+			Limit:          parseIntDefault(q.Get("limit"), 0),
+		})
+		if err != nil {
+			lateralCandidateErrors.write(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"data": list})
+	}
+}

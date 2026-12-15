@@ -89,7 +89,7 @@ is entity_slug and existing.`,
 
 func init() {
 	lateralCmd.AddCommand(lateralCandidateCmd)
-	lateralCandidateCmd.AddCommand(lateralCandidateAddCmd, lateralCandidatePromoteCmd)
+	lateralCandidateCmd.AddCommand(lateralCandidateAddCmd, lateralCandidatePromoteCmd, lateralCandidateListCmd)
 	cliconv.WithSideEffect(lateralCandidatePromoteCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(lateralCandidatePromoteCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(lateralCandidatePromoteCmd, []cliconv.Example{
@@ -99,6 +99,18 @@ func init() {
 		{When: "to see the entity", Suggest: "ctxt entity show <entity_slug>", Reason: "read the promoted entity"},
 	})
 	cliconv.MarkHierarchical(lateralCandidateCmd)
+	cliconv.WithExamples(lateralCandidateListCmd, []cliconv.Example{
+		{Title: "Candidates ready to promote", Command: "ctxt lateral candidate list --state probationary --min-discoveries 2"},
+	})
+	cliconv.WithNextSteps(lateralCandidateListCmd, []cliconv.NextStep{
+		{When: "to promote one", Suggest: "ctxt lateral candidate promote <candidate_id>", Reason: "turn the candidate into an entity"},
+	})
+	cliconv.WithSideEffect(lateralCandidateListCmd, cliconv.SideEffectRead)
+	cliconv.WithIdempotency(lateralCandidateListCmd, cliconv.IdempotencyYes)
+	lf := lateralCandidateListCmd.Flags()
+	lf.String("state", "", "only candidates in this lifecycle state, e.g. probationary")
+	lf.Int("min-discoveries", 0, "only candidates discovered by at least this many distinct posts")
+	lf.Int("limit", 0, "most candidates to list (default 100, at most 500)")
 	cliconv.WithSideEffect(lateralCandidateAddCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(lateralCandidateAddCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(lateralCandidateAddCmd, []cliconv.Example{
@@ -119,17 +131,19 @@ func init() {
 	f.String("expires-at", "", "when the probationary candidate expires, RFC 3339 (required for a new candidate: the caller owns the lifecycle policy)")
 	f.String("discovered-at", "", "when it was discovered, RFC 3339 (default: now)")
 	f.String("refers-to", "", "slug of the existing entity the identity already belongs to")
-	f.Bool("auto-promote", false, "promote the candidate when enough distinct parents discovered it (the rule `lateral start` applies)")
+	f.Bool("auto-promote", false, "promote the candidate when enough distinct posts discovered it (the rule lateral start applies)")
 	f.String("lateral-config", "", "extra lateral config file, the highest-priority layer (read for --auto-promote's default)")
-	f.Int("promote-after", 0, "distinct discovering parents that promote with --auto-promote (default: lifecycle.promote_after_discoveries of the lateral config, 2; 0 turns it off)")
+	f.Int("promote-after", 0, "distinct discovering posts that promote with --auto-promote (1 promotes on the first add) (default: lifecycle.promote_after_discoveries of the lateral config, 2; 0 turns it off)")
 }
 
 // lateralAddOutput is the add answer plus, with --auto-promote, what the
 // promotion rule did.
 type lateralAddOutput struct {
 	*dpkmsclient.LateralCandidateResult
-	AutoPromoted bool   `json:"auto_promoted,omitempty"`
-	EntitySlug   string `json:"entity_slug,omitempty"`
+	AutoPromoted        bool   `json:"auto_promoted,omitempty"`
+	EntitySlug          string `json:"entity_slug,omitempty"`
+	AutoPromoteConflict bool   `json:"auto_promote_conflict,omitempty"`
+	AutoPromoteError    string `json:"auto_promote_error,omitempty"`
 }
 
 func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
@@ -141,6 +155,9 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 	}
 	if req.ParentID == "" {
 		return output.UsageError("--parent is required")
+	}
+	if n, _ := f.GetInt("promote-after"); f.Changed("promote-after") && n < 0 {
+		return output.UsageError("--promote-after must be 0 (off) or a positive number")
 	}
 	if p := get("preview"); p != "" {
 		if err := json.Unmarshal([]byte(p), &req.Preview); err != nil {
@@ -155,7 +172,7 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 		if get("expires-at") == "" {
 			return output.UsageError("--expires-at is required for a new candidate")
 		}
-		req.Lifecycle = &dpkmsclient.LateralLifecycle{State: "probationary", DiscoveredAt: disc, ExpiresAt: get("expires-at")}
+		req.Lifecycle = &dpkmsclient.LateralLifecycle{State: dpkmsclient.LateralStateProbationary, DiscoveredAt: disc, ExpiresAt: get("expires-at")}
 	}
 	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
 	if err != nil {
@@ -166,6 +183,7 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	out := lateralAddOutput{LateralCandidateResult: res}
+	var promoteErr error
 	if auto, _ := f.GetBool("auto-promote"); auto {
 		after, _ := f.GetInt("promote-after")
 		if !f.Changed("promote-after") {
@@ -176,24 +194,78 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 			after = lcfg.Substrate.Lifecycle.PromoteAfterDiscoveries
 		}
 		o, perr := autopromote.Apply(cmd.Context(), client, res, req.IdentityKey, after, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
-		if perr != nil {
-			return perr
+		switch {
+		case perr != nil:
+			promoteErr = perr
+			out.AutoPromoteError = perr.Error()
+		case o.Conflict:
+			promoteErr = o.Err
+			out.AutoPromoteConflict, out.AutoPromoteError = true, o.Err.Error()
+		default:
+			out.AutoPromoted, out.EntitySlug = o.Promoted, o.EntitySlug
 		}
-		out.AutoPromoted, out.EntitySlug = o.Promoted, o.EntitySlug
 	}
+	// The add succeeded: its answer is printed whatever the promotion did.
 	if isJSONOutput() {
-		return outputJSON(os.Stdout, out)
+		if err := outputJSON(os.Stdout, out); err != nil {
+			return err
+		}
+	} else {
+		switch {
+		case res.CandidateID == "":
+			fmt.Fprintf(cmd.OutOrStdout(), "Linked %s to entity %s (%s)\n", req.ParentID, req.RefersToEntity, res.Edge)
+		case res.Existing:
+			fmt.Fprintf(cmd.OutOrStdout(), "Candidate %s already recorded\n", res.CandidateID)
+		default:
+			fmt.Fprintf(cmd.OutOrStdout(), "Recorded candidate %s (%s from %s)\n", res.CandidateID, res.Edge, req.ParentID)
+		}
+		if out.AutoPromoted {
+			fmt.Fprintf(cmd.OutOrStdout(), "Auto-promoted %s to entity %s (%d discoveries)\n", res.CandidateID, out.EntitySlug, res.Discoveries)
+		}
 	}
-	if out.AutoPromoted {
-		defer fmt.Fprintf(cmd.OutOrStdout(), "Auto-promoted %s to entity %s (%d discoveries)\n", res.CandidateID, out.EntitySlug, res.Discoveries)
-	}
-	switch {
-	case res.CandidateID == "":
-		fmt.Fprintf(cmd.OutOrStdout(), "Linked %s to entity %s (%s)\n", req.ParentID, req.RefersToEntity, res.Edge)
-	case res.Existing:
-		fmt.Fprintf(cmd.OutOrStdout(), "Candidate %s already recorded\n", res.CandidateID)
-	default:
-		fmt.Fprintf(cmd.OutOrStdout(), "Recorded candidate %s (%s from %s)\n", res.CandidateID, res.Edge, req.ParentID)
+	if promoteErr != nil {
+		return fmt.Errorf("auto-promote candidate %s: %w", res.CandidateID, promoteErr)
 	}
 	return nil
+}
+
+var lateralCandidateListCmd = &cobra.Command{
+	Use:   "list",
+	Short: "List lateral candidates with their state and distinct discoveries",
+	Long: `List lateral candidates, oldest first, with the facts a promotion policy
+reads: the lifecycle state and the number of distinct posts that discovered
+the candidate. --state and --min-discoveries narrow the list; --limit bounds it
+(default 100, at most 500). One call reads at most the 1000 oldest candidates.
+
+Owner only: any other principal is refused (exit 5).`,
+	Args: func(_ *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return output.UsageError("ctxt lateral candidate list takes no arguments; use flags")
+		}
+		return nil
+	},
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		f := cmd.Flags()
+		state, _ := f.GetString("state")
+		minD, _ := f.GetInt("min-discoveries")
+		limit, _ := f.GetInt("limit")
+		if minD < 0 || limit < 0 {
+			return output.UsageError("--min-discoveries and --limit must not be negative")
+		}
+		client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
+		if err != nil {
+			return err
+		}
+		list, err := client.ListLateralCandidates(cmd.Context(), dpkmsclient.LateralCandidateQuery{State: strings.TrimSpace(state), MinDiscoveries: minD, Limit: limit})
+		if err != nil {
+			return err
+		}
+		if isJSONOutput() {
+			return outputJSON(os.Stdout, list)
+		}
+		for _, c := range list {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%d\n", c.CandidateID, c.State, c.IdentityKey, c.Discoveries)
+		}
+		return nil
+	},
 }

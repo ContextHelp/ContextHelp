@@ -104,6 +104,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 
 		// Lateral discovery: record a candidate (owner only).
 		{Method: post, Pattern: "/lateral/candidates", Scope: authn.ScopeWriteObjects, CLI: "lateral candidate add", Handler: AddLateralCandidate(svc)},
+		{Method: get, Pattern: "/lateral/candidates", Scope: authn.ScopeWriteObjects, CLI: "lateral candidate list", Handler: ListLateralCandidates(svc)},
 
 		{Method: post, Pattern: "/lateral/candidates/{id}/promote", Scope: authn.ScopeWriteObjects, CLI: "lateral candidate promote", Handler: PromoteLateralCandidate(svc)},
 

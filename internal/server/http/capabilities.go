@@ -129,6 +129,7 @@ var routeAccessTable = map[string]routeAccess{
 	"GET /topic-index/{topic}":              routeOwnerOnly,
 	"POST /topic-index":                     routeOwnerOnly,
 	"POST /lateral/candidates":              routeOwnerOnly,
+	"GET /lateral/candidates":               routeOwnerOnly,
 	"POST /lateral/candidates/{id}/promote": routeOwnerOnly,
 	"GET /stats":                            routeNone,
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -57,6 +58,9 @@ type Lifecycle struct {
 	// resolution + materialization). Nil = candidates are only counted.
 	sink lateral.CandidateSink
 
+	// sweep is Options.Sweep.
+	sweep func(context.Context) error
+
 	// scanCount tracks ScanFunc invocations for tests/observability.
 	scanCount atomic.Int64
 }
@@ -100,6 +104,11 @@ type LifecycleOptions struct {
 
 	// Sink receives each emitted candidate; nil only counts them.
 	Sink lateral.CandidateSink
+
+	// Sweep, when set, runs on every PollInterval tick while Run runs, next
+	// to the cold-cycle poller; the daemon uses it to retry promotions the
+	// add path could not finish. An error is logged and the sweep goes on.
+	Sweep func(context.Context) error
 }
 
 // NewLifecycle wires the lifecycle layer. Validates required deps;
@@ -138,6 +147,7 @@ func NewLifecycle(opts LifecycleOptions) (*Lifecycle, error) {
 		jobSvc:   svc,
 		workerID: worker,
 		pollIntv: pollIntv,
+		sweep:    opts.Sweep,
 		gate:     gate,
 		sink:     opts.Sink,
 	}
@@ -203,6 +213,11 @@ func (l *Lifecycle) Run(ctx context.Context) error {
 		ColdCycleExpiry: handler,
 	})
 
+	if l.sweep != nil {
+		sweepCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		go l.runSweep(sweepCtx)
+	}
 	poller := &job.Poller{
 		Service:  l.jobSvc,
 		Interval: l.pollIntv,
@@ -364,4 +379,20 @@ func (l *Lifecycle) EnqueueDirect(ctx context.Context, ev lateral.CapturedEvent)
 		}
 	}
 	return nil
+}
+
+// runSweep calls the sweep on the poller's cadence until ctx is done.
+func (l *Lifecycle) runSweep(ctx context.Context) {
+	t := time.NewTicker(l.pollIntv)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := l.sweep(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("lateral: sweep failed", "err", err)
+			}
+		}
+	}
 }

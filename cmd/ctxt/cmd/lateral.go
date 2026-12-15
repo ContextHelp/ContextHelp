@@ -32,6 +32,7 @@ import (
 	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/apistore"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/autopromote"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
 	lateralfollow "github.com/ideacrafterslabs/ctxt/internal/lateral/follow"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/identity"
@@ -255,7 +256,15 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 		sink = materialize.NewSink(identity.NewResolver(apistore.Graph{C: client}), materialize.New(apistore.Store{C: client, PromoteAfter: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries})).
 			WithFilter(func(c lateral.Candidate) bool { return identitykey.IsProfile(c.IdentityKey) })
 	}
+	// A promotion the add path could not finish (the instance was down) is
+	// retried by a sweep on the poller's cadence.
+	var sweep func(context.Context) error
+	if client != nil {
+		sweeper := &autopromote.Sweeper{Client: client, Threshold: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries}
+		sweep = func(ctx context.Context) error { _, err := sweeper.Sweep(ctx); return err }
+	}
 	lc, err := daemon.NewLifecycle(daemon.LifecycleOptions{
+		Sweep:        sweep,
 		Bus:          b,
 		Registry:     reg,
 		Publisher:    pub,

@@ -62,8 +62,8 @@ type LateralCandidateRequest struct {
 // is true when the identity key already had a candidate, or the parent
 // already referred to the entity: nothing new was written. For a candidate
 // the answer also carries the facts a caller's promotion policy reads: the
-// lifecycle State and Discoveries, the number of distinct parent objects
-// holding a discovered_by edge to it. The instance applies no policy to
+// lifecycle State and Discoveries, the number of distinct posts (parent
+// objects by source URL) holding a discovered_by edge to it. The instance applies no policy to
 // them.
 type LateralCandidateResult struct {
 	CandidateID string `json:"candidate_id,omitempty"`
@@ -152,28 +152,156 @@ func (s *Service) AddLateralCandidate(ctx context.Context, req LateralCandidateR
 }
 
 // reportCandidate fills the State and Discoveries of an add answer from
-// the stored candidate. Storage keeps one discovered_by edge per candidate
-// and parent, so counting the distinct parents counts each parent once
-// however often it discovered the key.
+// the stored candidate.
 func (s *Service) reportCandidate(ctx context.Context, res *LateralCandidateResult) error {
 	obj, err := s.Store(ctx).Objects().Get(ctx, res.CandidateID)
 	if err != nil {
 		return fmt.Errorf("read candidate %q: %w", res.CandidateID, err)
 	}
+	res.State = candidateState(obj)
+	res.Discoveries, err = s.countDiscoveries(ctx, res.CandidateID)
+	return err
+}
+
+func candidateState(obj *storage.KnowledgeObject) string {
 	life, _ := obj.Metadata["lifecycle"].(map[string]any)
-	res.State, _ = life["state"].(string)
-	edges, err := s.Store(ctx).Edges().ListFrom(ctx, nodeObject, res.CandidateID)
+	state, _ := life["state"].(string)
+	return state
+}
+
+// countDiscoveries is the number of distinct posts that discovered a
+// candidate: its discovered_by parents, counted by the parent's
+// normalized source URL (the object id when it has none), so one post
+// captured under two object ids is one discovery. A parent that was
+// deleted, or is discarded or archived, does not count. Storage keeps one
+// edge per candidate and parent, so a parent captured again adds nothing.
+func (s *Service) countDiscoveries(ctx context.Context, candidateID string) (int, error) {
+	edges, err := s.Store(ctx).Edges().ListFrom(ctx, nodeObject, candidateID)
 	if err != nil {
-		return fmt.Errorf("list candidate edges: %w", err)
+		return 0, fmt.Errorf("list candidate edges: %w", err)
 	}
-	parents := map[string]struct{}{}
+	posts := map[string]struct{}{}
 	for _, e := range edges {
-		if e.EdgeType == edgeDiscoveredBy && e.ToType == nodeObject {
-			parents[e.ToID] = struct{}{}
+		if e.EdgeType != edgeDiscoveredBy || e.ToType != nodeObject {
+			continue
+		}
+		parent, err := s.Store(ctx).Objects().Get(ctx, e.ToID)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("read parent %q: %w", e.ToID, err)
+		}
+		if parent.Status == "discarded" || parent.Status == "archived" {
+			continue
+		}
+		key := normalizePostURL(parent.Source)
+		if key == "" {
+			key = "id:" + parent.ID
+		}
+		posts[key] = struct{}{}
+	}
+	return len(posts), nil
+}
+
+// normalizePostURL is a post's identity for counting discoveries: scheme
+// and host lowercased, a default port, the fragment and trailing slashes
+// dropped, the query kept. A source that is not an http(s) URL is
+// returned as given; an empty one stays empty.
+func normalizePostURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname()), u.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	out := scheme + "://" + host + strings.TrimRight(u.EscapedPath(), "/")
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
+	}
+	return out
+}
+
+// LateralStateProbationary is the lifecycle state of a candidate that is
+// neither promoted nor expired.
+const LateralStateProbationary = lifecycleProbationary
+
+// LateralCandidateQuery selects candidates for ListLateralCandidates:
+// those in State (empty: any) with at least MinDiscoveries distinct
+// discoveries, at most Limit of them (default 100, at most 500).
+type LateralCandidateQuery struct {
+	State          string
+	MinDiscoveries int
+	Limit          int
+}
+
+// LateralCandidateInfo is one candidate with the facts a caller's
+// promotion policy reads.
+type LateralCandidateInfo struct {
+	CandidateID string `json:"candidate_id"`
+	IdentityKey string `json:"identity_key,omitempty"`
+	State       string `json:"state"`
+	Discoveries int    `json:"discoveries"`
+}
+
+const (
+	lateralListDefault = 100
+	lateralListMax     = 500
+	// lateralScanCap bounds the candidates one list call reads, oldest
+	// first, so a large backlog costs a bounded amount per call.
+	lateralScanCap = 1000
+	lateralPage    = 200
+)
+
+// ListLateralCandidates lists the candidates q selects, oldest first. It
+// reads at most lateralScanCap candidates per call.
+func (s *Service) ListLateralCandidates(ctx context.Context, q LateralCandidateQuery) ([]LateralCandidateInfo, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = lateralListDefault
+	}
+	if limit > lateralListMax {
+		limit = lateralListMax
+	}
+	out := []LateralCandidateInfo{}
+	for off := 0; off < lateralScanCap && len(out) < limit; off += lateralPage {
+		page, _, err := s.Store(ctx).Objects().List(ctx, storage.ObjectFilter{
+			Type: ObjectTypeLateralCandidate, Limit: lateralPage, Offset: off, Sort: "created_at", Dir: "asc",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list lateral candidates: %w", err)
+		}
+		for _, obj := range page {
+			if len(out) == limit {
+				break
+			}
+			state := candidateState(obj)
+			if q.State != "" && state != q.State {
+				continue
+			}
+			n, err := s.countDiscoveries(ctx, obj.ID)
+			if err != nil {
+				return nil, err
+			}
+			if n < q.MinDiscoveries {
+				continue
+			}
+			out = append(out, LateralCandidateInfo{CandidateID: obj.ID, IdentityKey: stringMeta(obj, "identity_key"), State: state, Discoveries: n})
+		}
+		if len(page) < lateralPage {
+			break
 		}
 	}
-	res.Discoveries = len(parents)
-	return nil
+	return out, nil
 }
 
 func (s *Service) referToEntity(ctx context.Context, req LateralCandidateRequest, now time.Time) (*LateralCandidateResult, error) {
