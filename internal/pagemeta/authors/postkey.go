@@ -22,9 +22,9 @@ func PostKey(rawURL string) string {
 		p := strings.Split(strings.Trim(u.Path, "/"), "/")
 		switch {
 		// Any path after the id (/photo/1, /video/2, /analytics) is the same post.
-		case len(p) >= 3 && p[1] == "status" && isDigits(p[2]):
+		case len(p) >= 3 && p[1] == statusSegment && isDigits(p[2]):
 			return "x:post:" + p[2]
-		case len(p) >= 4 && p[0] == "i" && p[1] == "web" && p[2] == "status" && isDigits(p[3]):
+		case len(p) >= 4 && p[0] == "i" && p[1] == "web" && p[2] == statusSegment && isDigits(p[3]):
 			return "x:post:" + p[3]
 		}
 	case isHost(host, "linkedin.com"):
@@ -43,3 +43,7 @@ func PostKey(rawURL string) string {
 	}
 	return ""
 }
+
+// statusSegment is the path segment before a post id on x.com and
+// twitter.com: /<handle>/status/<id>.
+const statusSegment = "status"

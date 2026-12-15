@@ -224,7 +224,7 @@ func TestLateralCandidateAddAutoPromote(t *testing.T) {
 			t.Fatalf("add %v: %v", args, err)
 		}
 		// the log line goes to stderr, which the harness merges into out
-		if err := json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &res); err != nil {
+		if err := json.Unmarshal(jsonAnswer(t, out), &res); err != nil {
 			t.Fatalf("answer %q: %v", out, err)
 		}
 		return res
@@ -281,9 +281,7 @@ func TestLateralCandidateAddAutoPromoteConflictKeepsTheAnswer(t *testing.T) {
 		AutoPromoteConf bool   `json:"auto_promote_conflict"`
 		AutoPromoteErr  string `json:"auto_promote_error"`
 	}
-	i := strings.Index(out, "{")
-	require.GreaterOrEqual(t, i, 0, "no answer printed: %q", out)
-	require.NoError(t, json.Unmarshal([]byte(out[i:]), &res))
+	require.NoError(t, json.Unmarshal(jsonAnswer(t, out), &res))
 	assert.True(t, res.AutoPromoteConf)
 	assert.NotEmpty(t, res.AutoPromoteErr)
 	assert.Equal(t, 2, res.Discoveries)
@@ -328,7 +326,7 @@ func TestLateralCandidateListOverAPI(t *testing.T) {
 		} `json:"data"`
 		Next string `json:"next"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &res))
+	require.NoError(t, json.Unmarshal(jsonAnswer(t, out), &res))
 	require.Len(t, res.Data, 1, out)
 	assert.Equal(t, "x/profile/jack", res.Data[0].IdentityKey)
 	assert.Equal(t, 2, res.Data[0].Discoveries)
@@ -370,4 +368,13 @@ func TestLateralCandidateAddEnvThreshold(t *testing.T) {
 		"--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--auto-promote", "--format", "json")
 	require.NoError(t, err)
 	assert.Contains(t, out, `"auto_promoted": true`)
+}
+
+// jsonAnswer is the JSON document in a command's combined output: a log
+// line on stderr may come before it.
+func jsonAnswer(t *testing.T, out string) []byte {
+	t.Helper()
+	_, doc, ok := strings.Cut(out, "{")
+	require.True(t, ok, "no JSON answer printed: %q", out)
+	return []byte("{" + doc)
 }

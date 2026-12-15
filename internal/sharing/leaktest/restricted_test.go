@@ -176,7 +176,7 @@ func TestHiddenIs404AndClosedIs403(t *testing.T) {
 	}
 
 	for _, path := range []string{"/jobs", "/jobs/" + f.JobID, "/inbox", "/inbox/queue", "/capture/recent", "/profiles",
-		"/pipelines", "/watches", "/pages", "/topic-index", "/search?q=type==contact"} {
+		"/pipelines", "/watches", "/pages", "/topic-index", "/lateral/candidates", "/search?q=type==contact"} {
 		for _, p := range f.Viewers() {
 			ctx, cancel := context.WithTimeout(context.Background(), StreamWindow)
 			r, err := f.HTTP(ctx, p, http.MethodGet, path, nil)

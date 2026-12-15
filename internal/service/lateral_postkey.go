@@ -89,7 +89,7 @@ func usableCanonical(href, source string) string {
 			return ""
 		}
 	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Host == "" {
 		return ""
 	}
 	return u.String()
@@ -143,7 +143,7 @@ func normalizedURLKey(raw string) string {
 	for _, p := range []string{"www.", "mobile.", "m."} {
 		host = strings.TrimPrefix(host, p)
 	}
-	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+	if (scheme == schemeHTTP && port == "80") || (scheme == schemeHTTPS && port == "443") {
 		port = ""
 	}
 	var pairs []string
@@ -168,3 +168,9 @@ func normalizedURLKey(raw string) string {
 	}
 	return out
 }
+
+// The URL schemes the service accepts as web addresses.
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
