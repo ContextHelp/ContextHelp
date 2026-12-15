@@ -89,3 +89,48 @@ func TestLoad_PromoteAfterDiscoveries(t *testing.T) {
 		}
 	}
 }
+
+// The environment overrides files and defaults for every key, through
+// kit's EnvLayer naming: <prefix>_<KEY with dots as underscores>.
+func TestLoad_EnvOverridesFilesAndDefaults(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "lateral.yaml")
+	if err := os.WriteFile(p, []byte("lifecycle:\n  promote_after_discoveries: 4\n  soft_delete_days: 9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "3")
+	t.Setenv("CTXT_LATERAL_SCORING_WEIGHTS_SESSION_TOPIC", "0.9")
+	t.Setenv("CTXT_LATERAL_JOBS_ENGINE_KIND", "sqlite")
+	cfg, err := Load(LoadOptions{ProjectConfigPath: p, EnvPrefix: "CTXT_LATERAL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Lifecycle.PromoteAfterDiscoveries != 3 {
+		t.Errorf("env did not beat the file: %d", cfg.Lifecycle.PromoteAfterDiscoveries)
+	}
+	if cfg.Lifecycle.SoftDeleteDays != 9 {
+		t.Errorf("a key with no env lost its file value: %d", cfg.Lifecycle.SoftDeleteDays)
+	}
+	if cfg.Scoring.Weights.SessionTopic != 0.9 || cfg.Jobs.EngineKind != "sqlite" {
+		t.Errorf("env keys not applied: %+v %+v", cfg.Scoring.Weights, cfg.Jobs)
+	}
+	// Without a prefix the environment is not read.
+	cfg, _ = Load(LoadOptions{ProjectConfigPath: p})
+	if cfg.Lifecycle.PromoteAfterDiscoveries != 4 {
+		t.Errorf("env read without a prefix: %d", cfg.Lifecycle.PromoteAfterDiscoveries)
+	}
+}
+
+// A negative threshold is a configuration error, from a file or the env.
+func TestLoad_RejectsNegativePromoteAfter(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "lateral.yaml")
+	if err := os.WriteFile(p, []byte("lifecycle:\n  promote_after_discoveries: -1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(LoadOptions{ProjectConfigPath: p}); err == nil {
+		t.Error("a negative threshold in a file was accepted")
+	}
+	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "-2")
+	if _, err := Load(LoadOptions{EnvPrefix: "CTXT_LATERAL"}); err == nil {
+		t.Error("a negative threshold in the env was accepted")
+	}
+}

@@ -249,3 +249,84 @@ func TestLateralCandidateAddAutoPromote(t *testing.T) {
 		t.Fatalf("already promoted %+v", r)
 	}
 }
+
+// A promotion the instance refuses after a successful add must not eat the
+// add's answer: it is printed with the conflict marked, then the command
+// fails (exit conflict) naming the candidate.
+func TestLateralCandidateAddAutoPromoteConflictKeepsTheAnswer(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	for _, id := range []string{"p1", "p2"} {
+		if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: id, Type: "note", TextContent: id, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Driver.Entities().Upsert(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "other", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(parent string) (string, error) {
+		return db.exec("lateral", "candidate", "add", "--parent", parent, "--url", "https://x.com/jack", "--type", "x_profile",
+			"--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--auto-promote", "--format", "json")
+	}
+	if _, err := add("p1"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := add("p2")
+	require.Error(t, err)
+	assert.Equal(t, output.ExitConflict, ExitCodeFor(err), "%v", err)
+	var res struct {
+		CandidateID     string `json:"candidate_id"`
+		Discoveries     int    `json:"discoveries"`
+		AutoPromoteConf bool   `json:"auto_promote_conflict"`
+		AutoPromoteErr  string `json:"auto_promote_error"`
+	}
+	i := strings.Index(out, "{")
+	require.GreaterOrEqual(t, i, 0, "no answer printed: %q", out)
+	require.NoError(t, json.Unmarshal([]byte(out[i:]), &res))
+	assert.True(t, res.AutoPromoteConf)
+	assert.NotEmpty(t, res.AutoPromoteErr)
+	assert.Equal(t, 2, res.Discoveries)
+	assert.NotEmpty(t, res.CandidateID)
+	assert.Contains(t, err.Error(), res.CandidateID)
+}
+
+func TestLateralCandidateAddRejectsANegativeThreshold(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	_, err := db.exec("lateral", "candidate", "add", "--parent", "p", "--url", "https://x.com/a", "--type", "x_profile",
+		"--expires-at", laterExpiry(), "--auto-promote", "--promote-after", "-1")
+	require.Error(t, err)
+	assert.Equal(t, output.ExitUsage, ExitCodeFor(err), "%v", err)
+}
+
+// `candidate list` is the sweep's read as a command.
+func TestLateralCandidateListOverAPI(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	for _, id := range []string{"p1", "p2"} {
+		if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: id, Type: "note", Source: "https://x.com/a/status/" + id, TextContent: id, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"p1", "p2"} {
+		if _, err := db.exec("lateral", "candidate", "add", "--parent", p, "--url", "https://x.com/jack", "--type", "x_profile",
+			"--identity-key", "x/profile/jack", "--expires-at", laterExpiry()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "p1", "--url", "https://x.com/jill", "--type", "x_profile",
+		"--identity-key", "x/profile/jill", "--expires-at", laterExpiry()); err != nil {
+		t.Fatal(err)
+	}
+	out, err := db.exec("lateral", "candidate", "list", "--state", "probationary", "--min-discoveries", "2", "--format", "json")
+	require.NoError(t, err)
+	var list []struct {
+		IdentityKey string `json:"identity_key"`
+		Discoveries int    `json:"discoveries"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out[strings.Index(out, "["):]), &list))
+	require.Len(t, list, 1, out)
+	assert.Equal(t, "x/profile/jack", list[0].IdentityKey)
+	assert.Equal(t, 2, list[0].Discoveries)
+}

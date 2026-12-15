@@ -479,3 +479,99 @@ func TestAddLateralCandidate_ReportsStateAndDistinctDiscoveries(t *testing.T) {
 		t.Fatalf("after promote %+v, %v", after, err)
 	}
 }
+
+func seedSourced(t *testing.T, svc *Service, id, source, status string) {
+	t.Helper()
+	now := time.Now().Truncate(time.Second)
+	if err := svc.store.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+		ID: id, Type: "text", Source: source, Status: status, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func addFrom(t *testing.T, svc *Service, parent string) *LateralCandidateResult {
+	t.Helper()
+	req := candReq("x/profile/jack")
+	req.ParentID = parent
+	res, err := svc.AddLateralCandidate(ownerCtx(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// Distinct parents are distinct POSTS: one post captured under two
+// object ids (two profiles, a page stub plus an item) is one discovery,
+// however its URL is spelled (case of the host, default port, fragment,
+// trailing slash).
+func TestAddLateralCandidate_DiscoveriesCountPostsNotObjectIDs(t *testing.T) {
+	svc := newTestService(t)
+	seedSourced(t, svc, "a", "https://x.com/jack/status/1", "")
+	seedSourced(t, svc, "b", "HTTPS://X.com:443/jack/status/1/#frag", "")
+	seedSourced(t, svc, "c", "https://x.com/jack/status/2", "")
+	seedSourced(t, svc, "d", "", "") // no source: counted by id
+	seedSourced(t, svc, "e", "", "")
+	for _, tc := range []struct {
+		parent string
+		want   int
+	}{{"a", 1}, {"b", 1}, {"c", 2}, {"d", 3}, {"e", 4}} {
+		if got := addFrom(t, svc, tc.parent).Discoveries; got != tc.want {
+			t.Fatalf("after %s: discoveries %d, want %d", tc.parent, got, tc.want)
+		}
+	}
+}
+
+// A discarded or archived parent is not a discovery, nor is one that was
+// deleted after its edge was written.
+func TestAddLateralCandidate_DiscoveriesSkipDeadParents(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedSourced(t, svc, "live", "https://x.com/jack/status/1", "")
+	seedSourced(t, svc, "dis", "https://x.com/jack/status/2", "discarded")
+	seedSourced(t, svc, "arc", "https://x.com/jack/status/3", "archived")
+	seedSourced(t, svc, "gone", "https://x.com/jack/status/4", "")
+	for _, p := range []string{"live", "dis", "arc", "gone"} {
+		addFrom(t, svc, p)
+	}
+	if err := svc.store.Objects().Delete(ctx, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	if got := addFrom(t, svc, "live").Discoveries; got != 1 {
+		t.Fatalf("discoveries %d, want 1 (only the live parent)", got)
+	}
+}
+
+// The candidate list is the sweep's read: probationary candidates with
+// at least min distinct discoveries, bounded by limit.
+func TestListLateralCandidates_FiltersByStateAndDiscoveries(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedSourced(t, svc, "p1", "https://x.com/a/status/1", "")
+	seedSourced(t, svc, "p2", "https://x.com/a/status/2", "")
+	for i, key := range []string{"x/profile/one", "x/profile/two", "x/profile/three"} {
+		for _, p := range []string{"p1", "p2"}[:i%2+1] {
+			req := candReq(key)
+			req.ParentID, req.URL = p, "https://x.com/"+key
+			if _, err := svc.AddLateralCandidate(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// one: 1 parent, two: 2 parents, three: 1 parent. Promote two.
+	got, err := svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 10})
+	if err != nil || len(got) != 1 || got[0].IdentityKey != "x/profile/two" || got[0].Discoveries != 2 {
+		t.Fatalf("list %+v, %v", got, err)
+	}
+	if _, err := svc.PromoteLateralCandidate(ctx, got[0].CandidateID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 10})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("promoted candidate listed: %+v, %v", got, err)
+	}
+	all, _ := svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, Limit: 2})
+	if len(all) != 2 {
+		t.Fatalf("limit not applied: %d", len(all))
+	}
+}

@@ -3,6 +3,7 @@ package dpkmsclient
 import (
 	"context"
 	"net/url"
+	"strconv"
 )
 
 // LateralCandidate is the body of POST /api/v1/lateral/candidates: a new
@@ -37,8 +38,8 @@ type LateralCandidateResult struct {
 	Edge        string `json:"edge"`
 	Existing    bool   `json:"existing,omitempty"`
 	// State and Discoveries are the facts a caller's promotion policy
-	// reads: the candidate's lifecycle state and how many distinct parent
-	// objects discovered it.
+	// reads: the candidate's lifecycle state and how many distinct posts
+	// discovered it.
 	State       string `json:"state,omitempty"`
 	Discoveries int    `json:"discoveries,omitempty"`
 }
@@ -67,4 +68,46 @@ func (c *Client) PromoteLateralCandidate(ctx context.Context, id string) (*Later
 		return nil, err
 	}
 	return &out, nil
+}
+
+// LateralStateProbationary is the state of a candidate that is neither
+// promoted nor expired.
+const LateralStateProbationary = "probationary"
+
+// LateralCandidateInfo is one candidate with the facts a promotion policy
+// reads.
+type LateralCandidateInfo struct {
+	CandidateID string `json:"candidate_id"`
+	IdentityKey string `json:"identity_key,omitempty"`
+	State       string `json:"state"`
+	Discoveries int    `json:"discoveries"`
+}
+
+// LateralCandidateQuery selects candidates: those in State (empty: any)
+// with at least MinDiscoveries distinct discoveries, at most Limit.
+type LateralCandidateQuery struct {
+	State          string
+	MinDiscoveries int
+	Limit          int
+}
+
+// ListLateralCandidates lists candidates, oldest first (owner only).
+func (c *Client) ListLateralCandidates(ctx context.Context, q LateralCandidateQuery) ([]LateralCandidateInfo, error) {
+	v := url.Values{}
+	if q.State != "" {
+		v.Set("state", q.State)
+	}
+	if q.MinDiscoveries > 0 {
+		v.Set("min_discoveries", strconv.Itoa(q.MinDiscoveries))
+	}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	var out struct {
+		Data []LateralCandidateInfo `json:"data"`
+	}
+	if err := c.Get(ctx, "/api/v1/lateral/candidates", v, &out); err != nil {
+		return nil, err
+	}
+	return out.Data, nil
 }

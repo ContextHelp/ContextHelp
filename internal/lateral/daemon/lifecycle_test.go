@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -216,5 +218,42 @@ func TestRun_StopsOnContextCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("Run did not return after context cancel")
+	}
+}
+
+// The sweep runs on the poller's cadence while Run runs, survives a
+// failing sweep, and stops with the context.
+func TestRun_SweepRunsOnThePollerCadence(t *testing.T) {
+	var calls atomic.Int64
+	b := bus.New(bus.WithEnforce(bus.ModeOff))
+	l, err := NewLifecycle(LifecycleOptions{
+		Bus: b, Registry: lateral.NewRegistry(), Publisher: adapterbus.New(b),
+		PollInterval: 10 * time.Millisecond,
+		Sweep: func(context.Context) error {
+			if calls.Add(1) == 1 {
+				return errors.New("first sweep fails")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- l.Run(ctx) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if calls.Load() < 3 {
+		t.Fatalf("sweep ran %d times, want at least 3 (a failure must not stop it)", calls.Load())
+	}
+	n := calls.Load()
+	time.Sleep(50 * time.Millisecond)
+	if calls.Load() != n {
+		t.Fatal("sweep kept running after Run returned")
 	}
 }
