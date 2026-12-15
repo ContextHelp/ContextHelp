@@ -89,8 +89,7 @@ func allowlistHead(h *browser.Head) *browser.Head {
 		}
 	}
 	for _, l := range h.Link {
-		rel := strings.ToLower(l["rel"])
-		if rel == "author" || rel == "canonical" {
+		if relHas(l["rel"], "author") || relHas(l["rel"], "canonical") {
 			out.Link = append(out.Link, l)
 		}
 	}
@@ -117,4 +116,15 @@ func firstOf(ss ...string) string {
 		}
 	}
 	return ""
+}
+
+// relHas reports whether the rel attribute (a space-separated token list,
+// case-insensitive) holds token.
+func relHas(rel, token string) bool {
+	for _, f := range strings.Fields(strings.ToLower(rel)) {
+		if f == token {
+			return true
+		}
+	}
+	return false
 }
