@@ -164,3 +164,19 @@ func TestIBRFetcher_Run_KeepsOnlyAuthorRelevantHead(t *testing.T) {
 		assert.Contains(t, string(kept), want)
 	}
 }
+
+// rel is a token list: author and canonical are kept when they are one of
+// several tokens, in any case.
+func TestIBRFetcher_Run_AllowlistMatchesRelByToken(t *testing.T) {
+	head := json.RawMessage(`{"url":"https://example.com/a","title":"t","link":[
+	 {"rel":"author noopener","href":"https://example.com/people/ada"},
+	 {"rel":"Canonical","href":"https://example.com/a"},
+	 {"rel":"stylesheet preload","href":"https://example.com/s.css"}]}`)
+	var saw bool
+	got := runIBR(t, daemonWithHead(t, head, &saw), "https://example.com/a", "example.com", "93.184.216.34")
+	kept, err := json.Marshal(got.Metadata["ibr_head"])
+	require.NoError(t, err)
+	assert.Contains(t, string(kept), "people/ada")
+	assert.Contains(t, string(kept), `"href":"https://example.com/a"`)
+	assert.NotContains(t, string(kept), "s.css")
+}
