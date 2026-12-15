@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -110,31 +111,121 @@ func TestExtract_XStatusURLNamesTheAuthorWithoutTheDOM(t *testing.T) {
 	}
 }
 
-// LinkedIn: the post is the container carrying the page URL's activity id,
-// whatever language its headings are in; a repost header's plain-text link
-// is skipped for the actor's avatar link, and another post's actor, the
-// nav's viewer and a commenter are never credited. (linkedin_urn_frame.html
-// is built for the tests: the real recording has no such container.)
-func TestExtract_LinkedInPostByActivityURN(t *testing.T) {
-	page := recording(t, "linkedin_urn_frame.html")
-	for u, want := range map[string]string{
-		"https://www.linkedin.com/feed/update/urn:li:activity:111":         "author-example",
-		"https://www.linkedin.com/posts/someone_a-title-activity-111-AbCd": "author-example",
-		"https://www.linkedin.com/feed/update/urn:li:activity:222":         "other-example",
+// LinkedIn (real page structure, see the fixture's note): the post is found
+// from the reactions bar's activity urn, with no language text involved;
+// the actor is the first avatar profile link outside the comment subtrees,
+// so neither the commenters who precede it in this frame nor the nav's
+// viewer is credited.
+func TestExtract_LinkedInPostFoundByItsActivityURN(t *testing.T) {
+	page := recording(t, "linkedin_post_structure.html")
+	want := Author{Name: "Satya Nadella", Handle: "satyanadella", Platform: "linkedin", ProfileURL: "https://www.linkedin.com/in/satyanadella/"}
+	for _, u := range []string{
+		"https://www.linkedin.com/feed/update/urn:li:activity:7411490079984250880",
+		"https://www.linkedin.com/posts/satyanadella_looking-ahead-to-2026-activity-7411490079984250880-Vb5v",
 	} {
-		got := Extract(u, page)
-		if len(got) != 1 || got[0].Handle != want || got[0].Name != "Author Example" && want == "author-example" {
-			t.Errorf("%s: got %+v want handle %s", u, got, want)
+		if got := Extract(u, page); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: got %+v want %+v", u, got, want)
 		}
 	}
 }
 
-// An activity id the page does not carry, and no heading to fall back on,
+// Without the heading and the card fallbacks the reactions bar alone has to
+// find the post: by the URL's id, or, with no id, as the page's only bar.
+func TestExtract_LinkedInReactionsBarAloneFindsThePost(t *testing.T) {
+	page := strings.ReplaceAll(string(recording(t, "linkedin_post_structure.html")), "update-card-focus", "x-card")
+	for _, u := range []string{
+		"https://www.linkedin.com/feed/update/urn:li:activity:7411490079984250880",
+		"https://www.linkedin.com/posts/satyanadella_some-title", // no id: the single bar
+	} {
+		if got := Extract(u, []byte(page)); len(got) != 1 || got[0].Handle != "satyanadella" {
+			t.Errorf("%s: got %+v", u, got)
+		}
+	}
+	// A feed (two bars) with no id in the URL names no post.
+	feed := strings.Replace(page, "</main>", `<div data-testid="ReactionFacepileCollection-urn:li:activity:1"></div></main>`, 1)
+	if got := Extract("https://www.linkedin.com/posts/satyanadella_some-title", []byte(feed)); len(got) != 0 {
+		t.Errorf("two bars, no id: credited %+v", got)
+	}
+}
+
+// ugcPost and share ids are post ids too.
+func TestExtract_LinkedInPostByUgcPostAndShareURN(t *testing.T) {
+	base := string(recording(t, "linkedin_post_structure.html"))
+	for kind, url := range map[string]string{
+		"ugcPost": "https://www.linkedin.com/feed/update/urn:li:ugcPost:555",
+		"share":   "https://www.linkedin.com/feed/update/urn:li:share:555",
+	} {
+		page := strings.ReplaceAll(base, `urn:li:activity:7411490079984250880"></div>`, "urn:li:"+kind+`:555"></div>`)
+		page = strings.ReplaceAll(page, "update-card-focus", "x-card") // only the id may find the post
+		got := Extract(url, []byte(page))
+		if len(got) != 1 || got[0].Handle != "satyanadella" {
+			t.Errorf("%s: got %+v", kind, got)
+		}
+	}
+}
+
+// A commenter's avatar comes before an actor who has only a text link:
+// the comment subtree is skipped in the avatar pass and the first-link pass.
+func TestExtract_LinkedInCommenterAvatarIsNotTheActor(t *testing.T) {
+	page := []byte(`<main><div data-testid="ReactionFacepileCollection-urn:li:activity:9">
+<div componentkey="replaceableComment_urn:li:comment:(activity:9,1)"><a href="https://www.linkedin.com/in/commenter/"><img alt="c"></a></div>
+<a href="https://www.linkedin.com/in/actor-text/">Actor Name</a></div></main>`)
+	got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page)
+	if len(got) != 1 || got[0].Handle != "actor-text" {
+		t.Fatalf("got %+v", got)
+	}
+	onlyComment := []byte(`<main><div data-testid="ReactionFacepileCollection-urn:li:activity:9"><div data-id="urn:li:comment:(activity:9,1)"><a href="https://www.linkedin.com/in/commenter/"><img alt="c"></a></div></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", onlyComment); len(got) != 0 {
+		t.Fatalf("a post with only commenters credited %+v", got)
+	}
+}
+
+// The post is the lowest ancestor holding a profile link OUTSIDE the
+// comments: a bar whose own subtree has only comments is passed over.
+func TestExtract_LinkedInPostContainerSkipsCommentOnlyAncestors(t *testing.T) {
+	page := []byte(`<main><div><div data-testid="ReactionFacepileCollection-urn:li:activity:9">
+<div componentkey="replaceableComment_urn:li:comment:(activity:9,1)"><a href="https://www.linkedin.com/in/commenter/"><img alt="c"></a></div></div>
+<a href="https://www.linkedin.com/in/actor-example/"><img alt="a"></a></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page); len(got) != 1 || got[0].Handle != "actor-example" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// A repost header's plain-text link precedes the actor's avatar link.
+func TestExtract_LinkedInAvatarLinkBeatsAnEarlierTextLink(t *testing.T) {
+	page := []byte(`<main><div data-testid="ReactionFacepileCollection-urn:li:activity:9"><a href="https://www.linkedin.com/in/reposter/">Reposter</a> reposted this<a href="https://www.linkedin.com/in/actor-example/"><img alt="a"></a></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page); len(got) != 1 || got[0].Handle != "actor-example" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// When the reactions bar's ancestors reach the navigation before any
+// actor, the rule gives up instead of crediting the viewer.
+func TestExtract_LinkedInNeverCreditsTheNavigation(t *testing.T) {
+	page := []byte(`<body><nav><a href="https://www.linkedin.com/in/viewer-example/"><img alt="v"></a></nav><div data-testid="ReactionFacepileCollection-urn:li:activity:9"></div></body>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page); len(got) != 0 {
+		t.Fatalf("credited %+v", got)
+	}
+}
+
+// With no reactions bar, update-card-focus holds the actor.
+func TestExtract_LinkedInUpdateCardFocusIsTheSecondaryAnchor(t *testing.T) {
+	page := []byte(`<header><nav><a href="https://www.linkedin.com/in/viewer-example/"><img alt="v"></a></nav></header>
+<main><div componentkey="update-card-focusABC"><a href="https://www.linkedin.com/in/author-example/"><img alt="a"></a></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page); len(got) != 1 || got[0].Handle != "author-example" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// An id the page does not carry, or a feed of several posts with no id,
 // credits nobody.
 func TestExtract_LinkedInUnknownActivityCreditsNobody(t *testing.T) {
-	got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:999", recording(t, "linkedin_urn_frame.html"))
-	if len(got) != 0 {
+	page := []byte(`<main><div data-testid="ReactionFacepileCollection-urn:li:activity:1"><a href="https://www.linkedin.com/in/a/"><img alt="a"></a></div><div data-testid="ReactionFacepileCollection-urn:li:activity:2"><a href="https://www.linkedin.com/in/b/"><img alt="b"></a></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:999", page); len(got) != 0 {
 		t.Fatalf("credited %+v", got)
+	}
+	if got := Extract("https://www.linkedin.com/feed/", page); len(got) != 0 {
+		t.Fatalf("a feed of several posts credited %+v", got)
 	}
 }
 
