@@ -17,6 +17,15 @@
         "value": "inter",
         "createdAt": "2026-12-14T23:26:12.939Z",
         "reason": "docs/web/brand-guidelines.md:80,85 specifies Inter for headings and body; docs/web/assets/README.md:139 lists Inter as the brand font"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "internal/pagemeta/authors/testdata/recordings/linkedin_post_structure.html"
+        ],
+        "createdAt": "2026-12-15T06:25:57.466Z",
+        "reason": "Claude: Go test fixture excerpting LinkedIn DOM structure for author extraction; placeholder avatar imgs never rendered"
       }
     ]
   }
