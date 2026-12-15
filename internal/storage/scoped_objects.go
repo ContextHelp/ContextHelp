@@ -210,6 +210,12 @@ func (v restrictedEntities) UpsertThin(ctx context.Context, entity *Entity) erro
 	return v.inner.UpsertThin(ctx, entity)
 }
 
+// SetIdentityKey refuses: the identity key is set by lateral promotion,
+// which is the owner's alone.
+func (v restrictedEntities) SetIdentityKey(_ context.Context, _, _ string) error {
+	return restrictedWrite("Entities", "SetIdentityKey")
+}
+
 func (v restrictedEntities) SetContentStatus(ctx context.Context, slug string, status ContentStatus) error {
 	return v.inner.SetContentStatus(ctx, slug, status)
 }
@@ -233,6 +239,13 @@ func (v restrictedEntities) Namespaces(ctx context.Context) ([]string, error) {
 		return nil, refuseRead("Entities", "Namespaces", v.refuse)
 	}
 	return v.scoped.Namespaces(ctx)
+}
+
+func (v restrictedEntities) GetByIdentityKey(ctx context.Context, key string) (*Entity, error) {
+	if v.scoped == nil {
+		return nil, refuseRead("Entities", "GetByIdentityKey", v.refuse)
+	}
+	return v.scoped.GetByIdentityKey(ctx, key)
 }
 
 func (v restrictedEntities) Resolve(ctx context.Context, mention string) (*Entity, error) {

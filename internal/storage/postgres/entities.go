@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -105,7 +107,7 @@ func (s *EntityStore) Get(ctx context.Context, slug string) (*storage.Entity, er
 	row := s.db.QueryRowContext(ctx, `SELECT
 		slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at
+		created_at, updated_at, COALESCE(identity_key, '')
 	FROM entities WHERE slug = $1`+clause, append([]any{slug}, sargs...)...)
 	return scanEntity(row)
 }
@@ -116,7 +118,7 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 	}
 	query := `SELECT slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at FROM entities WHERE 1=1`
+		created_at, updated_at, COALESCE(identity_key, '') FROM entities WHERE 1=1`
 	var args []any
 	argIdx := 1
 
@@ -205,7 +207,7 @@ func (s *EntityStore) Resolve(ctx context.Context, mention string) (*storage.Ent
 	row := s.db.QueryRowContext(ctx, `SELECT
 		slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at
+		created_at, updated_at, COALESCE(identity_key, '')
 	FROM entities WHERE slug = $1`+clause, append([]any{mention}, sargs...)...)
 	entity, err := scanEntity(row)
 	if err == nil {
@@ -222,7 +224,7 @@ func (s *EntityStore) Resolve(ctx context.Context, mention string) (*storage.Ent
 	row = s.db.QueryRowContext(ctx, `SELECT
 		slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at
+		created_at, updated_at, COALESCE(identity_key, '')
 	FROM entities WHERE aliases @> $1::jsonb`+clause, append([]any{string(probe)}, sargs...)...)
 	return scanEntity(row)
 }
@@ -236,7 +238,7 @@ func scanEntity(row *sql.Row) (*storage.Entity, error) {
 		&e.Slug, &e.Title, &e.Description, &e.Namespace,
 		&aliasesJSON, &metadataJSON,
 		&contentStatus, &e.VersionHash, &e.RegistryURL,
-		&e.CreatedAt, &e.UpdatedAt,
+		&e.CreatedAt, &e.UpdatedAt, &e.IdentityKey,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -263,7 +265,7 @@ func scanEntityRow(rows *sql.Rows) (*storage.Entity, error) {
 		&e.Slug, &e.Title, &e.Description, &e.Namespace,
 		&aliasesJSON, &metadataJSON,
 		&contentStatus, &e.VersionHash, &e.RegistryURL,
-		&e.CreatedAt, &e.UpdatedAt,
+		&e.CreatedAt, &e.UpdatedAt, &e.IdentityKey,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan entity row: %w", err)
@@ -276,4 +278,48 @@ func scanEntityRow(rows *sql.Rows) (*storage.Entity, error) {
 	}
 	e.ContentStatus = storage.ContentStatus(contentStatus)
 	return &e, nil
+}
+
+// GetByIdentityKey returns the entity the lateral identity key was set
+// on, under the store's scope as Get.
+func (s *EntityStore) GetByIdentityKey(ctx context.Context, key string) (*storage.Entity, error) {
+	if s.noEntities() || key == "" {
+		return nil, errEntityNotFound
+	}
+	idx := 2
+	clause, sargs := entityScope(s.scope, &idx)
+	// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
+	row := s.db.QueryRowContext(ctx, `SELECT
+		slug, title, description, namespace, aliases, metadata,
+		content_status, version_hash, registry_url,
+		created_at, updated_at, COALESCE(identity_key, '')
+	FROM entities WHERE identity_key = $1`+clause, append([]any{key}, sargs...)...)
+	return scanEntity(row)
+}
+
+// SetIdentityKey records key on the entity slug; see storage.EntityStore.
+func (s *EntityStore) SetIdentityKey(ctx context.Context, slug, key string) error {
+	if key == "" {
+		return fmt.Errorf("set identity key: empty key")
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE entities SET identity_key = $1 WHERE slug = $2 AND (identity_key IS NULL OR identity_key = $1)`,
+		key, slug)
+	if err != nil {
+		if strings.Contains(err.Error(), "idx_entities_identity_key") || strings.Contains(err.Error(), "23505") {
+			return fmt.Errorf("identity key %q: %w", key, storage.ErrAlreadyExists)
+		}
+		return fmt.Errorf("set identity key: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return nil
+	}
+	var have sql.NullString
+	switch err := s.db.QueryRowContext(ctx, `SELECT identity_key FROM entities WHERE slug = $1`, slug).Scan(&have); {
+	case errors.Is(err, sql.ErrNoRows):
+		return errEntityNotFound
+	case err != nil:
+		return fmt.Errorf("set identity key: %w", err)
+	}
+	return fmt.Errorf("entity %q already carries identity key %q: %w", slug, have.String, storage.ErrAlreadyExists)
 }

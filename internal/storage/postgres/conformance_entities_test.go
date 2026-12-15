@@ -35,3 +35,10 @@ func TestConformance_EntityNamespaces(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.EntityNamespaceConformance(t, drv)
 }
+
+// TestConformance_EntityIdentityKey runs the cross-driver identity-key
+// contract against a fresh Postgres database.
+func TestConformance_EntityIdentityKey(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.EntityIdentityKeyConformance(t, drv)
+}

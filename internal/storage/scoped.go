@@ -411,6 +411,7 @@ var restrictedWrites = map[string][]string{
 // refused through restrictedReads), and so is clearing every
 // principal's search history.
 var ownerPrivateWrites = map[string][]string{
+	"Entities":      {"SetIdentityKey"},
 	"Objects":       {"SetStance"},
 	"SearchHistory": {"ClearAll"},
 }
@@ -433,7 +434,7 @@ var scopedReads = map[string][]string{
 	"Blobs":      {"Get", "Exists", "List", "URL"},
 	"Edges":      {"ListFrom", "ListTo", "CountMentionsTo", "RelatedObjectIDs"},
 	"Embeddings": {"Search"},
-	"Entities":   {"Get", "List", "Namespaces", "Resolve"},
+	"Entities":   {"Get", "GetByIdentityKey", "List", "Namespaces", "Resolve"},
 	"Objects":    {"Get", "GetByContentHash", "GetBySourceKey", "List", "CountByType", "TagCounts", "ListBySQL", "MatchBySQL", "VectorSearch", "FTSSearch", "FTSSearchNodeAware", "VectorSearchNodeAware"},
 	"Proximity":  {"GetNeighbors", "GetNeighborsAbove", "Get"},
 }

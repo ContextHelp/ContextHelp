@@ -334,3 +334,107 @@ func EntityNamespaceConformance(t *testing.T, drv storage.StorageDriver) {
 		})
 	}
 }
+
+// EntityIdentityKeyConformance pins the lateral identity key of an entity:
+// only SetIdentityKey writes it (Upsert and UpsertThin never do, and
+// replacing an entity keeps it), a key resolves to at most one entity, and
+// the lookup answers a restricted viewer exactly as Get does.
+func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //nolint:gocyclo // one flat list of subtests
+	t.Helper()
+	ctx := context.Background()
+	es := drv.Entities()
+	now := fixtureTime()
+	seed := func(slug string) {
+		t.Helper()
+		if err := es.Upsert(ctx, &storage.Entity{Slug: slug, Title: slug, Namespace: "lateral.profile", CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatalf("seed %s: %v", slug, err)
+		}
+	}
+	const key = "x/profile/jack"
+
+	t.Run("Upsert never writes the key", func(t *testing.T) {
+		if err := es.Upsert(ctx, &storage.Entity{Slug: "forged", Title: "forged", IdentityKey: key, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := es.UpsertThin(ctx, &storage.Entity{Slug: "forged.thin", Title: "forged", IdentityKey: key, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := es.GetByIdentityKey(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("GetByIdentityKey after Upsert with a key = %v, want ErrNotFound", err)
+		}
+	})
+
+	seed("x.jack")
+	seed("x.other")
+
+	t.Run("set then look up", func(t *testing.T) {
+		if err := es.SetIdentityKey(ctx, "x.jack", key); err != nil {
+			t.Fatalf("SetIdentityKey: %v", err)
+		}
+		got, err := es.GetByIdentityKey(ctx, key)
+		if err != nil || got.Slug != "x.jack" || got.IdentityKey != key {
+			t.Fatalf("GetByIdentityKey = %+v, %v", got, err)
+		}
+		if got, err := es.Get(ctx, "x.jack"); err != nil || got.IdentityKey != key {
+			t.Fatalf("Get after set = %+v, %v", got, err)
+		}
+		list, err := es.List(ctx, storage.EntityFilter{Query: "x.jack"})
+		if err != nil || len(list) != 1 || list[0].IdentityKey != key {
+			t.Fatalf("List = %+v, %v", list, err)
+		}
+	})
+
+	t.Run("replacing the entity keeps the key", func(t *testing.T) {
+		if err := es.Upsert(ctx, &storage.Entity{Slug: "x.jack", Title: "renamed", CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := es.GetByIdentityKey(ctx, key); err != nil || got.Title != "renamed" {
+			t.Fatalf("after replace = %+v, %v", got, err)
+		}
+	})
+
+	t.Run("same key again is a no-op", func(t *testing.T) {
+		if err := es.SetIdentityKey(ctx, "x.jack", key); err != nil {
+			t.Fatalf("repeat: %v", err)
+		}
+	})
+
+	t.Run("a key names one entity", func(t *testing.T) {
+		if err := es.SetIdentityKey(ctx, "x.other", key); !errors.Is(err, storage.ErrAlreadyExists) {
+			t.Fatalf("second holder = %v, want ErrAlreadyExists", err)
+		}
+		if err := es.SetIdentityKey(ctx, "x.jack", "x/profile/other"); !errors.Is(err, storage.ErrAlreadyExists) {
+			t.Fatalf("second key on one entity = %v, want ErrAlreadyExists", err)
+		}
+	})
+
+	t.Run("unknown slug and empty key", func(t *testing.T) {
+		if err := es.SetIdentityKey(ctx, "no.such", "x/profile/zed"); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("unknown slug = %v, want ErrNotFound", err)
+		}
+		if err := es.SetIdentityKey(ctx, "x.jack", ""); err == nil {
+			t.Fatal("empty key accepted")
+		}
+		if _, err := es.GetByIdentityKey(ctx, "x/profile/zed"); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("unknown key = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("a restricted viewer cannot learn the entity exists", func(t *testing.T) {
+		for _, v := range []scopedViewer{viewerNothing, viewerOfType("note", "prn_note")} {
+			scoped := storage.ScopedDriver(v, drv)
+			if _, err := scoped.Entities().GetByIdentityKey(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+				t.Fatalf("restricted GetByIdentityKey = %v, want ErrNotFound", err)
+			}
+			if _, err := scoped.Entities().Get(ctx, "x.jack"); !errors.Is(err, storage.ErrNotFound) {
+				t.Fatalf("restricted Get = %v, want ErrNotFound (premise)", err)
+			}
+			if err := scoped.Entities().SetIdentityKey(ctx, "x.jack", key); !errors.Is(err, storage.ErrRestrictedViewer) {
+				t.Fatalf("restricted SetIdentityKey = %v, want ErrRestrictedViewer", err)
+			}
+		}
+		if got, err := storage.ScopedDriver(viewerUnrestricted, drv).Entities().GetByIdentityKey(ctx, key); err != nil || got.Slug != "x.jack" {
+			t.Fatalf("owner GetByIdentityKey = %+v, %v", got, err)
+		}
+	})
+}

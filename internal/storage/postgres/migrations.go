@@ -787,6 +787,12 @@ var pgMigrations = []pgMigration{
 	{Version: 63, Name: "jobs.replay_count", Statements: []string{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS replay_count INTEGER NOT NULL DEFAULT 0`,
 	}},
+	// Migration 64 (mirrors SQLite 083): entities.identity_key, nullable
+	// and uniquely indexed; set only when a lateral candidate is promoted.
+	{Version: 64, Name: "entities.identity_key", Statements: []string{
+		`ALTER TABLE entities ADD COLUMN IF NOT EXISTS identity_key TEXT`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_identity_key ON entities(identity_key) WHERE identity_key IS NOT NULL`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the
