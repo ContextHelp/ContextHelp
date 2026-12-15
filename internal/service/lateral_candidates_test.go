@@ -693,3 +693,27 @@ func TestLateralCandidate_SubtypeFollowsTheLifecycleState(t *testing.T) {
 		t.Fatalf("promoted candidate subtype %q", obj.Subtype)
 	}
 }
+
+// The subtype is a filter, the metadata state the truth: a candidate whose
+// subtype drifted from its state (a writer that forgot one) is not listed
+// under a state it does not hold.
+func TestListLateralCandidates_RequiresTheStoredStateToMatch(t *testing.T) {
+	svc := newTestService(t)
+	seedSourced(t, svc, "p1", "https://x.com/a/status/1", "")
+	seedSourced(t, svc, "p2", "https://x.com/a/status/2", "")
+	rawCandidate(t, svc, "drift", "x/profile/drift", "probationary", inDays(30), "p1", "p2")
+	obj, _ := svc.store.Objects().Get(ownerCtx(), "drift")
+	obj.Metadata["lifecycle"].(map[string]any)["state"] = "promoted" // subtype still says probationary
+	if err := svc.store.Objects().Update(ownerCtx(), obj); err != nil {
+		t.Fatal(err)
+	}
+	obj, _ = svc.store.Objects().Get(ownerCtx(), "drift")
+	obj.Subtype = "probationary"
+	if err := svc.store.Objects().Update(ownerCtx(), obj); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := svc.ListLateralCandidates(ownerCtx(), LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("drifted candidate listed: %+v, %v", got, err)
+	}
+}

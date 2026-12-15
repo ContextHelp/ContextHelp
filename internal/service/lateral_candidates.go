@@ -283,6 +283,9 @@ func (s *Service) ListLateralCandidates(ctx context.Context, q LateralCandidateQ
 		}
 		last = obj
 		state := candidateState(obj)
+		if q.State != "" && state != q.State {
+			continue
+		}
 		if state == LateralStateProbationary && candidateExpired(obj, now) {
 			continue
 		}
