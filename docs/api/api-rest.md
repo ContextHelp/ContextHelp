@@ -1511,24 +1511,25 @@ A new candidate is stored probationary with a `discovered_by` edge to `parent_id
 {"candidate_id": "…", "edge": "discovered_by", "existing": true, "state": "probationary", "discoveries": 2}
 ```
 
-`state` is the candidate's lifecycle state. `discoveries` is the number of distinct posts that discovered it: the parents holding a `discovered_by` edge to the candidate, counted by the parent's normalized source URL (scheme and host lowercased, default port, fragment and trailing slash dropped, query kept; the object id when it has no source), so one post captured under two object ids counts once. A parent that was deleted, or is discarded or archived, does not count. Both are facts for the caller's policy; the instance promotes nothing. A `refers_to_entity` answer carries `edge` (and `existing`) only.
+`state` is the candidate's lifecycle state. `discoveries` is the number of distinct posts that discovered it: the parents holding a `discovered_by` edge to the candidate, counted by the post each parent holds. A post is identified, in order, by the canonical URL the capture stored (the ibr head's `rel=canonical` link, else `og:url`, else the object's source); by a platform post id (an x.com or twitter.com status under any host alias, www or mobile, `/<handle>/status/<id>` or `/i/web/status/<id>`; a LinkedIn activity, ugcPost or share id from a `/posts/` slug or a `feed/update` urn); else by the URL with the scheme, `www.`/`m.`/`mobile.`, default port, fragment and trailing slash dropped, tracking parameters dropped (`utm_*`, `mc_*`, `fbclid`, `gclid`, `ref`, `ref_src`, `s`, `t`, `trk`, `trackingId`, `rcm`, `si`, `source`, `igshid`, `r`) and the others sorted. An object with no URL is its own post. So one post captured under two object ids counts once. A parent that was deleted or is discarded does not count; an inbox or raw capture does. Both are facts for the caller's policy; the instance promotes nothing. A `refers_to_entity` answer carries `edge` (and `existing`) only.
 
 Errors, with nothing stored: 400 `INVALID_REQUEST` for a malformed request or lifecycle; 404 `NOT_FOUND` for an unknown parent or entity.
 
 ### `GET /lateral/candidates`
 
-Lists candidates, oldest first. Scope: `write:objects` (it is owner only and a web UI session never reaches it, as with the other lateral routes). CLI: `ctxt lateral candidate list`.
+Lists candidates, oldest first. Scope: `read:objects`, owner only; a web UI session is the owner reading their own candidates, which is allowed. CLI: `ctxt lateral candidate list`.
 
 | Parameter | Values | Default |
 |---|---|---|
-| `state` | a lifecycle state, e.g. `probationary` | any |
+| `state` | `probationary`, `promoted` or `expired` | any |
 | `min_discoveries` | only candidates with at least this many distinct discoveries | 0 |
 | `limit` | most entries | 100, at most 500 |
+| `after` | the `next` cursor of a previous call | the start |
 
-One call reads at most the 1000 oldest candidates. The response:
+A call reads at most 200 candidates of the state asked for (the state is stored where storage filters on it, so promoted and expired candidates are never read when `probationary` is asked for) and returns the cursor to continue with; `next` is empty at the end. A probationary candidate past its `expires_at` is not listed. Discoveries are counted per candidate, one read of its edges and parents each. A malformed `limit` or `min_discoveries`, a negative one, an unknown `state` or an `after` this list did not return is a 400 `INVALID_REQUEST`. The response:
 
 ```json
-{"data": [{"candidate_id": "…", "identity_key": "x/profile/jack", "state": "probationary", "discoveries": 2}]}
+{"data": [{"candidate_id": "…", "identity_key": "x/profile/jack", "state": "probationary", "discoveries": 2}], "next": ""}
 ```
 
 ### `POST /lateral/candidates/{id}/promote`
