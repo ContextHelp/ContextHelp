@@ -71,3 +71,38 @@ func TestLateralCandidateAddRefusedForNonOwner(t *testing.T) {
 		t.Fatal("a non-owner recorded a candidate")
 	}
 }
+
+func TestLateralCandidatePromoteOverAPI(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: "parent", Type: "note", TextContent: "a post", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
+		"--type", "x_profile", "--identity-key", "x/profile/jack", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added struct {
+		CandidateID string `json:"candidate_id"`
+	}
+	if err := json.Unmarshal([]byte(out), &added); err != nil || added.CandidateID == "" {
+		t.Fatalf("add answered %q (%v)", out, err)
+	}
+	if got, err := db.exec("lateral", "candidate", "promote", added.CandidateID); err != nil || !strings.Contains(got, "entity x.profile.jack") {
+		t.Fatalf("promote: %q, %v", got, err)
+	}
+	// The promoted entity now answers the lookup the lateral resolver uses.
+	list, err := db.exec("entity", "list", "--identity-key", "x/profile/jack", "--format", "json")
+	if err != nil || len(jsonSlugs(t, list)) != 1 {
+		t.Fatalf("lookup after promote: %q, %v", list, err)
+	}
+	if _, err := db.exec("lateral", "candidate", "promote", "nope"); err == nil {
+		t.Fatal("unknown candidate promoted")
+	}
+	db.useRole(t, dpkmstest.RoleWriter)
+	if _, err := db.exec("lateral", "candidate", "promote", added.CandidateID); err == nil {
+		t.Fatal("a non-owner promoted a candidate")
+	}
+}

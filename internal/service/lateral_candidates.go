@@ -164,3 +164,87 @@ func (s *Service) candidateByKey(ctx context.Context, identityKey string) (strin
 	}
 	return obj.ID, true
 }
+
+// LateralPromotionResult reports PromoteLateralCandidate. Existing is true
+// when the candidate was already promoted.
+type LateralPromotionResult struct {
+	EntitySlug string `json:"entity_slug"`
+	Existing   bool   `json:"existing,omitempty"`
+}
+
+// PromoteLateralCandidate promotes a probationary candidate to an entity:
+// the entity (slug derived from the identity key, namespace the candidate
+// type, title from the preview name or the candidate's title) is created
+// and given the candidate's identity key, so the lateral resolver finds it
+// from then on, and the candidate is marked promoted. It is the only
+// writer of an entity's identity key. A candidate without an identity key
+// cannot be promoted; promoting twice changes nothing.
+func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*LateralPromotionResult, error) {
+	obj, err := s.Store(ctx).Objects().Get(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("candidate %q: %w", id, err)
+	}
+	if obj.Type != ObjectTypeLateralCandidate {
+		return nil, invalidCandidate("object " + id + " is not a lateral candidate")
+	}
+	key, _ := obj.Metadata["identity_key"].(string)
+	if key == "" {
+		return nil, invalidCandidate("the candidate has no identity key to promote")
+	}
+	life, _ := obj.Metadata["lifecycle"].(map[string]any)
+	if life == nil {
+		life = map[string]any{}
+	}
+	slug := entitySlugFromKey(key)
+	if life["state"] == "promoted" {
+		return &LateralPromotionResult{EntitySlug: slug, Existing: true}, nil
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	candType, _ := obj.Metadata["candidate_type"].(string)
+	title := ""
+	if p, ok := obj.Metadata["preview"].(map[string]any); ok {
+		title, _ = p["name"].(string)
+	}
+	if title == "" && len(obj.Summaries) > 0 {
+		title = obj.Summaries[0]
+	}
+	if title == "" {
+		title = obj.Source
+	}
+	if err := s.Store(ctx).Entities().Upsert(ctx, &storage.Entity{
+		Slug: slug, Title: title, Namespace: candType,
+		Metadata:  map[string]any{"source": obj.Source, "promoted_from": obj.ID},
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		return nil, fmt.Errorf("create entity: %w", err)
+	}
+	if err := s.Store(ctx).Entities().SetIdentityKey(ctx, slug, key); err != nil {
+		return nil, fmt.Errorf("set identity key: %w", err)
+	}
+	life["state"] = "promoted"
+	life["promoted_at"] = now.Format(time.RFC3339)
+	obj.Metadata["lifecycle"] = life
+	obj.UpdatedAt = now
+	if err := s.Store(ctx).Objects().Update(ctx, obj); err != nil {
+		return nil, fmt.Errorf("mark candidate promoted: %w", err)
+	}
+	return &LateralPromotionResult{EntitySlug: slug}, nil
+}
+
+// entitySlugFromKey turns an identity key (x/profile/jack) into an entity
+// slug (x.profile.jack): path separators become dots, anything outside
+// [a-z0-9._-] a dash.
+func entitySlugFromKey(key string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(key) {
+		switch {
+		case r == '/':
+			b.WriteByte('.')
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
+}

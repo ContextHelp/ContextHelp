@@ -100,3 +100,56 @@ func TestAddLateralCandidate_Refusals(t *testing.T) {
 		t.Errorf("missing entity: %v", err)
 	}
 }
+
+func TestPromoteLateralCandidate_CreatesKeyedEntityAndMarksPromoted(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent")
+	added, err := svc.AddLateralCandidate(ctx, LateralCandidateRequest{
+		ParentID: "parent", URL: "https://x.com/jack", Title: "jack", CandidateType: "x_profile",
+		Strategy: "XStrategy", IdentityKey: "x/profile/jack", Preview: map[string]any{"name": "Jack D"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.PromoteLateralCandidate(ctx, added.CandidateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EntitySlug != "x.profile.jack" || res.Existing {
+		t.Fatalf("result %+v", res)
+	}
+	ent, err := svc.store.Entities().GetByIdentityKey(ctx, "x/profile/jack")
+	if err != nil || ent.Slug != "x.profile.jack" || ent.Namespace != "x_profile" || ent.Title != "Jack D" {
+		t.Fatalf("entity %+v, %v", ent, err)
+	}
+	obj, _ := svc.store.Objects().Get(ctx, added.CandidateID)
+	life, _ := obj.Metadata["lifecycle"].(map[string]any)
+	if life["state"] != "promoted" || life["promoted_at"] == nil {
+		t.Fatalf("lifecycle %+v", life)
+	}
+	// Promoting again changes nothing.
+	again, err := svc.PromoteLateralCandidate(ctx, added.CandidateID)
+	if err != nil || !again.Existing || again.EntitySlug != res.EntitySlug {
+		t.Fatalf("again %+v, %v", again, err)
+	}
+}
+
+func TestPromoteLateralCandidate_Refusals(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent", "plain")
+	if _, err := svc.PromoteLateralCandidate(ctx, "missing"); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("missing: %v", err)
+	}
+	if _, err := svc.PromoteLateralCandidate(ctx, "plain"); !errors.Is(err, ErrInvalidLateralCandidate) {
+		t.Errorf("not a candidate: %v", err)
+	}
+	keyless, err := svc.AddLateralCandidate(ctx, LateralCandidateRequest{ParentID: "parent", URL: "https://example.com/a", CandidateType: "web_page"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PromoteLateralCandidate(ctx, keyless.CandidateID); !errors.Is(err, ErrInvalidLateralCandidate) {
+		t.Errorf("no identity key: %v", err)
+	}
+}

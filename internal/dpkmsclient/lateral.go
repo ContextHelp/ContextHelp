@@ -1,6 +1,9 @@
 package dpkmsclient
 
-import "context"
+import (
+	"context"
+	"net/url"
+)
 
 // LateralCandidate is the body of POST /api/v1/lateral/candidates: a new
 // candidate (URL and CandidateType) or, for an identity already known,
@@ -28,6 +31,23 @@ type LateralCandidateResult struct {
 func (c *Client) AddLateralCandidate(ctx context.Context, cand LateralCandidate) (*LateralCandidateResult, error) {
 	var out LateralCandidateResult
 	if err := c.Post(ctx, "/api/v1/lateral/candidates", cand, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LateralPromotion is what the instance answers a promotion with.
+type LateralPromotion struct {
+	EntitySlug string `json:"entity_slug"`
+	Existing   bool   `json:"existing,omitempty"`
+}
+
+// PromoteLateralCandidate promotes a probationary candidate to an entity
+// carrying its identity key (owner only; an unknown candidate is a
+// NOT_FOUND error).
+func (c *Client) PromoteLateralCandidate(ctx context.Context, id string) (*LateralPromotion, error) {
+	var out LateralPromotion
+	if err := c.Post(ctx, "/api/v1/lateral/candidates/"+url.PathEscape(id)+"/promote", struct{}{}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
