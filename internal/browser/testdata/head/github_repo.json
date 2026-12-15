@@ -26,28 +26,8 @@
    "content": "disambiguate"
   },
   {
-   "name": "fetch-nonce",
-   "content": "v2:fbb46617-7449-634c-8142-4b45b0e94beb"
-  },
-  {
    "name": "current-catalog-service-hash",
    "content": "f3abb0cc802f3d7b95fc8762b94bdcb13bf39634c40c357301c4aa1d67a256fb"
-  },
-  {
-   "name": "request-id",
-   "content": "E04F:278C64:CED04:F0ADD:6B20B3B4"
-  },
-  {
-   "name": "html-safe-nonce",
-   "content": "458132ffdadd49353121746bc689a06f83852dfe920ddd31c81db4b92fb9c0a7"
-  },
-  {
-   "name": "visitor-payload",
-   "content": "eyJyZWZlcnJlciI6IiIsInJlcXVlc3RfaWQiOiJFMDRGOjI3OEM2NDpDRUQwNDpGMEFERDo2QjIwQjNCNCIsInZpc2l0b3JfaWQiOiI4ODIxMjI5OTg1ODI1MDc2MTQ4IiwicmVnaW9uX2VkZ2UiOiJpYWQiLCJyZWdpb25fcmVuZGVyIjoiaWFkIn0="
-  },
-  {
-   "name": "visitor-hmac",
-   "content": "c0395d1b62bcfe5d2239c1ceb3c5200fe0674c4783e1dfca66d45c89a65f599b"
   },
   {
    "name": "hovercard-subject-tag",
@@ -71,10 +51,6 @@
   {
    "name": "analytics-location",
    "content": "/<user-name>/<repo-name>"
-  },
-  {
-   "name": "user-login",
-   "content": ""
   },
   {
    "name": "viewport",
