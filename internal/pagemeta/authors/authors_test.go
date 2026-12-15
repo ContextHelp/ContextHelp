@@ -93,3 +93,19 @@ func TestExtract_SubstackPostWithProfileLink(t *testing.T) {
 		t.Fatalf("got %+v want %+v", got[0], want)
 	}
 }
+
+// Platform routes are not handles: a profile-looking link to /intent or
+// /orgs names no author.
+func TestExtract_ReservedPathsAreNoHandles(t *testing.T) {
+	for _, link := range []string{
+		"https://x.com/intent/follow", "https://twitter.com/home", "https://x.com/i/lists",
+		"https://github.com/orgs/golang", "https://github.com/settings/profile", "https://github.com/login",
+	} {
+		page := []byte(`<html><head><script type="application/ld+json">{"author":{"@type":"Person","name":"N","url":"` + link + `"}}</script></head></html>`)
+		for _, a := range Extract("https://example.com/p", page) {
+			if a.Handle != "" || a.Platform != "" {
+				t.Errorf("%s classified as %+v", link, a)
+			}
+		}
+	}
+}

@@ -108,11 +108,11 @@ func TestKnownAuthorIsEdgeOnlyUnknownIsNew(t *testing.T) {
 		{"x", func(e lateral.CapturedEvent) ([]lateral.Candidate, error) {
 			return x.New().Probe(ctx, e, lateral.ActiveContext{})
 		}, "https://x.com/i/web/status/20", x.CandidateTypeProfile,
-			authorxtest.Recorded(t, "https://x.com/jack/status/20", "x_post_author.html")},
+			authorxtest.Recorded(t, "https://x.com/i/web/status/20", "x_post_page.html")},
 		{"linkedin", func(e lateral.CapturedEvent) ([]lateral.Candidate, error) {
 			return linkedin.New().Probe(ctx, e, lateral.ActiveContext{})
 		}, "https://www.linkedin.com/feed/update/urn:li:activity:7411490079984250880", linkedin.CandidateTypeProfile,
-			authorxtest.Recorded(t, "https://www.linkedin.com/in/satyanadella/", "linkedin_post_author.html")},
+			authorxtest.Recorded(t, "https://www.linkedin.com/feed/update/urn:li:activity:7411490079984250880", "linkedin_post_page.html")},
 		{"youtube", func(e lateral.CapturedEvent) ([]lateral.Candidate, error) {
 			return youtube.New(nil).Probe(ctx, e, lateral.ActiveContext{})
 		}, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", youtube.CandidateTypeChannel,

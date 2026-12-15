@@ -33,6 +33,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
+	pageauthors "github.com/ideacrafterslabs/ctxt/internal/pagemeta/authors"
 )
 
 // ID is the strategy registry key. Stable across releases.
@@ -208,12 +209,4 @@ func pathSegments(p string) []string {
 
 // isReservedUser returns true for path segments that aren't usernames
 // (X reserves these for site-level surfaces).
-func isReservedUser(s string) bool {
-	switch strings.ToLower(s) {
-	case "search", "explore", "i", "home", "notifications", "messages",
-		"compose", "settings", "login", "signup", "tos", "privacy",
-		"about", "intent", "share", "hashtag":
-		return true
-	}
-	return false
-}
+func isReservedUser(s string) bool { return pageauthors.IsReservedHandle("x", s) }
