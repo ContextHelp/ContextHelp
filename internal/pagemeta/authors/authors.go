@@ -499,7 +499,7 @@ func xPostAuthor(doc *html.Node, u *url.URL) []Author {
 	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
 	handle, id := "", ""
 	for i, sg := range segs {
-		if sg == "status" && i+1 < len(segs) && isDigits(segs[i+1]) {
+		if sg == statusSegment && i+1 < len(segs) && isDigits(segs[i+1]) {
 			id = segs[i+1]
 			if i >= 1 {
 				handle = segs[i-1]
@@ -545,7 +545,7 @@ func statusLink(n *html.Node) (handle, id string) {
 			return false
 		}
 		p := strings.Split(strings.Trim(attr(c, "href"), "/"), "/")
-		return len(p) == 3 && p[1] == "status" && isDigits(p[2])
+		return len(p) == 3 && p[1] == statusSegment && isDigits(p[2])
 	})
 	if a == nil {
 		return "", ""

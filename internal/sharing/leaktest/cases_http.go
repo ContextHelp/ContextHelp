@@ -138,6 +138,9 @@ func httpCases() []Case {
 		get("/topic-index"),
 		getAt("/topic-index/{topic}", "/topic-index/"+none),
 		get("/stats"),
+		// Owner only, like the other operational stores: closed to every
+		// share principal.
+		get("/lateral/candidates"),
 
 		get("/pipelines"),
 		getAt("/pipelines/{name}", "/pipelines/"+builtinPipeline),

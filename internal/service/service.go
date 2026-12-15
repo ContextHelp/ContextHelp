@@ -3049,5 +3049,5 @@ func (s *Service) ftsTiered(ctx context.Context, query string, filter storage.Ob
 // https:// URL with a host. Prose that merely starts with "http" is not.
 func isHTTPURL(s string) bool {
 	u, err := url.Parse(strings.TrimSpace(s))
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	return err == nil && (u.Scheme == schemeHTTP || u.Scheme == schemeHTTPS) && u.Host != ""
 }

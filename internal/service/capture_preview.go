@@ -79,7 +79,7 @@ func (s *Service) PreviewCapture(ctx context.Context, w CapturePreviewWire) (Cap
 		return CapturePreview{}, ErrCaptureMissingURL
 	}
 	rawURL, pipelineName := strings.TrimSpace(w.URL), w.Pipeline
-	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Host == "" {
 		return CapturePreview{}, fmt.Errorf("preview: %w", ErrInvalidURL)
 	}
 	name, err := s.resolveAnalyzePipeline(ctx, AnalyzeRequest{
