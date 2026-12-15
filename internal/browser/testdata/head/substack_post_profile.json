@@ -1,0 +1,326 @@
+{
+ "url": "https://www.astralcodexten.com/p/questionable-metaphors",
+ "title": "Questionable Metaphors - by Scott Alexander",
+ "meta": [
+  {
+   "charset": "utf-8"
+  },
+  {
+   "name": "norton-safeweb-site-verification",
+   "content": "24usqpep0ejc5w6hod3dulxwciwp0djs6c6ufp96av3t4whuxovj72wfkdjxu82yacb7430qjm8adbd5ezlt4592dq4zrvadcn9j9n-0btgdzpiojfzno16-fnsnu7xd"
+  },
+  {
+   "property": "og:type",
+   "content": "article"
+  },
+  {
+   "name": "viewport",
+   "content": "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, viewport-fit=cover"
+  },
+  {
+   "name": "author",
+   "content": "Scott Alexander"
+  },
+  {
+   "property": "og:url",
+   "content": "https://www.astralcodexten.com/p/questionable-metaphors"
+  },
+  {
+   "name": "theme-color",
+   "content": "#CEDEEE"
+  },
+  {
+   "property": "og:title",
+   "content": "Questionable Metaphors"
+  },
+  {
+   "name": "twitter:title",
+   "content": "Questionable Metaphors"
+  },
+  {
+   "name": "description",
+   "content": "..."
+  },
+  {
+   "property": "og:description",
+   "content": "..."
+  },
+  {
+   "name": "twitter:description",
+   "content": "..."
+  },
+  {
+   "property": "og:image",
+   "content": "https://substackcdn.com/image/fetch/$s_!5TiF!,w_1200,h_675,c_fill,f_jpg,q_auto:good,fl_progressive:steep,g_auto/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F519a25ac-0f2d-4fac-baff-94353da5042a_998x548.png"
+  },
+  {
+   "name": "twitter:image",
+   "content": "https://substackcdn.com/image/fetch/$s_!vCdK!,f_auto,q_auto:best,fl_progressive:steep/https%3A%2F%2Fastralcodexten.substack.com%2Fapi%2Fv1%2Fpost_preview%2F228943646%2Ftwitter.jpg%3Fversion%3D4"
+  },
+  {
+   "name": "twitter:card",
+   "content": "summary_large_image"
+  },
+  {
+   "property": "article:modified_time",
+   "content": "2026-12-12T00:12:18.163Z"
+  }
+ ],
+ "link": [
+  {
+   "rel": "preconnect",
+   "href": "https://substackcdn.com"
+  },
+  {
+   "rel": "preload",
+   "href": "https://substackcdn.com/bundle/theme/main.4ac0d5157350ddfeef92.css",
+   "as": "style"
+  },
+  {
+   "rel": "preload",
+   "href": "https://substackcdn.com/bundle/theme/color_links.8d9bbe9d371f61d1d408.css",
+   "as": "style"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/e.8a20fa6ea6.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/fkz.c7f153ca44.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/rl.007b7f4cbb.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/r.8c3c3dc2ad.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/0g.e17d26bd61.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/kq.a98b7d1497.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/tx.e22adecbd8.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/e2.137c47a21b.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/pz.9c8ee4ff1c.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/6pr.a93ea229f3.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/0s8.1dc8756881.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/0w.2769f26d85.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/ryp.4aba8936ce.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/w2.4d964c87d7.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/5iu.5d76aa1aef.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/v3.c69bbc0913.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/7j.0882a2dc06.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/reactMain.b92de6988f.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/ql.6f6e811af2.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/k2e.766a89d7da.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/a6.0f51e8a1f6.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/50.f65983d4d4.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/pvu.4d03043539.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/zz7.819a985aa0.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/2f.44e306cb30.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "canonical",
+   "href": "https://www.astralcodexten.com/p/questionable-metaphors"
+  },
+  {
+   "rel": "shortcut icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!DnrS!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Ffavicon.ico"
+  },
+  {
+   "rel": "icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!CTe-!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Ffavicon-16x16.png",
+   "type": "image/png",
+   "sizes": "16x16"
+  },
+  {
+   "rel": "icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!kumD!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Ffavicon-32x32.png",
+   "type": "image/png",
+   "sizes": "32x32"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!QZP2!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-57x57.png",
+   "sizes": "57x57"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!26EA!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-60x60.png",
+   "sizes": "60x60"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!dwEh!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-72x72.png",
+   "sizes": "72x72"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!6-m8!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-76x76.png",
+   "sizes": "76x76"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!VbOy!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-114x114.png",
+   "sizes": "114x114"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!p2wY!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-120x120.png",
+   "sizes": "120x120"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!SYW3!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-144x144.png",
+   "sizes": "144x144"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!QgcX!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-152x152.png",
+   "sizes": "152x152"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!LilR!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-167x167.png",
+   "sizes": "167x167"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!spaR!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-180x180.png",
+   "sizes": "180x180"
+  },
+  {
+   "rel": "apple-touch-icon",
+   "href": "https://substackcdn.com/image/fetch/$s_!o6Of!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F8c00a032-defa-44b7-9ab7-b7cc6d88db75%2Fapple-touch-icon-1024x1024.png",
+   "sizes": "1024x1024"
+  },
+  {
+   "rel": "alternate",
+   "href": "/feed",
+   "type": "application/rss+xml",
+   "title": "Astral Codex Ten"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/theme/main.4ac0d5157350ddfeef92.css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/theme/color_links.8d9bbe9d371f61d1d408.css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/async/components-ProfileHoverCard-Avatar.858668a1ad.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/async/login-EmailTypoHandler.1a0580396d.css",
+   "type": "text/css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://substackcdn.com/bundle/static/css/async/substack-PublicationSearch.3a38bce9c6.css",
+   "type": "text/css"
+  }
+ ],
+ "jsonld": [
+  {
+   "text": "{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"url\":\"https://www.astralcodexten.com/p/questionable-metaphors\",\"mainEntityOfPage\":\"https://www.astralcodexten.com/p/questionable-metaphors\",\"headline\":\"Questionable Metaphors\",\"description\":\"...\",\"image\":[{\"@type\":\"ImageObject\",\"url\":\"https://substack-post-media.s3.amazonaws.com/public/images/519a25ac-0f2d-4fac-baff-94353da5042a_998x548.png\"}],\"datePublished\":\"2026-12-11T18:16:06-05:00\",\"dateModified\":\"2026-12-11T18:16:06-05:00\",\"isAccessibleForFree\":true,\"author\":[{\"@type\":\"Person\",\"name\":\"Scott Alexander\",\"url\":\"https://substack.com/@astralcodexten\",\"description\":null,\"identifier\":\"user:12009663\",\"image\":{\"@type\":\"ImageObject\",\"contentUrl\":\"https://substackcdn.com/image/fetch/$s_!HTBd!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F7b500d22-1176-42ad-afaa-5d72bc36a809_44x44.png\",\"thumbnailUrl\":\"https://substackcdn.com/image/fetch/$s_!HTBd!,w_128,h_128,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F7b500d22-1176-42ad-afaa-5d72bc36a809_44x44.png\"}}],\"publisher\":{\"@type\":\"Organization\",\"name\":\"Astral Codex Ten\",\"url\":\"https://www.astralcodexten.com\",\"description\":\"P(A|B) = [P(A)*P(B|A)]/P(B), all the rest is commentary.\",\"identifier\":\"pub:89120\",\"logo\":{\"@type\":\"ImageObject\",\"url\":\"https://substackcdn.com/image/fetch/$s_!bGN2!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F430241cb-ade5-4316-b1c9-6e3fe6e63e5e_256x256.png\",\"contentUrl\":\"https://substackcdn.com/image/fetch/$s_!bGN2!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F430241cb-ade5-4316-b1c9-6e3fe6e63e5e_256x256.png\",\"thumbnailUrl\":\"https://substackcdn.com/image/fetch/$s_!bGN2!,w_128,h_128,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F430241cb-ade5-4316-b1c9-6e3fe6e63e5e_256x256.png\"},\"image\":{\"@type\":\"ImageObject\",\"url\":\"https://substackcdn.com/image/fetch/$s_!bGN2!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F430241cb-ade5-4316-b1c9-6e3fe6e63e5e_256x256.png\",\"contentUrl\":\"https://substackcdn.com/image/fetch/$s_!bGN2!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F430241cb-ade5-4316-b1c9-6e3fe6e63e5e_256x256.png\",\"thumbnailUrl\":\"https://substackcdn.com/image/fetch/$s_!bGN2!,w_128,h_128,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fbucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com%2Fpublic%2Fimages%2F430241cb-ade5-4316-b1c9-6e3fe6e63e5e_256x256.png\"}},\"interactionStatistic\":[{\"@type\":\"InteractionCounter\",\"interactionType\":\"https://schema.org/LikeAction\",\"userInteractionCount\":213},{\"@type\":\"InteractionCounter\",\"interactionType\":\"https://schema.org/ShareAction\",\"userInteractionCount\":11},{\"@type\":\"InteractionCounter\",\"interactionType\":\"https://schema.org/CommentAction\",\"userInteractionCount\":360}]}",
+   "bytes": 3343,
+   "truncated": false
+  },
+  {
+   "text": "{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Astral Codex Ten\",\"item\":\"https://www.astralcodexten.com\"},{\"@type\":\"ListItem\",\"position\":2,\"name\":\"Questionable Metaphors\",\"item\":\"https://www.astralcodexten.com/p/questionable-metaphors\"}]}",
+   "bytes": 309,
+   "truncated": false
+  }
+ ]
+}

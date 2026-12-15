@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -79,4 +80,61 @@ func TestIBRFetcher_Run_NoURL_ReturnsError(t *testing.T) {
 	_, err := f.Run(context.Background(), draft)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no URL")
+}
+
+// daemonWithHead serves one daemon answer: the extraction and, when
+// head is set, the real recorded page head (ibr's `head` field).
+func daemonWithHead(t *testing.T, head json.RawMessage, sawHeadRequest *bool) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		*sawHeadRequest = body["head"] == true
+		out := map[string]any{"extracts": []map[string]any{{"text": "<p>no author markup here</p>"}}}
+		if head != nil {
+			out["head"] = head
+		}
+		json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func runIBR(t *testing.T, srv *httptest.Server, pageURL string, host string, ip string) *storage.KnowledgeObject {
+	t.Helper()
+	guard := safefetch.New(safefetch.Options{Resolver: staticResolver{host: {netip.MustParseAddr(ip)}}})
+	f := NewIBRFetcher(browser.NewClient(srv.URL, "t"), WithIBRFetchGuard(guard))
+	got, err := f.Run(context.Background(), &storage.KnowledgeObject{Source: pageURL})
+	require.NoError(t, err)
+	return got
+}
+
+func TestIBRFetcher_Run_KeepsRawHeadAndExtractsAuthorsFromIt(t *testing.T) {
+	head, err := os.ReadFile("../../browser/testdata/head/arxiv_abs.json")
+	require.NoError(t, err)
+	var saw bool
+	got := runIBR(t, daemonWithHead(t, head, &saw), "https://arxiv.org/abs/1706.03762", "arxiv.org", "151.101.67.42")
+	assert.True(t, saw, "ibr_fetcher must ask the daemon for the page head")
+	assert.NotNil(t, got.Metadata["ibr_head"], "the raw head is kept next to the extraction")
+	as, _ := got.Metadata[storage.MetadataAuthors].([]map[string]any)
+	require.Len(t, as, 5)
+	assert.Equal(t, "Ashish Vaswani", as[0]["name"])
+	assert.Equal(t, "arxiv", as[0]["platform"])
+}
+
+// An older ibr answers without a head: the fetch succeeds, with no head.
+func TestIBRFetcher_Run_DaemonWithoutHeadStillFetches(t *testing.T) {
+	var saw bool
+	got := runIBR(t, daemonWithHead(t, nil, &saw), "https://example.com/a", "example.com", "93.184.216.34")
+	assert.Contains(t, got.RawContent, "no author markup")
+	assert.Nil(t, got.Metadata["ibr_head"])
+	assert.Nil(t, got.Metadata[storage.MetadataAuthors])
+}
+
+// A head the daemon could not read ({"error": ...}) is not kept.
+func TestIBRFetcher_Run_HeadErrorIsIgnored(t *testing.T) {
+	var saw bool
+	got := runIBR(t, daemonWithHead(t, json.RawMessage(`{"error":"navigation failed"}`), &saw), "https://example.com/a", "example.com", "93.184.216.34")
+	assert.Nil(t, got.Metadata["ibr_head"])
+	assert.Nil(t, got.Metadata[storage.MetadataAuthors])
 }

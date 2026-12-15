@@ -118,7 +118,7 @@ func (s *IBRFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 		return nil, fmt.Errorf("ibr_fetcher: marshal prompt: %w", err)
 	}
 
-	result, err := s.client.Execute(ctx, string(promptBytes))
+	result, err := s.client.ExecuteWithHead(ctx, string(promptBytes))
 	if err != nil {
 		return nil, fmt.Errorf("ibr_fetcher: execute: %w", err)
 	}
@@ -137,6 +137,8 @@ func (s *IBRFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 		raw, _ := json.Marshal(result.Extracts)
 		draft.Metadata["ibr_extracts"] = json.RawMessage(raw)
 	}
+
+	stampHeadAuthors(draft, rawURL, result.Head)
 
 	log.Printf("ibr_fetcher: fetched %d bytes, %d extracts", len(draft.RawContent), len(result.Extracts))
 	return draft, nil
