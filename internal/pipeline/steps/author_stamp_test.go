@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx/authorxtest"
+	"github.com/ideacrafterslabs/ctxt/internal/httpcassette"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -12,7 +12,7 @@ import (
 // into the draft metadata where lateral discovery picks it up.
 func TestURLFetcher_StampsAuthorsOfFetchedPage(t *testing.T) {
 	const pageURL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-	f := NewURLFetcher(WithURLHTTPClient(authorxtest.Client(t, "youtube_watch")))
+	f := NewURLFetcher(WithURLHTTPClient(httpcassette.Client(t, "../../pagemeta/authors/testdata/cassettes/youtube_watch")))
 	draft := &storage.KnowledgeObject{Source: pageURL, Metadata: map[string]any{}}
 	got, err := f.Run(context.Background(), draft)
 	if err != nil {

@@ -1,4 +1,4 @@
-// Package cassette gives lateral tests an *http.Client backed by an xrr
+// Package httpcassette gives tests an *http.Client backed by an xrr
 // cassette. Replay is the default and never touches the network; set
 // XRR_MODE=record to fetch the real page once and write it to disk.
 //
@@ -8,7 +8,7 @@
 // which xrr's redaction answers by blanking the whole body, and none of
 // the author signals the extractors read live there. Request headers are
 // never recorded, so cookies and credentials cannot leak into a cassette.
-package cassette
+package httpcassette
 
 import (
 	"bytes"
