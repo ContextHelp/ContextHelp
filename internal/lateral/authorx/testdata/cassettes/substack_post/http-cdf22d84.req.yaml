@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: cdf22d84
+recorded_at: "2026-12-15T00:15:13Z"
+payload:
+    method: GET
+    url: https://on.substack.com/p/how-writers-and-podcasters-use-substack

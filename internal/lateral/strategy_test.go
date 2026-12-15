@@ -2,6 +2,7 @@ package lateral
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -27,7 +28,7 @@ func (s *fakeStrategy) Preconditions() []string { return nil }
 // page-side signals available."
 func TestCapturedEvent_HintsZeroValue(t *testing.T) {
 	var ev CapturedEvent
-	if ev.Hints != (Hints{}) {
+	if !reflect.DeepEqual(ev.Hints, Hints{}) {
 		t.Fatalf("zero CapturedEvent has non-zero Hints: %#v", ev.Hints)
 	}
 }
@@ -41,7 +42,7 @@ func TestCapturedEvent_HintsRoundTrip(t *testing.T) {
 		CanonicalHost: "newsletter.example.com.substack.com",
 	}
 	ev := CapturedEvent{Hints: want}
-	if ev.Hints != want {
+	if !reflect.DeepEqual(ev.Hints, want) {
 		t.Fatalf("Hints mutated through CapturedEvent: got %#v want %#v", ev.Hints, want)
 	}
 }

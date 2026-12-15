@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: b07287dc
+recorded_at: "2026-12-15T00:15:12Z"
+payload:
+    method: GET
+    url: https://arxiv.org/abs/1706.03762
