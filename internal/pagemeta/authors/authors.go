@@ -9,6 +9,7 @@ package authors
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -484,7 +485,7 @@ func postAuthors(doc *html.Node, host, pageURL string) []Author {
 	case isHost(host, "x.com") || isHost(host, "twitter.com"):
 		return xPostAuthor(doc, u)
 	case isHost(host, "linkedin.com"):
-		return linkedInPostAuthor(doc)
+		return linkedInPostAuthor(doc, u)
 	}
 	return nil
 }
@@ -552,31 +553,110 @@ func statusLink(n *html.Node) (handle, id string) {
 	return p[0], p[2]
 }
 
-// linkedInPostAuthor: the first profile link inside the container of the
-// page's "Feed post" heading is the post's actor; comments and the
-// navigation sit outside or after it.
-func linkedInPostAuthor(doc *html.Node) []Author {
-	h2 := findFirst(doc, func(n *html.Node) bool {
-		return n.Type == html.ElementNode && n.Data == "h2" && strings.TrimSpace(text(n)) == "Feed post"
-	})
-	if h2 == nil || h2.Parent == nil {
+// linkedInPostAuthor finds the post's actor on a LinkedIn page. The post is
+// the container carrying the page URL's activity id (a data-urn, data-id,
+// data-entity-urn or data-activity-urn of urn:li:activity:<id>), whatever
+// language the page is in; only without one does it fall back to the
+// container of the page's "Feed post…" heading. Inside the post the actor
+// is the first profile link that is an avatar (it holds an image), which
+// skips the plain-text links of a "<name> reposted this" header; failing
+// that, the first profile link. Comments, other posts and the navigation
+// are outside the container, and a page with no post container credits
+// nobody.
+func linkedInPostAuthor(doc *html.Node, u *url.URL) []Author {
+	container := linkedInPostContainer(doc, activityID(u))
+	if container == nil {
+		slog.Debug("authors: no post container on a linkedin.com page", "path", u.Path)
 		return nil
 	}
-	var out []Author
-	walkNodes(h2.Parent, func(n *html.Node) bool {
-		if len(out) > 0 {
+	var first, avatar *Author
+	walkNodes(container, func(n *html.Node) bool {
+		if avatar != nil {
 			return false
 		}
 		if n.Type == html.ElementNode && n.Data == "a" {
 			if a := classify(Author{ProfileURL: attr(n, "href")}); a.Platform == "linkedin" {
 				a.Name = profileLabelName(n)
-				out = []Author{a}
-				return false
+				if first == nil {
+					c := a
+					first = &c
+				}
+				if hasImage(n) {
+					c := a
+					avatar = &c
+				}
 			}
 		}
 		return true
 	})
-	return out
+	switch {
+	case avatar != nil:
+		return []Author{*avatar}
+	case first != nil:
+		return []Author{*first}
+	}
+	return nil
+}
+
+func linkedInPostContainer(doc *html.Node, id string) *html.Node {
+	if id != "" {
+		want := "urn:li:activity:" + id
+		var found *html.Node
+		walkNodes(doc, func(n *html.Node) bool {
+			if found != nil {
+				return false
+			}
+			if n.Type != html.ElementNode {
+				return true
+			}
+			for _, k := range []string{"data-urn", "data-id", "data-entity-urn", "data-activity-urn"} {
+				if attr(n, k) == want {
+					found = n
+					return false
+				}
+			}
+			return true
+		})
+		if found != nil {
+			return found
+		}
+	}
+	h2 := findFirst(doc, func(n *html.Node) bool {
+		return n.Type == html.ElementNode && n.Data == "h2" && strings.HasPrefix(strings.TrimSpace(text(n)), "Feed post")
+	})
+	if h2 == nil {
+		return nil
+	}
+	return h2.Parent
+}
+
+// activityID reads the activity id of a LinkedIn post URL: the
+// urn:li:activity:<id> of a feed/update path or the activity-<id> of a
+// /posts/ slug.
+func activityID(u *url.URL) string {
+	p := u.Path
+	if i := strings.Index(p, "urn:li:activity:"); i >= 0 {
+		return leadingDigits(p[i+len("urn:li:activity:"):])
+	}
+	if i := strings.LastIndex(p, "activity-"); i >= 0 {
+		return leadingDigits(p[i+len("activity-"):])
+	}
+	return ""
+}
+
+func leadingDigits(s string) string {
+	n := 0
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	return s[:n]
+}
+
+// hasImage reports whether n holds an avatar: an image, figure or svg.
+func hasImage(n *html.Node) bool {
+	return findFirst(n, func(c *html.Node) bool {
+		return c.Type == html.ElementNode && (c.Data == "img" || c.Data == "figure" || c.Data == "svg")
+	}) != nil
 }
 
 func isDigits(s string) bool {
