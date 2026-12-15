@@ -21,6 +21,40 @@ once, when the author is not already in knowledge.
    becomes a `refers_to_canonical` edge, an unknown one a probationary
    candidate.
 
+## Live feed and promotion
+
+`ctxt lateral start` follows the instance's event stream (`GET
+/api/v1/events`, the one `ctxt events --follow` reads) through the same
+endpoint and credential selection as every command (`--follow=false`
+runs without a feed). Ingested-object events carry the authors the
+capture extracted; a dropped stream reconnects from the last event id, an
+expired id restarts from now, a refused credential stops the daemon.
+
+The daemon records outcomes on the instance through its API, never the
+database, for author-profile candidates only (no scoring stage yet):
+
+- the author is not an entity: `ctxt lateral candidate add` (POST
+  `/api/v1/lateral/candidates`, owner only) stores a probationary
+  `lateral_candidate` with a `discovered_by` edge, once per identity key;
+- the author is an entity: `ctxt lateral candidate add --refers-to
+  <slug>` writes a `refers_to_canonical` edge and nothing else.
+
+"Is the author an entity" is `ctxt entity list --identity-key <key>`
+(`GET /entities?identity_key=`), same visibility as every entity read.
+An entity carries an identity key only through promotion: `ctxt lateral
+candidate promote <id>` (POST `/api/v1/lateral/candidates/{id}/promote`,
+owner only) creates the entity (slug from the key, namespace the
+candidate type) and sets the key; no entity create or update sets it.
+The key is stored in `entities.identity_key` (nullable, uniquely
+indexed).
+
+## Page head from ibr
+
+`ibr_fetcher` asks the ibr daemon for the page head with the task
+(`"head": true`), keeps it as `ibr_head` in the object metadata and
+reads authors from it ahead of the extracted content. A daemon without
+the `head` field, or a head that carries `error`, adds nothing.
+
 ## Per strategy
 
 | Strategy | Author candidate | Source | Network fallback |
