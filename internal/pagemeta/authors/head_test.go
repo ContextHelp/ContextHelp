@@ -1,12 +1,10 @@
-package authorx
+package authors
 
 import (
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/ideacrafterslabs/ctxt/internal/lateral"
 )
 
 // The heads below are the real output of `ibr snap --head <url>`, the page
@@ -26,14 +24,14 @@ func realHead(t *testing.T, name string) Head {
 
 func TestFromHead_ArxivCitationAuthors(t *testing.T) {
 	got := FromHead("https://arxiv.org/abs/1706.03762", realHead(t, "arxiv_abs"))
-	if len(got) != lateral.MaxAuthors || got[0].Name != "Ashish Vaswani" || got[0].Platform != "arxiv" {
+	if len(got) != MaxAuthors || got[0].Name != "Ashish Vaswani" || got[0].Platform != "arxiv" {
 		t.Fatalf("got %+v", got)
 	}
 }
 
 func TestFromHead_SubstackJSONLDProfileLink(t *testing.T) {
 	got := FromHead("https://www.astralcodexten.com/p/questionable-metaphors", realHead(t, "substack_post_profile"))
-	want := lateral.Author{Name: "Scott Alexander", Handle: "astralcodexten", Platform: "substack", ProfileURL: "https://substack.com/@astralcodexten"}
+	want := Author{Name: "Scott Alexander", Handle: "astralcodexten", Platform: "substack", ProfileURL: "https://substack.com/@astralcodexten"}
 	if len(got) == 0 || got[0] != want {
 		t.Fatalf("got %+v", got)
 	}

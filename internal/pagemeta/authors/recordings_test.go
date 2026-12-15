@@ -1,12 +1,10 @@
-package authorx
+package authors
 
 import (
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/ideacrafterslabs/ctxt/internal/lateral"
 )
 
 // Excerpts of pages recorded through ibr while logged in (the author
@@ -23,7 +21,7 @@ func recording(t *testing.T, name string) []byte {
 
 func TestExtract_XPostAuthorFromAvatarBlock(t *testing.T) {
 	got := Extract("https://x.com/jack/status/20", recording(t, "x_post_author.html"))
-	want := lateral.Author{Handle: "jack", Platform: "x", ProfileURL: "https://x.com/jack"}
+	want := Author{Handle: "jack", Platform: "x", ProfileURL: "https://x.com/jack"}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -32,7 +30,7 @@ func TestExtract_XPostAuthorFromAvatarBlock(t *testing.T) {
 func TestExtract_LinkedInPostAuthorFromActorLink(t *testing.T) {
 	u := "https://www.linkedin.com/posts/satyanadella_a-few-reflections-on-the-year-ahead-for-our-share-7411490079392595969-bElE/"
 	got := Extract(u, recording(t, "linkedin_post_author.html"))
-	want := lateral.Author{Name: "Satya Nadella", Handle: "satyanadella", Platform: "linkedin", ProfileURL: "https://www.linkedin.com/in/satyanadella/"}
+	want := Author{Name: "Satya Nadella", Handle: "satyanadella", Platform: "linkedin", ProfileURL: "https://www.linkedin.com/in/satyanadella/"}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -46,7 +44,7 @@ func TestFromHead_XProfileOwnerFromProfilePageJSONLD(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := FromHead("https://x.com/jack", h)
-	want := lateral.Author{Name: "jack", Handle: "jack", Platform: "x", ProfileURL: "https://x.com/jack"}
+	want := Author{Name: "jack", Handle: "jack", Platform: "x", ProfileURL: "https://x.com/jack"}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("got %+v want %+v", got, want)
 	}

@@ -4,8 +4,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/browser"
-	"github.com/ideacrafterslabs/ctxt/internal/lateral"
-	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
+	"github.com/ideacrafterslabs/ctxt/internal/pagemeta/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -16,7 +15,7 @@ func stampAuthors(draft *storage.KnowledgeObject, pageURL, contentType string, b
 	if !strings.Contains(strings.ToLower(contentType), "html") {
 		return
 	}
-	found := authorx.Extract(pageURL, body)
+	found := authors.Extract(pageURL, body)
 	if len(found) == 0 {
 		return
 	}
@@ -26,7 +25,7 @@ func stampAuthors(draft *storage.KnowledgeObject, pageURL, contentType string, b
 	draft.Metadata[storage.MetadataAuthors] = authorMaps(found)
 }
 
-func authorMaps(as []lateral.Author) []map[string]any {
+func authorMaps(as []authors.Author) []map[string]any {
 	out := make([]map[string]any, 0, len(as))
 	for _, a := range as {
 		out = append(out, map[string]any{
@@ -36,10 +35,10 @@ func authorMaps(as []lateral.Author) []map[string]any {
 	return out
 }
 
-func authorsFromMaps(ms []map[string]any) []lateral.Author {
-	out := make([]lateral.Author, 0, len(ms))
+func authorsFromMaps(ms []map[string]any) []authors.Author {
+	out := make([]authors.Author, 0, len(ms))
 	for _, m := range ms {
-		a := lateral.Author{}
+		a := authors.Author{}
 		a.Name, _ = m["name"].(string)
 		a.Handle, _ = m["handle"].(string)
 		a.ProfileURL, _ = m["profile_url"].(string)
@@ -61,11 +60,11 @@ func stampHeadAuthors(draft *storage.KnowledgeObject, pageURL string, head *brow
 		draft.Metadata = map[string]any{}
 	}
 	draft.Metadata["ibr_head"] = head
-	h := authorx.Head{Meta: head.Meta, Link: head.Link}
+	h := authors.Head{Meta: head.Meta, Link: head.Link}
 	for _, j := range head.JSONLD {
-		h.JSONLD = append(h.JSONLD, authorx.HeadJSONLD{Text: j.Text})
+		h.JSONLD = append(h.JSONLD, authors.HeadJSONLD{Text: j.Text})
 	}
-	fromHead := authorx.FromHead(pageURL, h)
+	fromHead := authors.FromHead(pageURL, h)
 	if len(fromHead) == 0 {
 		return
 	}
@@ -73,5 +72,5 @@ func stampHeadAuthors(draft *storage.KnowledgeObject, pageURL string, head *brow
 	if existing, ok := draft.Metadata[storage.MetadataAuthors].([]map[string]any); ok {
 		merged = append(merged, authorsFromMaps(existing)...)
 	}
-	draft.Metadata[storage.MetadataAuthors] = authorMaps(authorx.Merge(merged))
+	draft.Metadata[storage.MetadataAuthors] = authorMaps(authors.Merge(merged))
 }

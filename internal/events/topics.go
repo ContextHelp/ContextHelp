@@ -145,9 +145,9 @@ type ObjectIngestedPayload struct {
 	Tags       []string `json:"tags"`
 	ProfileID  string   `json:"profile_id"`
 	DurationMs int64    `json:"duration_ms"`
-	// Authors are the page authors the capture extracted (lateral
-	// discovery's input); empty for objects not captured from a page.
-	// The viewer rendering of this event does not carry them.
+	// Authors are the authors the capture extracted from the fetched
+	// page; empty for objects not captured from a page. The viewer
+	// rendering of this event does not carry them.
 	Authors []ObjectAuthor `json:"authors,omitempty"`
 }
 

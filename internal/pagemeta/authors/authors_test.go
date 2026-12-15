@@ -1,19 +1,18 @@
-package authorx
+package authors
 
 import (
 	"io"
 	"testing"
 
-	"github.com/ideacrafterslabs/ctxt/internal/lateral"
-	"github.com/ideacrafterslabs/ctxt/internal/lateral/cassette"
+	"github.com/ideacrafterslabs/ctxt/internal/httpcassette"
 )
 
 // The pages below are real public pages recorded once through xrr
-// (XRR_MODE=record go test ./internal/lateral/authorx/); replay is the
+// (XRR_MODE=record go test ./internal/pagemeta/authors/); replay is the
 // default and never touches the network.
 func fetch(t *testing.T, name, pageURL string) []byte {
 	t.Helper()
-	resp, err := cassette.Client(t, cassette.Dir(name)).Get(pageURL)
+	resp, err := httpcassette.Client(t, httpcassette.Dir(name)).Get(pageURL)
 	if err != nil {
 		t.Fatalf("get %s: %v", pageURL, err)
 	}
@@ -31,7 +30,7 @@ func TestExtract_YouTubeVideoChannel(t *testing.T) {
 	if len(got) == 0 {
 		t.Fatal("no author")
 	}
-	want := lateral.Author{Name: "Rick Astley", Handle: "RickAstleyYT", Platform: "youtube", ProfileURL: "http://www.youtube.com/@RickAstleyYT"}
+	want := Author{Name: "Rick Astley", Handle: "RickAstleyYT", Platform: "youtube", ProfileURL: "http://www.youtube.com/@RickAstleyYT"}
 	if got[0] != want {
 		t.Fatalf("got %+v want %+v", got[0], want)
 	}
@@ -40,8 +39,8 @@ func TestExtract_YouTubeVideoChannel(t *testing.T) {
 func TestExtract_ArxivAuthors(t *testing.T) {
 	u := "https://arxiv.org/abs/1706.03762"
 	got := Extract(u, fetch(t, "arxiv_abs", u))
-	if len(got) != lateral.MaxAuthors {
-		t.Fatalf("want %d authors (capped), got %d: %+v", lateral.MaxAuthors, len(got), got)
+	if len(got) != MaxAuthors {
+		t.Fatalf("want %d authors (capped), got %d: %+v", MaxAuthors, len(got), got)
 	}
 	if got[0].Name != "Ashish Vaswani" || got[0].Platform != "arxiv" {
 		t.Fatalf("first author %+v", got[0])
@@ -89,7 +88,7 @@ func TestExtract_SubstackPostWithProfileLink(t *testing.T) {
 	if len(got) == 0 {
 		t.Fatal("no author")
 	}
-	want := lateral.Author{Name: "Scott Alexander", Handle: "astralcodexten", Platform: "substack", ProfileURL: "https://substack.com/@astralcodexten"}
+	want := Author{Name: "Scott Alexander", Handle: "astralcodexten", Platform: "substack", ProfileURL: "https://substack.com/@astralcodexten"}
 	if got[0] != want {
 		t.Fatalf("got %+v want %+v", got[0], want)
 	}
