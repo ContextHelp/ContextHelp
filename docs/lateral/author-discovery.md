@@ -82,10 +82,11 @@ The policy is ctxt's; the instance only reports facts.
 - The `candidate add` answer carries `state` (the candidate's lifecycle
   state) and `discoveries`, the number of distinct posts that discovered
   it. A post is identified by its canonical URL (the capture's `rel=canonical`
-  or `og:url`), else by a platform post id (an x.com or twitter.com status
-  under any host alias, a LinkedIn activity or ugcPost id), else by its URL
-  without tracking parameters, `www.`/`m.`, fragment and scheme (see
-  `docs/api/api-rest.md`). So the same post captured again, or under two
+  or `og:url`, when it is a usable absolute address), else by a platform post
+  id (an x.com or twitter.com status under any host alias and with any suffix
+  such as `/photo/1`, a LinkedIn activity or ugcPost id), else by its URL
+  without tracking parameters (some only on the hosts where they track),
+  `www.`/`m.`, fragment and scheme (see `docs/api/api-rest.md`). So the same post captured again, or under two
   object ids, counts once; a deleted or discarded parent does not count.
   Candidates keep their state on the object subtype, so the list filters on
   it in storage.
