@@ -43,8 +43,8 @@ type Config struct {
 // restarts without one, and a transient failure backs off and retries.
 func Run(ctx context.Context, cfg Config) error {
 	// Publishing (a sink writing to the instance) runs off the stream's
-	// read loop: a slow write queues events, and a full queue drops them
-	// with a warning rather than stalling the stream.
+	// read loop behind a bounded queue; when the sink is slower than the
+	// stream the read waits (backpressure) and nothing is dropped.
 	queue := make(chan bus.Event, QueueSize)
 	go func() {
 		for {
@@ -73,10 +73,13 @@ func Run(ctx context.Context, cfg Config) error {
 		got := false
 		err := cfg.Source.Stream(ctx, req, func(e dpkmsclient.Event) error {
 			got = true
+			if err := enqueue(ctx, queue, e); err != nil {
+				return err
+			}
+			// The resume id only advances past events already queued.
 			if e.ID != "" {
 				last = e.ID
 			}
-			enqueue(queue, e)
 			return nil
 		})
 		if ctx.Err() != nil {
@@ -110,21 +113,25 @@ func Run(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-// QueueSize bounds the events waiting for a slow publisher.
+// QueueSize bounds the events waiting for a slow publisher; beyond it the
+// stream read waits.
 const QueueSize = 256
 
-func enqueue(queue chan<- bus.Event, e dpkmsclient.Event) {
+// enqueue waits for room: a slow publisher stalls the read, and the SSE
+// connection plus Last-Event-ID carry the backlog, so no event is dropped.
+func enqueue(ctx context.Context, queue chan<- bus.Event, e dpkmsclient.Event) error {
 	var env struct {
 		Type string          `json:"type"`
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(e.Data, &env); err != nil || env.Type != string(events.TopicObjectIngested) {
-		return
+		return nil //nolint:nilerr // an event that is not a decodable ingested-object event is not queued
 	}
 	select {
 	case queue <- bus.NewEvent(events.TopicObjectIngested, "lateral.follow", env.Data):
-	default:
-		slog.Warn("lateral: publisher is behind; dropped an ingested event", "id", e.ID)
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
