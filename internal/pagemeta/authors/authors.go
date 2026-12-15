@@ -553,38 +553,42 @@ func statusLink(n *html.Node) (handle, id string) {
 	return p[0], p[2]
 }
 
-// linkedInPostAuthor finds the post's actor on a LinkedIn page. The post is
-// the container carrying the page URL's activity id (a data-urn, data-id,
-// data-entity-urn or data-activity-urn of urn:li:activity:<id>), whatever
-// language the page is in; only without one does it fall back to the
-// container of the page's "Feed post…" heading. Inside the post the actor
-// is the first profile link that is an avatar (it holds an image), which
-// skips the plain-text links of a "<name> reposted this" header; failing
-// that, the first profile link. Comments, other posts and the navigation
-// are outside the container, and a page with no post container credits
-// nobody.
+// linkedInPostAuthor finds the post's actor on a LinkedIn page without
+// reading any language text, from the page's own structure:
+//
+//  1. the post's reactions bar, the element whose data-testid ends in the
+//     page URL's post urn (urn:li:activity|ugcPost|share:<id>); a URL with
+//     no id accepts the page's single ReactionFacepileCollection-urn bar.
+//     The post is the lowest ancestor of that bar holding a profile link
+//     outside every comment subtree and holding no navigation;
+//  2. else the update-card-focus container (the actor's header block);
+//  3. only as a last resort, the container of a heading starting with
+//     "Feed post" (English).
+//
+// Inside the post the actor is the first avatar profile link (one holding
+// an image: a repost header's plain-text link is skipped), else the first
+// profile link, never one inside a comment subtree (componentkey
+// replaceableComment_ / CommentComponentReference_, data-id urn:li:comment)
+// and never the navigation's. A page with no post credits nobody.
 func linkedInPostAuthor(doc *html.Node, u *url.URL) []Author {
-	container := linkedInPostContainer(doc, activityID(u))
+	container := linkedInPostContainer(doc, postURNs(u))
 	if container == nil {
 		slog.Debug("authors: no post container on a linkedin.com page", "path", u.Path)
 		return nil
 	}
 	var first, avatar *Author
 	walkNodes(container, func(n *html.Node) bool {
-		if avatar != nil {
+		if avatar != nil || isCommentSubtree(n) {
 			return false
 		}
-		if n.Type == html.ElementNode && n.Data == "a" {
-			if a := classify(Author{ProfileURL: attr(n, "href")}); a.Platform == "linkedin" {
-				a.Name = profileLabelName(n)
-				if first == nil {
-					c := a
-					first = &c
-				}
-				if hasImage(n) {
-					c := a
-					avatar = &c
-				}
+		if a, ok := profileLink(n); ok {
+			if first == nil {
+				c := a
+				first = &c
+			}
+			if hasImage(n) {
+				c := a
+				avatar = &c
 			}
 		}
 		return true
@@ -599,28 +603,55 @@ func linkedInPostAuthor(doc *html.Node, u *url.URL) []Author {
 	return nil
 }
 
-func linkedInPostContainer(doc *html.Node, id string) *html.Node {
-	if id != "" {
-		want := "urn:li:activity:" + id
-		var found *html.Node
-		walkNodes(doc, func(n *html.Node) bool {
-			if found != nil {
+// hasImage reports whether n holds an avatar: an image, figure or svg.
+func hasImage(n *html.Node) bool {
+	return findFirst(n, func(c *html.Node) bool {
+		return c.Type == html.ElementNode && (c.Data == "img" || c.Data == "figure" || c.Data == "svg")
+	}) != nil
+}
+
+const facepilePrefix = "ReactionFacepileCollection-urn:li:activity:"
+
+func linkedInPostContainer(doc *html.Node, urns []string) *html.Node {
+	var marker *html.Node
+	if len(urns) > 0 {
+		marker = findFirst(doc, func(n *html.Node) bool {
+			if n.Type != html.ElementNode {
 				return false
 			}
-			if n.Type != html.ElementNode {
-				return true
-			}
-			for _, k := range []string{"data-urn", "data-id", "data-entity-urn", "data-activity-urn"} {
-				if attr(n, k) == want {
-					found = n
-					return false
+			id := attr(n, "data-testid")
+			for _, urn := range urns {
+				if id != "" && strings.HasSuffix(id, urn) {
+					return true
 				}
+			}
+			return false
+		})
+	} else {
+		// No id in the URL: a page with exactly one reactions bar is one post.
+		var bars []*html.Node
+		walkNodes(doc, func(n *html.Node) bool {
+			if n.Type == html.ElementNode && strings.HasPrefix(attr(n, "data-testid"), facepilePrefix) {
+				bars = append(bars, n)
 			}
 			return true
 		})
-		if found != nil {
-			return found
+		if len(bars) == 1 {
+			marker = bars[0]
 		}
+	}
+	for a := marker; a != nil; a = a.Parent {
+		if holdsPostLink(a) {
+			if holdsNavigation(a) {
+				break // reached past the post into the page chrome
+			}
+			return a
+		}
+	}
+	if card := findFirst(doc, func(n *html.Node) bool {
+		return n.Type == html.ElementNode && strings.HasPrefix(attr(n, "componentkey"), "update-card-focus")
+	}); card != nil {
+		return card
 	}
 	h2 := findFirst(doc, func(n *html.Node) bool {
 		return n.Type == html.ElementNode && n.Data == "h2" && strings.HasPrefix(strings.TrimSpace(text(n)), "Feed post")
@@ -631,18 +662,24 @@ func linkedInPostContainer(doc *html.Node, id string) *html.Node {
 	return h2.Parent
 }
 
-// activityID reads the activity id of a LinkedIn post URL: the
-// urn:li:activity:<id> of a feed/update path or the activity-<id> of a
-// /posts/ slug.
-func activityID(u *url.URL) string {
-	p := u.Path
-	if i := strings.Index(p, "urn:li:activity:"); i >= 0 {
-		return leadingDigits(p[i+len("urn:li:activity:"):])
+// postURNs reads the post ids of a LinkedIn URL as the urn suffixes a
+// reactions bar's testid ends with: urn:li:activity|ugcPost|share:<id> in a
+// feed/update path, or activity-|ugcPost-|share-<id> in a /posts/ slug.
+func postURNs(u *url.URL) []string {
+	var out []string
+	for _, kind := range []string{"activity", "ugcPost", "share"} {
+		if i := strings.Index(u.Path, "urn:li:"+kind+":"); i >= 0 {
+			if id := leadingDigits(u.Path[i+len("urn:li:"+kind+":"):]); id != "" {
+				out = append(out, "urn:li:"+kind+":"+id)
+			}
+		}
+		if i := strings.LastIndex(u.Path, kind+"-"); i >= 0 {
+			if id := leadingDigits(u.Path[i+len(kind)+1:]); id != "" {
+				out = append(out, "urn:li:"+kind+":"+id)
+			}
+		}
 	}
-	if i := strings.LastIndex(p, "activity-"); i >= 0 {
-		return leadingDigits(p[i+len("activity-"):])
-	}
-	return ""
+	return out
 }
 
 func leadingDigits(s string) string {
@@ -653,10 +690,51 @@ func leadingDigits(s string) string {
 	return s[:n]
 }
 
-// hasImage reports whether n holds an avatar: an image, figure or svg.
-func hasImage(n *html.Node) bool {
+// isCommentSubtree reports whether n is the root of a comment: the
+// subtrees the actor search never enters.
+func isCommentSubtree(n *html.Node) bool {
+	if n.Type != html.ElementNode {
+		return false
+	}
+	ck := attr(n, "componentkey")
+	return strings.HasPrefix(ck, "replaceableComment_") || strings.HasPrefix(ck, "CommentComponentReference_") ||
+		strings.HasPrefix(attr(n, "data-id"), "urn:li:comment")
+}
+
+// profileLink returns the LinkedIn profile an anchor links to.
+func profileLink(n *html.Node) (Author, bool) {
+	if n.Type != html.ElementNode || n.Data != "a" {
+		return Author{}, false
+	}
+	a := classify(Author{ProfileURL: attr(n, "href")})
+	if a.Platform != "linkedin" {
+		return Author{}, false
+	}
+	a.Name = profileLabelName(n)
+	return a, true
+}
+
+// holdsPostLink reports whether n holds a profile link outside every
+// comment subtree.
+func holdsPostLink(n *html.Node) bool {
+	found := false
+	walkNodes(n, func(c *html.Node) bool {
+		if found || isCommentSubtree(c) {
+			return false
+		}
+		if _, ok := profileLink(c); ok {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// holdsNavigation reports whether n holds the page's navigation chrome.
+func holdsNavigation(n *html.Node) bool {
 	return findFirst(n, func(c *html.Node) bool {
-		return c.Type == html.ElementNode && (c.Data == "img" || c.Data == "figure" || c.Data == "svg")
+		return c.Type == html.ElementNode && (c.Data == "nav" || c.Data == "header" ||
+			attr(c, "role") == "navigation" || attr(c, "role") == "banner")
 	}) != nil
 }
 
