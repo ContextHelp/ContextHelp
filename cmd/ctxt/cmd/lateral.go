@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -27,7 +28,9 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
+	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 )
 
 // errLateralNotWired re-exports daemon.ErrNotWired so subcommand stubs
@@ -200,6 +203,11 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 	// requires an APIClient operators haven't wired); the resulting
 	// registry is empty until adapters land.
 	deps := daemon.Deps{Publisher: pub}
+	if cfg.AuthorLookup {
+		// Opt-in network fallback for authors a capture did not carry;
+		// the guarded client refuses private-network destinations.
+		deps.AuthorResolver = &authorx.HTTPResolver{Client: safefetch.Default().Client(15 * time.Second)}
+	}
 	if cfg.GitHub.EnableParent {
 		// Operators must provide an APIClient via a custom build —
 		// v1 daemon doesn't inject one. Fall back to disabling github

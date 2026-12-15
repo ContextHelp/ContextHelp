@@ -233,3 +233,22 @@ func TestLoadConfig_PartialStrategyEntryNoOp(t *testing.T) {
 		t.Errorf("Medium gate should be pointer-to-false; got %v", cfg.Roster.MediumStrategy)
 	}
 }
+
+// Author lookup is the one strategy-side network fallback; it is opt-in.
+func TestLoadConfig_AuthorLookupDefaultsOffAndOptsIn(t *testing.T) {
+	cfg, err := LoadConfig(LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AuthorLookup {
+		t.Fatal("AuthorLookup defaults on; want off")
+	}
+	p := writeFile(t, t.TempDir(), "lateral.yaml", "strategies:\n  author_lookup:\n    enabled: true\n")
+	cfg, err = LoadConfig(LoadOptions{ExtraConfigPaths: []string{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AuthorLookup {
+		t.Fatal("AuthorLookup not enabled by strategies.author_lookup.enabled")
+	}
+}

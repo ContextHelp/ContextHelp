@@ -70,6 +70,11 @@ type Deps struct {
 	SubstackClient  substack.SubstackClient
 	BeehiivClient   beehiiv.BeehiivClient
 	YouTubeClient   youtube.YouTubeClient
+
+	// AuthorResolver is the optional network fallback that finds an
+	// author the capture did not carry (youtube, arxiv, medium only).
+	// Nil keeps lateral off the network.
+	AuthorResolver lateral.AuthorResolver
 }
 
 // Build constructs a lateral.Registry populated with every strategy
@@ -116,6 +121,7 @@ func Build(cfg Config, deps Deps) (*lateral.Registry, RegistrationSnapshot) {
 		Substack:  deps.SubstackClient,
 		Beehiiv:   deps.BeehiivClient,
 		YouTube:   deps.YouTubeClient,
+		Authors:   deps.AuthorResolver,
 	}
 	roster.Register(reg, cfg.Roster, rosterDeps)
 	snap.Roster = countRoster(cfg.Roster)
