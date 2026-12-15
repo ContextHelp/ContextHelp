@@ -191,6 +191,14 @@ func Parse(key string, localised bool) Parsed {
 	return p
 }
 
+// IsProfile reports whether key names one profile or channel as a whole
+// (<platform>/profile/<id> or <platform>/channel/<id>), not one of its
+// facets (/media, /uploads, ...): the key of an author.
+func IsProfile(key string) bool {
+	p := Parse(key, false)
+	return (p.EntityType == EntityProfile || p.EntityType == EntityChannel) && len(p.IDParts) == 1
+}
+
 // Get returns the identity key string from preview, or "" if missing.
 //
 // Get is the legacy reader against the Preview-map form. New code

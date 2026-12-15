@@ -33,6 +33,7 @@ type Input struct {
 	Title           string
 	CandidateType   string
 	Strategy        string
+	IdentityKey     string
 	Resolution      identity.Result
 	ParentLifespan  time.Duration
 	ScoringMetadata map[string]any
@@ -103,6 +104,7 @@ func (m *Materializer) Materialize(ctx context.Context, in Input) (Output, error
 			"candidate_type": in.CandidateType,
 			"discovered_by":  in.ParentID,
 			"strategy":       in.Strategy,
+			"identity_key":   in.IdentityKey,
 			"lifecycle": map[string]any{
 				"state":         "probationary",
 				"discovered_at": now.Format(time.RFC3339),

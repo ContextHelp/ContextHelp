@@ -28,10 +28,15 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
 	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/apistore"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
 	lateralfollow "github.com/ideacrafterslabs/ctxt/internal/lateral/follow"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/identity"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/materialize"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 )
 
@@ -228,10 +233,26 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 
 	worker, _ := cmd.Flags().GetString("worker-id")
 	pollIntv, _ := cmd.Flags().GetDuration("poll-interval")
+	// With an event feed, candidates are recorded on the instance through
+	// its API: an author already an entity becomes an edge, a new one a
+	// probationary candidate. Only author profiles are recorded, as there
+	// is no scoring stage yet.
+	var sink lateral.CandidateSink
+	var client *dpkmsclient.Client
+	follow, _ := cmd.Flags().GetBool("follow")
+	if follow {
+		var cerr error
+		if client, cerr = newDpkmsClient(cmd, dpkmsclient.DefaultTimeout); cerr != nil {
+			return cerr
+		}
+		sink = materialize.NewSink(identity.NewResolver(apistore.Graph{C: client}), materialize.New(apistore.Store{C: client})).
+			WithFilter(func(c lateral.Candidate) bool { return identitykey.IsProfile(c.IdentityKey) })
+	}
 	lc, err := daemon.NewLifecycle(daemon.LifecycleOptions{
 		Bus:          b,
 		Registry:     reg,
 		Publisher:    pub,
+		Sink:         sink,
 		WorkerID:     worker,
 		PollInterval: pollIntv,
 	})
@@ -280,11 +301,7 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 	// Live captures arrive over the instance's event stream, the one
 	// `ctxt events --follow` reads; the same endpoint and credential
 	// selection as every other command applies.
-	if follow, _ := cmd.Flags().GetBool("follow"); follow {
-		client, cerr := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
-		if cerr != nil {
-			return cerr
-		}
+	if follow {
 		go func() {
 			ferr := lateralfollow.Run(ctx, lateralfollow.Config{Source: client, Publish: b.Publish})
 			if ferr != nil {

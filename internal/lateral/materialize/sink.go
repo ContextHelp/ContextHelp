@@ -16,6 +16,7 @@ import (
 type Sink struct {
 	resolver *identity.Resolver
 	mat      *Materializer
+	filter   func(lateral.Candidate) bool
 }
 
 var _ lateral.CandidateSink = (*Sink)(nil)
@@ -23,8 +24,19 @@ var _ lateral.CandidateSink = (*Sink)(nil)
 // NewSink wires a resolver and a materializer into a sink.
 func NewSink(r *identity.Resolver, m *Materializer) *Sink { return &Sink{resolver: r, mat: m} }
 
+// WithFilter makes the sink drop every candidate keep rejects: without a
+// scoring and cap stage, a daemon limits what it records to the
+// candidates it trusts, such as author profiles.
+func (s *Sink) WithFilter(keep func(lateral.Candidate) bool) *Sink {
+	s.filter = keep
+	return s
+}
+
 // Accept implements lateral.CandidateSink.
 func (s *Sink) Accept(ctx context.Context, parent lateral.CapturedEvent, c lateral.Candidate) error {
+	if s.filter != nil && !s.filter(c) {
+		return nil
+	}
 	res, err := s.resolver.Resolve(ctx, identity.Candidate{URL: c.URL, IdentityKey: c.IdentityKey, Preview: c.Preview})
 	if err != nil {
 		return fmt.Errorf("materialize: resolve %s: %w", c.URL, err)
@@ -39,6 +51,7 @@ func (s *Sink) Accept(ctx context.Context, parent lateral.CapturedEvent, c later
 		Title:         title,
 		CandidateType: c.CandidateType,
 		Strategy:      c.Strategy,
+		IdentityKey:   c.IdentityKey,
 		Resolution:    res,
 		Preview:       c.Preview,
 	}); err != nil {
