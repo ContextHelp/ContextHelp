@@ -1,0 +1,123 @@
+package follow
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"hop.top/kit/go/console/output"
+	"hop.top/kit/go/runtime/bus"
+
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/events"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+)
+
+// scripted is a Source whose successive Stream calls play scripted runs.
+type scripted struct {
+	runs    []run
+	headers []string
+}
+
+type run struct {
+	events []dpkmsclient.Event
+	err    error
+}
+
+func (s *scripted) Stream(ctx context.Context, r dpkmsclient.Request, fn func(dpkmsclient.Event) error) error {
+	s.headers = append(s.headers, r.Header.Get("Last-Event-ID"))
+	if len(s.runs) == 0 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	cur := s.runs[0]
+	s.runs = s.runs[1:]
+	for _, e := range cur.events {
+		if err := fn(e); err != nil {
+			return err
+		}
+	}
+	return cur.err
+}
+
+const ingestedAuthored = `{"type":"ctxt.runtime.object.ingested","data":{"object_id":"o1","source":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","authors":[{"handle":"RickAstleyYT","platform":"youtube"}]}}`
+const updatedOther = `{"type":"ctxt.runtime.object.updated","data":{"object_id":"o1"}}`
+
+func collect(t *testing.T, s Source, mutate func(*Config)) (got []lateral.CapturedEvent, err error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cfg := Config{Source: s, Backoff: func(int) time.Duration { return time.Millisecond }, Publish: func(_ context.Context, e bus.Event) error {
+		ev, ok := lateral.EventFromBus(e)
+		if ok {
+			got = append(got, ev)
+			if len(got) == 2 {
+				cancel()
+			}
+		}
+		return nil
+	}}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	err = Run(ctx, cfg)
+	return got, err
+}
+
+func TestRun_IngestedEventsReachLateralWithAuthors_OthersIgnored(t *testing.T) {
+	s := &scripted{runs: []run{{events: []dpkmsclient.Event{{ID: "1", Data: []byte(updatedOther)}, {ID: "2", Data: []byte(ingestedAuthored)}}, err: nil}, {events: []dpkmsclient.Event{{ID: "3", Data: []byte(ingestedAuthored)}}}}}
+	got, err := collect(t, s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ObjectID != "o1" || len(got[0].Hints.Authors) != 1 || got[0].Hints.Authors[0].Handle != "RickAstleyYT" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRun_ReconnectsAfterDropResumingFromLastID(t *testing.T) {
+	drop := output.WrapError(errors.New("conn dropped"), output.CodeTransient, output.ExitTransient)
+	s := &scripted{runs: []run{{events: []dpkmsclient.Event{{ID: "7", Data: []byte(ingestedAuthored)}}, err: drop}, {events: []dpkmsclient.Event{{ID: "8", Data: []byte(ingestedAuthored)}}}}}
+	if _, err := collect(t, s, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.headers) < 2 || s.headers[0] != "" || s.headers[1] != "7" {
+		t.Fatalf("Last-Event-ID per connect: %q", s.headers)
+	}
+}
+
+func TestRun_ExpiredIDRestartsWithoutIt(t *testing.T) {
+	expired := &dpkmsclient.RemoteError{StatusCode: http.StatusGone, Code: dpkmsclient.CodeEventIDExpired}
+	s := &scripted{runs: []run{
+		{events: []dpkmsclient.Event{{ID: "7", Data: []byte(ingestedAuthored)}}, err: errors.New("drop")},
+		{err: expired},
+		{events: []dpkmsclient.Event{{ID: "1", Data: []byte(ingestedAuthored)}}},
+	}}
+	if _, err := collect(t, s, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.headers) < 3 || s.headers[1] != "7" || s.headers[2] != "" {
+		t.Fatalf("Last-Event-ID per connect: %q", s.headers)
+	}
+}
+
+func TestRun_RefusedCredentialStopsWithoutRetry(t *testing.T) {
+	denied := output.WrapError(errors.New("revoked"), output.CodeUnauthorized, output.ExitUnauthorized)
+	s := &scripted{runs: []run{{err: denied}, {events: []dpkmsclient.Event{{ID: "1", Data: []byte(ingestedAuthored)}}}}}
+	_, err := collect(t, s, nil)
+	if err == nil || len(s.headers) != 1 {
+		t.Fatalf("err %v connects %d", err, len(s.headers))
+	}
+}
+
+func TestRun_CancelEndsCleanly(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Run(ctx, Config{Source: &scripted{}, Publish: func(context.Context, bus.Event) error { return nil }}); err != nil {
+		t.Fatalf("err %v", err)
+	}
+}
+
+var _ = events.TopicObjectIngested

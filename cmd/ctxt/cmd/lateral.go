@@ -27,9 +27,11 @@ import (
 	"hop.top/kit/go/runtime/bus"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	adapterbus "github.com/ideacrafterslabs/ctxt/internal/lateral/adapters/bus"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
+	lateralfollow "github.com/ideacrafterslabs/ctxt/internal/lateral/follow"
 	"github.com/ideacrafterslabs/ctxt/internal/safefetch"
 )
 
@@ -148,6 +150,7 @@ func init() {
 		c.Flags().String("lateral-config", "", "extra config file appended as the highest-priority layer")
 	}
 	lateralStartCmd.Flags().String("worker-id", "", "worker identifier for the cold-cycle poller (default: lateral-daemon-default)")
+	lateralStartCmd.Flags().Bool("follow", true, "follow the instance's event stream for live captures (--follow=false runs the daemon without a feed)")
 	lateralStartCmd.Flags().Duration("poll-interval", 0, "cold-cycle poll interval (default: 5s)")
 }
 
@@ -273,6 +276,23 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("lateral start: subscribe: %w", err)
 	}
 	defer lc.Stop()
+
+	// Live captures arrive over the instance's event stream, the one
+	// `ctxt events --follow` reads; the same endpoint and credential
+	// selection as every other command applies.
+	if follow, _ := cmd.Flags().GetBool("follow"); follow {
+		client, cerr := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
+		if cerr != nil {
+			return cerr
+		}
+		go func() {
+			ferr := lateralfollow.Run(ctx, lateralfollow.Config{Source: client, Publish: b.Publish})
+			if ferr != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "lateral: event stream: %v\n", ferr)
+				cancel()
+			}
+		}()
+	}
 
 	fmt.Fprintln(cmd.OutOrStdout(), "lateral: daemon running — Ctrl-C to stop")
 	if err := lc.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
