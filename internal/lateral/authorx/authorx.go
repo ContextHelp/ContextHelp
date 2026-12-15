@@ -24,7 +24,7 @@ func Extract(pageURL string, body []byte) []lateral.Author {
 	if err != nil {
 		return nil
 	}
-	s := &scan{meta: map[string][]string{}}
+	s := &scan{meta: map[string][]string{}, host: hostOf(pageURL)}
 	s.walk(doc)
 	return s.authors(pageURL)
 }
@@ -37,14 +37,41 @@ type Head struct {
 	JSONLD []HeadJSONLD        `json:"jsonld"`
 }
 
-// HeadJSONLD is one JSON-LD script body of a Head.
+// HeadJSONLD is one JSON-LD script body of a Head. It reads both forms
+// ibr's head is recorded in: {"text": "..."} and the bare string.
 type HeadJSONLD struct {
 	Text string `json:"text"`
 }
 
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HeadJSONLD) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		j.Text = s
+		return nil
+	}
+	var o struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return err
+	}
+	j.Text = o.Text
+	return nil
+}
+
+func hostOf(pageURL string) string {
+	if u, err := url.Parse(pageURL); err == nil {
+		return strings.ToLower(u.Hostname())
+	}
+	return ""
+}
+
+func isHost(host, apex string) bool { return host == apex || strings.HasSuffix(host, "."+apex) }
+
 // FromHead returns the authors of a page from its head alone; see Extract.
 func FromHead(pageURL string, h Head) []lateral.Author {
-	s := &scan{meta: map[string][]string{}}
+	s := &scan{meta: map[string][]string{}, host: hostOf(pageURL)}
 	for _, m := range h.Meta {
 		k := strings.ToLower(firstNonEmpty(m["name"], m["property"]))
 		if c := strings.TrimSpace(m["content"]); k != "" && c != "" {
@@ -73,14 +100,11 @@ func relIs(rel, want string) bool {
 
 // authors assembles what a scan collected, strongest signal first.
 func (s *scan) authors(pageURL string) []lateral.Author {
-	pu, _ := url.Parse(pageURL)
-	host := ""
-	if pu != nil {
-		host = strings.ToLower(pu.Hostname())
-	}
+	host := hostOf(pageURL)
 	var raw []lateral.Author
 	raw = append(raw, s.jsonld...)
 	raw = append(raw, s.micro...)
+	raw = append(raw, s.page...)
 	raw = append(raw, s.relAuthor...)
 	for _, v := range s.meta["article:author"] {
 		raw = append(raw, fromString(v))
@@ -104,6 +128,8 @@ func (s *scan) authors(pageURL string) []lateral.Author {
 }
 
 type scan struct {
+	host      string
+	page      []lateral.Author // platform page rules: the post's author block
 	meta      map[string][]string
 	jsonld    []lateral.Author
 	micro     []lateral.Author
@@ -134,6 +160,7 @@ func (s *scan) walk(n *html.Node) {
 }
 
 func (s *scan) element(n *html.Node) {
+	s.pageRules(n)
 	switch n.Data {
 	case "meta":
 		k := strings.ToLower(attr(n, "name"))
@@ -233,6 +260,12 @@ func parseJSONLD(raw string) []lateral.Author {
 			}
 			if g, ok := t["@graph"]; ok {
 				find(g)
+			}
+			// A profile page's author is the profile's own person.
+			if t["@type"] == "ProfilePage" {
+				if me, ok := t["mainEntity"]; ok {
+					out = append(out, jsonAuthors(me)...)
+				}
 			}
 		}
 	}
@@ -424,4 +457,57 @@ func same(a, b lateral.Author) bool {
 		return true
 	}
 	return a.Name != "" && strings.EqualFold(a.Name, b.Name)
+}
+
+// pageRules reads the author block of a logged-in platform page, whose
+// head carries no author: the first matching element decides.
+func (s *scan) pageRules(n *html.Node) {
+	if len(s.page) > 0 {
+		return
+	}
+	switch {
+	case isHost(s.host, "x.com") || isHost(s.host, "twitter.com"):
+		// The avatar of a post carries its author's handle.
+		const prefix = "UserAvatar-Container-"
+		if id := attr(n, "data-testid"); strings.HasPrefix(id, prefix) {
+			if h := strings.TrimPrefix(id, prefix); h != "" && h != "unknown" {
+				s.page = append(s.page, lateral.Author{Handle: h, Platform: "x", ProfileURL: "https://x.com/" + h})
+			}
+		}
+	case isHost(s.host, "linkedin.com") && n.Data == "a":
+		// The first profile link of a post page is its actor.
+		a := classify(lateral.Author{ProfileURL: attr(n, "href")})
+		if a.Platform == "linkedin" {
+			a.Name = profileLabelName(n)
+			s.page = append(s.page, a)
+		}
+	}
+}
+
+// profileLabelName reads "Name" from the "View Name's profile" label
+// LinkedIn puts on a profile link's avatar.
+func profileLabelName(n *html.Node) string {
+	var name string
+	var visit func(*html.Node)
+	visit = func(c *html.Node) {
+		if name != "" {
+			return
+		}
+		if c.Type == html.ElementNode {
+			l := attr(c, "aria-label")
+			if rest, ok := strings.CutPrefix(l, "View "); ok {
+				for _, suffix := range []string{"\u2019s profile", "'s profile"} {
+					if v, ok := strings.CutSuffix(rest, suffix); ok {
+						name = strings.TrimSpace(v)
+						return
+					}
+				}
+			}
+		}
+		for k := c.FirstChild; k != nil; k = k.NextSibling {
+			visit(k)
+		}
+	}
+	visit(n)
+	return name
 }

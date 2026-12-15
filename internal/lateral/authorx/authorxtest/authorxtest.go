@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -54,4 +55,17 @@ func (r Resolver) ResolveAuthors(_ context.Context, pageURL string) ([]lateral.A
 func Client(t testing.TB, name string) *http.Client {
 	_, file, _, _ := runtime.Caller(0)
 	return cassette.Client(t, filepath.Join(filepath.Dir(file), "..", "testdata", "cassettes", name))
+}
+
+// Recorded extracts the authors of pageURL from the page excerpt recorded
+// as authorx/testdata/recordings/<name> (an author block of a post
+// captured through ibr).
+func Recorded(t testing.TB, pageURL, name string) []lateral.Author {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "testdata", "recordings", name))
+	if err != nil {
+		t.Fatalf("authorxtest: %v", err)
+	}
+	return authorx.Extract(pageURL, b)
 }
