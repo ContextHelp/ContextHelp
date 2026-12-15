@@ -528,7 +528,18 @@ BROWSER_EXT_E2E_ARGS ?=
 e2e-browser-ext: build-dpkms
 	cd $(BROWSER_EXT) && DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e --mode production $(BROWSER_EXT_E2E_ARGS)
 
-.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-browser-ext-chromium e2e-browser-ext
+## screenshots-browser-ext: Write the browser extension's README screenshots to extensions/browser/docs/screenshots
+##
+## The e2e harness (a freshly built bin/dpkms, the extension built in
+## production mode) running e2e/screenshots.shots.ts through
+## playwright.screenshots.config.ts; the e2e suite's config matches
+## *.spec.ts only, so e2e-browser-ext and CI never run it. Uses ports 47610
+## and 47611 on 127.0.0.1. Compares nothing; review and commit the PNGs.
+## Needs Playwright's Chromium (install-browser-ext-chromium).
+screenshots-browser-ext: build-dpkms
+	cd $(BROWSER_EXT) && DPKMS_BIN=$(CURDIR)/$(DPKMS_BINARY) EXO_PUBLIC_CTXT_SERVER_URL=$(BROWSER_EXT_E2E_SERVER_URL) $(PNPM) run e2e --mode production --config playwright.screenshots.config.ts
+
+.PHONY: build-exo install-browser-ext check-browser-ext test-browser-ext build-browser-ext zip-browser-ext check-browser-ext-zips install-browser-ext-chromium e2e-browser-ext screenshots-browser-ext
 
 ## check-searchgraph-viewer-dist: Rebuild the viewer; fail if the committed bundle drifts
 ##

@@ -80,15 +80,26 @@ const PAGES: Record<string, string> = {
 <body><p>Somewhere else.</p></body></html>`,
 };
 
-async function startSite(): Promise<{ site: Site; close: () => Promise<void> }> {
+/**
+ * Serve `pages` (path to HTML) on 127.0.0.1, on `port` or one the OS
+ * picks; `site` names /article and /other on it, under `host` (a name the
+ * browser resolves to 127.0.0.1, such as localhost).
+ */
+export async function startSite({
+  pages = PAGES,
+  port = 0,
+  host = '127.0.0.1',
+}: { pages?: Record<string, string>; port?: number; host?: string } = {}): Promise<{ site: Site; close: () => Promise<void> }> {
   const srv = http.createServer((req, res) => {
-    const body = PAGES[new URL(req.url ?? '/', 'http://site').pathname];
+    const body = pages[new URL(req.url ?? '/', 'http://site').pathname];
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(body ?? 'not found');
   });
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-  const { port } = srv.address() as net.AddressInfo;
-  const origin = `http://127.0.0.1:${port}`;
+  await new Promise<void>((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(port, '127.0.0.1', resolve);
+  });
+  const origin = `http://${host}:${(srv.address() as net.AddressInfo).port}`;
   return {
     site: { article: `${origin}/article`, other: `${origin}/other` },
     // The browser keeps its connections alive; close would wait on them.
@@ -125,17 +136,22 @@ export { expect };
 
 /**
  * Save the settings on the options page, as a user does: server URL (the
- * proxy), API token, default profile and the lookups checkbox.
+ * proxy), API token, default profile (`profile`, E2E_PROFILE unless given)
+ * and the lookups checkbox.
  */
 export async function configure(
   extension: ExtensionFixture,
   server: Server,
-  { token = E2E_TOKEN, lookups = true }: { token?: string; lookups?: boolean } = {},
+  {
+    token = E2E_TOKEN,
+    lookups = true,
+    profile = E2E_PROFILE,
+  }: { token?: string; lookups?: boolean; profile?: string } = {},
 ): Promise<void> {
   const options = await extension.openOptions();
   await options.getByLabel('Server URL').fill(server.url);
   await options.getByLabel('API token').fill(token);
-  await options.getByLabel('Default profile (optional)').fill(E2E_PROFILE);
+  await options.getByLabel('Default profile (optional)').fill(profile);
   const lookupsBox = options.getByRole('checkbox', { name: 'Look up the page you are on' });
   if (lookups) {
     await lookupsBox.click(); // asks for the tabs grant

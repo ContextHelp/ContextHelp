@@ -7,8 +7,9 @@
  * - Config: sqlite store in the temp directory; protected access bound to
  *   loopback, with one API key declared by hash (E2E_TOKEN, principal
  *   owner, roles reader and writer), no sign-in ceremonies; profile
- *   `work` is the default; every provider role pinned to the stub, so
- *   nothing calls a hosted model.
+ *   `work` is the default, unless the caller declares its own profiles;
+ *   every provider role pinned to the stub, so nothing calls a hosted
+ *   model.
  * - Secrets: E2E_TOKEN and BUS_TOKEN are random per run (per worker
  *   process); only the key's hash is written to disk.
  * - Env: an allowlist (PATH, TMPDIR, locale, TZ, user name) plus HOME and
@@ -27,7 +28,8 @@
  * request once dpkms has answered it, keyed by method and path (query
  * dropped), with the status. While dpkms is stopped the proxy drops the
  * connection without counting, so the client sees a network failure, the
- * same as an unreachable server.
+ * same as an unreachable server. The proxy listens on a port the OS picks
+ * unless given one, and passes bodies through unless given a JSON rewrite.
  */
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -123,7 +125,15 @@ function sha256(s: string): string {
   return createHash('sha256').update(s).digest('hex');
 }
 
-function configYaml(dir: string): string {
+/** A profile the e2e dpkms declares: its slug and description; the first is the default. */
+export interface ProfileSpec {
+  slug: string;
+  description: string;
+}
+
+const DEFAULT_PROFILES: readonly ProfileSpec[] = [{ slug: E2E_PROFILE, description: 'e2e' }];
+
+function configYaml(dir: string, profiles: readonly ProfileSpec[] = DEFAULT_PROFILES): string {
   return `storage:
   type: sqlite
   path: ${JSON.stringify(path.join(dir, 'dpkms.db'))}
@@ -138,10 +148,9 @@ server:
         roles: [reader, writer]
 profile:
   profiles:
-    ${E2E_PROFILE}:
-      default: true
-      description: e2e
-browser:
+${profiles
+  .map((p, i) => `    ${p.slug}:\n${i === 0 ? '      default: true\n' : ''}      description: ${JSON.stringify(p.description)}\n`)
+  .join('')}browser:
   enabled: false
 providers:
 ${PROVIDER_ROLES.map((r) => `  ${r}:\n    backend: stub\n`).join('')}`;
@@ -208,13 +217,13 @@ export interface Dpkms {
   log(): string;
 }
 
-/** Writes the config and starts dpkms serve. */
-export async function startDpkms(): Promise<Dpkms> {
+/** Writes the config (`profiles`: the declared profiles, first one default) and starts dpkms serve. */
+export async function startDpkms({ profiles }: { profiles?: readonly ProfileSpec[] } = {}): Promise<Dpkms> {
   const bin = await dpkmsBinary();
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ctxt-e2e-dpkms-'));
   await mkdir(path.join(dir, 'config'), { recursive: true });
   const cfg = path.join(dir, 'dpkms.yaml');
-  await writeFile(cfg, configYaml(dir), { mode: 0o600 });
+  await writeFile(cfg, configYaml(dir, profiles), { mode: 0o600 });
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   let child: ChildProcess | undefined;
@@ -293,8 +302,19 @@ export interface CountingProxy {
   close(): Promise<void>;
 }
 
+export interface ProxyOptions {
+  /** Port to listen on; 0 (the default) lets the OS pick. */
+  port?: number;
+  /**
+   * Rewrites each JSON response body before the client sees it (Content-Length
+   * recomputed; upstream compression turned off so the body is plain text).
+   * Other responses, the event stream included, pass through as they are.
+   */
+  rewriteJson?: (body: string) => string;
+}
+
 /** A reverse proxy to `target` that counts answered requests. */
-export async function startProxy(target: string): Promise<CountingProxy> {
+export async function startProxy(target: string, { port = 0, rewriteJson }: ProxyOptions = {}): Promise<CountingProxy> {
   const upstream = new URL(target);
   let log: Counted[] = [];
   const server = http.createServer((req, res) => {
@@ -307,12 +327,24 @@ export async function startProxy(target: string): Promise<CountingProxy> {
         method,
         path: req.url,
         // Host names dpkms, a loopback name a protected instance answers to.
-        headers: { ...req.headers, host: upstream.host },
+        headers: rewriteJson
+          ? { ...req.headers, host: upstream.host, 'accept-encoding': 'identity' }
+          : { ...req.headers, host: upstream.host },
       },
       (upRes) => {
         log.push({ method, path: pathname, status: upRes.statusCode ?? 0 });
-        res.writeHead(upRes.statusCode ?? 502, upRes.headers);
-        upRes.pipe(res);
+        if (!rewriteJson || !String(upRes.headers['content-type'] ?? '').startsWith('application/json')) {
+          res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+          upRes.pipe(res);
+          return;
+        }
+        const chunks: Buffer[] = [];
+        upRes.on('data', (c: Buffer) => chunks.push(c));
+        upRes.on('end', () => {
+          const body = Buffer.from(rewriteJson(Buffer.concat(chunks).toString('utf8')), 'utf8');
+          res.writeHead(upRes.statusCode ?? 502, { ...upRes.headers, 'content-length': String(body.length) });
+          res.end(body);
+        });
       },
     );
     // dpkms down: drop the client connection, as an unreachable server would.
@@ -327,12 +359,12 @@ export async function startProxy(target: string): Promise<CountingProxy> {
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
+    server.listen(port, '127.0.0.1', () => resolve());
   });
-  const { port } = server.address() as net.AddressInfo;
+  const bound = (server.address() as net.AddressInfo).port;
   const match = (method: string, p: string) => log.filter((r) => r.method === method && r.path === p);
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://127.0.0.1:${bound}`,
     count: (method, p) => match(method, p).length,
     requests: (method, p) => match(method, p),
     all: () => [...log],
@@ -357,11 +389,18 @@ export interface Server {
   stop(): Promise<void>;
 }
 
-export async function startServer(): Promise<Server> {
-  const dpkms = await startDpkms();
+/**
+ * `profiles`: as startDpkms. `proxy`: as startProxy (a fixed port keeps
+ * the server URL the same across runs).
+ */
+export async function startServer({
+  profiles,
+  proxy: proxyOptions,
+}: { profiles?: readonly ProfileSpec[]; proxy?: ProxyOptions } = {}): Promise<Server> {
+  const dpkms = await startDpkms({ profiles });
   let proxy: CountingProxy;
   try {
-    proxy = await startProxy(dpkms.url);
+    proxy = await startProxy(dpkms.url, proxyOptions);
   } catch (err) {
     await dpkms.stop();
     await rm(dpkms.dir, { recursive: true, force: true });
