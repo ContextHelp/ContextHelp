@@ -392,3 +392,19 @@ func TestHostBackedIDParts_BuildIntegration(t *testing.T) {
 		t.Errorf("Build with nil HostBackedIDParts = %q, want \"\"", got)
 	}
 }
+
+func TestIsProfile(t *testing.T) {
+	for key, want := range map[string]bool{
+		"x/profile/jack":                true,
+		"youtube/channel/handle_rick":   true,
+		"x/profile/jack/media":          false,
+		"youtube/channel/UCabc/uploads": false,
+		"medium/article/user/slug":      false,
+		"x/thread/jack_1":               false,
+		"bad":                           false,
+	} {
+		if got := identitykey.IsProfile(key); got != want {
+			t.Errorf("IsProfile(%q) = %v, want %v", key, got, want)
+		}
+	}
+}

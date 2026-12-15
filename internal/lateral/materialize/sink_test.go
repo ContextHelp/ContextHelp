@@ -64,3 +64,20 @@ func TestSink_KnownAuthorEdgeOnlyNewAuthorCandidate(t *testing.T) {
 		t.Fatalf("record metadata %+v", meta)
 	}
 }
+
+func TestSink_FilterDropsRejectedCandidates(t *testing.T) {
+	st := &memStore{}
+	s := NewSink(identity.NewResolver(keyGraph{}), New(st)).WithFilter(func(c lateral.Candidate) bool { return c.CandidateType == "x_profile" })
+	if err := s.Accept(context.Background(), lateral.CapturedEvent{ObjectID: "p"}, lateral.Candidate{URL: "https://x.com/jack/media", CandidateType: "x_media", IdentityKey: "x/profile/jack/media"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.records) != 0 || len(st.edges) != 0 {
+		t.Fatalf("filtered candidate written: %v %v", st.records, st.edges)
+	}
+	if err := s.Accept(context.Background(), lateral.CapturedEvent{ObjectID: "p"}, author); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.records) != 1 {
+		t.Fatalf("kept candidate not written: %v", st.records)
+	}
+}

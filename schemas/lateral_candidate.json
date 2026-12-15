@@ -15,6 +15,7 @@
         "candidate_type": {"type": "string"},
         "discovered_by":  {"type": "string"},
         "strategy":       {"type": "string"},
+        "identity_key":   {"type": "string"},
         "lifecycle": {
           "type": "object",
           "required": ["state", "discovered_at", "expires_at"],
