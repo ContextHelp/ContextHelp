@@ -397,3 +397,55 @@ func TestPromoteLateralCandidate_ConflictMessageNamesTheTakenSlugOrKey(t *testin
 		t.Fatalf("message %v", err)
 	}
 }
+
+// The discovered_by edge of a new candidate is unique in storage: a writer
+// that lost the race to link the same pair gets success, not an error.
+type clashingEdges struct{ storage.EdgeStore }
+
+func (clashingEdges) Create(_ context.Context, e *storage.Edge) error {
+	if e.EdgeType == "discovered_by" {
+		return storage.ErrAlreadyExists
+	}
+	return nil
+}
+
+type clashingDriver struct{ storage.StorageDriver }
+
+func (d clashingDriver) Edges() storage.EdgeStore { return clashingEdges{d.StorageDriver.Edges()} }
+
+func TestAddLateralCandidate_RacedDiscoveredByEdgeIsNotAnError(t *testing.T) {
+	svc := newTestService(t)
+	seedLinkObjects(t, svc, "parent")
+	svc.store = clashingDriver{svc.store}
+	res, err := svc.AddLateralCandidate(ownerCtx(), candReq("x/profile/raced"))
+	if err != nil || res.CandidateID == "" || res.Edge != "discovered_by" {
+		t.Fatalf("raced add: %+v, %v", res, err)
+	}
+}
+
+func TestPromoteLateralCandidate_NoLifecycleSaysSo(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	now := time.Now().Truncate(time.Second)
+	if err := svc.store.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: "bare", Type: ObjectTypeLateralCandidate, CreatedAt: now, UpdatedAt: now,
+		Metadata: map[string]any{"identity_key": "x/profile/bare"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.PromoteLateralCandidate(ctx, "bare")
+	if !errors.Is(err, ErrInvalidLateralCandidate) || !strings.Contains(err.Error(), "has no lifecycle state") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAddLateralCandidate_FutureDiscoveryNamesTheInstanceTime(t *testing.T) {
+	svc := newTestService(t)
+	seedLinkObjects(t, svc, "parent")
+	req := candReq("")
+	req.Lifecycle = &LateralLifecycle{State: "probationary", DiscoveredAt: time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339), ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)}
+	_, err := svc.AddLateralCandidate(ownerCtx(), req)
+	if !errors.Is(err, ErrInvalidLateralCandidate) || !strings.Contains(err.Error(), "instance time") {
+		t.Fatalf("got %v", err)
+	}
+}
