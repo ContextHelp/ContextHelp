@@ -139,3 +139,33 @@ func TestHintsRoundTrip_CanonicalHostFallback(t *testing.T) {
 		t.Fatal("CanonicalHost=*.substack.com hint must unlock custom-domain match")
 	}
 }
+
+// Platform's own site (apex, www, app) is not a publication: the parent
+// claims it, the publication child must not.
+func TestPublication_PlatformSiteNotClaimed(t *testing.T) {
+	pub := NewPublication(nil)
+	parent := NewParent(nil)
+	for _, u := range []string{
+		"https://substack.com/",
+		"https://www.substack.com/",
+		"https://app.substack.com/",
+		"https://www.substack.com/archive",
+	} {
+		ev := lateral.CapturedEvent{SourceURL: u}
+		if pub.Applies(context.Background(), ev).Matches {
+			t.Errorf("%s: publication must not claim platform site", u)
+		}
+		if !parent.Applies(context.Background(), ev).Matches {
+			t.Errorf("%s: parent should still claim platform site", u)
+		}
+	}
+}
+
+func TestPublication_PublicationSubdomainStillClaimed(t *testing.T) {
+	pub := NewPublication(nil)
+	for _, u := range []string{"https://writer.substack.com/", "https://writer.substack.com/archive"} {
+		if !pub.Applies(context.Background(), lateral.CapturedEvent{SourceURL: u}).Matches {
+			t.Errorf("%s: publication should claim", u)
+		}
+	}
+}

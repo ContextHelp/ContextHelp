@@ -26,8 +26,12 @@ func (*PublicationStrategy) Applies(_ context.Context, ev lateral.CapturedEvent)
 	if d.Platform != customdomain.PlatformSubstack {
 		return lateral.AppliesResult{}
 	}
-	_, parts, err := parseURL(ev.SourceURL)
+	u, parts, err := parseURL(ev.SourceURL)
 	if err != nil {
+		return lateral.AppliesResult{}
+	}
+	// The platform's own site (apex, www., app., ...) is not a publication.
+	if customdomain.IsPlatformSite(u.Hostname(), customdomain.PlatformSubstack) {
 		return lateral.AppliesResult{}
 	}
 	if len(parts) == 0 || (len(parts) == 1 && parts[0] == "archive") {
