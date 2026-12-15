@@ -2,6 +2,7 @@ package authors
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,22 +130,115 @@ func TestExtract_LinkedInPostFoundByItsActivityURN(t *testing.T) {
 	}
 }
 
-// Without the heading and the card fallbacks the reactions bar alone has to
-// find the post: by the URL's id, or, with no id, as the page's only bar.
-func TestExtract_LinkedInReactionsBarAloneFindsThePost(t *testing.T) {
-	page := strings.ReplaceAll(string(recording(t, "linkedin_post_structure.html")), "update-card-focus", "x-card")
+// post builds one post card of a LinkedIn page in the real structure:
+// update-card-focus holding the actor's avatar link, then the post's
+// reactions bar; urn is the bar's urn suffix (e.g. activity:11).
+func post(actor, urn string) string {
+	return `<div class="post"><div componentkey="update-card-focus-` + actor + `"><a href="https://www.linkedin.com/in/` + actor + `/"><img alt="x"></a></div>` +
+		`<div data-testid="ReactionFacepileCollection-urn:li:` + urn + `"></div></div>`
+}
+
+const chrome = `<header><nav><a href="https://www.linkedin.com/in/viewer-example/"><img alt="v"></a></nav></header>`
+
+// A feed of several posts, each with its card: the post is the one whose
+// reactions bar matches the URL's id. An id the page does not carry, a URL
+// with no id, and pages that are no post (/feed/, a recent-activity list)
+// name no post, and the first card's actor is never credited by default.
+func TestExtract_LinkedInFeedOfPostsNamesOnlyTheMatchingOne(t *testing.T) {
+	feed := []byte(chrome + `<main>` + post("author-one", "activity:11") + post("author-two", "activity:22") + `</main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:22", feed); len(got) != 1 || got[0].Handle != "author-two" {
+		t.Errorf("matching id: got %+v", got)
+	}
+	if got := Extract("https://www.linkedin.com/posts/someone_t-activity-11-AbCd", feed); len(got) != 1 || got[0].Handle != "author-one" {
+		t.Errorf("slug id: got %+v", got)
+	}
 	for _, u := range []string{
-		"https://www.linkedin.com/feed/update/urn:li:activity:7411490079984250880",
-		"https://www.linkedin.com/posts/satyanadella_some-title", // no id: the single bar
+		"https://www.linkedin.com/feed/update/urn:li:activity:999", // wrong id, two posts
+		"https://www.linkedin.com/posts/someone_a-title",           // no id, two bars
+		"https://www.linkedin.com/feed/",
+		"https://www.linkedin.com/in/someone/recent-activity/all/",
 	} {
-		if got := Extract(u, []byte(page)); len(got) != 1 || got[0].Handle != "satyanadella" {
+		if got := Extract(u, feed); len(got) != 0 {
+			t.Errorf("%s: credited %+v", u, got)
+		}
+	}
+}
+
+// Several reactions bars but a single card (the other posts' cards are not
+// rendered yet) is still a feed: an id that matches no bar names no post.
+func TestExtract_LinkedInTwoBarsOneCardIsStillAFeed(t *testing.T) {
+	page := []byte(chrome + `<main>` + post("author-one", "activity:11") + `<div class="post"><div data-testid="ReactionFacepileCollection-urn:li:activity:22"></div></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:999", page); len(got) != 0 {
+		t.Fatalf("credited %+v", got)
+	}
+}
+
+// A page of exactly one post names it even under a wrong id (a share id in
+// the URL, a redirected URL): the one card is the post.
+func TestExtract_LinkedInOnePostPageSurvivesAWrongID(t *testing.T) {
+	page := []byte(chrome + `<main>` + post("author-one", "activity:11") + `</main>`)
+	for _, u := range []string{
+		"https://www.linkedin.com/feed/update/urn:li:activity:999",
+		"https://www.linkedin.com/posts/someone_t-share-7411490079392595969-bElE/",
+	} {
+		if got := Extract(u, page); len(got) != 1 || got[0].Handle != "author-one" {
 			t.Errorf("%s: got %+v", u, got)
 		}
 	}
-	// A feed (two bars) with no id in the URL names no post.
-	feed := strings.Replace(page, "</main>", `<div data-testid="ReactionFacepileCollection-urn:li:activity:1"></div></main>`, 1)
-	if got := Extract("https://www.linkedin.com/posts/satyanadella_some-title", []byte(feed)); len(got) != 0 {
-		t.Errorf("two bars, no id: credited %+v", got)
+	// ... but not a page that is not a post.
+	if got := Extract("https://www.linkedin.com/feed/", page); len(got) != 0 {
+		t.Errorf("/feed/ credited %+v", got)
+	}
+}
+
+// Bars of every urn kind count: two posts of different kinds are a feed.
+func TestExtract_LinkedInBarsOfAnyKindCountAsPosts(t *testing.T) {
+	page := []byte(chrome + `<main>` + post("author-one", "activity:11") + post("author-two", "ugcPost:22") + `</main>`)
+	if got := Extract("https://www.linkedin.com/posts/someone_a-title", page); len(got) != 0 {
+		t.Fatalf("credited %+v", got)
+	}
+}
+
+// The viewer's comment composer sits inside the post's card: its avatar
+// link, ahead of the actor in document order, is never credited.
+func TestExtract_LinkedInComposerAvatarIsNotTheActor(t *testing.T) {
+	page := []byte(chrome + `<main><div componentkey="update-card-focusX">
+<div componentkey="commentBox-Y"><a href="https://www.linkedin.com/in/viewer-example/"><img alt="v"></a><div role="textbox"></div></div>
+<a href="https://www.linkedin.com/in/actor-example/"><img alt="a"></a>
+<div data-testid="ReactionFacepileCollection-urn:li:activity:9"></div></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page); len(got) != 1 || got[0].Handle != "actor-example" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// Inside the container found from the bar, update-card-focus is preferred:
+// a wide container (the comment list) also holds other profile links.
+func TestExtract_LinkedInPrefersTheCardInsideTheContainer(t *testing.T) {
+	page := []byte(`<main><div data-testid="CgsI-commentList">
+<a href="https://www.linkedin.com/in/stray-example/"><img alt="s"></a>
+<div componentkey="update-card-focusX"><a href="https://www.linkedin.com/in/actor-example/"><img alt="a"></a></div>
+<div data-testid="ReactionFacepileCollection-urn:li:activity:9"></div></div></main>`)
+	if got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:9", page); len(got) != 1 || got[0].Handle != "actor-example" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// Only the slug's trailing -<kind>-<id> segment is a post id: a title
+// containing "share-5" or "activity-3" is not.
+func TestPostURNs_OnlyTheTrailingSlugSegment(t *testing.T) {
+	cases := map[string][]string{
+		"/posts/x_the-share-5-ways-activity-3-notes-activity-7411490079984250880-Vb5v": {"urn:li:activity:7411490079984250880"},
+		"/posts/x_t-ugcPost-123-AbCd/":       {"urn:li:ugcPost:123"},
+		"/posts/x_t-share-9":                 {"urn:li:share:9"},
+		"/feed/update/urn:li:activity:77":    {"urn:li:activity:77"},
+		"/posts/x_the-share-5-ways-and-more": nil,
+	}
+	for path, want := range cases {
+		u, _ := url.Parse("https://www.linkedin.com" + path)
+		got := postURNs(u)
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s: got %v want %v", path, got, want)
+		}
 	}
 }
 
