@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: 412d5b13
+recorded_at: "2026-12-15T00:15:12Z"
+payload:
+    method: GET
+    url: https://github.com/golang/go

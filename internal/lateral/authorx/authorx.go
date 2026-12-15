@@ -1,0 +1,382 @@
+// Package authorx extracts the author(s) of a fetched page: JSON-LD,
+// schema.org microdata, <link/a rel=author>, and the meta tags
+// (author, article:author, citation_author, twitter:creator). It never
+// fetches anything; the capture pipeline feeds it the page it already
+// fetched, and a strategy's AuthorResolver feeds it a page it fetched
+// itself.
+package authorx
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+
+	"golang.org/x/net/html"
+
+	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+)
+
+// Extract returns the authors of the page served at pageURL, strongest
+// signal first, at most lateral.MaxAuthors. A page with no author signal
+// yields nil.
+func Extract(pageURL string, body []byte) []lateral.Author {
+	doc, err := html.Parse(strings.NewReader(string(body)))
+	if err != nil {
+		return nil
+	}
+	pu, _ := url.Parse(pageURL)
+	host := ""
+	if pu != nil {
+		host = strings.ToLower(pu.Hostname())
+	}
+
+	s := &scan{meta: map[string][]string{}}
+	s.walk(doc)
+
+	var raw []lateral.Author
+	raw = append(raw, s.jsonld...)
+	raw = append(raw, s.micro...)
+	raw = append(raw, s.relAuthor...)
+	for _, v := range s.meta["article:author"] {
+		raw = append(raw, fromString(v))
+	}
+	for _, v := range s.meta["citation_author"] {
+		raw = append(raw, lateral.Author{Name: flipName(v), Platform: platformOfHost(host)})
+	}
+	for _, v := range s.meta["author"] {
+		raw = append(raw, lateral.Author{Name: strings.TrimSpace(v)})
+	}
+	for _, v := range s.meta["twitter:creator"] {
+		raw = append(raw, xHandle(v, host))
+	}
+	if gh := s.meta["octolytics-dimension-user_login"]; len(gh) > 0 {
+		raw = append(raw, lateral.Author{
+			Name: gh[0], Handle: gh[0], Platform: "github",
+			ProfileURL: "https://github.com/" + gh[0],
+		})
+	}
+	return merge(raw)
+}
+
+type scan struct {
+	meta      map[string][]string
+	jsonld    []lateral.Author
+	micro     []lateral.Author
+	relAuthor []lateral.Author
+}
+
+func attr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func (s *scan) walk(n *html.Node) {
+	if n.Type == html.ElementNode {
+		s.element(n)
+		if attr(n, "itemprop") == "author" && (attr(n, "itemscope") != "" || attr(n, "itemtype") != "") {
+			if a, ok := microAuthor(n); ok {
+				s.micro = append(s.micro, a)
+			}
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		s.walk(c)
+	}
+}
+
+func (s *scan) element(n *html.Node) {
+	switch n.Data {
+	case "meta":
+		k := strings.ToLower(attr(n, "name"))
+		if k == "" {
+			k = strings.ToLower(attr(n, "property"))
+		}
+		if c := strings.TrimSpace(attr(n, "content")); k != "" && c != "" {
+			s.meta[k] = append(s.meta[k], c)
+		}
+	case "link", "a":
+		if !hasRel(n, "author") {
+			return
+		}
+		h := attr(n, "href")
+		if h == "" {
+			return
+		}
+		a := fromString(h)
+		if a.Name == "" && n.Data == "a" {
+			a.Name = strings.TrimSpace(text(n))
+		}
+		s.relAuthor = append(s.relAuthor, a)
+	case "script":
+		if strings.EqualFold(attr(n, "type"), "application/ld+json") && n.FirstChild != nil {
+			s.jsonld = append(s.jsonld, parseJSONLD(n.FirstChild.Data)...)
+		}
+	}
+}
+
+func hasRel(n *html.Node, want string) bool {
+	for _, f := range strings.Fields(strings.ToLower(attr(n, "rel"))) {
+		if f == want {
+			return true
+		}
+	}
+	return false
+}
+
+func text(n *html.Node) string {
+	if n.Type == html.TextNode {
+		return n.Data
+	}
+	var b strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		b.WriteString(text(c))
+	}
+	return b.String()
+}
+
+// microAuthor reads the name and url props nested in an itemprop=author
+// element.
+func microAuthor(n *html.Node) (lateral.Author, bool) {
+	var a lateral.Author
+	var visit func(*html.Node)
+	visit = func(c *html.Node) {
+		if c.Type == html.ElementNode {
+			switch attr(c, "itemprop") {
+			case "name":
+				if a.Name == "" {
+					a.Name = firstNonEmpty(attr(c, "content"), strings.TrimSpace(text(c)))
+				}
+			case "url":
+				if a.ProfileURL == "" {
+					a.ProfileURL = firstNonEmpty(attr(c, "href"), attr(c, "content"))
+				}
+			}
+		}
+		for k := c.FirstChild; k != nil; k = k.NextSibling {
+			visit(k)
+		}
+	}
+	visit(n)
+	if a.Name == "" && a.ProfileURL == "" {
+		return a, false
+	}
+	return classify(a), true
+}
+
+func parseJSONLD(raw string) []lateral.Author {
+	var v any
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		return nil
+	}
+	var out []lateral.Author
+	var find func(any)
+	find = func(v any) {
+		switch t := v.(type) {
+		case []any:
+			for _, e := range t {
+				find(e)
+			}
+		case map[string]any:
+			for _, k := range []string{"author", "creator"} {
+				if av, ok := t[k]; ok {
+					out = append(out, jsonAuthors(av)...)
+				}
+			}
+			if g, ok := t["@graph"]; ok {
+				find(g)
+			}
+		}
+	}
+	find(v)
+	return out
+}
+
+func jsonAuthors(v any) []lateral.Author {
+	switch t := v.(type) {
+	case string:
+		return []lateral.Author{fromString(t)}
+	case []any:
+		var out []lateral.Author
+		for _, e := range t {
+			out = append(out, jsonAuthors(e)...)
+		}
+		return out
+	case map[string]any:
+		a := lateral.Author{}
+		a.Name, _ = t["name"].(string)
+		a.ProfileURL, _ = t["url"].(string)
+		if a.ProfileURL == "" {
+			a.ProfileURL, _ = t["@id"].(string)
+		}
+		if !strings.HasPrefix(a.ProfileURL, "http") {
+			a.ProfileURL = ""
+		}
+		if a.Name == "" && a.ProfileURL == "" {
+			return nil
+		}
+		return []lateral.Author{classify(a)}
+	}
+	return nil
+}
+
+// fromString reads a profile URL or a plain name.
+func fromString(s string) lateral.Author {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
+		return classify(lateral.Author{ProfileURL: s})
+	}
+	if strings.HasPrefix(s, "/") {
+		return lateral.Author{}
+	}
+	return lateral.Author{Name: s}
+}
+
+func xHandle(v, pageHost string) lateral.Author {
+	h := strings.TrimPrefix(strings.TrimSpace(v), "@")
+	if h == "" {
+		return lateral.Author{}
+	}
+	a := lateral.Author{Handle: h, ProfileURL: "https://x.com/" + h}
+	// On X itself the creator tag names the post's author; elsewhere it is
+	// the author's X account, which the page's own platform does not own.
+	if pageHost == "x.com" || strings.HasSuffix(pageHost, ".x.com") ||
+		pageHost == "twitter.com" || strings.HasSuffix(pageHost, ".twitter.com") {
+		a.Platform = "x"
+	}
+	return a
+}
+
+// profileRule maps a profile-URL host to a platform and how its handle
+// sits in the path.
+type profileRule struct {
+	platform string
+	// prefix is the path form that carries the handle: "@" (the first
+	// segment starts with it) or a literal first segment ("in",
+	// "channel"); "" takes the first segment as is.
+	prefix string
+}
+
+var profileHosts = map[string]profileRule{
+	"medium.com":       {"medium", "@"},
+	"substack.com":     {"substack", "@"},
+	"www.substack.com": {"substack", "@"},
+	"x.com":            {"x", ""},
+	"www.x.com":        {"x", ""},
+	"twitter.com":      {"x", ""},
+	"www.twitter.com":  {"x", ""},
+	"youtube.com":      {"youtube", "@"},
+	"www.youtube.com":  {"youtube", "@"},
+	"linkedin.com":     {"linkedin", "in"},
+	"www.linkedin.com": {"linkedin", "in"},
+	"github.com":       {"github", ""},
+	"www.github.com":   {"github", ""},
+}
+
+// classify derives Platform and Handle from a profile URL.
+func classify(a lateral.Author) lateral.Author {
+	u, err := url.Parse(a.ProfileURL)
+	if err != nil || u.Host == "" {
+		return a
+	}
+	host := strings.ToLower(u.Hostname())
+	rule, ok := profileHosts[host]
+	if !ok && strings.HasSuffix(host, ".medium.com") {
+		rule, ok = profileHosts["medium.com"], true
+	}
+	if !ok {
+		return a
+	}
+	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+	first := segs[0]
+	var handle string
+	switch {
+	case rule.prefix == "@" && strings.HasPrefix(first, "@"):
+		handle = strings.TrimPrefix(first, "@")
+	case rule.platform == "youtube" && first == "channel" && len(segs) > 1:
+		handle = segs[1]
+	case rule.prefix == "in" && first == "in" && len(segs) > 1:
+		handle = segs[1]
+	case rule.prefix == "" && first != "" && !strings.Contains(first, "."):
+		handle = first
+	}
+	if handle != "" {
+		a.Platform, a.Handle = rule.platform, handle
+	}
+	return a
+}
+
+func platformOfHost(host string) string {
+	if host == "arxiv.org" || strings.HasSuffix(host, ".arxiv.org") {
+		return "arxiv"
+	}
+	return ""
+}
+
+// flipName turns the "Last, First" of citation_author into "First Last".
+func flipName(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, ","); i > 0 {
+		return strings.TrimSpace(s[i+1:]) + " " + strings.TrimSpace(s[:i])
+	}
+	return s
+}
+
+func firstNonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+// merge drops empties and duplicates, folding a name-only author into the
+// profiled one that carries the same name.
+func merge(raw []lateral.Author) []lateral.Author {
+	var out []lateral.Author
+	for _, a := range raw {
+		if a.Name == "" && a.Handle == "" && a.ProfileURL == "" {
+			continue
+		}
+		dup := false
+		for i := range out {
+			if same(out[i], a) {
+				if out[i].ProfileURL == "" {
+					out[i].ProfileURL = a.ProfileURL
+				}
+				if out[i].Handle == "" {
+					out[i].Handle = a.Handle
+				}
+				if out[i].Platform == "" {
+					out[i].Platform = a.Platform
+				}
+				if out[i].Name == "" {
+					out[i].Name = a.Name
+				}
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, a)
+		}
+		if len(out) == lateral.MaxAuthors {
+			break
+		}
+	}
+	return out
+}
+
+func same(a, b lateral.Author) bool {
+	if a.Handle != "" && b.Handle != "" {
+		return strings.EqualFold(a.Handle, b.Handle) && (a.Platform == b.Platform || a.Platform == "" || b.Platform == "")
+	}
+	if a.ProfileURL != "" && a.ProfileURL == b.ProfileURL {
+		return true
+	}
+	return a.Name != "" && strings.EqualFold(a.Name, b.Name)
+}

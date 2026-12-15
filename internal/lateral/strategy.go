@@ -31,6 +31,12 @@ type Hints struct {
 	// link. Custom-domain Substack publications point rel=canonical at
 	// *.substack.com; same for Beehiiv. Apex/empty when absent.
 	CanonicalHost string
+
+	// Authors are the authors of the captured content as the capture
+	// pipeline extracted them from the fetched page (meta author,
+	// JSON-LD, platform markup). Empty when the page carried none;
+	// strategies then fall back to their AuthorResolver, if any.
+	Authors []Author
 }
 
 // StrategyFamily distinguishes platform-keyed strategies (mutually exclusive
