@@ -37,6 +37,7 @@ func Extract(pageURL string, body []byte) []Author {
 	}
 	s := &scan{meta: map[string][]string{}, host: hostOf(pageURL)}
 	s.walk(doc)
+	s.page = postAuthors(doc, s.host, pageURL)
 	return s.authors(pageURL)
 }
 
@@ -171,7 +172,6 @@ func (s *scan) walk(n *html.Node) {
 }
 
 func (s *scan) element(n *html.Node) {
-	s.pageRules(n)
 	switch n.Data {
 	case "meta":
 		k := strings.ToLower(attr(n, "name"))
@@ -392,7 +392,7 @@ func classify(a Author) Author {
 	case rule.prefix == "" && first != "" && !strings.Contains(first, "."):
 		handle = first
 	}
-	if handle != "" {
+	if handle != "" && !IsReservedHandle(rule.platform, handle) {
 		a.Platform, a.Handle = rule.platform, handle
 	}
 	return a
@@ -470,33 +470,177 @@ func same(a, b Author) bool {
 	return a.Name != "" && strings.EqualFold(a.Name, b.Name)
 }
 
-// pageRules reads the author block of a logged-in platform page, whose
-// head carries no author: the first matching element decides.
-func (s *scan) pageRules(n *html.Node) {
-	if len(s.page) > 0 {
-		return
+// postAuthors reads the author of the post a platform page shows, from its
+// own post block: never the first avatar or profile link of the page, which
+// is the logged-in viewer's in the navigation, nor another post's in a
+// thread. The page URL's status or activity decides which post is meant.
+func postAuthors(doc *html.Node, host, pageURL string) []Author {
+	u, err := url.Parse(pageURL)
+	if err != nil {
+		return nil
 	}
 	switch {
-	case isHost(s.host, "x.com") || isHost(s.host, "twitter.com"):
-		// The avatar of a post carries its author's handle.
-		const prefix = "UserAvatar-Container-"
-		if id := attr(n, "data-testid"); strings.HasPrefix(id, prefix) {
-			if h := strings.TrimPrefix(id, prefix); h != "" && h != "unknown" {
-				s.page = append(s.page, Author{Handle: h, Platform: "x", ProfileURL: "https://x.com/" + h})
+	case isHost(host, "x.com") || isHost(host, "twitter.com"):
+		return xPostAuthor(doc, u)
+	case isHost(host, "linkedin.com"):
+		return linkedInPostAuthor(doc)
+	}
+	return nil
+}
+
+// xPostAuthor: the handle in a /<handle>/status/<id> URL first; else, for
+// /i/web/status/<id> and /i/status/<id>, the author of the article of that
+// status inside the page's main column (the article's own status link names
+// its author).
+func xPostAuthor(doc *html.Node, u *url.URL) []Author {
+	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+	handle, id := "", ""
+	for i, sg := range segs {
+		if sg == "status" && i+1 < len(segs) && isDigits(segs[i+1]) {
+			id = segs[i+1]
+			if i >= 1 {
+				handle = segs[i-1]
 			}
 		}
-	case isHost(s.host, "linkedin.com") && n.Data == "a":
-		// The first profile link of a post page is its actor.
-		a := classify(Author{ProfileURL: attr(n, "href")})
-		if a.Platform == "linkedin" {
-			a.Name = profileLabelName(n)
-			s.page = append(s.page, a)
+	}
+	if id == "" {
+		return nil
+	}
+	if handle != "" && handle != "web" && !IsReservedHandle("x", handle) {
+		return []Author{xAuthor(handle)}
+	}
+	root := findFirst(doc, func(n *html.Node) bool { return n.Type == html.ElementNode && n.Data == "main" })
+	if root == nil {
+		root = doc
+	}
+	var out []Author
+	walkNodes(root, func(n *html.Node) bool {
+		if len(out) > 0 {
+			return false
 		}
+		if n.Type != html.ElementNode || n.Data != "article" || attr(n, "data-testid") != "tweet" {
+			return true
+		}
+		if h, aid := statusLink(n); aid == id && h != "" && !IsReservedHandle("x", h) {
+			out = []Author{xAuthor(h)}
+			return false
+		}
+		return false // an article is not searched for nested articles
+	})
+	return out
+}
+
+func xAuthor(h string) Author {
+	return Author{Handle: h, Platform: "x", ProfileURL: "https://x.com/" + h}
+}
+
+// statusLink returns the handle and id of the first /<handle>/status/<id>
+// link in n.
+func statusLink(n *html.Node) (handle, id string) {
+	a := findFirst(n, func(c *html.Node) bool {
+		if c.Type != html.ElementNode || c.Data != "a" {
+			return false
+		}
+		p := strings.Split(strings.Trim(attr(c, "href"), "/"), "/")
+		return len(p) == 3 && p[1] == "status" && isDigits(p[2])
+	})
+	if a == nil {
+		return "", ""
+	}
+	p := strings.Split(strings.Trim(attr(a, "href"), "/"), "/")
+	return p[0], p[2]
+}
+
+// linkedInPostAuthor: the first profile link inside the container of the
+// page's "Feed post" heading is the post's actor; comments and the
+// navigation sit outside or after it.
+func linkedInPostAuthor(doc *html.Node) []Author {
+	h2 := findFirst(doc, func(n *html.Node) bool {
+		return n.Type == html.ElementNode && n.Data == "h2" && strings.TrimSpace(text(n)) == "Feed post"
+	})
+	if h2 == nil || h2.Parent == nil {
+		return nil
+	}
+	var out []Author
+	walkNodes(h2.Parent, func(n *html.Node) bool {
+		if len(out) > 0 {
+			return false
+		}
+		if n.Type == html.ElementNode && n.Data == "a" {
+			if a := classify(Author{ProfileURL: attr(n, "href")}); a.Platform == "linkedin" {
+				a.Name = profileLabelName(n)
+				out = []Author{a}
+				return false
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// findFirst returns the first node under n (document order) that match accepts.
+func findFirst(n *html.Node, match func(*html.Node) bool) *html.Node {
+	var found *html.Node
+	walkNodes(n, func(c *html.Node) bool {
+		if found != nil {
+			return false
+		}
+		if match(c) {
+			found = c
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// walkNodes visits n and its descendants in document order; visit returns
+// false to skip a node's children.
+func walkNodes(n *html.Node, visit func(*html.Node) bool) {
+	if !visit(n) {
+		return
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		walkNodes(c, visit)
 	}
 }
 
-// profileLabelName reads "Name" from the "View Name's profile" label
-// LinkedIn puts on a profile link's avatar.
+// IsReservedHandle reports whether name is a platform path segment that
+// names no account (X routes, GitHub site sections), not a handle.
+func IsReservedHandle(platform, name string) bool {
+	switch platform {
+	case "x":
+		switch strings.ToLower(name) {
+		case "search", "explore", "i", "home", "notifications", "messages", "compose",
+			"settings", "login", "signup", "tos", "privacy", "about", "intent", "share", "hashtag":
+			return true
+		}
+	case "github":
+		switch strings.ToLower(name) {
+		case "orgs", "organizations", "settings", "login", "logout", "join", "signup", "about", "pricing",
+			"features", "explore", "topics", "trending", "marketplace", "sponsors", "notifications",
+			"issues", "pulls", "search", "new", "intent", "home", "i", "apps", "enterprise", "customer-stories",
+			"collections", "events", "readme", "security", "site", "contact", "git-guides", "codespaces":
+			return true
+		}
+	}
+	return false
+}
+
+// profileLabelName reads "Name" from the "View Name's profile" label (or
+// alt text) LinkedIn puts on a profile link's avatar.
 func profileLabelName(n *html.Node) string {
 	var name string
 	var visit func(*html.Node)
@@ -505,7 +649,7 @@ func profileLabelName(n *html.Node) string {
 			return
 		}
 		if c.Type == html.ElementNode {
-			l := attr(c, "aria-label")
+			l := firstNonEmpty(attr(c, "aria-label"), attr(c, "alt"))
 			if rest, ok := strings.CutPrefix(l, "View "); ok {
 				for _, suffix := range []string{"\u2019s profile", "'s profile"} {
 					if v, ok := strings.CutSuffix(rest, suffix); ok {

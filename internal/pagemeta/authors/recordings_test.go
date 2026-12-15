@@ -19,20 +19,60 @@ func recording(t *testing.T, name string) []byte {
 	return b
 }
 
-func TestExtract_XPostAuthorFromAvatarBlock(t *testing.T) {
-	got := Extract("https://x.com/jack/status/20", recording(t, "x_post_author.html"))
+// x_post_page.html / linkedin_post_page.html are full-page frames: real
+// recorded post blocks inside the page's nav (the logged-in viewer, a
+// neutral placeholder) and, for X, a parent post of the thread. The
+// viewer and the parent must never be credited.
+func TestExtract_XFocalPostAuthorNotViewerNotParent(t *testing.T) {
+	page := recording(t, "x_post_page.html")
 	want := Author{Handle: "jack", Platform: "x", ProfileURL: "https://x.com/jack"}
+	for _, u := range []string{
+		"https://x.com/jack/status/20",    // the URL names the author
+		"https://x.com/i/web/status/20",   // it does not: the focal article does
+		"https://twitter.com/i/status/20", // other host and path form
+	} {
+		got := Extract(u, page)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: got %+v want %+v", u, got, want)
+		}
+	}
+}
+
+// In a reply thread the page URL's status is the focal post: a URL naming
+// the parent's status credits the parent, never the other way round.
+func TestExtract_XThreadFollowsThePageStatus(t *testing.T) {
+	got := Extract("https://x.com/i/web/status/19", recording(t, "x_post_page.html"))
+	if len(got) != 1 || got[0].Handle != "parent_example" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// A page that is no post (a profile, a status that is not on the page)
+// takes no author from the DOM: the viewer's avatar in the nav is not one.
+func TestExtract_XPageWithoutItsPostCreditsNobody(t *testing.T) {
+	page := recording(t, "x_post_page.html")
+	for _, u := range []string{"https://x.com/jack", "https://x.com/i/web/status/999", "https://x.com/home"} {
+		if got := Extract(u, page); len(got) != 0 {
+			t.Errorf("%s: credited %+v", u, got)
+		}
+	}
+}
+
+func TestExtract_LinkedInPostAuthorNotViewerNotCommenter(t *testing.T) {
+	u := "https://www.linkedin.com/feed/update/urn:li:activity:7411490079984250880"
+	got := Extract(u, recording(t, "linkedin_post_page.html"))
+	want := Author{Name: "Satya Nadella", Handle: "satyanadella", Platform: "linkedin", ProfileURL: "https://www.linkedin.com/in/satyanadella/"}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
 }
 
-func TestExtract_LinkedInPostAuthorFromActorLink(t *testing.T) {
-	u := "https://www.linkedin.com/posts/satyanadella_a-few-reflections-on-the-year-ahead-for-our-share-7411490079392595969-bElE/"
-	got := Extract(u, recording(t, "linkedin_post_author.html"))
-	want := Author{Name: "Satya Nadella", Handle: "satyanadella", Platform: "linkedin", ProfileURL: "https://www.linkedin.com/in/satyanadella/"}
-	if len(got) != 1 || got[0] != want {
-		t.Fatalf("got %+v want %+v", got, want)
+// Without a post container (a profile page) the first /in/ link is the
+// viewer's nav entry, not an author.
+func TestExtract_LinkedInPageWithoutPostCreditsNobody(t *testing.T) {
+	page := []byte(`<header><nav><a href="https://www.linkedin.com/in/viewer-example/"></a></nav></header><main><h1>Someone</h1></main>`)
+	if got := Extract("https://www.linkedin.com/in/someone/", page); len(got) != 0 {
+		t.Fatalf("credited %+v", got)
 	}
 }
 
@@ -52,10 +92,20 @@ func TestFromHead_XProfileOwnerFromProfilePageJSONLD(t *testing.T) {
 
 // A page that is not on the platform does not borrow its author rules.
 func TestExtract_PlatformRulesNeedThePlatformHost(t *testing.T) {
-	if got := Extract("https://example.com/p", recording(t, "x_post_author.html")); len(got) != 0 {
+	if got := Extract("https://example.com/i/web/status/20", recording(t, "x_post_page.html")); len(got) != 0 {
 		t.Fatalf("x rule fired off x.com: %+v", got)
 	}
-	if got := Extract("https://example.com/p", recording(t, "linkedin_post_author.html")); len(got) != 0 {
+	if got := Extract("https://example.com/p", recording(t, "linkedin_post_page.html")); len(got) != 0 {
 		t.Fatalf("linkedin rule fired off linkedin.com: %+v", got)
+	}
+}
+
+// The URL names the author, so even a page without the post (the viewer's
+// home timeline shell) credits that handle and nobody else.
+func TestExtract_XStatusURLNamesTheAuthorWithoutTheDOM(t *testing.T) {
+	shell := []byte(`<header><nav><div data-testid="UserAvatar-Container-viewer_example"></div></nav></header><main></main>`)
+	got := Extract("https://x.com/jack/status/20", shell)
+	if len(got) != 1 || got[0].Handle != "jack" {
+		t.Fatalf("got %+v", got)
 	}
 }
