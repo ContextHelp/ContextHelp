@@ -51,10 +51,10 @@ type CandidateSink interface {
 	Accept(ctx context.Context, parent CapturedEvent, c Candidate) error
 }
 
-// Discover is the top-level lateral pipeline. It subscribes to capture events
-// and dispatches strategies; the candidate scoring → resolution → cap gate →
-// materialization phases land in later tasks. T03 ships only the subscription
-// shell.
+// Discover is the substrate's bus shell: it subscribes to capture events,
+// dispatches the registry and hands candidates to a CandidateSink. It is
+// exercised by tests only; the daemon (`ctxt lateral start`) runs the same
+// steps through daemon.Lifecycle, which adds the strategy gate and sampler.
 type Discover struct {
 	cfg     DiscoverConfig
 	cancels []bus.Unsubscribe

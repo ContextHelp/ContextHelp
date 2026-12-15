@@ -7,6 +7,7 @@
 package authors
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -31,7 +32,7 @@ const MaxAuthors = 5
 // signal first, at most MaxAuthors. A page with no author signal
 // yields nil.
 func Extract(pageURL string, body []byte) []Author {
-	doc, err := html.Parse(strings.NewReader(string(body)))
+	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil
 	}
