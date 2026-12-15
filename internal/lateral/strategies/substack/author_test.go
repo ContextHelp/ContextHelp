@@ -21,16 +21,20 @@ func authorCands(cs []lateral.Candidate) []lateral.Candidate {
 	return out
 }
 
+// A real custom-domain Substack post whose author links a substack.com
+// profile: the profile is a candidate.
 func TestProbe_AuthorWithProfileLinkEmitsAuthor(t *testing.T) {
-	ev := lateral.CapturedEvent{SourceURL: postURL}
-	ev.Hints.Authors = []lateral.Author{{Name: "Hamish", Handle: "hamish", Platform: "substack", ProfileURL: "https://substack.com/@hamish"}}
+	const u = "https://www.astralcodexten.com/p/questionable-metaphors"
+	ev := lateral.CapturedEvent{SourceURL: u}
+	ev.Hints.MetaPlatform = "substack"
+	ev.Hints.Authors = authorxtest.Authors(t, "substack_post_profile", u)
 	got, err := NewPost(nil).Probe(context.Background(), ev, lateral.ActiveContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	as := authorCands(got)
-	if len(as) != 1 || as[0].URL != "https://substack.com/@hamish" ||
-		as[0].IdentityKey != identitykey.Build("substack", identitykey.EntityProfile, "hamish") {
+	if len(as) != 1 || as[0].URL != "https://substack.com/@astralcodexten" ||
+		as[0].IdentityKey != identitykey.Build("substack", identitykey.EntityProfile, "astralcodexten") {
 		t.Fatalf("got %+v", got)
 	}
 }

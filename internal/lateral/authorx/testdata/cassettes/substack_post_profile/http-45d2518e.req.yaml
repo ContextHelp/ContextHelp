@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: 45d2518e
+recorded_at: "2026-12-15T01:14:47Z"
+payload:
+    method: GET
+    url: https://www.astralcodexten.com/p/questionable-metaphors
