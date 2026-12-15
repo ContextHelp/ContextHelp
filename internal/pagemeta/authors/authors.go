@@ -721,14 +721,6 @@ var (
 	slugTail  = regexp.MustCompile(`-(activity|ugcPost|share)-(\d+)(?:-[A-Za-z0-9_]{4})?/?$`)
 )
 
-func leadingDigits(s string) string {
-	n := 0
-	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
-		n++
-	}
-	return s[:n]
-}
-
 // isCommentSubtree reports whether n is the root of a comment, or of the
 // viewer's comment composer: the subtrees the actor search never enters.
 func isCommentSubtree(n *html.Node) bool {

@@ -45,6 +45,9 @@ func TestMigration084_CollapsesDuplicatesKeepingTheOldest(t *testing.T) {
 		}
 		got[id] = true
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"r-old", "d-old", "m-1", "m-2"} {
 		if !got[want] {
 			t.Errorf("%s was removed", want)

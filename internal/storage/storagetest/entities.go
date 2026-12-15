@@ -348,7 +348,10 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 	ent := func(slug string) *storage.Entity {
 		return &storage.Entity{Slug: slug, Title: slug, Namespace: "lateral.profile", CreatedAt: now, UpdatedAt: now}
 	}
-	const key = "x/profile/jack"
+	const (
+		key      = "x/profile/jack"
+		jackSlug = "x.jack"
+	)
 
 	t.Run("Upsert never writes the key", func(t *testing.T) {
 		forged := ent("forged")
@@ -367,17 +370,17 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 	})
 
 	t.Run("create then look up", func(t *testing.T) {
-		if err := es.CreateWithIdentityKey(ctx, ent("x.jack"), key); err != nil {
+		if err := es.CreateWithIdentityKey(ctx, ent(jackSlug), key); err != nil {
 			t.Fatalf("CreateWithIdentityKey: %v", err)
 		}
 		got, err := es.GetByIdentityKey(ctx, key)
-		if err != nil || got.Slug != "x.jack" || got.IdentityKey != key {
+		if err != nil || got.Slug != jackSlug || got.IdentityKey != key {
 			t.Fatalf("GetByIdentityKey = %+v, %v", got, err)
 		}
-		if got, err := es.Get(ctx, "x.jack"); err != nil || got.IdentityKey != key {
+		if got, err := es.Get(ctx, jackSlug); err != nil || got.IdentityKey != key {
 			t.Fatalf("Get after create = %+v, %v", got, err)
 		}
-		list, err := es.List(ctx, storage.EntityFilter{Query: "x.jack"})
+		list, err := es.List(ctx, storage.EntityFilter{Query: jackSlug})
 		if err != nil || len(list) != 1 || list[0].IdentityKey != key {
 			t.Fatalf("List = %+v, %v", list, err)
 		}
@@ -385,7 +388,7 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 
 	t.Run("List filters by key", func(t *testing.T) {
 		got, err := es.List(ctx, storage.EntityFilter{IdentityKey: key})
-		if err != nil || len(got) != 1 || got[0].Slug != "x.jack" {
+		if err != nil || len(got) != 1 || got[0].Slug != jackSlug {
 			t.Fatalf("List(IdentityKey) = %+v, %v", got, err)
 		}
 		if got, err := es.List(ctx, storage.EntityFilter{IdentityKey: "x/profile/none"}); err != nil || len(got) != 0 {
@@ -394,7 +397,7 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 	})
 
 	t.Run("replacing the entity keeps the key", func(t *testing.T) {
-		if err := es.Upsert(ctx, &storage.Entity{Slug: "x.jack", Title: "renamed", CreatedAt: now, UpdatedAt: now}); err != nil {
+		if err := es.Upsert(ctx, &storage.Entity{Slug: jackSlug, Title: "renamed", CreatedAt: now, UpdatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := es.GetByIdentityKey(ctx, key); err != nil || got.Title != "renamed" {
@@ -409,10 +412,10 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 		if _, err := es.Get(ctx, "x.other"); !errors.Is(err, storage.ErrNotFound) {
 			t.Fatalf("a refused create left an entity: %v", err)
 		}
-		if err := es.CreateWithIdentityKey(ctx, ent("x.jack"), "x/profile/other"); !errors.Is(err, storage.ErrAlreadyExists) {
+		if err := es.CreateWithIdentityKey(ctx, ent(jackSlug), "x/profile/other"); !errors.Is(err, storage.ErrAlreadyExists) {
 			t.Fatalf("taken slug = %v, want ErrAlreadyExists", err)
 		}
-		if got, _ := es.Get(ctx, "x.jack"); got == nil || got.IdentityKey != key {
+		if got, _ := es.Get(ctx, jackSlug); got == nil || got.IdentityKey != key {
 			t.Fatalf("a refused create changed the entity: %+v", got)
 		}
 		if err := es.CreateWithIdentityKey(ctx, ent("forged"), "x/profile/forged"); !errors.Is(err, storage.ErrAlreadyExists) {
@@ -435,14 +438,14 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 			if _, err := scoped.Entities().GetByIdentityKey(ctx, key); !errors.Is(err, storage.ErrNotFound) {
 				t.Fatalf("restricted GetByIdentityKey = %v, want ErrNotFound", err)
 			}
-			if _, err := scoped.Entities().Get(ctx, "x.jack"); !errors.Is(err, storage.ErrNotFound) {
+			if _, err := scoped.Entities().Get(ctx, jackSlug); !errors.Is(err, storage.ErrNotFound) {
 				t.Fatalf("restricted Get = %v, want ErrNotFound (premise)", err)
 			}
 			if err := scoped.Entities().CreateWithIdentityKey(ctx, ent("x.viewer"), "x/profile/viewer"); !errors.Is(err, storage.ErrRestrictedViewer) {
 				t.Fatalf("restricted CreateWithIdentityKey = %v, want ErrRestrictedViewer", err)
 			}
 		}
-		if got, err := storage.ScopedDriver(viewerUnrestricted, drv).Entities().GetByIdentityKey(ctx, key); err != nil || got.Slug != "x.jack" {
+		if got, err := storage.ScopedDriver(viewerUnrestricted, drv).Entities().GetByIdentityKey(ctx, key); err != nil || got.Slug != jackSlug {
 			t.Fatalf("owner GetByIdentityKey = %+v, %v", got, err)
 		}
 	})
