@@ -13,8 +13,8 @@ export interface RedactRule {
 /**
  * Port of the server's ambient default redaction rules
  * (internal/ambient/redact over kit core/redact). Ids, order and
- * replacements are verbatim; parity.json pins spans and output on both
- * sides. Rewrites for JavaScript's backtracking engine:
+ * replacements are verbatim; testdata/parity.json pins spans and output
+ * on both sides. Rewrites for JavaScript's backtracking engine:
  *
  * - bearer-token: RE2's `\s` is ASCII `[\t\n\f\r ]`; JavaScript's also
  *   matches `\v` and Unicode spaces, so the class is spelled out.

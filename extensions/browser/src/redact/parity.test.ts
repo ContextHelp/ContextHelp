@@ -12,7 +12,7 @@ interface Fixture {
   rules: { id: string; replacement: string }[];
   cases: { name: string; input: string; output: string; spans: { rule: string; text: string }[] }[];
 }
-const fixture = JSON.parse(readFileSync(join(__dirname, 'parity.json'), 'utf8')) as Fixture;
+const fixture = JSON.parse(readFileSync(join(__dirname, 'testdata', 'parity.json'), 'utf8')) as Fixture;
 
 describe('shared redaction fixture', () => {
   it('lists the default rules in order with their replacements', () => {

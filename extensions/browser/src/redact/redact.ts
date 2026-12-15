@@ -28,7 +28,7 @@ interface Hit {
  * match is trimmed of leading and trailing newlines and dropped if empty
  * or implausible; overlapping or adjacent hits merge into one region,
  * which takes the rule of its earliest (then longest, then first-listed)
- * hit. parity.json is the shared check.
+ * hit. testdata/parity.json is the shared check.
  */
 export function spans(text: string, rules: readonly RedactRule[] = DEFAULT_RULES): Span[] {
   return regions(text, rules).map((g) => ({ start: g.start, end: g.end, rule: rules[g.rule].id }));
