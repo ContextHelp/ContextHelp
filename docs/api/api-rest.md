@@ -161,6 +161,9 @@ Core endpoints:
 - `GET /objects/{id}/edges`
 - `POST /edges`
 - `DELETE /edges`
+- `POST /lateral/candidates`
+- `GET /lateral/candidates`
+- `POST /lateral/candidates/{id}/promote`
 - `POST /aliases`
 - `GET /aliases`
 - `GET /aliases/{alias}`
@@ -1483,6 +1486,60 @@ An alias that resolves to nothing is a 404 `NOT_FOUND`.
 Deletes one alias by its key. Scope: `delete:aliases`, which only `admin` tokens hold: a `writer` gets 403 `INSUFFICIENT_SCOPE`. `?scope=` defaults to `global`; `?scope=profile` needs `?profile=`. Answers 204 with no body. No alias with that key is a 404 `NOT_FOUND`; a scope/profile mismatch is a 400 `INVALID_REQUEST`.
 
 ---
+
+## Lateral Discovery
+
+The lateral daemon (`ctxt lateral start`) records what it finds from captured objects through these routes. All three are owner only: another principal gets 403. See `docs/lateral/author-discovery.md` for the flow.
+
+### `POST /lateral/candidates`
+
+Records a discovery outcome. Scope: `write:objects`. CLI: `ctxt lateral candidate add`. Give either `url` (a new candidate) or `refers_to_entity` (an identity already known), not both.
+
+| Field | Meaning |
+|---|---|
+| `parent_id` | required; the captured object the discovery came from |
+| `url` | a new candidate's http(s) URL |
+| `candidate_type` | required with `url`, e.g. `x_profile` |
+| `title`, `strategy`, `preview`, `scoring` | stored on the candidate |
+| `identity_key` | e.g. `x/profile/jack`; one candidate per key |
+| `lifecycle` | required with `url`: `{"state": "probationary", "discovered_at": RFC 3339, "expires_at": RFC 3339, "cold_since": null}`; the caller owns the policy, the instance validates and stores it as given |
+| `refers_to_entity` | slug of the existing entity; the parent gets one `refers_to_canonical` edge and no candidate is stored |
+
+A new candidate is stored probationary with a `discovered_by` edge to `parent_id`. An identity key that already has a candidate stores nothing new and links the candidate to this parent. The response is 201 for a new candidate or edge, 200 when it already existed:
+
+```json
+{"candidate_id": "…", "edge": "discovered_by", "existing": true, "state": "probationary", "discoveries": 2}
+```
+
+`state` is the candidate's lifecycle state. `discoveries` is the number of distinct posts that discovered it: the parents holding a `discovered_by` edge to the candidate, counted by the parent's normalized source URL (scheme and host lowercased, default port, fragment and trailing slash dropped, query kept; the object id when it has no source), so one post captured under two object ids counts once. A parent that was deleted, or is discarded or archived, does not count. Both are facts for the caller's policy; the instance promotes nothing. A `refers_to_entity` answer carries `edge` (and `existing`) only.
+
+Errors, with nothing stored: 400 `INVALID_REQUEST` for a malformed request or lifecycle; 404 `NOT_FOUND` for an unknown parent or entity.
+
+### `GET /lateral/candidates`
+
+Lists candidates, oldest first. Scope: `write:objects` (it is owner only and a web UI session never reaches it, as with the other lateral routes). CLI: `ctxt lateral candidate list`.
+
+| Parameter | Values | Default |
+|---|---|---|
+| `state` | a lifecycle state, e.g. `probationary` | any |
+| `min_discoveries` | only candidates with at least this many distinct discoveries | 0 |
+| `limit` | most entries | 100, at most 500 |
+
+One call reads at most the 1000 oldest candidates. The response:
+
+```json
+{"data": [{"candidate_id": "…", "identity_key": "x/profile/jack", "state": "probationary", "discoveries": 2}]}
+```
+
+### `POST /lateral/candidates/{id}/promote`
+
+Promotes a probationary candidate to an entity carrying its identity key (slug from the key, e.g. `x.profile.jack`; namespace the candidate type). Scope: `write:objects`. CLI: `ctxt lateral candidate promote`. No body. 201 for a new entity, 200 when already promoted or an interrupted promotion was finished:
+
+```json
+{"entity_slug": "x.profile.jack", "existing": true}
+```
+
+Errors: 400 `INVALID_REQUEST` for an object that is not a candidate, one without an identity key or lifecycle state, or one that is not probationary; 404 `NOT_FOUND` for an unknown candidate; 409 `CONFLICT` when the slug is held by another entity or the key by an entity of another slug, with nothing changed.
 
 ## Search: Find
 
