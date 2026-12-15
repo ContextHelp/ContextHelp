@@ -1,0 +1,106 @@
+package cmd
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
+
+	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+)
+
+var lateralCandidateCmd = &cobra.Command{
+	Use:   "candidate",
+	Short: "Record lateral discovery outcomes on the instance",
+}
+
+var lateralCandidateAddCmd = &cobra.Command{
+	Use:   "add",
+	Short: "Record a lateral candidate, or a known identity, found from a captured object",
+	Long: `Record what lateral discovery found from a captured object (--parent).
+
+With --url and --type the candidate is new: the instance stores it as a
+probationary lateral_candidate object with a discovered_by edge to the
+parent. Giving the same --identity-key again stores nothing new and
+prints the existing candidate.
+
+With --refers-to <entity slug> the identity was already known: no
+candidate is stored, the parent gets a refers_to_canonical edge to that
+entity. Give --url/--type or --refers-to, not both.
+
+Owner only: any other principal is refused (exit 5). An unknown parent or
+entity exits 3. JSON output (--format json) is the instance's answer:
+candidate_id, edge and existing.`,
+	Args: func(_ *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return output.UsageError("ctxt lateral candidate add takes no arguments; use flags")
+		}
+		return nil
+	},
+	RunE: runLateralCandidateAdd,
+}
+
+func init() {
+	lateralCmd.AddCommand(lateralCandidateCmd)
+	lateralCandidateCmd.AddCommand(lateralCandidateAddCmd)
+	cliconv.MarkHierarchical(lateralCandidateCmd)
+	cliconv.WithSideEffect(lateralCandidateAddCmd, cliconv.SideEffectWrite)
+	cliconv.WithIdempotency(lateralCandidateAddCmd, cliconv.IdempotencyYes)
+	cliconv.WithExamples(lateralCandidateAddCmd, []cliconv.Example{
+		{Title: "A new candidate", Command: "ctxt lateral candidate add --parent <object-id> --url https://x.com/jack --type x_profile --strategy XStrategy --identity-key x/profile/jack"},
+		{Title: "An identity already known", Command: "ctxt lateral candidate add --parent <object-id> --refers-to x-profile-jack"},
+	})
+	cliconv.WithNextSteps(lateralCandidateAddCmd, []cliconv.NextStep{
+		{When: "to see what was stored", Suggest: "ctxt show <candidate_id>", Reason: "read the probationary candidate"},
+	})
+	f := lateralCandidateAddCmd.Flags()
+	f.String("parent", "", "the captured object the candidate was discovered from (required)")
+	f.String("url", "", "the candidate's URL (a new candidate)")
+	f.String("title", "", "the candidate's title")
+	f.String("type", "", "the candidate type, e.g. x_profile (a new candidate)")
+	f.String("strategy", "", "the strategy that emitted it")
+	f.String("identity-key", "", "the candidate's identity key, e.g. x/profile/jack")
+	f.String("preview", "", "strategy preview fields as a JSON object")
+	f.String("refers-to", "", "slug of the existing entity the identity already belongs to")
+}
+
+func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
+	f := cmd.Flags()
+	get := func(name string) string { v, _ := f.GetString(name); return strings.TrimSpace(v) }
+	req := dpkmsclient.LateralCandidate{
+		ParentID: get("parent"), URL: get("url"), Title: get("title"), CandidateType: get("type"),
+		Strategy: get("strategy"), IdentityKey: get("identity-key"), RefersToEntity: get("refers-to"),
+	}
+	if req.ParentID == "" {
+		return output.UsageError("--parent is required")
+	}
+	if p := get("preview"); p != "" {
+		if err := json.Unmarshal([]byte(p), &req.Preview); err != nil {
+			return output.UsageError("--preview must be a JSON object: " + err.Error())
+		}
+	}
+	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
+	if err != nil {
+		return err
+	}
+	res, err := client.AddLateralCandidate(cmd.Context(), req)
+	if err != nil {
+		return err
+	}
+	if isJSONOutput() {
+		return outputJSON(os.Stdout, res)
+	}
+	switch {
+	case res.CandidateID == "":
+		fmt.Fprintf(cmd.OutOrStdout(), "Linked %s to entity %s (%s)\n", req.ParentID, req.RefersToEntity, res.Edge)
+	case res.Existing:
+		fmt.Fprintf(cmd.OutOrStdout(), "Candidate %s already recorded\n", res.CandidateID)
+	default:
+		fmt.Fprintf(cmd.OutOrStdout(), "Recorded candidate %s (%s from %s)\n", res.CandidateID, res.Edge, req.ParentID)
+	}
+	return nil
+}

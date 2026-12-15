@@ -102,6 +102,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: del, Pattern: "/objects/{id}", Scope: authn.ScopeDeleteObjects, CLI: "delete", Handler: DeleteObject(svc)},
 		{Method: post, Pattern: "/objects/{id}/reprocess", Scope: authn.ScopeWriteObjects, CLI: "reprocess", Handler: ReprocessObject(svc)},
 
+		// Lateral discovery: record a candidate (owner only).
+		{Method: post, Pattern: "/lateral/candidates", Scope: authn.ScopeWriteObjects, CLI: "lateral candidate add", Handler: AddLateralCandidate(svc)},
+
 		// Typed links between objects. A web UI session reads them
 		// (read:objects) but never links or unlinks.
 		{Method: post, Pattern: "/edges", Scope: authn.ScopeWriteObjects, CLI: "link create", Handler: CreateEdge(svc)},
