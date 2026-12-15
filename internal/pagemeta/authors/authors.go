@@ -595,6 +595,7 @@ func linkedInPostAuthor(doc *html.Node, u *url.URL) []Author {
 	case first != nil:
 		return []Author{*first}
 	}
+	slog.Debug("authors: no profile link in the linkedin.com post container", "path", u.Path)
 	return nil
 }
 
