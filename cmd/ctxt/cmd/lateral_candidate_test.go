@@ -25,12 +25,12 @@ func TestLateralCandidateAddOverAPI(t *testing.T) {
 	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: "parent", Type: "note", TextContent: "a post", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Driver.Entities().Upsert(ctx, &storage.Entity{Slug: "x-profile-jack", Title: "jack", CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := db.Driver.Entities().Upsert(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "jack", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 
 	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
-		"--type", "x_profile", "--strategy", "XStrategy", "--identity-key", "x/profile/jack", "--title", "jack",
+		"--type", "x_profile", "--strategy", "XStrategy", "--identity-key", "x/profile/jack", "--title", "jack", "--expires-at", "2027-06-01T00:00:00Z",
 		"--preview", `{"username":"jack"}`, "--format", "json")
 	if err != nil {
 		t.Fatalf("add: %v", err)
@@ -49,19 +49,19 @@ func TestLateralCandidateAddOverAPI(t *testing.T) {
 	}
 
 	again, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
-		"--type", "x_profile", "--identity-key", "x/profile/jack")
+		"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", "2027-06-01T00:00:00Z")
 	if err != nil || !strings.Contains(again, "already recorded") {
 		t.Fatalf("repeat: %q, %v", again, err)
 	}
 
-	known, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--refers-to", "x-profile-jack")
+	known, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--refers-to", "x.profile.jack")
 	if err != nil || !strings.Contains(known, "refers_to_canonical") {
 		t.Fatalf("refers-to: %q, %v", known, err)
 	}
-	if _, err := db.exec("lateral", "candidate", "add", "--parent", "nope", "--url", "https://x.com/a", "--type", "x_profile"); err == nil {
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "nope", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", "2027-06-01T00:00:00Z"); err == nil {
 		t.Fatal("unknown parent accepted")
 	}
-	if _, err := db.exec("lateral", "candidate", "add", "--url", "https://x.com/a", "--type", "x_profile"); err == nil {
+	if _, err := db.exec("lateral", "candidate", "add", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", "2027-06-01T00:00:00Z"); err == nil {
 		t.Fatal("missing --parent accepted")
 	}
 }
@@ -74,7 +74,7 @@ func TestLateralCandidateAddRefusedForNonOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.useRole(t, dpkmstest.RoleWriter)
-	if _, err := db.exec("lateral", "candidate", "add", "--parent", "p", "--url", "https://x.com/a", "--type", "x_profile"); err == nil {
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "p", "--url", "https://x.com/a", "--type", "x_profile", "--expires-at", "2027-06-01T00:00:00Z"); err == nil {
 		t.Fatal("a non-owner recorded a candidate")
 	}
 }
@@ -87,7 +87,7 @@ func TestLateralCandidatePromoteOverAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack",
-		"--type", "x_profile", "--identity-key", "x/profile/jack", "--format", "json")
+		"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", "2027-06-01T00:00:00Z", "--format", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,4 +146,50 @@ func TestLateralStartHelpSaysFollowNeedsAnInstance(t *testing.T) {
 	assert.Contains(t, out, "--follow")
 	assert.Contains(t, out, "default true")
 	assert.Contains(t, out, "instance")
+}
+
+// The lifecycle policy is the caller's: a new candidate without an expiry
+// is refused before any request, and an expiry in the past is refused by
+// the instance (nothing defaults a window).
+func TestLateralCandidateAddNeedsTheCallersLifecycle(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: "parent", Type: "note", TextContent: "a post", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/a", "--type", "x_profile"); err == nil {
+		t.Fatal("a candidate without --expires-at accepted")
+	}
+	if _, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/a", "--type", "x_profile",
+		"--discovered-at", "2026-12-01T00:00:00Z", "--expires-at", "2026-11-01T00:00:00Z"); err == nil {
+		t.Fatal("an expiry before the discovery accepted")
+	}
+}
+
+// Promoting onto a slug another entity holds is a conflict (exit 4), not a
+// server error, and the other entity is untouched.
+func TestLateralCandidatePromoteConflictIsExitConflict(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: "parent", Type: "note", TextContent: "a post", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Driver.Entities().Upsert(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "not lateral's", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := db.exec("lateral", "candidate", "add", "--parent", "parent", "--url", "https://x.com/jack", "--type", "x_profile",
+		"--identity-key", "x/profile/jack", "--expires-at", "2027-06-01T00:00:00Z", "--format", "json")
+	require.NoError(t, err)
+	var added struct {
+		CandidateID string `json:"candidate_id"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &added))
+	_, err = db.exec("lateral", "candidate", "promote", added.CandidateID)
+	require.Error(t, err)
+	assert.Equal(t, output.ExitConflict, ExitCodeFor(err), "%v", err)
+	if e, _ := db.Driver.Entities().Get(ctx, "x.profile.jack"); e == nil || e.Title != "not lateral's" || e.IdentityKey != "" {
+		t.Fatalf("the other entity was changed: %+v", e)
+	}
 }

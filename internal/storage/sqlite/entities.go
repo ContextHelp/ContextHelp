@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -304,31 +303,32 @@ func (s *EntityStore) GetByIdentityKey(ctx context.Context, key string) (*storag
 	return scanEntity(row)
 }
 
-// SetIdentityKey records key on the entity slug; see storage.EntityStore.
-func (s *EntityStore) SetIdentityKey(ctx context.Context, slug, key string) error {
+// CreateWithIdentityKey inserts entity with its lateral identity key in
+// one statement; see storage.EntityStore.
+func (s *EntityStore) CreateWithIdentityKey(ctx context.Context, entity *storage.Entity, key string) error {
 	if key == "" {
-		return fmt.Errorf("set identity key: empty key")
+		return fmt.Errorf("create entity with identity key: empty key")
 	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE entities SET identity_key = ? WHERE slug = ? AND (identity_key IS NULL OR identity_key = ?)`,
-		key, slug, key)
+	if entity.ContentStatus == "" {
+		entity.ContentStatus = storage.ContentStatusFull
+	}
+	aliases, _ := json.Marshal(entity.Aliases)
+	metadata, _ := json.Marshal(entity.Metadata)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO entities (
+		slug, title, description, namespace, aliases, metadata,
+		content_status, version_hash, registry_url,
+		created_at, updated_at, identity_key
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		entity.Slug, entity.Title, entity.Description, entity.Namespace,
+		string(aliases), string(metadata),
+		string(entity.ContentStatus), entity.VersionHash, entity.RegistryURL,
+		entity.CreatedAt.Format(time.RFC3339), entity.UpdatedAt.Format(time.RFC3339), key,
+	)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return fmt.Errorf("identity key %q: %w", key, storage.ErrAlreadyExists)
+			return fmt.Errorf("entity %q or identity key %q: %w", entity.Slug, key, storage.ErrAlreadyExists)
 		}
-		return fmt.Errorf("set identity key: %w", err)
+		return fmt.Errorf("create entity with identity key: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	if n == 1 {
-		return nil
-	}
-	// Nothing updated: the slug is unknown, or it already carries another key.
-	var have sql.NullString
-	switch err := s.db.QueryRowContext(ctx, `SELECT identity_key FROM entities WHERE slug = ?`, slug).Scan(&have); {
-	case errors.Is(err, sql.ErrNoRows):
-		return errEntityNotFound
-	case err != nil:
-		return fmt.Errorf("set identity key: %w", err)
-	}
-	return fmt.Errorf("entity %q already carries identity key %q: %w", slug, have.String, storage.ErrAlreadyExists)
+	return nil
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -302,29 +301,33 @@ func (s *EntityStore) GetByIdentityKey(ctx context.Context, key string) (*storag
 	return scanEntity(row)
 }
 
-// SetIdentityKey records key on the entity slug; see storage.EntityStore.
-func (s *EntityStore) SetIdentityKey(ctx context.Context, slug, key string) error {
+// CreateWithIdentityKey inserts entity with its lateral identity key in
+// one statement; see storage.EntityStore.
+func (s *EntityStore) CreateWithIdentityKey(ctx context.Context, entity *storage.Entity, key string) error {
 	if key == "" {
-		return fmt.Errorf("set identity key: empty key")
+		return fmt.Errorf("create entity with identity key: empty key")
 	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE entities SET identity_key = $1 WHERE slug = $2 AND (identity_key IS NULL OR identity_key = $1)`,
-		key, slug)
+	if entity.ContentStatus == "" {
+		entity.ContentStatus = storage.ContentStatusFull
+	}
+	aliases, _ := json.Marshal(entity.Aliases)
+	metadata, _ := json.Marshal(entity.Metadata)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO entities (
+		slug, title, description, namespace, aliases, metadata,
+		content_status, version_hash, registry_url,
+		created_at, updated_at, identity_key
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		entity.Slug, entity.Title, entity.Description, entity.Namespace,
+		string(aliases), string(metadata),
+		string(entity.ContentStatus), entity.VersionHash, entity.RegistryURL,
+		entity.CreatedAt.UTC(), entity.UpdatedAt.UTC(), key,
+	)
 	if err != nil {
-		if strings.Contains(err.Error(), "idx_entities_identity_key") || strings.Contains(err.Error(), "23505") {
-			return fmt.Errorf("identity key %q: %w", key, storage.ErrAlreadyExists)
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return fmt.Errorf("entity %q or identity key %q: %w", entity.Slug, key, storage.ErrAlreadyExists)
 		}
-		return fmt.Errorf("set identity key: %w", err)
+		return fmt.Errorf("create entity with identity key: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n == 1 {
-		return nil
-	}
-	var have sql.NullString
-	switch err := s.db.QueryRowContext(ctx, `SELECT identity_key FROM entities WHERE slug = $1`, slug).Scan(&have); {
-	case errors.Is(err, sql.ErrNoRows):
-		return errEntityNotFound
-	case err != nil:
-		return fmt.Errorf("set identity key: %w", err)
-	}
-	return fmt.Errorf("entity %q already carries identity key %q: %w", slug, have.String, storage.ErrAlreadyExists)
+	return nil
 }

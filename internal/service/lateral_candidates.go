@@ -19,36 +19,48 @@ import (
 const ObjectTypeLateralCandidate = "lateral_candidate"
 
 const (
-	edgeDiscoveredBy       = "discovered_by"
-	edgeRefersToCanonical  = "refers_to_canonical"
-	lateralCandidateWindow = 180 * 24 * time.Hour
+	edgeDiscoveredBy      = "discovered_by"
+	edgeRefersToCanonical = "refers_to_canonical"
+	lifecycleProbationary = "probationary"
+	lifecyclePromoted     = "promoted"
 )
 
 // ErrInvalidLateralCandidate marks a lateral candidate request that is
 // malformed; the HTTP layer answers it 400.
 var ErrInvalidLateralCandidate = errors.New("invalid lateral candidate")
 
+// LateralLifecycle is a candidate's lifecycle as the lateral daemon decides
+// it: the instance validates and stores it, and owns no policy (no window,
+// no default).
+type LateralLifecycle struct {
+	State        string  `json:"state"`
+	DiscoveredAt string  `json:"discovered_at"`
+	ExpiresAt    string  `json:"expires_at"`
+	ColdSince    *string `json:"cold_since"`
+}
+
 // LateralCandidateRequest is the body of POST /api/v1/lateral/candidates.
-// Either it names a new candidate (URL and CandidateType), which becomes a
-// probationary object with a discovered_by edge to ParentID, or it names
-// an existing entity (RefersToEntity), which gets a refers_to_canonical
-// edge from ParentID and no new object: the lateral resolver found the
-// candidate's identity already in knowledge.
+// Either it names a new candidate (URL, CandidateType and Lifecycle), which
+// becomes a probationary object with a discovered_by edge to ParentID, or
+// it names an existing entity (RefersToEntity), which gets a
+// refers_to_canonical edge from ParentID and no new object: the lateral
+// resolver found the candidate's identity already in knowledge.
 type LateralCandidateRequest struct {
-	ParentID       string         `json:"parent_id"`
-	URL            string         `json:"url,omitempty"`
-	Title          string         `json:"title,omitempty"`
-	CandidateType  string         `json:"candidate_type,omitempty"`
-	Strategy       string         `json:"strategy,omitempty"`
-	IdentityKey    string         `json:"identity_key,omitempty"`
-	Preview        map[string]any `json:"preview,omitempty"`
-	Scoring        map[string]any `json:"scoring,omitempty"`
-	RefersToEntity string         `json:"refers_to_entity,omitempty"`
+	ParentID       string            `json:"parent_id"`
+	URL            string            `json:"url,omitempty"`
+	Title          string            `json:"title,omitempty"`
+	CandidateType  string            `json:"candidate_type,omitempty"`
+	Strategy       string            `json:"strategy,omitempty"`
+	IdentityKey    string            `json:"identity_key,omitempty"`
+	Preview        map[string]any    `json:"preview,omitempty"`
+	Scoring        map[string]any    `json:"scoring,omitempty"`
+	Lifecycle      *LateralLifecycle `json:"lifecycle,omitempty"`
+	RefersToEntity string            `json:"refers_to_entity,omitempty"`
 }
 
 // LateralCandidateResult reports what AddLateralCandidate wrote. Existing
-// is true when the identity key already had a candidate: nothing new was
-// written and CandidateID names it.
+// is true when the identity key already had a candidate, or the parent
+// already referred to the entity: nothing new was written.
 type LateralCandidateResult struct {
 	CandidateID string `json:"candidate_id,omitempty"`
 	Edge        string `json:"edge"`
@@ -57,6 +69,37 @@ type LateralCandidateResult struct {
 
 func invalidCandidate(msg string) error {
 	return fmt.Errorf("%w: %s", ErrInvalidLateralCandidate, msg)
+}
+
+// validate checks the lifecycle: a probationary state and an expiry after
+// the discovery time, both RFC 3339.
+func (l *LateralLifecycle) validate() error {
+	if l == nil {
+		return invalidCandidate("lifecycle is required for a new candidate")
+	}
+	if l.State != lifecycleProbationary {
+		return invalidCandidate("a new candidate's lifecycle state must be " + lifecycleProbationary)
+	}
+	disc, err := time.Parse(time.RFC3339, l.DiscoveredAt)
+	if err != nil {
+		return invalidCandidate("lifecycle.discovered_at must be RFC 3339")
+	}
+	exp, err := time.Parse(time.RFC3339, l.ExpiresAt)
+	if err != nil {
+		return invalidCandidate("lifecycle.expires_at must be RFC 3339")
+	}
+	if !exp.After(disc) {
+		return invalidCandidate("lifecycle.expires_at must be after discovered_at")
+	}
+	return nil
+}
+
+func (l *LateralLifecycle) asMap() map[string]any {
+	m := map[string]any{"state": l.State, "discovered_at": l.DiscoveredAt, "expires_at": l.ExpiresAt, "cold_since": nil}
+	if l.ColdSince != nil {
+		m["cold_since"] = *l.ColdSince
+	}
+	return m
 }
 
 // AddLateralCandidate records a lateral discovery outcome (see
@@ -84,9 +127,19 @@ func (s *Service) referToEntity(ctx context.Context, req LateralCandidateRequest
 	if err != nil {
 		return nil, fmt.Errorf("entity %q: %w", req.RefersToEntity, err)
 	}
+	target := "ctxt://entity/" + ent.Slug
+	have, err := s.Store(ctx).Edges().ListFrom(ctx, nodeObject, req.ParentID)
+	if err != nil {
+		return nil, fmt.Errorf("list edges: %w", err)
+	}
+	for _, e := range have {
+		if e.EdgeType == edgeRefersToCanonical && e.ToType == "entity" && e.ToID == target {
+			return &LateralCandidateResult{Edge: edgeRefersToCanonical, Existing: true}, nil
+		}
+	}
 	if err := s.Store(ctx).Edges().Create(ctx, &storage.Edge{
 		ID: uuid.NewString(), FromType: nodeObject, FromID: req.ParentID,
-		ToType: "entity", ToID: "ctxt://entity/" + ent.Slug,
+		ToType: "entity", ToID: target,
 		EdgeType: edgeRefersToCanonical, Weight: 1, CreatedAt: now,
 	}); err != nil {
 		return nil, fmt.Errorf("refers_to_canonical edge: %w", err)
@@ -101,6 +154,9 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 	}
 	if req.CandidateType == "" {
 		return nil, invalidCandidate("candidate_type is required")
+	}
+	if err := req.Lifecycle.validate(); err != nil {
+		return nil, err
 	}
 	if req.IdentityKey != "" {
 		if id, ok := s.candidateByKey(ctx, req.IdentityKey); ok {
@@ -120,14 +176,9 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 			"discovered_by":  req.ParentID,
 			"strategy":       req.Strategy,
 			"identity_key":   req.IdentityKey,
-			"lifecycle": map[string]any{
-				"state":         "probationary",
-				"discovered_at": now.Format(time.RFC3339),
-				"expires_at":    now.Add(lateralCandidateWindow).Format(time.RFC3339),
-				"cold_since":    nil,
-			},
-			"scoring": req.Scoring,
-			"preview": req.Preview,
+			"lifecycle":      req.Lifecycle.asMap(),
+			"scoring":        req.Scoring,
+			"preview":        req.Preview,
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -136,6 +187,12 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 		obj.Summaries = []string{req.Title}
 	}
 	if err := s.Store(ctx).Objects().Create(ctx, obj); err != nil {
+		// A concurrent add of the same identity key won the race.
+		if errors.Is(err, storage.ErrAlreadyExists) && req.IdentityKey != "" {
+			if id, ok := s.candidateByKey(ctx, req.IdentityKey); ok {
+				return &LateralCandidateResult{CandidateID: id, Edge: edgeDiscoveredBy, Existing: true}, nil
+			}
+		}
 		return nil, fmt.Errorf("create lateral candidate: %w", err)
 	}
 	if err := s.Store(ctx).Edges().Create(ctx, &storage.Edge{
@@ -166,7 +223,7 @@ func (s *Service) candidateByKey(ctx context.Context, identityKey string) (strin
 }
 
 // LateralPromotionResult reports PromoteLateralCandidate. Existing is true
-// when the candidate was already promoted.
+// when the entity was already there for this candidate's key.
 type LateralPromotionResult struct {
 	EntitySlug string `json:"entity_slug"`
 	Existing   bool   `json:"existing,omitempty"`
@@ -175,10 +232,13 @@ type LateralPromotionResult struct {
 // PromoteLateralCandidate promotes a probationary candidate to an entity:
 // the entity (slug derived from the identity key, namespace the candidate
 // type, title from the preview name or the candidate's title) is created
-// and given the candidate's identity key, so the lateral resolver finds it
-// from then on, and the candidate is marked promoted. It is the only
-// writer of an entity's identity key. A candidate without an identity key
-// cannot be promoted; promoting twice changes nothing.
+// with the candidate's identity key in one statement, so the lateral
+// resolver finds it from then on, and the candidate is marked promoted. It
+// is the only writer of an entity's identity key. A candidate without an
+// identity key cannot be promoted. Promotion checks before it writes: a
+// slug held by another entity, or a key held by an entity of another slug,
+// is storage.ErrAlreadyExists and nothing changes; promoting again, or
+// after an interrupted promotion, completes without a second entity.
 func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*LateralPromotionResult, error) {
 	obj, err := s.Store(ctx).Objects().Get(ctx, id)
 	if err != nil {
@@ -191,44 +251,90 @@ func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*Late
 	if key == "" {
 		return nil, invalidCandidate("the candidate has no identity key to promote")
 	}
+	slug := entitySlugFromKey(key)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	existing, err := s.keyedEntity(ctx, key, slug)
+	if err != nil {
+		return nil, err
+	}
+	if !existing {
+		if _, gerr := s.Store(ctx).Entities().Get(ctx, slug); gerr == nil {
+			return nil, fmt.Errorf("entity %q already exists and is not this candidate's: %w", slug, storage.ErrAlreadyExists)
+		} else if !errors.Is(gerr, storage.ErrNotFound) {
+			return nil, fmt.Errorf("look up entity: %w", gerr)
+		}
+		cerr := s.Store(ctx).Entities().CreateWithIdentityKey(ctx, &storage.Entity{
+			Slug: slug, Title: candidateTitle(obj), Namespace: stringMeta(obj, "candidate_type"),
+			Metadata:  map[string]any{"source": obj.Source, "promoted_from": obj.ID},
+			CreatedAt: now, UpdatedAt: now,
+		}, key)
+		if errors.Is(cerr, storage.ErrAlreadyExists) {
+			// Lost a race: fine only when the winner is this candidate's own entity.
+			if existing, err = s.keyedEntity(ctx, key, slug); err != nil {
+				return nil, err
+			}
+			if !existing {
+				return nil, fmt.Errorf("entity %q or its identity key was taken meanwhile: %w", slug, cerr)
+			}
+		} else if cerr != nil {
+			return nil, fmt.Errorf("create entity: %w", cerr)
+		}
+	}
+	if err := s.markPromoted(ctx, obj, now); err != nil {
+		return nil, err
+	}
+	return &LateralPromotionResult{EntitySlug: slug, Existing: existing}, nil
+}
+
+// keyedEntity reports whether the entity holding key is the one named slug;
+// a key held by another slug is storage.ErrAlreadyExists.
+func (s *Service) keyedEntity(ctx context.Context, key, slug string) (bool, error) {
+	holder, err := s.Store(ctx).Entities().GetByIdentityKey(ctx, key)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("look up identity key: %w", err)
+	case holder.Slug != slug:
+		return false, fmt.Errorf("identity key %q is held by entity %q: %w", key, holder.Slug, storage.ErrAlreadyExists)
+	}
+	return true, nil
+}
+
+func (s *Service) markPromoted(ctx context.Context, obj *storage.KnowledgeObject, now time.Time) error {
 	life, _ := obj.Metadata["lifecycle"].(map[string]any)
 	if life == nil {
 		life = map[string]any{}
 	}
-	slug := entitySlugFromKey(key)
-	if life["state"] == "promoted" {
-		return &LateralPromotionResult{EntitySlug: slug, Existing: true}, nil
+	if life["state"] == lifecyclePromoted {
+		return nil
 	}
-	now := time.Now().UTC().Truncate(time.Second)
-	candType, _ := obj.Metadata["candidate_type"].(string)
-	title := ""
-	if p, ok := obj.Metadata["preview"].(map[string]any); ok {
-		title, _ = p["name"].(string)
-	}
-	if title == "" && len(obj.Summaries) > 0 {
-		title = obj.Summaries[0]
-	}
-	if title == "" {
-		title = obj.Source
-	}
-	if err := s.Store(ctx).Entities().Upsert(ctx, &storage.Entity{
-		Slug: slug, Title: title, Namespace: candType,
-		Metadata:  map[string]any{"source": obj.Source, "promoted_from": obj.ID},
-		CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		return nil, fmt.Errorf("create entity: %w", err)
-	}
-	if err := s.Store(ctx).Entities().SetIdentityKey(ctx, slug, key); err != nil {
-		return nil, fmt.Errorf("set identity key: %w", err)
-	}
-	life["state"] = "promoted"
+	life["state"] = lifecyclePromoted
 	life["promoted_at"] = now.Format(time.RFC3339)
 	obj.Metadata["lifecycle"] = life
 	obj.UpdatedAt = now
 	if err := s.Store(ctx).Objects().Update(ctx, obj); err != nil {
-		return nil, fmt.Errorf("mark candidate promoted: %w", err)
+		return fmt.Errorf("mark candidate promoted: %w", err)
 	}
-	return &LateralPromotionResult{EntitySlug: slug}, nil
+	return nil
+}
+
+func stringMeta(obj *storage.KnowledgeObject, k string) string {
+	v, _ := obj.Metadata[k].(string)
+	return v
+}
+
+func candidateTitle(obj *storage.KnowledgeObject) string {
+	if p, ok := obj.Metadata["preview"].(map[string]any); ok {
+		if n, _ := p["name"].(string); n != "" {
+			return n
+		}
+	}
+	if len(obj.Summaries) > 0 {
+		return obj.Summaries[0]
+	}
+	return obj.Source
 }
 
 // entitySlugFromKey turns an identity key (x/profile/jack) into an entity

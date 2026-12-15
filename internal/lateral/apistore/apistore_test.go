@@ -42,10 +42,7 @@ func TestGraph_FindByIdentityKey(t *testing.T) {
 		t.Fatalf("unknown key: %v", err)
 	}
 	now := time.Now().Truncate(time.Second)
-	if err := drv.Entities().Upsert(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "jack", CreatedAt: now, UpdatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	if err := drv.Entities().SetIdentityKey(ctx, "x.profile.jack", "x/profile/jack"); err != nil {
+	if err := drv.Entities().CreateWithIdentityKey(ctx, &storage.Entity{Slug: "x.profile.jack", Title: "jack", CreatedAt: now, UpdatedAt: now}, "x/profile/jack"); err != nil {
 		t.Fatal(err)
 	}
 	if id, err := g.FindByIdentityKey(ctx, "x/profile/jack"); err != nil || id != "x.profile.jack" {

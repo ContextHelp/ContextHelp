@@ -37,6 +37,8 @@ func AddLateralCandidate(svc *service.Service) http.HandlerFunc {
 var lateralCandidateErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrInvalidLateralCandidate", is: []error{service.ErrInvalidLateralCandidate}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
 	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound},
+	// A promotion that would overwrite an entity or move an identity key.
+	{name: "ErrAlreadyExists", is: []error{storage.ErrAlreadyExists}, status: http.StatusConflict, code: "CONFLICT"},
 }}
 
 // PromoteLateralCandidate handles POST /api/v1/lateral/candidates/{id}/promote:

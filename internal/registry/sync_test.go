@@ -377,4 +377,6 @@ func TestSyncer_MultiSync_TrustGate(t *testing.T) {
 func (s *stubEntityStore) GetByIdentityKey(context.Context, string) (*storage.Entity, error) {
 	return nil, storage.ErrNotFound
 }
-func (s *stubEntityStore) SetIdentityKey(context.Context, string, string) error { return nil }
+func (s *stubEntityStore) CreateWithIdentityKey(context.Context, *storage.Entity, string) error {
+	return nil
+}

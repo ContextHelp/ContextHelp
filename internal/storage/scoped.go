@@ -411,7 +411,7 @@ var restrictedWrites = map[string][]string{
 // refused through restrictedReads), and so is clearing every
 // principal's search history.
 var ownerPrivateWrites = map[string][]string{
-	"Entities":      {"SetIdentityKey"},
+	"Entities":      {"CreateWithIdentityKey"},
 	"Objects":       {"SetStance"},
 	"SearchHistory": {"ClearAll"},
 }

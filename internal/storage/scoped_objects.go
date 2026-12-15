@@ -210,10 +210,10 @@ func (v restrictedEntities) UpsertThin(ctx context.Context, entity *Entity) erro
 	return v.inner.UpsertThin(ctx, entity)
 }
 
-// SetIdentityKey refuses: the identity key is set by lateral promotion,
+// CreateWithIdentityKey refuses: the identity key is set by lateral promotion,
 // which is the owner's alone.
-func (v restrictedEntities) SetIdentityKey(_ context.Context, _, _ string) error {
-	return restrictedWrite("Entities", "SetIdentityKey")
+func (v restrictedEntities) CreateWithIdentityKey(_ context.Context, _ *Entity, _ string) error {
+	return restrictedWrite("Entities", "CreateWithIdentityKey")
 }
 
 func (v restrictedEntities) SetContentStatus(ctx context.Context, slug string, status ContentStatus) error {

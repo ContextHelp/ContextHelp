@@ -9,15 +9,26 @@ import (
 // candidate (URL and CandidateType) or, for an identity already known,
 // RefersToEntity.
 type LateralCandidate struct {
-	ParentID       string         `json:"parent_id"`
-	URL            string         `json:"url,omitempty"`
-	Title          string         `json:"title,omitempty"`
-	CandidateType  string         `json:"candidate_type,omitempty"`
-	Strategy       string         `json:"strategy,omitempty"`
-	IdentityKey    string         `json:"identity_key,omitempty"`
-	Preview        map[string]any `json:"preview,omitempty"`
-	Scoring        map[string]any `json:"scoring,omitempty"`
-	RefersToEntity string         `json:"refers_to_entity,omitempty"`
+	ParentID      string         `json:"parent_id"`
+	URL           string         `json:"url,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	CandidateType string         `json:"candidate_type,omitempty"`
+	Strategy      string         `json:"strategy,omitempty"`
+	IdentityKey   string         `json:"identity_key,omitempty"`
+	Preview       map[string]any `json:"preview,omitempty"`
+	Scoring       map[string]any `json:"scoring,omitempty"`
+	// Lifecycle is the candidate's lifecycle as the caller decides it
+	// (the instance stores it as given); required for a new candidate.
+	Lifecycle      *LateralLifecycle `json:"lifecycle,omitempty"`
+	RefersToEntity string            `json:"refers_to_entity,omitempty"`
+}
+
+// LateralLifecycle is a candidate's lifecycle.
+type LateralLifecycle struct {
+	State        string  `json:"state"`
+	DiscoveredAt string  `json:"discovered_at"`
+	ExpiresAt    string  `json:"expires_at"`
+	ColdSince    *string `json:"cold_since"`
 }
 
 // LateralCandidateResult is what the instance wrote.
