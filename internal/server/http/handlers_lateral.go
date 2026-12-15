@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -36,3 +38,21 @@ var lateralCandidateErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRu
 	{name: "ErrInvalidLateralCandidate", is: []error{service.ErrInvalidLateralCandidate}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
 	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound},
 }}
+
+// PromoteLateralCandidate handles POST /api/v1/lateral/candidates/{id}/promote:
+// promote a probationary candidate to an entity carrying its identity key.
+// Owner only. 201 for a new entity, 200 when already promoted.
+func PromoteLateralCandidate(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := svc.PromoteLateralCandidate(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			lateralCandidateErrors.write(w, r, err)
+			return
+		}
+		status := http.StatusCreated
+		if res.Existing {
+			status = http.StatusOK
+		}
+		WriteJSON(w, status, res)
+	}
+}

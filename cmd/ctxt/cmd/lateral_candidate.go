@@ -44,9 +44,56 @@ candidate_id, edge and existing.`,
 	RunE: runLateralCandidateAdd,
 }
 
+var lateralCandidatePromoteCmd = &cobra.Command{
+	Use:   "promote <candidate-id>",
+	Short: "Promote a lateral candidate to an entity carrying its identity key",
+	Long: `Promote a probationary lateral candidate: the instance creates an entity
+(slug from the candidate's identity key, namespace the candidate type) and
+records the key on it, so lateral discovery treats that identity as known
+from then on; the candidate is marked promoted. Promoting again changes
+nothing.
+
+Owner only (exit 5 otherwise). An unknown candidate exits 3; a candidate
+without an identity key is refused (exit 2). JSON output (--format json)
+is entity_slug and existing.`,
+	Args: func(_ *cobra.Command, args []string) error {
+		if len(args) != 1 {
+			return output.UsageError("give one candidate: ctxt lateral candidate promote <candidate-id>")
+		}
+		return nil
+	},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
+		if err != nil {
+			return err
+		}
+		res, err := client.PromoteLateralCandidate(cmd.Context(), args[0])
+		if err != nil {
+			return err
+		}
+		if isJSONOutput() {
+			return outputJSON(os.Stdout, res)
+		}
+		verb := "Promoted"
+		if res.Existing {
+			verb = "Already promoted"
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%s %s to entity %s\n", verb, args[0], res.EntitySlug)
+		return nil
+	},
+}
+
 func init() {
 	lateralCmd.AddCommand(lateralCandidateCmd)
-	lateralCandidateCmd.AddCommand(lateralCandidateAddCmd)
+	lateralCandidateCmd.AddCommand(lateralCandidateAddCmd, lateralCandidatePromoteCmd)
+	cliconv.WithSideEffect(lateralCandidatePromoteCmd, cliconv.SideEffectWrite)
+	cliconv.WithIdempotency(lateralCandidatePromoteCmd, cliconv.IdempotencyYes)
+	cliconv.WithExamples(lateralCandidatePromoteCmd, []cliconv.Example{
+		{Title: "Promote a candidate", Command: "ctxt lateral candidate promote <candidate-id>"},
+	})
+	cliconv.WithNextSteps(lateralCandidatePromoteCmd, []cliconv.NextStep{
+		{When: "to see the entity", Suggest: "ctxt entity show <entity_slug>", Reason: "read the promoted entity"},
+	})
 	cliconv.MarkHierarchical(lateralCandidateCmd)
 	cliconv.WithSideEffect(lateralCandidateAddCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(lateralCandidateAddCmd, cliconv.IdempotencyYes)
