@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 )
 
@@ -35,11 +36,14 @@ const (
 // ArxivClient is the daemon-side fetcher. ListAuthors returns the author
 // slugs (or display names) for a given paper ID.
 type ArxivClient interface {
-	ListAuthors(ctx context.Context, paperID string) (authors []string, err error)
+	ListAuthors(ctx context.Context, paperID string) (names []string, err error)
 }
 
 type Strategy struct {
 	Client ArxivClient
+	// Authors is the optional network fallback for a capture that
+	// carried no authors; nil keeps the strategy off the network.
+	Authors lateral.AuthorResolver
 }
 
 func New(c ArxivClient) *Strategy { return &Strategy{Client: c} }
@@ -131,21 +135,18 @@ func (s *Strategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ latera
 		})
 	}
 
+	for _, a := range authors.For(ctx, ev, "arxiv", s.Authors) {
+		if c := authorCandidate(apex, a.Name); c.URL != "" {
+			out = authors.Append(out, c)
+		}
+	}
 	if s.Client != nil {
-		authors, err := s.Client.ListAuthors(ctx, canonID)
+		names, err := s.Client.ListAuthors(ctx, canonID)
 		if err == nil {
-			for _, a := range authors {
-				slug := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(a), " ", "_"))
-				if slug == "" {
-					continue
+			for _, a := range names {
+				if c := authorCandidate(apex, a); c.URL != "" {
+					out = authors.Append(out, c)
 				}
-				out = append(out, lateral.Candidate{
-					URL:           apex + "/a/" + slug + ".html",
-					CandidateType: CandidateTypeAuthor,
-					Strategy:      ID,
-					IdentityKey:   identitykey.Build("arxiv", identitykey.EntityProfile, slug),
-					Preview:       map[string]any{"name": a},
-				})
 			}
 		}
 	}
@@ -162,6 +163,22 @@ func (s *Strategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ latera
 	})
 
 	return out, nil
+}
+
+// authorCandidate builds the arXiv author-page candidate for a display
+// name; "" for a name with no usable slug.
+func authorCandidate(apex, name string) lateral.Candidate {
+	slug := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), " ", "_"))
+	if slug == "" {
+		return lateral.Candidate{}
+	}
+	return lateral.Candidate{
+		URL:           apex + "/a/" + slug + ".html",
+		CandidateType: CandidateTypeAuthor,
+		Strategy:      ID,
+		IdentityKey:   identitykey.Build("arxiv", identitykey.EntityProfile, slug),
+		Preview:       map[string]any{"name": name},
+	}
 }
 
 func hostOf(s string) string {

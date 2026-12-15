@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 )
 
@@ -44,6 +45,9 @@ type YouTubeClient interface {
 
 type Strategy struct {
 	Client YouTubeClient
+	// Authors is the optional network fallback for a capture that
+	// carried no author; nil keeps the strategy off the network.
+	Authors lateral.AuthorResolver
 }
 
 func New(c YouTubeClient) *Strategy { return &Strategy{Client: c} }
@@ -68,6 +72,52 @@ func (*Strategy) Applies(_ context.Context, ev lateral.CapturedEvent) lateral.Ap
 }
 
 func (s *Strategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ lateral.ActiveContext) ([]lateral.Candidate, error) {
+	out, err := s.probe(ctx, ev)
+	if err != nil {
+		return nil, err
+	}
+	return s.withAuthors(ctx, ev, out), nil
+}
+
+// withAuthors adds the channel of the video's author.
+func (s *Strategy) withAuthors(ctx context.Context, ev lateral.CapturedEvent, out []lateral.Candidate) []lateral.Candidate {
+	if len(out) == 0 || out[0].CandidateType != CandidateTypeVideo && out[0].CandidateType != CandidateTypeShort {
+		return out
+	}
+	for _, a := range authors.For(ctx, ev, "youtube", s.Authors) {
+		if c, ok := authorChannel(a); ok {
+			out = authors.Append(out, c)
+		}
+	}
+	return out
+}
+
+// authorChannel maps a captured author to a channel candidate keyed like
+// the vanity channels (handle_<h>) or the canonical UC channel id.
+func authorChannel(a lateral.Author) (lateral.Candidate, bool) {
+	if a.Handle == "" {
+		return lateral.Candidate{}, false
+	}
+	apex := "https://www.youtube.com"
+	if strings.Contains(a.ProfileURL, "/channel/") {
+		return lateral.Candidate{
+			URL:           apex + "/channel/" + a.Handle,
+			CandidateType: CandidateTypeChannel,
+			Strategy:      ID,
+			IdentityKey:   identitykey.Build("youtube", identitykey.EntityChannel, a.Handle),
+			Preview:       map[string]any{"channel_id": a.Handle, "name": a.Name},
+		}, true
+	}
+	return lateral.Candidate{
+		URL:           apex + "/@" + a.Handle,
+		CandidateType: CandidateTypeChannel,
+		Strategy:      ID,
+		IdentityKey:   identitykey.Build("youtube", identitykey.EntityChannel, "handle_"+a.Handle),
+		Preview:       map[string]any{"vanity": a.Handle, "kind": "handle", "name": a.Name},
+	}, true
+}
+
+func (s *Strategy) probe(ctx context.Context, ev lateral.CapturedEvent) ([]lateral.Candidate, error) {
 	u, err := url.Parse(ev.SourceURL)
 	if err != nil {
 		return nil, err
