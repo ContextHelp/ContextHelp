@@ -86,9 +86,9 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	switch v := resp.(type) {
 	case *xrrhttp.Response:
-		return build(v.Status, v.Headers, v.Body), nil
+		return build(req, v.Status, v.Headers, v.Body), nil
 	case *xrr.RawResponse:
-		return fromRaw(v), nil
+		return fromRaw(req, v), nil
 	}
 	return nil, errors.New("cassette: unexpected response type")
 }
@@ -109,7 +109,7 @@ func strip(b []byte) []byte {
 	return styleRe.ReplaceAll(b, nil)
 }
 
-func fromRaw(v *xrr.RawResponse) *http.Response {
+func fromRaw(req *http.Request, v *xrr.RawResponse) *http.Response {
 	status, body := http.StatusOK, ""
 	headers := map[string]string{}
 	if v != nil && v.Payload != nil {
@@ -130,16 +130,17 @@ func fromRaw(v *xrr.RawResponse) *http.Response {
 			}
 		}
 	}
-	return build(status, headers, body)
+	return build(req, status, headers, body)
 }
 
-func build(status int, headers map[string]string, body string) *http.Response {
+func build(req *http.Request, status int, headers map[string]string, body string) *http.Response {
 	h := make(http.Header)
 	for k, v := range headers {
 		h.Set(k, v)
 	}
 	return &http.Response{
 		StatusCode: status,
+		Request:    req,
 		Status:     strings.TrimSpace(fmt.Sprintf("%d %s", status, http.StatusText(status))),
 		Header:     h,
 		Body:       io.NopCloser(bytes.NewReader([]byte(body))),

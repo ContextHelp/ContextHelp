@@ -172,6 +172,7 @@ func (s *URLFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 	// that reaches nothing.
 	providers.ReportFetched(ctx, pipeline.FetchHost(rawURL))
 	draft.Metadata["content_type"] = resp.Header.Get("Content-Type")
+	stampAuthors(draft, rawURL, resp.Header.Get("Content-Type"), body)
 
 	return draft, nil
 }

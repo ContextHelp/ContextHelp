@@ -6,6 +6,7 @@ package authorxtest
 import (
 	"context"
 	"io"
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -46,4 +47,11 @@ type Resolver struct {
 // ResolveAuthors implements lateral.AuthorResolver.
 func (r Resolver) ResolveAuthors(_ context.Context, pageURL string) ([]lateral.Author, error) {
 	return Authors(r.T, r.Name, pageURL), nil
+}
+
+// Client replays the cassette name as an *http.Client, for code that
+// fetches a page itself (a capture step) and is handed a client.
+func Client(t testing.TB, name string) *http.Client {
+	_, file, _, _ := runtime.Caller(0)
+	return cassette.Client(t, filepath.Join(filepath.Dir(file), "..", "testdata", "cassettes", name))
 }
