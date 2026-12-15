@@ -196,3 +196,56 @@ func TestLateralCandidatePromoteConflictIsExitConflict(t *testing.T) {
 
 // laterExpiry is an expiry comfortably ahead of whenever the tests run.
 func laterExpiry() string { return time.Now().UTC().Add(90 * 24 * time.Hour).Format(time.RFC3339) }
+
+// `add` reports the distinct discoveries; with --auto-promote the same
+// rule the daemon runs promotes the candidate once a second distinct
+// parent found it, and never for the same parent twice.
+func TestLateralCandidateAddAutoPromote(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	for _, id := range []string{"p1", "p2"} {
+		if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: id, Type: "note", TextContent: "post " + id, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(parent string, extra ...string) (res struct {
+		CandidateID  string `json:"candidate_id"`
+		State        string `json:"state"`
+		Discoveries  int    `json:"discoveries"`
+		AutoPromoted bool   `json:"auto_promoted"`
+		EntitySlug   string `json:"entity_slug"`
+	}) {
+		t.Helper()
+		args := append([]string{"lateral", "candidate", "add", "--parent", parent, "--url", "https://x.com/jack",
+			"--type", "x_profile", "--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--format", "json"}, extra...)
+		out, err := db.exec(args...)
+		if err != nil {
+			t.Fatalf("add %v: %v", args, err)
+		}
+		// the log line goes to stderr, which the harness merges into out
+		if err := json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &res); err != nil {
+			t.Fatalf("answer %q: %v", out, err)
+		}
+		return res
+	}
+	if r := add("p1", "--auto-promote"); r.Discoveries != 1 || r.State != "probationary" || r.AutoPromoted {
+		t.Fatalf("first %+v", r)
+	}
+	if r := add("p1", "--auto-promote"); r.Discoveries != 1 || r.AutoPromoted {
+		t.Fatalf("same parent again %+v", r)
+	}
+	if r := add("p2"); r.Discoveries != 2 || r.AutoPromoted {
+		t.Fatalf("without the flag nothing is promoted: %+v", r)
+	}
+	if r := add("p2", "--auto-promote", "--promote-after", "3"); r.AutoPromoted {
+		t.Fatalf("threshold 3 promoted at 2: %+v", r)
+	}
+	r := add("p2", "--auto-promote")
+	if !r.AutoPromoted || r.EntitySlug != "x.profile.jack" {
+		t.Fatalf("second parent %+v", r)
+	}
+	if r := add("p2", "--auto-promote"); r.State != "promoted" || r.AutoPromoted {
+		t.Fatalf("already promoted %+v", r)
+	}
+}

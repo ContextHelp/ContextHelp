@@ -8,8 +8,10 @@ package apistore
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/autopromote"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/identity"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/materialize"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -19,6 +21,7 @@ import (
 type Client interface {
 	ListEntities(ctx context.Context, q dpkmsclient.EntityQuery) ([]*storage.Entity, error)
 	AddLateralCandidate(ctx context.Context, c dpkmsclient.LateralCandidate) (*dpkmsclient.LateralCandidateResult, error)
+	PromoteLateralCandidate(ctx context.Context, id string) (*dpkmsclient.LateralPromotion, error)
 }
 
 // Graph is identity.Graph over the API: GET /entities?identity_key=. The
@@ -47,7 +50,17 @@ func (Graph) FindByURL(context.Context, string) (string, error) { return "", ide
 // Store is materialize.Store over the API. The instance writes a new
 // candidate together with its discovered_by edge, so WriteEdge only acts
 // for the refers_to_canonical edge of a known identity.
-type Store struct{ C Client }
+//
+// PromoteAfter is the number of distinct discovering parents that promotes
+// a probationary candidate right after the add that reached it (see
+// autopromote.Apply); zero or less turns auto-promotion off. A refused or
+// failed promotion is logged to Log (default slog) and never fails the
+// add, so the follow loop keeps going.
+type Store struct {
+	C            Client
+	PromoteAfter int
+	Log          *slog.Logger
+}
 
 var _ materialize.Store = Store{}
 
@@ -72,6 +85,13 @@ func (s Store) WriteRecord(ctx context.Context, rec map[string]any) (string, err
 	})
 	if err != nil {
 		return "", fmt.Errorf("apistore: add candidate: %w", err)
+	}
+	log := s.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	if _, perr := autopromote.Apply(ctx, s.C, res, str(meta, "identity_key"), s.PromoteAfter, log); perr != nil {
+		log.Warn("lateral: auto-promote failed", "candidate_id", res.CandidateID, "err", perr)
 	}
 	return res.CandidateID, nil
 }

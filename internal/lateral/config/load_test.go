@@ -67,3 +67,25 @@ func TestLoad_DefaultsApplyWhenNoFiles(t *testing.T) {
 		t.Fatalf("default Jobs.EngineKind=memory expected, got %q", cfg.Jobs.EngineKind)
 	}
 }
+
+// Auto-promotion defaults to two distinct discovering parents; a layer
+// raises it, and an explicit 0 turns it off.
+func TestLoad_PromoteAfterDiscoveries(t *testing.T) {
+	cfg, err := Load(LoadOptions{})
+	if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != 2 {
+		t.Fatalf("default: %+v, %v", cfg.Lifecycle, err)
+	}
+	for yaml, want := range map[string]int{
+		"lifecycle:\n  promote_after_discoveries: 4\n": 4,
+		"lifecycle:\n  promote_after_discoveries: 0\n": 0,
+	} {
+		p := filepath.Join(t.TempDir(), "lateral.yaml")
+		if err := os.WriteFile(p, []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(LoadOptions{ProjectConfigPath: p})
+		if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != want {
+			t.Fatalf("%q: got %d (%v), want %d", yaml, cfg.Lifecycle.PromoteAfterDiscoveries, err, want)
+		}
+	}
+}

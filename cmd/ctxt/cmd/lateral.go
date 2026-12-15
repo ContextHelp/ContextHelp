@@ -252,7 +252,7 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 		if client, cerr = newDpkmsClient(cmd, dpkmsclient.DefaultTimeout); cerr != nil {
 			return cerr
 		}
-		sink = materialize.NewSink(identity.NewResolver(apistore.Graph{C: client}), materialize.New(apistore.Store{C: client})).
+		sink = materialize.NewSink(identity.NewResolver(apistore.Graph{C: client}), materialize.New(apistore.Store{C: client, PromoteAfter: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries})).
 			WithFilter(func(c lateral.Candidate) bool { return identitykey.IsProfile(c.IdentityKey) })
 	}
 	lc, err := daemon.NewLifecycle(daemon.LifecycleOptions{
