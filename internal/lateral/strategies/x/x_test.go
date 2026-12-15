@@ -18,16 +18,16 @@ func TestApplies(t *testing.T) {
 		{"https://mobile.twitter.com/jadb", true, 2},
 		{"https://example.com/x", false, 0},
 		{"", false, 0},
-		{"https://www.x.com/jadb", true, 1},
-		{"https://mobile.x.com/jadb", true, 2},
-		{"https://www.twitter.com/jadb", true, 1},
+		{"https://www.x.com/jack", true, 1},
+		{"https://mobile.x.com/jack", true, 2},
+		{"https://www.twitter.com/jack", true, 1},
 		// Non-content subdomains must not be claimed.
 		{"https://help.x.com/en/using-x", false, 0},
 		{"https://api.x.com/2/tweets", false, 0},
 		{"https://developer.x.com/en/docs", false, 0},
 		{"https://business.twitter.com/en", false, 0},
-		{"https://notx.com/jadb", false, 0},
-		{"https://x.com.evil.example/jadb", false, 0},
+		{"https://notx.com/jack", false, 0},
+		{"https://x.com.evil.example/jack", false, 0},
 	}
 	s := New()
 	for _, tc := range cases {
