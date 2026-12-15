@@ -138,3 +138,29 @@ func TestIBRFetcher_Run_HeadErrorIsIgnored(t *testing.T) {
 	assert.Nil(t, got.Metadata["ibr_head"])
 	assert.Nil(t, got.Metadata[storage.MetadataAuthors])
 }
+
+// Only author-relevant head metadata is kept: a page's session and
+// request tokens (a logged-in head carries them) never reach the object.
+func TestIBRFetcher_Run_KeepsOnlyAuthorRelevantHead(t *testing.T) {
+	head := json.RawMessage(`{"url":"https://github.com/golang/go","title":"golang/go","meta":[
+	 {"name":"visitor-hmac","content":"SECRET-HMAC"},{"name":"visitor-payload","content":"SECRET-PAYLOAD"},
+	 {"name":"fetch-nonce","content":"SECRET-NONCE"},{"name":"html-safe-nonce","content":"SECRET-SAFE"},
+	 {"name":"request-id","content":"SECRET-REQ"},{"name":"user-login","content":"viewer-login"},
+	 {"name":"octolytics-dimension-user_id","content":"4242"},{"name":"octolytics-dimension-repository_id","content":"23096959"},
+	 {"name":"octolytics-dimension-user_login","content":"golang"},
+	 {"property":"og:title","content":"golang/go"},{"name":"twitter:creator","content":"@golang"},
+	 {"name":"author","content":"The Go Authors"},{"property":"article:author","content":"https://example.com/a"},
+	 {"name":"citation_author","content":"Doe, Jane"},{"property":"profile:username","content":"golang"}],
+	 "link":[{"rel":"canonical","href":"https://github.com/golang/go"},{"rel":"author","href":"https://github.com/golang"},{"rel":"stylesheet","href":"https://x/s.css"},{"rel":"csrf-token","href":"SECRET-LINK"}],
+	 "jsonld":[{"text":"{\"@type\":\"Thing\"}"}]}`)
+	var saw bool
+	got := runIBR(t, daemonWithHead(t, head, &saw), "https://github.com/golang/go", "github.com", "140.82.112.3")
+	kept, err := json.Marshal(got.Metadata["ibr_head"])
+	require.NoError(t, err)
+	for _, secret := range []string{"SECRET", "viewer-login", "4242", "23096959", "visitor", "nonce", "request-id", "stylesheet"} {
+		assert.NotContains(t, string(kept), secret)
+	}
+	for _, want := range []string{"octolytics-dimension-user_login", "og:title", "twitter:creator", `"author"`, "article:author", "citation_author", "profile:username", "canonical", "Thing"} {
+		assert.Contains(t, string(kept), want)
+	}
+}

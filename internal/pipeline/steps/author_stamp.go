@@ -59,7 +59,7 @@ func stampHeadAuthors(draft *storage.KnowledgeObject, pageURL string, head *brow
 	if draft.Metadata == nil {
 		draft.Metadata = map[string]any{}
 	}
-	draft.Metadata["ibr_head"] = head
+	draft.Metadata["ibr_head"] = allowlistHead(head)
 	h := authors.Head{Meta: head.Meta, Link: head.Link}
 	for _, j := range head.JSONLD {
 		h.JSONLD = append(h.JSONLD, authors.HeadJSONLD{Text: j.Text})
@@ -73,4 +73,48 @@ func stampHeadAuthors(draft *storage.KnowledgeObject, pageURL string, head *brow
 		merged = append(merged, authorsFromMaps(existing)...)
 	}
 	draft.Metadata[storage.MetadataAuthors] = authorMaps(authors.Merge(merged))
+}
+
+// allowlistHead keeps only the head entries author extraction can use:
+// author, article:*, og:*, twitter:*, citation_*, profile:* metas, the
+// GitHub owner meta, rel=author and canonical links, and JSON-LD. A page's
+// session and request tokens (visitor-hmac, nonces, request ids, the
+// viewer's login, octolytics ids, csrf) are dropped, not stored.
+func allowlistHead(h *browser.Head) *browser.Head {
+	out := &browser.Head{URL: h.URL, Title: h.Title, JSONLD: h.JSONLD, Truncated: h.Truncated}
+	for _, m := range h.Meta {
+		key := strings.ToLower(firstOf(m["name"], m["property"]))
+		if headMetaAllowed(key) {
+			out.Meta = append(out.Meta, m)
+		}
+	}
+	for _, l := range h.Link {
+		rel := strings.ToLower(l["rel"])
+		if rel == "author" || rel == "canonical" {
+			out.Link = append(out.Link, l)
+		}
+	}
+	return out
+}
+
+func headMetaAllowed(key string) bool {
+	switch key {
+	case "author", "octolytics-dimension-user_login":
+		return true
+	}
+	for _, prefix := range []string{"article:", "og:", "twitter:", "citation_", "profile:"} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstOf(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }
