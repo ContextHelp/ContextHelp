@@ -73,6 +73,39 @@ entity.
 The key is stored in `entities.identity_key` (nullable, uniquely
 indexed).
 
+
+## Auto-promotion
+
+A candidate that two distinct captured objects discovered is promoted
+without a manual `promote`: a profile seen in two different posts is
+worth keeping. The policy is ctxt's; the instance only reports facts.
+
+- The `candidate add` answer carries `state` (the candidate's lifecycle
+  state) and `discoveries`, the number of distinct parent objects with a
+  `discovered_by` edge to it. Storage keeps one edge per candidate and
+  parent, so the same post captured again does not raise it.
+- After an add, the daemon promotes when the state is `probationary` and
+  `discoveries` reaches `lifecycle.promote_after_discoveries` (default 2;
+  `0` turns it off; set it in a lateral config layer; read at start,
+  not on SIGHUP). Any other state does nothing and is no error.
+- An author that is already an entity (trusted or known) never becomes a
+  candidate: the resolver writes a `refers_to_canonical` edge instead, so
+  nothing is counted or promoted.
+- A promotion the instance refuses with 409 (a slug or identity key held
+  by another entity) is logged at warn; the add and the follow loop go on.
+  Other promote failures are logged the same way.
+- A promotion logs `lateral.candidate.auto_promoted` with `candidate_id`,
+  `identity_key`, `discoveries` and `entity_slug`.
+
+The same rule is a command: `ctxt lateral candidate add --auto-promote`
+(`--promote-after N` overrides the configured threshold, `--lateral-config`
+adds a config layer) adds, then applies it; `--format json` adds
+`auto_promoted` and `entity_slug` to the answer. The daemon and the
+command call one function (`internal/lateral/autopromote`). The flag is on
+`add` rather than a `promote --if-ready` because the add answer already
+holds the facts the rule reads; `promote` takes only an id and would need
+a second read of the candidate's edges.
+
 ## Page head from ibr
 
 `ibr_fetcher` asks the ibr daemon for the page head with the task
