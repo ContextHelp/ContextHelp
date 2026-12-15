@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/customdomain"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 )
@@ -48,7 +49,7 @@ func (s *PostStrategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ la
 	postKey := identitykey.Build("substack", identitykey.EntityPost, slug, postSlug)
 	pubKey := identitykey.Build("substack", identitykey.EntityPublication, slug)
 
-	return []lateral.Candidate{
+	out := []lateral.Candidate{
 		{
 			URL:           root + "/p/" + postSlug,
 			CandidateType: CandidateTypePost,
@@ -70,5 +71,20 @@ func (s *PostStrategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ la
 			IdentityKey:   postKey,
 			Preview:       map[string]any{"slug": slug, "post": postSlug, "facet": "comments"},
 		},
-	}, nil
+	}
+	// The byline person, when the capture linked a substack.com profile.
+	// Substack is capture-metadata only: no network fallback.
+	for _, a := range authors.For(ctx, ev, "substack", nil) {
+		if a.Handle == "" {
+			continue
+		}
+		out = authors.Append(out, lateral.Candidate{
+			URL:           "https://substack.com/@" + a.Handle,
+			CandidateType: CandidateTypeAuthor,
+			Strategy:      IDPost,
+			IdentityKey:   identitykey.Build("substack", identitykey.EntityProfile, a.Handle),
+			Preview:       map[string]any{"handle": a.Handle, "name": a.Name},
+		})
+	}
+	return out, nil
 }

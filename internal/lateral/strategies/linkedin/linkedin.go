@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 )
 
@@ -57,7 +58,29 @@ func (*Strategy) Applies(_ context.Context, ev lateral.CapturedEvent) lateral.Ap
 	return lateral.AppliesResult{}
 }
 
-func (s *Strategy) Probe(_ context.Context, ev lateral.CapturedEvent, _ lateral.ActiveContext) ([]lateral.Candidate, error) {
+func (s *Strategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ lateral.ActiveContext) ([]lateral.Candidate, error) {
+	out, err := s.probe(ev)
+	if err != nil {
+		return out, err
+	}
+	// The post/article author from the capture. LinkedIn is
+	// capture-metadata only: no network fallback.
+	for _, a := range authors.For(ctx, ev, "linkedin", nil) {
+		if a.Handle == "" {
+			continue
+		}
+		out = authors.Append(out, lateral.Candidate{
+			URL:           "https://www.linkedin.com/in/" + a.Handle,
+			CandidateType: CandidateTypeProfile,
+			Strategy:      ID,
+			IdentityKey:   identitykey.Build("linkedin", identitykey.EntityProfile, a.Handle),
+			Preview:       map[string]any{"slug": a.Handle, "name": a.Name},
+		})
+	}
+	return out, nil
+}
+
+func (s *Strategy) probe(ev lateral.CapturedEvent) ([]lateral.Candidate, error) {
 	u, err := url.Parse(ev.SourceURL)
 	if err != nil {
 		return nil, err

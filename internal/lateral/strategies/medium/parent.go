@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/customdomain"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 )
@@ -22,6 +23,9 @@ const mediumHost = "medium.com"
 //   - 1 on a custom domain (children may shadow with 3)
 type ParentStrategy struct {
 	Client MediumClient
+	// Authors is the optional network fallback for a capture that
+	// carried no author; nil keeps the strategy off the network.
+	Authors lateral.AuthorResolver
 }
 
 func NewParent(c MediumClient) *ParentStrategy { return &ParentStrategy{Client: c} }
@@ -67,12 +71,32 @@ func (s *ParentStrategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ 
 
 	// Author candidate when /@username extracted.
 	if author != "" {
-		out = append(out, lateral.Candidate{
+		out = authors.Append(out, lateral.Candidate{
 			URL:           "https://medium.com/@" + author,
 			CandidateType: CandidateTypeAuthor,
 			Strategy:      IDParent,
 			IdentityKey:   identitykey.Build("medium", identitykey.EntityProfile, author),
 			Preview:       map[string]any{"username": author},
+		})
+	}
+
+	// Author candidates from the capture (or its network fallback).
+	found := authors.For(ctx, ev, "medium", s.Authors)
+	if len(found) == 0 && author == "" && s.Client != nil && ev.Hints.Authors == nil {
+		if name, err := s.Client.ResolveAuthor(ctx, ev.SourceURL); err == nil && name != "" {
+			found = []lateral.Author{{Handle: strings.TrimPrefix(name, "@"), Platform: "medium"}}
+		}
+	}
+	for _, a := range found {
+		if a.Handle == "" {
+			continue
+		}
+		out = authors.Append(out, lateral.Candidate{
+			URL:           "https://medium.com/@" + a.Handle,
+			CandidateType: CandidateTypeAuthor,
+			Strategy:      IDParent,
+			IdentityKey:   identitykey.Build("medium", identitykey.EntityProfile, a.Handle),
+			Preview:       map[string]any{"username": a.Handle, "name": a.Name},
 		})
 	}
 

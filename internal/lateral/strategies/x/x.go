@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/authors"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/strategies/identitykey"
 )
 
@@ -96,7 +97,29 @@ func (*Strategy) Applies(_ context.Context, ev lateral.CapturedEvent) lateral.Ap
 }
 
 // Probe parses the captured URL and proposes sub-path candidates.
-func (s *Strategy) Probe(_ context.Context, ev lateral.CapturedEvent, _ lateral.ActiveContext) ([]lateral.Candidate, error) {
+func (s *Strategy) Probe(ctx context.Context, ev lateral.CapturedEvent, _ lateral.ActiveContext) ([]lateral.Candidate, error) {
+	out, err := s.probe(ev)
+	if err != nil {
+		return nil, err
+	}
+	// The post's author from capture metadata only: this strategy never
+	// calls x.com, so there is no network fallback.
+	for _, a := range authors.For(ctx, ev, "x", nil) {
+		if a.Handle == "" || isReservedUser(a.Handle) {
+			continue
+		}
+		out = authors.Append(out, lateral.Candidate{
+			URL:           "https://x.com/" + a.Handle,
+			CandidateType: CandidateTypeProfile,
+			Strategy:      ID,
+			IdentityKey:   identitykey.Build("x", identitykey.EntityProfile, a.Handle),
+			Preview:       map[string]any{"username": a.Handle, "name": a.Name},
+		})
+	}
+	return out, nil
+}
+
+func (s *Strategy) probe(ev lateral.CapturedEvent) ([]lateral.Candidate, error) {
 	u, err := url.Parse(ev.SourceURL)
 	if err != nil {
 		return nil, err
