@@ -92,7 +92,7 @@ func (l *LateralLifecycle) validate() error {
 		return invalidCandidate("lifecycle.expires_at must be after discovered_at")
 	}
 	if disc.After(time.Now().Add(clockSkew)) {
-		return invalidCandidate("lifecycle.discovered_at is in the future")
+		return invalidCandidate(fmt.Sprintf("lifecycle.discovered_at %s is in the future (instance time %s)", l.DiscoveredAt, time.Now().UTC().Format(time.RFC3339)))
 	}
 	if l.ColdSince != nil {
 		if _, err := time.Parse(time.RFC3339, *l.ColdSince); err != nil {
@@ -300,7 +300,11 @@ func (s *Service) PromoteLateralCandidate(ctx context.Context, id string) (*Late
 	slug := entitySlugFromKey(key)
 	now := time.Now().UTC().Truncate(time.Second)
 	life, _ := obj.Metadata["lifecycle"].(map[string]any)
-	if state, _ := life["state"].(string); state != lifecycleProbationary && state != lifecyclePromoted {
+	state, _ := life["state"].(string)
+	if state == "" {
+		return nil, invalidCandidate("the candidate has no lifecycle state")
+	}
+	if state != lifecycleProbationary && state != lifecyclePromoted {
 		return nil, invalidCandidate("only a probationary candidate can be promoted, this one is " + state)
 	}
 
