@@ -141,3 +141,22 @@ func TestHintsRoundTrip_MediumGeneratorHint(t *testing.T) {
 		t.Fatal("Generator=Medium hint must unlock custom-domain match")
 	}
 }
+
+// Medium's own subdomains (www., api., ...) are not publications.
+func TestPublication_PlatformSiteNotClaimed(t *testing.T) {
+	pub := NewPublication(nil)
+	for _, u := range []string{"https://www.medium.com/", "https://api.medium.com/", "https://help.medium.com/"} {
+		if pub.Applies(context.Background(), lateral.CapturedEvent{SourceURL: u}).Matches {
+			t.Errorf("%s: publication must not claim platform site", u)
+		}
+	}
+	for _, u := range []string{"https://blog.medium.com/", "https://medium.com/some-publication"} {
+		if !pub.Applies(context.Background(), lateral.CapturedEvent{SourceURL: u}).Matches {
+			t.Errorf("%s: publication should claim", u)
+		}
+	}
+	// Article inside a publication is the parent's, not the publication's.
+	if pub.Applies(context.Background(), lateral.CapturedEvent{SourceURL: "https://medium.com/some-publication/article"}).Matches {
+		t.Error("two-segment article path must not match publication")
+	}
+}
