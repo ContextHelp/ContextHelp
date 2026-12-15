@@ -81,9 +81,14 @@ The policy is ctxt's; the instance only reports facts.
 
 - The `candidate add` answer carries `state` (the candidate's lifecycle
   state) and `discoveries`, the number of distinct posts that discovered
-  it. A post is its parent object's normalized source URL (the object id
-  when it has none), so the same post captured again, or under two object
-  ids, counts once; a deleted, discarded or archived parent does not count.
+  it. A post is identified by its canonical URL (the capture's `rel=canonical`
+  or `og:url`), else by a platform post id (an x.com or twitter.com status
+  under any host alias, a LinkedIn activity or ugcPost id), else by its URL
+  without tracking parameters, `www.`/`m.`, fragment and scheme (see
+  `docs/api/api-rest.md`). So the same post captured again, or under two
+  object ids, counts once; a deleted or discarded parent does not count.
+  Candidates keep their state on the object subtype, so the list filters on
+  it in storage.
 - After an add, the daemon promotes when the state is `probationary` and
   `discoveries` reaches `lifecycle.promote_after_discoveries` (default 2).
   A threshold of 1 promotes on the first add; 0 turns auto-promotion off;
@@ -91,8 +96,12 @@ The policy is ctxt's; the instance only reports facts.
   and is no error. The value is read at start, not on SIGHUP.
 - Set it in a lateral config layer, or in the environment: kit's env
   layer names a key `<prefix>_<KEY>` with dots as underscores, so
-  `CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES=3` beats the files, and
-  every other lateral config key reads `CTXT_LATERAL_<KEY>` the same way.
+  `CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES=3` beats every file
+  layer, `--lateral-config` included (it is the highest file layer). The
+  scoring, lifecycle and jobs keys read `CTXT_LATERAL_<KEY>` the same way;
+  the `strategies.*` gates come from the files only. A value of the wrong
+  type, or a negative threshold, stops the command or the daemon with an
+  error naming the variable.
 - An author that is already an entity (trusted or known) never becomes a
   candidate: the resolver writes a `refers_to_canonical` edge instead, so
   nothing is counted or promoted.
@@ -100,9 +109,11 @@ The policy is ctxt's; the instance only reports facts.
   by another entity) is logged at warn; the add and the follow loop go on.
   Any other promote failure (the instance was down) is logged and the add
   still succeeds. The daemon's sweep retries those: on the poller's
-  cadence, at most once a minute, it lists up to 50 probationary
-  candidates that reached the threshold (`ctxt lateral candidate list
-  --state probationary --min-discoveries N`) and applies the rule to them.
+  cadence, at most once a minute, it reads up to four pages of 50 ready
+  candidates (`ctxt lateral candidate list --state probationary
+  --min-discoveries N`), continues from where the last sweep stopped, wraps
+  around at the end of the list, and applies the rule to them. It skips a
+  candidate past its `expires_at`.
 - A promotion logs `lateral.candidate.auto_promoted` with `candidate_id`,
   `identity_key`, `discoveries` and `entity_slug`. An entity that was
   already there (a race, or an interrupted promotion finished) is logged
