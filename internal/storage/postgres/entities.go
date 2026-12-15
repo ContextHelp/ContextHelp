@@ -132,6 +132,11 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 		args = append(args, pq.Array(filter.Namespaces))
 		argIdx++
 	}
+	if filter.IdentityKey != "" {
+		query += fmt.Sprintf(" AND identity_key = $%d", argIdx)
+		args = append(args, filter.IdentityKey)
+		argIdx++
+	}
 	if filter.ContentStatus != "" {
 		query += fmt.Sprintf(" AND content_status = $%d", argIdx)
 		args = append(args, string(filter.ContentStatus))

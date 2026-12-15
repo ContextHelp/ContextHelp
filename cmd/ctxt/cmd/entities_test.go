@@ -235,3 +235,44 @@ func TestEntitiesBacklinkRenamed(t *testing.T) {
 		t.Fatal("entity backlink still resolves to the backlinks command")
 	}
 }
+
+// `entity list --identity-key` finds the entity a lateral candidate was
+// promoted to, for the owner; another principal does not see it (the
+// entity is neither registry-served nor mentioned by an object they see).
+func TestEntityListByIdentityKey(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Entities().Upsert(ctx, &storage.Entity{
+		Slug: "x-profile-jack", Title: "jack", Namespace: "x_profile", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Driver.Entities().SetIdentityKey(ctx, "x-profile-jack", "x/profile/jack"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := db.exec("entity", "list", "--identity-key", "x/profile/jack", "--format", "json")
+	if err != nil {
+		t.Fatalf("entity list --identity-key: %v", err)
+	}
+	if got := jsonSlugs(t, out); strings.Join(got, ",") != "x-profile-jack" {
+		t.Fatalf("by key = %v", got)
+	}
+	out, err = db.exec("entity", "list", "--identity-key", "x/profile/nobody", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonSlugs(t, out); len(got) != 0 {
+		t.Fatalf("unknown key = %v", got)
+	}
+
+	db.useRole(t, dpkmstest.RoleReader)
+	out, err = db.exec("entity", "list", "--identity-key", "x/profile/jack", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonSlugs(t, out); len(got) != 0 {
+		t.Fatalf("a non-owner learned the entity exists: %v", got)
+	}
+}

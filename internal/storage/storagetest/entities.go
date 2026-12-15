@@ -384,6 +384,16 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 		}
 	})
 
+	t.Run("List filters by key", func(t *testing.T) {
+		got, err := es.List(ctx, storage.EntityFilter{IdentityKey: key})
+		if err != nil || len(got) != 1 || got[0].Slug != "x.jack" {
+			t.Fatalf("List(IdentityKey) = %+v, %v", got, err)
+		}
+		if got, err := es.List(ctx, storage.EntityFilter{IdentityKey: "x/profile/none"}); err != nil || len(got) != 0 {
+			t.Fatalf("List(unknown key) = %+v, %v", got, err)
+		}
+	})
+
 	t.Run("replacing the entity keeps the key", func(t *testing.T) {
 		if err := es.Upsert(ctx, &storage.Entity{Slug: "x.jack", Title: "renamed", CreatedAt: now, UpdatedAt: now}); err != nil {
 			t.Fatal(err)

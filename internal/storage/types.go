@@ -448,8 +448,11 @@ type EntityFilter struct {
 	// from the restricted set. Empty means no restriction: a caller that
 	// would restrict to no namespace at all must not call List.
 	Namespaces []string
-	Limit      int
-	Offset     int
+	// IdentityKey, when non-empty, keeps only the entity carrying this
+	// lateral identity key (at most one).
+	IdentityKey string
+	Limit       int
+	Offset      int
 }
 
 // JobStatus represents the state of a job.

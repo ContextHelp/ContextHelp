@@ -16,8 +16,11 @@ type EntityQuery struct {
 	Query string
 	// Namespace keeps entities in exactly this namespace.
 	Namespace string
-	Limit     int
-	Offset    int
+	// IdentityKey keeps only the entity carrying this lateral identity
+	// key (at most one); an entity the caller may not see is not found.
+	IdentityKey string
+	Limit       int
+	Offset      int
 }
 
 // ListEntities returns one page of entities matching q, by slug, from
@@ -30,6 +33,9 @@ func (c *Client) ListEntities(ctx context.Context, q EntityQuery) ([]*storage.En
 	}
 	if q.Namespace != "" {
 		v.Set("namespace", q.Namespace)
+	}
+	if q.IdentityKey != "" {
+		v.Set("identity_key", q.IdentityKey)
 	}
 	if q.Limit > 0 {
 		v.Set("limit", strconv.Itoa(q.Limit))

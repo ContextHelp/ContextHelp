@@ -156,10 +156,12 @@ func init() {
 	// List flags
 	entitiesListCmd.Flags().Int("limit", 50, "maximum results")
 	entitiesListCmd.Flags().String("namespace", "", "filter by namespace")
+	entitiesListCmd.Flags().String("identity-key", "", "only the entity promoted from a lateral candidate with this identity key (e.g. x/profile/jack)")
 
 	// Bind flags to viper
 	viper.BindPFlag("entities.limit", entitiesListCmd.Flags().Lookup("limit"))
 	viper.BindPFlag("entities.namespace", entitiesListCmd.Flags().Lookup("namespace"))
+	viper.BindPFlag("entities.identity_key", entitiesListCmd.Flags().Lookup("identity-key"))
 }
 
 // newEntityClient returns the dpkms client the entity leaves use.
@@ -173,8 +175,9 @@ func runEntitiesList(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	entities, err := client.ListEntities(cmd.Context(), dpkmsclient.EntityQuery{
-		Namespace: viper.GetString("entities.namespace"),
-		Limit:     viper.GetInt("entities.limit"),
+		Namespace:   viper.GetString("entities.namespace"),
+		IdentityKey: viper.GetString("entities.identity_key"),
+		Limit:       viper.GetInt("entities.limit"),
 	})
 	if err != nil {
 		return fmt.Errorf("list entities: %w", err)
