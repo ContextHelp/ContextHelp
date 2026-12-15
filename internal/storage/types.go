@@ -237,8 +237,12 @@ type Entity struct {
 	ContentStatus ContentStatus  `json:"content_status,omitempty"`
 	VersionHash   string         `json:"version_hash,omitempty"`
 	RegistryURL   string         `json:"registry_url,omitempty"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	// IdentityKey is the lateral identity key of an entity that began as a
+	// promoted candidate; empty for every other entity. Read-only here:
+	// Upsert and UpsertThin never write it, SetIdentityKey (promotion) does.
+	IdentityKey string    `json:"identity_key,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // MetadataSittingID is the object metadata key holding the sitting (one

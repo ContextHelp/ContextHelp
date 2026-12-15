@@ -354,6 +354,16 @@ type EntityStore interface {
 	// once, ascending, the empty namespace included.
 	Namespaces(ctx context.Context) ([]string, error)
 	Resolve(ctx context.Context, mention string) (*Entity, error)
+	// GetByIdentityKey returns the entity a lateral identity key was set
+	// on, under the same scope as Get; ErrNotFound when none (or none the
+	// scope shows).
+	GetByIdentityKey(ctx context.Context, key string) (*Entity, error)
+	// SetIdentityKey records key on the existing entity slug. It is the
+	// promotion path's only write of the key: Upsert and UpsertThin never
+	// touch it. ErrNotFound for an unknown slug, ErrAlreadyExists when
+	// another entity holds the key; the same key on the same entity is a
+	// no-op.
+	SetIdentityKey(ctx context.Context, slug, key string) error
 }
 
 // EdgeStore persists and retrieves edges between nodes (ADR-049).

@@ -430,6 +430,9 @@ var migrations = []migration{
 	{Version: 82, fn: func(ctx context.Context, d *Driver) error {
 		return addJobsColumnIfMissing(ctx, d, "replay_count", "INTEGER NOT NULL DEFAULT 0")
 	}},
+	// Migration 083: entities.identity_key (nullable, uniquely indexed),
+	// set only when a lateral candidate is promoted to an entity.
+	{Version: 83, fn: migrate083EntityIdentityKey},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -111,7 +113,7 @@ func (s *EntityStore) Get(ctx context.Context, slug string) (*storage.Entity, er
 	row := s.db.QueryRowContext(ctx, `SELECT
 		slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at
+		created_at, updated_at, COALESCE(identity_key, '')
 	FROM entities WHERE slug = ?`+clause, append([]any{slug}, sargs...)...)
 	return scanEntity(row)
 }
@@ -122,7 +124,7 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 	}
 	query := `SELECT slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at FROM entities WHERE 1=1`
+		created_at, updated_at, COALESCE(identity_key, '') FROM entities WHERE 1=1`
 	var args []any
 	if clause, sargs := entityScope(s.scope); clause != "" {
 		// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
@@ -206,7 +208,7 @@ func (s *EntityStore) Resolve(ctx context.Context, mention string) (*storage.Ent
 	row := s.db.QueryRowContext(ctx, `SELECT
 		slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at
+		created_at, updated_at, COALESCE(identity_key, '')
 	FROM entities WHERE slug = ?`+clause, append([]any{mention}, sargs...)...)
 	entity, err := scanEntity(row)
 	if err == nil {
@@ -218,7 +220,7 @@ func (s *EntityStore) Resolve(ctx context.Context, mention string) (*storage.Ent
 	row = s.db.QueryRowContext(ctx, `SELECT
 		slug, title, description, namespace, aliases, metadata,
 		content_status, version_hash, registry_url,
-		created_at, updated_at
+		created_at, updated_at, COALESCE(identity_key, '')
 	FROM entities WHERE EXISTS (
 		SELECT 1 FROM json_each(aliases) WHERE json_each.value = ?
 	)`+clause, append([]any{mention}, sargs...)...)
@@ -234,7 +236,7 @@ func scanEntity(row *sql.Row) (*storage.Entity, error) {
 		&e.Slug, &e.Title, &e.Description, &e.Namespace,
 		&aliasesJSON, &metadataJSON,
 		&contentStatus, &e.VersionHash, &e.RegistryURL,
-		&createdAt, &updatedAt,
+		&createdAt, &updatedAt, &e.IdentityKey,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -264,7 +266,7 @@ func scanEntityFromRows(rows *sql.Rows) (*storage.Entity, error) {
 		&e.Slug, &e.Title, &e.Description, &e.Namespace,
 		&aliasesJSON, &metadataJSON,
 		&contentStatus, &e.VersionHash, &e.RegistryURL,
-		&createdAt, &updatedAt,
+		&createdAt, &updatedAt, &e.IdentityKey,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan entity row: %w", err)
@@ -280,4 +282,49 @@ func scanEntityFromRows(rows *sql.Rows) (*storage.Entity, error) {
 	e.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	e.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
 	return &e, nil
+}
+
+// GetByIdentityKey returns the entity the lateral identity key was set
+// on, under the store's scope as Get.
+func (s *EntityStore) GetByIdentityKey(ctx context.Context, key string) (*storage.Entity, error) {
+	if s.noEntities() || key == "" {
+		return nil, errEntityNotFound
+	}
+	clause, sargs := entityScope(s.scope)
+	// #nosec G202 -- clause is fixed SQL over compiled predicates; values are bound.
+	row := s.db.QueryRowContext(ctx, `SELECT
+		slug, title, description, namespace, aliases, metadata,
+		content_status, version_hash, registry_url,
+		created_at, updated_at, COALESCE(identity_key, '')
+	FROM entities WHERE identity_key = ?`+clause, append([]any{key}, sargs...)...)
+	return scanEntity(row)
+}
+
+// SetIdentityKey records key on the entity slug; see storage.EntityStore.
+func (s *EntityStore) SetIdentityKey(ctx context.Context, slug, key string) error {
+	if key == "" {
+		return fmt.Errorf("set identity key: empty key")
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE entities SET identity_key = ? WHERE slug = ? AND (identity_key IS NULL OR identity_key = ?)`,
+		key, slug, key)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return fmt.Errorf("identity key %q: %w", key, storage.ErrAlreadyExists)
+		}
+		return fmt.Errorf("set identity key: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 1 {
+		return nil
+	}
+	// Nothing updated: the slug is unknown, or it already carries another key.
+	var have sql.NullString
+	switch err := s.db.QueryRowContext(ctx, `SELECT identity_key FROM entities WHERE slug = ?`, slug).Scan(&have); {
+	case errors.Is(err, sql.ErrNoRows):
+		return errEntityNotFound
+	case err != nil:
+		return fmt.Errorf("set identity key: %w", err)
+	}
+	return fmt.Errorf("entity %q already carries identity key %q: %w", slug, have.String, storage.ErrAlreadyExists)
 }

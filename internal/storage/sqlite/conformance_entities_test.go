@@ -29,3 +29,9 @@ func TestConformance_PendingEntities(t *testing.T) {
 func TestConformance_EntityNamespaces(t *testing.T) {
 	storagetest.EntityNamespaceConformance(t, newTestDriver(t))
 }
+
+// TestConformance_EntityIdentityKey runs the cross-driver identity-key
+// contract against a fresh SQLite database.
+func TestConformance_EntityIdentityKey(t *testing.T) {
+	storagetest.EntityIdentityKeyConformance(t, newTestDriver(t))
+}

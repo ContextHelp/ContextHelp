@@ -484,3 +484,8 @@ func (m *mockObjectStore) CountByType(_ context.Context) (map[string]int, error)
 func (m *mockObjectStore) TagCounts(_ context.Context, _ TagQuery) ([]TagCount, error) {
 	return nil, nil
 }
+
+func (m *mockEntityStore) GetByIdentityKey(ctx context.Context, key string) (*Entity, error) {
+	return nil, ErrNotFound
+}
+func (m *mockEntityStore) SetIdentityKey(ctx context.Context, slug, key string) error { return nil }

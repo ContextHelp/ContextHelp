@@ -353,6 +353,14 @@ func (s ledgerEntities) Get(ctx context.Context, slug string) (*storage.Entity, 
 	return e, err
 }
 
+func (s ledgerEntities) GetByIdentityKey(ctx context.Context, key string) (*storage.Entity, error) {
+	e, err := s.EntityStore.GetByIdentityKey(ctx, key)
+	if err == nil && e != nil {
+		s.l.AddEntity(e.Slug)
+	}
+	return e, err
+}
+
 func (s ledgerEntities) List(ctx context.Context, filter storage.EntityFilter) ([]*storage.Entity, error) {
 	es, err := s.EntityStore.List(ctx, filter)
 	for _, e := range es {

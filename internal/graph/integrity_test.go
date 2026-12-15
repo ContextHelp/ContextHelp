@@ -484,3 +484,8 @@ func TestFindDuplicateMentions_NoDups(t *testing.T) {
 		t.Errorf("expected no duplicates, got %v", dups)
 	}
 }
+
+func (s *stubEntityStore) GetByIdentityKey(context.Context, string) (*storage.Entity, error) {
+	return nil, storage.ErrNotFound
+}
+func (s *stubEntityStore) SetIdentityKey(context.Context, string, string) error { return nil }
