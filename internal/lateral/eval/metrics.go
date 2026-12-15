@@ -38,6 +38,51 @@ type Report struct {
 	TotalFixtures int `json:"total_fixtures"`
 	TotalPositive int `json:"total_positive"`
 	TotalNegative int `json:"total_negative"`
+	// CandidateChecks scores the fixtures that pin candidates (min_candidates,
+	// candidate_urls, absent_urls). It does not feed precision/recall.
+	CandidateChecks CandidateChecks `json:"candidate_checks"`
+}
+
+// CandidateChecks counts fixtures whose candidate expectations held.
+type CandidateChecks struct {
+	Total    int      `json:"total"`
+	Passed   int      `json:"passed"`
+	Failures []string `json:"failures,omitempty"`
+}
+
+// checkCandidates evaluates one result's candidate expectations; ok is
+// false when the fixture pins none.
+func checkCandidates(r Result) (pinned bool, failure string) {
+	e := r.Fixture.Expect
+	if e.Negative || (e.MinCandidates == 0 && len(e.CandidateURLs) == 0 && len(e.AbsentURLs) == 0) {
+		return false, ""
+	}
+	urls := map[string]bool{}
+	byStrategy := 0
+	for _, c := range r.Candidates {
+		urls[c.URL] = true
+		if e.StrategyID == "" || c.Strategy == e.StrategyID {
+			byStrategy++
+		}
+	}
+	var why []string
+	if byStrategy < e.MinCandidates {
+		why = append(why, fmt.Sprintf("%d candidates < min_candidates %d", byStrategy, e.MinCandidates))
+	}
+	for _, u := range e.CandidateURLs {
+		if !urls[u] {
+			why = append(why, "missing candidate "+u)
+		}
+	}
+	for _, u := range e.AbsentURLs {
+		if urls[u] {
+			why = append(why, "unexpected candidate "+u)
+		}
+	}
+	if len(why) == 0 {
+		return true, ""
+	}
+	return true, fmt.Sprintf("%s: %s", r.Fixture.Event.SourceURL, strings.Join(why, "; "))
 }
 
 // ComputeMetrics derives precision / recall / negative-pass per
@@ -78,6 +123,14 @@ func ComputeMetrics(report ReplayReport) Report {
 	negativePassPerStrategy := map[string]int{} // id → count of negatives correctly ignored
 
 	for _, r := range report.Results {
+		if pinned, failure := checkCandidates(r); pinned {
+			out.CandidateChecks.Total++
+			if failure == "" {
+				out.CandidateChecks.Passed++
+			} else {
+				out.CandidateChecks.Failures = append(out.CandidateChecks.Failures, failure)
+			}
+		}
 		out.TotalFixtures++
 		isNeg := r.Fixture.Expect.Negative
 		if isNeg {
@@ -193,5 +246,11 @@ func RenderMetricsTable(r Report) string {
 	}
 	fmt.Fprintf(&b, "\n%d fixtures (%d positive / %d negative)\n",
 		r.TotalFixtures, r.TotalPositive, r.TotalNegative)
+	if r.CandidateChecks.Total > 0 {
+		fmt.Fprintf(&b, "candidate checks: %d/%d pass\n", r.CandidateChecks.Passed, r.CandidateChecks.Total)
+		for _, f := range r.CandidateChecks.Failures {
+			fmt.Fprintf(&b, "  FAIL %s\n", f)
+		}
+	}
 	return b.String()
 }

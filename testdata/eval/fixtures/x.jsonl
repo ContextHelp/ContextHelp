@@ -4,3 +4,6 @@
 {"event": {"source_url": "https://twitter.com/jadb"}, "expect": {"strategy_id": "XStrategy", "min_candidates": 0}}
 {"event": {"source_url": "https://help.x.com/en/using-x"}, "expect": {"negative": true}}
 {"event": {"source_url": "https://api.x.com/2/tweets"}, "expect": {"negative": true}}
+# Author discovery: a post URL without the user (/i/web/status) still surfaces the author from capture metadata (X is never called).
+{"event": {"source_url": "https://x.com/i/web/status/20", "hints": {"authors": [{"name": "jack", "handle": "jack", "platform": "x"}]}}, "expect": {"strategy_id": "XStrategy", "min_candidates": 1, "candidate_urls": ["https://x.com/jack"]}}
+{"event": {"source_url": "https://x.com/i/web/status/20", "hints": {"authors": [{"name": "jack", "handle": "jack", "platform": "x"}]}}, "known_identity_keys": ["x/profile/jack"], "expect": {"strategy_id": "XStrategy", "absent_urls": ["https://x.com/jack"]}}
