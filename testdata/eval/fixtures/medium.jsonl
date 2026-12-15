@@ -7,3 +7,6 @@
 # Custom-domain publication root: detectable only via the platform hint.
 {"event": {"source_url": "https://medium.engineering/", "hints": {"meta_platform": "medium"}}, "expect": {"strategy_id": "MediumPublicationStrategy", "min_candidates": 0}}
 {"event": {"source_url": "https://example.com/medium-style-blog"}, "expect": {"negative": true}}
+# Author discovery: a publication article's URL has no @handle; the capture's author link supplies it.
+{"event": {"source_url": "https://medium.com/some-publication/an-article-abc123", "hints": {"authors": [{"name": "Pat", "handle": "pat", "profile_url": "https://medium.com/@pat", "platform": "medium"}]}}, "expect": {"strategy_id": "MediumStrategy", "min_candidates": 1, "candidate_urls": ["https://medium.com/@pat"]}}
+{"event": {"source_url": "https://medium.com/some-publication/an-article-abc123", "hints": {"authors": [{"name": "Pat", "handle": "pat", "profile_url": "https://medium.com/@pat", "platform": "medium"}]}}, "known_identity_keys": ["medium/profile/pat"], "expect": {"strategy_id": "MediumStrategy", "min_candidates": 1, "absent_urls": ["https://medium.com/@pat"]}}

@@ -10,6 +10,7 @@ import (
 	"os"
 
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/identity"
 )
 
 // Fixture is one labelled record from a JSONL fixtures file. The file
@@ -27,6 +28,11 @@ import (
 type Fixture struct {
 	Event  lateral.CapturedEvent
 	Expect FixtureExpectation
+	// KnownIdentityKeys are identity keys already in knowledge for this
+	// fixture. A candidate whose key is listed resolves edge-only
+	// (identity.Resolver) and is reported in Result.EdgeOnly, not in
+	// Result.Candidates.
+	KnownIdentityKeys []string
 }
 
 // eventEnvelope is the JSONL on-disk shape for fixtures. Kept private
@@ -34,6 +40,7 @@ type Fixture struct {
 type eventEnvelope struct {
 	Event  capturedEventWire  `json:"event"`
 	Expect FixtureExpectation `json:"expect"`
+	Known  []string           `json:"known_identity_keys,omitempty"`
 }
 
 // capturedEventWire is the snake_case wire shape for lateral.CapturedEvent.
@@ -48,10 +55,23 @@ type capturedEventWire struct {
 		Generator     string `json:"generator"`
 		MetaPlatform  string `json:"meta_platform"`
 		CanonicalHost string `json:"canonical_host"`
+		Authors       []struct {
+			Name       string `json:"name"`
+			Handle     string `json:"handle"`
+			ProfileURL string `json:"profile_url"`
+			Platform   string `json:"platform"`
+		} `json:"authors"`
 	} `json:"hints"`
 }
 
 func (w capturedEventWire) toCapturedEvent() lateral.CapturedEvent {
+	var authors []lateral.Author
+	if n := len(w.Hints.Authors); n > 0 {
+		authors = make([]lateral.Author, 0, n)
+	}
+	for _, a := range w.Hints.Authors {
+		authors = append(authors, lateral.Author{Name: a.Name, Handle: a.Handle, ProfileURL: a.ProfileURL, Platform: a.Platform})
+	}
 	return lateral.CapturedEvent{
 		ObjectID:        w.ObjectID,
 		Namespace:       w.Namespace,
@@ -62,6 +82,7 @@ func (w capturedEventWire) toCapturedEvent() lateral.CapturedEvent {
 			Generator:     w.Hints.Generator,
 			MetaPlatform:  w.Hints.MetaPlatform,
 			CanonicalHost: w.Hints.CanonicalHost,
+			Authors:       authors,
 		},
 	}
 }
@@ -77,6 +98,14 @@ func capturedEventToWire(e lateral.CapturedEvent) capturedEventWire {
 	w.Hints.Generator = e.Hints.Generator
 	w.Hints.MetaPlatform = e.Hints.MetaPlatform
 	w.Hints.CanonicalHost = e.Hints.CanonicalHost
+	for _, a := range e.Hints.Authors {
+		w.Hints.Authors = append(w.Hints.Authors, struct {
+			Name       string `json:"name"`
+			Handle     string `json:"handle"`
+			ProfileURL string `json:"profile_url"`
+			Platform   string `json:"platform"`
+		}{a.Name, a.Handle, a.ProfileURL, a.Platform})
+	}
 	return w
 }
 
@@ -85,6 +114,7 @@ func (f Fixture) MarshalJSON() ([]byte, error) {
 	return json.Marshal(eventEnvelope{
 		Event:  capturedEventToWire(f.Event),
 		Expect: f.Expect,
+		Known:  f.KnownIdentityKeys,
 	})
 }
 
@@ -96,6 +126,7 @@ func (f *Fixture) UnmarshalJSON(data []byte) error {
 	}
 	f.Event = env.Event.toCapturedEvent()
 	f.Expect = env.Expect
+	f.KnownIdentityKeys = env.Known
 	return nil
 }
 
@@ -118,6 +149,9 @@ type FixtureExpectation struct {
 	Negative      bool     `json:"negative,omitempty"`
 	MinCandidates int      `json:"min_candidates,omitempty"`
 	CandidateURLs []string `json:"candidate_urls,omitempty"`
+	// AbsentURLs are URLs the harness expects NOT to see as candidates
+	// (e.g. an author profile already in knowledge).
+	AbsentURLs []string `json:"absent_urls,omitempty"`
 }
 
 // ReplayReport is the structured output of a replay run. Each Result
@@ -136,7 +170,11 @@ type Result struct {
 	Fixture    Fixture             `json:"fixture"`
 	Strategies []string            `json:"strategies"`
 	Candidates []lateral.Candidate `json:"candidates"`
-	Errors     map[string]string   `json:"errors,omitempty"`
+	// EdgeOnly are candidates whose identity key the fixture lists as
+	// already known: they resolve to an existing record, so they are not
+	// new candidates.
+	EdgeOnly []lateral.Candidate `json:"edge_only,omitempty"`
+	Errors   map[string]string   `json:"errors,omitempty"`
 }
 
 // Replay loads fixtures from path and dispatches each event through
@@ -173,6 +211,9 @@ func ReplayFixtures(ctx context.Context, reg *lateral.Registry, fixtures []Fixtu
 				continue
 			}
 			r.Candidates = append(r.Candidates, out...)
+		}
+		if len(f.KnownIdentityKeys) > 0 {
+			r.splitKnown(ctx, f.KnownIdentityKeys)
 		}
 		results = append(results, r)
 	}
@@ -226,4 +267,38 @@ func DecodeFixtures(rd io.Reader) ([]Fixture, error) {
 		return nil, errors.New("no fixtures decoded")
 	}
 	return out, nil
+}
+
+// knownGraph is an identity.Graph over a fixture's known identity keys.
+type knownGraph map[string]bool
+
+func (g knownGraph) FindByURL(context.Context, string) (string, error) {
+	return "", identity.ErrNotFound
+}
+
+func (g knownGraph) FindByIdentityKey(_ context.Context, key string) (string, error) {
+	if g[key] {
+		return "known:" + key, nil
+	}
+	return "", identity.ErrNotFound
+}
+
+// splitKnown runs the candidates through identity.Resolver against the
+// fixture's known keys and moves the edge-only ones out of Candidates.
+func (r *Result) splitKnown(ctx context.Context, keys []string) {
+	g := knownGraph{}
+	for _, k := range keys {
+		g[k] = true
+	}
+	res := identity.NewResolver(g)
+	var fresh []lateral.Candidate
+	for _, c := range r.Candidates {
+		out, err := res.Resolve(ctx, identity.Candidate{URL: c.URL, IdentityKey: c.IdentityKey, Preview: c.Preview})
+		if err == nil && out.EdgeOnly {
+			r.EdgeOnly = append(r.EdgeOnly, c)
+			continue
+		}
+		fresh = append(fresh, c)
+	}
+	r.Candidates = fresh
 }

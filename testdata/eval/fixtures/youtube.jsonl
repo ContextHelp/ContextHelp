@@ -4,3 +4,9 @@
 {"event": {"source_url": "https://www.youtube.com/@channelname"}, "expect": {"strategy_id": "YouTubeStrategy", "min_candidates": 0}}
 {"event": {"source_url": "https://music.youtube.com/playlist?list=xyz"}, "expect": {"strategy_id": "YouTubeStrategy", "min_candidates": 0}}
 {"event": {"source_url": "https://example.com/youtube-clone"}, "expect": {"negative": true}}
+# Author discovery: the capture carried the video's channel (real watch page, recorded); the channel profile is a candidate.
+{"event": {"source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "hints": {"authors": [{"name": "Rick Astley", "handle": "RickAstleyYT", "profile_url": "http://www.youtube.com/@RickAstleyYT", "platform": "youtube"}]}}, "expect": {"strategy_id": "YouTubeStrategy", "min_candidates": 2, "candidate_urls": ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/@RickAstleyYT"]}}
+# Same capture, author already in knowledge: no author candidate (edge-only).
+{"event": {"source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "hints": {"authors": [{"name": "Rick Astley", "handle": "RickAstleyYT", "platform": "youtube"}]}}, "known_identity_keys": ["youtube/channel/handle_rickastleyyt"], "expect": {"strategy_id": "YouTubeStrategy", "min_candidates": 1, "absent_urls": ["https://www.youtube.com/@RickAstleyYT"]}}
+# Capture without author and no resolver wired: video only, no author candidate.
+{"event": {"source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, "expect": {"strategy_id": "YouTubeStrategy", "min_candidates": 1, "absent_urls": ["https://www.youtube.com/@RickAstleyYT"]}}
