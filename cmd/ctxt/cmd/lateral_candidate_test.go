@@ -3,9 +3,16 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -105,4 +112,38 @@ func TestLateralCandidatePromoteOverAPI(t *testing.T) {
 	if _, err := db.exec("lateral", "candidate", "promote", added.CandidateID); err == nil {
 		t.Fatal("a non-owner promoted a candidate")
 	}
+}
+
+// `lateral start` follows the instance's event stream; when the instance
+// refuses the credential the daemon stops with exit 5 (it did exit 0),
+// and an instance with no event stream is a clear error, not a retry loop.
+func TestLateralStart_StopsWhenTheEventStreamIsRefused(t *testing.T) {
+	db := setupTestDB(t)
+	refuse := func(status int, code string) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused"}}`, code)
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	start := time.Now()
+	_, _, err := db.followFor(t, 0, 20*time.Second, "--server", refuse(http.StatusUnauthorized, "UNAUTHORIZED"), "lateral", "start", "--poll-interval", "1h")
+	require.Error(t, err)
+	assert.Equal(t, output.ExitUnauthorized, ExitCodeFor(err), "%v", err)
+
+	_, _, err = db.followFor(t, 0, 20*time.Second, "--server", refuse(http.StatusNotFound, "NOT_FOUND"), "lateral", "start", "--poll-interval", "1h")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "event stream")
+	assert.Less(t, time.Since(start), 15*time.Second, "an instance without /events must not be retried")
+}
+
+func TestLateralStartHelpSaysFollowNeedsAnInstance(t *testing.T) {
+	db := setupTestDB(t)
+	out, err := db.exec("lateral", "start", "--help")
+	require.NoError(t, err)
+	assert.Contains(t, out, "--follow")
+	assert.Contains(t, out, "default true")
+	assert.Contains(t, out, "instance")
 }

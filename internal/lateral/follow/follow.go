@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -41,6 +42,22 @@ type Config struct {
 // after the last event id seen; an id the instance no longer holds
 // restarts without one, and a transient failure backs off and retries.
 func Run(ctx context.Context, cfg Config) error {
+	// Publishing (a sink writing to the instance) runs off the stream's
+	// read loop: a slow write queues events, and a full queue drops them
+	// with a warning rather than stalling the stream.
+	queue := make(chan bus.Event, QueueSize)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e := <-queue:
+				if err := cfg.Publish(ctx, e); err != nil {
+					slog.Warn("lateral: publish ingested event", "err", err)
+				}
+			}
+		}
+	}()
 	backoff := cfg.Backoff
 	if backoff == nil {
 		backoff = defaultBackoff
@@ -59,7 +76,7 @@ func Run(ctx context.Context, cfg Config) error {
 			if e.ID != "" {
 				last = e.ID
 			}
-			publish(ctx, cfg.Publish, e)
+			enqueue(queue, e)
 			return nil
 		})
 		if ctx.Err() != nil {
@@ -73,6 +90,10 @@ func Run(ctx context.Context, cfg Config) error {
 		switch {
 		case errors.As(err, &oe) && oe.Code == output.CodeUnauthorized:
 			return err
+		case errors.As(err, &oe) && (oe.Code == output.CodeNotFound || oe.Code == output.CodeUsage):
+			// The instance refused the request itself: no event stream
+			// at this address, or a request it will never accept.
+			return fmt.Errorf("the instance's event stream (GET /api/v1/events) is not available: %w", err)
 		case errors.As(err, &re) && re.Code == dpkmsclient.CodeEventIDExpired:
 			slog.Warn("lateral: event id expired; following from now, events in the gap are not replayed", "last", last)
 			last = ""
@@ -89,7 +110,10 @@ func Run(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-func publish(ctx context.Context, pub func(context.Context, bus.Event) error, e dpkmsclient.Event) {
+// QueueSize bounds the events waiting for a slow publisher.
+const QueueSize = 256
+
+func enqueue(queue chan<- bus.Event, e dpkmsclient.Event) {
 	var env struct {
 		Type string          `json:"type"`
 		Data json.RawMessage `json:"data"`
@@ -97,8 +121,10 @@ func publish(ctx context.Context, pub func(context.Context, bus.Event) error, e 
 	if err := json.Unmarshal(e.Data, &env); err != nil || env.Type != string(events.TopicObjectIngested) {
 		return
 	}
-	if err := pub(ctx, bus.NewEvent(events.TopicObjectIngested, "lateral.follow", env.Data)); err != nil {
-		slog.Warn("lateral: publish ingested event", "err", err)
+	select {
+	case queue <- bus.NewEvent(events.TopicObjectIngested, "lateral.follow", env.Data):
+	default:
+		slog.Warn("lateral: publisher is behind; dropped an ingested event", "id", e.ID)
 	}
 }
 
