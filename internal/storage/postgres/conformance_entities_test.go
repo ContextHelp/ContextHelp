@@ -42,3 +42,10 @@ func TestConformance_EntityIdentityKey(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.EntityIdentityKeyConformance(t, drv)
 }
+
+// TestConformance_LateralEdgeUniqueness runs the cross-driver single-edge
+// contract against a fresh Postgres database.
+func TestConformance_LateralEdgeUniqueness(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.LateralEdgeUniquenessConformance(t, drv)
+}

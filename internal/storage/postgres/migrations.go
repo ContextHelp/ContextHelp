@@ -793,6 +793,17 @@ var pgMigrations = []pgMigration{
 		`ALTER TABLE entities ADD COLUMN IF NOT EXISTS identity_key TEXT`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_identity_key ON entities(identity_key) WHERE identity_key IS NOT NULL`,
 	}},
+	// Migration 65 (mirrors SQLite 084): the lateral edges
+	// (refers_to_canonical, discovered_by) are unique per pair; duplicates of
+	// these two edge types collapse first, keeping the oldest row of each
+	// group (by created_at, then id: edges are append-only).
+	{Version: 65, Name: "edges lateral unique", Statements: []string{
+		`DELETE FROM edges a USING edges b WHERE a.edge_type IN ('refers_to_canonical', 'discovered_by') AND a.edge_type = b.edge_type
+			AND a.from_type = b.from_type AND a.from_id = b.from_id AND a.to_type = b.to_type AND a.to_id = b.to_id
+			AND (a.created_at, a.id) > (b.created_at, b.id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_edges_lateral_unique
+			ON edges(edge_type, from_type, from_id, to_type, to_id) WHERE edge_type IN ('refers_to_canonical', 'discovered_by')`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the
