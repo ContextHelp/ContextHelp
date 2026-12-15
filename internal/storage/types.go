@@ -253,6 +253,11 @@ const MetadataSittingID = "sitting_id"
 // mark goes.
 const MetadataPageStub = "page_stub"
 
+// MetadataAuthors is the metadata key under which the fetch steps record
+// the authors extracted from the page they fetched (a list of {name,
+// handle, profile_url, platform}); absent when the page named none.
+const MetadataAuthors = "authors"
+
 // EdgeEndpointEntity is the Edge.FromType / Edge.ToType value for an
 // endpoint that is an entity rather than an object.
 const EdgeEndpointEntity = "entity"

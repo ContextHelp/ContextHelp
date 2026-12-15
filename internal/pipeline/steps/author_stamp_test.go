@@ -18,9 +18,9 @@ func TestURLFetcher_StampsAuthorsOfFetchedPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	as, _ := got.Metadata[MetadataAuthors].([]map[string]any)
+	as, _ := got.Metadata[storage.MetadataAuthors].([]map[string]any)
 	if len(as) == 0 || as[0]["handle"] != "RickAstleyYT" || as[0]["platform"] != "youtube" {
-		t.Fatalf("authors metadata %#v", got.Metadata[MetadataAuthors])
+		t.Fatalf("authors metadata %#v", got.Metadata[storage.MetadataAuthors])
 	}
 }
 
@@ -28,7 +28,7 @@ func TestStampAuthors_NonHTMLAndAuthorlessPagesStampNothing(t *testing.T) {
 	d := &storage.KnowledgeObject{Metadata: map[string]any{}}
 	stampAuthors(d, "https://example.com/a.json", "application/json", []byte(`{"author":"x"}`))
 	stampAuthors(d, "https://example.com/", "text/html", []byte("<html><body>hi</body></html>"))
-	if _, ok := d.Metadata[MetadataAuthors]; ok {
+	if _, ok := d.Metadata[storage.MetadataAuthors]; ok {
 		t.Fatalf("stamped %#v", d.Metadata)
 	}
 }

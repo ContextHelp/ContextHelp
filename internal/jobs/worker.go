@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1459,7 +1460,26 @@ func (p *WorkerPool) announceIngested(ctx context.Context, draft *storage.Knowle
 		Tags:       tags,
 		ProfileID:  draft.ProfileID,
 		DurationMs: durationMs,
+		Authors:    ingestedAuthors(draft.Metadata),
 	})
+}
+
+// ingestedAuthors reads the authors a fetch step stamped into the draft
+// metadata, as stamped (typed) or as stored (decoded JSON).
+func ingestedAuthors(meta map[string]any) []events.ObjectAuthor {
+	raw, ok := meta[storage.MetadataAuthors]
+	if !ok {
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var out []events.ObjectAuthor
+	if json.Unmarshal(b, &out) != nil {
+		return nil
+	}
+	return out
 }
 
 func (p *WorkerPool) recoverStaleLoop(ctx context.Context) error {
