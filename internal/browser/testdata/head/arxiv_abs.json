@@ -1,0 +1,212 @@
+{
+ "url": "https://arxiv.org/abs/1706.03762",
+ "title": "[1706.03762] Attention Is All You Need",
+ "meta": [
+  {
+   "name": "viewport",
+   "content": "width=device-width, initial-scale=1"
+  },
+  {
+   "name": "msapplication-TileColor",
+   "content": "#da532c"
+  },
+  {
+   "name": "theme-color",
+   "content": "#ffffff"
+  },
+  {
+   "name": "description",
+   "content": "Abstract page for arXiv paper 1706.03762: Attention Is All You Need"
+  },
+  {
+   "property": "og:type",
+   "content": "website"
+  },
+  {
+   "property": "og:site_name",
+   "content": "arXiv.org"
+  },
+  {
+   "property": "og:title",
+   "content": "Attention Is All You Need"
+  },
+  {
+   "property": "og:url",
+   "content": "https://arxiv.org/abs/1706.03762v7"
+  },
+  {
+   "property": "og:image",
+   "content": "/static/browse/0.3.4/images/arxiv-logo-fb.png"
+  },
+  {
+   "property": "og:image:secure_url",
+   "content": "/static/browse/0.3.4/images/arxiv-logo-fb.png"
+  },
+  {
+   "property": "og:image:width",
+   "content": "1200"
+  },
+  {
+   "property": "og:image:height",
+   "content": "700"
+  },
+  {
+   "property": "og:image:alt",
+   "content": "arXiv logo"
+  },
+  {
+   "property": "og:description",
+   "content": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks in an encoder-decoder configuration. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train. Our model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task, improving over the existing best results, including ensembles by over 2 BLEU. On the WMT 2014 English-to-French translation task, our model establishes a new single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on eight GPUs, a small fraction of the training costs of the best models from the literature. We show that the Transformer generalizes well to other tasks by applying it successfully to English constituency parsing both with large and limited training data."
+  },
+  {
+   "name": "twitter:site",
+   "content": "@arxiv"
+  },
+  {
+   "name": "twitter:card",
+   "content": "summary"
+  },
+  {
+   "name": "twitter:title",
+   "content": "Attention Is All You Need"
+  },
+  {
+   "name": "twitter:description",
+   "content": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks in an encoder-decoder configuration. The best performing models also connect the encoder..."
+  },
+  {
+   "name": "twitter:image",
+   "content": "https://static.arxiv.org/icons/twitter/arxiv-logo-twitter-square.png"
+  },
+  {
+   "name": "twitter:image:alt",
+   "content": "arXiv logo"
+  },
+  {
+   "name": "citation_title",
+   "content": "Attention Is All You Need"
+  },
+  {
+   "name": "citation_author",
+   "content": "Vaswani, Ashish"
+  },
+  {
+   "name": "citation_author",
+   "content": "Shazeer, Noam"
+  },
+  {
+   "name": "citation_author",
+   "content": "Parmar, Niki"
+  },
+  {
+   "name": "citation_author",
+   "content": "Uszkoreit, Jakob"
+  },
+  {
+   "name": "citation_author",
+   "content": "Jones, Llion"
+  },
+  {
+   "name": "citation_author",
+   "content": "Gomez, Aidan N."
+  },
+  {
+   "name": "citation_author",
+   "content": "Kaiser, Lukasz"
+  },
+  {
+   "name": "citation_author",
+   "content": "Polosukhin, Illia"
+  },
+  {
+   "name": "citation_date",
+   "content": "2017/06/12"
+  },
+  {
+   "name": "citation_online_date",
+   "content": "2023/08/02"
+  },
+  {
+   "name": "citation_pdf_url",
+   "content": "https://arxiv.org/pdf/1706.03762"
+  },
+  {
+   "name": "citation_arxiv_id",
+   "content": "1706.03762"
+  },
+  {
+   "name": "citation_abstract",
+   "content": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks in an encoder-decoder configuration. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train. Our model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task, improving over the existing best results, including ensembles by over 2 BLEU. On the WMT 2014 English-to-French translation task, our model establishes a new single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on eight GPUs, a small fraction of the training costs of the best models from the literature. We show that the Transformer generalizes well to other tasks by applying it successfully to English constituency parsing both with large and limited training data."
+  }
+ ],
+ "link": [
+  {
+   "rel": "apple-touch-icon",
+   "href": "/static/browse/0.3.4/images/icons/apple-touch-icon.png",
+   "sizes": "180x180"
+  },
+  {
+   "rel": "icon",
+   "href": "/static/browse/0.3.4/images/icons/favicon-32x32.png",
+   "type": "image/png",
+   "sizes": "32x32"
+  },
+  {
+   "rel": "icon",
+   "href": "/static/browse/0.3.4/images/icons/favicon-16x16.png",
+   "type": "image/png",
+   "sizes": "16x16"
+  },
+  {
+   "rel": "manifest",
+   "href": "/static/browse/0.3.4/images/icons/site.webmanifest"
+  },
+  {
+   "rel": "mask-icon",
+   "href": "/static/browse/0.3.4/images/icons/safari-pinned-tab.svg"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "/static/browse/0.3.4/css/arXiv.css?v=20260318",
+   "type": "text/css",
+   "media": "screen"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "/static/browse/0.3.4/css/arXiv-print.css?v=20260924",
+   "type": "text/css",
+   "media": "print"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "/static/browse/0.3.4/css/browse_search.css",
+   "type": "text/css",
+   "media": "screen"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://static.arxiv.org/static/design-system/latest/design-system-components.css"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://static.arxiv.org/static/design-system/latest/fonts.css"
+  },
+  {
+   "rel": "canonical",
+   "href": "https://arxiv.org/abs/1706.03762"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "/static/browse/0.3.4/css/tooltip.css",
+   "type": "text/css",
+   "media": "screen"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://static.arxiv.org/js/bibex-dev/bibex.css?20200709",
+   "type": "text/css",
+   "media": "screen"
+  }
+ ],
+ "jsonld": []
+}

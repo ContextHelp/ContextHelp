@@ -1,0 +1,637 @@
+{
+ "url": "https://github.com/golang/go",
+ "title": "GitHub - golang/go: The Go programming language \u00b7 GitHub",
+ "meta": [
+  {
+   "charset": "utf-8"
+  },
+  {
+   "name": "react-profiling",
+   "content": "0"
+  },
+  {
+   "name": "react-import-map",
+   "content": "react,react-dom,react-dom/client,react-dom/profiling,react-is,react/compiler-runtime,react/jsx-dev-runtime,react/jsx-runtime,scheduler@7ea103372597"
+  },
+  {
+   "name": "route-pattern",
+   "content": "/:user_id/:repository"
+  },
+  {
+   "name": "route-controller",
+   "content": "files"
+  },
+  {
+   "name": "route-action",
+   "content": "disambiguate"
+  },
+  {
+   "name": "fetch-nonce",
+   "content": "v2:fbb46617-7449-634c-8142-4b45b0e94beb"
+  },
+  {
+   "name": "current-catalog-service-hash",
+   "content": "f3abb0cc802f3d7b95fc8762b94bdcb13bf39634c40c357301c4aa1d67a256fb"
+  },
+  {
+   "name": "request-id",
+   "content": "E04F:278C64:CED04:F0ADD:6B20B3B4"
+  },
+  {
+   "name": "html-safe-nonce",
+   "content": "458132ffdadd49353121746bc689a06f83852dfe920ddd31c81db4b92fb9c0a7"
+  },
+  {
+   "name": "visitor-payload",
+   "content": "eyJyZWZlcnJlciI6IiIsInJlcXVlc3RfaWQiOiJFMDRGOjI3OEM2NDpDRUQwNDpGMEFERDo2QjIwQjNCNCIsInZpc2l0b3JfaWQiOiI4ODIxMjI5OTg1ODI1MDc2MTQ4IiwicmVnaW9uX2VkZ2UiOiJpYWQiLCJyZWdpb25fcmVuZGVyIjoiaWFkIn0="
+  },
+  {
+   "name": "visitor-hmac",
+   "content": "c0395d1b62bcfe5d2239c1ceb3c5200fe0674c4783e1dfca66d45c89a65f599b"
+  },
+  {
+   "name": "hovercard-subject-tag",
+   "content": "repository:23096959"
+  },
+  {
+   "name": "github-keyboard-shortcuts",
+   "content": "repository,copilot"
+  },
+  {
+   "name": "selected-link"
+  },
+  {
+   "name": "google-site-verification",
+   "content": "Apib7-x98H0j5cPqHWwSMm6dNU4GmODRoqxLiDzdx9I"
+  },
+  {
+   "name": "octolytics-url",
+   "content": "https://collector.github.com/github/collect"
+  },
+  {
+   "name": "analytics-location",
+   "content": "/<user-name>/<repo-name>"
+  },
+  {
+   "name": "user-login",
+   "content": ""
+  },
+  {
+   "name": "viewport",
+   "content": "width=device-width"
+  },
+  {
+   "name": "description",
+   "content": "The Go programming language. Contribute to golang/go development by creating an account on GitHub."
+  },
+  {
+   "property": "fb:app_id",
+   "content": "1401488693436528"
+  },
+  {
+   "name": "apple-itunes-app",
+   "content": "app-id=1477376905, app-argument=https://github.com/golang/go"
+  },
+  {
+   "name": "twitter:image",
+   "content": "https://opengraph.githubassets.com/81929b387e78fabc092971820a71dfc0715ba58490e5587a13028c2d70e54bf7/golang/go"
+  },
+  {
+   "name": "twitter:site",
+   "content": "@github"
+  },
+  {
+   "name": "twitter:card",
+   "content": "summary_large_image"
+  },
+  {
+   "name": "twitter:title",
+   "content": "GitHub - golang/go: The Go programming language"
+  },
+  {
+   "name": "twitter:description",
+   "content": "The Go programming language. Contribute to golang/go development by creating an account on GitHub."
+  },
+  {
+   "property": "og:image",
+   "content": "https://opengraph.githubassets.com/81929b387e78fabc092971820a71dfc0715ba58490e5587a13028c2d70e54bf7/golang/go"
+  },
+  {
+   "property": "og:image:alt",
+   "content": "The Go programming language. Contribute to golang/go development by creating an account on GitHub."
+  },
+  {
+   "property": "og:image:width",
+   "content": "1200"
+  },
+  {
+   "property": "og:image:height",
+   "content": "600"
+  },
+  {
+   "property": "og:site_name",
+   "content": "GitHub"
+  },
+  {
+   "property": "og:type",
+   "content": "object"
+  },
+  {
+   "property": "og:title",
+   "content": "GitHub - golang/go: The Go programming language"
+  },
+  {
+   "property": "og:url",
+   "content": "https://github.com/golang/go"
+  },
+  {
+   "property": "og:description",
+   "content": "The Go programming language. Contribute to golang/go development by creating an account on GitHub."
+  },
+  {
+   "name": "hostname",
+   "content": "github.com"
+  },
+  {
+   "name": "expected-hostname",
+   "content": "github.com"
+  },
+  {
+   "http-equiv": "x-pjax-version",
+   "content": "ce44b0733a61aca7e607c6cbe207c25402f41406a1d4a783ab6fec5081edb99b"
+  },
+  {
+   "http-equiv": "x-pjax-csp-version",
+   "content": "89ab7f1d90d8be7f7d2692b8dc3439cb276423a84ef21f53d6c21c2c1f944e53"
+  },
+  {
+   "http-equiv": "x-pjax-css-version",
+   "content": "4d75cf4d516fb2a5bf0f44c94344e6db0b6de9f9bdf942c372a5654c083588a0"
+  },
+  {
+   "http-equiv": "x-pjax-js-version",
+   "content": "d61a2c1a64d9a2b187637dfc0cf152de3e86b55d7014c387284ab539a1faa5a2"
+  },
+  {
+   "name": "turbo-cache-control",
+   "content": "no-preview"
+  },
+  {
+   "name": "turbo-cache-control",
+   "content": "no-cache"
+  },
+  {},
+  {
+   "name": "go-import",
+   "content": "github.com/golang/go git https://github.com/golang/go.git"
+  },
+  {
+   "name": "octolytics-dimension-user_id",
+   "content": "4314092"
+  },
+  {
+   "name": "octolytics-dimension-user_login",
+   "content": "golang"
+  },
+  {
+   "name": "octolytics-dimension-repository_id",
+   "content": "23096959"
+  },
+  {
+   "name": "octolytics-dimension-repository_nwo",
+   "content": "golang/go"
+  },
+  {
+   "name": "octolytics-dimension-repository_public",
+   "content": "true"
+  },
+  {
+   "name": "octolytics-dimension-repository_is_fork",
+   "content": "false"
+  },
+  {
+   "name": "octolytics-dimension-repository_network_root_id",
+   "content": "23096959"
+  },
+  {
+   "name": "octolytics-dimension-repository_network_root_nwo",
+   "content": "golang/go"
+  },
+  {
+   "name": "turbo-body-classes",
+   "content": "logged-out env-production page-responsive"
+  },
+  {
+   "name": "disable-turbo",
+   "content": "false"
+  },
+  {
+   "name": "browser-stats-url",
+   "content": "https://api.github.com/_private/browser/stats"
+  },
+  {
+   "name": "browser-errors-url",
+   "content": "https://api.github.com/_private/browser/errors"
+  },
+  {
+   "name": "release",
+   "content": "aaf25e07069709bbe27e6e747872e7545f07dab5"
+  },
+  {
+   "name": "ui-target",
+   "content": "full"
+  },
+  {
+   "name": "theme-color",
+   "content": "#1e2327"
+  },
+  {
+   "name": "color-scheme",
+   "content": "light dark"
+  },
+  {
+   "name": "client-route-pattern",
+   "content": "/:owner/:repo"
+  }
+ ],
+ "link": [
+  {
+   "rel": "dns-prefetch",
+   "href": "https://github.githubassets.com"
+  },
+  {
+   "rel": "dns-prefetch",
+   "href": "https://avatars.githubusercontent.com"
+  },
+  {
+   "rel": "dns-prefetch",
+   "href": "https://github-cloud.s3.amazonaws.com"
+  },
+  {
+   "rel": "dns-prefetch",
+   "href": "https://user-images.githubusercontent.com/"
+  },
+  {
+   "rel": "preconnect",
+   "href": "https://github.githubassets.com"
+  },
+  {
+   "rel": "preconnect",
+   "href": "https://avatars.githubusercontent.com"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-420ed070b9bb83cd.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-compiler-runtime-d8f000062e51da3a.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/scheduler-d8229947410747eb.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-dom-3035325c2f69c482.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-dom-client-c7add82856a77939.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-is-913ee40202c4434d.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-jsx-runtime-5d7ea885fc67a6cf.js"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/light-8a97673f00e497fa.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/light_high_contrast-7a378cbb4cdfd17c.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/dark-501a487bcb1eb636.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/dark_high_contrast-a35cd2e5c78dec3e.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/primer-primitives-83ab4ca727f90dd3.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/primer-tailwind-compatible-8ec299872db2004f.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/global-a1b6807821e89411.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/github-59544d5511bd0afe.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/tailwind-d68648b235857863.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/repository-43cec1ed3af3d519.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/code-58a024f474fb0c02.css",
+   "media": "all"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/wp-runtime-1efc67b2a3059b06.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/app-runtime-e26c2b338bfe9e18.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/react-core-42c56d6a70d0a748.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/64966-6f17625538d4371b.js"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/app-runtime.1730ef481232fa9c.module.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/primer-react-css.f4b98972e51b9f66.module.css",
+   "media": "all"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/react-core.e923fc3a8aa7ff57.module.css",
+   "media": "all"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/primer-react-f4c51cef59d35a41.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/28372-a02749bdbfdbd86e.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/66821-e866442afd43f43a.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/13856-a70e7ba3ae9f5f26.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/94510-a555f12327f52698.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/74314-839372db19fe6d7b.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/11346-b9ebcba22bc5561f.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/5149-46158f914d576017.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/69654-bc8abc1995d8b044.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/29957-67ce4f664c33f557.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/56022-68cabf580a3c4933.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/55302-9d5495439d708819.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/74801-347ac4cb08463343.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/14965-bf93047499c5fa5d.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/44572-f5308d6d3a3b4cd0.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/77693-9ddfe40daf319b19.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/80057-ebabdc2471219b08.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/12531-9ae1c0b39490f9ed.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/86234-3c30d82e461974e2.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/66516-e8cfb7e3a3a6c47a.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/6866-bb65d636f3d9bfc7.js"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/code-view.1a0a2d4e7248885b.module.css",
+   "media": "all"
+  },
+  {
+   "rel": "assets",
+   "href": "https://github.githubassets.com/"
+  },
+  {
+   "rel": "search",
+   "href": "/opensearch.xml",
+   "type": "application/opensearchdescription+xml",
+   "title": "GitHub"
+  },
+  {
+   "rel": "fluid-icon",
+   "href": "https://github.com/fluidicon.png",
+   "title": "GitHub"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/59932.779289c9f2fcaa65.module.css",
+   "media": "all"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/primer-react-f4c51cef59d35a41.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/95223-0580c8eb9eb282e7.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/chunk-56316-416b64f342d71daa.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/chunk-76378-16c6f635f8b2c697.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/71182-94d915b32f3ed8ce.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/45832-170e3cb19d7da5f1.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/25260-8d51d8c9b3f0c178.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/66176-833ccb05afe171fa.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/44992-04ed9efc272d432b.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/chunk-90979-1df50a4b867c588b.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/30976-9470472629cf029d.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/chunk-18993-dafa623999ae148b.js"
+  },
+  {
+   "rel": "modulepreload",
+   "href": "https://github.githubassets.com/assets/chunk-dynamic-github-ui--code-view--pages-CodeViewRepoEntrypoint-6e1a3a981f129750.js"
+  },
+  {
+   "rel": "mask-icon",
+   "href": "https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg"
+  },
+  {
+   "rel": "alternate icon",
+   "href": "https://github.githubassets.com/favicons/favicon.png",
+   "type": "image/png"
+  },
+  {
+   "rel": "icon",
+   "href": "https://github.githubassets.com/favicons/favicon.svg",
+   "type": "image/svg+xml"
+  },
+  {
+   "rel": "manifest",
+   "href": "/manifest.json"
+  },
+  {
+   "rel": "stylesheet",
+   "href": "https://github.githubassets.com/assets/26039.ca7611b26bfcde25.module.css"
+  }
+ ],
+ "jsonld": []
+}

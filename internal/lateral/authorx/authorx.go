@@ -24,15 +24,60 @@ func Extract(pageURL string, body []byte) []lateral.Author {
 	if err != nil {
 		return nil
 	}
+	s := &scan{meta: map[string][]string{}}
+	s.walk(doc)
+	return s.authors(pageURL)
+}
+
+// Head is a page's head as ibr returns it next to an extraction: its
+// <meta> and <link> tags as attribute maps and its JSON-LD script bodies.
+type Head struct {
+	Meta   []map[string]string `json:"meta"`
+	Link   []map[string]string `json:"link"`
+	JSONLD []HeadJSONLD        `json:"jsonld"`
+}
+
+// HeadJSONLD is one JSON-LD script body of a Head.
+type HeadJSONLD struct {
+	Text string `json:"text"`
+}
+
+// FromHead returns the authors of a page from its head alone; see Extract.
+func FromHead(pageURL string, h Head) []lateral.Author {
+	s := &scan{meta: map[string][]string{}}
+	for _, m := range h.Meta {
+		k := strings.ToLower(firstNonEmpty(m["name"], m["property"]))
+		if c := strings.TrimSpace(m["content"]); k != "" && c != "" {
+			s.meta[k] = append(s.meta[k], c)
+		}
+	}
+	for _, l := range h.Link {
+		if relIs(l["rel"], "author") && l["href"] != "" {
+			s.relAuthor = append(s.relAuthor, fromString(l["href"]))
+		}
+	}
+	for _, j := range h.JSONLD {
+		s.jsonld = append(s.jsonld, parseJSONLD(j.Text)...)
+	}
+	return s.authors(pageURL)
+}
+
+func relIs(rel, want string) bool {
+	for _, f := range strings.Fields(strings.ToLower(rel)) {
+		if f == want {
+			return true
+		}
+	}
+	return false
+}
+
+// authors assembles what a scan collected, strongest signal first.
+func (s *scan) authors(pageURL string) []lateral.Author {
 	pu, _ := url.Parse(pageURL)
 	host := ""
 	if pu != nil {
 		host = strings.ToLower(pu.Hostname())
 	}
-
-	s := &scan{meta: map[string][]string{}}
-	s.walk(doc)
-
 	var raw []lateral.Author
 	raw = append(raw, s.jsonld...)
 	raw = append(raw, s.micro...)
@@ -55,7 +100,7 @@ func Extract(pageURL string, body []byte) []lateral.Author {
 			ProfileURL: "https://github.com/" + gh[0],
 		})
 	}
-	return merge(raw)
+	return Merge(raw)
 }
 
 type scan struct {
@@ -334,9 +379,9 @@ func firstNonEmpty(ss ...string) string {
 	return ""
 }
 
-// merge drops empties and duplicates, folding a name-only author into the
+// Merge drops empties and duplicates, folding a name-only author into the
 // profiled one that carries the same name.
-func merge(raw []lateral.Author) []lateral.Author {
+func Merge(raw []lateral.Author) []lateral.Author {
 	var out []lateral.Author
 	for _, a := range raw {
 		if a.Name == "" && a.Handle == "" && a.ProfileURL == "" {

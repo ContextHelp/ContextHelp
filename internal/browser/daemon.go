@@ -32,6 +32,30 @@ type TokenUsage struct {
 type ExecuteResult struct {
 	Extracts   []map[string]any `json:"extracts"`
 	TokenUsage TokenUsage       `json:"tokenUsage"`
+	// Head is the page's raw head (meta, link, JSON-LD), present only
+	// when the task asked for it and the daemon supports it. An older
+	// daemon leaves it nil.
+	Head *Head `json:"head,omitempty"`
+}
+
+// Head is the page head ibr returns beside an extraction: <meta> and
+// <link> tags as attribute maps and the JSON-LD script bodies. Error is
+// set instead when the daemon could not read the head.
+type Head struct {
+	URL       string              `json:"url,omitempty"`
+	Title     string              `json:"title,omitempty"`
+	Meta      []map[string]string `json:"meta,omitempty"`
+	Link      []map[string]string `json:"link,omitempty"`
+	JSONLD    []HeadJSONLD        `json:"jsonld,omitempty"`
+	Truncated bool                `json:"truncated,omitempty"`
+	Error     string              `json:"error,omitempty"`
+}
+
+// HeadJSONLD is one JSON-LD script body of a Head.
+type HeadJSONLD struct {
+	Text      string `json:"text"`
+	Bytes     int    `json:"bytes,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // Client communicates with the IBR daemon HTTP API.
@@ -73,10 +97,25 @@ func (c *Client) Health(ctx context.Context) (*HealthResponse, error) {
 
 // Execute sends a task prompt to the IBR daemon and returns structured results.
 func (c *Client) Execute(ctx context.Context, prompt string) (*ExecuteResult, error) {
-	body, _ := json.Marshal(map[string]any{
+	return c.execute(ctx, prompt, false)
+}
+
+// ExecuteWithHead is Execute asking the daemon for the page's raw head
+// too (the "head" task field, ibr 93e3e40 and later; an older daemon
+// ignores it and the result has no Head).
+func (c *Client) ExecuteWithHead(ctx context.Context, prompt string) (*ExecuteResult, error) {
+	return c.execute(ctx, prompt, true)
+}
+
+func (c *Client) execute(ctx context.Context, prompt string, head bool) (*ExecuteResult, error) {
+	payload := map[string]any{
 		"command": "task",
 		"args":    []string{prompt},
-	})
+	}
+	if head {
+		payload["head"] = true
+	}
+	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/command", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("browser: build execute request: %w", err)
