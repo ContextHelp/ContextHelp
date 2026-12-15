@@ -64,3 +64,8 @@ for the full vocabulary.
 - [substack.md](substack.md)
 - [beehiiv.md](beehiiv.md)
 - [youtube.md](youtube.md)
+
+## Author profiles
+
+Strategies also emit the capture's author profile when it is new; see
+[`../author-discovery.md`](../author-discovery.md).

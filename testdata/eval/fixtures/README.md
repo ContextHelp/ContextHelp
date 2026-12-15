@@ -18,6 +18,11 @@ fields:
 
 - `object_id`, `namespace`, `source_url`, `capture_pipeline`, `persisted_at`
 - `hints.generator`, `hints.meta_platform`, `hints.canonical_host`
+- `hints.authors` — `[{name, handle, profile_url, platform}]` the capture
+  extracted from the page
+- `known_identity_keys` (sibling of `event`/`expect`) — identity keys
+  already in knowledge; candidates with those keys resolve edge-only
+  (identity.Resolver) and are not counted as new candidates
 
 The `expect` block (FixtureExpectation) is the operator's label:
 
@@ -25,6 +30,11 @@ The `expect` block (FixtureExpectation) is the operator's label:
 - `negative` — true when the event MUST emit zero candidates
 - `min_candidates` — lower bound on candidate count from `strategy_id`
 - `candidate_urls` — canonical URLs the candidates must include
+- `absent_urls` — URLs that must NOT be candidates (e.g. a known author)
+
+`min_candidates`, `candidate_urls` and `absent_urls` are scored as
+`candidate_checks` in `ctxt lateral eval metrics`; they do not move
+precision/recall.
 
 ## Curation
 
