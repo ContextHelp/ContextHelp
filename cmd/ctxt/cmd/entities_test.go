@@ -243,12 +243,9 @@ func TestEntityListByIdentityKey(t *testing.T) {
 	db := setupTestDB(t, dpkmstest.WithKeys())
 	ctx := context.Background()
 	now := time.Now().Truncate(time.Second)
-	if err := db.Driver.Entities().Upsert(ctx, &storage.Entity{
-		Slug: "x-profile-jack", Title: "jack", Namespace: "x_profile", CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Driver.Entities().SetIdentityKey(ctx, "x-profile-jack", "x/profile/jack"); err != nil {
+	if err := db.Driver.Entities().CreateWithIdentityKey(ctx, &storage.Entity{
+		Slug: "x.profile.jack", Title: "jack", Namespace: "x_profile", CreatedAt: now, UpdatedAt: now,
+	}, "x/profile/jack"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -256,7 +253,7 @@ func TestEntityListByIdentityKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("entity list --identity-key: %v", err)
 	}
-	if got := jsonSlugs(t, out); strings.Join(got, ",") != "x-profile-jack" {
+	if got := jsonSlugs(t, out); strings.Join(got, ",") != "x.profile.jack" {
 		t.Fatalf("by key = %v", got)
 	}
 	out, err = db.exec("entity", "list", "--identity-key", "x/profile/nobody", "--format", "json")

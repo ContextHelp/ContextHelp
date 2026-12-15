@@ -57,11 +57,18 @@ func (s Store) WriteRecord(ctx context.Context, rec map[string]any) (string, err
 	meta, _ := rec["metadata"].(map[string]any)
 	str := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
 	preview, _ := meta["preview"].(map[string]any)
+	var life *dpkmsclient.LateralLifecycle
+	if lm, ok := meta["lifecycle"].(map[string]any); ok {
+		life = &dpkmsclient.LateralLifecycle{State: str(lm, "state"), DiscoveredAt: str(lm, "discovered_at"), ExpiresAt: str(lm, "expires_at")}
+		if cs := str(lm, "cold_since"); cs != "" {
+			life.ColdSince = &cs
+		}
+	}
 	scoring, _ := meta["scoring"].(map[string]any)
 	res, err := s.C.AddLateralCandidate(ctx, dpkmsclient.LateralCandidate{
 		ParentID: str(meta, "discovered_by"), URL: str(rec, "source"), Title: str(rec, "title"),
 		CandidateType: str(meta, "candidate_type"), Strategy: str(meta, "strategy"),
-		IdentityKey: str(meta, "identity_key"), Preview: preview, Scoring: scoring,
+		IdentityKey: str(meta, "identity_key"), Preview: preview, Scoring: scoring, Lifecycle: life,
 	})
 	if err != nil {
 		return "", fmt.Errorf("apistore: add candidate: %w", err)

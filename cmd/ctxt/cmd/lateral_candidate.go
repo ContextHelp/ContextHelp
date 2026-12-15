@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
@@ -23,7 +24,7 @@ var lateralCandidateAddCmd = &cobra.Command{
 	Short: "Record a lateral candidate, or a known identity, found from a captured object",
 	Long: `Record what lateral discovery found from a captured object (--parent).
 
-With --url and --type the candidate is new: the instance stores it as a
+With --url, --type and --expires-at the candidate is new: the instance stores it as a
 probationary lateral_candidate object with a discovered_by edge to the
 parent. Giving the same --identity-key again stores nothing new and
 prints the existing candidate.
@@ -98,8 +99,8 @@ func init() {
 	cliconv.WithSideEffect(lateralCandidateAddCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(lateralCandidateAddCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(lateralCandidateAddCmd, []cliconv.Example{
-		{Title: "A new candidate", Command: "ctxt lateral candidate add --parent <object-id> --url https://x.com/jack --type x_profile --strategy XStrategy --identity-key x/profile/jack"},
-		{Title: "An identity already known", Command: "ctxt lateral candidate add --parent <object-id> --refers-to x-profile-jack"},
+		{Title: "A new candidate", Command: "ctxt lateral candidate add --parent <object-id> --url https://x.com/jack --type x_profile --strategy XStrategy --identity-key x/profile/jack --expires-at 2027-06-01T00:00:00Z"},
+		{Title: "An identity already known", Command: "ctxt lateral candidate add --parent <object-id> --refers-to x.profile.jack"},
 	})
 	cliconv.WithNextSteps(lateralCandidateAddCmd, []cliconv.NextStep{
 		{When: "to see what was stored", Suggest: "ctxt show <candidate_id>", Reason: "read the probationary candidate"},
@@ -112,6 +113,8 @@ func init() {
 	f.String("strategy", "", "the strategy that emitted it")
 	f.String("identity-key", "", "the candidate's identity key, e.g. x/profile/jack")
 	f.String("preview", "", "strategy preview fields as a JSON object")
+	f.String("expires-at", "", "when the probationary candidate expires, RFC 3339 (required for a new candidate: the caller owns the lifecycle policy)")
+	f.String("discovered-at", "", "when it was discovered, RFC 3339 (default: now)")
 	f.String("refers-to", "", "slug of the existing entity the identity already belongs to")
 }
 
@@ -129,6 +132,16 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 		if err := json.Unmarshal([]byte(p), &req.Preview); err != nil {
 			return output.UsageError("--preview must be a JSON object: " + err.Error())
 		}
+	}
+	if req.URL != "" {
+		disc := get("discovered-at")
+		if disc == "" {
+			disc = time.Now().UTC().Format(time.RFC3339)
+		}
+		if get("expires-at") == "" {
+			return output.UsageError("--expires-at is required for a new candidate")
+		}
+		req.Lifecycle = &dpkmsclient.LateralLifecycle{State: "probationary", DiscoveredAt: disc, ExpiresAt: get("expires-at")}
 	}
 	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
 	if err != nil {
