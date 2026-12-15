@@ -29,6 +29,34 @@ only.
 - Only `http` and `https` pages can be captured. `utm_*` parameters and the
   URL fragment are removed before sending.
 
+## Screenshots
+
+Taken by `make screenshots-browser-ext` (`e2e/screenshots.shots.ts`): the
+production build in Playwright's Chromium against a throwaway dpkms, on a
+fixture page served from localhost, with fixed data, ports and server
+timestamps, so a rerun writes the same files. Side panel views are
+360x800, the rest 1280x800. Not shown: the toolbar badge and the
+browser's own permission prompt, which the browser draws outside any page
+the harness can capture.
+
+| View | Light | Dark |
+|---|---|---|
+| Capture form, Page tab: the page seen before, hints with suggested chips | [capture-page.png](docs/screenshots/capture-page.png) | [capture-page-dark.png](docs/screenshots/capture-page-dark.png) |
+| Capture form, Highlight tab | [capture-highlight.png](docs/screenshots/capture-highlight.png) | [capture-highlight-dark.png](docs/screenshots/capture-highlight-dark.png) |
+| Capture form, Element tab | [capture-element.png](docs/screenshots/capture-element.png) | [capture-element-dark.png](docs/screenshots/capture-element-dark.png) |
+| Capture form, Note tab, with text | [capture-note.png](docs/screenshots/capture-note.png) | [capture-note-dark.png](docs/screenshots/capture-note-dark.png) |
+| Seen before and the Related list for a hint mention | [seen-before-related.png](docs/screenshots/seen-before-related.png) | [seen-before-related-dark.png](docs/screenshots/seen-before-related-dark.png) |
+| Profile switcher open | [profile-switcher.png](docs/screenshots/profile-switcher.png) | [profile-switcher-dark.png](docs/screenshots/profile-switcher-dark.png) |
+| Options, configured (the token field stays empty: a saved token is never shown) | [options.png](docs/screenshots/options.png) | [options-dark.png](docs/screenshots/options-dark.png) |
+| Options on first run, not configured | [options-first-run.png](docs/screenshots/options-first-run.png) | [options-first-run-dark.png](docs/screenshots/options-first-run-dark.png) |
+| Server access before Save: asked for when you save | [site-access.png](docs/screenshots/site-access.png) | [site-access-dark.png](docs/screenshots/site-access-dark.png) |
+| Server access once granted | [site-access-allowed.png](docs/screenshots/site-access-allowed.png) | [site-access-allowed-dark.png](docs/screenshots/site-access-allowed-dark.png) |
+| In-page card on a text selection | [in-page-card.png](docs/screenshots/in-page-card.png) | [in-page-card-dark.png](docs/screenshots/in-page-card-dark.png) |
+| Element picker over a figure | [element-picker.png](docs/screenshots/element-picker.png) | [element-picker-dark.png](docs/screenshots/element-picker-dark.png) |
+| Server down: a queued capture in Recent captures, the header unreachable | [offline-outbox.png](docs/screenshots/offline-outbox.png) | [offline-outbox-dark.png](docs/screenshots/offline-outbox-dark.png) |
+
+<img src="docs/screenshots/capture-page.png" alt="Capture form, Page tab" width="240"> <img src="docs/screenshots/seen-before-related-dark.png" alt="Seen before and Related, dark" width="240"> <img src="docs/screenshots/in-page-card.png" alt="In-page card on a selection" width="480">
+
 ## Layout
 
 ```
@@ -55,8 +83,9 @@ src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
 tests/               dashboard-ready.test.tsx: route components on hash history in a full-width page
-e2e/                 Playwright specs (exo test:e2e)
-docs/                firefox-smoke.md: manual Firefox checklist
+e2e/                 Playwright specs (exo test:e2e); screenshots.shots.ts, the README screenshots
+playwright.screenshots.config.ts  Playwright config for the screenshots only (*.shots.ts)
+docs/                firefox-smoke.md: manual Firefox checklist; screenshots/: the README screenshots
 scripts/             Exo link overlay, third-party notices generator
 ```
 
@@ -710,7 +739,8 @@ pnpm e2e                 # Playwright e2e in Chromium, see E2E
 ## E2E
 
 `pnpm e2e` (`exo test:e2e`) builds the extension, then runs `e2e/*.spec.ts`
-in Playwright's Chromium, headless. From the repo root:
+in Playwright's Chromium, headless. `e2e/*.shots.ts` is not part of it (see
+Screenshots). From the repo root:
 
 ```sh
 make install-browser-ext-chromium   # once: Playwright's Chromium, with OS packages
@@ -729,7 +759,8 @@ follow the command as they are (`pnpm e2e --grep badge`); a flag exo owns
 `--`.
 
 `e2e/dpkms.ts` is the server harness: a real `dpkms serve` with a throwaway
-config, sqlite store and `HOME`, and profile `work` as the default. Nothing of
+config, sqlite store and `HOME`, and profile `work` as the default (the
+screenshots declare their own profiles). Nothing of
 yours reaches it: its environment is an allowlist (`PATH`, `TMPDIR`, locale,
 `TZ`, user name), so no `*_API_KEY`, `CTXT_*` or `DPKMS_*` variable gets
 through, and every provider role is pinned to the stub, so nothing calls a
