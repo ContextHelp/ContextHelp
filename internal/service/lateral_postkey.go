@@ -33,15 +33,21 @@ func postKey(obj *storage.KnowledgeObject) string {
 	return normalizedURLKey(raw)
 }
 
-// canonicalURL is the URL a captured object says it is, or its source.
+// canonicalURL is the URL a captured object says it is, or its source:
+// the head's rel=canonical link, else its og:url, each resolved against
+// the source and used only when it is a usable address (see usableCanonical).
 func canonicalURL(obj *storage.KnowledgeObject) string {
+	source := strings.TrimSpace(obj.Source)
 	if head, ok := obj.Metadata["ibr_head"]; ok {
 		var h authors.Head
 		if b, err := json.Marshal(head); err == nil && json.Unmarshal(b, &h) == nil {
 			for _, l := range h.Link {
 				for _, tok := range strings.Fields(strings.ToLower(l["rel"])) {
-					if tok == "canonical" && strings.TrimSpace(l["href"]) != "" {
-						return strings.TrimSpace(l["href"])
+					if tok != "canonical" {
+						continue
+					}
+					if u := usableCanonical(l["href"], source); u != "" {
+						return u
 					}
 				}
 			}
@@ -50,25 +56,82 @@ func canonicalURL(obj *storage.KnowledgeObject) string {
 				if name == "" {
 					name = strings.ToLower(m["name"])
 				}
-				if name == "og:url" && strings.TrimSpace(m["content"]) != "" {
-					return strings.TrimSpace(m["content"])
+				if name != "og:url" {
+					continue
+				}
+				if u := usableCanonical(m["content"], source); u != "" {
+					return u
 				}
 			}
 		}
 	}
-	return strings.TrimSpace(obj.Source)
+	return source
 }
 
-// trackingParams are query parameters that name where a visitor came from,
-// not what page it is; utm_ and mc_ are prefixes.
-var trackingParams = map[string]bool{
-	"fbclid": true, "gclid": true, "ref": true, "ref_src": true, "s": true, "t": true,
-	"trk": true, "trackingid": true, "rcm": true, "si": true, "source": true, "igshid": true, "r": true,
+// usableCanonical resolves a page's own claim about its URL against its
+// source and returns it when it can be trusted as that page's identity: an
+// absolute http(s) URL that is not a bare site root on a page that is not
+// the root (a generic og:url naming the home page would merge every post of
+// a site). Otherwise it returns "" and the caller falls through. It does
+// not insist on the source's host: a short link canonicalizes to another.
+func usableCanonical(href, source string) string {
+	href = strings.TrimSpace(href)
+	if href == "" {
+		return ""
+	}
+	u, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	if base, err := url.Parse(source); err == nil && base.Host != "" {
+		u = base.ResolveReference(u)
+		if isRootPath(u.Path) && !isRootPath(base.Path) {
+			return ""
+		}
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return u.String()
 }
 
-func isTrackingParam(name string) bool {
+func isRootPath(p string) bool { return p == "" || p == "/" }
+
+// globalTracking are query parameters that name where a visitor came from
+// on every site; utm_ and mc_ are prefixes.
+var globalTracking = map[string]bool{
+	"fbclid": true, "gclid": true, "igshid": true, "trk": true, "trackingid": true, "rcm": true,
+}
+
+// hostTracking are parameters that are tracking only on some sites: s and t
+// are a share source and a start time on x and youtube but a forum's t is
+// its topic id; r is a substack referral; ref and source mean something on
+// code hosts and forums. Keys are host suffixes.
+var hostTracking = map[string][]string{
+	"x.com":        {"s", "t", "ref_src", "ref_url"},
+	"twitter.com":  {"s", "t", "ref_src", "ref_url"},
+	"youtube.com":  {"t", "si"},
+	"youtu.be":     {"t", "si"},
+	"substack.com": {"r"},
+	"medium.com":   {"source", "ref"},
+	"linkedin.com": {"original_referer"},
+}
+
+func isTrackingParam(host, name string) bool {
 	n := strings.ToLower(name)
-	return trackingParams[n] || strings.HasPrefix(n, "utm_") || strings.HasPrefix(n, "mc_")
+	if globalTracking[n] || strings.HasPrefix(n, "utm_") || strings.HasPrefix(n, "mc_") {
+		return true
+	}
+	for suffix, names := range hostTracking {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			for _, t := range names {
+				if n == t {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func normalizedURLKey(raw string) string {
@@ -83,15 +146,9 @@ func normalizedURLKey(raw string) string {
 	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
 		port = ""
 	}
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	if port != "" {
-		host += ":" + port
-	}
 	var pairs []string
 	for name, vals := range u.Query() {
-		if isTrackingParam(name) {
+		if isTrackingParam(host, name) {
 			continue
 		}
 		for _, v := range vals {
@@ -99,6 +156,12 @@ func normalizedURLKey(raw string) string {
 		}
 	}
 	sort.Strings(pairs)
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
 	out := host + strings.TrimRight(u.EscapedPath(), "/")
 	if len(pairs) > 0 {
 		out += "?" + strings.Join(pairs, "&")

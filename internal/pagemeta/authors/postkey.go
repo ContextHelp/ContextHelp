@@ -21,14 +21,24 @@ func PostKey(rawURL string) string {
 	case isHost(host, "x.com") || isHost(host, "twitter.com"):
 		p := strings.Split(strings.Trim(u.Path, "/"), "/")
 		switch {
-		case len(p) == 3 && p[1] == "status" && isDigits(p[2]):
+		// Any path after the id (/photo/1, /video/2, /analytics) is the same post.
+		case len(p) >= 3 && p[1] == "status" && isDigits(p[2]):
 			return "x:post:" + p[2]
-		case len(p) == 4 && p[0] == "i" && p[1] == "web" && p[2] == "status" && isDigits(p[3]):
+		case len(p) >= 4 && p[0] == "i" && p[1] == "web" && p[2] == "status" && isDigits(p[3]):
 			return "x:post:" + p[3]
 		}
 	case isHost(host, "linkedin.com"):
 		if urns := postURNs(u); len(urns) > 0 {
-			return "linkedin:post:" + urns[0][strings.LastIndex(urns[0], ":")+1:]
+			// A URL naming both an activity and a ugcPost id is keyed by the
+			// activity id, the one a person sees.
+			pick := urns[0]
+			for _, urn := range urns {
+				if strings.HasPrefix(urn, "urn:li:activity:") {
+					pick = urn
+					break
+				}
+			}
+			return "linkedin:post:" + pick[strings.LastIndex(pick, ":")+1:]
 		}
 	}
 	return ""
