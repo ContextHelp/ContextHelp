@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -571,7 +572,7 @@ func statusLink(n *html.Node) (handle, id string) {
 // replaceableComment_ / CommentComponentReference_, data-id urn:li:comment)
 // and never the navigation's. A page with no post credits nobody.
 func linkedInPostAuthor(doc *html.Node, u *url.URL) []Author {
-	container := linkedInPostContainer(doc, postURNs(u))
+	container := linkedInPostContainer(doc, postURNs(u), u)
 	if container == nil {
 		slog.Debug("authors: no post container on a linkedin.com page", "path", u.Path)
 		return nil
@@ -610,77 +611,115 @@ func hasImage(n *html.Node) bool {
 	}) != nil
 }
 
-const facepilePrefix = "ReactionFacepileCollection-urn:li:activity:"
+const barPrefix = "ReactionFacepileCollection-urn:li:"
 
-func linkedInPostContainer(doc *html.Node, urns []string) *html.Node {
-	var marker *html.Node
-	if len(urns) > 0 {
-		marker = findFirst(doc, func(n *html.Node) bool {
-			if n.Type != html.ElementNode {
-				return false
-			}
-			id := attr(n, "data-testid")
-			for _, urn := range urns {
-				if id != "" && strings.HasSuffix(id, urn) {
-					return true
-				}
-			}
-			return false
-		})
-	} else {
-		// No id in the URL: a page with exactly one reactions bar is one post.
-		var bars []*html.Node
-		walkNodes(doc, func(n *html.Node) bool {
-			if n.Type == html.ElementNode && strings.HasPrefix(attr(n, "data-testid"), facepilePrefix) {
-				bars = append(bars, n)
-			}
-			return true
-		})
-		if len(bars) == 1 {
-			marker = bars[0]
-		}
-	}
-	for a := marker; a != nil; a = a.Parent {
-		if holdsPostLink(a) {
-			if holdsNavigation(a) {
-				break // reached past the post into the page chrome
-			}
-			return a
-		}
-	}
-	if card := findFirst(doc, func(n *html.Node) bool {
-		return n.Type == html.ElementNode && strings.HasPrefix(attr(n, "componentkey"), "update-card-focus")
-	}); card != nil {
-		return card
-	}
-	h2 := findFirst(doc, func(n *html.Node) bool {
-		return n.Type == html.ElementNode && n.Data == "h2" && strings.HasPrefix(strings.TrimSpace(text(n)), "Feed post")
-	})
-	if h2 == nil {
+// isPostURL reports whether a LinkedIn URL names a post: a /posts/ slug or
+// a feed/update path, or anything carrying a post urn. The feed, a profile's
+// recent-activity list and the like are not posts.
+func isPostURL(u *url.URL) bool {
+	return strings.HasPrefix(u.Path, "/posts/") || strings.HasPrefix(u.Path, "/feed/update/") || strings.Contains(u.Path, "urn:li:")
+}
+
+func linkedInPostContainer(doc *html.Node, urns []string, u *url.URL) *html.Node {
+	if !isPostURL(u) {
 		return nil
 	}
-	return h2.Parent
+	bars, cards, headings := linkedInLandmarks(doc)
+	marker := matchingBar(bars, urns)
+	if marker == nil && len(urns) == 0 && len(bars) == 1 {
+		marker = bars[0] // no id in the URL: the page's only bar is the post
+	}
+	if c := containerAbove(marker); c != nil {
+		return c
+	}
+	// The fallbacks name "the" post, so they only apply to a page that
+	// shows exactly one: at most one reactions bar of any kind, and at most
+	// one card and one heading.
+	if len(bars) > 1 || len(cards) > 1 || len(headings) > 1 {
+		return nil
+	}
+	switch {
+	case len(cards) == 1:
+		return cards[0]
+	case len(headings) == 1:
+		return headings[0].Parent
+	}
+	return nil
+}
+
+// linkedInLandmarks lists the page's reactions bars (any urn kind), its
+// update-card-focus cards and its "Feed post" headings.
+func linkedInLandmarks(doc *html.Node) (bars, cards, headings []*html.Node) {
+	walkNodes(doc, func(n *html.Node) bool {
+		if n.Type != html.ElementNode {
+			return true
+		}
+		switch {
+		case strings.HasPrefix(attr(n, "data-testid"), barPrefix):
+			bars = append(bars, n)
+		case strings.HasPrefix(attr(n, "componentkey"), "update-card-focus"):
+			cards = append(cards, n)
+		case n.Data == "h2" && strings.HasPrefix(strings.TrimSpace(text(n)), "Feed post"):
+			headings = append(headings, n)
+		}
+		return true
+	})
+	return bars, cards, headings
+}
+
+// matchingBar returns the first bar whose testid ends in one of urns.
+func matchingBar(bars []*html.Node, urns []string) *html.Node {
+	for _, bar := range bars {
+		for _, urn := range urns {
+			if strings.HasSuffix(attr(bar, "data-testid"), urn) {
+				return bar
+			}
+		}
+	}
+	return nil
+}
+
+// containerAbove returns the post container above a reactions bar: the
+// lowest ancestor holding a profile link outside the comments and holding
+// no navigation, narrowed to the post's own card when it has one.
+func containerAbove(marker *html.Node) *html.Node {
+	for a := marker; a != nil; a = a.Parent {
+		if !holdsPostLink(a) {
+			continue
+		}
+		if holdsNavigation(a) {
+			return nil // reached past the post into the page chrome
+		}
+		if card := findFirst(a, func(n *html.Node) bool {
+			return n.Type == html.ElementNode && strings.HasPrefix(attr(n, "componentkey"), "update-card-focus")
+		}); card != nil {
+			return card
+		}
+		return a
+	}
+	return nil
 }
 
 // postURNs reads the post ids of a LinkedIn URL as the urn suffixes a
 // reactions bar's testid ends with: urn:li:activity|ugcPost|share:<id> in a
-// feed/update path, or activity-|ugcPost-|share-<id> in a /posts/ slug.
+// feed/update path, or, in a /posts/ slug, only the trailing
+// -activity|ugcPost|share-<id>[-<suffix>] segment (a title may contain
+// "share-5" or "activity-3").
 func postURNs(u *url.URL) []string {
 	var out []string
-	for _, kind := range []string{"activity", "ugcPost", "share"} {
-		if i := strings.Index(u.Path, "urn:li:"+kind+":"); i >= 0 {
-			if id := leadingDigits(u.Path[i+len("urn:li:"+kind+":"):]); id != "" {
-				out = append(out, "urn:li:"+kind+":"+id)
-			}
-		}
-		if i := strings.LastIndex(u.Path, kind+"-"); i >= 0 {
-			if id := leadingDigits(u.Path[i+len(kind)+1:]); id != "" {
-				out = append(out, "urn:li:"+kind+":"+id)
-			}
-		}
+	for _, m := range urnInPath.FindAllStringSubmatch(u.Path, -1) {
+		out = append(out, "urn:li:"+m[1]+":"+m[2])
+	}
+	if m := slugTail.FindStringSubmatch(u.Path); m != nil {
+		out = append(out, "urn:li:"+m[1]+":"+m[2])
 	}
 	return out
 }
+
+var (
+	urnInPath = regexp.MustCompile(`urn:li:(activity|ugcPost|share):(\d+)`)
+	slugTail  = regexp.MustCompile(`-(activity|ugcPost|share)-(\d+)(?:-[A-Za-z0-9_]{4})?/?$`)
+)
 
 func leadingDigits(s string) string {
 	n := 0
@@ -690,15 +729,17 @@ func leadingDigits(s string) string {
 	return s[:n]
 }
 
-// isCommentSubtree reports whether n is the root of a comment: the
-// subtrees the actor search never enters.
+// isCommentSubtree reports whether n is the root of a comment, or of the
+// viewer's comment composer: the subtrees the actor search never enters.
 func isCommentSubtree(n *html.Node) bool {
 	if n.Type != html.ElementNode {
 		return false
 	}
 	ck := attr(n, "componentkey")
 	return strings.HasPrefix(ck, "replaceableComment_") || strings.HasPrefix(ck, "CommentComponentReference_") ||
-		strings.HasPrefix(attr(n, "data-id"), "urn:li:comment")
+		strings.HasPrefix(attr(n, "data-id"), "urn:li:comment") ||
+		// the viewer's own comment composer sits inside the post's card
+		strings.HasPrefix(ck, "commentBox") || strings.HasPrefix(attr(n, "data-testid"), "ui-core-tiptap") || attr(n, "role") == "textbox"
 }
 
 // profileLink returns the LinkedIn profile an anchor links to.
