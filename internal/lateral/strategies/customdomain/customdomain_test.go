@@ -73,3 +73,29 @@ func TestIsHostedOn(t *testing.T) {
 		t.Fatal("non-canonical host should not match")
 	}
 }
+
+func TestIsPlatformSite(t *testing.T) {
+	cases := []struct {
+		host string
+		p    Platform
+		want bool
+	}{
+		{"beehiiv.com", PlatformBeehiiv, true},
+		{"www.beehiiv.com", PlatformBeehiiv, true},
+		{"app.beehiiv.com", PlatformBeehiiv, true},
+		{"writer.beehiiv.com", PlatformBeehiiv, false},
+		{"substack.com", PlatformSubstack, true},
+		{"www.substack.com", PlatformSubstack, true},
+		{"writer.substack.com", PlatformSubstack, false},
+		{"medium.com", PlatformMedium, true},
+		{"www.medium.com", PlatformMedium, true},
+		{"blog.medium.com", PlatformMedium, false},
+		{"www.substack.com", PlatformBeehiiv, false},
+		{"news.example.com", PlatformSubstack, false},
+	}
+	for _, tc := range cases {
+		if got := IsPlatformSite(tc.host, tc.p); got != tc.want {
+			t.Errorf("IsPlatformSite(%q,%q)=%v want %v", tc.host, tc.p, got, tc.want)
+		}
+	}
+}

@@ -30,6 +30,12 @@ import (
 // mediumHost is Medium's apex host; subdomains match by ".medium.com" suffix.
 const mediumHost = "medium.com"
 
+// substackHost / beehiivHost are the newsletter platforms' apex hosts.
+const (
+	substackHost = "substack.com"
+	beehiivHost  = "beehiiv.com"
+)
+
 // Platform identifies the publishing platform a URL belongs to.
 type Platform string
 
@@ -71,10 +77,10 @@ func Detect(rawURL string, hints lateral.Hints) Detection {
 	case host == mediumHost || strings.HasSuffix(host, ".medium.com"):
 		d.Platform = PlatformMedium
 		return d
-	case strings.HasSuffix(host, ".substack.com") || host == "substack.com":
+	case strings.HasSuffix(host, ".substack.com") || host == substackHost:
 		d.Platform = PlatformSubstack
 		return d
-	case strings.HasSuffix(host, ".beehiiv.com") || host == "beehiiv.com":
+	case strings.HasSuffix(host, ".beehiiv.com") || host == beehiivHost:
 		d.Platform = PlatformBeehiiv
 		return d
 	}
@@ -135,9 +141,40 @@ func IsHostedOn(host string, platform Platform) bool {
 	case PlatformMedium:
 		return host == mediumHost || strings.HasSuffix(host, ".medium.com")
 	case PlatformSubstack:
-		return host == "substack.com" || strings.HasSuffix(host, ".substack.com")
+		return host == substackHost || strings.HasSuffix(host, ".substack.com")
 	case PlatformBeehiiv:
-		return host == "beehiiv.com" || strings.HasSuffix(host, ".beehiiv.com")
+		return host == beehiivHost || strings.HasSuffix(host, ".beehiiv.com")
 	}
 	return false
+}
+
+// platformSiteLabels are subdomain labels the platforms use for their
+// own marketing/app/support surfaces. They look like publication
+// subdomains but are not publications.
+var platformSiteLabels = map[string]bool{
+	"www": true, "app": true, "api": true, "docs": true,
+	"help": true, "support": true, "status": true,
+}
+
+// IsPlatformSite reports whether host is the platform's own site (the
+// apex or a reserved label such as www.) rather than a publication
+// subdomain. Custom domains are never platform sites.
+func IsPlatformSite(host string, platform Platform) bool {
+	host = strings.ToLower(host)
+	var apex string
+	switch platform {
+	case PlatformMedium:
+		apex = mediumHost
+	case PlatformSubstack:
+		apex = substackHost
+	case PlatformBeehiiv:
+		apex = beehiivHost
+	default:
+		return false
+	}
+	if host == apex {
+		return true
+	}
+	label, ok := strings.CutSuffix(host, "."+apex)
+	return ok && platformSiteLabels[label]
 }
