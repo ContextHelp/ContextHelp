@@ -8,11 +8,17 @@ package lateral
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"hop.top/kit/go/core/util"
 	"hop.top/kit/go/runtime/bus"
+
+	"github.com/ideacrafterslabs/ctxt/internal/events"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
+
+const storageAuthorsKey = storage.MetadataAuthors
 
 // ErrNotYetReadable indicates the parent object is not yet readable from the
 // canonical store. The discover pipeline retries on this error per the
@@ -32,6 +38,17 @@ type DiscoverConfig struct {
 	Registry    *Registry
 	Store       Store
 	RetryConfig util.RetryConfig
+	// Sink receives every candidate the claimed strategies emit (identity
+	// resolution and materialization live behind it). Nil drops them:
+	// dispatch still runs, nothing is written.
+	Sink CandidateSink
+}
+
+// CandidateSink is where discovered candidates go. Implementations
+// resolve the candidate's identity against existing knowledge (a known
+// author becomes an edge, a new one a candidate) and persist the outcome.
+type CandidateSink interface {
+	Accept(ctx context.Context, parent CapturedEvent, c Candidate) error
 }
 
 // Discover is the top-level lateral pipeline. It subscribes to capture events
@@ -54,6 +71,9 @@ func (d *Discover) Start(_ context.Context) error {
 		d.cancels,
 		d.cfg.Bus.Subscribe("ctxt.ingest.object.persisted", d.handlePersisted),
 		d.cfg.Bus.Subscribe("ctxt.ingest.object.captured", d.handleCaptured),
+		// The ingest worker's own event: Source is the page URL and
+		// Authors what the fetch step extracted from it.
+		d.cfg.Bus.Subscribe(string(events.TopicObjectIngested), d.handleIngested),
 	)
 	return nil
 }
@@ -103,15 +123,62 @@ func (d *Discover) readParent(ctx context.Context, id string) (map[string]any, e
 	}
 }
 
-func (d *Discover) handlePersisted(_ context.Context, _ bus.Event) error {
-	// Later task wires this: read parent from canonical store via readParent,
-	// dispatch strategies, score, gate, materialize.
+func (d *Discover) handlePersisted(ctx context.Context, e bus.Event) error { return d.handle(ctx, e) }
+
+func (d *Discover) handleIngested(ctx context.Context, e bus.Event) error { return d.handle(ctx, e) }
+
+// handleCaptured is the .captured path: the event can arrive before the
+// object is readable, so the parent record is read through readParent's
+// retry schedule when the payload carried no authors.
+func (d *Discover) handleCaptured(ctx context.Context, e bus.Event) error { return d.handle(ctx, e) }
+
+// handle runs one capture event through the registry: dispatch, probe each
+// claimed strategy, hand every candidate to the sink. A failing strategy
+// or sink write is logged and skipped so it cannot veto other subscribers.
+func (d *Discover) handle(ctx context.Context, e bus.Event) error {
+	ev, ok := EventFromBus(e)
+	if !ok {
+		return nil
+	}
+	if len(ev.Hints.Authors) == 0 && d.cfg.Store != nil && ev.ObjectID != "" {
+		if rec, err := d.readParent(ctx, ev.ObjectID); err == nil {
+			ev.Hints.Authors = authorsFromRecord(rec)
+		}
+	}
+	for _, s := range d.cfg.Registry.Dispatch(ctx, ev) {
+		cands, err := s.Probe(ctx, ev, ActiveContext{})
+		if err != nil {
+			slog.Warn("lateral: probe failed", "strategy", s.ID(), "object", ev.ObjectID, "err", err)
+			continue
+		}
+		if d.cfg.Sink == nil {
+			continue
+		}
+		for _, c := range cands {
+			if err := d.cfg.Sink.Accept(ctx, ev, c); err != nil {
+				slog.Warn("lateral: sink rejected candidate", "strategy", s.ID(), "object", ev.ObjectID, "err", err)
+			}
+		}
+	}
 	return nil
 }
 
-func (d *Discover) handleCaptured(_ context.Context, _ bus.Event) error {
-	// Later task wires this: same flow as handlePersisted, but parent read
-	// goes through readParent's full retry schedule (the .captured event
-	// arrives before persistence is confirmed).
-	return nil
+// authorsFromRecord reads the authors the fetch step stamped into the
+// parent record's metadata.
+func authorsFromRecord(rec map[string]any) []Author {
+	meta, _ := rec["metadata"].(map[string]any)
+	raw, _ := meta[storageAuthorsKey].([]any)
+	var out []Author
+	for _, v := range raw {
+		m, _ := v.(map[string]any)
+		a := Author{}
+		a.Name, _ = m["name"].(string)
+		a.Handle, _ = m["handle"].(string)
+		a.ProfileURL, _ = m["profile_url"].(string)
+		a.Platform, _ = m["platform"].(string)
+		if a != (Author{}) {
+			out = append(out, a)
+		}
+	}
+	return out
 }

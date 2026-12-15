@@ -12,6 +12,7 @@ import (
 	"hop.top/kit/go/runtime/job"
 	"hop.top/kit/go/runtime/job/mock"
 
+	"github.com/ideacrafterslabs/ctxt/internal/events"
 	lateral "github.com/ideacrafterslabs/ctxt/internal/lateral"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/rollout"
@@ -51,6 +52,10 @@ type Lifecycle struct {
 	sampler atomic.Pointer[rollout.Sampler]
 
 	cancels []bus.Unsubscribe
+
+	// sink receives every candidate a claimed strategy emits (identity
+	// resolution + materialization). Nil = candidates are only counted.
+	sink lateral.CandidateSink
 
 	// scanCount tracks ScanFunc invocations for tests/observability.
 	scanCount atomic.Int64
@@ -92,6 +97,9 @@ type LifecycleOptions struct {
 	// Sampler is the per-strategy traffic-shaping filter.
 	// Nil falls back to full traffic.
 	Sampler *rollout.Sampler
+
+	// Sink receives each emitted candidate; nil only counts them.
+	Sink lateral.CandidateSink
 }
 
 // NewLifecycle wires the lifecycle layer. Validates required deps;
@@ -131,6 +139,7 @@ func NewLifecycle(opts LifecycleOptions) (*Lifecycle, error) {
 		workerID: worker,
 		pollIntv: pollIntv,
 		gate:     gate,
+		sink:     opts.Sink,
 	}
 	if opts.Sampler != nil {
 		lc.sampler.Store(opts.Sampler)
@@ -166,6 +175,9 @@ func (l *Lifecycle) Start(_ context.Context) error {
 	l.cancels = []bus.Unsubscribe{
 		l.busSrc.Subscribe(CapturedEventTopic, l.handleCaptureEvent),
 		l.busSrc.Subscribe(PersistedEventTopic, l.handleCaptureEvent),
+		// The ingest worker's own event carries the page URL and the
+		// authors the fetch step extracted from it.
+		l.busSrc.Subscribe(string(events.TopicObjectIngested), l.handleCaptureEvent),
 	}
 	return nil
 }
@@ -294,6 +306,17 @@ func (l *Lifecycle) handleCaptureEvent(ctx context.Context, e bus.Event) error {
 			continue
 		}
 		candidates += len(out)
+		if l.sink != nil {
+			for _, c := range out {
+				if err := l.sink.Accept(ctx, ev, c); err != nil {
+					_ = l.pub.Publish(ctx, "ctxt.lateral.scan.failed", "lateral.daemon",
+						map[string]any{
+							"strategy_id": s.ID(), "object_id": ev.ObjectID,
+							"source_url": ev.SourceURL, "error": err.Error(), "severity": "error",
+						})
+				}
+			}
+		}
 	}
 	// scan.completed is emitted whether or not any strategy claimed —
 	// observers see the dispatch happened, with candidates_emitted=0
@@ -318,27 +341,7 @@ func (l *Lifecycle) handleCaptureEvent(ctx context.Context, e bus.Event) error {
 // Returns ok=false on shape mismatch so the caller can drop the event
 // without surfacing it as a bus error.
 func captureEventFromBusPayload(e bus.Event) (lateral.CapturedEvent, bool) {
-	m, ok := e.Payload.(map[string]any)
-	if !ok {
-		return lateral.CapturedEvent{}, false
-	}
-	out := lateral.CapturedEvent{}
-	if v, ok := m["object_id"].(string); ok {
-		out.ObjectID = v
-	}
-	if v, ok := m["namespace"].(string); ok {
-		out.Namespace = v
-	}
-	if v, ok := m["source_url"].(string); ok {
-		out.SourceURL = v
-	}
-	if v, ok := m["capture_pipeline"].(string); ok {
-		out.CapturePipeline = v
-	}
-	if v, ok := m["persisted_at"].(int64); ok {
-		out.PersistedAt = v
-	}
-	return out, out.SourceURL != "" || out.ObjectID != ""
+	return lateral.EventFromBus(e)
 }
 
 // EnqueueDirect dispatches an event synchronously through the
