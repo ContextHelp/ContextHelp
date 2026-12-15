@@ -146,6 +146,10 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 		query += " AND namespace IN (SELECT value FROM json_each(?))"
 		args = append(args, string(set))
 	}
+	if filter.IdentityKey != "" {
+		query += " AND identity_key = ?"
+		args = append(args, filter.IdentityKey)
+	}
 	if filter.ContentStatus != "" {
 		query += " AND content_status = ?"
 		args = append(args, string(filter.ContentStatus))

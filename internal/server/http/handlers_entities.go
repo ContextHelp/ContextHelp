@@ -21,10 +21,11 @@ import (
 func ListEntities(svc *service.Service, gate *registry.InboundGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filter := storage.EntityFilter{
-			Query:     r.URL.Query().Get("q"),
-			Namespace: r.URL.Query().Get("namespace"),
-			Limit:     parseIntDefault(r.URL.Query().Get("limit"), 20),
-			Offset:    parseIntDefault(r.URL.Query().Get("offset"), 0),
+			Query:       r.URL.Query().Get("q"),
+			Namespace:   r.URL.Query().Get("namespace"),
+			IdentityKey: r.URL.Query().Get("identity_key"),
+			Limit:       parseIntDefault(r.URL.Query().Get("limit"), 20),
+			Offset:      parseIntDefault(r.URL.Query().Get("offset"), 0),
 		}
 
 		var entitled func(namespace string) bool
