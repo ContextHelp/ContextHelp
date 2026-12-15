@@ -39,7 +39,8 @@ func (*PublicationStrategy) Applies(_ context.Context, ev lateral.CapturedEvent)
 	host := strings.ToLower(u.Hostname())
 
 	// Subdomain pub: <slug>.medium.com root path.
-	if strings.HasSuffix(host, ".medium.com") && len(parts) == 0 {
+	if strings.HasSuffix(host, ".medium.com") && len(parts) == 0 &&
+		!customdomain.IsPlatformSite(host, customdomain.PlatformMedium) {
 		return lateral.AppliesResult{Matches: true, Specificity: 3}
 	}
 	// Path-based pub: medium.com/<slug>, single segment, not @user.
