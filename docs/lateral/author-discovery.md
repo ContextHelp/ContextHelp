@@ -36,7 +36,9 @@ exit 5; an instance with no event stream is an error, not a retry loop.
 Writes to the instance run off the stream read behind a bounded queue
 (256); when the instance is slower than the stream the read waits
 (backpressure) and the connection plus Last-Event-ID carry the backlog,
-so no event is dropped. `--follow` defaults to true and needs an instance
+so no event is dropped while the daemon runs. The resume id lives in
+memory only, and events already queued when the daemon stops are lost: a
+restart follows from now. `--follow` defaults to true and needs an instance
 the way every command finds one.
 
 The daemon records outcomes on the instance through its API, never the
@@ -53,7 +55,9 @@ database, for author-profile candidates only (no scoring stage yet):
   as given, with no default window (`--expires-at` on the command);
 - the author is an entity: `ctxt lateral candidate add --refers-to
   <slug>` writes one `refers_to_canonical` edge and nothing else (storage
-  holds one per parent and entity: sqlite 084, postgres 65); a repeat, or
+  holds one per parent and entity, and one `discovered_by` per candidate
+  and parent: sqlite 084, postgres 65, covered by the postgres suite in
+  CI); a repeat, or
   a writer that lost a race, answers `existing`.
 
 "Is the author an entity" is `ctxt entity list --identity-key <key>`
@@ -88,7 +92,7 @@ carries `error`, adds nothing.
 | arxiv | `arxiv_author` (`/a/<slug>.html`) | `citation_author` | yes (opt-in) |
 | medium (parent) | `medium_author` | `rel=author` / JSON-LD profile link | yes (opt-in) |
 | substack (post) | `substack_author` | profile link to `substack.com/@h` | no |
-| linkedin | `linkedin_profile` | JSON-LD / profile link; on a logged-in page, the post is the container carrying the page URL's activity id (`data-urn`/`data-id` = `urn:li:activity:<id>`; `urn:li:activity:<id>` or `activity-<id>` in the URL), whatever the page language, and the actor is its first avatar profile link (a repost header's text link is skipped). Only without such a container does it fall back to the container of a heading starting with "Feed post". The navigation's and comments' links are never credited | no |
+| linkedin | `linkedin_profile` | JSON-LD / profile link; on a logged-in page, from the page's own structure with no language text: the post's reactions bar (`data-testid` ending in the URL's `urn:li:activity\|ugcPost\|share:<id>`, or the page's only reactions bar when the URL has no id) leads to the lowest ancestor holding a profile link outside the comment subtrees (`replaceableComment_`, `data-id urn:li:comment`) and no navigation; the actor is its first avatar profile link (a repost header's text link is skipped). Fallbacks: the `update-card-focus` container, then, last and English-only, a heading starting with "Feed post". Comments and the navigation are never credited | no |
 | x | `x_profile` | `twitter:creator`; on a logged-in page the handle of a `/<h>/status/<id>` URL, else the author of the article whose status link matches the page's status inside `main` (never the viewer's avatar, never a parent post in a thread); `ProfilePage` JSON-LD names a profile's owner. Known limits: a URL handle of `web` or a reserved route is not a handle, and a renamed account keeps the handle the page shows | never (x.go rule) |
 | github | `owner_profile` (already from the URL) | URL owner | no |
 | wikipedia, google | none: no individual author | | |
