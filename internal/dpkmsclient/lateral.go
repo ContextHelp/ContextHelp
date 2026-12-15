@@ -84,15 +84,19 @@ type LateralCandidateInfo struct {
 }
 
 // LateralCandidateQuery selects candidates: those in State (empty: any)
-// with at least MinDiscoveries distinct discoveries, at most Limit.
+// with at least MinDiscoveries distinct discoveries, at most Limit,
+// resuming after the cursor a previous call returned.
 type LateralCandidateQuery struct {
 	State          string
 	MinDiscoveries int
 	Limit          int
+	After          string
 }
 
-// ListLateralCandidates lists candidates, oldest first (owner only).
-func (c *Client) ListLateralCandidates(ctx context.Context, q LateralCandidateQuery) ([]LateralCandidateInfo, error) {
+// ListLateralCandidates lists candidates, oldest first (owner only), and
+// the cursor to continue with: empty once the end of the candidates was
+// reached.
+func (c *Client) ListLateralCandidates(ctx context.Context, q LateralCandidateQuery) ([]LateralCandidateInfo, string, error) {
 	v := url.Values{}
 	if q.State != "" {
 		v.Set("state", q.State)
@@ -103,11 +107,15 @@ func (c *Client) ListLateralCandidates(ctx context.Context, q LateralCandidateQu
 	if q.Limit > 0 {
 		v.Set("limit", strconv.Itoa(q.Limit))
 	}
+	if q.After != "" {
+		v.Set("after", q.After)
+	}
 	var out struct {
 		Data []LateralCandidateInfo `json:"data"`
+		Next string                 `json:"next"`
 	}
 	if err := c.Get(ctx, "/api/v1/lateral/candidates", v, &out); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return out.Data, nil
+	return out.Data, out.Next, nil
 }

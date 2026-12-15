@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -132,5 +133,54 @@ func TestLoad_RejectsNegativePromoteAfter(t *testing.T) {
 	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "-2")
 	if _, err := Load(LoadOptions{EnvPrefix: "CTXT_LATERAL"}); err == nil {
 		t.Error("a negative threshold in the env was accepted")
+	}
+}
+
+// Highest wins: defaults < system < user < project < extra files (a
+// per-strategy file last) < environment < explicit overrides.
+func TestLoad_PrecedenceLadder(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	proj := write("project.yaml", "lifecycle:\n  promote_after_discoveries: 4\n")
+	extra := write("extra.yaml", "lifecycle:\n  promote_after_discoveries: 5\n")
+	strategy := write("strategy.yaml", "lifecycle:\n  promote_after_discoveries: 6\n")
+	cfg, err := EffectiveForStrategy(LoadOptions{ProjectConfigPath: proj}, strategy)
+	if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != 6 {
+		t.Errorf("strategy file over project: %+v, %v", cfg.Lifecycle, err)
+	}
+	// An explicit extra file is the highest file layer on its own; a
+	// strategy file is appended after the extras.
+	cfg, err = EffectiveForStrategy(LoadOptions{ProjectConfigPath: proj, ExtraConfigPaths: []string{extra}}, strategy)
+	if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != 6 {
+		t.Errorf("strategy file after extras: %+v, %v", cfg.Lifecycle, err)
+	}
+	cfg, err = Load(LoadOptions{ProjectConfigPath: proj, ExtraConfigPaths: []string{extra}})
+	if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != 5 {
+		t.Errorf("extra file over project: %+v, %v", cfg.Lifecycle, err)
+	}
+	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "7")
+	cfg, err = EffectiveForStrategy(LoadOptions{ProjectConfigPath: proj, ExtraConfigPaths: []string{extra}, EnvPrefix: "CTXT_LATERAL"}, strategy)
+	if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != 7 {
+		t.Errorf("env over every file: %+v, %v", cfg.Lifecycle, err)
+	}
+	cfg, err = Load(LoadOptions{EnvPrefix: "CTXT_LATERAL", Overrides: map[string]any{"lifecycle": map[string]any{"promote_after_discoveries": 8}}})
+	if err != nil || cfg.Lifecycle.PromoteAfterDiscoveries != 8 {
+		t.Errorf("explicit override over env: %+v, %v", cfg.Lifecycle, err)
+	}
+}
+
+// An env value that cannot be the key's type is an error that names it,
+// before anything is loaded.
+func TestLoad_BadEnvValueIsAnError(t *testing.T) {
+	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "two")
+	_, err := Load(LoadOptions{EnvPrefix: "CTXT_LATERAL"})
+	if err == nil || !strings.Contains(err.Error(), "promote_after_discoveries") {
+		t.Fatalf("got %v", err)
 	}
 }

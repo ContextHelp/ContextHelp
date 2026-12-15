@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -160,7 +161,7 @@ func init() {
 
 	// Stable flag surface; documented in docs/ctxt/cli-lateral.md.
 	for _, c := range []*cobra.Command{lateralStartCmd, lateralConfigShowCmd} {
-		c.Flags().String("lateral-config", "", "extra config file appended as the highest-priority layer")
+		c.Flags().String("lateral-config", "", "extra config file, the highest file layer; environment and flags win")
 	}
 	lateralStartCmd.Flags().String("worker-id", "", "worker identifier for the cold-cycle poller (default: lateral-daemon-default)")
 	lateralStartCmd.Flags().Bool("follow", true, "follow the instance's event stream for live captures (--follow=false runs the daemon without a feed)")
@@ -245,6 +246,9 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 	// its API: an author already an entity becomes an edge, a new one a
 	// probationary candidate. Only author profiles are recorded, as there
 	// is no scoring stage yet.
+	// The daemon logs its promotion decisions, retries and sweep failures
+	// to its own stderr.
+	dlog := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 	var sink lateral.CandidateSink
 	var client *dpkmsclient.Client
 	follow, _ := cmd.Flags().GetBool("follow")
@@ -253,18 +257,19 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 		if client, cerr = newDpkmsClient(cmd, dpkmsclient.DefaultTimeout); cerr != nil {
 			return cerr
 		}
-		sink = materialize.NewSink(identity.NewResolver(apistore.Graph{C: client}), materialize.New(apistore.Store{C: client, PromoteAfter: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries})).
+		sink = materialize.NewSink(identity.NewResolver(apistore.Graph{C: client}), materialize.New(apistore.Store{C: client, PromoteAfter: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries, Log: dlog})).
 			WithFilter(func(c lateral.Candidate) bool { return identitykey.IsProfile(c.IdentityKey) })
 	}
 	// A promotion the add path could not finish (the instance was down) is
 	// retried by a sweep on the poller's cadence.
 	var sweep func(context.Context) error
 	if client != nil {
-		sweeper := &autopromote.Sweeper{Client: client, Threshold: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries}
+		sweeper := &autopromote.Sweeper{Client: client, Threshold: cfg.Substrate.Lifecycle.PromoteAfterDiscoveries, Log: dlog}
 		sweep = func(ctx context.Context) error { _, err := sweeper.Sweep(ctx); return err }
 	}
 	lc, err := daemon.NewLifecycle(daemon.LifecycleOptions{
 		Sweep:        sweep,
+		Log:          dlog,
 		Bus:          b,
 		Registry:     reg,
 		Publisher:    pub,

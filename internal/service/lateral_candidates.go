@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -170,10 +171,9 @@ func candidateState(obj *storage.KnowledgeObject) string {
 }
 
 // countDiscoveries is the number of distinct posts that discovered a
-// candidate: its discovered_by parents, counted by the parent's
-// normalized source URL (the object id when it has none), so one post
+// candidate: its discovered_by parents, counted by postKey, so one post
 // captured under two object ids is one discovery. A parent that was
-// deleted, or is discarded or archived, does not count. Storage keeps one
+// deleted or is discarded does not count; an inbox or raw capture does. Storage keeps one
 // edge per candidate and parent, so a parent captured again adds nothing.
 func (s *Service) countDiscoveries(ctx context.Context, candidateID string) (int, error) {
 	edges, err := s.Store(ctx).Edges().ListFrom(ctx, nodeObject, candidateID)
@@ -192,56 +192,31 @@ func (s *Service) countDiscoveries(ctx context.Context, candidateID string) (int
 		if err != nil {
 			return 0, fmt.Errorf("read parent %q: %w", e.ToID, err)
 		}
-		if parent.Status == "discarded" || parent.Status == "archived" {
+		if parent.Status == storage.ObjectStatusDiscarded {
 			continue
 		}
-		key := normalizePostURL(parent.Source)
-		if key == "" {
-			key = "id:" + parent.ID
-		}
-		posts[key] = struct{}{}
+		posts[postKey(parent)] = struct{}{}
 	}
 	return len(posts), nil
 }
 
-// normalizePostURL is a post's identity for counting discoveries: scheme
-// and host lowercased, a default port, the fragment and trailing slashes
-// dropped, the query kept. A source that is not an http(s) URL is
-// returned as given; an empty one stays empty.
-func normalizePostURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return raw
-	}
-	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname()), u.Port()
-	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
-		port = ""
-	}
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	if port != "" {
-		host += ":" + port
-	}
-	out := scheme + "://" + host + strings.TrimRight(u.EscapedPath(), "/")
-	if u.RawQuery != "" {
-		out += "?" + u.RawQuery
-	}
-	return out
-}
-
-// LateralStateProbationary is the lifecycle state of a candidate that is
-// neither promoted nor expired.
-const LateralStateProbationary = lifecycleProbationary
+// LateralStateProbationary, LateralStatePromoted and LateralStateExpired
+// are the lifecycle states of a candidate (schemas/lateral_candidate.json).
+const (
+	LateralStateProbationary = lifecycleProbationary
+	LateralStatePromoted     = lifecyclePromoted
+	LateralStateExpired      = "expired"
+)
 
 // LateralCandidateQuery selects candidates for ListLateralCandidates:
-// those in State (empty: any) with at least MinDiscoveries distinct
-// discoveries, at most Limit of them (default 100, at most 500).
+// those in State (empty: any state) with at least MinDiscoveries distinct
+// discoveries, at most Limit of them (default 100, at most 500), resuming
+// after the cursor After a previous call returned.
 type LateralCandidateQuery struct {
 	State          string
 	MinDiscoveries int
 	Limit          int
+	After          string
 }
 
 // LateralCandidateInfo is one candidate with the facts a caller's
@@ -256,52 +231,102 @@ type LateralCandidateInfo struct {
 const (
 	lateralListDefault = 100
 	lateralListMax     = 500
-	// lateralScanCap bounds the candidates one list call reads, oldest
-	// first, so a large backlog costs a bounded amount per call.
-	lateralScanCap = 1000
-	lateralPage    = 200
+	// lateralScanPage is how many candidates one list call reads, oldest
+	// first; the cursor it returns resumes after the last one read.
+	lateralScanPage = 200
 )
 
-// ListLateralCandidates lists the candidates q selects, oldest first. It
-// reads at most lateralScanCap candidates per call.
-func (s *Service) ListLateralCandidates(ctx context.Context, q LateralCandidateQuery) ([]LateralCandidateInfo, error) {
+// ListLateralCandidates lists the candidates q selects, oldest first, and
+// the cursor to continue with ("" once the end was reached). A call reads
+// at most lateralScanPage candidates, so a backlog costs a bounded amount
+// per call and is walked with the cursor. The lifecycle state is mirrored
+// on the object's subtype, so storage filters on it: promoted and expired
+// candidates are never read when probationary ones are asked for. A
+// probationary candidate past its expires_at is not listed.
+func (s *Service) ListLateralCandidates(ctx context.Context, q LateralCandidateQuery) ([]LateralCandidateInfo, string, error) {
+	switch q.State {
+	case "", LateralStateProbationary, LateralStatePromoted, LateralStateExpired:
+	default:
+		return nil, "", invalidCandidate("state must be probationary, promoted or expired")
+	}
+	if q.MinDiscoveries < 0 || q.Limit < 0 {
+		return nil, "", invalidCandidate("min_discoveries and limit must not be negative")
+	}
 	limit := q.Limit
-	if limit <= 0 {
+	if limit == 0 {
 		limit = lateralListDefault
 	}
 	if limit > lateralListMax {
 		limit = lateralListMax
 	}
-	out := []LateralCandidateInfo{}
-	for off := 0; off < lateralScanCap && len(out) < limit; off += lateralPage {
-		page, _, err := s.Store(ctx).Objects().List(ctx, storage.ObjectFilter{
-			Type: ObjectTypeLateralCandidate, Limit: lateralPage, Offset: off, Sort: "created_at", Dir: "asc",
-		})
+	filter := storage.ObjectFilter{
+		Type: ObjectTypeLateralCandidate, Subtype: q.State, Limit: lateralScanPage,
+		Sort: storage.SortCreatedID, Dir: "asc",
+	}
+	if q.After != "" {
+		pos, err := decodeCandidateCursor(q.After)
 		if err != nil {
-			return nil, fmt.Errorf("list lateral candidates: %w", err)
+			return nil, "", invalidCandidate("after is not a cursor this list returned")
 		}
-		for _, obj := range page {
-			if len(out) == limit {
-				break
-			}
-			state := candidateState(obj)
-			if q.State != "" && state != q.State {
-				continue
-			}
-			n, err := s.countDiscoveries(ctx, obj.ID)
-			if err != nil {
-				return nil, err
-			}
-			if n < q.MinDiscoveries {
-				continue
-			}
-			out = append(out, LateralCandidateInfo{CandidateID: obj.ID, IdentityKey: stringMeta(obj, "identity_key"), State: state, Discoveries: n})
-		}
-		if len(page) < lateralPage {
+		filter.AfterKey = pos
+	}
+	page, _, err := s.Store(ctx).Objects().List(ctx, filter)
+	if err != nil {
+		return nil, "", fmt.Errorf("list lateral candidates: %w", err)
+	}
+	now := time.Now()
+	out := []LateralCandidateInfo{}
+	var last *storage.KnowledgeObject
+	for _, obj := range page {
+		if len(out) == limit {
 			break
 		}
+		last = obj
+		state := candidateState(obj)
+		if state == LateralStateProbationary && candidateExpired(obj, now) {
+			continue
+		}
+		n, err := s.countDiscoveries(ctx, obj.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		if n < q.MinDiscoveries {
+			continue
+		}
+		out = append(out, LateralCandidateInfo{CandidateID: obj.ID, IdentityKey: stringMeta(obj, "identity_key"), State: state, Discoveries: n})
 	}
-	return out, nil
+	// The end of the list: the page was short and every row was read.
+	if len(page) < lateralScanPage && (last == nil || last == page[len(page)-1]) {
+		return out, "", nil
+	}
+	return out, encodeCandidateCursor(last), nil
+}
+
+func candidateExpired(obj *storage.KnowledgeObject, now time.Time) bool {
+	life, _ := obj.Metadata["lifecycle"].(map[string]any)
+	s, _ := life["expires_at"].(string)
+	t, err := time.Parse(time.RFC3339, s)
+	return err == nil && !t.After(now)
+}
+
+func encodeCandidateCursor(o *storage.KnowledgeObject) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(o.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + o.ID))
+}
+
+func decodeCandidateCursor(s string) (*storage.ObjectPosition, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	at, id, ok := strings.Cut(string(raw), "|")
+	if !ok || id == "" {
+		return nil, errors.New("malformed cursor")
+	}
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return nil, err
+	}
+	return &storage.ObjectPosition{CreatedAt: t, ID: id}, nil
 }
 
 func (s *Service) referToEntity(ctx context.Context, req LateralCandidateRequest, now time.Time) (*LateralCandidateResult, error) {
@@ -353,6 +378,7 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 	obj := &storage.KnowledgeObject{
 		ID:          uuid.NewString(),
 		Type:        ObjectTypeLateralCandidate,
+		Subtype:     req.Lifecycle.State, // mirrors the lifecycle state so storage can filter on it
 		Source:      req.URL,
 		SourceKey:   candidateSourceKey(req.IdentityKey),
 		Status:      storage.ObjectStatusActive,
@@ -533,6 +559,7 @@ func (s *Service) markPromoted(ctx context.Context, obj *storage.KnowledgeObject
 	life["state"] = lifecyclePromoted
 	life["promoted_at"] = now.Format(time.RFC3339)
 	obj.Metadata["lifecycle"] = life
+	obj.Subtype = lifecyclePromoted // the state is also the subtype: see ListLateralCandidates
 	obj.UpdatedAt = now
 	if err := s.Store(ctx).Objects().Update(ctx, obj); err != nil {
 		return fmt.Errorf("mark candidate promoted: %w", err)

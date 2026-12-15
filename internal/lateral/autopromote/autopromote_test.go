@@ -144,19 +144,27 @@ func TestApply_ClashKeepsItsError(t *testing.T) {
 	}
 }
 
-type fakeLister struct {
-	fakePromoter
-	list      []dpkmsclient.LateralCandidateInfo
-	listCalls int
-	failOnce  map[string]error
+type page struct {
+	list []dpkmsclient.LateralCandidateInfo
+	next string
 }
 
-func (f *fakeLister) ListLateralCandidates(_ context.Context, q dpkmsclient.LateralCandidateQuery) ([]dpkmsclient.LateralCandidateInfo, error) {
-	f.listCalls++
+// fakeLister serves pages by cursor ("" is the first) and records the
+// cursors it was asked for.
+type fakeLister struct {
+	fakePromoter
+	pages    map[string]page
+	asked    []string
+	failOnce map[string]error
+}
+
+func (f *fakeLister) ListLateralCandidates(_ context.Context, q dpkmsclient.LateralCandidateQuery) ([]dpkmsclient.LateralCandidateInfo, string, error) {
+	f.asked = append(f.asked, q.After)
 	if q.State != dpkmsclient.LateralStateProbationary || q.MinDiscoveries != 2 || q.Limit != 50 {
-		return nil, errors.New("unexpected query")
+		return nil, "", errors.New("unexpected query")
 	}
-	return f.list, nil
+	p := f.pages[q.After]
+	return p.list, p.next, nil
 }
 
 func (f *fakeLister) PromoteLateralCandidate(ctx context.Context, id string) (*dpkmsclient.LateralPromotion, error) {
@@ -168,10 +176,14 @@ func (f *fakeLister) PromoteLateralCandidate(ctx context.Context, id string) (*d
 	return f.fakePromoter.PromoteLateralCandidate(ctx, id)
 }
 
+func ready(id string, n int) dpkmsclient.LateralCandidateInfo {
+	return dpkmsclient.LateralCandidateInfo{CandidateID: id, IdentityKey: "k/" + id, State: "probationary", Discoveries: n}
+}
+
 func TestSweeper_PromotesTheReadyAndRetriesAFailure(t *testing.T) {
 	now := time.Unix(1000, 0)
 	f := &fakeLister{
-		list:     []dpkmsclient.LateralCandidateInfo{{CandidateID: "a", IdentityKey: "k/a", State: "probationary", Discoveries: 2}, {CandidateID: "b", IdentityKey: "k/b", State: "probationary", Discoveries: 3}},
+		pages:    map[string]page{"": {list: []dpkmsclient.LateralCandidateInfo{ready("a", 2), ready("b", 3)}}},
 		failOnce: map[string]error{"a": errors.New("transient")},
 	}
 	l, _ := logger()
@@ -181,8 +193,8 @@ func TestSweeper_PromotesTheReadyAndRetriesAFailure(t *testing.T) {
 		t.Fatalf("first sweep: n=%d calls=%v err=%v", n, f.calls, err)
 	}
 	// Too soon: no read at all.
-	if n, _ := s.Sweep(context.Background()); n != 0 || f.listCalls != 1 {
-		t.Fatalf("throttle: n=%d listCalls=%d", n, f.listCalls)
+	if n, _ := s.Sweep(context.Background()); n != 0 || len(f.asked) != 1 {
+		t.Fatalf("throttle: n=%d asked=%v", n, f.asked)
 	}
 	now = now.Add(time.Minute)
 	n, err = s.Sweep(context.Background())
@@ -191,11 +203,41 @@ func TestSweeper_PromotesTheReadyAndRetriesAFailure(t *testing.T) {
 	}
 }
 
+// The sweep walks the list with the cursor, takes a bounded number of
+// pages per sweep, resumes where it stopped and wraps around at the end.
+func TestSweeper_WalksPagesAndWrapsAround(t *testing.T) {
+	now := time.Unix(1000, 0)
+	pages := map[string]page{"": {next: "c1"}}
+	for i := 1; i <= 7; i++ {
+		cur, nxt := "c"+string(rune('0'+i)), "c"+string(rune('0'+i+1))
+		if i == 7 {
+			nxt = ""
+		}
+		pages[cur] = page{list: []dpkmsclient.LateralCandidateInfo{ready("r"+cur, 2)}, next: nxt}
+	}
+	f := &fakeLister{pages: pages}
+	l, _ := logger()
+	s := &Sweeper{Client: f, Threshold: 2, Limit: 50, Every: time.Minute, Log: l, Now: func() time.Time { return now }}
+	if n, err := s.Sweep(context.Background()); err != nil || n != 3 || len(f.asked) != MaxSweepPages {
+		t.Fatalf("first sweep: n=%d asked=%v err=%v", n, f.asked, err)
+	}
+	now = now.Add(time.Minute)
+	f.asked = nil
+	if n, err := s.Sweep(context.Background()); err != nil || n != 4 || f.asked[0] != "c4" {
+		t.Fatalf("second sweep resumed at %v: n=%d err=%v", f.asked, n, err)
+	}
+	now = now.Add(time.Minute)
+	f.asked = nil
+	if _, err := s.Sweep(context.Background()); err != nil || f.asked[0] != "" {
+		t.Fatalf("third sweep did not wrap to the start: %v", f.asked)
+	}
+}
+
 func TestSweeper_OffWhenThresholdIsZero(t *testing.T) {
 	f := &fakeLister{}
 	l, _ := logger()
 	s := &Sweeper{Client: f, Threshold: 0, Limit: 50, Every: time.Minute, Log: l}
-	if n, err := s.Sweep(context.Background()); n != 0 || err != nil || f.listCalls != 0 {
-		t.Fatalf("n=%d err=%v listCalls=%d", n, err, f.listCalls)
+	if n, err := s.Sweep(context.Background()); n != 0 || err != nil || len(f.asked) != 0 {
+		t.Fatalf("n=%d err=%v asked=%v", n, err, f.asked)
 	}
 }

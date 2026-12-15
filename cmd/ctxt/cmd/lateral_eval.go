@@ -82,7 +82,7 @@ func init() {
 	})
 
 	for _, c := range []*cobra.Command{lateralEvalReplayCmd, lateralEvalMetricsCmd} {
-		c.Flags().String("lateral-config", "", "extra config file appended as the highest-priority layer")
+		c.Flags().String("lateral-config", "", "extra config file, the highest file layer; environment and flags win")
 	}
 	lateralEvalMetricsCmd.Flags().Bool("json", false, "emit JSON instead of the default text table")
 }

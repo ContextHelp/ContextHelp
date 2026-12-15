@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,11 @@ func TestPromoteLateralCandidate_CreatesKeyedEntityAndMarksPromoted(t *testing.T
 	ctx := ownerCtx()
 	seedLinkObjects(t, svc, "parent")
 	id := addJack(t, svc)
+	before, _ := svc.store.Objects().Get(ctx, id)
+	wantExpiry, _ := before.Metadata["lifecycle"].(map[string]any)["expires_at"].(string)
+	if wantExpiry == "" {
+		t.Fatal("the candidate was stored without an expires_at")
+	}
 	res, err := svc.PromoteLateralCandidate(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +185,7 @@ func TestPromoteLateralCandidate_CreatesKeyedEntityAndMarksPromoted(t *testing.T
 	}
 	obj, _ := svc.store.Objects().Get(ctx, id)
 	life, _ := obj.Metadata["lifecycle"].(map[string]any)
-	if life["state"] != "promoted" || life["promoted_at"] == nil || life["expires_at"] != testLifecycleFor(candReq("").Lifecycle).ExpiresAt {
+	if life["state"] != "promoted" || life["promoted_at"] == nil || life["expires_at"] != wantExpiry {
 		t.Fatalf("lifecycle %+v", life)
 	}
 	again, err := svc.PromoteLateralCandidate(ctx, id)
@@ -522,56 +528,168 @@ func TestAddLateralCandidate_DiscoveriesCountPostsNotObjectIDs(t *testing.T) {
 	}
 }
 
-// A discarded or archived parent is not a discovery, nor is one that was
+// A discarded parent is not a discovery, nor is one that was
 // deleted after its edge was written.
 func TestAddLateralCandidate_DiscoveriesSkipDeadParents(t *testing.T) {
 	svc := newTestService(t)
 	ctx := ownerCtx()
 	seedSourced(t, svc, "live", "https://x.com/jack/status/1", "")
-	seedSourced(t, svc, "dis", "https://x.com/jack/status/2", "discarded")
-	seedSourced(t, svc, "arc", "https://x.com/jack/status/3", "archived")
+	seedSourced(t, svc, "dis", "https://x.com/jack/status/2", storage.ObjectStatusDiscarded)
+	seedSourced(t, svc, "raw", "https://x.com/jack/status/3", storage.ObjectStatusRaw)
 	seedSourced(t, svc, "gone", "https://x.com/jack/status/4", "")
-	for _, p := range []string{"live", "dis", "arc", "gone"} {
+	for _, p := range []string{"live", "dis", "raw", "gone"} {
 		addFrom(t, svc, p)
 	}
 	if err := svc.store.Objects().Delete(ctx, "gone"); err != nil {
 		t.Fatal(err)
 	}
-	if got := addFrom(t, svc, "live").Discoveries; got != 1 {
-		t.Fatalf("discoveries %d, want 1 (only the live parent)", got)
+	if got := addFrom(t, svc, "live").Discoveries; got != 2 {
+		t.Fatalf("discoveries %d, want 2 (the live and the raw parent; not the discarded or the deleted)", got)
 	}
 }
 
-// The candidate list is the sweep's read: probationary candidates with
-// at least min distinct discoveries, bounded by limit.
+// rawCandidate stores a candidate the way a lifecycle writer leaves it, with
+// the state mirrored on its subtype, and a discovered_by edge to each parent.
+func rawCandidate(t *testing.T, svc *Service, id, key, state string, expires time.Time, parents ...string) {
+	t.Helper()
+	ctx := ownerCtx()
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := svc.store.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: id, Type: ObjectTypeLateralCandidate, Subtype: state, Source: "https://x.com/" + id,
+		SourceKey: candidateSourceKey(key), Status: storage.ObjectStatusActive, ContentHash: "h-" + id,
+		Metadata: map[string]any{"identity_key": key, "lifecycle": map[string]any{
+			"state": state, "discovered_at": now.Add(-time.Hour).Format(time.RFC3339), "expires_at": expires.Format(time.RFC3339)}},
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range parents {
+		if err := svc.store.Edges().Create(ctx, &storage.Edge{ID: id + ">" + p, FromType: nodeObject, FromID: id, ToType: nodeObject, ToID: p, EdgeType: edgeDiscoveredBy, Weight: 1, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func inDays(n int) time.Time {
+	return time.Now().UTC().Add(time.Duration(n) * 24 * time.Hour).Truncate(time.Second)
+}
+
+// The candidate list is the sweep's read: probationary candidates with at
+// least min distinct discoveries.
 func TestListLateralCandidates_FiltersByStateAndDiscoveries(t *testing.T) {
 	svc := newTestService(t)
 	ctx := ownerCtx()
 	seedSourced(t, svc, "p1", "https://x.com/a/status/1", "")
 	seedSourced(t, svc, "p2", "https://x.com/a/status/2", "")
-	for i, key := range []string{"x/profile/one", "x/profile/two", "x/profile/three"} {
-		for _, p := range []string{"p1", "p2"}[:i%2+1] {
-			req := candReq(key)
-			req.ParentID, req.URL = p, "https://x.com/"+key
-			if _, err := svc.AddLateralCandidate(ctx, req); err != nil {
-				t.Fatal(err)
-			}
-		}
+	rawCandidate(t, svc, "one", "x/profile/one", "probationary", inDays(30), "p1")
+	rawCandidate(t, svc, "two", "x/profile/two", "probationary", inDays(30), "p1", "p2")
+	rawCandidate(t, svc, "three", "x/profile/three", "probationary", inDays(30), "p2")
+	rawCandidate(t, svc, "done", "x/profile/done", "promoted", inDays(30), "p1", "p2")
+	got, next, err := svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 10})
+	if err != nil || next != "" || len(got) != 1 || got[0].CandidateID != "two" || got[0].Discoveries != 2 || got[0].IdentityKey != "x/profile/two" {
+		t.Fatalf("list %+v next %q, %v", got, next, err)
 	}
-	// one: 1 parent, two: 2 parents, three: 1 parent. Promote two.
-	got, err := svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 10})
-	if err != nil || len(got) != 1 || got[0].IdentityKey != "x/profile/two" || got[0].Discoveries != 2 {
-		t.Fatalf("list %+v, %v", got, err)
-	}
-	if _, err := svc.PromoteLateralCandidate(ctx, got[0].CandidateID); err != nil {
-		t.Fatal(err)
-	}
-	got, err = svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 10})
-	if err != nil || len(got) != 0 {
-		t.Fatalf("promoted candidate listed: %+v, %v", got, err)
-	}
-	all, _ := svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, Limit: 2})
+	all, _, _ := svc.ListLateralCandidates(ctx, LateralCandidateQuery{State: LateralStateProbationary, Limit: 2})
 	if len(all) != 2 {
 		t.Fatalf("limit not applied: %d", len(all))
+	}
+	any, _, _ := svc.ListLateralCandidates(ctx, LateralCandidateQuery{})
+	if len(any) != 4 {
+		t.Fatalf("no state filter: %d, want 4", len(any))
+	}
+}
+
+// Candidates that are promoted or expired stay lateral_candidate objects
+// forever; they must not hide a ready one behind them.
+func TestListLateralCandidates_ManyPromotedDoNotHideAReadyOne(t *testing.T) {
+	svc := newTestService(t)
+	seedSourced(t, svc, "p1", "https://x.com/a/status/1", "")
+	seedSourced(t, svc, "p2", "https://x.com/a/status/2", "")
+	for i := 0; i < 1001; i++ {
+		rawCandidate(t, svc, fmt.Sprintf("old-%04d", i), fmt.Sprintf("x/profile/old%d", i), "promoted", inDays(30))
+	}
+	rawCandidate(t, svc, "ready", "x/profile/ready", "probationary", inDays(30), "p1", "p2")
+	got, _, err := svc.ListLateralCandidates(ownerCtx(), LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 50})
+	if err != nil || len(got) != 1 || got[0].CandidateID != "ready" {
+		t.Fatalf("list %+v, %v", got, err)
+	}
+}
+
+// A backlog of probationary candidates that are not ready is walked page
+// by page with the cursor, and the walk ends with an empty cursor.
+func TestListLateralCandidates_CursorWalksTheBacklog(t *testing.T) {
+	svc := newTestService(t)
+	seedSourced(t, svc, "p1", "https://x.com/a/status/1", "")
+	seedSourced(t, svc, "p2", "https://x.com/a/status/2", "")
+	for i := 0; i < lateralScanPage+20; i++ {
+		rawCandidate(t, svc, fmt.Sprintf("wait-%04d", i), fmt.Sprintf("x/profile/wait%d", i), "probationary", inDays(30), "p1")
+	}
+	rawCandidate(t, svc, "zz-ready", "x/profile/ready", "probationary", inDays(30), "p1", "p2") // same second, id sorts last
+	q := LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2, Limit: 5}
+	var found []string
+	calls := 0
+	for {
+		got, next, err := svc.ListLateralCandidates(ownerCtx(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls++
+		for _, c := range got {
+			found = append(found, c.CandidateID)
+		}
+		if next == "" {
+			break
+		}
+		q.After = next
+		if calls > 10 {
+			t.Fatal("cursor does not end")
+		}
+	}
+	if len(found) != 1 || found[0] != "zz-ready" || calls < 2 {
+		t.Fatalf("found %v in %d calls", found, calls)
+	}
+}
+
+// A candidate past its expiry is not ready even while its state still
+// reads probationary.
+func TestListLateralCandidates_SkipsExpiredByTime(t *testing.T) {
+	svc := newTestService(t)
+	seedSourced(t, svc, "p1", "https://x.com/a/status/1", "")
+	seedSourced(t, svc, "p2", "https://x.com/a/status/2", "")
+	rawCandidate(t, svc, "late", "x/profile/late", "probationary", inDays(-1), "p1", "p2")
+	got, _, err := svc.ListLateralCandidates(ownerCtx(), LateralCandidateQuery{State: LateralStateProbationary, MinDiscoveries: 2})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("list %+v, %v", got, err)
+	}
+}
+
+func TestListLateralCandidates_RefusesBadQueries(t *testing.T) {
+	svc := newTestService(t)
+	for _, q := range []LateralCandidateQuery{{State: "sleeping"}, {MinDiscoveries: -1}, {Limit: -1}, {After: "not a cursor"}} {
+		if _, _, err := svc.ListLateralCandidates(ownerCtx(), q); !errors.Is(err, ErrInvalidLateralCandidate) {
+			t.Errorf("%+v: %v", q, err)
+		}
+	}
+}
+
+// The state is stored where storage can filter on it: the subtype follows
+// the lifecycle state through add and promote.
+func TestLateralCandidate_SubtypeFollowsTheLifecycleState(t *testing.T) {
+	svc := newTestService(t)
+	seedLinkObjects(t, svc, "parent")
+	res, err := svc.AddLateralCandidate(ownerCtx(), candReq("x/profile/jack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, _ := svc.store.Objects().Get(ownerCtx(), res.CandidateID)
+	if obj.Subtype != "probationary" {
+		t.Fatalf("new candidate subtype %q", obj.Subtype)
+	}
+	if _, err := svc.PromoteLateralCandidate(ownerCtx(), res.CandidateID); err != nil {
+		t.Fatal(err)
+	}
+	obj, _ = svc.store.Objects().Get(ownerCtx(), res.CandidateID)
+	if obj.Subtype != "promoted" {
+		t.Fatalf("promoted candidate subtype %q", obj.Subtype)
 	}
 }

@@ -341,6 +341,9 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/entities/{slug}/backlinks",
 	"GET /api/v1/entities/{slug}/stance",
 	"GET /api/v1/entities/resolve",
+	// The lateral candidate list is owner only and read-only; a browser
+	// session is the owner reading their own candidates, which is fine.
+	"GET /api/v1/lateral/candidates",
 	"GET /api/v1/steps/registries",
 	"GET /api/v1/feeds",
 	"GET /api/v1/import/{id}",
