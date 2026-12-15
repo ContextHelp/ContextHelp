@@ -133,6 +133,7 @@ func (s *IBRFetcher) Run(ctx context.Context, draft *storage.KnowledgeObject) (*
 		content, contentType := extractContent(result.Extracts[0])
 		draft.RawContent = content
 		draft.ContentType = contentType
+		stampAuthors(draft, rawURL, contentType, []byte(content))
 		raw, _ := json.Marshal(result.Extracts)
 		draft.Metadata["ibr_extracts"] = json.RawMessage(raw)
 	}
