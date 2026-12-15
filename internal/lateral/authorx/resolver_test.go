@@ -3,6 +3,7 @@ package authorx_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/lateral/authorx"
@@ -39,4 +40,23 @@ type statusRT int
 
 func (s statusRT) RoundTrip(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: int(s), Header: http.Header{}, Body: http.NoBody}, nil
+}
+
+type headerRT struct{ got *http.Header }
+
+func (h headerRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	*h.got = r.Header.Clone()
+	return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: http.NoBody}, nil
+}
+
+// The lookup identifies itself with a generic agent, not Go's default.
+func TestHTTPResolver_SendsAGenericUserAgent(t *testing.T) {
+	var got http.Header
+	r := &authorx.HTTPResolver{Client: &http.Client{Transport: headerRT{&got}}}
+	if _, err := r.ResolveAuthors(context.Background(), "https://example.com/p"); err != nil {
+		t.Fatal(err)
+	}
+	if ua := got.Get("User-Agent"); ua == "" || strings.HasPrefix(ua, "Go-http-client") {
+		t.Fatalf("User-Agent %q", ua)
+	}
 }

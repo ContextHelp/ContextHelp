@@ -84,6 +84,8 @@ func TestIsPlatformSite(t *testing.T) {
 		{"www.beehiiv.com", PlatformBeehiiv, true},
 		{"app.beehiiv.com", PlatformBeehiiv, true},
 		{"writer.beehiiv.com", PlatformBeehiiv, false},
+		{"open.substack.com", PlatformSubstack, true},
+		{"policy.medium.com", PlatformMedium, true},
 		{"substack.com", PlatformSubstack, true},
 		{"www.substack.com", PlatformSubstack, true},
 		{"writer.substack.com", PlatformSubstack, false},

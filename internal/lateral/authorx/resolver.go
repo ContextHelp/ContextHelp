@@ -9,6 +9,9 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/lateral"
 )
 
+// userAgent identifies the lookup without naming a browser or a person.
+const userAgent = "ctxt-author-lookup/1"
+
 // maxPage bounds how much of a page the resolver reads.
 const maxPage = 4 << 20
 
@@ -32,6 +35,7 @@ func (r *HTTPResolver) ResolveAuthors(ctx context.Context, pageURL string) ([]la
 	if err != nil {
 		return nil, fmt.Errorf("authorx: %w", err)
 	}
+	req.Header.Set("User-Agent", userAgent)
 	resp, err := r.Client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("authorx: fetch: %w", err)

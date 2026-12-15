@@ -154,6 +154,7 @@ func IsHostedOn(host string, platform Platform) bool {
 var platformSiteLabels = map[string]bool{
 	"www": true, "app": true, "api": true, "docs": true,
 	"help": true, "support": true, "status": true,
+	"open": true, "policy": true,
 }
 
 // IsPlatformSite reports whether host is the platform's own site (the
