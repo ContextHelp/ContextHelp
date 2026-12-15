@@ -121,3 +121,37 @@ func TestRun_CancelEndsCleanly(t *testing.T) {
 }
 
 var _ = events.TopicObjectIngested
+
+// A slow sink must not stall the stream read: events queue (bounded) and
+// the overflow is dropped with a warning instead of blocking Stream.
+type burstSource struct{ done chan struct{} }
+
+func (b burstSource) Stream(ctx context.Context, _ dpkmsclient.Request, fn func(dpkmsclient.Event) error) error {
+	for i := 0; i < QueueSize*2; i++ {
+		if err := fn(dpkmsclient.Event{ID: "1", Data: []byte(ingestedAuthored)}); err != nil {
+			return err
+		}
+	}
+	close(b.done)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRun_SlowPublishDoesNotBlockTheStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	release := make(chan struct{})
+	src := burstSource{done: make(chan struct{})}
+	go func() {
+		_ = Run(ctx, Config{Source: src, Publish: func(context.Context, bus.Event) error {
+			<-release
+			return nil
+		}})
+	}()
+	select {
+	case <-src.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Stream blocked behind a slow publish")
+	}
+	close(release)
+}

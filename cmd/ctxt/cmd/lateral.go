@@ -68,6 +68,13 @@ loads config, builds the strategy registry, wires kit collaborators
 (bus, breaker, job engine), subscribes to capture events, and drives
 the cold-cycle reaper. Stops on SIGINT / SIGTERM.
 
+By default (--follow, default true) it follows a dpkms instance's event
+stream for live captures and records author profiles on it, so an
+instance must be configured the way every ctxt command finds one
+(--server, config or ctxt instance); with --follow=false it runs with no
+feed and needs none. A refused credential stops the daemon with exit 5;
+an instance without an event stream is an error, not a retry loop.
+
 Note: the daemon ships with stub adapters, wired only when the
 corresponding strategy is gated on. Production deployments also wire
 real LLM, GitHub, and platform clients via the lateral config.`,
@@ -301,19 +308,28 @@ func runLateralStart(cmd *cobra.Command, _ []string) error {
 	// Live captures arrive over the instance's event stream, the one
 	// `ctxt events --follow` reads; the same endpoint and credential
 	// selection as every other command applies.
+	followErr := make(chan error, 1)
 	if follow {
 		go func() {
-			ferr := lateralfollow.Run(ctx, lateralfollow.Config{Source: client, Publish: b.Publish})
-			if ferr != nil {
+			if ferr := lateralfollow.Run(ctx, lateralfollow.Config{Source: client, Publish: b.Publish}); ferr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "lateral: event stream: %v\n", ferr)
+				followErr <- ferr
 				cancel()
 			}
 		}()
 	}
 
 	fmt.Fprintln(cmd.OutOrStdout(), "lateral: daemon running — Ctrl-C to stop")
-	if err := lc.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("lateral start: poller: %w", err)
+	runErr := lc.Run(ctx)
+	// A feed that ended on an error (a refused credential, no event
+	// stream) ends the daemon with that error and its exit code.
+	select {
+	case ferr := <-followErr:
+		return ferr
+	default:
+	}
+	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		return fmt.Errorf("lateral start: poller: %w", runErr)
 	}
 	return nil
 }
