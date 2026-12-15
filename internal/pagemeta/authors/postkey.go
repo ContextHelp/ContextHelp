@@ -1,0 +1,35 @@
+package authors
+
+import (
+	"net/url"
+	"strings"
+)
+
+// PostKey names the platform post a URL points at, independent of how the
+// URL is spelled: "x:post:<id>" for a status on x.com or twitter.com (any
+// of their www and mobile hosts, /<handle>/status/<id>, which covers
+// /i/status/<id>, or /i/web/status/<id>), "linkedin:post:<id>" for a LinkedIn activity,
+// ugcPost or share (a /posts/ slug or a feed/update urn). It returns "" for
+// any other URL.
+func PostKey(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	switch {
+	case isHost(host, "x.com") || isHost(host, "twitter.com"):
+		p := strings.Split(strings.Trim(u.Path, "/"), "/")
+		switch {
+		case len(p) == 3 && p[1] == "status" && isDigits(p[2]):
+			return "x:post:" + p[2]
+		case len(p) == 4 && p[0] == "i" && p[1] == "web" && p[2] == "status" && isDigits(p[3]):
+			return "x:post:" + p[3]
+		}
+	case isHost(host, "linkedin.com"):
+		if urns := postURNs(u); len(urns) > 0 {
+			return "linkedin:post:" + urns[0][strings.LastIndex(urns[0], ":")+1:]
+		}
+	}
+	return ""
+}

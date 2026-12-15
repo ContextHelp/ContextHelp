@@ -274,6 +274,15 @@ const EdgeEndpointObject = "object"
 // carries none, and the status an ObjectFilter with no Status matches.
 const ObjectStatusActive = "active"
 
+// ObjectStatusInbox, ObjectStatusRaw and ObjectStatusDiscarded are the other
+// statuses an object carries: waiting in the inbox, captured and not yet
+// processed, and set aside by its owner.
+const (
+	ObjectStatusInbox     = "inbox"
+	ObjectStatusRaw       = "raw"
+	ObjectStatusDiscarded = "discarded"
+)
+
 // ObjectStatusAll is the ObjectFilter.Status value that lifts the status
 // filter: every status matches.
 const ObjectStatusAll = "all"

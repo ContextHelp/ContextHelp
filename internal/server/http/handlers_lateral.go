@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -59,21 +60,30 @@ func PromoteLateralCandidate(svc *service.Service) http.HandlerFunc {
 	}
 }
 
-// ListLateralCandidates handles GET /api/v1/lateral/candidates?state=&min_discoveries=&limit=:
+// ListLateralCandidates handles GET /api/v1/lateral/candidates?state=&min_discoveries=&limit=&after=:
 // the candidates in a state with at least that many distinct discoveries,
-// oldest first, with the facts a promotion policy reads. Owner only.
+// oldest first, with the facts a promotion policy reads, and the cursor
+// ("next", empty at the end) to pass as after. A bad number, an unknown
+// state or a cursor this list did not return is a 400. Owner only.
 func ListLateralCandidates(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		list, err := svc.ListLateralCandidates(r.Context(), service.LateralCandidateQuery{
-			State:          q.Get("state"),
-			MinDiscoveries: parseIntDefault(q.Get("min_discoveries"), 0),
-			Limit:          parseIntDefault(q.Get("limit"), 0),
-		})
+		query := service.LateralCandidateQuery{State: q.Get("state"), After: q.Get("after")}
+		for name, dst := range map[string]*int{"min_discoveries": &query.MinDiscoveries, "limit": &query.Limit} {
+			if v := q.Get(name); v != "" {
+				n, err := strconv.Atoi(v)
+				if err != nil {
+					WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", name+" must be a number")
+					return
+				}
+				*dst = n
+			}
+		}
+		list, next, err := svc.ListLateralCandidates(r.Context(), query)
 		if err != nil {
 			lateralCandidateErrors.write(w, r, err)
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": list})
+		WriteJSON(w, http.StatusOK, map[string]any{"data": list, "next": next})
 	}
 }

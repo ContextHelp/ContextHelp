@@ -111,6 +111,7 @@ func init() {
 	lf.String("state", "", "only candidates in this lifecycle state, e.g. probationary")
 	lf.Int("min-discoveries", 0, "only candidates discovered by at least this many distinct posts")
 	lf.Int("limit", 0, "most candidates to list (default 100, at most 500)")
+	lf.String("after", "", "continue after this cursor, as printed by a previous call")
 	cliconv.WithSideEffect(lateralCandidateAddCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(lateralCandidateAddCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(lateralCandidateAddCmd, []cliconv.Example{
@@ -132,7 +133,7 @@ func init() {
 	f.String("discovered-at", "", "when it was discovered, RFC 3339 (default: now)")
 	f.String("refers-to", "", "slug of the existing entity the identity already belongs to")
 	f.Bool("auto-promote", false, "promote the candidate when enough distinct posts discovered it (the rule lateral start applies)")
-	f.String("lateral-config", "", "extra lateral config file, the highest-priority layer (read for --auto-promote's default)")
+	f.String("lateral-config", "", "extra lateral config file, the highest file layer; environment and flags win (read for --auto-promote's default)")
 	f.Int("promote-after", 0, "distinct discovering posts that promote with --auto-promote (1 promotes on the first add) (default: lifecycle.promote_after_discoveries of the lateral config, 2; 0 turns it off)")
 }
 
@@ -174,6 +175,17 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 		}
 		req.Lifecycle = &dpkmsclient.LateralLifecycle{State: dpkmsclient.LateralStateProbationary, DiscoveredAt: disc, ExpiresAt: get("expires-at")}
 	}
+	// Settle the threshold before anything is written: a bad flag or
+	// config value must not leave a candidate behind.
+	auto, _ := f.GetBool("auto-promote")
+	after, _ := f.GetInt("promote-after")
+	if auto && !f.Changed("promote-after") {
+		lcfg, lerr := daemon.LoadConfig(loadOptionsFromCmd(cmd))
+		if lerr != nil {
+			return output.UsageError(lerr.Error())
+		}
+		after = lcfg.Substrate.Lifecycle.PromoteAfterDiscoveries
+	}
 	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
 	if err != nil {
 		return err
@@ -184,15 +196,7 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 	}
 	out := lateralAddOutput{LateralCandidateResult: res}
 	var promoteErr error
-	if auto, _ := f.GetBool("auto-promote"); auto {
-		after, _ := f.GetInt("promote-after")
-		if !f.Changed("promote-after") {
-			lcfg, lerr := daemon.LoadConfig(loadOptionsFromCmd(cmd))
-			if lerr != nil {
-				return fmt.Errorf("load lateral config: %w", lerr)
-			}
-			after = lcfg.Substrate.Lifecycle.PromoteAfterDiscoveries
-		}
+	if auto {
 		o, perr := autopromote.Apply(cmd.Context(), client, res, req.IdentityKey, after, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
 		switch {
 		case perr != nil:
@@ -235,7 +239,8 @@ var lateralCandidateListCmd = &cobra.Command{
 	Long: `List lateral candidates, oldest first, with the facts a promotion policy
 reads: the lifecycle state and the number of distinct posts that discovered
 the candidate. --state and --min-discoveries narrow the list; --limit bounds it
-(default 100, at most 500). One call reads at most the 1000 oldest candidates.
+(default 100, at most 500). One call reads at most 200 candidates, oldest
+first; when more remain it prints a cursor to pass as --after.
 
 Owner only: any other principal is refused (exit 5).`,
 	Args: func(_ *cobra.Command, args []string) error {
@@ -256,15 +261,21 @@ Owner only: any other principal is refused (exit 5).`,
 		if err != nil {
 			return err
 		}
-		list, err := client.ListLateralCandidates(cmd.Context(), dpkmsclient.LateralCandidateQuery{State: strings.TrimSpace(state), MinDiscoveries: minD, Limit: limit})
+		after, _ := f.GetString("after")
+		list, next, err := client.ListLateralCandidates(cmd.Context(), dpkmsclient.LateralCandidateQuery{State: strings.TrimSpace(state), MinDiscoveries: minD, Limit: limit, After: strings.TrimSpace(after)})
 		if err != nil {
 			return err
 		}
 		if isJSONOutput() {
-			return outputJSON(os.Stdout, list)
+			return outputJSON(os.Stdout, map[string]any{"data": list, "next": next})
 		}
+		w := cmd.OutOrStdout()
+		fmt.Fprintln(w, "CANDIDATE\tSTATE\tIDENTITY KEY\tDISCOVERIES")
 		for _, c := range list {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%d\n", c.CandidateID, c.State, c.IdentityKey, c.Discoveries)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\n", c.CandidateID, c.State, c.IdentityKey, c.Discoveries)
+		}
+		if next != "" {
+			fmt.Fprintf(w, "more: --after %s\n", next)
 		}
 		return nil
 	},

@@ -221,16 +221,20 @@ func TestRun_StopsOnContextCancel(t *testing.T) {
 	}
 }
 
-// The sweep runs on the poller's cadence while Run runs, survives a
-// failing sweep, and stops with the context.
-func TestRun_SweepRunsOnThePollerCadence(t *testing.T) {
+// The sweep runs once per tick of the poller's cadence while Run runs,
+// survives a failing sweep, and stops with the context. The ticks are
+// driven by the test, not the wall clock.
+func TestRun_SweepRunsOncePerTick(t *testing.T) {
+	ran := make(chan struct{}, 8)
 	var calls atomic.Int64
 	b := bus.New(bus.WithEnforce(bus.ModeOff))
 	l, err := NewLifecycle(LifecycleOptions{
 		Bus: b, Registry: lateral.NewRegistry(), Publisher: adapterbus.New(b),
-		PollInterval: 10 * time.Millisecond,
+		PollInterval: time.Hour, // the real ticker never fires in this test
 		Sweep: func(context.Context) error {
-			if calls.Add(1) == 1 {
+			n := calls.Add(1)
+			ran <- struct{}{}
+			if n == 1 {
 				return errors.New("first sweep fails")
 			}
 			return nil
@@ -239,21 +243,27 @@ func TestRun_SweepRunsOnThePollerCadence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ticks := make(chan time.Time)
+	l.sweepTick = ticks
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- l.Run(ctx) }()
-	deadline := time.Now().Add(2 * time.Second)
-	for calls.Load() < 3 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	for i := 1; i <= 3; i++ {
+		ticks <- time.Now()
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("tick %d: sweep did not run (a failure must not stop it)", i)
+		}
 	}
 	cancel()
 	<-done
-	if calls.Load() < 3 {
-		t.Fatalf("sweep ran %d times, want at least 3 (a failure must not stop it)", calls.Load())
+	select {
+	case ticks <- time.Now():
+		t.Fatal("sweep still listening after Run returned")
+	case <-time.After(50 * time.Millisecond):
 	}
-	n := calls.Load()
-	time.Sleep(50 * time.Millisecond)
-	if calls.Load() != n {
-		t.Fatal("sweep kept running after Run returned")
+	if calls.Load() != 3 {
+		t.Fatalf("sweep ran %d times for 3 ticks", calls.Load())
 	}
 }

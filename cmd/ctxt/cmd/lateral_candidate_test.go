@@ -321,12 +321,53 @@ func TestLateralCandidateListOverAPI(t *testing.T) {
 	}
 	out, err := db.exec("lateral", "candidate", "list", "--state", "probationary", "--min-discoveries", "2", "--format", "json")
 	require.NoError(t, err)
-	var list []struct {
-		IdentityKey string `json:"identity_key"`
-		Discoveries int    `json:"discoveries"`
+	var res struct {
+		Data []struct {
+			IdentityKey string `json:"identity_key"`
+			Discoveries int    `json:"discoveries"`
+		} `json:"data"`
+		Next string `json:"next"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(out[strings.Index(out, "["):]), &list))
-	require.Len(t, list, 1, out)
-	assert.Equal(t, "x/profile/jack", list[0].IdentityKey)
-	assert.Equal(t, 2, list[0].Discoveries)
+	require.NoError(t, json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &res))
+	require.Len(t, res.Data, 1, out)
+	assert.Equal(t, "x/profile/jack", res.Data[0].IdentityKey)
+	assert.Equal(t, 2, res.Data[0].Discoveries)
+	assert.Empty(t, res.Next)
+	text, err := db.exec("lateral", "candidate", "list", "--state", "probationary")
+	require.NoError(t, err)
+	assert.Contains(t, text, "CANDIDATE")
+	assert.Contains(t, text, "x/profile/jack")
+}
+
+// The threshold is settled before anything is written: a bad value in the
+// environment stops the command with nothing stored.
+func TestLateralCandidateAddBadThresholdStoresNothing(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: "p1", Type: "note", TextContent: "p", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "-3")
+	_, err := db.exec("lateral", "candidate", "add", "--parent", "p1", "--url", "https://x.com/jack", "--type", "x_profile",
+		"--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--auto-promote")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "promote_after_discoveries")
+	cands, _, _ := db.Driver.Objects().List(ctx, storage.ObjectFilter{Type: "lateral_candidate"})
+	assert.Empty(t, cands, "a candidate was stored before the threshold was checked")
+}
+
+// With the env set the same command honours it: 1 promotes on the first add.
+func TestLateralCandidateAddEnvThreshold(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	if err := db.Driver.Objects().Create(ctx, &storage.KnowledgeObject{ID: "p1", Type: "note", TextContent: "p", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CTXT_LATERAL_LIFECYCLE_PROMOTE_AFTER_DISCOVERIES", "1")
+	out, err := db.exec("lateral", "candidate", "add", "--parent", "p1", "--url", "https://x.com/jack", "--type", "x_profile",
+		"--identity-key", "x/profile/jack", "--expires-at", laterExpiry(), "--auto-promote", "--format", "json")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"auto_promoted": true`)
 }

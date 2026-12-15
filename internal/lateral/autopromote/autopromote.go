@@ -83,21 +83,25 @@ func apply(ctx context.Context, p Promoter, id, state string, discoveries int, i
 // SweepClient is the part of dpkmsclient.Client a Sweeper uses.
 type SweepClient interface {
 	Promoter
-	ListLateralCandidates(ctx context.Context, q dpkmsclient.LateralCandidateQuery) ([]dpkmsclient.LateralCandidateInfo, error)
+	ListLateralCandidates(ctx context.Context, q dpkmsclient.LateralCandidateQuery) ([]dpkmsclient.LateralCandidateInfo, string, error)
 }
 
-// DefaultSweepEvery and DefaultSweepLimit bound a Sweeper: at most Limit
-// candidates are read at most once per Every.
+// DefaultSweepEvery, DefaultSweepLimit and MaxSweepPages bound a Sweeper:
+// at most MaxSweepPages pages of Limit candidates are read at most once
+// per Every.
 const (
 	DefaultSweepEvery = time.Minute
 	DefaultSweepLimit = 50
+	MaxSweepPages     = 4
 )
 
 // Sweeper retries what the add path could not finish: a promotion that
 // failed for a reason other than a clash (the instance was down, a
 // timeout) leaves a ready candidate that no later add may touch. Each
-// Sweep lists the probationary candidates that reached Threshold and
-// applies the rule to them. A Sweeper is used from one goroutine.
+// Sweep lists the probationary candidates that reached Threshold, a few
+// pages from where the last sweep stopped, and applies the rule to them;
+// at the end of the list the next sweep starts over. A Sweeper is used
+// from one goroutine.
 type Sweeper struct {
 	Client    SweepClient
 	Threshold int
@@ -105,8 +109,9 @@ type Sweeper struct {
 	Every     time.Duration
 	Log       *slog.Logger
 	// Now is the clock; nil means time.Now.
-	Now  func() time.Time
-	last time.Time
+	Now    func() time.Time
+	last   time.Time
+	cursor string
 }
 
 // Sweep runs one sweep, unless the previous one was less than Every ago
@@ -137,21 +142,27 @@ func (s *Sweeper) Sweep(ctx context.Context) (int, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	ready, err := s.Client.ListLateralCandidates(ctx, dpkmsclient.LateralCandidateQuery{
-		State: dpkmsclient.LateralStateProbationary, MinDiscoveries: s.Threshold, Limit: limit,
-	})
-	if err != nil {
-		return 0, err
-	}
 	promoted := 0
-	for _, c := range ready {
-		out, err := apply(ctx, s.Client, c.CandidateID, c.State, c.Discoveries, c.IdentityKey, s.Threshold, log)
+	for range MaxSweepPages {
+		ready, next, err := s.Client.ListLateralCandidates(ctx, dpkmsclient.LateralCandidateQuery{
+			State: dpkmsclient.LateralStateProbationary, MinDiscoveries: s.Threshold, Limit: limit, After: s.cursor,
+		})
 		if err != nil {
-			log.Warn("lateral: sweep auto-promote failed", "candidate_id", c.CandidateID, "err", err)
-			continue
+			return promoted, err
 		}
-		if out.Promoted {
-			promoted++
+		for _, c := range ready {
+			out, err := apply(ctx, s.Client, c.CandidateID, c.State, c.Discoveries, c.IdentityKey, s.Threshold, log)
+			if err != nil {
+				log.Warn("lateral: sweep auto-promote failed", "candidate_id", c.CandidateID, "err", err)
+				continue
+			}
+			if out.Promoted {
+				promoted++
+			}
+		}
+		s.cursor = next
+		if next == "" {
+			break
 		}
 	}
 	return promoted, nil
