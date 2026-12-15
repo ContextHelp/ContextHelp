@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/autopromote"
+	"github.com/ideacrafterslabs/ctxt/internal/lateral/daemon"
 )
 
 var lateralCandidateCmd = &cobra.Command{
@@ -116,6 +119,17 @@ func init() {
 	f.String("expires-at", "", "when the probationary candidate expires, RFC 3339 (required for a new candidate: the caller owns the lifecycle policy)")
 	f.String("discovered-at", "", "when it was discovered, RFC 3339 (default: now)")
 	f.String("refers-to", "", "slug of the existing entity the identity already belongs to")
+	f.Bool("auto-promote", false, "promote the candidate when enough distinct parents discovered it (the rule `lateral start` applies)")
+	f.String("lateral-config", "", "extra lateral config file, the highest-priority layer (read for --auto-promote's default)")
+	f.Int("promote-after", 0, "distinct discovering parents that promote with --auto-promote (default: lifecycle.promote_after_discoveries of the lateral config, 2; 0 turns it off)")
+}
+
+// lateralAddOutput is the add answer plus, with --auto-promote, what the
+// promotion rule did.
+type lateralAddOutput struct {
+	*dpkmsclient.LateralCandidateResult
+	AutoPromoted bool   `json:"auto_promoted,omitempty"`
+	EntitySlug   string `json:"entity_slug,omitempty"`
 }
 
 func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
@@ -151,8 +165,27 @@ func runLateralCandidateAdd(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	out := lateralAddOutput{LateralCandidateResult: res}
+	if auto, _ := f.GetBool("auto-promote"); auto {
+		after, _ := f.GetInt("promote-after")
+		if !f.Changed("promote-after") {
+			lcfg, lerr := daemon.LoadConfig(loadOptionsFromCmd(cmd))
+			if lerr != nil {
+				return fmt.Errorf("load lateral config: %w", lerr)
+			}
+			after = lcfg.Substrate.Lifecycle.PromoteAfterDiscoveries
+		}
+		o, perr := autopromote.Apply(cmd.Context(), client, res, req.IdentityKey, after, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
+		if perr != nil {
+			return perr
+		}
+		out.AutoPromoted, out.EntitySlug = o.Promoted, o.EntitySlug
+	}
 	if isJSONOutput() {
-		return outputJSON(os.Stdout, res)
+		return outputJSON(os.Stdout, out)
+	}
+	if out.AutoPromoted {
+		defer fmt.Fprintf(cmd.OutOrStdout(), "Auto-promoted %s to entity %s (%d discoveries)\n", res.CandidateID, out.EntitySlug, res.Discoveries)
 	}
 	switch {
 	case res.CandidateID == "":

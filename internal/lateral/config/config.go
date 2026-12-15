@@ -29,6 +29,10 @@ type Lifecycle struct {
 	ColdCycleDays        int `yaml:"cold_cycle_days" reload:"true"`
 	SoftDeleteDays       int `yaml:"soft_delete_days" reload:"true"`
 	P3ReferenceThreshold int `yaml:"p3_reference_threshold"`
+	// PromoteAfterDiscoveries is how many distinct captured objects must
+	// have discovered a probationary candidate before the daemon promotes
+	// it. 0 turns auto-promotion off.
+	PromoteAfterDiscoveries int `yaml:"promote_after_discoveries"`
 }
 
 // Jobs configures the kit job engine wiring (T13). EngineKind picks
@@ -62,7 +66,7 @@ func Defaults() Config {
 			Threshold: map[string]float64{"sibling_repo": 0.45, "pinned_repo": 0.40, "starred_repo": 0.55},
 			CapK:      map[string]int{"sibling_repo": 5, "pinned_repo": 3, "starred_repo": 3},
 		},
-		Lifecycle: Lifecycle{ColdCycleDays: 30, SoftDeleteDays: 30, P3ReferenceThreshold: 3},
+		Lifecycle: Lifecycle{ColdCycleDays: 30, SoftDeleteDays: 30, P3ReferenceThreshold: 3, PromoteAfterDiscoveries: 2},
 		Jobs:      Jobs{EngineKind: "memory"},
 	}
 }

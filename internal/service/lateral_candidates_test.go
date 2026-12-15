@@ -449,3 +449,33 @@ func TestAddLateralCandidate_FutureDiscoveryNamesTheInstanceTime(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// The add answer carries the fact the daemon's promotion policy reads:
+// the candidate's lifecycle state and the number of DISTINCT parents that
+// discovered it. A repeat from the same parent does not raise it.
+func TestAddLateralCandidate_ReportsStateAndDistinctDiscoveries(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	seedLinkObjects(t, svc, "parent", "parent2")
+	first, err := svc.AddLateralCandidate(ctx, candReq("x/profile/jack"))
+	if err != nil || first.Discoveries != 1 || first.State != "probationary" {
+		t.Fatalf("first %+v, %v", first, err)
+	}
+	again, err := svc.AddLateralCandidate(ctx, candReq("x/profile/jack"))
+	if err != nil || !again.Existing || again.Discoveries != 1 {
+		t.Fatalf("same parent twice %+v, %v", again, err)
+	}
+	second := candReq("x/profile/jack")
+	second.ParentID = "parent2"
+	other, err := svc.AddLateralCandidate(ctx, second)
+	if err != nil || other.Discoveries != 2 || other.State != "probationary" {
+		t.Fatalf("second parent %+v, %v", other, err)
+	}
+	if _, err := svc.PromoteLateralCandidate(ctx, first.CandidateID); err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.AddLateralCandidate(ctx, second)
+	if err != nil || after.State != "promoted" || after.Discoveries != 2 {
+		t.Fatalf("after promote %+v, %v", after, err)
+	}
+}

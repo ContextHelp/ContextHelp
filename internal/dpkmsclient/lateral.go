@@ -36,6 +36,11 @@ type LateralCandidateResult struct {
 	CandidateID string `json:"candidate_id,omitempty"`
 	Edge        string `json:"edge"`
 	Existing    bool   `json:"existing,omitempty"`
+	// State and Discoveries are the facts a caller's promotion policy
+	// reads: the candidate's lifecycle state and how many distinct parent
+	// objects discovered it.
+	State       string `json:"state,omitempty"`
+	Discoveries int    `json:"discoveries,omitempty"`
 }
 
 // AddLateralCandidate records a lateral discovery outcome (owner only).

@@ -60,11 +60,17 @@ type LateralCandidateRequest struct {
 
 // LateralCandidateResult reports what AddLateralCandidate wrote. Existing
 // is true when the identity key already had a candidate, or the parent
-// already referred to the entity: nothing new was written.
+// already referred to the entity: nothing new was written. For a candidate
+// the answer also carries the facts a caller's promotion policy reads: the
+// lifecycle State and Discoveries, the number of distinct parent objects
+// holding a discovered_by edge to it. The instance applies no policy to
+// them.
 type LateralCandidateResult struct {
 	CandidateID string `json:"candidate_id,omitempty"`
 	Edge        string `json:"edge"`
 	Existing    bool   `json:"existing,omitempty"`
+	State       string `json:"state,omitempty"`
+	Discoveries int    `json:"discoveries,omitempty"`
 }
 
 func invalidCandidate(msg string) error {
@@ -135,7 +141,39 @@ func (s *Service) AddLateralCandidate(ctx context.Context, req LateralCandidateR
 	if req.RefersToEntity != "" {
 		return s.referToEntity(ctx, req, now)
 	}
-	return s.newCandidate(ctx, req, now)
+	res, err := s.newCandidate(ctx, req, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.reportCandidate(ctx, res); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// reportCandidate fills the State and Discoveries of an add answer from
+// the stored candidate. Storage keeps one discovered_by edge per candidate
+// and parent, so counting the distinct parents counts each parent once
+// however often it discovered the key.
+func (s *Service) reportCandidate(ctx context.Context, res *LateralCandidateResult) error {
+	obj, err := s.Store(ctx).Objects().Get(ctx, res.CandidateID)
+	if err != nil {
+		return fmt.Errorf("read candidate %q: %w", res.CandidateID, err)
+	}
+	life, _ := obj.Metadata["lifecycle"].(map[string]any)
+	res.State, _ = life["state"].(string)
+	edges, err := s.Store(ctx).Edges().ListFrom(ctx, nodeObject, res.CandidateID)
+	if err != nil {
+		return fmt.Errorf("list candidate edges: %w", err)
+	}
+	parents := map[string]struct{}{}
+	for _, e := range edges {
+		if e.EdgeType == edgeDiscoveredBy && e.ToType == nodeObject {
+			parents[e.ToID] = struct{}{}
+		}
+	}
+	res.Discoveries = len(parents)
+	return nil
 }
 
 func (s *Service) referToEntity(ctx context.Context, req LateralCandidateRequest, now time.Time) (*LateralCandidateResult, error) {
