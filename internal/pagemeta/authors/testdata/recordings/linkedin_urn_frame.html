@@ -1,0 +1,6 @@
+<!-- Built for the tests (not a recording): two posts on one page, each in a container carrying data-urn="urn:li:activity:<id>"; the first has a repost header whose link is plain text, then the actor's avatar link; the nav holds a neutral viewer placeholder. The real recording carries the activity id only in a reactions-bar data-testid, so it exercises the heading fallback instead. -->
+<header><nav><a href="https://www.linkedin.com/in/viewer-example/"><img alt="Viewer Example"></a></nav></header>
+<main>
+<div data-urn="urn:li:activity:111"><div class="header"><a href="https://www.linkedin.com/in/reposter-example/">Reposter Example</a> reposted this</div><a href="https://www.linkedin.com/in/author-example/"><figure><img alt="View Author Example’s profile"></figure></a><div><a href="https://www.linkedin.com/in/commenter-example/"><img alt="c"></a></div></div>
+<div data-urn="urn:li:activity:222"><a href="https://www.linkedin.com/in/other-example/"><figure><img alt="View Other Example’s profile"></figure></a></div>
+</main>

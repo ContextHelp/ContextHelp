@@ -109,3 +109,41 @@ func TestExtract_XStatusURLNamesTheAuthorWithoutTheDOM(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// LinkedIn: the post is the container carrying the page URL's activity id,
+// whatever language its headings are in; a repost header's plain-text link
+// is skipped for the actor's avatar link, and another post's actor, the
+// nav's viewer and a commenter are never credited. (linkedin_urn_frame.html
+// is built for the tests: the real recording has no such container.)
+func TestExtract_LinkedInPostByActivityURN(t *testing.T) {
+	page := recording(t, "linkedin_urn_frame.html")
+	for u, want := range map[string]string{
+		"https://www.linkedin.com/feed/update/urn:li:activity:111":         "author-example",
+		"https://www.linkedin.com/posts/someone_a-title-activity-111-AbCd": "author-example",
+		"https://www.linkedin.com/feed/update/urn:li:activity:222":         "other-example",
+	} {
+		got := Extract(u, page)
+		if len(got) != 1 || got[0].Handle != want || got[0].Name != "Author Example" && want == "author-example" {
+			t.Errorf("%s: got %+v want handle %s", u, got, want)
+		}
+	}
+}
+
+// An activity id the page does not carry, and no heading to fall back on,
+// credits nobody.
+func TestExtract_LinkedInUnknownActivityCreditsNobody(t *testing.T) {
+	got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:999", recording(t, "linkedin_urn_frame.html"))
+	if len(got) != 0 {
+		t.Fatalf("credited %+v", got)
+	}
+}
+
+// The heading fallback matches by prefix, not the exact English text.
+func TestExtract_LinkedInHeadingFallbackMatchesByPrefix(t *testing.T) {
+	page := []byte(`<header><nav><a href="https://www.linkedin.com/in/viewer-example/"><img alt="v"></a></nav></header>
+<main><div><h2><span>Feed post number 1</span></h2><a href="https://www.linkedin.com/in/author-example/"><img alt="a"></a></div></main>`)
+	got := Extract("https://www.linkedin.com/feed/update/urn:li:activity:5", page)
+	if len(got) != 1 || got[0].Handle != "author-example" {
+		t.Fatalf("got %+v", got)
+	}
+}
