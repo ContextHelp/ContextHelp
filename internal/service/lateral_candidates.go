@@ -198,7 +198,9 @@ func (s *Service) newCandidate(ctx context.Context, req LateralCandidateRequest,
 	if err := s.Store(ctx).Edges().Create(ctx, &storage.Edge{
 		ID: uuid.NewString(), FromType: nodeObject, FromID: obj.ID, ToType: nodeObject, ToID: req.ParentID,
 		EdgeType: edgeDiscoveredBy, Weight: 1, CreatedAt: now,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, storage.ErrAlreadyExists) {
+		// Storage keeps one discovered_by edge per pair: a clash means a
+		// concurrent add linked it already.
 		return nil, fmt.Errorf("discovered_by edge: %w", err)
 	}
 	return &LateralCandidateResult{CandidateID: obj.ID, Edge: edgeDiscoveredBy}, nil

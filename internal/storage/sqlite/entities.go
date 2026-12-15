@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -325,7 +325,7 @@ func (s *EntityStore) CreateWithIdentityKey(ctx context.Context, entity *storage
 		entity.CreatedAt.Format(time.RFC3339), entity.UpdatedAt.Format(time.RFC3339), key,
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
 			return fmt.Errorf("entity %q or identity key %q: %w", entity.Slug, key, storage.ErrAlreadyExists)
 		}
 		return fmt.Errorf("create entity with identity key: %w", err)

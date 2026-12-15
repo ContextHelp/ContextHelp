@@ -447,3 +447,55 @@ func EntityIdentityKeyConformance(t *testing.T, drv storage.StorageDriver) { //n
 		}
 	})
 }
+
+// LateralEdgeUniquenessConformance pins that a parent refers to an entity
+// at most once, and a candidate is discovered by a parent at most once: a
+// second refers_to_canonical or discovered_by edge between the same nodes is
+// ErrAlreadyExists and leaves one edge (the guard a check-then-insert
+// cannot give), while other edge types between the same nodes are free.
+func LateralEdgeUniquenessConformance(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	now := fixtureTime()
+	if err := drv.Objects().Create(ctx, &storage.KnowledgeObject{ID: "rtc-parent", Type: "note", TextContent: "p", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	edge := func(id, typ string) *storage.Edge {
+		return &storage.Edge{ID: id, FromType: "object", FromID: "rtc-parent", ToType: "entity", ToID: "ctxt://entity/x.profile.jack", EdgeType: typ, Weight: 1, CreatedAt: now}
+	}
+	if err := drv.Edges().Create(ctx, edge("rtc-1", "refers_to_canonical")); err != nil {
+		t.Fatalf("first edge: %v", err)
+	}
+	if err := drv.Edges().Create(ctx, edge("rtc-2", "refers_to_canonical")); !errors.Is(err, storage.ErrAlreadyExists) {
+		t.Fatalf("second refers_to_canonical edge = %v, want ErrAlreadyExists", err)
+	}
+	// discovered_by (candidate -> parent) is likewise one per pair.
+	disc := func(id string) *storage.Edge {
+		return &storage.Edge{ID: id, FromType: "object", FromID: "rtc-parent", ToType: "object", ToID: "rtc-parent-2", EdgeType: "discovered_by", Weight: 1, CreatedAt: now}
+	}
+	if err := drv.Objects().Create(ctx, &storage.KnowledgeObject{ID: "rtc-parent-2", Type: "note", TextContent: "p2", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := drv.Edges().Create(ctx, disc("rtc-d1")); err != nil {
+		t.Fatalf("first discovered_by edge: %v", err)
+	}
+	if err := drv.Edges().Create(ctx, disc("rtc-d2")); !errors.Is(err, storage.ErrAlreadyExists) {
+		t.Fatalf("second discovered_by edge = %v, want ErrAlreadyExists", err)
+	}
+	if err := drv.Edges().Create(ctx, edge("rtc-3", "mentions")); err != nil {
+		t.Fatalf("another edge type between the same nodes: %v", err)
+	}
+	edges, err := drv.Edges().ListFrom(ctx, "object", "rtc-parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range edges {
+		if e.EdgeType == "refers_to_canonical" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d refers_to_canonical edges, want 1", n)
+	}
+}

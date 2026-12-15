@@ -147,6 +147,10 @@ func insertEdge(ctx context.Context, db edgeExecer, edge *storage.Edge) error {
 		edge.EdgeType, edge.Weight, metadata, edge.CreatedAt.UTC(),
 	)
 	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return fmt.Errorf("create edge: %w: %w", storage.ErrAlreadyExists, err)
+		}
 		return fmt.Errorf("create edge: %w", err)
 	}
 	return nil

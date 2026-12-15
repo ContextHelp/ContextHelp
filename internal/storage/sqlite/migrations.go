@@ -433,6 +433,9 @@ var migrations = []migration{
 	// Migration 083: entities.identity_key (nullable, uniquely indexed),
 	// set only when a lateral candidate is promoted to an entity.
 	{Version: 83, fn: migrate083EntityIdentityKey},
+	// Migration 084: the lateral edges (refers_to_canonical, discovered_by)
+	// are unique per pair (partial unique index on the edges table).
+	{Version: 84, fn: migrate084LateralEdgesUnique},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

@@ -159,6 +159,9 @@ func insertEdge(ctx context.Context, db edgeExecer, edge *storage.Edge) error {
 		edge.CreatedAt.Format(time.RFC3339),
 	)
 	if err != nil {
+		if ce := constraintErr(err); errors.Is(ce, storage.ErrAlreadyExists) {
+			return fmt.Errorf("create edge: %w: %w", storage.ErrAlreadyExists, err)
+		}
 		return fmt.Errorf("create edge: %w", err)
 	}
 	return nil
