@@ -145,6 +145,18 @@ type ObjectIngestedPayload struct {
 	Tags       []string `json:"tags"`
 	ProfileID  string   `json:"profile_id"`
 	DurationMs int64    `json:"duration_ms"`
+	// Authors are the page authors the capture extracted (lateral
+	// discovery's input); empty for objects not captured from a page.
+	// The viewer rendering of this event does not carry them.
+	Authors []ObjectAuthor `json:"authors,omitempty"`
+}
+
+// ObjectAuthor is one author a capture extracted from the fetched page.
+type ObjectAuthor struct {
+	Name       string `json:"name,omitempty"`
+	Handle     string `json:"handle,omitempty"`
+	ProfileURL string `json:"profile_url,omitempty"`
+	Platform   string `json:"platform,omitempty"`
 }
 
 // ObjectUpdatedPayload is published after an object is updated.
