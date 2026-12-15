@@ -481,7 +481,7 @@ describe('13: persistent storage asked at start', () => {
   });
 });
 
-describe('G3: storage.local and storage.sync calls at runtime', () => {
+describe('storage.local and storage.sync calls at runtime', () => {
   it('none: through install, settings, a capture, a restart and an update', async () => {
     const calls: string[] = [];
     for (const area of ['local', 'sync'] as const) {

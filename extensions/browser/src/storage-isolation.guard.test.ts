@@ -2,13 +2,13 @@
  * Storage the content scripts can reach stays out of use (ADR-092 rules 10
  * and 27). Static checks over the non-test sources:
  *
- * - G1: nothing reads or writes `storage.local` or `storage.sync`: no call
+ * - Nothing reads or writes `storage.local` or `storage.sync`: no call
  *   site is allowed. No new `persisted` store or day counter appears except
  *   the exact call sites listed here (each must match exactly once, so a
  *   stale entry fails too), and no counter-like store is kept outside the
  *   day counter module. The Exo helpers that bind `storage.local` are not
  *   used at all.
- * - G4: no module an extension page or the content script loads opens the
+ * - No module an extension page or the content script loads opens the
  *   settings store or the day counters.
  *
  * Comments are skipped; strings are not (an import specifier is one).
@@ -56,8 +56,8 @@ interface Rule {
   re: RegExp;
 }
 
-/** G1: what touches the areas content scripts can reach, or adds a store outside review. */
-const G1: Rule[] = [
+/** What touches the areas content scripts can reach, or adds a store outside review. */
+const STORAGE_AREA_RULES: Rule[] = [
   { name: 'chrome-adapter', re: /\bcreateChromeStorageAdapter\s*\(\s*['"`](local|sync)['"`]\s*\)/g },
   { name: 'storage-area', re: /\bstorage\s*(\?\.|\.)\s*(local|sync)\b/g },
   { name: 'area-call', re: /\b(local|sync)\s*(\?\.|\.)\s*(get|set|remove|clear|getBytesInUse)\s*\(/g },
@@ -78,7 +78,7 @@ interface Allowed {
   file: string;
   /** Text the matching line must contain. */
   snippet: string;
-  /** The G1 rules this line is allowed to match, each exactly once. */
+  /** The storage-area rules this line is allowed to match, each exactly once. */
   covers: string[];
 }
 
@@ -133,9 +133,9 @@ function judge(hits: Hit[], allowed: Allowed[]) {
 
 const scanAll = (rules: Rule[]) => appFiles.flatMap((f) => scan(f, read(f), rules));
 
-describe('G1: no storage.local or storage.sync outside the listed call sites', () => {
+describe('no storage.local or storage.sync outside the listed call sites', () => {
   it('every hit is listed, and every listed site matches exactly once', () => {
-    expect(judge(scanAll(G1), ALLOWED)).toEqual({ offenders: [], stale: [] });
+    expect(judge(scanAll(STORAGE_AREA_RULES), ALLOWED)).toEqual({ offenders: [], stale: [] });
   });
 
   it('no entry allows storage.local or storage.sync', () => {
@@ -157,7 +157,7 @@ describe('G1: no storage.local or storage.sync outside the listed call sites', (
     ["const counter = persisted('walkCounts', {}, { adapter });", 'persisted'],
     ["const hosted = persisted<Spend>('hostedDailyLimit', {}, { adapter });", 'counter-key'],
   ])('red: %s', (code, rule) => {
-    const { offenders } = judge(scan('scratch.ts', code, G1), ALLOWED);
+    const { offenders } = judge(scan('scratch.ts', code, STORAGE_AREA_RULES), ALLOWED);
     expect(offenders.join('\n')).toContain(`[${rule}]`);
   });
 
@@ -167,7 +167,7 @@ describe('G1: no storage.local or storage.sync outside the listed call sites', (
   });
 
   it('a comment is not a hit', () => {
-    expect(scan('x.ts', '// chrome.storage.local.set(x)\n/* persisted("a") */', G1)).toEqual([]);
+    expect(scan('x.ts', '// chrome.storage.local.set(x)\n/* persisted("a") */', STORAGE_AREA_RULES)).toEqual([]);
   });
 });
 
@@ -219,7 +219,7 @@ const SETTING_KEYS = [
 ];
 const SETTINGS_CONTAINER = new RegExp(`\\bpersisted\\s*(<.*?>)?\\s*\\(\\s*['"\`](${SETTING_KEYS.join('|')})['"\`]`);
 
-describe('G4: no extension page or content script loads the settings store or the day counters', () => {
+describe('no extension page or content script loads the settings store or the day counters', () => {
   it.each([SETTINGS_STORE, DAY_COUNTER])('the worker loads %s', (f) => {
     expect(appFiles).toContain(f);
     expect([...reach('entrypoints/background.ts')]).toContain(f);
