@@ -42,22 +42,8 @@ type Config struct {
 // after the last event id seen; an id the instance no longer holds
 // restarts without one, and a transient failure backs off and retries.
 func Run(ctx context.Context, cfg Config) error {
-	// Publishing (a sink writing to the instance) runs off the stream's
-	// read loop behind a bounded queue; when the sink is slower than the
-	// stream the read waits (backpressure) and nothing is dropped.
 	queue := make(chan bus.Event, QueueSize)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case e := <-queue:
-				if err := cfg.Publish(ctx, e); err != nil {
-					slog.Warn("lateral: publish ingested event", "err", err)
-				}
-			}
-		}
-	}()
+	go publishQueue(ctx, queue, cfg.Publish)
 	backoff := cfg.Backoff
 	if backoff == nil {
 		backoff = defaultBackoff
@@ -65,13 +51,8 @@ func Run(ctx context.Context, cfg Config) error {
 	last := cfg.LastEventID
 	attempt := 0
 	for ctx.Err() == nil {
-		req := dpkmsclient.Request{Path: "/api/v1/events"}
-		if last != "" {
-			req.Header = http.Header{}
-			req.Header.Set("Last-Event-ID", last)
-		}
 		got := false
-		err := cfg.Source.Stream(ctx, req, func(e dpkmsclient.Event) error {
+		err := cfg.Source.Stream(ctx, streamRequest(last), func(e dpkmsclient.Event) error {
 			got = true
 			if err := enqueue(ctx, queue, e); err != nil {
 				return err
@@ -88,20 +69,12 @@ func Run(ctx context.Context, cfg Config) error {
 		if got {
 			attempt = 0
 		}
-		var oe *output.Error
-		var re *dpkmsclient.RemoteError
-		switch {
-		case errors.As(err, &oe) && oe.Code == output.CodeUnauthorized:
-			return err
-		case errors.As(err, &oe) && (oe.Code == output.CodeNotFound || oe.Code == output.CodeUsage):
-			// The instance refused the request itself: no event stream
-			// at this address, or a request it will never accept.
-			return fmt.Errorf("the instance's event stream (GET /api/v1/events) is not available: %w", err)
-		case errors.As(err, &re) && re.Code == dpkmsclient.CodeEventIDExpired:
-			slog.Warn("lateral: event id expired; following from now, events in the gap are not replayed", "last", last)
+		resetID, stop := classify(err, last)
+		if stop != nil {
+			return stop
+		}
+		if resetID {
 			last = ""
-		case err != nil:
-			slog.Warn("lateral: event stream dropped; reconnecting", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -111,6 +84,55 @@ func Run(ctx context.Context, cfg Config) error {
 		attempt++
 	}
 	return nil
+}
+
+// publishQueue runs publishing (a sink writing to the instance) off the
+// stream's read loop behind the bounded queue: when the sink is slower
+// than the stream the read waits (backpressure) and nothing is dropped.
+func publishQueue(ctx context.Context, queue <-chan bus.Event, publish func(context.Context, bus.Event) error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-queue:
+			if err := publish(ctx, e); err != nil {
+				slog.Warn("lateral: publish ingested event", "err", err)
+			}
+		}
+	}
+}
+
+// streamRequest is the events request, resuming after last when set.
+func streamRequest(last string) dpkmsclient.Request {
+	req := dpkmsclient.Request{Path: "/api/v1/events"}
+	if last != "" {
+		req.Header = http.Header{}
+		req.Header.Set("Last-Event-ID", last)
+	}
+	return req
+}
+
+// classify decides what a stream's end means: stop is the error that ends
+// the follow (a refused credential, no event stream), resetID that the
+// instance no longer holds the resume id; neither means retry after a
+// backoff.
+func classify(err error, last string) (resetID bool, stop error) {
+	var oe *output.Error
+	var re *dpkmsclient.RemoteError
+	switch {
+	case errors.As(err, &oe) && oe.Code == output.CodeUnauthorized:
+		return false, err
+	case errors.As(err, &oe) && (oe.Code == output.CodeNotFound || oe.Code == output.CodeUsage):
+		// The instance refused the request itself: no event stream at this
+		// address, or a request it will never accept.
+		return false, fmt.Errorf("the instance's event stream (GET /api/v1/events) is not available: %w", err)
+	case errors.As(err, &re) && re.Code == dpkmsclient.CodeEventIDExpired:
+		slog.Warn("lateral: event id expired; following from now, events in the gap are not replayed", "last", last)
+		return true, nil
+	case err != nil:
+		slog.Warn("lateral: event stream dropped; reconnecting", "err", err)
+	}
+	return false, nil
 }
 
 // QueueSize bounds the events waiting for a slow publisher; beyond it the
