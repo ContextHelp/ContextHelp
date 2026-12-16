@@ -5,14 +5,18 @@ captures pages into a ctxt server, from one codebase. Built on
 [Exo](https://github.com/ExoFramework/exo). Talks to `dpkms serve` over HTTP
 only.
 
-- Side panel: the only extension surface (there is no popup). A header
+- Side panel: the only extension surface (there is no popup). It opens in
+  the browser's side panel (Firefox: sidebar) or, per the "Open ctxt in"
+  setting, in a popup window (see Where ctxt opens). A header
   over every screen holds the profile switcher and the connection health
   (see Profile switcher). Its start view is the capture form: kind tabs
   Page / Highlight / Element / Note, hints with
   `@mention` / `#tag` completion and suggested chips, an optional note
   (same completion), the stance, and a footer
   naming the target profile beside the submit button (see Capture form).
-- Options: server URL, API token, default profile.
+- Options: server URL, API token, default profile, where ctxt opens. The
+  options page opens in a tab of its own on every browser (see Where ctxt
+  opens).
 - Keyboard commands: `clip-page` (Alt+Shift+C), `clip-selection`
   (Alt+Shift+S) and `switch-profile` (Alt+Shift+P); Option+Shift on macOS.
   Ctrl/Command+Shift+C is taken by DevTools inspect and Ctrl/Command+Shift+P
@@ -280,9 +284,9 @@ URL and token can be overridden.
 
 Besides the server, options hold the default profile (suggested from the
 server's profiles, free text when they cannot be loaded), a default pipeline,
-the domain lists, lookups, redaction and the two stance default settings
+the domain lists, lookups, redaction, the two stance default settings
 (`neutral` for highlights, none for other captures; clearing a pick saves
-none). The options page stores them; the capture form applies them to the
+none) and where ctxt opens (automatic; see Where ctxt opens). The options page stores them; the capture form applies them to the
 next capture (the in-page card will too). The token is not among them.
 
 They are kept in the extension's own database on this device (IndexedDB),
@@ -306,6 +310,58 @@ default profile and the default pipeline, the profile picked in the side
 panel and the token, unless the same save enters new ones: nothing chosen
 for one server goes to another. The options page empties both fields as
 soon as the typed server is on another origin.
+
+## Where ctxt opens
+
+**Options page.** It opens in a tab of its own on every browser: the
+manifest carries `options_ui.open_in_tab: true` (Exo's default;
+`src/manifest.build.test.ts` pins it for both targets, and `exo check
+--strict` shows no `options-embedded` warning). An embedded page shows
+inside `chrome://extensions`, which Brave and other Chromium derivatives do
+not render: the Options entry lands on the extension details page. The
+sidebar's "Open options" button calls Exo's `openOptions()`
+(`@exo/cli/options`) through `settingsLink` (`src/options-link.ts`), never
+`runtime.openOptionsPage()` (a test refuses that call anywhere in `src/`).
+
+**Side panel or window.** The options setting "Open ctxt in" picks where the
+toolbar button, shortcuts, menus and the address bar open the sidebar page:
+
+| Choice | Opens |
+| --- | --- |
+| Automatic (default) | a popup window in Brave, the side panel elsewhere |
+| Side panel | the side panel (Firefox: sidebar), in Brave too |
+| Window | the sidebar page in a 400 px popup window |
+
+Brave has the side panel API, but `sidePanel.open()` may resolve there
+without showing anything, so no fallback can notice. Brave is detected only
+through its documented `navigator.brave.isBrave()`, never the user agent.
+The worker asks it itself when it has `navigator.brave`; otherwise the side
+panel and the options page answer it when they load (the settings service's
+`noteBrave`, extension pages only). The answer is kept in the settings
+database (`braveBrowser`, not a setting) so the worker has it at start.
+
+Every open goes through `PanelOpener` (`src/panel.ts`), which holds the
+setting and the Brave answer in memory and calls Exo's
+`panel.open(target, { prefer })` synchronously inside the gesture: nothing
+is read first. A gesture that wakes the worker comes before any storage
+read: until then it asks for automatic, Brave only if the worker's own
+`navigator.brave` says so. Exo falls back to a popup window, then a tab,
+when the native panel is missing or rejects (a lost gesture, a browser
+without `sidePanel`); the worker logs that fallback with its cause
+(`panel: the side panel did not open; opened a window instead:`), and a
+window or tab in place of the asked surface for any other reason.
+
+Toolbar button: with the side panel, Exo's `openOnActionClick` keeps
+today's behaviour (Chrome opens the panel itself, Firefox's click listener
+toggles the sidebar). With a window, that behaviour is turned off and the
+action click handler opens the window; a click that woke the worker opens
+it once the setting is read (a window needs no gesture).
+
+Known limits: in a window the sidebar reads "this page" from its own
+window, which holds only itself, and a route handed for the gesture's
+window (an omnibox search, an object) is not taken there; the window opens
+on the start view. On Firefox with Window chosen, a toolbar click that
+wakes the background script also toggles the sidebar once.
 
 - Domain lists, one entry per line: `example.com` matches that host only.
   On the allow list `*.example.com` matches its subdomains only; on the deny
@@ -707,7 +763,8 @@ One navigation model for every surface:
   commands, the omnibox, later "open" links; pages call it over
   `navigateService`, extension pages only). It opens the sidebar today: the
   panel opens first, synchronously inside the gesture, through the Exo panel
-  primitive (Chrome side panel, Firefox sidebar), then the route is left in
+  primitive (Chrome side panel, Firefox sidebar, or a popup window per "Open
+  ctxt in", see Where ctxt opens), then the route is left in
   `storage.session` (memory only, not readable by content scripts) for that
   window's sidebar, which takes and clears it. A route opens only in the
   sidebar whose window id equals its own (both unknown included); a route
@@ -785,7 +842,7 @@ fixtures and the options, side panel and badge helpers.
 
 | Spec | Checks | State |
 | --- | --- | --- |
-| `surface` | side panel and options render; no popup | runs |
+| `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Automatic chosen); the sidebar's "Open options" opens `options.html` in a tab | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded | runs |
@@ -856,8 +913,10 @@ dependency the bundle does not reach yet, and gives no licence text for
 `wxt` and `@wxt-dev/browser`, which ship none. `src/zip.build.test.ts`
 builds a copy with exo's notices back on and checks that
 `THIRD_PARTY_NOTICES.txt` names every package exo measured, with its licence
-text. The Firefox sources archive holds `package.json`, `src/` without
-tests and the project `LICENSE`, which exo archives whatever the notices
+text. The Firefox sources archive holds what exo archives for a reviewer to
+rebuild from (`package.json`, `src/` without tests, `public/`,
+`exo.config.ts`, `pnpm-workspace.yaml`, `tsconfig.json`, `README.md`) and
+the project `LICENSE`, which exo archives whatever the notices
 setting; with `notices: false` it adds no notices file there
 (`notices.includeSources` is part of the same setting), and nothing else
 from `.exo/` (the `make` reports `zip.json` and `check.json` stay out). It
