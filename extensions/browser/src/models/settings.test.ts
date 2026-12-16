@@ -22,6 +22,7 @@ describe('SETTINGS_DEFAULTS', () => {
       redactCustom: [],
       defaultHighlightStance: 'neutral',
       defaultStance: null,
+      openIn: 'auto',
     });
   });
 
@@ -174,6 +175,18 @@ describe('checkSettingsPatch', () => {
   it.each(['defaultHighlightStance', 'defaultStance'] as const)('rejects a %s that is not a stance', (field) => {
     expect(checkSettingsPatch({ [field]: 'Agree' as never })).toEqual({ ok: false, field, reason: 'not a stance' });
     expect(checkSettingsPatch({ [field]: 3 as never })).toEqual({ ok: false, field, reason: 'not a stance' });
+  });
+
+  it.each(['auto', 'panel', 'window'] as const)('accepts %s for where ctxt opens', (openIn) => {
+    expect(checkSettingsPatch({ openIn })).toEqual({ ok: true, patch: { openIn } });
+  });
+
+  it.each(['tab', 'Window', '', null, 1])('rejects %p for where ctxt opens', (openIn) => {
+    expect(checkSettingsPatch({ openIn: openIn as never })).toEqual({
+      ok: false,
+      field: 'openIn',
+      reason: 'not automatic, side panel or window',
+    });
   });
 
   it('rejects a value of the wrong type', () => {

@@ -88,6 +88,7 @@ export function fakeChrome(base = BASE) {
     runtime: {
       id: EXT_ID,
       getURL: (p: string) => `${base}/${p}`,
+      getManifest: () => ({ side_panel: { default_path: 'sidepanel.html' } }),
       onMessage: toWorker,
       sendMessage: (m: unknown) => deliver(m, {}),
       onConnect: new Event(),
@@ -95,7 +96,11 @@ export function fakeChrome(base = BASE) {
       onStartup: new Event(),
     },
     storage,
-    sidePanel: { setPanelBehavior: jest.fn(async () => undefined), open: jest.fn(async (_: object) => undefined) },
+    sidePanel: {
+      setPanelBehavior: jest.fn(async (_: { openPanelOnActionClick?: boolean }) => undefined),
+      open: jest.fn(async (_: object) => undefined),
+    },
+    windows: { create: jest.fn(async (_: object) => ({ id: 99 })) },
     commands: { onCommand: new Event<CommandListener>() },
     omnibox: {
       onInputStarted: new Event<() => void>(),
@@ -109,6 +114,7 @@ export function fakeChrome(base = BASE) {
       onClicked: new Event<MenuClickListener>(),
     },
     action: {
+      onClicked: new Event<(tab?: { id?: number; windowId?: number }) => void>(),
       setBadgeText: jest.fn(async (_: { tabId?: number; text: string }) => undefined),
       setBadgeBackgroundColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
       setBadgeTextColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),

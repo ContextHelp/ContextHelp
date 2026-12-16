@@ -340,6 +340,8 @@ describe('registerOmnibox', () => {
     (listeners.started as () => void)();
     await flush();
     (listeners.entered as unknown as (t: string, d: string) => void)('private words', 'currentTab');
+    // The rejection passes the panel's fallback attempt first: two rounds.
+    await flush();
     await flush();
     expect(sideOpen).toHaveBeenCalledWith({ windowId: 7 });
     expect(error).toHaveBeenCalled();

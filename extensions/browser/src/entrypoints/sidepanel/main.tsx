@@ -1,3 +1,4 @@
+import { openOptions } from '@exo/cli/options';
 import { createBus, createExtensionTransport, type PortLike, type RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { createRoot } from 'react-dom/client';
@@ -19,12 +20,14 @@ import { PREVIEW_PORT } from '../../services/preview';
 import { createFormDraft } from '../../assist/related-draft';
 import { watchSettingsChanged } from '../../data/settings-events';
 import { settingsService } from '../../services/settings';
+import { reportBrave } from '../../open-in';
+import { settingsLink } from '../../options-link';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
 import { Sidebar } from './Sidebar';
 
 declare const chrome: {
-  runtime: RuntimeLike & { openOptionsPage(): Promise<void>; connect(info: { name: string }): PortLike };
+  runtime: RuntimeLike & { connect(info: { name: string }): PortLike };
   windows: { getCurrent(): Promise<{ id?: number }> };
   commands: { getAll(): Promise<Array<{ name?: string; shortcut?: string }>> };
 };
@@ -50,7 +53,10 @@ const services: FormServices = {
 // The form's draft lives as long as the panel page: opening a related
 // object and coming back keeps it.
 const draft = createFormDraft();
-const openOptions = () => void chrome.runtime.openOptionsPage();
+// The settings link: Exo's openOptions, the options page in a tab on every browser.
+const openSettings = settingsLink(openOptions);
+// Automatic "Open ctxt in" needs to know Brave; the worker may lack navigator.brave.
+void reportBrave(navigator, (brave) => settingsService.get().noteBrave(brave));
 
 // Routes are handed over per window; with the window unknown, take any.
 const windowId = chrome.windows.getCurrent().then(
@@ -88,7 +94,7 @@ void Promise.all([windowId, shortcut]).then(([id, keys]) => {
       switcher={pendingSwitcher}
       windowId={id}
       shortcut={keys}
-      openOptions={openOptions}
+      openOptions={openSettings}
       home={
         <>
           <PageSearch />

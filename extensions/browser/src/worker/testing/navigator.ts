@@ -1,5 +1,5 @@
 /** A real Navigator over a panel and an in-memory route store, for gesture tests. Test-only. */
-import type { PanelLike } from '../../panel';
+import { PanelOpener, type PanelLike } from '../../panel';
 import type { HandoffStore, PendingRoute, RouteStore, SwitcherRequest, SwitcherStore } from '../../routes/handoff';
 import { Navigator, sidebarSurface } from '../navigate';
 
@@ -30,5 +30,5 @@ export function memorySwitcherStore(): SwitcherStore & { writes: Array<SwitcherR
 
 export function sidebarNavigator(panel: PanelLike) {
   const store = memoryRouteStore();
-  return { navigator: new Navigator(sidebarSurface(panel, store)), store };
+  return { navigator: new Navigator(sidebarSurface(new PanelOpener(panel), store)), store };
 }

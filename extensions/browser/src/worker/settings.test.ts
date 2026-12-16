@@ -44,11 +44,12 @@ function setup(
   const onServerChanged = jest.fn();
   const onChanged = jest.fn();
   const onWritten = jest.fn();
+  const onBrave = jest.fn(async (_: boolean) => {});
   const service = new SettingsService(
     { settings: set, token: stores.token, activeProfile: stores.activeProfile },
-    { connect, onTokenSaved, onServerChanged, onChanged, onWritten },
+    { connect, onTokenSaved, onServerChanged, onChanged, onWritten, onBrave },
   );
-  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, connect, service };
+  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, onBrave, connect, service };
 }
 
 describe('SettingsService.get', () => {
@@ -68,6 +69,7 @@ describe('SettingsService.get', () => {
       redactCustom: ok([]),
       defaultHighlightStance: ok('neutral'),
       defaultStance: ok(null),
+      openIn: ok('auto'),
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -295,6 +297,45 @@ describe('SettingsService.update', () => {
   });
 });
 
+describe('SettingsService.update: where ctxt opens', () => {
+  it('saves the choice and names it among the fields written', async () => {
+    const { set, service, onWritten } = setup();
+    const res = await service.update({ openIn: 'window' });
+    expect(await set.stores.openIn.read()).toEqual({ ok: true, value: 'window' });
+    expect(res.settings.openIn).toEqual({ status: 'ok', value: 'window' });
+    expect(onWritten).toHaveBeenLastCalledWith(new Set(['openIn']));
+  });
+
+  it('refuses anything but automatic, side panel or window, writing nothing', async () => {
+    const { set, service, onWritten } = setup();
+    await expect(service.update({ openIn: 'tab' as never })).rejects.toThrow('settings: openIn: not automatic, side panel or window');
+    expect(await set.stores.openIn.read()).toEqual({ ok: true, value: 'auto' });
+    expect(onWritten).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsService.noteBrave', () => {
+  it("hands a page's navigator.brave answer to the worker", async () => {
+    const { service, onBrave } = setup();
+    await service.noteBrave(true);
+    await service.noteBrave(false);
+    expect(onBrave.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it.each(['yes', 1, null, undefined, {}])('refuses %p, handing nothing on', async (v) => {
+    const { service, onBrave } = setup();
+    await expect(service.noteBrave(v as never)).rejects.toThrow('settings: brave: not true or false');
+    expect(onBrave).not.toHaveBeenCalled();
+  });
+
+  it('is not a setting: nothing written, pages not told', async () => {
+    const { service, onWritten, onChanged } = setup();
+    await service.noteBrave(true);
+    expect(onWritten).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+});
+
 describe('SettingsService.testConnection', () => {
   const fail = (e: unknown) => async () => {
     throw e;
@@ -346,6 +387,7 @@ describe('settings service over the transport', () => {
       expect(JSON.stringify(view)).not.toContain(TOKEN);
       const res = await proxy.update({ defaultProfile: 'p' });
       expect(JSON.stringify(res)).not.toContain(TOKEN);
+      await expect(proxy.noteBrave(true)).resolves.toBeUndefined();
     } finally {
       stop();
     }

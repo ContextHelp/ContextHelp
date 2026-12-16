@@ -1,6 +1,7 @@
 import { checkServerUrl, isLoopbackHost } from '../env/server-url';
 import { utf8Bytes } from './selection-draft';
 import { isStanceValue, type Stance } from './captures';
+import { isOpenIn, type OpenIn } from '../open-in';
 
 /**
  * The options-page settings besides the server and instance name. The worker keeps
@@ -25,6 +26,8 @@ export interface Settings {
   defaultHighlightStance: Stance | null;
   /** Stance page, element and note captures start with; null = none. */
   defaultStance: Stance | null;
+  /** Where ctxt opens: the side panel, a window, or automatic (a window in Brave). */
+  openIn: OpenIn;
 }
 
 export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
@@ -37,6 +40,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
   redactCustom: [],
   defaultHighlightStance: 'neutral',
   defaultStance: null,
+  openIn: 'auto',
 });
 
 /** Whether `serverUrl` points at this computer (loopback host); false if it does not parse. */
@@ -108,6 +112,7 @@ export const SETTING_FIELDS = [
   'redactCustom',
   'defaultHighlightStance',
   'defaultStance',
+  'openIn',
 ] as const satisfies readonly (keyof StoredSettings)[];
 
 /** Size and count limits, the same for a page's patch and for a stored value. */
@@ -252,6 +257,10 @@ export function checkSettingsPatch(patch: SettingsFieldsPatch): SettingsPatchChe
     if (v === undefined) continue;
     if (v !== null && !isStanceValue(v)) return bad(field, 'not a stance');
     out[field] = v;
+  }
+  if (patch.openIn !== undefined) {
+    if (!isOpenIn(patch.openIn)) return bad('openIn', 'not automatic, side panel or window');
+    out.openIn = patch.openIn;
   }
   return { ok: true, patch: out };
 }

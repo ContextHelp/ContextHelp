@@ -2,6 +2,7 @@ import { createPanel, type PanelSeam } from '@exo/cli/panel';
 import type { PendingRoute, RouteStore } from '../routes/handoff';
 import { HOME, InvalidRoute, type Target } from '../routes/targets';
 import type { Opening } from '../services/navigate';
+import { PanelOpener } from '../panel';
 import { Navigator, sidebarSurface, type Surface } from './navigate';
 
 /** A route store in memory, recording writes. */
@@ -26,7 +27,7 @@ function chromePanel() {
   const order: string[] = [];
   const open = jest.fn(async (_t: object) => void order.push('open'));
   const seam: PanelSeam = { sidePanel: { open, setPanelBehavior: jest.fn(async () => undefined) } };
-  return { panel: createPanel(seam), open, order };
+  return { panel: new PanelOpener(createPanel(seam)), open, order };
 }
 
 function firefoxPanel() {
@@ -36,7 +37,7 @@ function firefoxPanel() {
     sidebarAction: { open, close: jest.fn(), toggle: jest.fn() },
     action: { onClicked: { addListener: jest.fn(), removeListener: jest.fn() } },
   };
-  return { panel: createPanel(seam), open, order };
+  return { panel: new PanelOpener(createPanel(seam)), open, order };
 }
 
 const OBJECT: Target = { kind: 'object', id: 'o1' };
@@ -148,5 +149,26 @@ describe('navigate() surfaces', () => {
     });
     await nav.navigate(OBJECT);
     expect(fallback.got).toHaveLength(1);
+  });
+});
+
+describe('navigate() where the settings ask for a window', () => {
+  it('opens the panel page in a popup window, synchronously, and still hands the route over', async () => {
+    const create = jest.fn(async (_: object) => ({}));
+    const sideOpen = jest.fn(async (_: object) => undefined);
+    const opener = new PanelOpener(
+      createPanel({
+        sidePanel: { open: sideOpen, setPanelBehavior: jest.fn(async () => undefined) },
+        runtime: { getURL: (p) => `chrome-extension://id/${p}`, getManifest: () => ({ side_panel: { default_path: 'sidepanel.html' } }) },
+        windows: { create },
+      }),
+    );
+    opener.load({ openIn: 'window', brave: false });
+    const store = memoryStore();
+    const done = new Navigator(sidebarSurface(opener, store)).navigate(OBJECT, { tabId: 7, windowId: 3 });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: 'chrome-extension://id/sidepanel.html', type: 'popup' }));
+    expect(sideOpen).not.toHaveBeenCalled();
+    await done;
+    expect(store.writes).toEqual([{ path: '/objects/o1', windowId: 3 }]);
   });
 });

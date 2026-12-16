@@ -1,5 +1,5 @@
 import { defineBackground, detectSeam, registerForGrantedOrigins } from '@exo/cli';
-import { panel } from '@exo/cli/panel';
+import { createPanel, detectPanelSeam, panel } from '@exo/cli/panel';
 import type { RuntimeLike, TabsLike } from '@exo/messaging';
 import { permissions } from '@exo/permissions';
 import { createIndexedDbAdapter } from '@exo/storage';
@@ -19,7 +19,8 @@ import { createLookupStore } from '../models/lookups';
 import { PageCapturesCache } from '../models/page-captures';
 import { activeProfile } from '../models/session';
 import { createSittingStore } from '../models/sittings';
-import { registerPanelBehavior } from '../panel';
+import { hasBraveApi, detectBrave, type BraveNavigator } from '../open-in';
+import { PanelOpener, registerToolbar, type ActionClicked, type PanelLike } from '../panel';
 import { ContentScriptRegistration } from '../permissions/register';
 import { serverPattern } from '../origin';
 import { pendingRoute, pendingSwitcher } from '../routes/pending';
@@ -47,7 +48,7 @@ import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
 import { TabAccessWorker } from '../worker/tab-access';
-import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
+import { SETTINGS_DATABASE, createBraveStore, createSettingsStores, seedSettings } from '../worker/settings-store';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -72,7 +73,7 @@ declare const chrome: {
     onActivated: { addListener(fn: (info: { tabId: number }) => void): void };
     onRemoved: { addListener(fn: (tabId: number) => void): void };
   };
-  action: BadgeAction;
+  action: BadgeAction & { onClicked: ActionClicked };
   omnibox: OmniboxLike;
   permissions: {
     contains(p: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
@@ -100,7 +101,8 @@ export default defineBackground(() => {
   // The settings live in the extension's own database, which only the
   // extension origin opens: content scripts can write storage.local and
   // storage.sync, never this. A setting that cannot be read fails closed.
-  const settingsSet = createSettingsStores({ adapter: createIndexedDbAdapter({ database: SETTINGS_DATABASE }) });
+  const settingsDb = createIndexedDbAdapter({ database: SETTINGS_DATABASE });
+  const settingsSet = createSettingsStores({ adapter: settingsDb });
   const stored = settingsSet.stores;
 
   // The content script on the http(s) sites the user granted, never on the
@@ -393,15 +395,47 @@ export default defineBackground(() => {
   // themselves only on install and update. Every gesture opens a view
   // through navigate(): the sidebar on the route today; a full-tab page
   // claims targets with navigator.register later.
-  registerPanelBehavior(panel);
-  const navigator = new Navigator(sidebarSurface(panel, pendingRoute));
+  //
+  // Where gestures open ctxt (src/panel.ts): the "Open ctxt in" setting and
+  // whether this is Brave, held in memory so nothing is read before the
+  // open. Exo's live `panel.open` drops its options, so opens go through a
+  // panel built per call; the fallback is reported by the opener, not
+  // twice. The toolbar keeps one shared panel: Firefox's click listener
+  // must be the same one to remove.
+  const livePanel: PanelLike = {
+    open: (target, options) => createPanel({ ...detectPanelSeam(), onWarn: () => undefined }).open(target, options),
+    openOnActionClick: (enabled) => panel.openOnActionClick(enabled),
+  };
+  const workerNavigator = (globalThis as { navigator?: BraveNavigator }).navigator;
+  const opener = new PanelOpener(livePanel, { braveHint: hasBraveApi(workerNavigator) });
+  registerToolbar(livePanel, opener, chrome.action.onClicked);
+  const braveStore = createBraveStore({ adapter: settingsDb });
+  /** Keep a navigator.brave answer, from this worker or a page, and decide from it. */
+  const keepBrave = async (brave: boolean) => {
+    opener.load({ brave });
+    const r = await braveStore.read();
+    if (!r.ok || r.value !== brave) await braveStore.set(brave);
+  };
+  const readOpenIn = async () => {
+    const r = await stored.openIn.read();
+    return r.ok ? r.value : 'auto';
+  };
+  void (async () => {
+    const [openIn, kept] = await Promise.all([readOpenIn(), braveStore.read()]);
+    opener.load({ openIn, brave: kept.ok ? kept.value : false });
+    if (hasBraveApi(workerNavigator)) await keepBrave(await detectBrave(workerNavigator));
+  })().catch((err: unknown) => {
+    console.error('panel: where ctxt opens:', err instanceof Error ? err.message : String(err));
+    if (!opener.known) opener.load({});
+  });
+  const navigator = new Navigator(sidebarSurface(opener, pendingRoute));
   const gestures = {
     navigate: (t: Target, at?: Opening) => navigator.navigate(t, at),
     capture,
     activeTabId,
     card: { open: (tabId: number) => content.openCard(tabId) },
   };
-  registerCommands({ ...gestures, openSwitcher: sidebarSwitcher(panel, pendingSwitcher) });
+  registerCommands({ ...gestures, openSwitcher: sidebarSwitcher(opener, pendingSwitcher) });
   registerMenus(gestures);
 
   // A new token resends the captures parked as unauthorized, same keys. A
@@ -426,7 +460,9 @@ export default defineBackground(() => {
         else if (['lookupsEnabled', 'domainAllow', 'domainDeny'].some((f) => written.has(f as keyof StoredSettings)))
           void forgetLookups();
         else if (written.has('defaultProfile')) void badge.refresh();
+        if (written.has('openIn')) void readOpenIn().then((openIn) => opener.load({ openIn }));
       },
+      onBrave: keepBrave,
     },
   );
   serveTokenServices(bus, { settings, api });

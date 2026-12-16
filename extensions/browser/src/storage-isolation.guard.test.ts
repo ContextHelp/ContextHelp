@@ -86,6 +86,7 @@ interface Allowed {
 const ALLOWED: Allowed[] = [
   { file: 'worker/settings-store.ts', snippet: 'persisted<StoredSettings[K]>(', covers: ['persisted'] },
   { file: 'worker/settings-store.ts', snippet: 'persisted<SettingsMeta>(', covers: ['persisted'] },
+  { file: 'worker/settings-store.ts', snippet: "persisted<boolean>('braveBrowser'", covers: ['persisted'] },
   { file: 'models/day-counter.ts', snippet: 'persisted<DayRecord>(', covers: ['persisted'] },
   { file: 'models/day-counter.ts', snippet: 'persisted<DayLimitsMeta>(', covers: ['persisted'] },
   { file: 'models/day-counter.ts', snippet: 'createDayCounter({', covers: ['day-counter'] },
@@ -216,6 +217,7 @@ const SETTING_KEYS = [
   'redactCustom',
   'defaultHighlightStance',
   'defaultStance',
+  'openIn',
 ];
 const SETTINGS_CONTAINER = new RegExp(`\\bpersisted\\s*(<.*?>)?\\s*\\(\\s*['"\`](${SETTING_KEYS.join('|')})['"\`]`);
 

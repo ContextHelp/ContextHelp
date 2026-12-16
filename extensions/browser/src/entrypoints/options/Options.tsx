@@ -17,7 +17,9 @@ import { settingsService } from '../../services/settings';
 import { BUILD } from '../../settings';
 import type { ConnectionState, SettingsView } from '../../worker/settings';
 import type { Stance } from '../../models/captures';
+import type { OpenIn } from '../../open-in';
 import { StancePicker } from '../../ui/composites/StancePicker';
+import { STANCE_PICKED_ITEM } from '../../ui/stance';
 import { Alert } from '../../ui/primitives/alert';
 import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
@@ -26,6 +28,7 @@ import { Checkbox } from '../../ui/primitives/checkbox';
 import { Input } from '../../ui/primitives/input';
 import { Separator } from '../../ui/primitives/separator';
 import { Textarea } from '../../ui/primitives/textarea';
+import { ToggleGroup, ToggleGroupItem } from '../../ui/primitives/toggle-group';
 
 /** Field names as the form labels them, for validation messages. */
 const LABELS: Record<keyof SettingsFieldsPatch, string> = {
@@ -41,7 +44,11 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
   redactCustom: 'Also redact this exact text',
   defaultHighlightStance: 'Default stance for highlights',
   defaultStance: 'Default stance for other captures',
+  openIn: 'Open ctxt in',
 };
+
+/** The "Open ctxt in" choices, in the order shown. */
+const OPEN_IN_LABELS: Record<OpenIn, string> = { auto: 'Automatic', panel: 'Side panel', window: 'Window' };
 
 /** The visible message per connection state. */
 const CONNECTION: Record<ConnectionState, string> = {
@@ -136,6 +143,7 @@ export function Options() {
   const [redactCustom, setRedactCustom] = useState('');
   const [highlightStance, setHighlightStance] = useState<Stance | null>(null);
   const [otherStance, setOtherStance] = useState<Stance | null>(null);
+  const [openIn, setOpenIn] = useState<OpenIn | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profilesFailed, setProfilesFailed] = useState(false);
   const [message, setMessage] = useState<Message>(null);
@@ -172,6 +180,10 @@ export function Options() {
     setRedactCustom(lines(value('redactCustom', [])));
     setHighlightStance(value('defaultHighlightStance', null));
     setOtherStance(value('defaultStance', null));
+    // Unreadable: nothing chosen, nothing to send back.
+    const open = view.openIn;
+    setOpenIn(open.status === 'ok' ? open.value : null);
+    if (open.status !== 'ok') causes.openIn = open.status;
     setHasToken(view.hasToken);
     setFailed(causes);
     setEntered(new Set());
@@ -247,6 +259,7 @@ export function Options() {
       ...(live('redactCustom') ? { redactCustom: parseList(redactCustom) } : {}),
       ...(live('defaultHighlightStance') ? { defaultHighlightStance: highlightStance } : {}),
       ...(live('defaultStance') ? { defaultStance: otherStance } : {}),
+      ...(live('openIn') && openIn !== null ? { openIn } : {}),
     };
     const checked = checkSettingsPatch(fields);
     if (!checked.ok || (serverLive && !pattern)) {
@@ -491,6 +504,35 @@ export function Options() {
               />
               {unreadable('defaultStance', LABELS.defaultStance)}
               <Help>Page, element and note captures start with this stance. Pick the selected one again for none.</Help>
+            </Field>
+            <Separator />
+            <Field>
+              <span id="openIn" className={LABEL}>{LABELS.openIn}</span>
+              {/* One exclusive choice, written as the stance picker writes its own: one tab stop, arrows between. */}
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                spacing={1}
+                role="radiogroup"
+                aria-labelledby="openIn"
+                value={openIn ?? ''}
+                disabled={!live('openIn')}
+                // Clicking the chosen one again keeps it: one is always chosen.
+                onValueChange={(v) => v && setOpenIn(v as OpenIn)}
+                className="flex-wrap"
+              >
+                {(Object.keys(OPEN_IN_LABELS) as OpenIn[]).map((v) => (
+                  <ToggleGroupItem key={v} value={v} className={STANCE_PICKED_ITEM}>
+                    {OPEN_IN_LABELS[v]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              {unreadable('openIn', LABELS.openIn)}
+              <Help>
+                Where the toolbar button, shortcuts, menus and the address bar open ctxt. Automatic opens a window in
+                Brave, where the side panel may not show, and the side panel elsewhere.
+              </Help>
             </Field>
             <Separator />
             <Field>

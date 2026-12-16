@@ -1,4 +1,4 @@
-import type { PanelLike } from '../panel';
+import type { PanelOpen } from '../panel';
 import type { RouteStore, SwitcherStore } from '../routes/handoff';
 import { InvalidRoute, parsePath, toPath, type Target } from '../routes/targets';
 import type { NavigateService, Opening } from '../services/navigate';
@@ -72,9 +72,10 @@ function checkOpening(at: unknown): Opening {
 /**
  * The sidebar as a surface: open the panel first, synchronously (Chrome on
  * the gesture's tab or window, Firefox in the current window, both through
- * the Exo panel primitive), then leave the route for it to take.
+ * the Exo panel primitive; a window instead where the settings ask for one,
+ * src/panel.ts), then leave the route for it to take.
  */
-export function sidebarSurface(panel: PanelLike, store: RouteStore): Surface {
+export function sidebarSurface(panel: PanelOpen, store: RouteStore): Surface {
   return {
     open(_target, path, at) {
       const opened = panel.open(at);
@@ -89,7 +90,7 @@ export function sidebarSurface(panel: PanelLike, store: RouteStore): Surface {
  * first, synchronously, as `sidebarSurface` does, then leave the request
  * for the sidebar to take. A panel that does not open is asked nothing.
  */
-export function sidebarSwitcher(panel: PanelLike, store: SwitcherStore, now: () => number = Date.now) {
+export function sidebarSwitcher(panel: PanelOpen, store: SwitcherStore, now: () => number = Date.now) {
   return (at: Opening): Promise<void> =>
     panel.open(at).then(() => store.set({ ...(at.windowId !== undefined ? { windowId: at.windowId } : {}), at: now() }));
 }

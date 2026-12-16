@@ -105,7 +105,8 @@ export default defineConfig(({ mode, publicEnv }) => {
 
     // Raw manifest hatch. The side panel is the only extension surface:
     // there is no popup entrypoint, and the worker sets the toolbar click to
-    // open the panel (src/panel.ts). Install-time permissions, all without
+    // open the panel, or the panel page in a popup window where the "Open
+    // ctxt in" setting asks for one (src/panel.ts). Install-time permissions, all without
     // an install warning: activeTab (toolbar click and commands grant the
     // current tab), alarms (capture retry, sent-capture job poll, pending sweep),
     // contextMenus (right-click clips), sidePanel (chrome only, see

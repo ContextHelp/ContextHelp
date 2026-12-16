@@ -132,6 +132,14 @@ describe.each(Object.keys(DIST) as (keyof typeof DIST)[])('emitted production ma
     });
   });
 
+  // Embedded options (open_in_tab false) render inside chrome://extensions,
+  // which Brave and other Chromium derivatives do not show: the Options
+  // entry lands on the extension details page. In a tab, every browser
+  // shows the page.
+  it('opens the options page in its own tab', () => {
+    expect((manifest.options_ui as { open_in_tab?: unknown }).open_in_tab).toBe(true);
+  });
+
   // The address bar keyword. It needs no permission and adds no
   // install warning: the install set above stays exact.
   it('registers the ctxt omnibox keyword', () => {

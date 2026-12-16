@@ -145,6 +145,7 @@ function seed(url: string, token: string) {
   mockValues.set('redactCustom', []);
   mockValues.set('defaultHighlightStance', 'neutral');
   mockValues.set('defaultStance', null);
+  mockValues.set('openIn', 'auto');
   mockMeta.set('meta', { seeded: true });
 }
 
@@ -492,6 +493,60 @@ describe('Options', () => {
     fireEvent.change(field('Default profile (optional)'), { target: { value: 'typed' } });
     await click('Save');
     expect(mockStore.get('defaultProfile')).toBe('typed');
+  });
+
+  describe('Open ctxt in', () => {
+    const OPEN_IN = 'Open ctxt in';
+    const group = () => screen.getByRole('radiogroup', { name: OPEN_IN });
+    const checked = () =>
+      within(group())
+        .getAllByRole('radio')
+        .filter((r) => r.getAttribute('aria-checked') === 'true')
+        .map((r) => r.textContent);
+
+    it('offers automatic, side panel and window; automatic by default', async () => {
+      render(<Options />);
+      await hydrated();
+      expect(within(group()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Automatic', 'Side panel', 'Window']);
+      expect(checked()).toEqual(['Automatic']);
+    });
+
+    it('shows the saved choice', async () => {
+      mockValues.set('openIn', 'window');
+      render(<Options />);
+      await hydrated();
+      expect(checked()).toEqual(['Window']);
+    });
+
+    it('saves a picked choice; picking the chosen one again keeps it', async () => {
+      render(<Options />);
+      await hydrated();
+      fireEvent.click(within(group()).getByRole('radio', { name: 'Side panel' }));
+      fireEvent.click(within(group()).getByRole('radio', { name: 'Side panel' }));
+      expect(checked()).toEqual(['Side panel']);
+      await click('Save');
+      expect(mockValues.get('openIn')).toBe('panel');
+      expect(screen.getByRole('status').textContent).toBe('Saved.');
+    });
+
+    it('says what automatic does', async () => {
+      render(<Options />);
+      await hydrated();
+      expect(screen.getByText(/Automatic opens a window in Brave, where the side panel may not show, and the side panel elsewhere\./)).toBeTruthy();
+    });
+
+    it('an unreadable choice is shown empty, left out of a save, and can be entered again', async () => {
+      mockBroken.set('openIn', 'unreadable');
+      render(<Options />);
+      await hydrated();
+      expect(checked()).toEqual([]);
+      await click('Save');
+      expect(mockUpdates.at(-1)).not.toHaveProperty('openIn');
+      await click(`Enter a new value: ${OPEN_IN}`);
+      fireEvent.click(within(group()).getByRole('radio', { name: 'Window' }));
+      await click('Save');
+      expect(mockValues.get('openIn')).toBe('window');
+    });
   });
 
   describe('Stance defaults', () => {

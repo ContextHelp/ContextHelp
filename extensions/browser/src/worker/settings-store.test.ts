@@ -10,6 +10,7 @@ import { persisted } from '@exo/storage';
 import { SETTINGS_DEFAULTS, type StoredSettings } from '../models/settings';
 import {
   SETTINGS_DATABASE,
+  createBraveStore,
   createSettingsStores,
   guarded,
   seedSettings,
@@ -173,7 +174,7 @@ describe('createSettingsStores', () => {
     expect(SETTINGS_DATABASE).toBe('ctxt-settings');
   });
 
-  it('holds the 11 settings, each reading lost on a new database', async () => {
+  it('holds the 12 settings, each reading lost on a new database', async () => {
     const { stores } = createSettingsStores({ adapter: createMemoryStorageAdapter() });
     expect(Object.keys(stores).sort()).toEqual(Object.keys(DEFAULTS).sort());
     for (const s of Object.values(stores)) expect(await s.read()).toMatchObject({ ok: false, cause: 'lost' });
@@ -260,5 +261,29 @@ describe('10: stored-value caps', () => {
     ['defaultHighlightStance', 'agree', true],
   ])('%s %#', (field, v, ok) => {
     expect(valid(field, v)).toBe(ok);
+  });
+});
+
+describe('createBraveStore', () => {
+  it('reads lost on a new database, and keeps the answer for a fresh worker', async () => {
+    const adapter = createMemoryStorageAdapter();
+    expect(await createBraveStore({ adapter }).read()).toMatchObject({ ok: false, cause: 'lost' });
+    await createBraveStore({ adapter }).set(true);
+    expect(await createBraveStore({ adapter }).read()).toEqual({ ok: true, value: true });
+  });
+
+  it('reads invalid for anything but true or false', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const raw = persisted<unknown>('braveBrowser', null, { adapter });
+    await raw.ready;
+    await raw.set('yes');
+    expect(await createBraveStore({ adapter }).read()).toMatchObject({ ok: false, cause: 'invalid' });
+  });
+
+  it('is not a setting: install seeding and meta neither write nor wait for it', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const set = createSettingsStores({ adapter });
+    expect(await seedSettings(set, DEFAULTS)).toBe(true);
+    expect(await createBraveStore({ adapter }).read()).toMatchObject({ ok: false, cause: 'lost' });
   });
 });

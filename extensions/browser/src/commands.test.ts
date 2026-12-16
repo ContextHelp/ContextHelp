@@ -5,6 +5,7 @@ import { CLIP_COMMANDS, COMMANDS, SWITCH_PROFILE, handleCommand, registerCommand
 import type { Gestures } from './gestures';
 import type { PendingRoute } from './routes/handoff';
 import { sidebarNavigator, memorySwitcherStore } from './worker/testing/navigator';
+import { PanelOpener } from './panel';
 import { sidebarSwitcher } from './worker/navigate';
 import type { SwitcherRequest } from './routes/handoff';
 import { NotImplemented, type CaptureRequest } from './services/contracts';
@@ -33,7 +34,7 @@ const gestures = (panel = chromePanel): CommandGestures => {
   const asks = memorySwitcherStore();
   switcher = asks.writes;
   const g: Gestures = { navigate: (t, at) => navigator.navigate(t, at), capture: { request }, activeTabId, card: { open: openCard } };
-  return { ...g, openSwitcher: sidebarSwitcher(panel, asks) };
+  return { ...g, openSwitcher: sidebarSwitcher(new PanelOpener(panel), asks) };
 };
 
 beforeEach(() => {

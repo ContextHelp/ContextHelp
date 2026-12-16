@@ -79,6 +79,8 @@ export interface SettingsDeps {
    * a store only this service writes.
    */
   onWritten?: (written: ReadonlySet<keyof StoredSettings>) => void;
+  /** A page's navigator.brave answer (src/open-in.ts): the worker keeps it. */
+  onBrave?: (brave: boolean) => Promise<void>;
 }
 
 /** The message for a token saved while the server setting cannot be read. */
@@ -187,6 +189,16 @@ export class SettingsService {
     this.deps.onWritten?.(written);
     if (next && next.bound.token !== '' && valid.token) await this.deps.onTokenSaved?.();
     return { settings: await this.get(), tokenCleared: next?.cleared ?? false };
+  }
+
+  /**
+   * Whether this browser is Brave, as a page's navigator.brave.isBrave()
+   * answered: the worker may not have that API, and automatic "Open ctxt
+   * in" needs the answer. Not a setting: pages are not told.
+   */
+  async noteBrave(brave: boolean): Promise<void> {
+    if (typeof brave !== 'boolean') throw new Error('settings: brave: not true or false');
+    await this.deps.onBrave?.(brave);
   }
 
   /**

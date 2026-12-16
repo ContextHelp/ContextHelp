@@ -272,6 +272,7 @@ describe('5: a field that fails at worker start', () => {
       redactCustom: [],
       defaultHighlightStance: 'neutral',
       defaultStance: null,
+      openIn: 'auto',
     });
     const after = await options().get();
     for (const f of Object.values(after).filter((v) => typeof v === 'object')) expect(f).toMatchObject({ status: 'ok' });

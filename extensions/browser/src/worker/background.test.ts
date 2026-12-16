@@ -25,8 +25,9 @@ import {
   type CaptureRequest,
 } from '../services/contracts';
 import { pageService, sidepanelService } from '../services/page';
-import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startInstalledWorker, startWorker } from './testing/fake-chrome';
+import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startInstalledWorker, startWorker, stopWorker } from './testing/fake-chrome';
 import { lookupsOnDisk } from './testing/lookups-on-disk';
+import { controllableAdapter } from './testing/storage';
 import { settingsService } from '../services/settings';
 import type { SettingsPatch } from './settings';
 
@@ -328,8 +329,11 @@ describe('worker skeleton on Firefox', () => {
     await startWorker();
   });
 
-  it('makes the toolbar click toggle the sidebar', () => {
-    expect(ff.ns.action.onClicked.fns.size).toBe(1);
+  it('makes the toolbar click toggle the sidebar', async () => {
+    await flush();
+    (ff.ns.action.onClicked as Event<(tab: object) => void>).fire({ id: 6, windowId: 4 });
+    expect(ff.ns.sidebarAction.toggle).toHaveBeenCalledTimes(1);
+    expect(ff.ns.windows.create).not.toHaveBeenCalled();
   });
 
   it('opens the sidebar from the open-panel menu, inside the click, and hands it the route', async () => {
@@ -351,6 +355,140 @@ describe('worker skeleton on Firefox', () => {
     ff.ns.runtime.onInstalled.fire({ reason: 'install' });
     await flush();
     expect(ff.ns.contextMenus.create).toHaveBeenCalledTimes(MENUS.length);
+  });
+});
+
+describe('where ctxt opens: the "Open ctxt in" setting and Brave', () => {
+  const POPUP = expect.objectContaining({ url: `${BASE}/sidepanel.html`, type: 'popup', width: 400 });
+  /** A worker context with navigator.brave, as Brave may expose it. */
+  function withBraveApi(answer: boolean) {
+    const nav = globalThis.navigator as { brave?: unknown };
+    Object.defineProperty(globalThis.navigator, 'brave', {
+      configurable: true,
+      value: { isBrave: () => Promise.resolve(answer) },
+    });
+    return () => void delete nav.brave;
+  }
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await flush();
+  };
+
+  it('chrome, defaults: the native side panel, the toolbar opens it natively', async () => {
+    const fake = chromeWorld();
+    await startInstalledWorker(fake.chrome);
+    await settle();
+    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
+    fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledWith({ tabId: 6, windowId: 2 });
+    expect(fake.chrome.windows.create).not.toHaveBeenCalled();
+  });
+
+  it('window saved in options: the toolbar behaviour goes off and every gesture opens the window', async () => {
+    const fake = chromeWorld();
+    await startInstalledWorker(fake.chrome);
+    await saveSettings(fake, { openIn: 'window' });
+    await settle();
+    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
+    fake.chrome.action.onClicked.fire({ id: 6, windowId: 2 });
+    expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
+    fake.chrome.commands.onCommand.fire('clip-page', { id: 5, windowId: 2 });
+    expect(fake.chrome.windows.create).toHaveBeenCalledTimes(2);
+    expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
+  });
+
+  it('the choice survives a worker restart: read at start, before any page opens', async () => {
+    const fake = chromeWorld();
+    await startInstalledWorker(fake.chrome);
+    await saveSettings(fake, { openIn: 'window' });
+    stopWorker(fake.chrome);
+    fake.chrome.sidePanel.setPanelBehavior.mockClear();
+    await startWorker();
+    await settle();
+    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
+    fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+    expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
+  });
+
+  it('automatic in Brave (the worker has navigator.brave): the window, from the first gesture', async () => {
+    const restore = withBraveApi(true);
+    try {
+      const fake = chromeWorld();
+      // The settings database answers nothing yet: the gesture comes first.
+      const held = controllableAdapter();
+      let release!: () => void;
+      held.ctl.holdGet = new Promise<void>((r) => (release = r));
+      mockDatabases.set('ctxt-settings', held.adapter);
+      await startWorker();
+      // Before anything is read: the worker's own navigator.brave says so.
+      fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+      expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
+      expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
+      held.ctl.holdGet = null;
+      release();
+      await settle();
+      expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
+    } finally {
+      restore();
+    }
+  });
+
+  it('automatic in Brave, the worker without navigator.brave: a page reports it, and the worker keeps it', async () => {
+    const fake = chromeWorld();
+    await startInstalledWorker(fake.chrome);
+    const settings = settingsService.get({ bus: pageBus(fake, SIDE_PANEL, 'sidepanel'), timeoutMs: 500 });
+    await settings.noteBrave(true);
+    await settle();
+    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
+    // Kept for the next worker, which reads it at start.
+    stopWorker(fake.chrome);
+    await startWorker();
+    await settle();
+    fake.chrome.commands.onCommand.fire('clip-page', { id: 5, windowId: 2 });
+    expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
+    expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
+  });
+
+  it('side panel saved in options: the native panel even in Brave', async () => {
+    const restore = withBraveApi(true);
+    try {
+      const fake = chromeWorld();
+      await startInstalledWorker(fake.chrome);
+      await saveSettings(fake, { openIn: 'panel' });
+      await settle();
+      expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
+      fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+      expect(fake.chrome.sidePanel.open).toHaveBeenCalledTimes(1);
+      expect(fake.chrome.windows.create).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('a content script cannot report Brave', async () => {
+    const fake = chromeWorld();
+    await startInstalledWorker(fake.chrome);
+    const CONTENT: PlatformSenderLike = { id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/a', origin: 'https://example.com', frameId: 0 };
+    const fromPage = settingsService.get({ bus: pageBus(fake, CONTENT, 'content-script'), timeoutMs: 500 });
+    await expect(fromPage.noteBrave(true)).rejects.toBeInstanceOf(SenderNotAllowed);
+  });
+
+  it('the native panel rejecting: the window opens instead and the cause is logged', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const fake = chromeWorld();
+      await startInstalledWorker(fake.chrome);
+      const cause = new Error('sidePanel.open() may only be called in response to a user gesture.');
+      fake.chrome.sidePanel.open.mockRejectedValueOnce(cause);
+      fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+      await settle();
+      expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
+      expect(warn).toHaveBeenCalledWith('panel: the side panel did not open; opened a window instead:', cause);
+      // Once: Exo's own warning is not repeated.
+      const panelWarnings = warn.mock.calls.filter(([m]) => /panel/i.test(String(m)));
+      expect(panelWarnings).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

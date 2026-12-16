@@ -278,12 +278,23 @@ describe('zip artifacts', () => {
     }
   });
 
-  // The Firefox sources archive (not published in v1): the sources exo
-  // archives, package.json and src/ minus tests, plus the project LICENSE,
-  // nothing built and none of the make reports left in .exo/.
-  it('carry only LICENSE, package.json and non-test src/ files in the sources archive', () => {
+  // The Firefox sources archive (not published in v1): what exo archives
+  // for a store reviewer to rebuild from (src/ minus tests, public/,
+  // package.json, exo.config.ts, pnpm-workspace.yaml, tsconfig.json, the
+  // README) plus the project LICENSE; nothing built and none of the make
+  // reports left in .exo/.
+  it('carry only the rebuild set and non-test src/ files in the sources archive', () => {
     const files = sources.map(([n]) => n);
-    expect([...new Set(files.map((n) => n.split('/')[0]))].sort()).toEqual(['LICENSE', 'package.json', 'src']);
+    expect([...new Set(files.map((n) => n.split('/')[0]))].sort()).toEqual([
+      'LICENSE',
+      'README.md',
+      'exo.config.ts',
+      'package.json',
+      'pnpm-workspace.yaml',
+      'public',
+      'src',
+      'tsconfig.json',
+    ]);
     expect(files.filter((n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n))).toEqual([]);
     expect(files.filter((n) => STALE_REPORTS.includes(basename(n)))).toEqual([]);
     expect(files).toContain('src/entrypoints/background.ts');
