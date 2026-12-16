@@ -128,6 +128,9 @@ function withToken(text: string, token: string): string {
   return head ? `${head} ${token}` : token;
 }
 
+/** The element picker was cancelled; matched by name, as it crosses messaging as plain data. */
+const isPickCancelled = (e: unknown): boolean => (e as { name?: unknown } | null)?.name === 'PickerCancelled';
+
 function messageOf(e: unknown): string {
   if (e instanceof Refused) return e.message;
   if (e instanceof NothingToSend) return 'Nothing to send.';
@@ -282,7 +285,9 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
       created.reset();
       setSubmitted(false);
     } catch (e) {
-      setStatus({ kind: 'error', text: messageOf(e) });
+      // Esc in the page (or a new pick) ended the picker: the user's choice, not a failure.
+      if (isPickCancelled(e)) setStatus({ kind: 'idle' });
+      else setStatus({ kind: 'error', text: messageOf(e) });
     }
   }
 

@@ -254,6 +254,28 @@ describe('capture form: clip', () => {
     await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', `request ${kind} tab=5`, 'submit c1']));
   });
 
+  it('Esc while picking: no error, nothing submitted, the button can pick again', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    // As the cancel arrives from the tab through the worker: a plain error carrying the picker's name.
+    w.failWith(Object.assign(new Error('element picker cancelled'), { name: 'PickerCancelled' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    await waitFor(() => expect((submitButton('Pick element') as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(sends(w.calls)).not.toContain('submit c1');
+  });
+
+  it('a pick that fails otherwise still says so', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    w.failWith(new Error('no content script'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Something went wrong. Try again.');
+  });
+
   it('a page that cannot be captured: says so, submit off', async () => {
     setup({}, { tabId: 5, title: 'Extensions', url: 'chrome://extensions' });
     await screen.findByText('Only http and https pages can be captured.');
