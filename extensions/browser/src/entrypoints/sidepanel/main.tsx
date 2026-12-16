@@ -8,7 +8,8 @@ import { createPreviewHolds } from '../../data/preview-holds';
 import { createWorkerSource, watchActiveTab } from '../../data/rpc-source';
 import { ThisPageSections, PageSearch } from '../../routes/views/PageSections';
 import type { PageEvents } from '../../services/page';
-import { activePage, watchActivePage } from '../../page';
+import { pageIn } from '../../page';
+import { followWindow, useFollowedWindow, type FollowedWindow, type WindowApis } from '../../followed-window';
 import { requestClipAccess } from '../../access';
 import { EVENT_STREAM_PORT } from '../../services/events';
 import { pendingRoute, pendingSwitcher } from '../../routes/pending';
@@ -24,11 +25,12 @@ import { reportBrave } from '../../open-in';
 import { settingsLink } from '../../options-link';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
-import { Sidebar } from './Sidebar';
+import { Sidebar, type SidebarProps } from './Sidebar';
 
 declare const chrome: {
   runtime: RuntimeLike & { connect(info: { name: string }): PortLike };
-  windows: { getCurrent(): Promise<{ id?: number }> };
+  windows: WindowApis['windows'];
+  tabs: WindowApis['tabs'];
   commands: { getAll(): Promise<Array<{ name?: string; shortcut?: string }>> };
 };
 
@@ -36,20 +38,23 @@ declare const chrome: {
 // event stream and relays each event's kind here.
 const events = createPortFeed({ connect: () => chrome.runtime.connect({ name: EVENT_STREAM_PORT }) });
 
-// The capture form's sends: worker services; the active tab from the browser.
-const services: FormServices = {
+// The window this page acts on: the side panel's own, or, in a popup
+// window or tab, the last focused normal window (src/followed-window.ts).
+const followed = followWindow({ windows: chrome.windows, tabs: chrome.tabs });
+
+// The capture form's sends: worker services; the followed window's active tab from the browser.
+const formServices = (w: FollowedWindow): FormServices => ({
   // The first clip of a site asks for it here, in the click handler.
   clipAccess: { request: (url) => requestClipAccess(url) },
   capture: captureService.get(),
   inbox: inboxService.get(),
   suggest: suggestService.get(),
-  activePage,
-  watchActivePage,
+  ...pageIn(w),
   // The ingest preview is held over a port: closing the panel lets go of it.
   preview: createPreviewHolds({ connect: () => chrome.runtime.connect({ name: PREVIEW_PORT }) }),
   settings: settingsService.get(),
   watchSettings: (onChange) => watchSettingsChanged(onChange),
-};
+});
 // The form's draft lives as long as the panel page: opening a related
 // object and coming back keeps it.
 const draft = createFormDraft();
@@ -58,12 +63,6 @@ const openSettings = settingsLink(openOptions);
 // Automatic "Open ctxt in" needs to know Brave; the worker may lack navigator.brave.
 void reportBrave(navigator, (brave) => settingsService.get().noteBrave(brave));
 
-// Routes are handed over per window; with the window unknown, take any.
-const windowId = chrome.windows.getCurrent().then(
-  (w) => w.id,
-  () => undefined,
-);
-
 // The switch-profile key as the user has it (they can change or clear it
 // in the browser's shortcut settings); none when unknown.
 const shortcut = chrome.commands.getAll().then(
@@ -71,7 +70,7 @@ const shortcut = chrome.commands.getAll().then(
   () => '',
 );
 
-// The worker's activeTab.changed broadcasts, for this window: the page
+// The worker's activeTab.changed broadcasts, for the followed window: the page
 // sections read the page again. Events from anything but an extension page
 // (a content script's one-shot message) are dropped.
 const bus = createBus<PageEvents>({
@@ -79,20 +78,35 @@ const bus = createBus<PageEvents>({
   context: 'sidepanel',
 }) as unknown as MessageBus<PageEvents>;
 
-void Promise.all([windowId, shortcut]).then(([id, keys]) => {
+/** The sidebar on the followed window: routes and the switcher are taken for it, as it changes. */
+function FollowingSidebar({ followed: w, ...props }: Omit<SidebarProps, 'windowId'> & { followed: FollowedWindow }) {
+  return <Sidebar {...props} windowId={useFollowedWindow(w)} />;
+}
+
+void Promise.all([followed, shortcut]).then(([w, keys]) => {
+  const services = formServices(w);
+  const tabChanged = watchActiveTab(bus, w.get);
   // Knowledge reads go to the worker over RPC; the page holds no token. Any
   // settings write (the worker's settings:changed) re-reads the session's
-  // profile; page reads are about this window's active tab, resolved in the worker.
+  // profile; page reads are about the followed window's active tab,
+  // resolved in the worker, and are read again when that window changes.
   const source = createWorkerSource((listener) => watchSettingsChanged(listener), {
-    windowId: id,
-    tabChanged: watchActiveTab(bus, id),
+    windowId: w.get,
+    tabChanged: (listener) => {
+      const offTab = tabChanged(listener);
+      const offWindow = w.subscribe(listener);
+      return () => {
+        offTab();
+        offWindow();
+      };
+    },
   });
   createRoot(document.getElementById('root')!).render(
-    <Sidebar
+    <FollowingSidebar
+      followed={w}
       source={source}
       routes={pendingRoute}
       switcher={pendingSwitcher}
-      windowId={id}
       shortcut={keys}
       openOptions={openSettings}
       home={

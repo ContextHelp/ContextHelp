@@ -13,6 +13,12 @@ import {
   test,
 } from './fixtures';
 
+// The worker's extension APIs, as the window test calls them through extension.evaluate.
+declare const chrome: {
+  windows: { create(d: { url: string; type: 'normal' | 'popup'; focused: boolean }): Promise<{ id?: number }> };
+  storage: { session: { set(items: Record<string, unknown>): Promise<void> } };
+};
+
 test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
 
@@ -65,4 +71,37 @@ test('pick element: Esc in the page ends the pick without an error', async ({ ex
   await expect(pick).toBeEnabled();
   await expect(panel.getByRole('alert')).toHaveCount(0);
   expect(server.proxy.count('POST', '/api/v1/capture/element')).toBe(0);
+});
+
+// ctxt opened as a popup window acts on the last focused normal window:
+// "this page" follows focus to another normal window, and a route handed
+// for the focused window is taken there. (Headless Chromium reports focus
+// only for a new window, not for windows.update, so focus moves by
+// opening one.)
+test('in a popup window: follows the last focused normal window, takes its routes', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.other);
+  const newWindow = (url: string, type: 'normal' | 'popup') =>
+    extension.evaluate(
+      async ([u, t]: [string, 'normal' | 'popup']) => (await chrome.windows.create({ url: u, type: t, focused: true })).id!,
+      [url, type] as [string, 'normal' | 'popup'],
+    );
+
+  const opened = extension.context.waitForEvent('page', (p) => p.url().startsWith(extension.getURL('sidepanel.html')));
+  await newWindow(extension.getURL('sidepanel.html'), 'popup');
+  const panel = await opened;
+  const shown = panel.getByRole('region', { name: 'Current page' }).first();
+  // Not its own window (which holds only itself): the normal window focused before it.
+  await expect(shown).toContainText('Other page');
+
+  const article = await newWindow(site.article, 'normal');
+  await expect(shown).toContainText(ARTICLE_TITLE);
+
+  // A route handed for that window, stored as the worker's navigate() leaves
+  // it (an Exo persisted value, src/routes/pending.ts).
+  await extension.evaluate(
+    (w: number) => chrome.storage.session.set({ 'state:sidebarRoute': { v: { path: '/recent', windowId: w } } }),
+    article,
+  );
+  await expect(panel.getByRole('heading', { name: 'Recent captures' })).toBeVisible();
 });

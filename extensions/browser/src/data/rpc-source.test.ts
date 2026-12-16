@@ -133,7 +133,8 @@ describe('worker RPC knowledge source', () => {
       stanceSpread: async (p: unknown) => (calls.push(`spread ${JSON.stringify(p)}`), { ownerOnly: true as const }),
       uiLink: async () => (calls.push('uiLink'), null),
     };
-    const s = createRpcSource({ ...deps(), page, windowId: 4 });
+    let windowId = 4;
+    const s = createRpcSource({ ...deps(), page, windowId: () => windowId });
     await s.thisPage!.view({ profile: 'evil' });
     await s.thisPage!.related({ profile: 'evil', objectId: 'o1' });
     await s.thisPage!.captures({ profile: 'evil' });
@@ -146,6 +147,20 @@ describe('worker RPC knowledge source', () => {
       'spread {"objectId":"o1","slug":"a.b","windowId":4}',
       'uiLink',
     ]);
+    // The window it acts on moved (a popup window following focus): the next reads name the new one.
+    windowId = 6;
+    calls.length = 0;
+    await s.thisPage!.view({});
+    await s.thisPage!.captures({});
+    expect(calls).toEqual(['view {"windowId":6}', 'captures {"windowId":6}']);
+  });
+
+  it('no window known: page reads name none (the worker takes the last focused)', async () => {
+    const calls: unknown[] = [];
+    const page = { view: async (p: unknown) => (calls.push(p), { title: 'T', total: 0 }) };
+    const s = createRpcSource({ ...deps(), page: page as never, windowId: () => undefined });
+    await s.thisPage!.view({});
+    expect(calls).toEqual([{}]);
   });
 
   it('a tab change reaches subscribers as a page change, until they leave', () => {
@@ -163,11 +178,18 @@ describe('worker RPC knowledge source', () => {
     const got: number[] = [];
     let listener: ((m: { data: { windowId: number } }) => void) | undefined;
     const bus = { subscribe: jest.fn((_t: string, l: typeof listener) => ((listener = l), () => (listener = undefined))) };
-    const off = watchActiveTab(bus as never, 2)(() => got.push(1));
+    let windowId = 2;
+    const off = watchActiveTab(bus as never, () => windowId)(() => got.push(1));
     expect(bus.subscribe).toHaveBeenCalledWith('activeTab.changed', expect.any(Function));
     listener!({ data: { windowId: 3 } });
     listener!({ data: { windowId: 2 } });
     expect(got).toEqual([1]);
+    // Following another window: its changes count, the old one's do not.
+    windowId = 3;
+    listener!({ data: { windowId: 2 } });
+    expect(got).toEqual([1]);
+    listener!({ data: { windowId: 3 } });
+    expect(got).toEqual([1, 1]);
     off();
     expect(listener).toBeUndefined();
   });

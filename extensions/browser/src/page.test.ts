@@ -1,4 +1,4 @@
-import { activePage, watchActivePage } from './page';
+import { activePage, pageIn, watchActivePage } from './page';
 
 function stubTab(url: string) {
   (globalThis as unknown as { chrome: unknown }).chrome = {
@@ -38,6 +38,65 @@ describe('activePage: the tab', () => {
   it('no tab id for TAB_ID_NONE (-1)', async () => {
     (globalThis as unknown as { chrome: unknown }).chrome = { tabs: { query: async () => [{ id: -1, url: 'https://a.test/' }] } };
     expect(await activePage()).not.toHaveProperty('tabId');
+  });
+});
+
+describe('activePage: the window', () => {
+  it("a known window: that window's active tab", async () => {
+    const asked: unknown[] = [];
+    (globalThis as unknown as { chrome: unknown }).chrome = {
+      tabs: { query: async (q: unknown) => (asked.push(q), [{ id: 7, url: 'https://a.test/' }]) },
+    };
+    await activePage(4);
+    await activePage();
+    expect(asked).toEqual([
+      { active: true, windowId: 4 },
+      { active: true, currentWindow: true },
+    ]);
+  });
+});
+
+describe('pageIn', () => {
+  function followed(first: number | undefined) {
+    let id = first;
+    const subs = new Set<() => void>();
+    return {
+      get: () => id,
+      subscribe: (fn: () => void) => (subs.add(fn), () => void subs.delete(fn)),
+      moveTo: (next: number) => {
+        id = next;
+        subs.forEach((fn) => fn());
+      },
+      subscribers: () => subs.size,
+    };
+  }
+
+  it("reads the followed window's active tab, and calls back when the window or its tab changes", async () => {
+    const asked: unknown[] = [];
+    const on = { activated: new Set<() => void>(), updated: new Set<(id: number, info: object) => void>() };
+    const ev = <F>(set: Set<F>) => ({ addListener: (f: F) => set.add(f), removeListener: (f: F) => set.delete(f) });
+    (globalThis as unknown as { chrome: unknown }).chrome = {
+      tabs: {
+        query: async (q: unknown) => (asked.push(q), [{ id: 7, url: 'https://a.test/' }]),
+        onActivated: ev(on.activated),
+        onUpdated: ev(on.updated),
+      },
+    };
+    const w = followed(2);
+    const p = pageIn(w);
+    await p.activePage();
+    const seen: string[] = [];
+    const off = p.watchActivePage(() => seen.push('change'));
+    w.moveTo(5);
+    on.activated.forEach((f) => f());
+    await p.activePage();
+    expect(asked).toEqual([
+      { active: true, windowId: 2 },
+      { active: true, windowId: 5 },
+    ]);
+    expect(seen).toEqual(['change', 'change']);
+    off();
+    expect(w.subscribers() + on.activated.size + on.updated.size).toBe(0);
   });
 });
 

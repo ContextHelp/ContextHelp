@@ -41,25 +41,30 @@ export interface RpcSourceDeps {
   pending?: PendingService;
   /** The worker's page service proxy: the page sections. */
   page?: PageService;
-  /** This page's window: page reads are about its active tab. Absent: the last focused window's. */
-  windowId?: number;
-  /** Calls the listener when this window's active tab changed or loaded; returns the unsubscribe. */
+  /**
+   * The window this page acts on, read per call (a popup window follows
+   * focus): page reads are about its active tab. Absent or undefined: the
+   * last focused window's.
+   */
+  windowId?: () => number | undefined;
+  /** Calls the listener when that window's active tab changed or loaded; returns the unsubscribe. */
   tabChanged?(listener: () => void): () => void;
 }
 
 /**
  * The tab-change watch for one window over a page's bus: the worker's
- * `activeTab.changed` broadcasts for `windowId` (any window when
- * undefined). The payload is a cue only; pages read the page again
- * through the worker and never pass its URL on.
+ * `activeTab.changed` broadcasts for the window `windowId` names when
+ * each arrives (any window when undefined). The payload is a cue only;
+ * pages read the page again through the worker and never pass its URL on.
  */
 export function watchActiveTab(
   bus: Pick<MessageBus<PageEvents>, 'subscribe'>,
-  windowId: number | undefined,
+  windowId: () => number | undefined,
 ): (listener: () => void) => () => void {
   return (listener) =>
     bus.subscribe(ACTIVE_TAB_CHANGED, ({ data }) => {
-      if (windowId === undefined || data?.windowId === windowId) listener();
+      const id = windowId();
+      if (id === undefined || data?.windowId === id) listener();
     });
 }
 
@@ -115,7 +120,10 @@ export function createRpcSource({
   tabChanged,
 }: RpcSourceDeps): KnowledgeSource {
   // The window rides every page read; the worker resolves its active tab.
-  const at = windowId === undefined ? {} : { windowId };
+  const at = (): { windowId?: number } => {
+    const id = windowId?.();
+    return id === undefined ? {} : { windowId: id };
+  };
   const watches: Array<(listener: (c: SourceChange) => void) => () => void> = [];
   // A server change drops the pick in the worker; the page re-reads it.
   if (settingsChanged) watches.push((listener) => settingsChanged(() => listener({ kind: 'session' })));
@@ -134,10 +142,10 @@ export function createRpcSource({
       ? {
           // The profile a page passes only scopes its cache; it is not sent.
           thisPage: {
-            view: () => page.view({ ...at }),
-            related: ({ objectId }) => page.related({ objectId, ...at }),
-            captures: () => page.captures({ ...at }),
-            stanceSpread: ({ objectId, slug }) => page.stanceSpread({ objectId, slug, ...at }),
+            view: () => page.view({ ...at() }),
+            related: ({ objectId }) => page.related({ objectId, ...at() }),
+            captures: () => page.captures({ ...at() }),
+            stanceSpread: ({ objectId, slug }) => page.stanceSpread({ objectId, slug, ...at() }),
           },
           uiLink: () => page.uiLink(),
         }
@@ -183,7 +191,7 @@ export function createRpcSource({
  */
 export function createWorkerSource(
   settingsChanged?: (listener: () => void) => () => void,
-  page: { windowId?: number; tabChanged?: (listener: () => void) => () => void } = {},
+  page: { windowId?: () => number | undefined; tabChanged?: (listener: () => void) => () => void } = {},
 ): KnowledgeSource {
   const api = apiService.get();
   const settings = settingsService.get();

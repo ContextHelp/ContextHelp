@@ -55,6 +55,28 @@ describe('sidebar', () => {
     await waitFor(() => expect(screen.getByText('capture form')).toBeTruthy());
   });
 
+  it("a route for another window waits; once the sidebar acts on that window, it is taken", async () => {
+    const routes = memoryRouteStore();
+    await routes.set({ path: '/entities/people.ada', windowId: 2 });
+    const sidebar = (windowId: number) => (
+      <Sidebar
+        source={fakeSource({ entities: [{ slug: 'people.ada', title: 'Ada' }] })}
+        routes={routes}
+        switcher={memorySwitcherStore()}
+        openOptions={() => undefined}
+        windowId={windowId}
+        home={<p>capture form</p>}
+      />
+    );
+    const view = render(sidebar(3));
+    await act(flush);
+    expect(screen.getByText('capture form')).toBeTruthy();
+    expect(routes.get()).toEqual({ path: '/entities/people.ada', windowId: 2 });
+    view.rerender(sidebar(2));
+    expect(await screen.findByRole('heading', { name: 'Ada' })).toBeTruthy();
+    expect(routes.get()).toBeNull();
+  });
+
   it('opens Recent captures from the start view; the link hides while it is open', async () => {
     render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} openOptions={() => undefined} windowId={3} home={<p>capture form</p>} />);
     act(() => screen.getByRole('button', { name: 'Recent captures' }).click());
