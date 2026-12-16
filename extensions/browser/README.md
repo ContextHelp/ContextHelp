@@ -357,11 +357,23 @@ toggles the sidebar). With a window, that behaviour is turned off and the
 action click handler opens the window; a click that woke the worker opens
 it once the setting is read (a window needs no gesture).
 
-Known limits: in a window the sidebar reads "this page" from its own
-window, which holds only itself, and a route handed for the gesture's
-window (an omnibox search, an object) is not taken there; the window opens
-on the start view. On Firefox with Window chosen, a toolbar click that
-wakes the background script also toggles the sidebar once.
+**Which window it acts on.** In the side panel, the sidebar acts on the
+window it sits in. As a window (or a tab, Exo's last fallback) its own
+window holds only itself, so it follows the last focused normal window
+(`src/followed-window.ts`): "this page", the capture form's tab, the page
+sections, the element picker and the routes a gesture hands over (an
+omnibox search, an object link) are all about that window's active tab,
+and move when the user focuses another normal window. Popup windows,
+ctxt's own included, and private windows are never followed; when the
+followed window closes, the last focused normal window is followed. A
+route waits in session storage until the sidebar follows the window it
+was handed for.
+
+Known limits: every window-mode gesture opens another ctxt window (Exo's
+`panel.open` creates one per call); with an older ctxt window still open,
+both follow the same normal window and either may take a route handed
+for it. On Firefox with Window chosen, a toolbar click that wakes the
+background script also toggles the sidebar once.
 
 - Domain lists, one entry per line: `example.com` matches that host only.
   On the allow list `*.example.com` matches its subdomains only; on the deny
@@ -845,7 +857,7 @@ fixtures and the options, side panel and badge helpers.
 | `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Automatic chosen); the sidebar's "Open options" opens `options.html` in a tab | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded | runs |
+| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; ctxt in a popup window follows the last focused normal window and takes a route handed for it | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
@@ -1841,7 +1853,13 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Kind tabs Page / Highlight / Element / Note. A clip asks the capture
   service to stage a capture of the active tab, then submits exactly that
   capture on the same action: the form's submit is "Capture 1". A re-clip
-  answered with an already submitted capture counts as sent.
+  answered with an already submitted capture counts as sent. On the
+  Element tab the submit is "Pick element": the picker runs in the page
+  and the picked element is captured at once; Esc in the page ends the
+  pick with no error and nothing sent.
+- The active tab is the one in the window the sidebar acts on: its own in
+  the side panel, the last focused normal window when ctxt is a window
+  (see Where ctxt opens).
 - Ingest preview: while the Page tab could capture the active tab, the
   page shows what would be sent (see Ingest preview). It goes on submit.
 - Stance: the picker starts at the default from options (highlights: their
