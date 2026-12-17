@@ -106,7 +106,12 @@ The job row records its scope in `jobs.admission_scope`, which L1p counts. Jobs 
 | Replay of a failed job | the submission's own transport | the submission's token | it is the idempotency path | yes; refused → the job stays failed and `replay_count` is unchanged |
 | `RetryJob` | `POST /jobs/{id}/retry`, `ctxt job retry` | entry | no: explicit job ID | yes |
 
-Admission is applied in the service whatever the viewer. It does not rely on the owner-only route gates.
+Admission is applied in the service whatever the viewer. It does not rely on the owner-only route gates. Importer
+runs are owner-only in the service too: `RunImporter` refuses a restricted caller, or a context with no
+viewer, with `ErrOwnerOnlyImporter` before it looks at the request (403 `FORBIDDEN` over HTTP,
+`PermissionDenied` over gRPC). Slack and Discord runs read a path on the server the caller names, and a
+Dropbox run stores the caller's token in its job, so the check holds whichever transport reaches the
+service.
 
 The importer runs and the all-feeds sync used to be REST-only under an owner waiver. Admission for them
 sits in service methods (`RunImporter`, `SyncAllFeeds`), so admitting them adds no REST-only logic
@@ -140,7 +145,8 @@ Retry-After and resumes from that index. It stops after 3 rounds in a row that a
 `internal/` and `cmd/`. It resolves each call by type, not by name. Any call to a queue or job-store method
 that creates or re-pends a job fails the test, unless the call is in `admission.go`, in the implementing
 packages, or in an allow-list entry. An entry with no reason, or one that no longer matches a call, also
-fails the test.
+fails the test. It runs under `-short` too, so CI's unit step (`make ci-test-unit`) runs it: about
+25 s with a cold build cache, most of it the `go list -export` build.
 
 ### Dedup key v1 (D1)
 
@@ -180,9 +186,9 @@ D1 is also off for unresolved principals, which share one recorded principal, an
   job. The lock is in-process only, and no database lock (no Postgres advisory lock) is taken. A database
   lock would serialise nothing more: each process stores keys under its own `k`, so two processes never
   look up or write the same stored key, and D1 is per process whatever the lock. The concurrent subtest of
-  `RunDedupStorage` (20 identical submits over a slow lookup, run on SQLite by `TestDedupKeyStoredAsHMAC`
-  and on Postgres by the encrypted-anchor Postgres test) is the test that fails when the lock is removed:
-  it then gets more than one job.
+  `RunDedupStorage` (20 identical submits, each lookup answering only after a wait, run on SQLite by
+  `TestDedupKeyStoredAsHMAC` and on Postgres by the encrypted-anchor Postgres test) is the test that fails
+  when the lock is removed: every submit then reads its miss before any inserts, and it gets 20 jobs.
 - **D1 is per process.** A deployment running several server processes on one Postgres is not protected
   against duplicate floods across processes, only within each one. B1, H1 and L1p still bound such a flood
   per process.
@@ -372,7 +378,8 @@ bounded by B1, H1 and L1p.
   (`internal/ambient/dedup/dedup.go:36`), and the counters take the same bound, so one size holds
   everywhere. This is lower than the 10,000 keys first proposed because of memory: the V1 counter keeps up
   to 301 timestamps per key, and filled to the bound it measured about 33 MiB of heap at 4,096 keys against
-  about 79 MiB at 10,000 (Go heap after GC, 24-byte timestamps, slices at exact size, so a floor). Many
+  about 79 MiB at 10,000 (Go heap after GC, 24-byte timestamps, slices at exact size, so a floor;
+  `TestEventCounterHeapAtBound` measures both and filling it through its own add path). Many
   distinct hosts or keys can evict the entries behind a real runaway, so V1, V2 and `repeat_detected` can
   go quiet. This
   affects visibility only, not enforcement: B1, L1p and L1 have their own limiter and counts, and the keyed
