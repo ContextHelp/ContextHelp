@@ -211,9 +211,9 @@ func TestAdmissionReplayAndRetry(t *testing.T) {
 	}
 }
 
-// Importer runs, per kind, from a restricted principal at service
-// level: 200 runs in one second → 120 jobs, 80 refused; 30 s later 60
-// more. A dry run takes a lookup token only.
+// Importer runs, per kind, from the owner (runs are owner-only) at
+// service level: 200 runs in one second → 120 jobs, 80 refused; 30 s
+// later 60 more. A dry run takes a lookup token only.
 func TestAdmissionImporterRunLoop(t *testing.T) {
 	reqs := map[string]ImporterRunRequest{
 		ImporterSlack:   {ExportDir: "/exports/slack"},
@@ -224,7 +224,7 @@ func TestAdmissionImporterRunLoop(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			clk := newAdmissionClock()
 			svc := admittedService(t, clk)
-			ctx := principalCtx(t, "prn_a")
+			ctx := ownerCtx()
 			dry := req
 			dry.DryRun = true
 			for i := 0; i < 300; i++ {

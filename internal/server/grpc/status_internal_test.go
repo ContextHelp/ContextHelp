@@ -44,6 +44,8 @@ func TestToStatusMapsServiceErrors(t *testing.T) {
 		{"overloaded", none, fmt.Errorf("analyze: %w", &admission.OverloadedError{RetryAfter: time.Minute}), codes.Unavailable},
 		{"archived pipeline", none, fmt.Errorf("analyze: %w", service.ErrPipelineArchived), codes.FailedPrecondition},
 		{"unknown pipeline", none, fmt.Errorf("analyze: %w", service.ErrPipelineNotFound), codes.InvalidArgument},
+		{"owner-only stats", restricted, service.ErrOwnerOnlyStats, codes.PermissionDenied},
+		{"owner-only importer run", restricted, service.ErrOwnerOnlyImporter, codes.PermissionDenied},
 		{"canceled", none, fmt.Errorf("get: %w", context.Canceled), codes.Canceled},
 		{"deadline", none, fmt.Errorf("get: %w", context.DeadlineExceeded), codes.DeadlineExceeded},
 		{"status passthrough", none, status.Error(codes.PermissionDenied, "nope"), codes.PermissionDenied},

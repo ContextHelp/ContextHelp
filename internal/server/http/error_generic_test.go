@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -348,5 +349,16 @@ func TestErrorTableClassificationOrder(t *testing.T) {
 		if class != c.class {
 			t.Errorf("%s: logged class %q, want %q", c.name, class, c.class)
 		}
+	}
+}
+
+// An importer run the service refuses as owner-only answers 403
+// FORBIDDEN, the same as the route gate, if a caller ever gets past it.
+func TestImporterErrorsOwnerOnlyIsForbidden(t *testing.T) {
+	rr := httptest.NewRecorder()
+	importerErrors.write(rr, httptest.NewRequest(http.MethodPost, "/api/v1/importers/slack/run", nil),
+		fmt.Errorf("run: %w", service.ErrOwnerOnlyImporter))
+	if body := errorBody(t, rr); rr.Code != http.StatusForbidden || body.Code != "FORBIDDEN" {
+		t.Fatalf("got %d %s, want 403 FORBIDDEN", rr.Code, body.Code)
 	}
 }

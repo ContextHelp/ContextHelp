@@ -50,4 +50,5 @@ func runImporter(svc *service.Service, kind string) http.HandlerFunc {
 // importerErrors is the importer runs' error table.
 var importerErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrInvalidSubmission", is: []error{service.ErrInvalidSubmission}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "ErrOwnerOnlyImporter", is: []error{service.ErrOwnerOnlyImporter}, status: http.StatusForbidden, code: "FORBIDDEN"},
 }}
