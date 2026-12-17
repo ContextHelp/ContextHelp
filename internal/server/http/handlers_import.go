@@ -2,11 +2,14 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
@@ -58,7 +61,24 @@ func CreateImport(svc *service.Service) http.HandlerFunc {
 			return
 		}
 
-		WriteJSON(w, http.StatusAccepted, batch)
+		if batch.Refusal == nil {
+			WriteJSON(w, http.StatusAccepted, batch)
+			return
+		}
+		// Admission stopped the batch: 202 with where to resume and
+		// when.
+		wait, _ := admission.RetryAfter(batch.Refusal)
+		secs := admission.RetryAfterSeconds(wait)
+		code := CodeRateLimited
+		if errors.Is(batch.Refusal, admission.ErrOverloaded) {
+			code = CodeOverloaded
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		WriteJSON(w, http.StatusAccepted, struct {
+			*service.BatchResult
+			NotAdmittedCode string `json:"not_admitted_code"`
+			RetryAfterS     int    `json:"retry_after_s"`
+		}{batch, code, secs})
 	}
 }
 

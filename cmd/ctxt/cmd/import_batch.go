@@ -2,15 +2,21 @@ package cmd
 
 import (
 	"context"
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
-	"github.com/spf13/cobra"
 )
 
 var importBatchCmd = &cobra.Command{
@@ -154,6 +160,10 @@ func runImportFile(ctx context.Context, dc *dpkmsclient.Client, filePath, format
 		payload["map_tags"] = mapTags
 	}
 
+	if !dryRun && format != formatMarkdown {
+		return importInChunks(ctx, dc, filePath, string(data), format, payload)
+	}
+
 	var result map[string]any
 	if err := dc.Post(ctx, "/api/v1/import", payload, &result); err != nil {
 		return fmt.Errorf("import %s: %w", filepath.Base(filePath), err)
@@ -285,4 +295,160 @@ func runImportBatchStatus(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Created:    %s\n", status.CreatedAt)
 	}
 	return nil
+}
+
+// importChunkRows is the most rows one import request carries: under
+// the server's per-scope burst (120 a minute), so a chunk is admitted
+// whole when the bucket is full.
+const importChunkRows = 100
+
+// importIdleRounds is how many requests in a row that admit nothing end
+// an import.
+const importIdleRounds = 3
+
+// importSleep waits d or until ctx ends (a test replaces it).
+var importSleep = func(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// importAnswer is the part of an import answer the chunk loop reads.
+type importAnswer struct {
+	BatchID         string `json:"batch_id"`
+	Completed       int    `json:"completed"`
+	Failed          int    `json:"failed"`
+	NotAdmittedFrom *int   `json:"not_admitted_from"`
+	RetryAfterS     int    `json:"retry_after_s"`
+	NotAdmittedCode string `json:"not_admitted_code"`
+}
+
+// importInChunks sends a JSONL, CSV or TSV file at most importChunkRows
+// rows per request. When the server admits only part of a request it
+// answers where it stopped and when to send again: the loop waits that
+// long and sends the rest from there, so nothing is dropped and nothing
+// is sent twice. It stops after importIdleRounds requests in a row that
+// admit nothing: exit 64 when the server was rate limiting, 6 when it
+// was overloaded.
+func importInChunks(ctx context.Context, dc *dpkmsclient.Client, filePath, data, format string, payload map[string]any) error {
+	header, rows, err := importRows(data, format)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", filepath.Base(filePath), err)
+	}
+	queued, failed, idle := 0, 0, 0
+	for start := 0; start < len(rows); {
+		end := min(start+importChunkRows, len(rows))
+		chunk, err := encodeImportRows(header, rows[start:end], format)
+		if err != nil {
+			return fmt.Errorf("encode %s: %w", filepath.Base(filePath), err)
+		}
+		payload["content"] = chunk
+		var ans importAnswer
+		err = dc.Post(ctx, "/api/v1/import", payload, &ans)
+		var wait time.Duration
+		overloaded := false
+		switch {
+		case err != nil:
+			ra, busy := dpkmsclient.RetryAfterOf(err)
+			if !busy {
+				return fmt.Errorf("import %s: %w", filepath.Base(filePath), err)
+			}
+			wait, overloaded = ra, isOverloaded(err)
+			idle++
+		default:
+			if ans.BatchID != "" {
+				fmt.Printf("Batch ID: %s\n", ans.BatchID)
+			}
+			queued += ans.Completed
+			failed += ans.Failed
+			if ans.NotAdmittedFrom == nil {
+				start, idle = end, 0
+				continue
+			}
+			from := max(*ans.NotAdmittedFrom, 0)
+			if from == 0 {
+				idle++
+			} else {
+				idle = 0
+			}
+			start += min(from, end-start)
+			wait = time.Duration(ans.RetryAfterS) * time.Second
+			overloaded = ans.NotAdmittedCode == "OVERLOADED"
+		}
+		if idle >= importIdleRounds {
+			msg := fmt.Sprintf("server busy: retry after %ds; %d of %d records queued, resend from row %d",
+				int(wait.Seconds()), queued, len(rows), start+1)
+			if overloaded {
+				return output.TransientError(msg)
+			}
+			return output.RateLimitedError(msg)
+		}
+		fmt.Fprintf(os.Stderr, "server busy: waiting %ds, then sending from row %d\n", int(wait.Seconds()), start+1)
+		if err := importSleep(ctx, wait); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("Records queued: %d\n", queued)
+	if failed > 0 {
+		fmt.Printf("Records failed: %d\n", failed)
+	}
+	return nil
+}
+
+// isOverloaded reports whether err is the server's 503.
+func isOverloaded(err error) bool {
+	var re *dpkmsclient.RemoteError
+	return errors.As(err, &re) && re.StatusCode == http.StatusServiceUnavailable
+}
+
+// importRows splits a file into the rows the server counts: non-blank
+// JSONL lines, or CSV/TSV data rows under their header.
+func importRows(data, format string) (header []string, rows [][]string, err error) {
+	switch format {
+	case "csv", "tsv":
+		r := csv.NewReader(strings.NewReader(data))
+		if format == "tsv" {
+			r.Comma = '\t'
+		}
+		table, err := r.ReadAll()
+		if err != nil || len(table) == 0 {
+			return nil, nil, err
+		}
+		return table[0], table[1:], nil
+	default:
+		for _, line := range strings.Split(strings.TrimSpace(data), "\n") {
+			if strings.TrimSpace(line) != "" {
+				rows = append(rows, []string{line})
+			}
+		}
+		return nil, rows, nil
+	}
+}
+
+// encodeImportRows renders rows as one request's content.
+func encodeImportRows(header []string, rows [][]string, format string) (string, error) {
+	if format != "csv" && format != "tsv" {
+		lines := make([]string, len(rows))
+		for i, r := range rows {
+			lines[i] = r[0]
+		}
+		return strings.Join(lines, "\n") + "\n", nil
+	}
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	if format == "tsv" {
+		w.Comma = '\t'
+	}
+	if err := w.Write(header); err != nil {
+		return "", err
+	}
+	if err := w.WriteAll(rows); err != nil {
+		return "", err
+	}
+	return b.String(), nil
 }

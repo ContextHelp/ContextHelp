@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"hop.top/kit/go/console/output"
 
@@ -61,6 +63,32 @@ type RemoteError struct {
 	Message string
 	// Body is the raw response body, capped at 64 KiB.
 	Body []byte
+	// RetryAfter is the answer's Retry-After (whole seconds); zero when
+	// it sent none.
+	RetryAfter time.Duration
+}
+
+// RetryAfterOf is the Retry-After of a 429 or 503 answer in err's
+// chain; false for any other error or when the server sent none.
+func RetryAfterOf(err error) (time.Duration, bool) {
+	var re *RemoteError
+	if !errors.As(err, &re) || re.RetryAfter <= 0 {
+		return 0, false
+	}
+	if re.StatusCode != http.StatusTooManyRequests && re.StatusCode != http.StatusServiceUnavailable {
+		return 0, false
+	}
+	return re.RetryAfter, true
+}
+
+// parseRetryAfter reads a Retry-After header given in seconds; an
+// HTTP-date or anything else is zero.
+func parseRetryAfter(h http.Header) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After")))
+	if err != nil || secs < 0 {
+		return 0
+	}
+	return time.Duration(secs) * time.Second
 }
 
 // Error renders the status with the dpkms code and message.
@@ -109,8 +137,8 @@ func statusClass(status int) (code string, exit int) {
 }
 
 // statusError builds the envelope for a non-2xx answer.
-func (c *Client) statusError(status int, body []byte) error {
-	re := &RemoteError{URL: c.shown, StatusCode: status, Body: body}
+func (c *Client) statusError(status int, header http.Header, body []byte) error {
+	re := &RemoteError{URL: c.shown, StatusCode: status, Body: body, RetryAfter: parseRetryAfter(header)}
 	var env struct {
 		Error struct {
 			Code    string `json:"code"`

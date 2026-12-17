@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/admission"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -226,5 +227,33 @@ func TestAdmissionSyncAllFeedsOverHTTP(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("empty bucket: status %d, want 429", resp.StatusCode)
+	}
+}
+
+// A batch admission stops answers 202 with where to resume, the code and
+// Retry-After.
+func TestAdmissionBatchImportOverHTTP(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	fixedAdmissionClock(ts.svc)
+	ts.svc.Pipes.Upsert("batch.import", &pipeline.Pipeline{PipelineName: "batch.import"})
+	var b strings.Builder
+	for i := 0; i < 150; i++ {
+		b.WriteString(`{"content":"record ` + strconv.Itoa(i) + `","type":"text"}` + "\n")
+	}
+	raw, _ := json.Marshal(map[string]string{"content": b.String(), "format": "jsonl"})
+	resp := post(t, ts.URL+"/api/v1/import", string(raw))
+	var body map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q, body %v", resp.StatusCode, resp.Header.Get("Retry-After"), body)
+	}
+	if body["not_admitted_from"] != float64(service.PerScopePerMinute) || body["not_admitted_code"] != CodeRateLimited ||
+		body["status"] != "partial" || body["completed"] != float64(service.PerScopePerMinute) {
+		t.Errorf("body %v", body)
+	}
+	if s, ok := body["retry_after_s"].(float64); !ok || s < 1 {
+		t.Errorf("retry_after_s %v", body["retry_after_s"])
 	}
 }

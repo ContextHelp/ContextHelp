@@ -72,7 +72,7 @@ func (c *Client) Stream(ctx context.Context, r Request, fn func(Event) error) er
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		return c.statusError(resp.StatusCode, body)
+		return c.statusError(resp.StatusCode, resp.Header, body)
 	}
 
 	sc := bufio.NewScanner(resp.Body)

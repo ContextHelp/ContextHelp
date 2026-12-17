@@ -2258,18 +2258,39 @@ func (s *Service) DeleteFeed(ctx context.Context, id string) error {
 
 const maxBatchRecords = 10000
 
-// CreateBatch creates a new batch import operation and enqueues per-record jobs.
-func (s *Service) CreateBatch(ctx context.Context, content, format string) (*storage.Batch, error) {
+// BatchResult is a batch import and how far admission let it go.
+type BatchResult struct {
+	*storage.Batch
+	// NotAdmittedFrom is the row (0-based, among the input's non-blank
+	// JSONL lines or CSV/TSV data rows) of the first record admission
+	// refused; nil when every record was admitted. The rows from it on
+	// are not enqueued and not failed: the caller sends them again after
+	// Refusal's Retry-After.
+	NotAdmittedFrom *int  `json:"not_admitted_from,omitempty"`
+	Refusal         error `json:"-"`
+}
+
+// CreateBatch creates a new batch import operation and enqueues
+// per-record jobs, admitting the records in order under one lookup
+// token. It stops at the first record admission refuses: the batch is
+// partial and the result says from which record to send again. When the
+// first record is refused, nothing was admitted and the refusal is the
+// error.
+func (s *Service) CreateBatch(ctx context.Context, content, format string) (*BatchResult, error) {
 	// Handle OPML specially: create feed subscriptions instead of knowledge objects.
 	if format == "opml" {
-		return s.createBatchFromOPML(ctx, content)
+		batch, err := s.createBatchFromOPML(ctx, content)
+		if err != nil {
+			return nil, err
+		}
+		return &BatchResult{Batch: batch}, nil
 	}
 
 	t, err := s.admitLookup(ctx, pathBatch)
 	if err != nil {
 		return nil, fmt.Errorf("import: %w", err)
 	}
-	records, parseErrors := s.parseBatchRecords(content, format)
+	records, rows, parseErrors := s.parseBatchRecords(content, format)
 	if len(records)+len(parseErrors) > maxBatchRecords {
 		return nil, fmt.Errorf("batch size %d exceeds limit of %d", len(records)+len(parseErrors), maxBatchRecords)
 	}
@@ -2289,19 +2310,26 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*sto
 	}
 
 	// Enqueue a job for each valid record.
-	for _, rec := range records {
+	res := &BatchResult{Batch: batch}
+	notAdmitted := 0
+	for i, rec := range records {
 		if rec.Content == "" {
 			batch.Failed++
 			batch.Errors = append(batch.Errors, storage.BatchError{Error: "missing content"})
 			continue
 		}
-		res, err := s.analyzeAdmitted(ctx, t, AnalyzeRequest{
+		ar, err := s.analyzeAdmitted(ctx, t, AnalyzeRequest{
 			Content:  rec.Content,
 			Type:     rec.Type,
 			Pipeline: "batch.import",
 			Source:   rec.Source,
 		})
-		jobID := res.ID()
+		jobID := ar.ID()
+		if admission.Refused(err) {
+			from := rows[i]
+			res.NotAdmittedFrom, res.Refusal, notAdmitted = &from, err, len(records)-i
+			break
+		}
 		if err != nil {
 			batch.Failed++
 			batch.Errors = append(batch.Errors, storage.BatchError{Error: err.Error()})
@@ -2319,6 +2347,8 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*sto
 	}
 
 	switch {
+	case notAdmitted > 0:
+		batch.Status = "partial"
 	case batch.Failed == 0:
 		batch.Status = "completed"
 	case batch.Failed < batch.TotalRecords:
@@ -2326,11 +2356,14 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*sto
 	default:
 		batch.Status = "failed"
 	}
-	batch.Completed = batch.TotalRecords - batch.Failed
+	batch.Completed = batch.TotalRecords - batch.Failed - notAdmitted
 	batch.UpdatedAt = time.Now()
 	_ = s.Store(ctx).Batches().Update(ctx, batch)
 
-	return batch, nil
+	if res.Refusal != nil && notAdmitted == len(records) {
+		return nil, fmt.Errorf("import: %w", res.Refusal)
+	}
+	return res, nil
 }
 
 // ImportFormatJSONL is the batch import format: one JSON ImportRecord per
@@ -2338,42 +2371,46 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*sto
 const ImportFormatJSONL = "jsonl"
 
 // parseBatchRecords parses JSONL, CSV, or TSV content into ImportRecords.
-func (s *Service) parseBatchRecords(content, format string) ([]storage.ImportRecord, []storage.BatchError) {
-	var records []storage.ImportRecord
-	var errs []storage.BatchError
-
+// parseBatchRecords parses content into records. rows[i] is record i's
+// row: its 0-based index among the input's rows (non-blank JSONL lines,
+// CSV/TSV data rows), counting rows that failed to parse, so a client
+// can resend from a row.
+func (s *Service) parseBatchRecords(content, format string) (records []storage.ImportRecord, rows []int, errs []storage.BatchError) {
 	switch format {
 	case ImportFormatJSONL, "":
+		row := -1
 		for i, line := range strings.Split(strings.TrimSpace(content), "\n") {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
+			row++
 			var rec storage.ImportRecord
 			if err := json.Unmarshal([]byte(line), &rec); err != nil {
 				errs = append(errs, storage.BatchError{Line: i + 1, Error: err.Error()})
 				continue
 			}
 			records = append(records, rec)
+			rows = append(rows, row)
 		}
 	case "csv", "tsv":
 		r := csv.NewReader(strings.NewReader(content))
 		if format == "tsv" {
 			r.Comma = '\t'
 		}
-		rows, err := r.ReadAll()
+		table, err := r.ReadAll()
 		if err != nil {
 			errs = append(errs, storage.BatchError{Line: 0, Error: err.Error()})
-			return records, errs
+			return records, rows, errs
 		}
-		if len(rows) < 2 {
-			return records, errs
+		if len(table) < 2 {
+			return records, rows, errs
 		}
-		header := rows[0]
+		header := table[0]
 		colIdx := make(map[string]int)
 		for i, h := range header {
 			colIdx[strings.TrimSpace(strings.ToLower(h))] = i
 		}
-		for i, row := range rows[1:] {
+		for i, row := range table[1:] {
 			rec := storage.ImportRecord{}
 			if idx, ok := colIdx["content"]; ok && idx < len(row) {
 				rec.Content = row[idx]
@@ -2389,9 +2426,10 @@ func (s *Service) parseBatchRecords(content, format string) ([]storage.ImportRec
 				continue
 			}
 			records = append(records, rec)
+			rows = append(rows, i)
 		}
 	}
-	return records, errs
+	return records, rows, errs
 }
 
 // opmlOutline is used for XML parsing of OPML files.
