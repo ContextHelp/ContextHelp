@@ -210,3 +210,18 @@ func TestBackstopScopedCanary(t *testing.T) {
 	assert.Empty(t, other.Hits)
 	assert.JSONEq(t, `{"id":"b","raw_content":"Introduction"}`, string(other.Body))
 }
+
+// A text body (no JSON, no ID paths) cannot be split by object, so an
+// element capture's withheld selector and heading are searched across
+// the whole text, with the response-wide canaries.
+func TestBackstopScopedCanaryInText(t *testing.T) {
+	l := ledgerWith([]string{"a"}, nil, nil,
+		sharing.Withheld{Category: "note", Value: "prefers mornings"},
+		sharing.Withheld{Category: "content", Value: "Pricing details", Object: "a"},
+		sharing.Withheld{Category: "content", Value: "#pricing > table", Object: "a"},
+	)
+	body := "## Pricing details\n\nFrom `#pricing > table`; she prefers mornings.\n"
+	res := run(t, body, nil, l)
+	assert.Equal(t, "## [content]\n\nFrom `[content]`; she [note].\n", string(res.Body))
+	assert.ElementsMatch(t, []string{"canary:note", "canary:content", "canary:content"}, res.Hits)
+}
