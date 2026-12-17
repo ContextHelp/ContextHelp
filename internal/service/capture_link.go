@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -252,4 +253,61 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 	}
 	s.publish(ctx, ev)
 	return nil
+}
+
+// captureForTarget applies an encrypted object's rules to a capture that
+// does not ask for encryption but writes into one (its source_key names
+// it) or attaches to one (attach_to), as the caller sees them: a heading
+// is refused (ErrInvalidSubmission naming the element), the selectors
+// and a selection's anchor are left off, so neither the job nor the
+// object keeps page text in clear beside sealed content. A capture with
+// no parts or anchor, or one asking for encryption (which keeps none),
+// is returned as it is, with nothing looked up.
+func (s *Service) captureForTarget(ctx context.Context, req AnalyzeRequest) (AnalyzeRequest, error) {
+	if len(req.Elements) == 0 && req.Anchor.IsZero() {
+		return req, nil
+	}
+	if req.Encrypt || strings.TrimSpace(req.EncryptScope) != "" {
+		return req, nil
+	}
+	encrypted, err := s.captureTargetEncrypted(ctx, req)
+	if err != nil || !encrypted {
+		return req, err
+	}
+	for i, e := range req.Elements {
+		if e.Heading != "" {
+			return req, invalidElements("elements[%d].heading is refused: the capture goes to an encrypted object: it would quote the page in clear", i)
+		}
+	}
+	req.Elements = nil
+	req.Anchor = storage.QuoteAnchor{}
+	return req, nil
+}
+
+// captureTargetEncrypted reports whether the object req's source_key
+// names, or its attach_to target, is encrypted. An object the caller
+// cannot see is none: the keyed update and the attach refuse it later.
+func (s *Service) captureTargetEncrypted(ctx context.Context, req AnalyzeRequest) (bool, error) {
+	objs := s.Store(ctx).Objects()
+	if req.SourceKey != "" {
+		obj, err := objs.GetBySourceKey(ctx, req.SourceKey, req.Profile)
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+		case err != nil:
+			return false, fmt.Errorf("analyze: source key lookup: %w", err)
+		case obj != nil && obj.Encrypted:
+			return true, nil
+		}
+	}
+	if req.AttachTo != "" {
+		obj, err := objs.Get(ctx, req.AttachTo)
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+		case err != nil:
+			return false, fmt.Errorf("analyze: attach target %q: %w", req.AttachTo, err)
+		case obj != nil && obj.Encrypted:
+			return true, nil
+		}
+	}
+	return false, nil
 }

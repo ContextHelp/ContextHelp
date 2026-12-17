@@ -408,3 +408,66 @@ func TestExpiryRedaction_DropsElements(t *testing.T) {
 		})
 	}
 }
+
+// An element capture that does not ask for encryption but whose
+// source_key or attach_to names an encrypted object takes that object's
+// rules: a heading is refused, naming the element, and the job keeps no
+// selectors; nothing is enqueued for a refusal. A selection's anchor is
+// left off the job the same way (the keyed update drops it from the
+// object too).
+func TestCaptureElement_EncryptedTargetKeepsNoParts(t *testing.T) {
+	const key = "page:sealed-elements"
+	drv := storageutil.NewTestDriver(t)
+	svc, run := encAnchorEnv(t, drv)
+	enc := submitAndRun(t, svc, run, AnalyzeRequest{Content: encAnchorText, Encrypt: true, SourceKey: key}, false)
+	stored, err := drv.Objects().Get(ownerCtx(), enc)
+	require.NoError(t, err)
+	require.True(t, stored.Encrypted, "fixture: the target is encrypted")
+
+	for name, aim := range map[string]func(*CaptureSubmissionWire){
+		"source_key": func(c *CaptureSubmissionWire) { c.SourceKey = key },
+		"attach_to":  func(c *CaptureSubmissionWire) { c.AttachTo = enc },
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := jobCount(t, drv)
+			headed := CaptureElementWire{URL: encAnchorPage, Elements: []CaptureElement{
+				el("#plain", "new element text"), {Selector: "#secret", Content: "more", Heading: "Sealed heading"},
+			}, CaptureKeepWire: CaptureKeepWire{Pipeline: "regr"}}
+			aim(&headed.CaptureSubmissionWire)
+			_, err := svc.SubmitCapture(ownerCtx(), headed)
+			require.ErrorIs(t, err, ErrInvalidSubmission)
+			assert.Equal(t, "elements[1].heading is refused: the capture goes to an encrypted object: it would quote the page in clear", err.Error())
+			assert.Equal(t, before, jobCount(t, drv), "nothing enqueued")
+
+			plain := CaptureElementWire{URL: encAnchorPage, Elements: []CaptureElement{el("#plain", "new element text"), el("#secret", "more")},
+				CaptureKeepWire: CaptureKeepWire{Pipeline: "regr"}}
+			aim(&plain.CaptureSubmissionWire)
+			res, err := svc.SubmitCapture(ownerCtx(), plain)
+			require.NoError(t, err)
+			job, err := svc.Queue.Get(context.Background(), res.JobID)
+			require.NoError(t, err)
+			assert.Empty(t, job.UserElements, "selectors kept in clear for an encrypted object")
+
+			sel := CaptureSelectionWire{URL: encAnchorPage, Selection: "a selected passage",
+				Anchor: &storage.QuoteAnchor{Exact: "selected passage", Prefix: "a "}, CaptureKeepWire: CaptureKeepWire{Pipeline: "regr"}}
+			aim(&sel.CaptureSubmissionWire)
+			res, err = svc.SubmitCapture(ownerCtx(), sel)
+			require.NoError(t, err)
+			job, err = svc.Queue.Get(context.Background(), res.JobID)
+			require.NoError(t, err)
+			assert.True(t, job.UserAnchor.IsZero(), "anchor kept in clear for an encrypted object: %+v", job.UserAnchor)
+		})
+	}
+
+	t.Run("plain target keeps its parts", func(t *testing.T) {
+		plain := submitAndRun(t, svc, run, AnalyzeRequest{Content: "a plain page", SourceKey: "page:plain"}, false)
+		w := CaptureElementWire{URL: encAnchorPage, Elements: []CaptureElement{{Selector: "#a", Content: "x", Heading: "Heading"}},
+			CaptureKeepWire: CaptureKeepWire{Pipeline: "regr"}}
+		w.AttachTo = plain
+		res, err := svc.SubmitCapture(ownerCtx(), w)
+		require.NoError(t, err)
+		job, err := svc.Queue.Get(context.Background(), res.JobID)
+		require.NoError(t, err)
+		assert.Equal(t, storage.ElementRefs{{Selector: "#a", Heading: "Heading"}}, job.UserElements)
+	})
+}
