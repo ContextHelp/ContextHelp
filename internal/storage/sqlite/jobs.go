@@ -698,16 +698,18 @@ func (s *JobStore) FindByDedupKey(ctx context.Context, principal, dedupKey strin
 	return newest, nil
 }
 
-// PendingCounts counts pending jobs admitted under scope, and all of
-// them, in one scan of the pending rows.
-func (s *JobStore) PendingCounts(ctx context.Context, scope string) (inScope, total int, err error) {
-	err = s.db.QueryRowContext(ctx,
-		"SELECT COALESCE(SUM(CASE WHEN admission_scope = ? THEN 1 ELSE 0 END), 0), COUNT(*) FROM jobs WHERE status = 'pending'",
-		scope).Scan(&inScope, &total)
+// PendingCounts counts pending jobs admitted under scope, all of them,
+// and those not due before now, in one scan of the pending rows.
+func (s *JobStore) PendingCounts(ctx context.Context, scope string, now time.Time) (storage.PendingCounts, error) {
+	var c storage.PendingCounts
+	err := s.db.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(CASE WHEN admission_scope = ? THEN 1 ELSE 0 END), 0), COUNT(*), "+
+			"COALESCE(SUM(CASE WHEN run_after > ? THEN 1 ELSE 0 END), 0) FROM jobs WHERE status = 'pending'",
+		scope, now.UnixMilli()).Scan(&c.InScope, &c.Total, &c.Waiting)
 	if err != nil {
-		return 0, 0, fmt.Errorf("count pending jobs: %w", err)
+		return storage.PendingCounts{}, fmt.Errorf("count pending jobs: %w", err)
 	}
-	return inScope, total, nil
+	return c, nil
 }
 
 // ClearDedupKeys clears dedup_key on every job created before before,

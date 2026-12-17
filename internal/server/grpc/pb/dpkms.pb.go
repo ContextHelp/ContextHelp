@@ -1193,6 +1193,700 @@ func (x *ListJobsResponse) GetTotal() int32 {
 	return 0
 }
 
+type GetJobStatsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetJobStatsRequest) Reset() {
+	*x = GetJobStatsRequest{}
+	mi := &file_dpkms_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetJobStatsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetJobStatsRequest) ProtoMessage() {}
+
+func (x *GetJobStatsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetJobStatsRequest.ProtoReflect.Descriptor instead.
+func (*GetJobStatsRequest) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{16}
+}
+
+// JobStats mirrors GET /api/v1/jobs/stats. The fields marked live are
+// set only when live is true (the running server's memory).
+type JobStats struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Live             bool                   `protobuf:"varint,1,opt,name=live,proto3" json:"live,omitempty"`
+	Jobs             *JobStatsCounts        `protobuf:"bytes,2,opt,name=jobs,proto3" json:"jobs,omitempty"`
+	Queue            *JobStatsQueue         `protobuf:"bytes,3,opt,name=queue,proto3" json:"queue,omitempty"`
+	Providers        []*JobStatsProvider    `protobuf:"bytes,4,rep,name=providers,proto3" json:"providers,omitempty"`                                      // live
+	Window_1H        *JobStatsWindow        `protobuf:"bytes,5,opt,name=window_1h,json=window1h,proto3" json:"window_1h,omitempty"`                        // live
+	TopPrincipals_1H []*JobStatsPrincipal   `protobuf:"bytes,6,rep,name=top_principals_1h,json=topPrincipals1h,proto3" json:"top_principals_1h,omitempty"` // live
+	TopHosts_10M     []*JobStatsHost        `protobuf:"bytes,7,rep,name=top_hosts_10m,json=topHosts10m,proto3" json:"top_hosts_10m,omitempty"`             // live
+	Thresholds       *JobStatsThresholds    `protobuf:"bytes,8,opt,name=thresholds,proto3" json:"thresholds,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *JobStats) Reset() {
+	*x = JobStats{}
+	mi := &file_dpkms_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStats) ProtoMessage() {}
+
+func (x *JobStats) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStats.ProtoReflect.Descriptor instead.
+func (*JobStats) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *JobStats) GetLive() bool {
+	if x != nil {
+		return x.Live
+	}
+	return false
+}
+
+func (x *JobStats) GetJobs() *JobStatsCounts {
+	if x != nil {
+		return x.Jobs
+	}
+	return nil
+}
+
+func (x *JobStats) GetQueue() *JobStatsQueue {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
+}
+
+func (x *JobStats) GetProviders() []*JobStatsProvider {
+	if x != nil {
+		return x.Providers
+	}
+	return nil
+}
+
+func (x *JobStats) GetWindow_1H() *JobStatsWindow {
+	if x != nil {
+		return x.Window_1H
+	}
+	return nil
+}
+
+func (x *JobStats) GetTopPrincipals_1H() []*JobStatsPrincipal {
+	if x != nil {
+		return x.TopPrincipals_1H
+	}
+	return nil
+}
+
+func (x *JobStats) GetTopHosts_10M() []*JobStatsHost {
+	if x != nil {
+		return x.TopHosts_10M
+	}
+	return nil
+}
+
+func (x *JobStats) GetThresholds() *JobStatsThresholds {
+	if x != nil {
+		return x.Thresholds
+	}
+	return nil
+}
+
+type JobStatsCounts struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Total         int64                  `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
+	Pending       int64                  `protobuf:"varint,2,opt,name=pending,proto3" json:"pending,omitempty"`
+	Running       int64                  `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
+	Completed     int64                  `protobuf:"varint,4,opt,name=completed,proto3" json:"completed,omitempty"`
+	Failed        int64                  `protobuf:"varint,5,opt,name=failed,proto3" json:"failed,omitempty"`
+	Replays       int64                  `protobuf:"varint,6,opt,name=replays,proto3" json:"replays,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobStatsCounts) Reset() {
+	*x = JobStatsCounts{}
+	mi := &file_dpkms_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsCounts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsCounts) ProtoMessage() {}
+
+func (x *JobStatsCounts) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsCounts.ProtoReflect.Descriptor instead.
+func (*JobStatsCounts) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *JobStatsCounts) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *JobStatsCounts) GetPending() int64 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+func (x *JobStatsCounts) GetRunning() int64 {
+	if x != nil {
+		return x.Running
+	}
+	return 0
+}
+
+func (x *JobStatsCounts) GetCompleted() int64 {
+	if x != nil {
+		return x.Completed
+	}
+	return 0
+}
+
+func (x *JobStatsCounts) GetFailed() int64 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *JobStatsCounts) GetReplays() int64 {
+	if x != nil {
+		return x.Replays
+	}
+	return 0
+}
+
+type JobStatsQueue struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Pending         int64                  `protobuf:"varint,1,opt,name=pending,proto3" json:"pending,omitempty"`
+	MaxPending      int64                  `protobuf:"varint,2,opt,name=max_pending,json=maxPending,proto3" json:"max_pending,omitempty"`
+	RetriesWaiting  int64                  `protobuf:"varint,3,opt,name=retries_waiting,json=retriesWaiting,proto3" json:"retries_waiting,omitempty"`
+	Overloaded      *bool                  `protobuf:"varint,4,opt,name=overloaded,proto3,oneof" json:"overloaded,omitempty"`                                    // live
+	DeferredAtStart *int64                 `protobuf:"varint,5,opt,name=deferred_at_start,json=deferredAtStart,proto3,oneof" json:"deferred_at_start,omitempty"` // live
+	DegradedRuns    *int64                 `protobuf:"varint,6,opt,name=degraded_runs,json=degradedRuns,proto3,oneof" json:"degraded_runs,omitempty"`            // live
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *JobStatsQueue) Reset() {
+	*x = JobStatsQueue{}
+	mi := &file_dpkms_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsQueue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsQueue) ProtoMessage() {}
+
+func (x *JobStatsQueue) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsQueue.ProtoReflect.Descriptor instead.
+func (*JobStatsQueue) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *JobStatsQueue) GetPending() int64 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+func (x *JobStatsQueue) GetMaxPending() int64 {
+	if x != nil {
+		return x.MaxPending
+	}
+	return 0
+}
+
+func (x *JobStatsQueue) GetRetriesWaiting() int64 {
+	if x != nil {
+		return x.RetriesWaiting
+	}
+	return 0
+}
+
+func (x *JobStatsQueue) GetOverloaded() bool {
+	if x != nil && x.Overloaded != nil {
+		return *x.Overloaded
+	}
+	return false
+}
+
+func (x *JobStatsQueue) GetDeferredAtStart() int64 {
+	if x != nil && x.DeferredAtStart != nil {
+		return *x.DeferredAtStart
+	}
+	return 0
+}
+
+func (x *JobStatsQueue) GetDegradedRuns() int64 {
+	if x != nil && x.DegradedRuns != nil {
+		return *x.DegradedRuns
+	}
+	return 0
+}
+
+type JobStatsProvider struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"` // closed | open | half_open
+	OpenUntil     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=open_until,json=openUntil,proto3" json:"open_until,omitempty"`
+	Trips         uint64                 `protobuf:"varint,4,opt,name=trips,proto3" json:"trips,omitempty"`
+	LastTripAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_trip_at,json=lastTripAt,proto3" json:"last_trip_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobStatsProvider) Reset() {
+	*x = JobStatsProvider{}
+	mi := &file_dpkms_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsProvider) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsProvider) ProtoMessage() {}
+
+func (x *JobStatsProvider) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsProvider.ProtoReflect.Descriptor instead.
+func (*JobStatsProvider) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *JobStatsProvider) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *JobStatsProvider) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *JobStatsProvider) GetOpenUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.OpenUntil
+	}
+	return nil
+}
+
+func (x *JobStatsProvider) GetTrips() uint64 {
+	if x != nil {
+		return x.Trips
+	}
+	return 0
+}
+
+func (x *JobStatsProvider) GetLastTripAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastTripAt
+	}
+	return nil
+}
+
+type JobStatsWindow struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Submitted               int64                  `protobuf:"varint,1,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	DedupHits               int64                  `protobuf:"varint,2,opt,name=dedup_hits,json=dedupHits,proto3" json:"dedup_hits,omitempty"`
+	LookupLimited           int64                  `protobuf:"varint,3,opt,name=lookup_limited,json=lookupLimited,proto3" json:"lookup_limited,omitempty"`
+	RateLimited             int64                  `protobuf:"varint,4,opt,name=rate_limited,json=rateLimited,proto3" json:"rate_limited,omitempty"`
+	PrincipalPendingRefused int64                  `protobuf:"varint,5,opt,name=principal_pending_refused,json=principalPendingRefused,proto3" json:"principal_pending_refused,omitempty"`
+	Overloaded              int64                  `protobuf:"varint,6,opt,name=overloaded,proto3" json:"overloaded,omitempty"`
+	Replays                 int64                  `protobuf:"varint,7,opt,name=replays,proto3" json:"replays,omitempty"`
+	ReplaysDeferred         int64                  `protobuf:"varint,8,opt,name=replays_deferred,json=replaysDeferred,proto3" json:"replays_deferred,omitempty"`
+	DegradedRuns            int64                  `protobuf:"varint,9,opt,name=degraded_runs,json=degradedRuns,proto3" json:"degraded_runs,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *JobStatsWindow) Reset() {
+	*x = JobStatsWindow{}
+	mi := &file_dpkms_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsWindow) ProtoMessage() {}
+
+func (x *JobStatsWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsWindow.ProtoReflect.Descriptor instead.
+func (*JobStatsWindow) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *JobStatsWindow) GetSubmitted() int64 {
+	if x != nil {
+		return x.Submitted
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetDedupHits() int64 {
+	if x != nil {
+		return x.DedupHits
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetLookupLimited() int64 {
+	if x != nil {
+		return x.LookupLimited
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetRateLimited() int64 {
+	if x != nil {
+		return x.RateLimited
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetPrincipalPendingRefused() int64 {
+	if x != nil {
+		return x.PrincipalPendingRefused
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetOverloaded() int64 {
+	if x != nil {
+		return x.Overloaded
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetReplays() int64 {
+	if x != nil {
+		return x.Replays
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetReplaysDeferred() int64 {
+	if x != nil {
+		return x.ReplaysDeferred
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetDegradedRuns() int64 {
+	if x != nil {
+		return x.DegradedRuns
+	}
+	return 0
+}
+
+type JobStatsPrincipal struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Principal     string                 `protobuf:"bytes,1,opt,name=principal,proto3" json:"principal,omitempty"`
+	Submitted     int64                  `protobuf:"varint,2,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobStatsPrincipal) Reset() {
+	*x = JobStatsPrincipal{}
+	mi := &file_dpkms_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsPrincipal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsPrincipal) ProtoMessage() {}
+
+func (x *JobStatsPrincipal) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsPrincipal.ProtoReflect.Descriptor instead.
+func (*JobStatsPrincipal) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *JobStatsPrincipal) GetPrincipal() string {
+	if x != nil {
+		return x.Principal
+	}
+	return ""
+}
+
+func (x *JobStatsPrincipal) GetSubmitted() int64 {
+	if x != nil {
+		return x.Submitted
+	}
+	return 0
+}
+
+type JobStatsHost struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Captures      int64                  `protobuf:"varint,2,opt,name=captures,proto3" json:"captures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobStatsHost) Reset() {
+	*x = JobStatsHost{}
+	mi := &file_dpkms_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsHost) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsHost) ProtoMessage() {}
+
+func (x *JobStatsHost) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsHost.ProtoReflect.Descriptor instead.
+func (*JobStatsHost) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *JobStatsHost) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *JobStatsHost) GetCaptures() int64 {
+	if x != nil {
+		return x.Captures
+	}
+	return 0
+}
+
+type JobStatsThresholds struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	DedupWindowS        int64                  `protobuf:"varint,1,opt,name=dedup_window_s,json=dedupWindowS,proto3" json:"dedup_window_s,omitempty"`
+	LookupsPerMin       int64                  `protobuf:"varint,2,opt,name=lookups_per_min,json=lookupsPerMin,proto3" json:"lookups_per_min,omitempty"`
+	PrincipalPerMin     int64                  `protobuf:"varint,3,opt,name=principal_per_min,json=principalPerMin,proto3" json:"principal_per_min,omitempty"`
+	InstancePerMin      int64                  `protobuf:"varint,4,opt,name=instance_per_min,json=instancePerMin,proto3" json:"instance_per_min,omitempty"`
+	PrincipalMaxPending int64                  `protobuf:"varint,5,opt,name=principal_max_pending,json=principalMaxPending,proto3" json:"principal_max_pending,omitempty"`
+	MaxPending          int64                  `protobuf:"varint,6,opt,name=max_pending,json=maxPending,proto3" json:"max_pending,omitempty"`
+	RecoverPending      int64                  `protobuf:"varint,7,opt,name=recover_pending,json=recoverPending,proto3" json:"recover_pending,omitempty"`
+	PendingRetryAfterS  int64                  `protobuf:"varint,8,opt,name=pending_retry_after_s,json=pendingRetryAfterS,proto3" json:"pending_retry_after_s,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *JobStatsThresholds) Reset() {
+	*x = JobStatsThresholds{}
+	mi := &file_dpkms_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatsThresholds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatsThresholds) ProtoMessage() {}
+
+func (x *JobStatsThresholds) ProtoReflect() protoreflect.Message {
+	mi := &file_dpkms_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatsThresholds.ProtoReflect.Descriptor instead.
+func (*JobStatsThresholds) Descriptor() ([]byte, []int) {
+	return file_dpkms_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *JobStatsThresholds) GetDedupWindowS() int64 {
+	if x != nil {
+		return x.DedupWindowS
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetLookupsPerMin() int64 {
+	if x != nil {
+		return x.LookupsPerMin
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetPrincipalPerMin() int64 {
+	if x != nil {
+		return x.PrincipalPerMin
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetInstancePerMin() int64 {
+	if x != nil {
+		return x.InstancePerMin
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetPrincipalMaxPending() int64 {
+	if x != nil {
+		return x.PrincipalMaxPending
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetMaxPending() int64 {
+	if x != nil {
+		return x.MaxPending
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetRecoverPending() int64 {
+	if x != nil {
+		return x.RecoverPending
+	}
+	return 0
+}
+
+func (x *JobStatsThresholds) GetPendingRetryAfterS() int64 {
+	if x != nil {
+		return x.PendingRetryAfterS
+	}
+	return 0
+}
+
 type WatchJobRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1202,7 +1896,7 @@ type WatchJobRequest struct {
 
 func (x *WatchJobRequest) Reset() {
 	*x = WatchJobRequest{}
-	mi := &file_dpkms_proto_msgTypes[16]
+	mi := &file_dpkms_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1214,7 +1908,7 @@ func (x *WatchJobRequest) String() string {
 func (*WatchJobRequest) ProtoMessage() {}
 
 func (x *WatchJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[16]
+	mi := &file_dpkms_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1227,7 +1921,7 @@ func (x *WatchJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchJobRequest.ProtoReflect.Descriptor instead.
 func (*WatchJobRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{16}
+	return file_dpkms_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WatchJobRequest) GetId() string {
@@ -1250,7 +1944,7 @@ type JobStatusUpdate struct {
 
 func (x *JobStatusUpdate) Reset() {
 	*x = JobStatusUpdate{}
-	mi := &file_dpkms_proto_msgTypes[17]
+	mi := &file_dpkms_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1262,7 +1956,7 @@ func (x *JobStatusUpdate) String() string {
 func (*JobStatusUpdate) ProtoMessage() {}
 
 func (x *JobStatusUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[17]
+	mi := &file_dpkms_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1275,7 +1969,7 @@ func (x *JobStatusUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobStatusUpdate.ProtoReflect.Descriptor instead.
 func (*JobStatusUpdate) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{17}
+	return file_dpkms_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *JobStatusUpdate) GetJobId() string {
@@ -1325,7 +2019,7 @@ type SearchRequest struct {
 
 func (x *SearchRequest) Reset() {
 	*x = SearchRequest{}
-	mi := &file_dpkms_proto_msgTypes[18]
+	mi := &file_dpkms_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1337,7 +2031,7 @@ func (x *SearchRequest) String() string {
 func (*SearchRequest) ProtoMessage() {}
 
 func (x *SearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[18]
+	mi := &file_dpkms_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1350,7 +2044,7 @@ func (x *SearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRequest.ProtoReflect.Descriptor instead.
 func (*SearchRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{18}
+	return file_dpkms_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SearchRequest) GetQuery() string {
@@ -1391,7 +2085,7 @@ type SearchResponse struct {
 
 func (x *SearchResponse) Reset() {
 	*x = SearchResponse{}
-	mi := &file_dpkms_proto_msgTypes[19]
+	mi := &file_dpkms_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1403,7 +2097,7 @@ func (x *SearchResponse) String() string {
 func (*SearchResponse) ProtoMessage() {}
 
 func (x *SearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[19]
+	mi := &file_dpkms_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1416,7 +2110,7 @@ func (x *SearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse.ProtoReflect.Descriptor instead.
 func (*SearchResponse) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{19}
+	return file_dpkms_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SearchResponse) GetObjects() []*KnowledgeObject {
@@ -1446,7 +2140,7 @@ type ListObjectsRequest struct {
 
 func (x *ListObjectsRequest) Reset() {
 	*x = ListObjectsRequest{}
-	mi := &file_dpkms_proto_msgTypes[20]
+	mi := &file_dpkms_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1458,7 +2152,7 @@ func (x *ListObjectsRequest) String() string {
 func (*ListObjectsRequest) ProtoMessage() {}
 
 func (x *ListObjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[20]
+	mi := &file_dpkms_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1471,7 +2165,7 @@ func (x *ListObjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListObjectsRequest.ProtoReflect.Descriptor instead.
 func (*ListObjectsRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{20}
+	return file_dpkms_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListObjectsRequest) GetType() string {
@@ -1519,7 +2213,7 @@ type ListObjectsResponse struct {
 
 func (x *ListObjectsResponse) Reset() {
 	*x = ListObjectsResponse{}
-	mi := &file_dpkms_proto_msgTypes[21]
+	mi := &file_dpkms_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1531,7 +2225,7 @@ func (x *ListObjectsResponse) String() string {
 func (*ListObjectsResponse) ProtoMessage() {}
 
 func (x *ListObjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[21]
+	mi := &file_dpkms_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1544,7 +2238,7 @@ func (x *ListObjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListObjectsResponse.ProtoReflect.Descriptor instead.
 func (*ListObjectsResponse) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{21}
+	return file_dpkms_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListObjectsResponse) GetObjects() []*KnowledgeObject {
@@ -1570,7 +2264,7 @@ type GetObjectRequest struct {
 
 func (x *GetObjectRequest) Reset() {
 	*x = GetObjectRequest{}
-	mi := &file_dpkms_proto_msgTypes[22]
+	mi := &file_dpkms_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1582,7 +2276,7 @@ func (x *GetObjectRequest) String() string {
 func (*GetObjectRequest) ProtoMessage() {}
 
 func (x *GetObjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[22]
+	mi := &file_dpkms_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1595,7 +2289,7 @@ func (x *GetObjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetObjectRequest.ProtoReflect.Descriptor instead.
 func (*GetObjectRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{22}
+	return file_dpkms_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetObjectRequest) GetId() string {
@@ -1618,7 +2312,7 @@ type NodeAwareSearchRequest struct {
 
 func (x *NodeAwareSearchRequest) Reset() {
 	*x = NodeAwareSearchRequest{}
-	mi := &file_dpkms_proto_msgTypes[23]
+	mi := &file_dpkms_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1630,7 +2324,7 @@ func (x *NodeAwareSearchRequest) String() string {
 func (*NodeAwareSearchRequest) ProtoMessage() {}
 
 func (x *NodeAwareSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[23]
+	mi := &file_dpkms_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1643,7 +2337,7 @@ func (x *NodeAwareSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeAwareSearchRequest.ProtoReflect.Descriptor instead.
 func (*NodeAwareSearchRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{23}
+	return file_dpkms_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *NodeAwareSearchRequest) GetQuery() string {
@@ -1691,7 +2385,7 @@ type NodeAwareSearchResponse struct {
 
 func (x *NodeAwareSearchResponse) Reset() {
 	*x = NodeAwareSearchResponse{}
-	mi := &file_dpkms_proto_msgTypes[24]
+	mi := &file_dpkms_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1703,7 +2397,7 @@ func (x *NodeAwareSearchResponse) String() string {
 func (*NodeAwareSearchResponse) ProtoMessage() {}
 
 func (x *NodeAwareSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[24]
+	mi := &file_dpkms_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1716,7 +2410,7 @@ func (x *NodeAwareSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeAwareSearchResponse.ProtoReflect.Descriptor instead.
 func (*NodeAwareSearchResponse) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{24}
+	return file_dpkms_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *NodeAwareSearchResponse) GetResults() []*NodeAwareResult {
@@ -1744,7 +2438,7 @@ type ListEntitiesRequest struct {
 
 func (x *ListEntitiesRequest) Reset() {
 	*x = ListEntitiesRequest{}
-	mi := &file_dpkms_proto_msgTypes[25]
+	mi := &file_dpkms_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1756,7 +2450,7 @@ func (x *ListEntitiesRequest) String() string {
 func (*ListEntitiesRequest) ProtoMessage() {}
 
 func (x *ListEntitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[25]
+	mi := &file_dpkms_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1769,7 +2463,7 @@ func (x *ListEntitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListEntitiesRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{25}
+	return file_dpkms_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListEntitiesRequest) GetNamespace() string {
@@ -1803,7 +2497,7 @@ type ListEntitiesResponse struct {
 
 func (x *ListEntitiesResponse) Reset() {
 	*x = ListEntitiesResponse{}
-	mi := &file_dpkms_proto_msgTypes[26]
+	mi := &file_dpkms_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1815,7 +2509,7 @@ func (x *ListEntitiesResponse) String() string {
 func (*ListEntitiesResponse) ProtoMessage() {}
 
 func (x *ListEntitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[26]
+	mi := &file_dpkms_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1828,7 +2522,7 @@ func (x *ListEntitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListEntitiesResponse) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{26}
+	return file_dpkms_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListEntitiesResponse) GetEntities() []*Entity {
@@ -1854,7 +2548,7 @@ type GetEntityRequest struct {
 
 func (x *GetEntityRequest) Reset() {
 	*x = GetEntityRequest{}
-	mi := &file_dpkms_proto_msgTypes[27]
+	mi := &file_dpkms_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1866,7 +2560,7 @@ func (x *GetEntityRequest) String() string {
 func (*GetEntityRequest) ProtoMessage() {}
 
 func (x *GetEntityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[27]
+	mi := &file_dpkms_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1879,7 +2573,7 @@ func (x *GetEntityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEntityRequest.ProtoReflect.Descriptor instead.
 func (*GetEntityRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{27}
+	return file_dpkms_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetEntityRequest) GetSlug() string {
@@ -1900,7 +2594,7 @@ type GetEntityBacklinksRequest struct {
 
 func (x *GetEntityBacklinksRequest) Reset() {
 	*x = GetEntityBacklinksRequest{}
-	mi := &file_dpkms_proto_msgTypes[28]
+	mi := &file_dpkms_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1912,7 +2606,7 @@ func (x *GetEntityBacklinksRequest) String() string {
 func (*GetEntityBacklinksRequest) ProtoMessage() {}
 
 func (x *GetEntityBacklinksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[28]
+	mi := &file_dpkms_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1925,7 +2619,7 @@ func (x *GetEntityBacklinksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEntityBacklinksRequest.ProtoReflect.Descriptor instead.
 func (*GetEntityBacklinksRequest) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{28}
+	return file_dpkms_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetEntityBacklinksRequest) GetSlug() string {
@@ -1959,7 +2653,7 @@ type GetEntityBacklinksResponse struct {
 
 func (x *GetEntityBacklinksResponse) Reset() {
 	*x = GetEntityBacklinksResponse{}
-	mi := &file_dpkms_proto_msgTypes[29]
+	mi := &file_dpkms_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1971,7 +2665,7 @@ func (x *GetEntityBacklinksResponse) String() string {
 func (*GetEntityBacklinksResponse) ProtoMessage() {}
 
 func (x *GetEntityBacklinksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dpkms_proto_msgTypes[29]
+	mi := &file_dpkms_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1984,7 +2678,7 @@ func (x *GetEntityBacklinksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEntityBacklinksResponse.ProtoReflect.Descriptor instead.
 func (*GetEntityBacklinksResponse) Descriptor() ([]byte, []int) {
-	return file_dpkms_proto_rawDescGZIP(), []int{29}
+	return file_dpkms_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetEntityBacklinksResponse) GetObjects() []*KnowledgeObject {
@@ -2107,7 +2801,76 @@ const file_dpkms_proto_rawDesc = "" +
 	"\x06offset\x18\x03 \x01(\x05R\x06offset\"K\n" +
 	"\x10ListJobsResponse\x12!\n" +
 	"\x04jobs\x18\x01 \x03(\v2\r.dpkms.v1.JobR\x04jobs\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total\"!\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total\"\x14\n" +
+	"\x12GetJobStatsRequest\"\xaf\x03\n" +
+	"\bJobStats\x12\x12\n" +
+	"\x04live\x18\x01 \x01(\bR\x04live\x12,\n" +
+	"\x04jobs\x18\x02 \x01(\v2\x18.dpkms.v1.JobStatsCountsR\x04jobs\x12-\n" +
+	"\x05queue\x18\x03 \x01(\v2\x17.dpkms.v1.JobStatsQueueR\x05queue\x128\n" +
+	"\tproviders\x18\x04 \x03(\v2\x1a.dpkms.v1.JobStatsProviderR\tproviders\x125\n" +
+	"\twindow_1h\x18\x05 \x01(\v2\x18.dpkms.v1.JobStatsWindowR\bwindow1h\x12G\n" +
+	"\x11top_principals_1h\x18\x06 \x03(\v2\x1b.dpkms.v1.JobStatsPrincipalR\x0ftopPrincipals1h\x12:\n" +
+	"\rtop_hosts_10m\x18\a \x03(\v2\x16.dpkms.v1.JobStatsHostR\vtopHosts10m\x12<\n" +
+	"\n" +
+	"thresholds\x18\b \x01(\v2\x1c.dpkms.v1.JobStatsThresholdsR\n" +
+	"thresholds\"\xaa\x01\n" +
+	"\x0eJobStatsCounts\x12\x14\n" +
+	"\x05total\x18\x01 \x01(\x03R\x05total\x12\x18\n" +
+	"\apending\x18\x02 \x01(\x03R\apending\x12\x18\n" +
+	"\arunning\x18\x03 \x01(\x03R\arunning\x12\x1c\n" +
+	"\tcompleted\x18\x04 \x01(\x03R\tcompleted\x12\x16\n" +
+	"\x06failed\x18\x05 \x01(\x03R\x06failed\x12\x18\n" +
+	"\areplays\x18\x06 \x01(\x03R\areplays\"\xaa\x02\n" +
+	"\rJobStatsQueue\x12\x18\n" +
+	"\apending\x18\x01 \x01(\x03R\apending\x12\x1f\n" +
+	"\vmax_pending\x18\x02 \x01(\x03R\n" +
+	"maxPending\x12'\n" +
+	"\x0fretries_waiting\x18\x03 \x01(\x03R\x0eretriesWaiting\x12#\n" +
+	"\n" +
+	"overloaded\x18\x04 \x01(\bH\x00R\n" +
+	"overloaded\x88\x01\x01\x12/\n" +
+	"\x11deferred_at_start\x18\x05 \x01(\x03H\x01R\x0fdeferredAtStart\x88\x01\x01\x12(\n" +
+	"\rdegraded_runs\x18\x06 \x01(\x03H\x02R\fdegradedRuns\x88\x01\x01B\r\n" +
+	"\v_overloadedB\x14\n" +
+	"\x12_deferred_at_startB\x10\n" +
+	"\x0e_degraded_runs\"\xcb\x01\n" +
+	"\x10JobStatsProvider\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x129\n" +
+	"\n" +
+	"open_until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\topenUntil\x12\x14\n" +
+	"\x05trips\x18\x04 \x01(\x04R\x05trips\x12<\n" +
+	"\flast_trip_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastTripAt\"\xdd\x02\n" +
+	"\x0eJobStatsWindow\x12\x1c\n" +
+	"\tsubmitted\x18\x01 \x01(\x03R\tsubmitted\x12\x1d\n" +
+	"\n" +
+	"dedup_hits\x18\x02 \x01(\x03R\tdedupHits\x12%\n" +
+	"\x0elookup_limited\x18\x03 \x01(\x03R\rlookupLimited\x12!\n" +
+	"\frate_limited\x18\x04 \x01(\x03R\vrateLimited\x12:\n" +
+	"\x19principal_pending_refused\x18\x05 \x01(\x03R\x17principalPendingRefused\x12\x1e\n" +
+	"\n" +
+	"overloaded\x18\x06 \x01(\x03R\n" +
+	"overloaded\x12\x18\n" +
+	"\areplays\x18\a \x01(\x03R\areplays\x12)\n" +
+	"\x10replays_deferred\x18\b \x01(\x03R\x0freplaysDeferred\x12#\n" +
+	"\rdegraded_runs\x18\t \x01(\x03R\fdegradedRuns\"O\n" +
+	"\x11JobStatsPrincipal\x12\x1c\n" +
+	"\tprincipal\x18\x01 \x01(\tR\tprincipal\x12\x1c\n" +
+	"\tsubmitted\x18\x02 \x01(\x03R\tsubmitted\">\n" +
+	"\fJobStatsHost\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1a\n" +
+	"\bcaptures\x18\x02 \x01(\x03R\bcaptures\"\xe9\x02\n" +
+	"\x12JobStatsThresholds\x12$\n" +
+	"\x0ededup_window_s\x18\x01 \x01(\x03R\fdedupWindowS\x12&\n" +
+	"\x0flookups_per_min\x18\x02 \x01(\x03R\rlookupsPerMin\x12*\n" +
+	"\x11principal_per_min\x18\x03 \x01(\x03R\x0fprincipalPerMin\x12(\n" +
+	"\x10instance_per_min\x18\x04 \x01(\x03R\x0einstancePerMin\x122\n" +
+	"\x15principal_max_pending\x18\x05 \x01(\x03R\x13principalMaxPending\x12\x1f\n" +
+	"\vmax_pending\x18\x06 \x01(\x03R\n" +
+	"maxPending\x12'\n" +
+	"\x0frecover_pending\x18\a \x01(\x03R\x0erecoverPending\x121\n" +
+	"\x15pending_retry_after_s\x18\b \x01(\x03R\x12pendingRetryAfterS\"!\n" +
 	"\x0fWatchJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xae\x01\n" +
 	"\x0fJobStatusUpdate\x12\x15\n" +
@@ -2165,12 +2928,13 @@ const file_dpkms_proto_rawDesc = "" +
 	"\aobjects\x18\x01 \x03(\v2\x19.dpkms.v1.KnowledgeObjectR\aobjects\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x05R\x05total2P\n" +
 	"\x0eAnalyzeService\x12>\n" +
-	"\aAnalyze\x12\x18.dpkms.v1.AnalyzeRequest\x1a\x19.dpkms.v1.AnalyzeResponse2\xc5\x01\n" +
+	"\aAnalyze\x12\x18.dpkms.v1.AnalyzeRequest\x1a\x19.dpkms.v1.AnalyzeResponse2\x86\x02\n" +
 	"\n" +
 	"JobService\x120\n" +
 	"\x06GetJob\x12\x17.dpkms.v1.GetJobRequest\x1a\r.dpkms.v1.Job\x12A\n" +
 	"\bListJobs\x12\x19.dpkms.v1.ListJobsRequest\x1a\x1a.dpkms.v1.ListJobsResponse\x12B\n" +
-	"\bWatchJob\x12\x19.dpkms.v1.WatchJobRequest\x1a\x19.dpkms.v1.JobStatusUpdate0\x012\xb3\x02\n" +
+	"\bWatchJob\x12\x19.dpkms.v1.WatchJobRequest\x1a\x19.dpkms.v1.JobStatusUpdate0\x01\x12?\n" +
+	"\vGetJobStats\x12\x1c.dpkms.v1.GetJobStatsRequest\x1a\x12.dpkms.v1.JobStats2\xb3\x02\n" +
 	"\fQueryService\x12;\n" +
 	"\x06Search\x12\x17.dpkms.v1.SearchRequest\x1a\x18.dpkms.v1.SearchResponse\x12J\n" +
 	"\vListObjects\x12\x1c.dpkms.v1.ListObjectsRequest\x1a\x1d.dpkms.v1.ListObjectsResponse\x12B\n" +
@@ -2193,7 +2957,7 @@ func file_dpkms_proto_rawDescGZIP() []byte {
 	return file_dpkms_proto_rawDescData
 }
 
-var file_dpkms_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_dpkms_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_dpkms_proto_goTypes = []any{
 	(*GraphNode)(nil),                  // 0: dpkms.v1.GraphNode
 	(*GraphEdge)(nil),                  // 1: dpkms.v1.GraphEdge
@@ -2211,72 +2975,92 @@ var file_dpkms_proto_goTypes = []any{
 	(*GetJobRequest)(nil),              // 13: dpkms.v1.GetJobRequest
 	(*ListJobsRequest)(nil),            // 14: dpkms.v1.ListJobsRequest
 	(*ListJobsResponse)(nil),           // 15: dpkms.v1.ListJobsResponse
-	(*WatchJobRequest)(nil),            // 16: dpkms.v1.WatchJobRequest
-	(*JobStatusUpdate)(nil),            // 17: dpkms.v1.JobStatusUpdate
-	(*SearchRequest)(nil),              // 18: dpkms.v1.SearchRequest
-	(*SearchResponse)(nil),             // 19: dpkms.v1.SearchResponse
-	(*ListObjectsRequest)(nil),         // 20: dpkms.v1.ListObjectsRequest
-	(*ListObjectsResponse)(nil),        // 21: dpkms.v1.ListObjectsResponse
-	(*GetObjectRequest)(nil),           // 22: dpkms.v1.GetObjectRequest
-	(*NodeAwareSearchRequest)(nil),     // 23: dpkms.v1.NodeAwareSearchRequest
-	(*NodeAwareSearchResponse)(nil),    // 24: dpkms.v1.NodeAwareSearchResponse
-	(*ListEntitiesRequest)(nil),        // 25: dpkms.v1.ListEntitiesRequest
-	(*ListEntitiesResponse)(nil),       // 26: dpkms.v1.ListEntitiesResponse
-	(*GetEntityRequest)(nil),           // 27: dpkms.v1.GetEntityRequest
-	(*GetEntityBacklinksRequest)(nil),  // 28: dpkms.v1.GetEntityBacklinksRequest
-	(*GetEntityBacklinksResponse)(nil), // 29: dpkms.v1.GetEntityBacklinksResponse
-	(*timestamppb.Timestamp)(nil),      // 30: google.protobuf.Timestamp
+	(*GetJobStatsRequest)(nil),         // 16: dpkms.v1.GetJobStatsRequest
+	(*JobStats)(nil),                   // 17: dpkms.v1.JobStats
+	(*JobStatsCounts)(nil),             // 18: dpkms.v1.JobStatsCounts
+	(*JobStatsQueue)(nil),              // 19: dpkms.v1.JobStatsQueue
+	(*JobStatsProvider)(nil),           // 20: dpkms.v1.JobStatsProvider
+	(*JobStatsWindow)(nil),             // 21: dpkms.v1.JobStatsWindow
+	(*JobStatsPrincipal)(nil),          // 22: dpkms.v1.JobStatsPrincipal
+	(*JobStatsHost)(nil),               // 23: dpkms.v1.JobStatsHost
+	(*JobStatsThresholds)(nil),         // 24: dpkms.v1.JobStatsThresholds
+	(*WatchJobRequest)(nil),            // 25: dpkms.v1.WatchJobRequest
+	(*JobStatusUpdate)(nil),            // 26: dpkms.v1.JobStatusUpdate
+	(*SearchRequest)(nil),              // 27: dpkms.v1.SearchRequest
+	(*SearchResponse)(nil),             // 28: dpkms.v1.SearchResponse
+	(*ListObjectsRequest)(nil),         // 29: dpkms.v1.ListObjectsRequest
+	(*ListObjectsResponse)(nil),        // 30: dpkms.v1.ListObjectsResponse
+	(*GetObjectRequest)(nil),           // 31: dpkms.v1.GetObjectRequest
+	(*NodeAwareSearchRequest)(nil),     // 32: dpkms.v1.NodeAwareSearchRequest
+	(*NodeAwareSearchResponse)(nil),    // 33: dpkms.v1.NodeAwareSearchResponse
+	(*ListEntitiesRequest)(nil),        // 34: dpkms.v1.ListEntitiesRequest
+	(*ListEntitiesResponse)(nil),       // 35: dpkms.v1.ListEntitiesResponse
+	(*GetEntityRequest)(nil),           // 36: dpkms.v1.GetEntityRequest
+	(*GetEntityBacklinksRequest)(nil),  // 37: dpkms.v1.GetEntityBacklinksRequest
+	(*GetEntityBacklinksResponse)(nil), // 38: dpkms.v1.GetEntityBacklinksResponse
+	(*timestamppb.Timestamp)(nil),      // 39: google.protobuf.Timestamp
 }
 var file_dpkms_proto_depIdxs = []int32{
 	0,  // 0: dpkms.v1.ObjectGraph.nodes:type_name -> dpkms.v1.GraphNode
 	1,  // 1: dpkms.v1.ObjectGraph.edges:type_name -> dpkms.v1.GraphEdge
 	3,  // 2: dpkms.v1.DocumentProjection.sections:type_name -> dpkms.v1.Section
-	30, // 3: dpkms.v1.KnowledgeObject.created_at:type_name -> google.protobuf.Timestamp
-	30, // 4: dpkms.v1.KnowledgeObject.updated_at:type_name -> google.protobuf.Timestamp
+	39, // 3: dpkms.v1.KnowledgeObject.created_at:type_name -> google.protobuf.Timestamp
+	39, // 4: dpkms.v1.KnowledgeObject.updated_at:type_name -> google.protobuf.Timestamp
 	2,  // 5: dpkms.v1.KnowledgeObject.graph:type_name -> dpkms.v1.ObjectGraph
 	4,  // 6: dpkms.v1.KnowledgeObject.document_view:type_name -> dpkms.v1.DocumentProjection
-	30, // 7: dpkms.v1.Job.created_at:type_name -> google.protobuf.Timestamp
-	30, // 8: dpkms.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
-	30, // 9: dpkms.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	30, // 10: dpkms.v1.Job.completed_at:type_name -> google.protobuf.Timestamp
+	39, // 7: dpkms.v1.Job.created_at:type_name -> google.protobuf.Timestamp
+	39, // 8: dpkms.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
+	39, // 9: dpkms.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	39, // 10: dpkms.v1.Job.completed_at:type_name -> google.protobuf.Timestamp
 	5,  // 11: dpkms.v1.NodeAwareResult.object:type_name -> dpkms.v1.KnowledgeObject
 	8,  // 12: dpkms.v1.NodeAwareResult.node_hits:type_name -> dpkms.v1.NodeHit
 	4,  // 13: dpkms.v1.NodeAwareResult.document_view:type_name -> dpkms.v1.DocumentProjection
 	7,  // 14: dpkms.v1.ListJobsResponse.jobs:type_name -> dpkms.v1.Job
-	30, // 15: dpkms.v1.JobStatusUpdate.updated_at:type_name -> google.protobuf.Timestamp
-	5,  // 16: dpkms.v1.SearchResponse.objects:type_name -> dpkms.v1.KnowledgeObject
-	5,  // 17: dpkms.v1.ListObjectsResponse.objects:type_name -> dpkms.v1.KnowledgeObject
-	9,  // 18: dpkms.v1.NodeAwareSearchRequest.filter:type_name -> dpkms.v1.NodeAwareFilter
-	10, // 19: dpkms.v1.NodeAwareSearchResponse.results:type_name -> dpkms.v1.NodeAwareResult
-	6,  // 20: dpkms.v1.ListEntitiesResponse.entities:type_name -> dpkms.v1.Entity
-	5,  // 21: dpkms.v1.GetEntityBacklinksResponse.objects:type_name -> dpkms.v1.KnowledgeObject
-	11, // 22: dpkms.v1.AnalyzeService.Analyze:input_type -> dpkms.v1.AnalyzeRequest
-	13, // 23: dpkms.v1.JobService.GetJob:input_type -> dpkms.v1.GetJobRequest
-	14, // 24: dpkms.v1.JobService.ListJobs:input_type -> dpkms.v1.ListJobsRequest
-	16, // 25: dpkms.v1.JobService.WatchJob:input_type -> dpkms.v1.WatchJobRequest
-	18, // 26: dpkms.v1.QueryService.Search:input_type -> dpkms.v1.SearchRequest
-	20, // 27: dpkms.v1.QueryService.ListObjects:input_type -> dpkms.v1.ListObjectsRequest
-	22, // 28: dpkms.v1.QueryService.GetObject:input_type -> dpkms.v1.GetObjectRequest
-	23, // 29: dpkms.v1.QueryService.NodeAwareSearch:input_type -> dpkms.v1.NodeAwareSearchRequest
-	25, // 30: dpkms.v1.EntityService.ListEntities:input_type -> dpkms.v1.ListEntitiesRequest
-	27, // 31: dpkms.v1.EntityService.GetEntity:input_type -> dpkms.v1.GetEntityRequest
-	28, // 32: dpkms.v1.EntityService.GetEntityBacklinks:input_type -> dpkms.v1.GetEntityBacklinksRequest
-	12, // 33: dpkms.v1.AnalyzeService.Analyze:output_type -> dpkms.v1.AnalyzeResponse
-	7,  // 34: dpkms.v1.JobService.GetJob:output_type -> dpkms.v1.Job
-	15, // 35: dpkms.v1.JobService.ListJobs:output_type -> dpkms.v1.ListJobsResponse
-	17, // 36: dpkms.v1.JobService.WatchJob:output_type -> dpkms.v1.JobStatusUpdate
-	19, // 37: dpkms.v1.QueryService.Search:output_type -> dpkms.v1.SearchResponse
-	21, // 38: dpkms.v1.QueryService.ListObjects:output_type -> dpkms.v1.ListObjectsResponse
-	5,  // 39: dpkms.v1.QueryService.GetObject:output_type -> dpkms.v1.KnowledgeObject
-	24, // 40: dpkms.v1.QueryService.NodeAwareSearch:output_type -> dpkms.v1.NodeAwareSearchResponse
-	26, // 41: dpkms.v1.EntityService.ListEntities:output_type -> dpkms.v1.ListEntitiesResponse
-	6,  // 42: dpkms.v1.EntityService.GetEntity:output_type -> dpkms.v1.Entity
-	29, // 43: dpkms.v1.EntityService.GetEntityBacklinks:output_type -> dpkms.v1.GetEntityBacklinksResponse
-	33, // [33:44] is the sub-list for method output_type
-	22, // [22:33] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	18, // 15: dpkms.v1.JobStats.jobs:type_name -> dpkms.v1.JobStatsCounts
+	19, // 16: dpkms.v1.JobStats.queue:type_name -> dpkms.v1.JobStatsQueue
+	20, // 17: dpkms.v1.JobStats.providers:type_name -> dpkms.v1.JobStatsProvider
+	21, // 18: dpkms.v1.JobStats.window_1h:type_name -> dpkms.v1.JobStatsWindow
+	22, // 19: dpkms.v1.JobStats.top_principals_1h:type_name -> dpkms.v1.JobStatsPrincipal
+	23, // 20: dpkms.v1.JobStats.top_hosts_10m:type_name -> dpkms.v1.JobStatsHost
+	24, // 21: dpkms.v1.JobStats.thresholds:type_name -> dpkms.v1.JobStatsThresholds
+	39, // 22: dpkms.v1.JobStatsProvider.open_until:type_name -> google.protobuf.Timestamp
+	39, // 23: dpkms.v1.JobStatsProvider.last_trip_at:type_name -> google.protobuf.Timestamp
+	39, // 24: dpkms.v1.JobStatusUpdate.updated_at:type_name -> google.protobuf.Timestamp
+	5,  // 25: dpkms.v1.SearchResponse.objects:type_name -> dpkms.v1.KnowledgeObject
+	5,  // 26: dpkms.v1.ListObjectsResponse.objects:type_name -> dpkms.v1.KnowledgeObject
+	9,  // 27: dpkms.v1.NodeAwareSearchRequest.filter:type_name -> dpkms.v1.NodeAwareFilter
+	10, // 28: dpkms.v1.NodeAwareSearchResponse.results:type_name -> dpkms.v1.NodeAwareResult
+	6,  // 29: dpkms.v1.ListEntitiesResponse.entities:type_name -> dpkms.v1.Entity
+	5,  // 30: dpkms.v1.GetEntityBacklinksResponse.objects:type_name -> dpkms.v1.KnowledgeObject
+	11, // 31: dpkms.v1.AnalyzeService.Analyze:input_type -> dpkms.v1.AnalyzeRequest
+	13, // 32: dpkms.v1.JobService.GetJob:input_type -> dpkms.v1.GetJobRequest
+	14, // 33: dpkms.v1.JobService.ListJobs:input_type -> dpkms.v1.ListJobsRequest
+	25, // 34: dpkms.v1.JobService.WatchJob:input_type -> dpkms.v1.WatchJobRequest
+	16, // 35: dpkms.v1.JobService.GetJobStats:input_type -> dpkms.v1.GetJobStatsRequest
+	27, // 36: dpkms.v1.QueryService.Search:input_type -> dpkms.v1.SearchRequest
+	29, // 37: dpkms.v1.QueryService.ListObjects:input_type -> dpkms.v1.ListObjectsRequest
+	31, // 38: dpkms.v1.QueryService.GetObject:input_type -> dpkms.v1.GetObjectRequest
+	32, // 39: dpkms.v1.QueryService.NodeAwareSearch:input_type -> dpkms.v1.NodeAwareSearchRequest
+	34, // 40: dpkms.v1.EntityService.ListEntities:input_type -> dpkms.v1.ListEntitiesRequest
+	36, // 41: dpkms.v1.EntityService.GetEntity:input_type -> dpkms.v1.GetEntityRequest
+	37, // 42: dpkms.v1.EntityService.GetEntityBacklinks:input_type -> dpkms.v1.GetEntityBacklinksRequest
+	12, // 43: dpkms.v1.AnalyzeService.Analyze:output_type -> dpkms.v1.AnalyzeResponse
+	7,  // 44: dpkms.v1.JobService.GetJob:output_type -> dpkms.v1.Job
+	15, // 45: dpkms.v1.JobService.ListJobs:output_type -> dpkms.v1.ListJobsResponse
+	26, // 46: dpkms.v1.JobService.WatchJob:output_type -> dpkms.v1.JobStatusUpdate
+	17, // 47: dpkms.v1.JobService.GetJobStats:output_type -> dpkms.v1.JobStats
+	28, // 48: dpkms.v1.QueryService.Search:output_type -> dpkms.v1.SearchResponse
+	30, // 49: dpkms.v1.QueryService.ListObjects:output_type -> dpkms.v1.ListObjectsResponse
+	5,  // 50: dpkms.v1.QueryService.GetObject:output_type -> dpkms.v1.KnowledgeObject
+	33, // 51: dpkms.v1.QueryService.NodeAwareSearch:output_type -> dpkms.v1.NodeAwareSearchResponse
+	35, // 52: dpkms.v1.EntityService.ListEntities:output_type -> dpkms.v1.ListEntitiesResponse
+	6,  // 53: dpkms.v1.EntityService.GetEntity:output_type -> dpkms.v1.Entity
+	38, // 54: dpkms.v1.EntityService.GetEntityBacklinks:output_type -> dpkms.v1.GetEntityBacklinksResponse
+	43, // [43:55] is the sub-list for method output_type
+	31, // [31:43] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_dpkms_proto_init() }
@@ -2284,13 +3068,14 @@ func file_dpkms_proto_init() {
 	if File_dpkms_proto != nil {
 		return
 	}
+	file_dpkms_proto_msgTypes[19].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dpkms_proto_rawDesc), len(file_dpkms_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

@@ -129,6 +129,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 
 		// Jobs
 		{Method: get, Pattern: "/jobs", Scope: authn.ScopeReadJobs, CLI: "job list", Handler: ListJobs(svc)},
+		// Stats describe every tenant's activity: the service refuses any
+		// caller but the owner.
+		{Method: get, Pattern: "/jobs/stats", Scope: authn.ScopeReadJobs, CLI: "job stats", Handler: GetJobStats(svc)},
 		{Method: get, Pattern: "/jobs/{id}", Scope: authn.ScopeReadJobs, CLI: "job status", Handler: GetJob(svc)},
 		{Method: post, Pattern: "/jobs/{id}/retry", Scope: authn.ScopeWriteJobs, CLI: "job retry", Handler: RetryJob(svc)},
 		{Method: post, Pattern: "/jobs/{id}/cancel", Scope: authn.ScopeCancelJobs, CLI: "job cancel", Handler: CancelJob(svc)},

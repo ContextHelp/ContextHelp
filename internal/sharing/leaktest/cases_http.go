@@ -124,6 +124,7 @@ func httpCases() []Case {
 		getAt("/objects/{id}/edges", obj+"/edges"),
 
 		get("/jobs"),
+		get("/jobs/stats"),
 		getAt("/jobs/{id}", "/jobs/"+seededJob),
 
 		getAt("/search", "/search?q="+rsqlNotes),

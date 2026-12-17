@@ -30,9 +30,10 @@ const (
 var methodScopes = map[string]authn.Scope{
 	pb.AnalyzeService_Analyze_FullMethodName: authn.ScopeWriteObjects,
 
-	pb.JobService_GetJob_FullMethodName:   authn.ScopeReadJobs,
-	pb.JobService_ListJobs_FullMethodName: authn.ScopeReadJobs,
-	pb.JobService_WatchJob_FullMethodName: authn.ScopeReadJobs,
+	pb.JobService_GetJob_FullMethodName:      authn.ScopeReadJobs,
+	pb.JobService_ListJobs_FullMethodName:    authn.ScopeReadJobs,
+	pb.JobService_WatchJob_FullMethodName:    authn.ScopeReadJobs,
+	pb.JobService_GetJobStats_FullMethodName: authn.ScopeReadJobs,
 
 	pb.QueryService_Search_FullMethodName:          authn.ScopeReadObjects,
 	pb.QueryService_ListObjects_FullMethodName:     authn.ScopeReadObjects,

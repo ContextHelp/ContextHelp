@@ -539,3 +539,22 @@ func (c *APIClient) parseError(resp *http.Response) error {
 
 	return fmt.Errorf("unexpected error: %s", string(body))
 }
+
+// JobStats asks the running server for its job stats. answered is false
+// when no server responded (nothing listens, or the request failed in
+// transit); an answer that is an error (a non-owner token is refused)
+// comes back as err with answered true.
+func (c *APIClient) JobStats(ctx context.Context) (stats service.JobStats, answered bool, err error) {
+	resp, err := c.get(ctx, c.baseURL+"/api/v1/jobs/stats")
+	if err != nil {
+		return service.JobStats{}, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return service.JobStats{}, true, c.parseError(resp)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&stats); err != nil {
+		return service.JobStats{}, true, fmt.Errorf("decode job stats: %w", err)
+	}
+	return stats, true, nil
+}

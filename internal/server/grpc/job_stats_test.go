@@ -1,0 +1,41 @@
+package grpc
+
+import (
+	"context"
+	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
+	pb "github.com/ideacrafterslabs/ctxt/internal/server/grpc/pb"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+)
+
+// A non-owner principal is refused GetJobStats PermissionDenied before
+// the handler runs; a restricted viewer that reached the handler gets
+// PermissionDenied and no stats.
+func TestGRPCJobStatsRefusedNonOwner(t *testing.T) {
+	unary := chainUnary(authUnaryInterceptor(capChain(), nil, nil, nil), visibilityUnaryInterceptor(visibilityConfig{}))
+	ran := false
+	_, err := unary(bearer(capPersonToken), nil, unaryInfo(pb.JobService_GetJobStats_FullMethodName),
+		func(context.Context, any) (any, error) { ran = true; return "ok", nil })
+	if st, _ := status.FromError(err); ran || st.Code() != codes.PermissionDenied {
+		t.Errorf("person: ran=%v err=%v, want PermissionDenied before the handler", ran, err)
+	}
+
+	driver := storageutil.NewTestDriver(t)
+	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil)
+	v, err := sharing.Compile(sharing.Input{PrincipalID: "prn_person"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := newJobHandler(svc).GetJobStats(sharing.WithViewer(context.Background(), v), &pb.GetJobStatsRequest{})
+	if status.Code(err) != codes.PermissionDenied || got != nil {
+		t.Errorf("restricted viewer: stats=%v err=%v, want PermissionDenied and none", got, err)
+	}
+}

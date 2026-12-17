@@ -460,8 +460,8 @@ type JobStore interface {
 	// and reports how many it cleared.
 	ClearDedupKeys(ctx context.Context, before time.Time) (int64, error)
 	// PendingCounts counts pending jobs: those whose AdmissionScope is
-	// scope, and all of them.
-	PendingCounts(ctx context.Context, scope string) (inScope, total int, err error)
+	// scope, all of them, and those held back past now (RunAfter).
+	PendingCounts(ctx context.Context, scope string, now time.Time) (PendingCounts, error)
 	// FailClaimed fails job id only while it is running under claim: a job
 	// settled, cancelled or claimed by another worker is ErrClaimLost and
 	// left as it is.

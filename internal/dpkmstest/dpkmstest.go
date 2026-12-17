@@ -322,6 +322,11 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 	}
 	t.Cleanup(st.Close)
 	srv.Stack = st
+	// As dpkms serve does: the running instance's provider breakers feed
+	// its job stats, so they answer live.
+	breakers := providers.NewBreakers(providers.BreakersOptions{OnChange: st.Service.ProviderCircuitChanged})
+	t.Cleanup(breakers.Close)
+	st.Service.SetRuntimeSources(breakers, nil)
 	// As dpkms serve does: every daemon store carries the default registry.
 	if err := st.Service.EnsureDefaultRegistry(sharing.WithViewer(context.Background(), sharing.Unrestricted)); err != nil {
 		t.Fatalf("dpkmstest: seed default registry: %v", err)

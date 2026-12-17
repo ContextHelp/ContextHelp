@@ -130,7 +130,7 @@ func TestAdmissionInboxLoop(t *testing.T) {
 	clk := newAdmissionClock()
 	svc := admittedService(t, clk)
 	ctx := ownerCtx()
-	_, before, err := svc.store.Jobs().PendingCounts(context.Background(), "")
+	before, err := svc.store.Jobs().PendingCounts(context.Background(), "", time.Now())
 	require.NoError(t, err)
 	ok, no := burst(t, 200, admission.ScopePrincipal, func(i int) error {
 		_, err := svc.CaptureToInbox(ctx, InboxCaptureRequest{Content: fmt.Sprintf("inbox %d", i), Type: "text"})
@@ -141,7 +141,7 @@ func TestAdmissionInboxLoop(t *testing.T) {
 	inbox, _, err := svc.store.Objects().List(context.Background(), storage.ObjectFilter{Status: "inbox", Limit: 1000})
 	require.NoError(t, err)
 	assert.Len(t, inbox, PerScopePerMinute, "a refused capture stored nothing")
-	_, after, err := svc.store.Jobs().PendingCounts(context.Background(), "")
+	after, err := svc.store.Jobs().PendingCounts(context.Background(), "", time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "the inbox creates no pending job")
 

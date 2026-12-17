@@ -67,6 +67,9 @@ func rpcCases() []Case {
 			}
 			return drain(s)
 		})},
+		{Route: pb.JobService_GetJobStats_FullMethodName, Call: func(ctx context.Context, f *Fixture, p Principal) (Result, error) {
+			return rpc(pb.NewJobServiceClient(f.Conn).GetJobStats(f.RPCContext(ctx, p), &pb.GetJobStatsRequest{}))
+		}},
 
 		{Route: pb.QueryService_Search_FullMethodName, Call: func(ctx context.Context, f *Fixture, p Principal) (Result, error) {
 			return rpc(pb.NewQueryServiceClient(f.Conn).Search(f.RPCContext(ctx, p), &pb.SearchRequest{Query: rsqlNotes}))

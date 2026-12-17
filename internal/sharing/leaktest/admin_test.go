@@ -175,7 +175,7 @@ func adminClosedRoutesAreNotShared(t *testing.T, newDriver driverFunc) {
 	paths := []string{
 		"/entities", "/entities/" + EntitySarah, "/entities/" + EntitySarah + "/backlinks", "/entities/resolve?mention=sarah",
 		"/search?q=type==contact", "/search/graph?q=sarah",
-		"/jobs", "/jobs/" + f.JobID, "/inbox", "/inbox/queue", "/capture/recent", "/pipelines", "/steps",
+		"/jobs", "/jobs/" + f.JobID, "/jobs/stats", "/inbox", "/inbox/queue", "/capture/recent", "/pipelines", "/steps",
 		"/watches", "/feeds", "/pages", "/topic-index", "/system/reminders", "/lateral/candidates",
 	}
 	for _, p := range f.Admins() {
