@@ -126,7 +126,7 @@ func submitCapture(w http.ResponseWriter, r *http.Request, svc *service.Service,
 	}
 	logFeedbackDropped(r, res.FeedbackErr)
 	status := http.StatusAccepted
-	if res.Deduplicated != "" {
+	if res.Deduplicated != "" || res.Status != "" {
 		status = http.StatusOK
 	}
 	WriteJSON(w, status, res)

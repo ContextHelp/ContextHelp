@@ -69,6 +69,12 @@ type AnalyzeRequest struct {
 	// dedupe. The raw path (Raw: true) stores an object directly and does
 	// not consult the key. At most MaxAnalyzeKeyBytes.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// NoReplay marks an automatic resend (a client retrying on its own,
+	// not a person asking again): when IdempotencyKey resolves to a
+	// failed job, that job is answered as it is (Status "failed") and
+	// not re-run. Without it a failed job is re-run, as before. Not part
+	// of the content dedup key.
+	NoReplay bool `json:"no_replay,omitempty"`
 	// SuppliedContent marks Content as what the caller already holds (a
 	// browser capture's page text, selection or element): it is ingested
 	// as type text under Source whatever it looks like, a URL included,

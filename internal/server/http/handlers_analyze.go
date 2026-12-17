@@ -52,8 +52,10 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 		// submission settled on without one (raw store, dropped
 		// duplicate): a caller polls only a job. An identical request
 		// in the dedup window answers 200 with its job: nothing enqueued.
+		// So does an automatic resend (no_replay) whose key names a
+		// failed job: status "failed", replayed false, not re-run.
 		status := http.StatusAccepted
-		if res.Deduplicated != "" {
+		if res.Deduplicated != "" || res.Status != "" {
 			status = http.StatusOK
 		}
 		WriteJSON(w, status, res)

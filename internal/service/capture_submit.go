@@ -32,8 +32,11 @@ type CaptureSubmissionWire struct {
 	Profile        string   `json:"profile,omitempty"`
 	SourceKey      string   `json:"source_key,omitempty"`
 	IdempotencyKey string   `json:"idempotency_key,omitempty"`
-	AttachTo       string   `json:"attach_to,omitempty"`
-	SittingID      string   `json:"sitting_id,omitempty"`
+	// NoReplay is AnalyzeRequest.NoReplay: set on a client's automatic
+	// resend.
+	NoReplay  bool   `json:"no_replay,omitempty"`
+	AttachTo  string `json:"attach_to,omitempty"`
+	SittingID string `json:"sitting_id,omitempty"`
 	// SuggestionsFeedback is the accept/dismiss decisions on suggested
 	// tags and mentions made while drafting this capture; recorded only
 	// once the capture is accepted.
@@ -175,7 +178,11 @@ type CaptureResult struct {
 	// Deduplicated and DuplicateAgeS: as AnalyzeResult's (200).
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
-	FeedbackErr   error  `json:"-"`
+	// Status and Rerun: as AnalyzeResult's (200, a no_replay resend of a
+	// failed job).
+	Status      string `json:"status,omitempty"`
+	Rerun       *bool  `json:"replayed,omitempty"`
+	FeedbackErr error  `json:"-"`
 }
 
 // CaptureItemResult is an item capture's answer: a new item's job and
@@ -189,12 +196,17 @@ type CaptureItemResult struct {
 	// Deduplicated and DuplicateAgeS: as AnalyzeResult's (200).
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
-	FeedbackErr   error  `json:"-"`
+	// Status and Rerun: as AnalyzeResult's (200).
+	Status      string `json:"status,omitempty"`
+	Rerun       *bool  `json:"replayed,omitempty"`
+	FeedbackErr error  `json:"-"`
 }
 
 // Accepted reports that a job was enqueued (202), not an item already
-// stored or an identical item answered (200).
-func (r CaptureItemResult) Accepted() bool { return r.JobID != "" && r.Deduplicated == "" }
+// stored, an identical item answered or a failed job kept (200).
+func (r CaptureItemResult) Accepted() bool {
+	return r.JobID != "" && r.Deduplicated == "" && r.Status == ""
+}
 
 // RecentCapturesResult is GET /api/v1/capture/recent's answer.
 type RecentCapturesResult struct {
@@ -224,6 +236,7 @@ func (c CaptureSubmissionWire) apply(req AnalyzeRequest) AnalyzeRequest {
 	req.Profile = c.Profile
 	req.SourceKey = c.SourceKey
 	req.IdempotencyKey = c.IdempotencyKey
+	req.NoReplay = c.NoReplay
 	req.AttachTo = c.AttachTo
 	req.SittingID = c.SittingID
 	req.Stance = c.Stance
@@ -466,7 +479,8 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 	if err != nil {
 		return CaptureResult{}, err
 	}
-	out := CaptureResult{JobID: res.ID(), Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS}
+	out := CaptureResult{JobID: res.ID(), Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS,
+		Status: res.Status, Rerun: res.Rerun}
 	if !res.Replayed && res.Deduplicated == "" {
 		out.FeedbackErr = s.RecordSuggestionsFeedback(ctx, fb)
 	}
@@ -510,7 +524,8 @@ func (s *Service) CaptureItem(ctx context.Context, w CaptureItemWire) (CaptureIt
 	if err != nil {
 		return CaptureItemResult{}, err
 	}
-	out := CaptureItemResult{ListID: res.ListID, Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS}
+	out := CaptureItemResult{ListID: res.ListID, Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS,
+		Status: res.Status, Rerun: res.Rerun}
 	if res.JobID == "" {
 		out.ObjectID = res.ObjectID
 	} else {

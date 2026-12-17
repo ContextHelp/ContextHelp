@@ -2,6 +2,7 @@ package dpkmsclient
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -45,7 +46,11 @@ type AnalyzeRequest struct {
 	// replayed key with the job it already created, re-running that job
 	// first if it failed. Analyze mints one when it is empty.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
-	Note           string `json:"note,omitempty"`
+	// NoReplay marks an automatic resend: a failed job the key resolves
+	// to is answered as it is (Status "failed"), not re-run.
+	// AnalyzeSubmission sets it on the resends it makes.
+	NoReplay bool   `json:"no_replay,omitempty"`
+	Note     string `json:"note,omitempty"`
 	// Stance is the owner's stance (agree, lean-agree, neutral,
 	// lean-disagree, disagree); "" is none.
 	Stance string `json:"stance,omitempty"`
@@ -68,6 +73,9 @@ type AnalyzeResult struct {
 	// an identical request sent DuplicateAgeS ago (200): nothing ran.
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
+	// Status is "failed" when an automatic resend's key named a failed
+	// job: JobID is that job, not re-run (200).
+	Status string `json:"status,omitempty"`
 }
 
 // ID is the job ID, or the object ID when no job was enqueued.
@@ -88,7 +96,8 @@ func (c *Client) Analyze(ctx context.Context, req AnalyzeRequest) (string, error
 // AnalyzeSubmission enqueues content with POST /api/v1/analyze and
 // returns what dpkms settled it as. One call is one logical submission:
 // when req carries no idempotency key, it mints one, so a caller that
-// retries the same request value is deduplicated by dpkms.
+// retries the same request value is deduplicated by dpkms. A client
+// with a retry policy resends it under the same key, marked NoReplay.
 func (c *Client) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
 	if req.IdempotencyKey == "" {
 		req.IdempotencyKey = uuid.NewString()
@@ -96,8 +105,10 @@ func (c *Client) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (Ana
 	if req.ContentEncoding == "" {
 		req.Content, req.ContentEncoding = contentenc.Encode(req.Content)
 	}
+	resend := req
+	resend.NoReplay = true
 	var out AnalyzeResult
-	if err := c.Post(ctx, "/api/v1/analyze", req, &out); err != nil {
+	if err := c.Do(ctx, Request{Method: http.MethodPost, Path: "/api/v1/analyze", Body: req, Resend: resend}, &out); err != nil {
 		return AnalyzeResult{}, err
 	}
 	return out, nil

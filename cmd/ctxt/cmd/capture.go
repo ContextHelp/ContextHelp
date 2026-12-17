@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -118,6 +119,7 @@ func init() {
 	captureCmd.Flags().Bool("encrypt", false, "encrypt this capture's data at rest using the configured key provider")
 	captureCmd.Flags().String("encrypt-scope", "", "optional natural-language description of which data to encrypt (e.g. 'PII and phone numbers', 'raw content, keep summary'); implies --encrypt")
 	captureCmd.Flags().Bool("wait", false, "block until job completes")
+	addMaxRetriesFlag(captureCmd)
 	addEnqueueLLMTimeoutFlag(captureCmd)
 
 	// --- Track 2 / ambient daemon flags ---
@@ -301,7 +303,11 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		source = override
 	}
 
-	client, err := newDpkmsClient(cmd, captureTimeout)
+	retry, err := retryOption(cmd)
+	if err != nil {
+		return err
+	}
+	client, err := newDpkmsClient(cmd, captureTimeout, retry)
 	if err != nil {
 		return err
 	}
@@ -397,9 +403,16 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 		}, cmd)
 	}
 
-	var result dpkmsclient.AnalyzeResult
-	if err := client.Post(ctx, "/api/v1/analyze", reqBody, &result); err != nil {
+	resend, err := noReplayBody(reqBody)
+	if err != nil {
 		return err
+	}
+	var result dpkmsclient.AnalyzeResult
+	if err := client.Do(ctx, dpkmsclient.Request{Method: http.MethodPost, Path: "/api/v1/analyze", Body: reqBody, Resend: resend}, &result); err != nil {
+		return err
+	}
+	if result.Status == string(storage.JobFailed) {
+		return keptFailed(ctx, client, result.JobID)
 	}
 	// A raw capture is stored before the answer: no job to report or poll.
 	if result.JobID == "" {

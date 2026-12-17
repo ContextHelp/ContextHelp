@@ -236,6 +236,10 @@ func Enqueue(svc *service.Service) http.HandlerFunc {
 			})
 			return
 		}
+		if res.Status != "" {
+			WriteJSON(w, http.StatusOK, map[string]any{"job_id": res.JobID, "status": res.Status, "replayed": false})
+			return
+		}
 		WriteJSON(w, http.StatusAccepted, map[string]string{
 			"job_id": res.JobID,
 		})

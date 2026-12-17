@@ -2,9 +2,12 @@ package cmd
 
 import (
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 )
 
 // importerRun is the answer of POST /api/v1/importers/<kind>/run.
@@ -29,9 +32,15 @@ type importerRunBody struct {
 
 // runImporterOnServer starts one importer run of kind on the server: the
 // server reads the export and enqueues one job per item, so nothing is
-// parsed here. It prints the run; a dry run starts nothing.
+// parsed here. It prints the run; a dry run starts nothing. When the
+// server asks to wait (up to 60 s) the run is asked for again, twice at
+// most.
 func runImporterOnServer(cmd *cobra.Command, kind string, body importerRunBody) error {
-	dc, err := newDpkmsClient(cmd, 0)
+	retry, err := retryOption(cmd)
+	if err != nil {
+		return err
+	}
+	dc, err := newDpkmsClient(cmd, 0, retry)
 	if err != nil {
 		return err
 	}
@@ -40,7 +49,12 @@ func runImporterOnServer(cmd *cobra.Command, kind string, body importerRunBody) 
 		body.Profile = profile
 	}
 	var run importerRun
-	if err := dc.Post(cmd.Context(), "/api/v1/importers/"+kind+"/run", body, &run); err != nil {
+	// A refusal to wait (429 or 503 with Retry-After) started nothing: it
+	// is waited out and resent. Nothing else is resent: a run may have
+	// started.
+	req := dpkmsclient.Request{Method: http.MethodPost, Path: "/api/v1/importers/" + kind + "/run",
+		Body: body, Resend: body, ResendOnlyWhenAsked: true}
+	if err := dc.Do(cmd.Context(), req, &run); err != nil {
 		return fmt.Errorf("import %s on the server: %w", kind, err)
 	}
 	out := cmd.OutOrStdout()

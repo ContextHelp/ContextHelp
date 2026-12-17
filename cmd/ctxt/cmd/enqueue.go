@@ -18,12 +18,12 @@ import (
 
 // enqueueClient resolves this invocation's endpoint and returns a client
 // for it, with the resolution (whose Key scopes client-side state).
-func enqueueClient(cmd *cobra.Command) (*dpkmsclient.Client, dpkmsclient.Resolved, error) {
+func enqueueClient(cmd *cobra.Command, extra ...dpkmsclient.Option) (*dpkmsclient.Client, dpkmsclient.Resolved, error) {
 	r, err := resolveEndpoint(cmd)
 	if err != nil {
 		return nil, r, err
 	}
-	c, err := dpkmsclient.New(r.Endpoint, clientOptions(cmd)...)
+	c, err := dpkmsclient.New(r.Endpoint, clientOptions(cmd, extra...)...)
 	if err != nil {
 		return nil, r, err
 	}

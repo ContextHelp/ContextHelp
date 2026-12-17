@@ -74,12 +74,12 @@ func localInstances() ([]pidfile.Info, error) {
 
 // newDpkmsClient resolves this invocation's endpoint and returns a client
 // for it. timeout bounds each request; 0 means none.
-func newDpkmsClient(cmd *cobra.Command, timeout time.Duration) (*dpkmsclient.Client, error) {
+func newDpkmsClient(cmd *cobra.Command, timeout time.Duration, extra ...dpkmsclient.Option) (*dpkmsclient.Client, error) {
 	r, err := resolveEndpoint(cmd)
 	if err != nil {
 		return nil, err
 	}
-	return dpkmsclient.New(r.Endpoint, clientOptions(cmd, dpkmsclient.WithTimeout(timeout))...)
+	return dpkmsclient.New(r.Endpoint, clientOptions(cmd, append([]dpkmsclient.Option{dpkmsclient.WithTimeout(timeout)}, extra...)...)...)
 }
 
 // previewAs is the viewer `ctxt share preview` runs its command as; it
