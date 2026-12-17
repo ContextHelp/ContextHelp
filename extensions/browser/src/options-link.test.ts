@@ -46,10 +46,7 @@ describe('settings link', () => {
     expect(sidebar).toContain('settingsLink(openOptions)');
   });
 
-  it("both extension pages report the browser's navigator.brave answer", () => {
-    for (const page of ['sidepanel', 'options']) {
-      const main = readFileSync(join(__dirname, 'entrypoints', page, 'main.tsx'), 'utf8');
-      expect(main).toMatch(/reportBrave\(navigator, \(brave\) => settingsService\.get\(\)\.noteBrave\(brave\)\)/);
-    }
+  it('no source reads navigator.brave: ctxt opens the same way in every browser', () => {
+    expect(source.filter((p) => /navigator\.brave|\bisBrave\b/.test(readFileSync(p, 'utf8')))).toEqual([]);
   });
 });

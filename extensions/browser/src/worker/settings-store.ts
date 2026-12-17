@@ -162,21 +162,6 @@ export function createSettingsStores(o: SettingsStoreOptions): SettingsStoreSet 
   return { stores, meta };
 }
 
-/**
- * Whether this browser is Brave, as navigator.brave.isBrave() answered in
- * a context that has it (the worker may not): what automatic "Open ctxt
- * in" decides from (src/open-in.ts). Not a setting: nobody picks it, and
- * install seeding and `meta` ignore it. Kept on the settings database, so
- * the worker reads it at start, before any page opens.
- */
-export function createBraveStore(o: SettingsStoreOptions): GuardedStore<boolean> {
-  const schema = valueSchema<boolean>((v) => typeof v === 'boolean');
-  return guarded(
-    (onEvent) => persisted<boolean>('braveBrowser', undefined as unknown as boolean, { adapter: o.adapter, schema, onEvent }),
-    { field: 'braveBrowser', retryMs: o.retryMs, now: o.now, log: () => undefined },
-  );
-}
-
 /** Whether every setting reads `ok`. */
 export async function allReadable(stores: SettingsStores): Promise<boolean> {
   for (const f of SETTING_FIELDS) if (!(await stores[f].read()).ok) return false;

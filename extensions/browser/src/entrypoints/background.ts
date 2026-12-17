@@ -19,7 +19,6 @@ import { createLookupStore } from '../models/lookups';
 import { PageCapturesCache } from '../models/page-captures';
 import { activeProfile } from '../models/session';
 import { createSittingStore } from '../models/sittings';
-import { hasBraveApi, detectBrave, type BraveNavigator } from '../open-in';
 import { PanelOpener, registerToolbar, type ActionClicked, type PanelLike } from '../panel';
 import { ContentScriptRegistration } from '../permissions/register';
 import { serverPattern } from '../origin';
@@ -48,7 +47,7 @@ import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
 import { TabAccessWorker } from '../worker/tab-access';
-import { SETTINGS_DATABASE, createBraveStore, createSettingsStores, seedSettings } from '../worker/settings-store';
+import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -396,9 +395,8 @@ export default defineBackground(() => {
   // through navigate(): the sidebar on the route today; a full-tab page
   // claims targets with navigator.register later.
   //
-  // Where gestures open ctxt (src/panel.ts): the "Open ctxt in" setting and
-  // whether this is Brave, held in memory so nothing is read before the
-  // open. Exo's live `panel.open` drops its options, so opens go through a
+  // Where gestures open ctxt (src/panel.ts): the "Open ctxt in" setting,
+  // held in memory so nothing is read before the open. Exo's live `panel.open` drops its options, so opens go through a
   // panel built per call; the fallback is reported by the opener, not
   // twice. The toolbar keeps one shared panel: Firefox's click listener
   // must be the same one to remove.
@@ -406,24 +404,15 @@ export default defineBackground(() => {
     open: (target, options) => createPanel({ ...detectPanelSeam(), onWarn: () => undefined }).open(target, options),
     openOnActionClick: (enabled) => panel.openOnActionClick(enabled),
   };
-  const workerNavigator = (globalThis as { navigator?: BraveNavigator }).navigator;
-  const opener = new PanelOpener(livePanel, { braveHint: hasBraveApi(workerNavigator) });
+  const opener = new PanelOpener(livePanel);
   registerToolbar(livePanel, opener, chrome.action.onClicked);
-  const braveStore = createBraveStore({ adapter: settingsDb });
-  /** Keep a navigator.brave answer, from this worker or a page, and decide from it. */
-  const keepBrave = async (brave: boolean) => {
-    opener.load({ brave });
-    const r = await braveStore.read();
-    if (!r.ok || r.value !== brave) await braveStore.set(brave);
-  };
+  // A choice that cannot be read, or fails the check, opens the default.
   const readOpenIn = async () => {
     const r = await stored.openIn.read();
-    return r.ok ? r.value : 'auto';
+    return r.ok ? r.value : SETTINGS_DEFAULTS.openIn;
   };
   void (async () => {
-    const [openIn, kept] = await Promise.all([readOpenIn(), braveStore.read()]);
-    opener.load({ openIn, brave: kept.ok ? kept.value : false });
-    if (hasBraveApi(workerNavigator)) await keepBrave(await detectBrave(workerNavigator));
+    opener.load({ openIn: await readOpenIn() });
   })().catch((err: unknown) => {
     console.error('panel: where ctxt opens:', err instanceof Error ? err.message : String(err));
     if (!opener.known) opener.load({});
@@ -462,7 +451,6 @@ export default defineBackground(() => {
         else if (written.has('defaultProfile')) void badge.refresh();
         if (written.has('openIn')) void readOpenIn().then((openIn) => opener.load({ openIn }));
       },
-      onBrave: keepBrave,
     },
   );
   serveTokenServices(bus, { settings, api });

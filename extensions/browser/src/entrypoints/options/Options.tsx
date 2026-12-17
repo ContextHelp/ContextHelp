@@ -48,7 +48,7 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
 };
 
 /** The "Open ctxt in" choices, in the order shown. */
-const OPEN_IN_LABELS: Record<OpenIn, string> = { auto: 'Automatic', panel: 'Side panel', window: 'Window' };
+const OPEN_IN_LABELS: Record<OpenIn, string> = { panel: 'Side panel', window: 'Window' };
 
 /** The visible message per connection state. */
 const CONNECTION: Record<ConnectionState, string> = {
@@ -109,7 +109,11 @@ const Field = ({ children }: { children: ReactNode }) => <div className="grid ga
 /** A field's label weight, as the shared field writes it (Autocomplete). */
 const LABEL = 'font-medium';
 /** Help under a field. */
-const Help = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>;
+const Help = ({ id, children }: { id?: string; children: ReactNode }) => (
+  <p id={id} className="text-xs text-muted-foreground">
+    {children}
+  </p>
+);
 /** A checkbox and its label on one line. */
 const Check = ({ children }: { children: ReactNode }) => <div className="flex items-center gap-2">{children}</div>;
 /** Buttons acting on a field. */
@@ -518,6 +522,7 @@ export function Options() {
                 spacing={1}
                 role="radiogroup"
                 aria-labelledby="openIn"
+                aria-describedby="openIn-help"
                 value={openIn ?? ''}
                 disabled={!live('openIn')}
                 // Clicking the chosen one again keeps it: one is always chosen.
@@ -531,9 +536,9 @@ export function Options() {
                 ))}
               </ToggleGroup>
               {unreadable('openIn', LABELS.openIn)}
-              <Help>
-                Where the toolbar button, shortcuts, menus and the address bar open ctxt. Automatic opens a window in
-                Brave, where the side panel may not show, and the side panel elsewhere.
+              <Help id="openIn-help">
+                Where the toolbar button, shortcuts, menus and the address bar open ctxt. If the side panel stays empty
+                in Brave, choose Window.
               </Help>
             </Field>
             <Separator />

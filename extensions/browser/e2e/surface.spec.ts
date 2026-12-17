@@ -1,4 +1,5 @@
-import { test, expect } from '@exo/e2e';
+import { test, expect, type ExtensionFixture } from '@exo/e2e';
+import type { Page } from '@playwright/test';
 
 // The fixture has no side panel opener yet; the panel document is an
 // ordinary extension page, so open it by URL.
@@ -19,18 +20,81 @@ test('there is no popup', async ({ extension }) => {
   await expect(extension.openPopup()).rejects.toThrow();
 });
 
-test('the options page offers where ctxt opens, automatic by default', async ({ extension }) => {
-  const options = await extension.openOptions();
+/** The worker's settings record for "Open ctxt in", read and written in its own database. */
+function openInRecord(extension: ExtensionFixture, write?: unknown): Promise<unknown> {
+  return extension.evaluate(
+    (w: { value?: unknown; set: boolean }) =>
+      new Promise<unknown>((resolve, reject) => {
+        const req = indexedDB.open('ctxt-settings');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const store = db.transaction('kv', 'readwrite').objectStore('kv');
+          const op = w.set ? store.put(w.value, 'state:openIn') : store.get('state:openIn');
+          op.onerror = () => reject(op.error);
+          op.onsuccess = () => {
+            db.close();
+            resolve(w.set ? undefined : op.result);
+          };
+        };
+      }),
+    { value: write, set: write !== undefined },
+  );
+}
+
+/** The checked "Open ctxt in" choice, read again until the worker answers (install seeding may still run). */
+async function openInChoice(options: Page): Promise<string[]> {
   const group = options.getByRole('radiogroup', { name: 'Open ctxt in' });
-  await expect(group.getByRole('radio')).toHaveText(['Automatic', 'Side panel', 'Window']);
-  // The page may open before install seeding is done (every field unread):
-  // read it again until the worker answers.
+  let checked: string[] = [];
   await expect
     .poll(async () => {
       await options.reload();
-      return group.getByRole('radio', { checked: true }).allTextContents();
+      checked = await group.getByRole('radio', { checked: true }).allTextContents();
+      return checked.length;
     })
-    .toEqual(['Automatic']);
+    .toBe(1);
+  return checked;
+}
+
+test('the options page offers where ctxt opens, side panel by default', async ({ extension }) => {
+  const options = await extension.openOptions();
+  const group = options.getByRole('radiogroup', { name: 'Open ctxt in' });
+  await expect(group.getByRole('radio')).toHaveText(['Side panel', 'Window']);
+  expect(await openInChoice(options)).toEqual(['Side panel']);
+  await expect(options.getByText(/If the side panel stays empty in Brave, choose Window\./)).toBeVisible();
+});
+
+// The toolbar cannot be clicked from Playwright: what a click does is the
+// browser's side panel behaviour, which the worker sets. With it on, Chrome
+// opens the side panel itself and never hands the click to the worker, so
+// no window opens.
+test('with default settings the toolbar button opens the side panel, not a window', async ({ extension }) => {
+  await extension.waitForServiceWorker();
+  await expect
+    .poll(() =>
+      extension.evaluate(async () => {
+        const c = (globalThis as unknown as { chrome: { sidePanel: { getPanelBehavior(): Promise<{ openPanelOnActionClick?: boolean }> } } }).chrome;
+        return (await c.sidePanel.getPanelBehavior()).openPanelOnActionClick === true;
+      }),
+    )
+    .toBe(true);
+  expect(extension.context.pages().filter((p) => p.url().includes('sidepanel.html'))).toEqual([]);
+});
+
+test('a stored automatic choice from an older build reads as side panel', async ({ extension }) => {
+  const options = await extension.openOptions();
+  await openInChoice(options);
+  // Written as the worker writes a value, with the old choice in its place.
+  const record = await openInRecord(extension);
+  const old = JSON.parse(JSON.stringify(record).replace(/"panel"/, '"auto"'));
+  expect(old).not.toEqual(record);
+  await openInRecord(extension, old);
+  await options.close();
+  // A fresh worker reads the record from the database, not from memory.
+  await extension.evictServiceWorker();
+  const fresh = await extension.openOptions();
+  expect(await openInChoice(fresh)).toEqual(['Side panel']);
+  await expect(fresh.getByRole('button', { name: 'Enter a new value: Open ctxt in' })).toHaveCount(0);
 });
 
 // The sidebar's settings link opens the options page in a tab of its own

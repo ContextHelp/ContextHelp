@@ -21,7 +21,6 @@ import { PREVIEW_PORT } from '../../services/preview';
 import { createFormDraft } from '../../assist/related-draft';
 import { watchSettingsChanged } from '../../data/settings-events';
 import { settingsService } from '../../services/settings';
-import { reportBrave } from '../../open-in';
 import { settingsLink } from '../../options-link';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
@@ -60,8 +59,6 @@ const formServices = (w: FollowedWindow): FormServices => ({
 const draft = createFormDraft();
 // The settings link: Exo's openOptions, the options page in a tab on every browser.
 const openSettings = settingsLink(openOptions);
-// Automatic "Open ctxt in" needs to know Brave; the worker may lack navigator.brave.
-void reportBrave(navigator, (brave) => settingsService.get().noteBrave(brave));
 
 // The switch-profile key as the user has it (they can change or clear it
 // in the browser's shortcut settings); none when unknown.

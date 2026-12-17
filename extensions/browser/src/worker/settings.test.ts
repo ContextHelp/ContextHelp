@@ -8,6 +8,9 @@ import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change'
 import { settingsService } from '../services/settings';
 import { SettingsService, type ConnectionClient, type Store } from './settings';
 import { memorySettings } from './testing/storage';
+import { createMemoryStorageAdapter } from '@exo/testing';
+import { persisted } from '@exo/storage';
+import { createSettingsStores } from './settings-store';
 
 function store<T>(initial: T): Store<T> & { value: T } {
   const s = {
@@ -44,12 +47,11 @@ function setup(
   const onServerChanged = jest.fn();
   const onChanged = jest.fn();
   const onWritten = jest.fn();
-  const onBrave = jest.fn(async (_: boolean) => {});
   const service = new SettingsService(
     { settings: set, token: stores.token, activeProfile: stores.activeProfile },
-    { connect, onTokenSaved, onServerChanged, onChanged, onWritten, onBrave },
+    { connect, onTokenSaved, onServerChanged, onChanged, onWritten },
   );
-  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, onBrave, connect, service };
+  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, connect, service };
 }
 
 describe('SettingsService.get', () => {
@@ -69,7 +71,7 @@ describe('SettingsService.get', () => {
       redactCustom: ok([]),
       defaultHighlightStance: ok('neutral'),
       defaultStance: ok(null),
-      openIn: ok('auto'),
+      openIn: ok('panel'),
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -306,33 +308,28 @@ describe('SettingsService.update: where ctxt opens', () => {
     expect(onWritten).toHaveBeenLastCalledWith(new Set(['openIn']));
   });
 
-  it('refuses anything but automatic, side panel or window, writing nothing', async () => {
+  it.each(['auto', 'tab'])('refuses %s, writing nothing', async (openIn) => {
     const { set, service, onWritten } = setup();
-    await expect(service.update({ openIn: 'tab' as never })).rejects.toThrow('settings: openIn: not automatic, side panel or window');
-    expect(await set.stores.openIn.read()).toEqual({ ok: true, value: 'auto' });
+    await expect(service.update({ openIn: openIn as never })).rejects.toThrow('settings: openIn: not side panel or window');
+    expect(await set.stores.openIn.read()).toEqual({ ok: true, value: 'panel' });
     expect(onWritten).not.toHaveBeenCalled();
   });
-});
 
-describe('SettingsService.noteBrave', () => {
-  it("hands a page's navigator.brave answer to the worker", async () => {
-    const { service, onBrave } = setup();
-    await service.noteBrave(true);
-    await service.noteBrave(false);
-    expect(onBrave.mock.calls).toEqual([[true], [false]]);
+  it('a stored choice that fails the check (automatic, from an older build) reads as the side panel', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const raw = persisted<unknown>('openIn', null, { adapter });
+    await raw.ready;
+    await raw.set('auto');
+    const set = createSettingsStores({ adapter });
+    expect(await set.stores.openIn.read()).toMatchObject({ ok: false, cause: 'invalid' });
+    const service = new SettingsService({ settings: set, token: store(NO_TOKEN), activeProfile: store<PickedProfile | null>(null) });
+    expect((await service.get()).openIn).toEqual({ status: 'ok', value: 'panel' });
   });
 
-  it.each(['yes', 1, null, undefined, {}])('refuses %p, handing nothing on', async (v) => {
-    const { service, onBrave } = setup();
-    await expect(service.noteBrave(v as never)).rejects.toThrow('settings: brave: not true or false');
-    expect(onBrave).not.toHaveBeenCalled();
-  });
-
-  it('is not a setting: nothing written, pages not told', async () => {
-    const { service, onWritten, onChanged } = setup();
-    await service.noteBrave(true);
-    expect(onWritten).not.toHaveBeenCalled();
-    expect(onChanged).not.toHaveBeenCalled();
+  it('an unreadable choice stays unreadable: no default is shown for it', async () => {
+    const { set, service } = setup();
+    set.stores.openIn.cause = 'unreadable';
+    expect((await service.get()).openIn).toEqual({ status: 'unreadable' });
   });
 });
 
@@ -387,7 +384,6 @@ describe('settings service over the transport', () => {
       expect(JSON.stringify(view)).not.toContain(TOKEN);
       const res = await proxy.update({ defaultProfile: 'p' });
       expect(JSON.stringify(res)).not.toContain(TOKEN);
-      await expect(proxy.noteBrave(true)).resolves.toBeUndefined();
     } finally {
       stop();
     }

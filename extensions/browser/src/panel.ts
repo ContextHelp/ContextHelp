@@ -7,11 +7,15 @@
 // missing or rejects.
 //
 // The open runs synchronously inside the gesture: Chrome and Firefox
-// refuse the native panel once the handler has awaited. So the setting and
-// the Brave answer are held in memory here, loaded at worker start and
-// kept current; nothing is read before panel.open.
+// refuse the native panel once the handler has awaited. So the setting is
+// held in memory here, loaded at worker start and kept current; nothing is
+// read before panel.open.
 import { gestureTab } from './gestures';
-import { preferFor, type OpenIn, type PanelPrefer } from './open-in';
+import { SETTINGS_DEFAULTS } from './models/settings';
+import type { OpenIn } from './open-in';
+
+/** What a panel open asks for first. */
+export type PanelPrefer = OpenIn;
 
 /** Where an open lands: Chrome needs a window or tab; Firefox opens in the current window. */
 export interface PanelTarget {
@@ -41,26 +45,19 @@ export interface PanelOpen {
 }
 
 export interface OpenerOptions {
-  /**
-   * Brave as this context sees it before the stored answer is in: the
-   * worker's own navigator.brave, when it has one.
-   */
-  braveHint?: boolean;
   /** Where a fallback is reported. */
   warn?: (message: string, cause?: unknown) => void;
 }
 
-/** What the opener needs to decide: the setting and whether this is Brave. */
+/** What the opener decides from: the setting. */
 export interface OpenerState {
   openIn: OpenIn;
-  brave: boolean;
 }
 
 /**
  * Opens ctxt where the settings ask, from memory. Until `load` runs (a
  * gesture that woke the worker comes before any storage read) it asks for
- * what the defaults give: automatic, Brave only when this context can say
- * so itself.
+ * the default: the side panel.
  */
 export class PanelOpener implements PanelOpen {
   private state: OpenerState | undefined;
@@ -77,19 +74,17 @@ export class PanelOpener implements PanelOpen {
 
   /** The surface a gesture asks for now. */
   prefer(): PanelPrefer {
-    const s = this.state;
-    return s ? preferFor(s.openIn, s.brave) : preferFor('auto', this.opts.braveHint ?? false);
+    return this.state?.openIn ?? SETTINGS_DEFAULTS.openIn;
   }
 
-  /** Whether the setting and the Brave answer are in memory. */
+  /** Whether the setting is in memory. */
   get known(): boolean {
     return this.state !== undefined;
   }
 
   /** Set (or change) what the opener decides from; every subscriber hears the surface. */
   load(next: Partial<OpenerState>): void {
-    const base = this.state ?? { openIn: 'auto', brave: this.opts.braveHint ?? false };
-    this.state = { ...base, ...next };
+    this.state = { openIn: SETTINGS_DEFAULTS.openIn, ...this.state, ...next };
     this.resolveLoaded();
     const prefer = this.prefer();
     for (const fn of this.settled) fn(prefer);

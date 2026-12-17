@@ -26,7 +26,7 @@ export interface Settings {
   defaultHighlightStance: Stance | null;
   /** Stance page, element and note captures start with; null = none. */
   defaultStance: Stance | null;
-  /** Where ctxt opens: the side panel, a window, or automatic (a window in Brave). */
+  /** Where ctxt opens: the side panel, or a window. */
   openIn: OpenIn;
 }
 
@@ -40,7 +40,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
   redactCustom: [],
   defaultHighlightStance: 'neutral',
   defaultStance: null,
-  openIn: 'auto',
+  openIn: 'panel',
 });
 
 /** Whether `serverUrl` points at this computer (loopback host); false if it does not parse. */
@@ -259,7 +259,7 @@ export function checkSettingsPatch(patch: SettingsFieldsPatch): SettingsPatchChe
     out[field] = v;
   }
   if (patch.openIn !== undefined) {
-    if (!isOpenIn(patch.openIn)) return bad('openIn', 'not automatic, side panel or window');
+    if (!isOpenIn(patch.openIn)) return bad('openIn', 'not side panel or window');
     out.openIn = patch.openIn;
   }
   return { ok: true, patch: out };

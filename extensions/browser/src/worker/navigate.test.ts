@@ -163,7 +163,7 @@ describe('navigate() where the settings ask for a window', () => {
         windows: { create },
       }),
     );
-    opener.load({ openIn: 'window', brave: false });
+    opener.load({ openIn: 'window' });
     const store = memoryStore();
     const done = new Navigator(sidebarSurface(opener, store)).navigate(OBJECT, { tabId: 7, windowId: 3 });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: 'chrome-extension://id/sidepanel.html', type: 'popup' }));

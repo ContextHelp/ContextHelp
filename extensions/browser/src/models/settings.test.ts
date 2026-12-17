@@ -22,7 +22,7 @@ describe('SETTINGS_DEFAULTS', () => {
       redactCustom: [],
       defaultHighlightStance: 'neutral',
       defaultStance: null,
-      openIn: 'auto',
+      openIn: 'panel',
     });
   });
 
@@ -177,15 +177,15 @@ describe('checkSettingsPatch', () => {
     expect(checkSettingsPatch({ [field]: 3 as never })).toEqual({ ok: false, field, reason: 'not a stance' });
   });
 
-  it.each(['auto', 'panel', 'window'] as const)('accepts %s for where ctxt opens', (openIn) => {
+  it.each(['panel', 'window'] as const)('accepts %s for where ctxt opens', (openIn) => {
     expect(checkSettingsPatch({ openIn })).toEqual({ ok: true, patch: { openIn } });
   });
 
-  it.each(['tab', 'Window', '', null, 1])('rejects %p for where ctxt opens', (openIn) => {
+  it.each(['auto', 'tab', 'Window', '', null, 1])('rejects %p for where ctxt opens', (openIn) => {
     expect(checkSettingsPatch({ openIn: openIn as never })).toEqual({
       ok: false,
       field: 'openIn',
-      reason: 'not automatic, side panel or window',
+      reason: 'not side panel or window',
     });
   });
 

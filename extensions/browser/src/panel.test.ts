@@ -1,4 +1,5 @@
 import { createPanel, type PanelSeam } from '@exo/cli/panel';
+import { SETTINGS_DEFAULTS } from './models/settings';
 import { PanelOpener, registerToolbar, type ActionClicked } from './panel';
 
 type Listener = (...args: unknown[]) => void;
@@ -71,47 +72,27 @@ describe('PanelOpener', () => {
   it('window: opens the panel page in a popup window, synchronously, without the native call', async () => {
     const c = chromeSeam();
     const opener = new PanelOpener(createPanel(c.seam));
-    opener.load({ openIn: 'window', brave: false });
+    opener.load({ openIn: 'window' });
     const done = opener.open({ windowId: 2 });
     expect(c.windowsCreate).toHaveBeenCalledWith(expect.objectContaining({ url: URL, type: 'popup', width: 400 }));
     await expect(done).resolves.toEqual({ mode: 'window' });
     expect(c.open).not.toHaveBeenCalled();
   });
 
-  it('automatic: a window in Brave, the native panel elsewhere', async () => {
-    const brave = chromeSeam();
-    const inBrave = new PanelOpener(createPanel(brave.seam));
-    inBrave.load({ openIn: 'auto', brave: true });
-    await inBrave.open({ windowId: 2 });
-    expect(brave.windowsCreate).toHaveBeenCalledTimes(1);
-    expect(brave.open).not.toHaveBeenCalled();
-
-    const chrome = chromeSeam();
-    const inChrome = new PanelOpener(createPanel(chrome.seam));
-    inChrome.load({ openIn: 'auto', brave: false });
-    await inChrome.open({ windowId: 2 });
-    expect(chrome.open).toHaveBeenCalledTimes(1);
-    expect(chrome.windowsCreate).not.toHaveBeenCalled();
-  });
-
-  it('side panel chosen: the native panel even in Brave', async () => {
+  it('side panel by default, in every browser: the native panel, and the toolbar asks the browser to open it', async () => {
     const c = chromeSeam();
-    const opener = new PanelOpener(createPanel(c.seam));
-    opener.load({ openIn: 'panel', brave: true });
+    const panel = createPanel(c.seam);
+    const opener = new PanelOpener(panel);
+    registerToolbar(panel, opener, actionClicked());
+    expect(opener.known).toBe(false);
+    expect(opener.prefer()).toBe('panel');
+    opener.load({ openIn: SETTINGS_DEFAULTS.openIn });
+    await flush();
+    expect(opener.prefer()).toBe('panel');
+    expect(c.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
     await opener.open({ windowId: 2 });
     expect(c.open).toHaveBeenCalledTimes(1);
     expect(c.windowsCreate).not.toHaveBeenCalled();
-  });
-
-  it('before the settings are read: automatic, Brave only from the hint', async () => {
-    const c = chromeSeam();
-    const hinted = new PanelOpener(createPanel(c.seam), { braveHint: true });
-    expect(hinted.known).toBe(false);
-    expect(hinted.prefer()).toBe('window');
-    expect(new PanelOpener(createPanel(c.seam)).prefer()).toBe('panel');
-    // The stored answer wins over the hint once read.
-    hinted.load({ openIn: 'auto', brave: false });
-    expect(hinted.prefer()).toBe('panel');
   });
 
   it('a native panel that rejects falls back to a window, and the fallback is reported with its cause', async () => {
@@ -160,7 +141,7 @@ describe('toolbar button', () => {
     const opener = new PanelOpener(panel);
     registerToolbar(panel, opener, clicked);
     expect(c.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
-    opener.load({ openIn: 'panel', brave: false });
+    opener.load({ openIn: 'panel' });
     await flush();
     expect(c.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
     clicked.fire({ id: 6, windowId: 2 });
@@ -175,26 +156,13 @@ describe('toolbar button', () => {
     const panel = createPanel(c.seam);
     const opener = new PanelOpener(panel);
     registerToolbar(panel, opener, clicked);
-    opener.load({ openIn: 'window', brave: false });
+    opener.load({ openIn: 'window' });
     await flush();
     expect(c.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
     clicked.fire({ id: 6, windowId: 2 });
     // Synchronously, inside the click.
     expect(c.windowsCreate).toHaveBeenCalledWith(expect.objectContaining({ url: URL, type: 'popup' }));
     expect(c.open).not.toHaveBeenCalled();
-  });
-
-  it('chrome, automatic in Brave: the window, as if chosen', async () => {
-    const c = chromeSeam();
-    const clicked = actionClicked();
-    const panel = createPanel(c.seam);
-    const opener = new PanelOpener(panel);
-    registerToolbar(panel, opener, clicked);
-    opener.load({ openIn: 'auto', brave: true });
-    await flush();
-    expect(c.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
-    clicked.fire({ id: 6, windowId: 2 });
-    expect(c.windowsCreate).toHaveBeenCalledTimes(1);
   });
 
   it('a click that woke the worker before the setting was read opens the window once it is', async () => {
@@ -205,7 +173,7 @@ describe('toolbar button', () => {
     registerToolbar(panel, opener, clicked);
     clicked.fire({ id: 6, windowId: 2 });
     expect(c.windowsCreate).not.toHaveBeenCalled();
-    opener.load({ openIn: 'window', brave: false });
+    opener.load({ openIn: 'window' });
     await flush();
     expect(c.windowsCreate).toHaveBeenCalledTimes(1);
   });
@@ -215,7 +183,7 @@ describe('toolbar button', () => {
     const panel = createPanel(c.seam);
     const opener = new PanelOpener(panel);
     registerToolbar(panel, opener, actionClicked());
-    opener.load({ openIn: 'window', brave: false });
+    opener.load({ openIn: 'window' });
     opener.load({ openIn: 'panel' });
     await flush();
     expect(c.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
@@ -229,7 +197,7 @@ describe('toolbar button', () => {
     registerToolbar(panel, opener, clicked);
     // Registered at once: the click that woke the background script finds it.
     expect(f.clicked).toHaveLength(1);
-    opener.load({ openIn: 'auto', brave: false });
+    opener.load({ openIn: 'panel' });
     await flush();
     expect(f.clicked).toHaveLength(1);
     f.clicked[0]();
@@ -244,7 +212,7 @@ describe('toolbar button', () => {
     const panel = createPanel(f.seam);
     const opener = new PanelOpener(panel);
     registerToolbar(panel, opener, clicked);
-    opener.load({ openIn: 'window', brave: false });
+    opener.load({ openIn: 'window' });
     await flush();
     expect(f.clicked).toHaveLength(0);
     clicked.fire({ id: 6, windowId: 2 });

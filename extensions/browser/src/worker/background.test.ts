@@ -358,7 +358,7 @@ describe('worker skeleton on Firefox', () => {
   });
 });
 
-describe('where ctxt opens: the "Open ctxt in" setting and Brave', () => {
+describe('where ctxt opens: the "Open ctxt in" setting', () => {
   const POPUP = expect.objectContaining({ url: `${BASE}/sidepanel.html`, type: 'popup', width: 400 });
   /** A worker context with navigator.brave, as Brave may expose it. */
   function withBraveApi(answer: boolean) {
@@ -409,7 +409,7 @@ describe('where ctxt opens: the "Open ctxt in" setting and Brave', () => {
     expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
   });
 
-  it('automatic in Brave (the worker has navigator.brave): the window, from the first gesture', async () => {
+  it('in Brave (the worker has navigator.brave): the side panel too, from the first gesture', async () => {
     const restore = withBraveApi(true);
     try {
       const fake = chromeWorld();
@@ -419,57 +419,31 @@ describe('where ctxt opens: the "Open ctxt in" setting and Brave', () => {
       held.ctl.holdGet = new Promise<void>((r) => (release = r));
       mockDatabases.set('ctxt-settings', held.adapter);
       await startWorker();
-      // Before anything is read: the worker's own navigator.brave says so.
-      fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
-      expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
-      expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
-      held.ctl.holdGet = null;
-      release();
-      await settle();
-      expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
-    } finally {
-      restore();
-    }
-  });
-
-  it('automatic in Brave, the worker without navigator.brave: a page reports it, and the worker keeps it', async () => {
-    const fake = chromeWorld();
-    await startInstalledWorker(fake.chrome);
-    const settings = settingsService.get({ bus: pageBus(fake, SIDE_PANEL, 'sidepanel'), timeoutMs: 500 });
-    await settings.noteBrave(true);
-    await settle();
-    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: false });
-    // Kept for the next worker, which reads it at start.
-    stopWorker(fake.chrome);
-    await startWorker();
-    await settle();
-    fake.chrome.commands.onCommand.fire('clip-page', { id: 5, windowId: 2 });
-    expect(fake.chrome.windows.create).toHaveBeenCalledWith(POPUP);
-    expect(fake.chrome.sidePanel.open).not.toHaveBeenCalled();
-  });
-
-  it('side panel saved in options: the native panel even in Brave', async () => {
-    const restore = withBraveApi(true);
-    try {
-      const fake = chromeWorld();
-      await startInstalledWorker(fake.chrome);
-      await saveSettings(fake, { openIn: 'panel' });
-      await settle();
-      expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
       fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
       expect(fake.chrome.sidePanel.open).toHaveBeenCalledTimes(1);
       expect(fake.chrome.windows.create).not.toHaveBeenCalled();
+      held.ctl.holdGet = null;
+      release();
+      await settle();
+      expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
     } finally {
       restore();
     }
   });
 
-  it('a content script cannot report Brave', async () => {
+  it('a stored automatic choice from an older build: the side panel', async () => {
     const fake = chromeWorld();
     await startInstalledWorker(fake.chrome);
-    const CONTENT: PlatformSenderLike = { id: EXT_ID, tab: { id: 3 }, url: 'https://example.com/a', origin: 'https://example.com', frameId: 0 };
-    const fromPage = settingsService.get({ bus: pageBus(fake, CONTENT, 'content-script'), timeoutMs: 500 });
-    await expect(fromPage.noteBrave(true)).rejects.toBeInstanceOf(SenderNotAllowed);
+    await saveSettings(fake, { openIn: 'window' });
+    stopWorker(fake.chrome);
+    await mockDatabases.get('ctxt-settings')!.set('state:openIn', 'auto');
+    fake.chrome.sidePanel.setPanelBehavior.mockClear();
+    await startWorker();
+    await settle();
+    expect(fake.chrome.sidePanel.setPanelBehavior).toHaveBeenLastCalledWith({ openPanelOnActionClick: true });
+    fake.chrome.contextMenus.onClicked.fire({ menuItemId: 'open-panel' }, { id: 6, windowId: 2 });
+    expect(fake.chrome.sidePanel.open).toHaveBeenCalledTimes(1);
+    expect(fake.chrome.windows.create).not.toHaveBeenCalled();
   });
 
   it('the native panel rejecting: the window opens instead and the cause is logged', async () => {

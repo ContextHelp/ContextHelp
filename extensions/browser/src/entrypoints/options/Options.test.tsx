@@ -145,7 +145,7 @@ function seed(url: string, token: string) {
   mockValues.set('redactCustom', []);
   mockValues.set('defaultHighlightStance', 'neutral');
   mockValues.set('defaultStance', null);
-  mockValues.set('openIn', 'auto');
+  mockValues.set('openIn', 'panel');
   mockMeta.set('meta', { seeded: true });
 }
 
@@ -502,6 +502,7 @@ describe('Options', () => {
 
   describe('Open ctxt in', () => {
     const OPEN_IN = 'Open ctxt in';
+    const BRAVE_HINT = /If the side panel stays empty in Brave, choose Window\./;
     const group = () => screen.getByRole('radiogroup', { name: OPEN_IN });
     const checked = () =>
       within(group())
@@ -509,11 +510,21 @@ describe('Options', () => {
         .filter((r) => r.getAttribute('aria-checked') === 'true')
         .map((r) => r.textContent);
 
-    it('offers automatic, side panel and window; automatic by default', async () => {
+    it('offers side panel and window; side panel by default', async () => {
       render(<Options />);
       await hydrated();
-      expect(within(group()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Automatic', 'Side panel', 'Window']);
-      expect(checked()).toEqual(['Automatic']);
+      expect(within(group()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Side panel', 'Window']);
+      expect(checked()).toEqual(['Side panel']);
+    });
+
+    it('a stored automatic choice from an older build reads as side panel, and a save writes it so', async () => {
+      mockValues.set('openIn', 'auto');
+      render(<Options />);
+      await hydrated();
+      expect(checked()).toEqual(['Side panel']);
+      expect(screen.queryByRole('button', { name: `Enter a new value: ${OPEN_IN}` })).toBeNull();
+      await click('Save');
+      expect(mockValues.get('openIn')).toBe('panel');
     });
 
     it('shows the saved choice', async () => {
@@ -526,18 +537,19 @@ describe('Options', () => {
     it('saves a picked choice; picking the chosen one again keeps it', async () => {
       render(<Options />);
       await hydrated();
-      fireEvent.click(within(group()).getByRole('radio', { name: 'Side panel' }));
-      fireEvent.click(within(group()).getByRole('radio', { name: 'Side panel' }));
-      expect(checked()).toEqual(['Side panel']);
+      fireEvent.click(within(group()).getByRole('radio', { name: 'Window' }));
+      fireEvent.click(within(group()).getByRole('radio', { name: 'Window' }));
+      expect(checked()).toEqual(['Window']);
       await click('Save');
-      expect(mockValues.get('openIn')).toBe('panel');
+      expect(mockValues.get('openIn')).toBe('window');
       expect(screen.getByRole('status').textContent).toBe('Saved.');
     });
 
-    it('says what automatic does', async () => {
+    it('says to choose Window if the side panel stays empty in Brave, tied to the choice', async () => {
       render(<Options />);
       await hydrated();
-      expect(screen.getByText(/Automatic opens a window in Brave, where the side panel may not show, and the side panel elsewhere\./)).toBeTruthy();
+      const hint = screen.getByText(BRAVE_HINT);
+      expect(group().getAttribute('aria-describedby')?.split(' ')).toContain(hint.id);
     });
 
     it('an unreadable choice is shown empty, left out of a save, and can be entered again', async () => {
