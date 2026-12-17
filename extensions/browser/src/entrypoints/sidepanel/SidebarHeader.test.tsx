@@ -84,8 +84,10 @@ describe('sidebar header: on every screen', () => {
   it.each([
     ['unreachable', 'Server unreachable', 'Cannot reach the server.'],
     ['unauthorized', 'Not authorized', 'The server rejected the API token.'],
+    ['no-access', 'No access to the server', 'This extension is not allowed to access the server.'],
+    ['error', 'Server error', 'The server answered with an error.'],
   ] as const)('%s: says so, with a way to options', async (connection, health, fix) => {
-    const w = setup({ connection });
+    setup({ connection });
     await waitFor(() => expect(label()).toContain(health));
     expect(screen.getByText(fix)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open options' }));

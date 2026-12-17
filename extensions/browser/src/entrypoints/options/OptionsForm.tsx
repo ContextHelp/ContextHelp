@@ -50,16 +50,41 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
 /** The "Open ctxt in" choices, in the order shown. */
 const OPEN_IN_LABELS: Record<OpenIn, string> = { panel: 'Side panel', window: 'Window' };
 
-/** The visible message per connection state. */
+/** The visible message per connection state, beside "Test connection". */
 const CONNECTION: Record<ConnectionState, string> = {
   connected: 'Connected: the server answered and accepted the API token.',
   unreachable:
     'Unreachable: cannot reach the server. Check the URL, that the server is running, and that this extension is allowed to access it.',
+  'no-access': 'No access: this extension is not allowed to access the server. Save to ask the browser for access.',
   unauthorized:
     'Unauthorized: the server rejected the API token, or the token may not list profiles. Enter a valid API token and save.',
+  error: 'Server error: the server answered with an error. Check the URL and that the server is up to date.',
 };
 
+/** The field a failed connection test marks, and the message under it. */
+const CONNECTION_FIELD: Partial<Record<ConnectionState, [FieldKey, string]>> = {
+  unreachable: ['serverUrl', 'Cannot reach this server.'],
+  'no-access': ['serverUrl', 'This extension is not allowed to access this server.'],
+  unauthorized: ['token', 'The server rejected this API token.'],
+  error: ['serverUrl', 'This server answered with an error.'],
+};
+
+/** A typed server URL that fails the check: nothing is tested. */
+const NOT_TESTED = 'Not tested: the server URL is not valid.';
+
 type Message = { kind: 'ok' | 'error'; text: string } | null;
+
+/** A field the form can mark invalid: its id is its name. */
+type FieldKey = keyof SettingsFieldsPatch;
+
+/** The fields marked invalid, each with its message. */
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+/** The order fields appear in, for focusing the first one marked. */
+const FIELD_ORDER: readonly FieldKey[] = ['instanceName', 'serverUrl', 'token', 'defaultProfile', 'defaultPipeline', 'domainAllow', 'domainDeny', 'redactCustom'];
+
+/** A check's reason as a sentence: capital first, full stop last. */
+const reasonText = (reason: string) => `${reason.charAt(0).toUpperCase()}${reason.slice(1)}`.replace(/\.?$/, '.');
 
 /** The tabs grant was refused when lookups were turned on. */
 const TABS_DENIED = 'Lookups stay off: the browser did not allow reading the address of your tabs.';
@@ -155,7 +180,11 @@ export function OptionsForm() {
   const [openIn, setOpenIn] = useState<OpenIn | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profilesFailed, setProfilesFailed] = useState(false);
-  const [message, setMessage] = useState<Message>(null);
+  // Each result beside the button that asked for it: Test connection (and
+  // Forget token) above, Save below.
+  const [connMessage, setConnMessageState] = useState<Message>(null);
+  const [saveMessage, setSaveMessageState] = useState<Message>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
   // Settings the worker could not read: shown empty, with no value to send back.
   const [failed, setFailed] = useState<Partial<Record<FieldName, FieldCause>>>({});
   // Failed settings the user chose to enter again ("Enter a new value", "Use default server").
@@ -220,6 +249,42 @@ export function OptionsForm() {
 
   if (!hydrated) return null;
 
+  // One result at a time: a new one replaces the other button's.
+  const setConnMessage = (m: Message) => {
+    setSaveMessageState(null);
+    setConnMessageState(m);
+  };
+  const setSaveMessage = (m: Message) => {
+    setConnMessageState(null);
+    setSaveMessageState(m);
+  };
+  /** Mark `next` invalid, replacing every mark, and focus the first. */
+  function markInvalid(next: FieldErrors) {
+    setErrors(next);
+    const first = FIELD_ORDER.find((f) => next[f] !== undefined);
+    if (first) document.getElementById(first)?.focus();
+  }
+  /** An edited field is no longer marked. */
+  const edited = (f: FieldKey) => setErrors((prev) => (prev[f] === undefined ? prev : { ...prev, [f]: undefined }));
+  /** aria-invalid and the message a marked field is described by. */
+  const invalid = (f: FieldKey) => (errors[f] === undefined ? {} : { 'aria-invalid': true, 'aria-describedby': `${f}-error` });
+  const fieldError = (f: FieldKey) =>
+    errors[f] === undefined ? null : (
+      <p id={`${f}-error`} className="text-xs text-destructive-text">
+        {errors[f]}
+      </p>
+    );
+  /** A result, beside the button it describes: polite for success, an alert for a failure. */
+  const result = (id: string, m: Message) => (
+    <div id={id} className="contents">
+      {m && (
+        <Alert role={m.kind === 'ok' ? 'status' : 'alert'} variant={m.kind === 'ok' ? 'default' : 'destructive'}>
+          {m.text}
+        </Alert>
+      )}
+    </div>
+  );
+
   /** A setting the form may show and send: read by the worker, or entered again. */
   const live = (f: FieldName) => failed[f] === undefined || entered.has(f);
   const enter = (f: FieldName) => setEntered((prev) => new Set(prev).add(f));
@@ -231,6 +296,7 @@ export function OptionsForm() {
 
   function changeUrl(next: string) {
     setUrl(next);
+    edited('serverUrl');
     // Back on the saved origin: the loaded profile and pipeline again.
     if (failed.serverUrl === undefined && originOf(next) === originOf(savedUrl)) {
       setNewProfile(null);
@@ -273,7 +339,9 @@ export function OptionsForm() {
     const checked = checkSettingsPatch(fields);
     if (!checked.ok || (serverLive && !pattern)) {
       const reason = checked.ok ? 'not a valid http(s) URL' : checked.reason;
-      setMessage({ kind: 'error', text: `${LABELS[checked.ok ? 'serverUrl' : checked.field]}: ${reason}.` });
+      const f = checked.ok ? 'serverUrl' : checked.field;
+      setSaveMessage({ kind: 'error', text: `${LABELS[f]}: ${reason}.` });
+      markInvalid({ [f]: reasonText(reason) });
       return;
     }
     // Request first, directly in the click handler: an earlier await can
@@ -298,9 +366,10 @@ export function OptionsForm() {
       if (res.tokenCleared) {
         notes.push('The server changed, so its old API token was removed: enter the API token for the new server.');
       }
-      setMessage({ kind: 'ok', text: notes.join(' ') });
+      setErrors({});
+      setSaveMessage({ kind: 'ok', text: notes.join(' ') });
     } catch (err) {
-      setMessage({ kind: 'error', text: `Not saved: ${sentence(err)}` });
+      setSaveMessage({ kind: 'error', text: `Not saved: ${sentence(err)}` });
     }
   }
 
@@ -328,21 +397,35 @@ export function OptionsForm() {
     const res = await settings.update({ token: '' });
     setHasToken(res.settings.hasToken);
     setToken('');
-    setMessage({ kind: 'ok', text: 'API token forgotten.' });
+    setConnMessage({ kind: 'ok', text: 'API token forgotten.' });
+  }
+
+  /** Show a test's state beside the button, and mark the field it points at. */
+  function tested(state: ConnectionState) {
+    setConnMessage({ kind: state === 'connected' ? 'ok' : 'error', text: CONNECTION[state] });
+    const mark = CONNECTION_FIELD[state];
+    if (mark) markInvalid({ [mark[0]]: mark[1] });
+    else setErrors({});
   }
 
   async function testConnection() {
+    // A typed server URL that fails the check is marked, not tested.
+    const typed = serverLive ? checkSettingsPatch({ serverUrl: url }) : null;
+    if (typed && !typed.ok) {
+      setConnMessage({ kind: 'error', text: NOT_TESTED });
+      markInvalid({ serverUrl: reasonText(typed.reason) });
+      return;
+    }
     const savedPattern = serverPattern(savedUrl);
     // Ask before any other await, like Save.
     if (savedPattern && !(await ensureAccess(savedPattern))) {
-      setMessage({ kind: 'error', text: CONNECTION.unreachable });
+      tested('no-access');
       return;
     }
     try {
-      const state = await settings.testConnection();
-      setMessage({ kind: state === 'connected' ? 'ok' : 'error', text: CONNECTION[state] });
+      tested(await settings.testConnection());
     } catch (err) {
-      setMessage({ kind: 'error', text: `Could not test the connection: ${sentence(err)}` });
+      setConnMessage({ kind: 'error', text: `Could not test the connection: ${sentence(err)}` });
     }
   }
 
@@ -359,7 +442,17 @@ export function OptionsForm() {
           <CardContent className="flex flex-col gap-4">
             <Field>
               <label className={LABEL} htmlFor="instanceName">Instance name</label>
-              <Input id="instanceName" value={name} disabled={!live('instanceName')} onChange={(e) => setName(e.target.value)} />
+              <Input
+                id="instanceName"
+                value={name}
+                disabled={!live('instanceName')}
+                {...invalid('instanceName')}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  edited('instanceName');
+                }}
+              />
+              {fieldError('instanceName')}
               {unreadable('instanceName', LABELS.instanceName)}
             </Field>
             <Field>
@@ -370,8 +463,10 @@ export function OptionsForm() {
                 required
                 value={url}
                 disabled={!serverLive}
+                {...invalid('serverUrl')}
                 onChange={(e) => changeUrl(e.target.value)}
               />
+              {fieldError('serverUrl')}
               {unreadable('serverUrl', LABELS.serverUrl)}
               <Help>
                 {serverLive && (pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />)}
@@ -403,8 +498,13 @@ export function OptionsForm() {
                 autoComplete="new-password"
                 value={token}
                 disabled={!serverLive}
-                onChange={(e) => setToken(e.target.value)}
+                {...invalid('token')}
+                onChange={(e) => {
+                  setToken(e.target.value);
+                  edited('token');
+                }}
               />
+              {fieldError('token')}
               {!serverLive && <Help>{SAVE_SERVER_FIRST}</Help>}
               <Help>
                 {hasToken && 'An API token is saved. Leave blank to keep it. '}
@@ -419,10 +519,17 @@ export function OptionsForm() {
                     Forget token
                   </Button>
                 )}
-                <Button type="button" variant="outline" size="sm" onClick={() => void testConnection()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-describedby="connection-result"
+                  onClick={() => void testConnection()}
+                >
                   Test connection
                 </Button>
               </Actions>
+              {result('connection-result', connMessage)}
               <Help>
                 {url.trim() === savedUrl
                   ? 'Checks that the saved server answers and accepts the saved API token.'
@@ -438,8 +545,14 @@ export function OptionsForm() {
                 value={shownProfile}
                 disabled={!originChanged && !live('defaultProfile')}
                 placeholder="Server default"
-                onChange={(e) => (originChanged ? setNewProfile(e.target.value) : setProfile(e.target.value))}
+                {...invalid('defaultProfile')}
+                onChange={(e) => {
+                  if (originChanged) setNewProfile(e.target.value);
+                  else setProfile(e.target.value);
+                  edited('defaultProfile');
+                }}
               />
+              {fieldError('defaultProfile')}
               <datalist id="profiles">
                 {profiles.map((p) => (
                   <option key={p.slug} value={p.slug}>
@@ -458,8 +571,14 @@ export function OptionsForm() {
                 value={shownPipeline}
                 disabled={!originChanged && !live('defaultPipeline')}
                 placeholder="Server default"
-                onChange={(e) => (originChanged ? setNewPipeline(e.target.value) : setPipeline(e.target.value))}
+                {...invalid('defaultPipeline')}
+                onChange={(e) => {
+                  if (originChanged) setNewPipeline(e.target.value);
+                  else setPipeline(e.target.value);
+                  edited('defaultPipeline');
+                }}
               />
+              {fieldError('defaultPipeline')}
               {!originChanged && unreadable('defaultPipeline', LABELS.defaultPipeline)}
               <Help>{originChanged ? ORIGIN_HELP('pipeline') : "Leave blank to use the server's default."}</Help>
             </Field>
@@ -470,8 +589,13 @@ export function OptionsForm() {
                 rows={3}
                 value={allow}
                 disabled={!live('domainAllow')}
-                onChange={(e) => setAllow(e.target.value)}
+                {...invalid('domainAllow')}
+                onChange={(e) => {
+                  setAllow(e.target.value);
+                  edited('domainAllow');
+                }}
               />
+              {fieldError('domainAllow')}
               {unreadable('domainAllow', LABELS.domainAllow)}
               <Help>
                 One per line: example.com for that site only, *.example.com for its subdomains only (not
@@ -485,8 +609,13 @@ export function OptionsForm() {
                 rows={3}
                 value={deny}
                 disabled={!live('domainDeny')}
-                onChange={(e) => setDeny(e.target.value)}
+                {...invalid('domainDeny')}
+                onChange={(e) => {
+                  setDeny(e.target.value);
+                  edited('domainDeny');
+                }}
               />
+              {fieldError('domainDeny')}
               {unreadable('domainDeny', LABELS.domainDeny)}
               <Help>
                 Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
@@ -592,8 +721,13 @@ export function OptionsForm() {
                 rows={3}
                 value={redactCustom}
                 disabled={!live('redactCustom')}
-                onChange={(e) => setRedactCustom(e.target.value)}
+                {...invalid('redactCustom')}
+                onChange={(e) => {
+                  setRedactCustom(e.target.value);
+                  edited('redactCustom');
+                }}
               />
+              {fieldError('redactCustom')}
               {unreadable('redactCustom', LABELS.redactCustom)}
               <Help>
                 One entry per line. Each line is matched as exact text, letter for letter. Applied only while
@@ -601,16 +735,14 @@ export function OptionsForm() {
               </Help>
             </Field>
           </CardContent>
-          <CardFooter>
-            <Button type="submit">Save</Button>
+          <CardFooter className="flex-col items-stretch gap-2">
+            <Button type="submit" className="self-start" aria-describedby="save-result">
+              Save
+            </Button>
+            {result('save-result', saveMessage)}
           </CardFooter>
         </Card>
       </form>
-      {message && (
-        <Alert role={message.kind === 'ok' ? 'status' : 'alert'} variant={message.kind === 'ok' ? 'default' : 'destructive'}>
-          {message.text}
-        </Alert>
-      )}
     </div>
   );
 }

@@ -434,6 +434,10 @@ export default defineBackground(() => {
     { settings: settingsSet, token: apiToken, activeProfile },
     {
       connect: () => api.connect(),
+      serverAccess: async (url) => {
+        const pattern = serverPattern(url);
+        return pattern !== null && chrome.permissions.contains({ origins: [pattern] });
+      },
       onTokenSaved: () => jobs.requeueUnauthorized(),
       onServerChanged: () => relay.restart(),
       onChanged: settingsChanged,

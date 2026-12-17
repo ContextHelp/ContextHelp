@@ -121,6 +121,15 @@ describe('sidebar', () => {
       expect(screen.getByRole('region', { name: 'Options' }).contains(screen.getByText('options view'))).toBe(true);
     });
 
+    it('Back returns focus to where it was when options opened', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} />);
+      const opener = await screen.findByRole('button', { name: 'Open options' });
+      opener.focus();
+      fireEvent.click(opener);
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(document.activeElement).toBe(opener);
+    });
+
     it('a route handed over while options show leaves options for that route', async () => {
       const routes = memoryRouteStore();
       render(

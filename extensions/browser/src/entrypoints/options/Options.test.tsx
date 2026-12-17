@@ -54,6 +54,8 @@ let mockActive: PickedProfile | null = null;
 
 // What the server answers to the connection test and the profile list.
 let mockClient: ConnectionClient;
+// Whether the worker holds the host permission for the saved server.
+let mockServerAccess = true;
 const healthy = (): ConnectionClient => ({
   health: async () => ({ health: 'healthy' }),
   profiles: async (): Promise<Profile[]> => [
@@ -73,7 +75,7 @@ function mockService() {
       token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
       activeProfile: { ready: Promise.resolve(), get: () => mockActive, set: async (v) => void (mockActive = v) },
     },
-    { connect: async () => mockClient },
+    { connect: async () => mockClient, serverAccess: async () => mockServerAccess },
   );
   const update = service.update.bind(service);
   service.update = (patch: SettingsPatch) => {
@@ -161,6 +163,7 @@ async function hydrated(url = 'https://ctxt.example.test') {
 
 beforeEach(() => {
   mockClient = healthy();
+  mockServerAccess = true;
   mockEnsureAccess.mockReset().mockResolvedValue(true);
   mockEnsureTabs.mockReset().mockResolvedValue(true);
   mockRevokeTabs.mockReset().mockResolvedValue(undefined);
@@ -618,7 +621,23 @@ describe('Options', () => {
   });
 
   describe('Test connection', () => {
-    it('shows connected', async () => {
+    const button = () => screen.getByRole('button', { name: 'Test connection' });
+    /** The result the button is described by: shown beside it, not under Save. */
+    const result = () => {
+      const id = button().getAttribute('aria-describedby');
+      expect(id).toBeTruthy();
+      const el = document.getElementById(id!)!;
+      expect(screen.getByRole('button', { name: 'Save' }).parentElement!.contains(el)).toBe(false);
+      return el;
+    };
+    /** Whether `label`'s field is marked invalid, and the message it is described by. */
+    const invalid = (label: string) => {
+      const f = field(label);
+      if (f.getAttribute('aria-invalid') !== 'true') return null;
+      return document.getElementById(f.getAttribute('aria-describedby')!)?.textContent ?? '';
+    };
+
+    it('shows connected beside the button, politely', async () => {
       render(<Options />);
       await hydrated();
 
@@ -626,10 +645,13 @@ describe('Options', () => {
 
       expect(mockEnsureAccess).toHaveBeenCalledWith('https://ctxt.example.test/*');
       expect(screen.getByRole('status').textContent).toMatch(/^Connected/);
+      expect(result().contains(screen.getByRole('status'))).toBe(true);
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(invalid('Server URL')).toBeNull();
+      expect(invalid('API token')).toBeNull();
     });
 
-    it('shows unreachable', async () => {
+    it('unreachable: the alert beside the button, the server URL marked and focused', async () => {
       mockClient = { ...healthy(), health: fail({ kind: 'unreachable', reason: 'network' }) };
       render(<Options />);
       await hydrated();
@@ -637,9 +659,13 @@ describe('Options', () => {
       await click('Test connection');
 
       expect(screen.getByRole('alert').textContent).toMatch(/^Unreachable: .*server is running/);
+      expect(result().contains(screen.getByRole('alert'))).toBe(true);
+      expect(invalid('Server URL')).toBe('Cannot reach this server.');
+      expect(invalid('API token')).toBeNull();
+      expect(document.activeElement).toBe(field('Server URL'));
     });
 
-    it('shows unauthorized', async () => {
+    it('unauthorized: the API token marked and focused', async () => {
       mockClient = { ...healthy(), profiles: fail({ kind: 'unauthorized', status: 401 }) };
       render(<Options />);
       await hydrated();
@@ -647,6 +673,90 @@ describe('Options', () => {
       await click('Test connection');
 
       expect(screen.getByRole('alert').textContent).toMatch(/^Unauthorized: .*API token/);
+      expect(invalid('API token')).toBe('The server rejected this API token.');
+      expect(invalid('Server URL')).toBeNull();
+      expect(document.activeElement).toBe(field('API token'));
+    });
+
+    it('access to the server refused by the browser: the server URL marked, nothing sent', async () => {
+      mockEnsureAccess.mockResolvedValue(false);
+      const health = jest.fn(async () => ({ health: 'healthy' as const }));
+      mockClient = { ...healthy(), health };
+      render(<Options />);
+      await hydrated();
+
+      await click('Test connection');
+
+      expect(screen.getByRole('alert').textContent).toMatch(/^No access: /);
+      expect(invalid('Server URL')).toBe('This extension is not allowed to access this server.');
+      expect(health).not.toHaveBeenCalled();
+    });
+
+    it('no answer and no host permission, as the worker finds: the server URL marked as no access', async () => {
+      mockServerAccess = false;
+      mockClient = { ...healthy(), health: fail({ kind: 'unreachable', reason: 'network' }) };
+      render(<Options />);
+      await hydrated();
+
+      await click('Test connection');
+
+      expect(screen.getByRole('alert').textContent).toMatch(/^No access: /);
+      expect(invalid('Server URL')).toBe('This extension is not allowed to access this server.');
+    });
+
+    it('any other failure is named plainly, on the server URL', async () => {
+      mockClient = { ...healthy(), health: fail({ kind: 'server', status: 502 }) };
+      render(<Options />);
+      await hydrated();
+
+      await click('Test connection');
+
+      expect(screen.getByRole('alert').textContent).toMatch(/^Server error: /);
+      expect(invalid('Server URL')).toBe('This server answered with an error.');
+      expect(document.activeElement).toBe(field('Server URL'));
+    });
+
+    it('a server URL that is not valid is marked and focused; nothing is tested', async () => {
+      const health = jest.fn(async () => ({ health: 'healthy' as const }));
+      mockClient = { ...healthy(), health };
+      render(<Options />);
+      await hydrated();
+
+      fireEvent.change(field('Server URL'), { target: { value: 'ftp://ctxt.example.test' } });
+      await click('Test connection');
+
+      expect(screen.getByRole('alert').textContent).toBe('Not tested: the server URL is not valid.');
+      expect(invalid('Server URL')).toBe('Use https, not ftp.');
+      expect(document.activeElement).toBe(field('Server URL'));
+      expect(health).not.toHaveBeenCalled();
+      expect(mockEnsureAccess).not.toHaveBeenCalled();
+    });
+
+    it("editing a marked field clears its mark", async () => {
+      mockClient = { ...healthy(), health: fail({ kind: 'unreachable', reason: 'network' }) };
+      render(<Options />);
+      await hydrated();
+      await click('Test connection');
+      expect(invalid('Server URL')).not.toBeNull();
+
+      fireEvent.change(field('Server URL'), { target: { value: 'https://ctxt.example.test/x' } });
+
+      expect(invalid('Server URL')).toBeNull();
+      expect(field('Server URL').hasAttribute('aria-describedby')).toBe(false);
+    });
+
+    it('a later test that passes clears the marks', async () => {
+      mockClient = { ...healthy(), profiles: fail({ kind: 'unauthorized', status: 401 }) };
+      render(<Options />);
+      await hydrated();
+      await click('Test connection');
+      expect(invalid('API token')).not.toBeNull();
+
+      mockClient = healthy();
+      await click('Test connection');
+
+      expect(invalid('API token')).toBeNull();
+      expect(screen.getByRole('status').textContent).toMatch(/^Connected/);
     });
 
     it('tests the saved server and says so while the form has another one', async () => {
@@ -656,6 +766,55 @@ describe('Options', () => {
       fireEvent.change(field('Server URL'), { target: { value: 'https://other.example.test' } });
 
       expect(screen.getByText(/Save first to test the new server/)).toBeTruthy();
+    });
+  });
+
+  describe('Save feedback', () => {
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    const described = () => document.getElementById(save().getAttribute('aria-describedby') ?? '');
+
+    it('the result is shown beside Save, and Save is described by it', async () => {
+      render(<Options />);
+      await hydrated();
+      await click('Save');
+      expect(screen.getByRole('status').textContent).toBe('Saved.');
+      expect(described()?.contains(screen.getByRole('status'))).toBe(true);
+    });
+
+    it('a field that fails the check is marked and focused, with the reason beside Save', async () => {
+      render(<Options />);
+      await hydrated();
+      const allow = field('Only capture on these domains');
+      fireEvent.change(allow, { target: { value: 'not a domain' } });
+      await click('Save');
+      expect(screen.getByRole('alert').textContent).toMatch(/^Only capture on these domains: /);
+      expect(described()?.contains(screen.getByRole('alert'))).toBe(true);
+      expect(allow.getAttribute('aria-invalid')).toBe('true');
+      expect(document.getElementById(allow.getAttribute('aria-describedby')!)?.textContent).toMatch(/is not a domain/);
+      expect(document.activeElement).toBe(allow);
+      fireEvent.change(allow, { target: { value: 'example.com' } });
+      expect(allow.hasAttribute('aria-invalid')).toBe(false);
+    });
+
+    it('a save result goes when a test result comes', async () => {
+      render(<Options />);
+      await hydrated();
+      fireEvent.change(field('Only capture on these domains'), { target: { value: 'not a domain' } });
+      await click('Save');
+      expect(screen.getByRole('alert')).toBeTruthy();
+      await click('Test connection');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('status').textContent).toMatch(/^Connected/);
+    });
+
+    it('a test result and a save result are not shown at once', async () => {
+      mockClient = { ...healthy(), health: fail({ kind: 'unreachable', reason: 'network' }) };
+      render(<Options />);
+      await hydrated();
+      await click('Test connection');
+      await click('Save');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('status').textContent).toBe('Saved.');
     });
   });
 

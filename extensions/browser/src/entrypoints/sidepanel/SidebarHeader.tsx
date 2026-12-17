@@ -15,6 +15,8 @@ export const HEALTH: Record<ConnectionState | 'checking' | 'unknown', { tone: He
   connected: { tone: 'ok', label: 'Connected' },
   unreachable: { tone: 'error', label: 'Server unreachable' },
   unauthorized: { tone: 'warn', label: 'Not authorized' },
+  'no-access': { tone: 'error', label: 'No access to the server' },
+  error: { tone: 'error', label: 'Server error' },
   checking: { tone: 'unknown', label: 'Checking connection' },
   unknown: { tone: 'unknown', label: 'Connection unknown' },
 };
@@ -23,6 +25,8 @@ export const HEALTH: Record<ConnectionState | 'checking' | 'unknown', { tone: He
 const FIX: Partial<Record<ConnectionState, string>> = {
   unreachable: 'Cannot reach the server.',
   unauthorized: 'The server rejected the API token.',
+  'no-access': 'This extension is not allowed to access the server.',
+  error: 'The server answered with an error.',
 };
 
 export interface SidebarHeaderProps {

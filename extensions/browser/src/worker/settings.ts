@@ -55,8 +55,13 @@ export interface SettingsServiceStores {
   activeProfile: Store<PickedProfile | null>;
 }
 
-/** What "Test connection" found. */
-export type ConnectionState = 'connected' | 'unreachable' | 'unauthorized';
+/**
+ * What "Test connection" found: `unreachable` no answer; `no-access` no
+ * answer and no host permission for the server; `unauthorized` the token
+ * rejected; `error` any other failure (an error status, an answer that is
+ * not a ctxt server's).
+ */
+export type ConnectionState = 'connected' | 'unreachable' | 'no-access' | 'unauthorized' | 'error';
 
 /** The server calls the connection test makes, on the saved server with the saved token. */
 export interface ConnectionClient {
@@ -80,6 +85,8 @@ export interface SettingsDeps {
    * a store only this service writes.
    */
   onWritten?: (written: ReadonlySet<keyof StoredSettings>) => void;
+  /** Whether the extension holds the host permission for `serverUrl`. */
+  serverAccess?: (serverUrl: string) => Promise<boolean>;
 }
 
 /** The message for a token saved while the server setting cannot be read. */
@@ -124,8 +131,8 @@ export class SettingsService {
     const openIn = reads.openIn;
     return {
       ...(fields as unknown as SettingsView),
-      // A stored choice that fails the check (one an older build offered)
-      // reads as the default: nothing is lost by choosing it again.
+      // A stored choice that fails the check reads as the default: a choice
+      // nobody can make again is not a setting to re-enter.
       ...(!openIn.ok && openIn.cause === 'invalid' ? { openIn: { status: 'ok', value: SETTINGS_DEFAULTS.openIn } as const } : {}),
       lookupsEnabled: !lookups.ok
         ? { status: lookups.cause }
@@ -202,7 +209,9 @@ export class SettingsService {
   /**
    * Reach the saved server (`/healthz`), then check the token by listing
    * profiles. Every failure maps to a state: auth failures to
-   * `unauthorized`, anything else to `unreachable`.
+   * `unauthorized`; no answer to `unreachable`, or `no-access` when the
+   * extension lacks the host permission for the server (the browser
+   * blocks the request); anything else to `error`.
    */
   async testConnection(): Promise<ConnectionState> {
     const { connect } = this.deps;
@@ -213,7 +222,17 @@ export class SettingsService {
       await client.profiles();
       return 'connected';
     } catch (e) {
-      return isAuthFailure(e) ? 'unauthorized' : 'unreachable';
+      if (isAuthFailure(e)) return 'unauthorized';
+      if ((e as { kind?: unknown } | null)?.kind !== 'unreachable') return 'error';
+      return (await this.hasServerAccess()) ? 'unreachable' : 'no-access';
     }
+  }
+
+  /** Whether the host permission for the saved server is held; true when it cannot be told. */
+  private async hasServerAccess(): Promise<boolean> {
+    const { serverAccess } = this.deps;
+    const server = await this.stores.settings.stores.serverUrl.read();
+    if (!serverAccess || !server.ok) return true;
+    return serverAccess(server.value).catch(() => true);
   }
 }

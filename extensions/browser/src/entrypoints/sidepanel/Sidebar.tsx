@@ -44,11 +44,17 @@ function RecentLink({ history }: { history: RouteHistory }) {
 
 /**
  * Options in the panel, with a way back. Focus moves to it when it opens,
- * as it does to a new route's view.
+ * as it does to a new route's view, and back to where it was on Back.
  */
 function OptionsView({ children, onBack }: { children: ReactNode; onBack: () => void }) {
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    const before = document.activeElement;
+    ref.current?.focus();
+    return () => {
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    };
+  }, []);
   return (
     <>
       <Button type="button" variant="ghost" size="sm" className="self-start" onClick={onBack}>

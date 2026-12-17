@@ -31,6 +31,7 @@ function setup(
   url = ORIGIN,
   token: BoundToken = { origin: ORIGIN, token: TOKEN },
   client: Partial<ConnectionClient> = {},
+  access = true,
 ) {
   const set = memorySettings({ serverUrl: url });
   const stores = {
@@ -47,11 +48,12 @@ function setup(
   const onServerChanged = jest.fn();
   const onChanged = jest.fn();
   const onWritten = jest.fn();
+  const serverAccess = jest.fn(async (_: string) => access);
   const service = new SettingsService(
     { settings: set, token: stores.token, activeProfile: stores.activeProfile },
-    { connect, onTokenSaved, onServerChanged, onChanged, onWritten },
+    { connect, onTokenSaved, onServerChanged, onChanged, onWritten, serverAccess },
   );
-  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, connect, service };
+  return { set, stores, onTokenSaved, onServerChanged, onChanged, onWritten, serverAccess, connect, service };
 }
 
 describe('SettingsService.get', () => {
@@ -347,19 +349,38 @@ describe('SettingsService.testConnection', () => {
   it.each<[string, Partial<ConnectionClient>, string]>([
     ['health unreachable', { health: fail(new Unreachable('network')) }, 'unreachable'],
     ['health timeout', { health: fail(new Unreachable('timeout')) }, 'unreachable'],
-    ['health 5xx', { health: fail(new ServerError(503, '')) }, 'unreachable'],
+    ['health 5xx', { health: fail(new ServerError(503, '')) }, 'error'],
     ['health 401', { health: fail(new Unauthorized()) }, 'unauthorized'],
     ['profiles 401', { profiles: fail(new Unauthorized()) }, 'unauthorized'],
     ['profiles 403', { profiles: fail(new Rejected(403, '')) }, 'unauthorized'],
-    ['profiles 404', { profiles: fail(new Rejected(404, '')) }, 'unreachable'],
-    ['profiles 5xx', { profiles: fail(new ServerError(500, '')) }, 'unreachable'],
+    ['profiles 404', { profiles: fail(new Rejected(404, '')) }, 'error'],
+    ['profiles 5xx', { profiles: fail(new ServerError(500, '')) }, 'error'],
     ['profiles unreachable', { profiles: fail(new Unreachable('network')) }, 'unreachable'],
     // Errors that crossed messaging keep only their fields.
     ['cloned 401', { profiles: fail({ kind: 'unauthorized', status: 401 }) }, 'unauthorized'],
-    ['unknown error', { health: fail(new Error('boom')) }, 'unreachable'],
+    ['cloned 5xx', { health: fail({ kind: 'server', status: 502 }) }, 'error'],
+    ['unknown error', { health: fail(new Error('boom')) }, 'error'],
   ])('%s -> %s', async (_, client, want) => {
     const { service } = setup(ORIGIN, undefined, client);
     expect(await service.testConnection()).toBe(want);
+  });
+
+  it('unreachable without the host permission for the saved server: no access', async () => {
+    const { service, serverAccess } = setup(ORIGIN, undefined, { health: fail(new Unreachable('network')) }, false);
+    expect(await service.testConnection()).toBe('no-access');
+    expect(serverAccess).toHaveBeenCalledWith(ORIGIN);
+  });
+
+  it('unreachable with the host permission: unreachable', async () => {
+    const { service, serverAccess } = setup(ORIGIN, undefined, { health: fail(new Unreachable('network')) }, true);
+    expect(await service.testConnection()).toBe('unreachable');
+    expect(serverAccess).toHaveBeenCalledWith(ORIGIN);
+  });
+
+  it('an answer from the server needs no permission check', async () => {
+    const { service, serverAccess } = setup(ORIGIN, undefined, { profiles: fail(new Unauthorized()) }, false);
+    expect(await service.testConnection()).toBe('unauthorized');
+    expect(serverAccess).not.toHaveBeenCalled();
   });
 
   it('checks the token only after health answers', async () => {

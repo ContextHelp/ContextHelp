@@ -69,15 +69,18 @@ test('the options page offers where ctxt opens, side panel by default', async ({
 // opens the side panel itself and never hands the click to the worker, so
 // no window opens.
 test('with default settings the toolbar button opens the side panel, not a window', async ({ extension }) => {
-  await extension.waitForServiceWorker();
-  await expect
-    .poll(() =>
-      extension.evaluate(async () => {
-        const c = (globalThis as unknown as { chrome: { sidePanel: { getPanelBehavior(): Promise<{ openPanelOnActionClick?: boolean }> } } }).chrome;
-        return (await c.sidePanel.getPanelBehavior()).openPanelOnActionClick === true;
-      }),
-    )
-    .toBe(true);
+  // Once options shows the choice, the worker has read it and set the behaviour from it.
+  const options = await extension.openOptions();
+  expect(await openInChoice(options)).toEqual(['Side panel']);
+  const behaviour = () =>
+    extension.evaluate(async () => {
+      const c = (globalThis as unknown as { chrome: { sidePanel: { getPanelBehavior(): Promise<{ openPanelOnActionClick?: boolean }> } } }).chrome;
+      return (await c.sidePanel.getPanelBehavior()).openPanelOnActionClick === true;
+    });
+  // Read twice, apart: the behaviour stays on, not just the start value.
+  expect(await behaviour()).toBe(true);
+  await options.waitForTimeout(500);
+  expect(await behaviour()).toBe(true);
   expect(extension.context.pages().filter((p) => p.url().includes('sidepanel.html'))).toEqual([]);
 });
 
