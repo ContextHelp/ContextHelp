@@ -749,6 +749,9 @@ func postCapture(cmd *cobra.Command, path string, body any) error {
 		return fmt.Errorf("decode capture answer: %w", err)
 	}
 	out := cmd.OutOrStdout()
+	if res.Deduplicated != "" {
+		printDedupNote(cmd.ErrOrStderr(), res.JobID, res.DuplicateAgeS, false)
+	}
 	if isJSONOutput() {
 		if err := outputServed(out, raw); err != nil {
 			return err
@@ -862,4 +865,19 @@ func elementSelectors(refs storage.ElementRefs) string {
 		sel[i] = r.Selector
 	}
 	return truncate(strings.Join(sel, ", "), elementsColumnRunes)
+}
+
+// printDedupNote tells the user the server answered with the job of an
+// identical request instead of running this one; bypass names the flag
+// that runs it anyway.
+func printDedupNote(w io.Writer, jobID string, ageS int, bypass bool) {
+	age := (time.Duration(ageS) * time.Second).String()
+	if ageS >= 60 {
+		age = fmt.Sprintf("%dm", ageS/60)
+	}
+	fmt.Fprintf(w, "note: same content as job %s sent %s ago; not run again", jobID, age)
+	if bypass {
+		fmt.Fprint(w, " (--no-dedup runs it)")
+	}
+	fmt.Fprintln(w)
 }

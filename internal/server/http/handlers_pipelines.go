@@ -225,14 +225,19 @@ func Enqueue(svc *service.Service) http.HandlerFunc {
 			req.Type = "text"
 		}
 
-		jobID, err := svc.Enqueue(r.Context(), req)
+		res, err := svc.EnqueueSubmission(r.Context(), req)
 		if err != nil {
 			enqueueErrors.write(w, r, err)
 			return
 		}
-
+		if res.Deduplicated != "" {
+			WriteJSON(w, http.StatusOK, map[string]any{
+				"job_id": res.JobID, "deduplicated": res.Deduplicated, "duplicate_age_s": res.DuplicateAgeS,
+			})
+			return
+		}
 		WriteJSON(w, http.StatusAccepted, map[string]string{
-			"job_id": jobID,
+			"job_id": res.JobID,
 		})
 	}
 }

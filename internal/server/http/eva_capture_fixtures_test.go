@@ -200,6 +200,9 @@ func TestEvaCaptureFixtures(t *testing.T) {
 	rec.jobOrder = append(rec.jobOrder, keyedJob)
 	done := runWorkerUntilDone(t, &testServerBundle{svc: svc}, keyedJob)
 	require.Equal(t, storage.JobCompleted, done.Status, "job error: %s", done.Error)
+	// Past the content dedup window, so the repeat reaches the duplicate
+	// policy instead of being answered with the earlier job.
+	svc.SetAdmissionClock(func() time.Time { return time.Now().Add(service.DedupWindow + time.Second) })
 	objectID := rec.capture("capture-page-repeat.json", "/api/v1/capture/page", keyed)
 	require.Equal(t, done.ResultID, objectID, "a keyed repeat answers the stored object")
 

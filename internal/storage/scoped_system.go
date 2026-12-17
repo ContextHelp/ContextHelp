@@ -59,6 +59,14 @@ func (v restrictedJobs) Annotate(_ context.Context, _, _ string) error {
 	return restrictedWrite("Jobs", "Annotate")
 }
 
+func (v restrictedJobs) FindByDedupKey(_ context.Context, _, _ string, _ time.Time) (*Job, error) {
+	return nil, restrictedRead("Jobs", "FindByDedupKey")
+}
+
+func (v restrictedJobs) ClearDedupKeys(_ context.Context, _ time.Time) (int64, error) {
+	return 0, restrictedWrite("Jobs", "ClearDedupKeys")
+}
+
 func (v restrictedJobs) Complete(_ context.Context, _ string, _ string) error {
 	return restrictedWrite("Jobs", "Complete")
 }

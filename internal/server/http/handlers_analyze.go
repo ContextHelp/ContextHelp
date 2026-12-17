@@ -42,7 +42,7 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 			req.Type = "text"
 		}
 
-		res, err := svc.AnalyzeSubmission(r.Context(), req)
+		res, err := svc.SubmitAnalyze(r.Context(), req)
 		if err != nil {
 			analyzeErrors.write(w, r, err)
 			return
@@ -50,8 +50,13 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 
 		// job_id names an enqueued job, object_id an object the
 		// submission settled on without one (raw store, dropped
-		// duplicate): a caller polls only a job.
-		WriteJSON(w, http.StatusAccepted, res)
+		// duplicate): a caller polls only a job. An identical request
+		// in the dedup window answers 200 with its job: nothing enqueued.
+		status := http.StatusAccepted
+		if res.Deduplicated != "" {
+			status = http.StatusOK
+		}
+		WriteJSON(w, status, res)
 	}
 }
 

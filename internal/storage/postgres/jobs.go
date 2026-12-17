@@ -613,6 +613,38 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, principal, key strin
 	return j, nil
 }
 
+// FindByDedupKey returns the newest job principal created with dedupKey
+// at or after since; nil when there is none. Jobs carrying a dedup key
+// are created with a UTC created_at, so the comparison holds.
+func (s *JobStore) FindByDedupKey(ctx context.Context, principal, dedupKey string, since time.Time) (*storage.Job, error) {
+	if dedupKey == "" {
+		return nil, nil
+	}
+	row := s.db.QueryRowContext(ctx, `SELECT
+		id, type, status, payload, pipeline, source, result_id, error,
+		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope
+	FROM jobs WHERE user_principal = $1 AND dedup_key = $2 AND created_at >= $3
+	ORDER BY created_at DESC LIMIT 1`, principal, dedupKey, since.UTC())
+	j, err := scanJob(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("find job by dedup key: %w", err)
+	}
+	return j, nil
+}
+
+// ClearDedupKeys clears dedup_key on every job created before before.
+func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE jobs SET dedup_key = NULL WHERE dedup_key IS NOT NULL AND created_at < $1", before.UTC())
+	if err != nil {
+		return 0, fmt.Errorf("clear dedup keys: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 func nullableTime(t *time.Time) any {
 	if t == nil {
 		return nil

@@ -64,6 +64,10 @@ type AnalyzeRequest struct {
 type AnalyzeResult struct {
 	JobID    string `json:"job_id,omitempty"`
 	ObjectID string `json:"object_id,omitempty"`
+	// Deduplicated is "content" when the server answered with the job of
+	// an identical request sent DuplicateAgeS ago (200): nothing ran.
+	Deduplicated  string `json:"deduplicated,omitempty"`
+	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
 }
 
 // ID is the job ID, or the object ID when no job was enqueued.

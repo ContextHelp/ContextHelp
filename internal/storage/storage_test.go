@@ -216,6 +216,10 @@ func (m *mockJobStore) AcquireNextAt(ctx context.Context, _ time.Time) (*Job, er
 func (m *mockJobStore) RequeueAt(ctx context.Context, _, _ string, _ time.Time) error { return nil }
 func (m *mockJobStore) Defer(ctx context.Context, _, _ string, _ time.Time) error     { return nil }
 func (m *mockJobStore) Annotate(ctx context.Context, _, _ string) error               { return nil }
+func (m *mockJobStore) FindByDedupKey(context.Context, string, string, time.Time) (*Job, error) {
+	return nil, nil
+}
+func (m *mockJobStore) ClearDedupKeys(context.Context, time.Time) (int64, error) { return 0, nil }
 func (m *mockJobStore) Complete(ctx context.Context, id string, resultID string) error {
 	return nil
 }

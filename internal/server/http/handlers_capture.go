@@ -125,7 +125,11 @@ func submitCapture(w http.ResponseWriter, r *http.Request, svc *service.Service,
 		return
 	}
 	logFeedbackDropped(r, res.FeedbackErr)
-	WriteJSON(w, http.StatusAccepted, res)
+	status := http.StatusAccepted
+	if res.Deduplicated != "" {
+		status = http.StatusOK
+	}
+	WriteJSON(w, status, res)
 }
 
 // Error codes of the capture endpoints beside the shared ones.

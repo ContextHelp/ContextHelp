@@ -135,6 +135,9 @@ type AnalyzeRequest struct {
 	// only while the caller sees it. Unexported: no caller sets it, and
 	// it never travels on the wire.
 	listOf string `json:"-"`
+	// dedupKey is the request's content dedup key (dedup key v1), set
+	// only by the transport-facing entries; "" leaves D1 off.
+	dedupKey string `json:"-"`
 }
 
 // CreatePipelineRequest represents a request to create a custom pipeline.

@@ -123,7 +123,9 @@ func TestStoredPipelineLifecycleThroughService(t *testing.T) {
 	require.NoError(t, svc.DeletePipeline(ctx, "my.life"), "a stored pipeline resolves in the registry yet is deletable")
 	_, err = reg.Get("my.life")
 	require.Error(t, err)
-	_, err = svc.Enqueue(ctx, AnalyzeRequest{Content: "hello", Type: "text", Pipeline: "my.life"})
+	// Other content: the same body inside the dedup window is answered
+	// with the first job.
+	_, err = svc.Enqueue(ctx, AnalyzeRequest{Content: "hello again", Type: "text", Pipeline: "my.life"})
 	require.ErrorIs(t, err, ErrPipelineNotFound)
 
 	_, err = svc.CreatePipeline(ctx, CreatePipelineRequest{Name: "my.arch", Steps: `[{"name":"noop"}]`})

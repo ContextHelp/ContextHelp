@@ -24,7 +24,7 @@ func (h *analyzeHandler) Analyze(ctx context.Context, req *pb.AnalyzeRequest) (*
 		return nil, status.Error(codes.InvalidArgument, "content is required")
 	}
 
-	jobID, err := h.svc.Analyze(ctx, service.AnalyzeRequest{
+	res, err := h.svc.SubmitAnalyze(ctx, service.AnalyzeRequest{
 		Content:     req.Content,
 		Type:        req.Type,
 		Pipeline:    req.Pipeline,
@@ -36,5 +36,5 @@ func (h *analyzeHandler) Analyze(ctx context.Context, req *pb.AnalyzeRequest) (*
 		return nil, toStatus(ctx, "analyze", err)
 	}
 
-	return &pb.AnalyzeResponse{JobId: jobID}, nil
+	return &pb.AnalyzeResponse{JobId: res.ID()}, nil
 }
