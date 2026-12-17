@@ -1,0 +1,431 @@
+# ADR-094 – Submission Admission: One Gate for Every Path That Creates a Job
+
+> **Status:** Proposed
+> **Date:** 2026-12-17
+> **Author:** jadb
+> **Applies to:** dPKMS server (service layer, HTTP, gRPC, job worker), `ctxt` and `dpkms` CLIs
+> **Supersedes:** None
+> **References:** ADR-023 (authentication and authorization), ADR-080 (sharing and per-viewer visibility), ADR-092 (browser extension on Exo), ADR-093 (the CLI is the API)
+
+---
+
+## Context
+
+Any client can loop. Examples are a browser extension retrying a capture, a script calling `ctxt analyze`
+in a `while` loop, an import replaying one export, or a watcher reacting to its own writes. Every job the
+server admits runs a pipeline that may call paid providers (LLM, embedder). Every failed job that is
+replayed pays again, because runs have no checkpoint and no response cache.
+
+Before this decision:
+
+- only the capture routes had a rate limit, and only on shared instances (`ReadLimiter` is off on private
+  instances);
+- `/pipelines/enqueue`, batch import, feed sync, the importer runs, triage, reprocess, replay and `job retry`
+  created jobs with no gate;
+- the pending queue had no bound;
+- failed jobs retried at fixed delays, so the workers retried in step;
+- an LLM outage let queued jobs finish without enrichment, one after another;
+- a client that resent after a lost answer could replay a failed job it never meant to re-run.
+
+The goal is to stop a runaway loop before it reaches the daily gate, to show the instance owner what is
+running away, and to change nothing for well-behaved callers.
+
+---
+
+## Decision
+
+**Every service entry that creates or re-runs a job goes through one admission component,
+`internal/service/admission.go`.** It applies the same rules whatever the route or transport. A
+type-checked test fails any job creation outside it.
+
+### Rules
+
+| # | Rule | Threshold | Scope | Refusal |
+|---|---|---|---|---|
+| H1 | lookups | token bucket 600/min, burst 600 | scope key | 429 `RATE_LIMITED`, `details.scope = "principal_lookup"` |
+| D1 | identical submission | 2nd identical request within 10 min | principal + dedup key v1 | not a refusal: 200 `{job_id, deduplicated: "content", duplicate_age_s}`, nothing enqueued |
+| B1 | burst per scope | token bucket 120/min, burst 120 | scope key | 429 `RATE_LIMITED`, `details.scope = "principal"` |
+| B2 | burst per instance | 600/min, burst 600 | instance (owner and system callers exempt) | 429 `RATE_LIMITED`, `details.scope = "instance"`, no counts |
+| L1p | pending share | ≥ 250 pending jobs of one scope | scope key | 429 `RATE_LIMITED`, `details.scope = "principal_pending"`, Retry-After 60 |
+| L1 | pending on the instance | ≥ 500 pending, recovers below 400 | instance (owner and system callers exempt) | 503 `OVERLOADED`, Retry-After 60 |
+| R1 | job retry backoff | 3 retries; delay drawn from `[0, min(5 s·2^n, 5 min)]` (full jitter) | job | job stays pending with `next_attempt_at` |
+| R2 | provider breaker | 5 consecutive failures → open, 30 s cooldown, 1 half-open probe | provider (`provider.llm`, `provider.embedder`) | job deferred without spending a retry |
+| R3 | replay while a provider is down | replay of a failed job whose provider breaker is open | job | 503 `PROVIDER_UNAVAILABLE`, Retry-After = cooldown left (at most 30 s); job stays failed |
+| R4 | replay repetition | `replay_count` grows by 3 within 1 h | job | none; event `ctxt.runtime.job.replay_repeated` |
+| V1 | submissions per principal | 300 in 1 h | restricted principal | none; event `ctxt.runtime.principal.rate_exceeded` |
+| V2 | captures per host | 100 in 10 min | profile + URL host (in memory) | none; event `ctxt.runtime.origin.rate_exceeded` (host only) |
+
+All 429 and 503 answers carry `Retry-After`. gRPC maps 429 to `ResourceExhausted` and 503 to
+`Unavailable`.
+
+The order on a submission is: H1, then the idempotency key, then D1, then L1p, L1, B1 and B2. Only new work
+reaches the last group. Dedup answers and idempotency hits are bounded by H1 alone and are still served
+under overload.
+
+### Scope keys
+
+A scope key is a (class, id) pair. Because the class is part of the key, no two keys collide. In
+particular, the shared `unresolved` key is not `principal:unresolved`, and neither is
+`storage.JobPrincipalUnresolved`.
+
+| Caller | Key | H1, B1, L1p | B2, L1 |
+|---|---|---|---|
+| Restricted viewer with a principal | `principal:<id>` | own | apply |
+| Restricted viewer without a principal | `unresolved` | one shared bucket and share | apply |
+| Owner: unrestricted viewer, which includes every caller on a private instance | `owner` | own | exempt |
+| System caller: unrestricted viewer marked by `admission.WithSystemCaller` | `system:<name>` | own, per name | exempt |
+
+A system mark counts only on an unrestricted viewer. On a restricted viewer it is ignored. **Named system
+callers:** `system:watcher` (the file watcher ingester). Any new system caller needs a line here. Each one
+adds 120/min and 250 pending to the worst case below.
+
+The job row records its scope in `jobs.admission_scope`, which L1p counts. Jobs created outside admission
+(worker fan-out, backup) leave it NULL. They count toward L1 and toward no share.
+
+### Per path
+
+| Path | Transports | H1 | D1 | B1, B2, L1p, L1 |
+|---|---|---|---|---|
+| `SubmitCapture`, `CaptureItem` → `AnalyzeSubmission` | capture routes, `ctxt capture` | entry | kinds `page`, `selection`, `element`, `item` | yes |
+| `SubmitAnalyze` → `AnalyzeSubmission` | `POST /api/v1/analyze`, gRPC `Analyze`, `ctxt analyze`, the ambient enqueue client | entry | kind `analyze` | yes |
+| `Service.Enqueue` | `POST /api/v1/pipelines/enqueue`, `dpkms pipeline enqueue`, the `ctxt import` commands that post items | entry | kind `enqueue`: a separate kind because the job carries fewer fields than an analyze job (no expiry, no encryption), so an analyze request must never be answered by an enqueue job | yes |
+| `CreateBatch` | `POST /api/v1/import`, `ctxt import batch` | one token per request | no: the rows of one deliberate import | per record; stops at the first refusal (below) |
+| `SyncFeed`, `SyncAllFeeds` | `POST /feeds/{id}/sync`, `POST /feeds/sync`, `ctxt feed sync [--all]` | one token per call | no: a deliberate re-read; the feed step dedups items | per feed; the all-feeds sync stops at the first refusal and reports the feeds not synced |
+| `RunImporter` | `POST /importers/{slack,dropbox,discord}/run`, `ctxt import slack --server-dir`, `ctxt import discord --server-file`, `ctxt import dropbox --server-run` | entry, before validation reads the store | no: one explicit run; the importers' own dedup skips items already imported | yes |
+| Watcher → `Analyze` | in process, `system:watcher` | entry | no: the watcher skips unchanged content itself | B1, L1p (B2, L1 exempt) |
+| `CaptureToInbox` | `POST /api/v1/inbox`, `ctxt capture` to the inbox | entry | no job to answer with | B1, B2 only: no pending job is created |
+| `TriageInbox` | `POST /inbox/{id}/triage`, `ctxt inbox triage` | entry | no: runs once per item | yes; on refusal the item goes back to the inbox |
+| `ReprocessObject` | `POST /objects/{id}/reprocess`, `ctxt reprocess` | entry | no: no request body | yes |
+| Replay of a failed job | the submission's own transport | the submission's token | it is the idempotency path | yes; refused → the job stays failed and `replay_count` is unchanged |
+| `RetryJob` | `POST /jobs/{id}/retry`, `ctxt job retry` | entry | no: explicit job ID | yes |
+
+Admission is applied in the service whatever the viewer. It does not rely on the owner-only route gates.
+
+The importer runs and the all-feeds sync used to be REST-only under an owner waiver. Admission for them
+sits in service methods (`RunImporter`, `SyncAllFeeds`), each with a command, so admitting them adds no
+REST-only logic (ADR-093). Their waiver rows were removed along with the commands.
+
+**Batch import.** `CreateBatch` admits records in order and stops at the first refusal. The result gains
+`not_admitted_from` (the index of the first record not enqueued), `not_admitted_code` and `retry_after_s`,
+and its status is `partial`. `ctxt import batch` sends at most 100 records per request. It waits out
+Retry-After and resumes from that index. It stops after 3 rounds in a row that admit nothing, with exit 64
+(429) or 6 (503).
+
+**Not admitted, with reasons.** Each of these is an allow-list entry of the guard:
+
+- **Worker fan-out** (`fanOutItems`): the children of an admitted `feed.sync` or `importer:<kind>` job. They
+  have no caller to refuse. They count toward L1, so an owner importer run over a 10,000-message export
+  puts 10,000 jobs in the queue, and restricted callers get 503 until the queue drains below 400.
+- **`dpkms reproject`, `dpkms rederive`, `ctxt embeddings migrate`:** local maintenance on the local store.
+  Each enqueues only when no job of its kind is active, so a loop holds at most one job.
+- **`dpkms backup`:** a local task with no provider call and no server entry.
+- **The GitHub release watcher:** nothing constructs it. The guard fails any use of its type outside its
+  own file, so wiring it requires admission under a system mark, or a line here.
+- **Lateral deferred actions:** they run on the kit job engine's own queue, not as pipeline jobs.
+- **The inbox idempotency record:** created `completed` and never run.
+
+**Guard.** `TestEveryEnqueueIsAdmitted` (`internal/admissionguard`) type-checks every non-test package under
+`internal/` and `cmd/`. It resolves each call by type, not by name. Any call to a queue or job-store method
+that creates or re-pends a job fails the test, unless the call is in `admission.go`, in the implementing
+packages, or in an allow-list entry. An entry with no reason, or one that no longer matches a call, also
+fails the test.
+
+### Dedup key v1 (D1)
+
+`dedup_key = hex(sha256(encode(parts)))`, defined once for the server and the extension. The canonical
+fixture is `internal/service/testdata/dedup-key-v1.json`. Every JSON field of every body D1 serves is on
+**exactly one** of three lists, and `TestDedupKeyV1CoversEveryWireField` enforces this:
+
+- **Key parts.** Common to every kind: version, kind, `profile`, `note`, `hints`, `mentions`, `stance`,
+  `source_key`, `attach_to`, `pipeline`, the presence of `auth_state`, `expires_at` (UTC, to the second),
+  `expiry_scope`, `encrypt` and `encrypt_scope`. Each kind adds its own parts:
+  - URL and content (normalised, norm v1);
+  - for a selection, its anchor;
+  - for an element capture, the elements in order;
+  - for an item, its fields and list;
+  - for analyze and enqueue, `type`, `known_hash`, `llm_timeout`, `ambient_source`, `fingerprint`,
+    `session_id` and `no_fanout`.
+- **Left out, each with its reason:** for example `title`, `content_encoding` (content is keyed after
+  decoding), `idempotency_key` (checked before D1) and `no_replay` (it changes how a hit is answered, not
+  what the request is).
+- **D1 off when set:** `force` (`--no-dedup`), `raw`, and non-empty `data` or `metadata`.
+
+D1 is also off for unresolved principals, which share one recorded principal, and for in-process callers.
+
+- **`auth_state`:** only its presence is part of the key, never its value. So when the server fetches the
+  page, a request with credentials and one without are not merged. Two requests with different credentials
+  from the same principal are merged. This only happens within one principal: nothing crosses tenants.
+- **Storage:** `jobs.dedup_key` holds `hex(HMAC-SHA256(k, dedup_key))`, never the plain key. `k` is 32
+  random bytes drawn when the server process starts and kept only in its memory, never in config, the
+  database, logs or backups. So no reader of the database or a backup can confirm a guess at short content.
+  The consequences are all fail-safe:
+  - after a restart, an identical request from the last 10 minutes runs once more instead of merging;
+  - several server processes sharing one Postgres each have their own `k`, so D1 merges only within one
+    process, which is the same limit as the in-memory buckets.
+- **Atomicity:** lookup and insert happen under the same per-key lock, so concurrent identical submits
+  enqueue one job.
+- **Retention:** a sweep in the job maintenance loop clears `dedup_key` once its 10-minute window has
+  passed, at most one sweep interval (1 min) later. Erasure (`EraseBySourceKey`, object delete) clears it on
+  every job of that source or object, not only pending ones.
+- **A failed job found by D1 is answered as failed and not re-run.** A re-run goes through the idempotency
+  key.
+
+**How D1 relates to `duplicates.policy` and keyed repeat.** `duplicates.policy` and keyed repeat decide what
+the knowledge base keeps: they compare stored objects, with no time limit. D1 decides whether to run a job
+again: it compares jobs, for 10 minutes. D1 applies under every policy, including `keep`, because it never
+stores less. The earlier job's result is the answer. D1 covers the window before an object exists, and
+failed runs. It merges less than `ContentHash` does (it uses ASCII-only normalisation and no tracking-param
+table), so it re-runs a little more often than it could, never less safely.
+
+### Retries, breakers and replays (R1–R4)
+
+- **R1.** A job still runs at most 1 + 3 times. Retry delays are drawn with full jitter, so the workers do
+  not retry in step.
+- **R2, at job start.** Before the run's first paid provider call, the worker checks every breaker the
+  pipeline needs. If any is open, or half-open with its probe already taken, the job is deferred to the end
+  of the cooldown (`run_after`) without spending a retry. During an outage, queued jobs wait for the
+  provider instead of completing without enrichment.
+- **R2, LLM failures mid-run.** The LLM steps keep their degrade-don't-fail design: a failed or refused LLM
+  call is skipped by its step. Once the breaker is open, the rest of the run's LLM calls are refused without
+  leaving the process. The run then completes without the missing enrichment and is marked **degraded**:
+  - the stat `degraded_runs` counts it;
+  - the job log gets `llm unavailable: N calls refused or failed; enrichment incomplete`.
+
+  Degraded enrichment (`metadata_status=pending` and the other skipped steps) is **not re-run
+  automatically**. A future re-enrichment sweeper would be a separate spend path. It needs its own rate and
+  breaker rules, and its own review, before it is built.
+- **R2, embedder failures mid-run.** The run ends as an ordinary retryable failure. It spends a retry, with
+  `run_after` set to the later of the R1 delay and the breaker's open-until.
+- **Bound.** Provider calls per job ≤ (1 + max retries) × calls per run. Deferrals at start cost nothing.
+  **The one exception** is stale recovery (`RecoverStale`, `jobs.stale_timeout`). It puts a job whose
+  worker died or hung back to pending without spending a retry, and that run pays in full. This existed
+  before and is unchanged.
+- **R3.** A replay of a failed job (a resend with the same idempotency key) is refused while a provider the
+  pipeline needs is down: 503 `PROVIDER_UNAVAILABLE`. The details carry `provider`, `open_until` and
+  `retry_after_s`. The job stays failed, and the stat `replays_deferred` counts the refusal. `ctxt job retry`
+  is not covered: it is an explicit owner action, and the job goes back to pending, where R2 defers it.
+- **R4.** Repeated replays are surfaced as an event, not capped.
+
+### `no_replay`
+
+`no_replay` is a field on the analyze and capture bodies. When a key hit finds a failed job, it answers
+200 `{job_id, status: "failed", replayed: false}` and re-runs nothing. **It is a client opt-in.** Requests
+without it replay exactly as before, and deliberate reruns still replay, so no existing caller sees a
+change. The CLI sets it on its own automatic resends only. It is not part of the dedup key.
+
+### CLI resend rules
+
+The CLI's server client (`dpkmsclient`) resends a submission only when the command asks for it.
+
+- **Asked to slow down.** A 429 or 503 with Retry-After of 60 s or less is waited out, at most 2 times
+  (`--max-retries`, 0 to 5). A longer Retry-After exits 64 (429) or 6 (503) with
+  `server busy: retry after Ns`.
+- **Failures.** A failure after the server was reached, or a 5xx, is resent after a jittered backoff. The
+  resend carries the same idempotency key and `no_replay`. A server that was never reached is not retried,
+  so the "cannot connect" exit code stays 70.
+- **Breaker.** 3 consecutive network or 5xx failures in one command stop it:
+  `server unreachable after 3 tries; stopping`, exit 6.
+- **Importers.** Server-run importers resend only on a Retry-After answer.
+
+The per-scope rate applies to the owner too, so `ctxt import` commands and `ctxt import batch` run at about
+2 items a second, waiting when the server asks. Nothing is dropped.
+
+### Events and stats (owner-only)
+
+**Events.** These events go to the outbox and to `ctxt events --follow`. Only the owner receives them.
+Restricted viewers never see runtime topics.
+
+- `ctxt.runtime.capture.rate_limited`
+- `ctxt.runtime.capture.repeat_detected`
+- `ctxt.runtime.queue.overloaded` and `ctxt.runtime.queue.recovered`
+- `ctxt.runtime.provider.circuit_opened` and `ctxt.runtime.provider.circuit_closed`
+- `ctxt.runtime.job.replay_repeated`
+- `ctxt.runtime.principal.rate_exceeded`
+- `ctxt.runtime.origin.rate_exceeded`
+
+Payloads carry principal IDs and URL hosts. They never carry full URLs, content, the profile or
+`dedup_key`.
+
+**Stats.** `job stats` covers:
+
+- queue counts: pending, waiting for a retry, and per-scope refusals;
+- provider breaker states;
+- `degraded_runs` and `replays_deferred`;
+- the last hour's submissions, refusals and dedup hits;
+- the top 5 principals and hosts.
+
+It is available as a CLI command (`ctxt job stats`, `dpkms job stats`), over REST (`GET /api/v1/jobs/stats`)
+and over gRPC (`GetJobStats`). It is owner-only on every surface: the route gate answers 403 `NOT_SHARED`,
+the service check is the backstop, and gRPC answers `PermissionDenied`. Live fields (breakers, run counters,
+windows) come from the running server. `dpkms job stats` without a server reports store counts only and
+`live: false`.
+
+### Thresholds
+
+The thresholds are fixed in code in this version. If they are made configurable later, config may only
+**lower** them, never raise them, following the rule the extension's day limit already uses (ADR-092).
+
+---
+
+## Rationale
+
+### Frequency, not cost
+
+The rules bound **how often** jobs are admitted and **how many** may wait. They do not bound **cost**. The
+owner decided on 2026-12-12 that the server has no spend cap, and this ADR does not reopen that. What the
+rules leave open, per principal, for a loop of distinct submissions on any admitted path is shown below.
+The figures use small hosted models at list prices and assume about 1 s per provider call. They are not
+measured.
+
+| Bound | plain job (5 calls) | typical 512 KiB job (≈ 260 calls) | adversarial 512 KiB job (≈ 9,400 calls) |
+|---|---|---|---|
+| Admission only (B1: 172,800 jobs/day), if workers were unlimited | ≈ $1,500 / $200 per day | ≈ $22,400 / $3,070 per day | ≈ $390,000 / $48,700 per day |
+| Worker-bound, the real ceiling: 4 workers × 86,400 s × 1 call/s = 345,600 calls/day per instance, which one principal can take whole | ≈ $600 / $79 per day | ≈ $170 / $24 per day | ≈ $83 / $10 per day |
+
+Each cell gives two figures, one per model price. Worker-bound spend is per call, so a loop of small plain
+jobs is the most expensive per day. Faster calls or more workers raise that row in proportion. Every row is
+above **$5/day/tenant**. That figure is a reference point from the project's cost review, **not an owner
+target**. Closing the gap would need a spend cap, which is an owner decision outside this ADR.
+
+### Why these numbers
+
+- **120/min per scope** is twice the extension's pace (1 send per second), so a well-behaved extension never
+  sees a 429.
+- **600/min per instance** is 5 scopes at full rate.
+- **H1 at 600/min** (5 × B1) bounds the one thing B1 does not count, dedup and idempotency answers. A client
+  resending after lost answers meets B1 before H1.
+- **250 pending per scope** is one maximal extension walk (200) plus 50. It is also half of 500, so one
+  scope alone can never cause the instance-wide 503.
+- **500 pending** equals one profile's daily gate. The queue recovers at 400.
+- **The 10-minute D1 window** is longer than the extension's whole automatic retry span, and short enough
+  that a deliberate re-capture later is not refused.
+- **Retry-After 60 s** on L1 and L1p is a fixed pause, not an estimate of how long the queue takes to drain.
+
+### Owner exemption and worst case
+
+Without the exemption, two restricted principals at their pending share, or five at full rate, would lock
+the owner out of their own instance. The owner and each system caller stay under B1, H1 and L1p. The worst
+case admitted is:
+
+- **840/min and 1,000 pending** with the owner and one system caller (600 + 120 + 120; 500 + 250 + 250);
+- of which **720/min and 750 pending** with the owner alone.
+
+Fan-out children of admitted jobs come on top of the pending figure. A per-run fan-out cap is a separate
+spend question.
+
+On a private instance every caller is the owner, so B2 and L1 never bind there. A runaway local script is
+bounded by B1, H1 and L1p.
+
+### Alternatives rejected
+
+- **Gates in the HTTP handlers.** These would differ by route, miss gRPC and in-process callers, and add
+  REST-only logic.
+- **Reusing `ReadLimiter`.** It is off on private instances, where a runaway local script is the main case.
+- **Refusing oversize batches up front (413).** This is simpler, but it would break today's
+  10,000-record owner imports outright. Resume from `not_admitted_from` keeps them working.
+- **Turning LLM failures into run failures.** This would change what every user gets on any LLM hiccup.
+  Deferring at start plus degraded marking gets the outage behaviour without that change.
+- **A plain hash in `jobs.dedup_key`.** A database or backup reader could test guesses at short content.
+
+---
+
+## Consequences
+
+### Positive
+
+- One component, one guard: a new job-creating path cannot skip the rules without failing a test.
+- Runaway loops are refused within a minute, on private instances too, before they reach the daily gate.
+- A provider outage no longer burns the queue on un-enriched runs or replays.
+- The owner sees what is running away (`job stats`, events) without any third party being involved.
+
+### Negative
+
+- The owner's own bulk imports are paced at about 2 items a second.
+- Unresolved restricted callers share one bucket and one pending share, so one of them can use up the share
+  for the rest.
+- Rate buckets, windows and the HMAC key are per process. A restart resets them, and several processes on
+  one Postgres do not share them.
+- The in-memory counters and "once per window" sets are bounded at 4,096 keys each. Many distinct hosts or
+  keys can evict the entries behind a real runaway, so V1, V2 and `repeat_detected` can go quiet. This
+  affects visibility only, not enforcement: B1, L1p and L1 have their own limiter and counts, and the keyed
+  limiter evicts by idle time, so a busy key is never pushed out.
+- Spend is not capped (see Rationale).
+
+### Neutral or Considerations
+
+- Fan-out children of an owner importer run can push restricted callers to 503 until the queue drains.
+- Restricted callers' L1 and B2 refusals carry no instance-wide counts. Only the owner sees `pending` and
+  `max_pending`.
+
+---
+
+## Privacy
+
+**What is processed.**
+
+- Per principal: submission counts (B1, V1, L1p), and the top 5 by submissions in the last hour.
+- Per job: `admission_scope`, which is the principal ID `user_principal` already holds, or `owner`,
+  `system:<name>` or `unresolved`. This adds no new personal data.
+- Per profile and URL host: capture counts over 10 minutes (V2), and the top 5 hosts.
+- Per principal and dedup key: a pseudonymous fingerprint of a request, stored only as an HMAC under a key
+  held in process memory.
+- Events: principal IDs and URL hosts.
+
+**Purpose.** Abuse and runaway detection on the submission path: refusing runaway loops before they reach
+the daily gate, and showing the instance owner what is running away. Nothing else. There are no analytics,
+no reporting to third parties, and no use for ranking or recommendations.
+
+**Legal basis (guidance for operators, not a representation by the project).**
+
+- **GDPR.** On a hosted instance, where the operator is not the data subject, the operator's likely basis is
+  its legitimate interest in the security and integrity of the service and in preventing abuse
+  (art. 6(1)(f); art. 32). The operator does the legitimate-interest balancing test for its own deployment.
+- **Québec's Law 25.** The purpose above is stated at collection (s. 8) through the line in
+  `docs/dpkms/privacy.md`. The operator's privacy impact assessment for a new system (s. 3.3) should cite
+  this ADR. It should also record the operator's conclusion on s. 8.1 (technology able to identify, locate
+  or profile a person).
+- **The project's view on s. 8.1**, which the operator confirms for its own deployment: counting captures
+  per profile and URL host is abuse detection, not profiling. The profile never leaves memory, events and
+  `job stats` carry the host only, the window is 10 minutes, and the only purpose is security.
+- **Minimisation** (GDPR art. 5(1)(c)): hosts only, never URLs or content; counts, not histories; the profile
+  is in no event and not in `job stats`; `dedup_key` is in no event.
+
+**Retention.**
+
+- In-memory counters, windows and top-N lists last at most their window (10 minutes or 1 hour). They are
+  bounded at 4,096 keys each and lost on restart.
+- Outbox events follow `server.events_retention` (default 7 days). An operator who raises that setting
+  raises it for these events too.
+- `jobs.dedup_key` is cleared after its 10-minute window (at most one sweep interval later) and by erasure.
+
+**Notice.** `docs/dpkms/privacy.md` carries one line for hosted instances under "Logging & Telemetry".
+Operators of hosted instances carry it into their privacy notice.
+
+---
+
+## Implementation Notes
+
+- **Service and wiring:**
+  - `internal/service/admission.go`: scope keys, H1, `enqueueAdmitted`, `rerunAdmitted`,
+    `enqueueTaskAdmitted`, `admitStore`;
+  - `internal/admission`: error types, codes and the system mark;
+  - `internal/service/dedup_key.go` and `dedup.go`: key v1, the HMAC and the sweep;
+  - `internal/service/job_stats.go`: stats and the hour window.
+- **Worker and backoff:** `internal/backoff` and the worker's provider breakers (R1, R2); `rerunFailed`
+  checks the breakers (R3).
+- **Migrations:** `jobs.run_after`, `jobs.dedup_key` and `jobs.admission_scope`, with their indexes, in one
+  SQLite and Postgres migration pair.
+- **CLI:** `dpkmsclient` holds the resend loop and the per-client breaker; `ctxt job stats` and
+  `dpkms job stats`; `ctxt feed sync --all`; the importers' server-run flags.
+- **Tests:** the dedup fixture and wire-field guard, the type-checked admission guard, per-path admission
+  tests with restricted and owner viewers, and owner-only tests on HTTP, gRPC, SSE and the CLI.
+
+---
+
+## References
+
+- ADR-023 – Authentication and authorization (viewers, principals)
+- ADR-080 – Sharing and per-viewer visibility (restricted viewers)
+- ADR-092 – Browser extension on Exo (the extension's own runaway rules and day limit)
+- ADR-093 – The CLI is the API (commands for the importer runs and the all-feeds sync)
+- `docs/dpkms/privacy.md` – Logging & Telemetry

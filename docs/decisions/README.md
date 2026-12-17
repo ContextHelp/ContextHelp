@@ -621,6 +621,19 @@ adapter row in `apiRoutes` (decode, one service call, encode). No route without 
 - **Amends** ADR-077 §5 and §6 (profiles held by dpkms, written by `dpkms profile`) and ADR-092
   (`no_hosted_model` on suggest).
 
+### **ADR-094 – Submission Admission: One Gate for Every Path That Creates a Job (Proposed)**
+Every service entry that creates or re-runs a job goes through `internal/service/admission.go`; a
+type-checked test fails any job creation outside it.
+- **Rules.** Lookups 600/min (H1), 120/min per scope (B1), 600/min per instance (B2), 250 pending per
+  scope (L1p), 500 pending per instance (L1); 429 `RATE_LIMITED` / 503 `OVERLOADED` with Retry-After.
+  Owner and named system callers exempt from B2 and L1 only.
+- **Dedup.** An identical submission within 10 min is answered with its job (dedup key v1, stored as a
+  per-process HMAC, cleared after the window).
+- **Providers.** Jittered job retries; provider breakers defer jobs at start, LLM runs complete degraded;
+  replays refused with 503 `PROVIDER_UNAVAILABLE` while a provider is down. `no_replay` client opt-in.
+- **Owner-only visibility.** Runtime events and `job stats` (CLI, REST, gRPC). Frequency, not cost: no
+  spend cap. Privacy purpose, basis and retention stated for operators.
+
 ---
 
 ## Purpose of This Directory
