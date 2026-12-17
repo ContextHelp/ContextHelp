@@ -1,0 +1,837 @@
+{
+  "version": 1,
+  "description": "Content dedup key v1. Each case is a request body of one kind and its key (lowercase hex SHA-256; empty: no key, D1 off). same: every case in a group keys alike. different: every case in a group keys apart. go_only: a body only the server keys (the extension never sends it).",
+  "cases": [
+    {
+      "name": "page_basic",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_case_and_whitespace",
+      "kind": "page",
+      "body": {
+        "url": "HTTPS://EXAMPLE.com/a",
+        "content": "  hello\n\tWORLD \r\n"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_fragment",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a#section-2",
+        "content": "Hello World"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_title_a",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "title": "Inbox (3)"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_title_b",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "title": "Inbox (4)"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_idempotency_key",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "idempotency_key": "k-1"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_sitting_id",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "sitting_id": "sit-1"
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_suggestions_feedback",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "suggestions_feedback": [
+          {
+            "kind": "tag",
+            "value": "x",
+            "accepted": true
+          }
+        ]
+      },
+      "key": "b71d4f2d3346d68f24b11b224e2ca2d6bb514990188172ef123a26f2d2310a95"
+    },
+    {
+      "name": "page_path_case",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/A",
+        "content": "Hello World"
+      },
+      "key": "bfda48f08e5bb68f6de24991dfed633be103022b85a9ad93d31b4a4e862e209b"
+    },
+    {
+      "name": "page_query",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a?x=1",
+        "content": "Hello World"
+      },
+      "key": "68f23dd38ec7e306622bc135ce0e5d7ba90c220ed2c09f3b71daabd0a059e42b"
+    },
+    {
+      "name": "page_no_scheme_upper",
+      "kind": "page",
+      "body": {
+        "url": "EXAMPLE.com/a",
+        "content": "Hello World"
+      },
+      "key": "d981ce1ff7167aa7681a1b7378e7cfdaea74f60f28eb94fab9d5caf06483fd6b"
+    },
+    {
+      "name": "page_no_scheme_lower",
+      "kind": "page",
+      "body": {
+        "url": "example.com/a",
+        "content": "Hello World"
+      },
+      "key": "ec44f996575fa4a80dcc05de9ac9b90d3dbc7d71d887e96b54d139ecbe7b92b2"
+    },
+    {
+      "name": "page_nbsp",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World"
+      },
+      "key": "ed996a3b097a3beb7cdbbc866e649850c1747e75e3eda9561ff384d941c165fa"
+    },
+    {
+      "name": "page_next_line",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "HelloWorld"
+      },
+      "key": "0b39b85f9fd537e9ee4846ab781c06d2b17e114718342ee47f72fc95c3a03feb"
+    },
+    {
+      "name": "page_bom",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "﻿Hello World"
+      },
+      "key": "dbc28d958a9f4424c64c46ff7af85cbbef0702b996e47a9c476c224e582d57b0"
+    },
+    {
+      "name": "page_sigma_upper",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "ΟΔΟΣ"
+      },
+      "key": "2a6a54058ff6303e579803d4dfa3ae9ee4c14687fdb440b0ff3ac25eb6805f9c"
+    },
+    {
+      "name": "page_sigma_final",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "οδος"
+      },
+      "key": "5b8c7b5a3e90a8cbb497558a870b4ba35bc351d04aad4fbe4e2fff7e8e03472c"
+    },
+    {
+      "name": "page_sigma_medial",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "οδοσ"
+      },
+      "key": "25b571be1361de353050da8b6ed7259c2c7dc5ea45a7fcef3759e3eac86eb88d"
+    },
+    {
+      "name": "page_dotted_capital_i",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "İstanbul"
+      },
+      "key": "824ba430dd6761015b3875b65e08be970bb44c44d9045bcc5e052e851b1792d9"
+    },
+    {
+      "name": "page_dotless_i",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "istanbul"
+      },
+      "key": "6b07a524d50f03f2013c43c1c99c3c0d3bfde2e28c6f0583d6728d8b3d60c306"
+    },
+    {
+      "name": "page_nul_upper",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello\u0000World"
+      },
+      "key": "34cbc1fae29b43a3113976b22a18778184e6ac9c469f346005837bbf2a4471cb"
+    },
+    {
+      "name": "page_nul_lower",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "hello\u0000world"
+      },
+      "key": "d9adbb37cbba144336373a522c52217a087d3e75237074a313f8782ecc8b687f"
+    },
+    {
+      "name": "page_nul_padded",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": " Hello\u0000World "
+      },
+      "key": "e7e938ad9475b4a3668521ccda1ad9ca858925d6a9b5dbdc1892f2cd7f26b543"
+    },
+    {
+      "name": "page_empty_content",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": ""
+      },
+      "key": "7840cc4ef0ce2ae2eb388e0fd3bd4f771669457e9c2e419e6943c9f571c8a691"
+    },
+    {
+      "name": "page_profile",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "profile": "work"
+      },
+      "key": "e33fcb449f46788a114ea2189d874b821c724cbc172a77df4dc950aa341fa847"
+    },
+    {
+      "name": "page_note",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "note": "read later"
+      },
+      "key": "6aa2d45f2d5721479eff79ab560627ebf0f1acb0fe32ebc475ee8e4cc4954b44"
+    },
+    {
+      "name": "page_hints",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "hints": [
+          "kind:article"
+        ]
+      },
+      "key": "ab70fbb1de97e2d914ff65d4ca909f7b8e4f7c28b83cedf7fa3aebd9bb3d3813"
+    },
+    {
+      "name": "page_mentions",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "mentions": [
+          "@a.b"
+        ]
+      },
+      "key": "c058a7594b1fa98ba6cfa5b6bc7d04486294e0e09799edbb0798efe7296fc4ae"
+    },
+    {
+      "name": "page_stance",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "stance": "agree"
+      },
+      "key": "c1481c3c8d36aeafad230d7aae7b59f1d1a7607907e9acce4ecf7e90eefb36de"
+    },
+    {
+      "name": "page_source_key",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "source_key": "sk-1"
+      },
+      "key": "33731108b75a63930fabd24ffeebeb0bf7c859bfe58793bf189de273b310fd29"
+    },
+    {
+      "name": "page_attach_to",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "attach_to": "obj-1"
+      },
+      "key": "4c214b0c15aeb3f7ee323fcf0daa444f28feb64364583fe294213a1574e54c9b"
+    },
+    {
+      "name": "page_pipeline",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "pipeline": "text.short"
+      },
+      "key": "4d89b87269568a7d626409ace096fcaabe302af7dd323bf7cb54f9e5f426bc04"
+    },
+    {
+      "name": "page_encrypt",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "encrypt": true
+      },
+      "key": "574bff96358ee7ed22f2b141e7bf29381ec92f8fcae1cf39e6d3aa1a9d6f5b16"
+    },
+    {
+      "name": "page_encrypt_scope",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "encrypt_scope": "all"
+      },
+      "key": "a1b869d02b20978cf44bddfcc2484f5987d9dd7afd5b3345dbc38e6ecc5be7ba"
+    },
+    {
+      "name": "page_expiry_scope",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "expiry_scope": "pii"
+      },
+      "key": "cd74d813e0372f8a34110cd997902a46a8d738ae7968d58825a23393ffb196a3"
+    },
+    {
+      "name": "page_hints_two",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "hints": [
+          "kind:article",
+          "lang:fr"
+        ]
+      },
+      "key": "d0f0dc3b4b4160bed9d0f3cc400f035a8e7ace61f4d2338128b32744a6647ed7"
+    },
+    {
+      "name": "page_hints_joined",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "hints": [
+          "kind:article,lang:fr"
+        ]
+      },
+      "key": "37ac3446ef887fb224c0540183b91098388c692800a50e74fcd1ca92d971cfb5"
+    },
+    {
+      "name": "page_expires_a",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "expires_at": "2027-01-02T03:04:05Z"
+      },
+      "key": "a4426f8bf010424c9f2db9af450c11730588909fffae11c8601886de70857f67"
+    },
+    {
+      "name": "page_expires_a_subsecond",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "expires_at": "2027-01-02T03:04:05.400Z"
+      },
+      "key": "a4426f8bf010424c9f2db9af450c11730588909fffae11c8601886de70857f67"
+    },
+    {
+      "name": "page_expires_a_offset",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "expires_at": "2027-01-02T04:04:05+01:00"
+      },
+      "key": "a4426f8bf010424c9f2db9af450c11730588909fffae11c8601886de70857f67"
+    },
+    {
+      "name": "page_expires_b",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "expires_at": "2027-01-02T03:04:06Z"
+      },
+      "key": "a71edc5932cd3763cd591c6b1269899719d83a3326bc4194a42b05874cc46401"
+    },
+    {
+      "name": "page_auth_a",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "auth_state": "a"
+      },
+      "key": "609d86602a1472bfc57d48a00c3ed30f42fe31158fffeaac18c85ee372f60acc"
+    },
+    {
+      "name": "page_auth_b",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "auth_state": "b"
+      },
+      "key": "609d86602a1472bfc57d48a00c3ed30f42fe31158fffeaac18c85ee372f60acc"
+    },
+    {
+      "name": "selection_basic",
+      "kind": "selection",
+      "body": {
+        "url": "https://example.com/a",
+        "selection": "Hello World"
+      },
+      "key": "e5943c3391b2bac9790cf98cb5d98ec33dc3f63236774c38de2dce3826312a8b"
+    },
+    {
+      "name": "selection_whitespace",
+      "kind": "selection",
+      "body": {
+        "url": "https://example.com/a",
+        "selection": " hello  world "
+      },
+      "key": "e5943c3391b2bac9790cf98cb5d98ec33dc3f63236774c38de2dce3826312a8b"
+    },
+    {
+      "name": "selection_anchor_empty",
+      "kind": "selection",
+      "body": {
+        "url": "https://example.com/a",
+        "selection": "Hello World",
+        "anchor": {}
+      },
+      "key": "e5943c3391b2bac9790cf98cb5d98ec33dc3f63236774c38de2dce3826312a8b"
+    },
+    {
+      "name": "selection_anchor_prefix",
+      "kind": "selection",
+      "body": {
+        "url": "https://example.com/a",
+        "selection": "Hello World",
+        "anchor": {
+          "exact": "Hello World",
+          "prefix": "Say "
+        }
+      },
+      "key": "252bf7a7c6f6d492df6069768bc67e55d98754c34f6e704262d662d54ace216d"
+    },
+    {
+      "name": "selection_anchor_suffix",
+      "kind": "selection",
+      "body": {
+        "url": "https://example.com/a",
+        "selection": "Hello World",
+        "anchor": {
+          "exact": "Hello World",
+          "suffix": "!"
+        }
+      },
+      "key": "19eaab9f7a3e40b34720a9ddabcf6c2c06e40849bdf2a02a2c8ad20d81c4d406"
+    },
+    {
+      "name": "element_basic",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "selector": "#main",
+        "content": "Hello World"
+      },
+      "key": "f706aa6f9c3ddd044217e4b89fd0058709e59733ca830e49e0113f433188f61f"
+    },
+    {
+      "name": "element_whitespace",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "selector": "#main",
+        "content": "hello\n\nworld"
+      },
+      "key": "f706aa6f9c3ddd044217e4b89fd0058709e59733ca830e49e0113f433188f61f"
+    },
+    {
+      "name": "element_other_selector",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "selector": "#side",
+        "content": "Hello World"
+      },
+      "key": "9e9aafeb145b93cc302caec5462b901cf00a2ced2394789badba9457732bbcf7"
+    },
+    {
+      "name": "item_basic",
+      "kind": "item",
+      "body": {
+        "source": "https://example.com/i/1",
+        "content": "Item text",
+        "list": {
+          "url": "https://example.com/list",
+          "query": "q"
+        }
+      },
+      "key": "fa1bcb249835c1aa121b20589ea794982a3cb9764b9d844bc996e464241c6074"
+    },
+    {
+      "name": "item_list_fragment",
+      "kind": "item",
+      "body": {
+        "source": "https://example.com/i/1",
+        "content": "Item text",
+        "list": {
+          "url": "https://EXAMPLE.com/list#top",
+          "query": "q"
+        }
+      },
+      "key": "fa1bcb249835c1aa121b20589ea794982a3cb9764b9d844bc996e464241c6074"
+    },
+    {
+      "name": "item_other_source",
+      "kind": "item",
+      "body": {
+        "source": "https://example.com/i/2",
+        "content": "Item text",
+        "list": {
+          "url": "https://example.com/list",
+          "query": "q"
+        }
+      },
+      "key": "28c258bb95f65194f08dd3d97e4330ffa2ee8401307893f41106ece9dfe7a1da"
+    },
+    {
+      "name": "item_other_list",
+      "kind": "item",
+      "body": {
+        "source": "https://example.com/i/1",
+        "content": "Item text",
+        "list": {
+          "url": "https://example.com/other-list",
+          "query": "q"
+        }
+      },
+      "key": "49db18759bfce398738155a0b59680a8f5cbcfae737ccd903f4a4112c63238e0"
+    },
+    {
+      "name": "item_link",
+      "kind": "item",
+      "body": {
+        "source": "https://example.com/i/1",
+        "content": "Item text",
+        "list": {
+          "url": "https://example.com/list",
+          "query": "q"
+        },
+        "fields": {
+          "link": "https://example.com/i/1"
+        }
+      },
+      "key": "9f7ee0f64fb099fb98d8ec01b3f82cd5277ff6cef2aa38f41d0b41ec6fd7980a"
+    },
+    {
+      "name": "item_pages",
+      "kind": "item",
+      "body": {
+        "source": "https://example.com/i/1",
+        "content": "Item text",
+        "list": {
+          "url": "https://example.com/list",
+          "query": "q",
+          "pages": [
+            "1",
+            "2"
+          ]
+        }
+      },
+      "key": "801b3cc4669f327f7b362902e180d381c94082906e1783c22089adcc69bd0039"
+    },
+    {
+      "name": "analyze_basic",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text"
+      },
+      "key": "5a2bc28b82493e9dc70a9bacf9cb88c936d32484e71846b355bb6b3a6f8ab0c8",
+      "go_only": true
+    },
+    {
+      "name": "analyze_base64",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "SGVsbG8gV29ybGQ=",
+        "type": "text",
+        "content_encoding": "base64"
+      },
+      "key": "5a2bc28b82493e9dc70a9bacf9cb88c936d32484e71846b355bb6b3a6f8ab0c8",
+      "go_only": true
+    },
+    {
+      "name": "analyze_source_title",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "source_title": "Inbox (5)"
+      },
+      "key": "5a2bc28b82493e9dc70a9bacf9cb88c936d32484e71846b355bb6b3a6f8ab0c8",
+      "go_only": true
+    },
+    {
+      "name": "enqueue_basic",
+      "kind": "enqueue",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text"
+      },
+      "key": "4b081743d93812514368451b4c5d43d88013a9d5fb9f40bde2ead770ff23558d",
+      "go_only": true
+    },
+    {
+      "name": "analyze_no_fanout",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "no_fanout": true
+      },
+      "key": "651d2de4eb644b20383a6794980cf2e74236b8c59c93569bcfd41f815f22b6bc",
+      "go_only": true
+    },
+    {
+      "name": "analyze_other_type",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "markdown"
+      },
+      "key": "59f18f8ecd39c7e3c8e75de7f839b676cfd6355b557945e09576973468f6572f",
+      "go_only": true
+    },
+    {
+      "name": "analyze_session",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "session_id": "s-1"
+      },
+      "key": "c5a9dec4bdce584d431b7ad305b06e37496b3ea1b85f231e4360da21499462cb",
+      "go_only": true
+    },
+    {
+      "name": "analyze_raw",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "raw": true
+      },
+      "key": "",
+      "go_only": true
+    },
+    {
+      "name": "analyze_force",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "force": true
+      },
+      "key": "",
+      "go_only": true
+    },
+    {
+      "name": "analyze_data",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "data": {
+          "a": 1
+        }
+      },
+      "key": "",
+      "go_only": true
+    },
+    {
+      "name": "analyze_metadata",
+      "kind": "analyze",
+      "body": {
+        "source": "https://example.com/a",
+        "content": "Hello World",
+        "type": "text",
+        "metadata": {
+          "a": 1
+        }
+      },
+      "key": "",
+      "go_only": true
+    }
+  ],
+  "same": [
+    [
+      "page_basic",
+      "page_case_and_whitespace",
+      "page_fragment",
+      "page_title_a",
+      "page_title_b",
+      "page_idempotency_key",
+      "page_sitting_id",
+      "page_suggestions_feedback"
+    ],
+    [
+      "page_expires_a",
+      "page_expires_a_subsecond",
+      "page_expires_a_offset"
+    ],
+    [
+      "page_auth_a",
+      "page_auth_b"
+    ],
+    [
+      "selection_basic",
+      "selection_whitespace",
+      "selection_anchor_empty"
+    ],
+    [
+      "element_basic",
+      "element_whitespace"
+    ],
+    [
+      "item_basic",
+      "item_list_fragment"
+    ],
+    [
+      "analyze_basic",
+      "analyze_base64",
+      "analyze_source_title"
+    ]
+  ],
+  "different": [
+    [
+      "page_basic",
+      "page_path_case",
+      "page_query",
+      "page_no_scheme_upper",
+      "page_no_scheme_lower",
+      "page_nbsp",
+      "page_next_line",
+      "page_bom",
+      "page_sigma_upper",
+      "page_sigma_final",
+      "page_sigma_medial",
+      "page_dotted_capital_i",
+      "page_dotless_i",
+      "page_nul_upper",
+      "page_nul_lower",
+      "page_nul_padded",
+      "page_empty_content",
+      "page_profile",
+      "page_note",
+      "page_hints",
+      "page_mentions",
+      "page_stance",
+      "page_source_key",
+      "page_attach_to",
+      "page_pipeline",
+      "page_encrypt",
+      "page_encrypt_scope",
+      "page_expiry_scope",
+      "page_hints_two",
+      "page_hints_joined",
+      "page_expires_a",
+      "page_expires_b",
+      "page_auth_a"
+    ],
+    [
+      "page_basic",
+      "selection_basic",
+      "selection_anchor_prefix",
+      "selection_anchor_suffix"
+    ],
+    [
+      "page_basic",
+      "selection_basic",
+      "element_basic",
+      "element_other_selector"
+    ],
+    [
+      "item_basic",
+      "item_other_source",
+      "item_other_list",
+      "item_link",
+      "item_pages"
+    ],
+    [
+      "page_basic",
+      "analyze_basic",
+      "enqueue_basic",
+      "analyze_no_fanout",
+      "analyze_other_type",
+      "analyze_session"
+    ]
+  ]
+}
