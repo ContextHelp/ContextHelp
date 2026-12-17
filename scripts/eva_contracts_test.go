@@ -226,6 +226,16 @@ func TestEvaContractRejects(t *testing.T) {
 			{"item user_data array", recentWith(func(i map[string]any) { i["user_data"] = []any{} })},
 			{"item user_part_of number", recentWith(func(i map[string]any) { i["user_part_of"] = json.Number("7") })},
 			{"item user_sitting_id null", recentWith(func(i map[string]any) { i["user_sitting_id"] = nil })},
+			// items[0] is the element capture: its parts, in order.
+			{"item user_elements string", recentWith(func(i map[string]any) { i["user_elements"] = "table.tools" })},
+			{"item user_elements empty", recentWith(func(i map[string]any) { i["user_elements"] = []any{} })},
+			{"item element without selector", recentWith(func(i map[string]any) {
+				delete(i["user_elements"].([]any)[0].(map[string]any), "selector")
+			})},
+			{"item element empty selector", recentWith(func(i map[string]any) { i["user_elements"].([]any)[1].(map[string]any)["selector"] = "" })},
+			{"item element numeric heading", recentWith(func(i map[string]any) {
+				i["user_elements"].([]any)[0].(map[string]any)["heading"] = json.Number("1")
+			})},
 		},
 		"profiles": {
 			{"object body", map[string]any{"profiles": []any{}}},

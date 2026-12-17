@@ -284,6 +284,12 @@ func applyExpiryRedaction(ctx context.Context, obj *storage.KnowledgeObject, sco
 		delete(obj.Metadata, storage.MetadataAnchor)
 		replacements++
 	}
+	// An element capture's selectors and headings come from the page as
+	// captured: whatever the scope redacted, they go too.
+	if _, ok := obj.Metadata[storage.MetadataElements]; ok {
+		delete(obj.Metadata, storage.MetadataElements)
+		replacements++
+	}
 	if plan.InboxNote {
 		obj.InboxNote = ""
 		replacements++

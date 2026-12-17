@@ -153,7 +153,7 @@ func TestCapture_PassesThroughSubmissionFields(t *testing.T) {
 			"pipeline": "text.short",
 		}},
 		{"element", "/api/v1/capture/element", map[string]any{
-			"url": "https://example.com/e", "title": "E", "selector": "#main", "content": "element text",
+			"url": "https://example.com/e", "title": "E", "elements": []map[string]any{{"selector": "#main", "content": "element text"}},
 			"pipeline": "text.short",
 		}},
 	}
@@ -321,7 +321,7 @@ func TestCapture_WithContentKeepsContentAndURLSource(t *testing.T) {
 	}{
 		{"page", "/api/v1/capture/page", map[string]any{"url": src, "title": "Post", "content": body}},
 		{"selection", "/api/v1/capture/selection", map[string]any{"url": src, "title": "Post", "selection": body}},
-		{"element", "/api/v1/capture/element", map[string]any{"url": src, "title": "Post", "selector": "#x", "content": body}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": src, "title": "Post", "elements": []map[string]any{{"selector": "#x", "content": body}}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -377,7 +377,7 @@ func TestCapture_UnknownPipelineIs422(t *testing.T) {
 	for path, body := range map[string]map[string]any{
 		"/api/v1/capture/page":      {"url": src, "content": "words", "pipeline": "no.such"},
 		"/api/v1/capture/selection": {"url": src, "selection": "words", "pipeline": "no.such"},
-		"/api/v1/capture/element":   {"url": src, "selector": "#x", "content": "words", "pipeline": "no.such"},
+		"/api/v1/capture/element":   {"url": src, "elements": []map[string]any{{"selector": "#x", "content": "words"}}, "pipeline": "no.such"},
 	} {
 		ts := newTestServerBundle(t)
 		raw, _ := json.Marshal(body)
@@ -412,7 +412,7 @@ func TestCapture_OmittedPipelineRoutesLikeAnalyze(t *testing.T) {
 			"url": src, "title": "R", "selection": "selected words",
 		}, "selected words"},
 		{"element", "/api/v1/capture/element", map[string]any{
-			"url": src, "title": "R", "selector": "#x", "content": "element words",
+			"url": src, "title": "R", "elements": []map[string]any{{"selector": "#x", "content": "element words"}},
 		}, "element words"},
 	}
 	for _, tc := range cases {
@@ -471,7 +471,7 @@ func TestCapture_URLShapedContentStaysText(t *testing.T) {
 	}{
 		{"page", "/api/v1/capture/page", map[string]any{"url": page, "title": "A", "content": link}},
 		{"selection", "/api/v1/capture/selection", map[string]any{"url": page, "title": "A", "selection": link}},
-		{"element", "/api/v1/capture/element", map[string]any{"url": page, "title": "A", "selector": "a", "content": "  " + link + "\n"}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": page, "title": "A", "elements": []map[string]any{{"selector": "a", "content": "  " + link + "\n"}}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -510,7 +510,7 @@ func TestCapture_PassesThroughStance(t *testing.T) {
 	}{
 		{"page", "/api/v1/capture/page", map[string]any{"url": "https://example.com/p", "content": "page body"}},
 		{"selection", "/api/v1/capture/selection", map[string]any{"url": "https://example.com/s", "selection": "selected", "pipeline": "text.short"}},
-		{"element", "/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "content": "element text", "pipeline": "text.short"}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "elements": []map[string]any{{"selector": "#e", "content": "element text"}}, "pipeline": "text.short"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.body["stance"] = "lean-disagree"
@@ -531,7 +531,7 @@ func TestCapture_InvalidStanceIsBadRequest(t *testing.T) {
 	}{
 		{"/api/v1/capture/page", map[string]any{"url": "https://example.com/p", "content": "page body"}},
 		{"/api/v1/capture/selection", map[string]any{"url": "https://example.com/s", "selection": "selected"}},
-		{"/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "content": "element text"}},
+		{"/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "elements": []map[string]any{{"selector": "#e", "content": "element text"}}}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			ts := newTestServerBundle(t)
@@ -559,7 +559,7 @@ func TestCapture_ContentWithFetchingPipelineIs422(t *testing.T) {
 	}{
 		{"page", "/api/v1/capture/page", map[string]any{"url": src, "content": "readme text", "pipeline": "url.generic"}},
 		{"selection", "/api/v1/capture/selection", map[string]any{"url": src, "selection": "words", "pipeline": "url.repo"}},
-		{"element", "/api/v1/capture/element", map[string]any{"url": src, "selector": "#x", "content": "words", "pipeline": "url.github.repo"}},
+		{"element", "/api/v1/capture/element", map[string]any{"url": src, "elements": []map[string]any{{"selector": "#x", "content": "words"}}, "pipeline": "url.github.repo"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -790,7 +790,7 @@ func TestStance_RestrictedPrincipalIsForbidden(t *testing.T) {
 	}{
 		{"page", CapturePage(ts.svc), "/api/v1/capture/page", map[string]any{"url": "https://example.com/p", "content": "page body"}},
 		{"selection", CaptureSelection(ts.svc), "/api/v1/capture/selection", map[string]any{"url": "https://example.com/s", "selection": "selected"}},
-		{"element", CaptureElement(ts.svc), "/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "content": "element text"}},
+		{"element", CaptureElement(ts.svc), "/api/v1/capture/element", map[string]any{"url": "https://example.com/e", "elements": []map[string]any{{"selector": "#e", "content": "element text"}}}},
 		{"inbox", CaptureInbox(ts.svc), "/api/v1/inbox", map[string]any{"content": "inbox body"}},
 		{"analyze", Analyze(ts.svc), "/api/v1/analyze", map[string]any{"content": "analyze body", "type": "text"}},
 		{"enqueue", Enqueue(ts.svc), "/api/v1/pipelines/enqueue", map[string]any{"content": "enqueue body", "type": "text", "pipeline": "text.short"}},

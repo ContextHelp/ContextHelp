@@ -804,6 +804,11 @@ var pgMigrations = []pgMigration{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_edges_lateral_unique
 			ON edges(edge_type, from_type, from_id, to_type, to_id) WHERE edge_type IN ('refers_to_canonical', 'discovered_by')`,
 	}},
+	// Migration 66 (mirrors SQLite 085): jobs.user_elements, an element
+	// capture's parts (selector, heading) on their way to the worker.
+	{Version: 66, Name: "jobs.user_elements", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_elements TEXT NOT NULL DEFAULT ''`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

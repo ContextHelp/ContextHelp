@@ -534,6 +534,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserListOf:       req.listOf,    // an item capture's list: the worker links the result into it.
 		UserSittingID:    req.SittingID, // forwarded to draft.Metadata["sitting_id"] in worker.
 		UserAnchor:       req.Anchor,    // forwarded to draft.Metadata["anchor"] in worker.
+		UserElements:     req.Elements,  // forwarded to draft.Metadata["elements"] in worker; none when encrypting.
 	}
 
 	if err := s.Queue.Enqueue(ctx, job); err != nil {
@@ -603,8 +604,8 @@ func (s *Service) settleOnStored(ctx context.Context, req AnalyzeRequest, jobSou
 	// Duplicate detection (exact match only at analyze time; embeddings not yet computed).
 	// A submission that carries a source key, a note or data is an update
 	// of what is stored, never a duplicate to drop: the worker applies it.
-	// A capture's link and sitting do not stop the drop: they are applied
-	// to the stored object here, with no job.
+	// A capture's link, sitting and element parts do not stop the drop:
+	// they are applied to the stored object here, with no job.
 	if req.Force || req.updatesStored() {
 		return "", false, nil
 	}
@@ -612,7 +613,9 @@ func (s *Service) settleOnStored(ctx context.Context, req AnalyzeRequest, jobSou
 	if err != nil || !drop {
 		return "", false, err
 	}
-	if err := s.applyRepeat(ctx, req, existing, storageutil.Submission{SittingID: req.SittingID}, false); err != nil {
+	// An element capture's parts are applied too: the dropped repeat
+	// replaces the stored object's parts, as the worker's repeat would.
+	if err := s.applyRepeat(ctx, req, existing, storageutil.Submission{SittingID: req.SittingID, Elements: req.Elements}, false); err != nil {
 		return "", false, fmt.Errorf("analyze: %w", err)
 	}
 	return existing.ID, true, nil

@@ -24,7 +24,9 @@
 # element's URL), user_sitting_id (the capture's sitting), user_stance
 # (the capture's stance, one of the five values) and user_anchor (a
 # selection's text-quote anchor: exact, never empty, prefix and suffix,
-# each always present).
+# each always present) and user_elements (an element capture's parts in
+# order, one to a hundred: each a selector, never empty, and a heading
+# when one was given; absent on an encrypted capture).
 #
 # The envelope and items are INTENTIONALLY EXTENSIBLE: new fields are
 # tolerated as additions (Job grows fields); this contract enforces the
@@ -39,7 +41,8 @@
 # repeat (no job), one page capture of each form (the content one
 # carrying mentions: user_mentions as sent), a replayed page
 # capture, a selection (linked to the stub page object of its URL) and an
-# element (attached to the keyed capture's object). Newest first.
+# element capture of two parts, the first with a heading (attached to the
+# keyed capture's object). Newest first.
 # capture-recent-stance.json is recorded by TestEvaStanceFixtures: a
 # page capture with a stance, source_key and sitting_id, one attached to
 # an object, one carrying suggestion feedback (which the job does not
@@ -170,6 +173,19 @@ evaluators:
                     type: string
                   suffix:
                     type: string
+              user_elements:
+                type: array
+                minItems: 1
+                maxItems: 100
+                items:
+                  type: object
+                  required: [selector]
+                  properties:
+                    selector:
+                      type: string
+                      minLength: 1
+                    heading:
+                      type: string
               idempotency_key:
                 type: string
         total:

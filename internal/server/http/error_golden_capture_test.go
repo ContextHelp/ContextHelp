@@ -39,7 +39,7 @@ var (
 		return map[string]any{"url": "https://example.com/s", "selection": "selected words"}
 	}}
 	gElement = gCaptureRoute{"/api/v1/capture/element", CaptureElement, func() map[string]any {
-		return map[string]any{"url": "https://example.com/e", "selector": "#x", "content": "element text"}
+		return map[string]any{"url": "https://example.com/e", "elements": []map[string]any{{"selector": "#x", "content": "element text"}}}
 	}}
 	gItem = gCaptureRoute{"/api/v1/capture/item", CaptureItem, func() map[string]any {
 		return itemBody("https://papers.example.com/p/1", "otters")
@@ -150,12 +150,25 @@ func goldenCaptureRows() []gRow {
 
 	// POST /capture/element
 	rows = append(rows, gMalformed(gElement, "E1"),
-		gRow{"E2", 400, "MISSING_CONTENT", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
-			return gElement.post(e, gElement.body(map[string]any{"content": nil}))
+		gRow{"E2", 400, "MISSING_ELEMENTS", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
+			return gElement.post(e, gElement.body(map[string]any{"elements": nil}))
 		}})
 	rows = append(rows, gSubmissionRows(gElement, [8]string{"E3", "E4", "E5", "E6", "E7", "E8", "E9", "E10"})...)
 	rows = append(rows, gAttachMissing(gElement, "E11"))
 	rows = append(rows, gServerFailureRows(gElement, "E12", "E13")...)
+	rows = append(rows,
+		gRow{"E14", 400, "MISSING_SELECTOR", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
+			return gElement.post(e, gElement.body(map[string]any{"elements": []map[string]any{{"content": "element text"}}}))
+		}},
+		gRow{"E15", 400, "MISSING_CONTENT", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
+			return gElement.post(e, gElement.body(map[string]any{"elements": []map[string]any{{"selector": "#x", "content": " \n"}}}))
+		}},
+		gRow{"E16", 400, "INVALID_REQUEST", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
+			return gElement.post(e, gElement.body(map[string]any{"elements": []map[string]any{{"selector": "#x", "content": strings.Repeat("a", service.MaxCaptureElementBytes+1)}}}))
+		}},
+		gRow{"E17", 400, "INVALID_REQUEST", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
+			return gElement.post(e, gElement.body(map[string]any{"elements": []map[string]any{{"selector": "#x", "content": "a"}, {"selector": "#x", "content": "b"}}}))
+		}})
 
 	// POST /capture/item
 	rows = append(rows,

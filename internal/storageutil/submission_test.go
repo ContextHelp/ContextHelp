@@ -176,3 +176,32 @@ func TestSubmission_AnchorDroppedOnEncrypted(t *testing.T) {
 	_, has = obj.Metadata[storage.MetadataAnchor]
 	assert.False(t, has, "metadata %v", obj.Metadata)
 }
+
+// An element capture's parts replace the stored ones whole, in the new
+// order; none keeps them.
+func TestSubmission_ElementsApplied(t *testing.T) {
+	obj := &storage.KnowledgeObject{}
+	e := storage.ElementRefs{{Selector: "#b", Heading: "Bee"}, {Selector: "#a"}}
+	assert.Equal(t, []string{"metadata"}, Submission{Elements: e}.Apply(obj))
+	got, ok := storage.ElementsOf(obj.Metadata)
+	require.True(t, ok)
+	assert.Equal(t, e, got)
+	assert.Empty(t, Submission{Elements: e}.Apply(obj), "the same parts changed nothing")
+	assert.Empty(t, Submission{}.Apply(obj), "no parts kept the stored ones")
+
+	next := storage.ElementRefs{{Selector: "#c"}}
+	assert.Equal(t, []string{"metadata"}, Submission{Elements: next, SittingID: "s-1"}.Apply(obj), "metadata named once")
+	got, _ = storage.ElementsOf(obj.Metadata)
+	assert.Equal(t, next, got)
+}
+
+// Parts are never written onto an encrypted object: the capture keeps
+// no selectors or headings. The rest of the submission still lands.
+func TestSubmission_ElementsDroppedOnEncrypted(t *testing.T) {
+	obj := &storage.KnowledgeObject{ID: "enc", Encrypted: true}
+	e := storage.ElementRefs{{Selector: "#secret-sel", Heading: "secret heading"}}
+	assert.Empty(t, Submission{Elements: e}.Apply(obj))
+	assert.Equal(t, []string{"metadata"}, Submission{Elements: e, SittingID: "s-1"}.Apply(obj))
+	_, has := obj.Metadata[storage.MetadataElements]
+	assert.False(t, has, "metadata %v", obj.Metadata)
+}

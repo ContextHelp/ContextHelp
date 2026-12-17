@@ -73,8 +73,7 @@ func kindBody(t *testing.T, kind string, extra map[string]any) []byte {
 	case "selection":
 		body["selection"] = "selected text"
 	case "element":
-		body["content"] = "element text"
-		body["selector"] = "#main"
+		body["elements"] = []map[string]any{{"selector": "#main", "content": "element text"}}
 	case "item":
 		body = map[string]any{"content": "an item", "pipeline": "regr",
 			"list": map[string]any{"url": "https://example.com/list"}, "fields": map[string]any{"title": "Item"}}
@@ -223,7 +222,7 @@ func TestSubmitCapture_KindDerivedFields(t *testing.T) {
 	assert.Equal(t, "https://example.com/p", sel.PageSource, "linked part-of its page")
 	assert.Equal(t, *anchor, sel.Anchor)
 
-	_, err = svc.SubmitCapture(ctx, CaptureElementWire{URL: "https://example.com/p", Content: "element text",
+	_, err = svc.SubmitCapture(ctx, CaptureElementWire{URL: "https://example.com/p", Elements: []CaptureElement{{Selector: "#main", Content: "element text"}},
 		CaptureKeepWire: CaptureKeepWire{Pipeline: "regr"}, CaptureSubmissionWire: CaptureSubmissionWire{AttachTo: "jp-vis"}})
 	require.NoError(t, err)
 	el := (*got)[2]
@@ -259,10 +258,14 @@ func TestSubmitCapture_Refusals(t *testing.T) {
 			_, err := svc.SubmitCapture(ctx, CaptureSelectionWire{URL: "https://example.com", Selection: "s", Anchor: &storage.QuoteAnchor{}})
 			return err
 		}, ErrInvalidSubmission, ""},
-		{"element without content", func() error {
+		{"element without elements", func() error {
 			_, err := svc.SubmitCapture(ctx, CaptureElementWire{URL: "https://example.com"})
 			return err
-		}, ErrCaptureMissingContent, "content is required"},
+		}, ErrCaptureMissingElements, "elements is required"},
+		{"element without content", func() error {
+			_, err := svc.SubmitCapture(ctx, CaptureElementWire{URL: "https://example.com", Elements: []CaptureElement{{Selector: "#a"}}})
+			return err
+		}, ErrCaptureMissingContent, "elements[0].content is required"},
 		{"item without content", func() error {
 			_, err := svc.CaptureItem(ctx, CaptureItemWire{List: &ItemList{URL: "https://example.com/l"}})
 			return err

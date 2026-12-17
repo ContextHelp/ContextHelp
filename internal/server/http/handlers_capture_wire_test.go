@@ -30,7 +30,7 @@ func wireCaptureCases() []struct {
 		{"selection", "/api/v1/capture/selection", map[string]any{
 			"url": "https://example.com/s", "title": "S", "selection": "selected text", "pipeline": "text.short"}},
 		{"element", "/api/v1/capture/element", map[string]any{
-			"url": "https://example.com/e", "title": "E", "selector": "#main", "content": "element text", "pipeline": "text.short"}},
+			"url": "https://example.com/e", "title": "E", "elements": []map[string]any{{"selector": "#main", "content": "element text"}}, "pipeline": "text.short"}},
 		{"item", "/api/v1/capture/item", itemBody("https://papers.example.com/p/wire", "an item")},
 	}
 }

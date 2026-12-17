@@ -75,7 +75,7 @@ func captureBodies() []struct {
 			"url": "https://example.com/s", "selection": "selected text", "pipeline": "text.short",
 		}},
 		{"element", "/api/v1/capture/element", CaptureElement, map[string]any{
-			"url": "https://example.com/e", "selector": "#main", "content": "element text", "pipeline": "text.short",
+			"url": "https://example.com/e", "elements": []map[string]any{{"selector": "#main", "content": "element text"}}, "pipeline": "text.short",
 		}},
 	}
 }

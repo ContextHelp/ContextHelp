@@ -34,6 +34,11 @@ type Submission struct {
 	// metadata[storage.MetadataAnchor], except on an encrypted object,
 	// which never takes one: it quotes the sealed content in clear.
 	Anchor storage.QuoteAnchor
+	// Elements are an element capture's parts (selector, heading) in
+	// order; non-empty, they replace metadata[storage.MetadataElements]
+	// whole, except on an encrypted object, which keeps no selectors or
+	// headings.
+	Elements storage.ElementRefs
 	// Stance, when set, is the stance the submission gives the object.
 	// Apply leaves it alone: it is written by ApplyStance, through
 	// ObjectStore.SetStance, which keeps the history. By is the
@@ -60,7 +65,8 @@ func (s Submission) ApplyStance(ctx context.Context, objs storage.ObjectStore, i
 // replaces the stored one, non-empty data replaces metadata["data"] and
 // a non-zero anchor metadata["anchor"] (dropped, with a warning, on an
 // encrypted object: metadata is not sealed and the anchor quotes the
-// content); hints and mentions are added to the stored ones (a stored tag wins on
+// content), non-empty elements metadata["elements"] (dropped on an
+// encrypted object the same way); hints and mentions are added to the stored ones (a stored tag wins on
 // a shared label, labels compared by taglabel.MatchKey: case-insensitively). Empty parts leave the stored value alone.
 func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 	var fields []string
@@ -89,6 +95,14 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 		case obj.Encrypted:
 			slog.Warn("submission: anchor not stored: the object is encrypted", "object", obj.ID)
 		case s.Anchor.SetOn(&obj.Metadata) && !slices.Contains(fields, "metadata"):
+			fields = append(fields, "metadata")
+		}
+	}
+	if len(s.Elements) > 0 {
+		switch {
+		case obj.Encrypted:
+			slog.Warn("submission: elements not stored: the object is encrypted", "object", obj.ID)
+		case s.Elements.SetOn(&obj.Metadata) && !slices.Contains(fields, "metadata"):
 			fields = append(fields, "metadata")
 		}
 	}

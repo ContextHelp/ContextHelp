@@ -84,7 +84,7 @@ func TestCapture_RepeatCostsNoPipelineRun(t *testing.T) {
 		{"selection", "/api/v1/capture/selection", map[string]any{
 			"url": "https://example.com/sel", "selection": "a passage about voles"}},
 		{"element", "/api/v1/capture/element", map[string]any{
-			"url": "https://example.com/el", "selector": "#t", "content": "| vole | 3 |"}},
+			"url": "https://example.com/el", "elements": []map[string]any{{"selector": "#t", "content": "| vole | 3 |"}}}},
 		{"selection attached", "/api/v1/capture/selection", map[string]any{
 			"url": "https://example.com/att", "selection": "an attached passage about voles", "attach_to": "page-target"}},
 	}
@@ -187,7 +187,7 @@ func TestCapture_LinkFieldsOverLimit(t *testing.T) {
 				ts := newTestServerBundle(t)
 				defer ts.Close()
 				code, resp := postCapture(t, ts, path, map[string]any{
-					"url": "https://example.com/x", "selection": "s", "content": "c", "selector": "#c",
+					"url": "https://example.com/x", "selection": "s", "content": "c", "elements": []map[string]any{{"selector": "#c", "content": "c"}},
 					"pipeline": "text.short", field: long,
 				})
 				assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
@@ -207,7 +207,7 @@ func TestCapture_LongURLNoStubNoLink(t *testing.T) {
 			body map[string]any
 		}{
 			{"/api/v1/capture/selection", map[string]any{"selection": "a passage from a long url"}},
-			{"/api/v1/capture/element", map[string]any{"selector": "#t", "content": "a cell from a long url"}},
+			{"/api/v1/capture/element", map[string]any{"elements": []map[string]any{{"selector": "#t", "content": "a cell from a long url"}}}},
 		} {
 			t.Run(fmt.Sprintf("%s %d", c.path, n), func(t *testing.T) {
 				ts, _ := countingBundle(t, false)
@@ -304,7 +304,7 @@ func TestCapture_KeyedRepeatCostsNoRunUnderDefaultPolicy(t *testing.T) {
 		{"selection", "/api/v1/capture/selection", map[string]any{
 			"url": "https://example.com/ks", "source_key": "sel:ks-1", "selection": "a passage about otters"}},
 		{"element", "/api/v1/capture/element", map[string]any{
-			"url": "https://example.com/ke", "source_key": "el:ke-1", "selector": "#t", "content": "| otter | 2 |"}},
+			"url": "https://example.com/ke", "source_key": "el:ke-1", "elements": []map[string]any{{"selector": "#t", "content": "| otter | 2 |"}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

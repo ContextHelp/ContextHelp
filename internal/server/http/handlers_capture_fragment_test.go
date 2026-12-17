@@ -22,7 +22,7 @@ func TestCapture_FragmentEndpointsMapBody(t *testing.T) {
 		extra                          map[string]any
 	}{
 		{"selection", "/api/v1/capture/selection", "selection", "MISSING_SELECTION", nil},
-		{"element", "/api/v1/capture/element", "content", "MISSING_CONTENT", map[string]any{"selector": "#main"}},
+		{"element", "/api/v1/capture/element", "elements", "MISSING_ELEMENTS", nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,7 +43,7 @@ func TestCapture_FragmentEndpointsMapBody(t *testing.T) {
 
 			expires := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
 			b := body()
-			b[tc.field] = "fragment text from " + tc.name
+			b[tc.field] = fragmentField(tc.field, "fragment text from "+tc.name)
 			b["expires_at"] = expires.Format(time.RFC3339)
 			b["expiry_scope"] = "names"
 			code, resp = postCapture(t, ts, tc.path, b)
@@ -63,11 +63,20 @@ func TestCapture_FragmentEndpointsMapBody(t *testing.T) {
 			assert.Equal(t, []string{"Title " + tc.name}, stub.Summaries)
 
 			b = body()
-			b[tc.field] = "encrypted fragment from " + tc.name
+			b[tc.field] = fragmentField(tc.field, "encrypted fragment from "+tc.name)
 			b["encrypt"] = true
 			code, resp = postCapture(t, ts, tc.path, b)
 			assert.NotEqual(t, http.StatusAccepted, code, "%v", resp)
 			assert.True(t, strings.Contains(resp["raw"], "ANALYZE_FAILED"), "%v", resp)
 		})
 	}
+}
+
+// fragmentField is the body value carrying text: the text itself, or for
+// elements one element holding it.
+func fragmentField(field, text string) any {
+	if field == "elements" {
+		return []map[string]any{{"selector": "#main", "content": text}}
+	}
+	return text
 }

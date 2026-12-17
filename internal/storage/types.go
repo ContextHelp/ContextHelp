@@ -607,6 +607,11 @@ type Job struct {
 	// The worker stores it as Metadata[MetadataAnchor] on the result.
 	// The zero value sets nothing.
 	UserAnchor QuoteAnchor `json:"user_anchor,omitzero"`
+	// UserElements are an element capture's parts in order (selector and
+	// heading, no content). The worker stores them as
+	// Metadata[MetadataElements] on the result. Nil sets nothing; an
+	// encrypted capture never carries them.
+	UserElements ElementRefs `json:"user_elements,omitzero"`
 	// Claim is the token AcquireNext stamps on the row it claims; a new
 	// acquisition mints a new one. Lease calls must present it, so a
 	// worker whose job was requeued and claimed again cannot renew or

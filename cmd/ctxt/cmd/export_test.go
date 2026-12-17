@@ -68,3 +68,26 @@ func TestExport_Help(t *testing.T) {
 		t.Error("export help lists --dest; the flag is removed")
 	}
 }
+
+// An element capture's parts are object metadata and go where metadata
+// goes: ctxt export carries them, in order.
+func TestExport_ElementCaptureCarriesElements(t *testing.T) {
+	db := setupTestDB(t)
+	now := time.Now().Truncate(time.Second)
+	meta := map[string]any{"title": "Report"}
+	storage.ElementRefs{{Selector: "#summary", Heading: "Q3"}, {Selector: "table.results"}}.SetOn(&meta)
+	if err := db.Driver.Objects().Create(context.Background(), &storage.KnowledgeObject{
+		ID: "obj_exp_el", Type: "text", RawContent: "Revenue up.\n\n| a |", Source: "https://example.com/report",
+		Metadata: meta, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	out, err := db.exec("export", "obj_exp_el", "--format", "json")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	compact := strings.Join(strings.Fields(out), "")
+	if !strings.Contains(compact, `"elements":[{"heading":"Q3","selector":"#summary"},{"selector":"table.results"}]`) {
+		t.Errorf("export lacks the element parts in order: %s", out)
+	}
+}

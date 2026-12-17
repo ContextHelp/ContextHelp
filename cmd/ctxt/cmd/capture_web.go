@@ -78,17 +78,25 @@ Examples:
 
 var captureElementCmd = &cobra.Command{
 	Use:   "element [url]",
-	Short: "Capture the text of one element of a web page",
-	Long: `Capture the text content of one element of a page
-(POST /api/v1/capture/element), linked as a selection is. The text comes
-from --content-file F or --stdin.
+	Short: "Capture one or more elements of a web page as one object",
+	Long: `Capture elements of a page (POST /api/v1/capture/element) as one object, linked
+as a selection is. Each element has a CSS selector and its text; the object's
+content is the element texts in the order given, separated by a blank line.
+Each element's text may be at most 512 KiB; at most 100 elements.
+
+Give the elements as --elements-file F (- for stdin): a JSON array, or one JSON
+object per line, of {"selector", "content", "heading"?}. Or repeat
+--selector S --content-file F, one file per selector, matched in order.
 
 ` + captureSubmitFlagsHelp + `
 
 ` + urlHistoryNote + `
 
 Examples:
-  ctxt capture element https://example.com/post --selector '#main' --content-file main.txt`,
+  ctxt capture element https://example.com/post --selector '#main' --content-file main.md
+  ctxt capture element https://example.com/post \
+    --selector '#summary' --content-file summary.md --selector 'table.results' --content-file results.md
+  jq -c '.[]' picked.json | ctxt capture element https://example.com/post --elements-file -`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runCaptureElement,
 }
@@ -139,7 +147,8 @@ var captureRecentCmd = &cobra.Command{
 	Short: "List the last 10 captures of web pages",
 	Long: `List the last 10 jobs whose source is a URL (GET /api/v1/capture/recent):
 page captures with or without content, selections and elements, newest
-first. Owner-only.
+first. An element capture's row lists its selectors in order; its headings
+are in ctxt job status <id> and in --format json. Owner-only.
 
 Examples:
   ctxt capture recent
@@ -170,9 +179,10 @@ func init() {
 	captureSelectionCmd.Flags().String("anchor-file", "", `read the text-quote anchor from file F as JSON {"exact","prefix","suffix"}`)
 	inlineTextFlag(captureSelectionCmd, "text")
 
-	captureElementCmd.Flags().String("selector", "", "CSS selector of the element")
-	captureElementCmd.Flags().Bool("stdin", false, "read the element text from stdin")
-	captureElementCmd.Flags().String("content-file", "", "read the element text from file F (- for stdin)")
+	captureElementCmd.Flags().String("elements-file", "", `read the elements from file F (- for stdin): a JSON array, or one object per line, of {"selector","content","heading"?}`)
+	captureElementCmd.Flags().StringArray("selector", nil, "CSS selector of an element (repeatable; the nth goes with the nth --content-file)")
+	captureElementCmd.Flags().StringArray("content-file", nil, "read an element's text from file F (repeatable; - for stdin, once)")
+	inlineTextFlag(captureElementCmd, "elements")
 	inlineTextFlag(captureElementCmd, "content")
 
 	f := captureItemCmd.Flags()
@@ -210,7 +220,8 @@ func init() {
 		{Title: "Capture a selection", Command: "ctxt capture selection https://example.com/post --text-file quote.txt"},
 	})
 	cliconv.WithExamples(captureElementCmd, []cliconv.Example{
-		{Title: "Capture an element", Command: "ctxt capture element https://example.com/post --selector '#main' --content-file main.txt"},
+		{Title: "Capture an element", Command: "ctxt capture element https://example.com/post --selector '#main' --content-file main.md"},
+		{Title: "Capture two elements as one object", Command: "ctxt capture element https://example.com/post --selector '#summary' --content-file summary.md --selector 'table.results' --content-file results.md"},
 	})
 	cliconv.WithExamples(captureItemCmd, []cliconv.Example{
 		{Title: "Capture a list item", Command: "ctxt capture item --list-url https://papers.example.com/search --fields-file item.json --content-file item.txt"},
@@ -260,7 +271,7 @@ func inlineTextFlag(c *cobra.Command, name string) {
 // and a --note or --auth-state other than "-". The value is never
 // echoed.
 func refuseInlineText(c *cobra.Command) error {
-	for _, name := range []string{"title", "content", "text", "fields", "list-query"} {
+	for _, name := range []string{"title", "content", "elements", "text", "fields", "list-query"} {
 		if f := c.Flags().Lookup(name); f != nil && f.Changed {
 			return output.UsageError(fmt.Sprintf("--%s takes no text on the command line: use --%s-file F (or --%s-file - for stdin)",
 				name, name, name))
@@ -567,12 +578,11 @@ func runCaptureElement(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	in := &textInputs{cmd: cmd}
-	content, err := in.either("stdin", "content-file", false)
+	elements, err := in.elements()
 	if err != nil {
 		return err
 	}
-	w := service.CaptureElementWire{Content: content}
-	w.Selector, _ = cmd.Flags().GetString("selector")
+	w := service.CaptureElementWire{Elements: elements}
 	if w.URL, err = in.targetURL(args); err != nil {
 		return err
 	}
@@ -585,7 +595,99 @@ func runCaptureElement(cmd *cobra.Command, args []string) error {
 	if w.CaptureSubmissionWire, err = captureSubmission(cmd, in); err != nil {
 		return err
 	}
+	// The server's own check, run before sending: a bad file fails here
+	// and nothing is sent. The server stays authoritative.
+	if err := w.Validate(); err != nil {
+		return output.UsageError(err.Error())
+	}
 	return postCapture(cmd, "/api/v1/capture/element", w)
+}
+
+// elements reads an element capture's elements: --elements-file, or the
+// --selector/--content-file pairs, matched by position.
+func (in *textInputs) elements() ([]service.CaptureElement, error) {
+	f := in.cmd.Flags()
+	selectors, _ := f.GetStringArray("selector")
+	files, _ := f.GetStringArray("content-file")
+	if f.Changed("elements-file") {
+		if len(selectors) > 0 || len(files) > 0 {
+			return nil, output.UsageError("give the elements as --elements-file or as --selector/--content-file pairs, not both")
+		}
+		raw, _, err := in.file("elements-file", false)
+		if err != nil {
+			return nil, err
+		}
+		out, err := decodeElements(raw)
+		if err != nil {
+			return nil, output.UsageError("--elements-file: " + err.Error())
+		}
+		return out, nil
+	}
+	if len(selectors) != len(files) {
+		return nil, output.UsageError(fmt.Sprintf("--selector given %s, --content-file %s: give one --content-file per --selector",
+			times(len(selectors)), times(len(files))))
+	}
+	if len(selectors) == 0 {
+		return nil, output.UsageError("elements are required: give --elements-file F, or --selector S --content-file F (repeatable)")
+	}
+	out := make([]service.CaptureElement, len(selectors))
+	stdin := false
+	for i, path := range files {
+		var content string
+		if path == "-" {
+			if stdin {
+				return nil, output.UsageError("--content-file - (stdin) may be given once")
+			}
+			stdin = true
+			s, err := in.fromStdin("content-file")
+			if err != nil {
+				return nil, err
+			}
+			content = s
+		} else {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil, output.UsageError(fmt.Sprintf("--content-file: %v", err))
+			}
+			content = string(data)
+		}
+		out[i] = service.CaptureElement{Selector: selectors[i], Content: content}
+	}
+	return out, nil
+}
+
+// times is n as a count of times given.
+func times(n int) string {
+	if n == 1 {
+		return "1 time"
+	}
+	return fmt.Sprintf("%d times", n)
+}
+
+// decodeElements decodes an elements file: a JSON array of element
+// objects, or one element object per line (JSONL). Unknown keys and
+// trailing data are refused, as strictJSON refuses them.
+func decodeElements(raw string) ([]service.CaptureElement, error) {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "[") {
+		var out []service.CaptureElement
+		if err := strictJSON(trimmed, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	var out []service.CaptureElement
+	for n, line := range strings.Split(raw, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e service.CaptureElement
+		if err := strictJSON(line, &e); err != nil {
+			return nil, fmt.Errorf("line %d: %w", n+1, err)
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func runCaptureItem(cmd *cobra.Command, _ []string) error {
@@ -639,9 +741,9 @@ func flagOrFile(in *textInputs, flag, file string) (string, error) {
 	return v, nil
 }
 
-// strictJSON decodes one JSON object from raw into v, refusing unknown
-// keys and trailing data: a typo in a hand-written file is named, not
-// dropped.
+// strictJSON decodes one JSON value (an object, or an array of objects)
+// from raw into v, refusing unknown keys and trailing data: a typo in a
+// hand-written file is named, not dropped.
 func strictJSON(raw string, v any) error {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -649,7 +751,7 @@ func strictJSON(raw string, v any) error {
 		return err
 	}
 	if dec.More() {
-		return fmt.Errorf("trailing data after the JSON object")
+		return fmt.Errorf("trailing data after the JSON value")
 	}
 	return nil
 }
@@ -765,8 +867,19 @@ func runCaptureRecent(cmd *cobra.Command, _ []string) error {
 	}
 	rows := make([][]string, 0, len(res.Items))
 	for _, j := range res.Items {
-		rows = append(rows, []string{j.ID, j.Type, string(j.Status), j.Source, j.CreatedAt.Format(time.RFC3339)})
+		rows = append(rows, []string{j.ID, j.Type, string(j.Status), j.Source, elementSelectors(j.UserElements), j.CreatedAt.Format(time.RFC3339)})
 	}
-	printTable(out, []string{"ID", "Type", "Status", "Source", "Created"}, rows)
+	printTable(out, []string{"ID", "Type", "Status", "Source", "Elements", "Created"}, rows)
 	return nil
+}
+
+// elementSelectors is an element capture's selectors in order, joined by
+// ", "; blank for any other job. Printed as plain text: the server
+// refuses control and bidi characters in a selector.
+func elementSelectors(refs storage.ElementRefs) string {
+	sel := make([]string, len(refs))
+	for i, r := range refs {
+		sel[i] = r.Selector
+	}
+	return strings.Join(sel, ", ")
 }

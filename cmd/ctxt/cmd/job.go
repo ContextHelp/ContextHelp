@@ -69,7 +69,8 @@ var jobStatusCmd = &cobra.Command{
 	Aliases: []string{"show"},
 	Short:   "Show one job's state, timing, retries and error",
 	Long: `Show one job: its type, state, pipeline, timestamps, retries, the
-error of a failed job and the object a completed job produced.
+error of a failed job, the object a completed job produced and, for an
+element capture, its elements in order (selector and heading).
 
 Examples:
   ctxt job status job_12345678
@@ -257,6 +258,17 @@ func runJobStatus(cmd *cobra.Command, args []string) error {
 	}
 	if job.ResultID != "" {
 		fmt.Fprintf(out, "\nResult: %s\n", job.ResultID)
+	}
+	if len(job.UserElements) > 0 {
+		// Page text, printed as plain text: the server refuses control
+		// and bidi characters in a selector or heading.
+		fmt.Fprintf(out, "\nElements:\n")
+		for i, e := range job.UserElements {
+			fmt.Fprintf(out, "  %d. %s\n", i+1, e.Selector)
+			if e.Heading != "" {
+				fmt.Fprintf(out, "     heading: %s\n", e.Heading)
+			}
+		}
 	}
 	return nil
 }

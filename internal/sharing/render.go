@@ -63,7 +63,9 @@ type Rendered struct {
 // r projects, and records what it withholds.
 type structuredRenderer func(r *renderer, out *storage.KnowledgeObject)
 
-// structuredRenderers holds the renderer of each structured type.
+// structuredRenderers holds the renderer of each structured type. A
+// structured renderer for a type that captures produce (text) must call
+// withholdCaptureContext where it withholds the content, as generic does.
 var structuredRenderers = map[string]structuredRenderer{
 	projection.TypeContact: renderContact,
 }
@@ -157,6 +159,7 @@ func (r *renderer) generic(out *storage.KnowledgeObject) {
 		out.RawContent, out.TextContent, out.ContentType = obj.RawContent, obj.TextContent, obj.ContentType
 	} else {
 		r.withhold(FieldContent, obj.RawContent, obj.TextContent)
+		r.withholdCaptureContext()
 	}
 	if r.fs.has(FieldSummary) && r.ok(koSummaries) {
 		out.Summaries = slices.Clone(obj.Summaries)
@@ -211,7 +214,7 @@ func (r *renderer) genericMetadata(out *storage.KnowledgeObject) {
 			// The ambient envelope (fingerprint, client metadata) is
 			// capture-side data, never shared.
 			out.Metadata = storageutil.WithoutAmbient(obj.Metadata)
-			r.anchorFollowsContent(out)
+			r.captureContextFollowsContent(out)
 		}
 	case r.fs.has(FieldTitle) && r.ok(koMetadata):
 		if t, ok := obj.Metadata["title"].(string); ok && t != "" {
@@ -224,17 +227,33 @@ func (r *renderer) genericMetadata(out *storage.KnowledgeObject) {
 	}
 }
 
-// anchorFollowsContent drops a highlight's anchor from out's metadata
-// unless the content is projected: the anchor quotes the captured passage
-// and the page text around it, so it is content, withheld like it.
-func (r *renderer) anchorFollowsContent(out *storage.KnowledgeObject) {
-	if _, present := out.Metadata[storage.MetadataAnchor]; !present || r.fs.has(FieldContent) {
-		return
-	}
-	if a, ok := storage.AnchorOf(out.Metadata); ok {
+// withholdCaptureContext withholds, as content, the page text a capture
+// keeps beside its content: a highlight's anchor (the quote and the text
+// around it) and an element capture's selectors and headings. Read from
+// the stored object, so it runs whatever else is projected (metadata,
+// title only, summary only, nothing): it is called wherever the content
+// is withheld.
+func (r *renderer) withholdCaptureContext() {
+	if a, ok := storage.AnchorOf(r.obj.Metadata); ok {
 		r.withhold(FieldContent, a.Exact, a.Prefix, a.Suffix)
 	}
+	if refs, ok := storage.ElementsOf(r.obj.Metadata); ok {
+		for _, e := range refs {
+			r.withhold(FieldContent, e.Selector, e.Heading)
+		}
+	}
+}
+
+// captureContextFollowsContent drops a highlight's anchor and an element
+// capture's parts from out's metadata unless the content is projected:
+// both quote or locate the captured page text, so they are content,
+// withheld like it (generic already recorded them, withholdCaptureContext).
+func (r *renderer) captureContextFollowsContent(out *storage.KnowledgeObject) {
+	if r.fs.has(FieldContent) {
+		return
+	}
 	delete(out.Metadata, storage.MetadataAnchor)
+	delete(out.Metadata, storage.MetadataElements)
 }
 
 // genericGraph copies the graph when projected, without the nodes

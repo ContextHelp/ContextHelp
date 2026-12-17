@@ -39,7 +39,7 @@ func mentionCaptures(svc *service.Service) []struct {
 			"url": "https://example.com/m/sel", "title": "S", "selection": "selected joinery text", "pipeline": "text.short",
 		}},
 		{"element", CaptureElement(svc), "/api/v1/capture/element", map[string]any{
-			"url": "https://example.com/m/el", "title": "E", "selector": "#main", "content": "element joinery text", "pipeline": "text.short",
+			"url": "https://example.com/m/el", "title": "E", "elements": []map[string]any{{"selector": "#main", "content": "element joinery text"}}, "pipeline": "text.short",
 		}},
 	}
 }
