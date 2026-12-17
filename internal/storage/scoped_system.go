@@ -43,6 +43,18 @@ func (v restrictedJobs) AcquireNext(_ context.Context) (*Job, error) {
 	return nil, restrictedWrite("Jobs", "AcquireNext")
 }
 
+func (v restrictedJobs) AcquireNextAt(_ context.Context, _ time.Time) (*Job, error) {
+	return nil, restrictedWrite("Jobs", "AcquireNextAt")
+}
+
+func (v restrictedJobs) RequeueAt(_ context.Context, _, _ string, _ time.Time) error {
+	return restrictedWrite("Jobs", "RequeueAt")
+}
+
+func (v restrictedJobs) Defer(_ context.Context, _, _ string, _ time.Time) error {
+	return restrictedWrite("Jobs", "Defer")
+}
+
 func (v restrictedJobs) Complete(_ context.Context, _ string, _ string) error {
 	return restrictedWrite("Jobs", "Complete")
 }

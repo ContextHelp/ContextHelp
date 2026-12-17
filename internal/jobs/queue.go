@@ -24,11 +24,29 @@ type PipelineValidator func(name string) error
 type Queue struct {
 	store            storage.JobStore
 	validatePipeline PipelineValidator
+	now              func() time.Time
 }
 
 // NewQueue creates a job queue backed by the given job store.
 func NewQueue(store storage.JobStore) *Queue {
-	return &Queue{store: store}
+	return &Queue{store: store, now: time.Now}
+}
+
+// SetClock replaces the clock the queue decides which jobs are due by
+// and stamps retry waits from (default time.Now). Tests drive it.
+func (q *Queue) SetClock(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+	q.now = now
+}
+
+// Now is the queue's clock.
+func (q *Queue) Now() time.Time {
+	if q.now == nil {
+		return time.Now()
+	}
+	return q.now()
 }
 
 // SetPipelineValidator installs a pre-flight check that rejects enqueue
@@ -54,8 +72,10 @@ func (q *Queue) Enqueue(ctx context.Context, job *storage.Job) error {
 	return q.store.Create(ctx, job)
 }
 
+// AcquireNext claims the oldest pending job that is due by the queue's
+// clock.
 func (q *Queue) AcquireNext(ctx context.Context) (*storage.Job, error) {
-	return q.store.AcquireNext(ctx)
+	return q.store.AcquireNextAt(ctx, q.Now())
 }
 
 func (q *Queue) Complete(ctx context.Context, id string, resultID string) error {
@@ -82,6 +102,17 @@ func (q *Queue) Retry(ctx context.Context, id string) error {
 // returns storage.ErrClaimLost when the job is no longer the caller's.
 func (q *Queue) Requeue(ctx context.Context, id, claim string) error {
 	return q.store.Requeue(ctx, id, claim)
+}
+
+// RequeueAt is Requeue with the job held back until runAfter.
+func (q *Queue) RequeueAt(ctx context.Context, id, claim string, runAfter time.Time) error {
+	return q.store.RequeueAt(ctx, id, claim, runAfter)
+}
+
+// Defer puts the job it holds under claim back to pending until runAfter
+// without spending a retry.
+func (q *Queue) Defer(ctx context.Context, id, claim string, runAfter time.Time) error {
+	return q.store.Defer(ctx, id, claim, runAfter)
 }
 
 // FailClaimed fails the job only while it runs under claim; storage.ErrClaimLost

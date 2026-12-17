@@ -104,6 +104,7 @@ func TestTransientErrorUsesRetry(t *testing.T) {
 		MaxRetries:   3,
 		MaxHops:      5,
 	})
+	pool.SetRetryBackoff(noRetryWait())
 
 	// Let the pool run until the job has been retried and eventually failed.
 	go func() {
@@ -146,14 +147,14 @@ func TestRetryOrFailLeavesForeignClaimAlone(t *testing.T) {
 	}
 	pool := NewWorkerPool(q, pipeline.NewRegistry(), driver, 1, nil, config.JobsConfig{MaxRetries: 3})
 
-	pool.retryOrFail(ctx, held.ID, "stale-claim", "transient")
+	pool.retryOrFailClaim(ctx, held, "stale-claim", "transient")
 
 	got, _ := q.Get(ctx, held.ID)
 	if got.Status != storage.JobRunning || got.RetryCount != 0 || got.Error != "" {
 		t.Errorf("job after foreign retryOrFail = status %q retry %d error %q; want untouched running", got.Status, got.RetryCount, got.Error)
 	}
 
-	pool.retryOrFail(ctx, held.ID, held.Claim, "transient")
+	pool.retryOrFail(ctx, held, "transient")
 	got, _ = q.Get(ctx, held.ID)
 	if got.Status != storage.JobPending || got.RetryCount != 1 {
 		t.Errorf("job after own retryOrFail = status %q retry %d; want pending, 1", got.Status, got.RetryCount)

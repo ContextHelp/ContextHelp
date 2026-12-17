@@ -133,7 +133,7 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 
 	held, err := p.queue.ExtendLease(settle, job.ID, job.Claim, p.leaseTTL)
 	if err != nil {
-		p.retryOrFail(settle, job.ID, claim.get(), fmt.Sprintf("lease: %s", err))
+		p.retryOrFailClaim(settle, job, claim.get(), fmt.Sprintf("lease: %s", err))
 		return
 	}
 	if !held {
@@ -175,7 +175,7 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 		}
 		p.emitFailed(settle, job.ID, err.Error())
 	default:
-		p.retryOrFail(settle, job.ID, claim.get(), err.Error())
+		p.retryOrFailClaim(settle, job, claim.get(), err.Error())
 	}
 }
 

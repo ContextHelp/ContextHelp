@@ -227,6 +227,9 @@ func runJobsStatus(cmd *cobra.Command, args []string) error {
 	if job.CompletedAt != nil {
 		fmt.Printf("Completed:  %s\n", job.CompletedAt.Format("2006-01-02 15:04:05"))
 	}
+	if job.Status == storage.JobPending && job.RunAfter != nil {
+		fmt.Printf("Next try:   %s\n", job.RunAfter.Format("2006-01-02 15:04:05"))
+	}
 	fmt.Printf("Retries:    %d/%d\n", job.RetryCount, job.MaxRetries)
 	if job.Error != "" {
 		fmt.Printf("\nError: %s\n", job.Error)

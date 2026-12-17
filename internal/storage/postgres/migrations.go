@@ -809,6 +809,17 @@ var pgMigrations = []pgMigration{
 	{Version: 66, Name: "jobs.user_elements", Statements: []string{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS user_elements TEXT NOT NULL DEFAULT ''`,
 	}},
+	// Migration 67 (mirrors SQLite 086): jobs.run_after (a retry or
+	// provider-cooldown wait, Unix milliseconds), jobs.dedup_key (the keyed
+	// content dedup fingerprint, kept for its window only) and
+	// jobs.admission_scope (the admission share a job counts toward).
+	{Version: 67, Name: "jobs admission columns", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS run_after BIGINT`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS dedup_key TEXT`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS admission_scope TEXT`,
+		`CREATE INDEX IF NOT EXISTS idx_jobs_dedup_key ON jobs(user_principal, dedup_key, created_at) WHERE dedup_key IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_jobs_admission_scope ON jobs(admission_scope, status)`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

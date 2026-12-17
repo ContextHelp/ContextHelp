@@ -210,6 +210,11 @@ func (m *mockJobStore) List(ctx context.Context, filter JobFilter) ([]*Job, int,
 	return nil, 0, nil
 }
 func (m *mockJobStore) AcquireNext(ctx context.Context) (*Job, error) { return nil, nil }
+func (m *mockJobStore) AcquireNextAt(ctx context.Context, _ time.Time) (*Job, error) {
+	return nil, nil
+}
+func (m *mockJobStore) RequeueAt(ctx context.Context, _, _ string, _ time.Time) error { return nil }
+func (m *mockJobStore) Defer(ctx context.Context, _, _ string, _ time.Time) error     { return nil }
 func (m *mockJobStore) Complete(ctx context.Context, id string, resultID string) error {
 	return nil
 }

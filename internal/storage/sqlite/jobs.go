@@ -71,8 +71,8 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, run_after, dedup_key, admission_scope
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		job.ID, job.Type, string(job.Status), job.Payload, job.Pipeline, job.Source,
 		job.ResultID, job.Error, job.RetryCount, job.MaxRetries,
 		job.CreatedAt.Format(time.RFC3339), job.UpdatedAt.Format(time.RFC3339),
@@ -81,6 +81,7 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 		encodeUserAmbient(job.UserAmbient), job.PayloadEncoding, userExpiresAt, job.UserExpiryScope, boolToInt(job.UserEncrypt), job.UserEncryptScope,
 		job.UserPrincipal, job.UserIdentity, encodeUserLLMTimeout(job.UserLLMTimeout.Duration()),
 		job.UserPartOf, job.UserSittingID, string(job.UserStance), job.UserAnchor, job.UserElements, job.UserListOf,
+		nullableMillis(job.RunAfter), nullableText(job.DedupKey), nullableText(job.AdmissionScope),
 	)
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
@@ -171,7 +172,7 @@ func (s *JobStore) Get(ctx context.Context, id string) (*storage.Job, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope
 	FROM jobs WHERE id = ?`, id)
 	return scanJob(row)
 }
@@ -207,7 +208,7 @@ func (s *JobStore) List(ctx context.Context, filter storage.JobFilter) ([]*stora
 	query := `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope
 	FROM jobs ` + where + orderNewestFirst
 
 	if filter.Limit > 0 {
@@ -231,7 +232,14 @@ func (s *JobStore) List(ctx context.Context, filter storage.JobFilter) ([]*stora
 }
 
 func (s *JobStore) AcquireNext(ctx context.Context) (*storage.Job, error) {
-	now := time.Now().Format(time.RFC3339)
+	return s.AcquireNextAt(ctx, time.Now())
+}
+
+// AcquireNextAt claims the oldest pending job that is due at at: its
+// run_after (Unix milliseconds) is unset or not after at. The claim
+// clears run_after.
+func (s *JobStore) AcquireNextAt(ctx context.Context, at time.Time) (*storage.Job, error) {
+	now := at.Format(time.RFC3339)
 
 	// Single atomic statement: the correlated subquery and the UPDATE are
 	// executed under SQLite's write lock, so no two workers can claim the same
@@ -248,17 +256,17 @@ func (s *JobStore) AcquireNext(ctx context.Context) (*storage.Job, error) {
 	row := s.db.QueryRowContext(ctx, `
 		UPDATE jobs
 		SET status = 'running', started_at = ?, updated_at = ?,
-		    claim_token = ?, lease_expires_at = NULL
+		    claim_token = ?, lease_expires_at = NULL, run_after = NULL
 		WHERE id = (
 			SELECT id FROM jobs
-			WHERE status = 'pending'
+			WHERE status = 'pending' AND (run_after IS NULL OR run_after <= ?)
 			ORDER BY created_at ASC
 			LIMIT 1
 		) AND status = 'pending'
 		RETURNING id, type, status, payload, pipeline, source, result_id, error,
 		          retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		          user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count`,
-		now, now, claim)
+		          user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope`,
+		now, now, claim, at.UnixMilli())
 
 	j, err := scanJob(row)
 	if err != nil {
@@ -321,7 +329,7 @@ func (s *JobStore) Retry(ctx context.Context, id string) error {
 	now := time.Now().Format(time.RFC3339)
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
 		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
-		claim_token = '', lease_expires_at = NULL,
+		claim_token = '', lease_expires_at = NULL, run_after = NULL,
 		retry_count = retry_count + 1, updated_at = ?
 	WHERE id = ? AND status = 'failed' AND retry_count < max_retries`, now, id)
 	if err != nil {
@@ -341,7 +349,7 @@ func (s *JobStore) Replay(ctx context.Context, id string) (bool, error) {
 	now := time.Now().Format(time.RFC3339)
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
 		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
-		claim_token = '', lease_expires_at = NULL,
+		claim_token = '', lease_expires_at = NULL, run_after = NULL,
 		retry_count = 0, replay_count = replay_count + 1, updated_at = ?
 	WHERE id = ? AND status = 'failed'`, now, id)
 	if err != nil {
@@ -364,18 +372,45 @@ func (s *JobStore) ReplayTotal(ctx context.Context) (int, error) {
 }
 
 func (s *JobStore) Requeue(ctx context.Context, id, claim string) error {
+	return s.requeue(ctx, id, claim, nil)
+}
+
+// RequeueAt requeues the claimed job, spending a retry, and holds it
+// back until runAfter.
+func (s *JobStore) RequeueAt(ctx context.Context, id, claim string, runAfter time.Time) error {
+	return s.requeue(ctx, id, claim, &runAfter)
+}
+
+func (s *JobStore) requeue(ctx context.Context, id, claim string, runAfter *time.Time) error {
 	now := time.Now().Format(time.RFC3339)
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
 		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
-		claim_token = '', lease_expires_at = NULL,
+		claim_token = '', lease_expires_at = NULL, run_after = ?,
 		retry_count = retry_count + 1, updated_at = ?
-	WHERE id = ? AND status = 'running' AND claim_token = ? AND retry_count < max_retries`, now, id, claim)
+	WHERE id = ? AND status = 'running' AND claim_token = ? AND retry_count < max_retries`, nullableMillis(runAfter), now, id, claim)
 	if err != nil {
 		return fmt.Errorf("requeue job: %w", err)
 	}
 	n, _ := result.RowsAffected()
 	if n == 0 {
 		return s.requeueRefusal(ctx, id, claim)
+	}
+	return nil
+}
+
+// Defer puts the claimed job back to pending until runAfter without
+// spending a retry.
+func (s *JobStore) Defer(ctx context.Context, id, claim string, runAfter time.Time) error {
+	now := time.Now().Format(time.RFC3339)
+	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
+		status = 'pending', started_at = NULL, claim_token = '', lease_expires_at = NULL,
+		run_after = ?, updated_at = ?
+	WHERE id = ? AND status = 'running' AND claim_token = ?`, runAfter.UnixMilli(), now, id, claim)
+	if err != nil {
+		return fmt.Errorf("defer job: %w", err)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("job %s: %w", id, storage.ErrClaimLost)
 	}
 	return nil
 }
@@ -447,10 +482,12 @@ func scanJob(row *sql.Row) (*storage.Job, error) {
 	var userEncryptInt int
 	var userMentions, userHints, userProfile, userNote, idemKey, userData, userSourceKey, userAmbient, payloadEncoding, userExpiresAt, userExpiryScope, userEncryptScope sql.NullString
 	var userLLMTimeout sql.NullInt64
+	var runAfter sql.NullInt64
+	var admissionScope sql.NullString
 
 	err := row.Scan(&j.ID, &j.Type, &status, &j.Payload, &j.Pipeline, &j.Source,
 		&j.ResultID, &j.Error, &j.RetryCount, &j.MaxRetries,
-		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserElements, &j.UserListOf, &j.ReplayCount)
+		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserElements, &j.UserListOf, &j.ReplayCount, &runAfter, &admissionScope)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errJobNotFound
@@ -508,6 +545,8 @@ func scanJob(row *sql.Row) (*storage.Job, error) {
 		j.UserEncryptScope = userEncryptScope.String
 	}
 	j.UserLLMTimeout = storage.CallTimeout(decodeUserLLMTimeout(userLLMTimeout))
+	j.RunAfter = millisTime(runAfter)
+	j.AdmissionScope = admissionScope.String
 	return &j, nil
 }
 
@@ -518,10 +557,12 @@ func scanJobFromRows(rows *sql.Rows) (*storage.Job, error) {
 	var userEncryptInt int
 	var userMentions, userHints, userProfile, userNote, idemKey, userData, userSourceKey, userAmbient, payloadEncoding, userExpiresAt, userExpiryScope, userEncryptScope sql.NullString
 	var userLLMTimeout sql.NullInt64
+	var runAfter sql.NullInt64
+	var admissionScope sql.NullString
 
 	err := rows.Scan(&j.ID, &j.Type, &status, &j.Payload, &j.Pipeline, &j.Source,
 		&j.ResultID, &j.Error, &j.RetryCount, &j.MaxRetries,
-		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserElements, &j.UserListOf, &j.ReplayCount)
+		&createdAt, &updatedAt, &startedAt, &completedAt, &userMentions, &userHints, &userProfile, &userNote, &idemKey, &userData, &userSourceKey, &userAmbient, &payloadEncoding, &userExpiresAt, &userExpiryScope, &userEncryptInt, &userEncryptScope, &j.UserPrincipal, &j.UserIdentity, &userLLMTimeout, &j.UserPartOf, &j.UserSittingID, &j.UserStance, &j.UserAnchor, &j.UserElements, &j.UserListOf, &j.ReplayCount, &runAfter, &admissionScope)
 	if err != nil {
 		return nil, fmt.Errorf("scan job row: %w", err)
 	}
@@ -576,6 +617,8 @@ func scanJobFromRows(rows *sql.Rows) (*storage.Job, error) {
 		j.UserEncryptScope = userEncryptScope.String
 	}
 	j.UserLLMTimeout = storage.CallTimeout(decodeUserLLMTimeout(userLLMTimeout))
+	j.RunAfter = millisTime(runAfter)
+	j.AdmissionScope = admissionScope.String
 	return &j, nil
 }
 
@@ -606,7 +649,7 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, principal, key strin
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope
 	FROM jobs WHERE user_principal = ? AND idempotency_key = ?`, principal, key)
 	j, err := scanJob(row)
 	if err != nil {
@@ -662,4 +705,30 @@ func decodeUserLLMTimeout(n sql.NullInt64) time.Duration {
 		return 0
 	}
 	return time.Duration(n.Int64)
+}
+
+// nullableMillis is a time column held as Unix milliseconds: NULL for
+// nil.
+func nullableMillis(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UnixMilli()
+}
+
+// millisTime reads a Unix-milliseconds column; NULL is nil.
+func millisTime(n sql.NullInt64) *time.Time {
+	if !n.Valid {
+		return nil
+	}
+	t := time.UnixMilli(n.Int64).UTC()
+	return &t
+}
+
+// nullableText is NULL for the empty string.
+func nullableText(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
 }
