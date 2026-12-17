@@ -494,8 +494,8 @@ func TestCaptureElement_RefusalNamesIndexAndField(t *testing.T) {
 		"blank content":  {elementWire(el("#a", " ")), 0, "content", ErrCaptureMissingContent},
 		"content size":   {elementWire(el("#a", strings.Repeat("a", MaxCaptureElementBytes+1))), 0, "content", ErrInvalidSubmission},
 		"heading size":   {elementWire(headed(strings.Repeat("h", MaxCaptureHeadingRunes+1))), 0, "heading", ErrInvalidSubmission},
-		"heading char":   {elementWire(headed("a‮b")), 0, "heading", ErrInvalidSubmission},
-		"heading hidden": {elementWire(headed("a​b")), 0, "heading", ErrInvalidSubmission},
+		"heading char":   {elementWire(headed("a\u202eb")), 0, "heading", ErrInvalidSubmission},
+		"heading hidden": {elementWire(headed("a\u200bb")), 0, "heading", ErrInvalidSubmission},
 		"heading gate":   {enc, 1, "heading", ErrInvalidSubmission},
 	} {
 		t.Run(name, func(t *testing.T) {
