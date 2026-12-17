@@ -1,3 +1,4 @@
+import { withMentionText } from './mentions';
 import { Rejected, ServerError, Unauthorized, Unreachable } from './errors';
 import type {
   AnalyzeRequest,
@@ -168,7 +169,8 @@ export function createApiClient({
     captureItem: (req: CaptureItemRequest): Promise<CaptureItemResponse> =>
       request('POST', '/api/v1/capture/item', { body: req }),
 
-    inbox: (req: InboxRequest): Promise<KnowledgeObject> => request('POST', '/api/v1/inbox', { body: req }),
+    inbox: async (req: InboxRequest): Promise<KnowledgeObject> =>
+      withMentionText(await request<KnowledgeObject>('POST', '/api/v1/inbox', { body: req })),
 
     // Both lists arrive as null when nothing matches.
     async recentCaptures(): Promise<RecentCapturesResponse> {
@@ -183,7 +185,7 @@ export function createApiClient({
         'GET',
         `/api/v1/search${query({ q, limit, offset, profile })}`,
       );
-      return { ...res, data: res.data ?? [] };
+      return { ...res, data: (res.data ?? []).map(withMentionText) };
     },
 
     /**
@@ -198,7 +200,7 @@ export function createApiClient({
         `/api/v1/search${query({ q, limit, profile, history: 'false' })}`,
       );
       const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
-      return { data: data.data ?? [], total: data.total, historyOff };
+      return { data: (data.data ?? []).map(withMentionText), total: data.total, historyOff };
     },
 
     /**
@@ -219,7 +221,8 @@ export function createApiClient({
       return { data: data.data ?? [], total: data.total, next_cursor: next, historyOff };
     },
 
-    object: (objectId: string): Promise<KnowledgeObject> => request('GET', `/api/v1/objects/${id(objectId)}`),
+    object: async (objectId: string): Promise<KnowledgeObject> =>
+      withMentionText(await request<KnowledgeObject>('GET', `/api/v1/objects/${id(objectId)}`)),
 
     entity: (slug: string): Promise<EntitySummary> => request('GET', `/api/v1/entities/${id(slug)}`),
 
@@ -242,7 +245,7 @@ export function createApiClient({
 
     async backlinks(slug: string): Promise<KnowledgeObject[]> {
       const res = await request<{ data?: KnowledgeObject[] }>('GET', `/api/v1/entities/${id(slug)}/backlinks`);
-      return res.data ?? [];
+      return (res.data ?? []).map(withMentionText);
     },
 
     /** Related objects and seen-before for a draft; the draft travels in the body, never the URL. */

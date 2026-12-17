@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { Server } from './dpkms';
 import {
   ARTICLE_TITLE,
   GRANTED_TIMEOUT_MS,
@@ -176,4 +177,45 @@ test('in a popup window: follows the last focused normal window, takes its route
     article,
   );
   await expect(panel.getByRole('heading', { name: 'Recent captures' })).toBeVisible();
+});
+
+/**
+ * Clip the page in `page` from `panel` with an entity mention in Hints, then
+ * check the panel still shows its views once the server has stored the
+ * object: the confirmation, and This page with the mention. The server
+ * sends an object's mentions as URI records, not strings.
+ */
+async function clipWithMention(panel: Page, server: Server, article: string) {
+  await panel.getByRole('tab', { name: 'Page' }).click();
+  await panel.getByRole('combobox', { name: 'Hints' }).fill('@person.ada ');
+  await clipPage(panel);
+  await expect.poll(async () => (await searchBySource(server, article)).data?.length ?? 0).toBe(1);
+  const thisPage = panel.getByRole('region', { name: 'This page' });
+  await expect(thisPage.getByRole('button', { name: '@person/ada' })).toBeVisible();
+  await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Recent captures' })).toBeVisible();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+}
+
+// A page captured with a mention: the panel keeps its views once the
+// stored object (with that mention) is read back, never a blank page.
+test('clip page with a mention: the panel keeps the confirmation and shows the mention', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await clipWithMention(panel, server, site.article);
+});
+
+// The same in ctxt's own popup window, following the normal window.
+test('clip page with a mention, in a popup window: the panel keeps its views', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const opened = extension.context.waitForEvent('page', (p) => p.url().startsWith(extension.getURL('sidepanel.html')));
+  await extension.evaluate(
+    async (u: string) => void (await chrome.windows.create({ url: u, type: 'popup', focused: true })),
+    extension.getURL('sidepanel.html'),
+  );
+  const panel = await opened;
+  await expect(panel.getByRole('region', { name: 'Current page' }).first()).toContainText(ARTICLE_TITLE);
+  await clipWithMention(panel, server, site.article);
 });

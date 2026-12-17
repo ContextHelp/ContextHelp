@@ -511,6 +511,42 @@ type CaptureCommonKeys =
   | 'encrypt_scope'
   | SubmissionKeys;
 
+describe('object mentions', () => {
+  // dpkms sends a stored object's mentions as URI records; the extension
+  // reads them as the URI's canonical string, as the server prints it.
+  const uriRecord = (id: string) => ({ Scheme: 'ctxt', Namespace: 'entity', ID: id, Query: '', Fragment: '', Original: '', Action: '' });
+  const stored = { id: 'o1', type: 'text', created_at: 't', updated_at: 't', mentions: [uriRecord('person/ada'), '@org.acme', { Scheme: 'ctxt' }, 7, null] };
+  const asText = ['ctxt://entity/person/ada', '@org.acme'];
+
+  it('object, inbox, search, lookup and backlinks read them as strings; anything else is dropped', async () => {
+    const f = fakeFetch((url) =>
+      Promise.resolve(
+        respond(
+          200,
+          url.includes('/search') || url.includes('/backlinks') ? { data: [stored], total: 1 } : stored,
+        ),
+      ),
+    );
+    const c = client(f);
+    expect((await c.object('o1')).mentions).toEqual(asText);
+    expect((await c.inbox({ content: 'c' })).mentions).toEqual(asText);
+    expect((await c.search('q')).data[0].mentions).toEqual(asText);
+    expect((await c.lookup('q')).data[0].mentions).toEqual(asText);
+    expect((await c.backlinks('person/ada'))[0].mentions).toEqual(asText);
+  });
+
+  it('keeps the query and fragment of a URI record, as the canonical string does', async () => {
+    const f = fakeFetch(respond(200, { ...stored, mentions: [{ ...uriRecord('p/a'), Query: 'x=1', Fragment: 'f' }] }));
+    expect((await client(f).object('o1')).mentions).toEqual(['ctxt://entity/p/a?x=1#f']);
+  });
+
+  it('leaves an object without mentions as it came', async () => {
+    const obj = { id: 'o1', type: 'text', created_at: 't', updated_at: 't' };
+    const f = fakeFetch(respond(200, obj));
+    expect(await client(f).object('o1')).toEqual(obj);
+  });
+});
+
 describe('wire types', () => {
   it('capture bodies carry exactly the handler fields', () => {
     expect(same<keyof CapturePageRequest, CaptureCommonKeys | 'content'>(true)).toBe(true);
