@@ -264,3 +264,17 @@ func TestImportDiscordServerFile_AgainstInstance(t *testing.T) {
 	assert.Equal(t, "owner", job.AdmissionScope)
 	assert.Contains(t, job.Payload, `"discord_max_items":5`)
 }
+
+// import dropbox has no server-run mode: the token would be stored in
+// the run's job, so the flag is refused and no importer job is created.
+func TestImportDropboxHasNoServerRun_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	out, err := db.exec("import", "dropbox", "--access-token", "dbx-test", "--path", "/docs", "--server-run")
+	require.Error(t, err, out)
+	assert.Contains(t, err.Error(), "unknown flag: --server-run")
+	jobs, _, err := db.Driver.Jobs().List(context.Background(), storage.JobFilter{})
+	require.NoError(t, err)
+	for _, j := range jobs {
+		assert.NotEqual(t, "importer:dropbox", j.Type)
+	}
+}
