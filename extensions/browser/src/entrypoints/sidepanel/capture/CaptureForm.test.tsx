@@ -38,7 +38,6 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
   const calls: string[] = [];
   const requests: CaptureRequest[] = [];
   const notes: InboxNote[] = [];
-  const options: string[] = [];
   const previews: string[] = [];
   let fail: unknown;
   /** What the next picks answer, in order; the last one repeats. */
@@ -107,7 +106,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       routes={memoryRouteStore()}
       switcher={memorySwitcherStore()}
       windowId={3}
-      openOptions={() => void options.push('open')}
+      options={null}
       home={<CaptureForm services={services} />}
     />,
   );
@@ -126,7 +125,6 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
     calls,
     requests,
     notes,
-    options,
     previews,
     source,
     access,

@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { EventFeed } from '../../data/events';
 import { DataProvider } from '../../data/provider';
 import type { KnowledgeSource } from '../../data/source';
@@ -20,7 +21,8 @@ export interface SidebarProps {
   windowId: number | undefined;
   /** The switch-profile shortcut as the browser shows it; empty: none assigned. */
   shortcut?: string;
-  openOptions: () => void;
+  /** The options view, shown in place of the capture form from the header's "Open options". */
+  options: ReactNode;
   /** The start view: the capture form. */
   home: ReactNode;
   /** The server's events as the worker relays them; holding it keeps the worker's stream open. */
@@ -41,23 +43,54 @@ function RecentLink({ history }: { history: RouteHistory }) {
 }
 
 /**
+ * Options in the panel, with a way back. Focus moves to it when it opens,
+ * as it does to a new route's view.
+ */
+function OptionsView({ children, onBack }: { children: ReactNode; onBack: () => void }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <>
+      <Button type="button" variant="ghost" size="sm" className="self-start" onClick={onBack}>
+        <ArrowLeft aria-hidden />
+        Back
+      </Button>
+      <section ref={ref} tabIndex={-1} aria-label="Options" className="flex min-w-0 flex-col gap-3 outline-none">
+        {children}
+      </section>
+    </>
+  );
+}
+
+/**
  * The sidebar: the header (profile switcher and health) over every screen,
  * then the shared route components over in-memory history (the panel URL
- * never changes), opened on whatever route navigate() hands over. A render
- * error anywhere in it shows the error view, never a blank panel.
+ * never changes), opened on whatever route navigate() hands over. The
+ * header's "Open options" shows options in place of the view until Back,
+ * or until a route is handed over. A render error anywhere in it shows the
+ * error view, never a blank panel.
  */
-export function Sidebar({ source, routes, switcher, windowId, shortcut, openOptions, home, events }: SidebarProps) {
+export function Sidebar({ source, routes, switcher, windowId, shortcut, options, home, events }: SidebarProps) {
   const [history] = useState(() => createMemoryHistory());
-  useEffect(() => followHandoff(routes, windowId, (path) => history.push(path)), [routes, windowId, history]);
+  const [showOptions, setShowOptions] = useState(false);
+  useEffect(
+    () =>
+      followHandoff(routes, windowId, (path) => {
+        setShowOptions(false);
+        history.push(path);
+      }),
+    [routes, windowId, history],
+  );
   return (
     <RenderErrorBoundary>
       <DataProvider source={source} events={events}>
         <RouteRoot
           history={history}
           home={home}
+          view={showOptions ? <OptionsView onBack={() => setShowOptions(false)}>{options}</OptionsView> : undefined}
           header={
             <>
-              <SidebarHeader switcher={switcher} windowId={windowId} shortcut={shortcut} openOptions={openOptions} />
+              <SidebarHeader switcher={switcher} windowId={windowId} shortcut={shortcut} openOptions={() => setShowOptions(true)} />
               <div className="flex w-full min-w-0 flex-col px-3 pt-2">
                 <RecentLink history={history} />
               </div>

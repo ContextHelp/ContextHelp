@@ -17,9 +17,15 @@ describe('options page', () => {
     expect(main).not.toMatch(/ui\.css/);
   });
 
-  it('writes no raw button, heading or ui.css class', () => {
-    const page = source('Options.tsx');
+  it.each(['Options.tsx', 'OptionsForm.tsx'])('%s writes no raw button, heading or ui.css class', (f) => {
+    const page = source(f);
     expect(page).not.toMatch(/<(button|h1|input|textarea)\b/);
     expect(page).not.toMatch(/className="(field|check|badge|wide|warn)"/);
+  });
+
+  it('the page and the side panel mount the same options view; its width comes from the container', () => {
+    expect(source('Options.tsx')).toContain('<OptionsForm />');
+    expect(source('../sidepanel/main.tsx')).toMatch(/options=\{<OptionsForm \/>\}/);
+    expect(source('OptionsForm.tsx')).not.toMatch(/(?<![\w-])(max-)?w-(\[|lg|md|sm|xl|\d)/);
   });
 });

@@ -1,4 +1,3 @@
-import { openOptions } from '@exo/cli/options';
 import { createBus, createExtensionTransport, type PortLike, type RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { createRoot } from 'react-dom/client';
@@ -21,7 +20,7 @@ import { PREVIEW_PORT } from '../../services/preview';
 import { createFormDraft } from '../../assist/related-draft';
 import { watchSettingsChanged } from '../../data/settings-events';
 import { settingsService } from '../../services/settings';
-import { settingsLink } from '../../options-link';
+import { OptionsForm } from '../options/OptionsForm';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
 import { Sidebar, type SidebarProps } from './Sidebar';
@@ -57,8 +56,6 @@ const formServices = (w: FollowedWindow): FormServices => ({
 // The form's draft lives as long as the panel page: opening a related
 // object and coming back keeps it.
 const draft = createFormDraft();
-// The settings link: Exo's openOptions, the options page in a tab on every browser.
-const openSettings = settingsLink(openOptions);
 
 // The switch-profile key as the user has it (they can change or clear it
 // in the browser's shortcut settings); none when unknown.
@@ -105,7 +102,8 @@ void Promise.all([followed, shortcut]).then(([w, keys]) => {
       routes={pendingRoute}
       switcher={pendingSwitcher}
       shortcut={keys}
-      openOptions={openSettings}
+      // "Open options" shows the options view here, in place of the capture form.
+      options={<OptionsForm />}
       home={
         <>
           <PageSearch />

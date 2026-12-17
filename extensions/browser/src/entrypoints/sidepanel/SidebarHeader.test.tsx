@@ -23,7 +23,6 @@ function setup(data: FakeData = {}, opts: { windowId?: number; shortcut?: string
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', activeProfile: 'personal', ...data });
   const routes = memoryRouteStore();
   const switcher = memorySwitcherStore();
-  const options: string[] = [];
   const view = (s = source) => (
     <Sidebar
       source={s}
@@ -31,12 +30,12 @@ function setup(data: FakeData = {}, opts: { windowId?: number; shortcut?: string
       switcher={switcher}
       windowId={opts.windowId ?? 3}
       shortcut={opts.shortcut}
-      openOptions={() => void options.push('open')}
+      options={<p>options view</p>}
       home={<p>capture form</p>}
     />
   );
   const r = render(view());
-  return { source, routes, switcher, options, ...r, view };
+  return { source, routes, switcher, ...r, view };
 }
 
 const trigger = () => screen.getByRole('button', { name: /^Profile:/ });
@@ -90,7 +89,7 @@ describe('sidebar header: on every screen', () => {
     await waitFor(() => expect(label()).toContain(health));
     expect(screen.getByText(fix)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open options' }));
-    expect(w.options).toEqual(['open']);
+    expect(screen.getByText('options view')).toBeTruthy();
   });
 });
 
@@ -146,7 +145,7 @@ describe('sidebar header: switching', () => {
         routes={memoryRouteStore()}
         switcher={switcher}
         windowId={3}
-        openOptions={() => undefined}
+        options={null}
         home={<p>capture form</p>}
       />,
     );

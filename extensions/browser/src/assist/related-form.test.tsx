@@ -124,7 +124,7 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
       routes={memoryRouteStore()}
       switcher={memorySwitcherStore()}
       windowId={3}
-      openOptions={() => undefined}
+      options={<p>options view</p>}
       home={<CaptureForm services={services} draft={draft} />}
     />,
   );
@@ -260,6 +260,20 @@ describe('related list', () => {
     expect(((await screen.findByLabelText('Note (optional)')) as HTMLTextAreaElement).value).toBe('half a thought');
     expect((screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement).value).toBe('#go');
     expect(screen.getByRole('tab', { name: 'Highlight' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('options in the panel replace the form; back, the draft is kept', async () => {
+    setup({ related: ok([]), connection: 'unreachable' });
+    await screen.findByText('A post');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go' } });
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'half a thought' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Open options' }));
+    expect(screen.getByText('options view')).toBeTruthy();
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(((await screen.findByLabelText('Note (optional)')) as HTMLTextAreaElement).value).toBe('half a thought');
+    expect((screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement).value).toBe('#go');
   });
 });
 

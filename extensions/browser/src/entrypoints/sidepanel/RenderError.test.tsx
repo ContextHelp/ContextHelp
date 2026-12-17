@@ -81,7 +81,7 @@ describe('sidebar', () => {
         source={fakeSource()}
         routes={memoryRouteStore()}
         switcher={memorySwitcherStore()}
-        openOptions={() => undefined}
+        options={null}
         windowId={3}
         home={<Throws error={new TypeError('e.startsWith is not a function')} />}
       />,

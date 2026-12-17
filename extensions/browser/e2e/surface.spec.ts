@@ -97,14 +97,20 @@ test('a stored automatic choice from an older build reads as side panel', async 
   await expect(fresh.getByRole('button', { name: 'Enter a new value: Open ctxt in' })).toHaveCount(0);
 });
 
-// The sidebar's settings link opens the options page in a tab of its own
-// (openOptions), never embedded in the extensions page.
-test("the sidebar's options link opens the options page in a tab", async ({ extension }) => {
+// The sidebar's "Open options" (shown while the server is unreachable)
+// shows options in the panel, in place of the capture form: no tab opens.
+test('"Open options" in the side panel replaces the capture form with options; Back returns to it', async ({ extension }) => {
   const panel = await extension.context.newPage();
   await panel.goto(extension.getURL('sidepanel.html'));
-  const opened = extension.context.waitForEvent('page');
+  await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toBeAttached();
+  const pages = extension.context.pages().length;
   await panel.getByRole('button', { name: 'Open options' }).click();
-  const options = await opened;
-  await expect(options).toHaveURL(new RegExp(`^${extension.getURL('options.html').replace(/[.?]/g, '\\$&')}`));
+  const options = panel.getByRole('region', { name: 'Options' });
   await expect(options.getByRole('heading', { name: /ctxt options/, level: 1 })).toBeVisible();
+  await expect(options.getByLabel('Server URL')).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toHaveCount(0);
+  expect(extension.context.pages()).toHaveLength(pages);
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toBeAttached();
+  await expect(panel.getByRole('region', { name: 'Options' })).toHaveCount(0);
 });
