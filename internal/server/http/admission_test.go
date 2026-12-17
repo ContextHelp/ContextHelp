@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // fixedAdmissionClock pins the service's admission clock, so a drained
@@ -101,5 +105,48 @@ func TestAdmissionDedupAnswer(t *testing.T) {
 		if _, ok := first["deduplicated"]; ok {
 			t.Errorf("%s first: deduplicated set: %v", route, first)
 		}
+	}
+}
+
+// At its pending share the caller gets 429 principal_pending with its
+// own count and Retry-After 60; the instance refusal is a 503 OVERLOADED
+// whose body carries no instance counts.
+func TestAdmissionPendingAnswers(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	now := time.Now().UTC()
+	for i := 0; i < service.PrincipalMaxPending; i++ {
+		if err := ts.svc.Store(ownerCtx()).Jobs().Create(ownerCtx(), &storage.Job{
+			ID: "seed-" + strconv.Itoa(i), Type: "ingest:text", Status: storage.JobPending, Payload: "p",
+			Pipeline: "text.short", MaxRetries: 3, CreatedAt: now, UpdatedAt: now, AdmissionScope: "owner",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp := post(t, ts.URL+"/api/v1/pipelines/enqueue", `{"content":"x","type":"text"}`)
+	var env ErrorEnvelope
+	_ = json.NewDecoder(resp.Body).Decode(&env)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "60" {
+		t.Fatalf("status %d, Retry-After %q", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	d := env.Error.Details
+	if env.Error.Code != CodeRateLimited || d["scope"] != "principal_pending" ||
+		d["pending"] != float64(service.PrincipalMaxPending) || d["limit"] != float64(service.PrincipalMaxPending) {
+		t.Errorf("body %+v", env.Error)
+	}
+
+	rec := httptest.NewRecorder()
+	writeAdmissionRefusal(rec, &admission.OverloadedError{Pending: 512, MaxPending: 500, RetryAfter: 60 * time.Second})
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "60" {
+		t.Fatalf("overload: status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	env = ErrorEnvelope{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	if env.Error.Code != CodeOverloaded || len(env.Error.Details) != 1 || env.Error.Details["retry_after_s"] != float64(60) {
+		t.Errorf("overload body %+v", env.Error)
+	}
+	if strings.Contains(rec.Body.String(), "512") || strings.Contains(rec.Body.String(), "pending") {
+		t.Errorf("overload body names instance counts: %s", rec.Body.String())
 	}
 }

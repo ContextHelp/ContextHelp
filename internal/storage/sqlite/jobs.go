@@ -698,6 +698,18 @@ func (s *JobStore) FindByDedupKey(ctx context.Context, principal, dedupKey strin
 	return newest, nil
 }
 
+// PendingCounts counts pending jobs admitted under scope, and all of
+// them, in one scan of the pending rows.
+func (s *JobStore) PendingCounts(ctx context.Context, scope string) (inScope, total int, err error) {
+	err = s.db.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(CASE WHEN admission_scope = ? THEN 1 ELSE 0 END), 0), COUNT(*) FROM jobs WHERE status = 'pending'",
+		scope).Scan(&inScope, &total)
+	if err != nil {
+		return 0, 0, fmt.Errorf("count pending jobs: %w", err)
+	}
+	return inScope, total, nil
+}
+
 // ClearDedupKeys clears dedup_key on every job created before before,
 // comparing parsed times (see FindByDedupKey).
 func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64, error) {

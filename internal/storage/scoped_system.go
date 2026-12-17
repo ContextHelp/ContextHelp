@@ -63,6 +63,10 @@ func (v restrictedJobs) FindByDedupKey(_ context.Context, _, _ string, _ time.Ti
 	return nil, restrictedRead("Jobs", "FindByDedupKey")
 }
 
+func (v restrictedJobs) PendingCounts(_ context.Context, _ string) (int, int, error) {
+	return 0, 0, restrictedRead("Jobs", "PendingCounts")
+}
+
 func (v restrictedJobs) ClearDedupKeys(_ context.Context, _ time.Time) (int64, error) {
 	return 0, restrictedWrite("Jobs", "ClearDedupKeys")
 }

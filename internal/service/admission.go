@@ -41,6 +41,18 @@ const (
 	// LookupsPerMinute is H1: every call to a job-creating path takes a
 	// token at its entry, so dedup and idempotency answers are bounded.
 	LookupsPerMinute = 600
+	// PrincipalMaxPending is L1p: a scope with this many pending jobs
+	// is refused new work (429) until some run. Half of MaxPending, so
+	// one scope alone never makes the instance refuse the rest.
+	PrincipalMaxPending = 250
+	// MaxPending is L1: with this many pending jobs on the instance,
+	// restricted callers are refused new work (503) until the count
+	// drops below RecoverPending. The owner and system callers are not
+	// refused: their own L1p share bounds them.
+	MaxPending     = 500
+	RecoverPending = 400
+	// PendingRetryAfter is the fixed pause L1 and L1p refusals ask for.
+	PendingRetryAfter = 60 * time.Second
 )
 
 // admitTicket is what admitLookup hands an entry: the caller's scope
@@ -62,6 +74,24 @@ type admitter struct {
 	hmacKey   []byte
 	dedupMu   [dedupLocks]sync.Mutex
 	lastSweep time.Time
+
+	// overloaded is L1's state: set when the pending count reaches
+	// MaxPending, cleared when it drops below RecoverPending.
+	overloaded bool
+}
+
+// observePending records the instance pending count and reports whether
+// the instance is overloaded, with its hysteresis.
+func (a *admitter) observePending(total int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case total >= MaxPending:
+		a.overloaded = true
+	case total < RecoverPending:
+		a.overloaded = false
+	}
+	return a.overloaded
 }
 
 func newAdmitter(now func() time.Time) *admitter {
@@ -134,9 +164,20 @@ var errZeroTicket = errors.New("admission: no ticket")
 
 // admitNew runs the gates for new work under t. Nothing is taken when
 // it refuses.
-func (s *Service) admitNew(_ context.Context, t admitTicket) error {
+func (s *Service) admitNew(ctx context.Context, t admitTicket) error {
 	if !t.valid {
 		return errZeroTicket
+	}
+	inScope, total, err := s.store.Jobs().PendingCounts(ctx, t.scope.String())
+	if err != nil {
+		return fmt.Errorf("admission: %w", err)
+	}
+	if inScope >= PrincipalMaxPending {
+		return &admission.RateLimitedError{Scope: admission.ScopePrincipalPending,
+			Limit: PrincipalMaxPending, Pending: inScope, RetryAfter: PendingRetryAfter}
+	}
+	if s.admit().observePending(total) && !t.scope.Exempt() {
+		return &admission.OverloadedError{Pending: total, MaxPending: MaxPending, RetryAfter: PendingRetryAfter}
 	}
 	return nil
 }
