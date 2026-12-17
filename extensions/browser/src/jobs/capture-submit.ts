@@ -14,6 +14,7 @@ import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captu
 import { CAPTURE_OFF, CaptureOff, checkDomain, linkAllowed, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
 import { SettingsUnavailable } from '../models/settings';
 import { redactQueryValues } from '../url/list-query';
+import { CAPTURE_BACKOFF, retryAfterDelay } from './retry-delay';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';
@@ -40,6 +41,8 @@ export interface CaptureSubmitDeps {
    * server origin holds the capture instead of sending it there.
    */
   connect: () => CaptureConnection | Promise<CaptureConnection>;
+  /** Clock for a Retry-After given as a date. Default Date.now. */
+  now?: () => number;
 }
 
 export type CaptureRequest =
@@ -287,14 +290,17 @@ function callCapture(api: CaptureClient, req: Exclude<CaptureRequest, { method: 
 }
 
 /**
- * Submit one capture. ADR-092 rule 27: at most 8 attempts, exponential
- * backoff from 1 s (1 s … 64 s between the 8 attempts, inside the 1 h cap).
- * When the attempts run out the runtime parks the job as failed and the
- * capture is marked failed (see registry.ts).
+ * Submit one capture. ADR-092 rule 27: at most 8 attempts. Between them,
+ * a full-jitter draw above the 30 s alarm floor from an exponential
+ * ceiling of 1 s … 64 s (capped at 5 min), so retry n waits
+ * [30 s, 30 s + 2^(n−1) s); a 429 or 503 with Retry-After waits what the
+ * server asked instead. The runtime holds every delay to 1 h
+ * (retry-delay.ts). When the attempts run out the runtime parks the job as
+ * failed and the capture is marked failed (see registry.ts).
  */
 export abstract class CaptureSubmit extends Job {
   static readonly tries: number = 8;
-  static readonly backoff: BackoffPolicy = { strategy: 'exponential', base: '1s' };
+  static readonly backoff: BackoffPolicy = CAPTURE_BACKOFF;
 
   constructor(readonly payload: CaptureSubmitPayload) {
     super(payload);
@@ -304,6 +310,11 @@ export abstract class CaptureSubmit extends Job {
 
   handle(): Promise<void> {
     return submitCapture(this.deps(), this.payload.captureId);
+  }
+
+  /** The server's Retry-After on a 429 or 503; otherwise the class backoff. */
+  nextDelay(_failures: number, error: unknown): number | undefined {
+    return retryAfterDelay(error, (this.deps().now ?? Date.now)());
   }
 }
 

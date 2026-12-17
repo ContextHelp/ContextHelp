@@ -136,7 +136,7 @@ export function createApiClient({
       }
       if (res.status === 401) throw new Unauthorized(data);
       if (res.status >= 400 && res.status < 500) throw new Rejected(res.status, data);
-      if (!res.ok) throw new ServerError(res.status, data);
+      if (!res.ok) throw new ServerError(res.status, data, res.headers?.get('Retry-After') ?? undefined);
       if (typeof data !== 'object' || data === null) throw new ServerError(res.status, data);
       return { data: data as T, headers: res.headers as Pick<Headers, 'get'> | undefined };
     } finally {

@@ -72,12 +72,16 @@ export class Rejected extends ApiError {
   }
 }
 
-/** 5xx, or a success response whose body is not the expected JSON. */
+/**
+ * 5xx, or a success response whose body is not the expected JSON.
+ * `retryAfter` is the response's Retry-After header, as sent.
+ */
 export class ServerError extends ApiError {
   readonly kind = 'server' as const;
   constructor(
     readonly status: number,
     readonly body: unknown,
+    readonly retryAfter?: string,
   ) {
     super(envelope(body)?.message || `HTTP ${status}`);
     this.name = 'ServerError';

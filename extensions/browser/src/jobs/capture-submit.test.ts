@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import type { JobLifecycleEvent } from '@exo/jobs';
+import { ALARM_MIN_DELAY_MS, type JobLifecycleEvent } from '@exo/jobs';
 import {
   createFakeAlarms,
   createFakeClock,
@@ -26,16 +26,17 @@ import {
 } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
-type Mode = 'up' | 'down' | 500 | 401 | 400 | 'attach-gone' | 'attach-list' | 'item-stored';
+type Mode = 'up' | 'down' | 500 | 503 | 429 | 401 | 400 | 'attach-gone' | 'attach-list' | 'item-stored';
 
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
   const calls: { origin: string; path: string; body: Record<string, unknown> }[] = [];
   const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] };
-  const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1', rules };
+  const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1', rules, retryAfter: undefined as string | undefined };
   const respond = (status: number, body: unknown) => {
     const text = JSON.stringify(body);
-    return { status, ok: status >= 200 && status < 300, text: async () => text } as Response;
+    const headers = { get: (n: string) => (n.toLowerCase() === 'retry-after' ? (server.retryAfter ?? null) : null) };
+    return { status, ok: status >= 200 && status < 300, text: async () => text, headers } as unknown as Response;
   };
   const fetchImpl = async (url: string, init: RequestInit) => {
     const { pathname: path, origin } = new URL(url);
@@ -45,6 +46,10 @@ function fakeServer() {
         throw new TypeError('Failed to fetch');
       case 500:
         return respond(500, { error: { code: 'internal', message: 'boom' } });
+      case 503:
+        return respond(503, { error: { code: 'OVERLOADED', message: 'busy' } });
+      case 429:
+        return respond(429, { error: { code: 'RATE_LIMITED', message: 'slow down' } });
       case 401:
         return respond(401, { error: { code: 'unauthorized', message: 'bad token' } });
       case 400:
@@ -104,6 +109,8 @@ interface World {
   /** The daily limit set in options. */
   dailyLimit: number;
   limit: DayCounter;
+  /** The jitter source the job runtime draws from; set per test. */
+  random: () => number;
   /** A new worker over the same storage, as after eviction. */
   respawn(): void;
 }
@@ -113,7 +120,7 @@ function world(): World {
   const adapter = createMemoryStorageAdapter();
   const { server, connect } = fakeServer();
   const events: World['events'] = [];
-  const w = { clock, adapter, events, server, connect, dailyLimit: 500 } as World;
+  const w = { clock, adapter, events, server, connect, dailyLimit: 500, random: () => 0.5 } as World;
   w.respawn = () => {
     w.alarms = createFakeAlarms(clock);
     w.captures = createCaptureStore({ adapter, now: clock.now });
@@ -125,6 +132,7 @@ function world(): World {
       connect,
       alarms: w.alarms,
       now: clock.now,
+      random: () => w.random(),
       onEvent: (e) => events.push({ e, at: clock.now() }),
     });
     w.jobs.listen();
@@ -147,24 +155,147 @@ const HOUR = 3_600_000;
 const posts = (w: World) => w.server.calls.filter((c) => c.path.startsWith('/api/v1/capture/'));
 
 describe('CaptureSubmit policy', () => {
-  it('is the capture.submit job: 8 tries, exponential from 1s', () => {
+  it('is the capture.submit job: 8 tries, exponential from 1s, capped at 5 min, full jitter', () => {
     expect(CAPTURE_SUBMIT).toBe('capture.submit');
     expect(CaptureSubmit.tries).toBe(8);
-    expect(CaptureSubmit.backoff).toEqual({ strategy: 'exponential', base: '1s' });
+    expect(CaptureSubmit.backoff).toEqual({ strategy: 'exponential', base: '1s', max: '5m', jitter: 'full' });
+  });
+});
+
+/** Delay before each retry, from the runtime's retried events. */
+const retryGaps = (w: World) =>
+  w.events.flatMap(({ e, at }) => (e.type === 'job:retried' && e.runAfter !== null ? [e.runAfter - at] : []));
+
+/** Submit one capture and let every automatic attempt run. */
+async function runOut(w: World) {
+  const c = await staged(w);
+  await w.jobs.submit([c.id]);
+  await w.jobs.settled();
+  for (let i = 0; i < 20; i++) await advance(w, HOUR);
+  return c;
+}
+
+const SECONDS = [1, 2, 4, 8, 16, 32, 64];
+
+describe('capture retry delays', () => {
+  it('random at the bottom: every retry waits exactly the alarm floor', async () => {
+    const w = world();
+    w.random = () => 0;
+    w.server.mode = 'down';
+    await runOut(w);
+    expect(ALARM_MIN_DELAY_MS).toBe(30_000);
+    expect(retryGaps(w)).toEqual(SECONDS.map(() => ALARM_MIN_DELAY_MS));
   });
 
-  it('delay schedule is exponential and every delay is at most 1 h', async () => {
+  it('random at the top: floor plus the whole exponential ceiling', async () => {
     const w = world();
+    w.random = () => 1;
     w.server.mode = 'down';
+    await runOut(w);
+    expect(retryGaps(w).map(Math.round)).toEqual(SECONDS.map((s) => ALARM_MIN_DELAY_MS + s * 1000));
+  });
+
+  it('a mid draw lands between the ends', async () => {
+    const w = world();
+    w.random = () => 0.5;
+    w.server.mode = 'down';
+    await runOut(w);
+    expect(retryGaps(w)).toEqual(SECONDS.map((s) => ALARM_MIN_DELAY_MS + s * 500));
+  });
+
+  it('8 attempts then failed, wherever the draws land', async () => {
+    for (const r of [0, 0.5, 1]) {
+      const w = world();
+      w.random = () => r;
+      w.server.mode = 'down';
+      const c = await runOut(w);
+      expect(posts(w)).toHaveLength(8);
+      expect(retryGaps(w)).toHaveLength(7);
+      expect((await w.captures.get(c.id))?.state).toBe('failed');
+      expect(w.alarms.pending()).toEqual([]);
+    }
+  });
+
+  it('503 with Retry-After in seconds: the next attempt waits that long', async () => {
+    const w = world();
+    w.random = () => 0;
+    w.server.mode = 503;
+    w.server.retryAfter = '120';
+    await runOut(w);
+    expect(retryGaps(w)).toEqual(SECONDS.map(() => 120_000));
+    expect(posts(w)).toHaveLength(8);
+  });
+
+  it('503 with Retry-After as an HTTP date: waits until that time', async () => {
+    const w = world();
+    w.random = () => 0;
+    w.server.mode = 503;
+    const c = await staged(w);
+    w.server.retryAfter = new Date(w.clock.now() + 300_000).toUTCString();
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(retryGaps(w)).toEqual([300_000]);
+    // The date has passed by the next failure: the floor applies.
+    await advance(w, 300_000);
+    expect(retryGaps(w)).toEqual([300_000, ALARM_MIN_DELAY_MS]);
+  });
+
+  it('a Retry-After past an hour is held to an hour', async () => {
+    const w = world();
+    w.random = () => 0;
+    w.server.mode = 503;
+    w.server.retryAfter = '7200';
     const c = await staged(w);
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
-    for (let i = 0; i < 10; i++) await advance(w, HOUR);
-    const gaps = w.events.flatMap(({ e, at }) =>
-      e.type === 'job:retried' && e.runAfter !== null ? [e.runAfter - at] : [],
-    );
-    expect(gaps).toEqual([1, 2, 4, 8, 16, 32, 64].map((s) => s * 1000));
-    expect(Math.max(...gaps)).toBeLessThanOrEqual(HOUR);
+    expect(retryGaps(w)).toEqual([HOUR]);
+    expect(w.events.map(({ e }) => e).filter((e) => e.type === 'job:delay-fallback')).toEqual([
+      expect.objectContaining({ reason: 'clamped', jobClass: CAPTURE_SUBMIT, failures: 1 }),
+    ]);
+    await advance(w, HOUR - 1);
+    expect(posts(w)).toHaveLength(1);
+    await advance(w, 1);
+    expect(posts(w)).toHaveLength(2);
+  });
+
+  it('a Retry-After under the alarm floor waits the floor', async () => {
+    const w = world();
+    w.random = () => 0;
+    w.server.mode = 503;
+    w.server.retryAfter = '0';
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(retryGaps(w)).toEqual([ALARM_MIN_DELAY_MS]);
+  });
+
+  it.each(['soon', '', '-5', '1.5', '120s'])('unreadable Retry-After %p: the jittered policy applies', async (value) => {
+    const w = world();
+    w.random = () => 1;
+    w.server.mode = 503;
+    w.server.retryAfter = value;
+    await runOut(w);
+    expect(retryGaps(w).map(Math.round)).toEqual(SECONDS.map((s) => ALARM_MIN_DELAY_MS + s * 1000));
+    expect(w.events.some(({ e }) => e.type === 'job:delay-fallback')).toBe(false);
+  });
+
+  it('Retry-After on a 500 is not a wait request: the jittered policy applies', async () => {
+    const w = world();
+    w.random = () => 0;
+    w.server.mode = 500;
+    w.server.retryAfter = '120';
+    await runOut(w);
+    expect(retryGaps(w)).toEqual(SECONDS.map(() => ALARM_MIN_DELAY_MS));
+  });
+
+  it('429 stays a refusal: rejected at once, its Retry-After not waited on', async () => {
+    const w = world();
+    w.server.mode = 429;
+    w.server.retryAfter = '7';
+    const c = await runOut(w);
+    expect(posts(w)).toHaveLength(1);
+    expect(retryGaps(w)).toEqual([]);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: 'slow down' });
   });
 });
 

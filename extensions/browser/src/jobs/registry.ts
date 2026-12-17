@@ -14,6 +14,7 @@ import { InvalidTransition, originOf, type CaptureStore, type ResendStamp } from
 import type { DailyLimitResult } from '../models/daily-limit';
 import type { DayCounter } from '../models/day-counter';
 import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
+import { MAX_RETRY_DELAY_MS, RETRY_MIN_DELAY_MS } from './retry-delay';
 import { CAPTURE_POLL, createCapturePoll, scheduleStore } from './job-poll';
 
 export interface CaptureJobsOptions extends CaptureSubmitDeps {
@@ -24,6 +25,8 @@ export interface CaptureJobsOptions extends CaptureSubmitDeps {
   /** chrome.alarms; detected when omitted, null disables retry wakes. */
   alarms?: AlarmsLike | null;
   now?: () => number;
+  /** Jitter source for retry delays, [0, 1). Default Math.random. */
+  random?: () => number;
   onEvent?: JobLifecycleListener;
   /**
    * Extension pages holding the event-stream port. While any does, the
@@ -50,11 +53,12 @@ export function createCaptureJobs({
   connect,
   alarms,
   now = Date.now,
+  random,
   onEvent,
   pagesConnected = () => 0,
 }: CaptureJobsOptions) {
   const container = createContainer();
-  const Submit = captureSubmitJob({ captures, connect });
+  const Submit = captureSubmitJob({ captures, connect, now });
   registerJob(container, Submit, CAPTURE_SUBMIT);
 
   const queue = createJobQueue({ adapter, now });
@@ -65,6 +69,9 @@ export function createCaptureJobs({
     runtime: null,
     now,
     onEvent,
+    minDelayMs: RETRY_MIN_DELAY_MS,
+    maxDelayMs: MAX_RETRY_DELAY_MS,
+    random,
     scheduleRetryWake: scheduler.scheduleRetryWake,
     scheduleContinuation: scheduler.scheduleContinuation,
   });
