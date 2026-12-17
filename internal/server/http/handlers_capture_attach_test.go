@@ -101,6 +101,21 @@ func TestCapture_AttachToLinksNoNewPageObject(t *testing.T) {
 	}
 }
 
+// attachBody is a body for capture route path attached to target, with
+// the fields that route takes (the element body is decoded strictly).
+func attachBody(path, target string) map[string]any {
+	b := map[string]any{"url": "https://example.com/x", "pipeline": "text.short", "attach_to": target}
+	switch path {
+	case "/api/v1/capture/selection":
+		b["selection"] = "s"
+	case "/api/v1/capture/element":
+		b["elements"] = []map[string]any{{"selector": "#c", "content": "c"}}
+	default:
+		b["content"] = "c"
+	}
+	return b
+}
+
 // attach_to naming an object the caller cannot see (here: none) is a 404
 // and enqueues nothing.
 func TestCapture_AttachToMissingIs404(t *testing.T) {
@@ -108,10 +123,7 @@ func TestCapture_AttachToMissingIs404(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			ts := newTestServerBundle(t)
 			defer ts.Close()
-			code, resp := postCapture(t, ts, path, map[string]any{
-				"url": "https://example.com/x", "selection": "s", "content": "c", "elements": []map[string]any{{"selector": "#c", "content": "c"}},
-				"pipeline": "text.short", "attach_to": "no-such-object",
-			})
+			code, resp := postCapture(t, ts, path, attachBody(path, "no-such-object"))
 			assert.Equal(t, http.StatusNotFound, code, "%v", resp)
 			jobs, _, err := ts.svc.ListJobs(ownerCtx(), storage.JobFilter{Limit: 10})
 			require.NoError(t, err)
@@ -133,10 +145,7 @@ func TestCapture_AttachToListIs400(t *testing.T) {
 				ID: "list-target", Type: taxonomy.TypeList, Source: "https://example.com/l", SourceKey: "https://example.com/l#list",
 				Status: storage.ObjectStatusActive, ContentHash: "sha256:list-target", CreatedAt: now, UpdatedAt: now,
 			}))
-			code, resp := postCapture(t, ts, path, map[string]any{
-				"url": "https://example.com/x", "selection": "s", "content": "c", "elements": []map[string]any{{"selector": "#c", "content": "c"}},
-				"pipeline": "text.short", "attach_to": "list-target",
-			})
+			code, resp := postCapture(t, ts, path, attachBody(path, "list-target"))
 			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
 			assert.Contains(t, resp["raw"], `"code":"INVALID_REQUEST"`)
 			assert.Contains(t, resp["raw"], "list")
