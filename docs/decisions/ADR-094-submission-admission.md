@@ -52,7 +52,7 @@ type-checked test fails any job creation outside it.
 | R2 | provider breaker | 5 consecutive failures → open, 30 s cooldown, 1 half-open probe | provider (`provider.llm`, `provider.embedder`) | job deferred without spending a retry |
 | R3 | replay while a provider is down | replay of a failed job whose provider breaker is open | job | 503 `PROVIDER_UNAVAILABLE`, Retry-After = cooldown left (at most 30 s); job stays failed |
 | R4 | replay repetition | `replay_count` grows by 3 within 1 h | job | none; event `ctxt.runtime.job.replay_repeated` |
-| V1 | submissions per principal | 300 in 1 h | restricted principal | none; event `ctxt.runtime.principal.rate_exceeded` |
+| V1 | submissions per scope | 300 in 1 h | scope key, the owner and system callers included | none; event `ctxt.runtime.principal.rate_exceeded` |
 | V2 | captures per host | 100 in 10 min | profile + URL host (in memory) | none; event `ctxt.runtime.origin.rate_exceeded` (host only) |
 
 All 429 and 503 answers carry `Retry-After`. gRPC maps 429 to `ResourceExhausted` and 503 to
@@ -75,6 +75,13 @@ particular, the shared `unresolved` key is not `principal:unresolved`, and neith
 | Owner: unrestricted viewer, which includes every caller on a private instance | `owner` | own | exempt |
 | System caller: unrestricted viewer marked by `admission.WithSystemCaller` | `system:<name>` | own, per name | exempt |
 
+**Admission limits and visibility are separate.** B2 and L1 are admission limits: they never refuse the
+owner or a system caller. V1 is visibility: it refuses nothing and counts every scope key, the owner's
+included, so an owner-token loop (the owner's own extension or script on a private instance) still raises
+`ctxt.runtime.principal.rate_exceeded`, once per scope key per hour. The event's `principal` is the
+restricted principal's ID and is empty for the other scopes. `TestAdmissionEventPrincipalRateCountsTheOwner`
+pins this: 301 owner submissions in an hour record one event.
+
 A system mark counts only on an unrestricted viewer. On a restricted viewer it is ignored. **Named system
 callers:** `system:watcher` (the file watcher ingester). Any new system caller needs a line here. Each one
 adds 120/min and 250 pending to the worst case below.
@@ -91,7 +98,7 @@ The job row records its scope in `jobs.admission_scope`, which L1p counts. Jobs 
 | `Service.Enqueue` | `POST /api/v1/pipelines/enqueue`, `dpkms pipeline enqueue`, the `ctxt import` commands that post items | entry | kind `enqueue`: a separate kind because the job carries fewer fields than an analyze job (no expiry, no encryption), so an analyze request must never be answered by an enqueue job | yes |
 | `CreateBatch` | `POST /api/v1/import`, `ctxt import batch` | one token per request | no: the rows of one deliberate import | per record; stops at the first refusal (below) |
 | `SyncFeed`, `SyncAllFeeds` | `POST /feeds/{id}/sync`, `POST /feeds/sync`, `ctxt feed sync [--all]` | one token per call | no: a deliberate re-read; the feed step dedups items | per feed; the all-feeds sync stops at the first refusal and reports the feeds not synced |
-| `RunImporter` | `POST /importers/{slack,dropbox,discord}/run`, `ctxt import slack --server-dir`, `ctxt import discord --server-file`, `ctxt import dropbox --server-run` | entry, before validation reads the store | no: one explicit run; the importers' own dedup skips items already imported | yes |
+| `RunImporter` | `POST /importers/{slack,dropbox,discord}/run`, `ctxt import slack --server-dir`, `ctxt import discord --server-file` | entry, before validation reads the store | no: one explicit run; the importers' own dedup skips items already imported | yes |
 | Watcher → `Analyze` | in process, `system:watcher` | entry | no: the watcher skips unchanged content itself | B1, L1p (B2, L1 exempt) |
 | `CaptureToInbox` | `POST /api/v1/inbox`, `ctxt capture` to the inbox | entry | no job to answer with | B1, B2 only: no pending job is created |
 | `TriageInbox` | `POST /inbox/{id}/triage`, `ctxt inbox triage` | entry | no: runs once per item | yes; on refusal the item goes back to the inbox |
@@ -102,8 +109,13 @@ The job row records its scope in `jobs.admission_scope`, which L1p counts. Jobs 
 Admission is applied in the service whatever the viewer. It does not rely on the owner-only route gates.
 
 The importer runs and the all-feeds sync used to be REST-only under an owner waiver. Admission for them
-sits in service methods (`RunImporter`, `SyncAllFeeds`), each with a command, so admitting them adds no
-REST-only logic (ADR-093). Their waiver rows were removed along with the commands.
+sits in service methods (`RunImporter`, `SyncAllFeeds`), so admitting them adds no REST-only logic
+(ADR-093). The Slack and Discord runs and the all-feeds sync have commands, and their waiver rows were
+removed along with them. The Dropbox run has no command: its request carries the Dropbox access token,
+which the run's job stores in plain text (`docs/dpkms/privacy.md`). Giving it a command waits until the job
+carries a secret reference instead of the token, so `POST /importers/dropbox/run` stays REST-only under its
+owner waiver, admitted by `RunImporter` like the others. A Dropbox run with `since` is refused: the Dropbox
+fetcher has no time filter, and a cursor resumes a sync.
 
 **Batch import.** `CreateBatch` admits records in order and stops at the first refusal. The result gains
 `not_admitted_from` (the index of the first record not enqueued), `not_admitted_code` and `retry_after_s`,
@@ -162,8 +174,18 @@ D1 is also off for unresolved principals, which share one recorded principal, an
   - after a restart, an identical request from the last 10 minutes runs once more instead of merging;
   - several server processes sharing one Postgres each have their own `k`, so D1 merges only within one
     process, which is the same limit as the in-memory buckets.
-- **Atomicity:** lookup and insert happen under the same per-key lock, so concurrent identical submits
-  enqueue one job.
+- **Atomicity, within one process:** lookup and enqueue run under a striped in-process lock (64 mutexes,
+  picked by an FNV hash of principal and stored key; `lockDedupKey`, `internal/service/dedup.go:68-74`),
+  held from the lookup until the job is enqueued. Concurrent identical submits to one process enqueue one
+  job. The lock is in-process only, and no database lock (no Postgres advisory lock) is taken. A database
+  lock would serialise nothing more: each process stores keys under its own `k`, so two processes never
+  look up or write the same stored key, and D1 is per process whatever the lock. The concurrent subtest of
+  `RunDedupStorage` (20 identical submits over a slow lookup, run on SQLite by `TestDedupKeyStoredAsHMAC`
+  and on Postgres by the encrypted-anchor Postgres test) is the test that fails when the lock is removed:
+  it then gets more than one job.
+- **D1 is per process.** A deployment running several server processes on one Postgres is not protected
+  against duplicate floods across processes, only within each one. B1, H1 and L1p still bound such a flood
+  per process.
 - **Retention:** a sweep in the job maintenance loop clears `dedup_key` once its 10-minute window has
   passed, at most one sweep interval (1 min) later. Erasure (`EraseBySourceKey`, object delete) clears it on
   every job of that source or object, not only pending ones.
@@ -345,8 +367,14 @@ bounded by B1, H1 and L1p.
   for the rest.
 - Rate buckets, windows and the HMAC key are per process. A restart resets them, and several processes on
   one Postgres do not share them.
-- The in-memory counters and "once per window" sets are bounded at 4,096 keys each. Many distinct hosts or
-  keys can evict the entries behind a real runaway, so V1, V2 and `repeat_detected` can go quiet. This
+- The in-memory counters and "once per window" sets are bounded at 4,096 keys each (`eventKeys`). The
+  suppressions reuse the windowed LRU of `internal/ambient/dedup`, whose capacity is 4,096
+  (`internal/ambient/dedup/dedup.go:36`), and the counters take the same bound, so one size holds
+  everywhere. This is lower than the 10,000 keys first proposed because of memory: the V1 counter keeps up
+  to 301 timestamps per key, and filled to the bound it measured about 33 MiB of heap at 4,096 keys against
+  about 79 MiB at 10,000 (Go heap after GC, 24-byte timestamps, slices at exact size, so a floor). Many
+  distinct hosts or keys can evict the entries behind a real runaway, so V1, V2 and `repeat_detected` can
+  go quiet. This
   affects visibility only, not enforcement: B1, L1p and L1 have their own limiter and counts, and the keyed
   limiter evicts by idle time, so a busy key is never pushed out.
 - Spend is not capped (see Rationale).
@@ -363,7 +391,8 @@ bounded by B1, H1 and L1p.
 
 **What is processed.**
 
-- Per principal: submission counts (B1, V1, L1p), and the top 5 by submissions in the last hour.
+- Per scope key (a principal ID, or `owner`, `system:<name>` or `unresolved`): submission counts (B1, V1,
+  L1p), and the top 5 by submissions in the last hour.
 - Per job: `admission_scope`, which is the principal ID `user_principal` already holds, or `owner`,
   `system:<name>` or `unresolved`. This adds no new personal data.
 - Per profile and URL host: capture counts over 10 minutes (V2), and the top 5 hosts.
@@ -416,7 +445,7 @@ Operators of hosted instances carry it into their privacy notice.
 - **Migrations:** `jobs.run_after`, `jobs.dedup_key` and `jobs.admission_scope`, with their indexes, in one
   SQLite and Postgres migration pair.
 - **CLI:** `dpkmsclient` holds the resend loop and the per-client breaker; `ctxt job stats` and
-  `dpkms job stats`; `ctxt feed sync --all`; the importers' server-run flags.
+  `dpkms job stats`; `ctxt feed sync --all`; the Slack and Discord importers' server-run flags.
 - **Tests:** the dedup fixture and wire-field guard, the type-checked admission guard, per-path admission
   tests with restricted and owner viewers, and owner-only tests on HTTP, gRPC, SSE and the CLI.
 

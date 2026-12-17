@@ -135,6 +135,8 @@ Users can disable logs entirely or redirect them to encrypted sinks.
 
 To detect abuse and runaway loops, the server counts submissions per user and captures per website host (never full URLs or content) for at most one hour, keeps a fingerprint of each request for about 10 minutes to avoid running it twice, and keeps the resulting alerts in its event log for the event retention period (7 days by default). Only the instance owner can see them.
 
+A server-side Dropbox import (`POST /api/v1/importers/dropbox/run`) stores the Dropbox access token sent with the request in plain text in the run's job record, and it stays there after the run. It can be read from the jobs table and database backups, from job reads (`GET /api/v1/jobs` and `/api/v1/jobs/{id}`, gRPC `GetJob`, `ListJobs` and `WatchJob`, `dpkms job status --format json`), and it is passed to pod workers with the job. Job reads are owner-only. Until the job carries a secret reference instead, use a short-lived token for this import and revoke it afterwards; `ctxt import dropbox` keeps the token on the client.
+
 ---
 
 ## Data Sharing
