@@ -428,6 +428,23 @@ type AnalyzeResult struct {
 	// job, DuplicateAgeS its age, and nothing was enqueued.
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
+	// Status is "failed" when a resend marked NoReplay resolved to a
+	// failed job: JobID is that job, answered as it is, and Rerun is
+	// false. "" otherwise.
+	Status string `json:"status,omitempty"`
+	// Rerun is set, to false, with Status: the failed job was not re-run.
+	Rerun *bool `json:"replayed,omitempty"`
+}
+
+// keyHit is the answer to a submission whose idempotency key resolved
+// to job id: replayed, or, for a NoReplay resend of a failed job, that
+// job as it is.
+func keyHit(id string, failedKept bool) AnalyzeResult {
+	if failedKept {
+		rerun := false
+		return AnalyzeResult{JobID: id, Replayed: true, Status: string(storage.JobFailed), Rerun: &rerun}
+	}
+	return AnalyzeResult{JobID: id, Replayed: true}
 }
 
 // ID is the job ID, or the object ID when no job was enqueued.
@@ -510,11 +527,12 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 	// A replayed submission (same client-generated idempotency key) must
 	// resolve to the job the first attempt enqueued — a response lost in
 	// transit after the enqueue would otherwise duplicate the payload. A
-	// failed job is re-run under the same key instead.
-	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); err != nil {
+	// failed job is re-run under the same key instead, unless the
+	// request is an automatic resend (NoReplay).
+	if jobID, hit, kept, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey, req.NoReplay); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
-		return AnalyzeResult{JobID: jobID, Replayed: true}, nil
+		return keyHit(jobID, kept), nil
 	}
 
 	// Content dedup, after the idempotency key: an identical request in
@@ -604,8 +622,8 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 		// Lost the insert race against a concurrent replay: the partial
 		// unique index on the key rejected this row, so the surviving job
 		// is the answer.
-		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); lerr == nil && hit {
-			return AnalyzeResult{JobID: jobID, Replayed: true}, nil
+		if jobID, hit, kept, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey, req.NoReplay); lerr == nil && hit {
+			return keyHit(jobID, kept), nil
 		}
 		return AnalyzeResult{}, err
 	}
@@ -1405,7 +1423,9 @@ func idempotencyKeyOf(ctx context.Context, key string) string {
 // dedupeOnIdempotencyKey resolves a client-generated idempotency key to the
 // job the caller's own principal submitted with it, re-running it when it
 // failed (rerunFailed). hit reports whether a job was found; the empty key
-// never matches (keyless submissions keep minting fresh jobs).
+// never matches (keyless submissions keep minting fresh jobs). With
+// noReplay (a client's automatic resend) a failed job is not re-run:
+// failedKept reports it, and the job is answered as it is.
 //
 // Jobs are owner-only (ADR-080 §6), so the scoped store refuses a
 // restricted caller's job reads. The lookup reads the unscoped store
@@ -1413,24 +1433,27 @@ func idempotencyKeyOf(ctx context.Context, key string) string {
 // only ever resolves to a job it submitted, and another principal's use of
 // the same key is neither matched nor revealed (keys are unique per
 // principal, not across them).
-func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, t admitTicket, key string) (jobID string, hit bool, err error) {
+func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, t admitTicket, key string, noReplay bool) (jobID string, hit, failedKept bool, err error) {
 	if key == "" {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	principal, _ := submittingPrincipal(ctx)
 	existing, err := s.store.Jobs().GetByIdempotencyKey(ctx, principal, key)
 	if err != nil {
-		return "", false, fmt.Errorf("idempotency lookup: %w", err)
+		return "", false, false, fmt.Errorf("idempotency lookup: %w", err)
 	}
 	if existing == nil {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	if existing.Status == storage.JobFailed {
+		if noReplay {
+			return existing.ID, true, true, nil
+		}
 		if err := s.rerunFailed(ctx, t, existing.ID); err != nil {
-			return "", false, err
+			return "", false, false, err
 		}
 	}
-	return existing.ID, true, nil
+	return existing.ID, true, false, nil
 }
 
 // rerunFailed re-runs the failed job a replayed key resolved to (ADR-092
@@ -1493,10 +1516,10 @@ func (s *Service) EnqueueSubmission(ctx context.Context, req AnalyzeRequest) (An
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
 	// Same replay contract as Analyze: a key already enqueued wins.
-	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); err != nil {
+	if jobID, hit, kept, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey, req.NoReplay); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	} else if hit {
-		return AnalyzeResult{JobID: jobID, Replayed: true}, nil
+		return keyHit(jobID, kept), nil
 	}
 
 	storedKey, release, dup, err := s.contentDedup(ctx, req.dedupKey, now)
@@ -1556,8 +1579,8 @@ func (s *Service) EnqueueSubmission(ctx context.Context, req AnalyzeRequest) (An
 		}
 		// Lost the insert race against a concurrent replay; the surviving
 		// job carrying this key is the answer.
-		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); lerr == nil && hit {
-			return AnalyzeResult{JobID: jobID, Replayed: true}, nil
+		if jobID, hit, kept, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey, req.NoReplay); lerr == nil && hit {
+			return keyHit(jobID, kept), nil
 		}
 		return AnalyzeResult{}, err
 	}

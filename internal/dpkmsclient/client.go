@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"hop.top/kit/go/console/output"
+	"hop.top/kit/go/core/breaker"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 )
@@ -59,12 +60,17 @@ type Client struct {
 	hc    *http.Client
 	// header is sent on every request (WithHeader).
 	header http.Header
+	// breaker stops the command after ServerFailures failures in a row.
+	breaker breaker.Breaker
+	// retry is how requests are resent; nil sends each once.
+	retry *RetryPolicy
 }
 
 type options struct {
 	timeout   time.Duration
 	transport http.RoundTripper
 	header    http.Header
+	retry     *RetryPolicy
 }
 
 // Option configures a Client.
@@ -107,10 +113,12 @@ func New(ep Endpoint, opts ...Option) (*Client, error) {
 	}
 	base := strings.TrimRight(ep.URL, "/")
 	return &Client{
-		base:   base,
-		shown:  config.RedactDSN(base),
-		token:  ep.Token,
-		header: o.header,
+		base:    base,
+		shown:   config.RedactDSN(base),
+		token:   ep.Token,
+		header:  o.header,
+		breaker: newServerBreaker(config.RedactDSN(base)),
+		retry:   o.retry,
 		// A nil Transport resolves http.DefaultTransport per request, so
 		// wrappers installed on it later (test guards, kit's offline
 		// policy) still apply.
@@ -141,6 +149,14 @@ type Request struct {
 	// Header adds request headers, e.g. X-Ctxt-Note. It cannot replace
 	// Authorization, Content-Type or Accept.
 	Header http.Header
+	// Resend, when set, makes the request one the client may resend on
+	// its own (WithRetry), with Resend as the body: the same submission
+	// under the same idempotency key, marked no_replay. nil: sent once.
+	Resend any
+	// ResendOnlyWhenAsked limits resends to a 429 or 503 with
+	// Retry-After, which ran nothing: for a request without an
+	// idempotency key, a network failure or 5xx is not resent.
+	ResendOnlyWhenAsked bool
 }
 
 // Get issues GET path?query and decodes a 2xx JSON body into out.
@@ -182,8 +198,39 @@ func (c *Client) DoAccepted(ctx context.Context, r Request, out, accepted any) (
 	return false, c.decode(r, body, out)
 }
 
-// send sends r once and returns the status and body of a 2xx answer.
+// send sends r and returns the status and body of a 2xx answer. A
+// request with Resend is resent as the retry policy says. Every try
+// counts on the server breaker: once it opens the command stops with
+// exit 6, and later requests are not sent.
 func (c *Client) send(ctx context.Context, r Request) (int, []byte, error) {
+	for attempt := 0; ; attempt++ {
+		if err := c.breaker.Allow(); err != nil {
+			return 0, nil, c.unreachable(nil)
+		}
+		status, body, err := c.sendOnce(ctx, r)
+		failed := serverFailed(ctx, err)
+		if ctx.Err() == nil {
+			c.breaker.Record(!failed, 1)
+		}
+		if failed && c.breaker.State() == breaker.Open {
+			return 0, nil, c.unreachable(err)
+		}
+		if err == nil {
+			return status, body, nil
+		}
+		wait, again := c.resendAfter(ctx, r, err, attempt)
+		if !again {
+			return 0, nil, err
+		}
+		if serr := c.sleep(ctx, wait); serr != nil {
+			return 0, nil, err
+		}
+		r.Body = r.Resend
+	}
+}
+
+// sendOnce sends r once and returns the status and body of a 2xx answer.
+func (c *Client) sendOnce(ctx context.Context, r Request) (int, []byte, error) {
 	req, err := c.newRequest(ctx, r)
 	if err != nil {
 		return 0, nil, err

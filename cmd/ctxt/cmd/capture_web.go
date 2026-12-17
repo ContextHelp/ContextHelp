@@ -258,6 +258,7 @@ func addCaptureSubmitFlags(c *cobra.Command, item bool) {
 	f.String("auth-state-file", "", "read the opaque auth state from file F (- for stdin)")
 	f.String("auth-state", "", `"-" reads the auth state from stdin; it is never taken from the command line`)
 	f.Bool("wait", false, "block until the job completes")
+	addMaxRetriesFlag(c)
 }
 
 // inlineTextFlag registers --name as a hidden flag that refuses any
@@ -735,18 +736,29 @@ func strictJSON(raw string, v any) error {
 // under a machine format, else the job (and list) it settled as. --wait
 // polls the job until it settles.
 func postCapture(cmd *cobra.Command, path string, body any) error {
-	client, err := newDpkmsClient(cmd, captureTimeout)
+	retry, err := retryOption(cmd)
+	if err != nil {
+		return err
+	}
+	client, err := newDpkmsClient(cmd, captureTimeout, retry)
+	if err != nil {
+		return err
+	}
+	resend, err := noReplayBody(body)
 	if err != nil {
 		return err
 	}
 	ctx := cmd.Context()
 	var raw json.RawMessage
-	if err := client.Post(ctx, path, body, &raw); err != nil {
+	if err := client.Do(ctx, dpkmsclient.Request{Method: http.MethodPost, Path: path, Body: body, Resend: resend}, &raw); err != nil {
 		return err
 	}
 	var res service.CaptureItemResult
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return fmt.Errorf("decode capture answer: %w", err)
+	}
+	if res.Status == string(storage.JobFailed) {
+		return keptFailed(ctx, client, res.JobID)
 	}
 	out := cmd.OutOrStdout()
 	if res.Deduplicated != "" {

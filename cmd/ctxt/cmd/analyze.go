@@ -111,6 +111,7 @@ func init() {
 	analyzeCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	analyzeCmd.Flags().Bool("wait", false, "block until job completes")
 	analyzeCmd.Flags().String("stance", "", "the owner's stance: "+storage.StanceNames())
+	addMaxRetriesFlag(analyzeCmd)
 	addEnqueueLLMTimeoutFlag(analyzeCmd)
 
 	// Mirror flags on rootCmd (local, not persistent) so `ctxt <content> --type url` works
@@ -130,6 +131,7 @@ func init() {
 	rootCmd.Flags().String("data", "", "structured JSON object stored as object metadata, inline or @file (max 256 KiB)")
 	rootCmd.Flags().Bool("wait", false, "block until job completes")
 	rootCmd.Flags().String("stance", "", "the owner's stance: "+storage.StanceNames())
+	addMaxRetriesFlag(rootCmd)
 	addEnqueueLLMTimeoutFlag(rootCmd)
 
 	// Bind viper keys: RunAnalyze reads from cmd.Flags() directly, so viper bindings
@@ -219,7 +221,11 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	}
 
 	// The one instance this invocation talks to (see resolveEndpoint).
-	client, _, err := enqueueClient(cmd)
+	retry, err := retryOption(cmd)
+	if err != nil {
+		return err
+	}
+	client, _, err := enqueueClient(cmd, retry)
 	if err != nil {
 		return err
 	}
@@ -314,6 +320,9 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 		Note:     note,
 		Data:     data,
 		Stance:   flagString(cmd, "stance", "analyze.stance"),
+		// --idempotency-key, else a fresh key: one run is one submission,
+		// resent under the same key.
+		IdempotencyKey: submissionKey(cmd),
 	}
 	if callTimeout > 0 {
 		req.LLMTimeout = callTimeout.String()
@@ -330,6 +339,9 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	res, err := client.AnalyzeSubmission(ctx, req)
 	if err != nil {
 		return err
+	}
+	if res.Status == string(storage.JobFailed) {
+		return keptFailed(ctx, client, res.JobID)
 	}
 
 	// A raw submission (or a duplicate the policy drops) settles on an

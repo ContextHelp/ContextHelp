@@ -275,7 +275,7 @@ var commonBody = map[string]any{
 	"profile": "p", "note": "n", "hints": []string{"h"}, "mentions": []string{"@a.b"}, "stance": "agree",
 	"source_key": "sk", "pipeline": "text.short", "auth_state": "state-a", "expires_at": "2027-01-02T03:04:05Z",
 	"expiry_scope": "pii", "encrypt": true, "encrypt_scope": "all",
-	"idempotency_key": "idem", "sitting_id": "sit", "attach_to": "obj-1",
+	"idempotency_key": "idem", "no_replay": true, "sitting_id": "sit", "attach_to": "obj-1",
 	"suggestions_feedback": []map[string]any{{"kind": "tag", "value": "x", "accepted": true}},
 }
 
