@@ -126,3 +126,37 @@ func (c *breakerClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 	c.mu.Unlock()
 }
+
+// An explicit retry of a failed job is not refused while the job's
+// provider is down: the job goes back to pending at once and the worker's
+// breaker defers it at start. Only a replay by idempotency key is held
+// back.
+func TestRetryJobWhileProviderDown(t *testing.T) {
+	clk := newAdmissionClock()
+	svc := admittedService(t, clk)
+	svc.Pipes.Upsert("embed.test", &pipeline.Pipeline{PipelineName: "embed.test", Steps: []pipeline.PipelineStep{
+		embedNeed{pipeline.NewBaseContract(pipeline.StepContract{Resources: []string{pipeline.ResourceEmbedding}})},
+	}})
+	b := providers.NewBreakers(providers.BreakersOptions{Clock: &breakerClock{now: clk.Now()}})
+	t.Cleanup(b.Close)
+	svc.SetRuntimeSources(b, nil)
+
+	ctx := ownerCtx()
+	req := AnalyzeRequest{Content: "needs vectors", Type: "text", Source: "cli", Pipeline: "embed.test", IdempotencyKey: "retry-down"}
+	first, err := svc.SubmitAnalyze(ctx, req)
+	require.NoError(t, err)
+	require.NoError(t, svc.store.Jobs().Fail(context.Background(), first.JobID, "embedder down"))
+	openEmbedder(t, b)
+
+	_, err = svc.SubmitAnalyze(ctx, req)
+	var pu *admission.ProviderUnavailableError
+	require.ErrorAs(t, err, &pu, "a replay is refused")
+
+	require.NoError(t, svc.RetryJob(ctx, first.JobID), "an explicit retry is not")
+	job, err := svc.store.Jobs().Get(context.Background(), first.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.JobPending, job.Status)
+	stats, err := svc.JobStats(ctx)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, stats.Window1h.ReplaysDeferred, "only the replay was deferred")
+}

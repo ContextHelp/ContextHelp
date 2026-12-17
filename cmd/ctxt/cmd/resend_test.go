@@ -279,3 +279,80 @@ func TestImporterServerRunWaitsOutRetryAfter(t *testing.T) {
 	require.Error(t, err)
 	assert.EqualValues(t, 3, n.Load(), "a 502 is not resent")
 }
+
+// refuseFirstPost answers the first POST to path with 503
+// PROVIDER_UNAVAILABLE and Retry-After 5, as the instance does for a
+// replay while the job's provider is down, and passes everything else
+// through to target. It records the POST bodies of path.
+type refuseFirstPost struct {
+	target, path string
+	mu           sync.Mutex
+	bodies       []map[string]any
+}
+
+func (p *refuseFirstPost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	if r.Method == http.MethodPost && r.URL.Path == p.path {
+		var m map[string]any
+		_ = json.Unmarshal(body, &m)
+		p.mu.Lock()
+		p.bodies = append(p.bodies, m)
+		first := len(p.bodies) == 1
+		p.mu.Unlock()
+		if first {
+			w.Header().Set("Retry-After", "5")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"code":"PROVIDER_UNAVAILABLE","message":"provider unavailable: retry after 5s",`+
+				`"details":{"provider":"provider.embedder","retry_after_s":5}}}`)
+			return
+		}
+	}
+	req, _ := http.NewRequestWithContext(r.Context(), r.Method, p.target+r.URL.RequestURI(), bytes.NewReader(body))
+	req.Header = r.Header.Clone()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	for k, vs := range resp.Header {
+		w.Header()[k] = vs
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// A deliberate replay of a failed job refused with 503
+// PROVIDER_UNAVAILABLE is waited out and resent automatically; that
+// resend is marked no_replay like every automatic resend, so the instance
+// answers the failed job without re-running it and the command reports
+// it failed, not re-run, with the command that re-runs it.
+func TestCLIReplayAfterProviderUnavailableIsNotReRun(t *testing.T) {
+	waits := recordWaits(t)
+	db := setupTestDB(t)
+	out, err := db.exec("analyze", "replayed while the embedder is down", "--idempotency-key", "pu-replay")
+	require.NoError(t, err, out)
+	jobs, _, err := db.Driver.Jobs().List(context.Background(), storage.JobFilter{})
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	jobID := jobs[0].ID
+	require.NoError(t, db.Driver.Jobs().Fail(context.Background(), jobID, "embedder down"))
+
+	proxy := &refuseFirstPost{target: db.Server.URL, path: "/api/v1/analyze"}
+	srv := httptest.NewServer(proxy)
+	t.Cleanup(srv.Close)
+	_, err = db.exec("analyze", "replayed while the embedder is down", "--idempotency-key", "pu-replay", "--server", srv.URL)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "job "+jobID+" failed: embedder down; not re-run automatically")
+	assert.Contains(t, err.Error(), "ctxt job retry "+jobID)
+
+	assert.Equal(t, []time.Duration{5 * time.Second}, *waits)
+	require.Len(t, proxy.bodies, 2)
+	assert.NotContains(t, proxy.bodies[0], "no_replay", "the deliberate replay is not marked")
+	assert.Equal(t, true, proxy.bodies[1]["no_replay"], "the automatic resend is marked")
+	job, err := db.Driver.Jobs().Get(context.Background(), jobID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.JobFailed, job.Status)
+	assert.Zero(t, job.ReplayCount)
+}
