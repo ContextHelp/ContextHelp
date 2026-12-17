@@ -300,8 +300,8 @@ Poll `GET /jobs/{job_id}` only for a `job_id`.
 
 ## Capture
 
-Browser capture endpoints: each turns a page, a text selection or one
-element into an `/analyze` submission. They take `write:objects`; the
+Browser capture endpoints: each turns a page, a text selection, one or
+more elements of a page, or a list item into an `/analyze` submission. They take `write:objects`; the
 `url` becomes the job's and the object's `source` exactly as posted. The
 server does not normalize it (no fragment stripping, no tracking-parameter
 removal, no case folding): the client normalizes before sending, so the
@@ -311,7 +311,7 @@ same page captured twice carries the same `source`.
 | --- | --- | --- | --- |
 | `POST /capture/page` | `write:objects` | `url` | `content` (the page text the client extracted), or, when `content` is empty, the page the server fetches from `url` |
 | `POST /capture/selection` | `write:objects` | `selection` | the selected text |
-| `POST /capture/element` | `write:objects` | `content` | the element's text; `selector` names it |
+| `POST /capture/element` | `write:objects` | `elements` | one or more elements of a page, as one object: each element's text, its `selector`, and an optional `heading` |
 | `POST /capture/item` | `write:objects` | `content`, `list.url` | one item of a list or grid, as its own object linked into the list object |
 | `POST /capture/preview` | `write:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
@@ -326,15 +326,15 @@ answers:
 | --- | --- |
 | `POST /capture/page` | `ctxt capture page <url>` (`--stdin` or `--content-file F` for the text; none: the server fetches) |
 | `POST /capture/selection` | `ctxt capture selection <url>` (`--text-file F` or `--stdin`, `--anchor-file F`) |
-| `POST /capture/element` | `ctxt capture element <url> --selector S` (`--content-file F` or `--stdin`) |
+| `POST /capture/element` | `ctxt capture element <url>` (`--elements-file F`, or repeated `--selector S --content-file F`) |
 | `POST /capture/item` | `ctxt capture item --list-url U` (`--fields-file F`, `--list-query-file F`, `--source`) |
 | `POST /capture/preview` | `ctxt capture preview <url>` |
 | `GET /capture/recent` | `ctxt capture recent` |
 | `GET /captures` | `ctxt capture highlights <url>` (`--cursor C`, `--all`) |
 | `GET /lists/{id}/items` | `ctxt items <list-id>` (`--source S` or `--source-file F`, `--limit N`, `--cursor C`, `--all`) |
 
-Titles, notes, selections, content, item fields, list queries and
-`auth_state` are read from a file or stdin (`--note-file F`, `--note -`,
+Titles, notes, selections, content, element contents, item fields, list
+queries and `auth_state` are read from a file or stdin (`--note-file F`, `--note -`,
 `--auth-state-file F`, `--auth-state -`), never from the command line. A
 URL may come from `--url-file F` (`--list-url-file`, `--source-file` on
 `item`) to keep it out of shell history. The shared flags fill these body
@@ -393,9 +393,79 @@ Allowed origins can read `X-Request-ID` and `X-Search-History`
 ```
 
 `/capture/selection` sends `selection` in place of `content`, and may add
-`anchor` (below); `/capture/element` adds `selector`. Every body also takes `auth_state`,
+`anchor` (below); `/capture/element` sends `elements` in place of
+`content` (below). Every body also takes `auth_state`,
 `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope`, as `POST
 /analyze` does.
+
+#### Elements (`/capture/element`)
+
+```json
+{
+  "url": "https://example.com/report",
+  "title": "Q3 report",
+  "elements": [
+    { "selector": "#summary", "content": "## Summary\n\nRevenue up 12%.", "heading": "Q3 report" },
+    { "selector": "main table:nth-of-type(2)", "content": "| a | b |\n|---|---|\n| 1 | 2 |" }
+  ],
+  "hints": ["finance"],
+  "idempotency_key": "<client-generated uuid>"
+}
+```
+
+`elements` (required, 1 to 50 items) are the parts of the page the
+capture takes, in the order the client chose; the server keeps that
+order. Each item:
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `selector` | yes | where the content came from on the page (a CSS selector): not blank, valid UTF-8, at most 4096 bytes, no control, bidi or line/paragraph separator characters, not repeated within the capture |
+| `content` | yes | the element's text (markdown or any text): valid UTF-8, not empty after trimming whitespace, at most 512 KiB (524288 bytes) |
+| `heading` | no | a label for the part, such as the nearest heading on the page: at most 1024 characters, valid UTF-8, none of the characters `selector` refuses, and no zero-width or invisible characters (U+200B–U+200D, U+FEFF, U+00AD) |
+
+The limits hold on every instance, private ones included. A body that
+breaks one is refused whole, before anything is looked up or enqueued
+(see Errors); the message names the element's index and the limit,
+never the value (`elements[1].content is 600000 bytes, the limit is
+524288`). A top-level `selector` or `content` is ignored, so a body
+without `elements` is `400 MISSING_ELEMENTS`.
+
+The capture is one object. Its content is the elements' contents in
+order, each as sent, separated by a blank line (`"\n\n"`); a capture of
+one element has exactly that element's content, so its content hash,
+duplicate check and keyed repeat are what they would be for that text
+alone. Selectors and headings are never put into the content.
+
+Selectors and headings are kept, in order and without the content, as
+the object's `metadata.elements` (`[{"selector": "…", "heading": "…"}]`,
+`heading` only when sent) and on the job (`user_elements`, see `GET
+/jobs/{id}`). A later capture that updates or repeats the object
+replaces them; one without `elements` leaves them alone.
+
+- **Encrypted capture** (`encrypt` or `encrypt_scope`): a `heading` is
+  refused (`400 INVALID_REQUEST`: it would quote the page in clear).
+  Selectors are accepted but not stored: the job and the object keep no
+  selectors or headings. The content is captured as on any encrypted
+  capture. A capture that updates or repeats an encrypted object stores
+  none either.
+- **Logged-in page** (`auth_state` set and not `unknown`): a `heading`
+  is refused (`400 INVALID_REQUEST`: it would quote a logged-in page).
+  Selectors are stored.
+- **Sharing**: a viewer of a shared object sees `metadata.elements` only
+  when the share shows the object's content. When it does not, they are
+  removed from the object's metadata, and each selector and heading of 6
+  characters or more is replaced by `[content]` wherever else it occurs
+  in the response, except where it also appears in a field the viewer
+  sees on the same object.
+- **Expiry and delete**: a scoped expiry redaction removes
+  `metadata.elements`; deleting the object, or an erasure tombstone,
+  clears `user_elements` from the job.
+- **Display**: selectors and headings come from the page. A client shows
+  them as text only, never as HTML; the server stores them as given
+  (after the checks above) and does not escape them.
+
+The server does not redact selectors or headings; a client redacts
+them as it does the note.
 
 Supplied content (a page with `content`, a selection, an element) is
 always submitted as `type: "text"` under the `url` as source, whatever it
@@ -440,7 +510,7 @@ The seven optional submission fields mean what they mean on `POST /analyze`:
 - `profile`: the focus-profile slug the object is partitioned to. Empty = no profile.
 - `source_key`: external dedup key, at most 512 bytes (over it: `400 INVALID_REQUEST`); one of the reserved list-key form (`…#list`, see [The list object](#the-list-object)) is `400 INVALID_REQUEST`. A capture whose key matches a stored object updates it instead of creating another (see `source_key` under `POST /analyze`).
 - `stance`: the owner's stance, one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; absent or `null` is none. Another value: `400 INVALID_REQUEST`, naming the allowed set. The same passage captured again under its `source_key` with a new stance updates the stored object's stance and appends to its history; no duplicate is created. A capture without a stance leaves a stored one alone. From a restricted principal: `403 OWNER_ONLY_FIELD`, nothing stored.
-- `anchor` (`/capture/selection` only): the selection's text-quote anchor, `{ "exact": "…", "prefix": "…", "suffix": "…" }`, kept so a client can find and repaint the highlight when the page is visited again (`GET /captures`). `exact` is the quoted text and is required (not blank); `prefix` and `suffix` are the text just before and after it and may be empty. Limits: `exact` at most 16 KiB; `prefix` and `suffix` at most 64 characters (Unicode code points) each, enough for a client keeping 32 per side and too little to carry page text the user did not select; all valid UTF-8 without NUL. An anchor that breaks a limit, an empty `{}`, or an anchor on a capture with `encrypt` or `encrypt_scope` (the anchor is stored in clear and quotes the content) is `400 INVALID_REQUEST` naming the anchor; nothing is enqueued. The anchor is stored as the object's `metadata.anchor` and replaced by a later capture that updates or repeats the object. An anchor is never stored on an encrypted object: it is refused on an encrypted capture (above), and dropped, the rest of the capture applied, when a capture updates or repeats an object that is encrypted; such an object is never returned as a highlight. The server does not redact the anchor. Clients are expected to redact it as they do the note; the browser extension does not send anchors until it does. A viewer of a shared object sees it only when the share shows the object's content; a scoped expiry redaction removes it, and deleting the object clears it from the job.
+- `anchor` (`/capture/selection` only): the selection's text-quote anchor, `{ "exact": "…", "prefix": "…", "suffix": "…" }`, kept so a client can find and repaint the highlight when the page is visited again (`GET /captures`). `exact` is the quoted text and is required (not blank); `prefix` and `suffix` are the text just before and after it and may be empty. Limits: `exact` at most 16 KiB; `prefix` and `suffix` at most 64 characters (Unicode code points) each, enough for a client keeping 32 per side and too little to carry page text the user did not select; all valid UTF-8 without NUL. An anchor that breaks a limit, an empty `{}`, or an anchor on a capture with `encrypt` or `encrypt_scope` (the anchor is stored in clear and quotes the content) is `400 INVALID_REQUEST` naming the anchor; nothing is enqueued. The anchor is stored as the object's `metadata.anchor` and replaced by a later capture that updates or repeats the object. An anchor is never stored on an encrypted object: it is refused on an encrypted capture (above), and dropped, the rest of the capture applied, when a capture updates or repeats an object that is encrypted; such an object is never returned as a highlight. The server does not redact the anchor. Clients are expected to redact it as they do the note; the browser extension does not send anchors until it does. A viewer of a shared object sees it only when the share shows the object's content; when the share does not, the anchor's text is not served in any other field of the response either (each part of 6 characters or more is replaced by `[content]`, except where it also appears in a field the viewer sees on the same object), whatever else the share shows. A scoped expiry redaction removes it, and deleting the object clears it from the job.
 - `idempotency_key`: one client-generated key per logical capture (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). Keys are scoped to the submitting principal, owner and restricted alike: a replay carrying a key the same principal already submitted answers `202` with that job's `job_id` and enqueues nothing, and two concurrent replays resolve to one job. A capture never runs twice to completion, but a replay of a failed job re-runs it: the job goes back to `pending` under the same key and the answer is the same `job_id` (keys are unique per principal, so the re-run is that job, not a new one; poll it as before). The replay re-runs the job as first submitted, whatever the replayed body holds, with fresh worker retries. The move from `failed` is atomic, so concurrent replays of one failed job enqueue exactly one run. A re-run that fails again may be replayed again; a `pending`, `running` or `completed` job is never re-run, and the replay answers it as it is. Another principal's use of the same key is never matched or revealed; its capture gets a job of its own. A restricted caller with no resolved principal gets no replay dedupe: each post enqueues.
 - The failed-job replay applies to every endpoint that takes an `idempotency_key`: `POST /analyze`, `POST /pipelines/enqueue`, every capture endpoint, `POST /capture/item` and the inbox (a keyed note is a `completed` job, so its replay never re-runs), Go client (`internal/dpkmsclient`) calls included. Each re-run is a full pipeline run. Replays are not capped; each re-run is counted on the job (`replay_count`, see `GET /jobs/{id}`).
 
@@ -562,6 +632,10 @@ Errors:
 | --- | --- | --- |
 | `400` | `BAD_REQUEST` | body not JSON |
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
+| `400` | `MISSING_ELEMENTS` | `/capture/element`: `elements` absent, `null` or empty (a body with a top-level `selector` or `content` instead) |
+| `400` | `MISSING_SELECTOR` | `/capture/element`: an element's `selector` blank or absent; the message names the index |
+| `400` | `MISSING_CONTENT` | `/capture/element`: an element's `content` empty or whitespace only; the message names the index |
+| `400` | `INVALID_REQUEST` | `/capture/element`: more than 50 elements; an element's `selector`, `content` or `heading` over its limit, not valid UTF-8 or holding a refused character; a `selector` repeated; a `heading` on an encrypted capture or on one with `auth_state` set and not `unknown`; the message names the index and the limit, never the value; nothing enqueued |
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
 | `400` | `INVALID_REQUEST` | `stance` outside `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; the message names the allowed set; nothing enqueued |
 | `400` | `INVALID_REQUEST` | `anchor` without `exact`, over a limit, not text, or on an encrypted capture; nothing enqueued |
@@ -866,7 +940,9 @@ The last 10 jobs whose `source` starts with `http`, newest first: URL
 captures from any surface, not only the browser extension, and every
 browser capture (a page with or without `content`, a selection, an
 element). A job with no
-source (plain text) or a `file://` source is not listed.
+source (plain text) or a `file://` source is not listed. An element
+capture's job carries `user_elements`, its selectors and headings in
+order (absent on other jobs, and on an encrypted element capture).
 
 Owner-only: a restricted principal is answered `403 NOT_SHARED`. Any
 other failure is `500 LIST_FAILED` with the generic message `internal
@@ -935,7 +1011,8 @@ history probe on `GET /search`) can rely on it here.
   was in `source`, tracking keys and fragment included, so it is found
   by its key. The match is exact text, not a pattern. A page capture,
   an element, or a selection sent without `anchor` is not a highlight
-  and is not listed.
+  and is not listed. An element capture's parts are in its object's
+  `metadata.elements`, not in this listing.
 - **Order and pages.** Oldest first (`created_at`, then `object_id`), at
   most 500 a page; `total` counts `data`. `next_cursor` is an opaque string while more follow, `null` on the
   last page; pass it back as `cursor` with the same `source`. A cursor is
@@ -1130,6 +1207,8 @@ Query Parameters:
 ### `GET /jobs/{id}`
 
 Returns one job in the same shape. Scope: `read:jobs`. An unknown ID is 404 `NOT_FOUND`. CLI: `ctxt job status`.
+
+An element capture's job carries `user_elements`, `[{"selector": "…", "heading": "…"}]` in the capture's order (absent on other jobs and on an encrypted element capture), on `GET /jobs`, `GET /jobs/{id}` and `GET /capture/recent`. Job reads are the owner's: a restricted principal or a session that is not the owner's is refused `403 NOT_SHARED`. The gRPC `Job` message does not carry it. `ctxt job status` lists the elements as text; `ctxt capture recent` shows the selectors in an `Elements` column.
 
 `replay_count` counts the replays of the job's `idempotency_key` that re-ran it after it failed (see the capture `idempotency_key`); `0` for a job never re-run. It goes up by one with each move from `failed` back to `pending`, in the same atomic update: concurrent replays that re-run the job once count once, and a replay answered with a `pending`, `running` or `completed` job counts nothing. It is for observability only: nothing caps replays or acts on the count. Each re-run is also logged (`replay_count` field), and `GET /stats` sums the counts as `jobs.replays`. `ctxt job status` and `ctxt job list` print the count (`Replays`), and `ctxt stats` the sum.
 
