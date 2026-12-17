@@ -341,14 +341,21 @@ const ReplayProviderWait = 30 * time.Second
 // open, or half-open with the probe out): *admission.
 // ProviderUnavailableError with the cooldown left, at most
 // ReplayProviderWait, and the job stays failed. Outside a running server
-// nothing is refused.
+// nothing is refused. A job that is gone is not refused here (the re-run
+// answers it); a failed lookup is returned.
 func (s *Service) providersReadyFor(ctx context.Context, id string) error {
 	src := s.runtimeSources()
 	if src == nil || src.breakers == nil {
 		return nil
 	}
 	job, err := s.store.Jobs().Get(ctx, id)
-	if err != nil || job == nil {
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("replay provider check: %w", err)
+	}
+	if job == nil {
 		return nil
 	}
 	provider, until, unavailable := jobs.UnavailableProvider(ctx, s.Pipes, src.breakers, job.Pipeline)

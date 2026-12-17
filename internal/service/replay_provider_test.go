@@ -109,6 +109,42 @@ func TestReplayNoBreakersOutsideServer(t *testing.T) {
 	assert.NoError(t, svc.providersReadyFor(ownerCtx(), "missing"))
 }
 
+// jobGetFailDriver answers every job lookup by id with err.
+type jobGetFailDriver struct {
+	storage.StorageDriver
+	err error
+}
+
+func (d jobGetFailDriver) Jobs() storage.JobStore {
+	return jobGetFailJobs{JobStore: d.StorageDriver.Jobs(), err: d.err}
+}
+
+type jobGetFailJobs struct {
+	storage.JobStore
+	err error
+}
+
+func (j jobGetFailJobs) Get(context.Context, string) (*storage.Job, error) { return nil, j.err }
+
+// In a running server, a replay whose job is gone is not held back for
+// providers (the re-run answers the missing job), but a failing job
+// lookup refuses it with that error rather than re-running blind.
+func TestReplayProviderCheckLookupErrors(t *testing.T) {
+	b := providers.NewBreakers(providers.BreakersOptions{})
+	t.Cleanup(b.Close)
+
+	svc := admittedService(t, newAdmissionClock())
+	svc.SetRuntimeSources(b, nil)
+	assert.NoError(t, svc.providersReadyFor(ownerCtx(), "missing"))
+
+	boom := errors.New("disk I/O error")
+	failing := serviceOn(t, jobGetFailDriver{StorageDriver: sqliteDriver(t), err: boom})
+	failing.SetRuntimeSources(b, nil)
+	err := failing.providersReadyFor(ownerCtx(), "any")
+	require.ErrorIs(t, err, boom)
+	assert.False(t, admission.Refused(err))
+}
+
 // breakerClock is a settable clock for the provider breakers.
 type breakerClock struct {
 	mu  sync.Mutex
