@@ -234,6 +234,20 @@ regexes = [
   '''^tok-[a-z0-9]+-fixture-[0-9a-f]+$''',
 ]
 
+# The content dedup key vectors: each case's "key" is a lowercase hex
+# SHA-256 of a request body, not a credential. Scoped like the fixture
+# tokens above: that one file, and only a value of exactly 64 hex digits.
+[[allowlists]]
+description = "Content dedup key test vectors"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''(?:^|/)internal/service/testdata/dedup-key-v1\.json$''',
+]
+regexes = [
+  '''^[0-9a-f]{64}$''',
+]
+
 #############################################################################
 # Global Settings
 #############################################################################
