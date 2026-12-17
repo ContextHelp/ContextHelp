@@ -38,6 +38,9 @@ const EXO_SUBSTRATE_RUNTIME_DEPS = ['@wxt-dev/browser', '@webext-core/match-patt
 export const INLINED_STYLESHEETS = ['tailwindcss'];
 
 const LICENSE_FILE = /^(licen[cs]e|copying)([.-].*)?$/i;
+// Notices a package ships beside its licence: attributions for code it
+// vendors from others (an Apache NOTICE, a third-party notices file).
+const NOTICE_FILE = /^(notice|third[-_]party[-_]notices)([.-].*)?$/i;
 
 // Marks an entry whose licence text is the MIT template filled from
 // package.json, so a reviewer can tell it from text the package ships. Every
@@ -92,6 +95,15 @@ function holderOf(pkg) {
   return name || `the ${pkg.name} authors`;
 }
 
+/** The notices files the package in `dir` ships, sorted by name. */
+function noticeTexts(dir) {
+  return fs
+    .readdirSync(dir)
+    .filter((f) => NOTICE_FILE.test(f) && fs.statSync(path.join(dir, f)).isFile())
+    .sort()
+    .map((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim());
+}
+
 /** Licence texts of the package in `dir`, and whether they were reconstructed. */
 function licenseTexts(dir, pkg, license) {
   const files = fs
@@ -134,6 +146,7 @@ export function collectBundledPackages(root) {
         version: pkg.version ?? '0.0.0',
         license,
         ...licenseTexts(dir, pkg, license),
+        notices: noticeTexts(dir),
       });
       if (follow) queue.push({ dir, pkg });
     }
@@ -174,7 +187,7 @@ export function renderNotices(productName, packages) {
   const rule = '='.repeat(78);
   const lines = [
     `${productName} bundles the following third-party packages.`,
-    'Each is listed with its version and declared licence, followed by its licence text.',
+    'Each is listed with its version and declared licence, followed by its licence text and any notices it ships.',
     '',
   ];
   for (const p of packages) {
@@ -183,7 +196,7 @@ export function renderNotices(productName, packages) {
   for (const p of packages) {
     const head = [`${p.name} ${p.version}`, `License: ${p.license}`];
     if (p.reconstructed) head.push(`Note: ${p.name} ${p.version}: ${RECONSTRUCTED}`);
-    lines.push('', rule, ...head, rule, '', p.texts.join('\n\n'));
+    lines.push('', rule, ...head, rule, '', [...p.texts, ...p.notices].join('\n\n'));
   }
   return `${lines.join('\n')}\n`;
 }

@@ -101,6 +101,22 @@ describe('third-party notices', () => {
     expect(text).not.toContain('not-installed');
   });
 
+  it("carries the notices a package ships beside its licence (code it vendors from others)", () => {
+    project({ a: '1.0.0', b: '1.0.0' });
+    const aDir = install(root, { name: 'a' });
+    fs.writeFileSync(join(aDir, 'THIRD_PARTY_NOTICES.md'), 'ICONS VENDORED FROM X, ISC TEXT');
+    const bDir = install(root, { name: 'b', license: 'Apache-2.0' });
+    fs.writeFileSync(join(bDir, 'NOTICE'), 'B NOTICE TEXT');
+    fs.writeFileSync(join(bDir, 'README.md'), 'NOT A NOTICE');
+
+    expect(run().status).toBe(0);
+    const text = notices();
+    const entry = (name: string) => text.slice(text.indexOf(`\n${name} 1.0.0\nLicense:`)).split('='.repeat(78))[1];
+    expect(entry('a')).toContain('a LICENSE TEXT\n\nICONS VENDORED FROM X, ISC TEXT');
+    expect(entry('b')).toContain('b LICENSE TEXT\n\nB NOTICE TEXT');
+    expect(text).not.toContain('NOT A NOTICE');
+  });
+
   it('lists each name@version once', () => {
     project({ a: '1', b: '1' });
     const aDir = install(root, { name: 'a', dependencies: { shared: '1' } });
