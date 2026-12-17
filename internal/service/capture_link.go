@@ -276,7 +276,7 @@ func (s *Service) captureForTarget(ctx context.Context, req AnalyzeRequest) (Ana
 	}
 	for i, e := range req.Elements {
 		if e.Heading != "" {
-			return req, invalidElements("elements[%d].heading is refused: the capture goes to an encrypted object: it would quote the page in clear", i)
+			return req, invalidElements(i, "heading", "elements[%d].heading is refused: the capture goes to an encrypted object: it would quote the page in clear", i)
 		}
 	}
 	req.Elements = nil

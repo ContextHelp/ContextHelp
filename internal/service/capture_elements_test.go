@@ -471,3 +471,40 @@ func TestCaptureElement_EncryptedTargetKeepsNoParts(t *testing.T) {
 		assert.Equal(t, storage.ElementRefs{{Selector: "#a", Heading: "Heading"}}, job.UserElements)
 	})
 }
+
+// Every refused element body names the element's index and field in its
+// error (ElementRefusal), beside the message; a refusal of the list as a
+// whole names the field "elements" and no index (-1).
+func TestCaptureElement_RefusalNamesIndexAndField(t *testing.T) {
+	headed := func(h string) CaptureElement { return CaptureElement{Selector: "#h", Content: "x", Heading: h} }
+	enc := elementWire(el("#a", "x"), headed("H"))
+	enc.Encrypt = true
+	for name, tc := range map[string]struct {
+		w     CaptureElementWire
+		index int
+		field string
+		is    error
+	}{
+		"none":           {elementWire(), -1, "elements", ErrCaptureMissingElements},
+		"too many":       {elementWire(make([]CaptureElement, MaxCaptureElements+1)...), -1, "elements", ErrInvalidSubmission},
+		"no selector":    {elementWire(el("#a", "x"), el(" ", "x")), 1, "selector", ErrCaptureMissingSelector},
+		"selector size":  {elementWire(el("#"+strings.Repeat("a", MaxCaptureSelectorBytes), "x")), 0, "selector", ErrInvalidSubmission},
+		"selector char":  {elementWire(el("#a\x00", "x")), 0, "selector", ErrInvalidSubmission},
+		"repeated":       {elementWire(el("#a", "x"), el("#b", "x"), el("#a", "y")), 2, "selector", ErrInvalidSubmission},
+		"blank content":  {elementWire(el("#a", " ")), 0, "content", ErrCaptureMissingContent},
+		"content size":   {elementWire(el("#a", strings.Repeat("a", MaxCaptureElementBytes+1))), 0, "content", ErrInvalidSubmission},
+		"heading size":   {elementWire(headed(strings.Repeat("h", MaxCaptureHeadingRunes+1))), 0, "heading", ErrInvalidSubmission},
+		"heading char":   {elementWire(headed("a‮b")), 0, "heading", ErrInvalidSubmission},
+		"heading hidden": {elementWire(headed("a​b")), 0, "heading", ErrInvalidSubmission},
+		"heading gate":   {enc, 1, "heading", ErrInvalidSubmission},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.w.Validate()
+			require.ErrorIs(t, err, tc.is)
+			var ref ElementRefusal
+			require.ErrorAs(t, err, &ref, "%v", err)
+			assert.Equal(t, tc.index, ref.Index)
+			assert.Equal(t, tc.field, ref.Field)
+		})
+	}
+}
