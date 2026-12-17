@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"hop.top/kit/go/console/output"
 
@@ -175,5 +176,27 @@ func TestJobCancelOverAPI(t *testing.T) {
 	}
 	if _, err := db.exec("job", "cancel", "job_missing", "--confirm=yes"); exitOf(err) != output.ExitNotFound {
 		t.Errorf("missing job: exit %d (%v), want not found", exitOf(err), err)
+	}
+}
+
+// TestJobStatusShowsNextAttempt: a pending job waiting out a retry delay
+// shows when it runs next.
+func TestJobStatusShowsNextAttempt(t *testing.T) {
+	db := setupTestDB(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	next := now.Add(20 * time.Second)
+	if err := db.Driver.Jobs().Create(context.Background(), &storage.Job{
+		ID: "job_wait", Type: "ingest:text", Status: storage.JobPending, Pipeline: "text.short",
+		Source: "cli", RetryCount: 2, MaxRetries: 3, CreatedAt: now, UpdatedAt: now, RunAfter: &next,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := db.exec("job", "status", "job_wait")
+	if err != nil {
+		t.Fatalf("job status: %v", err)
+	}
+	want := "Next try:   " + next.Format("2006-01-02 15:04:05")
+	if !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
 	}
 }

@@ -612,6 +612,20 @@ type Job struct {
 	// Metadata[MetadataElements] on the result. Nil sets nothing; an
 	// encrypted capture never carries them.
 	UserElements ElementRefs `json:"user_elements,omitzero"`
+	// RunAfter, when set on a pending job, is the earliest time a worker
+	// may claim it: the job waits out a retry delay or a provider's
+	// cooldown. Nil is claimable now.
+	RunAfter *time.Time `json:"next_attempt_at,omitempty"`
+	// AdmissionScope is the admission scope key the job was admitted
+	// under (owner, system:<name>, principal:<id>, unresolved), counted
+	// toward that scope's pending share. Empty for a job created outside
+	// admission (worker fan-out, local maintenance commands).
+	AdmissionScope string `json:"-"`
+	// DedupKey is the keyed content dedup fingerprint of the submission
+	// (an HMAC of the dedup key under a per-process key). Write-only: it
+	// is never read back onto a Job, and it is cleared once its window
+	// has passed.
+	DedupKey string `json:"-"`
 	// Claim is the token AcquireNext stamps on the row it claims; a new
 	// acquisition mints a new one. Lease calls must present it, so a
 	// worker whose job was requeued and claimed again cannot renew or

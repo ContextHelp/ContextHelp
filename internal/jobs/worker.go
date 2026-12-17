@@ -26,6 +26,7 @@ import (
 
 	uri "hop.top/cite/scheme"
 
+	"github.com/ideacrafterslabs/ctxt/internal/backoff"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
@@ -102,8 +103,9 @@ type WorkerPool struct {
 	inflight       sync.Map               // task job ID -> *taskClaim, running in this pool
 	keyProvider    keys.Provider
 	encryptLocator keys.SpanLocator
-	leaseTTL       time.Duration // task job lease; renewed every leaseTTL/3
-	recoverEvery   time.Duration // stale recovery interval
+	leaseTTL       time.Duration  // task job lease; renewed every leaseTTL/3
+	recoverEvery   time.Duration  // stale recovery interval
+	backoff        backoff.Policy // delay before a failed run's retry
 }
 
 // NewWorkerPool creates a worker pool.
@@ -121,8 +123,13 @@ func NewWorkerPool(queue *Queue, pipelines pipeline.Registry, store storage.Stor
 		maxRetries:   cfg.MaxRetries,
 		leaseTTL:     defaultTaskLeaseTTL,
 		recoverEvery: time.Minute,
+		backoff:      backoff.JobRetry(),
 	}
 }
+
+// SetRetryBackoff replaces the policy a failed run's retry delay is drawn
+// from (default backoff.JobRetry).
+func (p *WorkerPool) SetRetryBackoff(b backoff.Policy) { p.backoff = b }
 
 // SetFanOut installs a post-ingest fan-out callback.
 func (p *WorkerPool) SetFanOut(fn FanOutFunc) { p.fanOut = fn }
@@ -163,7 +170,7 @@ func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, pro
 	if p.jobScope != nil {
 		var err error
 		if sctx, st, err = p.jobScope(ctx, job); err != nil {
-			p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("resolve submitting principal: %s", err))
+			p.retryOrFail(ctx, job, fmt.Sprintf("resolve submitting principal: %s", err))
 			return ctx, nil, nil, true
 		}
 	}
@@ -172,7 +179,7 @@ func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, pro
 		stored, err = nil, nil
 	}
 	if err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+		p.retryOrFail(ctx, job, fmt.Sprintf("source key lookup: %s", err))
 		return ctx, nil, nil, true
 	}
 	if stored != nil || job.UserPrincipal == "" {
@@ -180,7 +187,7 @@ func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, pro
 	}
 	hidden, err := p.store.Objects().GetBySourceKey(ctx, key, profile)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("source key lookup: %s", err))
+		p.retryOrFail(ctx, job, fmt.Sprintf("source key lookup: %s", err))
 		return ctx, nil, nil, true
 	}
 	if hidden != nil {
@@ -201,12 +208,12 @@ func (p *WorkerPool) hiddenFromSubmitter(ctx context.Context, job *storage.Job, 
 	}
 	sctx, st, err := p.jobScope(ctx, job)
 	if err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("resolve submitting principal: %s", err))
+		p.retryOrFail(ctx, job, fmt.Sprintf("resolve submitting principal: %s", err))
 		return true
 	}
 	visible, err := st.Objects().Get(sctx, id)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("content hash lookup: %s", err))
+		p.retryOrFail(ctx, job, fmt.Sprintf("content hash lookup: %s", err))
 		return true
 	}
 	if err == nil && visible != nil {
@@ -266,26 +273,34 @@ func (p *WorkerPool) workerLoop(acquireCtx, jobCtx context.Context) error {
 		case <-acquireCtx.Done():
 			return nil
 		default:
-			job, err := p.queue.AcquireNext(acquireCtx)
-			if err != nil || job == nil {
+			if !p.runOne(acquireCtx, jobCtx) {
 				select {
 				case <-acquireCtx.Done():
 					return nil
 				case <-time.After(p.pollInterval):
 				}
-				continue
 			}
-			if h, ok := p.handlers[job.Type]; ok {
-				// Task jobs are long-running and resumable: they stop at
-				// shutdown instead of holding the drain.
-				p.runTask(acquireCtx, job, h)
-				continue
-			}
-			// Use jobCtx so in-flight work is not cancelled immediately on
-			// shutdown — serve.go cancels jobCtx after drain timeout.
-			p.processGuarded(jobCtx, job)
 		}
 	}
+}
+
+// runOne claims the next due job and runs it, reporting false when none
+// was due.
+func (p *WorkerPool) runOne(acquireCtx, jobCtx context.Context) bool {
+	job, err := p.queue.AcquireNext(acquireCtx)
+	if err != nil || job == nil {
+		return false
+	}
+	if h, ok := p.handlers[job.Type]; ok {
+		// Task jobs are long-running and resumable: they stop at
+		// shutdown instead of holding the drain.
+		p.runTask(acquireCtx, job, h)
+		return true
+	}
+	// Use jobCtx so in-flight work is not cancelled immediately on
+	// shutdown — serve.go cancels jobCtx after drain timeout.
+	p.processGuarded(jobCtx, job)
+	return true
 }
 
 // runSteps executes all steps in a pipeline on draft, skipping any step that
@@ -690,7 +705,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 			p.markFailed(ctx, job.ID, err.Error())
 			return
 		}
-		p.retryOrFail(ctx, job.ID, job.Claim, err.Error())
+		p.retryOrFail(ctx, job, err.Error())
 		return
 	}
 
@@ -753,7 +768,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	// the externalize step put before this row landed: put it back. If
 	// that fails, the retry runs the pipeline again, which puts it.
 	if err := blob.Ensure(ctx, p.store.Blobs(), draft); err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("store: %s", err), draft.ID)
+		p.retryOrFail(ctx, job, fmt.Sprintf("store: %s", err), draft.ID)
 		return
 	}
 	p.putVectors(ctx, draft.ID, draft)
@@ -806,7 +821,7 @@ func (p *WorkerPool) reinforceExisting(ctx context.Context, job *storage.Job, dr
 	if err != nil {
 		// Reinforce errors are storage contention (SQLITE_BUSY) or a row
 		// deleted since the lookup; both can succeed on a later attempt.
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("reinforce: %s", err), existingID)
+		p.retryOrFail(ctx, job, fmt.Sprintf("reinforce: %s", err), existingID)
 		return
 	}
 	p.putVectors(ctx, existingID, draft)
@@ -950,7 +965,7 @@ func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job
 	if draft.ContentHash != "" {
 		other, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
 		if err != nil {
-			p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("fill stub page object: check content hash: %s", err), stub.ID)
+			p.retryOrFail(ctx, job, fmt.Sprintf("fill stub page object: check content hash: %s", err), stub.ID)
 			return true
 		}
 		if other != nil && other.ID != stub.ID {
@@ -959,11 +974,11 @@ func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job
 	}
 	uctx, upEv := p.announceUpdated(ctx, draft, []string{"raw_content", "text_content", "content_hash", "metadata", "pipeline"})
 	if err := st.Objects().UpdateUnchanged(uctx, draft, stub.ChangeSeq); err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("fill stub page object: %s", err), stub.ID)
+		p.retryOrFail(ctx, job, fmt.Sprintf("fill stub page object: %s", err), stub.ID)
 		return true
 	}
 	if err := blob.Ensure(ctx, p.store.Blobs(), draft); err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("fill stub page object: %s", err), draft.ID)
+		p.retryOrFail(ctx, job, fmt.Sprintf("fill stub page object: %s", err), draft.ID)
 		return true
 	}
 	p.putVectors(ctx, draft.ID, draft)
@@ -1041,7 +1056,7 @@ func (p *WorkerPool) settleKeyedBody(ctx context.Context, job *storage.Job, star
 	case errors.As(err, &perm):
 		p.markFailed(ctx, job.ID, err.Error(), stored.ID)
 	case err != nil:
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("replace body: %s", err), stored.ID)
+		p.retryOrFail(ctx, job, fmt.Sprintf("replace body: %s", err), stored.ID)
 	case out == storageutil.NotABody:
 		return false
 	default:
@@ -1075,7 +1090,7 @@ func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver,
 	stored.UpdatedAt = now
 	uctx, upEv := p.announceUpdated(ctx, stored, fields)
 	if err := st.Objects().Update(uctx, stored); err != nil {
-		p.retryOrFail(ctx, job.ID, job.Claim, fmt.Sprintf("update by source key: %s", err), stored.ID)
+		p.retryOrFail(ctx, job, fmt.Sprintf("update by source key: %s", err), stored.ID)
 		return
 	}
 	p.writeSubmissionEdges(ctx, stored, job)
@@ -1263,9 +1278,29 @@ func (p *WorkerPool) pipelineArchived(ctx context.Context, name string) bool {
 }
 
 // retryOrFail requeues a job after a transient error, failing it once
-// its retries are exhausted.
-func (p *WorkerPool) retryOrFail(ctx context.Context, jobID, claim, msg string, resultIDs ...string) {
-	err := p.queue.Requeue(ctx, jobID, claim)
+// its retries are exhausted. The retry waits a delay drawn from the
+// pool's backoff policy for the job's retry count (full jitter over
+// min(5 s·2^n, 5 min) by default), so a failing provider does not burn
+// the retries in seconds.
+func (p *WorkerPool) retryOrFail(ctx context.Context, job *storage.Job, msg string, resultIDs ...string) {
+	p.retryOrFailClaim(ctx, job, job.Claim, msg, resultIDs...)
+}
+
+// retryOrFailClaim is retryOrFail for a job held under claim (a task
+// job's claim can move while it runs).
+func (p *WorkerPool) retryOrFailClaim(ctx context.Context, job *storage.Job, claim, msg string, resultIDs ...string) {
+	p.retryOrFailAfter(ctx, job, claim, msg, time.Time{}, resultIDs...)
+}
+
+// retryOrFailAfter is retryOrFailClaim with a floor on the retry time:
+// the job waits until the later of its backoff delay and notBefore.
+func (p *WorkerPool) retryOrFailAfter(ctx context.Context, job *storage.Job, claim, msg string, notBefore time.Time, resultIDs ...string) {
+	jobID := job.ID
+	runAfter := p.queue.Now().Add(p.backoff.Delay(job.RetryCount))
+	if notBefore.After(runAfter) {
+		runAfter = notBefore
+	}
+	err := p.queue.RequeueAt(ctx, jobID, claim, runAfter)
 	switch {
 	case err == nil:
 	case errors.Is(err, storage.ErrClaimLost):

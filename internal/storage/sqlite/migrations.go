@@ -439,6 +439,11 @@ var migrations = []migration{
 	// Migration 085: jobs.user_elements, an element capture's parts
 	// (selector, heading) on their way to the worker.
 	{Version: 85, fn: migrate085JobElements},
+	// Migration 086: jobs.run_after (a retry or provider-cooldown wait),
+	// jobs.dedup_key (the keyed content dedup fingerprint, kept for its
+	// window only) and jobs.admission_scope (the admission share a job
+	// counts toward), with their indexes. Column adds only.
+	{Version: 86, fn: migrate086JobAdmission},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key
@@ -1831,6 +1836,34 @@ func migrate049SessionsBoundToIdentities(ctx context.Context, d *Driver) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// jobAdmissionIndexes serve the due-job claim, the content dedup lookup
+// within its window and the pending count per admission scope.
+var jobAdmissionIndexes = []string{
+	`CREATE INDEX IF NOT EXISTS idx_jobs_dedup_key ON jobs(user_principal, dedup_key, created_at) WHERE dedup_key IS NOT NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_jobs_admission_scope ON jobs(admission_scope, status)`,
+}
+
+// migrate086JobAdmission adds jobs.run_after (Unix milliseconds),
+// jobs.dedup_key and jobs.admission_scope, all nullable, and their
+// indexes.
+func migrate086JobAdmission(ctx context.Context, d *Driver) error {
+	for _, c := range []struct{ name, def string }{
+		{"run_after", "INTEGER"},
+		{"dedup_key", "TEXT"},
+		{"admission_scope", "TEXT"},
+	} {
+		if err := addJobsColumnIfMissing(ctx, d, c.name, c.def); err != nil {
+			return fmt.Errorf("add jobs.%s: %w", c.name, err)
+		}
+	}
+	for _, stmt := range jobAdmissionIndexes {
+		if _, err := d.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("job admission index: %w", err)
+		}
 	}
 	return nil
 }

@@ -413,6 +413,9 @@ type JobStore interface {
 	GetByIdempotencyKey(ctx context.Context, principal, key string) (*Job, error)
 	List(ctx context.Context, filter JobFilter) ([]*Job, int, error)
 	AcquireNext(ctx context.Context) (*Job, error)
+	// AcquireNextAt claims the oldest pending job whose RunAfter is unset
+	// or not after now. AcquireNext is AcquireNextAt at the wall clock.
+	AcquireNextAt(ctx context.Context, now time.Time) (*Job, error)
 	Complete(ctx context.Context, id string, resultID string) error
 	Fail(ctx context.Context, id string, errMsg string) error
 	// Retry is the operator retry: it requeues a failed job. A missing job
@@ -438,6 +441,13 @@ type JobStore interface {
 	// under another claim (or settled) is ErrClaimLost; no retries left is
 	// ErrJobNotRetryable.
 	Requeue(ctx context.Context, id, claim string) error
+	// RequeueAt is Requeue with the job held back until runAfter: it
+	// spends one retry and sets RunAfter.
+	RequeueAt(ctx context.Context, id, claim string, runAfter time.Time) error
+	// Defer puts the running job id, claimed with claim, back to pending
+	// until runAfter without spending a retry: the run had not started
+	// any paid work. A job no longer running under claim is ErrClaimLost.
+	Defer(ctx context.Context, id, claim string, runAfter time.Time) error
 	// FailClaimed fails job id only while it is running under claim: a job
 	// settled, cancelled or claimed by another worker is ErrClaimLost and
 	// left as it is.

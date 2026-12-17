@@ -222,6 +222,9 @@ func TestProcessJobFailure(t *testing.T) {
 	q.Enqueue(ctx, job)
 
 	pool := NewWorkerPool(q, pipes, driver, 1, nil, defaultTestJobsCfg())
+	// The retries of the failing run do not wait: this test is about the
+	// final state, not the spacing (TestBackoffWorkerRetryWaits).
+	pool.SetRetryBackoff(noRetryWait())
 
 	go func() {
 		for {
