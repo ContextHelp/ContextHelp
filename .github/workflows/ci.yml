@@ -34,7 +34,7 @@ on:
 # until @exo/* is on npm. A full commit SHA (make toolchain-check refuses
 # anything else); bump it together with the extension.
 env:
-  EXO_REF: 982a7cb27286a6e9590f1ebfd53050ddf8fd9eae
+  EXO_REF: 8e4f4ab6de34d25d02b6ca388e2efc00927fb0be
 
 # Every check step below is `make <target>`: the Makefile holds the
 # commands, flags, tags and env, and `make ci-<job>` runs the same targets

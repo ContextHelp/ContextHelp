@@ -36,6 +36,7 @@
     "@exo/jobs": "^0.1.0",
     "@exo/messaging": "^0.1.0",
     "@exo/permissions": "^0.1.0",
+    "@exo/rating": "^0.1.0",
     "@exo/splice": "^0.1.0",
     "@exo/storage": "^0.1.0",
     "@exo/types": "^0.1.0",
