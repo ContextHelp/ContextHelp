@@ -113,3 +113,25 @@ func TestNoReplayNotInDedupKey(t *testing.T) {
 	body.NoReplay = true
 	assert.Equal(t, k1, captureDedupKey(body))
 }
+
+// An item capture's no_replay resend of a failed job carries Status
+// "failed" too, and is not reported as accepted.
+func TestNoReplayItemCapture(t *testing.T) {
+	svc := admittedService(t, newAdmissionClock())
+	ctx := ownerCtx()
+	w := CaptureItemWire{Content: "an item", List: &ItemList{URL: "https://example.com/l"},
+		CaptureSubmissionWire: CaptureSubmissionWire{IdempotencyKey: "k-item"}}
+	res, err := svc.CaptureItem(ctx, w)
+	require.NoError(t, err)
+	require.True(t, res.Accepted())
+	require.NoError(t, svc.store.Jobs().Fail(context.Background(), res.JobID, "provider down"))
+	w.NoReplay = true
+	again, err := svc.CaptureItem(ctx, w)
+	require.NoError(t, err)
+	assert.Equal(t, res.JobID, again.JobID)
+	assert.Equal(t, "failed", again.Status)
+	assert.False(t, again.Accepted())
+	job, err := svc.store.Jobs().Get(context.Background(), res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.JobFailed, job.Status)
+}
