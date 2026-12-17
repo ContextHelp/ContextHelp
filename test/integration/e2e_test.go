@@ -17,6 +17,7 @@ import (
 
 	uri "hop.top/cite/scheme"
 
+	"github.com/ideacrafterslabs/ctxt/internal/backoff"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
@@ -87,6 +88,7 @@ func startTestEnvWith(t *testing.T, tune func(*builtins.BuildOpts)) *testEnv {
 
 	httpSrv := &gohttp.Server{Handler: router}
 	pool := jobs.NewWorkerPool(queue, pipes, driver, 2, nil, config.JobsConfig{PollInterval: 50 * time.Millisecond, StaleTimeout: 30 * time.Minute, MaxRetries: 3, MaxHops: 5})
+	pool.SetRetryBackoff(noRetryWait())
 
 	ctx, cancel := context.WithCancel(ownerCtx())
 	g, ctx := errgroup.WithContext(ctx)
@@ -654,4 +656,13 @@ func (s *mentionStep) Name() string { return "test-mention" }
 func (s *mentionStep) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	draft.Mentions = []uri.URI{{Scheme: "ctxt", Namespace: "entity", ID: "test/entity"}}
 	return draft, nil
+}
+
+// noRetryWait is the job retry policy with every delay drawn as zero, so a
+// failing job uses up its retries within a test's wait instead of waiting
+// up to the policy's caps between runs.
+func noRetryWait() backoff.Policy {
+	p := backoff.JobRetry()
+	p.Int63n = func(int64) int64 { return 0 }
+	return p
 }

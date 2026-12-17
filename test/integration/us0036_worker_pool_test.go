@@ -55,6 +55,7 @@ func startWorkerPool(
 		MaxRetries:   3,
 		MaxHops:      5,
 	})
+	pool.SetRetryBackoff(noRetryWait())
 	go func() { _ = pool.Start(ctx) }()
 	return ctx, cancel
 }
