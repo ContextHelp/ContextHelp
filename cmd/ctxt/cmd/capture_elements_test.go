@@ -128,6 +128,8 @@ func TestCaptureElementCmd_UsageErrors(t *testing.T) {
 			msg: "trailing data"},
 		"element over the limit": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A"},{"selector":"#b","content":"` + strings.Repeat("x", service.MaxCaptureElementBytes+1) + `"}]`)},
 			msg: "elements[1].content is 524289 bytes, the limit is 524288"},
+		"elements over the total": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"` + strings.Repeat("x", service.MaxCaptureElementsBytes/2) + `"},{"selector":"#b","content":"` + strings.Repeat("x", service.MaxCaptureElementsBytes/2+1) + `"}]`)},
+			msg: "elements total 524289 bytes, the limit is 524288"},
 		"heading with --encrypt": {args: []string{"--encrypt", "--elements-file", file(`[{"selector":"#a","content":"A","heading":"H"}]`)},
 			msg: "elements[0].heading is refused on an encrypted capture"},
 		"repeated selector": {args: []string{"--selector", "#a", "--content-file", a, "--selector", "#a", "--content-file", b},

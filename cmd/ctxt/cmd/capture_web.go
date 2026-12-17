@@ -82,7 +82,8 @@ var captureElementCmd = &cobra.Command{
 	Long: `Capture elements of a page (POST /api/v1/capture/element) as one object, linked
 as a selection is. Each element has a CSS selector and its text; the object's
 content is the element texts in the order given, separated by a blank line.
-Each element's text may be at most 512 KiB; at most 50 elements.
+Each element's text may be at most 512 KiB, and the texts together at most
+512 KiB; at most 50 elements.
 
 Give the elements as --elements-file F (- for stdin): a JSON array, or one JSON
 object per line, of {"selector", "content", "heading"?}. Or repeat
