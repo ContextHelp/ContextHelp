@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -186,7 +187,7 @@ type BackstopResult struct {
 // and every withheld value the ledger holds is replaced in every
 // string of the body by its category token. A body that is not JSON
 // is ErrNotJSON when there are paths to walk; with none, the canary
-// runs on the raw text.
+// runs on the raw text with every withheld value, scoped ones included.
 func Backstop(body []byte, paths []IDPath, ledger *Ledger) (BackstopResult, error) {
 	b := &backstopRun{ledger: ledger, canaries: ledger.Canaries(), scoped: ledger.ScopedCanaries()}
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -199,7 +200,10 @@ func Backstop(body []byte, paths []IDPath, ledger *Ledger) (BackstopResult, erro
 		if len(paths) > 0 {
 			return BackstopResult{}, ErrNotJSON
 		}
-		out := b.canary(string(body), b.canaries)
+		out := b.canary(string(body), b.allCanaries())
+		if len(b.hits) > 0 {
+			backstopHits.Add(uint64(len(b.hits)))
+		}
 		return BackstopResult{Body: []byte(out), Hits: b.hits}, nil
 	}
 	absent := false
@@ -433,6 +437,17 @@ func (b *backstopRun) withScoped(m map[string]any, active []Withheld) []Withheld
 		return active
 	}
 	out := slices.Concat(active, add)
+	slices.SortStableFunc(out, func(a, b Withheld) int { return len(b.Value) - len(a.Value) })
+	return out
+}
+
+// allCanaries is every withheld value, response-wide and scoped to any
+// object, longest first: for a body that cannot be split by object.
+func (b *backstopRun) allCanaries() []Withheld {
+	out := slices.Clone(b.canaries)
+	for _, id := range slices.Sorted(maps.Keys(b.scoped)) {
+		out = append(out, b.scoped[id]...)
+	}
 	slices.SortStableFunc(out, func(a, b Withheld) int { return len(b.Value) - len(a.Value) })
 	return out
 }
