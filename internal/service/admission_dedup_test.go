@@ -329,8 +329,8 @@ func RunDedupStorage(t *testing.T, newDriver func(*testing.T) storage.StorageDri
 		assert.Empty(t, again.Deduplicated, "a new process key runs it again")
 	})
 	t.Run("concurrent", func(t *testing.T) {
-		// Each lookup waits, so every submit has looked before any inserts
-		// unless the lookups are serialized.
+		// Each lookup answers only after a wait, so every submit has read
+		// the store before any inserts unless the lookups are serialized.
 		svc := serviceOn(t, slowLookupDriver{StorageDriver: newDriver(t)})
 		ctx := principalCtx(t, "prn_a")
 		var wg sync.WaitGroup
@@ -375,7 +375,9 @@ func RunDedupStorage(t *testing.T, newDriver func(*testing.T) storage.StorageDri
 	})
 }
 
-// slowLookupDriver delays each dedup lookup.
+// slowLookupDriver delays each dedup lookup's answer: the lookup has
+// read the store before the wait, so without the per-key lock every
+// concurrent submit reads its miss before any of them inserts.
 type slowLookupDriver struct{ storage.StorageDriver }
 
 func (d slowLookupDriver) Jobs() storage.JobStore { return slowLookupJobs{d.StorageDriver.Jobs()} }
@@ -383,8 +385,9 @@ func (d slowLookupDriver) Jobs() storage.JobStore { return slowLookupJobs{d.Stor
 type slowLookupJobs struct{ storage.JobStore }
 
 func (j slowLookupJobs) FindByDedupKey(ctx context.Context, principal, key string, since time.Time) (*storage.Job, error) {
+	got, err := j.JobStore.FindByDedupKey(ctx, principal, key, since)
 	time.Sleep(20 * time.Millisecond)
-	return j.JobStore.FindByDedupKey(ctx, principal, key, since)
+	return got, err
 }
 
 func mustKey(t *testing.T, req AnalyzeRequest) string {
