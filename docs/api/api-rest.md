@@ -419,16 +419,26 @@ order. Each item:
 
 | Field | Required | Rule |
 | --- | --- | --- |
-| `selector` | yes | where the content came from on the page (a CSS selector): not blank, valid UTF-8, at most 4096 bytes, no control, bidi or line/paragraph separator characters, not repeated within the capture |
+| `selector` | yes | where the content came from on the page (a CSS selector): not blank, valid UTF-8, at most 4096 bytes, no control, bidi or line/paragraph separator characters; kept without the spaces around it, and not repeated within the capture once those are removed (`#a` and ` #a ` are a repeat) |
 | `content` | yes | the element's text (markdown or any text): valid UTF-8, not empty after trimming whitespace, at most 512 KiB (524288 bytes) |
-| `heading` | no | a label for the part, such as the nearest heading on the page: at most 1024 characters, valid UTF-8, none of the characters `selector` refuses, and no zero-width or invisible characters (U+200B–U+200D, U+FEFF, U+00AD) |
+| `heading` | no | a label for the part, such as the nearest heading on the page: not spaces only, at most 1024 characters, valid UTF-8, none of the characters `selector` refuses, and no zero-width or invisible characters (U+200B–U+200D, U+FEFF, U+00AD) |
 
 The limits hold on every instance, private ones included. A body that
 breaks one is refused whole, before anything is looked up or enqueued
 (see Errors); the message names the element's index and the limit,
 never the value (`elements[1].content is 600000 bytes, the limit is
-524288`). A top-level `selector` or `content` is ignored, so a body
-without `elements` is `400 MISSING_ELEMENTS`.
+524288`), and the error's `details` name the element and its field
+(`{"index": 1, "field": "content"}`; a refusal of the list as a whole,
+too many elements or too much content, has `{"field": "elements"}` and
+no index). A client reads `details`, never the message.
+
+The body is decoded strictly, as `ctxt capture element --elements-file`
+decodes its file: a key the body does not take, or one written in
+another case (`URL`, `Selector`), in the body or in an element, is `400
+INVALID_REQUEST` naming the key in `details.field` (and the element in
+`details.index`); an element that is `null` is refused the same way. A
+body without `elements` is `400 MISSING_ELEMENTS` whatever else it
+holds (a top-level `selector` or `content` included).
 
 The capture is one object. Its content is the elements' contents in
 order, each as sent, separated by a blank line (`"\n\n"`); a capture of
@@ -448,6 +458,12 @@ replaces them; one without `elements` leaves them alone.
   selectors or headings. The content is captured as on any encrypted
   capture. A capture that updates or repeats an encrypted object stores
   none either.
+- **Encrypted target**: a capture without `encrypt` whose `source_key`
+  names an encrypted object the caller sees, or whose `attach_to` does,
+  takes the same rules: a `heading` is refused (`400 INVALID_REQUEST`,
+  `the capture goes to an encrypted object`), selectors are accepted
+  and kept neither on the job nor on the object. A selection's `anchor`
+  sent so is left off the job and the object.
 - **Logged-in page** (`auth_state` set and not `unknown`): a `heading`
   is refused (`400 INVALID_REQUEST`: it would quote a logged-in page).
   Selectors are stored.
@@ -455,8 +471,10 @@ replaces them; one without `elements` leaves them alone.
   when the share shows the object's content. When it does not, they are
   removed from the object's metadata, and each selector and heading of 6
   characters or more is replaced by `[content]` wherever else it occurs
-  in the response, except where it also appears in a field the viewer
-  sees on the same object.
+  within that object's part of the response, except where it also
+  appears in a field the viewer sees on the same object. Another object
+  of the same response is served as stored, even when its own text holds
+  the same words (`article`, `Introduction`).
 - **Expiry and delete**: a scoped expiry redaction removes
   `metadata.elements`; deleting the object, or an erasure tombstone,
   clears `user_elements` from the job.
@@ -632,10 +650,11 @@ Errors:
 | --- | --- | --- |
 | `400` | `BAD_REQUEST` | body not JSON |
 | `400` | `MISSING_URL`, `MISSING_SELECTION`, `MISSING_CONTENT` | the endpoint's required field is empty |
-| `400` | `MISSING_ELEMENTS` | `/capture/element`: `elements` absent, `null` or empty (a body with a top-level `selector` or `content` instead) |
-| `400` | `MISSING_SELECTOR` | `/capture/element`: an element's `selector` blank or absent; the message names the index |
-| `400` | `MISSING_CONTENT` | `/capture/element`: an element's `content` empty or whitespace only; the message names the index |
-| `400` | `INVALID_REQUEST` | `/capture/element`: more than 50 elements; an element's `selector`, `content` or `heading` over its limit, not valid UTF-8 or holding a refused character; a `selector` repeated; a `heading` on an encrypted capture or on one with `auth_state` set and not `unknown`; the message names the index and the limit, never the value; nothing enqueued |
+| `400` | `MISSING_ELEMENTS` | `/capture/element`: `elements` absent, `null` or empty (a body with a top-level `selector` or `content` instead); `details.field` is `elements` |
+| `400` | `MISSING_SELECTOR` | `/capture/element`: an element's `selector` blank or absent; the message names the index; `details.index` is the element, `details.field` `selector` |
+| `400` | `MISSING_CONTENT` | `/capture/element`: an element's `content` empty or whitespace only; the message names the index; `details.index` is the element, `details.field` `content` |
+| `400` | `INVALID_REQUEST` | `/capture/element`: more than 50 elements; an element's `selector`, `content` or `heading` over its limit, not valid UTF-8 or holding a refused character; a `selector` repeated; a `heading` of spaces only, on an encrypted capture, on one going to an encrypted object, or on one with `auth_state` set and not `unknown`; the message names the index and the limit, never the value; `details.index` is the element, `details.field` its field (`selector`, `content`, `heading`); `details.field` is `elements` and no index for too many elements; nothing enqueued |
+| `400` | `INVALID_REQUEST` | `/capture/element`: a key the body does not take, or in another case, in the body or an element (`details.field` the key, `details.index` the element); an element that is `null` (`details.field` `elements`, `details.index` the element); nothing enqueued |
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
 | `400` | `INVALID_REQUEST` | `stance` outside `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; the message names the allowed set; nothing enqueued |
 | `400` | `INVALID_REQUEST` | `anchor` without `exact`, over a limit, not text, or on an encrypted capture; nothing enqueued |
