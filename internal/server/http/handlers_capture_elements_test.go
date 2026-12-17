@@ -197,8 +197,8 @@ func TestCaptureElement_CountLimit(t *testing.T) {
 // The element body is decoded strictly, as ctxt decodes an elements
 // file: a key that is not exactly one the body takes (another case
 // included), in the body or in an element, is 400 INVALID_REQUEST naming
-// it in details.field (details.index for an element); a null element is
-// refused the same way. A body without elements is MISSING_ELEMENTS
+// it in details.field (details.index for an element); a null element or
+// a value of the wrong type is refused the same way. A body without elements is MISSING_ELEMENTS
 // whatever else it holds. Nothing is enqueued.
 func TestCaptureElement_StrictBody(t *testing.T) {
 	elem := map[string]any{"selector": "#a", "content": "x"}
@@ -218,6 +218,10 @@ func TestCaptureElement_StrictBody(t *testing.T) {
 			"INVALID_REQUEST", `elements[0] has an unknown field "Content"`, map[string]any{"field": "Content", "index": float64(0)}},
 		"null element": {map[string]any{"url": elementsPage, "elements": []any{elem, nil}},
 			"INVALID_REQUEST", "elements[1] is null", map[string]any{"field": "elements", "index": float64(1)}},
+		"wrong-typed element value": {map[string]any{"url": elementsPage, "elements": []any{elem, map[string]any{"selector": 5, "content": "y"}}},
+			"INVALID_REQUEST", `elements[1] field "selector" must be a string, not a number`, map[string]any{"field": "selector", "index": float64(1)}},
+		"wrong-typed body value": {map[string]any{"url": 5, "elements": []any{elem}},
+			"INVALID_REQUEST", `the body field "url" must be a string, not a number`, map[string]any{"field": "url"}},
 		"old body": {map[string]any{"url": elementsPage, "selector": "#a", "content": "x"},
 			"MISSING_ELEMENTS", "elements is required", map[string]any{"field": "elements"}},
 	} {
