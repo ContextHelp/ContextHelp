@@ -704,6 +704,30 @@ tab, and a search box above it.
 - Omnibox: `sidepanelService.showSearch(q, at?)` opens the sidebar on the
   results through `navigate()` (see below).
 
+### Toolbar badge
+
+The number on the toolbar button is the known-page count: how many objects
+the server holds for the active tab's URL (the `total` of the URL lookup,
+the same read This page makes). It is shown only while lookups are on, under
+the URL lookup's rules; it is empty for a page not captured yet, not looked
+up, or with a total of 0. It never counts pending, queued or failed
+captures (see Capture status). So right after the first capture of a page
+the badge reads `1`.
+
+### When a view fails
+
+A render error anywhere in the sidebar shows "The panel could not show this
+view." with the error's name and message and a Reload button, never a blank
+panel. In the message, a URL keeps only its scheme, host and path (no
+credentials, query or fragment), and known secrets are redacted as for
+captures; it is cut to 300 characters. The same text and the component stack
+are logged to the console as `panel: render:`.
+
+A stored object's mentions arrive from the server as URI records, not
+strings; the API client reads each as its canonical string
+(`ctxt://entity/<id>`) and drops anything else, so This page, Related and the
+stance spread see the mentions as text.
+
 ## Omnibox
 
 Type `ctxt`, a space, then a query in the address bar.
@@ -857,7 +881,7 @@ fixtures and the options, side panel and badge helpers.
 | `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Automatic chosen); the sidebar's "Open options" opens `options.html` in a tab | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it | runs |
+| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", Recent captures and This page with the mention, no alert | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
