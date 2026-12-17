@@ -715,24 +715,8 @@ func (s *JobStore) PendingCounts(ctx context.Context, scope string, now time.Tim
 // ClearDedupKeys clears dedup_key on every job created before before,
 // comparing parsed times (see FindByDedupKey).
 func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM jobs WHERE dedup_key IS NOT NULL")
+	expired, err := s.dedupKeysBefore(ctx, before)
 	if err != nil {
-		return 0, fmt.Errorf("clear dedup keys: %w", err)
-	}
-	var expired []string
-	for rows.Next() {
-		var id, created string
-		if err := rows.Scan(&id, &created); err != nil {
-			rows.Close()
-			return 0, fmt.Errorf("clear dedup keys: %w", err)
-		}
-		at, err := time.Parse(time.RFC3339, created)
-		if err != nil || at.Before(before) {
-			expired = append(expired, id)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return 0, fmt.Errorf("clear dedup keys: %w", err)
 	}
 	var n int64
@@ -745,6 +729,29 @@ func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64,
 		n += c
 	}
 	return n, nil
+}
+
+// dedupKeysBefore lists the jobs whose dedup_key was set before before
+// (or at an unparseable time). The rows are closed on return, so no
+// read is open while the caller writes.
+func (s *JobStore) dedupKeysBefore(ctx context.Context, before time.Time) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM jobs WHERE dedup_key IS NOT NULL")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var expired []string
+	for rows.Next() {
+		var id, created string
+		if err := rows.Scan(&id, &created); err != nil {
+			return nil, err
+		}
+		at, err := time.Parse(time.RFC3339, created)
+		if err != nil || at.Before(before) {
+			expired = append(expired, id)
+		}
+	}
+	return expired, rows.Err()
 }
 
 // retryRefusal explains why Retry updated no row: the job is unknown
