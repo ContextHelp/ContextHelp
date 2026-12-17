@@ -647,6 +647,17 @@ func (c *AmbientContext) Empty() bool {
 	return c == nil || (c.Source == "" && c.Fingerprint == "" && c.SessionID == "" && len(c.Metadata) == 0)
 }
 
+// PendingCounts counts pending jobs (JobStore.PendingCounts).
+type PendingCounts struct {
+	// InScope counts those admitted under the scope asked for.
+	InScope int
+	// Total counts every pending job.
+	Total int
+	// Waiting counts those whose RunAfter is after now: retries and
+	// deferred runs not yet due.
+	Waiting int
+}
+
 // JobFilter specifies criteria for listing jobs.
 type JobFilter struct {
 	Status JobStatus

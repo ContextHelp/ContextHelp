@@ -76,3 +76,10 @@ func (c *Client) CancelJob(ctx context.Context, id string) (*storage.Job, error)
 	}
 	return &job, nil
 }
+
+// JobStats decodes the instance's job and admission stats into out
+// (service.JobStats). Only the owner is answered: anyone else is
+// FORBIDDEN (exit 5). Needs read:jobs.
+func (c *Client) JobStats(ctx context.Context, out any) error {
+	return c.Get(ctx, jobsPath+"/stats", nil, out)
+}

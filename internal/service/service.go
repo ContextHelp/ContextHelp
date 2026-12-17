@@ -131,6 +131,11 @@ type Service struct {
 	// on first use.
 	admission *admitter
 	admitOnce sync.Once
+
+	// sources are the running server's breakers and worker counts
+	// (SetRuntimeSources); nil outside a running server.
+	sourcesMu sync.Mutex
+	sources   *runtimeSources
 }
 
 func utcTimePtr(t *time.Time) *time.Time {

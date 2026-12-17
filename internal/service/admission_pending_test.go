@@ -182,9 +182,9 @@ func TestAdmissionPendingShareEveryPath(t *testing.T) {
 
 func pendingIn(t *testing.T, svc *Service, scope string) int {
 	t.Helper()
-	n, _, err := svc.store.Jobs().PendingCounts(context.Background(), scope)
+	c, err := svc.store.Jobs().PendingCounts(context.Background(), scope, time.Now())
 	require.NoError(t, err)
-	return n
+	return c.InScope
 }
 
 // Shares are per scope key: unresolved callers share one; a principal

@@ -103,6 +103,7 @@ var routeAccessTable = map[string]routeAccess{
 
 	"GET /jobs":              routeOwnerOnly,
 	"GET /jobs/{id}":         routeOwnerOnly,
+	"GET /jobs/stats":        routeOwnerOnly,
 	"POST /jobs/{id}/retry":  routeOwnerOnly,
 	"POST /jobs/{id}/cancel": routeOwnerOnly,
 

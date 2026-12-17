@@ -420,6 +420,7 @@ var uiSessionRouteSet = []string{
 	"DELETE /api/v1/holds/{hold_id}",
 	"GET /api/v1/jobs",
 	"GET /api/v1/jobs/{id}",
+	"GET /api/v1/jobs/stats",
 	"POST /api/v1/jobs/{id}/retry",
 	"GET /api/v1/search",
 	"POST /api/v1/find",

@@ -230,3 +230,60 @@ func eventTypeToStatus(eventType string) string {
 		return string(storage.JobRunning)
 	}
 }
+
+// GetJobStats reports the job queue and admission; the owner alone is
+// answered (PermissionDenied otherwise).
+func (h *jobHandler) GetJobStats(ctx context.Context, _ *pb.GetJobStatsRequest) (*pb.JobStats, error) {
+	s, err := h.svc.JobStats(ctx)
+	if err != nil {
+		return nil, toStatus(ctx, "job stats", err)
+	}
+	return jobStatsToProto(s), nil
+}
+
+func jobStatsToProto(s service.JobStats) *pb.JobStats {
+	q := s.Queue
+	t := s.Thresholds
+	out := &pb.JobStats{
+		Live: s.Live,
+		Jobs: &pb.JobStatsCounts{
+			Total: int64(s.Jobs.Total), Pending: int64(s.Jobs.Pending), Running: int64(s.Jobs.Running),
+			Completed: int64(s.Jobs.Completed), Failed: int64(s.Jobs.Failed), Replays: int64(s.Jobs.Replays),
+		},
+		Queue: &pb.JobStatsQueue{
+			Pending: int64(q.Pending), MaxPending: int64(q.MaxPending), RetriesWaiting: int64(q.RetriesWaiting),
+			Overloaded: q.Overloaded, DeferredAtStart: q.DeferredAtStart, DegradedRuns: q.DegradedRuns,
+		},
+		Thresholds: &pb.JobStatsThresholds{
+			DedupWindowS: int64(t.DedupWindowS), LookupsPerMin: int64(t.LookupsPerMin),
+			PrincipalPerMin: int64(t.PrincipalPerMin), InstancePerMin: int64(t.InstancePerMin),
+			PrincipalMaxPending: int64(t.PrincipalMaxPending), MaxPending: int64(t.MaxPending),
+			RecoverPending: int64(t.RecoverPending), PendingRetryAfterS: int64(t.PendingRetryAfterS),
+		},
+	}
+	for _, p := range s.Providers {
+		pp := &pb.JobStatsProvider{Name: p.Name, State: p.State, Trips: p.Trips}
+		if p.OpenUntil != nil {
+			pp.OpenUntil = timestamppb.New(*p.OpenUntil)
+		}
+		if p.LastTripAt != nil {
+			pp.LastTripAt = timestamppb.New(*p.LastTripAt)
+		}
+		out.Providers = append(out.Providers, pp)
+	}
+	if w := s.Window1h; w != nil {
+		out.Window_1H = &pb.JobStatsWindow{
+			Submitted: w.Submitted, DedupHits: w.DedupHits, LookupLimited: w.LookupLimited,
+			RateLimited: w.RateLimited, PrincipalPendingRefused: w.PrincipalPendingRefused,
+			Overloaded: w.Overloaded, Replays: w.Replays, ReplaysDeferred: w.ReplaysDeferred,
+			DegradedRuns: w.DegradedRuns,
+		}
+	}
+	for _, p := range s.TopPrin1h {
+		out.TopPrincipals_1H = append(out.TopPrincipals_1H, &pb.JobStatsPrincipal{Principal: p.Principal, Submitted: int64(p.Submitted)})
+	}
+	for _, h := range s.TopHost10m {
+		out.TopHosts_10M = append(out.TopHosts_10M, &pb.JobStatsHost{Host: h.Host, Captures: int64(h.Captures)})
+	}
+	return out
+}

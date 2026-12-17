@@ -107,3 +107,20 @@ func CancelJob(svc *service.Service) http.HandlerFunc {
 		WriteJSON(w, http.StatusOK, job)
 	}
 }
+
+// jobStatsErrors answers a non-owner 403 FORBIDDEN, with no counts.
+var jobStatsErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrOwnerOnlyStats", is: []error{service.ErrOwnerOnlyStats}, status: http.StatusForbidden, code: "FORBIDDEN"},
+}}
+
+// GetJobStats reports the job queue and admission; owner-only.
+func GetJobStats(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		stats, err := svc.JobStats(r.Context())
+		if err != nil {
+			jobStatsErrors.write(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, stats)
+	}
+}

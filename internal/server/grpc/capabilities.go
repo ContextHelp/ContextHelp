@@ -32,9 +32,10 @@ type methodAccess struct {
 var methodAccessTable = map[string]methodAccess{
 	pb.AnalyzeService_Analyze_FullMethodName: {shape: sharing.ShapeNone},
 
-	pb.JobService_GetJob_FullMethodName:   {ownerOnly: true, shape: sharing.ShapeNone},
-	pb.JobService_ListJobs_FullMethodName: {ownerOnly: true, shape: sharing.ShapeNone},
-	pb.JobService_WatchJob_FullMethodName: {ownerOnly: true, shape: sharing.ShapeNone},
+	pb.JobService_GetJob_FullMethodName:      {ownerOnly: true, shape: sharing.ShapeNone},
+	pb.JobService_ListJobs_FullMethodName:    {ownerOnly: true, shape: sharing.ShapeNone},
+	pb.JobService_WatchJob_FullMethodName:    {ownerOnly: true, shape: sharing.ShapeNone},
+	pb.JobService_GetJobStats_FullMethodName: {ownerOnly: true, shape: sharing.ShapeNone},
 
 	pb.QueryService_Search_FullMethodName:          {capability: storage.CapabilitySearchPrefix + sharing.SearchRSQL, shape: sharing.ShapeObjects},
 	pb.QueryService_ListObjects_FullMethodName:     {shape: sharing.ShapeObjects},

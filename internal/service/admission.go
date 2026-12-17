@@ -213,10 +213,11 @@ func (s *Service) admitNew(ctx context.Context, t admitTicket) error {
 	if !t.valid {
 		return errZeroTicket
 	}
-	inScope, total, err := s.store.Jobs().PendingCounts(ctx, t.scope.String())
+	counts, err := s.store.Jobs().PendingCounts(ctx, t.scope.String(), s.admit().clock())
 	if err != nil {
 		return fmt.Errorf("admission: %w", err)
 	}
+	inScope, total := counts.InScope, counts.Total
 	if inScope >= PrincipalMaxPending {
 		err := &admission.RateLimitedError{Scope: admission.ScopePrincipalPending,
 			Limit: PrincipalMaxPending, Pending: inScope, RetryAfter: PendingRetryAfter}
@@ -226,6 +227,8 @@ func (s *Service) admitNew(ctx context.Context, t admitTicket) error {
 	overloaded, changed := s.admit().observePending(total)
 	s.noteOverload(ctx, changed, overloaded, total)
 	if overloaded && !t.scope.Exempt() {
+		ev := s.observed()
+		ev.window.add(&ev.window.overloaded, ev.now())
 		return &admission.OverloadedError{Pending: total, MaxPending: MaxPending, RetryAfter: PendingRetryAfter}
 	}
 	return s.takeBurst(ctx, t.scope)

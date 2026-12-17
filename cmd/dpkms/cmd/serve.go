@@ -467,6 +467,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 	providerBreakers := providers.NewBreakers(providers.BreakersOptions{OnChange: svc.ProviderCircuitChanged})
 	defer providerBreakers.Close()
 	pool.SetProviderBreakers(providerBreakers)
+	pool.SetRunObserver(svc)
+	svc.SetRuntimeSources(providerBreakers, pool.RunCounters)
 	if installJobExecutor != nil {
 		installJobExecutor(pool, pipes)
 	}

@@ -145,6 +145,10 @@ service JobService {
 
   // WatchJob streams status updates until the job reaches a terminal state.
   rpc WatchJob(WatchJobRequest) returns (stream JobStatusUpdate);
+
+  // GetJobStats reports the job queue and admission. Owner-only: any
+  // other caller is PermissionDenied.
+  rpc GetJobStats(GetJobStatsRequest) returns (JobStats);
 }
 
 message GetJobRequest {
@@ -160,6 +164,80 @@ message ListJobsRequest {
 message ListJobsResponse {
   repeated Job jobs  = 1;
   int32        total = 2;
+}
+
+message GetJobStatsRequest {}
+
+// JobStats mirrors GET /api/v1/jobs/stats. The fields marked live are
+// set only when live is true (the running server's memory).
+message JobStats {
+  bool                     live              = 1;
+  JobStatsCounts           jobs              = 2;
+  JobStatsQueue            queue             = 3;
+  repeated JobStatsProvider providers        = 4; // live
+  JobStatsWindow           window_1h         = 5; // live
+  repeated JobStatsPrincipal top_principals_1h = 6; // live
+  repeated JobStatsHost    top_hosts_10m     = 7; // live
+  JobStatsThresholds       thresholds        = 8;
+}
+
+message JobStatsCounts {
+  int64 total     = 1;
+  int64 pending   = 2;
+  int64 running   = 3;
+  int64 completed = 4;
+  int64 failed    = 5;
+  int64 replays   = 6;
+}
+
+message JobStatsQueue {
+  int64 pending         = 1;
+  int64 max_pending     = 2;
+  int64 retries_waiting = 3;
+  optional bool  overloaded        = 4; // live
+  optional int64 deferred_at_start = 5; // live
+  optional int64 degraded_runs     = 6; // live
+}
+
+message JobStatsProvider {
+  string name  = 1;
+  string state = 2; // closed | open | half_open
+  google.protobuf.Timestamp open_until   = 3;
+  uint64 trips = 4;
+  google.protobuf.Timestamp last_trip_at = 5;
+}
+
+message JobStatsWindow {
+  int64 submitted                 = 1;
+  int64 dedup_hits                = 2;
+  int64 lookup_limited            = 3;
+  int64 rate_limited              = 4;
+  int64 principal_pending_refused = 5;
+  int64 overloaded                = 6;
+  int64 replays                   = 7;
+  int64 replays_deferred          = 8;
+  int64 degraded_runs             = 9;
+}
+
+message JobStatsPrincipal {
+  string principal = 1;
+  int64  submitted = 2;
+}
+
+message JobStatsHost {
+  string host     = 1;
+  int64  captures = 2;
+}
+
+message JobStatsThresholds {
+  int64 dedup_window_s        = 1;
+  int64 lookups_per_min       = 2;
+  int64 principal_per_min     = 3;
+  int64 instance_per_min      = 4;
+  int64 principal_max_pending = 5;
+  int64 max_pending           = 6;
+  int64 recover_pending       = 7;
+  int64 pending_retry_after_s = 8;
 }
 
 message WatchJobRequest {

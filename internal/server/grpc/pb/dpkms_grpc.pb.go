@@ -123,9 +123,10 @@ var AnalyzeService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	JobService_GetJob_FullMethodName   = "/dpkms.v1.JobService/GetJob"
-	JobService_ListJobs_FullMethodName = "/dpkms.v1.JobService/ListJobs"
-	JobService_WatchJob_FullMethodName = "/dpkms.v1.JobService/WatchJob"
+	JobService_GetJob_FullMethodName      = "/dpkms.v1.JobService/GetJob"
+	JobService_ListJobs_FullMethodName    = "/dpkms.v1.JobService/ListJobs"
+	JobService_WatchJob_FullMethodName    = "/dpkms.v1.JobService/WatchJob"
+	JobService_GetJobStats_FullMethodName = "/dpkms.v1.JobService/GetJobStats"
 )
 
 // JobServiceClient is the client API for JobService service.
@@ -138,6 +139,9 @@ type JobServiceClient interface {
 	ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error)
 	// WatchJob streams status updates until the job reaches a terminal state.
 	WatchJob(ctx context.Context, in *WatchJobRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[JobStatusUpdate], error)
+	// GetJobStats reports the job queue and admission. Owner-only: any
+	// other caller is PermissionDenied.
+	GetJobStats(ctx context.Context, in *GetJobStatsRequest, opts ...grpc.CallOption) (*JobStats, error)
 }
 
 type jobServiceClient struct {
@@ -187,6 +191,16 @@ func (c *jobServiceClient) WatchJob(ctx context.Context, in *WatchJobRequest, op
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type JobService_WatchJobClient = grpc.ServerStreamingClient[JobStatusUpdate]
 
+func (c *jobServiceClient) GetJobStats(ctx context.Context, in *GetJobStatsRequest, opts ...grpc.CallOption) (*JobStats, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(JobStats)
+	err := c.cc.Invoke(ctx, JobService_GetJobStats_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // JobServiceServer is the server API for JobService service.
 // All implementations must embed UnimplementedJobServiceServer
 // for forward compatibility.
@@ -197,6 +211,9 @@ type JobServiceServer interface {
 	ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error)
 	// WatchJob streams status updates until the job reaches a terminal state.
 	WatchJob(*WatchJobRequest, grpc.ServerStreamingServer[JobStatusUpdate]) error
+	// GetJobStats reports the job queue and admission. Owner-only: any
+	// other caller is PermissionDenied.
+	GetJobStats(context.Context, *GetJobStatsRequest) (*JobStats, error)
 	mustEmbedUnimplementedJobServiceServer()
 }
 
@@ -215,6 +232,9 @@ func (UnimplementedJobServiceServer) ListJobs(context.Context, *ListJobsRequest)
 }
 func (UnimplementedJobServiceServer) WatchJob(*WatchJobRequest, grpc.ServerStreamingServer[JobStatusUpdate]) error {
 	return status.Error(codes.Unimplemented, "method WatchJob not implemented")
+}
+func (UnimplementedJobServiceServer) GetJobStats(context.Context, *GetJobStatsRequest) (*JobStats, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetJobStats not implemented")
 }
 func (UnimplementedJobServiceServer) mustEmbedUnimplementedJobServiceServer() {}
 func (UnimplementedJobServiceServer) testEmbeddedByValue()                    {}
@@ -284,6 +304,24 @@ func _JobService_WatchJob_Handler(srv interface{}, stream grpc.ServerStream) err
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type JobService_WatchJobServer = grpc.ServerStreamingServer[JobStatusUpdate]
 
+func _JobService_GetJobStats_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetJobStatsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(JobServiceServer).GetJobStats(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: JobService_GetJobStats_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(JobServiceServer).GetJobStats(ctx, req.(*GetJobStatsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // JobService_ServiceDesc is the grpc.ServiceDesc for JobService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -298,6 +336,10 @@ var JobService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListJobs",
 			Handler:    _JobService_ListJobs_Handler,
+		},
+		{
+			MethodName: "GetJobStats",
+			Handler:    _JobService_GetJobStats_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

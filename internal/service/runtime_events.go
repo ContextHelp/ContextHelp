@@ -57,6 +57,9 @@ type runtimeEvents struct {
 	rates    *dedup.Cache // principal, once per PrincipalEventWindow
 	origins  *dedup.Cache // host, once per OriginEventWindow
 
+	// window counts outcomes over the last hour, for job stats.
+	window hourWindow
+
 	mu          sync.Mutex
 	repeatHits  *windowCounts // principal|key within DedupWindow
 	replayTimes *rollingTimes
@@ -114,6 +117,15 @@ func (s *Service) noteRefusal(ctx context.Context, scope admission.Scope, err er
 	if !errors.As(err, &rl) {
 		return
 	}
+	ev := s.observed()
+	switch rl.Scope {
+	case admission.ScopePrincipalLookup:
+		ev.window.add(&ev.window.lookupLimited, ev.now())
+	case admission.ScopePrincipalPending:
+		ev.window.add(&ev.window.pendingRefused, ev.now())
+	default:
+		ev.window.add(&ev.window.rateLimited, ev.now())
+	}
 	key := rl.Scope + "|" + scope.String()
 	if rl.Scope == admission.ScopeInstance {
 		key = rl.Scope
@@ -146,6 +158,7 @@ func (s *Service) noteOverload(ctx context.Context, changed, overloaded bool, pe
 // window.
 func (s *Service) noteDedupHit(ctx context.Context, principal, stored, jobID string) {
 	ev := s.observed()
+	ev.window.add(&ev.window.dedupHits, ev.now())
 	ev.mu.Lock()
 	n := ev.repeatHits.add(principal+"|"+stored, ev.now())
 	ev.mu.Unlock()
@@ -161,6 +174,7 @@ func (s *Service) noteDedupHit(ctx context.Context, principal, stored, jobID str
 // ReplaysEvent times within ReplayEventWindow, once per job per window.
 func (s *Service) noteReplay(ctx context.Context, id string) {
 	ev := s.observed()
+	ev.window.add(&ev.window.replays, ev.now())
 	ev.mu.Lock()
 	n := ev.replayTimes.add(id, ev.now())
 	ev.mu.Unlock()
@@ -176,14 +190,15 @@ func (s *Service) noteReplay(ctx context.Context, id string) {
 		ReplaysInWindow: n, WindowS: int(ReplayEventWindow.Seconds())})
 }
 
-// noteSubmission counts admitted new work of a restricted principal
-// and records principal.rate_exceeded past PrincipalSubmissionsEvent
+// noteSubmission counts admitted new work, and, for a restricted
+// principal, records principal.rate_exceeded past PrincipalSubmissionsEvent
 // within PrincipalEventWindow, once per principal per window.
 func (s *Service) noteSubmission(ctx context.Context, scope admission.Scope) {
+	ev := s.observed()
+	ev.window.add(&ev.window.submitted, ev.now())
 	if scope.Class != admission.ClassPrincipal {
 		return
 	}
-	ev := s.observed()
 	ev.mu.Lock()
 	n := ev.submissions.add(scope.ID, ev.now())
 	ev.mu.Unlock()
