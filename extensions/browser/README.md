@@ -558,21 +558,40 @@ later full-tab page) and in-page UI. They never import from
   container from `PortalContainerProvider` (document body when unset).
 - Composites: `src/ui/composites` take data and callbacks as props and size
   to their container (container queries, no viewport breakpoints).
-  `StancePicker` is a radiogroup with keys 1–5 in three sizes: `full`
-  (swatch, icon and label), `compact` (swatch and icon; dashed outlines and
-  "optional · none set" until picked), `toolbar` (swatch and icon, tight).
-  Every swatch keeps an accessible name and a tooltip. `StanceBadge` takes an
-  optional `note` shown beside it. `src/ui/stance.contrast.test.tsx` holds
-  every swatch to 3:1 against the grounds it sits on at rest, light and dark,
-  read from `tokens.css`: the page (`--background`), card (`--card`) and
-  popover (`--popover`), and `--accent`, the fill a toggle item puts behind a
-  picked swatch. Some swatches fall under 3:1 on `--accent`, so the picked
-  item paints no fill: its swatch stays on the surface, and a ring plus a
-  bar in `--foreground` along its bottom edge mark the pick (`aria-checked`
-  for assistive tech). The test measures every size as rendered, unset and
-  picked (opacity and item fill included); test titles and output carry the
-  ratios. The unset state never fades the swatches. Hover grounds
-  (`--accent`, `--muted`) are transient and are not measured.
+  `StancePicker` is the shared rating control (`@exo/rating`, through its
+  React wrapper `@exo/adapter-react/rating`, which mounts with `mountRating`
+  and defines no custom element, so it runs in content scripts too): a
+  radiogroup of five radios, one tab stop, keys 1–5 and arrows pick, picking
+  the picked stance again (or Delete/Backspace) clears it. Each radio is
+  named by position and label ("2 of 5, Lean agree"). Three sizes, each an
+  appearance of the control: `full` (in-page card, options defaults: icon
+  and label), `compact` (side panel: swatch with an icon; dashed outlines
+  and "optional · none set" until picked), `toolbar` (capture mode: large
+  swatches, tight). The appearance per size is fixed (`STANCE_APPEARANCE`).
+  `StanceBadge` takes an optional `note` shown beside it; `StanceBadge`,
+  `StanceBar` and the stance filter keep the extension's own stance helpers
+  (`src/ui/stance.ts`).
+- The control's stylesheet: the picker adopts it into the document or the
+  shadow root it renders in, once per root (a `<style>` where sheets cannot
+  be constructed). Its rules sit in `@layer exo-rating`; `styles.css` and
+  the in-page `card.css` declare `@layer theme, base, exo-rating, components,
+  utilities` first, so the control's paint beats Tailwind's preflight and
+  utility classes on its parts beat the control (`src/ui/theme.test.tsx`,
+  "cascade layers"). Its colours come from `tokens.css`: `--exo-rating-1`..`5`
+  are the stance tokens, `--exo-rating-none` and `--exo-rating-on-color` the
+  unset gray and the icon on a swatch, the picked item's ring and bar are
+  `--foreground`, and `--exo-rating-dim: 1` turns off the control's fade of
+  the stances beside a pick.
+- `src/ui/stance.contrast.test.tsx` holds every stance mark to 3:1 against
+  what it sits on at rest, light and dark, as the control draws it (its own
+  stylesheet with the token mapping, cascade layers included): a swatch's
+  fill against the page (`--background`), card (`--card`) and popover
+  (`--popover`), or, at `full`, the icon's stroke beside its label (the
+  items paint no tint, so the icon sits on the surface). It measures every
+  size unset, picked, and the unpicked stances beside a pick, and the
+  picked item's bar in `--foreground` (`aria-checked` for assistive tech);
+  test titles and output carry the ratios. Hover grounds are transient and
+  are not measured.
 - Destructive text draws `--destructive-text`; `--destructive` stays for
   fills and marks. The `Alert`, the hints field's warning and a destructive
   menu item are held to 4.5:1, light and dark, on what they sit on
@@ -954,7 +973,9 @@ The extension is AGPL-3.0 (`LICENSE`). `pnpm build*`, `pnpm zip*` and
 writes `public/LICENSE` and `public/THIRD_PARTY_NOTICES.txt` (gitignored):
 every package in the declared runtime dependency tree plus the substrate
 runtime `@exo/cli` bundles (the `@exo/*` packages included) with its version,
-licence and licence text. The list is not measured from the bundle, so it can
+licence and licence text, followed by any `NOTICE` or
+`THIRD_PARTY_NOTICES` file the package ships (`@exo/rating` ships one for
+the icon paths it vendors from Lucide and Feather). The list is not measured from the bundle, so it can
 name a package the bundle leaves out (see the limit below). exo copies `public/` into each target, so both files
 sit at the root of every browser zip. A bundled package with no licence text
 fails the build, except MIT: the MIT text with the `package.json` author as
