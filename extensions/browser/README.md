@@ -857,7 +857,7 @@ fixtures and the options, side panel and badge helpers.
 | `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Automatic chosen); the sidebar's "Open options" opens `options.html` in a tab | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; ctxt in a popup window follows the last focused normal window and takes a route handed for it | runs |
+| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
@@ -1853,10 +1853,22 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Kind tabs Page / Highlight / Element / Note. A clip asks the capture
   service to stage a capture of the active tab, then submits exactly that
   capture on the same action: the form's submit is "Capture 1". A re-clip
-  answered with an already submitted capture counts as sent. On the
-  Element tab the submit is "Pick element": the picker runs in the page
-  and the picked element is captured at once; Esc in the page ends the
-  pick with no error and nothing sent.
+  answered with an already submitted capture counts as sent.
+- Element tab: picking stages, it never sends. "Pick element" runs the
+  picker in the page; the element clicked is shown in the tab (its text,
+  cut short, and its selector) and nothing is stored or sent. Hints, note,
+  stance and Add to it are filled as on the other tabs, and "Clip element"
+  (or Enter in a field) sends it: the worker reads the element again by its
+  selector and stages and submits that one capture. "Clip element" is off
+  until an element is picked. "Pick again" replaces it; "Clear" removes it.
+  Esc in the page ends the pick with no error and nothing staged. One
+  element at a time.
+- The picked element is part of the draft (below): kept across kind tabs,
+  other tabs and a related object and back, dropped on send, Clear or
+  closing the panel. Like the rest of the draft it is not cleared when the
+  followed tab navigates, but it is only sent from the page it was picked
+  on: elsewhere the tab says so and "Clip element" stays off until that
+  page is shown again or another element is picked.
 - The active tab is the one in the window the sidebar acts on: its own in
   the side panel, the last focused normal window when ctxt is a window
   (see Where ctxt opens).
@@ -1879,7 +1891,7 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Keyboard: profile (in the header), kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
   first accepts an open completion).
-- The draft (kind, hints, note, Note text, picked stance, Add to it) is kept
+- The draft (kind, hints, note, Note text, picked stance, Add to it, picked element) is kept
   in memory for as long as the panel is open: opening a related object and
   going Back finds it as it was. Closing the panel drops it.
 
