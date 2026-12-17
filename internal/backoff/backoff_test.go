@@ -52,7 +52,7 @@ func TestBackoffDefaultRandStaysInRange(t *testing.T) {
 }
 
 // TestBackoffKitRetryVectors runs kit's retry-v1 vectors (copied into
-// testdata with kit's licence) through Policy: the unjittered delays are
+// testdata with kit's license) through Policy: the unjittered delays are
 // the caps, and every jitter_bounds case reaches 0 at the bottom, max_ns
 // at the top and stays inside [0, max_ns] for seeded draws.
 func TestBackoffKitRetryVectors(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 )
 
 // failKeyed submits req under key and fails the job it made.
-func failKeyed(t *testing.T, svc *Service, ctx context.Context, req AnalyzeRequest, submit func(context.Context, AnalyzeRequest) (AnalyzeResult, error)) string {
+func failKeyed(ctx context.Context, t *testing.T, svc *Service, req AnalyzeRequest, submit func(context.Context, AnalyzeRequest) (AnalyzeResult, error)) string {
 	t.Helper()
 	res, err := submit(ctx, req)
 	require.NoError(t, err)
@@ -33,7 +33,7 @@ func TestNoReplayKeepsFailedJob(t *testing.T) {
 			svc := admittedService(t, newAdmissionClock())
 			ctx := principalCtx(t, "prn_a")
 			req := AnalyzeRequest{Content: "kept failed", Type: "text", Source: "cli", IdempotencyKey: "k1"}
-			id := failKeyed(t, svc, ctx, req, submit(svc))
+			id := failKeyed(ctx, t, svc, req, submit(svc))
 
 			again := req
 			again.NoReplay = true
