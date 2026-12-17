@@ -528,3 +528,33 @@ func TestCaptureElement_SelectorTrimmedHeadingNotBlank(t *testing.T) {
 	require.ErrorAs(t, err, &ref)
 	assert.Equal(t, "heading", ref.Field)
 }
+
+// A value of the wrong type is refused naming the element, the field and
+// the JSON type it must have; the same through the file decoder.
+func TestDecodeCaptureElement_WrongType(t *testing.T) {
+	for _, tc := range []struct {
+		body, msg, field string
+		index            int
+	}{
+		{`{"url":"https://example.com","elements":[{"selector":5,"content":"x"}]}`,
+			`elements[0] field "selector" must be a string, not a number`, "selector", 0},
+		{`{"url":"https://example.com","elements":[{"selector":"#a","content":"x"}],"hints":"a"}`,
+			`the body field "hints" must be an array, not a string`, "hints", -1},
+		{`{"url":true,"elements":[{"selector":"#a","content":"x"}]}`,
+			`the body field "url" must be a string, not a boolean`, "url", -1},
+	} {
+		_, err := DecodeCaptureElementWire([]byte(tc.body))
+		var ref ElementRefusal
+		require.ErrorAs(t, err, &ref, tc.body)
+		assert.ErrorIs(t, err, ErrInvalidSubmission)
+		assert.Equal(t, tc.field, ref.Field)
+		assert.Equal(t, tc.index, ref.Index)
+		assert.Equal(t, tc.msg, err.Error())
+	}
+	_, err := DecodeCaptureElements([]byte("{\"selector\":\"#a\",\"content\":\"x\"}\n{\"selector\":\"#b\",\"content\":[1]}\n"))
+	var ref ElementRefusal
+	require.ErrorAs(t, err, &ref)
+	assert.Equal(t, "content", ref.Field)
+	assert.Equal(t, 1, ref.Index)
+	assert.Equal(t, `line 2 field "content" must be a string, not an array`, err.Error())
+}

@@ -117,7 +117,8 @@ func decodeOne(data []byte, v any, where string) error {
 // decodeStrict decodes data into v, a pointer to a struct: every key of
 // every object in data must be exactly the JSON name of a field of the
 // struct it decodes into (encoding/json alone takes any case). A refused
-// key is an ElementRefusal of element index (-1: none) naming the key.
+// key, or a value of the wrong type, is an ElementRefusal of element
+// index (-1: none) naming the key.
 func decodeStrict(data []byte, v any, index int, where string) error {
 	var tree any
 	if err := decodeOne(data, &tree, where); err != nil {
@@ -129,9 +130,52 @@ func decodeStrict(data []byte, v any, index int, where string) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
+		if typeErr := (*json.UnmarshalTypeError)(nil); errors.As(err, &typeErr) && typeErr.Field != "" {
+			return refuseElement(index, typeErr.Field, ErrInvalidSubmission, "%s field %q must be %s, not %s",
+				where, clipKey(typeErr.Field), withArticle(jsonKind(typeErr.Type)), withArticle(jsonValueKind(typeErr.Value)))
+		}
 		return fmt.Errorf("%w: %s: %w", ErrCaptureBodyMalformed, where, err)
 	}
 	return nil
+}
+
+// jsonKind names the JSON type a value decoding into t must have.
+func jsonKind(t reflect.Type) string {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return "string"
+	case reflect.Bool:
+		return "boolean"
+	case reflect.Slice, reflect.Array:
+		return "array"
+	case reflect.Struct, reflect.Map:
+		return "object"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return "number"
+	}
+	return t.Kind().String()
+}
+
+// jsonValueKind names the JSON type of a value encoding/json found
+// (its UnmarshalTypeError.Value).
+func jsonValueKind(v string) string {
+	if v == "bool" {
+		return "boolean"
+	}
+	return v
+}
+
+// withArticle prefixes a JSON type name with "a" or "an".
+func withArticle(kind string) string {
+	if kind != "" && strings.ContainsRune("aeiou", rune(kind[0])) {
+		return "an " + kind
+	}
+	return "a " + kind
 }
 
 // clipKey shortens a refused key for a message: at most 64 bytes.
