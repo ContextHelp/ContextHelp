@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,24 @@ var (
 // quotes the capture's markers; it returns the principal.
 func ccPrincipalWith(t *testing.T, f *Fixture, id string, markers []string, fields ...string) Principal {
 	t.Helper()
+	meta := map[string]any{}
+	if id == ccElement {
+		storage.ElementRefs{{Selector: ccSelector, Heading: ccHeading}}.SetOn(&meta)
+	} else {
+		storage.QuoteAnchor{Exact: ccExact, Prefix: ccPrefix, Suffix: ccSuffix}.SetOn(&meta)
+	}
+	quoted := ""
+	for _, m := range markers {
+		quoted += m + " | "
+	}
+	return ccPrincipalSeeded(t, f, id, meta, "this released note quotes: "+quoted, fields...)
+}
+
+// ccPrincipalSeeded seeds capture id (type text, tag capture) with meta
+// beside its content, and the note ccOther (tag public, every field
+// seen) whose body is otherBody; a grant shows fields of the capture.
+func ccPrincipalSeeded(t *testing.T, f *Fixture, id string, meta map[string]any, otherBody string, fields ...string) Principal {
+	t.Helper()
 	ctx := context.Background()
 	driver := f.Server.Driver
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -56,19 +75,8 @@ func ccPrincipalWith(t *testing.T, f *Fixture, id string, markers []string, fiel
 		}
 		f.create(t, o)
 	}
-	meta := map[string]any{}
-	if id == ccElement {
-		storage.ElementRefs{{Selector: ccSelector, Heading: ccHeading}}.SetOn(&meta)
-		mk(ccElement, "text", "Element capture", "the captured element text", meta, "capture")
-	} else {
-		storage.QuoteAnchor{Exact: ccExact, Prefix: ccPrefix, Suffix: ccSuffix}.SetOn(&meta)
-		mk(ccSelection, "text", "Selection capture", "the captured selection text", meta, "capture")
-	}
-	quoted := ""
-	for _, m := range markers {
-		quoted += m + " | "
-	}
-	mk(ccOther, "note", "Other note", "this released note quotes: "+quoted, map[string]any{}, "public")
+	mk(id, "text", "Captured page", "the captured page text", meta, "capture")
+	mk(ccOther, "note", "Other note", otherBody, map[string]any{}, "public")
 
 	sharingtest.EnsurePrincipal(t, driver, ccPrincipal, storage.PrincipalKindDevice, authn.RoleReader)
 	require.NoError(t, driver.Entitlements().Upsert(ctx, &storage.RegistryEntitlement{
@@ -88,11 +96,14 @@ func ccPrincipalWith(t *testing.T, f *Fixture, id string, markers []string, fiel
 // When a grant hides a capture's content, the page text the capture keeps
 // beside it (an element capture's selectors and headings, a selection's
 // anchor) is withheld with it, whatever else the grant projects. Each row
-// checks, for each kind of capture alone in the store: the capture is served without its metadata
-// elements or anchor and without any marker; and a response that releases
-// the capture beside another object quoting the markers does not serve
-// them there either (this strict instance refuses it; a lenient one
-// replaces each by [content]).
+// checks, for each kind of capture alone in the store: the capture is
+// served without its metadata elements or anchor and without any marker.
+// A response that releases a selection beside another object quoting its
+// anchor does not serve the anchor there either (this strict instance
+// refuses it; a lenient one replaces each by [content]): the anchor
+// quotes the content itself. An element capture's selectors and headings
+// name markup and phrases any page may carry, so the other object is
+// served as stored.
 func TestCaptureContextFollowsContent(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -129,11 +140,20 @@ func TestCaptureContextFollowsContent(t *testing.T) {
 
 				r, err = f.HTTP(ctx, p, http.MethodGet, "/objects?limit=100", nil)
 				require.NoError(t, err)
-				for _, m := range cap.markers {
-					assert.NotContains(t, string(r.Body), m, "a marker served beside the capture: %s", excerpt(r.Body))
+				if cap.id == ccElement {
+					require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+					body := string(r.Body)
+					for _, m := range cap.markers {
+						assert.Contains(t, body, jsonText(t, m), "the other note is served as stored: %s", excerpt(r.Body))
+					}
+					assert.NotContains(t, body, "[content]", "nothing replaced: %s", excerpt(r.Body))
+				} else {
+					for _, m := range cap.markers {
+						assert.NotContains(t, string(r.Body), m, "a marker served beside the capture: %s", excerpt(r.Body))
+					}
+					require.Equal(t, http.StatusInternalServerError, r.Status, "%s", excerpt(r.Body))
+					assert.Contains(t, string(r.Body), "VISIBILITY_BACKSTOP")
 				}
-				require.Equal(t, http.StatusInternalServerError, r.Status, "%s", excerpt(r.Body))
-				assert.Contains(t, string(r.Body), "VISIBILITY_BACKSTOP")
 
 				// Control: the other note alone, with no capture rendered,
 				// quotes the markers as stored.
@@ -144,4 +164,46 @@ func TestCaptureContextFollowsContent(t *testing.T) {
 			})
 		}
 	}
+}
+
+// jsonText is s as it appears inside a JSON string.
+func jsonText(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	require.NoError(t, err)
+	return strings.Trim(string(b), `"`)
+}
+
+// A title-only grant on an element capture whose selector and heading
+// are common words (article, Introduction) leaves another, fully visible
+// object of the same list response as stored: its body still says both.
+func TestElementCanariesStayOnTheirObject(t *testing.T) {
+	const otherBody = "Introduction: every article starts here."
+	f := Start(t, storageutil.NewTestDriver(t))
+	meta := map[string]any{}
+	storage.ElementRefs{{Selector: "article", Heading: "Introduction"}}.SetOn(&meta)
+	p := ccPrincipalSeeded(t, f, ccElement, meta, otherBody, sharing.FieldTitle)
+	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
+	defer cancel()
+
+	r, err := f.HTTP(ctx, p, http.MethodGet, "/objects?limit=100", nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.Status, "%s", excerpt(r.Body))
+	var list struct {
+		Data []struct {
+			ID         string         `json:"id"`
+			RawContent string         `json:"raw_content"`
+			Metadata   map[string]any `json:"metadata"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(r.Body, &list), "%s", r.Body)
+	byID := map[string]int{}
+	for i, o := range list.Data {
+		byID[o.ID] = i
+	}
+	require.Contains(t, byID, ccElement)
+	require.Contains(t, byID, ccOther)
+	assert.Equal(t, otherBody, list.Data[byID[ccOther]].RawContent, "the other object is served as stored")
+	assert.Equal(t, map[string]any{"title": "Captured page"}, list.Data[byID[ccElement]].Metadata)
+	assert.NotContains(t, string(r.Body), "[content]")
 }
