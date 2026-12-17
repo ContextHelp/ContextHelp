@@ -3,12 +3,14 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -48,6 +50,12 @@ type ImporterRun struct {
 	Profile  string `json:"profile"`
 }
 
+// ErrOwnerOnlyImporter is an importer run asked for by a caller other
+// than the owner, or with no viewer: slack and discord runs make the
+// server read a path the caller names, and a dropbox run stores the
+// caller's token in its job. Refused before the request is looked at.
+var ErrOwnerOnlyImporter = errors.New("importer runs are owner-only")
+
 // importerPipelines is each kind's pipeline.
 var importerPipelines = map[string]string{
 	ImporterSlack:   "import.slack",
@@ -57,9 +65,14 @@ var importerPipelines = map[string]string{
 
 // RunImporter starts one importer run of kind over one export: an
 // importer:<kind> job, admitted, which the worker fans out into one job
-// per item. A dry run is admitted too and creates no job. Errors wrap
-// ErrInvalidSubmission for a request the kind cannot run.
+// per item. A dry run is admitted too and creates no job. A caller other
+// than the owner gets ErrOwnerOnlyImporter, whatever transport reached
+// the service. Errors wrap ErrInvalidSubmission for a request the kind
+// cannot run.
 func (s *Service) RunImporter(ctx context.Context, kind string, req ImporterRunRequest) (ImporterRun, error) {
+	if v, ok := sharing.FromContext(ctx); !ok || !v.IsUnrestricted() {
+		return ImporterRun{}, ErrOwnerOnlyImporter
+	}
 	t, err := s.admitLookup(ctx, pathImporter)
 	if err != nil {
 		return ImporterRun{}, err

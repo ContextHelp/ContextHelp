@@ -48,3 +48,42 @@ func TestRunImporterDropboxRefusesSince(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, total, "%v", jobs)
 }
+
+// Importer runs are the owner's: slack and discord make the server read
+// a path the caller names, dropbox stores the caller's token in the job.
+// The service refuses any other caller itself, whatever transport
+// reaches it: a restricted principal (even one holding every grant) and
+// a context with no viewer get ErrOwnerOnlyImporter, dry run included,
+// before any check of the request, and no job is created.
+func TestRunImporterOwnerOnly(t *testing.T) {
+	svc := admittedService(t, newAdmissionClock())
+	reqs := map[string]ImporterRunRequest{
+		ImporterSlack:   {ExportDir: "/etc"},
+		ImporterDiscord: {ExportFile: "/etc/passwd"},
+		ImporterDropbox: {AccessToken: "dbx-test"},
+	}
+	callers := map[string]context.Context{
+		"principal":   principalCtx(t, "prn_a"),
+		"every grant": everyGrantCtx(t),
+		"no viewer":   context.Background(),
+	}
+	for kind, req := range reqs {
+		for name, ctx := range callers {
+			for _, dry := range []bool{false, true} {
+				r := req
+				r.DryRun = dry
+				run, err := svc.RunImporter(ctx, kind, r)
+				require.ErrorIs(t, err, ErrOwnerOnlyImporter, "%s %s dry=%v", kind, name, dry)
+				assert.Equal(t, ImporterRun{}, run)
+			}
+		}
+		_, err := svc.RunImporter(principalCtx(t, "prn_a"), kind, ImporterRunRequest{})
+		require.ErrorIs(t, err, ErrOwnerOnlyImporter, "%s: the owner check comes before the request's", kind)
+	}
+	_, total, err := svc.store.Jobs().List(context.Background(), storage.JobFilter{})
+	require.NoError(t, err)
+	assert.Zero(t, total)
+
+	_, err = svc.RunImporter(ownerCtx(), ImporterSlack, reqs[ImporterSlack])
+	require.NoError(t, err)
+}

@@ -53,7 +53,7 @@ func toStatus(ctx context.Context, what string, err error) error {
 		}
 	case errors.Is(err, search.ErrInvalidQuery), errors.Is(err, service.ErrPipelineNotFound):
 		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, service.ErrOwnerOnlyStats):
+	case errors.Is(err, service.ErrOwnerOnlyStats), errors.Is(err, service.ErrOwnerOnlyImporter):
 		return status.Error(codes.PermissionDenied, err.Error())
 	case errors.Is(err, service.ErrPipelineArchived):
 		return status.Error(codes.FailedPrecondition, err.Error())
