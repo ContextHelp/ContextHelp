@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -45,10 +46,14 @@ func smuggledCaptureFields() map[string]any {
 	}
 }
 
-// Through the route, unknown fields are ignored: the capture is
-// accepted as without them, and none reaches the job.
+// Through the page, selection and item routes, unknown fields are
+// ignored: the capture is accepted as without them, and none reaches the
+// job. The element route refuses each (TestCaptureElement_SmuggledFieldsRefused).
 func TestCaptureRoutes_UnknownFieldsIgnored(t *testing.T) {
 	for _, c := range wireCaptureCases() {
+		if c.name == "element" {
+			continue
+		}
 		t.Run(c.name, func(t *testing.T) {
 			ts := newBundleOn(t, storageutil.NewTestDriver(t))
 			defer ts.Close()
@@ -65,6 +70,34 @@ func TestCaptureRoutes_UnknownFieldsIgnored(t *testing.T) {
 			assert.Empty(t, job.UserLLMTimeout)
 			assert.NotContains(t, job.UserData, "y", "data is not taken from the body")
 			assert.Empty(t, job.UserAmbient)
+		})
+	}
+}
+
+// The element body is decoded strictly: each field no capture body
+// takes, the server-set ones included, is 400 INVALID_REQUEST naming it,
+// and nothing is enqueued.
+func TestCaptureElement_SmuggledFieldsRefused(t *testing.T) {
+	var element map[string]any
+	for _, c := range wireCaptureCases() {
+		if c.name == "element" {
+			element = c.body
+		}
+	}
+	require.NotNil(t, element)
+	for k, v := range smuggledCaptureFields() {
+		t.Run(k, func(t *testing.T) {
+			ts := newBundleOn(t, storageutil.NewTestDriver(t))
+			defer ts.Close()
+			body := maps.Clone(element)
+			body[k] = v
+			code, resp := postCapture(t, ts, "/api/v1/capture/element", body)
+			require.Equal(t, http.StatusBadRequest, code, "%v", resp)
+			var env ErrorEnvelope
+			require.NoError(t, json.Unmarshal([]byte(resp["raw"]), &env), "%v", resp)
+			assert.Equal(t, "INVALID_REQUEST", env.Error.Code)
+			assert.Equal(t, k, env.Error.Details["field"])
+			assert.Equal(t, 0, countJobs(t, ts))
 		})
 	}
 }
