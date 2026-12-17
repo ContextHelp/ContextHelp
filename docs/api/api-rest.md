@@ -423,6 +423,10 @@ order. Each item:
 | `content` | yes | the element's text (markdown or any text): valid UTF-8, not empty after trimming whitespace, at most 512 KiB (524288 bytes) |
 | `heading` | no | a label for the part, such as the nearest heading on the page: not spaces only, at most 1024 characters, valid UTF-8, none of the characters `selector` refuses, and no zero-width or invisible characters (U+200B–U+200D, U+FEFF, U+00AD) |
 
+The elements' contents together are at most 512 KiB (524288 bytes, the
+separators not counted), so a capture of several elements holds no more
+text than one element may.
+
 The limits hold on every instance, private ones included. A body that
 breaks one is refused whole, before anything is looked up or enqueued
 (see Errors); the message names the element's index and the limit,
@@ -660,6 +664,7 @@ Errors:
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
 | `400` | `INVALID_REQUEST` | `stance` outside `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; the message names the allowed set; nothing enqueued |
 | `400` | `INVALID_REQUEST` | `anchor` without `exact`, over a limit, not text, or on an encrypted capture; nothing enqueued |
+| `400` | `INVALID_REQUEST` | `/capture/element`: the elements' contents together over 512 KiB (524288 bytes, separators not counted), on every instance; the message is `elements total N bytes, the limit is 524288`; `details.field` is `elements`, no index; nothing enqueued |
 | `403` | `OWNER_ONLY_FIELD` | `stance` from a restricted principal; `details.field` is `stance`; nothing enqueued |
 | `403` | `NOT_SHARED` | `suggestions_feedback` from a caller other than the owner; nothing enqueued |
 | `400` | `INVALID_REQUEST` | `attach_to` names a list object, from any caller; nothing stored or enqueued |
