@@ -133,6 +133,8 @@ ContextHelp:
 
 Users can disable logs entirely or redirect them to encrypted sinks.
 
+To detect abuse and runaway loops, the server counts submissions per user and captures per website host (never full URLs or content) for at most one hour, keeps a fingerprint of each request for about 10 minutes to avoid running it twice, and keeps the resulting alerts in its event log for the event retention period (7 days by default). Only the instance owner can see them.
+
 ---
 
 ## Data Sharing
