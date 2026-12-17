@@ -18,17 +18,13 @@ type importerRun struct {
 // importerRunBody is the request body every server-run mode sends; each
 // importer fills the fields it takes.
 type importerRunBody struct {
-	Profile     string     `json:"profile,omitempty"`
-	ExportDir   string     `json:"export_dir,omitempty"`
-	ExportFile  string     `json:"export_file,omitempty"`
-	Channel     []string   `json:"channel,omitempty"`
-	AccessToken string     `json:"access_token,omitempty"`
-	Path        string     `json:"path,omitempty"`
-	Cursor      string     `json:"cursor,omitempty"`
-	Recursive   bool       `json:"recursive,omitempty"`
-	Since       *time.Time `json:"since,omitempty"`
-	MaxItems    int        `json:"max_items,omitempty"`
-	DryRun      bool       `json:"dry_run,omitempty"`
+	Profile    string     `json:"profile,omitempty"`
+	ExportDir  string     `json:"export_dir,omitempty"`
+	ExportFile string     `json:"export_file,omitempty"`
+	Channel    []string   `json:"channel,omitempty"`
+	Since      *time.Time `json:"since,omitempty"`
+	MaxItems   int        `json:"max_items,omitempty"`
+	DryRun     bool       `json:"dry_run,omitempty"`
 }
 
 // runImporterOnServer starts one importer run of kind on the server: the
