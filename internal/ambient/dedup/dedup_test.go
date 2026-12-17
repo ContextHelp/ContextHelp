@@ -72,7 +72,7 @@ func TestCache_EmptyFingerprintBypassesDedup(t *testing.T) {
 func TestCache_ExpirationAllowsReinsert(t *testing.T) {
 	t.Parallel()
 	clk := newFakeClock(time.Date(2026, 5, 5, 14, 0, 0, 0, time.UTC))
-	c := NewCache(WithWindow(60*time.Second), withClock(clk.Now))
+	c := NewCache(WithWindow(60*time.Second), WithClock(clk.Now))
 
 	if c.IsDuplicate("fp-1") {
 		t.Fatal("first insert: want not duplicate")
@@ -135,7 +135,7 @@ func TestCache_RecentAccessRefreshesLRUPosition(t *testing.T) {
 func TestCache_SweepRemovesExpired(t *testing.T) {
 	t.Parallel()
 	clk := newFakeClock(time.Date(2026, 5, 5, 14, 0, 0, 0, time.UTC))
-	c := NewCache(WithWindow(60*time.Second), withClock(clk.Now))
+	c := NewCache(WithWindow(60*time.Second), WithClock(clk.Now))
 
 	_ = c.IsDuplicate("a")
 	clk.Advance(30 * time.Second)
@@ -191,3 +191,21 @@ func TestCache_ConcurrentSafe(t *testing.T) {
 // in the substrate runner_test.go's stubCutter pattern; here we just make
 // sure our Cache type can be substituted).
 var _ interface{ IsDuplicate(string) bool } = (*Cache)(nil)
+
+// With a fixed window a steady stream of hits is let through once per
+// window: a hit does not move the window.
+func TestCache_FixedWindowLetsThroughOncePerWindow(t *testing.T) {
+	t.Parallel()
+	clk := newFakeClock(time.Date(2026, 5, 5, 14, 0, 0, 0, time.UTC))
+	c := NewCache(WithWindow(60*time.Second), WithClock(clk.Now), WithFixedWindow())
+	passed := 0
+	for i := 0; i < 180; i++ { // one hit a second for three minutes
+		if !c.IsDuplicate("k") {
+			passed++
+		}
+		clk.Advance(time.Second)
+	}
+	if passed != 3 {
+		t.Errorf("let through %d times in 3 windows, want 3", passed)
+	}
+}

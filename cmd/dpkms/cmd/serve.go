@@ -464,7 +464,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	pool := jobs.NewWorkerPool(queue, pipes, storage.System(driver), workers, svc.Bus, cfg.Jobs)
 	// One breaker per paid provider: a run waits while its provider is
 	// down instead of spending its retries or completing un-enriched.
-	providerBreakers := providers.NewBreakers(providers.BreakersOptions{})
+	providerBreakers := providers.NewBreakers(providers.BreakersOptions{OnChange: svc.ProviderCircuitChanged})
 	defer providerBreakers.Close()
 	pool.SetProviderBreakers(providerBreakers)
 	if installJobExecutor != nil {

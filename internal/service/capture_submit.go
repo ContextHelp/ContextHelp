@@ -456,6 +456,7 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 	if err != nil {
 		return CaptureResult{}, err
 	}
+	s.noteCapture(ctx, req.Profile, req.Source)
 	req.dedupKey = captureDedupKey(w)
 	fb := w.submission().SuggestionsFeedback
 	if err := CheckSuggestionsFeedback(ctx, fb); err != nil {
@@ -503,6 +504,7 @@ func (s *Service) CaptureItem(ctx context.Context, w CaptureItemWire) (CaptureIt
 	req := w.apply(w.keep(AnalyzeRequest{
 		Content: w.Content, Type: "text", SuppliedContent: true, Source: source, SourceTitle: w.Fields.Title,
 	}))
+	s.noteCapture(ctx, req.Profile, req.Source)
 	req.dedupKey = captureDedupKey(w)
 	res, err := s.captureItem(ctx, t, req, ItemCapture{Source: w.Source, Fields: w.Fields, List: *w.List})
 	if err != nil {

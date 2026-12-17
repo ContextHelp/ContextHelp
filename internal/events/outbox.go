@@ -16,14 +16,25 @@ const (
 )
 
 // OutboxTopics are the topics the event outbox records: the object
-// events (ADR-075 §4). The SSE stream serves them from the outbox, so
-// each carries an id and can be replayed; the bus carries the same
-// events live and only wakes the stream up for these.
+// events (ADR-075 §4) and the runtime events (Record). The SSE stream
+// serves them from the outbox, so each carries an id and can be
+// replayed; the bus carries the same events live and only wakes the
+// stream up for these.
 var OutboxTopics = map[bus.Topic]bool{
 	TopicObjectIngested:  true,
 	TopicObjectUpdated:   true,
 	TopicObjectDeleted:   true,
 	TopicObjectRawStored: true,
+
+	TopicCaptureRepeatDetected: true,
+	TopicCaptureRateLimited:    true,
+	TopicQueueOverloaded:       true,
+	TopicQueueRecovered:        true,
+	TopicProviderCircuitOpened: true,
+	TopicProviderCircuitClosed: true,
+	TopicJobReplayRepeated:     true,
+	TopicPrincipalRateExceeded: true,
+	TopicOriginRateExceeded:    true,
 }
 
 // Announce attaches the after event of a mutation to ctx. The object

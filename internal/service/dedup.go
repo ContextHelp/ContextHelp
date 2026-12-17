@@ -99,6 +99,7 @@ func (s *Service) contentDedup(ctx context.Context, plain string, now time.Time)
 	if prev != nil {
 		if age := now.Sub(prev.CreatedAt); age < DedupWindow {
 			release()
+			s.noteDedupHit(ctx, principal, stored, prev.ID)
 			return "", func() {}, &AnalyzeResult{JobID: prev.ID, Deduplicated: DeduplicatedContent, DuplicateAgeS: int(max(age, 0).Seconds())}, nil
 		}
 	}
