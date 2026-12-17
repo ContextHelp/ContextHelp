@@ -158,7 +158,8 @@ Mounts outside `apiRoutes` are not capabilities and not exemptions: `/health`, `
 ### 7. Sensitive text is never only on argv (standing rule)
 
 - Draft and content text (suggest prefix and draft, related draft title and content, capture
-  title, note, selection, content, item fields, list query) and `auth_state` are accepted only
+  title, note, selection, content, element contents (`--elements-file`, `--content-file`), item
+  fields, list query) and `auth_state` are accepted only
   from a file (`--*-file F`) or stdin (`-`). No flag takes them as an argv value. URLs, ids,
   selectors, slugs and enum values stay argv; each URL-taking command's help says a URL is kept
   in shell history and offers `--url-file`.

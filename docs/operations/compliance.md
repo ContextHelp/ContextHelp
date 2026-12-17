@@ -61,6 +61,20 @@ A ctxt object may contain PII when the ingested source includes any of:
 
 ctxt does **not** add PII. It preserves whatever the source contained.
 
+Element captures also store where the content came from: each element's
+CSS selector and, when the client sends one, the nearest heading, as the
+object's metadata (`elements`) and on the capture's job row. Both come
+from the page. Encrypted captures store neither. A heading is refused on
+a capture from a logged-in page (`auth_state` set and not `unknown`).
+Selectors are not redacted; that they carry no URL query strings or
+attribute values is a rule of the browser extension's selector
+generator, a client guarantee, not a server one: the server stores any
+selector a client sends. When a shared object's content is withheld,
+selectors and headings are removed from its shared metadata, and other
+copies in the response are replaced, except values shorter than 6
+characters and values that also appear in a field the viewer can see on
+the same object.
+
 ### Retention
 
 There are no retention settings and no automatic expiry: knowledge objects
@@ -71,7 +85,8 @@ dpkms housekeeping prune --before 2025-01-01 --dry-run   # preview what goes
 dpkms housekeeping prune --before 2025-01-01
 ```
 
-`dpkms housekeeping run` also prunes job history older than 30 days.
+`dpkms housekeeping run` also prunes job history older than 30 days, on
+SQLite, when an operator runs it; nothing prunes job history on Postgres.
 
 ### Minimisation guidance
 
@@ -132,6 +147,7 @@ Every hard delete (`DELETE /api/v1/objects/{id}`, which `ctxt delete` calls, and
 | `edges` from or to the object (backlinks, mention links) | Deleted before the row |
 | Blobs holding the object's content | Deleted when no other object refers to them and they are over an hour old; younger ones are left for `dpkms housekeeping run` |
 | Entities | Kept |
+| jobs that produced or settled on the object | Kept, with their user columns blanked: payload, user_data, user_note, user_hints, user_ambient, user_stance, user_anchor, user_elements. Pending or queued jobs for the object are deleted. A job without a result (failed, or cancelled before it ran) is not reached and keeps its payload and user columns until job history is pruned: `dpkms housekeeping run` deletes finished jobs older than 30 days, when an operator runs it, on SQLite only; on Postgres nothing prunes job history |
 | `audit_log` | Untouched; no deletion event is written |
 
 Deleting an object does not reach copies of the database. Each schema migration first copies a SQLite database into `backups/` beside it (the last 3 are kept; `storage.migrate_snapshot` turns this off), and `dpkms backup` writes archives wherever the operator points it. Both still hold deleted objects. Rotate or delete them to complete an erasure.
