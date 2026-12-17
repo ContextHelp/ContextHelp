@@ -3,10 +3,12 @@ package grpc
 import (
 	"context"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
@@ -37,5 +39,13 @@ func TestGRPCJobStatsRefusedNonOwner(t *testing.T) {
 	got, err := newJobHandler(svc).GetJobStats(sharing.WithViewer(context.Background(), v), &pb.GetJobStatsRequest{})
 	if status.Code(err) != codes.PermissionDenied || got != nil {
 		t.Errorf("restricted viewer: stats=%v err=%v, want PermissionDenied and none", got, err)
+	}
+}
+
+// A replay refused for its provider is Unavailable, as an overload is.
+func TestProviderUnavailableStatus(t *testing.T) {
+	err := toStatus(context.Background(), "analyze", &admission.ProviderUnavailableError{Provider: "provider.llm", RetryAfter: 10 * time.Second})
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("code %v (%v), want Unavailable", status.Code(err), err)
 	}
 }

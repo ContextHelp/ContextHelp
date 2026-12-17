@@ -1464,8 +1464,14 @@ func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, t admitTicket, key
 // running or completed job, answer the job as it is. A re-run that fails
 // again may be replayed again. Same unscoped store as the lookup: the job
 // is the caller's own. The re-run is admitted as new work under the
-// submission's ticket; refused, the job stays failed.
+// submission's ticket; refused, the job stays failed. While a provider
+// the job needs is unavailable the replay is refused first
+// (*admission.ProviderUnavailableError): re-running it now would only
+// fail again.
 func (s *Service) rerunFailed(ctx context.Context, t admitTicket, id string) error {
+	if err := s.providersReadyFor(ctx, id); err != nil {
+		return err
+	}
 	moved, err := s.rerunAdmitted(ctx, t, id, rerunReplay)
 	if err != nil {
 		if admission.Refused(err) {
