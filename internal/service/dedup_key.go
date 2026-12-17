@@ -102,7 +102,7 @@ var dedupFieldLists = map[string]dedupFields{
 		LeftOut: dedupCaptureLeftOut,
 	},
 	"CaptureElementWire": {
-		Keyed:   merged(dedupCommonKeyed, []string{"attach_to", "url", "selector", "content"}),
+		Keyed:   merged(dedupCommonKeyed, []string{"attach_to", "url", "elements"}),
 		LeftOut: dedupCaptureLeftOut,
 	},
 	"CaptureItemWire": {
@@ -327,22 +327,22 @@ func dedupKeySelection(w CaptureSelectionWire) string {
 	return e.key()
 }
 
-// dedupKeyElement keys an element capture as an array of one element
-// {selector, content, heading}: each element's content is normalised on
-// its own, so element boundaries stay in the key.
+// dedupKeyElement keys an element capture by its elements in order,
+// each {selector, content, heading}: the count leads, and each element's
+// content is normalised on its own, so element boundaries and order
+// stay in the key.
 func dedupKeyElement(w CaptureElementWire) string {
 	var e dedupEncoder
 	captureCommon(dedupKindElement, w.CaptureKeepWire, w.CaptureSubmissionWire).encode(&e)
 	e.strPart("url", dedupURL(w.URL))
 	e.part("elements")
-	e.b.WriteString("1:")
-	var el CaptureElement
-	if len(w.Elements) > 0 {
-		el = w.Elements[0]
+	e.b.WriteString(strconv.Itoa(len(w.Elements)))
+	e.b.WriteByte(':')
+	for _, el := range w.Elements {
+		e.strPart("selector", el.Selector)
+		e.strPart("content", dedupContent(el.Content))
+		e.strPart("heading", el.Heading)
 	}
-	e.strPart("selector", el.Selector)
-	e.strPart("content", dedupContent(el.Content))
-	e.strPart("heading", "")
 	return e.key()
 }
 
