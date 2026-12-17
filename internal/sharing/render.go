@@ -43,6 +43,12 @@ const CanaryMinRunes = 6
 type Withheld struct {
 	Category string
 	Value    string
+	// Object, when set, scopes the value to the object of that ID: the
+	// backstop searches for it only inside that object's own part of a
+	// response. An element capture's selectors and headings are scoped
+	// so: markup and short phrases other objects may carry as their own
+	// text. Empty searches the whole response.
+	Object string
 }
 
 // Rendered is a viewer's view of an object (ADR-080 §5) and what the
@@ -143,11 +149,17 @@ func (r *renderer) excludes(classes []string) bool { return r.plan.ExcludesAny(c
 
 // withhold records values projected out under category.
 func (r *renderer) withhold(category string, values ...string) {
+	r.withholdIn("", category, values...)
+}
+
+// withholdIn records values projected out under category, scoped to the
+// object whose ID is object (empty: the whole response).
+func (r *renderer) withholdIn(object, category string, values ...string) {
 	for _, v := range values {
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
-		r.withheld = append(r.withheld, Withheld{Category: category, Value: v})
+		r.withheld = append(r.withheld, Withheld{Category: category, Value: v, Object: object})
 	}
 }
 
@@ -232,14 +244,16 @@ func (r *renderer) genericMetadata(out *storage.KnowledgeObject) {
 // around it) and an element capture's selectors and headings. Read from
 // the stored object, so it runs whatever else is projected (metadata,
 // title only, summary only, nothing): it is called wherever the content
-// is withheld.
+// is withheld. Selectors and headings are scoped to this object (markup
+// and phrases like "article" or "Introduction" are other objects' text
+// too); the anchor quotes the content and is searched for everywhere.
 func (r *renderer) withholdCaptureContext() {
 	if a, ok := storage.AnchorOf(r.obj.Metadata); ok {
 		r.withhold(FieldContent, a.Exact, a.Prefix, a.Suffix)
 	}
 	if refs, ok := storage.ElementsOf(r.obj.Metadata); ok {
 		for _, e := range refs {
-			r.withhold(FieldContent, e.Selector, e.Heading)
+			r.withholdIn(r.obj.ID, FieldContent, e.Selector, e.Heading)
 		}
 	}
 }
@@ -448,16 +462,17 @@ func (r *renderer) finish(out *storage.KnowledgeObject) []Withheld {
 		return nil
 	}
 	kept := keptStrings(out)
-	seen := map[string]bool{}
+	seen := map[Withheld]bool{}
 	result := make([]Withheld, 0, len(r.withheld))
 	for _, w := range r.withheld {
-		if utf8.RuneCountInString(w.Value) < CanaryMinRunes || seen[w.Value] {
+		key := Withheld{Value: w.Value, Object: w.Object}
+		if utf8.RuneCountInString(w.Value) < CanaryMinRunes || seen[key] {
 			continue
 		}
 		if slices.ContainsFunc(kept, func(k string) bool { return strings.Contains(k, w.Value) }) {
 			continue
 		}
-		seen[w.Value] = true
+		seen[key] = true
 		result = append(result, w)
 	}
 	if len(result) == 0 {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -187,7 +188,7 @@ type BackstopResult struct {
 // is ErrNotJSON when there are paths to walk; with none, the canary
 // runs on the raw text.
 func Backstop(body []byte, paths []IDPath, ledger *Ledger) (BackstopResult, error) {
-	b := &backstopRun{ledger: ledger, canaries: ledger.Canaries()}
+	b := &backstopRun{ledger: ledger, canaries: ledger.Canaries(), scoped: ledger.ScopedCanaries()}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return BackstopResult{Body: body}, nil
 	}
@@ -198,7 +199,7 @@ func Backstop(body []byte, paths []IDPath, ledger *Ledger) (BackstopResult, erro
 		if len(paths) > 0 {
 			return BackstopResult{}, ErrNotJSON
 		}
-		out := b.canary(string(body))
+		out := b.canary(string(body), b.canaries)
 		return BackstopResult{Body: []byte(out), Hits: b.hits}, nil
 	}
 	absent := false
@@ -261,7 +262,11 @@ func parsePath(path string) []segment {
 type backstopRun struct {
 	ledger   *Ledger
 	canaries []Withheld
-	hits     []string
+	// scoped holds the values withheld from one object alone, by
+	// object ID: searched for only inside a JSON object whose id or
+	// object_id is that ID.
+	scoped map[string][]Withheld
+	hits   []string
 }
 
 // allowed reports whether value may stay at a path of kind.
@@ -386,32 +391,56 @@ func (b *backstopRun) applyArray(node any, segs []segment, kind IDKind, path str
 }
 
 // canaryTree replaces withheld values in every string of a decoded
-// document.
+// document: the response-wide ones everywhere, an object's scoped ones
+// inside that object's own JSON object.
 func (b *backstopRun) canaryTree(node any) any {
-	if len(b.canaries) == 0 {
+	if len(b.canaries) == 0 && len(b.scoped) == 0 {
 		return node
 	}
+	return b.canaryIn(node, b.canaries)
+}
+
+// canaryIn is canaryTree with active the values searched for at node.
+func (b *backstopRun) canaryIn(node any, active []Withheld) any {
 	switch x := node.(type) {
 	case string:
-		return b.canary(x)
+		return b.canary(x, active)
 	case map[string]any:
+		active = b.withScoped(x, active)
 		for k, v := range x {
-			x[k] = b.canaryTree(v)
+			x[k] = b.canaryIn(v, active)
 		}
 		return x
 	case []any:
 		for i, v := range x {
-			x[i] = b.canaryTree(v)
+			x[i] = b.canaryIn(v, active)
 		}
 		return x
 	}
 	return node
 }
 
-// canary replaces every withheld value found in s by its category
+// withScoped adds to active the values scoped to the object m stands
+// for (its id or object_id), longest first.
+func (b *backstopRun) withScoped(m map[string]any, active []Withheld) []Withheld {
+	var add []Withheld
+	for _, k := range []string{"id", "object_id"} {
+		if id, ok := m[k].(string); ok {
+			add = append(add, b.scoped[id]...)
+		}
+	}
+	if len(add) == 0 {
+		return active
+	}
+	out := slices.Concat(active, add)
+	slices.SortStableFunc(out, func(a, b Withheld) int { return len(b.Value) - len(a.Value) })
+	return out
+}
+
+// canary replaces every value of active found in s by its category
 // token, longest value first.
-func (b *backstopRun) canary(s string) string {
-	for _, c := range b.canaries {
+func (b *backstopRun) canary(s string, active []Withheld) string {
+	for _, c := range active {
 		if strings.Contains(s, c.Value) {
 			b.hits = append(b.hits, "canary:"+c.Category)
 			s = strings.ReplaceAll(s, c.Value, "["+c.Category+"]")

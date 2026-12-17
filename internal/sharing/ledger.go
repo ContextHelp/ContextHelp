@@ -21,6 +21,9 @@ type Ledger struct {
 	edges    map[string]struct{}
 	// canaries maps a withheld value to its category.
 	canaries map[string]string
+	// objectCanaries maps an object ID to the values withheld from that object
+	// alone (Withheld.Object), each to its category.
+	objectCanaries map[string]map[string]string
 	// scoped is set once a restricted viewer's scoped driver was
 	// handed to the request (Scoped).
 	scoped bool
@@ -31,6 +34,7 @@ func NewLedger() *Ledger {
 	return &Ledger{
 		objects: map[string]struct{}{}, entities: map[string]struct{}{},
 		edges: map[string]struct{}{}, canaries: map[string]string{},
+		objectCanaries: map[string]map[string]string{},
 	}
 }
 
@@ -94,7 +98,14 @@ func (l *Ledger) AddWithheld(w []Withheld) {
 	}
 	l.mu.Lock()
 	for _, x := range w {
-		l.canaries[x.Value] = x.Category
+		if x.Object == "" {
+			l.canaries[x.Value] = x.Category
+			continue
+		}
+		if l.objectCanaries[x.Object] == nil {
+			l.objectCanaries[x.Object] = map[string]string{}
+		}
+		l.objectCanaries[x.Object][x.Value] = x.Category
 	}
 	l.mu.Unlock()
 }
@@ -159,17 +170,37 @@ func (l *Ledger) sorted(get func() map[string]struct{}) []string {
 	return out
 }
 
-// Canaries lists the withheld values, longest first so a value that
-// contains another is replaced whole, with their categories.
+// Canaries lists the withheld values searched for in the whole
+// response, longest first so a value that contains another is replaced
+// whole, with their categories.
 func (l *Ledger) Canaries() []Withheld {
 	if l == nil {
 		return nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := make([]Withheld, 0, len(l.canaries))
-	for v, c := range l.canaries {
-		out = append(out, Withheld{Category: c, Value: v})
+	return sortedCanaries(l.canaries, "")
+}
+
+// ScopedCanaries lists, per object ID, the values withheld from that
+// object alone, each list ordered as Canaries.
+func (l *Ledger) ScopedCanaries() map[string][]Withheld {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[string][]Withheld, len(l.objectCanaries))
+	for id, m := range l.objectCanaries {
+		out[id] = sortedCanaries(m, id)
+	}
+	return out
+}
+
+func sortedCanaries(m map[string]string, object string) []Withheld {
+	out := make([]Withheld, 0, len(m))
+	for v, c := range m {
+		out = append(out, Withheld{Category: c, Value: v, Object: object})
 	}
 	slices.SortFunc(out, func(a, b Withheld) int {
 		if d := len(b.Value) - len(a.Value); d != 0 {
@@ -187,7 +218,7 @@ func (l *Ledger) Empty() bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.objects) == 0 && len(l.entities) == 0 && len(l.edges) == 0 && len(l.canaries) == 0
+	return len(l.objects) == 0 && len(l.entities) == 0 && len(l.edges) == 0 && len(l.canaries) == 0 && len(l.objectCanaries) == 0
 }
 
 // EntityURIPrefix precedes an entity slug in an edge endpoint.

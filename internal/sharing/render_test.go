@@ -480,6 +480,17 @@ func TestRenderCaptureContextWithheldWhateverProjected(t *testing.T) {
 			assert.NotContains(t, got, "Notes", "under 6 characters: no canary")
 		})
 	}
+	t.Run("element parts scoped to their object", func(t *testing.T) {
+		r := sharing.Render(viewerFor(t, policy(sharing.FieldTitle)), obj, oneGrant, nil)
+		scope := map[string]string{}
+		for _, w := range r.Withheld {
+			scope[w.Value] = w.Object
+		}
+		assert.Equal(t, obj.ID, scope["[data-user=marker-sel-1]"], "a selector names markup any page may carry")
+		assert.Equal(t, obj.ID, scope["marker-heading-1"], "a heading is a short phrase other objects may carry")
+		assert.Empty(t, scope[anchor.Exact], "the anchor quotes the content: searched for everywhere")
+		assert.Empty(t, scope["captured body"], "the content: searched for everywhere")
+	})
 	t.Run("content projected", func(t *testing.T) {
 		r := sharing.Render(viewerFor(t, policy(sharing.FieldContent, sharing.FieldMetadata)), obj, oneGrant, nil)
 		assert.Empty(t, contentWithheld(r))

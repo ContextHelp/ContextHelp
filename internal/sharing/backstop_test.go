@@ -187,3 +187,26 @@ func TestBackstopHitsCount(t *testing.T) {
 	run(t, `{"data":[{"id":"hidden"}]}`, sharing.HTTPPaths(sharing.ShapeObjects), ledgerWith(nil, nil, nil))
 	assert.Equal(t, before+1, sharing.BackstopHits())
 }
+
+// A canary scoped to one object (an element capture's selector or
+// heading) is replaced only inside that object's own JSON object, found
+// by its id or object_id; the same words in another object, or outside
+// any object, stay as they are.
+func TestBackstopScopedCanary(t *testing.T) {
+	l := ledgerWith([]string{"a", "b"}, nil, nil,
+		sharing.Withheld{Category: "content", Value: "Introduction", Object: "a"},
+		sharing.Withheld{Category: "content", Value: "main > article", Object: "a"},
+	)
+	body := `{"data":[{"id":"a","metadata":{"title":"Introduction to main > article"}},
+		{"id":"b","raw_content":"Introduction: main > article"}],
+		"explain":[{"object_id":"a","why":"Introduction"}],"note":"Introduction"}`
+	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	assert.JSONEq(t, `{"data":[{"id":"a","metadata":{"title":"[content] to [content]"}},
+		{"id":"b","raw_content":"Introduction: main > article"}],
+		"explain":[{"object_id":"a","why":"[content]"}],"note":"Introduction"}`, string(res.Body))
+	assert.ElementsMatch(t, []string{"canary:content", "canary:content", "canary:content"}, res.Hits)
+
+	other := run(t, `{"id":"b","raw_content":"Introduction"}`, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	assert.Empty(t, other.Hits)
+	assert.JSONEq(t, `{"id":"b","raw_content":"Introduction"}`, string(other.Body))
+}
