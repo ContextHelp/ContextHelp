@@ -2304,6 +2304,10 @@ type BatchResult struct {
 	Refusal         error `json:"-"`
 }
 
+// batchPartial is the status of a batch some of whose records were not
+// enqueued: failed or not admitted.
+const batchPartial = "partial"
+
 // CreateBatch creates a new batch import operation and enqueues
 // per-record jobs, admitting the records in order under one lookup
 // token. It stops at the first record admission refuses: the batch is
@@ -2382,11 +2386,11 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 
 	switch {
 	case notAdmitted > 0:
-		batch.Status = "partial"
+		batch.Status = batchPartial
 	case batch.Failed == 0:
 		batch.Status = "completed"
 	case batch.Failed < batch.TotalRecords:
-		batch.Status = "partial"
+		batch.Status = batchPartial
 	default:
 		batch.Status = "failed"
 	}
@@ -2523,7 +2527,7 @@ func (s *Service) createBatchFromOPML(ctx context.Context, content string) (*sto
 	}
 	batch.Status = "completed"
 	if batch.Failed > 0 {
-		batch.Status = "partial"
+		batch.Status = batchPartial
 	}
 	batch.UpdatedAt = time.Now()
 	_ = s.Store(ctx).Batches().Update(ctx, batch)

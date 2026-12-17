@@ -55,7 +55,7 @@ type systemKey struct{}
 
 // WithSystemCaller marks ctx as a system caller named name: an
 // in-process caller acting with no request behind it. The mark is
-// honoured only with the unrestricted viewer.
+// honored only with the unrestricted viewer.
 func WithSystemCaller(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, systemKey{}, name)
 }

@@ -88,15 +88,22 @@ func init() {
 	})
 }
 
+// Import file formats besides markdown.
+const (
+	formatJSONL = "jsonl"
+	formatCSV   = "csv"
+	formatTSV   = "tsv"
+)
+
 // detectFormat returns the format string inferred from a filename extension.
 func detectFormat(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".jsonl":
-		return "jsonl"
+		return formatJSONL
 	case ".csv":
-		return "csv"
+		return formatCSV
 	case ".tsv":
-		return "tsv"
+		return formatTSV
 	case ".md", ".markdown":
 		return formatMarkdown
 	default:
@@ -410,9 +417,9 @@ func isOverloaded(err error) bool {
 // JSONL lines, or CSV/TSV data rows under their header.
 func importRows(data, format string) (header []string, rows [][]string, err error) {
 	switch format {
-	case "csv", "tsv":
+	case formatCSV, formatTSV:
 		r := csv.NewReader(strings.NewReader(data))
-		if format == "tsv" {
+		if format == formatTSV {
 			r.Comma = '\t'
 		}
 		table, err := r.ReadAll()
@@ -432,7 +439,7 @@ func importRows(data, format string) (header []string, rows [][]string, err erro
 
 // encodeImportRows renders rows as one request's content.
 func encodeImportRows(header []string, rows [][]string, format string) (string, error) {
-	if format != "csv" && format != "tsv" {
+	if format != formatCSV && format != formatTSV {
 		lines := make([]string, len(rows))
 		for i, r := range rows {
 			lines[i] = r[0]
@@ -441,7 +448,7 @@ func encodeImportRows(header []string, rows [][]string, format string) (string, 
 	}
 	var b strings.Builder
 	w := csv.NewWriter(&b)
-	if format == "tsv" {
+	if format == formatTSV {
 		w.Comma = '\t'
 	}
 	if err := w.Write(header); err != nil {

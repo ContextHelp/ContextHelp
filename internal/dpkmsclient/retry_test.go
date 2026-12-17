@@ -2,6 +2,7 @@ package dpkmsclient
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,7 +35,8 @@ func statusServer(t *testing.T, statuses ...int) (*httptest.Server, *atomic.Int3
 func noSleep(context.Context, time.Duration) error { return nil }
 
 func exitOf(err error) int {
-	if e, ok := err.(*output.Error); ok {
+	var e *output.Error
+	if errors.As(err, &e) {
 		return e.ExitCode
 	}
 	return -1

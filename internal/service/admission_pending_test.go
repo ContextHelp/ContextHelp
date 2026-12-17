@@ -44,7 +44,7 @@ func settle(t *testing.T, svc *Service, ids []string) {
 
 // fill submits n distinct requests through /pipelines/enqueue's service
 // entry under ctx, half a second apart.
-func fill(t *testing.T, svc *Service, clk *admissionClock, ctx context.Context, from, n int) {
+func fill(ctx context.Context, t *testing.T, svc *Service, clk *admissionClock, from, n int) {
 	t.Helper()
 	for i := from; i < from+n; i++ {
 		_, err := svc.EnqueueSubmission(ctx, distinct(i))
@@ -77,13 +77,13 @@ func TestAdmissionPipelinesEnqueueSecondPrincipal(t *testing.T) {
 	clk := newAdmissionClock()
 	svc := admittedService(t, clk)
 	a, b, c := principalCtx(t, "prn_a"), principalCtx(t, "prn_b"), principalCtx(t, "prn_c")
-	fill(t, svc, clk, a, 0, PrincipalMaxPending)
+	fill(a, t, svc, clk, 0, PrincipalMaxPending)
 	_, err := svc.EnqueueSubmission(a, distinct(1000))
 	principalPending(t, err, PrincipalMaxPending)
 
 	_, err = svc.EnqueueSubmission(b, distinct(1001))
 	require.NoError(t, err, "another principal is admitted")
-	fill(t, svc, clk, b, 2000, PrincipalMaxPending-1)
+	fill(b, t, svc, clk, 2000, PrincipalMaxPending-1)
 	assert.Equal(t, MaxPending, jobTotal(t, svc))
 
 	_, err = svc.EnqueueSubmission(c, distinct(3000))

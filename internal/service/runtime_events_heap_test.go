@@ -75,7 +75,6 @@ func TestEventCounterHeapAtBound(t *testing.T) {
 		if got := mib(held); got < c.lo || got > c.hi {
 			t.Errorf("%d keys: %.1f MiB, want %v-%v MiB", c.keys, got, c.lo, c.hi)
 		}
-		r = nil
 	}
 
 	before := heapAfterGC()
