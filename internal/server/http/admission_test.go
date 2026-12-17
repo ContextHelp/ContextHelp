@@ -71,3 +71,35 @@ func post(t *testing.T, url, body string) *http.Response {
 	}
 	return resp
 }
+
+// An identical submission inside the dedup window is answered 200 with
+// the earlier job, its age and deduplicated "content"; the first is 202.
+func TestAdmissionDedupAnswer(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	for route, body := range map[string]string{
+		"/api/v1/analyze":           `{"content":"same text","type":"text"}`,
+		"/api/v1/pipelines/enqueue": `{"content":"same text","type":"text"}`,
+		"/api/v1/capture/page":      `{"url":"https://example.com/p","content":"same page"}`,
+	} {
+		var first, second map[string]any
+		resp := post(t, ts.URL+route, body)
+		_ = json.NewDecoder(resp.Body).Decode(&first)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusAccepted {
+			t.Fatalf("%s first: status %d", route, resp.StatusCode)
+		}
+		resp = post(t, ts.URL+route, body)
+		_ = json.NewDecoder(resp.Body).Decode(&second)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s second: status %d, want 200", route, resp.StatusCode)
+		}
+		if second["job_id"] != first["job_id"] || second["deduplicated"] != "content" {
+			t.Errorf("%s second: body %v, first %v", route, second, first)
+		}
+		if _, ok := first["deduplicated"]; ok {
+			t.Errorf("%s first: deduplicated set: %v", route, first)
+		}
+	}
+}

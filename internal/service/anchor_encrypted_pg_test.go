@@ -82,3 +82,7 @@ func freshPostgres(t *testing.T) storage.StorageDriver {
 func TestAnchorNeverOnEncrypted_Postgres(t *testing.T) {
 	RunAnchorNeverOnEncrypted(t, freshPostgres)
 }
+
+func TestDedupKeyStoredAsHMAC_Postgres(t *testing.T) {
+	RunDedupStorage(t, freshPostgres)
+}

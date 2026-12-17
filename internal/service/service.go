@@ -418,6 +418,11 @@ type AnalyzeResult struct {
 	// Replayed is true when the submission's idempotency key resolved to
 	// a job an earlier submission enqueued: nothing new was enqueued.
 	Replayed bool `json:"-"`
+	// Deduplicated is "content" when an identical request from the same
+	// caller within the dedup window answered: JobID is that request's
+	// job, DuplicateAgeS its age, and nothing was enqueued.
+	Deduplicated  string `json:"deduplicated,omitempty"`
+	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
 }
 
 // ID is the job ID, or the object ID when no job was enqueued.
@@ -460,6 +465,20 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	return s.analyzeAdmitted(ctx, t, req)
 }
 
+// SubmitAnalyze is the transports' analyze entry (POST /analyze, gRPC
+// Analyze): AnalyzeSubmission with content dedup (kind analyze) on. The
+// key is computed after the lookup token is taken.
+func (s *Service) SubmitAnalyze(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
+	t, err := s.admitLookup(ctx, pathAnalyze)
+	if err != nil {
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+	}
+	if key, ok := dedupKeyAnalyze(dedupKindAnalyze, req); ok {
+		req.dedupKey = key
+	}
+	return s.analyzeAdmitted(ctx, t, req)
+}
+
 // analyzeAdmitted is AnalyzeSubmission under a ticket an entry already
 // took: the entries that admit before their own checks, and those whose
 // one ticket covers many submissions (a batch, a sync of every feed).
@@ -471,7 +490,7 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
-	now := time.Now().Truncate(time.Second)
+	now := s.admit().clock().Truncate(time.Second)
 	detectedType, jobSource := analyzeTarget(req)
 
 	// Raw mode: bypass pipeline entirely; persist as-is.
@@ -491,6 +510,18 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
 		return AnalyzeResult{JobID: jobID, Replayed: true}, nil
+	}
+
+	// Content dedup, after the idempotency key: an identical request in
+	// the window answers with its job. The lock is held until the new
+	// job is enqueued.
+	storedKey, release, dup, err := s.contentDedup(ctx, req.dedupKey, now)
+	if err != nil {
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+	}
+	defer release()
+	if dup != nil {
+		return *dup, nil
 	}
 
 	pipelineName, err := s.resolveAnalyzePipeline(ctx, req, jobSource)
@@ -558,6 +589,7 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 		UserSittingID:    req.SittingID, // forwarded to draft.Metadata["sitting_id"] in worker.
 		UserAnchor:       req.Anchor,    // forwarded to draft.Metadata["anchor"] in worker.
 		UserElements:     req.Elements,  // forwarded to draft.Metadata["elements"] in worker; none when encrypting.
+		DedupKey:         storedKey,
 	}
 
 	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
@@ -1423,30 +1455,52 @@ func (s *Service) rerunFailed(ctx context.Context, t admitTicket, id string) err
 	return nil
 }
 
+// Enqueue is EnqueueSubmission's job ID.
 func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, error) {
+	res, err := s.EnqueueSubmission(ctx, req)
+	return res.JobID, err
+}
+
+// EnqueueSubmission enqueues req as a pipeline job: POST
+// /pipelines/enqueue, dpkms pipeline enqueue and the ctxt import
+// commands. It is admitted at its entry; an identical request in the
+// dedup window (kind enqueue) answers with that request's job.
+func (s *Service) EnqueueSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
 	t, err := s.admitLookup(ctx, pathEnqueue)
 	if err != nil {
-		return "", fmt.Errorf("enqueue: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
+	}
+	if key, ok := dedupKeyAnalyze(dedupKindEnqueue, req); ok {
+		req.dedupKey = key
 	}
 	llmTimeout, err := s.validateSubmission(req)
 	if err != nil {
-		return "", fmt.Errorf("enqueue: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	}
 	req, err = decodeContent(req)
 	if err != nil {
-		return "", fmt.Errorf("enqueue: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	}
 	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
-		return "", fmt.Errorf("enqueue: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	}
-	now := time.Now().Truncate(time.Second)
+	now := s.admit().clock().Truncate(time.Second)
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
 	// Same replay contract as Analyze: a key already enqueued wins.
 	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); err != nil {
-		return "", fmt.Errorf("enqueue: %w", err)
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	} else if hit {
-		return jobID, nil
+		return AnalyzeResult{JobID: jobID, Replayed: true}, nil
+	}
+
+	storedKey, release, dup, err := s.contentDedup(ctx, req.dedupKey, now)
+	if err != nil {
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
+	}
+	defer release()
+	if dup != nil {
+		return *dup, nil
 	}
 
 	pipelineName := req.Pipeline
@@ -1456,10 +1510,10 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 
 	// Same existence check as Analyze. See note above.
 	if !s.pipelineExists(ctx, pipelineName) {
-		return "", s.pipelineNotFoundError("enqueue", req.Type, pipelineName)
+		return AnalyzeResult{}, s.pipelineNotFoundError("enqueue", req.Type, pipelineName)
 	}
 	if s.pipelineArchived(ctx, pipelineName) {
-		return "", fmt.Errorf("enqueue: %w: pipeline=%q", ErrPipelineArchived, pipelineName)
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w: pipeline=%q", ErrPipelineArchived, pipelineName)
 	}
 
 	payload, encoding := jobs.Payload(req.Content)
@@ -1488,21 +1542,22 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		UserPrincipal:  principal,
 		UserIdentity:   identity,
 		UserLLMTimeout: storage.CallTimeout(llmTimeout),
+		DedupKey:       storedKey,
 	}
 
 	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
 		if admission.Refused(err) {
-			return "", fmt.Errorf("enqueue: %w", err)
+			return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 		}
 		// Lost the insert race against a concurrent replay; the surviving
 		// job carrying this key is the answer.
 		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); lerr == nil && hit {
-			return jobID, nil
+			return AnalyzeResult{JobID: jobID, Replayed: true}, nil
 		}
-		return "", err
+		return AnalyzeResult{}, err
 	}
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicJobEnqueued, "service.analyze", job))
-	return job.ID, nil
+	return AnalyzeResult{JobID: job.ID}, nil
 }
 
 func (s *Service) ListSteps(ctx context.Context, source string) ([]*storage.RegisteredStep, int, error) {

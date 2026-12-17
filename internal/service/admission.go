@@ -57,13 +57,18 @@ type admitter struct {
 	mu      sync.Mutex
 	now     func() time.Time
 	lookups *admission.Buckets
+
+	// hmacKey keys stored dedup keys (dedup.go); drawn per process.
+	hmacKey   []byte
+	dedupMu   [dedupLocks]sync.Mutex
+	lastSweep time.Time
 }
 
 func newAdmitter(now func() time.Time) *admitter {
 	if now == nil {
 		now = time.Now
 	}
-	a := &admitter{now: now}
+	a := &admitter{now: now, hmacKey: newDedupHMACKey()}
 	clock := func() time.Time { return a.clock() }
 	a.lookups = admission.NewBuckets(admission.Rule{PerMinute: LookupsPerMinute, Burst: LookupsPerMinute}, clock)
 	return a

@@ -1,0 +1,173 @@
+package service
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"hash/fnv"
+	"log/slog"
+	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+)
+
+// Content dedup: a second identical request from one principal within
+// DedupWindow is answered with the first one's job instead of running
+// again. The key (dedup key v1, dedup_key.go) is computed only by the
+// transport-facing entries (captures, SubmitAnalyze, EnqueueSubmission),
+// never for in-process callers, and is stored only as an HMAC under a
+// key drawn per process and kept in memory: a restart, or a second
+// process, runs an identical request again instead of merging it.
+
+const (
+	// DedupWindow is how long an identical request is answered with the
+	// earlier job.
+	DedupWindow = 10 * time.Minute
+	// dedupSweepEvery bounds how long a stored key outlives its window.
+	dedupSweepEvery = time.Minute
+	// DeduplicatedContent is AnalyzeResult.Deduplicated for a D1 answer.
+	DeduplicatedContent = "content"
+)
+
+// dedupLocks is the number of stripes lookup and enqueue of one key
+// serialise on.
+const dedupLocks = 64
+
+func newDedupHMACKey() []byte {
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		panic(fmt.Sprintf("dedup key: %v", err))
+	}
+	return k
+}
+
+// setDedupHMACKey replaces the process key; tests inject it.
+func (s *Service) setDedupHMACKey(k []byte) {
+	a := s.admit()
+	a.mu.Lock()
+	a.hmacKey = append([]byte(nil), k...)
+	a.mu.Unlock()
+}
+
+// storedDedupKey is the value jobs.dedup_key holds for plain key:
+// hex(HMAC-SHA256(k, key)).
+func (a *admitter) storedDedupKey(plain string) string {
+	a.mu.Lock()
+	k := a.hmacKey
+	a.mu.Unlock()
+	m := hmac.New(sha256.New, k)
+	m.Write([]byte(plain))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// lockDedupKey serialises lookup and enqueue of one principal's key, so
+// concurrent identical submits enqueue one job.
+func (a *admitter) lockDedupKey(principal, stored string) func() {
+	h := fnv.New32a()
+	h.Write([]byte(principal + ":" + stored))
+	m := &a.dedupMu[h.Sum32()%dedupLocks]
+	m.Lock()
+	return m.Unlock
+}
+
+// contentDedup checks plain (the request's dedup key, "" for none) for
+// the caller: hit is the earlier job's answer when one was created in
+// the window, in any status; a failed one is answered as is, not re-run.
+// On a miss it returns the value to store on the new job and the lock
+// to hold until the job is enqueued. An unresolved caller gets no D1:
+// such callers share one recorded principal.
+func (s *Service) contentDedup(ctx context.Context, plain string, now time.Time) (stored string, release func(), hit *AnalyzeResult, err error) {
+	if plain == "" {
+		return "", func() {}, nil, nil
+	}
+	principal, _ := submittingPrincipal(ctx)
+	if principal == storage.JobPrincipalUnresolved {
+		return "", func() {}, nil, nil
+	}
+	a := s.admit()
+	s.maybeSweepDedupKeys(ctx, now)
+	stored = a.storedDedupKey(plain)
+	release = a.lockDedupKey(principal, stored)
+	prev, err := s.store.Jobs().FindByDedupKey(ctx, principal, stored, now.Add(-DedupWindow))
+	if err != nil {
+		release()
+		return "", func() {}, nil, fmt.Errorf("content dedup: %w", err)
+	}
+	if prev != nil {
+		if age := now.Sub(prev.CreatedAt); age < DedupWindow {
+			release()
+			return "", func() {}, &AnalyzeResult{JobID: prev.ID, Deduplicated: DeduplicatedContent, DuplicateAgeS: int(max(age, 0).Seconds())}, nil
+		}
+	}
+	return stored, release, nil, nil
+}
+
+// maybeSweepDedupKeys clears expired keys at most once per sweep
+// interval, on the submission path.
+func (s *Service) maybeSweepDedupKeys(ctx context.Context, now time.Time) {
+	a := s.admit()
+	a.mu.Lock()
+	due := now.Sub(a.lastSweep) >= dedupSweepEvery
+	if due {
+		a.lastSweep = now
+	}
+	a.mu.Unlock()
+	if due {
+		if _, err := s.SweepDedupKeys(ctx); err != nil {
+			slog.Warn("dedup key sweep failed")
+			slog.Debug("dedup key sweep failed", "err", err)
+		}
+	}
+}
+
+// SweepDedupKeys clears jobs.dedup_key on every job older than the
+// dedup window and reports how many it cleared. The job maintenance loop
+// runs it every minute; the submission path runs it too.
+func (s *Service) SweepDedupKeys(ctx context.Context) (int64, error) {
+	return s.store.Jobs().ClearDedupKeys(ctx, s.admit().clock().Add(-DedupWindow))
+}
+
+// RunDedupKeySweep runs SweepDedupKeys every minute until ctx ends, so
+// no stored key outlives its window by more than a minute.
+func (s *Service) RunDedupKeySweep(ctx context.Context) error {
+	t := time.NewTicker(dedupSweepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			if _, err := s.SweepDedupKeys(ctx); err != nil {
+				slog.Warn("dedup key sweep failed")
+				slog.Debug("dedup key sweep failed", "err", err)
+			}
+		}
+	}
+}
+
+// captureDedupKey is a capture body's dedup key; a variable so a test
+// counts the computations.
+var captureDedupKey = func(w any) string {
+	switch w := w.(type) {
+	case CapturePageWire:
+		return dedupKeyPage(w)
+	case *CapturePageWire:
+		return dedupKeyPage(*w)
+	case CaptureSelectionWire:
+		return dedupKeySelection(w)
+	case *CaptureSelectionWire:
+		return dedupKeySelection(*w)
+	case CaptureElementWire:
+		return dedupKeyElement(w)
+	case *CaptureElementWire:
+		return dedupKeyElement(*w)
+	case CaptureItemWire:
+		return dedupKeyItem(w)
+	case *CaptureItemWire:
+		return dedupKeyItem(*w)
+	}
+	return ""
+}

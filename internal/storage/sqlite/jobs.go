@@ -661,6 +661,78 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, principal, key strin
 	return j, nil
 }
 
+// FindByDedupKey returns the newest job principal created with dedupKey
+// at or after since; nil when there is none. created_at is text in the
+// zone it was written in, so the window is applied to parsed times: the
+// rows carrying one principal's key are few (keys are cleared after
+// their window).
+func (s *JobStore) FindByDedupKey(ctx context.Context, principal, dedupKey string, since time.Time) (*storage.Job, error) {
+	if dedupKey == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT
+		id, type, status, payload, pipeline, source, result_id, error,
+		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope
+	FROM jobs WHERE user_principal = ? AND dedup_key = ?`, principal, dedupKey)
+	if err != nil {
+		return nil, fmt.Errorf("find job by dedup key: %w", err)
+	}
+	defer rows.Close()
+	var newest *storage.Job
+	for rows.Next() {
+		j, err := scanJobFromRows(rows)
+		if err != nil {
+			return nil, fmt.Errorf("find job by dedup key: %w", err)
+		}
+		if j.CreatedAt.Before(since) {
+			continue
+		}
+		if newest == nil || j.CreatedAt.After(newest.CreatedAt) {
+			newest = j
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find job by dedup key: %w", err)
+	}
+	return newest, nil
+}
+
+// ClearDedupKeys clears dedup_key on every job created before before,
+// comparing parsed times (see FindByDedupKey).
+func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM jobs WHERE dedup_key IS NOT NULL")
+	if err != nil {
+		return 0, fmt.Errorf("clear dedup keys: %w", err)
+	}
+	var expired []string
+	for rows.Next() {
+		var id, created string
+		if err := rows.Scan(&id, &created); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("clear dedup keys: %w", err)
+		}
+		at, err := time.Parse(time.RFC3339, created)
+		if err != nil || at.Before(before) {
+			expired = append(expired, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("clear dedup keys: %w", err)
+	}
+	var n int64
+	for _, id := range expired {
+		res, err := s.db.ExecContext(ctx, "UPDATE jobs SET dedup_key = NULL WHERE id = ?", id)
+		if err != nil {
+			return n, fmt.Errorf("clear dedup keys: %w", err)
+		}
+		c, _ := res.RowsAffected()
+		n += c
+	}
+	return n, nil
+}
+
 // retryRefusal explains why Retry updated no row: the job is unknown
 // (storage.ErrNotFound), is not failed, or is out of retries (both
 // storage.ErrJobNotRetryable).

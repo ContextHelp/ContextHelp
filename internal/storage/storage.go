@@ -452,6 +452,13 @@ type JobStore interface {
 	// and job logs show) without changing its state: a completed run that
 	// degraded says so there.
 	Annotate(ctx context.Context, id, note string) error
+	// FindByDedupKey returns the newest job principal created with
+	// dedupKey (the stored, keyed fingerprint) at or after since, in any
+	// status; nil when there is none.
+	FindByDedupKey(ctx context.Context, principal, dedupKey string, since time.Time) (*Job, error)
+	// ClearDedupKeys clears dedup_key on every job created before before
+	// and reports how many it cleared.
+	ClearDedupKeys(ctx context.Context, before time.Time) (int64, error)
 	// FailClaimed fails job id only while it is running under claim: a job
 	// settled, cancelled or claimed by another worker is ErrClaimLost and
 	// left as it is.

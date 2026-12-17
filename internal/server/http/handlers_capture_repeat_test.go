@@ -98,6 +98,7 @@ func TestCapture_RepeatCostsNoPipelineRun(t *testing.T) {
 			require.EqualValues(t, 1, runs.Load())
 			parents, _ := partOf(t, ts, first.ResultID)
 
+			ts.pastDedupWindow()
 			code, resp := postCapture(t, ts, c.path, c.body)
 			require.Equal(t, http.StatusAccepted, code, "%v", resp)
 			assert.Equal(t, first.ResultID, resp["job_id"], "the repeat is answered with the stored object")
@@ -170,6 +171,7 @@ func TestCapture_RepeatUnderWarnAppliesSitting(t *testing.T) {
 	body := map[string]any{"url": "https://example.com/w", "selection": "a passage about hares", "pipeline": "count", "sitting_id": "sit-1"}
 	first := captureDone(t, ts, "/api/v1/capture/selection", body)
 	body["sitting_id"] = "sit-2"
+	ts.pastDedupWindow()
 	again := captureDone(t, ts, "/api/v1/capture/selection", body)
 	require.Equal(t, first.ResultID, again.ResultID)
 	obj, err := ts.svc.GetObject(ownerCtx(), first.ResultID)
@@ -314,6 +316,7 @@ func TestCapture_KeyedRepeatCostsNoRunUnderDefaultPolicy(t *testing.T) {
 			require.EqualValues(t, 1, runs.Load())
 			parents, _ := partOf(t, ts, first.ResultID)
 
+			ts.pastDedupWindow()
 			code, resp := postCapture(t, ts, c.path, c.body)
 			require.Equal(t, http.StatusAccepted, code, "%v", resp)
 			settleRepeat(t, ts, resp, first.ResultID)
@@ -405,6 +408,7 @@ func TestCapture_KeyedChangeOrFetchRuns(t *testing.T) {
 		ts, runs := countingBundle(t, false)
 		body := map[string]any{"url": "https://example.com/kf", "source_key": "https://example.com/kf", "pipeline": "url.count"}
 		first := captureDone(t, ts, "/api/v1/capture/page", body)
+		ts.pastDedupWindow()
 		again := captureDone(t, ts, "/api/v1/capture/page", body)
 		assert.Equal(t, first.ResultID, again.ResultID)
 		assert.EqualValues(t, 2, runs.Load())

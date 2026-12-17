@@ -339,6 +339,9 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	jobID := res.JobID
+	if res.Deduplicated != "" {
+		printDedupNote(cmd.ErrOrStderr(), jobID, res.DuplicateAgeS, true)
+	}
 	fmt.Printf("Job ID: %s\n", jobID)
 
 	// Resolve --wait flag (present on both analyzeCmd and rootCmd).

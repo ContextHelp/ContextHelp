@@ -680,6 +680,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 			{name: "watcher", run: watchMgr.Start},
 			{name: "reminders", run: checker.Run},
 			{name: "expiry", run: expirySweeper.Run},
+			{name: "dedup-keys", run: func(ctx context.Context) error { return svc.RunDedupKeySweep(ctx) }},
 			// Federation async workers (US-0319): one goroutine per async
 			// target; Stop drains them within its own bound.
 			{name: "federation", run: func(ctx context.Context) error {

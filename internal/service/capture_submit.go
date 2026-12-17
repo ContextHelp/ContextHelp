@@ -171,8 +171,11 @@ type CaptureWire interface {
 // capture was accepted: the capture stands, the feedback is dropped,
 // and the transport logs the failure's kind.
 type CaptureResult struct {
-	JobID       string `json:"job_id"`
-	FeedbackErr error  `json:"-"`
+	JobID string `json:"job_id"`
+	// Deduplicated and DuplicateAgeS: as AnalyzeResult's (200).
+	Deduplicated  string `json:"deduplicated,omitempty"`
+	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
+	FeedbackErr   error  `json:"-"`
 }
 
 // CaptureItemResult is an item capture's answer: a new item's job and
@@ -180,15 +183,18 @@ type CaptureResult struct {
 // its list (200 {"list_id", "object_id"}). ListID is omitted as
 // ItemResult says.
 type CaptureItemResult struct {
-	JobID       string `json:"job_id,omitempty"`
-	ListID      string `json:"list_id,omitempty"`
-	ObjectID    string `json:"object_id,omitempty"`
-	FeedbackErr error  `json:"-"`
+	JobID    string `json:"job_id,omitempty"`
+	ListID   string `json:"list_id,omitempty"`
+	ObjectID string `json:"object_id,omitempty"`
+	// Deduplicated and DuplicateAgeS: as AnalyzeResult's (200).
+	Deduplicated  string `json:"deduplicated,omitempty"`
+	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
+	FeedbackErr   error  `json:"-"`
 }
 
 // Accepted reports that a job was enqueued (202), not an item already
-// stored (200).
-func (r CaptureItemResult) Accepted() bool { return r.JobID != "" }
+// stored or an identical item answered (200).
+func (r CaptureItemResult) Accepted() bool { return r.JobID != "" && r.Deduplicated == "" }
 
 // RecentCapturesResult is GET /api/v1/capture/recent's answer.
 type RecentCapturesResult struct {
@@ -450,6 +456,7 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 	if err != nil {
 		return CaptureResult{}, err
 	}
+	req.dedupKey = captureDedupKey(w)
 	fb := w.submission().SuggestionsFeedback
 	if err := CheckSuggestionsFeedback(ctx, fb); err != nil {
 		return CaptureResult{}, err
@@ -458,8 +465,8 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 	if err != nil {
 		return CaptureResult{}, err
 	}
-	out := CaptureResult{JobID: res.ID()}
-	if !res.Replayed {
+	out := CaptureResult{JobID: res.ID(), Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS}
+	if !res.Replayed && res.Deduplicated == "" {
 		out.FeedbackErr = s.RecordSuggestionsFeedback(ctx, fb)
 	}
 	return out, nil
@@ -496,17 +503,18 @@ func (s *Service) CaptureItem(ctx context.Context, w CaptureItemWire) (CaptureIt
 	req := w.apply(w.keep(AnalyzeRequest{
 		Content: w.Content, Type: "text", SuppliedContent: true, Source: source, SourceTitle: w.Fields.Title,
 	}))
+	req.dedupKey = captureDedupKey(w)
 	res, err := s.captureItem(ctx, t, req, ItemCapture{Source: w.Source, Fields: w.Fields, List: *w.List})
 	if err != nil {
 		return CaptureItemResult{}, err
 	}
-	out := CaptureItemResult{ListID: res.ListID}
+	out := CaptureItemResult{ListID: res.ListID, Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS}
 	if res.JobID == "" {
 		out.ObjectID = res.ObjectID
 	} else {
 		out.JobID = res.JobID
 	}
-	if !res.Replayed && !res.Existing {
+	if !res.Replayed && !res.Existing && res.Deduplicated == "" {
 		out.FeedbackErr = s.RecordSuggestionsFeedback(ctx, w.SuggestionsFeedback)
 	}
 	return out, nil

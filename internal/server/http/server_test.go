@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,17 @@ type testServerBundle struct {
 	// keys is the key provider the service and the test worker seal
 	// with; nil when the bundle has none.
 	keys keys.Provider
+	// skew is how far pastDedupWindow has moved the admission clock.
+	skew time.Duration
+}
+
+// pastDedupWindow moves the service's admission clock past the content
+// dedup window, so an identical request is no longer answered with the
+// earlier job and reaches the duplicate policy instead.
+func (ts *testServerBundle) pastDedupWindow() {
+	ts.skew += service.DedupWindow + time.Second
+	skew := ts.skew
+	ts.svc.SetAdmissionClock(func() time.Time { return time.Now().Add(skew) })
 }
 
 func newTestServerBundle(t *testing.T) *testServerBundle {

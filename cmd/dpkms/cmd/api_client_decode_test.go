@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -119,4 +120,14 @@ func TestAPIClient_Listings_BadTotal_Errors(t *testing.T) {
 		require.Error(t, err, body)
 		assert.Contains(t, err.Error(), "decode total")
 	}
+}
+
+// TestAPIClient_Enqueue_DedupAnswer: the 200 the server answers an
+// identical request in the dedup window with is the earlier job.
+func TestAPIClient_Enqueue_DedupAnswer(t *testing.T) {
+	ts := jsonServer(t, `{"job_id":"job_earlier","deduplicated":"content","duplicate_age_s":30}`)
+	c := NewAPIClient(ts.URL)
+	id, err := c.Enqueue(t.Context(), service.AnalyzeRequest{Content: "x", Type: "text"})
+	require.NoError(t, err)
+	assert.Equal(t, "job_earlier", id)
 }

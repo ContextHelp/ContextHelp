@@ -249,16 +249,20 @@ func (c *APIClient) Enqueue(ctx context.Context, req service.AnalyzeRequest) (st
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusAccepted {
+	// 202: enqueued; 200: an identical request in the dedup window
+	// answered with its job.
+	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
 		return "", c.parseError(resp)
 	}
 
-	var result map[string]string
+	var result struct {
+		JobID string `json:"job_id"`
+	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return "", err
 	}
 
-	return result["job_id"], nil
+	return result.JobID, nil
 }
 
 func (c *APIClient) ListSteps(ctx context.Context, source string) ([]*storage.RegisteredStep, int, error) {
