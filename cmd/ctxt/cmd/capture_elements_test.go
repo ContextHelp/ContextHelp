@@ -168,10 +168,10 @@ func TestCaptureElementCmd_ReadSide(t *testing.T) {
 	for _, l := range strings.Split(out, "\n") {
 		c := cells(l)
 		for i, v := range c {
-			switch {
-			case v == "Elements":
+			switch v {
+			case "Elements":
 				col = i
-			case v == elJob || v == pageJob:
+			case elJob, pageJob:
 				rows[v] = c
 			}
 		}

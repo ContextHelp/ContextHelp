@@ -119,8 +119,8 @@ func TestCaptureElement_RefusalCodes(t *testing.T) {
 		"no selector":    {[]map[string]any{{"selector": "#a", "content": "x"}, {"content": marker}}, "MISSING_SELECTOR", "elements[1].selector is required"},
 		"blank content":  {[]map[string]any{{"selector": marker, "content": "  "}}, "MISSING_CONTENT", "elements[0].content is required"},
 		"repeated":       {[]map[string]any{{"selector": marker, "content": "x"}, {"selector": marker, "content": "y"}}, "INVALID_REQUEST", "elements[1].selector repeats elements[0]"},
-		"control char":   {[]map[string]any{{"selector": marker + "‮", "content": "x"}}, "INVALID_REQUEST", "elements[0].selector has a control character"},
-		"invisible head": {[]map[string]any{{"selector": "#a", "content": "x", "heading": marker + "​"}}, "INVALID_REQUEST", "elements[0].heading has an invisible character"},
+		"control char":   {[]map[string]any{{"selector": marker + "\u202e", "content": "x"}}, "INVALID_REQUEST", "elements[0].selector has a control character"},
+		"invisible head": {[]map[string]any{{"selector": "#a", "content": "x", "heading": marker + "\u200b"}}, "INVALID_REQUEST", "elements[0].heading has an invisible character"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ts := newTestServerBundle(t)
