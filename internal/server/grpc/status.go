@@ -87,7 +87,7 @@ func admissionStatus(ctx context.Context, err error) error {
 	secs := admission.RetryAfterSeconds(wait)
 	_ = grpc.SetHeader(ctx, metadata.Pairs("retry-after", strconv.Itoa(secs)))
 	code := codes.ResourceExhausted
-	if errors.Is(err, admission.ErrOverloaded) {
+	if errors.Is(err, admission.ErrOverloaded) || errors.Is(err, admission.ErrProviderUnavailable) {
 		code = codes.Unavailable
 	}
 	return status.Error(code, err.Error())

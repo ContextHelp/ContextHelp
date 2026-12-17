@@ -1628,32 +1628,44 @@ func providerNeeds(ctx context.Context, pipe *pipeline.Pipeline) (llm, embedder 
 	return llm, embedder
 }
 
+// UnavailableProvider reports whether a run of pipelineName may not start
+// now for its providers: a breaker of a provider the pipeline needs is
+// open, or half-open with its probe out. provider names the breaker
+// (the one free last when several are out) and until is when every
+// needed provider may be tried again. An unknown pipeline, or nil
+// breakers, is never held back.
+func UnavailableProvider(ctx context.Context, pipes pipeline.Registry, b *providers.Breakers, pipelineName string) (provider string, until time.Time, unavailable bool) {
+	if b == nil {
+		return "", time.Time{}, false
+	}
+	pipe, err := pipes.Get(pipelineName)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	needLLM, needEmbed := providerNeeds(ctx, pipe)
+	check := func(need bool, pb *providers.ProviderBreaker) {
+		if !need {
+			return
+		}
+		if u, ok := pb.Ready(); !ok {
+			unavailable = true
+			if provider == "" || u.After(until) {
+				provider, until = pb.Name(), u
+			}
+		}
+	}
+	check(needLLM, b.LLM())
+	check(needEmbed, b.Embedder())
+	return provider, until, unavailable
+}
+
 // deferForProviders puts job back to pending, without spending a retry,
 // when a provider its pipeline needs is unavailable: its breaker is open
 // (the job waits for the cooldown) or half-open with its probe out. The
 // job has made no paid call yet, so waiting costs nothing. It reports
 // whether the job was put off.
 func (p *WorkerPool) deferForProviders(ctx context.Context, job *storage.Job) bool {
-	pipe, err := p.pipelines.Get(job.Pipeline)
-	if err != nil {
-		return false
-	}
-	needLLM, needEmbed := providerNeeds(ctx, pipe)
-	var until time.Time
-	wait := false
-	check := func(need bool, b *providers.ProviderBreaker) {
-		if !need {
-			return
-		}
-		if u, ok := b.Ready(); !ok {
-			wait = true
-			if u.After(until) {
-				until = u
-			}
-		}
-	}
-	check(needLLM, p.breakers.LLM())
-	check(needEmbed, p.breakers.Embedder())
+	_, until, wait := UnavailableProvider(ctx, p.pipelines, p.breakers, job.Pipeline)
 	if !wait {
 		return false
 	}

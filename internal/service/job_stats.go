@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
@@ -323,4 +324,34 @@ func (w *hourWindow) read(now time.Time) WindowStats {
 		ReplaysDeferred:         w.replaysDeferred.sum(now),
 		DegradedRuns:            w.degraded.sum(now),
 	}
+}
+
+// ReplayProviderWait caps the Retry-After of a replay refused for its
+// providers: the breaker's cooldown left, at most this.
+const ReplayProviderWait = 30 * time.Second
+
+// providersReadyFor refuses the replay of failed job id while a provider
+// its pipeline needs is unavailable in the running server (its breaker
+// open, or half-open with the probe out): *admission.
+// ProviderUnavailableError with the cooldown left, at most
+// ReplayProviderWait, and the job stays failed. Outside a running server
+// nothing is refused.
+func (s *Service) providersReadyFor(ctx context.Context, id string) error {
+	src := s.runtimeSources()
+	if src == nil || src.breakers == nil {
+		return nil
+	}
+	job, err := s.store.Jobs().Get(ctx, id)
+	if err != nil || job == nil {
+		return nil
+	}
+	provider, until, unavailable := jobs.UnavailableProvider(ctx, s.Pipes, src.breakers, job.Pipeline)
+	if !unavailable {
+		return nil
+	}
+	now := s.admit().clock()
+	ev := s.observed()
+	ev.window.add(&ev.window.replaysDeferred, now)
+	wait := min(max(until.Sub(now), time.Second), ReplayProviderWait)
+	return &admission.ProviderUnavailableError{Provider: provider, OpenUntil: until.UTC(), RetryAfter: wait}
 }

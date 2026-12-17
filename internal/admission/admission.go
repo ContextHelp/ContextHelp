@@ -180,6 +180,9 @@ var ErrRateLimited = errors.New("rate limited")
 // ErrOverloaded is what every *OverloadedError wraps.
 var ErrOverloaded = errors.New("server overloaded")
 
+// ErrProviderUnavailable is what every *ProviderUnavailableError wraps.
+var ErrProviderUnavailable = errors.New("provider unavailable")
+
 // RateLimitedError is a 429 refusal: nothing was looked up or enqueued.
 type RateLimitedError struct {
 	// Scope is the refused rule: ScopePrincipal, ScopeInstance,
@@ -224,6 +227,27 @@ func (e *OverloadedError) Unwrap() error { return ErrOverloaded }
 // RetryAfterHint is the wait the refusal asks for.
 func (e *OverloadedError) RetryAfterHint() time.Duration { return e.RetryAfter }
 
+// ProviderUnavailableError is a 503 refusal of a replay: the failed job
+// it would re-run needs a provider whose breaker is open. The job stays
+// failed; asked again once the breaker half-opens, it is re-run.
+type ProviderUnavailableError struct {
+	// Provider is the breaker's name (provider.llm, provider.embedder).
+	Provider string
+	// OpenUntil is when the breaker half-opens.
+	OpenUntil  time.Time
+	RetryAfter time.Duration
+}
+
+func (e *ProviderUnavailableError) Error() string {
+	return fmt.Sprintf("provider unavailable (%s): retry after %ds", e.Provider, RetryAfterSeconds(e.RetryAfter))
+}
+
+// Unwrap makes errors.Is(err, ErrProviderUnavailable) hold.
+func (e *ProviderUnavailableError) Unwrap() error { return ErrProviderUnavailable }
+
+// RetryAfterHint is the wait the refusal asks for.
+func (e *ProviderUnavailableError) RetryAfterHint() time.Duration { return e.RetryAfter }
+
 // RetryAfter is the wait err asks for, when it carries one anywhere in
 // its chain.
 func RetryAfter(err error) (time.Duration, bool) {
@@ -240,7 +264,8 @@ func RetryAfterSeconds(d time.Duration) int {
 	return max(int(math.Ceil(d.Seconds())), 1)
 }
 
-// Refused reports whether err is an admission refusal.
+// Refused reports whether err is an admission refusal: nothing was
+// enqueued or re-run, and the caller may ask again after Retry-After.
 func Refused(err error) bool {
-	return errors.Is(err, ErrRateLimited) || errors.Is(err, ErrOverloaded)
+	return errors.Is(err, ErrRateLimited) || errors.Is(err, ErrOverloaded) || errors.Is(err, ErrProviderUnavailable)
 }
