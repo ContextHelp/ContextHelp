@@ -230,7 +230,13 @@ func (ev *runtimeEvents) tops(now time.Time) ([]PrinCount, []HostCount) {
 	ev.mu.Lock()
 	defer ev.mu.Unlock()
 	var prins []PrinCount
-	for p, ts := range ev.submissions.m {
+	// The counter is keyed by scope key (V1 counts the owner too); the
+	// list names restricted principals only, by ID.
+	for key, ts := range ev.submissions.m {
+		p, ok := strings.CutPrefix(key, string(admission.ClassPrincipal)+":")
+		if !ok {
+			continue
+		}
 		if n := inWindow(ts, now, ev.submissions.window); n > 0 {
 			prins = append(prins, PrinCount{Principal: p, Submitted: n})
 		}
