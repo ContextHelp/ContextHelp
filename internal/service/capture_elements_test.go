@@ -187,7 +187,7 @@ func TestCaptureElement_MessagesNeverEchoValues(t *testing.T) {
 		"long content":      elementWire(el("#a", marker+strings.Repeat("a", 600000))),
 		"content invalid":   elementWire(el("#a", marker+"\xff")),
 		"heading control":   elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + "\x01"}),
-		"heading invisible": elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + "​"}),
+		"heading invisible": elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + "\u200b"}),
 		"heading long":      elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + strings.Repeat("h", 1100)}),
 		"heading encrypted": func() CaptureElementWire {
 			w := elementWire(CaptureElement{Selector: marker, Content: marker, Heading: marker})
