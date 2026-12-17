@@ -7,7 +7,7 @@ import { isOpenIn, type OpenIn } from '../open-in';
  * The options-page settings besides the server and instance name. The worker keeps
  * them, with those two, in its own database, out of reach of pages and
  * content scripts (src/worker/settings-store.ts). The API token is not a
- * setting: the worker keeps it in its session store, bound to the server
+ * setting: the worker keeps it in its own database, bound to the server
  * origin (src/worker/token.ts).
  */
 export interface Settings {

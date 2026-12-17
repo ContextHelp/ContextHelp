@@ -9,7 +9,7 @@ import {
 import { NO_TOKEN, bindToken, profileFor, tokenFor, type BoundToken, type PickedProfile } from '../server-change';
 import { stampMeta, type Read, type SettingsStoreSet } from './settings-store';
 
-/** The slice of a `persisted` container the worker services use (session-area stores). */
+/** The slice of a `persisted` container the worker services use (the token and the session pick). */
 export interface Store<T> {
   readonly ready: Promise<void>;
   get(): T;
@@ -48,7 +48,7 @@ export interface SettingsUpdate {
 export interface SettingsServiceStores {
   /** The settings in the worker's own database (src/worker/settings-store.ts). */
   settings: SettingsStoreSet;
-  /** Kept in the session storage area (src/worker/token.ts). */
+  /** Kept in the worker's own database ctxt-secrets (src/worker/token.ts). */
   token: Store<BoundToken>;
   /** The session's picked profile (src/models/session.ts), dropped with a server change. */
   activeProfile: Store<PickedProfile | null>;
@@ -96,6 +96,8 @@ function originOf(url: string): string {
   }
 }
 
+const sameToken = (a: BoundToken, b: BoundToken) => a.origin === b.origin && a.token === b.token;
+
 const view = <T>(r: Read<T>): FieldView<T> => (r.ok ? { status: 'ok', value: r.value } : { status: r.cause });
 
 /** A rejected token (401), or one without the scope to list profiles (403). */
@@ -136,9 +138,11 @@ export class SettingsService {
    * the fields present. A token entered while the server setting cannot be
    * read is refused (it would bind to an unknown origin); removing the token
    * is always allowed. On a server-origin change (the stored server's
-   * origin differs, or is unknown) the session pick, the default profile
-   * and the default pipeline are cleared first, then the server is written,
-   * then the token: a failed clear leaves the old server in place, and no
+   * origin differs, or is unknown) the session pick, the default profile,
+   * the default pipeline and the token are cleared first, then the server
+   * is written, then a token entered in the same save: a failed clear
+   * leaves the old server in place, a worker stopped between the writes
+   * leaves no token (never the old token beside the new server), and no
    * reader sees the new server with the old profile or pipeline. A profile
    * or pipeline in the same patch is written after the server.
    */
@@ -164,6 +168,7 @@ export class SettingsService {
 
     // Cleared before the server is written (nothing picked or saved
     // for one server goes to another).
+    const tokenBefore = token.get();
     const picked = activeProfile.get();
     if (picked && valid.serverUrl !== undefined && (originChanged || profileFor(picked, valid.serverUrl) === null)) {
       await activeProfile.set(null);
@@ -171,6 +176,7 @@ export class SettingsService {
     if (originChanged) {
       await stores.defaultProfile.set('');
       await stores.defaultPipeline.set('');
+      if (tokenBefore.token !== '' || tokenBefore.origin !== '') await token.set(NO_TOKEN);
     }
     if (valid.serverUrl !== undefined) await stores.serverUrl.set(valid.serverUrl);
     for (const f of SETTING_FIELDS) {
@@ -178,11 +184,10 @@ export class SettingsService {
       if (f === 'serverUrl' || v === undefined) continue;
       await (stores[f] as { set(v: unknown): Promise<void> }).set(v);
     }
-    const tokenBefore = token.get();
-    if (next) await token.set(next.bound);
+    if (next && !sameToken(next.bound, token.get())) await token.set(next.bound);
 
     await stampMeta(this.stores.settings);
-    if (valid.serverUrl !== undefined || (next && next.bound !== tokenBefore)) this.deps.onServerChanged?.();
+    if (valid.serverUrl !== undefined || (next && !sameToken(next.bound, tokenBefore))) this.deps.onServerChanged?.();
     this.deps.onChanged?.();
     const written = new Set(SETTING_FIELDS.filter((f) => valid[f] !== undefined));
     if (originChanged) for (const f of ['defaultProfile', 'defaultPipeline'] as const) written.add(f);

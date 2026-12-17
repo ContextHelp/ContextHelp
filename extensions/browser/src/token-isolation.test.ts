@@ -22,9 +22,14 @@ const { dirname, join, relative, sep } = require('node:path') as {
 const src = __dirname;
 const rel = (p: string) => relative(src, p).split(sep).join('/');
 
-/** The token store and the storage key it persists under. */
+/** The token store, the key it persists under and the database it lives in. */
 const TOKEN_MODULE = 'worker/token.ts';
 const TOKEN_KEY = /['"`]apiToken['"`]/;
+const TOKEN_DATABASE = /ctxt-secrets/;
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+/** Names the token's key or its database in code (comments skipped). */
+export const namesToken = (code: string) => TOKEN_KEY.test(code) || TOKEN_DATABASE.test(stripComments(code));
 
 const WORKER_ENTRY = 'entrypoints/background.ts';
 
@@ -73,7 +78,7 @@ function reach(entry: string): Set<string> {
   return seen;
 }
 
-const readsToken = (f: string) => f === TOKEN_MODULE || TOKEN_KEY.test(readFileSync(join(src, f), 'utf8'));
+const readsToken = (f: string) => f === TOKEN_MODULE || namesToken(readFileSync(join(src, f), 'utf8'));
 
 /** Every module under entrypoints/ except the worker: pages and content scripts. */
 const nonWorkerEntries = appFiles.filter((p) => p.startsWith('entrypoints/') && p !== WORKER_ENTRY);
@@ -102,11 +107,29 @@ describe('token isolation', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('only worker modules name the token key or import the token store', () => {
+  it('the token store names its database ctxt-secrets', () => {
+    expect(namesToken(readFileSync(join(src, TOKEN_MODULE), 'utf8'))).toBe(true);
+    expect(readFileSync(join(src, TOKEN_MODULE), 'utf8')).toContain("SECRETS_DATABASE = 'ctxt-secrets'");
+  });
+
+  it.each([
+    "const req = indexedDB.open('ctxt-secrets');",
+    'const db = new Dexie(`ctxt-secrets`);',
+    'createIndexedDbAdapter({ database: "ctxt-secrets" })',
+    "persisted('apiToken', NO_TOKEN, { adapter })",
+  ])('the check sees %s', (code) => {
+    expect(namesToken(code)).toBe(true);
+  });
+
+  it('the check skips the database named in a comment', () => {
+    expect(namesToken('// the token is in ctxt-secrets\n/* ctxt-secrets */ const x = 1;')).toBe(false);
+  });
+
+  it('only worker modules name the token key or database, or import the token store', () => {
     const outside = appFiles.filter((p) => !p.startsWith('worker/') && p !== WORKER_ENTRY);
     const offenders = outside.filter(
       (p) =>
-        TOKEN_KEY.test(readFileSync(join(src, p), 'utf8')) ||
+        namesToken(readFileSync(join(src, p), 'utf8')) ||
         valueImports(readFileSync(join(src, p), 'utf8')).some((s) => resolveImport(p, s) === TOKEN_MODULE),
     );
     expect(offenders).toEqual([]);
@@ -195,7 +218,6 @@ const CALLS_HTTP = [
   /\bWebSocket\b/,
   /\bsendBeacon\b/,
 ];
-const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 const callsHttp = (f: string) =>
   f === API_CLIENT_MODULE || CALLS_HTTP.some((re) => re.test(stripComments(readFileSync(join(src, f), 'utf8'))));
 

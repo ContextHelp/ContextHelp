@@ -4,17 +4,18 @@
 /**
  * The worker as the browser starts it: the real entrypoint, Exo messaging
  * and storage, over a fake `chrome` whose storage areas record every call.
- * The token lands in the session area only, and nothing (app code or Exo)
- * widens an area with setAccessLevel: the session area's default, closed
- * to content scripts, is the boundary. The Firefox shape exposes the areas,
+ * The token lands in the worker's own database ctxt-secrets only, never in
+ * a storage area, and nothing (app code or Exo) widens an area with
+ * setAccessLevel: the session area's default, closed to content scripts, is
+ * the boundary for what stays there. The Firefox shape exposes the areas,
  * without setAccessLevel, under `browser` only; `chrome` is a distinct object
- * whose storage is a trap, so the token rules hold through Exo's `browser`
+ * whose storage is a trap, so the storage rules hold through Exo's `browser`
  * seam and any read of `chrome.storage` fails the test. App code calls
  * `chrome` for everything else.
  */
 import { SenderNotAllowed, defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike } from '@exo/messaging';
-import type { MessageBus } from '@exo/types';
+import type { MessageBus, StorageAdapter } from '@exo/types';
 import { createChromeStorageAdapter, persisted } from '@exo/storage';
 import { settingsService } from '../services/settings';
 import { apiService } from '../services/api';
@@ -25,7 +26,16 @@ import { sessionService } from '../services/session';
 import { relatedService } from '../assist/related';
 import { suggestService } from '../assist/suggest';
 import { EVENT_STREAM_PORT } from './ports';
-import { BASE, EXT_ID, Event, FIREFOX_BASE, fakeChrome, startInstalledWorker, startWorker } from './testing/fake-chrome';
+import {
+  BASE,
+  EXT_ID,
+  Event,
+  FIREFOX_BASE,
+  fakeChrome,
+  startInstalledWorker,
+  startWorker,
+  stopWorker,
+} from './testing/fake-chrome';
 
 const mockTarget = { browser: 'chrome', manifestVersion: 3 };
 jest.mock('@exo/cli/env', () => ({
@@ -34,7 +44,9 @@ jest.mock('@exo/cli/env', () => ({
   env: { EXO_PUBLIC_CTXT_SERVER_URL: 'http://localhost:8080' },
 }));
 
-// No IndexedDB on Node: captures and jobs go to memory.
+// No IndexedDB on Node: every database goes to memory. A database is what
+// is on disk: it outlives worker starts, reloads and browser restarts within
+// a test. Every write is recorded, in order, and a test may make one fail.
 jest.mock('@exo/storage', () => {
   const actual = jest.requireActual<typeof import('@exo/storage')>('@exo/storage');
   const { createMemoryStorageAdapter } = jest.requireActual<typeof import('@exo/testing')>('@exo/testing');
@@ -42,12 +54,28 @@ jest.mock('@exo/storage', () => {
     ...actual,
     // One store per database name, kept across worker starts within a test.
     createIndexedDbAdapter: ({ database }: { database: string }) => {
-      if (!mockDbs.has(database)) mockDbs.set(database, createMemoryStorageAdapter());
+      if (!mockDbs.has(database)) {
+        const mem = createMemoryStorageAdapter();
+        mockDbs.set(database, {
+          ...mem,
+          get: mem.get.bind(mem),
+          remove: mem.remove.bind(mem),
+          clear: mem.clear.bind(mem),
+          watch: mem.watch.bind(mem),
+          async set<T>(key: string, value: T) {
+            if (mockFailWrite(database, key)) throw new Error(`${database}: ${key}: write failed`);
+            mockWrites.push({ database, key, value: JSON.parse(JSON.stringify(value)) as unknown });
+            return mem.set(key, value);
+          },
+        });
+      }
       return mockDbs.get(database)!;
     },
   };
 });
-const mockDbs = new Map<string, unknown>();
+const mockDbs = new Map<string, StorageAdapter>();
+const mockWrites: Array<{ database: string; key: string; value: unknown }> = [];
+let mockFailWrite: (database: string, key: string) => boolean = () => false;
 
 const TOKEN = 'test-token';
 
@@ -63,12 +91,15 @@ let serverAnswer: (path: string) => unknown = () => {
   throw new TypeError('fetch failed (no network in tests)');
 };
 const fetched: string[] = [];
+/** The Authorization header of every request but the event stream. */
+const authSent: Array<string | undefined> = [];
 /** Every request but the event stream, as sent: method, path with query, JSON body. */
 const sent: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
 
 beforeEach(async () => {
   streams.length = 0;
   fetched.length = 0;
+  authSent.length = 0;
   sent.length = 0;
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname;
@@ -81,6 +112,7 @@ beforeEach(async () => {
       return new Promise<Response>(() => undefined);
     }
     fetched.push(path);
+    authSent.push((init?.headers as Record<string, string> | undefined)?.Authorization);
     const u = new URL(String(url));
     sent.push({
       method: init?.method ?? 'GET',
@@ -93,6 +125,8 @@ beforeEach(async () => {
   fake = fakeChrome();
   (globalThis as { chrome?: unknown }).chrome = fake.chrome;
   mockDbs.clear();
+  mockWrites.length = 0;
+  mockFailWrite = () => false;
   await startInstalledWorker(fake.chrome);
 });
 
@@ -127,24 +161,121 @@ const optionsPage = () => settingsService.get({ bus: busFrom(OPTIONS_PAGE, 'opti
 const setAccessLevelCalls = () =>
   (['local', 'session', 'sync'] as const).flatMap((a) => fake.storage[a].setAccessLevel.mock.calls.map(() => a));
 
+/** The token record as it is on disk, in the worker's own database. */
+const tokenOnDisk = () => mockDbs.get('ctxt-secrets')?.get('state:apiToken');
+
+/** Every write to a browser storage area from now on, as JSON. */
+function recordAreaWrites(): string[] {
+  const writes: string[] = [];
+  for (const a of ['local', 'session', 'sync'] as const) {
+    const area = fake.storage[a];
+    const set = area.set.bind(area);
+    area.set = async (items: Record<string, unknown>) => {
+      writes.push(`${a}: ${JSON.stringify(items)}`);
+      return set(items);
+    };
+  }
+  return writes;
+}
+
+const drain = async () => {
+  for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+/**
+ * The worker ends and starts again as the browser does it. The extension's
+ * databases stay. `storage.session` stays only across a worker restart:
+ * reload, update, disable and enable, and a browser restart empty it.
+ */
+async function restart(how: 'worker' | 'reload' | 'update' | 'disable-enable' | 'browser'): Promise<void> {
+  stopWorker(fake.chrome);
+  if (how === 'browser') {
+    fake = fakeChrome();
+    (globalThis as { chrome?: unknown }).chrome = fake.chrome;
+  } else if (how !== 'worker') {
+    fake.storage.session.data.clear();
+  }
+  await startWorker();
+  if (how === 'update') fake.chrome.runtime.onInstalled.fire({ reason: 'update' });
+  await drain();
+}
+
 describe('worker start', () => {
   it('widens no storage area', () => {
     expect(setAccessLevelCalls()).toEqual([]);
   });
 
-  it('keeps a saved token in the session area only, bound to its server', async () => {
+  it("keeps a saved token in the worker's own database ctxt-secrets only, bound to its server", async () => {
+    const areaWrites = recordAreaWrites();
     const page = optionsPage();
     const res = await page.update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
     expect(res.settings.hasToken).toBe(true);
+    expect(JSON.stringify(res)).not.toContain(TOKEN);
 
-    const session = JSON.stringify([...fake.storage.session.data]);
-    expect(session).toContain(TOKEN);
-    expect([...fake.storage.session.data.values()]).toContainEqual({
-      v: { origin: 'http://127.0.0.1:8080', token: TOKEN },
-    });
-    expect(JSON.stringify([...fake.storage.local.data])).not.toContain(TOKEN);
-    expect(fake.storage.sync.data.size).toBe(0);
+    expect(await tokenOnDisk()).toEqual({ origin: 'http://127.0.0.1:8080', token: TOKEN });
+    expect(mockWrites.filter((w) => JSON.stringify(w.value).includes(TOKEN)).map((w) => [w.database, w.key])).toEqual([
+      ['ctxt-secrets', 'state:apiToken'],
+    ]);
+    expect(areaWrites.filter((w) => w.includes(TOKEN))).toEqual([]);
+    for (const a of ['local', 'session', 'sync'] as const) {
+      expect(JSON.stringify([...fake.storage[a].data])).not.toContain(TOKEN);
+    }
     expect(setAccessLevelCalls()).toEqual([]);
+  });
+
+  it('the settings database never holds the token, so settings reads, repairs and change notices never carry it', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    await optionsPage().update({ defaultProfile: 'work' });
+    const settingsWrites = mockWrites.filter((w) => w.database === 'ctxt-settings');
+    expect(settingsWrites.length).toBeGreaterThan(0);
+    expect(settingsWrites.filter((w) => JSON.stringify(w).includes(TOKEN) || w.key.includes('apiToken'))).toEqual([]);
+  });
+
+  it.each(['worker', 'reload', 'update', 'disable-enable', 'browser'] as const)(
+    'the token and the server survive: %s',
+    async (how) => {
+      await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+      await restart(how);
+      const view = await optionsPage().get();
+      expect(view).toMatchObject({ hasToken: true, serverUrl: { status: 'ok', value: 'http://127.0.0.1:8080' } });
+      expect(await tokenOnDisk()).toEqual({ origin: 'http://127.0.0.1:8080', token: TOKEN });
+      expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+    },
+  );
+
+  it('the restarted worker sends the kept token', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    await restart('browser');
+    serverAnswer = (path) => (path === '/api/v1/whoami' ? { principal: 'owner' } : {});
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
+    await expect(card.defaults()).resolves.toMatchObject({ owner: true });
+    expect(fetched).toEqual(['/api/v1/whoami']);
+    expect(authSent).toEqual([`Bearer ${TOKEN}`]);
+  });
+
+  it('a wiped database reads as no token', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    mockDbs.delete('ctxt-secrets');
+    await restart('browser');
+    await expect(optionsPage().get()).resolves.toMatchObject({ hasToken: false });
+  });
+
+  it('Forget token: the settings write with an empty token clears it on disk; the reply carries no token', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    const res = await optionsPage().update({ token: '' });
+    expect(res.settings.hasToken).toBe(false);
+    expect(JSON.stringify(res)).not.toContain(TOKEN);
+    expect(await tokenOnDisk()).toEqual({ origin: '', token: '' });
+    await restart('browser');
+    await expect(optionsPage().get()).resolves.toMatchObject({ hasToken: false });
+  });
+
+  it('Forget token is refused to a content script: the token stays', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    const cs = settingsService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 500 });
+    await expect(cs.update({ token: '' })).rejects.toBeInstanceOf(SenderNotAllowed);
+    expect(await tokenOnDisk()).toEqual({ origin: 'http://127.0.0.1:8080', token: TOKEN });
+    await expect(optionsPage().get()).resolves.toMatchObject({ hasToken: true });
   });
 
   it('clears the token when the server changes', async () => {
@@ -152,7 +283,36 @@ describe('worker start', () => {
     await page.update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
     const res = await page.update({ serverUrl: 'https://other.example.test' });
     expect(res).toMatchObject({ tokenCleared: true, settings: { hasToken: false } });
-    expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+    expect(await tokenOnDisk()).toEqual({ origin: '', token: '' });
+  });
+
+  it('on a server change the token is cleared before the server is written, then a token entered with it is saved', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    mockWrites.length = 0;
+    await optionsPage().update({ serverUrl: 'https://other.example.test', token: 'new-token' });
+    const order = mockWrites
+      .filter((w) => w.key === 'state:apiToken' || w.key === 'state:serverUrl')
+      .map((w) => [w.database, w.key, w.value]);
+    expect(order).toEqual([
+      ['ctxt-secrets', 'state:apiToken', { origin: '', token: '' }],
+      ['ctxt-settings', 'state:serverUrl', 'https://other.example.test'],
+      ['ctxt-secrets', 'state:apiToken', { origin: 'https://other.example.test', token: 'new-token' }],
+    ]);
+    expect(await tokenOnDisk()).toEqual({ origin: 'https://other.example.test', token: 'new-token' });
+  });
+
+  it('a server write that fails after the clear leaves no token on disk, never the old token beside a new server', async () => {
+    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
+    mockFailWrite = (database, key) => database === 'ctxt-settings' && key === 'state:serverUrl';
+    await expect(optionsPage().update({ serverUrl: 'https://other.example.test' })).rejects.toThrow();
+    mockFailWrite = () => false;
+    expect(await tokenOnDisk()).toEqual({ origin: '', token: '' });
+    // A worker started over what is on disk: the old server, and no token.
+    await restart('browser');
+    await expect(optionsPage().get()).resolves.toMatchObject({
+      hasToken: false,
+      serverUrl: { status: 'ok', value: 'http://127.0.0.1:8080' },
+    });
   });
 });
 
@@ -165,7 +325,7 @@ describe('worker start: services', () => {
       SenderNotAllowed,
     );
     await expect(api.tags('a', 5)).rejects.toBeInstanceOf(SenderNotAllowed);
-    expect(JSON.stringify([...fake.storage.session.data])).not.toContain(TOKEN);
+    expect(await tokenOnDisk()).toBeUndefined();
   });
 
   it('refuses a content script on the suggest service: a page cannot ask about any tab', async () => {
@@ -545,13 +705,12 @@ describe('worker start on Firefox', () => {
     delete (globalThis as { browser?: unknown }).browser;
   });
 
-  it('keeps a saved token in the session area only, bound to its server', async () => {
+  it("keeps a saved token in the worker's own database ctxt-secrets only, bound to its server", async () => {
     const page = settingsService.get({ bus: ffBus(OPTIONS, 'options'), timeoutMs: 500 });
     const res = await page.update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN });
     expect(res.settings.hasToken).toBe(true);
-    expect([...ff.storage.session.data.values()]).toContainEqual({
-      v: { origin: 'http://127.0.0.1:8080', token: TOKEN },
-    });
+    expect(await tokenOnDisk()).toEqual({ origin: 'http://127.0.0.1:8080', token: TOKEN });
+    expect(JSON.stringify([...ff.storage.session.data])).not.toContain(TOKEN);
     expect(JSON.stringify([...ff.storage.local.data])).not.toContain(TOKEN);
     expect(ff.storage.sync.data.size).toBe(0);
     expect((await page.get()).hasToken).toBe(true);

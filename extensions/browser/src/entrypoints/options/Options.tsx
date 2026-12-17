@@ -315,11 +315,11 @@ export function Options() {
     setTabsDenied(!granted);
   }
 
-  async function removeToken() {
+  async function forgetToken() {
     const res = await settings.update({ token: '' });
     setHasToken(res.settings.hasToken);
     setToken('');
-    setMessage({ kind: 'ok', text: 'API token removed.' });
+    setMessage({ kind: 'ok', text: 'API token forgotten.' });
   }
 
   async function testConnection() {
@@ -399,13 +399,15 @@ export function Options() {
               {!serverLive && <Help>{SAVE_SERVER_FIRST}</Help>}
               <Help>
                 {hasToken && 'An API token is saved. Leave blank to keep it. '}
-                Kept in memory until the browser closes: enter it again after a restart. Tied to this server:
-                changing the server removes it.
+                Saved on this computer in the browser profile, unencrypted, and kept across browser restarts. Tied to
+                this server: changing the server removes it. Forget token removes it from the extension, but copies can
+                stay on disk until the browser compacts its files: if this profile may have been copied, revoke the key
+                on the server.
               </Help>
               <Actions>
                 {hasToken && (
-                  <Button type="button" variant="outline" size="sm" onClick={() => void removeToken()}>
-                    Remove saved API token
+                  <Button type="button" variant="outline" size="sm" onClick={() => void forgetToken()}>
+                    Forget token
                   </Button>
                 )}
                 <Button type="button" variant="outline" size="sm" onClick={() => void testConnection()}>

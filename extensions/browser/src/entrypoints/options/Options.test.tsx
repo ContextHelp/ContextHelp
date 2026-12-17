@@ -179,16 +179,6 @@ describe('Options', () => {
     expect(screen.getByText(/An API token is saved/)).toBeTruthy();
   });
 
-  it('says the token lasts until the browser closes and belongs to this server', async () => {
-    render(<Options />);
-    await hydrated();
-
-    const hint = screen.getByText(/until the browser closes/).textContent ?? '';
-    expect(hint).toMatch(/enter it again after a restart/);
-    expect(hint).toMatch(/changing the server removes it/);
-    expect(hint).not.toMatch(/unencrypted/);
-  });
-
   it('keeps the saved token when the field is left blank', async () => {
     render(<Options />);
     await hydrated();
@@ -259,15 +249,30 @@ describe('Options', () => {
     expect(field('API token').value).toBe('');
   });
 
-  it('removes the saved token', async () => {
+  it('Forget token removes the saved token; options then show none is saved', async () => {
     render(<Options />);
     await hydrated();
 
-    await click('Remove saved API token');
+    await click('Forget token');
 
     expect(savedToken()).toBe('');
-    expect(screen.queryByRole('button', { name: 'Remove saved API token' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('API token removed.');
+    expect(screen.queryByRole('button', { name: 'Forget token' })).toBeNull();
+    expect(screen.queryByText(/An API token is saved/)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('API token forgotten.');
+  });
+
+  it('says where the token is kept, that Forget token is not erasure, and to revoke a key that may be exposed', async () => {
+    render(<Options />);
+    await hydrated();
+
+    const help = screen.getByText(/Saved on this computer/).textContent ?? '';
+    expect(help).toContain(
+      'Saved on this computer in the browser profile, unencrypted, and kept across browser restarts. ' +
+        'Tied to this server: changing the server removes it. Forget token removes it from the extension, ' +
+        'but copies can stay on disk until the browser compacts its files: if this profile may have been copied, ' +
+        'revoke the key on the server.',
+    );
+    expect(help).not.toMatch(/memory|enter it again/);
   });
 
   it('rejects a server URL with a user name or password and saves nothing', async () => {
