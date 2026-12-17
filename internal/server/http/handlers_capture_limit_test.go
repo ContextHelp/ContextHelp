@@ -17,7 +17,8 @@ import (
 // POST /capture/{page,selection,element} read at most the analyze body
 // limit, as /capture/item does: over it on a protected instance is 413
 // PAYLOAD_TOO_LARGE and no job is queued; a private instance has no
-// limit.
+// transport limit (an element capture's contents still have their own
+// total, refused as 400).
 func TestCapturePageSelectionElement_BodyLimit(t *testing.T) {
 	const capBytes = 1 << 20
 	big := strings.Repeat("a", capBytes+(4<<20)) // past the limit and its headroom
@@ -27,12 +28,16 @@ func TestCapturePageSelectionElement_BodyLimit(t *testing.T) {
 		"/api/v1/capture/element":   {"url": "https://limit.example/el", "elements": bigElements(len(big))},
 	}
 	for path, body := range bodies {
+		private := http.StatusAccepted
+		if path == "/api/v1/capture/element" {
+			private = http.StatusBadRequest
+		}
 		for _, tc := range []struct {
 			access string
 			want   int
 		}{
 			{config.AccessProtected, http.StatusRequestEntityTooLarge},
-			{config.AccessPrivate, http.StatusAccepted},
+			{config.AccessPrivate, private},
 		} {
 			t.Run(path+"/"+tc.access, func(t *testing.T) {
 				ts := newTestServerBundle(t)
@@ -41,6 +46,11 @@ func TestCapturePageSelectionElement_BodyLimit(t *testing.T) {
 				ts.svc.Cfg.Server.MaxAnalyzeBytes = capBytes
 				code, resp := postCapture(t, ts, path, body)
 				require.Equal(t, tc.want, code, "%.300v", resp)
+				if tc.want == http.StatusBadRequest {
+					assert.Contains(t, resp["raw"], "elements total")
+					assert.Equal(t, map[string]any{"field": "elements"}, errorDetails(t, resp["raw"]))
+					assert.Equal(t, 0, countJobs(t, ts))
+				}
 				if tc.want != http.StatusRequestEntityTooLarge {
 					return
 				}

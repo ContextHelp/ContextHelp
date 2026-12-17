@@ -103,6 +103,7 @@ type CaptureElement struct {
 const (
 	MaxCaptureElements      = 50
 	MaxCaptureElementBytes  = 512 << 10 // one element's content, UTF-8 bytes
+	MaxCaptureElementsBytes = 512 << 10 // all elements' contents together, separators not counted
 	MaxCaptureSelectorBytes = 4 << 10
 	MaxCaptureHeadingRunes  = 1024
 	// captureElementSeparator joins the elements' contents, so a
@@ -294,7 +295,8 @@ func (k CaptureKeepWire) encrypting() bool {
 
 // Validate checks an element capture body as the server does, before
 // anything is looked up: elements present (ErrCaptureMissingElements)
-// and at most MaxCaptureElements; each selector present
+// and at most MaxCaptureElements, their contents together at most
+// MaxCaptureElementsBytes; each selector present
 // (ErrCaptureMissingSelector), each content non-blank
 // (ErrCaptureMissingContent); everything else ErrInvalidSubmission:
 // sizes, valid UTF-8, refused characters, a selector repeated, a heading
@@ -311,10 +313,12 @@ func (w CaptureElementWire) Validate() error {
 		return invalidElements(-1, "elements", "elements: %d items, the limit is %d", n, MaxCaptureElements)
 	}
 	seen := make(map[string]int, len(w.Elements))
+	total := 0
 	for i, e := range w.Elements {
 		if err := validateCaptureElement(i, e); err != nil {
 			return err
 		}
+		total += len(e.Content)
 		sel := strings.TrimSpace(e.Selector)
 		if j, dup := seen[sel]; dup {
 			return invalidElements(i, "selector", "elements[%d].selector repeats elements[%d]", i, j)
@@ -325,6 +329,9 @@ func (w CaptureElementWire) Validate() error {
 				return err
 			}
 		}
+	}
+	if total > MaxCaptureElementsBytes {
+		return invalidElements(-1, "elements", "elements total %d bytes, the limit is %d", total, MaxCaptureElementsBytes)
 	}
 	return nil
 }

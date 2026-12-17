@@ -78,7 +78,7 @@ func TestCaptureElement_Boundaries(t *testing.T) {
 		"selector 4096 bytes":        elementWire(el("#"+big(4095), "x")),
 		"heading 1024 characters":    elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: heading(1024)}),
 		"one element 524288 bytes":   elementWire(el("#a", big(524288))),
-		"two elements 524288 bytes":  elementWire(el("#a", big(524288)), el("#b", big(524288))),
+		"total 262144+262144 bytes":  elementWire(el("#a", big(262144)), el("#b", big(262144))),
 		"heading non-ASCII letters":  elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: "Résumé — 第三章"}),
 		"selector non-ASCII letters": elementWire(el("#résumé", "x")),
 	}
@@ -96,6 +96,8 @@ func TestCaptureElement_Boundaries(t *testing.T) {
 		"heading 1025 characters":   {elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: heading(1025)}), "elements[0].heading is 1025 characters, the limit is 1024"},
 		"one element 524289 bytes":  {elementWire(el("#a", big(524289))), "elements[0].content is 524289 bytes, the limit is 524288"},
 		"second element 524289":     {elementWire(el("#a", "x"), el("#b", big(524289))), "elements[1].content is 524289 bytes, the limit is 524288"},
+		"total 262144+262145 bytes": {elementWire(el("#a", big(262144)), el("#b", big(262145))), "elements total 524289 bytes, the limit is 524288"},
+		"total 524288+1 bytes":      {elementWire(el("#a", big(524288)), el("#b", "x")), "elements total 524289 bytes, the limit is 524288"},
 		"second element repeats":    {elementWire(el("#a", "x"), el("#b", "y"), el("#a", "z")), "elements[2].selector repeats elements[0]"},
 		"selector invalid UTF-8":    {elementWire(el("#a\xff", "x")), "elements[0].selector is not valid UTF-8"},
 		"content invalid UTF-8":     {elementWire(el("#a", "x"), el("#b", "y"), el("#c", "z"), el("#d", "\xff")), "elements[3].content is not valid UTF-8"},
@@ -487,6 +489,7 @@ func TestCaptureElement_RefusalNamesIndexAndField(t *testing.T) {
 	}{
 		"none":           {elementWire(), -1, "elements", ErrCaptureMissingElements},
 		"too many":       {elementWire(make([]CaptureElement, MaxCaptureElements+1)...), -1, "elements", ErrInvalidSubmission},
+		"total":          {elementWire(el("#a", strings.Repeat("a", MaxCaptureElementBytes)), el("#b", "b")), -1, "elements", ErrInvalidSubmission},
 		"no selector":    {elementWire(el("#a", "x"), el(" ", "x")), 1, "selector", ErrCaptureMissingSelector},
 		"selector size":  {elementWire(el("#"+strings.Repeat("a", MaxCaptureSelectorBytes), "x")), 0, "selector", ErrInvalidSubmission},
 		"selector char":  {elementWire(el("#a\x00", "x")), 0, "selector", ErrInvalidSubmission},
