@@ -50,6 +50,7 @@ func startFanOutEnv(t *testing.T) *testEnv {
 			MaxRetries:   3,
 			MaxHops:      5,
 		})
+	pool.SetRetryBackoff(noRetryWait())
 	pool.SetFanOut(func(ctx context.Context, objectID string) error {
 		_, err := svc.FanOut(sharing.WithViewer(ctx, sharing.Unrestricted), objectID)
 		return err
