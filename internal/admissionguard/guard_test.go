@@ -360,11 +360,10 @@ func ticketOK(info *types.Info, call *ast.CallExpr, sources map[types.Object]boo
 // allow-list; every allow-list entry has a reason and still matches a
 // call; tickets come only from admitLookup or a parameter; no
 // ReleaseWatcher is used outside its file; no non-test file imports a
-// test-support package.
+// test-support package. It runs under -short too, so the unit step in
+// CI runs it: about 25 s with a cold build cache on a 16-core laptop,
+// most of it the `go list -export` build.
 func TestEveryEnqueueIsAdmitted(t *testing.T) {
-	if testing.Short() {
-		t.Skip("type-checks the whole module")
-	}
 	s := runScan(t)
 	matched := make([]int, len(allowList))
 	var unadmitted []string
