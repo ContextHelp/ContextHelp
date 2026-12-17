@@ -143,6 +143,29 @@ func TestDedupKeyV1Encoding(t *testing.T) {
 	}
 }
 
+// TestDedupKeyV1ElementEncoding pins an element capture's encoding on
+// two elements worked by hand: the element count, then each element's
+// selector, normalised content and heading, in order.
+func TestDedupKeyV1ElementEncoding(t *testing.T) {
+	body := `{"url":"https://example.com/a","elements":[` +
+		`{"selector":"#main","content":"Hello  World","heading":"Intro"},` +
+		`{"selector":"#side","content":"More"}]}`
+	got, ok, err := dedupKeyOfBody("element", []byte(body))
+	if err != nil || !ok {
+		t.Fatalf("key: %v %v", ok, err)
+	}
+	parts := "v=1:1" + "kind=7:element" + "profile=0:" + "note=0:" + "hints=0:" + "mentions=0:" +
+		"stance=0:" + "source_key=0:" + "attach_to=0:" + "pipeline=0:" + "auth=0" + "expires_at=0:" +
+		"expiry_scope=0:" + "encrypt=0" + "encrypt_scope=0:" +
+		"url=21:https://example.com/a" + "elements=2:" +
+		"selector=5:#main" + "content=11:hello world" + "heading=5:Intro" +
+		"selector=5:#side" + "content=4:more" + "heading=0:"
+	sum := sha256.Sum256([]byte(parts))
+	if want := hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("key %s, hand-encoded %s", got, want)
+	}
+}
+
 // dedupWireTypes are the five request bodies D1 keys.
 var dedupWireTypes = map[string]reflect.Type{
 	"CapturePageWire":      reflect.TypeOf(CapturePageWire{}),
@@ -256,7 +279,8 @@ var dedupBases = map[string]struct {
 		"anchor": map[string]any{"exact": "quoted text", "prefix": "a", "suffix": "b"},
 	}},
 	"CaptureElementWire": {"element", map[string]any{
-		"url": "https://example.com/p", "title": "T", "selector": "#main", "content": "element text",
+		"url": "https://example.com/p", "title": "T",
+		"elements": []map[string]any{{"selector": "#main", "content": "element text", "heading": "Intro"}},
 	}},
 	"CaptureItemWire": {"item", map[string]any{
 		"content": "item text", "source": "https://example.com/i/1",

@@ -487,8 +487,12 @@
       "kind": "element",
       "body": {
         "url": "https://example.com/a",
-        "selector": "#main",
-        "content": "Hello World"
+        "elements": [
+          {
+            "selector": "#main",
+            "content": "Hello World"
+          }
+        ]
       },
       "key": "f706aa6f9c3ddd044217e4b89fd0058709e59733ca830e49e0113f433188f61f"
     },
@@ -497,8 +501,12 @@
       "kind": "element",
       "body": {
         "url": "https://example.com/a",
-        "selector": "#main",
-        "content": "hello\n\nworld"
+        "elements": [
+          {
+            "selector": "#main",
+            "content": "hello\n\nworld"
+          }
+        ]
       },
       "key": "f706aa6f9c3ddd044217e4b89fd0058709e59733ca830e49e0113f433188f61f"
     },
@@ -507,10 +515,119 @@
       "kind": "element",
       "body": {
         "url": "https://example.com/a",
-        "selector": "#side",
-        "content": "Hello World"
+        "elements": [
+          {
+            "selector": "#side",
+            "content": "Hello World"
+          }
+        ]
       },
       "key": "9e9aafeb145b93cc302caec5462b901cf00a2ced2394789badba9457732bbcf7"
+    },
+    {
+      "name": "element_heading",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "elements": [
+          {
+            "selector": "#main",
+            "content": "Hello World",
+            "heading": "Intro"
+          }
+        ]
+      },
+      "key": "ae1955db54b82d09563a1188d0d45332a2f31abc583a80bdf69ac196e88915ec"
+    },
+    {
+      "name": "element_two",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "elements": [
+          {
+            "selector": "#main",
+            "content": "Hello World"
+          },
+          {
+            "selector": "#side",
+            "content": "More text"
+          }
+        ]
+      },
+      "key": "fbb1367847e8cd814a7add439084e6f968798c2f918940f6eee77a015a9a503d"
+    },
+    {
+      "name": "element_two_whitespace",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "elements": [
+          {
+            "selector": "#main",
+            "content": " hello\tworld "
+          },
+          {
+            "selector": "#side",
+            "content": "more  TEXT"
+          }
+        ]
+      },
+      "key": "fbb1367847e8cd814a7add439084e6f968798c2f918940f6eee77a015a9a503d"
+    },
+    {
+      "name": "element_two_swapped",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "elements": [
+          {
+            "selector": "#side",
+            "content": "More text"
+          },
+          {
+            "selector": "#main",
+            "content": "Hello World"
+          }
+        ]
+      },
+      "key": "b92e4e56642f1a941c9ef704f76b824fdbf8436de32392a320a79e9ff254f07c"
+    },
+    {
+      "name": "element_boundary_a",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "elements": [
+          {
+            "selector": "#a",
+            "content": "ab"
+          },
+          {
+            "selector": "#b",
+            "content": "c"
+          }
+        ]
+      },
+      "key": "610ccaa00e9e20bc4e329d67ad69d424458ceb969a04215aeaa172bae6df67fe"
+    },
+    {
+      "name": "element_boundary_b",
+      "kind": "element",
+      "body": {
+        "url": "https://example.com/a",
+        "elements": [
+          {
+            "selector": "#a",
+            "content": "a"
+          },
+          {
+            "selector": "#b",
+            "content": "bc"
+          }
+        ]
+      },
+      "key": "17a038f5856a981e8fcfa18b49f3fb0530d7223565b55c1016fdf1540eb8d03d"
     },
     {
       "name": "item_basic",
@@ -768,6 +885,10 @@
       "analyze_basic",
       "analyze_base64",
       "analyze_source_title"
+    ],
+    [
+      "element_two",
+      "element_two_whitespace"
     ]
   ],
   "different": [
@@ -832,6 +953,14 @@
       "analyze_no_fanout",
       "analyze_other_type",
       "analyze_session"
+    ],
+    [
+      "element_basic",
+      "element_heading",
+      "element_two",
+      "element_two_swapped",
+      "element_boundary_a",
+      "element_boundary_b"
     ]
   ]
 }
