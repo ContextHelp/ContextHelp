@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -46,15 +47,28 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 // CaptureElement handles POST /api/v1/capture/element
 // (service.SubmitCapture on a service.CaptureElementWire). Captures one
 // or more DOM elements (elements[]: selector, content, heading?) as one
-// object, linked as a selection is. No elements is 400 MISSING_ELEMENTS,
+// object, linked as a selection is. The body is decoded strictly
+// (service.DecodeCaptureElementWire): a key it does not take, in another
+// case included, or a null element is 400 INVALID_REQUEST naming it in
+// details. No elements is 400 MISSING_ELEMENTS,
 // an element without a selector 400 MISSING_SELECTOR, one with blank
 // content 400 MISSING_CONTENT; any other refused element (limits,
 // characters, a repeated selector, a heading on an encrypted or
 // logged-in capture) 400 INVALID_REQUEST naming its index.
 func CaptureElement(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req service.CaptureElementWire
-		if !decodeCaptureBody(w, r, svc, &req) {
+		data, err := io.ReadAll(analyzeRequestBody(w, r, svc))
+		if err != nil {
+			writeBodyReadError(w, err)
+			return
+		}
+		req, err := service.DecodeCaptureElementWire(data)
+		switch {
+		case errors.Is(err, service.ErrCaptureBodyMalformed):
+			WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+			return
+		case err != nil:
+			writeCaptureError(w, r, err)
 			return
 		}
 		submitCapture(w, r, svc, req)
@@ -70,12 +84,19 @@ func decodeCaptureBody(w http.ResponseWriter, r *http.Request, svc *service.Serv
 	if err == nil {
 		return true
 	}
+	writeBodyReadError(w, err)
+	return false
+}
+
+// writeBodyReadError answers a capture body that could not be read or
+// decoded: over the analyze limit 413 PAYLOAD_TOO_LARGE, else 400
+// BAD_REQUEST.
+func writeBodyReadError(w http.ResponseWriter, err error) {
 	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
 		WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body over the analyze limit")
-		return false
+		return
 	}
 	WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
-	return false
 }
 
 // submitCapture runs one capture through the service and answers 202

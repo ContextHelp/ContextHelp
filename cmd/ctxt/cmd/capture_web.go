@@ -617,7 +617,7 @@ func (in *textInputs) elements() ([]service.CaptureElement, error) {
 		if err != nil {
 			return nil, err
 		}
-		out, err := decodeElements(raw)
+		out, err := service.DecodeCaptureElements([]byte(raw))
 		if err != nil {
 			return nil, output.UsageError("--elements-file: " + err.Error())
 		}
@@ -662,32 +662,6 @@ func times(n int) string {
 		return "1 time"
 	}
 	return fmt.Sprintf("%d times", n)
-}
-
-// decodeElements decodes an elements file: a JSON array of element
-// objects, or one element object per line (JSONL). Unknown keys and
-// trailing data are refused, as strictJSON refuses them.
-func decodeElements(raw string) ([]service.CaptureElement, error) {
-	trimmed := strings.TrimSpace(raw)
-	if strings.HasPrefix(trimmed, "[") {
-		var out []service.CaptureElement
-		if err := strictJSON(trimmed, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	}
-	var out []service.CaptureElement
-	for n, line := range strings.Split(raw, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var e service.CaptureElement
-		if err := strictJSON(line, &e); err != nil {
-			return nil, fmt.Errorf("line %d: %w", n+1, err)
-		}
-		out = append(out, e)
-	}
-	return out, nil
 }
 
 func runCaptureItem(cmd *cobra.Command, _ []string) error {
@@ -873,13 +847,18 @@ func runCaptureRecent(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// elementsColumnRunes is the widest the Elements column of capture
+// recent prints; --format json carries every selector.
+const elementsColumnRunes = 60
+
 // elementSelectors is an element capture's selectors in order, joined by
-// ", "; blank for any other job. Printed as plain text: the server
-// refuses control and bidi characters in a selector.
+// ", " and clipped to elementsColumnRunes; blank for any other job.
+// Printed as plain text: the server refuses control and bidi characters
+// in a selector.
 func elementSelectors(refs storage.ElementRefs) string {
 	sel := make([]string, len(refs))
 	for i, r := range refs {
 		sel[i] = r.Selector
 	}
-	return strings.Join(sel, ", ")
+	return truncate(strings.Join(sel, ", "), elementsColumnRunes)
 }

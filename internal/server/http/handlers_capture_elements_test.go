@@ -193,3 +193,52 @@ func TestCaptureElement_CountLimit(t *testing.T) {
 		assert.Equal(t, 0, countJobs(t, ts))
 	})
 }
+
+// The element body is decoded strictly, as ctxt decodes an elements
+// file: a key that is not exactly one the body takes (another case
+// included), in the body or in an element, is 400 INVALID_REQUEST naming
+// it in details.field (details.index for an element); a null element is
+// refused the same way. A body without elements is MISSING_ELEMENTS
+// whatever else it holds. Nothing is enqueued.
+func TestCaptureElement_StrictBody(t *testing.T) {
+	elem := map[string]any{"selector": "#a", "content": "x"}
+	for name, tc := range map[string]struct {
+		body    map[string]any
+		code    string
+		msg     string
+		details map[string]any
+	}{
+		"unknown body key": {map[string]any{"url": elementsPage, "elements": []any{elem}, "selecter": "#a"},
+			"INVALID_REQUEST", `the body has an unknown field "selecter"`, map[string]any{"field": "selecter"}},
+		"body key in another case": {map[string]any{"URL": elementsPage, "elements": []any{elem}},
+			"INVALID_REQUEST", `the body has an unknown field "URL"`, map[string]any{"field": "URL"}},
+		"unknown element key": {map[string]any{"url": elementsPage, "elements": []any{elem, map[string]any{"selector": "#b", "content": "y", "text": "z"}}},
+			"INVALID_REQUEST", `elements[1] has an unknown field "text"`, map[string]any{"field": "text", "index": float64(1)}},
+		"element key in another case": {map[string]any{"url": elementsPage, "elements": []any{map[string]any{"selector": "#a", "Content": "x"}}},
+			"INVALID_REQUEST", `elements[0] has an unknown field "Content"`, map[string]any{"field": "Content", "index": float64(0)}},
+		"null element": {map[string]any{"url": elementsPage, "elements": []any{elem, nil}},
+			"INVALID_REQUEST", "elements[1] is null", map[string]any{"field": "elements", "index": float64(1)}},
+		"old body": {map[string]any{"url": elementsPage, "selector": "#a", "content": "x"},
+			"MISSING_ELEMENTS", "elements is required", map[string]any{"field": "elements"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			code, resp := postCapture(t, ts, "/api/v1/capture/element", tc.body)
+			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
+			var env ErrorEnvelope
+			require.NoError(t, json.Unmarshal([]byte(resp["raw"]), &env), "%v", resp)
+			assert.Equal(t, tc.code, env.Error.Code)
+			assert.Equal(t, tc.msg, env.Error.Message)
+			assert.Equal(t, tc.details, errorDetails(t, resp["raw"]))
+			assert.Equal(t, 0, countJobs(t, ts))
+		})
+	}
+	t.Run("not JSON", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		code, resp := postCapture(t, ts, "/api/v1/capture/element", map[string]any{"url": elementsPage, "elements": "x"})
+		assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
+		assert.Contains(t, resp["raw"], `"code":"BAD_REQUEST"`)
+	})
+}
