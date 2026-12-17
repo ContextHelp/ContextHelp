@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,9 +111,19 @@ func TestCaptureElementCmd_UsageErrors(t *testing.T) {
 		"stdin twice": {stdin: "x", args: []string{"--selector", "#a", "--content-file", "-", "--selector", "#b", "--content-file", "-"},
 			msg: "--content-file - (stdin) may be given once"},
 		"unknown key": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A","selecter":"#b"}]`)},
-			msg: `unknown field "selecter"`},
+			msg: `elements[0] has an unknown field "selecter"`},
 		"unknown key, jsonl": {args: []string{"--elements-file", file("{\"selector\":\"#a\",\"content\":\"A\"}\n{\"selector\":\"#b\",\"text\":\"B\"}\n")},
-			msg: `line 2: json: unknown field "text"`},
+			msg: `line 2 has an unknown field "text"`},
+		"key in another case": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A"},{"Selector":"#b","content":"B"}]`)},
+			msg: `elements[1] has an unknown field "Selector"`},
+		"null line, jsonl": {args: []string{"--elements-file", file("{\"selector\":\"#a\",\"content\":\"A\"}\nnull\n")},
+			msg: "line 2 is null"},
+		"null item": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A"},null]`)},
+			msg: "elements[1] is null"},
+		"blank heading": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A","heading":"   "}]`)},
+			msg: "elements[0].heading is blank"},
+		"selector repeated once trimmed": {args: []string{"--selector", "#a", "--content-file", a, "--selector", " #a ", "--content-file", b},
+			msg: "elements[1].selector repeats elements[0]"},
 		"trailing data": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A"}] [1]`)},
 			msg: "trailing data"},
 		"element over the limit": {args: []string{"--elements-file", file(`[{"selector":"#a","content":"A"},{"selector":"#b","content":"` + strings.Repeat("x", service.MaxCaptureElementBytes+1) + `"}]`)},
@@ -210,3 +221,17 @@ var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // stripANSI drops terminal colour codes from s.
 func stripANSI(s string) string { return ansiEscape.ReplaceAllString(s, "") }
+
+// The Elements column of capture recent is clipped: fifty long selectors
+// print as at most 60 characters ending in "...", a short list whole.
+func TestElementSelectorsClipped(t *testing.T) {
+	refs := make(storage.ElementRefs, 50)
+	for i := range refs {
+		refs[i] = storage.ElementRef{Selector: fmt.Sprintf("main > section:nth-of-type(%d) > table.results", i)}
+	}
+	got := elementSelectors(refs)
+	assert.LessOrEqual(t, utf8.RuneCountInString(got), 60, got)
+	assert.True(t, strings.HasSuffix(got, "..."), got)
+	assert.True(t, strings.HasPrefix(got, "main > section:nth-of-type(0)"), got)
+	assert.Equal(t, "#a, #b", elementSelectors(storage.ElementRefs{{Selector: "#a"}, {Selector: "#b"}}))
+}

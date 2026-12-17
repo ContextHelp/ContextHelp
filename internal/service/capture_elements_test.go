@@ -508,3 +508,23 @@ func TestCaptureElement_RefusalNamesIndexAndField(t *testing.T) {
 		})
 	}
 }
+
+// A selector is kept without the spaces around it, and two selectors
+// equal once trimmed are a repeat; a heading of spaces only is refused
+// as blank, naming the element.
+func TestCaptureElement_SelectorTrimmedHeadingNotBlank(t *testing.T) {
+	req, err := elementWire(el("  #a ", "x"), CaptureElement{Selector: "\u00a0main > p", Content: "y", Heading: "H"}).analyzeRequest()
+	require.NoError(t, err)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#a"}, {Selector: "main > p", Heading: "H"}}, req.Elements)
+
+	err = elementWire(el("#a", "x"), el(" #a ", "y")).Validate()
+	require.ErrorIs(t, err, ErrInvalidSubmission)
+	assert.Equal(t, "elements[1].selector repeats elements[0]", err.Error())
+
+	err = elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: " \u3000 "}).Validate()
+	require.ErrorIs(t, err, ErrInvalidSubmission)
+	assert.Equal(t, "elements[0].heading is blank", err.Error())
+	var ref ElementRefusal
+	require.ErrorAs(t, err, &ref)
+	assert.Equal(t, "heading", ref.Field)
+}

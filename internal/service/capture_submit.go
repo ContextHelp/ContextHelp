@@ -13,7 +13,8 @@ import (
 )
 
 // Wire types of the capture routes (ADR-093 §3). Each holds exactly the
-// fields its body accepts; any other field is ignored when decoded, so a
+// fields its body accepts; any other field is ignored when decoded (the
+// element body is decoded strictly instead: DecodeCaptureElementWire), so a
 // field the server sets (AnalyzeRequest.SuppliedContent, PageSource,
 // Anchor, listOf, and the analyze-only fields) is never taken from a
 // body: SubmitCapture and CaptureItem set them from the kind. The same
@@ -271,7 +272,7 @@ func (w CaptureElementWire) analyzeRequest() (AnalyzeRequest, error) {
 	for i, e := range w.Elements {
 		contents[i] = e.Content
 		if refs != nil {
-			refs[i] = storage.ElementRef{Selector: e.Selector, Heading: e.Heading}
+			refs[i] = storage.ElementRef{Selector: strings.TrimSpace(e.Selector), Heading: e.Heading}
 		}
 	}
 	req := fragment(w.URL, w.Title, strings.Join(contents, captureElementSeparator), storage.QuoteAnchor{}, w.CaptureKeepWire, w.CaptureSubmissionWire)
@@ -292,8 +293,10 @@ func (k CaptureKeepWire) encrypting() bool {
 // (ErrCaptureMissingContent); everything else ErrInvalidSubmission:
 // sizes, valid UTF-8, refused characters, a selector repeated, a heading
 // on an encrypted capture or on one whose auth_state is set and not
-// "unknown". Messages name the element's index and the limit, never the
-// value. ctxt runs it before sending.
+// "unknown", a heading of spaces only. Selectors are compared without the
+// spaces around them (and kept so). Messages name the element's index and
+// the limit, never the value; the error is an ElementRefusal. ctxt runs
+// it before sending.
 func (w CaptureElementWire) Validate() error {
 	if len(w.Elements) == 0 {
 		return refuseElement(-1, "elements", ErrCaptureMissingElements, "elements is required")
@@ -306,10 +309,11 @@ func (w CaptureElementWire) Validate() error {
 		if err := validateCaptureElement(i, e); err != nil {
 			return err
 		}
-		if j, dup := seen[e.Selector]; dup {
+		sel := strings.TrimSpace(e.Selector)
+		if j, dup := seen[sel]; dup {
 			return invalidElements(i, "selector", "elements[%d].selector repeats elements[%d]", i, j)
 		}
-		seen[e.Selector] = i
+		seen[sel] = i
 		if e.Heading != "" {
 			if err := headingGate(i, w.Encrypt, w.EncryptScope, w.AuthState); err != nil {
 				return err
@@ -369,6 +373,8 @@ func validateCaptureElement(i int, e CaptureElement) error {
 	switch {
 	case !utf8.ValidString(e.Heading):
 		return invalidElements(i, "heading", "elements[%d].heading is not valid UTF-8", i)
+	case strings.TrimSpace(e.Heading) == "":
+		return invalidElements(i, "heading", "elements[%d].heading is blank", i)
 	case utf8.RuneCountInString(e.Heading) > MaxCaptureHeadingRunes:
 		return invalidElements(i, "heading", "elements[%d].heading is %d characters, the limit is %d", i, utf8.RuneCountInString(e.Heading), MaxCaptureHeadingRunes)
 	case strings.IndexFunc(e.Heading, refusedElementRune) >= 0:
