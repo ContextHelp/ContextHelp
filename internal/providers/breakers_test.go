@@ -1,0 +1,196 @@
+package providers
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	llmerrors "hop.top/kit/go/ai/llm/errors"
+)
+
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *testClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+// downLLM fails every call while down and counts the calls that
+// reached it (left the process).
+type downLLM struct {
+	mu    sync.Mutex
+	down  bool
+	calls int
+	err   error
+}
+
+func (c *downLLM) Name() string { return "counting" }
+func (c *downLLM) Generate(_ context.Context, _ string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	if c.down {
+		if c.err != nil {
+			return "", c.err
+		}
+		return "", errors.New("dial tcp: connection refused")
+	}
+	return "ok", nil
+}
+
+func newTestBreakers(t *testing.T) (*Breakers, *testClock) {
+	t.Helper()
+	clk := &testClock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	b := NewBreakers(BreakersOptions{Clock: clk})
+	t.Cleanup(b.Close)
+	return b, clk
+}
+
+// TestBreakerOpensAfterFiveAndRefusesWithoutCalling: five consecutive
+// transport failures open the LLM breaker for 30 s; further calls under
+// a run guard are refused without leaving the process, and the guard
+// counts every failed or refused call.
+func TestBreakerOpensAfterFiveAndRefusesWithoutCalling(t *testing.T) {
+	b, clk := newTestBreakers(t)
+	llm := &downLLM{down: true}
+	p := Recorded(llm)
+	g := b.NewRun()
+	ctx := WithRunGuard(context.Background(), g)
+	for i := 0; i < 8; i++ {
+		if _, err := p.Generate(ctx, "x"); err == nil {
+			t.Fatalf("call %d succeeded", i)
+		}
+	}
+	if llm.calls != 5 {
+		t.Fatalf("calls that left the process = %d, want 5", llm.calls)
+	}
+	if g.LLMTrouble() != 8 {
+		t.Fatalf("LLMTrouble = %d, want 8", g.LLMTrouble())
+	}
+	if !g.Paid() {
+		t.Fatal("run not marked paid after calls left the process")
+	}
+	s := b.LLM().Snapshot()
+	if s.State != BreakerOpen || !s.OpenUntil.Equal(clk.Now().Add(30*time.Second)) || s.Trips != 1 {
+		t.Fatalf("snapshot = %+v", s)
+	}
+	if until, ok := b.LLM().Ready(); ok || !until.Equal(s.OpenUntil) {
+		t.Fatalf("Ready = %v %v, want wait until %v", until, ok, s.OpenUntil)
+	}
+	// Half-open after the cooldown: one probe; it succeeds and closes.
+	clk.Advance(30 * time.Second)
+	if _, ok := b.LLM().Ready(); !ok {
+		t.Fatal("not ready once half-open")
+	}
+	llm.down = false
+	if _, err := p.Generate(WithRunGuard(context.Background(), b.NewRun()), "x"); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if b.LLM().Snapshot().State != BreakerClosed {
+		t.Fatalf("state after a good probe = %s", b.LLM().Snapshot().State)
+	}
+}
+
+// TestBreakerIgnoresCallsOutsideARun: without a run guard (CLI, query
+// paths) nothing is refused or counted.
+func TestBreakerIgnoresCallsOutsideARun(t *testing.T) {
+	b, _ := newTestBreakers(t)
+	llm := &downLLM{down: true}
+	p := Recorded(llm)
+	for i := 0; i < 10; i++ {
+		_, _ = p.Generate(context.Background(), "x")
+	}
+	if llm.calls != 10 || b.LLM().Snapshot().State != BreakerClosed {
+		t.Fatalf("calls %d state %s", llm.calls, b.LLM().Snapshot().State)
+	}
+}
+
+// TestBreakerPerInputFailuresDoNotTrip: answers that are about the
+// object (a 400, an unusable reply) do not feed the breaker; 5xx and 429
+// do.
+func TestBreakerPerInputFailuresDoNotTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		trip bool
+	}{
+		{"http 400", llmerrors.NewHTTPStatusError(400, "bad request"), false},
+		{"http 404 model", llmerrors.NewHTTPStatusError(404, "no such model"), false},
+		{"http 500", llmerrors.NewHTTPStatusError(500, "boom"), true},
+		{"http 429", llmerrors.NewHTTPStatusError(429, "slow down"), true},
+		{"timeout", &CallTimeoutError{Role: "llm", Err: context.DeadlineExceeded}, true},
+		{"transport", errors.New("connection reset by peer"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, _ := newTestBreakers(t)
+			llm := &downLLM{down: true, err: tc.err}
+			p := Recorded(llm)
+			ctx := WithRunGuard(context.Background(), b.NewRun())
+			for i := 0; i < 6; i++ {
+				_, _ = p.Generate(ctx, "x")
+			}
+			if got := b.LLM().Snapshot().State == BreakerOpen; got != tc.trip {
+				t.Fatalf("open = %v, want %v", got, tc.trip)
+			}
+		})
+	}
+}
+
+// TestBreakerEmbedderRefusalIsAnError: an open embedder breaker refuses
+// the call with ErrProviderUnavailable, which the run sees as an error.
+func TestBreakerEmbedderRefusalIsAnError(t *testing.T) {
+	b, _ := newTestBreakers(t)
+	g := b.NewRun()
+	ctx := WithRunGuard(context.Background(), g)
+	calls := 0
+	failing := func(context.Context) error { calls++; return errors.New("connection refused") }
+	for i := 0; i < 5; i++ {
+		if err := GuardEmbed(ctx, failing); err == nil {
+			t.Fatal("failure swallowed")
+		}
+	}
+	err := GuardEmbed(ctx, failing)
+	if !errors.Is(err, ErrProviderUnavailable) || calls != 5 {
+		t.Fatalf("refusal = %v, calls %d", err, calls)
+	}
+	if !g.EmbedderFailed() {
+		t.Fatal("guard did not record the embedder failure")
+	}
+}
+
+// TestBreakerHalfOpenProbeTakenWaits: while one run holds the half-open
+// probe, another run asking Ready is told to wait.
+func TestBreakerHalfOpenProbeTakenWaits(t *testing.T) {
+	b, clk := newTestBreakers(t)
+	for i := 0; i < 5; i++ {
+		_ = GuardEmbed(WithRunGuard(context.Background(), b.NewRun()), func(context.Context) error { return errors.New("down") })
+	}
+	clk.Advance(30 * time.Second)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		_ = GuardEmbed(WithRunGuard(context.Background(), b.NewRun()), func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		})
+		close(done)
+	}()
+	<-started
+	if until, ok := b.Embedder().Ready(); ok || !until.After(clk.Now()) {
+		t.Fatalf("Ready while the probe is out = %v %v", until, ok)
+	}
+	close(release)
+	<-done
+	if _, ok := b.Embedder().Ready(); !ok {
+		t.Fatal("not ready after the probe closed the breaker")
+	}
+}

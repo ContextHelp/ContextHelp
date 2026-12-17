@@ -103,6 +103,15 @@ func JobRunAfterConformance(t *testing.T, drv storage.StorageDriver) {
 		}
 	})
 
+	t.Run("annotate sets the log line and keeps the state", func(t *testing.T) {
+		h.mk("ra-note", 3)
+		h.must(h.jobs.Annotate(ctx, "ra-note", "llm unavailable: 2 calls refused or failed; enrichment incomplete"))
+		got, _ := h.jobs.Get(ctx, "ra-note")
+		if got.Status != storage.JobPending || got.Error != "llm unavailable: 2 calls refused or failed; enrichment incomplete" {
+			t.Fatalf("after Annotate: %s %q", got.Status, got.Error)
+		}
+	})
+
 	t.Run("admission scope round-trips", func(t *testing.T) {
 		now := fixtureTime()
 		h.must(h.jobs.Create(ctx, &storage.Job{
