@@ -157,7 +157,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 
 | Grant | When | Why |
 |---|---|---|
-| `storage` | install | the API token, in memory until the browser closes; the extension gives web pages and its content scripts no access to it. Settings and daily limits are not kept in this area: they are in the extension's own database on this device |
+| `storage` | install | the side panel's state (its picked profile and the view to open), until the browser closes; the extension gives web pages and its content scripts no access to it. The API token, settings and daily limits are not kept in this area: they are in the extension's own databases on this device |
 | `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
@@ -295,7 +295,7 @@ pages and its content scripts no access to it (`src/worker/settings-store.ts`,
 defaults and rules in `src/models/settings.ts`). This relies on the browser
 keeping web content out of the extension's database; on Firefox, the
 browser-side checks this relies on, for this database and for the token's
-memory-only area, have not been independently verified (ADR-092 rule 10).
+database, have not been independently verified (ADR-092 rule 10).
 The domain lists and your redaction patterns stay on this device: no request
 carries them. The settings are removed from this device when you uninstall
 the extension. If the browser cannot read a setting, the extension says so
@@ -472,14 +472,25 @@ background script also toggles the sidebar once.
 The API token stays in the worker. The side panel and the options page never
 read it: they call the worker's `settings`, `api`, `capture` and `inbox`
 services (`src/services/`), and the settings they get back say only whether a token is
-saved (`src/token-isolation.test.ts`). The worker keeps it in the `session`
-storage area on both browsers, never `local` or `sync`: held in memory,
-closed to content scripts by default, and kept while the browser stops and
-restarts the worker. Nothing widens the area with `setAccessLevel`
-(`src/worker/start.test.ts`). The store is Exo's plain session adapter, not
-its trusted-contexts mode, which adds nothing on Chrome and cannot be made
-fail-closed on Firefox (ADR-092 rule 10). When the browser restarts the
-token is gone and the user enters it again in options.
+saved (`src/token-isolation.test.ts`). The worker keeps it in its own
+IndexedDB database, `ctxt-secrets`, on both browsers, never in a storage area
+(`local`, `sync` or `session`). A content script's `indexedDB` is the page's,
+so content scripts cannot open it, and no extension page does. The token is
+entered once: it stays when the browser stops and restarts the worker, when
+the extension is reloaded, updated, or disabled and enabled again, and across
+browser restarts; removing the extension removes it
+(`src/worker/start.test.ts`).
+
+The trade-off: the token is on disk, unencrypted, in the browser profile,
+like a saved password. Anyone who can read the profile directory, or run code
+as you, can read it. Forget token in options removes it from the extension,
+and so does a server change, but that is not secure erasure: the old value
+can stay in the profile's IndexedDB files until the browser compacts them. If
+the profile may have been copied or the computer is shared, revoke the key on
+the server (`ctxt auth key revoke`), create a new one and save it in options.
+If the browser clears the extension's data (on Firefox, for example, with
+"Delete cookies and site data when closed"), the token reads as unset and
+options ask for it again (ADR-092 rule 10).
 
 The token is bound to the server origin it was saved for. The worker sends it
 only when the configured server is on that origin, so a server URL changed
@@ -1081,11 +1092,13 @@ Open the extension options:
 - Server URL: the mode default (see Modes). https, or plain http on
   localhost. Save asks the browser for access to that origin.
 - API token: sent as `Authorization: Bearer <token>`, only to the server
-  origin it was saved for. Kept in memory until the browser closes: enter it
-  again after a browser restart. The field is never filled in: leave it blank
-  to keep the saved token, or use Remove saved API token. Saving a server URL
-  with a different origin removes the saved token; enter the token for the
-  new server.
+  origin it was saved for. Saved on this computer in the browser profile,
+  unencrypted, and kept across browser restarts. The field is never filled
+  in: leave it blank to keep the saved token, or use Forget token. Forget
+  token is not secure erasure: if the profile may have been copied, revoke
+  the key on the server (`ctxt auth key revoke`) and save a new one. Saving a
+  server URL with a different origin removes the saved token; enter the token
+  for the new server.
 - Default profile: optional; sent as `profile`.
 
 ## Hints

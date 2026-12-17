@@ -70,10 +70,58 @@ not investigated; treat a second failure as a real one.
 | 6 | Shortcuts listed at `about:addons` → gear → Manage Extension Shortcuts | `clip-page` Alt+Shift+C, `clip-selection` Alt+Shift+S | To run manually |
 | 7 | Options (`about:addons` → ctxt → Preferences): enter `http://127.0.0.1:8080` and the token, Save | Firefox asks for access to `127.0.0.1` (every port); after allowing, the page says access is allowed, says the Firefox access covers every port on the host, and the settings persist across a reload | Covered by tests: `src/env/definitions.test.ts`, `src/origin.test.ts`, `src/entrypoints/options/Options.test.tsx` (port-less pattern `http://127.0.0.1/*` on Firefox). To run manually |
 | 8 | Open an `https` page, open the sidebar (step 3), Clip page | On the first clip of the site, Firefox asks for access to the site (and to run scripts) on the click itself; after allowing, the capture reaches the local server and shows up in `ctxt`; a second clip there asks nothing | Covered by tests: `src/entrypoints/sidepanel/capture/CaptureForm.test.tsx` (request inside the click handler, before the worker is called), `src/worker/tab-access.test.ts` (the worker never prompts). To run manually, after 7 |
-| 9 | With a token saved (step 7), quit Firefox, start it again (load the temporary add-on again if needed), open options | Options says no API token is saved: the token lives in session storage, so the user enters it again after a browser restart | To run manually, after 7 |
-| 10 | In options, change the server URL to another origin, Save | The page says the old API token was removed; captures go out without a token until one is entered | To run manually, after 7 |
-| 11 | Remove the add-on, load it again | Fresh state, no leftover grants | To run manually |
-| 12 | Install the zip through the install prompt: Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`, `about:addons` → gear → Install Add-on From File (a temporary add-on skips the prompt) | The prompt lists authentication information, browsing activity and website content as required, and offers technical and interaction data as an optional choice; nothing else | To run manually |
+| 9 | With a token saved (step 7): `about:debugging` → This Firefox → ctxt → Terminate background script; open options | Options says an API token is saved; a capture still reaches the server | Covered by tests: `src/worker/start.test.ts` (a worker restarted over the same database reads the token back). To run manually, after 7 |
+| 10 | On an `https` page the add-on has access to (step 8), run the content-script probe below in the content script's context | `typeof browser.storage.session` is `undefined`; `storage.local` holds no token; `indexedDB.open('ctxt-secrets')` creates a new, empty database on the page's origin (`oldVersion` 0, no object stores) | Covered by tests: `src/token-isolation.test.ts` (no page or content-script module names `ctxt-secrets` or loads the token store), `src/worker/start.test.ts` (Firefox shape: the token is in `ctxt-secrets` only); Chrome: `e2e/token.spec.ts`. To run manually, after 8 |
+| 11 | In options, click Forget token; then enter the token again and Save | The page says "API token forgotten.", the "An API token is saved" line and the Forget token button go; after Save the line is back | Covered by tests: `src/entrypoints/options/Options.test.tsx`, `src/worker/start.test.ts` (the token is cleared on disk; a content script's request to clear it is refused). To run manually, after 7 |
+| 12 | In options, change the server URL to another origin, Save | The page says the old API token was removed; captures go out without a token until one is entered | To run manually, after 7 |
+| 13 | Remove the add-on, load it again | Fresh state, no leftover grants, no API token saved | To run manually |
+| 14 | Install the zip through the install prompt: Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`, `about:addons` → gear → Install Add-on From File (a temporary add-on skips the prompt) | The prompt lists authentication information, browsing activity and website content as required, and offers technical and interaction data as an optional choice; nothing else | To run manually |
+| 15 | In the add-on installed in step 14, with Firefox's default privacy settings: enter the server and the token (step 7), quit Firefox, start it again, open options | Options says an API token is saved | Covered by tests: `src/worker/start.test.ts` (a fresh worker over the same database after a browser restart, reload, update, disable and enable). To run manually, after 14 |
+
+### Content-script probe (step 10)
+
+Open the page's Web Console and pick the ctxt content script in the
+console's JavaScript context selector (if the console offers no
+content-script context, record that and leave the step open). Then run:
+
+```js
+(async () => {
+  const session = typeof browser.storage.session;
+  const local = JSON.stringify(await browser.storage.local.get(null));
+  const secrets = await new Promise((resolve) => {
+    let oldVersion = -1;
+    const req = indexedDB.open('ctxt-secrets');
+    req.onupgradeneeded = (e) => (oldVersion = e.oldVersion);
+    req.onerror = () => resolve({ error: String(req.error) });
+    req.onsuccess = () => {
+      const db = req.result;
+      const stores = Array.from(db.objectStoreNames);
+      db.close();
+      indexedDB.deleteDatabase('ctxt-secrets');
+      resolve({ oldVersion, stores });
+    };
+  });
+  return { origin: location.origin, session, local, secrets };
+})();
+```
+
+Expected: `origin` is the page's, `session` is `"undefined"`, `local` does
+not contain the token, and `secrets` is `{ oldVersion: 0, stores: [] }`.
+The probe deletes the empty database it created on the page's origin.
+
+### Notes on the token steps
+
+- Step 15 needs the installed add-on of step 14. A temporary add-on loaded
+  again after a restart can get a new internal id, and with it an empty
+  database: the token then reads as unset, which says nothing about the
+  installed add-on.
+- With "Delete cookies and site data when Firefox is closed" on, or after
+  clearing history with site data, Firefox may clear the extension's
+  database: options then say no API token is saved and ask for it again.
+  That is the expected fail-safe; record the setting with the result.
+- Forget token and a server change remove the token from the extension but
+  are not secure erasure. If the profile may have been copied, revoke the
+  key on the server (`ctxt auth key revoke`) and save a new one.
 
 ## Also open in Exo
 

@@ -227,26 +227,53 @@ cookie.**
    `ctxt auth key create --scope ... --expires ...`, not an owner or admin credential. Keys
    never expire by default, so options suggest an expiry and the README describes rotation:
    create a new key, save it, revoke the old one.
-10. **Token storage: `storage.session`, read only by the worker.** The token lives in the
-    `session` storage area on both browsers, never in `storage.local` or `storage.sync`, and
-    is never logged. Only the worker reads it. Content scripts and extension pages never
-    receive or read it, from storage or over messaging; they get operations from the worker
-    over RPC (rules 5 and 7). The options page hands a token the user types to the worker
-    once, to save, and never reads it back; it shows only whether a token is set. Content
-    scripts that need non-secret state get it from the worker over RPC. Nothing calls
-    `setAccessLevel` on the session area: its default is the boundary. Non-secret session
-    state reaches content scripts only over RPC, never by widening the area. Test duty: a
-    spy on the browser's own `storage.session.setAccessLevel` (so calls from Exo are caught
-    too) records no call.
+10. **Token storage: the worker's own database, read only by the worker.** The token lives in
+    the extension's own IndexedDB database `ctxt-secrets`, opened only by the worker, never in
+    `storage.local`, `storage.sync` or `storage.session`, and is never logged. Only the worker
+    reads it. Content scripts cannot open it: a content script's `indexedDB` is the page's.
+    Content scripts and extension pages never receive or read it, from storage or over
+    messaging; they get operations from the worker over RPC (rules 5 and 7). The options page
+    hands a token the user types to the worker once, to save, and never reads it back; it shows
+    only whether a token is set, and offers "Forget token". Forget token is the existing
+    settings write with an empty token, served to extension pages only, so a content script
+    cannot clear the token either. The token is bound to the server origin it was saved for;
+    when a save changes the server origin, the worker clears the token before it writes the
+    new server, so a worker stopped between the two writes leaves no token, never the old
+    token beside the new server.
+
+    **Trade-off, stated plainly.** The token is on disk, unencrypted, in the browser profile,
+    like a saved password. Neither `chrome.storage` nor IndexedDB is encrypted; anyone who can
+    read the profile directory, or run code as the user, can read the token. It survives
+    extension reload, update and browser restart (owner decision, 2026-12-17, replacing the
+    2026-12-12 session-storage choice: entering the token again after every reload, update and
+    restart was not workable). Two consequences are accepted with it. First, the extension no
+    longer follows Chrome's guidance to keep sensitive user data in `storage.session` (sources
+    below); it keeps the token out of every storage area instead, so content scripts still
+    cannot reach it. Second, the token now rests on a check this rule has not verified:
+    Firefox's principal check on extension-origin IndexedDB opened over IPC from a compromised
+    content process (the 2026-12-13 storage note below), which until now covered only the
+    settings. Forget token, and a server change, remove the token from the extension but are
+    not secure erasure: the old value can stay in the profile's IndexedDB files until the
+    browser compacts them. If the profile may have been copied or the computer is shared,
+    revoke the key on the server (`ctxt auth key revoke`) and create a new one (rule 9).
+
+    Nothing calls `setAccessLevel` on the session area: its default is the boundary.
+    Non-secret session state (the session's picked profile) stays in `storage.session` and
+    reaches content scripts only over RPC, never by widening the area. Test duty: a spy on the
+    browser's own `storage.session.setAccessLevel` (so calls from Exo are caught too) records
+    no call.
 
     **Requirements.** (R1) No content script or page script can read the token, on either
     browser. (R2) Only the worker reads it. (R3) It survives the browser stopping and
-    restarting the worker (Chrome service worker, Firefox event page). (R4) The least
-    persistence that meets R1-R3. (R5) One code path in app code: no `target.browser`
-    branch; a per-browser difference may come only from Exo or the overlay. Page scripts
-    have no extension storage API, so R1 is about content scripts.
+    restarting the worker (Chrome service worker, Firefox event page), extension reload and
+    update, and browser restart. (R4) The least exposure that meets R1-R3: no storage area a
+    content script can reach, and no store whose readers or change notices serve pages.
+    (R5) One code path in app code: no `target.browser` branch; a per-browser difference may
+    come only from Exo or the overlay. Page scripts have no extension storage API, so R1 is
+    about content scripts.
 
-    **What the sources say** (retrieved 2026-12-12).
+    **What the sources say** (retrieved 2026-12-12; IndexedDB and Chrome guidance checked
+    again 2026-12-17).
     - Chrome, `storage.session`: "Session storage holds data in memory while an extension is
       loaded. The storage is cleared if the extension is disabled, reloaded, updated, and
       when the browser restarts. By default, it's not exposed to content scripts …"; "Items in
@@ -266,6 +293,10 @@ cookie.**
       in the extensions' service worker", and "Do not send sensitive data (e.g. secrets from
       the extension, data from other web origins, browsing history) to content scripts"
       ([stay secure][chrome-secure]).
+    - Content scripts and IndexedDB: a content script's `indexedDB` belongs to the page's
+      origin, not the extension's, on both browsers ([content scripts][mdn-content-scripts-pin]).
+      The extension's own IndexedDB is stored in the browser profile on disk; neither
+      browser's documentation claims it is encrypted.
     - Firefox, `storage.session`: "Items in `session` storage are stored in memory for the
       duration of the browser session and are not persisted to disk. By default, it's not
       exposed to content scripts …" ([storage.session][mdn-session]). Both this and the Chrome
@@ -292,25 +323,34 @@ cookie.**
 
     | Candidate | Chrome | Firefox | Fails |
     |---|---|---|---|
+    | extension-origin IndexedDB (worker only), own database `ctxt-secrets` | content scripts get the page's `indexedDB`; on disk, unencrypted | content scripts get the page's `indexedDB`; on disk, unencrypted; IPC principal check not verified | none |
+    | extension-origin IndexedDB, in the settings database `ctxt-settings` | as above | as above | R4 |
+    | `session` | not exposed by default; cleared on reload, update and restart | not exposed; cleared on reload and restart | R3 |
     | `local` + `setAccessLevel` | R1 only from 140; on disk | no `setAccessLevel` | R1, R4, R5 |
-    | `session` | not exposed by default; memory | not exposed; memory | none |
     | worker memory | lost when the worker stops | lost when the event page unloads | R3 |
     | `local`, exposure documented | as above | content scripts read it | R1, R4 |
 
-    `storage.local` keeps the token on disk across browser restarts, more than R3 needs
-    (R4). With `setAccessLevel` it fails R1 on Firefox, and the Firefox build would need a
-    refusal path Chrome does not have (R5). Worker memory meets R1, R2 and R4 but is lost
-    each time the browser stops an idle worker or event page.
+    `storage.session` was the choice from 2026-12-12 until R3 was widened to reload, update and
+    restart; it now fails R3. `storage.local` is on disk like IndexedDB, but content scripts can
+    reach it: with `setAccessLevel` it fails R1 on Firefox, and the Firefox build would need a
+    refusal path Chrome does not have (R5). Worker memory is lost each time the browser stops
+    an idle worker or event page. The settings database would meet R1-R3, but the settings
+    service reads, repairs and stamps every record in it and tells pages when it changes, so
+    the token would sit in a store whose readers and change notices serve pages (R4). An own
+    database keeps the token out of all of that.
 
-    **Choice: `storage.session` on both browsers.** It is the only candidate that meets every
-    requirement on both browsers, and it is the store Chrome's docs name for sensitive data.
-    Both browsers keep it from content scripts by default, it survives worker and event-page
-    restarts, it never reaches disk, and the same call works on both, so app code has one
-    path. No requirement gives on Firefox. Exo's trusted-contexts option (`@exo/storage`
-    `access: "trusted-contexts"`) is not relied on: on Firefox it only stops Exo's own API
-    from serving `storage.local` to a content script, and the session area needs no guard.
-    Extension pages can read the session area like any trusted context; that they never do
-    is the code's duty (R2), pinned by the tests below.
+    **Choice: a worker-only IndexedDB database, `ctxt-secrets`, on both browsers.** It is the
+    only candidate that meets every requirement on both browsers. Content scripts cannot open
+    it, it survives worker restarts, reload, update and browser restart, and the same Exo
+    adapter (`createIndexedDbAdapter`) works on both, so app code has one path. It is a
+    separate database from the settings, not "where the settings live" in the narrow sense,
+    for the R4 reason above. Exo's change broadcast for IndexedDB carries key ranges, never
+    values, and stays inside the extension origin. Extension pages share the extension origin
+    and could open the database like any trusted context; that they never do is the code's
+    duty (R2), pinned by the tests below. On Firefox, "Delete cookies and site data when
+    closed" or clearing history may clear the database; the token then reads as unset and the
+    user enters it again (fails safe). R3 on Firefox is claimed only once the smoke checklist
+    passes with default privacy settings.
 
     > *Amended 2026-12-13 (owner decision).* The token store stays on Exo's plain session
     > adapter, `createChromeStorageAdapter("session")`; `@exo/storage` trusted-contexts
@@ -356,20 +396,41 @@ cookie.**
     > content process [ff-session-onchanged-pin], and its principal check on extension-origin
     > IndexedDB opened over IPC from one.
 
-    **What the user sees.** The token is gone after every browser restart and after the
-    extension is reloaded, updated, disabled or reinstalled. The panel and options then show
-    the server as not connected and ask for the API key again; pending captures stay staged
-    (rule 4) and send once it is entered. The README suggests keeping the key in a password
-    manager.
+    > *Amended 2026-12-17 (owner decision).* The token leaves `storage.session` for the
+    > worker-only IndexedDB database `ctxt-secrets` (opening paragraphs above). The two notes
+    > on Exo's session adapter and trusted-contexts mode no longer describe the token; they
+    > still hold for the session area, which keeps the session's picked profile. The IndexedDB
+    > residual in the storage gate note now covers the token as well as the settings.
+
+    **What the user sees.** The token is entered once. It stays across browser restarts and
+    when the extension is reloaded, updated, or disabled and enabled again; removing the
+    extension removes it. Options say where it is kept: on this computer, in the browser
+    profile, unencrypted. Changing the server to another origin removes it, and options say
+    so. "Forget token" removes it on request; options then show that no token is saved, and
+    pending captures stay staged (rule 4) until one is entered. If the browser has cleared
+    the extension's data (on Firefox, for example, with "Delete cookies and site data when
+    closed"), the panel and options show the server as not connected and ask for the API key
+    again. Options and the README say that Forget token does not erase every copy from disk,
+    and that a key on a profile that may have been copied should be revoked on the server.
 
     **Tests.** A test fails if any content-script or extension-page code path reads the
-    token: from storage, from a worker reply or from a message. A unit test pins that the
-    token store uses the session area and that nothing calls `setAccessLevel` on it. An e2e
-    test on Chrome checks that a content script finds no token in `storage.session` or
-    `storage.local`. The Firefox smoke checklist checks that a content script has no
-    `storage.session` and finds no token in `storage.local`, that the token survives the
-    background script being terminated from `about:debugging`, and that it is gone after a
-    browser restart.
+    token: from storage, from a worker reply or from a message; the static isolation check
+    also fails if any module outside the worker names the `ctxt-secrets` database or the
+    token key. Unit tests over a fake IndexedDB pin that the token store uses the
+    `ctxt-secrets` database and no storage area (spies on `storage.local`, `storage.sync` and
+    `storage.session` record no token write); that the token survives a worker restart, an
+    extension reload, an `onInstalled` update and a browser restart (a fresh worker over the
+    same database); that Forget token clears it, goes through the settings write served to
+    extension pages only, and is refused from a content-script sender; that a server-origin
+    change clears it, and that a server write which fails after the clear leaves no token on
+    disk; and that nothing calls `setAccessLevel` on the session area. An e2e test on Chrome
+    checks that a content script finds no token in `storage.session` or `storage.local`, and
+    that its `indexedDB.open('ctxt-secrets')` opens the page's empty database, with no token.
+    The Firefox smoke checklist checks that a content script has no `storage.session` and
+    finds no token in `storage.local`; that a content script's
+    `indexedDB.open('ctxt-secrets')` finds no token; that the token survives the background
+    script being terminated from `about:debugging`; and that, with default privacy settings,
+    it survives a browser restart.
 11. **Server access by runtime host grant, no CORS widening.** When the user saves or tests
     the connection, the extension requests the configured server origin as an optional host
     permission (`optional_host_permissions`, granted from that click, as
@@ -965,10 +1026,12 @@ cookie.**
   before 140 cannot install the extension.
 - **No Firefox for Android in v1.** The manifest has no `gecko_android` entry, so Firefox for
   Android is not offered the add-on (rule 11); Android users have the PWA share target.
-- **The API key is entered again after each browser restart.** The token lives in session
-  storage (rule 10), which is cleared when the browser restarts and when the extension is
-  reloaded, updated or disabled. Until the key is entered again nothing is sent; staged
-  captures wait.
+- **The API key is kept on disk, unencrypted, in the browser profile.** The token lives in
+  the worker-only database `ctxt-secrets` (rule 10) and survives reload, update and browser
+  restart. Anyone who can read the profile directory or run code as the user can read it.
+  It is cleared when the server changes and by Forget token; deleting it does not guarantee
+  the bytes are gone from disk, so a key that may be exposed is revoked on the server
+  (`ctxt auth key revoke`) and a new one saved.
 - **The worker holds the event stream.** Live updates depend on the worker staying alive
   while a page is open; when the browser stops it, the page reconnects (rule 6).
 - **Firefox gets less test coverage.** Firefox is covered by manifest assertions and a manual
