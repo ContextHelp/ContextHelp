@@ -15,8 +15,9 @@ only.
   (same completion), the stance, and a footer
   naming the target profile beside the submit button (see Capture form).
 - Options: server URL, API token, default profile, where ctxt opens. The
-  options page opens in a tab of its own on every browser (see Where ctxt
-  opens).
+  options page opens in a tab of its own on every browser; the side panel's
+  "Open options" shows the same options in the panel, in place of the
+  capture form (see Where ctxt opens).
 - Keyboard commands: `clip-page` (Alt+Shift+C), `clip-selection`
   (Alt+Shift+S) and `switch-profile` (Alt+Shift+P); Option+Shift on macOS.
   Ctrl/Command+Shift+C is taken by DevTools inspect and Ctrl/Command+Shift+P
@@ -286,7 +287,7 @@ Besides the server, options hold the default profile (suggested from the
 server's profiles, free text when they cannot be loaded), a default pipeline,
 the domain lists, lookups, redaction, the two stance default settings
 (`neutral` for highlights, none for other captures; clearing a pick saves
-none) and where ctxt opens (automatic; see Where ctxt opens). The options page stores them; the capture form applies them to the
+none) and where ctxt opens (side panel; see Where ctxt opens). The options page stores them; the capture form applies them to the
 next capture (the in-page card will too). The token is not among them.
 
 They are kept in the extension's own database on this device (IndexedDB),
@@ -318,34 +319,39 @@ manifest carries `options_ui.open_in_tab: true` (Exo's default;
 `src/manifest.build.test.ts` pins it for both targets, and `exo check
 --strict` shows no `options-embedded` warning). An embedded page shows
 inside `chrome://extensions`, which Brave and other Chromium derivatives do
-not render: the Options entry lands on the extension details page. The
-sidebar's "Open options" button calls Exo's `openOptions()`
-(`@exo/cli/options`) through `settingsLink` (`src/options-link.ts`), never
-`runtime.openOptionsPage()` (a test refuses that call anywhere in `src/`).
+not render: the Options entry lands on the extension details page. No code
+calls `runtime.openOptionsPage()` (a test refuses that call anywhere in
+`src/`).
+
+**Options in the side panel.** The sidebar's "Open options" button (shown
+under the header while the server is unreachable or rejects the token)
+opens no tab: the panel shows the options in place of the capture form,
+under the same header, with a Back button that returns to the form. The
+form's draft is kept. Focus moves to the options, and Back returns it to
+where it was; a route handed to the panel (a gesture, a related object)
+leaves them. The options page and the
+panel mount the same view (`OptionsForm`, `src/entrypoints/options/`),
+whose width comes from its container.
 
 **Side panel or window.** The options setting "Open ctxt in" picks where the
 toolbar button, shortcuts, menus and the address bar open the sidebar page:
 
 | Choice | Opens |
 | --- | --- |
-| Automatic (default) | a popup window in Brave, the side panel elsewhere |
-| Side panel | the side panel (Firefox: sidebar), in Brave too |
+| Side panel (default) | the side panel (Firefox: sidebar), in every browser, Brave included |
 | Window | the sidebar page in a 400 px popup window |
 
 Brave has the side panel API, but `sidePanel.open()` may resolve there
-without showing anything, so no fallback can notice. Brave is detected only
-through its documented `navigator.brave.isBrave()`, never the user agent.
-The worker asks it itself when it has `navigator.brave`; otherwise the side
-panel and the options page answer it when they load (the settings service's
-`noteBrave`, extension pages only). The answer is kept in the settings
-database (`braveBrowser`, not a setting) so the worker has it at start.
+without showing anything, so no fallback can notice. ctxt does not switch
+on its own: the help under the choice says "If the side panel stays empty
+in Brave, choose Window." A stored choice that fails the check reads as
+the side panel, at worker start and in options.
 
 Every open goes through `PanelOpener` (`src/panel.ts`), which holds the
-setting and the Brave answer in memory and calls Exo's
+setting in memory and calls Exo's
 `panel.open(target, { prefer })` synchronously inside the gesture: nothing
 is read first. A gesture that wakes the worker comes before any storage
-read: until then it asks for automatic, Brave only if the worker's own
-`navigator.brave` says so. Exo falls back to a popup window, then a tab,
+read: until then it asks for the side panel. Exo falls back to a popup window, then a tab,
 when the native panel is missing or rejects (a lost gesture, a browser
 without `sidePanel`); the worker logs that fallback with its cause
 (`panel: the side panel did not open; opened a window instead:`), and a
@@ -465,9 +471,19 @@ background script also toggles the sidebar once.
   before anything is written.
 
 "Test connection" checks the saved server and token: `GET /healthz`, then
-`GET /api/v1/profiles`. It shows one of three states, each with a message:
-`connected`; `unauthorized` (401, or 403 on the profile list); `unreachable`
-(anything else: no answer, a server error, an old server).
+`GET /api/v1/profiles`. The worker answers one of five states:
+`connected`; `unauthorized` (401, or 403 on the profile list);
+`unreachable` (no answer); `no-access` (no answer, and the extension lacks
+the host permission for the server, or the browser refused it when asked);
+`error` (any other failure: an error status, an old server). The result
+shows under the button, and a failure marks the field to fix: the API
+token for `unauthorized`, the server URL otherwise, and the server URL when
+the typed one is not a valid URL (nothing is tested then). A marked field
+carries `aria-invalid` and the message under it as its description, and
+takes focus; editing it, or a later test that passes, clears the mark. The
+Save result shows under Save, and a field that fails the check on Save is
+marked the same way. A success is announced politely (`role="status"`), a
+failure as an alert.
 
 The API token stays in the worker. The side panel and the options page never
 read it: they call the worker's `settings`, `api`, `capture` and `inbox`
@@ -889,7 +905,8 @@ fixtures and the options, side panel and badge helpers.
 
 | Spec | Checks | State |
 | --- | --- | --- |
-| `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Automatic chosen); the sidebar's "Open options" opens `options.html` in a tab | runs |
+| `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Side panel chosen) with the Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open options" shows options in the panel in place of the capture form, no tab, and Back returns | runs |
+| `options` | Test connection, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", Recent captures and This page with the mention, no alert | runs |
