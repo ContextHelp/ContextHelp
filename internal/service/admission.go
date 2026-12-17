@@ -41,6 +41,13 @@ const (
 	// LookupsPerMinute is H1: every call to a job-creating path takes a
 	// token at its entry, so dedup and idempotency answers are bounded.
 	LookupsPerMinute = 600
+	// PerScopePerMinute is B1: new work (a job, or an inbox object)
+	// takes a token from its scope's bucket.
+	PerScopePerMinute = 120
+	// InstancePerMinute is B2: new work from restricted callers also
+	// takes a token from the instance's bucket. The owner and system
+	// callers neither take nor are refused one.
+	InstancePerMinute = 600
 	// PrincipalMaxPending is L1p: a scope with this many pending jobs
 	// is refused new work (429) until some run. Half of MaxPending, so
 	// one scope alone never makes the instance refuse the rest.
@@ -70,6 +77,12 @@ type admitter struct {
 	now     func() time.Time
 	lookups *admission.Buckets
 
+	// burstMu makes B1 and B2 one step: both are checked before either
+	// is taken, so a refusal takes nothing.
+	burstMu  sync.Mutex
+	scopes   *admission.Buckets
+	instance *admission.Buckets
+
 	// hmacKey keys stored dedup keys (dedup.go); drawn per process.
 	hmacKey   []byte
 	dedupMu   [dedupLocks]sync.Mutex
@@ -78,6 +91,29 @@ type admitter struct {
 	// overloaded is L1's state: set when the pending count reaches
 	// MaxPending, cleared when it drops below RecoverPending.
 	overloaded bool
+}
+
+// instanceKey is B2's one bucket.
+const instanceKey = "instance"
+
+// takeBurst takes scope's B1 token and, unless scope is exempt, a B2
+// token; when either bucket is empty it takes neither.
+func (a *admitter) takeBurst(scope admission.Scope) error {
+	a.burstMu.Lock()
+	defer a.burstMu.Unlock()
+	key := scope.String()
+	if ok, wait := a.scopes.Peek(key); !ok {
+		return &admission.RateLimitedError{Scope: admission.ScopePrincipal,
+			Limit: PerScopePerMinute, Window: time.Minute, RetryAfter: wait}
+	}
+	if !scope.Exempt() {
+		if ok, wait := a.instance.Peek(instanceKey); !ok {
+			return &admission.RateLimitedError{Scope: admission.ScopeInstance, RetryAfter: wait}
+		}
+		a.instance.Take(instanceKey)
+	}
+	a.scopes.Take(key)
+	return nil
 }
 
 // observePending records the instance pending count and reports whether
@@ -101,6 +137,8 @@ func newAdmitter(now func() time.Time) *admitter {
 	a := &admitter{now: now, hmacKey: newDedupHMACKey()}
 	clock := func() time.Time { return a.clock() }
 	a.lookups = admission.NewBuckets(admission.Rule{PerMinute: LookupsPerMinute, Burst: LookupsPerMinute}, clock)
+	a.scopes = admission.NewBuckets(admission.Rule{PerMinute: PerScopePerMinute, Burst: PerScopePerMinute}, clock)
+	a.instance = admission.NewBuckets(admission.Rule{PerMinute: InstancePerMinute, Burst: InstancePerMinute}, clock)
 	return a
 }
 
@@ -179,7 +217,7 @@ func (s *Service) admitNew(ctx context.Context, t admitTicket) error {
 	if s.admit().observePending(total) && !t.scope.Exempt() {
 		return &admission.OverloadedError{Pending: total, MaxPending: MaxPending, RetryAfter: PendingRetryAfter}
 	}
-	return nil
+	return s.admit().takeBurst(t.scope)
 }
 
 // enqueueAdmitted admits job under t and enqueues it, recording the
@@ -234,5 +272,5 @@ func (s *Service) admitStore(_ context.Context, t admitTicket) error {
 	if !t.valid {
 		return errZeroTicket
 	}
-	return nil
+	return s.admit().takeBurst(t.scope)
 }
