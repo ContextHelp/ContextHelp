@@ -54,6 +54,7 @@ type Cache struct {
 	window   time.Duration
 	capacity int
 	now      func() time.Time
+	fixed    bool
 
 	// LRU implementation: a doubly-linked list ordered by recency, plus a
 	// map for O(1) lookup. Each list element points at an entry struct.
@@ -84,11 +85,19 @@ func WithCapacity(capacity int) Option {
 	return func(c *Cache) { c.capacity = capacity }
 }
 
-// withClock sets the time source. Tests use this with a fake clock; production
-// callers leave it at the default time.Now. Unexported because there's no
-// real-world reason for a production caller to override the wall clock.
-func withClock(now func() time.Time) Option {
+// WithClock sets the time source: a fake clock in tests, or the clock a
+// caller already runs its other windows on. Default time.Now.
+func WithClock(now func() time.Time) Option {
 	return func(c *Cache) { c.now = now }
+}
+
+// WithFixedWindow makes a hit leave its entry's window where it was: a
+// fingerprint is reported a duplicate for Window after it was first
+// recorded, then let through once more. Without it a hit restarts the
+// window, so a fingerprint seen steadily is never let through again.
+// "Once per key per window" suppressions use it.
+func WithFixedWindow() Option {
+	return func(c *Cache) { c.fixed = true }
 }
 
 // NewCache constructs a Cache with the supplied options. Defaults to
@@ -137,7 +146,9 @@ func (c *Cache) IsDuplicate(fingerprint string) bool {
 		if now.Sub(ent.insertedAt) <= c.window {
 			// Within window — refresh LRU position, report duplicate.
 			c.order.MoveToFront(elem)
-			ent.insertedAt = now
+			if !c.fixed {
+				ent.insertedAt = now
+			}
 			return true
 		}
 		// Expired — remove and fall through to insert fresh.

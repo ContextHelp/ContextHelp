@@ -91,6 +91,9 @@ type admitter struct {
 	// overloaded is L1's state: set when the pending count reaches
 	// MaxPending, cleared when it drops below RecoverPending.
 	overloaded bool
+
+	eventsOnce sync.Once
+	runtime    *runtimeEvents
 }
 
 // instanceKey is B2's one bucket.
@@ -117,17 +120,19 @@ func (a *admitter) takeBurst(scope admission.Scope) error {
 }
 
 // observePending records the instance pending count and reports whether
-// the instance is overloaded, with its hysteresis.
-func (a *admitter) observePending(total int) bool {
+// the instance is overloaded, with its hysteresis, and whether that
+// changed.
+func (a *admitter) observePending(total int) (overloaded, changed bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	was := a.overloaded
 	switch {
 	case total >= MaxPending:
 		a.overloaded = true
 	case total < RecoverPending:
 		a.overloaded = false
 	}
-	return a.overloaded
+	return a.overloaded, a.overloaded != was
 }
 
 func newAdmitter(now func() time.Time) *admitter {
@@ -189,9 +194,11 @@ func scopeOf(ctx context.Context) admission.Scope {
 func (s *Service) admitLookup(ctx context.Context, path admitPath) (admitTicket, error) {
 	scope := scopeOf(ctx)
 	if ok, wait := s.admit().lookups.Take(scope.String()); !ok {
-		return admitTicket{}, &admission.RateLimitedError{
+		err := &admission.RateLimitedError{
 			Scope: admission.ScopePrincipalLookup, Limit: LookupsPerMinute, Window: time.Minute, RetryAfter: wait,
 		}
+		s.noteRefusal(ctx, scope, err)
+		return admitTicket{}, err
 	}
 	return admitTicket{scope: scope, path: path, valid: true}, nil
 }
@@ -211,13 +218,28 @@ func (s *Service) admitNew(ctx context.Context, t admitTicket) error {
 		return fmt.Errorf("admission: %w", err)
 	}
 	if inScope >= PrincipalMaxPending {
-		return &admission.RateLimitedError{Scope: admission.ScopePrincipalPending,
+		err := &admission.RateLimitedError{Scope: admission.ScopePrincipalPending,
 			Limit: PrincipalMaxPending, Pending: inScope, RetryAfter: PendingRetryAfter}
+		s.noteRefusal(ctx, t.scope, err)
+		return err
 	}
-	if s.admit().observePending(total) && !t.scope.Exempt() {
+	overloaded, changed := s.admit().observePending(total)
+	s.noteOverload(ctx, changed, overloaded, total)
+	if overloaded && !t.scope.Exempt() {
 		return &admission.OverloadedError{Pending: total, MaxPending: MaxPending, RetryAfter: PendingRetryAfter}
 	}
-	return s.admit().takeBurst(t.scope)
+	return s.takeBurst(ctx, t.scope)
+}
+
+// takeBurst takes the burst tokens of new work under scope, recording
+// a refusal or the submission.
+func (s *Service) takeBurst(ctx context.Context, scope admission.Scope) error {
+	if err := s.admit().takeBurst(scope); err != nil {
+		s.noteRefusal(ctx, scope, err)
+		return err
+	}
+	s.noteSubmission(ctx, scope)
+	return nil
 }
 
 // enqueueAdmitted admits job under t and enqueues it, recording the
@@ -250,7 +272,11 @@ func (s *Service) rerunAdmitted(ctx context.Context, t admitTicket, id string, h
 	}
 	switch how {
 	case rerunReplay:
-		return s.store.Jobs().Replay(ctx, id)
+		moved, err := s.store.Jobs().Replay(ctx, id)
+		if moved {
+			s.noteReplay(ctx, id)
+		}
+		return moved, err
 	case rerunRetry:
 		return true, s.Queue.Retry(ctx, id)
 	}
@@ -268,9 +294,9 @@ func (s *Service) enqueueReprocessAdmitted(ctx context.Context, t admitTicket, i
 
 // admitStore admits a write that stores an object and creates no
 // pending job (the inbox): the burst rules only.
-func (s *Service) admitStore(_ context.Context, t admitTicket) error {
+func (s *Service) admitStore(ctx context.Context, t admitTicket) error {
 	if !t.valid {
 		return errZeroTicket
 	}
-	return s.admit().takeBurst(t.scope)
+	return s.takeBurst(ctx, t.scope)
 }
