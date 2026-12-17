@@ -392,7 +392,7 @@ bounded by B1, H1 and L1p.
 **What is processed.**
 
 - Per scope key (a principal ID, or `owner`, `system:<name>` or `unresolved`): submission counts (B1, V1,
-  L1p), and the top 5 by submissions in the last hour.
+  L1p). `job stats` lists the top 5 restricted principals by submissions in the last hour.
 - Per job: `admission_scope`, which is the principal ID `user_principal` already holds, or `owner`,
   `system:<name>` or `unresolved`. This adds no new personal data.
 - Per profile and URL host: capture counts over 10 minutes (V2), and the top 5 hosts.
