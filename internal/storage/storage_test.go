@@ -220,6 +220,7 @@ func (m *mockJobStore) FindByDedupKey(context.Context, string, string, time.Time
 	return nil, nil
 }
 func (m *mockJobStore) ClearDedupKeys(context.Context, time.Time) (int64, error) { return 0, nil }
+func (m *mockJobStore) PendingCounts(context.Context, string) (int, int, error)  { return 0, 0, nil }
 func (m *mockJobStore) Complete(ctx context.Context, id string, resultID string) error {
 	return nil
 }

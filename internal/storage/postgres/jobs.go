@@ -645,6 +645,18 @@ func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64,
 	return res.RowsAffected()
 }
 
+// PendingCounts counts pending jobs admitted under scope, and all of
+// them, in one indexed scan of the pending rows.
+func (s *JobStore) PendingCounts(ctx context.Context, scope string) (inScope, total int, err error) {
+	err = s.db.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(CASE WHEN admission_scope = $1 THEN 1 ELSE 0 END), 0), COUNT(*) FROM jobs WHERE status = 'pending'",
+		scope).Scan(&inScope, &total)
+	if err != nil {
+		return 0, 0, fmt.Errorf("count pending jobs: %w", err)
+	}
+	return inScope, total, nil
+}
+
 func nullableTime(t *time.Time) any {
 	if t == nil {
 		return nil
