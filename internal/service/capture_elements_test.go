@@ -74,7 +74,7 @@ func TestCaptureElement_Boundaries(t *testing.T) {
 	big := func(n int) string { return strings.Repeat("a", n) }
 	heading := func(n int) string { return strings.Repeat("é", n) } // runes, not bytes
 	ok := map[string]CaptureElementWire{
-		"100 elements":               elementWire(many(100)...),
+		"50 elements":                elementWire(many(50)...),
 		"selector 4096 bytes":        elementWire(el("#"+big(4095), "x")),
 		"heading 1024 characters":    elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: heading(1024)}),
 		"one element 524288 bytes":   elementWire(el("#a", big(524288))),
@@ -91,7 +91,7 @@ func TestCaptureElement_Boundaries(t *testing.T) {
 		w   CaptureElementWire
 		msg string
 	}{
-		"101 elements":              {elementWire(many(101)...), "elements: 101 items, the limit is 100"},
+		"51 elements":               {elementWire(many(51)...), "elements: 51 items, the limit is 50"},
 		"selector 4097 bytes":       {elementWire(el("#"+big(4096), "x")), "elements[0].selector is 4097 bytes, the limit is 4096"},
 		"heading 1025 characters":   {elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: heading(1025)}), "elements[0].heading is 1025 characters, the limit is 1024"},
 		"one element 524289 bytes":  {elementWire(el("#a", big(524289))), "elements[0].content is 524289 bytes, the limit is 524288"},

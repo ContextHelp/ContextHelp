@@ -100,7 +100,7 @@ type CaptureElement struct {
 // Element capture limits. Each element's content is bounded on every
 // instance, private ones included: a domain limit, not a transport cap.
 const (
-	MaxCaptureElements      = 100
+	MaxCaptureElements      = 50
 	MaxCaptureElementBytes  = 512 << 10 // one element's content, UTF-8 bytes
 	MaxCaptureSelectorBytes = 4 << 10
 	MaxCaptureHeadingRunes  = 1024

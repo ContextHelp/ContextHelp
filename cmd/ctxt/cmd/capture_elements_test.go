@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -59,6 +60,31 @@ func TestCaptureElementCmd_ElementsFile(t *testing.T) {
 			assert.Equal(t, want, job.UserElements)
 		})
 	}
+}
+
+// A capture holds at most 50 elements: 50 in a file are sent as one
+// job, 51 are a usage error naming the count and the limit, nothing sent.
+func TestCaptureElementCmd_CountLimit(t *testing.T) {
+	many := func(n int) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = fmt.Sprintf(`{"selector":"#e%d","content":"x"}`, i)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	db := setupTestDB(t)
+	out, err := db.exec("capture", "element", "https://example.com/report",
+		"--elements-file", tempText(t, "fifty.json", many(50)), "--pipeline", "text.short")
+	require.NoError(t, err, out)
+	assert.Len(t, jobOf(t, db, jobIDIn(t, out)).UserElements, 50)
+
+	before := len(listJobs(t, db))
+	out, err = db.exec("capture", "element", "https://example.com/report",
+		"--elements-file", tempText(t, "fifty-one.json", many(51)), "--pipeline", "text.short")
+	require.Error(t, err, out)
+	assert.Equal(t, output.ExitUsage, ExitCodeFor(err), "%v", err)
+	assert.Contains(t, err.Error(), "elements: 51 items, the limit is 50")
+	assert.Len(t, listJobs(t, db), before, "nothing sent")
 }
 
 // A bad invocation is a usage error (exit 2) and nothing is sent: the
