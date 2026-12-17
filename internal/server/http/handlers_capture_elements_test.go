@@ -1,13 +1,16 @@
 package http
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -107,29 +110,56 @@ func TestCaptureElement_OldBodyRefused(t *testing.T) {
 	assert.Equal(t, 0, countJobs(t, ts))
 }
 
-// Each refused element answers its code and a message naming the index
-// and the limit, never the value.
+// errorDetails decodes the details of the error envelope raw.
+func errorDetails(t *testing.T, raw any) map[string]any {
+	t.Helper()
+	s, ok := raw.(string)
+	require.True(t, ok, "raw body %v", raw)
+	var env struct {
+		Error struct {
+			Details map[string]any `json:"details"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(s), &env), "%s", s)
+	return env.Error.Details
+}
+
+// Each refused element answers its code, a message naming the index and
+// the limit, never the value, and details naming the element's index and
+// field, so a client never parses the message. A refusal of the list as
+// a whole names the field elements and no index.
 func TestCaptureElement_RefusalCodes(t *testing.T) {
 	const marker = "MARKER-7f3a"
+	at := func(i int, field string) map[string]any { return map[string]any{"index": float64(i), "field": field} }
 	for name, tc := range map[string]struct {
 		elements []map[string]any
 		code     string
 		msg      string
+		details  map[string]any
 	}{
-		"no selector":    {[]map[string]any{{"selector": "#a", "content": "x"}, {"content": marker}}, "MISSING_SELECTOR", "elements[1].selector is required"},
-		"blank content":  {[]map[string]any{{"selector": marker, "content": "  "}}, "MISSING_CONTENT", "elements[0].content is required"},
-		"repeated":       {[]map[string]any{{"selector": marker, "content": "x"}, {"selector": marker, "content": "y"}}, "INVALID_REQUEST", "elements[1].selector repeats elements[0]"},
-		"control char":   {[]map[string]any{{"selector": marker + "\u202e", "content": "x"}}, "INVALID_REQUEST", "elements[0].selector has a control character"},
-		"invisible head": {[]map[string]any{{"selector": "#a", "content": "x", "heading": marker + "\u200b"}}, "INVALID_REQUEST", "elements[0].heading has an invisible character"},
+		"no elements":    {[]map[string]any{}, "MISSING_ELEMENTS", "elements is required", map[string]any{"field": "elements"}},
+		"no selector":    {[]map[string]any{{"selector": "#a", "content": "x"}, {"content": marker}}, "MISSING_SELECTOR", "elements[1].selector is required", at(1, "selector")},
+		"blank content":  {[]map[string]any{{"selector": marker, "content": "  "}}, "MISSING_CONTENT", "elements[0].content is required", at(0, "content")},
+		"repeated":       {[]map[string]any{{"selector": marker, "content": "x"}, {"selector": marker, "content": "y"}}, "INVALID_REQUEST", "elements[1].selector repeats elements[0]", at(1, "selector")},
+		"control char":   {[]map[string]any{{"selector": marker + "\u202e", "content": "x"}}, "INVALID_REQUEST", "elements[0].selector has a control character", at(0, "selector")},
+		"invisible head": {[]map[string]any{{"selector": "#a", "content": "x", "heading": marker + "\u200b"}}, "INVALID_REQUEST", "elements[0].heading has an invisible character", at(0, "heading")},
+		"content limit": {[]map[string]any{{"selector": "#a", "content": "x"}, {"selector": "#b", "content": strings.Repeat("a", service.MaxCaptureElementBytes+1)}},
+			"INVALID_REQUEST", "elements[1].content is 524289 bytes, the limit is 524288", at(1, "content")},
+		"heading auth_state": {[]map[string]any{{"selector": "#a", "content": "x", "heading": "H"}}, "INVALID_REQUEST", "elements[0].heading is refused on a capture with auth_state", at(0, "heading")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ts := newTestServerBundle(t)
 			defer ts.Close()
-			code, resp := postCapture(t, ts, "/api/v1/capture/element", map[string]any{"url": elementsPage, "elements": tc.elements})
+			body := map[string]any{"url": elementsPage, "elements": tc.elements}
+			if name == "heading auth_state" {
+				body["auth_state"] = "logged_in"
+			}
+			code, resp := postCapture(t, ts, "/api/v1/capture/element", body)
 			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
 			assert.Contains(t, resp["raw"], `"code":"`+tc.code+`"`)
 			assert.Contains(t, resp["raw"], tc.msg)
 			assert.NotContains(t, resp["raw"], marker)
+			assert.Equal(t, tc.details, errorDetails(t, resp["raw"]))
 			assert.Equal(t, 0, countJobs(t, ts))
 		})
 	}
@@ -159,6 +189,7 @@ func TestCaptureElement_CountLimit(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
 		assert.Contains(t, resp["raw"], `"code":"INVALID_REQUEST"`)
 		assert.Contains(t, resp["raw"], "elements: 51 items, the limit is 50")
+		assert.Equal(t, map[string]any{"field": "elements"}, errorDetails(t, resp["raw"]))
 		assert.Equal(t, 0, countJobs(t, ts))
 	})
 }

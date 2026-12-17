@@ -296,10 +296,10 @@ func (k CaptureKeepWire) encrypting() bool {
 // value. ctxt runs it before sending.
 func (w CaptureElementWire) Validate() error {
 	if len(w.Elements) == 0 {
-		return ErrCaptureMissingElements
+		return refuseElement(-1, "elements", ErrCaptureMissingElements, "elements is required")
 	}
 	if n := len(w.Elements); n > MaxCaptureElements {
-		return invalidElements("elements: %d items, the limit is %d", n, MaxCaptureElements)
+		return invalidElements(-1, "elements", "elements: %d items, the limit is %d", n, MaxCaptureElements)
 	}
 	seen := make(map[string]int, len(w.Elements))
 	for i, e := range w.Elements {
@@ -307,7 +307,7 @@ func (w CaptureElementWire) Validate() error {
 			return err
 		}
 		if j, dup := seen[e.Selector]; dup {
-			return invalidElements("elements[%d].selector repeats elements[%d]", i, j)
+			return invalidElements(i, "selector", "elements[%d].selector repeats elements[%d]", i, j)
 		}
 		seen[e.Selector] = i
 		if e.Heading != "" {
@@ -319,42 +319,62 @@ func (w CaptureElementWire) Validate() error {
 	return nil
 }
 
-func invalidElements(format string, args ...any) error {
-	return captureRefusal{msg: fmt.Sprintf(format, args...), is: ErrInvalidSubmission}
+// ElementRefusal is a refused element capture body: the message, the
+// index of the element refused (-1 when the refusal is of the list as a
+// whole) and its field ("selector", "content", "heading", or "elements"
+// for the list), so a client can point at the element without parsing
+// the message. It wraps the refusal's sentinel (ErrInvalidSubmission, or
+// a missing field's ErrCaptureMissing*).
+type ElementRefusal struct {
+	Index int
+	Field string
+	msg   string
+	is    error
+}
+
+func (e ElementRefusal) Error() string { return e.msg }
+func (e ElementRefusal) Unwrap() error { return e.is }
+
+func refuseElement(i int, field string, is error, format string, args ...any) error {
+	return ElementRefusal{Index: i, Field: field, msg: fmt.Sprintf(format, args...), is: is}
+}
+
+func invalidElements(i int, field, format string, args ...any) error {
+	return refuseElement(i, field, ErrInvalidSubmission, format, args...)
 }
 
 // validateCaptureElement checks element i alone.
 func validateCaptureElement(i int, e CaptureElement) error {
 	switch {
 	case strings.TrimSpace(e.Selector) == "":
-		return captureRefusal{msg: fmt.Sprintf("elements[%d].selector is required", i), is: ErrCaptureMissingSelector}
+		return refuseElement(i, "selector", ErrCaptureMissingSelector, "elements[%d].selector is required", i)
 	case !utf8.ValidString(e.Selector):
-		return invalidElements("elements[%d].selector is not valid UTF-8", i)
+		return invalidElements(i, "selector", "elements[%d].selector is not valid UTF-8", i)
 	case len(e.Selector) > MaxCaptureSelectorBytes:
-		return invalidElements("elements[%d].selector is %d bytes, the limit is %d", i, len(e.Selector), MaxCaptureSelectorBytes)
+		return invalidElements(i, "selector", "elements[%d].selector is %d bytes, the limit is %d", i, len(e.Selector), MaxCaptureSelectorBytes)
 	case strings.IndexFunc(e.Selector, refusedElementRune) >= 0:
-		return invalidElements("elements[%d].selector has a control character", i)
+		return invalidElements(i, "selector", "elements[%d].selector has a control character", i)
 	}
 	switch {
 	case !utf8.ValidString(e.Content):
-		return invalidElements("elements[%d].content is not valid UTF-8", i)
+		return invalidElements(i, "content", "elements[%d].content is not valid UTF-8", i)
 	case strings.TrimSpace(e.Content) == "":
-		return captureRefusal{msg: fmt.Sprintf("elements[%d].content is required", i), is: ErrCaptureMissingContent}
+		return refuseElement(i, "content", ErrCaptureMissingContent, "elements[%d].content is required", i)
 	case len(e.Content) > MaxCaptureElementBytes:
-		return invalidElements("elements[%d].content is %d bytes, the limit is %d", i, len(e.Content), MaxCaptureElementBytes)
+		return invalidElements(i, "content", "elements[%d].content is %d bytes, the limit is %d", i, len(e.Content), MaxCaptureElementBytes)
 	}
 	if e.Heading == "" {
 		return nil
 	}
 	switch {
 	case !utf8.ValidString(e.Heading):
-		return invalidElements("elements[%d].heading is not valid UTF-8", i)
+		return invalidElements(i, "heading", "elements[%d].heading is not valid UTF-8", i)
 	case utf8.RuneCountInString(e.Heading) > MaxCaptureHeadingRunes:
-		return invalidElements("elements[%d].heading is %d characters, the limit is %d", i, utf8.RuneCountInString(e.Heading), MaxCaptureHeadingRunes)
+		return invalidElements(i, "heading", "elements[%d].heading is %d characters, the limit is %d", i, utf8.RuneCountInString(e.Heading), MaxCaptureHeadingRunes)
 	case strings.IndexFunc(e.Heading, refusedElementRune) >= 0:
-		return invalidElements("elements[%d].heading has a control character", i)
+		return invalidElements(i, "heading", "elements[%d].heading has a control character", i)
 	case strings.IndexFunc(e.Heading, invisibleHeadingRune) >= 0:
-		return invalidElements("elements[%d].heading has an invisible character", i)
+		return invalidElements(i, "heading", "elements[%d].heading has an invisible character", i)
 	}
 	return nil
 }
@@ -363,10 +383,10 @@ func validateCaptureElement(i int, e CaptureElement) error {
 // a capture from a logged-in page (auth_state set and not "unknown").
 func headingGate(i int, encrypt bool, encryptScope, authState string) error {
 	if encrypt || strings.TrimSpace(encryptScope) != "" {
-		return invalidElements("elements[%d].heading is refused on an encrypted capture: it would quote the page in clear", i)
+		return invalidElements(i, "heading", "elements[%d].heading is refused on an encrypted capture: it would quote the page in clear", i)
 	}
 	if a := strings.TrimSpace(authState); a != "" && a != "unknown" {
-		return invalidElements("elements[%d].heading is refused on a capture with auth_state: it would quote a logged-in page", i)
+		return invalidElements(i, "heading", "elements[%d].heading is refused on a capture with auth_state: it would quote a logged-in page", i)
 	}
 	return nil
 }

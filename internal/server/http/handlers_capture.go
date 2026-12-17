@@ -125,7 +125,7 @@ const CodePrincipalRequired = "PRINCIPAL_REQUIRED"
 
 // writeCaptureError answers a capture submission the service refused.
 func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeOwnerOnlyField(w, err) {
+	if writeOwnerOnlyField(w, err) || writeElementRefusal(w, err) {
 		return
 	}
 	switch {
@@ -137,10 +137,6 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteError(w, http.StatusBadRequest, "MISSING_CONTENT", err.Error())
 	case errors.Is(err, service.ErrCaptureMissingList):
 		WriteError(w, http.StatusBadRequest, "MISSING_LIST", err.Error())
-	case errors.Is(err, service.ErrCaptureMissingElements):
-		WriteError(w, http.StatusBadRequest, "MISSING_ELEMENTS", err.Error())
-	case errors.Is(err, service.ErrCaptureMissingSelector):
-		WriteError(w, http.StatusBadRequest, "MISSING_SELECTOR", err.Error())
 	case errors.Is(err, service.ErrInvalidSuggest):
 		// invalid suggestions feedback, refused before anything is
 		// enqueued.
@@ -237,3 +233,30 @@ var previewErrors = errorTable{code: "PREVIEW_FAILED", rules: []errorRule{
 	{name: "ErrFetchTooLarge", is: []error{service.ErrFetchTooLarge}, status: http.StatusUnprocessableEntity, code: "FETCH_TOO_LARGE"},
 	{name: "ErrFetchFailed", is: []error{service.ErrFetchFailed}, status: http.StatusBadGateway, code: "FETCH_FAILED", message: fetchFailedMessage},
 }}
+
+// writeElementRefusal answers a refused element capture body
+// (service.ElementRefusal) with 400 and its code (MISSING_ELEMENTS,
+// MISSING_SELECTOR, MISSING_CONTENT, else INVALID_REQUEST), details.field
+// naming the field and details.index the element (absent when the whole
+// list is refused), and reports whether it did.
+func writeElementRefusal(w http.ResponseWriter, err error) bool {
+	var ref service.ElementRefusal
+	if !errors.As(err, &ref) {
+		return false
+	}
+	code := "INVALID_REQUEST"
+	switch {
+	case errors.Is(err, service.ErrCaptureMissingElements):
+		code = "MISSING_ELEMENTS"
+	case errors.Is(err, service.ErrCaptureMissingSelector):
+		code = "MISSING_SELECTOR"
+	case errors.Is(err, service.ErrCaptureMissingContent):
+		code = "MISSING_CONTENT"
+	}
+	details := map[string]any{"field": ref.Field}
+	if ref.Index >= 0 {
+		details["index"] = ref.Index
+	}
+	writeErrorDetails(w, http.StatusBadRequest, code, err.Error(), details)
+	return true
+}

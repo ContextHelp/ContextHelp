@@ -43,6 +43,16 @@ type ErrorBody struct {
 // viewer was attached at all (storage.ErrNoViewer) is a transport bug
 // and stays a 500.
 func WriteError(w http.ResponseWriter, status int, code, message string) {
+	writeErrorDetails(w, status, code, message, nil)
+}
+
+// writeErrorDetails is WriteError with details, which name what the
+// error is about (a field, an index) for a client that must not parse
+// the message; nil is none.
+func writeErrorDetails(w http.ResponseWriter, status int, code, message string, details map[string]any) {
+	if details == nil {
+		details = map[string]any{}
+	}
 	if status == http.StatusInternalServerError && strings.Contains(message, storage.ErrRestrictedViewer.Error()) &&
 		!strings.Contains(message, storage.ErrNoViewer.Error()) {
 		status, code, message = http.StatusForbidden, CodeNotShared, notSharedMessage
@@ -55,7 +65,7 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 		Error: ErrorBody{
 			Code:    code,
 			Message: message,
-			Details: map[string]any{},
+			Details: details,
 		},
 	})
 }
