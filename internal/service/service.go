@@ -480,6 +480,11 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		return AnalyzeResult{}, err
 	}
 
+	req, err = s.captureForTarget(ctx, req)
+	if err != nil {
+		return AnalyzeResult{}, err
+	}
+
 	if objectID, settled, err := s.settleOnStored(ctx, req, jobSource); err != nil {
 		return AnalyzeResult{}, err
 	} else if settled {
