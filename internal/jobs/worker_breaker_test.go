@@ -204,6 +204,80 @@ func (r *breakerRig) byStatus() map[storage.JobStatus]int {
 	return m
 }
 
+// retriesSpent is the retry count summed over every job.
+func (r *breakerRig) retriesSpent() int {
+	n := 0
+	for _, j := range r.jobs() {
+		n += j.RetryCount
+	}
+	return n
+}
+
+// noRetrySpent fails the test when any job spent a retry.
+func (r *breakerRig) noRetrySpent() {
+	r.t.Helper()
+	for _, j := range r.jobs() {
+		if j.RetryCount != 0 {
+			r.t.Fatalf("%s spent a retry", j.ID)
+		}
+	}
+}
+
+// checkLLMOutageStart checks the jobs once the LLM breaker opened at t0:
+// a completed job carries the degraded log line, a pending one waits
+// for the cooldown end.
+func (r *breakerRig) checkLLMOutageStart(t0 time.Time) {
+	r.t.Helper()
+	want := fmt.Sprintf("llm unavailable: %d calls refused or failed; enrichment incomplete", llmCallsPerRun)
+	for _, j := range r.jobs() {
+		switch j.Status {
+		case storage.JobCompleted:
+			if j.Error != want {
+				r.t.Fatalf("degraded job log = %q, want %q", j.Error, want)
+			}
+		case storage.JobPending:
+			if j.RunAfter == nil || !j.RunAfter.Equal(t0.Add(30*time.Second)) {
+				r.t.Fatalf("%s deferred until %v, want the cooldown end", j.ID, j.RunAfter)
+			}
+		}
+	}
+}
+
+// embedderOutageSplit checks the jobs once the embedder breaker opened
+// at t0 and counts them: spent, the runs that failed (one call, a retry
+// spent, waiting at least the backoff delay); deferred, the jobs not
+// started (no call, no retry); opened, the run that opened the breaker
+// and waits for the cooldown end.
+func (r *breakerRig) embedderOutageSplit(f *flakyProvider, t0 time.Time) (spent, deferred, opened int) {
+	r.t.Helper()
+	for _, j := range r.jobs() {
+		if j.Status != storage.JobPending {
+			r.t.Fatalf("%s is %s", j.ID, j.Status)
+		}
+		switch j.RetryCount {
+		case 1:
+			spent++
+			// The first retry's top-pinned delay is 5 s; the run that
+			// opened the breaker also waits for its cooldown.
+			if j.RunAfter == nil || j.RunAfter.Before(t0.Add(backoff.JobRetryBase)) {
+				r.t.Fatalf("%s run_after %v below the backoff delay", j.ID, j.RunAfter)
+			}
+			if f.perJob[j.Payload] != 1 {
+				r.t.Fatalf("%s made %d calls", j.ID, f.perJob[j.Payload])
+			}
+			if j.RunAfter.Equal(t0.Add(30 * time.Second)) {
+				opened++
+			}
+		case 0:
+			deferred++
+			if f.perJob[j.Payload] != 0 {
+				r.t.Fatalf("deferred %s made calls", j.ID)
+			}
+		}
+	}
+	return spent, deferred, opened
+}
+
 // TestProviderBreakerLLMDown: with the LLM failing every call, exactly
 // five calls leave the process (the first job's), the breaker opens, the
 // first job completes degraded with its log line and no retry spent, and
@@ -223,22 +297,8 @@ func TestProviderBreakerLLMDown(t *testing.T) {
 	if got := r.byStatus(); got[storage.JobCompleted] != 1 || got[storage.JobPending] != 19 {
 		t.Fatalf("after the outage starts: %v", got)
 	}
-	for _, j := range r.jobs() {
-		if j.RetryCount != 0 {
-			t.Fatalf("%s spent a retry", j.ID)
-		}
-		switch j.Status {
-		case storage.JobCompleted:
-			want := fmt.Sprintf("llm unavailable: %d calls refused or failed; enrichment incomplete", llmCallsPerRun)
-			if j.Error != want {
-				t.Fatalf("degraded job log = %q, want %q", j.Error, want)
-			}
-		case storage.JobPending:
-			if j.RunAfter == nil || !j.RunAfter.Equal(t0.Add(30*time.Second)) {
-				t.Fatalf("%s deferred until %v, want the cooldown end", j.ID, j.RunAfter)
-			}
-		}
-	}
+	r.noRetrySpent()
+	r.checkLLMOutageStart(t0)
 	if c := r.pool.RunCounters(); c.DeferredAtStart != 19 || c.DegradedRuns != 1 {
 		t.Fatalf("counters = %+v", c)
 	}
@@ -264,11 +324,7 @@ func TestProviderBreakerLLMDown(t *testing.T) {
 	if got := f.total(); got != 6+18*llmCallsPerRun {
 		t.Fatalf("calls after recovery = %d, want %d", got, 6+18*llmCallsPerRun)
 	}
-	for _, j := range r.jobs() {
-		if j.RetryCount != 0 {
-			t.Fatalf("%s spent a retry", j.ID)
-		}
-	}
+	r.noRetrySpent()
 	if c := r.pool.RunCounters(); c.DegradedRuns != 2 {
 		t.Fatalf("degraded runs = %d, want 1 + one failed probe", c.DegradedRuns)
 	}
@@ -288,39 +344,11 @@ func TestProviderBreakerEmbedderDown(t *testing.T) {
 	if got := f.total(); got != 5 {
 		t.Fatalf("embedder calls = %d, want 5 (then the breaker opens)", got)
 	}
-	spent, deferred := 0, 0
-	for _, j := range r.jobs() {
-		if j.Status != storage.JobPending {
-			t.Fatalf("%s is %s", j.ID, j.Status)
-		}
-		switch j.RetryCount {
-		case 1:
-			spent++
-			// The R1 floor: the first retry's top-pinned delay is 5 s;
-			// the run that opened the breaker also waits for its cooldown.
-			if j.RunAfter == nil || j.RunAfter.Before(t0.Add(backoff.JobRetryBase)) {
-				t.Fatalf("%s run_after %v below the backoff delay", j.ID, j.RunAfter)
-			}
-			if f.perJob[j.Payload] != 1 {
-				t.Fatalf("%s made %d calls", j.ID, f.perJob[j.Payload])
-			}
-		case 0:
-			deferred++
-			if f.perJob[j.Payload] != 0 {
-				t.Fatalf("deferred %s made calls", j.ID)
-			}
-		}
-	}
+	spent, deferred, opened := r.embedderOutageSplit(f, t0)
 	if spent != 5 || deferred != 15 {
 		t.Fatalf("spent %d deferred %d, want 5 and 15", spent, deferred)
 	}
 	// The run that opened the breaker waits for the cooldown, not 5 s.
-	opened := 0
-	for _, j := range r.jobs() {
-		if j.RetryCount == 1 && j.RunAfter.Equal(t0.Add(30*time.Second)) {
-			opened++
-		}
-	}
 	if opened != 1 {
 		t.Fatalf("runs waiting for the cooldown = %d, want 1", opened)
 	}
@@ -332,15 +360,8 @@ func TestProviderBreakerEmbedderDown(t *testing.T) {
 	if got := f.total(); got != 5 {
 		t.Fatalf("calls while open = %d", got)
 	}
-	total := func() int {
-		n := 0
-		for _, j := range r.jobs() {
-			n += j.RetryCount
-		}
-		return n
-	}
-	if total() != 5 {
-		t.Fatalf("retries spent while open = %d, want 5", total())
+	if got := r.retriesSpent(); got != 5 {
+		t.Fatalf("retries spent while open = %d, want 5", got)
 	}
 
 	// Half-open: one probe, it fails and spends one retry.
@@ -349,8 +370,8 @@ func TestProviderBreakerEmbedderDown(t *testing.T) {
 	if got := f.total(); got != 6 {
 		t.Fatalf("calls after the probe = %d, want 6", got)
 	}
-	if total() != 6 {
-		t.Fatalf("retries after a failed probe = %d, want 6", total())
+	if got := r.retriesSpent(); got != 6 {
+		t.Fatalf("retries after a failed probe = %d, want 6", got)
 	}
 }
 

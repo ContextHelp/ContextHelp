@@ -25,15 +25,12 @@ import (
 // act only on an object that has it.
 const inboxStatus = "inbox"
 
-// CaptureToInbox stores content as an inbox item without enqueuing a job.
-func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (*storage.KnowledgeObject, error) {
-	t, err := s.admitLookup(ctx, pathInbox)
-	if err != nil {
-		return nil, fmt.Errorf("capture to inbox: %w", err)
-	}
-	// The inbox row holds the content inline and the endpoint takes no
-	// content encoding: binary (invalid UTF-8, NUL) is refused, not
-	// stored as U+FFFD or rejected by the database.
+// checkInboxCapture refuses an inbox capture request that cannot be
+// stored as asked and answers its parsed stance. The inbox row holds the
+// content inline and the endpoint takes no content encoding: binary
+// (invalid UTF-8, NUL) is refused, not stored as U+FFFD or rejected by
+// the database.
+func checkInboxCapture(ctx context.Context, req InboxCaptureRequest) (*storage.Stance, error) {
 	if blobref.NeedsBlob(req.Content) {
 		return nil, fmt.Errorf("%w: inbox content must be text (valid UTF-8, no NUL); capture binary without the inbox", ErrInvalidSubmission)
 	}
@@ -50,6 +47,19 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if len(req.IdempotencyKey) > MaxAnalyzeKeyBytes {
 		return nil, fmt.Errorf("%w: idempotency_key is %d bytes, the limit is %d",
 			ErrInvalidSubmission, len(req.IdempotencyKey), MaxAnalyzeKeyBytes)
+	}
+	return stance, nil
+}
+
+// CaptureToInbox stores content as an inbox item without enqueuing a job.
+func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (*storage.KnowledgeObject, error) {
+	t, err := s.admitLookup(ctx, pathInbox)
+	if err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
+	}
+	stance, err := checkInboxCapture(ctx, req)
+	if err != nil {
+		return nil, err
 	}
 	key := idempotencyKeyOf(ctx, req.IdempotencyKey)
 	// A replayed note (same key, same principal) answers the note the
