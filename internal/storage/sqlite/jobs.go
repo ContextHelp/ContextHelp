@@ -732,3 +732,12 @@ func nullableText(v string) any {
 	}
 	return v
 }
+
+// Annotate sets the job's log line (its error column) without changing
+// its state.
+func (s *JobStore) Annotate(ctx context.Context, id, note string) error {
+	if _, err := s.db.ExecContext(ctx, "UPDATE jobs SET error = ? WHERE id = ?", note, id); err != nil {
+		return fmt.Errorf("annotate job: %w", err)
+	}
+	return nil
+}

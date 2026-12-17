@@ -149,7 +149,12 @@ func (s *EmbeddingGenerator) Run(ctx context.Context, draft *storage.KnowledgeOb
 
 // embedWith embeds text with p, requiring m's registry dimension.
 func embedWith(ctx context.Context, p providers.EmbeddingProvider, m registry.Model, text string) ([]float32, error) {
-	vec, err := p.Embed(ctx, text)
+	var vec []float32
+	err := providers.GuardEmbed(ctx, func(ctx context.Context) error {
+		var callErr error
+		vec, callErr = p.Embed(ctx, text)
+		return callErr
+	})
 	if err != nil {
 		return nil, fmt.Errorf("embed: %w", err)
 	}

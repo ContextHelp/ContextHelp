@@ -27,6 +27,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/federation"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pidfile"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/remind"
 	grpcserver "github.com/ideacrafterslabs/ctxt/internal/server/grpc"
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
@@ -461,6 +462,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// The worker pool and the upgrade jobs run as the system: they read
 	// and write every row, so they name the unscoped driver.
 	pool := jobs.NewWorkerPool(queue, pipes, storage.System(driver), workers, svc.Bus, cfg.Jobs)
+	// One breaker per paid provider: a run waits while its provider is
+	// down instead of spending its retries or completing un-enriched.
+	providerBreakers := providers.NewBreakers(providers.BreakersOptions{})
+	defer providerBreakers.Close()
+	pool.SetProviderBreakers(providerBreakers)
 	if installJobExecutor != nil {
 		installJobExecutor(pool, pipes)
 	}

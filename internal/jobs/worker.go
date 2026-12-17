@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -34,6 +35,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
@@ -106,7 +108,47 @@ type WorkerPool struct {
 	leaseTTL       time.Duration  // task job lease; renewed every leaseTTL/3
 	recoverEvery   time.Duration  // stale recovery interval
 	backoff        backoff.Policy // delay before a failed run's retry
+	breakers       *providers.Breakers
+	// deferredAtStart and degradedRuns count runs put off because a
+	// provider they need was unavailable, and runs that completed without
+	// some LLM enrichment.
+	deferredAtStart atomic.Int64
+	degradedRuns    atomic.Int64
+	observer        RunObserver
 }
+
+// RunObserver hears of the runs the provider breakers changed: one put
+// off before it started, one that completed degraded.
+type RunObserver interface {
+	RunDeferred(job *storage.Job)
+	RunDegraded(job *storage.Job)
+}
+
+// SetRunObserver installs o.
+func (p *WorkerPool) SetRunObserver(o RunObserver) { p.observer = o }
+
+// RunCounters are the pool's provider-breaker counts since it was built.
+type RunCounters struct {
+	// DeferredAtStart counts runs put off before any paid call because a
+	// provider breaker their pipeline needs was open.
+	DeferredAtStart int64
+	// DegradedRuns counts runs that completed with at least one LLM call
+	// failed or refused: stored without that enrichment.
+	DegradedRuns int64
+}
+
+// RunCounters reports the pool's counts.
+func (p *WorkerPool) RunCounters() RunCounters {
+	return RunCounters{DeferredAtStart: p.deferredAtStart.Load(), DegradedRuns: p.degradedRuns.Load()}
+}
+
+// SetProviderBreakers puts every run under b: a run whose pipeline needs
+// a provider whose breaker is open waits without spending a retry, the
+// LLM calls a run makes while the LLM breaker is open are refused (the
+// steps degrade, the run completes and is marked degraded), and an
+// embedder failure or refusal ends the run as a retryable failure that
+// waits at least until the embedder breaker half-opens.
+func (p *WorkerPool) SetProviderBreakers(b *providers.Breakers) { p.breakers = b }
 
 // NewWorkerPool creates a worker pool.
 func NewWorkerPool(queue *Queue, pipelines pipeline.Registry, store storage.StorageDriver, workers int, bus kitbus.Bus, cfg config.JobsConfig) *WorkerPool {
@@ -685,6 +727,12 @@ func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Jo
 }
 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
+	if p.breakers != nil {
+		if p.deferForProviders(ctx, job) {
+			return
+		}
+		ctx = providers.WithRunGuard(ctx, p.breakers.NewRun())
+	}
 	start := time.Now()
 
 	if p.settledBeforePipeline(ctx, job, start) {
@@ -705,7 +753,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 			p.markFailed(ctx, job.ID, err.Error())
 			return
 		}
-		p.retryOrFail(ctx, job, err.Error())
+		p.retryOrFailAfter(ctx, job, job.Claim, err.Error(), p.providerWait(ctx))
 		return
 	}
 
@@ -1320,6 +1368,7 @@ func (p *WorkerPool) markCompleted(ctx context.Context, job *storage.Job, result
 	if err := p.queue.Complete(ctx, job.ID, resultID); err != nil {
 		slog.Warn("jobs: mark completed", "job", job.ID, "err", err)
 	}
+	p.noteDegraded(ctx, job)
 	p.logPanic("job.completed event", job.ID, func() { p.emitCompleted(ctx, job.ID, durationMs) })
 }
 
@@ -1548,4 +1597,106 @@ func (p *WorkerPool) pipelineSignature(name string) string {
 		return ""
 	}
 	return pipe.Signature
+}
+
+// providerNeeds reports which breaker-guarded providers pipe calls: the
+// LLM when a step declares the llm resource with a usable provider (a
+// step without one degrades to heuristics and calls nothing), the
+// embedder when a step declares the embedding resource.
+func providerNeeds(ctx context.Context, pipe *pipeline.Pipeline) (llm, embedder bool) {
+	if pipe == nil {
+		return false, false
+	}
+	for _, step := range pipe.Steps {
+		for _, r := range step.Contract().Resources {
+			switch r {
+			case pipeline.ResourceEmbedding:
+				embedder = true
+			case pipeline.ResourceLLM:
+				if ps, ok := pipeline.AsProviderStep(step); ok {
+					for _, u := range ps.ProviderUses(ctx) {
+						if u.Resource == pipeline.ResourceLLM && u.Usable {
+							llm = true
+						}
+					}
+					continue
+				}
+				llm = true
+			}
+		}
+	}
+	return llm, embedder
+}
+
+// deferForProviders puts job back to pending, without spending a retry,
+// when a provider its pipeline needs is unavailable: its breaker is open
+// (the job waits for the cooldown) or half-open with its probe out. The
+// job has made no paid call yet, so waiting costs nothing. It reports
+// whether the job was put off.
+func (p *WorkerPool) deferForProviders(ctx context.Context, job *storage.Job) bool {
+	pipe, err := p.pipelines.Get(job.Pipeline)
+	if err != nil {
+		return false
+	}
+	needLLM, needEmbed := providerNeeds(ctx, pipe)
+	var until time.Time
+	wait := false
+	check := func(need bool, b *providers.ProviderBreaker) {
+		if !need {
+			return
+		}
+		if u, ok := b.Ready(); !ok {
+			wait = true
+			if u.After(until) {
+				until = u
+			}
+		}
+	}
+	check(needLLM, p.breakers.LLM())
+	check(needEmbed, p.breakers.Embedder())
+	if !wait {
+		return false
+	}
+	switch err := p.queue.Defer(ctx, job.ID, job.Claim, until); {
+	case err == nil:
+		p.deferredAtStart.Add(1)
+		if p.observer != nil {
+			p.observer.RunDeferred(job)
+		}
+		slog.Info("jobs: provider unavailable; run put off", "job", job.ID, "until", until)
+	case errors.Is(err, storage.ErrClaimLost):
+		slog.Warn("jobs: not deferring a job this worker no longer holds", "job", job.ID)
+	default:
+		slog.Warn("jobs: defer job", "job", job.ID, "err", err)
+	}
+	return true
+}
+
+// providerWait is the earliest a run that just failed may be retried for
+// its providers: when an embedder call in it failed or was refused and
+// the embedder breaker is open, the time it half-opens; zero otherwise.
+func (p *WorkerPool) providerWait(ctx context.Context) time.Time {
+	g := providers.RunGuardFrom(ctx)
+	if g == nil || !g.EmbedderFailed() || p.breakers == nil {
+		return time.Time{}
+	}
+	return p.breakers.Embedder().Snapshot().OpenUntil
+}
+
+// noteDegraded marks a completed run degraded when any of its LLM calls
+// failed or was refused: it is counted and the job's log says so. The
+// missing enrichment is not redone automatically.
+func (p *WorkerPool) noteDegraded(ctx context.Context, job *storage.Job) {
+	g := providers.RunGuardFrom(ctx)
+	if g == nil || g.LLMTrouble() == 0 {
+		return
+	}
+	p.degradedRuns.Add(1)
+	if p.observer != nil {
+		p.observer.RunDegraded(job)
+	}
+	line := fmt.Sprintf("llm unavailable: %d calls refused or failed; enrichment incomplete", g.LLMTrouble())
+	if err := p.queue.Annotate(ctx, job.ID, line); err != nil {
+		slog.Warn("jobs: note degraded run", "job", job.ID, "err", err)
+	}
 }

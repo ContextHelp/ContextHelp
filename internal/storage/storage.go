@@ -448,6 +448,10 @@ type JobStore interface {
 	// until runAfter without spending a retry: the run had not started
 	// any paid work. A job no longer running under claim is ErrClaimLost.
 	Defer(ctx context.Context, id, claim string, runAfter time.Time) error
+	// Annotate sets job id's log line (the error column, which job status
+	// and job logs show) without changing its state: a completed run that
+	// degraded says so there.
+	Annotate(ctx context.Context, id, note string) error
 	// FailClaimed fails job id only while it is running under claim: a job
 	// settled, cancelled or claimed by another worker is ErrClaimLost and
 	// left as it is.

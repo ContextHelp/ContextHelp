@@ -55,6 +55,10 @@ func (v restrictedJobs) Defer(_ context.Context, _, _ string, _ time.Time) error
 	return restrictedWrite("Jobs", "Defer")
 }
 
+func (v restrictedJobs) Annotate(_ context.Context, _, _ string) error {
+	return restrictedWrite("Jobs", "Annotate")
+}
+
 func (v restrictedJobs) Complete(_ context.Context, _ string, _ string) error {
 	return restrictedWrite("Jobs", "Complete")
 }

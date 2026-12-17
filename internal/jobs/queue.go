@@ -115,6 +115,12 @@ func (q *Queue) Defer(ctx context.Context, id, claim string, runAfter time.Time)
 	return q.store.Defer(ctx, id, claim, runAfter)
 }
 
+// Annotate sets job id's log line (its error text) without changing its
+// state.
+func (q *Queue) Annotate(ctx context.Context, id, note string) error {
+	return q.store.Annotate(ctx, id, note)
+}
+
 // FailClaimed fails the job only while it runs under claim; storage.ErrClaimLost
 // when it no longer does.
 func (q *Queue) FailClaimed(ctx context.Context, id, claim, errMsg string) error {

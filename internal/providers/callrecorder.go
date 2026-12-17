@@ -273,7 +273,12 @@ func (r recordingLLM) Reply(ctx context.Context, prompt string) (Reply, error) {
 	if unusableReported(ctx) {
 		return Reply{}, ErrSkippedAfterUnusableReply
 	}
-	out, err := GenerateReply(ctx, r.LLMProvider, prompt)
+	var out Reply
+	err := guardLLM(ctx, func() error {
+		var callErr error
+		out, callErr = GenerateReply(ctx, r.LLMProvider, prompt)
+		return callErr
+	})
 	if err == nil && out.Truncated() {
 		err = &UnusableReplyError{
 			Step:     "llm " + r.Name(),
