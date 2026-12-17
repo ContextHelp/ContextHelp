@@ -474,7 +474,9 @@ replaces them; one without `elements` leaves them alone.
   within that object's part of the response, except where it also
   appears in a field the viewer sees on the same object. Another object
   of the same response is served as stored, even when its own text holds
-  the same words (`article`, `Introduction`).
+  the same words (`article`, `Introduction`). A response that is not
+  JSON (text, Markdown) has no object parts: there they are replaced
+  anywhere in it.
 - **Expiry and delete**: a scoped expiry redaction removes
   `metadata.elements`; deleting the object, or an erasure tombstone,
   clears `user_elements` from the job.
@@ -654,7 +656,7 @@ Errors:
 | `400` | `MISSING_SELECTOR` | `/capture/element`: an element's `selector` blank or absent; the message names the index; `details.index` is the element, `details.field` `selector` |
 | `400` | `MISSING_CONTENT` | `/capture/element`: an element's `content` empty or whitespace only; the message names the index; `details.index` is the element, `details.field` `content` |
 | `400` | `INVALID_REQUEST` | `/capture/element`: more than 50 elements; an element's `selector`, `content` or `heading` over its limit, not valid UTF-8 or holding a refused character; a `selector` repeated; a `heading` of spaces only, on an encrypted capture, on one going to an encrypted object, or on one with `auth_state` set and not `unknown`; the message names the index and the limit, never the value; `details.index` is the element, `details.field` its field (`selector`, `content`, `heading`); `details.field` is `elements` and no index for too many elements; nothing enqueued |
-| `400` | `INVALID_REQUEST` | `/capture/element`: a key the body does not take, or in another case, in the body or an element (`details.field` the key, `details.index` the element); an element that is `null` (`details.field` `elements`, `details.index` the element); nothing enqueued |
+| `400` | `INVALID_REQUEST` | `/capture/element`: a key the body does not take, or in another case, in the body or an element (`details.field` the key, `details.index` the element); an element that is `null` (`details.field` `elements`, `details.index` the element); a value of the wrong type (`{"selector": 5}`: the message is `elements[0] field "selector" must be a string, not a number`; `details.field` the key, `details.index` the element, no index for a body key); nothing enqueued |
 | `400` | `INVALID_REQUEST` | a submission field refused (a hint, a note, a key, `attach_to` or `sitting_id` over its limit, `suggestions_feedback`) |
 | `400` | `INVALID_REQUEST` | `stance` outside `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`; the message names the allowed set; nothing enqueued |
 | `400` | `INVALID_REQUEST` | `anchor` without `exact`, over a limit, not text, or on an encrypted capture; nothing enqueued |
@@ -665,7 +667,8 @@ Errors:
 | `422` | `PIPELINE_NOT_FOUND` | no pipeline by the `pipeline` name |
 | `422` | `PIPELINE_CONTENT_CONFLICT` | content supplied with a `pipeline` that fetches the source; nothing enqueued |
 | `409` | `CONFLICT` | the pipeline is archived |
-| `413` | `PAYLOAD_TOO_LARGE` | `POST /capture/page`, `POST /capture/selection` or `POST /capture/element` body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing enqueued |
+| `413` | `PAYLOAD_TOO_LARGE` | `POST /capture/page` or `POST /capture/selection` body over the analyze body cap (protected or public instance only, as `POST /analyze`); nothing enqueued |
+| `413` | `PAYLOAD_TOO_LARGE` | `POST /capture/element` body over 26689536 bytes (50 elements at their per-element limits, plus 64 KiB), on every instance, or over the analyze body cap where that is lower; the message is `request body over the element capture limit`; nothing enqueued |
 | `500` | `ANALYZE_FAILED` | anything else; retryable |
 
 A `500` body carries the code and the generic message `internal error
