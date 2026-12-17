@@ -231,35 +231,58 @@ func (s *scan) scanFile(fset *token.FileSet, info *types.Info, f *ast.File, file
 		if !ok || fd.Body == nil {
 			continue
 		}
-		fn := funcName(fd)
-		ticketVars := ticketSources(info, fd)
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.CallExpr:
-				callee := calledFunc(info, x)
-				if callee == nil {
-					return true
-				}
-				if creators[callee.FullName()] && !fileExcluded {
-					s.creators = append(s.creators, finding{file: file, fn: fn, callee: callee.FullName(), pos: fset.Position(x.Pos())})
-				}
-				if pkg == "internal/service" && file != "internal/service/admission.go" && ticketGates[callee.Name()] &&
-					callee.Pkg() != nil && callee.Pkg().Path() == module+"/internal/service" {
-					if !ticketOK(info, x, ticketVars) {
-						s.ticketBreaks = append(s.ticketBreaks, fmt.Sprintf("%s: %s passes %s a ticket not from admitLookup or a parameter", fset.Position(x.Pos()), fn, callee.Name()))
-					}
-				}
-			case *ast.CompositeLit:
-				if tv := info.Uses[typeIdent(x.Type)]; tv != nil && tv.Name() == "admitTicket" && file != "internal/service/admission.go" {
-					s.ticketBreaks = append(s.ticketBreaks, fmt.Sprintf("%s: %s builds an admitTicket", fset.Position(x.Pos()), fn))
-				}
-			}
-			return true
-		})
+		s.scanFunc(funcScan{
+			fset: fset, info: info, file: file, pkg: pkg, fn: funcName(fd),
+			ticketVars: ticketSources(info, fd), fileExcluded: fileExcluded,
+		}, fd.Body)
 	}
 	if file == "internal/jobs/release_watcher.go" {
 		return
 	}
+	s.scanWatcherUses(fset, info, f)
+}
+
+// funcScan is what the checks on one function's body need to know.
+type funcScan struct {
+	fset         *token.FileSet
+	info         *types.Info
+	file, pkg    string
+	fn           string
+	ticketVars   map[types.Object]bool
+	fileExcluded bool
+}
+
+func (s *scan) scanFunc(c funcScan, body *ast.BlockStmt) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			s.scanCall(c, x)
+		case *ast.CompositeLit:
+			if tv := c.info.Uses[typeIdent(x.Type)]; tv != nil && tv.Name() == "admitTicket" && c.file != "internal/service/admission.go" {
+				s.ticketBreaks = append(s.ticketBreaks, fmt.Sprintf("%s: %s builds an admitTicket", c.fset.Position(x.Pos()), c.fn))
+			}
+		}
+		return true
+	})
+}
+
+func (s *scan) scanCall(c funcScan, x *ast.CallExpr) {
+	callee := calledFunc(c.info, x)
+	if callee == nil {
+		return
+	}
+	if creators[callee.FullName()] && !c.fileExcluded {
+		s.creators = append(s.creators, finding{file: c.file, fn: c.fn, callee: callee.FullName(), pos: c.fset.Position(x.Pos())})
+	}
+	if c.pkg == "internal/service" && c.file != "internal/service/admission.go" && ticketGates[callee.Name()] &&
+		callee.Pkg() != nil && callee.Pkg().Path() == module+"/internal/service" {
+		if !ticketOK(c.info, x, c.ticketVars) {
+			s.ticketBreaks = append(s.ticketBreaks, fmt.Sprintf("%s: %s passes %s a ticket not from admitLookup or a parameter", c.fset.Position(x.Pos()), c.fn, callee.Name()))
+		}
+	}
+}
+
+func (s *scan) scanWatcherUses(fset *token.FileSet, info *types.Info, f *ast.File) {
 	for id, obj := range info.Uses {
 		if fset.Position(id.Pos()).Filename != fset.Position(f.Pos()).Filename {
 			continue
