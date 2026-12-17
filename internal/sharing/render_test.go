@@ -507,3 +507,35 @@ func TestRenderCaptureContextWithheldWhateverProjected(t *testing.T) {
 		assert.Contains(t, got, "[data-user=marker-sel-1]")
 	})
 }
+
+// Every structured renderer withholds the page text a capture keeps
+// beside its content (an element capture's selectors and headings, a
+// highlight's anchor) when the content is withheld, as the generic one
+// does: a capture's metadata may sit on an object of any type, and a new
+// renderer cannot skip it.
+func TestStructuredRenderersWithholdCaptureContext(t *testing.T) {
+	types := sharing.StructuredTypes()
+	require.NotEmpty(t, types)
+	refs := storage.ElementRefs{{Selector: "[data-user=structured-sel]", Heading: "structured-heading"}}
+	anchor := storage.QuoteAnchor{Exact: "structured-exact", Prefix: "structured-prefix ", Suffix: " structured-suffix"}
+	for _, typ := range types {
+		t.Run(typ, func(t *testing.T) {
+			obj := &storage.KnowledgeObject{
+				ID: "obj-structured", Type: typ, Status: storage.ObjectStatusActive, RawContent: "structured body",
+				Metadata: map[string]any{"title": "Structured"},
+			}
+			refs.SetOn(&obj.Metadata)
+			anchor.SetOn(&obj.Metadata)
+			p := sharing.Policy{Name: "st", Data: "type==" + typ, Fields: map[string][]string{typ: {sharing.FieldTitle}}}
+			r := sharing.Render(viewerFor(t, p), obj, oneGrant, nil)
+			got := withheldValues(r)
+			for _, v := range []string{refs[0].Selector, refs[0].Heading, anchor.Exact, anchor.Prefix, anchor.Suffix} {
+				assert.Contains(t, got, v)
+			}
+			_, hasEl := r.Object.Metadata[storage.MetadataElements]
+			_, hasAnchor := r.Object.Metadata[storage.MetadataAnchor]
+			assert.False(t, hasEl)
+			assert.False(t, hasAnchor)
+		})
+	}
+}
