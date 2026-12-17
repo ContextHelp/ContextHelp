@@ -160,6 +160,34 @@ func TestAdmissionEventPrincipalRate(t *testing.T) {
 	assert.Len(t, topicRows(t, svc, events.TopicPrincipalRateExceeded), 1, "once per principal per hour")
 }
 
+// V1 is visibility, not admission: the owner, whom the admission limits
+// do not refuse, is still counted. 301 owner submissions within an hour
+// record principal.rate_exceeded once, with no principal ID; the owner
+// and a restricted principal are counted apart.
+func TestAdmissionEventPrincipalRateCountsTheOwner(t *testing.T) {
+	clk := newAdmissionClock()
+	svc := admittedService(t, clk)
+	owner, other := ownerCtx(), principalCtx(t, "prn_a")
+	for i := 0; i < PrincipalSubmissionsEvent; i++ {
+		_, err := svc.SubmitAnalyze(owner, distinct(i))
+		require.NoError(t, err)
+		_, err = svc.SubmitAnalyze(other, distinct(10_000+i))
+		require.NoError(t, err)
+		settle(t, svc, []string{"", ""})
+		clk.Advance(time.Second)
+	}
+	assert.Empty(t, topicRows(t, svc, events.TopicPrincipalRateExceeded), "300 each is not past the limit")
+	_, err := svc.SubmitAnalyze(owner, distinct(PrincipalSubmissionsEvent))
+	require.NoError(t, err)
+	got := topicRows(t, svc, events.TopicPrincipalRateExceeded)
+	require.Len(t, got, 1)
+	assert.Equal(t, "", got[0]["principal"], "the owner has no principal ID")
+	assert.EqualValues(t, PrincipalSubmissionsEvent+1, got[0]["count"])
+	_, err = svc.SubmitAnalyze(owner, distinct(PrincipalSubmissionsEvent+1))
+	require.NoError(t, err)
+	assert.Len(t, topicRows(t, svc, events.TopicPrincipalRateExceeded), 1, "once per hour")
+}
+
 // 101 captures from one host within 10 minutes record
 // origin.rate_exceeded once, with the host and no profile, path or
 // principal; 100 from each of two hosts record nothing.
