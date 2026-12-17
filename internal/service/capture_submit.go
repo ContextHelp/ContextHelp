@@ -3,7 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
@@ -72,16 +75,39 @@ type CaptureSelectionWire struct {
 	CaptureSubmissionWire
 }
 
-// CaptureElementWire is the body of POST /api/v1/capture/element: the
-// text content of one element of the page, linked as a selection is.
+// CaptureElementWire is the body of POST /api/v1/capture/element: one
+// or more elements of the page, in the order given, captured as one
+// object linked as a selection is. The object's content is the
+// elements' contents joined by a blank line; their selectors and
+// headings are kept as its metadata elements (not on an encrypted
+// capture).
 type CaptureElementWire struct {
-	URL      string `json:"url"`
-	Title    string `json:"title"`
-	Selector string `json:"selector"`
-	Content  string `json:"content"`
+	URL      string           `json:"url"`
+	Title    string           `json:"title"`
+	Elements []CaptureElement `json:"elements"`
 	CaptureKeepWire
 	CaptureSubmissionWire
 }
+
+// CaptureElement is one element of an element capture: the CSS selector
+// that names it, its text, and optionally the nearest heading above it.
+type CaptureElement struct {
+	Selector string `json:"selector"`
+	Content  string `json:"content"`
+	Heading  string `json:"heading,omitempty"`
+}
+
+// Element capture limits. Each element's content is bounded on every
+// instance, private ones included: a domain limit, not a transport cap.
+const (
+	MaxCaptureElements      = 100
+	MaxCaptureElementBytes  = 512 << 10 // one element's content, UTF-8 bytes
+	MaxCaptureSelectorBytes = 4 << 10
+	MaxCaptureHeadingRunes  = 1024
+	// captureElementSeparator joins the elements' contents, so a
+	// one-element capture's content is that element's content exactly.
+	captureElementSeparator = "\n\n"
+)
 
 // CaptureItemWire is the body of POST /api/v1/capture/item: one item of
 // a list or grid. Source is the item's normalized link; without one the
@@ -111,6 +137,8 @@ var (
 	ErrCaptureMissingSelection = errors.New("selection is required")
 	ErrCaptureMissingContent   = errors.New("content is required")
 	ErrCaptureMissingList      = errors.New("list.url is required")
+	ErrCaptureMissingElements  = errors.New("elements is required")
+	ErrCaptureMissingSelector  = errors.New("selector is required")
 )
 
 // captureRefusal is a refused capture body whose text is msg and which
@@ -232,15 +260,143 @@ func (w CaptureSelectionWire) analyzeRequest() (AnalyzeRequest, error) {
 func (w CaptureElementWire) submission() CaptureSubmissionWire { return w.CaptureSubmissionWire }
 
 func (w CaptureElementWire) analyzeRequest() (AnalyzeRequest, error) {
-	if w.Content == "" {
-		return AnalyzeRequest{}, ErrCaptureMissingContent
+	if err := w.Validate(); err != nil {
+		return AnalyzeRequest{}, err
 	}
-	return fragment(w.URL, w.Title, w.Content, storage.QuoteAnchor{}, w.CaptureKeepWire, w.CaptureSubmissionWire), nil
+	contents := make([]string, len(w.Elements))
+	var refs storage.ElementRefs
+	if !w.encrypting() {
+		refs = make(storage.ElementRefs, len(w.Elements))
+	}
+	for i, e := range w.Elements {
+		contents[i] = e.Content
+		if refs != nil {
+			refs[i] = storage.ElementRef{Selector: e.Selector, Heading: e.Heading}
+		}
+	}
+	req := fragment(w.URL, w.Title, strings.Join(contents, captureElementSeparator), storage.QuoteAnchor{}, w.CaptureKeepWire, w.CaptureSubmissionWire)
+	req.Elements = refs
+	return req, nil
+}
+
+// encrypting reports a capture that asks for encryption: it keeps no
+// selectors or headings.
+func (k CaptureKeepWire) encrypting() bool {
+	return k.Encrypt || strings.TrimSpace(k.EncryptScope) != ""
+}
+
+// Validate checks an element capture body as the server does, before
+// anything is looked up: elements present (ErrCaptureMissingElements)
+// and at most MaxCaptureElements; each selector present
+// (ErrCaptureMissingSelector), each content non-blank
+// (ErrCaptureMissingContent); everything else ErrInvalidSubmission:
+// sizes, valid UTF-8, refused characters, a selector repeated, a heading
+// on an encrypted capture or on one whose auth_state is set and not
+// "unknown". Messages name the element's index and the limit, never the
+// value. ctxt runs it before sending.
+func (w CaptureElementWire) Validate() error {
+	if len(w.Elements) == 0 {
+		return ErrCaptureMissingElements
+	}
+	if n := len(w.Elements); n > MaxCaptureElements {
+		return invalidElements("elements: %d items, the limit is %d", n, MaxCaptureElements)
+	}
+	seen := make(map[string]int, len(w.Elements))
+	for i, e := range w.Elements {
+		if err := validateCaptureElement(i, e); err != nil {
+			return err
+		}
+		if j, dup := seen[e.Selector]; dup {
+			return invalidElements("elements[%d].selector repeats elements[%d]", i, j)
+		}
+		seen[e.Selector] = i
+		if e.Heading != "" {
+			if err := headingGate(i, w.Encrypt, w.EncryptScope, w.AuthState); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func invalidElements(format string, args ...any) error {
+	return captureRefusal{msg: fmt.Sprintf(format, args...), is: ErrInvalidSubmission}
+}
+
+// validateCaptureElement checks element i alone.
+func validateCaptureElement(i int, e CaptureElement) error {
+	switch {
+	case strings.TrimSpace(e.Selector) == "":
+		return captureRefusal{msg: fmt.Sprintf("elements[%d].selector is required", i), is: ErrCaptureMissingSelector}
+	case !utf8.ValidString(e.Selector):
+		return invalidElements("elements[%d].selector is not valid UTF-8", i)
+	case len(e.Selector) > MaxCaptureSelectorBytes:
+		return invalidElements("elements[%d].selector is %d bytes, the limit is %d", i, len(e.Selector), MaxCaptureSelectorBytes)
+	case strings.IndexFunc(e.Selector, refusedElementRune) >= 0:
+		return invalidElements("elements[%d].selector has a control character", i)
+	}
+	switch {
+	case !utf8.ValidString(e.Content):
+		return invalidElements("elements[%d].content is not valid UTF-8", i)
+	case strings.TrimSpace(e.Content) == "":
+		return captureRefusal{msg: fmt.Sprintf("elements[%d].content is required", i), is: ErrCaptureMissingContent}
+	case len(e.Content) > MaxCaptureElementBytes:
+		return invalidElements("elements[%d].content is %d bytes, the limit is %d", i, len(e.Content), MaxCaptureElementBytes)
+	}
+	if e.Heading == "" {
+		return nil
+	}
+	switch {
+	case !utf8.ValidString(e.Heading):
+		return invalidElements("elements[%d].heading is not valid UTF-8", i)
+	case utf8.RuneCountInString(e.Heading) > MaxCaptureHeadingRunes:
+		return invalidElements("elements[%d].heading is %d characters, the limit is %d", i, utf8.RuneCountInString(e.Heading), MaxCaptureHeadingRunes)
+	case strings.IndexFunc(e.Heading, refusedElementRune) >= 0:
+		return invalidElements("elements[%d].heading has a control character", i)
+	case strings.IndexFunc(e.Heading, invisibleHeadingRune) >= 0:
+		return invalidElements("elements[%d].heading has an invisible character", i)
+	}
+	return nil
+}
+
+// headingGate refuses element i's heading on an encrypted capture and on
+// a capture from a logged-in page (auth_state set and not "unknown").
+func headingGate(i int, encrypt bool, encryptScope, authState string) error {
+	if encrypt || strings.TrimSpace(encryptScope) != "" {
+		return invalidElements("elements[%d].heading is refused on an encrypted capture: it would quote the page in clear", i)
+	}
+	if a := strings.TrimSpace(authState); a != "" && a != "unknown" {
+		return invalidElements("elements[%d].heading is refused on a capture with auth_state: it would quote a logged-in page", i)
+	}
+	return nil
+}
+
+// refusedElementRune is a character neither a selector nor a heading may
+// hold: C0 controls (NUL, tab and newline included), DEL and C1, the
+// bidi controls, and the line and paragraph separators.
+func refusedElementRune(r rune) bool {
+	switch {
+	case r <= 0x1F, r >= 0x7F && r <= 0x9F:
+		return true
+	case r == 0x061C, r == 0x200E, r == 0x200F, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+		return true
+	case r == 0x2028, r == 0x2029:
+		return true
+	}
+	return false
+}
+
+// invisibleHeadingRune is a zero-width or invisible format character a
+// heading may not hold, so two headings that look the same are the same
+// and no text is hidden in one. A selector may hold them: the page's
+// markup decides what it needs.
+func invisibleHeadingRune(r rune) bool {
+	return r >= 0x200B && r <= 0x200D || r == 0xFEFF || r == 0x00AD
 }
 
 // SubmitCapture enqueues a page, selection or element capture. The body
 // is checked first (a missing field: its ErrCaptureMissing*; a bad
-// anchor: ErrInvalidSubmission), then its suggestions feedback
+// anchor or element: ErrInvalidSubmission), then its suggestions feedback
 // (CheckSuggestionsFeedback: invalid or not the owner's), all before
 // anything is enqueued. A replayed idempotency key answers the first
 // job. The feedback is recorded once the capture is accepted, not again

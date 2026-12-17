@@ -226,8 +226,10 @@ func TestEvaCaptureFixtures(t *testing.T) {
 			"source_key": "example:field-notes#quote", "sitting_id": "sitting-2",
 		}),
 		rec.capture("capture-element.json", "/api/v1/capture/element", map[string]any{
-			"url": notes, "title": "Field notes", "selector": "table.tools",
-			"content": "Tool | Use\nSaw | Cut\nPlane | Smooth", "attach_to": objectID, "sitting_id": "sitting-2",
+			"url": notes, "title": "Field notes", "elements": []map[string]any{
+				{"selector": "table.tools", "content": "Tool | Use\nSaw | Cut\nPlane | Smooth", "heading": "Tools"},
+				{"selector": "#safety", "content": "Wear eye protection."},
+			}, "attach_to": objectID, "sitting_id": "sitting-2",
 		}))
 
 	pinClock(t, sqlDB.DB(), rec.jobOrder)

@@ -32,12 +32,17 @@ func TestPageCapturesStanceIsOwnerPrivate(t *testing.T) {
 	)
 	ctx := context.Background()
 	objs := f.Server.Driver.Objects()
-	for id, exact := range map[string]string{perObjectShared: perObjectShown, perObjectPrivate: hiddenText} {
+	// Each highlight has its own context: the hidden one's anchor is
+	// withheld as content, and its text must not occur in the shown one.
+	for id, a := range map[string]storage.QuoteAnchor{
+		perObjectShared:  {Exact: perObjectShown, Prefix: "before ", Suffix: " after"},
+		perObjectPrivate: {Exact: hiddenText, Prefix: "hidden-before ", Suffix: " hidden-after"},
+	} {
 		o, err := objs.Get(ctx, id)
 		require.NoError(t, err)
 		o.Source = page
 		o.InboxNote = noteText
-		storage.QuoteAnchor{Exact: exact, Prefix: "before ", Suffix: " after"}.SetOn(&o.Metadata)
+		a.SetOn(&o.Metadata)
 		require.NoError(t, objs.Update(ctx, o))
 		_, err = objs.SetStance(ctx, id, storage.StanceUpdate{
 			Next: storage.StancePtr(storage.StanceLeanDisagree), By: by, At: time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC),

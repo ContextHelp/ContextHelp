@@ -44,8 +44,13 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 }
 
 // CaptureElement handles POST /api/v1/capture/element
-// (service.SubmitCapture on a service.CaptureElementWire). Captures the
-// text content of a specific DOM element, linked as a selection is.
+// (service.SubmitCapture on a service.CaptureElementWire). Captures one
+// or more DOM elements (elements[]: selector, content, heading?) as one
+// object, linked as a selection is. No elements is 400 MISSING_ELEMENTS,
+// an element without a selector 400 MISSING_SELECTOR, one with blank
+// content 400 MISSING_CONTENT; any other refused element (limits,
+// characters, a repeated selector, a heading on an encrypted or
+// logged-in capture) 400 INVALID_REQUEST naming its index.
 func CaptureElement(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.CaptureElementWire
@@ -132,6 +137,10 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteError(w, http.StatusBadRequest, "MISSING_CONTENT", err.Error())
 	case errors.Is(err, service.ErrCaptureMissingList):
 		WriteError(w, http.StatusBadRequest, "MISSING_LIST", err.Error())
+	case errors.Is(err, service.ErrCaptureMissingElements):
+		WriteError(w, http.StatusBadRequest, "MISSING_ELEMENTS", err.Error())
+	case errors.Is(err, service.ErrCaptureMissingSelector):
+		WriteError(w, http.StatusBadRequest, "MISSING_SELECTOR", err.Error())
 	case errors.Is(err, service.ErrInvalidSuggest):
 		// invalid suggestions feedback, refused before anything is
 		// enqueued.
@@ -145,7 +154,7 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, service.ErrInvalidSubmission):
 		// a hint the tag rule refuses, a note or key over its limit, a
-		// stance outside the set, an empty anchor, an item with
+		// stance outside the set, an empty anchor, a refused element, an item with
 		// source_key or attach_to, an attach_to naming a list
 		// (service.ErrAttachTargetIsList), a source_key or url of the
 		// reserved list-key form (service.ErrReservedListKey).

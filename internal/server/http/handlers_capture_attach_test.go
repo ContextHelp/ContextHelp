@@ -81,7 +81,7 @@ func TestCapture_AttachToLinksNoNewPageObject(t *testing.T) {
 		body map[string]any
 	}{
 		{"/api/v1/capture/selection", map[string]any{"selection": "a quoted passage about otters"}},
-		{"/api/v1/capture/element", map[string]any{"selector": "#t", "content": "| otter | count |"}},
+		{"/api/v1/capture/element", map[string]any{"elements": []map[string]any{{"selector": "#t", "content": "| otter | count |"}}}},
 	} {
 		t.Run(c.path, func(t *testing.T) {
 			ts := newTestServerBundle(t)
@@ -109,7 +109,7 @@ func TestCapture_AttachToMissingIs404(t *testing.T) {
 			ts := newTestServerBundle(t)
 			defer ts.Close()
 			code, resp := postCapture(t, ts, path, map[string]any{
-				"url": "https://example.com/x", "selection": "s", "content": "c", "selector": "#c",
+				"url": "https://example.com/x", "selection": "s", "content": "c", "elements": []map[string]any{{"selector": "#c", "content": "c"}},
 				"pipeline": "text.short", "attach_to": "no-such-object",
 			})
 			assert.Equal(t, http.StatusNotFound, code, "%v", resp)
@@ -134,7 +134,7 @@ func TestCapture_AttachToListIs400(t *testing.T) {
 				Status: storage.ObjectStatusActive, ContentHash: "sha256:list-target", CreatedAt: now, UpdatedAt: now,
 			}))
 			code, resp := postCapture(t, ts, path, map[string]any{
-				"url": "https://example.com/x", "selection": "s", "content": "c", "selector": "#c",
+				"url": "https://example.com/x", "selection": "s", "content": "c", "elements": []map[string]any{{"selector": "#c", "content": "c"}},
 				"pipeline": "text.short", "attach_to": "list-target",
 			})
 			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
@@ -165,7 +165,7 @@ func TestCapture_ListKeyFormIs400(t *testing.T) {
 		"page source_key":      {"/api/v1/capture/page", map[string]any{"url": "https://example.com/l", "content": "c", "source_key": key}},
 		"selection source_key": {"/api/v1/capture/selection", map[string]any{"url": "https://example.com/l", "selection": "s", "source_key": key}},
 		"selection url":        {"/api/v1/capture/selection", map[string]any{"url": key, "selection": "s"}},
-		"element url":          {"/api/v1/capture/element", map[string]any{"url": key, "selector": "#c", "content": "c"}},
+		"element url":          {"/api/v1/capture/element", map[string]any{"url": key, "elements": []map[string]any{{"selector": "#c", "content": "c"}}}},
 		"item source": {"/api/v1/capture/item", map[string]any{
 			"content": "an item", "source": key, "list": map[string]any{"url": "https://example.com/other"},
 		}},
@@ -211,7 +211,7 @@ func TestCapture_SelectionWithoutPageCreatesStub(t *testing.T) {
 	assert.Equal(t, []string{stub.ID}, inverse)
 
 	second := captureDone(t, ts, "/api/v1/capture/element", map[string]any{
-		"url": u, "selector": "#dams", "content": "dam table", "pipeline": "text.short",
+		"url": u, "elements": []map[string]any{{"selector": "#dams", "content": "dam table"}}, "pipeline": "text.short",
 	})
 	parents, _ = partOf(t, ts, second.ResultID)
 	assert.Equal(t, []string{stub.ID}, parents, "the second capture made another page object")

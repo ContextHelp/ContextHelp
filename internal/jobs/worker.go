@@ -379,6 +379,12 @@ func (p *WorkerPool) sealDraft(ctx context.Context, obj *storage.KnowledgeObject
 		delete(obj.Metadata, storage.MetadataAnchor)
 		slog.Warn("jobs: encrypt capture draft: anchor not stored: the capture is encrypted", "object", obj.ID)
 	}
+	// Nor are an element capture's selectors and headings (the service
+	// already keeps none on an encrypted capture; this is the second line).
+	if _, ok := obj.Metadata[storage.MetadataElements]; ok {
+		delete(obj.Metadata, storage.MetadataElements)
+		slog.Warn("jobs: encrypt capture draft: elements not stored: the capture is encrypted", "object", obj.ID)
+	}
 	obj.Encrypted = true
 	obj.EncryptScope = scope
 	return nil
@@ -835,6 +841,7 @@ func submission(job *storage.Job) storageutil.Submission {
 		Mentions:  parseUserMentions(job.UserMentions),
 		SittingID: job.UserSittingID,
 		Anchor:    job.UserAnchor,
+		Elements:  job.UserElements,
 		Stance:    storage.StancePtr(job.UserStance),
 		By:        job.UserPrincipal,
 	}
@@ -1108,12 +1115,12 @@ func (p *WorkerPool) applyStance(ctx context.Context, objs storage.ObjectStore, 
 }
 
 // applySubmission applies the job's note, data, hints, mentions,
-// sitting, anchor and stance to the stored object id after a content-hash reinforce. Failures are logged:
+// sitting, anchor, element parts and stance to the stored object id after a content-hash reinforce. Failures are logged:
 // the reinforce already succeeded and the job must not fail for it.
 func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id string) {
 	sub := submission(job)
 	p.applyReinforcedStance(ctx, job, sub, id)
-	if sub.Note == "" && len(sub.Data) == 0 && sub.SittingID == "" && sub.Anchor.IsZero() {
+	if sub.Note == "" && len(sub.Data) == 0 && sub.SittingID == "" && sub.Anchor.IsZero() && len(sub.Elements) == 0 {
 		return
 	}
 	stored, err := p.store.Objects().Get(ctx, id)

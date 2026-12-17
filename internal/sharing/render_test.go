@@ -404,3 +404,95 @@ func TestRenderAnchorFollowsContent(t *testing.T) {
 	_, still := storage.AnchorOf(obj.Metadata)
 	assert.True(t, still, "the stored object is not modified")
 }
+
+// An element capture's parts locate the captured page text: they render
+// with the metadata only when the content does too, and are otherwise
+// deleted from the shared metadata.
+func TestRenderElementsFollowContent(t *testing.T) {
+	refs := storage.ElementRefs{{Selector: "#ELEMENT-SELECTOR-CANARY", Heading: "ELEMENT-HEADING-CANARY"}, {Selector: "main > table.results"}}
+	obj := &storage.KnowledgeObject{
+		ID: "obj-el", Type: "note", Status: storage.ObjectStatusActive, RawContent: "element body",
+		Metadata: map[string]any{"title": "T"},
+	}
+	refs.SetOn(&obj.Metadata)
+	policy := func(fields ...string) sharing.Policy {
+		return sharing.Policy{Name: "el", Data: "type==note", Fields: map[string][]string{"note": fields}}
+	}
+
+	r := sharing.Render(viewerFor(t, policy(sharing.FieldMetadata, sharing.FieldContent)), obj, oneGrant, nil)
+	got, ok := storage.ElementsOf(r.Object.Metadata)
+	require.True(t, ok)
+	assert.Equal(t, refs, got)
+	assert.Empty(t, r.Withheld, "content projected: nothing withheld")
+
+	r = sharing.Render(viewerFor(t, policy(sharing.FieldMetadata)), obj, oneGrant, nil)
+	assert.Equal(t, map[string]any{"title": "T"}, r.Object.Metadata)
+	_, still := storage.ElementsOf(obj.Metadata)
+	assert.True(t, still, "the stored object is not modified")
+}
+
+// The page text a capture keeps beside its content (an element capture's
+// selectors and headings, a highlight's anchor) is withheld as content
+// whatever else the grant projects: metadata without content, the title
+// only, the summary only, or none of these. A value of fewer than 6
+// characters never becomes a canary, and a value a kept field of the
+// same object contains is not one either.
+func TestRenderCaptureContextWithheldWhateverProjected(t *testing.T) {
+	refs := storage.ElementRefs{{Selector: "[data-user=marker-sel-1]", Heading: "marker-heading-1"}, {Selector: "#main", Heading: "Notes"}}
+	anchor := storage.QuoteAnchor{Exact: "marker-exact-1", Prefix: "marker-prefix-1 ", Suffix: " marker-suffix-1"}
+	obj := &storage.KnowledgeObject{
+		ID: "obj-ctx", Type: "note", Status: storage.ObjectStatusActive, RawContent: "captured body",
+		Summaries: []string{"a summary"}, Tags: []storage.Tag{{Label: "t"}},
+		Metadata: map[string]any{"title": "A page"},
+	}
+	refs.SetOn(&obj.Metadata)
+	anchor.SetOn(&obj.Metadata)
+	markers := []string{"[data-user=marker-sel-1]", "marker-heading-1", anchor.Exact, anchor.Prefix, anchor.Suffix}
+	policy := func(fields ...string) sharing.Policy {
+		return sharing.Policy{Name: "ctx", Data: "type==note", Fields: map[string][]string{"note": fields}}
+	}
+	contentWithheld := func(r sharing.Rendered) []string {
+		var out []string
+		for _, w := range r.Withheld {
+			if w.Category == sharing.FieldContent {
+				out = append(out, w.Value)
+			}
+		}
+		return out
+	}
+	for name, fields := range map[string][]string{
+		"metadata without content": {sharing.FieldMetadata},
+		"title only":               {sharing.FieldTitle},
+		"summary only":             {sharing.FieldSummary},
+		"tags only":                {sharing.FieldTags},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := sharing.Render(viewerFor(t, policy(fields...)), obj, oneGrant, nil)
+			_, hasEl := r.Object.Metadata[storage.MetadataElements]
+			_, hasAnchor := r.Object.Metadata[storage.MetadataAnchor]
+			assert.False(t, hasEl, "metadata %v", r.Object.Metadata)
+			assert.False(t, hasAnchor, "metadata %v", r.Object.Metadata)
+			got := contentWithheld(r)
+			for _, m := range markers {
+				assert.Contains(t, got, m)
+			}
+			assert.NotContains(t, got, "#main", "under 6 characters: no canary")
+			assert.NotContains(t, got, "Notes", "under 6 characters: no canary")
+		})
+	}
+	t.Run("content projected", func(t *testing.T) {
+		r := sharing.Render(viewerFor(t, policy(sharing.FieldContent, sharing.FieldMetadata)), obj, oneGrant, nil)
+		assert.Empty(t, contentWithheld(r))
+		_, hasEl := r.Object.Metadata[storage.MetadataElements]
+		assert.True(t, hasEl)
+	})
+	t.Run("value a kept field contains", func(t *testing.T) {
+		titled := *obj
+		titled.Metadata = map[string]any{"title": "marker-heading-1"}
+		refs.SetOn(&titled.Metadata)
+		r := sharing.Render(viewerFor(t, policy(sharing.FieldTitle)), &titled, oneGrant, nil)
+		got := contentWithheld(r)
+		assert.NotContains(t, got, "marker-heading-1", "served as the title: not a canary")
+		assert.Contains(t, got, "[data-user=marker-sel-1]")
+	})
+}

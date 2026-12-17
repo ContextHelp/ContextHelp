@@ -619,7 +619,7 @@ func purgeObjectSecondaryTx(ctx context.Context, tx *sql.Tx, id string) error {
 		{"DELETE FROM feed_items WHERE object_id = ?", []any{id}},
 		{"DELETE FROM aliases WHERE object_id = ?", []any{id}},
 		{"DELETE FROM jobs WHERE result_id = ? AND status IN ('pending', 'queued')", []any{id}},
-		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL, user_stance = '', user_anchor = '' WHERE result_id = ?", []any{id}},
+		{"UPDATE jobs SET payload = '', user_data = NULL, user_note = NULL, user_hints = NULL, user_ambient = NULL, user_stance = '', user_anchor = '', user_elements = '' WHERE result_id = ?", []any{id}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.query, st.args...); err != nil {

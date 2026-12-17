@@ -73,6 +73,9 @@ func validateSubmission(req AnalyzeRequest) error {
 	if err := validateAnchor(req); err != nil {
 		return err
 	}
+	if err := validateElements(req); err != nil {
+		return err
+	}
 	if _, err := req.llmTimeout(); err != nil {
 		return err
 	}
@@ -190,6 +193,23 @@ func validateAnchor(req AnalyzeRequest) error {
 	return nil
 }
 
+// validateElements refuses an element heading on an encrypted capture
+// (it would quote the page in clear) and on a capture whose auth_state is
+// set and not "unknown" (it would quote a logged-in page). The element
+// capture body checks the same before it builds the request
+// (CaptureElementWire.Validate); this keeps the rule for every request.
+func validateElements(req AnalyzeRequest) error {
+	for i, e := range req.Elements {
+		if e.Heading == "" {
+			continue
+		}
+		if err := headingGate(i, req.Encrypt, req.EncryptScope, req.AuthState); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ErrOwnerOnlyField is a write of an owner-private field (the stance) by
 // a restricted principal. It is refused before anything is stored.
 var ErrOwnerOnlyField = errors.New("owner-only field")
@@ -233,6 +253,7 @@ func (r AnalyzeRequest) submission(ctx context.Context) storageutil.Submission {
 		Mentions:  mentions.ParseSlice(r.Mentions),
 		SittingID: r.SittingID,
 		Anchor:    r.Anchor,
+		Elements:  r.Elements,
 		Stance:    stance,
 		By:        actingPrincipal(ctx),
 	}

@@ -135,7 +135,8 @@ func TestCaptureSelectionCmd(t *testing.T) {
 	assert.Equal(t, output.ExitUsage, ExitCodeFor(err), "no selection text: %v", err)
 }
 
-// capture element: selector on argv, content from a file.
+// capture element: selector on argv, content from a file; one element's
+// text is the payload exactly.
 func TestCaptureElementCmd(t *testing.T) {
 	db := setupTestDB(t)
 	content := tempText(t, "el.txt", "element text")
@@ -145,6 +146,7 @@ func TestCaptureElementCmd(t *testing.T) {
 	job := jobOf(t, db, jobIDIn(t, out))
 	assert.Equal(t, "element text", job.Payload)
 	assert.Equal(t, "https://example.com/doc", job.Source)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#main"}}, job.UserElements)
 }
 
 // capture item: a new item answers its job and list; the same item
@@ -192,6 +194,7 @@ func TestCaptureSubcommands_SensitiveFlagsRefuseInline(t *testing.T) {
 		{"capture", "page", "https://example.com/a", "--content", "secret content"},
 		{"capture", "selection", "https://example.com/a", "--text", "secret selection"},
 		{"capture", "element", "https://example.com/a", "--content", "secret content"},
+		{"capture", "element", "https://example.com/a", "--elements", `[{"selector":"#a","content":"secret content"}]`},
 		{"capture", "item", "--list-url", "https://example.com/l", "--fields", `{"title":"secret"}`},
 		{"capture", "item", "--list-url", "https://example.com/l", "--list-query", "secret query"},
 	}

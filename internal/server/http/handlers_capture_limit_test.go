@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 )
 
 // POST /capture/{page,selection,element} read at most the analyze body
@@ -22,7 +24,7 @@ func TestCapturePageSelectionElement_BodyLimit(t *testing.T) {
 	bodies := map[string]map[string]any{
 		"/api/v1/capture/page":      {"url": "https://limit.example/page", "content": big},
 		"/api/v1/capture/selection": {"url": "https://limit.example/sel", "selection": big},
-		"/api/v1/capture/element":   {"url": "https://limit.example/el", "selector": "#main", "content": big},
+		"/api/v1/capture/element":   {"url": "https://limit.example/el", "elements": bigElements(len(big))},
 	}
 	for path, body := range bodies {
 		for _, tc := range []struct {
@@ -49,4 +51,16 @@ func TestCapturePageSelectionElement_BodyLimit(t *testing.T) {
 			})
 		}
 	}
+}
+
+// bigElements is as many elements, each within the per-element limit, as
+// carry n bytes of content together.
+func bigElements(n int) []map[string]any {
+	var out []map[string]any
+	for i := 0; n > 0; i++ {
+		size := min(n, service.MaxCaptureElementBytes)
+		out = append(out, map[string]any{"selector": fmt.Sprintf("#part-%d", i), "content": strings.Repeat("a", size)})
+		n -= size
+	}
+	return out
 }

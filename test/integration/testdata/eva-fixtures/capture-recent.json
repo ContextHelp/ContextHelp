@@ -5,7 +5,7 @@
       "error": "",
       "id": "00000000-0000-4000-8000-000000000006",
       "max_retries": 3,
-      "payload": "Tool | Use\nSaw | Cut\nPlane | Smooth",
+      "payload": "Tool | Use\nSaw | Cut\nPlane | Smooth\n\nWear eye protection.",
       "pipeline": "text.short",
       "replay_count": 0,
       "result_id": "",
@@ -14,6 +14,15 @@
       "status": "pending",
       "type": "ingest:text",
       "updated_at": "2026-01-01T09:05:00Z",
+      "user_elements": [
+        {
+          "heading": "Tools",
+          "selector": "table.tools"
+        },
+        {
+          "selector": "#safety"
+        }
+      ],
       "user_part_of": "00000000-0000-4000-8000-000000000007",
       "user_sitting_id": "sitting-2"
     },

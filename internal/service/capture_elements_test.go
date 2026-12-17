@@ -1,0 +1,410 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/expiry"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+)
+
+// elementWire is an element capture of url with elems, on the test
+// pipeline.
+func elementWire(elems ...CaptureElement) CaptureElementWire {
+	return CaptureElementWire{URL: "https://example.com/report", Title: "Report", Elements: elems,
+		CaptureKeepWire: CaptureKeepWire{Pipeline: "regr"}}
+}
+
+func el(selector, content string) CaptureElement {
+	return CaptureElement{Selector: selector, Content: content}
+}
+
+// One element's content is the object's content byte for byte (so its
+// hash, dedup and repeats are unchanged); several are joined in the order
+// sent by exactly one blank line, and the parts keep that order.
+func TestCaptureElement_Rendering(t *testing.T) {
+	one := elementWire(CaptureElement{Selector: "#main", Content: "  ## Main\n\nbody  \n", Heading: "Main"})
+	req, err := one.analyzeRequest()
+	require.NoError(t, err)
+	assert.Equal(t, "  ## Main\n\nbody  \n", req.Content, "left as sent, no trimming")
+	assert.Equal(t, storage.ElementRefs{{Selector: "#main", Heading: "Main"}}, req.Elements)
+	assert.Equal(t, "https://example.com/report", req.PageSource)
+	assert.Equal(t, "https://example.com/report", req.Source)
+	assert.Equal(t, "text", req.Type)
+	assert.True(t, req.SuppliedContent)
+
+	three := elementWire(el("#a", "A"), CaptureElement{Selector: "#b", Content: "B", Heading: "Bee"}, el("#c", "C"))
+	req, err = three.analyzeRequest()
+	require.NoError(t, err)
+	assert.Equal(t, "A\n\nB\n\nC", req.Content)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#a"}, {Selector: "#b", Heading: "Bee"}, {Selector: "#c"}}, req.Elements)
+
+	reversed := elementWire(el("#c", "C"), CaptureElement{Selector: "#b", Content: "B", Heading: "Bee"}, el("#a", "A"))
+	req, err = reversed.analyzeRequest()
+	require.NoError(t, err)
+	assert.Equal(t, "C\n\nB\n\nA", req.Content)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#c"}, {Selector: "#b", Heading: "Bee"}, {Selector: "#a"}}, req.Elements)
+
+	attached := elementWire(el("#a", "A"))
+	attached.AttachTo = "obj-1"
+	req, err = attached.analyzeRequest()
+	require.NoError(t, err)
+	assert.Empty(t, req.PageSource, "attached elsewhere: not part of the page")
+}
+
+// The limits are exact: the last value in is accepted, one past it is
+// refused, naming the element and the limit.
+func TestCaptureElement_Boundaries(t *testing.T) {
+	many := func(n int) []CaptureElement {
+		out := make([]CaptureElement, n)
+		for i := range out {
+			out[i] = el(fmt.Sprintf("#e%d", i), "x")
+		}
+		return out
+	}
+	big := func(n int) string { return strings.Repeat("a", n) }
+	heading := func(n int) string { return strings.Repeat("é", n) } // runes, not bytes
+	ok := map[string]CaptureElementWire{
+		"100 elements":               elementWire(many(100)...),
+		"selector 4096 bytes":        elementWire(el("#"+big(4095), "x")),
+		"heading 1024 characters":    elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: heading(1024)}),
+		"one element 524288 bytes":   elementWire(el("#a", big(524288))),
+		"two elements 524288 bytes":  elementWire(el("#a", big(524288)), el("#b", big(524288))),
+		"heading non-ASCII letters":  elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: "Résumé — 第三章"}),
+		"selector non-ASCII letters": elementWire(el("#résumé", "x")),
+	}
+	for name, w := range ok {
+		t.Run("ok/"+name, func(t *testing.T) {
+			require.NoError(t, w.Validate())
+		})
+	}
+	refused := map[string]struct {
+		w   CaptureElementWire
+		msg string
+	}{
+		"101 elements":              {elementWire(many(101)...), "elements: 101 items, the limit is 100"},
+		"selector 4097 bytes":       {elementWire(el("#"+big(4096), "x")), "elements[0].selector is 4097 bytes, the limit is 4096"},
+		"heading 1025 characters":   {elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: heading(1025)}), "elements[0].heading is 1025 characters, the limit is 1024"},
+		"one element 524289 bytes":  {elementWire(el("#a", big(524289))), "elements[0].content is 524289 bytes, the limit is 524288"},
+		"second element 524289":     {elementWire(el("#a", "x"), el("#b", big(524289))), "elements[1].content is 524289 bytes, the limit is 524288"},
+		"second element repeats":    {elementWire(el("#a", "x"), el("#b", "y"), el("#a", "z")), "elements[2].selector repeats elements[0]"},
+		"selector invalid UTF-8":    {elementWire(el("#a\xff", "x")), "elements[0].selector is not valid UTF-8"},
+		"content invalid UTF-8":     {elementWire(el("#a", "x"), el("#b", "y"), el("#c", "z"), el("#d", "\xff")), "elements[3].content is not valid UTF-8"},
+		"heading invalid UTF-8":     {elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: "h\xff"}), "elements[0].heading is not valid UTF-8"},
+		"heading control character": {elementWire(el("#a", "x"), el("#b", "x"), CaptureElement{Selector: "#c", Content: "x", Heading: "a\nb"}), "elements[2].heading has a control character"},
+	}
+	for name, tc := range refused {
+		t.Run("refused/"+name, func(t *testing.T) {
+			err := tc.w.Validate()
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, ErrInvalidSubmission), "%v", err)
+			assert.Equal(t, tc.msg, err.Error())
+		})
+	}
+}
+
+// A missing element list, selector or content has its own sentinel (its
+// own code at the transport), naming the element.
+func TestCaptureElement_Missing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		w   CaptureElementWire
+		is  error
+		msg string
+	}{
+		"no elements":          {elementWire(), ErrCaptureMissingElements, "elements is required"},
+		"empty selector":       {elementWire(el("#a", "x"), el("", "y")), ErrCaptureMissingSelector, "elements[1].selector is required"},
+		"blank selector":       {elementWire(el("#a", "x"), el(" \t", "y")), ErrCaptureMissingSelector, "elements[1].selector is required"},
+		"empty content":        {elementWire(el("#a", "x"), el("#b", "")), ErrCaptureMissingContent, "elements[1].content is required"},
+		"whitespace content":   {elementWire(el("#a", "x"), el("#b", "   ")), ErrCaptureMissingContent, "elements[1].content is required"},
+		"newline-only content": {elementWire(el("#a", "\n\n")), ErrCaptureMissingContent, "elements[0].content is required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.w.Validate()
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, tc.is), "%v", err)
+			assert.Equal(t, tc.msg, err.Error())
+		})
+	}
+}
+
+// The refused characters are refused in both the selector and the
+// heading, one row each; the invisible ones only in the heading (a
+// selector takes them, so the two classes cannot be merged by mistake).
+func TestCaptureElement_RefusedCharacters(t *testing.T) {
+	refusedBoth := map[string]rune{
+		"NUL": 0x00, "newline": '\n', "tab": '\t', "DEL": 0x7F, "NEL": 0x85, "C1 end": 0x9F,
+		"arabic letter mark": 0x061C, "LRM": 0x200E, "RLM": 0x200F, "LRE": 0x202A, "RLO": 0x202E,
+		"LRI": 0x2066, "PDI": 0x2069, "line separator": 0x2028, "paragraph separator": 0x2029,
+	}
+	for name, r := range refusedBoth {
+		t.Run("selector/"+name, func(t *testing.T) {
+			err := elementWire(el("#a"+string(r)+"b", "x")).Validate()
+			require.Error(t, err)
+			assert.Equal(t, "elements[0].selector has a control character", err.Error())
+		})
+		t.Run("heading/"+name, func(t *testing.T) {
+			err := elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: "a" + string(r) + "b"}).Validate()
+			require.Error(t, err)
+			assert.Equal(t, "elements[0].heading has a control character", err.Error())
+		})
+	}
+	headingOnly := map[string]rune{"ZWSP": 0x200B, "ZWNJ": 0x200C, "ZWJ": 0x200D, "BOM": 0xFEFF, "soft hyphen": 0x00AD}
+	for name, r := range headingOnly {
+		t.Run("heading/"+name, func(t *testing.T) {
+			err := elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: "a" + string(r) + "b"}).Validate()
+			require.Error(t, err)
+			assert.Equal(t, "elements[0].heading has an invisible character", err.Error())
+		})
+		t.Run("selector accepts/"+name, func(t *testing.T) {
+			require.NoError(t, elementWire(el("#a"+string(r)+"b", "x")).Validate())
+		})
+	}
+	// Outside the classes: the characters around each range edge pass.
+	for name, r := range map[string]rune{"space": ' ', "A0": 0xA0, "61B": 0x061B, "201F": 0x201F, "202F": 0x202F, "2065": 0x2065, "206A": 0x206A, "200A": 0x200A} {
+		t.Run("heading accepts/"+name, func(t *testing.T) {
+			require.NoError(t, elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: "a" + string(r) + "b"}).Validate())
+		})
+	}
+}
+
+// No refusal echoes the value it refuses: not the selector, the heading
+// or the content.
+func TestCaptureElement_MessagesNeverEchoValues(t *testing.T) {
+	const marker = "MARKER-VALUE-7f3a"
+	for name, w := range map[string]CaptureElementWire{
+		"long selector":     elementWire(el(marker+strings.Repeat("a", 5000), "x")),
+		"selector control":  elementWire(el(marker+"\n", "x")),
+		"repeated selector": elementWire(el(marker, "x"), el(marker, "y")),
+		"long content":      elementWire(el("#a", marker+strings.Repeat("a", 600000))),
+		"content invalid":   elementWire(el("#a", marker+"\xff")),
+		"heading control":   elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + "\x01"}),
+		"heading invisible": elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + "​"}),
+		"heading long":      elementWire(CaptureElement{Selector: "#a", Content: "x", Heading: marker + strings.Repeat("h", 1100)}),
+		"heading encrypted": func() CaptureElementWire {
+			w := elementWire(CaptureElement{Selector: marker, Content: marker, Heading: marker})
+			w.Encrypt = true
+			return w
+		}(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := w.Validate()
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), marker)
+		})
+	}
+}
+
+// A heading is refused on an encrypted capture (encrypt or encrypt_scope)
+// and on one from a logged-in page (auth_state set and not "unknown").
+// Selectors alone are accepted on both.
+func TestCaptureElement_HeadingGates(t *testing.T) {
+	withHeading := func(mut func(*CaptureElementWire)) CaptureElementWire {
+		w := elementWire(el("#a", "x"), CaptureElement{Selector: "#b", Content: "y", Heading: "Section"})
+		mut(&w)
+		return w
+	}
+	for name, tc := range map[string]struct {
+		w   CaptureElementWire
+		msg string
+	}{
+		"encrypt":       {withHeading(func(w *CaptureElementWire) { w.Encrypt = true }), "elements[1].heading is refused on an encrypted capture: it would quote the page in clear"},
+		"encrypt_scope": {withHeading(func(w *CaptureElementWire) { w.EncryptScope = "names" }), "elements[1].heading is refused on an encrypted capture: it would quote the page in clear"},
+		"signed-in":     {withHeading(func(w *CaptureElementWire) { w.AuthState = "signed-in" }), "elements[1].heading is refused on a capture with auth_state: it would quote a logged-in page"},
+		"opaque state":  {withHeading(func(w *CaptureElementWire) { w.AuthState = `{"cookie":"x"}` }), "elements[1].heading is refused on a capture with auth_state: it would quote a logged-in page"},
+	} {
+		t.Run("refused/"+name, func(t *testing.T) {
+			err := tc.w.Validate()
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, ErrInvalidSubmission), "%v", err)
+			assert.Equal(t, tc.msg, err.Error())
+		})
+	}
+	for name, w := range map[string]CaptureElementWire{
+		"no auth_state":        withHeading(func(*CaptureElementWire) {}),
+		"auth_state unknown":   withHeading(func(w *CaptureElementWire) { w.AuthState = "unknown" }),
+		"selectors, encrypt":   func() CaptureElementWire { w := elementWire(el("#a", "x")); w.Encrypt = true; return w }(),
+		"selectors, scope":     func() CaptureElementWire { w := elementWire(el("#a", "x")); w.EncryptScope = "names"; return w }(),
+		"selectors, signed-in": func() CaptureElementWire { w := elementWire(el("#a", "x")); w.AuthState = "signed-in"; return w }(),
+	} {
+		t.Run("ok/"+name, func(t *testing.T) {
+			require.NoError(t, w.Validate())
+		})
+	}
+	// The same rule holds for any request carrying element parts.
+	err := validateSubmission(AnalyzeRequest{Elements: storage.ElementRefs{{Selector: "#a", Heading: "H"}}, Encrypt: true})
+	require.ErrorIs(t, err, ErrInvalidSubmission)
+	err = validateSubmission(AnalyzeRequest{Elements: storage.ElementRefs{{Selector: "#a", Heading: "H"}}, AuthState: "signed-in"})
+	require.ErrorIs(t, err, ErrInvalidSubmission)
+	require.NoError(t, validateSubmission(AnalyzeRequest{Elements: storage.ElementRefs{{Selector: "#a", Heading: "H"}}, AuthState: "unknown"}))
+}
+
+// The parts ride on the job to the worker, which stores them on the
+// object in order; a logged-in page's capture keeps its selectors.
+func TestCaptureElement_PartsReachJobAndObject(t *testing.T) {
+	svc, driver := jpEnv(t)
+	w := elementWire(CaptureElement{Selector: "#summary", Content: "Revenue up.", Heading: "Q3"}, el("table.results", "| a |"))
+	res, err := svc.SubmitCapture(ownerCtx(), w)
+	require.NoError(t, err)
+	job, err := svc.Queue.Get(context.Background(), res.JobID)
+	require.NoError(t, err)
+	want := storage.ElementRefs{{Selector: "#summary", Heading: "Q3"}, {Selector: "table.results"}}
+	assert.Equal(t, want, job.UserElements)
+	assert.Equal(t, "Revenue up.\n\n| a |", job.Payload)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	got := jpDrain(ctx, cancel, t, svc, driver, res.JobID, false)
+	require.Equal(t, storage.JobCompleted, got.Status, "job error: %s", got.Error)
+	refs, ok := storage.ElementsOf(regrGet(t, driver, got.ResultID).Metadata)
+	require.True(t, ok)
+	assert.Equal(t, want, refs)
+
+	signedIn := elementWire(el("#nav", "menu"))
+	signedIn.AuthState = "signed-in"
+	res, err = svc.SubmitCapture(ownerCtx(), signedIn)
+	require.NoError(t, err)
+	job, err = svc.Queue.Get(context.Background(), res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#nav"}}, job.UserElements, "selectors are kept on a logged-in page's capture")
+}
+
+// An encrypted capture keeps no selectors or headings: none on the job
+// (encrypt or encrypt_scope), none on the object; its content is still
+// captured.
+func TestCaptureElement_EncryptedKeepsNoParts(t *testing.T) {
+	for name, mut := range map[string]func(*CaptureElementWire){
+		"encrypt":       func(w *CaptureElementWire) { w.Encrypt = true },
+		"encrypt_scope": func(w *CaptureElementWire) { w.EncryptScope = "names" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := elementWire(el("#secret", "sealed element text"), el("#other", "more"))
+			mut(&w)
+			req, err := w.analyzeRequest()
+			require.NoError(t, err)
+			assert.Empty(t, req.Elements)
+			assert.Equal(t, "sealed element text\n\nmore", req.Content)
+		})
+	}
+
+	drv := storageutil.NewTestDriver(t)
+	svc, run := encAnchorEnv(t, drv)
+	w := CaptureElementWire{URL: encAnchorPage, Elements: []CaptureElement{el("#secret", "sealed element text"), el("#other", "more")},
+		CaptureKeepWire: CaptureKeepWire{Pipeline: "regr", Encrypt: true}}
+	res, err := svc.SubmitCapture(ownerCtx(), w)
+	require.NoError(t, err)
+	job, err := svc.Queue.Get(context.Background(), res.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, job.UserElements)
+	id := completed(t, run(res.JobID, false))
+	stored, err := drv.Objects().Get(ownerCtx(), id)
+	require.NoError(t, err)
+	require.True(t, stored.Encrypted, "fixture: the object is encrypted")
+	_, has := stored.Metadata[storage.MetadataElements]
+	assert.False(t, has, "parts stored on an encrypted object: %v", stored.Metadata)
+}
+
+// Should a job asking for encryption carry parts all the same (the
+// service never writes one), the worker drops them.
+func TestWorker_EncryptedDraftDropsElements(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	svc, run := encAnchorEnv(t, drv)
+	id := enqueueAndRun(t, svc, run, &storage.Job{ID: "j-enc-el", Payload: encAnchorText, UserEncrypt: true,
+		UserElements: storage.ElementRefs{{Selector: "#secret", Heading: "Secret"}}}, false)
+	stored, err := drv.Objects().Get(ownerCtx(), id)
+	require.NoError(t, err)
+	require.True(t, stored.Encrypted)
+	_, has := stored.Metadata[storage.MetadataElements]
+	assert.False(t, has, "metadata %v", stored.Metadata)
+}
+
+// A content-hash repeat whose job carries parts writes them to the
+// stored object (it does not return early for want of a note or data).
+func TestWorker_RepeatWritesElements(t *testing.T) {
+	svc, driver := jpEnv(t)
+	first := jpRun(t, svc, driver, &storage.Job{ID: "j-el-a", Payload: "the same element text", Source: "https://example.com/a",
+		UserElements: storage.ElementRefs{{Selector: "#one"}}}, false)
+	require.Equal(t, storage.JobCompleted, first.Status, "job error: %s", first.Error)
+	moved := storage.ElementRefs{{Selector: "#two", Heading: "Moved"}}
+	again := jpRun(t, svc, driver, &storage.Job{ID: "j-el-b", Payload: "the same element text", Source: "https://example.com/a",
+		UserElements: moved}, false)
+	require.Equal(t, storage.JobCompleted, again.Status, "job error: %s", again.Error)
+	require.Equal(t, first.ResultID, again.ResultID, "the same content reinforces")
+	refs, _ := storage.ElementsOf(regrGet(t, driver, first.ResultID).Metadata)
+	assert.Equal(t, moved, refs)
+}
+
+// Under duplicates.policy drop, an unkeyed repeat of a stored element
+// capture settles on the stored object with no job, and its parts
+// replace the stored ones. An encrypted repeat carries none and changes
+// nothing.
+func TestCaptureElement_DropPolicyCarriesElements(t *testing.T) {
+	svc, driver := jpEnv(t)
+	const body = "a table cell captured twice"
+	meta := map[string]any{}
+	storage.ElementRefs{{Selector: "#first"}}.SetOn(&meta)
+	require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+		ID: "el-stored", Type: "text", RawContent: body, TextContent: body, Source: "https://example.com/report",
+		Status: storage.ObjectStatusActive, CreatedAt: regrNow, UpdatedAt: regrNow, ReinforcementCount: 1,
+		ContentHash: storageutil.ContentHash(body, "https://example.com/report"), Metadata: meta,
+	}))
+	svc.Cfg.Duplicates = config.DuplicatesConfig{Policy: "drop", CheckExact: true}
+
+	res, err := svc.SubmitCapture(ownerCtx(), elementWire(CaptureElement{Selector: "#second", Content: body, Heading: "Second"}))
+	require.NoError(t, err)
+	assert.Equal(t, "el-stored", res.JobID, "the stored object's id: nothing enqueued")
+	assert.Equal(t, 0, jobCount(t, driver))
+	refs, _ := storage.ElementsOf(regrGet(t, driver, "el-stored").Metadata)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#second", Heading: "Second"}}, refs)
+
+	enc := elementWire(el("#third", body))
+	enc.Encrypt = true
+	_, err = svc.SubmitCapture(ownerCtx(), enc)
+	require.NoError(t, err)
+	refs, _ = storage.ElementsOf(regrGet(t, driver, "el-stored").Metadata)
+	assert.Equal(t, storage.ElementRefs{{Selector: "#second", Heading: "Second"}}, refs, "an encrypted repeat carries no parts")
+}
+
+// A keyed re-capture carries its parts to the stored object it updates.
+func TestCaptureElement_KeyedUpdateCarriesElements(t *testing.T) {
+	refs := storage.ElementRefs{{Selector: "#new", Heading: "New"}}
+	sub := AnalyzeRequest{SourceKey: "k", Elements: refs}.submission(ownerCtx())
+	assert.Equal(t, refs, sub.Elements)
+
+	obj := &storage.KnowledgeObject{}
+	storage.ElementRefs{{Selector: "#old"}}.SetOn(&obj.Metadata)
+	sub.Apply(obj)
+	got, _ := storage.ElementsOf(obj.Metadata)
+	assert.Equal(t, refs, got)
+}
+
+// Every expiry drops the parts, whatever the scope redacted: they come
+// from the page as captured.
+func TestExpiryRedaction_DropsElements(t *testing.T) {
+	for name, plan := range map[string]expiry.ScopePlan{
+		"raw content": {RawContent: true},
+		"note only":   {InboxNote: true},
+		"patterns":    expiry.ClassifyScope("email"),
+		"metadata":    {Metadata: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obj := &storage.KnowledgeObject{RawContent: "mail a@example.com", Metadata: map[string]any{"title": "T"}, InboxNote: "n"}
+			storage.ElementRefs{{Selector: "#mail", Heading: "Contact"}}.SetOn(&obj.Metadata)
+			_, err := applyExpiryRedaction(context.Background(), obj, "x", plan, nil)
+			require.NoError(t, err)
+			_, ok := storage.ElementsOf(obj.Metadata)
+			assert.False(t, ok, "metadata %v", obj.Metadata)
+			if !plan.Metadata {
+				assert.Equal(t, "T", obj.Metadata["title"])
+			}
+		})
+	}
+}

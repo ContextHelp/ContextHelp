@@ -123,6 +123,11 @@ type AnalyzeRequest struct {
 	// metadata storage.MetadataAnchor on the result. Capture-only, like
 	// the link fields. The zero value is none.
 	Anchor storage.QuoteAnchor `json:"-"`
+	// Elements are an element capture's parts in order (selector and
+	// heading, no content), stored as metadata storage.MetadataElements
+	// on the result. Capture-only, like the anchor; empty on an encrypted
+	// capture, which keeps no selectors or headings.
+	Elements storage.ElementRefs `json:"-"`
 	// listOf is the list object an item capture links its result into
 	// (captureItem): one the caller sees, or the one it just created
 	// under its own list key. It is recorded on the job as UserListOf,

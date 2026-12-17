@@ -88,8 +88,8 @@ func TestCaptureCLIEvaFixtures(t *testing.T) {
 	checkCLIFixture(t, "capture-selection.cli-owner.json",
 		run(db, "a passage", "capture", "selection", "https://example.com/otters", "--stdin", "--pipeline", "text.short"))
 	checkCLIFixture(t, "capture-element.cli-owner.json",
-		run(db, "element text", "capture", "element", "https://example.com/otters", "--selector", "#main", "--stdin",
-			"--pipeline", "text.short"))
+		run(db, `[{"selector":"#main","content":"element text","heading":"Otters"},{"selector":"#more","content":"more text"}]`,
+			"capture", "element", "https://example.com/otters", "--elements-file", "-", "--pipeline", "text.short"))
 	checkCLIFixture(t, "capture-item.cli-owner.json",
 		run(db, "an item", "capture", "item", "--list-url", "https://papers.example.com/search",
 			"--source", "https://papers.example.com/p/1", "--stdin", "--pipeline", "text.short"))

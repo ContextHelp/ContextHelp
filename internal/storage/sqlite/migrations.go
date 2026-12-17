@@ -436,6 +436,9 @@ var migrations = []migration{
 	// Migration 084: the lateral edges (refers_to_canonical, discovered_by)
 	// are unique per pair (partial unique index on the edges table).
 	{Version: 84, fn: migrate084LateralEdgesUnique},
+	// Migration 085: jobs.user_elements, an element capture's parts
+	// (selector, heading) on their way to the worker.
+	{Version: 85, fn: migrate085JobElements},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

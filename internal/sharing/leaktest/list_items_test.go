@@ -529,7 +529,7 @@ func listKeyCannotBeSquatted(t *testing.T, newDriver driverFunc) {
 			{"/capture/page", map[string]any{"url": squatListURL, "content": "a squatting page", "pipeline": "text.short", "source_key": key}},
 			{"/capture/selection", map[string]any{"url": squatListURL, "selection": "a squatting passage", "pipeline": "text.short", "source_key": key}},
 			{"/capture/selection", map[string]any{"url": key, "selection": "a squatting passage", "pipeline": "text.short"}},
-			{"/capture/element", map[string]any{"url": key, "selector": "p", "content": "a squatting element", "pipeline": "text.short"}},
+			{"/capture/element", map[string]any{"url": key, "elements": []map[string]any{{"selector": "p", "content": "a squatting element"}}, "pipeline": "text.short"}},
 			{"/capture/item", itemCaptureBody("https://leak.example/writer-list", key)},
 		} {
 			r, err := f.HTTP(ctx, writer, http.MethodPost, c.path, c.body)

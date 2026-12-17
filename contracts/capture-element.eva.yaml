@@ -1,7 +1,9 @@
 # `POST /api/v1/capture/element` response contract — Tier-1 deterministic.
 #
-# Element capture: the text content of one DOM element (named by its
-# selector), ingested as is under the page URL as source.
+# Element capture: an ordered list of DOM elements (each named by its
+# selector, with its text and an optional heading), ingested as one
+# object under the page URL as source: the texts joined in order by a
+# blank line.
 #
 # The endpoint answers 202 with job_id (the map written by
 # internal/server/http.enqueueCapture), one of (docs/api/api-rest.md,
