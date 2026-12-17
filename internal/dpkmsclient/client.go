@@ -201,7 +201,7 @@ func (c *Client) send(ctx context.Context, r Request) (int, []byte, error) {
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		return 0, nil, c.statusError(resp.StatusCode, body)
+		return 0, nil, c.statusError(resp.StatusCode, resp.Header, body)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

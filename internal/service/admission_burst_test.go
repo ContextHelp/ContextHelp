@@ -279,3 +279,42 @@ func TestAdmissionSyncAllFeeds(t *testing.T) {
 	rateLimited(t, err, admission.ScopePrincipal)
 	assert.Empty(t, none.JobIDs)
 }
+
+func jsonlRecords(from, n int) string {
+	var b []byte
+	for i := from; i < from+n; i++ {
+		b = fmt.Appendf(b, "{\"content\":\"record %d\",\"type\":\"text\"}\n", i)
+	}
+	return string(b)
+}
+
+// Batch import admits records in order and stops at the first refusal:
+// a 300-record batch with a full bucket enqueues 120, is partial, names
+// the row to resend from and when, and marks no record failed. The row
+// counts lines that failed to parse. With the bucket empty nothing is
+// admitted and the refusal is the error.
+func TestAdmissionBatchImport(t *testing.T) {
+	clk := newAdmissionClock()
+	svc := admittedService(t, clk)
+	svc.Pipes.Upsert("batch.import", &pipeline.Pipeline{PipelineName: "batch.import"})
+	ctx := ownerCtx()
+	content := jsonlRecords(0, 10) + "not json\n" + jsonlRecords(10, 290)
+	res, err := svc.CreateBatch(ctx, content, ImportFormatJSONL)
+	require.NoError(t, err)
+	require.NotNil(t, res.NotAdmittedFrom)
+	assert.Equal(t, PerScopePerMinute+1, *res.NotAdmittedFrom, "the row after 120 admitted records and one bad line")
+	assert.Equal(t, "partial", res.Status)
+	assert.Equal(t, PerScopePerMinute, res.Completed)
+	assert.Equal(t, 1, res.Failed, "only the bad line failed")
+	rateLimited(t, res.Refusal, admission.ScopePrincipal)
+	assert.Equal(t, PerScopePerMinute, pendingIn(t, svc, "owner"))
+
+	_, err = svc.CreateBatch(ctx, jsonlRecords(0, 5), ImportFormatJSONL)
+	rateLimited(t, err, admission.ScopePrincipal)
+
+	clk.Advance(time.Minute)
+	whole, err := svc.CreateBatch(ctx, jsonlRecords(500, 100), ImportFormatJSONL)
+	require.NoError(t, err)
+	assert.Nil(t, whole.NotAdmittedFrom, "a batch that fits is admitted whole")
+	assert.Equal(t, "completed", whole.Status)
+}
