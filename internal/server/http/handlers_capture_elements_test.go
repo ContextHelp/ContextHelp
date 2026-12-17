@@ -1,6 +1,7 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -132,4 +133,32 @@ func TestCaptureElement_RefusalCodes(t *testing.T) {
 			assert.Equal(t, 0, countJobs(t, ts))
 		})
 	}
+}
+
+// A capture holds at most 50 elements: 50 is accepted, 51 is 400
+// INVALID_REQUEST naming the count and the limit, nothing enqueued.
+func TestCaptureElement_CountLimit(t *testing.T) {
+	many := func(n int) []map[string]any {
+		out := make([]map[string]any, n)
+		for i := range out {
+			out[i] = map[string]any{"selector": fmt.Sprintf("#e%d", i), "content": "x"}
+		}
+		return out
+	}
+	t.Run("50 accepted", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		code, resp := postCapture(t, ts, "/api/v1/capture/element", map[string]any{"url": elementsPage, "pipeline": "text.short", "elements": many(50)})
+		assert.Equal(t, http.StatusAccepted, code, "%v", resp)
+		assert.Equal(t, 1, countJobs(t, ts))
+	})
+	t.Run("51 refused", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		code, resp := postCapture(t, ts, "/api/v1/capture/element", map[string]any{"url": elementsPage, "pipeline": "text.short", "elements": many(51)})
+		assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
+		assert.Contains(t, resp["raw"], `"code":"INVALID_REQUEST"`)
+		assert.Contains(t, resp["raw"], "elements: 51 items, the limit is 50")
+		assert.Equal(t, 0, countJobs(t, ts))
+	})
 }
