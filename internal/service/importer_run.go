@@ -122,16 +122,16 @@ func importerMeta(kind string, req ImporterRunRequest) (map[string]any, error) {
 		if strings.TrimSpace(req.AccessToken) == "" {
 			return nil, fmt.Errorf("%w: access_token is required", ErrInvalidSubmission)
 		}
+		// The Dropbox fetcher has no time filter; a cursor resumes a sync.
+		if req.Since != nil {
+			return nil, fmt.Errorf("%w: since does not apply to dropbox; use cursor", ErrInvalidSubmission)
+		}
 		meta["dropbox_token"] = req.AccessToken
 		meta["dropbox_path"] = req.Path
 		meta["dropbox_recursive"] = req.Recursive
 		if req.Cursor != "" {
 			meta["dropbox_cursor"] = req.Cursor
 		}
-		if req.MaxItems > 0 {
-			meta["dropbox_max_items"] = req.MaxItems
-		}
-		return meta, nil
 	}
 	if req.Since != nil {
 		meta[kind+"_since"] = req.Since.UTC().Format(time.RFC3339)
