@@ -1788,6 +1788,21 @@ capture in the outbox. Nothing is sent yet: "Capture N" in the panel
 submits the pending captures, counted against the daily limit, and the
 `capture.submit` job sends them.
 
+- A send that cannot reach the server, or gets a 5xx, is tried again: at
+  most 8 attempts per capture. The wait before retry n is drawn at random
+  from 30 s (the browser's alarm minimum) to 30 s + 2^(n−1) s, so the 7
+  waits fall between 30 s and 94 s each, and all of them together between
+  3.5 and about 5.6 min. The random spread keeps many queued captures
+  from hitting a recovering server together. The growing part stops at
+  5 min (not reached within 8 attempts).
+- A 503 with `Retry-After` (seconds or an HTTP date) sets the next wait
+  instead: what the server asked, at least 30 s and at most 1 h. A wait
+  still uses an attempt. No wait is ever longer than 1 h. A `Retry-After`
+  that cannot be read is ignored. A 429 is a refusal for now: the capture
+  is kept as refused, not retried, and its `Retry-After` is not waited on.
+- After the 8th failed attempt the capture is marked failed and offers
+  Retry (see Capture status).
+
 - The capture is bound to the server configured in options when it is
   staged; the worker takes the server from its settings, never from the
   caller.
