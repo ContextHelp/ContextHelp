@@ -97,3 +97,23 @@ func TestResendOnlyWhenAllowed(t *testing.T) {
 		t.Fatalf("with Resend: %v, %d requests", err, n.Load())
 	}
 }
+
+// A submission that reached no server (connection refused) is not resent,
+// even when the request allows a resend: it fails at once with the
+// cannot-connect exit code 70.
+func TestNoResendWhenNoServerAnswered(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	sleeps := 0
+	p := DefaultRetryPolicy(2)
+	p.Sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+	c, _ := New(Endpoint{URL: url}, WithRetry(p))
+	err := c.Do(context.Background(), Request{Method: http.MethodPost, Path: "/x", Body: 1, Resend: 2}, nil)
+	if exitOf(err) != output.ExitPrerequisite {
+		t.Fatalf("exit %d, want %d: %v", exitOf(err), output.ExitPrerequisite, err)
+	}
+	if sleeps != 0 {
+		t.Fatalf("%d resend waits, want none", sleeps)
+	}
+}
