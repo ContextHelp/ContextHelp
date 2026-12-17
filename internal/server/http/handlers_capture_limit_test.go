@@ -64,3 +64,44 @@ func bigElements(n int) []map[string]any {
 	}
 	return out
 }
+
+// POST /capture/element reads at most service.MaxCaptureElementBodyBytes
+// on every instance, private ones included: past it is 413
+// PAYLOAD_TOO_LARGE before the body is decoded, and nothing is queued. The
+// largest body the per-element limits allow is under it.
+func TestCaptureElement_BodyCapOnEveryInstance(t *testing.T) {
+	for _, access := range []string{config.AccessPrivate, config.AccessProtected} {
+		t.Run(access, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			ts.svc.Cfg.Server.Access = access
+			ts.svc.Cfg.Server.MaxAnalyzeBytes = 0
+			over := map[string]any{"url": "https://limit.example/el", "elements": []any{
+				map[string]any{"selector": "#a", "content": strings.Repeat("a", service.MaxCaptureElementBodyBytes)},
+			}}
+			code, resp := postCapture(t, ts, "/api/v1/capture/element", over)
+			require.Equal(t, http.StatusRequestEntityTooLarge, code, "%.300v", resp)
+			var e ErrorEnvelope
+			require.NoError(t, json.Unmarshal([]byte(resp["raw"]), &e), "%.300v", resp)
+			assert.Equal(t, "PAYLOAD_TOO_LARGE", e.Error.Code)
+			assert.Equal(t, "request body over the element capture limit", e.Error.Message)
+			assert.Equal(t, 0, countJobs(t, ts))
+		})
+	}
+	t.Run("largest allowed elements fit", func(t *testing.T) {
+		ts := newTestServerBundle(t)
+		defer ts.Close()
+		ts.svc.Cfg.Server.Access = config.AccessPrivate
+		elems := make([]any, service.MaxCaptureElements)
+		for i := range elems {
+			sel := fmt.Sprintf("#e%d", i)
+			elems[i] = map[string]any{
+				"selector": sel + strings.Repeat("x", service.MaxCaptureSelectorBytes-len(sel)),
+				"content":  strings.Repeat("a", service.MaxCaptureElementBytes),
+				"heading":  strings.Repeat("é", service.MaxCaptureHeadingRunes),
+			}
+		}
+		code, resp := postCapture(t, ts, "/api/v1/capture/element", map[string]any{"url": "https://limit.example/el", "elements": elems})
+		assert.NotEqual(t, http.StatusRequestEntityTooLarge, code, "%.300v", resp)
+	})
+}

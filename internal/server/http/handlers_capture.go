@@ -54,10 +54,16 @@ func CaptureSelection(svc *service.Service) http.HandlerFunc {
 // an element without a selector 400 MISSING_SELECTOR, one with blank
 // content 400 MISSING_CONTENT; any other refused element (limits,
 // characters, a repeated selector, a heading on an encrypted or
-// logged-in capture) 400 INVALID_REQUEST naming its index.
+// logged-in capture) 400 INVALID_REQUEST naming its index. The body is
+// read up to service.MaxCaptureElementBodyBytes on every instance (or
+// the analyze limit where lower); past it is 413 PAYLOAD_TOO_LARGE.
 func CaptureElement(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		data, err := io.ReadAll(analyzeRequestBody(w, r, svc))
+		data, err := io.ReadAll(elementRequestBody(w, r, svc))
+		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body over the element capture limit")
+			return
+		}
 		if err != nil {
 			writeBodyReadError(w, err)
 			return
@@ -73,6 +79,17 @@ func CaptureElement(svc *service.Service) http.HandlerFunc {
 		}
 		submitCapture(w, r, svc, req)
 	}
+}
+
+// elementRequestBody is the element capture body, read up to
+// service.MaxCaptureElementBodyBytes on every instance, or the analyze
+// body limit (analyzeRequestBody) where that is lower.
+func elementRequestBody(w http.ResponseWriter, r *http.Request, svc *service.Service) io.Reader {
+	limit := int64(service.MaxCaptureElementBodyBytes)
+	if analyze := svc.AnalyzeBodyLimit(); analyze > 0 && analyze < limit {
+		limit = analyze
+	}
+	return http.MaxBytesReader(w, r.Body, limit)
 }
 
 // decodeCaptureBody decodes a capture body into req, read up to the

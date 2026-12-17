@@ -110,6 +110,12 @@ const (
 	captureElementSeparator = "\n\n"
 )
 
+// MaxCaptureElementBodyBytes caps the bytes read of one element capture
+// body, on every instance: the most MaxCaptureElements elements can
+// carry within the per-element limits (content, selector, a heading of
+// 4-byte runes) plus 64 KiB for keys, quoting and the other fields.
+const MaxCaptureElementBodyBytes = MaxCaptureElements*(MaxCaptureElementBytes+MaxCaptureSelectorBytes+4*MaxCaptureHeadingRunes) + 64<<10
+
 // CaptureItemWire is the body of POST /api/v1/capture/item: one item of
 // a list or grid. Source is the item's normalized link; without one the
 // item is keyed on the list URL and its content (ItemSource). source_key
