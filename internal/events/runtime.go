@@ -103,7 +103,8 @@ type ReplayRepeatedPayload struct {
 	WindowS         int    `json:"window_s"`
 }
 
-// PrincipalRatePayload is one principal's submission count.
+// PrincipalRatePayload is one scope key's submission count. Principal is
+// a restricted principal's ID, empty for the owner and other scopes.
 type PrincipalRatePayload struct {
 	SchemaVersion int    `json:"schema_version"`
 	Principal     string `json:"principal"`

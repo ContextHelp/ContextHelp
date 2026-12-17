@@ -190,23 +190,27 @@ func (s *Service) noteReplay(ctx context.Context, id string) {
 		ReplaysInWindow: n, WindowS: int(ReplayEventWindow.Seconds())})
 }
 
-// noteSubmission counts admitted new work, and, for a restricted
-// principal, records principal.rate_exceeded past PrincipalSubmissionsEvent
-// within PrincipalEventWindow, once per principal per window.
+// noteSubmission counts admitted new work per scope key and records
+// principal.rate_exceeded past PrincipalSubmissionsEvent within
+// PrincipalEventWindow, once per scope key per window. It is visibility,
+// not admission: the owner and system callers, whom the admission
+// limits do not refuse, are counted too. The event names a restricted
+// principal's ID; it is empty for the other scopes.
 func (s *Service) noteSubmission(ctx context.Context, scope admission.Scope) {
 	ev := s.observed()
 	ev.window.add(&ev.window.submitted, ev.now())
-	if scope.Class != admission.ClassPrincipal {
+	if scope.IsZero() {
 		return
 	}
+	key := scope.String()
 	ev.mu.Lock()
-	n := ev.submissions.add(scope.ID, ev.now())
+	n := ev.submissions.add(key, ev.now())
 	ev.mu.Unlock()
-	if n <= PrincipalSubmissionsEvent || ev.rates.IsDuplicate(scope.ID) {
+	if n <= PrincipalSubmissionsEvent || ev.rates.IsDuplicate(key) {
 		return
 	}
 	s.record(ctx, events.TopicPrincipalRateExceeded, events.PrincipalRatePayload{
-		SchemaVersion: events.RuntimeSchemaVersion, Principal: scope.ID, Count: n,
+		SchemaVersion: events.RuntimeSchemaVersion, Principal: principalOf(scope), Count: n,
 		WindowS: int(PrincipalEventWindow.Seconds())})
 }
 
