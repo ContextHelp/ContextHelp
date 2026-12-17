@@ -20,3 +20,12 @@ func ObjectPlanOf(ctx context.Context, v Viewer, d storage.StorageDriver, id str
 	}
 	return v.ObjectPlan(a.of(id)), nil
 }
+
+// StructuredTypes lists the types that have a structured renderer.
+func StructuredTypes() []string {
+	out := make([]string, 0, len(structuredRenderers))
+	for typ := range structuredRenderers {
+		out = append(out, typ)
+	}
+	return out
+}

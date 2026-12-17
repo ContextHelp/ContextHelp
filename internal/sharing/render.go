@@ -69,9 +69,9 @@ type Rendered struct {
 // r projects, and records what it withholds.
 type structuredRenderer func(r *renderer, out *storage.KnowledgeObject)
 
-// structuredRenderers holds the renderer of each structured type. A
-// structured renderer for a type that captures produce (text) must call
-// withholdCaptureContext where it withholds the content, as generic does.
+// structuredRenderers holds the renderer of each structured type. Each
+// must call withholdCaptureContext where it withholds the stored
+// content, as generic does: capture metadata may sit on any type.
 var structuredRenderers = map[string]structuredRenderer{
 	projection.TypeContact: renderContact,
 }
@@ -325,7 +325,8 @@ func (r *renderer) filterGraph(g *storage.ObjectGraph, rewrite func(storage.Grap
 // fields, the metadata keys of those fields, the tags when projected,
 // and the graph as the card node rebuilt from the projected card
 // fields plus the note node when the note is projected and its class
-// allowed. A field whose declared class the viewer excludes is
+// allowed. The stored text is always withheld, and with it any page
+// text a capture kept beside it (withholdCaptureContext). A field whose declared class the viewer excludes is
 // withheld whatever the policy projects. Everything else a contact
 // carries (summaries, sections, other nodes, other metadata) is derived
 // from the stored card and withheld.
@@ -338,6 +339,7 @@ func renderContact(r *renderer, out *storage.KnowledgeObject) {
 		out.Tags = slices.Clone(obj.Tags)
 	}
 	r.withhold(FieldContent, obj.RawContent, obj.TextContent)
+	r.withholdCaptureContext()
 	r.withhold(FieldSummary, obj.Summaries...)
 	for _, s := range obj.Sections {
 		r.withhold(FieldSections, s.Title, s.Content)
