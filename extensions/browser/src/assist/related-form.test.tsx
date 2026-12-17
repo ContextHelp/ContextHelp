@@ -98,6 +98,7 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
         return { captureId: 'c1' };
       },
       submit: async () => undefined,
+      pick: async () => ({ selector: 'main', url: 'https://example.com/post', title: '', preview: '' }),
       list: async () => [] as Capture[],
     },
     inbox: { send: async () => ({ captureId: 'n1' }) },

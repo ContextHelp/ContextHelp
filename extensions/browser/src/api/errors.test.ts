@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { GRANT_DENIED } from '../models/captures';
 import { CaptureOff, CaptureRefused } from '../models/outbound';
 import { LimitReached, NotImplemented } from '../services/contracts';
 import { describeError } from './errors';
@@ -16,6 +17,7 @@ describe('describeError: capture refusals, fixed text, no URL', () => {
     ['CaptureRefused server', new CaptureRefused('server'), 'Pages of your ctxt server are not captured.'],
     ['CaptureRefused scheme', new CaptureRefused('scheme'), 'This page cannot be captured.'],
     ['CaptureRefused origin', new CaptureRefused('origin'), 'The page changed while it was read, so nothing was captured. Clip again.'],
+    ['GrantDenied', Object.assign(new Error('access not held'), { name: 'GrantDenied' }), GRANT_DENIED],
     ['NotImplemented', new NotImplemented('capture: content script in tab'), 'This browser cannot capture from the page yet.'],
   ])('%s, as thrown and as it arrives over messaging', (_, err, text) => {
     expect(describeError(err)).toBe(text);

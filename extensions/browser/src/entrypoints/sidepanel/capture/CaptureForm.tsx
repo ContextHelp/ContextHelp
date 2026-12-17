@@ -1,6 +1,6 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { describeError } from '../../../api/errors';
-import { useFormDraft, type FormDraftStore } from '../../../assist/related-draft';
+import { useFormDraft, type FormDraftStore, type StagedElement } from '../../../assist/related-draft';
 import { useRelated } from '../../../assist/related-hooks';
 import { RelatedSection } from '../../../assist/RelatedList';
 import { SeenBefore } from '../../../assist/SeenBefore';
@@ -10,6 +10,8 @@ import { useIsOwner } from '../../../data/capture-hooks';
 import { useActiveProfile } from '../../../data/hooks';
 import type { CaptureKind, Stance } from '../../../models/captures';
 import type { Page } from '../../../page';
+import type { CaptureService } from '../../../services/contracts';
+import { normalizeUrl } from '../../../url/normalize';
 import type { FormPreview } from '../../../services/preview';
 import { UNAVAILABLE_TEXT } from '../../../models/settings';
 import type { SettingsView } from '../../../worker/settings';
@@ -33,6 +35,8 @@ import { NothingToSend, Refused, send, type Senders } from './send';
 
 /** What the form calls: the worker's services and the browser's active tab. */
 export interface FormServices extends Senders {
+  /** As `Senders`, plus the Element tab's pick (nothing staged or sent). */
+  capture: Senders['capture'] & Pick<CaptureService, 'pick'>;
   /**
    * Asks for `scripting` and host access for the site of `url` in one
    * prompt (resolves true at once when both are held). Called first thing
@@ -106,7 +110,7 @@ const PAGE_REFUSED = 'Only http and https pages can be captured.';
 const KINDS: ReadonlyArray<{ kind: CaptureKind; tab: string; submit: string }> = [
   { kind: 'page', tab: 'Page', submit: 'Clip page' },
   { kind: 'selection', tab: 'Highlight', submit: 'Clip selection' },
-  { kind: 'element', tab: 'Element', submit: 'Pick element' },
+  { kind: 'element', tab: 'Element', submit: 'Clip element' },
   { kind: 'note', tab: 'Note', submit: 'Send to inbox' },
 ];
 
@@ -127,6 +131,13 @@ function withToken(text: string, token: string): string {
   const head = text.trimEnd();
   return head ? `${head} ${token}` : token;
 }
+
+/** Under a picked element while the shown page is not the one it was picked on: it is not sent there. */
+export const PICKED_ELSEWHERE = 'Picked on another page. Go back to it to clip, or pick again here.';
+
+/** Whether `element` was picked on `page`: the same tab, at the same URL. */
+const pickedOn = (element: StagedElement, page: Page | null): boolean =>
+  !!page?.captureUrl && element.tabId === page.tabId && normalizeUrl(element.url) === page.captureUrl;
 
 /** The element picker was cancelled; matched by name, as it crosses messaging as plain data. */
 const isPickCancelled = (e: unknown): boolean => (e as { name?: unknown } | null)?.name === 'PickerCancelled';
@@ -191,6 +202,75 @@ const PageLines = ({ page }: { page: Page }) => (
   </>
 );
 
+/**
+ * The Element tab's pick: Pick element while none is staged; once picked,
+ * the element's text and selector with Pick again and Clear. Nothing is
+ * sent from here: the form's submit sends the staged element.
+ */
+function PickedElementSection({
+  element,
+  page,
+  picking,
+  onPick,
+  onClear,
+  id,
+  focusPick,
+  onFocused,
+}: {
+  element: StagedElement | null;
+  page: Page | null;
+  picking: boolean;
+  onPick: () => void;
+  onClear: () => void;
+  id: string;
+  /**
+   * Focus the pick button once: after Clear or a pick, the button that had
+   * focus is gone or was disabled. `onFocused` tells the form it was used.
+   */
+  focusPick: boolean;
+  onFocused: () => void;
+}) {
+  // Moved once, when the pick has ended: a re-pick keeps the same button mounted.
+  const pickRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusPick || picking || !pickRef.current) return;
+    pickRef.current.focus();
+    onFocused();
+  }, [focusPick, picking, element, onFocused]);
+  const pick = (label: string) => (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="self-start"
+      disabled={picking || !page?.captureUrl || page.tabId === undefined}
+      aria-busy={picking || undefined}
+      ref={pickRef}
+      onClick={onPick}
+    >
+      {label}
+    </Button>
+  );
+  if (element === null) return pick('Pick element');
+  const here = pickedOn(element, page);
+  return (
+    <section aria-labelledby={`${id}-label`} aria-describedby={here ? undefined : `${id}-elsewhere`} className="grid gap-2 text-sm">
+      <span id={`${id}-label`} className={LABEL}>
+        Picked element
+      </span>
+      <p className="break-words whitespace-pre-line">{element.preview || '(no text)'}</p>
+      <p className="text-xs break-all text-muted-foreground">{element.selector}</p>
+      {!here && <Help id={`${id}-elsewhere`}>{PICKED_ELSEWHERE}</Help>}
+      <div className="flex items-center gap-2">
+        {pick('Pick again')}
+        <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+          Clear
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 const Refusal = ({ text }: { text: string }) => (
   <Alert variant="destructive">
     <AlertDescription>{text}</AlertDescription>
@@ -216,7 +296,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
 
   // Kept outside the form: opening a related object and coming back keeps it.
   const [draft, updateDraft] = useFormDraft(draftStore);
-  const { kind, pickedStance, hint, note, text } = draft;
+  const { kind, pickedStance, hint, note, text, element } = draft;
   const setKind = (v: CaptureKind) => updateDraft({ kind: v });
   const setPickedStance = (v: Partial<Record<CaptureKind, Stance | null>>) => updateDraft({ pickedStance: v });
   const setHint = (v: string) => updateDraft({ hint: v });
@@ -234,6 +314,9 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const attachTo = kind !== 'note' && seen && draft.attachTo === seen.objectId ? seen.objectId : undefined;
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [picking, setPicking] = useState(false);
+  const [focusPick, setFocusPick] = useState(false);
+  const focusUsed = useCallback(() => setFocusPick(false), []);
 
   // Shown only: the worker stamps the profile.
   const { profile, unreadable } = useActiveProfile();
@@ -250,8 +333,13 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const fallbackStance = kind === 'selection' ? savedStances.highlight : savedStances.page;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
-  // A note's source is the shown tab, so it needs a tab that can be captured too.
-  const ready = !!page?.captureUrl && page.tabId !== undefined && (kind !== 'note' || text.trim() !== '');
+  // A note's source is the shown tab, so it needs a tab that can be captured
+  // too; an element, one picked on the shown page.
+  const ready =
+    !!page?.captureUrl &&
+    page.tabId !== undefined &&
+    (kind !== 'note' || text.trim() !== '') &&
+    (kind !== 'element' || (element !== null && pickedOn(element, page)));
   const current = KINDS.find((k) => k.kind === kind)!;
   // The page is previewed while Page would capture it: not while sending,
   // nor after a send until the next edit.
@@ -266,6 +354,29 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
       if (status.kind === 'done' || status.kind === 'error') setStatus({ kind: 'idle' });
     };
 
+  /**
+   * Pick element: start the picker in the shown tab and stage what the
+   * user clicks, replacing any staged element. Nothing is sent.
+   */
+  async function pick() {
+    if (!page?.captureUrl || page.tabId === undefined || picking) return;
+    const tabId = page.tabId;
+    // First, before any await: Firefox drops the user action after one.
+    const asked = services.clipAccess.request(page.url);
+    setPicking(true);
+    if (status.kind === 'done' || status.kind === 'error') setStatus({ kind: 'idle' });
+    await asked.catch(() => false);
+    try {
+      updateDraft({ element: { ...(await services.capture.pick(tabId)), tabId } });
+      setFocusPick(true);
+    } catch (e) {
+      // Esc in the page (or a new pick) ended the picker: the user's choice, not a failure.
+      if (!isPickCancelled(e)) setStatus({ kind: 'error', text: messageOf(e) });
+    } finally {
+      setPicking(false);
+    }
+  }
+
   async function submit() {
     setSubmitted(true);
     if (!ready || sending) return;
@@ -278,16 +389,15 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
     // Feedback is the owner's: the server refuses a capture carrying another caller's.
     const feedback = owner ? suggestions.feedback() : [];
     try {
-      await send({ kind, tabId: page?.tabId, text, hint, note, stance, feedback, attachTo }, services);
+      const selector = kind === 'element' ? element?.selector : undefined;
+      await send({ kind, tabId: page?.tabId, text, hint, note, stance, feedback, attachTo, selector }, services);
       setStatus({ kind: 'done', text: DONE[kind] });
-      updateDraft({ hint: '', note: '', text: '', pickedStance: {}, attachTo: null });
+      updateDraft({ hint: '', note: '', text: '', pickedStance: {}, attachTo: null, ...(kind === 'element' ? { element: null } : {}) });
       suggestions.reset();
       created.reset();
       setSubmitted(false);
     } catch (e) {
-      // Esc in the page (or a new pick) ended the picker: the user's choice, not a failure.
-      if (isPickCancelled(e)) setStatus({ kind: 'idle' });
-      else setStatus({ kind: 'error', text: messageOf(e) });
+      setStatus({ kind: 'error', text: messageOf(e) });
     }
   }
 
@@ -334,6 +444,23 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
                       />
                       <Help id={`${ids}-text-hint`}>{NOTE_TEXT_HINT}</Help>
                     </Field>
+                  </div>
+                ) : k.kind === 'element' ? (
+                  <div className="flex flex-col gap-4">
+                    <PageSummary page={page} />
+                    <PickedElementSection
+                      element={element}
+                      page={page}
+                      picking={picking}
+                      onPick={() => void pick()}
+                      onClear={() => {
+                        setFocusPick(true);
+                        edit((v: null) => updateDraft({ element: v }))(null);
+                      }}
+                      id={`${ids}-picked`}
+                      focusPick={focusPick}
+                      onFocused={focusUsed}
+                    />
                   </div>
                 ) : (
                   <PageSummary page={page} />

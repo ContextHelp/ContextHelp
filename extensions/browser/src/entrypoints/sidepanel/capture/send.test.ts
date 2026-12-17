@@ -54,6 +54,12 @@ describe('send: one user action', () => {
     expect(w.requests[0]).toEqual({ kind, tabId: 5, meta: {} });
   });
 
+  it('element: names the picked element, so the worker reads it instead of starting the picker', async () => {
+    const w = senders();
+    await send(draft({ kind: 'element', selector: 'main > table', note: 'n' }), w.s);
+    expect(w.requests[0]).toEqual({ kind: 'element', tabId: 5, selector: 'main > table', meta: { note: 'n' } });
+  });
+
   it('carries hints, mentions, note and the picked stance; never a profile (the worker stamps it)', async () => {
     const w = senders();
     await send(draft({ hint: '#go @project.ctxt plain \\@lit', note: ' why ', stance: 'agree' }), w.s);

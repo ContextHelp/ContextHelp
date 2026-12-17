@@ -22,6 +22,7 @@ import {
   MAX_ANCHOR_EXACT_BYTES,
   MAX_NOTE_BYTES,
   MAX_SELECTION_BYTES,
+  MAX_SELECTOR_BYTES,
   MAX_TITLE_CHARS,
   codePoints,
   utf8Bytes,
@@ -29,7 +30,7 @@ import {
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
 import { SETTINGS_DEFAULTS, SettingsUnavailable } from '../models/settings';
 import { profileFor, type PickedProfile } from '../server-change';
-import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService } from '../services/contracts';
+import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService, type PickedElement } from '../services/contracts';
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
@@ -54,6 +55,25 @@ import {
 } from './page-staging';
 import type { Store } from './settings';
 import type { GuardedStore } from './settings-store';
+
+/** How much of a picked element's markdown the side panel is shown (`pick`). */
+export const PICK_PREVIEW_CHARS = 280;
+
+/** `text`, cut to `PICK_PREVIEW_CHARS` code points with an ellipsis when longer. */
+function previewOf(text: string): string {
+  const cps = [...text.trim()];
+  return cps.length > PICK_PREVIEW_CHARS ? `${cps.slice(0, PICK_PREVIEW_CHARS).join('')}…` : cps.join('');
+}
+
+/** A picked element's selector as a request may name it: non-blank text within `MAX_SELECTOR_BYTES`. */
+const isSelector = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && utf8Bytes(v) <= MAX_SELECTOR_BYTES;
+
+/** Access to the tab's site is not held (`readyTab`); `site` is its URL, kept only as an origin. */
+class Denied extends Error {
+  constructor(readonly site: string) {
+    super(GRANT_DENIED);
+  }
+}
 
 /** A re-clip of the same content within this window answers the earlier capture. */
 export const DEDUPE_WINDOW_MS = 60_000;
@@ -440,9 +460,9 @@ export class CaptureWorker implements CaptureService {
     this.now = deps.now ?? Date.now;
   }
 
-  async request({ kind, tabId, meta }: CaptureRequest): Promise<{ captureId: string }> {
-    const { captures, tabs, tabInfo, content } = this.deps;
+  async request({ kind, tabId, meta, selector }: CaptureRequest): Promise<{ captureId: string }> {
     if (meta.stance !== undefined && !isStanceValue(meta.stance)) throw new TypeError('capture: invalid stance');
+    if (selector !== undefined && (kind !== 'element' || !isSelector(selector))) throw new TypeError('capture: invalid selector');
     const s = await this.deps.settings();
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
@@ -450,11 +470,54 @@ export class CaptureWorker implements CaptureService {
     // Refused before the tab is touched, like the profile.
     stampedPipeline(s);
 
-    // The page URL is the browser's, never the content script's. The
-    // browser withholds it until host access (or activeTab) is held, so
-    // the refusals are split around `ensure`: a private window is always
-    // known and refused first; a URL already readable is refused here
-    // too, before the grant is checked.
+    let url: string;
+    try {
+      url = await this.readyTab(tabId, s, serverOrigin);
+    } catch (e) {
+      if (!(e instanceof Denied)) throw e;
+      // Kept until discarded, so only the site, not the page; a site never
+      // readable leaves no record.
+      const refused = await this.deps.captures.refuse(
+        { ...common, kind, url: originOfPage(e.site), title: '', sourceKey: '', fingerprint: '' },
+        GRANT_DENIED,
+      );
+      return { captureId: refused.id };
+    }
+
+    // A picked element is read again where it was picked: the top frame.
+    const r = await this.deps.content.extract(tabId, kind, ...(selector !== undefined ? [{ selector, frameId: 0 }] : []));
+    if (selector !== undefined && r.selector !== selector) throw new CaptureRefused('origin');
+    return this.stageRead({ ...r, kind }, url, common, s, tabId);
+  }
+
+  async pick(tabId: number): Promise<PickedElement> {
+    const s = await this.deps.settings();
+    const serverOrigin = originOf(s.serverUrl);
+    let url: string;
+    try {
+      url = await this.readyTab(tabId, s, serverOrigin);
+    } catch (e) {
+      // Nothing is staged, so nothing is kept: the refusal itself.
+      throw e instanceof Denied ? new GrantDenied() : e;
+    }
+    const r = await this.deps.content.extract(tabId, 'element');
+    if (r.kind !== 'element' || !r.selector) throw new CaptureRefused('origin');
+    if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+    return { selector: r.selector, url, title: r.title, preview: previewOf(r.content ?? '') };
+  }
+
+  /**
+   * The tab's URL once its content script is ready to be read: the
+   * browser's, never the page's. The browser withholds it until host
+   * access (or activeTab) is held, so the refusals are split around
+   * `ensure`: a private window is always known and refused first; a URL
+   * already readable is refused here too, before the grant is checked.
+   * Read again once access is held: scheme, server, the domain lists, and
+   * the tab still on the origin it was on. Access not held is `Denied`,
+   * naming the site when it can be read.
+   */
+  private async readyTab(tabId: number, s: CaptureSettings, serverOrigin: string): Promise<string> {
+    const { tabs, tabInfo } = this.deps;
     const before = await tabInfo.get(tabId);
     if (before.incognito) throw new CaptureRefused('incognito');
     if (before.url !== undefined) checkDomain(capturableUrl(before, serverOrigin), s.rules);
@@ -463,26 +526,13 @@ export class CaptureWorker implements CaptureService {
       await tabs.ensure(tabId);
     } catch (e) {
       if (!isGrantDenied(e)) throw e;
-      // Kept until discarded, so only the site, not the page; a site never
-      // readable leaves no record.
-      const site = before.url ?? capturableUrl(await tabInfo.get(tabId), serverOrigin);
-      const refused = await captures.refuse(
-        { ...common, kind, url: originOfPage(site), title: '', sourceKey: '', fingerprint: '' },
-        GRANT_DENIED,
-      );
-      return { captureId: refused.id };
+      throw new Denied(before.url ?? capturableUrl(await tabInfo.get(tabId), serverOrigin));
     }
 
-    // Read again once access is held, before anything is read from the
-    // page: scheme, server, the domain lists, and the tab still on the
-    // origin it was on.
     const url = capturableUrl(await tabInfo.get(tabId), serverOrigin);
     checkDomain(url, s.rules);
     if (before.url !== undefined && originOfPage(before.url) !== originOfPage(url)) throw new CaptureRefused('origin');
-
-    const r = await content.extract(tabId, kind);
-    if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
-    return this.stage({ ...r, kind }, url, common, s, tabId);
+    return url;
   }
 
   /**

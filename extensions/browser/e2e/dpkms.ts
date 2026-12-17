@@ -288,6 +288,8 @@ export interface Counted {
   method: string;
   path: string;
   status: number;
+  /** The request body as sent, UTF-8; empty when it had none. */
+  body: string;
 }
 
 export interface CountingProxy {
@@ -320,6 +322,9 @@ export async function startProxy(target: string, { port = 0, rewriteJson }: Prox
   const server = http.createServer((req, res) => {
     const method = req.method ?? 'GET';
     const pathname = new URL(req.url ?? '/', 'http://proxy').pathname;
+    // Kept as it streams through: the request is piped upstream unchanged.
+    const sent: Buffer[] = [];
+    req.on('data', (c: Buffer) => sent.push(c));
     const up = http.request(
       {
         hostname: upstream.hostname,
@@ -332,7 +337,7 @@ export async function startProxy(target: string, { port = 0, rewriteJson }: Prox
           : { ...req.headers, host: upstream.host },
       },
       (upRes) => {
-        log.push({ method, path: pathname, status: upRes.statusCode ?? 0 });
+        log.push({ method, path: pathname, status: upRes.statusCode ?? 0, body: Buffer.concat(sent).toString('utf8') });
         if (!rewriteJson || !String(upRes.headers['content-type'] ?? '').startsWith('application/json')) {
           res.writeHead(upRes.statusCode ?? 502, upRes.headers);
           upRes.pipe(res);

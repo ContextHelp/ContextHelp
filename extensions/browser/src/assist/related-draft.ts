@@ -1,5 +1,9 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { CaptureKind, Stance } from '../models/captures';
+import type { PickedElement } from '../services/contracts';
+
+/** The Element tab's pick, held until it is sent or cleared, with the tab it was picked in. */
+export type StagedElement = PickedElement & { tabId: number };
 
 /**
  * The capture form's draft. Held outside the form so opening a related
@@ -16,6 +20,8 @@ export interface FormDraft {
   text: string;
   /** "Add to it": the seen-before object the next capture becomes part of; null: a new capture. */
   attachTo: string | null;
+  /** The Element tab's picked element; null: none picked. A pick again replaces it. */
+  element: StagedElement | null;
 }
 
 export const EMPTY_DRAFT: Readonly<FormDraft> = Object.freeze({
@@ -25,6 +31,7 @@ export const EMPTY_DRAFT: Readonly<FormDraft> = Object.freeze({
   note: '',
   text: '',
   attachTo: null,
+  element: null,
 });
 
 export interface FormDraftStore {

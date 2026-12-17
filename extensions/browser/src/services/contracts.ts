@@ -44,7 +44,27 @@ export interface CaptureRequest {
   kind: ExtractKind;
   tabId: number;
   meta: CaptureMeta;
+  /**
+   * Element only: the element `pick` answered, read from the tab's top
+   * frame instead of starting the picker. Absent: the picker starts.
+   */
+  selector?: string;
 }
+
+/**
+ * The element the picker took (`pick`): what the side panel shows while it
+ * is staged there. Nothing is stored or sent; a capture of it reads the
+ * element again by `selector`.
+ */
+// Type alias: it crosses the message bus.
+export type PickedElement = {
+  selector: string;
+  /** The tab's URL as the browser reports it. */
+  url: string;
+  title: string;
+  /** The element's markdown, cut short for display. */
+  preview: string;
+};
 
 /**
  * Stages, submits, retries and lists captures; the worker sends them. Job
@@ -57,6 +77,13 @@ export interface CaptureService {
    * same content within a minute answers the earlier capture's id.
    */
   request(input: CaptureRequest): Promise<{ captureId: string }>;
+  /**
+   * Start the element picker in the tab and answer the element the user
+   * clicks; nothing is staged or sent. The same refusals as `request`
+   * before the tab is touched; access not held is `GrantDenied`, with no
+   * record kept. Esc in the page passes the picker's cancel through.
+   */
+  pick(tabId: number): Promise<PickedElement>;
   /**
    * "Capture N": count the pending captures against the daily limit and
    * send them. A batch that would pass the limit is refused whole with

@@ -18,6 +18,8 @@ export interface Draft {
   feedback?: SuggestionFeedback[];
   /** "Add to it": the object a clip becomes part of; never on a note. */
   attachTo?: string;
+  /** Element only: the picked element, read again by the worker on send. */
+  selector?: string;
 }
 
 export interface Senders {
@@ -52,7 +54,7 @@ function metaOf(d: Draft) {
 
 /**
  * One user action, sent: a note goes to the inbox service with the tab it
- * shows as its source; a clip is staged
+ * shows as its source; an element is the one picked in the form; a clip is staged
  * for the tab (`request`) and that one capture submitted at once (the
  * form's submit is "Capture 1"). A re-clip of the same content within a
  * minute answers the earlier capture: already submitted, it counts as
@@ -74,6 +76,7 @@ export async function send(d: Draft, s: Senders): Promise<void> {
     kind: d.kind as ExtractKind,
     tabId: d.tabId,
     meta: { ...metaOf(d), ...feedback, ...attach },
+    ...(d.kind === 'element' && d.selector !== undefined ? { selector: d.selector } : {}),
   });
   try {
     await s.capture.submit([captureId]);

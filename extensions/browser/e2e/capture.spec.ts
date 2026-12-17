@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import {
   ARTICLE_TITLE,
   GRANTED_TIMEOUT_MS,
@@ -70,6 +71,77 @@ test('pick element: Esc in the page ends the pick without an error', async ({ ex
   await expect(pick).not.toHaveAttribute('aria-busy', 'true');
   await expect(pick).toBeEnabled();
   await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: 'Picked element' })).toHaveCount(0);
+  expect(server.proxy.count('POST', '/api/v1/capture/element')).toBe(0);
+});
+
+/** In `page`, once the picker is armed (its outline host follows the body), click `selector`. */
+async function pickIn(page: Page, selector: string) {
+  await page.bringToFront();
+  await page.waitForFunction(() => document.documentElement.lastElementChild !== document.body);
+  await page.click(selector);
+  await page.waitForFunction(() => document.documentElement.lastElementChild === document.body);
+}
+
+// Picking stages the element in the Element tab; nothing is sent until
+// Clip element, which sends it once with the note and tag typed after the pick.
+test('pick element: staged without a send; Clip element sends it once with the note and tag', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+
+  await panel.getByRole('tab', { name: 'Element' }).click();
+  await expect(panel.getByRole('region', { name: 'Current page' })).toContainText(ARTICLE_TITLE);
+  const clip = panel.getByRole('button', { name: 'Clip element' });
+  await expect(clip).toBeDisabled();
+
+  await panel.getByRole('button', { name: 'Pick element' }).click();
+  await pickIn(page, 'article p >> nth=0');
+  const picked = panel.getByRole('region', { name: 'Picked element' });
+  await expect(picked).toContainText('Apples grow on trees');
+  await expect(clip).toBeEnabled();
+  // A pick alone sends nothing, however long the form waits.
+  await panel.waitForTimeout(500);
+  expect(server.proxy.count('POST', '/api/v1/capture/element')).toBe(0);
+
+  await panel.getByRole('combobox', { name: 'Hints' }).fill('apples');
+  await panel.getByRole('combobox', { name: 'Note (optional)' }).fill('why it matters');
+  await clip.click();
+
+  await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/element')).toBe(1);
+  const [post] = server.proxy.requests('POST', '/api/v1/capture/element');
+  const body = JSON.parse(post.body) as Record<string, unknown>;
+  expect(body).toMatchObject({ url: site.article, note: 'why it matters', hints: ['apples'] });
+  expect(body.selector).toEqual(expect.any(String));
+  expect(String(body.content)).toContain('Apples grow on trees');
+  await expect(picked).toHaveCount(0);
+  await expect(clip).toBeDisabled();
+  await panel.waitForTimeout(500);
+  expect(server.proxy.count('POST', '/api/v1/capture/element')).toBe(1);
+});
+
+// Pick again replaces the staged element; Clear removes it and turns
+// Clip element off. Neither sends anything.
+test('pick element: pick again replaces it, clear removes it, nothing sent', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+
+  await panel.getByRole('tab', { name: 'Element' }).click();
+  await panel.getByRole('button', { name: 'Pick element' }).click();
+  await pickIn(page, 'article p >> nth=0');
+  const picked = panel.getByRole('region', { name: 'Picked element' });
+  await expect(picked).toContainText('Apples grow on trees');
+
+  await panel.getByRole('button', { name: 'Pick again' }).click();
+  await pickIn(page, 'article p >> nth=1');
+  await expect(picked).toContainText('A second paragraph');
+  await expect(picked).not.toContainText('Apples grow on trees');
+
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect(picked).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Clip element' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Pick element' })).toBeEnabled();
   expect(server.proxy.count('POST', '/api/v1/capture/element')).toBe(0);
 });
 

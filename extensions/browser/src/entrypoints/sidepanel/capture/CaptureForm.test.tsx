@@ -5,7 +5,7 @@ import { memoryRouteStore, memorySwitcherStore } from '../../../worker/testing/n
 import type { Capture } from '../../../models/captures';
 import { CaptureOff, CaptureRefused } from '../../../models/outbound';
 import type { Page } from '../../../page';
-import { LimitReached, type CaptureRequest } from '../../../services/contracts';
+import { LimitReached, type CaptureRequest, type PickedElement } from '../../../services/contracts';
 import type { InboxNote } from '../../../services/inbox';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,7 +20,7 @@ jest.mock('../../../settings', () => ({
 }));
 
 import { Sidebar } from '../Sidebar';
-import { CaptureForm, NOTE_REFUSED, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
+import { CaptureForm, NOTE_REFUSED, PICKED_ELSEWHERE, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
 const PROFILES = [
@@ -41,6 +41,10 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
   const options: string[] = [];
   const previews: string[] = [];
   let fail: unknown;
+  /** What the next picks answer, in order; the last one repeats. */
+  const picked: Array<PickedElement | Error> = [
+    { selector: 'main > table', url: PAGE.url, title: 'A post', preview: '| a | b |' },
+  ];
   const access = { answer: Promise.resolve(true) as Promise<boolean> };
   const services: FormServices = {
     clipAccess: {
@@ -58,6 +62,12 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       },
       submit: async (ids) => void calls.push(`submit ${ids.join(',')}`),
       list: async () => [] as Capture[],
+      pick: async (tabId) => {
+        calls.push(`pick tab=${tabId}`);
+        const next = picked.length > 1 ? picked.shift()! : picked[0];
+        if (next instanceof Error) throw next;
+        return next;
+      },
     },
     inbox: {
       send: async (n) => {
@@ -124,6 +134,8 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
     settingsSaved,
     unmount: view.unmount,
     failWith: (e: unknown) => (fail = e),
+    /** The picks to answer next, in order. */
+    picks: (...next: Array<PickedElement | Error>) => picked.splice(0, picked.length, ...next),
   };
 }
 
@@ -243,37 +255,12 @@ describe('capture form: clip', () => {
     expect(w.requests[0].meta.hints).toEqual(['reading']);
   });
 
-  it.each([
-    ['Highlight', 'selection', 'Clip selection'],
-    ['Element', 'element', 'Pick element'],
-  ] as const)('%s tab: requests a %s capture', async (name, kind, button) => {
+  it('Highlight tab: requests a selection capture', async () => {
     const w = setup();
     await ready();
-    pickTab(name);
-    fireEvent.click(await screen.findByRole('button', { name: button }));
-    await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', `request ${kind} tab=5`, 'submit c1']));
-  });
-
-  it('Esc while picking: no error, nothing submitted, the button can pick again', async () => {
-    const w = setup();
-    await ready();
-    pickTab('Element');
-    // As the cancel arrives from the tab through the worker: a plain error carrying the picker's name.
-    w.failWith(Object.assign(new Error('element picker cancelled'), { name: 'PickerCancelled' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
-    await waitFor(() => expect(w.requests).toHaveLength(1));
-    await waitFor(() => expect((submitButton('Pick element') as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(sends(w.calls)).not.toContain('submit c1');
-  });
-
-  it('a pick that fails otherwise still says so', async () => {
-    const w = setup();
-    await ready();
-    pickTab('Element');
-    w.failWith(new Error('no content script'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Something went wrong. Try again.');
+    pickTab('Highlight');
+    fireEvent.click(await screen.findByRole('button', { name: 'Clip selection' }));
+    await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request selection tab=5', 'submit c1']));
   });
 
   it('a page that cannot be captured: says so, submit off', async () => {
@@ -432,6 +419,8 @@ describe('capture form: stance', () => {
     expect(w.requests[0].meta).not.toHaveProperty('stance');
     pickTab('Element');
     fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
+    await screen.findByRole('region', { name: 'Picked element' });
+    fireEvent.click(submitButton('Clip element'));
     await waitFor(() => expect(w.requests).toHaveLength(2));
     expect(w.requests[1].meta).not.toHaveProperty('stance');
   });
@@ -573,5 +562,151 @@ describe('capture form: ingest preview', () => {
     await waitFor(() => expect(w.previews).toEqual(['hold 5']));
     w.unmount();
     expect(w.previews).toEqual(['hold 5', 'release 5']);
+  });
+});
+
+describe('capture form: Element tab, the pick staged until submit', () => {
+  const picked = () => screen.queryByRole('region', { name: 'Picked element' });
+  const clip = () => submitButton('Clip element') as HTMLButtonElement;
+
+  async function pickOne(w: ReturnType<typeof setup>) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
+    await waitFor(() => expect(picked()).not.toBeNull());
+    return w;
+  }
+
+  it('submit is off until an element is picked; picking asks for access, then picks, and sends nothing', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await screen.findByRole('button', { name: 'Pick element' });
+    expect(clip().disabled).toBe(true);
+    await pickOne(w);
+    expect(sends(w.calls)).toEqual(['access https://example.com/post', 'pick tab=5']);
+    expect(w.requests).toEqual([]);
+    expect(within(picked()!).getByText('| a | b |')).toBeTruthy();
+    expect(within(picked()!).getByText('main > table')).toBeTruthy();
+    expect(clip().disabled).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pick again' }));
+  });
+
+  it('focus is moved once: a later visit to the Element tab leaves it where it is', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await pickOne(w);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pick element' }));
+    pickTab('Page');
+    tab('Page').focus();
+    pickTab('Element');
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Pick element' }));
+  });
+
+  it('submit sends the picked element once with the note and hints, then clears it', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await pickOne(w);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: 'tables' } });
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'why it matters' } });
+    fireEvent.click(clip());
+    await waitFor(() => expect(sends(w.calls)).toContain('submit c1'));
+    expect(w.requests).toEqual([
+      { kind: 'element', tabId: 5, selector: 'main > table', meta: { hints: ['tables'], note: 'why it matters' } },
+    ]);
+    expect(await screen.findByText('Captured.')).toBeTruthy();
+    await waitFor(() => expect(picked()).toBeNull());
+    expect(clip().disabled).toBe(true);
+  });
+
+  it('Enter in a field submits the picked element, as on the other tabs', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await pickOne(w);
+    fireEvent.submit(screen.getByRole('combobox', { name: 'Hints' }).closest('form')!);
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].selector).toBe('main > table');
+  });
+
+  it('pick again replaces the staged element', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    w.picks(
+      { selector: 'main > table', url: PAGE.url, title: 'A post', preview: '| a | b |' },
+      { selector: 'aside > ul', url: PAGE.url, title: 'A post', preview: '- one' },
+    );
+    await pickOne(w);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick again' }));
+    await waitFor(() => expect(within(picked()!).queryByText('aside > ul')).not.toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pick again' }));
+    expect(within(picked()!).queryByText('main > table')).toBeNull();
+    fireEvent.click(clip());
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].selector).toBe('aside > ul');
+  });
+
+  it('clear removes the staged element; submit off again', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await pickOne(w);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(picked()).toBeNull();
+    expect(clip().disabled).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pick element' }));
+  });
+
+  it('kept across a switch to another kind tab and back', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await pickOne(w);
+    pickTab('Page');
+    pickTab('Element');
+    expect(picked()).not.toBeNull();
+    expect(clip().disabled).toBe(false);
+  });
+
+  it('kept on another page, but not sent there: submit off until back on the page it was picked on', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    await pickOne(w);
+    await w.switchTo({ tabId: 5, title: 'Next', url: 'https://example.com/next', captureUrl: 'https://example.com/next' });
+    expect(picked()).not.toBeNull();
+    expect(picked()!.getAttribute('aria-describedby')).toBe(screen.getByText(PICKED_ELSEWHERE).id);
+    expect(clip().disabled).toBe(true);
+    await w.switchTo(PAGE);
+    expect(screen.queryByText(PICKED_ELSEWHERE)).toBeNull();
+    expect(clip().disabled).toBe(false);
+  });
+
+  it('Esc while picking: no error, nothing staged or sent, Pick element works again', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    // As the cancel arrives from the tab through the worker: a plain error carrying the picker's name.
+    w.picks(Object.assign(new Error('element picker cancelled'), { name: 'PickerCancelled' }));
+    const pick = await screen.findByRole('button', { name: 'Pick element' });
+    fireEvent.click(pick);
+    await waitFor(() => expect(sends(w.calls)).toContain('pick tab=5'));
+    await waitFor(() => expect((pick as HTMLButtonElement).disabled).toBe(false));
+    expect(pick.getAttribute('aria-busy')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(picked()).toBeNull();
+    expect(w.requests).toEqual([]);
+  });
+
+  it('a pick that fails otherwise says so; nothing staged', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    w.picks(new Error('no content script'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Something went wrong. Try again.');
+    expect(picked()).toBeNull();
   });
 });

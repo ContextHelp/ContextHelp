@@ -5,7 +5,7 @@
  * prototype) can still be told apart.
  */
 
-import { NEEDS_RECAPTURE } from '../models/captures';
+import { GRANT_DENIED, NEEDS_RECAPTURE } from '../models/captures';
 import { CAPTURE_OFF, REFUSED_TEXT } from '../models/outbound';
 import { UNAVAILABLE_TEXT } from '../models/settings';
 
@@ -101,6 +101,8 @@ function describeRefusal(e: unknown): string | undefined {
     }
     case 'CaptureRefused':
       return REFUSED_TEXT[reason as keyof typeof REFUSED_TEXT] ?? REFUSED_TEXT.scheme;
+    case 'GrantDenied':
+      return GRANT_DENIED;
     case 'NotImplemented':
       return NOT_YET;
     default:

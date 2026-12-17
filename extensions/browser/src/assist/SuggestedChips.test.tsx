@@ -56,6 +56,7 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
         return { captureId: 'c1' };
       },
       submit: async () => undefined,
+      pick: async () => ({ selector: 'main', url: 'https://example.com/post', title: '', preview: '' }),
       list: async () => [] as Capture[],
     },
     inbox: {

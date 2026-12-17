@@ -28,6 +28,7 @@ import {
   DEDUPE_WINDOW_MS,
   GrantDenied,
   PENDING_CAPTURE_LIMIT,
+  PICK_PREVIEW_CHARS,
   StagingFull,
   readCaptureSettings,
   readHighlightStance,
@@ -1407,5 +1408,109 @@ describe('capture request: attach_to', () => {
     const err = await w.request(ARTICLE, { attachTo: attachTo as never }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TypeError);
     expect(await w.captures.list()).toHaveLength(0);
+  });
+});
+
+describe('pick: the side panel picks an element, nothing staged', () => {
+  it('starts the picker in the tab once ready and answers the element; nothing stored, nothing sent', async () => {
+    const w = world();
+    w.pages.set(7, ELEMENT);
+    const picked = await w.worker.pick(7);
+    expect(picked).toEqual({ selector: ELEMENT.selector, url: ELEMENT.url, title: 'A post', preview: ELEMENT.content });
+    expect(w.ensured).toEqual([7]);
+    expect(w.extracted).toEqual([{ tabId: 7, kind: 'element' }]);
+    expect(await w.captures.list()).toEqual([]);
+    await w.jobs.settled();
+    expect(w.calls).toEqual([]);
+  });
+
+  it(`the preview is the element's markdown cut to ${PICK_PREVIEW_CHARS} characters`, async () => {
+    const w = world();
+    w.pages.set(1, { ...ELEMENT, content: 'x'.repeat(PICK_PREVIEW_CHARS + 50) });
+    expect((await w.worker.pick(1)).preview).toBe(`${'x'.repeat(PICK_PREVIEW_CHARS)}…`);
+  });
+
+  it.each([
+    ['incognito', { url: ELEMENT.url, incognito: true }],
+    ['server', { url: `${SERVER}/s/abc`, incognito: false }],
+    ['scheme', { url: 'chrome://settings/', incognito: false }],
+  ] as const)('a %s tab: CaptureRefused before the tab is touched', async (reason, facts) => {
+    const w = world();
+    w.tabFacts.set(1, facts);
+    const err = await w.worker.pick(1).catch((e: unknown) => e);
+    expect((err as CaptureRefused).reason).toBe(reason);
+    expect(w.ensured).toEqual([]);
+    expect(w.extracted).toEqual([]);
+  });
+
+  it('a site the domain lists refuse: CaptureOff, nothing read', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.settings.rules.domainDeny = ['example.com'];
+    await expect(w.worker.pick(1)).rejects.toBeInstanceOf(CaptureOff);
+    expect(w.extracted).toEqual([]);
+  });
+
+  it('access not granted: GrantDenied, no record kept, nothing read', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.tabs.deny = new GrantDenied();
+    await expect(w.worker.pick(1)).rejects.toBeInstanceOf(GrantDenied);
+    expect(await w.captures.list()).toEqual([]);
+    expect(w.extracted).toEqual([]);
+  });
+
+  it('an answer from another origin, or with no selector: CaptureRefused', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.setAnswer(() => ({ ...ELEMENT, url: 'https://evil.test/' }));
+    await expect(w.worker.pick(1)).rejects.toBeInstanceOf(CaptureRefused);
+    w.setAnswer(() => ({ ...ELEMENT, selector: undefined }));
+    await expect(w.worker.pick(1)).rejects.toBeInstanceOf(CaptureRefused);
+  });
+
+  it('Esc in the page passes the cancel through', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    const cancelled = Object.assign(new Error('element picker cancelled'), { name: 'PickerCancelled' });
+    w.setAnswer(() => {
+      throw cancelled;
+    });
+    await expect(w.worker.pick(1)).rejects.toBe(cancelled);
+  });
+});
+
+describe('capture request: an element already picked', () => {
+  it('reads the named element in the top frame without the picker; sent with the note and hints', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    const { captureId } = await w.worker.request({
+      kind: 'element',
+      tabId: 1,
+      selector: ELEMENT.selector,
+      meta: { note: 'why it matters', hints: ['tables'] },
+    });
+    expect(w.extracted).toEqual([{ tabId: 1, kind: 'element', opts: { selector: ELEMENT.selector, frameId: 0 } }]);
+    await w.send(captureId);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0].path).toBe('/api/v1/capture/element');
+    expect(w.calls[0].body).toMatchObject({ selector: ELEMENT.selector, content: ELEMENT.content, note: 'why it matters', hints: ['tables'] });
+  });
+
+  it('an answer for another element: CaptureRefused, nothing stored', async () => {
+    const w = world();
+    w.pages.set(1, { ...ELEMENT, selector: 'main > p' });
+    await expect(w.worker.request({ kind: 'element', tabId: 1, selector: ELEMENT.selector, meta: {} })).rejects.toBeInstanceOf(
+      CaptureRefused,
+    );
+    expect(await w.captures.list()).toEqual([]);
+  });
+
+  it('a selector on any other kind, or an empty one: TypeError, the tab untouched', async () => {
+    const w = world();
+    w.pages.set(1, ARTICLE);
+    await expect(w.worker.request({ kind: 'page', tabId: 1, selector: 'main', meta: {} })).rejects.toBeInstanceOf(TypeError);
+    await expect(w.worker.request({ kind: 'element', tabId: 1, selector: ' ', meta: {} })).rejects.toBeInstanceOf(TypeError);
+    expect(w.ensured).toEqual([]);
   });
 });
