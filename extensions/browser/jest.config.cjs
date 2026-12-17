@@ -49,5 +49,11 @@ module.exports = {
   // matter its name.
   transformIgnorePatterns: [],
   // A page or route root imports its stylesheet; tests do not load CSS.
-  moduleNameMapper: { '^\\.{1,2}/.*\\.css$': '<rootDir>/src/ui/testing/style-stub.ts' },
+  // React is a peer of the @exo React bindings: one copy, the extension's.
+  // A linked @exo package would otherwise resolve its own checkout's React
+  // and its hooks would run against a second copy.
+  moduleNameMapper: {
+    '^\\.{1,2}/.*\\.css$': '<rootDir>/src/ui/testing/style-stub.ts',
+    '^(react|react-dom)(/.*)?$': '<rootDir>/node_modules/$1$2',
+  },
 };

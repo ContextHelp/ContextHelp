@@ -10,6 +10,7 @@ import { classesIn, installDomShims } from '../../ui/testing/dom';
 import type { Stance } from '../../ui/stance';
 import { CARD_ARM_MS, startCard, type CardController } from './mount';
 import { CARD_GAP, placeCard, type Box } from './place';
+import { stanceName } from '../../ui/testing/stance';
 
 installDomShims();
 
@@ -121,7 +122,7 @@ async function enter(root: HTMLElement, el: Element = dialog(root)) {
   });
 }
 
-const radio = (root: HTMLElement, name: string) => within(root).getByRole('radio', { name });
+const radio = (root: HTMLElement, label: string) => within(root).getByRole('radio', { name: stanceName(label) });
 const dialog = (root: HTMLElement) => within(root).getByRole('dialog', { name: 'Capture selection' });
 const previews = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('[data-preview]'));
 
@@ -538,10 +539,18 @@ describe('capture', () => {
     w = world('neutral');
     select();
     await release();
-    const group = within(w.root()).getByRole('radiogroup');
-    fireEvent.keyDown(group, { key: '5' });
+    // Keys go to the focused stance: focus is on one, never on the group.
+    fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: '5' });
     await enter(w.root(), radio(w.root(), 'Disagree'));
     expect(w.staged.map((d) => d.stance)).toEqual(['disagree']);
+  });
+
+  it('Enter on a stance that is not the picked one captures the picked one', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    await enter(w.root(), radio(w.root(), 'Agree'));
+    expect(w.staged.map((d) => d.stance)).toEqual(['neutral']);
   });
 
   it('no default and none picked: stance null', async () => {

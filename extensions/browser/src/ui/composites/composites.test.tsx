@@ -4,6 +4,9 @@ import type { Profile } from '../../api/types';
 import { classesIn, installDomShims } from '../testing/dom';
 import { buildCss, rules } from '../testing/tailwind';
 import type { Stance } from '../stance';
+import { ratingSheet } from '@exo/rating/styles';
+import { mountInShadow } from '../shadow';
+import { STANCE_APPEARANCE } from './StancePicker';
 import {
   Autocomplete,
   ObjectRow,
@@ -106,11 +109,12 @@ describe('StancePicker', () => {
     );
   }
 
+  // The rating control names each radio by its position and its label.
+  const NAMES = ['1 of 5, Agree', '2 of 5, Lean agree', '3 of 5, Neutral', '4 of 5, Lean disagree', '5 of 5, Disagree'];
+
   it('labels every swatch, not color alone', () => {
     render(<Harness />);
-    for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) {
-      expect(screen.getByRole('radio', { name: l })).toBeTruthy();
-    }
+    for (const n of NAMES) expect(screen.getByRole('radio', { name: n })).toBeTruthy();
   });
 
   it('is a labelled radiogroup whose picked swatch is the checked radio', () => {
@@ -122,8 +126,8 @@ describe('StancePicker', () => {
         .filter((r) => r.getAttribute('aria-checked') === 'true')
         .map((r) => r.getAttribute('aria-label'));
     expect(checked()).toEqual([]);
-    fireEvent.click(within(group).getByRole('radio', { name: 'Lean agree' }));
-    expect(checked()).toEqual(['Lean agree']);
+    fireEvent.click(within(group).getByRole('radio', { name: '2 of 5, Lean agree' }));
+    expect(checked()).toEqual(['2 of 5, Lean agree']);
   });
 
   it('takes its name from a visible label when given one', () => {
@@ -139,6 +143,8 @@ describe('StancePicker', () => {
   it('compact: dashed outlines and says it is optional until a stance is picked', async () => {
     const { container } = render(<Harness size="compact" />);
     const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    // The radiogroup is the control's own element; the picker marks its host.
+    const host = group.closest('[data-slot=rating-host]')!;
     const css = rules(await buildCss(classesIn(container)));
     const dashed = () =>
       within(group)
@@ -146,11 +152,11 @@ describe('StancePicker', () => {
         .filter((r) =>
           css.some((rule) => rule.decls.some(([k, v]) => k === 'border-style' && v === 'dashed') && r.matches(rule.selector)),
         ).length;
-    expect(group.getAttribute('data-unset')).toBe('true');
+    expect(host.getAttribute('data-unset')).toBe('true');
     expect(dashed()).toBe(5);
     expect(screen.getByText('optional · none set')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: 'Neutral' }));
-    expect(group.getAttribute('data-unset')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: '3 of 5, Neutral' }));
+    expect(host.getAttribute('data-unset')).toBeNull();
     expect(dashed()).toBe(0);
     expect(screen.queryByText('optional · none set')).toBeNull();
   });
@@ -164,18 +170,16 @@ describe('StancePicker', () => {
     const seen: Array<Stance | null> = [];
     render(<Harness size="toolbar" onChange={(s) => seen.push(s)} />);
     expect(screen.queryByText('Agree')).toBeNull();
-    for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) {
-      expect(screen.getByRole('radio', { name: l })).toBeTruthy();
-    }
-    fireEvent.keyDown(screen.getByRole('radio', { name: 'Agree' }), { key: '4' });
+    for (const n of NAMES) expect(screen.getByRole('radio', { name: n })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('radio', { name: '1 of 5, Agree' }), { key: '4' });
     expect(seen).toEqual(['lean-disagree']);
   });
 
   it('picks on click and unsets when the same swatch is picked again', () => {
     const seen: Array<Stance | null> = [];
     render(<Harness onChange={(s) => seen.push(s)} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Disagree' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Disagree' }));
+    fireEvent.click(screen.getByRole('radio', { name: '5 of 5, Disagree' }));
+    fireEvent.click(screen.getByRole('radio', { name: '5 of 5, Disagree' }));
     expect(seen).toEqual(['disagree', null]);
   });
 
@@ -186,17 +190,68 @@ describe('StancePicker', () => {
   ])('key %s picks %s while focus is inside', (key, stance) => {
     const seen: Array<Stance | null> = [];
     render(<Harness onChange={(s) => seen.push(s)} />);
-    fireEvent.keyDown(screen.getByRole('radio', { name: 'Agree' }), { key });
+    fireEvent.keyDown(screen.getByRole('radio', { name: '1 of 5, Agree' }), { key });
     expect(seen).toEqual([stance]);
   });
 
   it('ignores other keys and modified digits', () => {
     const seen: Array<Stance | null> = [];
     render(<Harness onChange={(s) => seen.push(s)} />);
-    const el = screen.getByRole('radio', { name: 'Agree' });
+    const el = screen.getByRole('radio', { name: '1 of 5, Agree' });
     fireEvent.keyDown(el, { key: '6' });
     fireEvent.keyDown(el, { key: '1', ctrlKey: true });
     expect(seen).toEqual([]);
+  });
+
+  it('arrows move the pick, wrapping at the ends', () => {
+    const seen: Array<Stance | null> = [];
+    render(<Harness onChange={(s) => seen.push(s)} />);
+    fireEvent.keyDown(screen.getByRole('radio', { name: '1 of 5, Agree' }), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByRole('radio', { name: '2 of 5, Lean agree' }), { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('radio', { name: '1 of 5, Agree' }), { key: 'ArrowLeft' });
+    expect(seen).toEqual(['lean-agree', 'agree', 'disagree']);
+  });
+
+  it.each([
+    ['full', 'icon-label', 'default'],
+    ['compact', 'swatch', 'default'],
+    ['toolbar', 'swatch', 'lg'],
+  ] as const)('%s draws %s items at control size %s', (size, appearance, controlSize) => {
+    render(<StancePicker value={null} onChange={() => {}} size={size} />);
+    const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    expect(group.getAttribute('data-appearance')).toBe(appearance);
+    expect(group.getAttribute('data-size')).toBe(controlSize);
+    expect(STANCE_APPEARANCE[size]).toBe(appearance);
+  });
+
+  it('full shows every label as text', () => {
+    render(<Harness size="full" />);
+    for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) expect(screen.getByText(l)).toBeTruthy();
+  });
+
+  /** Times the control stylesheet is in `root`, adopted or as a style element. */
+  const ratingStylesIn = (root: Document | ShadowRoot) =>
+    ('adoptedStyleSheets' in root ? root.adoptedStyleSheets.filter((s) => s === ratingSheet()).length : 0) +
+    root.querySelectorAll('style[data-exo-rating]').length;
+
+  it('puts the control stylesheet into the page once, however many pickers', () => {
+    render(
+      <>
+        <StancePicker value={null} onChange={() => {}} />
+        <StancePicker value={null} onChange={() => {}} size="toolbar" />
+      </>,
+    );
+    expect(ratingStylesIn(document)).toBe(1);
+  });
+
+  it('puts the control stylesheet into the shadow root it renders in', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const mount = mountInShadow(host, { css: '' });
+    act(() => mount.render(<StancePicker value={null} onChange={() => {}} size="toolbar" />));
+    expect(ratingStylesIn(mount.root)).toBe(1);
+    act(() => mount.unmount());
+    host.remove();
   });
 });
 

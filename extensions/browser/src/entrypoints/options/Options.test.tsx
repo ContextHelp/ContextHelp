@@ -125,6 +125,7 @@ jest.mock('../../services/contracts', () => ({
 }));
 
 import { Options } from './Options';
+import { stanceName } from '../../ui/testing/stance';
 
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
@@ -583,7 +584,7 @@ describe('Options', () => {
       render(<Options />);
       await hydrated();
 
-      expect(checked(HIGHLIGHT)).toEqual(['Neutral']);
+      expect(checked(HIGHLIGHT)).toEqual([stanceName('Neutral')]);
       expect(checked(OTHER)).toEqual([]);
     });
 
@@ -594,16 +595,16 @@ describe('Options', () => {
       await hydrated();
 
       expect(checked(HIGHLIGHT)).toEqual([]);
-      expect(checked(OTHER)).toEqual(['Lean agree']);
+      expect(checked(OTHER)).toEqual([stanceName('Lean agree')]);
     });
 
     it('saves a picked default and an unset one', async () => {
       render(<Options />);
       await hydrated();
 
-      fireEvent.click(within(group(OTHER)).getByRole('radio', { name: 'Disagree' }));
+      fireEvent.click(within(group(OTHER)).getByRole('radio', { name: stanceName('Disagree') }));
       // Picking the checked swatch again clears it.
-      fireEvent.click(within(group(HIGHLIGHT)).getByRole('radio', { name: 'Neutral' }));
+      fireEvent.click(within(group(HIGHLIGHT)).getByRole('radio', { name: stanceName('Neutral') }));
       await click('Save');
 
       expect(mockValues.get('defaultStance')).toBe('disagree');
@@ -615,8 +616,8 @@ describe('Options', () => {
       render(<Options />);
       await hydrated();
 
-      fireEvent.keyDown(within(group(HIGHLIGHT)).getByRole('radio', { name: 'Agree' }), { key: '1' });
-      expect(checked(HIGHLIGHT)).toEqual(['Agree']);
+      fireEvent.keyDown(within(group(HIGHLIGHT)).getByRole('radio', { name: stanceName('Agree') }), { key: '1' });
+      expect(checked(HIGHLIGHT)).toEqual([stanceName('Agree')]);
     });
   });
 

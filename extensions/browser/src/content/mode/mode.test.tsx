@@ -13,6 +13,7 @@ import { startCard, type CardController } from '../card/mount';
 import { INBOX_TEXT_NOTICE } from '../../ui/note-notice';
 import type { Marks } from './marks';
 import { startCaptureMode, type CaptureMode } from './mode';
+import { stanceName } from '../../ui/testing/stance';
 
 installDomShims();
 
@@ -200,7 +201,7 @@ describe('capture mode', () => {
     w = world();
     await captureWithCard(w, 'one');
     await act(async () => {
-      fireEvent.click(within(w.toolbar()!).getByRole('radio', { name: 'Disagree' }));
+      fireEvent.click(within(w.toolbar()!).getByRole('radio', { name: stanceName('Disagree') }));
     });
     select('three');
     await release();

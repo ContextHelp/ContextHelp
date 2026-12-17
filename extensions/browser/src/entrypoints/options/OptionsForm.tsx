@@ -648,7 +648,7 @@ export function OptionsForm() {
             <Separator />
             <Field>
               <span id="openIn" className={LABEL}>{LABELS.openIn}</span>
-              {/* One exclusive choice, written as the stance picker writes its own: one tab stop, arrows between. */}
+              {/* One exclusive choice, written as the stance filter writes its own: one tab stop, arrows between. */}
               <ToggleGroup
                 type="single"
                 variant="outline"

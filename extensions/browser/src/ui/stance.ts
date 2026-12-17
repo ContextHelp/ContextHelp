@@ -20,7 +20,7 @@ export const STANCE_LABEL: Record<Stance, string> = {
   disagree: 'Disagree',
 };
 
-/** Non-color cue carried by every swatch next to its color. */
+/** Non-color cue carried by every stance badge and filter swatch next to its color. */
 export const STANCE_ICON: Record<Stance, LucideIcon> = {
   agree: ChevronsUp,
   'lean-agree': ChevronUp,
@@ -43,22 +43,18 @@ export const STANCE_FILL: Record<Stance | 'none', string> = {
 };
 
 /**
- * Picked toggle item of a stance row (picker, filter): no item fill (the
- * toggle's --accent would sink a swatch under 3:1); a ring and a foreground
- * bar along its bottom edge carry it instead.
+ * Picked toggle item of a toggle row (the stance filter, other single
+ * choices): no item fill (the toggle's --accent would sink a swatch under
+ * 3:1); a ring and a foreground bar along its bottom edge carry it instead.
  */
 export const STANCE_PICKED_ITEM = cn(
   'relative gap-1.5 data-[state=on]:bg-transparent data-[state=on]:ring-2 data-[state=on]:ring-ring',
   'data-[state=on]:after:absolute data-[state=on]:after:inset-x-1.5 data-[state=on]:after:bottom-0.5 data-[state=on]:after:h-0.5 data-[state=on]:after:rounded-full data-[state=on]:after:bg-foreground',
 );
 
-/** The swatch behind a stance's icon: its fill under a foreground icon; `lg` for the toolbar. */
-export function stanceSwatch(stance: Stance, size: 'sm' | 'lg' = 'sm'): string {
-  return cn(
-    'inline-flex items-center justify-center rounded-sm text-stance-foreground',
-    size === 'lg' ? 'size-5' : 'size-4',
-    STANCE_FILL[stance],
-  );
+/** The swatch behind a stance's icon in a toggle row: its fill under a foreground icon. */
+export function stanceSwatch(stance: Stance): string {
+  return cn('inline-flex size-4 items-center justify-center rounded-sm text-stance-foreground', STANCE_FILL[stance]);
 }
 
 /** The stances counted "for" in a spread ("8 for, 3 against"). */

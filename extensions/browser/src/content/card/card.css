@@ -8,6 +8,10 @@
  * src/ui file either starts to use is added here (card-css.test.ts fails
  * until it is).
  */
+/* The shared rating control's layer sits above Tailwind's preflight (base)
+   and below components and utilities, so its items keep their paint and
+   utilities still reach them. First, so it fixes the order. */
+@layer theme, base, exo-rating, components, utilities;
 @import 'tailwindcss' source(none);
 @import '../../ui/tokens.css';
 @import '../../ui/theme.css';
@@ -32,5 +36,4 @@
 @source '../../ui/primitives/card.tsx';
 @source '../../ui/primitives/separator.tsx';
 @source '../../ui/primitives/textarea.tsx';
-@source '../../ui/primitives/toggle-group.tsx';
 @source '../../ui/primitives/toggle.tsx';

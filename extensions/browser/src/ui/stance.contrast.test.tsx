@@ -1,19 +1,23 @@
 /**
- * Every stance swatch stands out (>= 3:1, the non-text contrast
- * minimum) from the ground it sits on at rest, in the light and the dark
- * theme: the surfaces a picker is drawn on (page, card, popover) and the
- * --accent a picked item would paint behind its swatch; as rendered, the
- * unset and the picked state of every size included. The picked state is
- * also perceivable without colour. Each swatch carries a label and an icon.
- * Values are read from tokens.css, never restated here; each token test
- * title carries the measured ratio. Hover grounds are transient: not measured.
+ * Every stance mark stands out (>= 3:1, the non-text contrast minimum)
+ * from what it sits on at rest, in the light and the dark theme: the
+ * surfaces a picker is drawn on (page, card, popover), or the item's own
+ * fill where the control paints one; as rendered by the shared rating
+ * control, the unset and the picked state of every size included, and the
+ * unpicked stances beside a pick. A mark
+ * is a swatch's fill (swatch sizes) or the icon's stroke beside its label
+ * (full). The picked state is also perceivable without colour. Each stance
+ * carries a label and an icon. Values are read from tokens.css and the
+ * control's stylesheet, never restated here; each token test title carries
+ * the measured ratio. Hover grounds are transient: not measured.
  */
 import { render } from '@testing-library/react';
-import { StancePicker } from './composites/StancePicker';
+import { ratingStyles } from '@exo/rating/styles';
+import { STANCE_APPEARANCE, StancePicker } from './composites/StancePicker';
 import { STANCES, STANCE_ICON, STANCE_LABEL } from './stance';
-import { contrast, over, ratio, rgb } from './testing/contrast';
+import { contrast, cssColor, customProps, over, ratio, resolveCustom, resting, rgb, type RGB } from './testing/contrast';
 import { classesIn, installDomShims } from './testing/dom';
-import { buildCss, rules, schemeVars, type Rule } from './testing/tailwind';
+import { buildCss, schemeRules, schemeVars, type Rule } from './testing/tailwind';
 
 installDomShims();
 
@@ -26,101 +30,73 @@ const TOKENS = readFileSync(join(__dirname, 'tokens.css'), 'utf8');
 const SCHEMES = ['light', 'dark'] as const;
 /** Every ground an extension surface paints under a picker. */
 const GROUNDS = ['--background', '--card', '--popover'] as const;
-/** What the shared toggle item paints behind a picked (on) swatch. */
-const PICKED_GROUND = '--accent';
 const SIZES = ['full', 'compact', 'toolbar'] as const;
+type Size = (typeof SIZES)[number];
+type Scheme = (typeof SCHEMES)[number];
 const MIN = 3;
 
 function opacityOf(value: string): number {
   return value.endsWith('%') ? parseFloat(value) / 100 : parseFloat(value);
 }
 
-/** Opacity in effect on `el` at rest (no hover, no focus): last matching rule wins. */
-function restingOpacity(el: Element, css: Rule[]): number {
-  let out = 1;
-  for (const r of css) {
-    const op = r.decls.filter(([k]) => k === 'opacity').pop();
-    if (!op) continue;
-    let hit = false;
-    try {
-      hit = el.matches(r.selector);
-    } catch {
-      continue; // selector jsdom cannot parse (vendor pseudo): not a resting state
-    }
-    if (hit) out = opacityOf(op[1]);
-  }
-  return out;
+/** The rules a rendered picker is drawn with: the utilities its classes build, then the control's own sheet. */
+async function sheetFor(container: Element, scheme: Scheme): Promise<Rule[]> {
+  return schemeRules((await buildCss(classesIn(container))) + ratingStyles, scheme);
+}
+
+/** A resolved colour property of `el` at rest; null when no rule sets it or it is transparent. */
+function paintOn(el: Element, prop: string | string[], css: Rule[], seed: Map<string, string>): RGB | null {
+  const v = resting(el, prop, css);
+  if (v === null) return null;
+  const resolved = resolveCustom(v, customProps(el, css, seed)).trim();
+  return resolved === 'transparent' || resolved === 'inherit' ? null : cssColor(resolved);
 }
 
 /** Product of the resting opacity of `el` and each ancestor up to `root`. */
-function renderedAlpha(el: Element, root: Element, css: Rule[]): number {
+function renderedAlpha(el: Element, root: Element, css: Rule[], seed: Map<string, string>): number {
   let a = 1;
-  for (let n: Element | null = el; n && n !== root.parentElement; n = n.parentElement) a *= restingOpacity(n, css);
+  for (let n: Element | null = el; n && n !== root.parentElement; n = n.parentElement) {
+    const v = resting(n, 'opacity', css);
+    if (v === null) continue;
+    const r = resolveCustom(v, customProps(n, css, seed)).trim();
+    a *= r.endsWith('%') ? parseFloat(r) / 100 : parseFloat(r);
+  }
   return a;
 }
 
-/** background-color in effect on `el` at rest (no hover, no focus): last matching rule wins. */
-function restingBackground(el: Element, css: Rule[]): string | null {
-  let out: string | null = null;
-  for (const r of css) {
-    const bg = r.decls.filter(([k]) => k === 'background-color' || k === 'background').pop();
-    if (!bg) continue;
-    let hit = false;
-    try {
-      hit = el.matches(r.selector);
-    } catch {
-      continue;
-    }
-    if (hit) out = bg[1];
-  }
-  return out;
-}
-
-/**
- * Token painted behind `swatch` at rest: the first holder between it and
- * `root` with a background; null when every holder is transparent (the
- * swatch then sits on the surface).
- */
-function groundBehind(swatch: Element, root: Element, css: Rule[]): string | null {
-  for (let n = swatch.parentElement; n && n !== root.parentElement; n = n.parentElement) {
-    const bg = restingBackground(n, css);
-    if (!bg || bg === 'transparent') continue;
-    const m = /^var\((--[\w-]+)\)$/.exec(bg);
-    if (!m) throw new Error(`untraceable ground behind a swatch: ${bg}`);
-    return m[1];
-  }
-  return null;
-}
-
 interface Drawn {
+  /** The stance mark: a swatch's fill, or the icon's stroke beside a label. */
+  mark: RGB;
+  /** What the mark sits on: its item's own fill, else the surface (null). */
+  ground: RGB | null;
   alpha: number;
-  ground: string | null;
 }
 
-/** Each stance picked in a `size` picker: its swatch's alpha and the token behind it. */
-async function measurePicked(size: (typeof SIZES)[number]): Promise<Record<string, Drawn>> {
+/** How `radio` draws its stance in a picker of `size`, at rest. */
+function drawn(radio: Element, root: Element, size: Size, css: Rule[], seed: Map<string, string>): Drawn {
+  const icon = STANCE_APPEARANCE[size] === 'icon-label';
+  const markEl = icon ? radio.querySelector('svg')! : radio;
+  const mark = paintOn(markEl, icon ? 'color' : ['background', 'background-color'], css, seed);
+  if (!mark) throw new Error(`no stance paint on ${radio.getAttribute('aria-label')}`);
+  let ground: RGB | null = null;
+  for (let n = markEl.parentElement; n && n !== root.parentElement && !ground; n = n.parentElement) {
+    ground = paintOn(n, ['background', 'background-color'], css, seed);
+  }
+  return { mark, ground, alpha: renderedAlpha(markEl, root, css, seed) };
+}
+
+/** Each stance picked in a `size` picker, as drawn in `scheme`. */
+async function measurePicked(size: Size, scheme: Scheme): Promise<Record<string, Drawn>> {
   const out: Record<string, Drawn> = {};
   for (const s of STANCES) {
     const { container, unmount } = render(<StancePicker value={s} onChange={() => {}} size={size} />);
-    const css = rules(await buildCss(classesIn(container)));
+    const css = await sheetFor(container, scheme);
     const root = container.firstElementChild!;
     const radio = container.querySelector('[role="radio"][aria-checked="true"]')!;
-    const swatch = radio.querySelector('[aria-hidden]')!;
-    out[s] = { alpha: renderedAlpha(swatch, root, css), ground: groundBehind(swatch, root, css) };
+    out[s] = drawn(radio, root, size, css, schemeVars(TOKENS, scheme));
     unmount();
   }
   return out;
-}
-
-let pickedGrounds: Promise<Set<string | null>> | undefined;
-/** Every token behind a picked swatch, over every size and stance. */
-function groundsBehindPicked(): Promise<Set<string | null>> {
-  pickedGrounds ??= (async () => {
-    const set = new Set<string | null>();
-    for (const size of SIZES) for (const d of Object.values(await measurePicked(size))) set.add(d.ground);
-    return set;
-  })();
-  return pickedGrounds;
 }
 
 describe('stance swatches', () => {
@@ -128,7 +104,7 @@ describe('stance swatches', () => {
     const vars = schemeVars(TOKENS, scheme);
 
     it('reads every ground and every swatch from the tokens', () => {
-      for (const g of [...GROUNDS, PICKED_GROUND]) expect(vars.get(g)).toMatch(/^#[0-9a-f]{6}$/i);
+      for (const g of GROUNDS) expect(vars.get(g)).toMatch(/^#[0-9a-f]{6}$/i);
       for (const s of STANCES) expect(vars.get(`--stance-${s}`)).toMatch(/^#[0-9a-f]{6}$/i);
     });
 
@@ -141,19 +117,6 @@ describe('stance swatches', () => {
         }),
       )('%s', (_title, r) => {
         expect(r).toBeGreaterThanOrEqual(MIN);
-      });
-    });
-
-    describe(`on ${PICKED_GROUND} (behind a picked swatch, where an item paints it)`, () => {
-      const g = vars.get(PICKED_GROUND)!;
-      it.each(
-        STANCES.map((s) => {
-          const r = contrast(rgb(vars.get(`--stance-${s}`)!), rgb(g));
-          return [`${s} ${g} on ${PICKED_GROUND}: ${ratio(r)}`, r] as const;
-        }),
-      )('%s', async (_title, r) => {
-        const painted = (await groundsBehindPicked()).has(PICKED_GROUND);
-        expect({ ratio: ratio(r), paintedBehindPicked: painted, ok: r >= MIN || !painted }).toMatchObject({ ok: true });
       });
     });
   });
@@ -170,146 +133,177 @@ describe('stance swatches', () => {
   it('labels are distinct', () => {
     expect(new Set(STANCES.map((s) => STANCE_LABEL[s])).size).toBe(STANCES.length);
   });
+
+  it.each([...SIZES])('a %s picker draws an icon in every stance', (size) => {
+    const { container, unmount } = render(<StancePicker value={null} onChange={() => {}} size={size} />);
+    const radios = Array.from(container.querySelectorAll('[role="radio"]'));
+    expect(radios).toHaveLength(STANCES.length);
+    for (const r of radios) expect(r.querySelector('svg')).toBeTruthy();
+    unmount();
+  });
 });
 
-describe.each([
-  ['compact unset', () => <StancePicker value={null} onChange={() => {}} size="compact" />],
-  ['full unset', () => <StancePicker value={null} onChange={() => {}} />],
-  ['toolbar unset', () => <StancePicker value={null} onChange={() => {}} size="toolbar" />],
-] as const)('stance swatches as rendered: %s picker', (name, ui) => {
-  let drawn: Record<string, Drawn>;
+describe.each([...SIZES])('stance marks as rendered: %s picker, unset', (size) => {
   const table: string[] = [];
 
   afterAll(() => {
-    // The measured ratios, printed with the run (swatch x ground x theme).
-    console.log(`${name} picker, as rendered:\n${table.join('\n')}`);
-  });
-
-  beforeAll(async () => {
-    const { container, unmount } = render(ui());
-    const css = rules(await buildCss(classesIn(container)));
-    const root = container.firstElementChild!;
-    drawn = {};
-    for (const radio of Array.from(container.querySelectorAll('[role="radio"]'))) {
-      const swatch = radio.querySelector('[aria-hidden]')!;
-      drawn[radio.getAttribute('aria-label')!] = {
-        alpha: renderedAlpha(swatch, root, css),
-        ground: groundBehind(swatch, root, css),
-      };
-    }
-    unmount();
-  });
-
-  it('draws every swatch at full strength (no fade on the swatch or its holders)', () => {
-    expect(Object.keys(drawn)).toHaveLength(STANCES.length);
-    for (const d of Object.values(drawn)) expect(d.alpha).toBe(1);
+    // The measured ratios, printed with the run (stance x ground x theme).
+    console.log(`${size} picker, unset, as rendered:\n${table.join('\n')}`);
   });
 
   describe.each(SCHEMES)('%s theme', (scheme) => {
     const vars = schemeVars(TOKENS, scheme);
-    it.each(GROUNDS.flatMap((g) => STANCES.map((s) => [s, g] as const)))('%s composited on %s >= 3:1', (s, g) => {
-      const d = drawn[STANCE_LABEL[s]];
+    let marks: Record<string, Drawn>;
+
+    beforeAll(async () => {
+      const { container, unmount } = render(<StancePicker value={null} onChange={() => {}} size={size} />);
+      const css = await sheetFor(container, scheme);
+      const root = container.firstElementChild!;
+      marks = {};
+      for (const radio of Array.from(container.querySelectorAll('[role="radio"]'))) {
+        marks[radio.getAttribute('aria-label')!] = drawn(radio, root, size, css, vars);
+      }
+      unmount();
+    });
+
+    it('draws every stance at full strength (no fade on the mark or its holders)', () => {
+      expect(Object.keys(marks)).toHaveLength(STANCES.length);
+      for (const d of Object.values(marks)) expect(d.alpha).toBe(1);
+    });
+
+    it('draws each stance in its own stance colour', () => {
+      STANCES.forEach((s, i) => {
+        expect(marks[`${i + 1} of 5, ${STANCE_LABEL[s]}`].mark).toEqual(rgb(vars.get(`--stance-${s}`)!));
+      });
+    });
+
+    it.each(GROUNDS.flatMap((g) => STANCES.map((s) => [s, g] as const)))('%s on %s >= 3:1', (s, g) => {
+      const d = marks[`${STANCES.indexOf(s) + 1} of 5, ${STANCE_LABEL[s]}`];
       table.push(compositeRow(vars, scheme, s, g, d));
     });
   });
 });
 
 /**
- * Swatch over the token behind it (or the surface when none) over the
- * surface, against what surrounds it there; logs and asserts >= 3:1.
+ * The mark at its alpha over what is behind it (its item's fill, else the
+ * surface), against that; logs and asserts >= 3:1.
  */
 function compositeRow(vars: Map<string, string>, scheme: string, s: string, surface: string, d: Drawn): string {
-  const under = d.ground ? vars.get(d.ground)! : vars.get(surface)!;
-  const r = contrast(over(vars.get(`--stance-${s}`)!, under, d.alpha), rgb(under));
-  const on = d.ground ? `${d.ground} on ${surface}` : surface;
-  expect({ swatch: s, on, scheme, ratio: ratio(r), ok: r >= MIN }).toMatchObject({ ok: true });
-  return `  ${s.padEnd(13)} ${on.padEnd(24)} ${scheme.padEnd(5)} alpha ${d.alpha} -> ${ratio(r)}`;
+  const under = d.ground ?? rgb(vars.get(surface)!);
+  const r = contrast(over(d.mark, under, d.alpha), under);
+  const on = d.ground ? `its item on ${surface}` : surface;
+  expect({ stance: s, on, scheme, ratio: ratio(r), ok: r >= MIN }).toMatchObject({ ok: true });
+  return `  ${s.padEnd(13)} ${on.padEnd(26)} ${scheme.padEnd(5)} alpha ${d.alpha} -> ${ratio(r)}`;
 }
 
-describe.each([...SIZES])('stance swatches as rendered: %s picker, picked', (size) => {
-  let drawn: Record<string, Drawn>;
+describe.each([...SIZES])('stance marks as rendered: %s picker, picked', (size) => {
   const table: string[] = [];
 
-  beforeAll(async () => {
-    drawn = await measurePicked(size);
-  });
-
   afterAll(() => {
-    console.log(`${size} picker, picked swatch as rendered:\n${table.join('\n')}`);
-  });
-
-  it('draws every picked swatch at full strength', () => {
-    expect(Object.keys(drawn)).toHaveLength(STANCES.length);
-    for (const d of Object.values(drawn)) expect(d.alpha).toBe(1);
+    console.log(`${size} picker, picked stance as rendered:\n${table.join('\n')}`);
   });
 
   describe.each(SCHEMES)('%s theme', (scheme) => {
     const vars = schemeVars(TOKENS, scheme);
-    it.each(GROUNDS.flatMap((g) => STANCES.map((s) => [s, g] as const)))(
-      '%s picked, on what its item paints over %s, >= 3:1',
+    let marks: Record<string, Drawn>;
+
+    beforeAll(async () => {
+      marks = await measurePicked(size, scheme);
+    });
+
+    it('draws every picked stance at full strength', () => {
+      expect(Object.keys(marks)).toHaveLength(STANCES.length);
+      for (const d of Object.values(marks)) expect(d.alpha).toBe(1);
+    });
+
+    it.each(GROUNDS.flatMap((g) => STANCES.map((s) => [s, g] as const)))('%s picked, on %s, >= 3:1', (s, g) => {
+      // Collect the row even when it fails, so the printed table is whole.
+      try {
+        table.push(compositeRow(vars, scheme, s, g, marks[s]));
+      } catch (e) {
+        table.push(`  ${s.padEnd(13)} ${g.padEnd(26)} ${scheme.padEnd(5)} FAIL`);
+        throw e;
+      }
+    });
+  });
+});
+
+describe.each([...SIZES])('stance marks as rendered: %s picker, beside a pick', (size) => {
+  const table: string[] = [];
+
+  afterAll(() => {
+    console.log(`${size} picker, unpicked stances beside a pick, as rendered:\n${table.join('\n')}`);
+  });
+
+  describe.each(SCHEMES)('%s theme', (scheme) => {
+    const vars = schemeVars(TOKENS, scheme);
+    let marks: Record<string, Drawn>;
+
+    beforeAll(async () => {
+      const { container, unmount } = render(<StancePicker value="neutral" onChange={() => {}} size={size} />);
+      const css = await sheetFor(container, scheme);
+      const root = container.firstElementChild!;
+      marks = {};
+      for (const radio of Array.from(container.querySelectorAll('[role="radio"][aria-checked="false"]'))) {
+        marks[radio.getAttribute('aria-label')!] = drawn(radio, root, size, css, vars);
+      }
+      unmount();
+    });
+
+    it('draws the unpicked stances at full strength (no fade beside the pick)', () => {
+      expect(Object.keys(marks)).toHaveLength(STANCES.length - 1);
+      for (const d of Object.values(marks)) expect(d.alpha).toBe(1);
+    });
+
+    it.each(GROUNDS.flatMap((g) => STANCES.filter((s) => s !== 'neutral').map((s) => [s, g] as const)))(
+      '%s beside the pick, on %s, >= 3:1',
       (s, g) => {
-        // Collect the row even when it fails, so the printed table is whole.
-        try {
-          table.push(compositeRow(vars, scheme, s, g, drawn[s]));
-        } catch (e) {
-          table.push(`  ${s.padEnd(13)} ${(drawn[s].ground ? `${drawn[s].ground} on ${g}` : g).padEnd(24)} ${scheme.padEnd(5)} FAIL`);
-          throw e;
-        }
+        table.push(compositeRow(vars, scheme, s, g, marks[`${STANCES.indexOf(s) + 1} of 5, ${STANCE_LABEL[s]}`]));
       },
     );
   });
 });
 
-/** Selector part before a ::after, so jsdom can match the element that owns it. */
-const owner = (selector: string) => (selector.endsWith('::after') ? selector.slice(0, -'::after'.length) : null);
+/** The rules for `::after`, keyed to the element that owns the pseudo-element. */
+const afterRules = (css: Rule[]): Rule[] =>
+  css.filter((r) => r.selector.endsWith('::after')).map((r) => ({ ...r, selector: r.selector.slice(0, -'::after'.length) }));
 
 describe.each([...SIZES])('picked state without colour: %s picker', (size) => {
-  let checked: string[];
-  let mark: string | null;
+  describe.each(SCHEMES)('%s theme', (scheme) => {
+    const vars = schemeVars(TOKENS, scheme);
+    let checked: string[];
+    let bar: RGB | null;
+    let barOnRest: Array<RGB | null>;
 
-  beforeAll(async () => {
-    const { container, unmount } = render(<StancePicker value="neutral" onChange={() => {}} size={size} />);
-    const css = rules(await buildCss(classesIn(container)));
-    const radios = Array.from(container.querySelectorAll('[role="radio"]'));
-    checked = radios.filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.getAttribute('aria-label')!);
-    const picked = radios.find((r) => r.getAttribute('aria-checked') === 'true')!;
-    const rest = radios.filter((r) => r !== picked);
-    // The mark: a bar (::after) painted on the picked item only, at rest.
-    const paints = (el: Element) => {
-      let out: string | null = null;
-      for (const r of css) {
-        const sel = owner(r.selector);
-        const bg = r.decls.find(([k]) => k === 'background-color');
-        if (!sel || !bg) continue;
-        try {
-          if (el.matches(sel)) out = bg[1];
-        } catch {
-          continue;
-        }
-      }
-      return out;
-    };
-    mark = paints(picked);
-    for (const r of rest) expect(paints(r)).toBeNull();
-    unmount();
+    beforeAll(async () => {
+      const { container, unmount } = render(<StancePicker value="neutral" onChange={() => {}} size={size} />);
+      const css = await sheetFor(container, scheme);
+      const after = afterRules(css);
+      const radios = Array.from(container.querySelectorAll('[role="radio"]'));
+      checked = radios.filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.getAttribute('aria-label')!);
+      // The mark: a bar (::after) painted on the picked item only, at rest.
+      const paint = (el: Element) => {
+        const v = resting(el, ['background', 'background-color'], after);
+        return v === null ? null : cssColor(resolveCustom(v, customProps(el, css, vars)));
+      };
+      const picked = radios.find((r) => r.getAttribute('aria-checked') === 'true')!;
+      bar = paint(picked);
+      barOnRest = radios.filter((r) => r !== picked).map(paint);
+      unmount();
+    });
+
+    it('exposes the pick to assistive tech (one radio aria-checked)', () => {
+      expect(checked).toEqual([`3 of 5, ${STANCE_LABEL.neutral}`]);
+    });
+
+    it('marks the picked item with a bar no unpicked item has, in the foreground colour', () => {
+      expect(barOnRest).toEqual([null, null, null, null]);
+      expect(bar).toEqual(rgb(vars.get('--foreground')!));
+    });
+
+    it.each([...GROUNDS])('the bar stands out >= 3:1 on %s', (g) => {
+      const r = contrast(bar!, rgb(vars.get(g)!));
+      expect({ bar: '--foreground', on: g, scheme, ratio: ratio(r), ok: r >= MIN }).toMatchObject({ ok: true });
+    });
   });
-
-  it('exposes the pick to assistive tech (one radio aria-checked)', () => {
-    expect(checked).toEqual([STANCE_LABEL.neutral]);
-  });
-
-  it('marks the picked item with a bar no unpicked item has', () => {
-    expect(mark).toMatch(/^var\(--[\w-]+\)$/);
-  });
-
-  it.each(SCHEMES.flatMap((sc) => GROUNDS.map((g) => [sc, g] as const)))(
-    'the bar stands out >= 3:1 (%s, on %s)',
-    (scheme, g) => {
-      const vars = schemeVars(TOKENS, scheme);
-      const token = /^var\((--[\w-]+)\)$/.exec(mark ?? '')?.[1];
-      expect(token).toBeDefined();
-      const r = contrast(rgb(vars.get(token!)!), rgb(vars.get(g)!));
-      expect({ bar: token, on: g, scheme, ratio: ratio(r), ok: r >= MIN }).toMatchObject({ ok: true });
-    },
-  );
 });

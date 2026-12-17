@@ -16,7 +16,7 @@ export function seenText(seen: Seen): string {
 }
 
 /**
- * The chosen item, marked as the stance picker marks its picked one: the
+ * The chosen item, marked as the stance filter marks its picked one: the
  * toggle's --accent fill sits under 3:1 from the card (1.08:1 light), so
  * no fill; the ring and a foreground bar carry it.
  */
@@ -36,7 +36,7 @@ export interface SeenBeforeProps {
  * The seen-before section: the page was captured before; the next
  * capture is either added to that object (**Add to it**, sent as
  * `attach_to`) or a **New capture** (the default). One exclusive choice,
- * written as the stance picker writes its own: a single toggle group, one
+ * written as the stance filter writes its own: a single toggle group, one
  * tab stop, arrow keys between the two.
  */
 export function SeenBefore({ seen, attached, onChange }: SeenBeforeProps) {

@@ -59,6 +59,20 @@
   --stance-none: #9ca3af;
   --stance-foreground: #ffffff;
 
+  /* The shared rating control (the stance picker) on the stance tokens:
+     fills and icon strokes per position, the icon on a swatch, the unset
+     gray, the picked item's ring and bar in the foreground, no fade. */
+  --exo-rating-1: var(--stance-agree);
+  --exo-rating-2: var(--stance-lean-agree);
+  --exo-rating-3: var(--stance-neutral);
+  --exo-rating-4: var(--stance-lean-disagree);
+  --exo-rating-5: var(--stance-disagree);
+  --exo-rating-none: var(--stance-none);
+  --exo-rating-on-color: var(--stance-foreground);
+  --exo-rating-selected: var(--foreground);
+  /* No fade on the unpicked stances beside a pick: every swatch keeps 3:1. */
+  --exo-rating-dim: 1;
+
   /* Ingest preview outline: amber, apart from every stance hue. */
   --ingest: #ffc247;
 }

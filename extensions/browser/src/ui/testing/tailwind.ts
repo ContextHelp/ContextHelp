@@ -76,6 +76,11 @@ function stripDark(css: string): string {
 export interface Rule {
   selector: string;
   decls: Array<[prop: string, value: string]>;
+  /**
+   * Cascade layer rank (schemeRules only): the layer's position in the
+   * layer order, Infinity for an unlayered rule (it beats every layer).
+   */
+  layer?: number;
 }
 
 /** Innermost rules (selector + declarations), later rules last. */
@@ -157,19 +162,30 @@ export function declsFor(css: string, cls: string): Array<[string, string]> {
  * emits: `@layer` and `@supports` blocks are entered (the browsers the
  * extension targets support color-mix), `@media (prefers-color-scheme:
  * dark)` only for dark, every other `@media` skipped (hover, print: not a
- * resting state). One rule per declaration, in source order.
+ * resting state). One rule per declaration, in source order, each with its
+ * cascade layer's rank (`Rule.layer`).
  */
 export function schemeRules(source: string, scheme: 'light' | 'dark'): Rule[] {
-  const out: Rule[] = [];
-  const walk = (css: string, selector: string | null) => {
+  const out: Array<Rule & { layerName: string | null }> = [];
+  // Layer names in the order they first appear (statement or block): the layer order.
+  const order: string[] = [];
+  const declare = (name: string) => {
+    if (!order.includes(name)) order.push(name);
+  };
+  const walk = (css: string, selector: string | null, layer: string | null) => {
     let i = 0;
     let start = 0;
+    const push = (decl: string) => {
+      const k = decl.indexOf(':');
+      if (selector && k > 0) out.push({ selector, decls: [[decl.slice(0, k).trim(), decl.slice(k + 1).trim()]], layerName: layer });
+    };
     while (i < css.length) {
       const c = css[i];
       if (c === ';') {
         const decl = css.slice(start, i).trim();
-        const k = decl.indexOf(':');
-        if (selector && k > 0) out.push({ selector, decls: [[decl.slice(0, k).trim(), decl.slice(k + 1).trim()]] });
+        if (decl.startsWith('@layer')) {
+          for (const n of decl.slice('@layer'.length).split(',')) declare(layer ? `${layer}.${n.trim()}` : n.trim());
+        } else push(decl);
         start = ++i;
       } else if (c === '{') {
         const prelude = css.slice(start, i).trim();
@@ -180,19 +196,22 @@ export function schemeRules(source: string, scheme: 'light' | 'dark'): Rule[] {
           else if (css[j] === '}' && --depth === 0) break;
         }
         const body = css.slice(i + 1, j);
-        if (prelude.startsWith('@layer') || prelude.startsWith('@supports')) walk(body, selector);
+        if (prelude.startsWith('@layer')) {
+          const name = prelude.slice('@layer'.length).trim();
+          const full = layer ? `${layer}.${name}` : name;
+          declare(full);
+          walk(body, selector, full);
+        } else if (prelude.startsWith('@supports')) walk(body, selector, layer);
         else if (prelude.startsWith('@media (prefers-color-scheme: dark)')) {
-          if (scheme === 'dark') walk(body, selector);
+          if (scheme === 'dark') walk(body, selector, layer);
         } else if (!prelude.startsWith('@')) {
-          walk(body, selector && prelude.includes('&') ? prelude.replace(/&/g, selector) : prelude);
+          walk(body, selector && prelude.includes('&') ? prelude.replace(/&/g, selector) : prelude, layer);
         }
         start = i = j + 1;
       } else i++;
     }
-    const tail = css.slice(start).trim();
-    const k = tail.indexOf(':');
-    if (selector && k > 0) out.push({ selector, decls: [[tail.slice(0, k).trim(), tail.slice(k + 1).trim()]] });
+    push(css.slice(start).trim());
   };
-  walk(source.replace(/\/\*[\s\S]*?\*\//g, ''), null);
-  return out;
+  walk(source.replace(/\/\*[\s\S]*?\*\//g, ''), null, null);
+  return out.map(({ layerName, ...r }) => ({ ...r, layer: layerName === null ? Infinity : order.indexOf(layerName) }));
 }

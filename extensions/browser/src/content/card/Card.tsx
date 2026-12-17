@@ -133,14 +133,25 @@ export function CaptureCard({
       onCancel();
     } else if (e.key === 'Tab') {
       trapTab(e);
-    } else if (e.key === 'Enter' && reached && !e.shiftKey && !e.nativeEvent.isComposing) {
-      // Cancel and Capture answer Enter themselves; on a swatch, Enter
-      // captures instead of toggling it off.
-      const t = e.target as HTMLElement;
-      if (t.tagName === 'BUTTON' && t.getAttribute('role') !== 'radio') return;
+    } else if (capturesOnEnter(e) && (e.target as HTMLElement).tagName !== 'BUTTON') {
+      // Cancel and Capture answer Enter themselves.
       e.preventDefault();
       void capture();
     }
+  }
+
+  /** Enter that captures: the user is in the card, no Shift, not composing. */
+  function capturesOnEnter(e: KeyboardEvent<HTMLDivElement>): boolean {
+    return e.key === 'Enter' && reached && !e.shiftKey && !e.nativeEvent.isComposing;
+  }
+
+  // On a stance, Enter captures with the picked stance instead of picking
+  // or clearing it: taken here, before the stance control sees the key.
+  function onKeyDownCapture(e: KeyboardEvent<HTMLDivElement>) {
+    if (!capturesOnEnter(e) || (e.target as HTMLElement).getAttribute('role') !== 'radio') return;
+    e.preventDefault();
+    e.stopPropagation();
+    void capture();
   }
 
   const at = placeCard(bounds, size, viewport);
@@ -163,6 +174,7 @@ export function CaptureCard({
         aria-label="Capture selection"
         data-side={at.side}
         onKeyDown={onKeyDown}
+        onKeyDownCapture={onKeyDownCapture}
         onPointerDown={() => setReached(true)}
         onFocus={() => setReached(true)}
         className="absolute w-96 max-w-[calc(100vw-1rem)]"

@@ -1,23 +1,76 @@
-import { useId, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef } from 'react';
+import { Rating, type RatingRef } from '@exo/adapter-react/rating';
+import type { RatingItem, RatingOptions } from '@exo/rating';
+import { ratingCss, ratingSheet } from '@exo/rating/styles';
 import { cn } from '../lib/cn';
-import { ToggleGroup, ToggleGroupItem } from '../primitives/toggle-group';
-import { STANCE_ICON, STANCE_LABEL, STANCE_PICKED_ITEM, STANCES, stanceForKey, stanceSwatch, type Stance } from '../stance';
+import { STANCE_LABEL, STANCES, type Stance } from '../stance';
 
 /** Shown beside a compact picker while no stance is picked. */
 export const STANCE_UNSET_HINT = 'optional · none set';
 
+export type StancePickerSize = 'full' | 'compact' | 'toolbar';
+
+/** What each size draws per stance: icon and label (full), or a swatch with an icon. */
+export const STANCE_APPEARANCE: Record<StancePickerSize, 'icon-label' | 'swatch'> = {
+  full: 'icon-label',
+  compact: 'swatch',
+  toolbar: 'swatch',
+};
+
+/** Control options per size, besides the appearance. */
+const SIZE_OPTIONS: Record<StancePickerSize, Pick<RatingOptions, 'variant' | 'size' | 'spacing'>> = {
+  full: { variant: 'outline', size: 'default', spacing: 1 },
+  compact: { variant: 'outline', size: 'default', spacing: 1 },
+  toolbar: { variant: 'default', size: 'lg', spacing: 0.5 },
+};
+
+/**
+ * Utilities on the control's parts per size (they win over the control's
+ * own layer). Full: no tint behind the icon, so each stance's icon keeps
+ * >= 3:1 against the surface as a swatch does; the outline stays.
+ */
+const FULL_CLASSES = { root: 'flex-wrap', item: 'bg-transparent' };
+const COMPACT_CLASSES = { root: 'flex-wrap' };
+const TOOLBAR_CLASSES = { root: 'flex-nowrap' };
+
+/** The five stances in key order (1–5); icons come from the appearance. */
+const ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[s] }));
+
+/**
+ * Put the control's stylesheet into the document or shadow root the picker
+ * renders in, once per root: adopted where constructable sheets work, else a
+ * `<style>`. Its rules sit in `@layer exo-rating`, which the extension's
+ * sheets order before their own layers.
+ */
+function ensureRatingStyles(node: Node): void {
+  const root = node.getRootNode() as Document | ShadowRoot;
+  const isDoc = root.nodeType === Node.DOCUMENT_NODE;
+  const isShadow = root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in root;
+  if (!isDoc && !isShadow) return;
+  const sheet = ratingSheet();
+  if (sheet && 'adoptedStyleSheets' in root) {
+    if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    return;
+  }
+  if (root.querySelector('style[data-exo-rating]')) return;
+  const doc = isDoc ? (root as Document) : (root.ownerDocument ?? document);
+  const style = doc.createElement('style');
+  style.setAttribute('data-exo-rating', '');
+  style.textContent = ratingCss();
+  (isDoc ? (root as Document).head : root).append(style);
+}
+
 export interface StancePickerProps {
   value: Stance | null;
-  /** Called with the picked stance; null when the picked swatch is picked again. */
+  /** Called with the picked stance; null when the picked stance is picked again. */
   onChange: (next: Stance | null) => void;
   /**
-   * `full` (in-page card): swatch, icon and label. `compact` (side panel):
-   * swatch and icon, with dashed outlines and an "optional" hint until a
-   * stance is picked; swatches stay at full strength (3:1 holds unset).
-   * `toolbar` (capture-mode toolbar): swatch and icon only, tight.
-   * Every size names each swatch for assistive tech and in its tooltip.
+   * `full` (in-page card, options): icon and label per stance. `compact`
+   * (side panel): swatch and icon, with dashed outlines and an "optional"
+   * hint until a stance is picked. `toolbar` (capture-mode toolbar): large
+   * swatches, tight. Every size names each stance for assistive tech.
    */
-  size?: 'full' | 'compact' | 'toolbar';
+  size?: StancePickerSize;
   /** Accessible name, when no visible label names the picker. */
   label?: string;
   /** id of a visible element naming the picker; wins over `label`. */
@@ -27,10 +80,10 @@ export interface StancePickerProps {
 }
 
 /**
- * Five-swatch stance picker: a radiogroup of five radios (the picked one is
- * checked). Keys 1–5 pick while focus is inside it. Every swatch carries an
- * icon and a label, never color alone. The picked item keeps the surface
- * behind its swatch and shows a ring and a foreground bar along its bottom edge.
+ * Five-stance picker on the shared rating control: a radiogroup of five
+ * radios (the picked one is checked), keys 1–5 and arrows while focus is
+ * inside, picking the picked one again clears it. Every stance carries an
+ * icon and a name, never colour alone.
  */
 export function StancePicker({
   value,
@@ -42,56 +95,36 @@ export function StancePicker({
   className,
 }: StancePickerProps) {
   const hintId = useId();
+  const ref = useRef<RatingRef>(null);
   const unset = value === null;
   const showHint = size === 'compact' && unset;
 
-  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const picked = stanceForKey(e.key);
-    if (!picked || disabled || e.altKey || e.ctrlKey || e.metaKey) return;
-    e.preventDefault();
-    onChange(picked);
-  }
+  useEffect(() => {
+    const root = ref.current?.root;
+    if (root) ensureRatingStyles(root);
+  }, []);
 
   const group = (
-    <ToggleGroup
-      type="single"
-      variant={size === 'toolbar' ? 'default' : 'outline'}
-      size="sm"
-      spacing={size === 'toolbar' ? 0.5 : 1}
-      role="radiogroup"
-      aria-label={labelledBy ? undefined : label}
-      aria-labelledby={labelledBy}
-      aria-describedby={showHint ? hintId : undefined}
+    <Rating
+      ref={ref}
+      items={ITEMS}
+      appearance={STANCE_APPEARANCE[size]}
+      {...SIZE_OPTIONS[size]}
+      clearable
+      value={value}
+      onValueChange={(v) => onChange(v as Stance | null)}
+      label={labelledBy ? undefined : label}
+      labelledBy={labelledBy}
+      describedBy={showHint ? hintId : undefined}
+      disabled={disabled}
+      classes={size === 'full' ? FULL_CLASSES : size === 'toolbar' ? TOOLBAR_CLASSES : COMPACT_CLASSES}
       data-size={size}
       data-unset={size === 'compact' && unset ? 'true' : undefined}
-      value={value ?? ''}
-      onValueChange={(v) => onChange(v === '' ? null : (v as Stance))}
-      onKeyDown={onKeyDown}
-      disabled={disabled}
       className={cn(
-        size === 'toolbar' ? 'flex-nowrap' : 'flex-wrap',
-        'data-[unset=true]:*:border-dashed',
+        'max-w-full data-[unset=true]:[&_[data-slot=rating-item]]:border-dashed',
         size !== 'compact' && className,
       )}
-    >
-      {STANCES.map((s, i) => {
-        const Icon = STANCE_ICON[s];
-        return (
-          <ToggleGroupItem
-            key={s}
-            value={s}
-            aria-label={STANCE_LABEL[s]}
-            title={`${STANCE_LABEL[s]} (${i + 1})`}
-            className={cn(STANCE_PICKED_ITEM, size === 'toolbar' && 'px-1')}
-          >
-            <span aria-hidden className={stanceSwatch(s, size === 'toolbar' ? 'lg' : 'sm')}>
-              <Icon className={size === 'toolbar' ? 'size-3.5' : 'size-3'} />
-            </span>
-            {size === 'full' && <span>{STANCE_LABEL[s]}</span>}
-          </ToggleGroupItem>
-        );
-      })}
-    </ToggleGroup>
+    />
   );
 
   if (size !== 'compact') return group;

@@ -5,9 +5,15 @@ import { ObjectRow } from './composites/ObjectRow';
 import { SearchBox } from './composites/SearchBox';
 import { StancePicker } from './composites/StancePicker';
 import { classesIn, installDomShims } from './testing/dom';
-import { buildCss, declsFor, resolveVars, rootVars, scanSources } from './testing/tailwind';
+import { ratingStyles } from '@exo/rating/styles';
+import { resting } from './testing/contrast';
+import { buildCss, declsFor, resolveVars, rootVars, scanSources, schemeRules } from './testing/tailwind';
 
 installDomShims();
+
+declare const __dirname: string;
+declare const require: (id: string) => unknown;
+const { join } = require('node:path') as { join(...p: string[]): string };
 
 function markup() {
   return render(
@@ -94,5 +100,24 @@ describe('class scan', () => {
     const sources = await scanSources();
     expect(sources.filter((s) => !s.negated).map((s) => s.pattern)).toEqual(['../']);
     expect(sources.filter((s) => s.negated).map((s) => s.pattern)).toEqual(['../**/*.test.*']);
+  });
+});
+
+describe('cascade layers', () => {
+  // The rating control's sheet comes after the page's own (adopted, or a
+  // later <style>); the order the page's sheet declares first decides.
+  it.each([
+    ['the extension pages', join(__dirname, 'styles.css')],
+    ['the in-page UI', join(__dirname, '../content/card/card.css')],
+  ])('in %s, the rating control sits above the preflight and below utilities', async (_name, entry) => {
+    const css = schemeRules((await buildCss(['bg-transparent'], '', entry)) + ratingStyles, 'light');
+    document.body.innerHTML =
+      '<div data-slot="rating" data-appearance="swatch"><button data-slot="rating-item"></button><button data-slot="rating-item" class="bg-transparent"></button></div>';
+    const [plain, styled] = Array.from(document.querySelectorAll('button'));
+    // The preflight's transparent button background loses to the control's fill...
+    expect(resting(plain, ['background', 'background-color'], css)).toMatch(/^var\(--exo-rating-color/);
+    // ...and a utility on an item wins over it.
+    expect(resting(styled, ['background', 'background-color'], css)).toBe('transparent');
+    document.body.innerHTML = '';
   });
 });

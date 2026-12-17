@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { StancePicker } from '../../ui/composites/StancePicker';
-import { STANCES, type Stance } from '../../ui/stance';
+import { STANCE_PICKED_ITEM, STANCES, stanceSwatch, type Stance } from '../../ui/stance';
 import { StanceFilter, stanceCounts } from './StanceFilter';
 
 const mine = (stance: Stance | null) => ({ stance, own: true });
@@ -68,14 +67,13 @@ describe('stance filter', () => {
     expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it("picked item and swatch look as the stance picker's", () => {
+  // The stance picker is the shared rating control now; the filter keeps
+  // the shared stance helpers' picked item and swatch.
+  it('picked item and swatch come from the shared stance helpers', () => {
     const counts = { agree: 2, 'lean-agree': 0, neutral: 0, 'lean-disagree': 0, disagree: 1 };
-    const { unmount } = render(<StanceFilter counts={counts} total={3} value="agree" onChange={() => {}} />);
-    const filterItem = screen.getByRole('radio', { name: 'Agree 2' });
-    const filter = { item: filterItem.className, swatch: filterItem.querySelector('[aria-hidden]')!.className };
-    unmount();
-    render(<StancePicker value="agree" onChange={() => {}} />);
-    const pickerItem = screen.getByRole('radio', { name: 'Agree' });
-    expect(filter).toEqual({ item: pickerItem.className, swatch: pickerItem.querySelector('[aria-hidden]')!.className });
+    render(<StanceFilter counts={counts} total={3} value="agree" onChange={() => {}} />);
+    const item = screen.getByRole('radio', { name: 'Agree 2' });
+    expect(item.className.split(' ')).toEqual(expect.arrayContaining(STANCE_PICKED_ITEM.split(' ')));
+    expect(item.querySelector('[aria-hidden]')!.className).toBe(stanceSwatch('agree'));
   });
 });

@@ -21,6 +21,7 @@ jest.mock('../../../settings', () => ({
 
 import { Sidebar } from '../Sidebar';
 import { CaptureForm, NOTE_REFUSED, PICKED_ELSEWHERE, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
+import { stanceName } from '../../../ui/testing/stance';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
 const PROFILES = [
@@ -138,7 +139,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
 }
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
-const stanceRadio = (label: string) => within(screen.getByRole('radiogroup', { name: 'Stance' })).getByRole('radio', { name: label });
+const stanceRadio = (label: string) => within(screen.getByRole('radiogroup', { name: 'Stance' })).getByRole('radio', { name: stanceName(label) });
 const tab = (name: string) => screen.getByRole('tab', { name });
 
 /** Radix tabs switch on mousedown (pointer) or keyboard focus. */
