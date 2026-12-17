@@ -150,3 +150,81 @@ func TestAdmissionPendingAnswers(t *testing.T) {
 		t.Errorf("overload body names instance counts: %s", rec.Body.String())
 	}
 }
+
+// postBurst posts n bodies at one instant and counts 202s and 429s
+// (each 429 with Retry-After ≥ 1 and scope principal).
+func postBurst(t *testing.T, url string, n int, body func(i int) string) (accepted, limited int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		resp := post(t, url, body(i))
+		var env ErrorEnvelope
+		_ = json.NewDecoder(resp.Body).Decode(&env)
+		resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusAccepted:
+			accepted++
+		case http.StatusTooManyRequests:
+			if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err != nil || secs < 1 {
+				t.Errorf("%s: Retry-After %q", url, resp.Header.Get("Retry-After"))
+			}
+			if env.Error.Details["scope"] != "principal" {
+				t.Errorf("%s: details %v", url, env.Error.Details)
+			}
+			limited++
+		default:
+			t.Fatalf("%s %d: status %d", url, i, resp.StatusCode)
+		}
+	}
+	return accepted, limited
+}
+
+// Loops over HTTP, as the owner the test router serves: 200 distinct
+// enqueues or importer runs in one second → 120 × 202, 80 × 429.
+func TestAdmissionLoopOverHTTP(t *testing.T) {
+	for route, body := range map[string]func(i int) string{
+		"/api/v1/pipelines/enqueue":   func(i int) string { return `{"content":"item ` + strconv.Itoa(i) + `","type":"text"}` },
+		"/api/v1/importers/slack/run": func(int) string { return `{"export_dir":"/exports/slack"}` },
+	} {
+		t.Run(route, func(t *testing.T) {
+			ts := newTestServerBundle(t)
+			defer ts.Close()
+			fixedAdmissionClock(ts.svc)
+			ok, no := postBurst(t, ts.URL+route, 200, body)
+			if ok != service.PerScopePerMinute || no != 80 {
+				t.Errorf("accepted %d, limited %d; want 120, 80", ok, no)
+			}
+		})
+	}
+}
+
+// Sync all feeds with 130 active feeds: 202 with the 120 admitted jobs,
+// not_admitted 10 and Retry-After; with the bucket empty, 429 and no job.
+func TestAdmissionSyncAllFeedsOverHTTP(t *testing.T) {
+	ts := newTestServerBundle(t)
+	defer ts.Close()
+	fixedAdmissionClock(ts.svc)
+	for i := 0; i < 130; i++ {
+		if _, err := ts.svc.CreateFeed(ownerCtx(), "https://example.com/feed/"+strconv.Itoa(i)+".xml", "rss"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp := post(t, ts.URL+"/api/v1/feeds/sync", `{}`)
+	var body struct {
+		JobIDs      []string `json:"job_ids"`
+		NotAdmitted int      `json:"not_admitted"`
+		RetryAfterS int      `json:"retry_after_s"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	if len(body.JobIDs) != service.PerScopePerMinute || body.NotAdmitted != 10 || body.RetryAfterS < 1 {
+		t.Errorf("body: %d jobs, not admitted %d, retry after %d", len(body.JobIDs), body.NotAdmitted, body.RetryAfterS)
+	}
+	resp = post(t, ts.URL+"/api/v1/feeds/sync", `{}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("empty bucket: status %d, want 429", resp.StatusCode)
+	}
+}
