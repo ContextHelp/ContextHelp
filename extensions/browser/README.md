@@ -561,8 +561,14 @@ later full-tab page) and in-page UI. They never import from
   the states beside them (`--primary-hover`/`-pressed`, `--accent-pressed`,
   `--raised`, `--disabled`/`-foreground`, `--border-strong`/`-stronger`, the
   status fills `--success-bg`, `--warning-bg`, `--info-bg`,
-  `--destructive-bg`/`-border`) plus `--stance-*` and `--ingest`, light and
-  dark (`prefers-color-scheme`). `src/ui/theme.css` maps them onto the
+  `--destructive-bg`/`-border`) plus `--stance-*`, light and dark
+  (`prefers-color-scheme`), and the two outlines drawn over web pages,
+  `--ingest` (ingest preview) and `--picker-outline` (element picker), one
+  value for both schemes, 3:1 on a white and on a black page. `--input` is
+  the edge of fields, checkboxes, radios and the switch's off track: their
+  only boundary, so 3:1 on every surface. Hover (`--accent`), pressed
+  (`--accent-pressed`, a 1.1:1 step past hover), `--raised` and
+  `--disabled` are four different values in each scheme. `src/ui/theme.css` maps them onto the
   Tailwind theme (`bg-primary`, `bg-stance-agree`, `rounded-md`) and holds
   the faces and the type scale (`text-caption` 11, `text-label` 12,
   `text-small` 13, `text-body` 14, `text-title` 16, `text-h1` 20). Change a
@@ -578,15 +584,24 @@ later full-tab page) and in-page UI. They never import from
   `@fontsource-variable/*` faces for those two subsets; other scripts use the
   system faces; no font is fetched from the network). Captured content (page titles, quotes) is set in
   `font-serif` (Georgia); controls stay sans. Shadow roots cannot declare a
-  face, so in-page UI falls back to the system faces.
+  face, so in-page UI falls back to the system faces. Chrome gives extension
+  pages an unlayered `body` font of its own; `styles.css` (extension pages
+  only) answers it with one unlayered `:root body` rule.
 - States: one keyboard focus ring everywhere, the `focus-ring` utility
   (2px solid `--ring`, 2px gap) on `:focus-visible`. Buttons: primary in the
   accent with hover and pressed fills; outline/secondary on `--secondary` with
   a line; red only for destroy, drawn as an outline; disabled in the
   disabled pair, never faded. `src/ui/primitives/states.test.tsx` pins them,
   and fails on a shared piece that keeps a ring-shadow focus or fades a
-  disabled state. `Switch` (`src/ui/primitives/switch.tsx`) is a Radix
-  switch: strong-line track off, ink track on.
+  disabled state. The selected kind tab sits on `--raised` with a 2px
+  bottom border in `--primary-strong` (a border, so forced colours keep it); a checked checkbox has a
+  `--primary-strong` edge, a checked radio its edge and dot. `Switch`
+  (`src/ui/primitives/switch.tsx`) is a Radix switch: off, the strong-line
+  track and the thumb each inside a 1px `--input` edge; on, the ink track.
+- Motion: under `prefers-reduced-motion: reduce`, `theme.css` turns every
+  transition off and ends animations at once (one iteration), in the
+  extension pages and the in-page UI alike (`e2e/theme.spec.ts` compares a
+  computed transition with and without the preference).
 - Primitives: shadcn components in `src/ui/primitives`, generated with the
   shadcn CLI and kept close to upstream. Floating layers portal into the
   container from `PortalContainerProvider` (document body when unset).
@@ -600,8 +615,8 @@ later full-tab page) and in-page UI. They never import from
   named by position and label ("2 of 5, Lean agree"). Three sizes, each an
   appearance of the control: `full` (in-page card, options defaults: icon
   and label), `compact` (side panel: swatch with an icon; dashed outlines
-  and "optional · none set" until picked), `toolbar` (capture mode: large,
-  tight). The size sets the scale only; what each stance draws is the
+  and "optional · none set" until picked), `toolbar` (capture mode: large).
+  Items sit 6px apart at every size, room for the focus ring. The size sets the scale only; what each stance draws is the
   stance style from options (swatch, emoji, icon and label, or face), the
   same at every size, read from `StanceStyleProvider` (face when none is
   provided, or for a style not offered). Extension pages provide the saved
@@ -635,9 +650,11 @@ later full-tab page) and in-page UI. They never import from
   "cascade layers"). Its colours come from `tokens.css`: `--exo-rating-1`..`5`
   are the stance tokens, `--exo-rating-none` and `--exo-rating-on-color` the
   unset gray and the icon on a swatch, the picked item's ring and bar are
-  `--foreground` (in the face style its own stance colour, 2px clear of it,
-  over a `--stance-tint` wash), and `--exo-rating-dim: 1` turns off the control's fade of
-  the stances beside a pick.
+  `--foreground` (in the face style its own stance colour, on the tile's
+  own edge, over a `--stance-tint` wash), and `--exo-rating-dim: 1` turns off the control's fade of
+  the stances beside a pick. Keyboard focus on a face is the shared
+  `focus-ring`, outside the tile: the picked ring and the focus ring show
+  together, apart (`e2e/stance.spec.ts`).
 - `src/ui/stance.contrast.test.tsx` holds every stance mark to 3:1 against
   what it sits on at rest, light and dark, as the control draws it (its own
   stylesheet with the token mapping, cascade layers included): a swatch's
