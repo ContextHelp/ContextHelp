@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
 	"github.com/spf13/cobra"
+	"hop.top/kit/go/console/output"
 )
 
 var feedCmd = &cobra.Command{
@@ -52,11 +53,22 @@ var feedListCmd = &cobra.Command{
 }
 
 var feedSyncCmd = &cobra.Command{
-	Use:   "sync <url-or-id>",
+	Use:   "sync <url-or-id> | --all",
 	Short: "Trigger a feed sync",
-	Long:  `Trigger an immediate sync of a feed subscription, named by its URL or ID.`,
-	Args:  cobra.ExactArgs(1),
-	RunE:  runFeedSync,
+	Long: `Trigger an immediate sync of a feed subscription, named by its URL or ID,
+or of every active feed with --all.
+
+With --all the server admits feeds until it asks the caller to wait: the
+command prints the sync jobs it started, then how many feeds were not
+synced and when to try again, and exits 64 (rate limited) or 6 (server
+busy). It exits 0 when every feed was synced.`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if all, _ := cmd.Flags().GetBool("all"); all {
+			return cobra.NoArgs(cmd, args)
+		}
+		return cobra.ExactArgs(1)(cmd, args)
+	},
+	RunE: runFeedSync,
 }
 
 var feedRemoveCmd = &cobra.Command{
@@ -116,6 +128,8 @@ func init() {
 	// inherited flag is resolved through cmd.Flags() at read time, so
 	// no local re-registration is required (12fcc local-global rule).
 	feedListCmd.Flags().String("status", "", "filter by status (active|paused|error)")
+
+	feedSyncCmd.Flags().Bool("all", false, "sync every active feed")
 
 	// feed delete flags
 }
@@ -198,6 +212,9 @@ func runFeedSync(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if all, _ := cmd.Flags().GetBool("all"); all {
+		return runFeedSyncAll(cmd, client)
+	}
 	feedID, err := resolveFeedTarget(cmd.Context(), client, args[0])
 	if err != nil {
 		return err
@@ -213,6 +230,39 @@ func runFeedSync(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Printf("Feed %s sync triggered\n", feedID)
+	return nil
+}
+
+// feedSyncAllResult is the answer of POST /feeds/sync.
+type feedSyncAllResult struct {
+	JobIDs          []string `json:"job_ids"`
+	NotAdmitted     int      `json:"not_admitted"`
+	NotAdmittedCode string   `json:"not_admitted_code"`
+	RetryAfterS     int      `json:"retry_after_s"`
+}
+
+// runFeedSyncAll syncs every active feed: it prints each sync job, then,
+// when the server stopped admitting part way, the feeds left and the
+// wait, as a rate-limited (64) or busy (6) error.
+func runFeedSyncAll(cmd *cobra.Command, client *dpkmsclient.Client) error {
+	var res feedSyncAllResult
+	if err := client.Post(cmd.Context(), feedsPath+"/sync", nil, &res); err != nil {
+		return fmt.Errorf("sync feeds: %w", err)
+	}
+	out := cmd.OutOrStdout()
+	for _, id := range res.JobIDs {
+		fmt.Fprintf(out, "Sync job: %s\n", id)
+	}
+	if res.NotAdmitted > 0 {
+		msg := fmt.Sprintf("%d feeds not synced: server busy, retry after %ds", res.NotAdmitted, res.RetryAfterS)
+		if res.NotAdmittedCode == "OVERLOADED" {
+			return output.TransientError(msg)
+		}
+		return output.RateLimitedError(msg)
+	}
+	if len(res.JobIDs) == 0 {
+		fmt.Fprintln(out, "No active feeds")
+	}
 	return nil
 }
 

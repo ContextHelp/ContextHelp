@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -80,15 +81,18 @@ func SyncFeed(svc *service.Service) http.HandlerFunc {
 	}
 }
 
-// SyncAllFeeds triggers sync for all active feeds.
+// syncAllFeedsErrors is POST /feeds/sync's error table: admission
+// refusals (answered by every table) and a generic 500.
+var syncAllFeedsErrors = errorTable{code: "INTERNAL_ERROR"}
+
+// SyncAllFeeds triggers sync for all active feeds (ctxt feed sync
+// --all). Some feeds admitted and then a refusal: 202 with the jobs,
+// not_admitted, not_admitted_code, retry_after_s and Retry-After.
 func SyncAllFeeds(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := svc.SyncAllFeeds(r.Context())
 		if err != nil {
-			if writeAdmissionRefusal(w, err) {
-				return
-			}
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			syncAllFeedsErrors.write(w, r, err)
 			return
 		}
 		body := map[string]any{"job_ids": res.JobIDs, "count": len(res.JobIDs)}
@@ -98,6 +102,10 @@ func SyncAllFeeds(svc *service.Service) http.HandlerFunc {
 			wait, _ := admission.RetryAfter(res.Refusal)
 			secs := admission.RetryAfterSeconds(wait)
 			body["not_admitted"] = res.NotAdmitted
+			body["not_admitted_code"] = CodeRateLimited
+			if errors.Is(res.Refusal, admission.ErrOverloaded) {
+				body["not_admitted_code"] = CodeOverloaded
+			}
 			body["retry_after_s"] = secs
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
 		}
