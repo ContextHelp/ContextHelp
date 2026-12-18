@@ -117,7 +117,7 @@ func binaryJobPayloadBase64(ctx context.Context, t *testing.T, drv storage.Stora
 	if err := drv.Jobs().Fail(ctx, job.ID, "boom"); err != nil {
 		t.Fatalf("Fail: %v", err)
 	}
-	if err := drv.Jobs().Retry(ctx, job.ID); err != nil {
+	if err := drv.Jobs().Retry(ctx, job.ID, ""); err != nil {
 		t.Fatalf("Retry: %v", err)
 	}
 	get("retry")

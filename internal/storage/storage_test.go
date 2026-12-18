@@ -226,11 +226,11 @@ func (m *mockJobStore) PendingCounts(context.Context, string, time.Time) (Pendin
 func (m *mockJobStore) Complete(ctx context.Context, id string, resultID string) error {
 	return nil
 }
-func (m *mockJobStore) Fail(ctx context.Context, id string, errMsg string) error { return nil }
-func (m *mockJobStore) Retry(ctx context.Context, id string) error               { return nil }
-func (m *mockJobStore) Replay(ctx context.Context, id string) (bool, error)      { return false, nil }
-func (m *mockJobStore) ReplayTotal(ctx context.Context) (int, error)             { return 0, nil }
-func (m *mockJobStore) Cancel(ctx context.Context, id string) error              { return nil }
+func (m *mockJobStore) Fail(ctx context.Context, id string, errMsg string) error   { return nil }
+func (m *mockJobStore) Retry(ctx context.Context, id, scope string) error          { return nil }
+func (m *mockJobStore) Replay(ctx context.Context, id, scope string) (bool, error) { return false, nil }
+func (m *mockJobStore) ReplayTotal(ctx context.Context) (int, error)               { return 0, nil }
+func (m *mockJobStore) Cancel(ctx context.Context, id string) error                { return nil }
 func (m *mockJobStore) RecoverStale(ctx context.Context, timeout int64) (int, error) {
 	return 0, nil
 }

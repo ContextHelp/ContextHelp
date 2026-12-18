@@ -25,13 +25,57 @@ func JobReplayConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("concurrent replays move the job once", h.replayConcurrent)
 	t.Run("a re-run that fails may be replayed again", h.replayOncePerFailure)
 	t.Run("replay total sums every job's replays", h.replayTotal)
+	t.Run("replay and retry stamp the caller's admission scope", h.rerunStampsScope)
+}
+
+func (h *jobReplayHarness) scope(id string) string {
+	h.t.Helper()
+	j, err := h.jobs.Get(context.Background(), id)
+	if err != nil {
+		h.t.Fatalf("Get %s: %v", id, err)
+	}
+	return j.AdmissionScope
+}
+
+// rerunStampsScope: a replay or a retry records the scope it was
+// admitted under on the job, a job created with none included, so the
+// re-run counts toward the caller's pending share; an empty scope keeps
+// the stored one.
+func (h *jobReplayHarness) rerunStampsScope(*testing.T) {
+	ctx := context.Background()
+	h.failed("rp-scope")
+	if got := h.scope("rp-scope"); got != "" {
+		h.t.Fatalf("new job scope = %q, want none", got)
+	}
+	if moved, err := h.jobs.Replay(ctx, "rp-scope", "principal:prn_a"); err != nil || !moved {
+		h.t.Fatalf("Replay = %v, %v", moved, err)
+	}
+	if got := h.scope("rp-scope"); got != "principal:prn_a" {
+		h.t.Fatalf("scope after replay = %q", got)
+	}
+	h.acquire("rp-scope")
+	h.must(h.jobs.Complete(ctx, "rp-scope", ""))
+
+	h.mk("rt-scope", 2)
+	h.acquire("rt-scope")
+	h.must(h.jobs.Fail(ctx, "rt-scope", "boom"))
+	h.must(h.jobs.Retry(ctx, "rt-scope", "owner"))
+	if got := h.scope("rt-scope"); got != "owner" {
+		h.t.Fatalf("scope after retry = %q", got)
+	}
+	h.acquire("rt-scope")
+	h.must(h.jobs.Fail(ctx, "rt-scope", "boom again"))
+	h.must(h.jobs.Retry(ctx, "rt-scope", ""))
+	if got := h.scope("rt-scope"); got != "owner" {
+		h.t.Fatalf("scope after a retry with none = %q, want the stored one", got)
+	}
 }
 
 type jobReplayHarness struct{ jobRetryHarness }
 
 func (h *jobReplayHarness) replay(id string) bool {
 	h.t.Helper()
-	moved, err := h.jobs.Replay(context.Background(), id)
+	moved, err := h.jobs.Replay(context.Background(), id, "")
 	if err != nil {
 		h.t.Fatalf("Replay %s: %v", id, err)
 	}
@@ -55,7 +99,7 @@ func (h *jobReplayHarness) failed(id string) {
 	h.mk(id, 1)
 	h.acquire(id)
 	h.must(h.jobs.Fail(ctx, id, "boom"))
-	h.must(h.jobs.Retry(ctx, id))
+	h.must(h.jobs.Retry(ctx, id, ""))
 	h.acquire(id)
 	h.must(h.jobs.Fail(ctx, id, "boom again"))
 }
@@ -130,7 +174,7 @@ func (h *jobReplayHarness) replayConcurrent(*testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			ok, err := h.jobs.Replay(context.Background(), "rp-race")
+			ok, err := h.jobs.Replay(context.Background(), "rp-race", "")
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {

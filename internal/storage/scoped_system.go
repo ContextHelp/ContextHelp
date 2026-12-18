@@ -79,11 +79,11 @@ func (v restrictedJobs) Fail(_ context.Context, _ string, _ string) error {
 	return restrictedWrite("Jobs", "Fail")
 }
 
-func (v restrictedJobs) Retry(_ context.Context, _ string) error {
+func (v restrictedJobs) Retry(_ context.Context, _, _ string) error {
 	return restrictedWrite("Jobs", "Retry")
 }
 
-func (v restrictedJobs) Replay(_ context.Context, _ string) (bool, error) {
+func (v restrictedJobs) Replay(_ context.Context, _, _ string) (bool, error) {
 	return false, restrictedWrite("Jobs", "Replay")
 }
 

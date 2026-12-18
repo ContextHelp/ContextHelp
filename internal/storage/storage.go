@@ -421,8 +421,10 @@ type JobStore interface {
 	// Retry is the operator retry: it requeues a failed job. A missing job
 	// is ErrNotFound; any other status, or no retries left, is
 	// ErrJobNotRetryable. A running job is never retried here: its worker
-	// still holds it.
-	Retry(ctx context.Context, id string) error
+	// still holds it. The job is stamped with admissionScope, the scope
+	// key the retry was admitted under, so its pending share is the
+	// caller's; "" keeps the stored scope.
+	Retry(ctx context.Context, id, admissionScope string) error
 	// Replay re-runs a failed job whose idempotency key a client
 	// replayed: one conditional update moves it failed -> pending with
 	// its retries reset, error, claim and lease cleared. moved reports
@@ -431,8 +433,8 @@ type JobStore interface {
 	// false without error. Concurrent replays of one failed job move it
 	// once; a re-run that fails may be replayed again. The same update
 	// adds one to the job's ReplayCount, so it counts accepted replays
-	// only.
-	Replay(ctx context.Context, id string) (moved bool, err error)
+	// only, and stamps it with admissionScope as Retry does.
+	Replay(ctx context.Context, id, admissionScope string) (moved bool, err error)
 	// ReplayTotal sums ReplayCount over every job: the replays that
 	// re-ran a failed job, for the jobs metrics (observability only).
 	ReplayTotal(ctx context.Context) (int, error)

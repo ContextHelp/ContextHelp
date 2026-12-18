@@ -86,7 +86,9 @@ func (q *Queue) Fail(ctx context.Context, id string, errMsg string) error {
 	return q.store.Fail(ctx, id, errMsg)
 }
 
-func (q *Queue) Retry(ctx context.Context, id string) error {
+// Retry requeues failed job id, stamped with admissionScope (the scope
+// key the retry was admitted under; "" keeps the stored one).
+func (q *Queue) Retry(ctx context.Context, id, admissionScope string) error {
 	// Check max retries before delegating.
 	job, err := q.store.Get(ctx, id)
 	if err != nil {
@@ -95,7 +97,7 @@ func (q *Queue) Retry(ctx context.Context, id string) error {
 	if job.RetryCount >= job.MaxRetries {
 		return fmt.Errorf("job %s: max retries (%d) exceeded: %w", id, job.MaxRetries, storage.ErrJobNotRetryable)
 	}
-	return q.store.Retry(ctx, id)
+	return q.store.Retry(ctx, id, admissionScope)
 }
 
 // Requeue is the worker's retry of the job it holds under claim. It

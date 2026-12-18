@@ -132,7 +132,7 @@ func TestQueueRetry(t *testing.T) {
 	q.AcquireNext(ctx)
 	q.Fail(ctx, "job-1", "error")
 
-	if err := q.Retry(ctx, "job-1"); err != nil {
+	if err := q.Retry(ctx, "job-1", ""); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 
@@ -155,12 +155,12 @@ func TestQueueRetryMaxExceeded(t *testing.T) {
 	q.Enqueue(ctx, job)
 	q.AcquireNext(ctx)
 	q.Fail(ctx, "job-1", "error")
-	q.Retry(ctx, "job-1") // retry_count -> 1, equals max_retries
+	q.Retry(ctx, "job-1", "") // retry_count -> 1, equals max_retries
 
 	q.AcquireNext(ctx)
 	q.Fail(ctx, "job-1", "error again")
 
-	err := q.Retry(ctx, "job-1")
+	err := q.Retry(ctx, "job-1", "")
 	if err == nil {
 		t.Fatal("expected error for max retries exceeded")
 	}
