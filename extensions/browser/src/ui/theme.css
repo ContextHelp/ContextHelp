@@ -59,6 +59,7 @@
   --color-stance-foreground: var(--stance-foreground);
   --color-ingest: var(--ingest);
   /* Chip 6, field and button 8, card and tab bar 10, state card 12. */
+  --shadow-elevation-pop: var(--elevation-pop);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);

@@ -1379,3 +1379,38 @@ describe('a setting the worker could not read', () => {
     expect(screen.getByText('Save the server address first.')).toBeTruthy();
   });
 });
+
+describe('settings pages, design values', () => {
+  const c = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+
+  it('header: Back 30 tall, 18px line, padded 6 then 10, no pull to the edge; the title on an 18px line', async () => {
+    await onPage('Privacy');
+    const back = screen.getByRole('button', { name: /Back/ });
+    expect(c(back)).toEqual(expect.arrayContaining(['h-[30px]', 'gap-1', 'pl-1.5', 'pr-2.5', 'text-body/[18px]']));
+    expect(c(back)).not.toContain('-ml-1.5');
+    expect(c(screen.getByRole('heading', { level: 1, name: 'Privacy' }))).toContain('leading-[18px]');
+  });
+
+  it('save bar: status 13/16; Save 38 tall', async () => {
+    await onPage('Privacy');
+    expect(c(document.getElementById('save-status')!.parentElement!)).toContain('text-small/4');
+    expect(c(saveButton())).toContain('h-[38px]');
+  });
+
+  it('Privacy: fields 16px apart; the picked preset has no shadow', async () => {
+    await onPage('Privacy');
+    expect(c(screen.getByRole('switch', { name: 'Look up the page you are on' }).closest('form')!.firstElementChild!)).toContain('gap-4');
+    for (const r of within(screen.getByRole('radiogroup', { name: REDACT_LABEL })).getAllByRole('radio')) expect(c(r)).not.toContain('data-[state=checked]:shadow-xs');
+  });
+
+  it('Open ctxt in: group label 13/16 bold, tiles 8px apart, the picked tile edged in the ring colour; the panel drawing has its strip', async () => {
+    await onPage('Open ctxt in');
+    const group = screen.getByRole('radiogroup');
+    expect(c(document.getElementById(group.getAttribute('aria-labelledby')!)!)).toEqual(expect.arrayContaining(['text-small/4', 'font-bold']));
+    expect(c(group)).toContain('gap-2');
+    const tiles = within(group).getAllByRole('radio');
+    for (const t of tiles) expect(c(t)).toContain('data-[state=checked]:border-ring');
+    const panel = tiles[0].querySelector('svg')!;
+    expect(panel.querySelector('rect[x="38"][width="8"]')).not.toBeNull();
+  });
+});

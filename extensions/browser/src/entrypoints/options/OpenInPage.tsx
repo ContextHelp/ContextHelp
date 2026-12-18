@@ -16,8 +16,9 @@ function Picture({ value }: { value: OpenIn }) {
     <svg aria-hidden width="56" height="40" viewBox="0 0 56 40" className="shrink-0">
       {value === 'panel' ? (
         <>
-          <rect x="0" y="0" width="56" height="40" rx="4" className="fill-raised" />
-          <rect x="38" y="0" width="18" height="40" rx="4" className="fill-primary" />
+          <rect x="0" y="0" width="56" height="40" rx="5" className="fill-raised" />
+          <rect x="38" y="0" width="18" height="40" rx="5" className="fill-primary" />
+          <rect x="38" y="0" width="8" height="40" className="fill-primary" />
         </>
       ) : (
         <>
@@ -71,7 +72,9 @@ export function OpenInPage({ view, onSaved, onBack }: { view: SettingsView; onSa
     <SettingsPage title="Open ctxt in" onBack={onBack} onSubmit={save} dirty={dirty}
       saveBar={{ invalid: f.errorCount, message, onCancel: cancel }}>
       <Field>
-        <FieldLabel id="openIn-label">{LABELS.openIn}</FieldLabel>
+        <FieldLabel id="openIn-label" className="text-small/4 font-bold">
+          {LABELS.openIn}
+        </FieldLabel>
         <RadioGroupPrimitive.Root
           aria-labelledby="openIn-label"
           {...f.invalid('openIn', 'openIn-help')}
@@ -82,7 +85,7 @@ export function OpenInPage({ view, onSaved, onBack }: { view: SettingsView; onSa
             setOpenIn(v as OpenIn);
             f.edited('openIn');
           }}
-          className="flex min-w-0 gap-2.5"
+          className="flex min-w-0 gap-2"
         >
           {OPEN_IN_VALUES.map((v, i) => (
             <RadioGroupPrimitive.Item
@@ -93,7 +96,7 @@ export function OpenInPage({ view, onSaved, onBack }: { view: SettingsView; onSa
               className={cn(
                 'flex min-w-0 grow basis-0 flex-col items-center gap-2 rounded-xl border bg-secondary px-1.5 pt-3 pb-2.5 text-label font-medium text-foreground outline-none',
                 'hover:border-border-strong focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground',
-                'border-border data-[state=checked]:border-2 data-[state=checked]:border-primary-strong data-[state=checked]:bg-info-bg data-[state=checked]:font-semibold',
+                'border-border data-[state=checked]:border-2 data-[state=checked]:border-ring data-[state=checked]:bg-info-bg data-[state=checked]:font-semibold',
               )}
             >
               <Picture value={v} />

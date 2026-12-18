@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
 /** A field's label, as every settings page writes it. */
-export function FieldLabel({ htmlFor, id, children }: { htmlFor?: string; id?: string; children: ReactNode }) {
-  const className = 'text-label font-semibold text-foreground';
+export function FieldLabel({ htmlFor, id, className: extra, children }: { htmlFor?: string; id?: string; className?: string; children: ReactNode }) {
+  const className = cn('text-label font-semibold text-foreground', extra);
   return htmlFor ? (
     <label htmlFor={htmlFor} id={id} className={className}>
       {children}

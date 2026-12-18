@@ -900,6 +900,7 @@ describe('SwitchRow', () => {
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(document.getElementById(sw.getAttribute('aria-describedby')!)!.textContent).toBe('On.');
     expect(container.firstElementChild!.className).toMatch(/bg-info-bg/);
+    expect(container.firstElementChild!.className.split(/\s+/)).toContain('border-ring');
   });
 
   it('disabled: no flip, no selected look', () => {
@@ -918,6 +919,13 @@ describe('ChipInput', () => {
   }
   const input = () => screen.getByRole('textbox', { name: 'Domains' }) as HTMLInputElement;
   const chips = () => within(screen.getByRole('list', { name: 'Domains' })).getAllByRole('listitem').map((li) => li.textContent);
+
+  it('design values: chips 3px by 8px, the input 3px all round', () => {
+    render(<Chips initial={['a.test']} />);
+    const chip = within(screen.getByRole('list', { name: 'Domains' })).getByRole('listitem');
+    expect(chip.className.split(/\s+/)).toEqual(expect.arrayContaining(['py-[3px]', 'px-2']));
+    expect(input().className.split(/\s+/)).toContain('p-[3px]');
+  });
 
   it('Enter and comma add a trimmed entry once; each chip has its own remove button', () => {
     render(<Chips />);
@@ -995,6 +1003,24 @@ describe('Select', () => {
       </>
     );
   }
+
+  it('design values: open edge in the ring colour, a heavier chevron that turns; the list a white sheet with its own shadow; items 13/16', async () => {
+    render(<Pick />);
+    const trigger = screen.getByRole('combobox', { name: 'Pipeline' });
+    const c = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+    expect(c(trigger)).toEqual(expect.arrayContaining(['group', 'data-[state=open]:border-ring']));
+    const chevron = trigger.querySelector('svg')!;
+    expect(chevron.getAttribute('stroke-width')).toBe('2.6');
+    expect(c(chevron)).toContain('group-data-[state=open]:rotate-180');
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    });
+    const option = screen.getByRole('option', { name: 'quick' });
+    expect(c(option)).toContain('text-small/4');
+    const list = screen.getByRole('listbox');
+    expect(c(list)).toEqual(expect.arrayContaining(['bg-secondary', 'shadow-elevation-pop']));
+    expect(c(list.querySelector('[data-radix-select-viewport]')!)).not.toContain('py-1');
+  });
 
   it('a combobox named by its label; the empty choice comes back as empty text', async () => {
     render(<Pick />);

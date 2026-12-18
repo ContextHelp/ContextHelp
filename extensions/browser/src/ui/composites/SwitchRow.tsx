@@ -24,7 +24,7 @@ export function SwitchRow({ title, help, checked, onCheckedChange, disabled, id 
     <div
       className={cn(
         'flex min-w-0 items-center gap-3 rounded-lg border p-3',
-        checked && !disabled ? 'border-primary-strong bg-info-bg' : 'border-border',
+        checked && !disabled ? 'border-ring bg-info-bg' : 'border-border',
       )}
     >
       <div className="flex min-w-0 grow basis-0 flex-col gap-0.5">

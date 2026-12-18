@@ -152,7 +152,7 @@ export function PrivacyPage({ view, onSaved, onBack }: { view: SettingsView; onS
   }
 
   return (
-    <SettingsPage title="Privacy" onBack={onBack} onSubmit={save} dirty={dirty}
+    <SettingsPage title="Privacy" onBack={onBack} onSubmit={save} dirty={dirty} bodyClassName="gap-4"
       saveBar={{ invalid: f.errorCount, message, onCancel: cancel }}>
       <div className="flex min-w-0 flex-col gap-1.5">
         <SwitchRow
@@ -191,7 +191,7 @@ export function PrivacyPage({ view, onSaved, onBack }: { view: SettingsView; onS
               className={cn(
                 'min-w-0 grow basis-0 rounded-md py-[7px] text-label text-muted-foreground outline-none',
                 'hover:text-foreground focus-visible:focus-ring disabled:cursor-not-allowed disabled:text-disabled-foreground',
-                'data-[state=checked]:bg-secondary data-[state=checked]:font-semibold data-[state=checked]:text-foreground data-[state=checked]:shadow-xs data-[state=checked]:ring-1 data-[state=checked]:ring-muted-foreground',
+                'data-[state=checked]:bg-secondary data-[state=checked]:font-semibold data-[state=checked]:text-foreground data-[state=checked]:ring-1 data-[state=checked]:ring-muted-foreground',
               )}
             >
               {PRESET_LABEL[p]}

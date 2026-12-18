@@ -70,7 +70,7 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
           {values.map((v) => (
             <li
               key={v}
-              className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary py-0.5 pr-1 pl-2 text-label text-foreground"
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary px-2 py-[3px] text-label text-foreground"
             >
               <span className="min-w-0 truncate">{v}</span>
               <button
@@ -104,7 +104,7 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
         placeholder={placeholder}
         autoComplete="off"
         spellCheck={false}
-        className="min-w-24 grow basis-24 bg-transparent px-1 py-0.5 text-small text-foreground outline-none placeholder:text-muted-foreground"
+        className="min-w-24 grow basis-24 bg-transparent p-[3px] text-small text-foreground outline-none placeholder:text-muted-foreground"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         onBlur={() => void add()}

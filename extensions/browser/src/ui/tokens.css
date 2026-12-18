@@ -57,6 +57,9 @@
   --warning-bg: #fbefd5;
   --info-bg: #e0f6fb;
 
+  /* Elevation: a list over a field. */
+  --elevation-pop: 0 8px 24px rgb(27 36 48 / 0.12);
+
   --border: #dedcd3;
   /* Field, checkbox and radio edges, and the switch's off edge: a
      control's only boundary, so 3:1 on every surface. */
@@ -143,6 +146,7 @@
     --warning: #e6b34d;
     --warning-bg: #322e25;
     --info-bg: #122d37;
+    --elevation-pop: 0 8px 24px rgb(0 0 0 / 0.5);
     --border: #2e3642;
     --input: #6b7684;
     --border-strong: #3b4552;

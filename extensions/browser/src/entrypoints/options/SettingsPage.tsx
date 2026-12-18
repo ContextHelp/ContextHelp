@@ -21,7 +21,7 @@ export function SettingsHeader({ title, onBack, autoFocus = true }: { title: str
     <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2.5">
       <div className="flex w-16 shrink-0">
         {onBack && (
-          <Button type="button" variant="ghost" size="sm" onClick={onBack} className="-ml-1.5 gap-0.5 px-1.5 text-body font-medium">
+          <Button type="button" variant="ghost" size="sm" onClick={onBack} className="h-[30px] gap-1 pr-2.5 pl-1.5 text-body/[18px] font-medium has-[>svg]:pr-2.5 has-[>svg]:pl-1.5">
             <ChevronLeft aria-hidden className="size-[18px]" />
             Back
           </Button>
@@ -32,7 +32,7 @@ export function SettingsHeader({ title, onBack, autoFocus = true }: { title: str
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="min-w-0 grow text-center text-[15px] font-semibold break-words text-foreground outline-none"
+        className="min-w-0 grow text-center text-[15px] leading-[18px] font-semibold break-words text-foreground outline-none"
       >
         {title}
       </div>
@@ -68,7 +68,7 @@ export function SaveBar({ dirty, invalid, message, onCancel }: SaveBarProps) {
   const status = warning ? '' : dirty ? 'Unsaved changes' : (message?.text ?? 'No unsaved changes');
   return (
     <div className="flex min-w-0 items-center gap-3 border-t border-border px-4 py-3">
-      <div className="min-w-0 grow basis-0 text-small">
+      <div className="min-w-0 grow basis-0 text-small/4">
         <p id="save-status" role="status" className={dirty ? 'font-medium text-warning' : 'text-muted-foreground'}>
           {status}
         </p>
@@ -95,7 +95,7 @@ export function SaveBar({ dirty, invalid, message, onCancel }: SaveBarProps) {
         aria-disabled={!dirty}
         aria-describedby="save-status save-alert"
         className={cn(
-          'rounded-[9px] px-[18px] font-semibold',
+          'h-[38px] rounded-[9px] px-[18px] font-semibold',
           'aria-disabled:cursor-not-allowed aria-disabled:bg-disabled aria-disabled:text-disabled-foreground aria-disabled:hover:bg-disabled aria-disabled:active:bg-disabled',
         )}
       >
@@ -113,6 +113,8 @@ export interface SettingsPageProps {
   dirty: boolean;
   children: ReactNode;
   saveBar: Omit<SaveBarProps, 'dirty'>;
+  /** Spacing of the fields, when a page's design sets its own. */
+  bodyClassName?: string;
 }
 
 /**
@@ -120,7 +122,7 @@ export interface SettingsPageProps {
  * page's own checks speak for the fields (noValidate): a field marked
  * invalid stays marked until edited.
  */
-export function SettingsPage({ title, onBack, onSubmit, dirty, children, saveBar }: SettingsPageProps) {
+export function SettingsPage({ title, onBack, onSubmit, dirty, children, saveBar, bodyClassName }: SettingsPageProps) {
   return (
     <div className="flex min-w-0 flex-col">
       <SettingsHeader title={title} onBack={onBack} />
@@ -132,7 +134,7 @@ export function SettingsPage({ title, onBack, onSubmit, dirty, children, saveBar
           if (dirty) void onSubmit();
         }}
       >
-        <div className="flex min-w-0 flex-col gap-[18px] p-4">{children}</div>
+        <div className={cn('flex min-w-0 flex-col gap-[18px] p-4', bodyClassName)}>{children}</div>
         <SaveBar dirty={dirty} {...saveBar} />
       </form>
     </div>

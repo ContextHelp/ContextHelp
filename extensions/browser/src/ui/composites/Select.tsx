@@ -42,8 +42,8 @@ export function Select({ id, value, options, onValueChange, disabled, className,
         aria-describedby={aria['aria-describedby']}
         aria-busy={aria['aria-busy'] || undefined}
         className={cn(
-          'flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-left text-body text-foreground outline-none',
-          'hover:border-border-strong focus-visible:focus-ring data-[state=open]:border-[1.5px] data-[state=open]:border-primary-strong data-[state=open]:bg-secondary',
+          'group flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-left text-body text-foreground outline-none',
+          'hover:border-border-strong focus-visible:focus-ring data-[state=open]:border-[1.5px] data-[state=open]:border-ring data-[state=open]:bg-secondary',
           'disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground aria-invalid:border-destructive',
           className,
         )}
@@ -52,22 +52,22 @@ export function Select({ id, value, options, onValueChange, disabled, className,
           <SelectPrimitive.Value />
         </span>
         <SelectPrimitive.Icon asChild>
-          <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+          <ChevronDown aria-hidden strokeWidth={2.6} className="size-3 shrink-0 text-muted-foreground group-data-[state=open]:rotate-180" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={container}>
         <SelectPrimitive.Content
           position="popper"
-          sideOffset={4}
-          className="z-50 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
+          sideOffset={6}
+          className="z-50 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-border bg-secondary text-popover-foreground shadow-elevation-pop"
         >
-          <SelectPrimitive.Viewport className="py-1">
+          <SelectPrimitive.Viewport>
             {options.map((o) => (
               <SelectPrimitive.Item
                 key={o.value}
                 value={toRadix(o.value)}
                 className={cn(
-                  'flex cursor-default items-center gap-2 px-3 py-2.5 text-small outline-none select-none',
+                  'flex cursor-default items-center gap-2 px-3 py-2.5 text-small/4 outline-none select-none',
                   'data-[state=checked]:bg-info-bg data-[state=checked]:font-semibold data-highlighted:bg-accent',
                   // The keyboard's place in the list: the focus ring, inside the item.
                   'data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring',
