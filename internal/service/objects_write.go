@@ -84,26 +84,7 @@ var (
 // note or the highlight colour, or conditions the patch on the version
 // (IfVersion), all owner-private; in every case nothing is written.
 func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*storage.KnowledgeObject, error) {
-	fields := p
-	fields.IfVersion, fields.Stance, fields.HighlightColor = 0, storage.OptionalStance{}, storage.OptionalHighlightColor{}
-	metadata := fields != (ObjectPatch{})
-	if !metadata && !p.Stance.Set && !p.HighlightColor.Set {
-		return nil, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags, mentions, stance, note or highlight_color", ErrInvalidPatch)
-	}
-	if err := refuseRestrictedStance(ctx, p.Stance.Set); err != nil {
-		return nil, err
-	}
-	if err := refuseRestrictedOwnerFields(ctx, p.Note != nil, p.HighlightColor.Set, p.IfVersion > 0); err != nil {
-		return nil, err
-	}
-	if p.Title != nil && p.Summary != nil {
-		return nil, fmt.Errorf("%w: title and summary both set the first summary; send one", ErrInvalidPatch)
-	}
-	ms, err := parsePatchMentions(p.Mentions)
-	if err != nil {
-		return nil, err
-	}
-	labels, err := parsePatchTags(p.Tags)
+	c, err := checkPatch(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -120,35 +101,12 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	if err != nil {
 		return nil, fmt.Errorf("patch object: %w", err)
 	}
-	if p.Note != nil && obj.Encrypted {
-		return nil, fmt.Errorf("%w: object %s is encrypted; its note is sealed with it and is not edited", ErrInvalidPatch, id)
+	if err := checkPatchTarget(obj, p); err != nil {
+		return nil, err
 	}
-	if p.HighlightColor.Value != nil {
-		if _, ok := storage.AnchorOf(obj.Metadata); !ok {
-			return nil, fmt.Errorf("%w: highlight_color: object %s is not a highlight (it carries no anchor)", ErrInvalidPatch, id)
-		}
-	}
-	at := time.Now().UTC().Truncate(time.Second)
-	w := storage.ObjectPatchWrite{IfVersion: p.IfVersion}
-	var changed []string
-	if metadata {
-		applyPatchMetadata(obj, p, labels, ms, at)
-		if w.Object, err = s.storable(ctx, obj); err != nil {
-			return nil, err
-		}
-	}
-	if p.Stance.Set {
-		w.Stance = &storage.StanceUpdate{Next: p.Stance.Value, By: actingPrincipal(ctx), At: at}
-		changed = append(changed, "stance")
-	}
-	if p.HighlightColor.Set {
-		w.HighlightColor = &storage.HighlightColorUpdate{Next: p.HighlightColor.Value, At: at}
-		changed = append(changed, "highlight_color")
-	}
-	if metadata {
-		// The whole row is written: the event names no field, as
-		// UpdateObject's does.
-		changed = nil
+	w, changed, err := s.patchWrite(ctx, obj, p, c, time.Now().UTC().Truncate(time.Second))
+	if err != nil {
+		return nil, err
 	}
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", id, events.ObjectUpdatedPayload{
 		ObjectID: id, Type: obj.Type, Fields: changed,
@@ -166,6 +124,88 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		}
 	}
 	return s.GetObject(ctx, id)
+}
+
+// checkedPatch is an ObjectPatch checked before the object is read:
+// whether it sets any field written with the row (metadata), and its
+// tags and mentions parsed.
+type checkedPatch struct {
+	metadata bool
+	labels   []string
+	mentions []uri.URI
+}
+
+// checkPatch checks p against the caller of ctx before anything is
+// read: it sets a field, sets no owner-only field for a restricted
+// caller, sets title or summary but not both, and its tags and
+// mentions parse.
+func checkPatch(ctx context.Context, p ObjectPatch) (checkedPatch, error) {
+	fields := p
+	fields.IfVersion, fields.Stance, fields.HighlightColor = 0, storage.OptionalStance{}, storage.OptionalHighlightColor{}
+	c := checkedPatch{metadata: fields != (ObjectPatch{})}
+	if !c.metadata && !p.Stance.Set && !p.HighlightColor.Set {
+		return c, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags, mentions, stance, note or highlight_color", ErrInvalidPatch)
+	}
+	if err := refuseRestrictedStance(ctx, p.Stance.Set); err != nil {
+		return c, err
+	}
+	if err := refuseRestrictedOwnerFields(ctx, p.Note != nil, p.HighlightColor.Set, p.IfVersion > 0); err != nil {
+		return c, err
+	}
+	if p.Title != nil && p.Summary != nil {
+		return c, fmt.Errorf("%w: title and summary both set the first summary; send one", ErrInvalidPatch)
+	}
+	var err error
+	if c.mentions, err = parsePatchMentions(p.Mentions); err != nil {
+		return c, err
+	}
+	if c.labels, err = parsePatchTags(p.Tags); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+// checkPatchTarget checks p against obj, the row it lands on: no note
+// on an encrypted object, no highlight colour on an object without an
+// anchor.
+func checkPatchTarget(obj *storage.KnowledgeObject, p ObjectPatch) error {
+	if p.Note != nil && obj.Encrypted {
+		return fmt.Errorf("%w: object %s is encrypted; its note is sealed with it and is not edited", ErrInvalidPatch, obj.ID)
+	}
+	if p.HighlightColor.Value != nil {
+		if _, ok := storage.AnchorOf(obj.Metadata); !ok {
+			return fmt.Errorf("%w: highlight_color: object %s is not a highlight (it carries no anchor)", ErrInvalidPatch, obj.ID)
+		}
+	}
+	return nil
+}
+
+// patchWrite applies p to obj at at and returns the store write and the
+// fields its event names: the stance and the highlight colour by name,
+// none when the whole row is written (as UpdateObject's event).
+func (s *Service) patchWrite(ctx context.Context, obj *storage.KnowledgeObject, p ObjectPatch, c checkedPatch, at time.Time) (storage.ObjectPatchWrite, []string, error) {
+	w := storage.ObjectPatchWrite{IfVersion: p.IfVersion}
+	if c.metadata {
+		applyPatchMetadata(obj, p, c.labels, c.mentions, at)
+		var err error
+		if w.Object, err = s.storable(ctx, obj); err != nil {
+			return w, nil, err
+		}
+	}
+	var changed []string
+	if p.Stance.Set {
+		w.Stance = &storage.StanceUpdate{Next: p.Stance.Value, By: actingPrincipal(ctx), At: at}
+		changed = append(changed, "stance")
+	}
+	if p.HighlightColor.Set {
+		w.HighlightColor = &storage.HighlightColorUpdate{Next: p.HighlightColor.Value, At: at}
+		changed = append(changed, "highlight_color")
+	}
+	if c.metadata {
+		// The whole row is written: the event names no field.
+		changed = nil
+	}
+	return w, changed, nil
 }
 
 // writeTarget is the row a write of seen, an object as the caller of
