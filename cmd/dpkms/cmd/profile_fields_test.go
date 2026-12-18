@@ -164,7 +164,10 @@ func TestDpkmsProfileEditUnsetDefault(t *testing.T) {
 }
 
 // edit refuses, writing nothing: no change asked (exit 2), --tags with
-// --tag or --untag (exit 2), a bad name (exit 2), a missing profile
+// --tag or --untag (exit 2), a blank tag in --tag or --tags (exit 2),
+// one tag both added and removed (exit 2), a tag holding a comma (it
+// cannot round-trip through --tags; exit 2), a description holding a
+// line break (exit 2), a bad name (exit 2), a missing profile
 // (exit 3), and removing a tag the profile does not have (exit 3).
 func TestDpkmsProfileEditRefusals(t *testing.T) {
 	path := profileConfig(t, "profile:\n  profiles:\n    ada:\n      tags: [one]\n")
@@ -177,7 +180,15 @@ func TestDpkmsProfileEditRefusals(t *testing.T) {
 		{[]string{"ada"}, output.ExitUsage, "nothing to change"},
 		{[]string{"ada", "--tags", "x", "--tag", "y"}, output.ExitUsage, "tags"},
 		{[]string{"ada", "--tags", "x", "--untag", "one"}, output.ExitUsage, "tags"},
-		{[]string{"ada", "--tag", " "}, output.ExitUsage, "tag"},
+		{[]string{"ada", "--tag", " "}, output.ExitUsage, "blank"},
+		{[]string{"ada", "--tag", ""}, output.ExitUsage, "blank"},
+		{[]string{"ada", "--tags", "a,,b"}, output.ExitUsage, "blank"},
+		{[]string{"ada", "--tags", "a, ,b"}, output.ExitUsage, "blank"},
+		{[]string{"ada", "--tag", "x", "--untag", "x"}, output.ExitUsage, `"x"`},
+		{[]string{"ada", "--tag", "a,b"}, output.ExitUsage, "','"},
+		{[]string{"ada", "--untag", "a,b"}, output.ExitUsage, "','"},
+		{[]string{"ada", "--description", "two\nlines"}, output.ExitUsage, "line break"},
+		{[]string{"ada", "--description", "two\rlines"}, output.ExitUsage, "line break"},
 		{[]string{"Ada", "--description", "x"}, output.ExitUsage, config.ProfileNameRule},
 		{[]string{"acme::x", "--description", "x"}, output.ExitUsage, "more than one ':'"},
 		{[]string{"absent", "--description", "x"}, output.ExitNotFound, "profile not found: absent"},
@@ -279,5 +290,79 @@ func TestDpkmsProfileList(t *testing.T) {
 	}
 	if got.Default != "" || len(got.Profiles) != 2 || got.Profiles[0].Name != "ada" || got.Profiles[1].Name != "bob" {
 		t.Errorf("json = %+v", got)
+	}
+}
+
+// --default=false on a profile that is not the default changes nothing:
+// it reports no updated field, writes nothing and asks no instance to
+// reload (no "applies").
+func TestDpkmsProfileEditNoChange(t *testing.T) {
+	path := profileConfig(t, "profile:\n  default: ops\n  profiles:\n    ops: {}\n    ada:\n      description: Ada\n")
+	before := readConfig(t, path)
+
+	out, err := runProfile(t, path, "--format", "json", "profile", "edit", "ada", "--default=false", "--description", "Ada")
+	if err != nil {
+		t.Fatalf("edit: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if u, ok := got["updated"].([]any); !ok || len(u) != 0 {
+		t.Errorf("updated = %v; want []", got["updated"])
+	}
+	if _, ok := got["applies"]; ok {
+		t.Errorf("json = %v; a no-op edit must not reach an instance", got)
+	}
+	if readConfig(t, path) != before {
+		t.Error("a no-op edit changed the file")
+	}
+
+	out, err = runProfile(t, path, "profile", "edit", "ada", "--default=false")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "No change to profile: ada") || strings.Contains(out, restartLine) {
+		t.Errorf("output = %q", out)
+	}
+}
+
+// With a single profile, --default=false leaves it the default (the
+// only profile is the default), and the help says so.
+func TestDpkmsProfileEditUnsetSingleDefault(t *testing.T) {
+	if !strings.Contains(strings.Join(strings.Fields(dpkmsProfileEditCmd.Long), " "), "with a single profile, it stays the default") {
+		t.Errorf("edit help does not say a single profile stays the default:\n%s", dpkmsProfileEditCmd.Long)
+	}
+	path := profileConfig(t, "profile:\n  default: ops\n  profiles:\n    ops: {}\n")
+	if _, err := runProfile(t, path, "profile", "edit", "ops", "--default=false"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runProfile(t, path, "profile", "list")
+	if err != nil || !strings.Contains(out, "* ops") {
+		t.Errorf("list: %v\n%s", err, out)
+	}
+}
+
+// create refuses (exit 2) a tag holding a comma and a description
+// holding a newline, writing nothing.
+func TestDpkmsProfileCreateRefusals(t *testing.T) {
+	path := profileConfig(t, "profile:\n  profiles:\n    ops: {}\n")
+	before := readConfig(t, path)
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--tag", "a,b"}, "','"},
+		{[]string{"--tag", ""}, "blank"},
+		{[]string{"--description", "two\nlines"}, "line break"},
+	} {
+		_, err := runProfile(t, path, append([]string{"profile", "create", "growth"}, c.args...)...)
+		oe := profileExit(t, "create "+strings.Join(c.args, " "), err, output.ExitUsage)
+		if !strings.Contains(oe.Message, c.says) {
+			t.Errorf("create %v: %q does not say %q", c.args, oe.Message, c.says)
+		}
+	}
+	if readConfig(t, path) != before {
+		t.Fatal("a refused create changed the file")
 	}
 }

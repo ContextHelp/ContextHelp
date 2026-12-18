@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
@@ -75,9 +76,11 @@ var dpkmsProfileCreateCmd = &cobra.Command{
 	Use:   "create <profile>",
 	Short: "Create a focus profile in the instance config",
 	Long: `Add a focus profile. --description labels it (default: a
-placeholder), --tag adds a default tag (repeatable; blank tags exit 2,
-repeats are dropped). Fails (exit 4) when the instance already defines
-one by that name.
+placeholder; one line, a line break exits 2), --tag adds a default tag
+(repeatable; repeats are dropped; a blank tag or one holding a comma
+exits 2). Fails (exit 4) when the instance already defines one by that
+name, or when --default would not take effect because another config
+file sets the default.
 
 ` + profileNameHelp + `
 
@@ -102,8 +105,22 @@ are edited in the file.
   --tags <a,b>          replace the whole tag set ("" removes every tag);
                         not with --tag or --untag
   --default             make it the instance default
-  --default=false       stop it being the default: the instance then has
-                        no default (as after rm of the default)
+  --default=false       stop it being the default: profile.default no
+                        longer names it. With more than one profile the
+                        instance then has no default (as after rm of the
+                        default); with a single profile, it stays the
+                        default
+
+A tag is one word or phrase without a comma (--tags splits on commas);
+a blank tag exits 2, and so does one tag given to both --tag and
+--untag. A description is one line: a line break exits 2.
+
+The edit is checked against every config file the instance loads, not
+only the one written: when another file (or the environment) sets the
+default so that --default or --default=false would not take effect, or
+the merged config would have two defaults, the edit is refused (exit 4)
+naming that file. An edit that changes no value writes nothing and
+reports no updated field.
 
 At least one flag is needed (exit 2 otherwise). A profile the instance
 does not define exits 3.
@@ -191,7 +208,7 @@ func init() {
 	dpkmsProfileEditCmd.Flags().StringArray("tag", nil, "Add a tag (repeatable)")
 	dpkmsProfileEditCmd.Flags().StringArray("untag", nil, "Remove a tag (repeatable)")
 	dpkmsProfileEditCmd.Flags().StringSlice("tags", nil, `Replace the whole tag set, comma-separated ("" removes every tag)`)
-	dpkmsProfileEditCmd.Flags().Bool("default", false, "Make the profile the instance default (--default=false: leave no default)")
+	dpkmsProfileEditCmd.Flags().Bool("default", false, "Make the profile the instance default (--default=false: stop it being the default)")
 
 	cliconv.WithSideEffect(dpkmsProfileListCmd, cliconv.SideEffectRead)
 	cliconv.WithIdempotency(dpkmsProfileListCmd, cliconv.IdempotencyYes)
@@ -343,6 +360,20 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 	if err := checkProfileName(name); err != nil {
 		return err
 	}
+	p := config.PlaceholderProfile(name)
+	if cmd.Flags().Changed("description") {
+		d, _ := cmd.Flags().GetString("description")
+		var err error
+		if p.Description, err = cleanDescription(d); err != nil {
+			return err
+		}
+	}
+	tags, err := cleanTags("--tag", flagItems(cmd.Flags(), "tag"))
+	if err != nil {
+		return err
+	}
+	p.Tags = tags
+	p.Default, _ = cmd.Flags().GetBool("default")
 	path, err := profileConfigPath()
 	if err != nil {
 		return err
@@ -352,39 +383,79 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 		e.SuggestedFix = "choose a different name, or run `ctxt profile view " + name + "` to inspect the existing one"
 		return e
 	}
-	p := config.PlaceholderProfile(name)
-	if cmd.Flags().Changed("description") {
-		p.Description, _ = cmd.Flags().GetString("description")
-		p.Description = strings.TrimSpace(p.Description)
-	}
-	raw, _ := cmd.Flags().GetStringArray("tag")
-	if p.Tags, err = cleanTags(raw); err != nil {
+	cascade, err := profileCascade()
+	if err != nil {
 		return err
 	}
-	p.Default, _ = cmd.Flags().GetBool("default")
-	if err := config.CreateProfile(path, name, p); err != nil {
+	if err := cascade.CreateProfile(path, name, p); err != nil {
 		if errors.Is(err, config.ErrProfileExists) {
 			return output.ConflictError(err.Error())
+		}
+		if errors.Is(err, config.ErrCascadeOverrules) {
+			return cascadeConflict(err)
 		}
 		return fmt.Errorf("create profile: %w", err)
 	}
 	return reportProfileEdit(cmd, path, "it already served "+name, map[string]any{"name": name, "created": true}, "Created profile: "+name)
 }
 
-// cleanTags trims each tag and drops repeats, keeping the first
-// order; a blank tag is refused (exit 2).
-func cleanTags(raw []string) ([]string, error) {
+// profileCascade is the config cascade this run loaded, so a profile
+// edit is checked against every file, not only the one it writes.
+func profileCascade() (*config.Cascade, error) {
+	c, err := config.NewCascade(binName, cfgPaths, cfgOverrides)
+	if err != nil {
+		return nil, fmt.Errorf("config cascade: %w", err)
+	}
+	return c, nil
+}
+
+// cascadeConflict is the refusal (exit 4) of an edit another config
+// source overrules.
+func cascadeConflict(err error) error {
+	e := output.ConflictError(err.Error())
+	e.SuggestedFix = "change the default in the file named, or make this edit there"
+	return e
+}
+
+// cleanTags trims each of flag's tags and drops repeats, keeping the
+// first order. Refused (exit 2): a blank tag, and a tag holding a
+// comma, which --tags would split.
+func cleanTags(flag string, raw []string) ([]string, error) {
 	var out []string
 	for _, t := range raw {
 		t = strings.TrimSpace(t)
 		if t == "" {
-			return nil, output.UsageError("a tag is blank: give each --tag a value")
+			return nil, output.UsageError("a tag is blank: give each " + flag + " tag a value")
+		}
+		if strings.Contains(t, ",") {
+			return nil, output.UsageError(fmt.Sprintf("tag %q holds a ',': a tag cannot contain one (--tags splits on it)", t))
 		}
 		if !slices.Contains(out, t) {
 			out = append(out, t)
 		}
 	}
 	return out, nil
+}
+
+// flagItems is the items of the list flag name as given. pflag's
+// GetStringArray round-trips the value through CSV, which loses a
+// blank item ("--tag ”"); the raw slice keeps it so it is refused.
+func flagItems(f *pflag.FlagSet, name string) []string {
+	if fl := f.Lookup(name); fl != nil {
+		if sv, ok := fl.Value.(pflag.SliceValue); ok {
+			return sv.GetSlice()
+		}
+	}
+	return nil
+}
+
+// cleanDescription trims a description; one holding a line break is
+// refused (exit 2): list shows each profile on one line.
+func cleanDescription(d string) (string, error) {
+	if strings.ContainsAny(d, "\r\n") {
+		return "", output.UsageError("the description holds a line break: give it on one line")
+	}
+	return strings.TrimSpace(d), nil
 }
 
 // profileEdit is the change edit's flags ask for.
@@ -395,8 +466,9 @@ type profileEdit struct {
 	isDefault   *bool
 }
 
-// readProfileEdit reads edit's flags, refusing (exit 2) none set, a
-// blank tag, and --tags beside --tag or --untag.
+// readProfileEdit reads edit's flags, refusing (exit 2) none set,
+// --tags beside --tag or --untag, a tag cleanTags refuses, one tag both
+// added and removed, and a description cleanDescription refuses.
 func readProfileEdit(cmd *cobra.Command) (profileEdit, error) {
 	var e profileEdit
 	f := cmd.Flags()
@@ -408,27 +480,27 @@ func readProfileEdit(cmd *cobra.Command) (profileEdit, error) {
 	}
 	if f.Changed("description") {
 		d, _ := f.GetString("description")
-		d = strings.TrimSpace(d)
+		d, err := cleanDescription(d)
+		if err != nil {
+			return e, err
+		}
 		e.description = &d
 	}
 	var err error
-	raw, _ := f.GetStringArray("tag")
-	if e.add, err = cleanTags(raw); err != nil {
+	if e.add, err = cleanTags("--tag", flagItems(f, "tag")); err != nil {
 		return e, err
 	}
-	raw, _ = f.GetStringArray("untag")
-	if e.remove, err = cleanTags(raw); err != nil {
+	if e.remove, err = cleanTags("--untag", flagItems(f, "untag")); err != nil {
 		return e, err
+	}
+	for _, t := range e.add {
+		if slices.Contains(e.remove, t) {
+			return e, output.UsageError(fmt.Sprintf("tag %q is both added (--tag) and removed (--untag): give it to one", t))
+		}
 	}
 	if f.Changed("tags") {
-		raw, _ = f.GetStringSlice("tags")
-		var kept []string
-		for _, t := range raw {
-			if strings.TrimSpace(t) != "" {
-				kept = append(kept, t)
-			}
-		}
-		tags, err := cleanTags(kept)
+		// "" is the empty set; a blank item ("a,,b") is refused.
+		tags, err := cleanTags("--tags", flagItems(f, "tags"))
 		if err != nil {
 			return e, err
 		}
@@ -492,20 +564,32 @@ func runDpkmsProfileEdit(cmd *cobra.Command, args []string) error {
 	if !instanceProfile(name) {
 		return profileNotFound(name)
 	}
-	var fields []string
-	err = config.EditProfile(path, name, func(p *config.FocusProfile) ([]string, error) {
-		changed, aerr := e.apply(name, p)
-		fields = changed
-		return changed, aerr
+	cascade, err := profileCascade()
+	if err != nil {
+		return err
+	}
+	changed, err := cascade.EditProfile(path, name, func(p *config.FocusProfile) ([]string, error) {
+		return e.apply(name, p)
 	})
 	if err != nil {
 		var oe *output.Error
 		if errors.As(err, &oe) {
 			return oe
 		}
+		if errors.Is(err, config.ErrCascadeOverrules) {
+			return cascadeConflict(err)
+		}
 		return fmt.Errorf("edit profile: %w", layerError(err, path))
 	}
-	return reportProfileEdit(cmd, path, "its profiles did not change", map[string]any{"name": name, "updated": fields}, "Updated profile: "+name)
+	if len(changed) == 0 {
+		// Nothing written: no instance is asked to reload.
+		if isJSONOutput() {
+			return outputJSON(cmd.OutOrStdout(), map[string]any{"name": name, "updated": []string{}})
+		}
+		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No change to profile: "+name)
+		return err
+	}
+	return reportProfileEdit(cmd, path, "its profiles did not change", map[string]any{"name": name, "updated": changed}, "Updated profile: "+name)
 }
 
 // profileListEntry is one profile of dpkms profile list.
