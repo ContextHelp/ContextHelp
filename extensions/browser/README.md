@@ -502,19 +502,24 @@ background script also toggles the sidebar once.
   | --- | --- |
   | Minimal | keys and tokens: AWS access and secret keys, GitHub tokens, OpenAI-style `sk-` keys, bearer tokens |
   | Default | Minimal, plus US social security numbers, Luhn-checked card numbers and passwords (a `password`, `passphrase`, `secret`, `pwd` or `pass` name, `:` or `=`, then a value of 6 or more characters) |
-  | Strict | Default, plus emails, phone numbers and IP addresses |
+  | Strict | Default, plus emails, phone numbers and IP addresses, in the captured text and in an element's selector |
   | Off | nothing; your exact text is not applied either |
 
   Each preset removes every character the one above it does: all rules
   match the original text and their spans are joined. The key, token, SSN
   and card rules are the server's (`internal/ambient/redact`, checked
   against `src/redact/testdata/parity.json`); the Strict rules are the
-  server redaction library's, patterns and labels verbatim
+  server redaction library's, labels verbatim and patterns too but one
   (`src/redact/testdata/pii.json`, checked against the library by
-  `internal/ambient/redact/pii_parity_test.go`). Names and postal addresses
-  are not removed by any preset. The AWS secret rule masks any run of 40
-  letters, digits, `/`, `+` or `=`, so a git commit hash in a title or note
-  is masked too. Exact-text entries are matched letter for letter, never
+  `internal/ambient/redact/pii_parity_test.go`). The exception is IPv6:
+  the extension replaces a compressed address whole (`2001:db8::8a2e:370:7334`
+  is one `<IP>`), where the library's pattern stops at `::` and leaves the
+  groups after it. An element's selector names a place on the page, not
+  page text; under Strict the same rules still run on each id and class in
+  it, escapes undone, and a match gives way to its label, CSS-escaped.
+  Names and postal addresses are not removed by any preset. The AWS
+  secret rule masks any run of 40 letters, digits, `/`, `+` or `=`, so a
+  git commit hash in a title or note is masked too. Exact-text entries are matched letter for letter, never
   read as patterns, and applied with every preset but Off.
 - While the preset cannot be read, captures are sent with Default; while
   the exact text cannot be read, with none.
@@ -1097,6 +1102,7 @@ fixtures and the options, side panel and badge helpers.
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
 | `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
+| `strict-redaction` | Strict: emails, both phone forms and IPv4, full and compressed IPv6 in page text reach dpkms as `<EMAIL>`, `<PHONE>`, `<IP>`, Default's secrets too; Default: secrets replaced, personal data as written; Off: everything as written; a postal address under Strict is a known gap: no rule exists for it, so that test is red by design, never skipped | runs; the postal-address test fails |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
 
