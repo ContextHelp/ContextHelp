@@ -31,7 +31,7 @@ var pngBytes = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0
 
 func TestPutOriginalKeyIsSHA256OfExactBytes(t *testing.T) {
 	store := newStore(t)
-	got, err := blob.PutOriginal(context.Background(), store, string(pngBytes), "image/png", "a.png")
+	got, err := blob.PutOriginal(context.Background(), store, nil, string(pngBytes), "image/png", "a.png")
 	if err != nil {
 		t.Fatalf("put: %v", err)
 	}
@@ -57,11 +57,11 @@ func TestPutOriginalKeyIsSHA256OfExactBytes(t *testing.T) {
 func TestPutOriginalDedupsByContent(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
-	a, err := blob.PutOriginal(ctx, store, string(pngBytes), "image/png", "a.png")
+	a, err := blob.PutOriginal(ctx, store, nil, string(pngBytes), "image/png", "a.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := blob.PutOriginal(ctx, store, string(pngBytes), "image/png", "copy.png")
+	b, err := blob.PutOriginal(ctx, store, nil, string(pngBytes), "image/png", "copy.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestPutOriginalDedupsByContent(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list = %v, %v; want one blob", items, err)
 	}
-	c, err := blob.PutOriginal(ctx, store, string(pngBytes)+"x", "image/png", "")
+	c, err := blob.PutOriginal(ctx, store, nil, string(pngBytes)+"x", "image/png", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestPutOriginalDedupsByContent(t *testing.T) {
 func TestPutOriginalHasNoSizeCap(t *testing.T) {
 	store := newStore(t)
 	big := bytes.Repeat([]byte{0x00, 0xff, 0x7f}, 3<<20) // ~9 MiB
-	got, err := blob.PutOriginal(context.Background(), store, string(big), "video/mp4", "v.mp4")
+	got, err := blob.PutOriginal(context.Background(), store, nil, string(big), "video/mp4", "v.mp4")
 	if err != nil {
 		t.Fatalf("put: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestPutOriginalHasNoSizeCap(t *testing.T) {
 }
 
 func TestPutOriginalNoStore(t *testing.T) {
-	if _, err := blob.PutOriginal(context.Background(), nil, "x", "", ""); err == nil {
+	if _, err := blob.PutOriginal(context.Background(), nil, nil, "x", "", ""); err == nil {
 		t.Fatal("want error for nil store")
 	}
 }
@@ -233,5 +233,33 @@ func TestAttachOriginalRefusesToOverwriteForeignArtifact(t *testing.T) {
 	}
 	if len(obj2.Graph.Nodes) != 1 {
 		t.Errorf("nodes: %d", len(obj2.Graph.Nodes))
+	}
+}
+
+// An original to be sealed is stored under the keyed hash of its bytes,
+// with no plain SHA-256 recorded: neither key nor digest tells anything
+// of the content to whoever lacks the content hash key. Identical sealed
+// bytes still share one blob.
+func TestPutOriginalSealedIsKeyed(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	hashKey := []byte("0123456789abcdef0123456789abcdef")
+	a, err := blob.PutOriginal(ctx, store, hashKey, string(pngBytes), "image/png", "a.png")
+	if err != nil {
+		t.Fatalf("PutOriginal: %v", err)
+	}
+	plain := blob.OriginalKey(string(pngBytes))
+	if a.Key == plain || a.SHA256 != "" {
+		t.Fatalf("sealed original key %q, sha256 %q: want keyed, no plain digest", a.Key, a.SHA256)
+	}
+	if a.Key != blob.SealedOriginalKey(hashKey, string(pngBytes)) {
+		t.Fatalf("key = %q, want the keyed hash", a.Key)
+	}
+	b, err := blob.PutOriginal(ctx, store, hashKey, string(pngBytes), "image/png", "b.png")
+	if err != nil || b.Key != a.Key {
+		t.Fatalf("second put = %q, %v; want the same key", b.Key, err)
+	}
+	if _, _, err := store.Get(ctx, plain); err == nil {
+		t.Fatal("a blob was stored under the plain hash")
 	}
 }

@@ -244,7 +244,7 @@ func TestLocalPusher_CopiesBlobsToConfiguredTargetStore(t *testing.T) {
 func ocrObject(t *testing.T, src storage.BlobStore, id string) (storage.KnowledgeObject, blob.Original) {
 	t.Helper()
 	bin := string([]byte{0x89, 'P', 'N', 'G', 0x00, 0xff, 0xfe})
-	o, err := blob.PutOriginal(context.Background(), src, bin, "image/png", "cat.png")
+	o, err := blob.PutOriginal(context.Background(), src, nil, bin, "image/png", "cat.png")
 	if err != nil {
 		t.Fatal(err)
 	}

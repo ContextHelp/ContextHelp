@@ -572,7 +572,7 @@ func (p *WorkerPool) executeWithExecutor(ctx context.Context, job *storage.Job) 
 		hasOrig     bool
 	)
 	if content, err := jobContent(job); err == nil && blobref.NeedsBlob(content) {
-		o, err := blob.PutOriginal(ctx, p.store.Blobs(), content, sniffContentType(content), originalFileName(job.Source))
+		o, err := blob.PutOriginal(ctx, p.store.Blobs(), storageutil.SealHashKey(ctx), content, sniffContentType(content), originalFileName(job.Source))
 		if err != nil {
 			return nil, err
 		}
@@ -601,24 +601,16 @@ func sniffContentType(content string) string {
 	return strings.TrimSpace(strings.SplitN(http.DetectContentType([]byte(head)), ";", 2)[0])
 }
 
-func describeOriginal(content, source string) blob.Original {
-	key := blob.OriginalKey(content)
-	return blob.Original{
-		Key:         key,
-		SHA256:      key,
-		ContentType: sniffContentType(content),
-		FileName:    originalFileName(source),
-		Size:        int64(len(content)),
-	}
-}
-
 // keepOriginal stores content, the original media bytes, in blobs (when
-// non-nil) and records it on draft (blob.AttachOriginal).
+// non-nil) and records it on draft (blob.AttachOriginal). The original
+// of a capture to be sealed (ctx carries storageutil.WithSealHashKey) is
+// keyed by the keyed hash of its bytes and records no plain SHA-256.
 func keepOriginal(ctx context.Context, blobs storage.BlobStore, draft *storage.KnowledgeObject, content string) error {
+	hashKey := storageutil.SealHashKey(ctx)
 	if blobs == nil {
-		return blob.AttachOriginal(draft, describeOriginal(content, draft.Source), "")
+		return blob.AttachOriginal(draft, blob.DescribeOriginal(hashKey, content, sniffContentType(content), originalFileName(draft.Source)), "")
 	}
-	o, err := blob.PutOriginal(ctx, blobs, content, sniffContentType(content), originalFileName(draft.Source))
+	o, err := blob.PutOriginal(ctx, blobs, hashKey, content, sniffContentType(content), originalFileName(draft.Source))
 	if err != nil {
 		return err
 	}

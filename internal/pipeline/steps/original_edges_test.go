@@ -150,7 +150,7 @@ func TestExternalizeBinaryKeepsOriginalContentType(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := string([]byte{0x89, 'P', 'N', 'G', 0x00, 0xff, 0xfe})
-	o, err := blob.PutOriginal(context.Background(), store, bin, "image/png", "a.png")
+	o, err := blob.PutOriginal(context.Background(), store, nil, bin, "image/png", "a.png")
 	if err != nil {
 		t.Fatal(err)
 	}

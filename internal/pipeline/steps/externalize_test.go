@@ -10,6 +10,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob/local"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 func TestExternalizeUnderThreshold(t *testing.T) {
@@ -228,5 +229,35 @@ func TestExternalizeBinaryLeavesTextAlone(t *testing.T) {
 	got, err = ExternalizeBinary(context.Background(), bs, &storage.KnowledgeObject{RawContent: "a\x00b", Source: "s"})
 	if err != nil || !blob.IsBlobRef(got.RawContent) {
 		t.Fatalf("NUL content: got %q, %v; want a blob ref", got.RawContent, err)
+	}
+}
+
+// Binary content of a capture to be sealed is never keyed by a plain
+// hash: its blob key (and the ref and metadata naming it) is the keyed
+// hash of its exact bytes, which tells nothing to whoever lacks the
+// content hash key.
+func TestExternalizeBinarySealedIsKeyed(t *testing.T) {
+	bin := "\x89PNG\x00\xff\xfe"
+	hashKey := []byte("0123456789abcdef0123456789abcdef")
+	ctx := storageutil.WithSealHashKey(context.Background(), hashKey)
+	bs, _ := local.New(t.TempDir())
+	got, err := ExternalizeBinary(ctx, bs, &storage.KnowledgeObject{RawContent: bin, Source: "s"})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	plain := blob.OriginalKey(bin)
+	key, _ := got.Metadata[blob.MetaBlobKey].(string)
+	if key == plain || strings.Contains(got.RawContent, plain) {
+		t.Fatalf("blob key %q / ref %q is the plain SHA-256 of the content", key, got.RawContent)
+	}
+	if want := blob.SealedOriginalKey(hashKey, bin); key != want {
+		t.Fatalf("blob key = %q, want the keyed hash %q", key, want)
+	}
+	if _, ok := got.BlobContent[plain]; ok {
+		t.Fatal("content kept under the plain hash")
+	}
+	s, err := blob.Content(context.Background(), bs, got.RawContent)
+	if err != nil || s != bin {
+		t.Fatalf("blob = %q, %v; want the exact bytes", s, err)
 	}
 }

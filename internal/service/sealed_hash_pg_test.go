@@ -15,3 +15,7 @@ func TestSealedRawContentHash_Postgres(t *testing.T) {
 func TestSealedInboxContentHash_Postgres(t *testing.T) {
 	RunSealedInboxContentHash(t, freshPostgres)
 }
+
+func TestSealedBinaryBlobKey_Postgres(t *testing.T) {
+	RunSealedBinaryBlobKey(t, freshPostgres)
+}

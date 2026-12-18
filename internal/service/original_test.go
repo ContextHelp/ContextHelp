@@ -33,7 +33,7 @@ func seedOriginalObject(t *testing.T, svc *Service, id string) string {
 func seedOriginalObjectText(t *testing.T, svc *Service, id, text string) string {
 	t.Helper()
 	ctx := ownerCtx()
-	o, err := blob.PutOriginal(ctx, svc.store.Blobs(), originalBytes, "image/png", "cat.png")
+	o, err := blob.PutOriginal(ctx, svc.store.Blobs(), nil, originalBytes, "image/png", "cat.png")
 	require.NoError(t, err)
 	obj := &storage.KnowledgeObject{
 		ID: id, Type: "image", RawContent: text, ContentType: "image/png",
