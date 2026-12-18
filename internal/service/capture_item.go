@@ -398,14 +398,42 @@ func listPages(obj *storage.KnowledgeObject) []string {
 	return out
 }
 
-// mergeListPages records on list the pages it lacks. The pages are a
-// record of what was collected, not the capture: a failed write is
-// logged and the capture goes on.
+// mergeListPages records on list, as the caller read it, the pages it
+// lacks. The write lands on the stored row (writeTarget): a restricted
+// caller's copy is rendered, and written back it would erase what the
+// render leaves out. The pages are a record of what was collected, not
+// the capture: a failed write is logged and the capture goes on.
 func (s *Service) mergeListPages(ctx context.Context, list *storage.KnowledgeObject, pages []string) {
+	if len(mergePages(listPages(list), pages)) == len(listPages(list)) {
+		return
+	}
+	row, drv, err := s.writeTarget(ctx, list)
+	if err != nil {
+		slog.WarnContext(ctx, "capture item: list pages not recorded", "list", list.ID, "class", storage.ErrorClass(err))
+		slog.DebugContext(ctx, "capture item: list pages not recorded", "list", list.ID, "err", err)
+		return
+	}
+	if !setListPages(row, pages) {
+		return
+	}
+	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.capture", row.ID, events.ObjectUpdatedPayload{
+		ObjectID: row.ID, Type: row.Type, Fields: []string{"metadata"},
+	})
+	if err := drv.Objects().Update(uctx, row); err != nil {
+		slog.WarnContext(ctx, "capture item: list pages not recorded", "list", row.ID, "class", storage.ErrorClass(err))
+		slog.DebugContext(ctx, "capture item: list pages not recorded", "list", row.ID, "err", err)
+		return
+	}
+	s.publish(ctx, ev)
+}
+
+// setListPages merges pages into list's recorded pages and reports
+// whether any was new.
+func setListPages(list *storage.KnowledgeObject, pages []string) bool {
 	have := listPages(list)
 	merged := mergePages(have, pages)
 	if len(merged) == len(have) {
-		return
+		return false
 	}
 	m, _ := list.Metadata[MetadataList].(map[string]any)
 	url, _ := m["url"].(string)
@@ -418,15 +446,7 @@ func (s *Service) mergeListPages(ctx context.Context, list *storage.KnowledgeObj
 	}
 	list.Metadata[MetadataList] = listMetadata(url, query, merged)
 	list.UpdatedAt = time.Now().UTC()
-	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.capture", list.ID, events.ObjectUpdatedPayload{
-		ObjectID: list.ID, Type: list.Type, Fields: []string{"metadata"},
-	})
-	if err := s.Store(ctx).Objects().Update(uctx, list); err != nil {
-		slog.WarnContext(ctx, "capture item: list pages not recorded", "list", list.ID, "class", storage.ErrorClass(err))
-		slog.DebugContext(ctx, "capture item: list pages not recorded", "list", list.ID, "err", err)
-		return
-	}
-	s.publish(ctx, ev)
+	return true
 }
 
 // ListItem is one item of a list: the object, its source key (what an

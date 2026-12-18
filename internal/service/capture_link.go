@@ -205,8 +205,9 @@ func (s *Service) keyedRepeat(ctx context.Context, req AnalyzeRequest, jobSource
 // the object capturePartOf names: part-of, has-part back, where an attach
 // target the caller cannot see is still ErrAttachTargetNotFound and a
 // list ErrAttachTargetIsList), then sub (mention edges and stance
-// included). The note is sealed on an encrypted object and left out for a
-// restricted caller (ownerNote). With reinforce, existing is reinforced as
+// included). The write lands on the stored row (writeTarget), never on
+// a restricted caller's rendered copy. The note is sealed on an encrypted
+// object and left out for a restricted caller (ownerNote). With reinforce, existing is reinforced as
 // a keyed update is. Edges already there are kept; an unchanged object is
 // not written.
 func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing *storage.KnowledgeObject, sub storageutil.Submission, reinforce bool) error {
@@ -224,7 +225,11 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 			return err
 		}
 	}
-	fields, err := ownerNote(ctx, sub).ApplySealed(ctx, existing, s.noteKeys())
+	row, drv, err := s.writeTarget(ctx, existing)
+	if err != nil {
+		return fmt.Errorf("update stored object: %w", err)
+	}
+	fields, err := ownerNote(ctx, sub).ApplySealed(ctx, row, s.noteKeys())
 	if err != nil {
 		return fmt.Errorf("update stored object: %w", err)
 	}
@@ -236,23 +241,23 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 	}
 	now := time.Now().UTC()
 	if reinforce {
-		existing.ReinforcementCount++
-		existing.LastReinforcedAt = &now
+		row.ReinforcementCount++
+		row.LastReinforcedAt = &now
 	}
-	existing.UpdatedAt = now
-	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.analyze", existing.ID, events.ObjectUpdatedPayload{
-		ObjectID: existing.ID, Type: existing.Type, Fields: fields,
+	row.UpdatedAt = now
+	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.analyze", row.ID, events.ObjectUpdatedPayload{
+		ObjectID: row.ID, Type: row.Type, Fields: fields,
 	})
-	if err := s.Store(ctx).Objects().Update(uctx, existing); err != nil {
+	if err := drv.Objects().Update(uctx, row); err != nil {
 		return fmt.Errorf("update stored object: %w", err)
 	}
 	// The stance is written apart, through SetStance, which keeps its
 	// history; Update leaves it alone.
-	if err := sub.ApplyStance(ctx, s.Store(ctx).Objects(), existing.ID, now.Truncate(time.Second)); err != nil {
+	if err := sub.ApplyStance(ctx, s.Store(ctx).Objects(), row.ID, now.Truncate(time.Second)); err != nil {
 		return err
 	}
 	if len(sub.Mentions) > 0 {
-		if _, err := s.Store(ctx).Edges().CreateMissing(ctx, storage.MentionEdges(existing, sub.Mentions, false, now)); err != nil {
+		if _, err := s.Store(ctx).Edges().CreateMissing(ctx, storage.MentionEdges(row, sub.Mentions, false, now)); err != nil {
 			return fmt.Errorf("mention edges: %w", err)
 		}
 	}

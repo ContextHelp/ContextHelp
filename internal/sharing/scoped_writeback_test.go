@@ -55,16 +55,22 @@ func TestScopedWriteBackRefusesAMaskedCopy(t *testing.T) {
 	}
 }
 
-// A write back follows the grants covering the object: a copy the
-// viewer sees whole and unmasked is the row, and every write of it goes
-// through; a copy of an object whose grant projects its title only is
-// refused, though nothing is masked.
-func TestScopedWriteBackFollowsTheCoveringGrants(t *testing.T) {
+// Every write back of a whole object a restricted viewer read is
+// refused, whatever the grants covering it project: the rendered copy
+// never carries the classes, content hash, sealing fields, expiry,
+// session, reminder, reinforcement or registry fields of the row, so
+// written back it would erase them, even from a copy the viewer sees
+// whole and unmasked. A write of the row goes through the unscoped
+// driver (service.writeTarget). The stored rows are untouched.
+func TestScopedWriteBackRefusesEveryRenderedCopy(t *testing.T) {
 	driver := storageutil.NewTestDriver(t)
 	now := time.Date(2026, 10, 16, 9, 0, 0, 0, time.UTC)
+	expires := now.Add(72 * time.Hour)
 	for _, o := range []*storage.KnowledgeObject{
 		{ID: "note-open", Type: "note", Status: storage.ObjectStatusActive, RawContent: "open body",
-			ContentHash: "sha256:open", CreatedAt: now, UpdatedAt: now},
+			ContentHash: "sha256:open", Classes: []string{"health"}, ExpiresAt: &expires, ExpiryScope: "the dates",
+			SessionID: "ses-1", ReinforcementCount: 3, RegistryInfluences: []string{"reg-a"},
+			CreatedAt: now, UpdatedAt: now},
 		{ID: "contact-titled", Type: "contact", Status: storage.ObjectStatusActive, RawContent: "contact body",
 			ContentHash: "sha256:titled", Metadata: map[string]any{"title": "Ada"}, CreatedAt: now, UpdatedAt: now},
 	} {
@@ -83,21 +89,32 @@ func TestScopedWriteBackFollowsTheCoveringGrants(t *testing.T) {
 	objects := sharing.Scoped(ctx, driver, nil).Objects()
 
 	for name, write := range writeBacks(objects) {
-		got, err := objects.Get(ctx, "note-open")
-		require.NoError(t, err)
-		got.Tags = []storage.Tag{{Label: name}}
-		require.NoError(t, write(ctx, got), name)
+		for _, id := range []string{"note-open", "contact-titled"} {
+			got, err := objects.Get(ctx, id)
+			require.NoError(t, err)
+			got.Tags = []storage.Tag{{Label: name}}
+			require.ErrorIs(t, write(ctx, got), storage.ErrRestrictedViewer, name+" "+id)
+		}
 		raw, err := driver.Objects().Get(context.Background(), "note-open")
 		require.NoError(t, err)
-		assert.Equal(t, []storage.Tag{{Label: name}}, raw.Tags, name)
-
-		titled, err := objects.Get(ctx, "contact-titled")
-		require.NoError(t, err)
-		titled.Tags = []storage.Tag{{Label: name}}
-		require.ErrorIs(t, write(ctx, titled), storage.ErrRestrictedViewer, name)
+		assert.Empty(t, raw.Tags, name)
+		assert.Equal(t, []string{"health"}, raw.Classes, name)
+		assert.Equal(t, "sha256:open", raw.ContentHash, name)
+		require.NotNil(t, raw.ExpiresAt, name)
+		assert.Equal(t, "ses-1", raw.SessionID, name)
 		raw, err = driver.Objects().Get(context.Background(), "contact-titled")
 		require.NoError(t, err)
 		assert.Equal(t, "contact body", raw.RawContent, name)
 		assert.Empty(t, raw.Tags, name)
 	}
+}
+
+// A patch with no object part writes no field of the row and passes.
+func TestScopedPatchWithoutObjectPasses(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	v := seedTwoNotes(t, driver)
+	ctx := scopedCtx(v)
+	objects := sharing.Scoped(ctx, driver, nil).Objects()
+	_, err := objects.Patch(ctx, "note-shared", storage.ObjectPatchWrite{})
+	assert.NotErrorIs(t, err, storage.ErrRestrictedViewer)
 }
