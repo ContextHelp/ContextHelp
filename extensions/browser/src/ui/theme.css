@@ -131,6 +131,10 @@
   :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
     [data-slot="rating-item"][data-index="0"]:hover::before {
     content: attr(data-label) " · key 1";
+    /* The first tile sits at the picker's start, often the panel's edge:
+       its tooltip starts at the tile instead of centring past that edge. */
+    inset-inline-start: 0;
+    transform: none;
   }
   :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
     [data-slot="rating-item"][data-index="1"]:hover::before {

@@ -86,6 +86,17 @@ describe('theme', () => {
     );
   });
 
+  it("the first stance tile's tooltip starts at the tile's left edge, so a picker at the panel's edge never clips it", async () => {
+    const base = rules(await buildCss([]));
+    for (const appearance of ['thumbs', 'face', 'swatch', 'emoji']) {
+      const first = base.find(
+        (r) => r.selector.includes('[data-index="0"]') && r.selector.includes(`[data-appearance="${appearance}"]`) && r.selector.includes(':hover::before'),
+      );
+      expect(new Map(first?.decls).get('inset-inline-start')).toBe('0');
+      expect(new Map(first?.decls).get('transform')).toBe('none');
+    }
+  });
+
   it('every color a composite paints comes from a token', () => {
     const literal: string[] = [];
     for (const c of classes) {
