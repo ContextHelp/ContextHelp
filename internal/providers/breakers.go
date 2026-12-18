@@ -216,10 +216,13 @@ func (pb *ProviderBreaker) record(success bool) {
 
 // outcome classifies a provider call's error for the breaker: feed is
 // false when the error says nothing about the provider's availability
-// (the caller gave up); success is true when the provider answered,
-// including an answer about the object (a 4xx other than 408 and 429, an
-// unusable reply). Transport errors, timeouts, 5xx, 408 and 429 are
-// failures.
+// (the caller gave up); success is true when the provider answered
+// about the object (a 4xx other than those below, an unusable reply).
+// Transport errors, timeouts, 5xx, 408 and 429 are failures, and so are
+// the answers that fail every call until the operator acts: a refused
+// key (401, 403) and a model the provider does not have (404, or kit's
+// model error). An expired key then opens the breaker, and the runs
+// meanwhile are degraded and noted, not completed as if enriched.
 func outcome(err error) (feed, success bool) {
 	if err == nil {
 		return true, true
@@ -234,16 +237,23 @@ func outcome(err error) (feed, success bool) {
 	var status *llmerrors.HTTPStatusError
 	if errors.As(err, &status) {
 		c := status.StatusCode
-		if c >= 400 && c < 500 && c != http.StatusRequestTimeout && c != http.StatusTooManyRequests {
+		if c >= 400 && c < 500 && !providerTrouble(c) {
 			return true, true
 		}
 		return true, false
 	}
-	var model *llmerrors.ErrModel
-	if errors.As(err, &model) {
-		return true, true
-	}
 	return true, false
+}
+
+// providerTrouble reports whether a 4xx says the provider cannot serve
+// any call: a timeout or rate limit, a refused key, a missing model.
+func providerTrouble(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests,
+		http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		return true
+	}
+	return false
 }
 
 // RunGuard is one job run's view of the provider breakers. The worker
