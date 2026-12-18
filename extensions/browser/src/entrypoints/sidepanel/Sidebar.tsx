@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useRetestConnection } from '../../data/capture-hooks';
 import type { EventFeed } from '../../data/events';
 import { useProfiles, useSession } from '../../data/hooks';
@@ -11,6 +11,7 @@ import { HOME, toPath } from '../../routes/targets';
 import { ProfileSwitcher } from '../../ui/composites/ProfileSwitcher';
 import { Skeleton } from '../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/primitives/tabs';
+import type { SettingsPageName } from '../options/Settings';
 import { FooterSlotProvider } from './footer-action';
 import { OpenOptionsContext } from './open-options';
 import { RenderErrorBoundary } from './RenderError';
@@ -28,9 +29,10 @@ export interface SidebarProps {
   shortcut?: string;
   /**
    * Settings, shown in place of the view by `openSettings`; given the
-   * function that closes them (their root's Back).
+   * function that closes them (their root's Back) and the page they open
+   * on (none: their root).
    */
-  options: (close: () => void) => ReactNode;
+  options: (close: () => void, page?: SettingsPageName) => ReactNode;
   /** The start view: the capture form. Its primary action goes to the footer (FooterAction). */
   home: ReactNode;
   /** The server's events as the worker relays them; holding it keeps the worker's stream open. */
@@ -46,20 +48,23 @@ const NAV = [
 ] as const;
 
 /**
-/**
  * Settings in the panel. Focus moves into them when they open (their
- * heading takes it), and back to where it was when they close. Closing
- * them tests the connection again: the server or token may be fixed.
+ * heading takes it), and back to where it was when they close; to the
+ * gear when that is gone (the alert's way to settings hides while they
+ * show). Closing them tests the connection again: the server or token may
+ * be fixed.
  */
-function SettingsView({ children }: { children: ReactNode }) {
+function SettingsView({ children, fallback }: { children: ReactNode; fallback: RefObject<HTMLButtonElement | null> }) {
   const retest = useRetestConnection();
   useEffect(() => {
     const before = document.activeElement;
     return () => {
       retest();
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      // The body: what had focus went as they opened (the alert's way to them).
+      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+      else fallback.current?.focus();
     };
-  }, [retest]);
+  }, [retest, fallback]);
   return (
     <section aria-label="Settings" className="-m-4 flex min-w-0 flex-col">
       {children}
@@ -142,13 +147,16 @@ function SidebarFooter({ shortcut, open, onOpenChange, slot }: FooterProps) {
 export function Sidebar({ source, routes, switcher, windowId, shortcut, options, home, events }: SidebarProps) {
   const [history] = useState(() => createMemoryHistory());
   const location = useSyncExternalStore(history.subscribe, history.location, history.location);
-  const [showOptions, setShowOptions] = useState(false);
+  // Settings in place of the view: null while they do not show, else the page they opened on.
+  const [settings, setSettings] = useState<{ page?: SettingsPageName } | null>(null);
+  const showOptions = settings !== null;
+  const gear = useRef<HTMLButtonElement>(null);
   const [switching, setSwitching] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(
     () =>
       followHandoff(routes, windowId, (path) => {
-        setShowOptions(false);
+        setSettings(null);
         history.push(path);
       }),
     [routes, windowId, history],
@@ -156,7 +164,7 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
   useEffect(
     () =>
       followHandoffOf(switcher, windowId, () => {
-        setShowOptions(false);
+        setSettings(null);
         history.push(CAPTURE);
         setSwitching(true);
       }),
@@ -164,7 +172,8 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
   );
   // The one way into settings: the gear, the way out of a bad connection,
   // and the views under it (the capture form's "Open in settings").
-  const openSettings = useCallback(() => setShowOptions(true), []);
+  const openSettings = useCallback((page?: SettingsPageName) => setSettings(page ? { page } : {}), []);
+  const closeSettings = useCallback(() => setSettings(null), []);
   const tab = NAV.find((n) => n.path === location)?.value ?? '';
   const onCapture = location === CAPTURE && !showOptions;
   // The list goes with the footer (a handoff, the nav, settings): Radix reports no close on unmount.
@@ -190,10 +199,14 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
               <RouteRoot
                 history={history}
                 home={home}
-                view={showOptions ? <SettingsView>{options(() => setShowOptions(false))}</SettingsView> : undefined}
+                view={
+                  settings ? (
+                    <SettingsView fallback={gear}>{options(closeSettings, settings.page)}</SettingsView>
+                  ) : undefined
+                }
                 header={
                   <>
-                    <SidebarHeader openSettings={openSettings} />
+                    <SidebarHeader openSettings={openSettings} closeSettings={closeSettings} settingsOpen={showOptions} gearRef={gear} />
                     {!showOptions && (
                       <TabsList variant="line" aria-label="Views" className="px-4" {...ROUTE_NAV}>
                         {NAV.map((n) => (

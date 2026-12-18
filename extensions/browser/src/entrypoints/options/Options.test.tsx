@@ -295,6 +295,16 @@ describe('Settings root', () => {
     expect(document.activeElement).toBe(row('Privacy'));
   });
 
+  it('opened on a page (Privacy): that page, focus on its title; Back goes to the root, on that row', async () => {
+    render(<Settings onClose={() => {}} page="privacy" />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Privacy'));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Privacy' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    });
+    expect(document.activeElement).toBe(row('Privacy'));
+  });
+
   it('a save on a page shows in the root summary on Back', async () => {
     render(<Options />);
     await open('Open ctxt in');

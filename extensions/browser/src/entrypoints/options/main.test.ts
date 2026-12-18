@@ -25,7 +25,7 @@ describe('options page', () => {
 
   it('the page and the side panel mount the same settings; their width comes from the container', () => {
     expect(source('Options.tsx')).toContain('<Settings />');
-    expect(source('../sidepanel/main.tsx')).toMatch(/options=\{\(close\) => <Settings onClose=\{close\} \/>\}/);
+    expect(source('../sidepanel/main.tsx')).toMatch(/options=\{\(close, page\) => <Settings onClose=\{close\} page=\{page\} \/>\}/);
     for (const f of ['Settings.tsx', 'ServerPage.tsx', 'DefaultsPage.tsx', 'OpenInPage.tsx', 'PrivacyPage.tsx']) {
       expect(source(f)).not.toMatch(/(?<![\w-])(max-)?w-(\[|lg|md|sm|xl|\d)/);
     }

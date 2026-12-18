@@ -14,7 +14,9 @@ import { SettingsHeader } from './SettingsPage';
 import { sentence } from './shared';
 import { defaultsSummary, openInSummary, privacySummary, serversSummary } from './summaries';
 
-type Page = 'servers' | 'defaults' | 'open-in' | 'privacy';
+/** A page of settings, as opened from their root. */
+export type SettingsPageName = 'servers' | 'defaults' | 'open-in' | 'privacy';
+type Page = SettingsPageName;
 
 const PAGES: readonly { page: Page; title: string; summary: (v: SettingsView) => string }[] = [
   { page: 'servers', title: 'Servers', summary: serversSummary },
@@ -26,6 +28,8 @@ const PAGES: readonly { page: Page; title: string; summary: (v: SettingsView) =>
 export interface SettingsProps {
   /** Leave settings (the panel's Back); without it the root has no Back (the options page). */
   onClose?: () => void;
+  /** Opened on this page (focus on its title), not on the root; its Back goes to the root. */
+  page?: SettingsPageName;
 }
 
 /**
@@ -35,13 +39,14 @@ export interface SettingsProps {
  * are dropped. A settings write from anywhere (another page, the panel,
  * the worker) reads them again; settings that cannot be read show why,
  * with Retry. The side panel and the options page both mount it; its
- * width comes from the container.
+ * width comes from the container. Opened on a page (`page`), Back from
+ * it goes to the root as from any page.
  */
-export function Settings({ onClose }: SettingsProps) {
+export function Settings({ onClose, page: start }: SettingsProps) {
   const settings = useMemo(() => settingsService.get(), []);
   const [view, setView] = useState<SettingsView | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<Page | null>(start ?? null);
   const back = useRef<Page | null>(null);
   const rows = useRef<Partial<Record<Page, HTMLButtonElement | null>>>({});
 

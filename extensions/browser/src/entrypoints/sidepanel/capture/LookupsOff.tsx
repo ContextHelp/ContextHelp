@@ -27,8 +27,8 @@ export interface LookupsOffProps {
    * grant was refused.
    */
   turnOn: () => Promise<boolean>;
-  /** Show the settings in the panel; absent where they cannot be shown. */
-  openSettings?: () => void;
+  /** Show the settings in the panel, on Privacy; absent where they cannot be shown. */
+  openSettings?: (page: 'privacy') => void;
 }
 
 /**
@@ -92,7 +92,7 @@ export function LookupsOff({ capturedHere, turnOn, openSettings }: LookupsOffPro
       </p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {openSettings && (
-          <Button type="button" variant="ghost" size="sm" className="gap-0.5 px-2" onClick={openSettings}>
+          <Button type="button" variant="ghost" size="sm" className="gap-0.5 px-2" onClick={() => openSettings('privacy')}>
             Open in settings
             <ChevronRight aria-hidden className="size-3.5" />
           </Button>

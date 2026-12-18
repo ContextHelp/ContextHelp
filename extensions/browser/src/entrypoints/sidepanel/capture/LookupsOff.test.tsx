@@ -35,11 +35,12 @@ describe('Page lookups are off banner', () => {
     expect(screen.queryByText(/A lookup sends/)).toBeNull();
   });
 
-  it('Open in settings opens them', () => {
+  it('Open in settings opens them on Privacy, where lookups are', () => {
     const openSettings = jest.fn();
     render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={openSettings} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open in settings' }));
     expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledWith('privacy');
   });
 
   it('no way to open settings here: no such button', () => {

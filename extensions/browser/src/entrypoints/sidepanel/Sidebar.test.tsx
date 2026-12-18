@@ -3,6 +3,7 @@ import { fakeSource, object } from '../../data/testing/fake-source';
 import { installDomShims } from '../../ui/testing/dom';
 import { memoryRouteStore, memorySwitcherStore } from '../../worker/testing/navigator';
 import { FooterAction } from './footer-action';
+import { useOpenOptions } from './open-options';
 import { Sidebar } from './Sidebar';
 
 /** A tab as a pointer picks it: Radix tabs take mousedown. */
@@ -303,10 +304,10 @@ describe('sidebar', () => {
   describe('options in the panel', () => {
     const unreachable = () => fakeSource({ connection: 'unreachable' });
     const openOptions = async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Open options' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open settings' }));
     };
 
-    it('"Open options" shows settings in place of the capture form; their Back returns to the form', async () => {
+    it('"Open settings" shows settings in place of the capture form; their Back returns to the form', async () => {
       render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
       await openOptions();
       expect(screen.getByText('options view')).toBeTruthy();
@@ -326,11 +327,58 @@ describe('sidebar', () => {
 
     it('closing settings returns focus to where it was when they opened', async () => {
       render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
-      const opener = await screen.findByRole('button', { name: 'Open options' });
+      const opener = screen.getByRole('button', { name: 'Settings' });
       opener.focus();
       fireEvent.click(opener);
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(document.activeElement).toBe(opener);
+    });
+
+    it('while settings show, the connection alert offers no way to them; the alert stays', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
+      await openOptions();
+      expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
+      expect(screen.getByText('Cannot reach the server.')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByRole('button', { name: 'Open settings' })).toBeTruthy();
+    });
+
+    it('the gear says whether settings show, and closes them when they do', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
+      const gear = screen.getByRole('button', { name: 'Settings' });
+      expect(gear.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(gear);
+      expect(screen.getByText('options view')).toBeTruthy();
+      expect(gear.getAttribute('aria-expanded')).toBe('true');
+      fireEvent.click(gear);
+      expect(screen.getByText('capture form')).toBeTruthy();
+      expect(gear.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('Back from settings opened from the alert (gone while they show) puts focus on the gear', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
+      const opener = await screen.findByRole('button', { name: 'Open settings' });
+      opener.focus();
+      fireEvent.click(opener);
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
+    });
+
+    it('a view can open settings on a page of them (Privacy)', async () => {
+      function Opener() {
+        const open = useOpenOptions();
+        return (
+          <button type="button" onClick={() => open?.('privacy')}>
+            to privacy
+          </button>
+        );
+      }
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close, page) => <><button type="button" onClick={close}>Back</button><p>options on {page ?? 'root'}</p></>} windowId={3} home={<Opener />} />);
+      fireEvent.click(screen.getByRole('button', { name: 'to privacy' }));
+      expect(screen.getByText('options on privacy')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      expect(screen.getByText('options on root')).toBeTruthy();
     });
 
     it('a route handed over while options show leaves options for that route', async () => {

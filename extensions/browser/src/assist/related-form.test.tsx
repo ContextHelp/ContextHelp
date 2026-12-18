@@ -269,7 +269,7 @@ describe('related list', () => {
     await screen.findByText('A post');
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go' } });
     fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'half a thought' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Open options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open settings' }));
     expect(screen.getByText('options view')).toBeTruthy();
     expect(screen.queryByLabelText('Note (optional)')).toBeNull();
 

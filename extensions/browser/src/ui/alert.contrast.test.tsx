@@ -72,7 +72,7 @@ function renderAlert(variant: Variant) {
         <AlertDescription data-part="description">
           Description
           <Button type="button" variant="outline" size="sm" data-part="outline button">
-            Open options
+            Open settings
           </Button>
           <Button type="button" variant="ghost" size="sm" data-part="ghost button">
             Retry

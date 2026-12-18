@@ -103,14 +103,14 @@ test('a stored automatic choice from an older build reads as side panel', async 
   await expect(fresh.getByRole('button', { name: 'Enter a new value: Open ctxt in' })).toHaveCount(0);
 });
 
-// The sidebar's "Open options" (shown while the server is unreachable)
+// The sidebar's "Open settings" (shown while the server is unreachable)
 // shows settings in the panel, in place of the capture form: no tab opens.
-test('"Open options" in the side panel replaces the capture form with settings; their Back returns to it', async ({ extension }) => {
+test('"Open settings" in the side panel replaces the capture form with settings; their Back returns to it', async ({ extension }) => {
   const panel = await extension.context.newPage();
   await panel.goto(extension.getURL('sidepanel.html'));
   await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toBeAttached();
   const pages = extension.context.pages().length;
-  await panel.getByRole('button', { name: 'Open options' }).click();
+  await panel.getByRole('button', { name: 'Open settings' }).click();
   const settings = panel.getByRole('region', { name: 'Settings' });
   await expect(settings.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
   await settingsPage(settings, 'Servers');

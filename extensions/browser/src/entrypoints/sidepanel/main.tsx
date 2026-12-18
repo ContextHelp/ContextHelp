@@ -107,7 +107,7 @@ void Promise.all([followed, shortcut]).then(([w, keys]) => {
         switcher={pendingSwitcher}
         shortcut={keys}
         // Settings open here, in place of the capture form; their root's Back closes them.
-        options={(close) => <Settings onClose={close} />}
+        options={(close, page) => <Settings onClose={close} page={page} />}
         home={
           <>
             <PageSearch />

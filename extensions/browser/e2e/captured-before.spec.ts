@@ -1,7 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { GRANTED_TIMEOUT_MS, captureGrants, clipPage, configure, expect, openPanel, searchBySource, test } from './fixtures';
 import { apiGet, type Server } from './dpkms';
-import { settingsPage } from './settings';
 
 test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
@@ -122,13 +121,13 @@ test('lookups off: the banner says why, with the capture Recent here remembers; 
   await expect(banner.getByRole('button', { name: 'Turn on lookups' })).toBeEnabled();
 });
 
-test('lookups off: Open in settings shows settings in the panel, the option on Privacy', async ({ extension, server, site, page }) => {
+test('lookups off: Open in settings opens Privacy in the panel, focus on its title, the option off', async ({ extension, server, site, page }) => {
   await configure(extension, server, { lookups: false });
   await page.goto(site.article);
   const panel = await openPanel(extension, page);
   const banner = panel.getByRole('region', { name: 'Page lookups are off' });
   await banner.getByRole('button', { name: /Open in settings/ }).click();
-  await settingsPage(panel, 'Privacy');
+  await expect(panel.getByRole('heading', { level: 1, name: 'Privacy', exact: true })).toBeFocused();
   await expect(panel.getByRole('switch', { name: 'Look up the page you are on' })).not.toBeChecked();
 });
 

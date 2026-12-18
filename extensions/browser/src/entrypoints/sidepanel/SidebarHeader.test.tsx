@@ -151,7 +151,7 @@ describe('sidebar header: on every screen', () => {
     expect(pill().querySelector('[data-health="error"]')).toBeTruthy();
     expect(within(pill()).getByText(state).className).toContain('text-destructive');
     expect(screen.getByText(fix)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
     expect(screen.getByText('options view')).toBeTruthy();
   });
 });
@@ -160,12 +160,12 @@ describe('sidebar header: the connection is tested again', () => {
   it('when options close: a token fixed there clears "token rejected" on Back', async () => {
     const w = setup({ connection: 'unauthorized' });
     await waitFor(() => expect(shown()).toBe('ctxt.example.testtoken rejected'));
-    fireEvent.click(screen.getByRole('button', { name: 'Open options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
     w.source.connection = { test: async () => 'connected' };
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(shown()).toBe('ctxt.example.testonline'));
     expect(screen.queryByText('The server rejected the API token.')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open options' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
   });
 
   it('when settings change elsewhere: a token fixed on the options page clears "token rejected"', async () => {

@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Settings } from 'lucide-react';
 import { useConnection } from '../../data/capture-hooks';
 import { useSession } from '../../data/hooks';
@@ -90,15 +91,22 @@ function StatusPill({
 export interface SidebarHeaderProps {
   /** Opens settings in the panel: the gear, and the way out of a bad connection. */
   openSettings: () => void;
+  /** Closes them: the gear while they show. */
+  closeSettings: () => void;
+  /** Whether settings show in place of the view. */
+  settingsOpen: boolean;
+  /** The gear, for focus to go back to when what opened settings is gone. */
+  gearRef?: Ref<HTMLButtonElement>;
 }
 
 /**
  * The panel's header, over every screen: the mark, the server pill (the
- * saved server and how its connection test answers) and the gear
- * that opens settings. A bad connection says so under it, with a way to
- * options.
+ * saved server and how its connection test answers) and the gear, which
+ * opens settings and, while they show, closes them (aria-expanded says
+ * which). A bad connection says so under it, with a way to settings while
+ * they do not show.
  */
-export function SidebarHeader({ openSettings }: SidebarHeaderProps) {
+export function SidebarHeader({ openSettings, closeSettings, settingsOpen, gearRef }: SidebarHeaderProps) {
   const session = useSession();
   const conn = useConnection();
   const state = !conn.supported || conn.error ? 'unknown' : (conn.data ?? 'checking');
@@ -115,15 +123,25 @@ export function SidebarHeader({ openSettings }: SidebarHeaderProps) {
         </span>
         {!session.isLoading && <StatusPill server={session.server} unknown={session.serverUnknown} state={state} />}
         {BUILD.badge && <Badge variant="secondary">{BUILD.badge}</Badge>}
-        <IconButton icon={Settings} label="Settings" onClick={openSettings} className="-mr-0.5 ml-auto" />
+        <IconButton
+          ref={gearRef}
+          icon={Settings}
+          label="Settings"
+          aria-expanded={settingsOpen}
+          onClick={settingsOpen ? closeSettings : () => openSettings()}
+          className="-mr-0.5 ml-auto"
+        />
       </div>
       {fix && (
         <Alert variant="destructive" className="rounded-none border-x-0 border-t-0">
           <AlertDescription className="flex flex-wrap items-center gap-2">
             {fix}
-            <Button type="button" variant="outline" size="sm" onClick={openSettings}>
-              Open options
-            </Button>
+            {/* Settings already show while they are open: no way to them here then. */}
+            {!settingsOpen && (
+              <Button type="button" variant="outline" size="sm" onClick={() => openSettings()}>
+                Open settings
+              </Button>
+            )}
           </AlertDescription>
         </Alert>
       )}
