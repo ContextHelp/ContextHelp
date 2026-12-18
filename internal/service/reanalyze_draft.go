@@ -239,6 +239,24 @@ func (s *Service) assignContentHash(ctx context.Context, draft *storage.Knowledg
 	return nil
 }
 
+// assignCaptureHash is assignContentHash for a new capture: hash first
+// follows the held chain (heldHashChain), as the worker's reinforce does,
+// so the capture takes the derived hash of content an object hidden from
+// the caller holds, not no hash, and a repeat meeting the caller's own
+// object on the chain records it (assignContentHash) exactly as a repeat
+// of content no one else holds does. The hidden object is never named.
+func (s *Service) assignCaptureHash(ctx context.Context, obj *storage.KnowledgeObject, hash string) error {
+	hash, _, err := s.heldHashChain(ctx, hash, obj.ProfileID)
+	if err != nil {
+		return fmt.Errorf("check content hash: %w", err)
+	}
+	if hash == "" {
+		obj.ContentHash = ""
+		return nil
+	}
+	return s.assignContentHash(ctx, obj, hash)
+}
+
 // recheckNearDuplicate measures draft's near-duplicate marker again, by
 // the measure and threshold of the dedup step (check). Still similar, the
 // marker takes the new similarity; below the threshold, or with the object

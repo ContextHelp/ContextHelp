@@ -400,7 +400,7 @@ func objectToQueueItem(o *storage.KnowledgeObject) *InboxQueueItem {
 // hash of its plaintext (KeyedContentHash under the instance's content
 // hash key), as a raw capture does: without the key the capture fails,
 // never falling back to a plain hash, and a keyed hash another object of
-// the profile holds is not taken (assignContentHash).
+// the profile holds is not taken (assignCaptureHash).
 func (s *Service) sealInboxItem(ctx context.Context, obj *storage.KnowledgeObject, req InboxCaptureRequest) error {
 	encryptScope := strings.TrimSpace(req.EncryptScope)
 	if !req.Encrypt && encryptScope == "" {
@@ -412,7 +412,7 @@ func (s *Service) sealInboxItem(ctx context.Context, obj *storage.KnowledgeObjec
 	if err != nil {
 		return fmt.Errorf("encrypt capture: %w", err)
 	}
-	if err := s.assignContentHash(ctx, obj, storageutil.KeyedContentHash(key, req.Content, req.Source)); err != nil {
+	if err := s.assignCaptureHash(ctx, obj, storageutil.KeyedContentHash(key, req.Content, req.Source)); err != nil {
 		return err
 	}
 	return EncryptObject(ctx, s.keyProvider, obj, encryptScope, s.encryptLocator)

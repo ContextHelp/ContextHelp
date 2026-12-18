@@ -220,7 +220,8 @@ func (e *sealedEnv) rawCapture(ctx context.Context, t *testing.T, req AnalyzeReq
 // never the plain one; no key fails the request with nothing stored. A
 // hash another object holds is not taken, so neither a plaintext twin,
 // an encrypted twin nor an object the caller cannot see makes the
-// capture fail, and a hidden one is not named.
+// capture fail, and a hidden one is not named: past it the capture takes
+// the next hash of the held chain.
 func RunSealedRawContentHash(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	plain := storageutil.ContentHash(sealedText, sealedSource)
 
@@ -290,7 +291,7 @@ func RunSealedRawContentHash(t *testing.T, newDriver func(*testing.T) storage.St
 		require.NotEqual(t, "sealed-hidden", id)
 		got := e.object(t, id)
 		assert.True(t, got.Encrypted)
-		assert.Empty(t, got.ContentHash, "a hash the hidden object holds is not taken")
+		assert.Equal(t, storageutil.HeldContentHash(keyed), got.ContentHash, "a hash the hidden object holds is taken, or the held chain not followed")
 		assert.NotContains(t, got.Metadata, metaDuplicateOf, "the hidden object is named")
 		after := e.object(t, "sealed-hidden")
 		assert.Equal(t, before.ChangeSeq, after.ChangeSeq, "the hidden object was written")
