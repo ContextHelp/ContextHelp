@@ -43,7 +43,7 @@ import { EmbeddingKinds, RelatedWorker } from '../worker/related';
 import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService, readStanceStyle } from '../worker/settings';
-import { LookupWorker } from '../worker/lookup';
+import { capturedBefore, LookupWorker } from '../worker/lookup';
 import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
@@ -392,6 +392,9 @@ export default defineBackground(() => {
     if (!held) void forgetLookups();
   });
 
+  // Knowledge reads with the token; search reads the profile here, never
+  // from the page.
+  const knowledge = new KnowledgeWorker({ connect: () => streamConnection(apiDeps), profile: profileOn });
   const capture = new CaptureWorker({
     captures,
     jobs,
@@ -407,6 +410,9 @@ export default defineBackground(() => {
     stanceStyle: () => readStanceStyle(settingsSet.stanceStyle),
     // The sidebar's source for its note hint.
     isOwner: () => api.isOwner(),
+    // The in-page card's "captured before": the page lookup's gate and
+    // cache (nothing while lookups are off), its earliest object date.
+    capturedBefore: (url) => capturedBefore(lookups, url),
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),
     purge: () => pending.purge(),
@@ -503,10 +509,8 @@ export default defineBackground(() => {
   // The sidebar's active profile: session area, worker only, bound
   // to the server it was picked on.
   const session = new SessionWorker({ activeProfile, defaultProfile: stored.defaultProfile, serverUrl: stored.serverUrl });
-  // Knowledge reads with the token; search reads the profile here, never
-  // from the page. The page sections read the window's active tab here and
-  // ask about it only through the lookup gate.
-  const knowledge = new KnowledgeWorker({ connect: () => streamConnection(apiDeps), profile: profileOn });
+  // The page sections read the window's active tab here and ask about it
+  // only through the lookup gate.
   const page = new PageWorker({
     tabs: chrome.tabs,
     lookups,

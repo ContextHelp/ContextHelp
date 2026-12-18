@@ -44,7 +44,15 @@ export interface PageSender {
  * capture-mode bar it opens draw their pickers in it). Nothing else.
  */
 // Type aliases, not interfaces: they cross the message bus.
-export type SelectionDefaults = { stance: Stance | null; owner: boolean; stanceStyle: StanceStyle };
+export type SelectionDefaults = {
+  stance: Stance | null;
+  owner: boolean;
+  stanceStyle: StanceStyle;
+  /** The profile captures go into, from the settings; empty for the server's default. */
+  profile: string;
+  /** When the page was first captured (an ISO date), only when the lookups answer one. */
+  capturedAt?: string;
+};
 
 /**
  * A selection the in-page card stages. The page URL and the tab are not in

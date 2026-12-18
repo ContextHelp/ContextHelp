@@ -2,7 +2,7 @@ import { createMemoryStorageAdapter } from '@exo/testing';
 import { createApiClient, type EntityStanceLookup, type LookupResponse } from '../api/client';
 import type { KnowledgeObject } from '../api/types';
 import { createLookupStore } from '../models/lookups';
-import { LookupWorker, type LookupContext } from './lookup';
+import { capturedBefore, LookupWorker, type LookupContext, type PageLookup } from './lookup';
 
 const LOCAL = 'http://localhost:8080';
 const PAGE = 'https://example.com/a';
@@ -103,6 +103,62 @@ describe('page lookups for the sidebar', () => {
     const w = world();
     w.api.lookup.mockRejectedValue(Object.assign(new Error('down'), { kind: 'unreachable' }));
     await expect(w.worker.page(PAGE)).rejects.toMatchObject({ kind: 'unreachable' });
+  });
+});
+
+describe('captured before: the earliest date among the objects a page lookup found', () => {
+  /** Objects in the order a search answers them: not by date. */
+  const FOUND = [
+    { id: 'o1', created_at: '2026-05-01T10:00:00Z' },
+    { id: 'o2', created_at: '2026-02-01T10:00:00Z' },
+    { id: 'o3', created_at: '2026-03-01T10:00:00Z' },
+  ] as LookupResponse['data'];
+
+  it('the earliest of the dates, not the first object\'s; no object read', async () => {
+    const w = world({}, (q) => (isProbe(q) ? {} : { data: FOUND, total: 3 }));
+    await expect(w.worker.page(PAGE)).resolves.toMatchObject({ capturedAt: '2026-02-01T10:00:00Z' });
+    await expect(capturedBefore(w.worker, PAGE)).resolves.toBe('2026-02-01T10:00:00Z');
+    expect(w.api.object).not.toHaveBeenCalled();
+  });
+
+  it('kept with the cached answer: a later ask, or a restarted worker, sends nothing and has the date', async () => {
+    const w = world({}, (q) => (isProbe(q) ? {} : { data: FOUND, total: 3 }));
+    await w.worker.page(PAGE);
+    const sent = w.pageCalls().length;
+    await expect(capturedBefore(w.worker, PAGE)).resolves.toBe('2026-02-01T10:00:00Z');
+    await expect(w.restart().page(PAGE)).resolves.toMatchObject({ capturedAt: '2026-02-01T10:00:00Z' });
+    expect(w.pageCalls()).toHaveLength(sent);
+  });
+
+  it('dates no `Date` reads are skipped; none readable: no date', async () => {
+    const odd = [{ id: 'o1', created_at: 'soon' }, { id: 'o2', created_at: '2026-04-01T10:00:00Z' }] as LookupResponse['data'];
+    const w = world({}, (q) => (isProbe(q) ? {} : { data: odd, total: 2 }));
+    await expect(capturedBefore(w.worker, PAGE)).resolves.toBe('2026-04-01T10:00:00Z');
+    const none = world({}, (q) => (isProbe(q) ? {} : { data: [{ id: 'o1', created_at: '' }] as LookupResponse['data'], total: 1 }));
+    await expect(capturedBefore(none.worker, PAGE)).resolves.toBeNull();
+  });
+
+  it('a page never captured: no date', async () => {
+    const w = world({}, (q) => (isProbe(q) ? {} : { data: [], total: 0 }));
+    await expect(capturedBefore(w.worker, PAGE)).resolves.toBeNull();
+  });
+
+  it.each<[string, PageLookup]>([
+    ['lookups off', { blocked: 'lookups-off' }],
+    ['a remote server', { blocked: 'remote-server' }],
+  ])('%s: no date, whatever a cache once held', async (_, answer) => {
+    // A blocked answer carrying a date (an older cache, a careless change) still shows none.
+    const stale = { ...answer, capturedAt: '2026-02-01T10:00:00Z' } as PageLookup;
+    const lookups = { page: jest.fn(async (): Promise<PageLookup> => stale) };
+    await expect(capturedBefore(lookups, PAGE)).resolves.toBeNull();
+    expect(lookups.page).toHaveBeenCalledWith(PAGE);
+  });
+
+  it('lookups off on a real worker: nothing sent, no date', async () => {
+    const w = world({ lookupsEnabled: false }, () => ({ data: FOUND, total: 3 }));
+    await expect(capturedBefore(w.worker, PAGE)).resolves.toBeNull();
+    expect(w.api.lookup).not.toHaveBeenCalled();
+    expect(w.api.object).not.toHaveBeenCalled();
   });
 });
 

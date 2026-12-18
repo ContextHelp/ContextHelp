@@ -1126,10 +1126,10 @@ describe('selectionDefaults: what the in-page card opens with', () => {
     at(w, 'https://example.com/post');
     w.setHighlightStance('lean-disagree');
     const d = await w.worker.selectionDefaults(FROM);
-    expect(d).toStrictEqual({ stance: 'lean-disagree', owner: true, stanceStyle: 'swatch' });
-    expect(Object.keys(d).sort()).toEqual(['owner', 'stance', 'stanceStyle']);
+    expect(d).toStrictEqual({ stance: 'lean-disagree', owner: true, stanceStyle: 'swatch', profile: '' });
+    expect(Object.keys(d).sort()).toEqual(['owner', 'profile', 'stance', 'stanceStyle']);
     w.setHighlightStance(null);
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null, owner: true, stanceStyle: 'swatch' });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null, owner: true, stanceStyle: 'swatch', profile: '' });
   });
 
   it('answers the stance style from options, read again for each card', async () => {
@@ -1145,21 +1145,21 @@ describe('selectionDefaults: what the in-page card opens with', () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setIsOwner(async () => false);
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch', profile: '' });
   });
 
   it('owner unknown (the server cannot say) answers not the owner', async () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setIsOwner(async () => Promise.reject(new Error('whoami: 503')));
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch', profile: '' });
   });
 
   it('owner not answered in time answers not the owner: the card does not wait on the server', async () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setIsOwner(() => new Promise<boolean>(() => undefined));
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch', profile: '' });
   });
 
   it('only a strict true is the owner', async () => {
@@ -1167,6 +1167,88 @@ describe('selectionDefaults: what the in-page card opens with', () => {
     at(w, 'https://example.com/post');
     w.setIsOwner(async () => 'yes' as unknown as boolean);
     await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ owner: false });
+  });
+
+  it('the profile captures go into, as staging stamps it (the session pick, else the options default)', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.settings.profile = 'research';
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ profile: 'research' });
+    // The server's default profile, or one that cannot be read: no name.
+    w.settings.profile = '';
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ profile: '' });
+    w.settings.profile = null;
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ profile: '' });
+  });
+
+  it.each([
+    ['too long', 'p'.repeat(129)],
+    ['a control character', 'research\u0007'],
+    ['not text', 42 as unknown as string],
+  ])('a profile name that is %s is not passed on', async (_, name) => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.settings.profile = name;
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ profile: '' });
+  });
+
+  describe('captured before: when the page was first captured, as the lookups answer it', () => {
+    /** The worker's clock for these: 2026-12-18 noon UTC. */
+    const TODAY = Date.parse('2026-12-18T12:00:00Z');
+
+    it("asked about the tab's own URL, as the browser reports it, never the sender's", async () => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      w.clock.set(TODAY);
+      w.setCapturedBefore(async () => '2026-03-02T10:00:00Z');
+      const d = await w.worker.selectionDefaults(FROM);
+      expect(d.capturedAt).toBe('2026-03-02T10:00:00Z');
+      expect(w.capturedAsks).toEqual(['https://example.com/post']);
+    });
+
+    it.each([
+      ['up to 5 minutes ahead (a server clock ahead of this one)', '2026-12-18T12:05:00Z'],
+      ['2000-01-01, the earliest', '2000-01-01T00:00:00Z'],
+    ])('an answer %s is passed on', async (_, at2) => {
+      const w = world();
+      w.clock.set(TODAY);
+      at(w, 'https://example.com/post');
+      w.setCapturedBefore(async () => at2);
+      expect((await w.worker.selectionDefaults(FROM)).capturedAt).toBe(at2);
+    });
+
+    it('no capture of the page (or lookups off, which answer none): no time, no field', async () => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      const d = await w.worker.selectionDefaults(FROM);
+      expect('capturedAt' in d).toBe(false);
+    });
+
+    it.each([
+      ['not a date', 'yesterday'],
+      // A date a `Date` reads, past the length any ISO date needs.
+    ['too long', 'Wed Mar 18 2026 12:00:00 GMT+0000 (Coordinated Universal Time)'],
+      ['not text', 1_700_000_000 as unknown as string],
+      ['empty', ''],
+      ['more than 5 minutes ahead of this clock', '2026-12-18T12:05:01Z'],
+      ['before 2000', '1999-12-31T23:59:59Z'],
+    ])('an answer that is %s is dropped', async (_, at2) => {
+      const w = world();
+      w.clock.set(TODAY);
+      at(w, 'https://example.com/post');
+      w.setCapturedBefore(async () => at2);
+      const d = await w.worker.selectionDefaults(FROM);
+      expect('capturedAt' in d).toBe(false);
+    });
+
+    it('a lookup that fails or does not answer in time: no time, and the card does not wait', async () => {
+      const w = world();
+      at(w, 'https://example.com/post');
+      w.setCapturedBefore(async () => Promise.reject(new Error('lookup: 503')));
+      expect('capturedAt' in (await w.worker.selectionDefaults(FROM))).toBe(false);
+      w.setCapturedBefore(() => new Promise<string | null>(() => undefined));
+      expect('capturedAt' in (await w.worker.selectionDefaults(FROM))).toBe(false);
+    });
   });
 
   it('stores nothing, touches no tab, sends nothing', async () => {
@@ -1184,6 +1266,7 @@ describe('selectionDefaults: what the in-page card opens with', () => {
       const err = await w.worker.selectionDefaults(from).catch((e: unknown) => e);
       expect(w.highlightReads()).toBe(0);
       expect(w.ownerAsks()).toBe(0);
+      expect(w.capturedAsks).toEqual([]);
       return err;
     }
 

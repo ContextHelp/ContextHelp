@@ -176,13 +176,16 @@ async function axComputed(cdp: CDPSession, role: string, name: string, prop: str
 }
 
 /**
- * Wait for the capture-mode bar alone: its Done is in the accessibility tree
- * and the card's Capture no longer is. The tree can lag the page, and the
- * card's picker names its stances as the bar's does.
+ * Wait for the capture-mode bar alone: the card, which says the selection
+ * was added with focus on its Done, is closed with Esc; then the bar's Done
+ * is in the accessibility tree and the card no longer is. The tree can lag
+ * the page, and the card's picker names its stances as the bar's does.
  */
-async function barOnly(cdp: CDPSession): Promise<void> {
+async function barOnly(page: Page, cdp: CDPSession): Promise<void> {
+  await expect.poll(async () => !(await axNamed(cdp, 'button', 'Capture'))).toBe(true);
+  await page.keyboard.press('Escape');
   await expect
-    .poll(async () => Boolean(await axNamed(cdp, 'button', 'Done')) && !(await axNamed(cdp, 'button', 'Capture')))
+    .poll(async () => Boolean(await axNamed(cdp, 'button', 'Done')) && !(await axNamed(cdp, 'dialog', 'Capture selection')))
     .toBe(true);
 }
 
@@ -203,7 +206,7 @@ test('picker bar: picks a stance by click and by key', async ({ extension, serve
   // A card opened by a selection ignores clicks for a moment (double-click guard).
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
-  await barOnly(cdp);
+  await barOnly(page, cdp);
 
   // The bar starts from the card's stance: the default for highlights, Neutral.
   await expect.poll(() => checkedStances(cdp)).toEqual(['3 of 5, Neutral']);
@@ -284,7 +287,7 @@ test('picker bar: opened again, it draws the stance style saved in options', asy
   // A card opened by a selection ignores clicks for a moment (double-click guard).
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
-  await barOnly(cdp);
+  await barOnly(page, cdp);
   await expect.poll(style).toBe('face');
   await clickAx(page, cdp, 'button', 'Done');
   await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Done'))).toBe(false);
@@ -299,6 +302,6 @@ test('picker bar: opened again, it draws the stance style saved in options', asy
   await expect.poll(style).toBe('swatch');
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
-  await barOnly(cdp);
+  await barOnly(page, cdp);
   await expect.poll(style).toBe('swatch');
 });

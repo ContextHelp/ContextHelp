@@ -57,11 +57,12 @@ type Probe = 'confirmed' | 'refused';
 
 /**
  * A page lookup: why nothing was sent, or what the server holds for the
- * page; `keyedId` names the page object (see `LookupEntry.keyedId`).
+ * page: `keyedId` names the page object (see `LookupEntry.keyedId`), and
+ * `capturedAt` is the earliest `created_at` among the objects found.
  */
 export type PageLookup =
   | { blocked: PageBlock }
-  | { blocked?: undefined; url: string; total: number; objectIds: string[]; keyedId?: string };
+  | { blocked?: undefined; url: string; total: number; objectIds: string[]; keyedId?: string; capturedAt?: string };
 
 /** A related search for a page's object: why nothing was sent, or the objects found (the object itself left out). */
 export type RelatedLookup = { blocked: PageBlock } | { blocked?: undefined; items: KnowledgeObject[] };
@@ -110,6 +111,26 @@ export function lookupQuery(url: string): string {
 /** The values a lookup query asks for, in term order. */
 export function lookupTerms(q: string): string[] {
   return [...q.matchAll(/=="([^"]*)"/g)].map((m) => m[1]);
+}
+
+/** The earliest `created_at` a `Date` reads among `objects`, as the server wrote it; else undefined. */
+function earliest(objects: Array<Pick<KnowledgeObject, 'created_at'>>): string | undefined {
+  let first: { at: string; t: number } | undefined;
+  for (const { created_at: at } of objects) {
+    const t = typeof at === 'string' ? Date.parse(at) : NaN;
+    if (Number.isFinite(t) && (!first || t < first.t)) first = { at, t };
+  }
+  return first?.at;
+}
+
+/**
+ * When the page at `url` was first captured, as its lookup found it (gate
+ * and cache included): null while lookups are not in effect or nothing was
+ * found. No object is read for it.
+ */
+export async function capturedBefore(lookups: Pick<LookupWorker, 'page'>, url: string): Promise<string | null> {
+  const found = await lookups.page(url);
+  return found.blocked ? null : (found.capturedAt ?? null);
 }
 
 function canonical(raw: string): string | null {
@@ -225,7 +246,14 @@ export class LookupWorker implements LookupService {
     const { url, ctx } = gate;
     const scope: LookupScope = { serverOrigin: originOf(ctx.serverUrl), profile: ctx.profile };
     const hit = await this.deps.store.fresh(url, scope);
-    if (hit) return { url, total: hit.total, objectIds: hit.objectIds, ...(hit.keyedId ? { keyedId: hit.keyedId } : {}) };
+    if (hit)
+      return {
+        url,
+        total: hit.total,
+        objectIds: hit.objectIds,
+        ...(hit.keyedId ? { keyedId: hit.keyedId } : {}),
+        ...(hit.capturedAt ? { capturedAt: hit.capturedAt } : {}),
+      };
 
     const key = JSON.stringify([scope.serverOrigin, scope.profile, url]);
     const pending = this.inflight.get(key);
@@ -539,11 +567,13 @@ export class LookupWorker implements LookupService {
     const objectIds = res.data.map((o) => o.id);
     // A page capture to the profile updates the object under the URL's key there; with no profile the server picks one.
     const keyed = scope.profile ? res.data.find((o) => o.source_key === url && o.profile_id === scope.profile) : undefined;
-    const answer = { url, total: res.total, objectIds, ...(keyed ? { keyedId: keyed.id } : {}) };
+    const capturedAt = earliest(res.data);
+    const found = { ...(keyed ? { keyedId: keyed.id } : {}), ...(capturedAt ? { capturedAt } : {}) };
+    const answer = { url, total: res.total, objectIds, ...found };
     // The page was dropped meanwhile: the answer may predate what dropped
     // it, so it goes to those who asked before, and is not kept.
     if (flight.dropped) return answer;
-    await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...(keyed ? { keyedId: keyed.id } : {}), ...scope });
+    await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...found, ...scope });
     // Wiped or dropped while it was being written: not kept either.
     if (epoch !== this.epoch || flight.dropped) {
       await this.deps.store.invalidate(url);

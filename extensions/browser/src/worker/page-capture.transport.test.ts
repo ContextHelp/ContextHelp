@@ -161,6 +161,8 @@ describe('page capture service over the extension transport', () => {
           stance: 'lean-agree' as const,
           owner: true,
           stanceStyle: 'face' as const,
+          profile: 'research',
+          capturedAt: '2026-03-02T10:00:00Z',
           serverUrl: 'http://kb.test',
           domainDeny: ['x.test'],
         };
@@ -308,9 +310,15 @@ describe('page capture service over the extension transport', () => {
     expect(staged).toEqual([]);
   });
 
-  it('defaults: the highlight stance, owner and stance style only, for the sender', async () => {
+  it('defaults: the highlight stance, owner, stance style, profile name and captured-before time only, for the sender', async () => {
     const d = await pageCaptureFrom(rt.contentScript()).defaults();
-    expect(d).toStrictEqual({ stance: 'lean-agree', owner: true, stanceStyle: 'face' });
+    expect(d).toStrictEqual({
+      stance: 'lean-agree',
+      owner: true,
+      stanceStyle: 'face',
+      profile: 'research',
+      capturedAt: '2026-03-02T10:00:00Z',
+    });
     expect(asked).toEqual([{ tabId: 3, url: `${PAGE}#intro` }]);
   });
 
@@ -321,6 +329,8 @@ describe('page capture service over the extension transport', () => {
         stance: 'lean-agree',
         owner: true,
         stanceStyle: 'face',
+        profile: 'research',
+        capturedAt: '2026-03-02T10:00:00Z',
       });
       expect(gestures.settle(g)).toBe(true);
     });

@@ -21,6 +21,8 @@ export interface LookupEntry {
    * Absent when none is, or `profile` is empty.
    */
   keyedId?: string;
+  /** The earliest `created_at` among them; absent when none reads as a date. */
+  capturedAt?: string;
   fetchedAt: number;
   serverOrigin: string;
   /** Profile sent with the lookup; empty for none. */
@@ -48,6 +50,7 @@ const lookupSchema: StandardSchemaV1<LookupEntry> = {
       for (const k of ['total', 'fetchedAt']) if (!num(e[k])) bad.push(k);
       if (!Array.isArray(e.objectIds) || !e.objectIds.every(str)) bad.push('objectIds');
       if (e.keyedId !== undefined && (!str(e.keyedId) || !(e.objectIds as unknown[]).includes(e.keyedId))) bad.push('keyedId');
+      if (e.capturedAt !== undefined && !str(e.capturedAt)) bad.push('capturedAt');
       return bad.length
         ? { issues: bad.map((path) => ({ message: `invalid ${path}`, path: [path] })) }
         : { value: value as LookupEntry };

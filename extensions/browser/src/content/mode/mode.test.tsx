@@ -80,7 +80,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
     },
     async defaults() {
       calls.push('defaults');
-      return { stance: 'neutral' as const, owner: true, stanceStyle: state.stanceStyle };
+      return { stance: 'neutral' as const, owner: true, stanceStyle: state.stanceStyle, profile: '' };
     },
   };
   const marked = new Map<string, Range>();

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { IconButton } from '../../ui/composites/IconButton';
+import { ProfileAvatar } from '../../ui/composites/ProfileAvatar';
 import { StancePicker } from '../../ui/composites/StancePicker';
 import { cn } from '../../ui/lib/cn';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
@@ -9,6 +10,7 @@ import { Card } from '../../ui/primitives/card';
 import { Textarea } from '../../ui/primitives/textarea';
 import { noteNotice } from '../../ui/note-notice';
 import { STANCE_FILL, type Stance } from '../../ui/stance';
+import { ago } from './ago';
 import { placeCard, type Box } from './place';
 import { refusalText } from '../refusal';
 
@@ -28,8 +30,14 @@ export interface CaptureCardProps {
   viewport: { width: number; height: number };
   /** The stance the card opens with (the options default for a highlight). */
   initialStance: Stance | null;
-  /** The worker confirmed the caller is the server owner: the owner's note notice, else the restricted one. */
+  /** The worker confirmed the caller is the server owner: the note is labelled private; else the restricted notice. */
   owner: boolean;
+  /** The profile captures go into, checked; empty for the server's default (no name, no tile). */
+  profile: string;
+  /** When the page was first captured, checked; absent when the worker found none (lookups off included). */
+  capturedAt?: string;
+  /** The wall clock, in ms, "captured before" is told against. */
+  today: number;
   /**
    * Opened at the worker's request (a command or menu click): the card takes
    * focus and Enter captures at once. Opened on a selection release, it
@@ -37,7 +45,11 @@ export interface CaptureCardProps {
    * (a press inside it, or focus entering it).
    */
   requested: boolean;
-  /** Stage the capture; a rejection is shown in the card, which stays open. */
+  /**
+   * Stage the capture; once it resolves the card says it was added (nothing
+   * is sent until the side panel's Capture). A rejection is shown in the
+   * card, which keeps the form.
+   */
   onCapture: (v: CardSubmit) => Promise<void>;
   /** Whether Capture may act yet (see CARD_ARM_MS); always, when absent. */
   armed?: () => boolean;
@@ -63,6 +75,10 @@ const STOPS = 'textarea:not([disabled]), button:not([disabled]):not([role="radio
 export const URL_LINE = 'Page URL is sent with the text';
 export const KEYS_LINE = 'Esc closes · Tab moves between controls';
 
+/** Once Capture staged the selection: it waits in the side panel, nothing was sent. */
+export const ADDED_TITLE = 'Added to your capture';
+export const ADDED_TEXT = 'Selection added. Nothing is sent until you capture from the side panel.';
+
 /** Where focus enters the picker: the picked swatch, else the first. */
 function pickerEntry(root: HTMLElement | null): HTMLElement | null {
   return (
@@ -73,10 +89,12 @@ function pickerEntry(root: HTMLElement | null): HTMLElement | null {
 }
 
 /**
- * The in-page capture card: a header with Close, stance (full picker), note
- * with who can read it, a footer line and Cancel / Capture, drawn under the
- * released selection and never over it, with the selection previewed in the
- * active stance colour. Enter captures (Shift+Enter is a new line in the
+ * The in-page capture card: a header naming the profile with Close, when
+ * the page was captured before, stance (full picker), note with who can
+ * read it, a footer line and Cancel / Capture, drawn under the released
+ * selection and never over it, with the selection previewed in the active
+ * stance colour. Capture stages the selection and the card then says it
+ * was added, with Done. Enter captures (Shift+Enter is a new line in the
  * note) once the card is the user's (see `requested`), Esc closes, Tab
  * stays inside the card. Only the user's own events act in it (`trusted`).
  */
@@ -87,6 +105,9 @@ export function CaptureCard({
   viewport,
   initialStance,
   owner,
+  profile,
+  capturedAt,
+  today,
   requested,
   armed = () => true,
   onCapture,
@@ -99,6 +120,7 @@ export function CaptureCard({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
   // Enter captures only once the user is in the card: a page can open a
   // card under focus it holds, never put the user's Enter into it.
   const [reached, setReached] = useState(requested);
@@ -109,11 +131,21 @@ export function CaptureCard({
   const stanceLabel = useId();
   const noteId = useId();
   const noticeId = useId();
+  const addedId = useId();
+  const titleId = useId();
+  const urlId = useId();
+  const beforeId = useId();
+  const done = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
     const el = root.current;
     if (el) setSize({ width: el.offsetWidth, height: el.offsetHeight });
-  }, [error]);
+  }, [error, added, moving]);
+
+  // Capture's button is gone once the selection is added: focus goes to Done.
+  useEffect(() => {
+    if (added) done.current?.focus();
+  }, [added]);
 
   useEffect(() => {
     if (requested) pickerEntry(root.current)?.focus();
@@ -125,6 +157,7 @@ export function CaptureCard({
     setError(null);
     try {
       await onCapture({ stance, note: note.trim() });
+      setAdded(true);
     } catch (e) {
       setError(refusalText(e));
       setBusy(false);
@@ -170,7 +203,7 @@ export function CaptureCard({
 
   /** Enter that captures: the user is in the card, no Shift, not composing. */
   function capturesOnEnter(e: KeyboardEvent<HTMLDivElement>): boolean {
-    return e.key === 'Enter' && reached && !e.shiftKey && !e.nativeEvent.isComposing;
+    return e.key === 'Enter' && reached && !added && !e.shiftKey && !e.nativeEvent.isComposing;
   }
 
   // On a stance, Enter captures with the picked stance instead of picking
@@ -185,10 +218,13 @@ export function CaptureCard({
 
   const at = placeCard(bounds, size, viewport);
   const fill = STANCE_FILL[stance ?? 'none'];
+  const before = capturedAt === undefined ? null : ago(capturedAt, today);
+  const title = added ? ADDED_TITLE : profile ? `Capture selection into ${profile}` : 'Capture selection';
 
   return (
     <>
-      {rects.map((r, i) => (
+      {/* Once added, capture mode marks the passage; the preview goes. */}
+      {!added && rects.map((r, i) => (
         <div
           key={i}
           aria-hidden
@@ -201,6 +237,8 @@ export function CaptureCard({
         ref={root}
         role="dialog"
         aria-label="Capture selection"
+        // The short name stays; the visible title (with the profile) and the captured-before line describe it.
+        aria-describedby={added || !before ? titleId : `${titleId} ${beforeId}`}
         data-side={at.side}
         onKeyDown={onKeyDown}
         // A script's keydown, click and pointerdown stop here (see `trusted`).
@@ -217,9 +255,42 @@ export function CaptureCard({
       >
         <Card className="gap-3 rounded-[14px] bg-background p-3.5 text-foreground shadow-lg">
           <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-small font-semibold">Capture selection</p>
+            {profile && <ProfileAvatar profile={profile} />}
+            <p id={titleId} data-card-title="" className="min-w-0 flex-1 text-small font-semibold break-words">
+              {title}
+            </p>
             <IconButton icon={X} label="Close" className="-my-1.5 -mr-1.5" onClick={onCancel} />
           </div>
+          {added ? (
+            <>
+              <p
+                id={addedId}
+                data-added=""
+                className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label text-foreground"
+              >
+                <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" strokeWidth={2.6} />
+                <span>{ADDED_TEXT}</span>
+              </p>
+              <div className="flex justify-end">
+                <Button
+                  ref={done}
+                  size="sm"
+                  className="text-small font-semibold"
+                  aria-describedby={addedId}
+                  onClick={onCancel}
+                >
+                  Done
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+          {before && (
+            <p id={beforeId} data-captured-before="" className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label text-foreground">
+              <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" strokeWidth={2.6} />
+              <span>{`Captured before, ${before}.`}</span>
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
               <p className="text-label">
                 <span id={stanceLabel} className="font-semibold">
@@ -231,18 +302,21 @@ export function CaptureCard({
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor={noteId} className="text-label font-semibold">
-                Note (optional)
+                Note <span className="font-normal text-muted-foreground">{owner ? '(optional, private)' : '(optional)'}</span>
               </label>
               <Textarea
                 id={noteId}
                 value={note}
-                aria-describedby={noticeId}
+                {...(owner ? {} : { 'aria-describedby': noticeId })}
                 onChange={(e) => setNote(e.target.value)}
                 className="min-h-11 bg-card"
               />
-              <p id={noticeId} className="text-xs text-muted-foreground">
-                {noteNotice(owner)}
-              </p>
+              {/* The owner's label says the note is private; anyone else reads who can read it. */}
+              {!owner && (
+                <p id={noticeId} className="text-xs text-muted-foreground">
+                  {noteNotice(false)}
+                </p>
+              )}
             </div>
             {chips}
             {related}
@@ -252,14 +326,31 @@ export function CaptureCard({
               </Alert>
             )}
           <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-caption text-muted-foreground">{moving ? KEYS_LINE : URL_LINE}</p>
+            {/* Capture is described by the URL line, kept for assistive tech, as its own text, while the keys line shows. */}
+            <p id={moving ? undefined : urlId} className="min-w-0 flex-1 text-caption text-muted-foreground">
+              {moving ? KEYS_LINE : URL_LINE}
+            </p>
+            {moving && (
+              <p id={urlId} className="sr-only">
+                {URL_LINE}
+              </p>
+            )}
             <Button variant="ghost" size="sm" className="text-small text-muted-foreground" onClick={onCancel}>
               Cancel
             </Button>
-            <Button size="sm" className="text-small font-semibold" onClick={() => void capture()} disabled={busy}>
+            {/* aria-disabled, not disabled, while staging: the focused button keeps focus. */}
+            <Button
+              size="sm"
+              className="text-small font-semibold"
+              aria-describedby={urlId}
+              aria-disabled={busy || undefined}
+              onClick={() => void capture()}
+            >
               Capture
             </Button>
           </div>
+            </>
+          )}
         </Card>
       </div>
     </>

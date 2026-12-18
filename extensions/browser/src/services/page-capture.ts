@@ -34,7 +34,9 @@ export interface PageCaptureService {
   /**
    * What the card opens with: the highlight stance from options,
    * whether the caller is the server owner (for the note notice;
-   * false when unknown) and the stance style from options, and no other
+   * false when unknown), the stance style from options, the profile
+   * captures go into (empty for the server's default) and, only when the
+   * lookups found the tab's page, when it was first captured; no other
    * setting. The sender's page is
    * checked as for `stageSelection`; a refused page gets the refusal
    * (`CaptureRefused`, `CaptureOff`), not the defaults. With a gesture, the

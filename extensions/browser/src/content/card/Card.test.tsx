@@ -8,7 +8,7 @@ import type { SelectionDefaults, SelectionDraft } from '../../services/page-capt
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS } from '../../models/selection-draft';
 import { classesIn, installDomShims } from '../../ui/testing/dom';
 import type { Stance, StanceStyle } from '../../ui/stance';
-import { CARD_ARM_MS, startCard, type CardController } from './mount';
+import { CARD_ARM_MS, shownDate, startCard, type CardController } from './mount';
 import { CARD_GAP, placeCard, type Box } from './place';
 import { stanceName } from '../../ui/testing/stance';
 
@@ -44,10 +44,23 @@ interface WorldOptions {
   owner?: boolean | 'missing';
   /** A clock the test sets; by default every reading is a second after the last, so cards are armed. */
   clock?: { t: number };
+  /** The wall clock the card reads "captured before" against; fixed by default. */
+  today?: number;
+  /** A capture mode to hand the card; none by default. */
+  mode?: { active: boolean; start: jest.Mock; release: jest.Mock };
+  /** The selection's bounds; `BOUNDS` by default. */
+  bounds?: Box;
 }
 
-function world(initial: Stance | null = 'neutral', { trust = 'test', owner = true, clock }: WorldOptions = {}) {
+/** The fixed wall clock: 2026-12-18 noon UTC. */
+const TODAY = Date.parse('2026-12-18T12:00:00Z');
+
+function world(
+  initial: Stance | null = 'neutral',
+  { trust = 'test', owner = true, clock, today = TODAY, mode, bounds = BOUNDS }: WorldOptions = {},
+) {
   const staged: SelectionDraft[] = [];
+  let stageOverride: ((d: SelectionDraft) => Promise<{ captureId: string }>) | undefined;
   const state = {
     stance: initial,
     owner,
@@ -59,9 +72,14 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
     defaultsArgs: [] as unknown[],
     /** The stance style the worker answers; absent: the answer has none. */
     stanceStyle: undefined as string | undefined,
+    /** The profile name the worker answers; absent: the answer has none. */
+    profile: undefined as unknown,
+    /** The captured-before time the worker answers; absent: the answer has none. */
+    capturedAt: undefined as unknown,
   };
   const service = {
     async stageSelection(d: SelectionDraft) {
+      if (stageOverride) return stageOverride(d);
       if (state.refuse) throw state.refuse;
       staged.push(d);
       return { captureId: `c${staged.length}` };
@@ -70,7 +88,11 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
       state.defaultsAsked++;
       state.defaultsArgs.push(...args);
       if (state.refuseDefaults) throw state.refuseDefaults;
-      const style = state.stanceStyle === undefined ? {} : { stanceStyle: state.stanceStyle as StanceStyle };
+      const style = {
+        ...(state.stanceStyle === undefined ? {} : { stanceStyle: state.stanceStyle as StanceStyle }),
+        ...(state.profile === undefined ? {} : { profile: state.profile }),
+        ...(state.capturedAt === undefined ? {} : { capturedAt: state.capturedAt }),
+      };
       // Answers without a field the worker would send play an older or odd worker.
       return (
         state.owner === 'missing' ? { stance: state.stance, ...style } : { stance: state.stance, owner: state.owner, ...style }
@@ -86,8 +108,10 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
   const card: CardController = startCard({
     service,
     css: '',
-    rectsOf: () => ({ bounds: BOUNDS, rects: LINES }),
+    rectsOf: () => ({ bounds, rects: LINES }),
     ...(trust === 'test' ? { isTrusted: () => true } : {}),
+    ...(mode ? { mode } : {}),
+    today: () => today,
     now: clock ? () => clock.t : (() => {
       let t = 0;
       return () => (t += 1000);
@@ -97,6 +121,8 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
     staged,
     state,
     card,
+    /** Answer stageSelection with `f` from now on. */
+    setStage: (f: (d: SelectionDraft) => Promise<{ captureId: string }>) => (stageOverride = f),
     spy,
     root: () => shadow as unknown as HTMLElement,
     host: () => (shadow ? (shadow as ShadowRoot).host : null),
@@ -126,6 +152,8 @@ async function enter(root: HTMLElement, el: Element = dialog(root)) {
   });
 }
 
+/** The note field, whichever label it carries (owner: "(optional, private)"). */
+const noteField = (root: HTMLElement) => within(root).getByLabelText(/^Note \(optional/);
 const radio = (root: HTMLElement, label: string) => within(root).getByRole('radio', { name: stanceName(label) });
 const dialog = (root: HTMLElement) => within(root).getByRole('dialog', { name: 'Capture selection' });
 const previews = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('[data-preview]'));
@@ -243,7 +271,7 @@ describe('opening', () => {
     w = world('disagree');
     select();
     await release();
-    fireEvent.change(within(w.root()).getByLabelText('Note (optional)'), { target: { value: 'my secret note' } });
+    fireEvent.change(noteField(w.root()), { target: { value: 'my secret note' } });
     const host = w.host()!;
     expect(host.getAttributeNames().filter((n) => n !== 'style')).toEqual([]);
     expect(document.documentElement.outerHTML).not.toMatch(/disagree|secret note|stance/i);
@@ -475,37 +503,270 @@ describe('what the card sends: no hints, bounded fields', () => {
   });
 });
 
-describe('the note notice', () => {
+describe('the note: who can read it', () => {
   const OWNER = 'notes are private to you';
   const RESTRICTED = "the server owner can read your notes; people they share with cannot. you won't see it again";
 
   const notice = (root: HTMLElement) => {
-    const note = within(root).getByLabelText('Note (optional)');
-    const id = note.getAttribute('aria-describedby') ?? '';
-    return root.querySelector(`[id="${id}"]`)?.textContent ?? null;
+    const id = noteField(root).getAttribute('aria-describedby');
+    return id ? (root.querySelector(`[id="${id}"]`)?.textContent ?? null) : null;
   };
 
-  it('the owner reads that notes are private to them, next to the note', async () => {
+  it('the owner: the label says the note is private, and no other notice', async () => {
     w = world('neutral', { owner: true });
     select();
     await release();
-    expect(notice(w.root())).toBe(OWNER);
+    expect(within(w.root()).getByLabelText('Note (optional, private)')).toBe(noteField(w.root()));
+    expect(notice(w.root())).toBeNull();
     expect(w.root().textContent).not.toContain(RESTRICTED);
-  });
-
-  it('anyone else reads the restricted wording', async () => {
-    w = world('neutral', { owner: false });
-    select();
-    await release();
-    expect(notice(w.root())).toBe(RESTRICTED);
     expect(w.root().textContent).not.toContain(OWNER);
   });
 
-  it('an answer without owner (unknown) reads the restricted wording', async () => {
+  it('anyone else: "Note (optional)" and the restricted wording next to it', async () => {
+    w = world('neutral', { owner: false });
+    select();
+    await release();
+    expect(within(w.root()).getByLabelText('Note (optional)')).toBe(noteField(w.root()));
+    expect(notice(w.root())).toBe(RESTRICTED);
+    expect(w.root().textContent).not.toContain('private)');
+  });
+
+  it('an answer without owner (unknown) reads as anyone else', async () => {
     w = world('neutral', { owner: 'missing' });
     select();
     await release();
+    expect(within(w.root()).getByLabelText('Note (optional)')).toBeTruthy();
     expect(notice(w.root())).toBe(RESTRICTED);
+  });
+});
+
+describe('header: the profile captures go into', () => {
+  const title = (root: HTMLElement) => dialog(root).querySelector('[data-card-title]')?.textContent;
+  const avatar = (root: HTMLElement) => dialog(root).querySelector('[data-slot="profile-avatar"]');
+
+  it('names the profile, with its initial on a tile the reader skips', async () => {
+    w = world();
+    w.state.profile = 'research';
+    select();
+    await release();
+    expect(title(w.root())).toBe('Capture selection into research');
+    expect(avatar(w.root())?.textContent).toBe('R');
+    expect(avatar(w.root())?.getAttribute('aria-hidden')).toBe('true');
+    // The dialog keeps its short name.
+    expect(dialog(w.root())).toBeTruthy();
+  });
+
+  it.each(['research', 'team:journal'])(
+    'the tile for %s is neutral, the same for every profile: surface fill, body ink, the field edge; never the action colour',
+    async (profile) => {
+      w = world();
+      w.state.profile = profile;
+      select();
+      await release();
+      const classes = avatar(w.root())?.className.split(/\s+/) ?? [];
+      expect(classes).toEqual(expect.arrayContaining(['bg-muted', 'text-foreground', 'border', 'border-input']));
+      expect(classes.filter((c) => c.includes('primary'))).toEqual([]);
+    },
+  );
+
+  it('a namespaced profile: the initial of its name', async () => {
+    w = world();
+    w.state.profile = 'team:journal';
+    select();
+    await release();
+    expect(title(w.root())).toBe('Capture selection into team:journal');
+    expect(avatar(w.root())?.textContent).toBe('J');
+  });
+
+  it.each([
+    ['none (the server default)', ''],
+    ['missing', undefined],
+    ['not text', 7],
+    ['too long', 'p'.repeat(129)],
+    ['with a control character', 'research\u001b[31m'],
+  ])('a profile that is %s: no name, no tile', async (_, profile) => {
+    w = world();
+    w.state.profile = profile;
+    select();
+    await release();
+    expect(title(w.root())).toBe('Capture selection');
+    expect(avatar(w.root())).toBeNull();
+  });
+});
+
+describe('captured before: only when the worker found an earlier capture', () => {
+  const strip = (root: HTMLElement) => dialog(root).querySelector('[data-captured-before]')?.textContent ?? null;
+
+  it.each([
+    ['2026-03-18T12:00:00Z', 'Captured before, 9 months ago.'],
+    ['2025-11-01T12:00:00Z', 'Captured before, last year.'],
+    ['2026-12-17T12:00:00Z', 'Captured before, yesterday.'],
+    ['2026-12-18T09:00:00Z', 'Captured before, 3 hours ago.'],
+    ['2026-12-18T11:59:30Z', 'Captured before, just now.'],
+    // A server clock ahead of this one.
+    ['2026-12-18T12:05:00Z', 'Captured before, just now.'],
+  ])('captured at %s: "%s"', async (at, text) => {
+    w = world();
+    w.state.capturedAt = at;
+    select();
+    await release();
+    expect(strip(w.root())).toBe(text);
+  });
+
+  it('the strip also describes the dialog, so a reader hears it on opening', async () => {
+    w = world();
+    w.state.capturedAt = '2026-03-18T12:00:00Z';
+    select();
+    await release();
+    const ids = (dialog(w.root()).getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids.map((id) => w.root().querySelector(`[id="${id}"]`)?.textContent)).toContain('Captured before, 9 months ago.');
+  });
+
+  it.each([
+    ['no answer', undefined],
+    ['not a date', 'last spring'],
+    ['not text', 1_700_000_000],
+    // A date a `Date` reads, past the length any ISO date needs.
+    ['too long', 'Wed Mar 18 2026 12:00:00 GMT+0000 (Coordinated Universal Time)'],
+    ['more than 5 minutes ahead of this clock', '2026-12-18T12:05:01Z'],
+    ['before 2000', '1999-12-31T23:59:59Z'],
+  ])('%s: no strip', async (_, at) => {
+    w = world();
+    w.state.capturedAt = at;
+    select();
+    await release();
+    expect(strip(w.root())).toBeNull();
+  });
+});
+
+describe('the date the content script passes to the card', () => {
+  it.each([
+    ['a date in bounds', '2026-03-18T12:00:00Z', '2026-03-18T12:00:00Z'],
+    ['up to 5 minutes ahead (a server clock ahead of this one)', '2026-12-18T12:05:00Z', '2026-12-18T12:05:00Z'],
+    ['2000-01-01, the earliest', '2000-01-01T00:00:00Z', '2000-01-01T00:00:00Z'],
+    ['more than 5 minutes ahead', '2026-12-18T12:05:01Z', undefined],
+    ['before 2000', '1999-12-31T23:59:59Z', undefined],
+    ['not a date', 'last spring', undefined],
+    ['not text', 1_700_000_000, undefined],
+  ])('%s: %s', (_, at, shown) => {
+    expect(shownDate(at, TODAY)).toBe(shown);
+  });
+});
+
+describe('added: Capture stages the selection and the card says so', () => {
+  const ADDED_TITLE = 'Added to your capture';
+  const ADDED_TEXT = 'Selection added. Nothing is sent until you capture from the side panel.';
+
+  async function added(opts: WorldOptions = {}) {
+    w = world('neutral', opts);
+    w.state.profile = 'research';
+    select();
+    await release();
+    await enter(w.root());
+  }
+
+  it('the card stays, titled for the profile, says nothing was sent, and offers Done', async () => {
+    await added();
+    expect(w.staged).toHaveLength(1);
+    expect(w.host()?.isConnected).toBe(true);
+    const d = dialog(w.root());
+    expect(d.querySelector('[data-card-title]')?.textContent).toBe(ADDED_TITLE);
+    expect(d.querySelector('[data-slot="profile-avatar"]')?.textContent).toBe('R');
+    expect(d.querySelector('[data-added]')?.textContent).toBe(ADDED_TEXT);
+    // The form is gone: no stance, note, Cancel or Capture to act on twice.
+    expect(within(d).queryByRole('radiogroup')).toBeNull();
+    expect(within(d).queryByRole('textbox')).toBeNull();
+    expect(within(d).queryByRole('button', { name: 'Capture' })).toBeNull();
+    expect(within(d).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(previews(w.root())).toEqual([]);
+  });
+
+  it('focus moves to Done, which is described by what happened', async () => {
+    await added();
+    const done = within(w.root()).getByRole('button', { name: 'Done' });
+    expect((w.root().getRootNode() as unknown as ShadowRoot).activeElement).toBe(done);
+    const id = done.getAttribute('aria-describedby')!;
+    expect(w.root().querySelector(`[id="${id}"]`)?.textContent).toBe(ADDED_TEXT);
+  });
+
+  it.each(['Done', 'Close'])('%s closes it', async (name) => {
+    await added();
+    const host = w.host()!;
+    fireEvent.click(within(w.root()).getByRole('button', { name }));
+    expect(host.isConnected).toBe(false);
+  });
+
+  it('Esc closes it; Enter on the card stages nothing more', async () => {
+    await added();
+    const host = w.host()!;
+    fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
+    expect(w.staged).toHaveLength(1);
+    fireEvent.keyDown(dialog(w.root()), { key: 'Escape' });
+    expect(host.isConnected).toBe(false);
+  });
+
+  it('Tab stays between Close and Done', async () => {
+    await added();
+    const active = () => (w.root().getRootNode() as unknown as ShadowRoot).activeElement;
+    const done = within(w.root()).getByRole('button', { name: 'Done' });
+    fireEvent.keyDown(done, { key: 'Tab' });
+    expect(active()).toBe(within(w.root()).getByRole('button', { name: 'Close' }));
+  });
+
+  it('capture mode starts with the staged capture; its next selection closes the card', async () => {
+    const mode: { active: boolean; start: jest.Mock; release: jest.Mock } = {
+      active: false,
+      start: jest.fn(() => {
+        mode.active = true;
+      }),
+      release: jest.fn(async () => true),
+    };
+    await added({ mode });
+    expect(mode.start).toHaveBeenCalledWith(expect.objectContaining({ captureId: 'c1', stance: 'neutral' }));
+    const host = w.host()!;
+    select('after it');
+    await release();
+    expect(mode.release).toHaveBeenCalledTimes(1);
+    expect(host.isConnected).toBe(false);
+  });
+
+  it.each([
+    ['a mouse release', () => release()],
+    [
+      'a Shift release',
+      async () => {
+        await act(async () => {
+          fireEvent.keyUp(document.getElementById('p')!, { key: 'Shift', shiftKey: true });
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      },
+    ],
+  ])('in capture mode, %s leaves a card not yet added open, its note kept', async (_, act2) => {
+    const mode = { active: true, start: jest.fn(), release: jest.fn(async () => true) };
+    w = world('neutral', { mode });
+    select();
+    await act(async () => {
+      await w.card.open({ gesture: 'g-1' });
+    });
+    const host = w.host()!;
+    await act(async () => {
+      fireEvent.change(noteField(w.root()), { target: { value: 'half a thought' } });
+    });
+    select('after it');
+    await act2();
+    expect(mode.release).toHaveBeenCalledTimes(1);
+    expect(host.isConnected).toBe(true);
+    expect((noteField(w.root()) as HTMLTextAreaElement).value).toBe('half a thought');
+  });
+
+  it('a refusal keeps the form, its fixed text shown; nothing reads as added', async () => {
+    w = world('neutral');
+    w.state.refuse = Object.assign(new Error('x'), { name: 'StagingFull' });
+    select();
+    await release();
+    await enter(w.root());
+    expect(dialog(w.root()).querySelector('[data-added]')).toBeNull();
+    expect(within(w.root()).getByRole('button', { name: 'Capture' })).toBeTruthy();
   });
 });
 
@@ -552,7 +813,7 @@ describe('capture', () => {
     w = world('neutral');
     select();
     await release();
-    const note = within(w.root()).getByLabelText('Note (optional)');
+    const note = noteField(w.root());
     fireEvent.change(note, { target: { value: '  worth a reread  ' } });
     await enter(w.root(), note);
     expect(w.staged).toEqual([
@@ -565,7 +826,7 @@ describe('capture', () => {
         note: 'worth a reread',
       },
     ]);
-    expect(w.host()?.isConnected).toBe(false);
+    expect(w.host()?.isConnected).toBe(true);
   });
 
   it('stages the stance as the typed value the user picked', async () => {
@@ -610,7 +871,7 @@ describe('capture', () => {
     w = world();
     select();
     await release();
-    fireEvent.keyDown(within(w.root()).getByLabelText('Note (optional)'), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(noteField(w.root()), { key: 'Enter', shiftKey: true });
     expect(w.staged).toEqual([]);
   });
 
@@ -696,7 +957,7 @@ describe('cancel', () => {
     select();
     await release();
     const host = w.host()!;
-    fireEvent.keyDown(within(w.root()).getByLabelText('Note (optional)'), { key: 'Escape' });
+    fireEvent.keyDown(noteField(w.root()), { key: 'Escape' });
     expect(host.isConnected).toBe(false);
     expect(previews(w.root())).toEqual([]);
     expect(w.staged).toEqual([]);
@@ -728,7 +989,7 @@ describe('focus and the page', () => {
     // Inside the card the browser moves focus as usual: Close to the picker, the picker to the note.
     expect(fireEvent.keyDown(closer, { key: 'Tab' })).toBe(true);
     expect(fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Tab', shiftKey: true })).toBe(true);
-    const note = within(w.root()).getByLabelText('Note (optional)');
+    const note = noteField(w.root());
     expect(fireEvent.keyDown(note, { key: 'Tab' })).toBe(true);
   });
 
@@ -764,7 +1025,7 @@ describe('focus and the page', () => {
     const seen: string[] = [];
     const listen = (e: Event) => seen.push(e.type);
     for (const t of ['keydown', 'keyup', 'mouseup', 'click']) document.addEventListener(t, listen);
-    const note = within(w.root()).getByLabelText('Note (optional)');
+    const note = noteField(w.root());
     fireEvent.keyDown(note, { key: 'j' });
     fireEvent.keyUp(note, { key: 'j' });
     fireEvent.mouseUp(note);
@@ -819,21 +1080,177 @@ describe('the footer line', () => {
     await act(async () => {
       fireEvent.keyDown(capture, { key: 'Tab', shiftKey: true });
     });
-    expect(dialog(w.root()).textContent).toContain(KEYS_LINE);
-    expect(dialog(w.root()).textContent).not.toContain(URL_LINE);
+    // What the eye sees: the keys line; the URL line stays for assistive tech only.
+    const seen = () => {
+      const copy = dialog(w.root()).cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('.sr-only').forEach((n) => n.remove());
+      return copy.textContent ?? '';
+    };
+    expect(seen()).toContain(KEYS_LINE);
+    expect(seen()).not.toContain(URL_LINE);
     await touch(w.root());
     expect(dialog(w.root()).textContent).toContain(URL_LINE);
+  });
+
+  it('the keys line and the URL line kept for assistive tech are separate texts, never read as one', async () => {
+    w = world();
+    select();
+    await release();
+    await act(async () => {
+      fireEvent.keyDown(within(w.root()).getByRole('button', { name: 'Capture' }), { key: 'Tab', shiftKey: true });
+    });
+    const keys = within(dialog(w.root())).getByText(KEYS_LINE);
+    expect(keys.textContent).toBe(KEYS_LINE);
+    expect(within(dialog(w.root())).getByText(URL_LINE).textContent).toBe(URL_LINE);
+  });
+
+  it('the card is measured again when the footer swaps lines: above the selection, it stays clear of it', async () => {
+    // The keys line wraps: the card is taller while it shows.
+    const tall = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent?.includes(KEYS_LINE) ? 320 : 300;
+    });
+    try {
+      const low: Box = { top: 700, left: 40, width: 200, height: 20 };
+      w = world('neutral', { bounds: low });
+      select();
+      await release();
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      expect(dialog(w.root()).style.top).toBe(`${placeCard(low, { width: 0, height: 300 }, viewport).top}px`);
+      await act(async () => {
+        fireEvent.keyDown(within(w.root()).getByRole('button', { name: 'Capture' }), { key: 'Tab', shiftKey: true });
+      });
+      const at = placeCard(low, { width: 0, height: 320 }, viewport);
+      expect(at.side).toBe('above');
+      expect(dialog(w.root()).style.top).toBe(`${at.top}px`);
+    } finally {
+      tall.mockRestore();
+    }
   });
 
   it('typing in the note is not moving: the URL line stays', async () => {
     w = world();
     select();
     await release();
-    const note = within(w.root()).getByLabelText('Note (optional)');
+    const note = noteField(w.root());
     await act(async () => {
       fireEvent.keyDown(note, { key: 'a' });
     });
     expect(dialog(w.root()).textContent).toContain(URL_LINE);
+  });
+});
+
+describe('for assistive tech', () => {
+  const described = (el: Element, root: HTMLElement) =>
+    (el.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((id) => root.querySelector(`[id="${id}"]`)?.textContent)
+      .join(' | ');
+
+  it('the dialog is described by its visible title', async () => {
+    w = world();
+    select();
+    await release();
+    expect(described(dialog(w.root()), w.root())).toContain('Capture selection');
+  });
+
+  it('Capture is described by the URL line, even while the footer shows the keys line', async () => {
+    w = world();
+    select();
+    await release();
+    const capture = within(w.root()).getByRole('button', { name: 'Capture' });
+    await act(async () => {
+      fireEvent.keyDown(capture, { key: 'Tab', shiftKey: true });
+    });
+    expect(described(capture, w.root())).toBe('Page URL is sent with the text');
+  });
+
+  it('while staging, Capture keeps focus: marked aria-disabled, not disabled', async () => {
+    w = world();
+    let finish: (v: { captureId: string }) => void = () => undefined;
+    select();
+    await release();
+    const capture = within(w.root()).getByRole('button', { name: 'Capture' });
+    const stage = jest.fn(() => new Promise<{ captureId: string }>((r) => (finish = r)));
+    w.setStage(stage);
+    capture.focus();
+    await touch(w.root());
+    await act(async () => {
+      fireEvent.click(capture);
+    });
+    expect(stage).toHaveBeenCalledTimes(1);
+    expect(capture.hasAttribute('disabled')).toBe(false);
+    expect(capture.getAttribute('aria-disabled')).toBe('true');
+    expect((w.root().getRootNode() as unknown as ShadowRoot).activeElement).toBe(capture);
+    await act(async () => {
+      fireEvent.click(capture);
+    });
+    expect(stage).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ captureId: 'c9' }));
+  });
+
+  describe('focus on close', () => {
+    let button: HTMLButtonElement;
+    let focus: jest.SpyInstance;
+    /** A gesture card, opened while `button` on the page has focus; the card takes it. */
+    async function gestureCard(opts: WorldOptions = {}) {
+      w = world('neutral', opts);
+      button = document.createElement('button');
+      document.body.append(button);
+      button.focus();
+      focus = jest.spyOn(button, 'focus');
+      select();
+      await act(async () => {
+        await w.card.open({ gesture: 'g-1' });
+      });
+      expect(document.activeElement).toBe(w.host());
+    }
+    afterEach(() => button?.remove());
+
+    it('a card opened by a gesture gives focus back where it was, without scrolling the page', async () => {
+      await gestureCard();
+      fireEvent.keyDown(dialog(w.root()), { key: 'Escape' });
+      expect(document.activeElement).toBe(button);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
+    it('focus the user moved out of the card stays where it went', async () => {
+      await gestureCard();
+      const other = document.createElement('input');
+      document.body.append(other);
+      other.focus();
+      fireEvent.click(within(w.root()).getByRole('button', { name: 'Close' }));
+      expect(w.host()?.isConnected).toBe(false);
+      expect(document.activeElement).toBe(other);
+      expect(focus).not.toHaveBeenCalled();
+      other.remove();
+    });
+
+    it('a new selection replacing the card does not pull focus back', async () => {
+      await gestureCard();
+      const first = w.host()!;
+      select('after it');
+      await release();
+      expect(first.isConnected).toBe(false);
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it('capture mode closing the added card for its next selection does not pull focus back', async () => {
+      const mode: { active: boolean; start: jest.Mock; release: jest.Mock } = {
+        active: false,
+        start: jest.fn(() => {
+          mode.active = true;
+        }),
+        release: jest.fn(async () => true),
+      };
+      await gestureCard({ mode });
+      await enter(w.root());
+      const host = w.host()!;
+      select('after it');
+      await release();
+      expect(host.isConnected).toBe(false);
+      expect(focus).not.toHaveBeenCalled();
+    });
   });
 });
 

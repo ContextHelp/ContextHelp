@@ -117,6 +117,9 @@ export function world() {
   let heldPage: (tabId: number, url: string) => string | undefined = () => undefined;
   /** The embedder kind the worker knows per server origin; absent: not known. */
   const embeddings = new Map<string, Embedding>();
+  /** When the page was first captured, as the lookups answer it; none by default. */
+  let capturedBefore: (url: string) => Promise<string | null> = async () => null;
+  const capturedAsks: string[] = [];
   const worker = new CaptureWorker({
     captures,
     jobs,
@@ -133,6 +136,10 @@ export function world() {
     isOwner: () => {
       ownerAsks++;
       return isOwner();
+    },
+    capturedBefore: (url) => {
+      capturedAsks.push(url);
+      return capturedBefore(url);
     },
     ownerTimeoutMs: 20,
     pickIdleMs: 20,
@@ -170,6 +177,9 @@ export function world() {
     setStanceStyle: (v: StanceStyle) => (stanceStyle = v),
     setIsOwner: (f: () => Promise<boolean>) => (isOwner = f),
     ownerAsks: () => ownerAsks,
+    setCapturedBefore: (f: typeof capturedBefore) => (capturedBefore = f),
+    /** The URLs the worker asked a captured-before time for. */
+    capturedAsks,
     /** Stage a capture of `page` in tab 1 and return its id. */
     async request(page: ExtractResult, meta: CaptureMeta = {}, tabId = 1) {
       pages.set(tabId, page);

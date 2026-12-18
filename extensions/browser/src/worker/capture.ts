@@ -18,6 +18,7 @@ import {
   type ResendStamp,
   type Stance,
 } from '../models/captures';
+import { boundedDate } from '../models/captured-at';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { MAX_MARKDOWN_BYTES } from '../models/markdown';
 import type { StanceStyle } from '../ui/stance';
@@ -32,7 +33,7 @@ import {
   utf8Bytes,
 } from '../models/selection-draft';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
-import { SETTINGS_DEFAULTS, SettingsUnavailable } from '../models/settings';
+import { SETTINGS_CAPS, SETTINGS_DEFAULTS, SettingsUnavailable } from '../models/settings';
 import { profileFor, type PickedProfile } from '../server-change';
 import { LimitReached, PickerIdle, type CaptureMeta, type CaptureRequest, type CaptureService, type PickedElement } from '../services/contracts';
 import { isValidMention } from '../hint';
@@ -328,7 +329,13 @@ export interface CaptureWorkerDeps {
    * its question before a large batch. Absent or undefined: not known.
    */
   embedding?: (origin: string) => Embedding | undefined;
-  /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
+  /**
+   * When the page at `url` (the tab's, as the browser reports it) was first
+   * captured, through the lookup gate: null while lookups are off or the
+   * page was never captured. Absent: never known.
+   */
+  capturedBefore?: (url: string) => Promise<string | null>;
+  /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests); also bounds `capturedBefore`. */
   ownerTimeoutMs?: number;
   /** `PICK_IDLE_MS` unless set (tests). */
   pickIdleMs?: number;
@@ -448,6 +455,17 @@ export function capturableUrl(tab: TabFacts, serverOrigin: string): string {
   if (!isCapturable(tab.url)) throw new CaptureRefused('scheme');
   if (originOfPage(tab.url) === serverOrigin) throw new CaptureRefused('server');
   return tab.url;
+}
+
+/** A date the card may show: bounded text one `Date` reads, from 2000 to 5 minutes past `now`; else null. */
+function checkedDate(v: unknown, now: number): string | null {
+  return boundedDate(v, now) === null ? null : (v as string);
+}
+
+/** A profile name the card may show: the settings' own bounds; else empty (no name). */
+function checkedName(v: unknown): string {
+  if (typeof v !== 'string' || v.length > SETTINGS_CAPS.name || /[\u0000-\u001f\u007f]/.test(v)) return '';
+  return v;
 }
 
 /** `p`, or `fallback` when it rejects or takes longer than `ms`. */
@@ -832,16 +850,22 @@ export class CaptureWorker implements CaptureService {
    * admitted, and nothing is stored. A refused page gets the refusal, not
    * the defaults. `owner` is true only when the server says so in time
    * (`OWNER_CHECK_TIMEOUT_MS`); an error or no answer is false, so the card
-   * shows the restricted note wording.
+   * shows the restricted note wording. The profile name is the settings'
+   * (empty when it fails their bounds); the captured-before time is asked
+   * about the tab's URL, as the browser reports it, within the same time,
+   * and passed on only as a date.
    */
   async selectionDefaults(from: PageSender): Promise<SelectionDefaults> {
-    await this.admit(from);
-    const [stance, owner, stanceStyle] = await Promise.all([
+    const { s, url } = await this.admit(from);
+    const wait = this.deps.ownerTimeoutMs ?? OWNER_CHECK_TIMEOUT_MS;
+    const [stance, owner, stanceStyle, capturedAt] = await Promise.all([
       this.deps.highlightStance(),
-      within(this.deps.isOwner(), this.deps.ownerTimeoutMs ?? OWNER_CHECK_TIMEOUT_MS, false),
+      within(this.deps.isOwner(), wait, false),
       this.deps.stanceStyle(),
+      this.deps.capturedBefore ? within(this.deps.capturedBefore(url), wait, null) : null,
     ]);
-    return { stance, owner: owner === true, stanceStyle };
+    const when = checkedDate(capturedAt, this.now());
+    return { stance, owner: owner === true, stanceStyle, profile: checkedName(s.profile), ...(when ? { capturedAt: when } : {}) };
   }
 
   /**

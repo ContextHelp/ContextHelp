@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { boundedDate } from '../../models/captured-at';
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models/selection-draft';
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
@@ -33,6 +34,8 @@ export interface CardDeps {
   mode?: Pick<CaptureMode, 'active' | 'start' | 'release'>;
   /** Milliseconds on a monotonic clock; `performance.now` by default. */
   now?: () => number;
+  /** The wall clock, in ms, "captured before" is told against; `Date.now` by default. */
+  today?: () => number;
 }
 
 /**
@@ -68,6 +71,19 @@ function browserRects(range: Range): { bounds: Box; rects: Box[] } {
 function isEditing(node: Node | null): boolean {
   const el = node instanceof Element ? node : node?.parentElement;
   return !!el && (el.closest('input, textarea') !== null || (el as HTMLElement).isContentEditable === true);
+}
+
+/** Longest profile name shown, as the settings bound it. */
+const MAX_PROFILE_CHARS = 128;
+
+/** A profile name to show: text within the settings' bounds, no control character; else none. */
+function shownProfile(v: unknown): string {
+  return typeof v === 'string' && v.length <= MAX_PROFILE_CHARS && !/[\u0000-\u001f\u007f]/.test(v) ? v.trim() : '';
+}
+
+/** A captured-before date to show: bounded text a `Date` reads, from 2000 to 5 minutes past `now`; else none. */
+export function shownDate(v: unknown, now: number): string | undefined {
+  return boundedDate(v, now) === null ? undefined : (v as string);
 }
 
 /** The page title, cut to the worker's limit: a long title never costs the capture. */
@@ -108,16 +124,26 @@ export function startCard({
   isTrusted = (e) => e.isTrusted,
   mode,
   now = () => performance.now(),
+  today = () => Date.now(),
 }: CardDeps): CardController {
   const view = doc.defaultView ?? window;
-  let current: { host: HTMLElement; mount: ShadowMount } | null = null;
+  let current: { host: HTMLElement; mount: ShadowMount; back: HTMLElement | null; added: boolean } | null = null;
   let opening = 0;
 
-  function close() {
+  /**
+   * Remove the card. Closed by the user (Close, Cancel, Done, Esc), a card
+   * that took focus (a gesture's) gives it back where it was, if focus is
+   * still in the card. Replaced by a new card or closed by capture mode's
+   * next selection (`refocus` false), it moves no focus.
+   */
+  function close({ refocus = true }: { refocus?: boolean } = {}) {
     if (!current) return;
+    const { host, back } = current;
+    const focused = doc.activeElement === host;
     current.mount.unmount();
-    current.host.remove();
+    host.remove();
     current = null;
+    if (refocus && focused && back?.isConnected) back.focus({ preventScroll: true });
   }
 
   async function open({ gesture }: { gesture?: string } = {}): Promise<boolean> {
@@ -136,7 +162,17 @@ export function startCard({
     }
     // A newer release won while the defaults were read.
     if (ticket !== opening) return false;
-    close();
+    // A gesture's card takes focus; where it was, to give back on close
+    // (over a card holding focus, where that card had it).
+    const back =
+      gesture === undefined
+        ? null
+        : current && doc.activeElement === current.host
+          ? current.back
+          : doc.activeElement instanceof HTMLElement
+            ? doc.activeElement
+            : null;
+    close({ refocus: false });
 
     const host = doc.createElement('div');
     for (const [k, v] of [
@@ -152,18 +188,23 @@ export function startCard({
     for (const type of CONTAINED) host.addEventListener(type, (e) => e.stopPropagation());
     doc.documentElement.append(host);
     const mount = mountInShadow(host, { css });
-    current = { host, mount };
+    const card = { host, mount, back, added: false };
+    current = card;
     const shownAt = now();
     const armed = () => gesture !== undefined || now() - shownAt >= CARD_ARM_MS;
 
     // The stance style the card and the bar it opens draw in (the provider reads one not offered as swatch).
     const { stanceStyle } = defaults;
+    // The card stays to say the selection was added; Done, Close or Esc closes it.
     const onCapture = async ({ stance, note }: CardSubmit) => {
       const { captureId } = await service.stageSelection({ ...draft, stance, ...(note ? { note } : {}) });
-      if (current?.mount === mount) close();
       // From the first capture on the page, capture mode stays on for the next ones.
       mode?.start({ captureId, range, stance, stanceStyle });
+      // The card now says it was added: capture mode's next selection may close it.
+      card.added = true;
     };
+    const wall = today();
+    const capturedAt = shownDate(defaults.capturedAt, wall);
     mount.render(
       createElement(StanceStyleProvider, { value: stanceStyle }, createElement(CaptureCard, {
         bounds,
@@ -172,10 +213,13 @@ export function startCard({
         viewport: { width: view.innerWidth, height: view.innerHeight },
         initialStance: defaults.stance,
         owner: defaults.owner === true,
+        profile: shownProfile(defaults.profile),
+        ...(capturedAt ? { capturedAt } : {}),
+        today: wall,
         requested: gesture !== undefined,
         armed,
         onCapture,
-        onCancel: close,
+        onCancel: () => close(),
         trusted: isTrusted,
       })),
     );
@@ -187,7 +231,14 @@ export function startCard({
   const onRelease = (e: Event) => {
     if (!isTrusted(e)) return;
     view.setTimeout(() => {
-      (mode?.active ? mode.release() : open()).catch(() => undefined);
+      if (mode?.active) {
+        // Capture mode takes the selection. An added card has said its
+        // piece and goes; any other card (a note half typed) stays.
+        if (current?.added) close({ refocus: false });
+        mode.release().catch(() => undefined);
+      } else {
+        open().catch(() => undefined);
+      }
     }, 0);
   };
   const onKeyUp = (e: KeyboardEvent) => {
@@ -198,7 +249,7 @@ export function startCard({
 
   return {
     open,
-    close,
+    close: () => close(),
     stop() {
       doc.removeEventListener('mouseup', onRelease);
       doc.removeEventListener('keyup', onKeyUp);

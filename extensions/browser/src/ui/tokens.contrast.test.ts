@@ -80,6 +80,7 @@ const PAIRS: Pair[] = [
   { what: 'selected segment underline', fg: '--primary-strong', bg: '--raised', min: MARK },
   { what: 'selected segment underline', fg: '--primary-strong', bg: '--muted', min: MARK },
   { what: 'unselected segment', fg: '--muted-foreground', bg: '--muted', min: TEXT },
+  { what: "a profile's initial on its tile", fg: '--foreground', bg: '--muted', min: TEXT },
   // Buttons: rest, hover, pressed, destroy, disabled.
   { what: 'primary', fg: '--primary-foreground', bg: '--primary', min: TEXT },
   { what: 'primary hovered', fg: '--primary-foreground', bg: '--primary-hover', min: TEXT },
