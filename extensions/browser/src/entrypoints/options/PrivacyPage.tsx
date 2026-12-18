@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ensureTabsAccess, revokeTabsAccess } from '../../access';
@@ -10,6 +11,7 @@ import { Field, FieldHelp, FieldLabel } from '../../ui/composites/Field';
 import { SwitchRow } from '../../ui/composites/SwitchRow';
 import { cn } from '../../ui/lib/cn';
 import { Alert } from '../../ui/primitives/alert';
+import { Button } from '../../ui/primitives/button';
 import { Textarea } from '../../ui/primitives/textarea';
 import type { SettingsView } from '../../worker/settings';
 import { SettingsPage } from './SettingsPage';
@@ -25,7 +27,7 @@ const PRESET_HELP: Record<RedactPreset, string> = {
   off: 'Off sends text as it is, the exact text below included.',
 };
 
-/** What every preset but Off covers, and what it does not. */
+/** What every preset but Off covers, and what it does not: behind "What it covers". */
 const PRESET_SCOPE =
   'Secrets are text shaped like API keys and tokens, passwords, card numbers and US social security numbers. Covers the title, note, hints, mentions and captured text this extension sends; Strict also clears personal data from the selectors of picked elements. Page addresses are sent as they are, and pages the server fetches itself are not covered.';
 
@@ -75,6 +77,7 @@ export function PrivacyPage({ view, onSaved, onBack }: { view: SettingsView; onS
   const [message, setMessage] = useState<Message>(null);
   const [tabsDenied, setTabsDenied] = useState(false);
   const [lookupStatus, setLookupStatus] = useState<LookupStatus | null>(null);
+  const [covers, setCovers] = useState(false);
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const local = view.serverUrl.status === 'ok' && isLocalhost(view.serverUrl.value);
   const dirty = !same(draft, loaded) || f.anyEntered;
@@ -199,9 +202,33 @@ export function PrivacyPage({ view, onSaved, onBack }: { view: SettingsView; onS
           ))}
         </RadioGroupPrimitive.Root>
         {f.unreadable('redactPreset', LABELS.redactPreset)}
-        <FieldHelp id="redactPreset-help">
-          {PRESET_HELP[draft.preset]} {draft.preset !== 'off' && PRESET_SCOPE}
-        </FieldHelp>
+        <FieldHelp id="redactPreset-help">{PRESET_HELP[draft.preset]}</FieldHelp>
+        {/* Off covers nothing, so there is nothing to show. */}
+        {draft.preset !== 'off' && (
+          <div className="flex min-w-0 flex-col gap-2">
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              aria-expanded={covers}
+              aria-controls={covers ? 'redactPreset-scope' : undefined}
+              className="h-6 gap-1 self-start px-0 text-small has-[>svg]:px-0"
+              onClick={() => setCovers((c) => !c)}
+            >
+              What it covers
+              {covers ? (
+                <ChevronUp aria-hidden strokeWidth={2.2} className="size-3.5" />
+              ) : (
+                <ChevronDown aria-hidden strokeWidth={2.2} className="size-3.5" />
+              )}
+            </Button>
+            {covers && (
+              <p id="redactPreset-scope" className="rounded-md bg-info-bg px-2.5 py-[9px] text-label leading-[17px] text-foreground">
+                {PRESET_SCOPE}
+              </p>
+            )}
+          </div>
+        )}
       </Field>
       <Field>
         <FieldLabel htmlFor="redactCustom">{LABELS.redactCustom}</FieldLabel>

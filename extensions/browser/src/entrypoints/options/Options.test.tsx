@@ -1044,11 +1044,53 @@ describe('Open ctxt in page', () => {
 });
 
 describe('Privacy page', () => {
-  it('scope: names every field redacted, mentions and Strict selectors included', async () => {
+  const covers = () => screen.queryByRole('button', { name: 'What it covers' });
+  const scopeText = () => screen.queryByText(/^Secrets are text shaped like API keys/);
+
+  it('scope: behind "What it covers", collapsed by default; opens and closes', async () => {
     await onPage('Privacy');
-    const scope = document.getElementById(presets().getAttribute('aria-describedby')!)!;
-    expect(scope.textContent).toMatch(/title, note, hints, mentions and captured text/);
-    expect(scope.textContent).toMatch(/Strict also clears personal data from the selectors of picked elements/);
+    const toggle = covers()!;
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle.getAttribute('type')).toBe('button');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-controls')).toBeNull();
+    expect(scopeText()).toBeNull();
+    // Flush with the field's left edge: no side padding, icon or not.
+    const classes = toggle.className.split(/\s+/);
+    expect(classes).toContain('has-[>svg]:px-0');
+    expect(classes).not.toContain('has-[>svg]:px-2.5');
+    // The design's chevron: 14px, stroke 2.2, down when closed.
+    const chevron = () => toggle.querySelector('svg')!;
+    expect(chevron().getAttribute('class')).toMatch(/lucide-chevron-down.*size-3\.5/);
+    expect(chevron().getAttribute('stroke-width')).toBe('2.2');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(chevron().getAttribute('class')).toMatch(/lucide-chevron-up/);
+    const scope = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(scope).toBe(scopeText());
+    expect(scope.textContent).toBe(
+      'Secrets are text shaped like API keys and tokens, passwords, card numbers and US social security numbers. Covers the title, note, hints, mentions and captured text this extension sends; Strict also clears personal data from the selectors of picked elements. Page addresses are sent as they are, and pages the server fetches itself are not covered.',
+    );
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(scopeText()).toBeNull();
+  });
+
+  it('"What it covers" is hidden while Off is chosen: nothing is covered', async () => {
+    await onPage('Privacy');
+    fireEvent.click(covers()!);
+    fireEvent.click(within(presets()).getByRole('radio', { name: 'Off' }));
+    expect(covers()).toBeNull();
+    expect(scopeText()).toBeNull();
+    fireEvent.click(within(presets()).getByRole('radio', { name: 'Minimal' }));
+    expect(covers()).not.toBeNull();
+  });
+
+  it('"What it covers" is not drawn when Off is the saved preset', async () => {
+    mockValues.set('redactPreset', 'off');
+    await onPage('Privacy');
+    expect(preset()).toEqual(['Off']);
+    expect(covers()).toBeNull();
   });
 
   const presets = () => screen.getByRole('radiogroup', { name: REDACT_LABEL });
@@ -1074,14 +1116,14 @@ describe('Privacy page', () => {
     expect(within(presets()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Default', 'Strict', 'Minimal', 'Off']);
     expect(preset()).toEqual(['Default']);
     const help = () => document.getElementById(presets().getAttribute('aria-describedby')!)!.textContent ?? '';
-    expect(help()).toMatch(/^Default removes secrets only \(best effort\)\./);
-    expect(help()).toMatch(/passwords, card numbers/);
+    // One line each; the scope is behind "What it covers".
+    expect(help()).toBe('Default removes secrets only (best effort).');
     fireEvent.click(within(presets()).getByRole('radio', { name: 'Strict' }));
-    expect(help()).toMatch(/^Strict also removes emails, phone numbers and IP addresses \(best effort\)\./);
+    expect(help()).toBe('Strict also removes emails, phone numbers and IP addresses (best effort).');
     fireEvent.click(within(presets()).getByRole('radio', { name: 'Minimal' }));
-    expect(help()).toMatch(/^Minimal removes keys and tokens only/);
+    expect(help()).toBe('Minimal removes keys and tokens only (best effort).');
     fireEvent.click(within(presets()).getByRole('radio', { name: 'Off' }));
-    expect(help()).toBe('Off sends text as it is, the exact text below included. ');
+    expect(help()).toBe('Off sends text as it is, the exact text below included.');
   });
 
   it.each(['strict', 'minimal', 'off', 'default'] as const)('shows and saves the %s preset', async (p) => {
