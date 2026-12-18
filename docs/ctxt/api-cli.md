@@ -447,8 +447,11 @@ Editable fields:
 | `--tags <t1,t2>` | Replaces the tags |
 | `--mention "<@m1 @m2>"` | Replaces the mentions |
 | `--subtype <name>` | Replaces the subtype |
+| `--stance <v>` / `--clear-stance` | Sets or removes your stance (the owner's only) |
+| `--note <text>` / `--clear-note` | Replaces or removes the note given at capture (the owner's only) |
+| `--color <name>` / `--clear-color` | Sets or removes a highlight's colour: `yellow`, `cyan` or `pink` (the owner's only) |
 
-`--title` and `--summary` both set the first summary, so they can't be combined (exit 2). No field is exit 2, an unknown ID exit 3, a reader token exit 5.
+`--title` and `--summary` both set the first summary, so they can't be combined (exit 2); nor can a flag and its `--clear-` form. No field is exit 2, an unknown ID exit 3, a reader token exit 5. An empty `--note` or a colour outside the set is exit 2 before any request. Only a highlight (a selection captured with its anchor) takes a colour; dpkms refuses one on any other object (exit 2), and refuses a note on an encrypted object (exit 2). The stance, note and colour are the instance owner's: any other principal is refused (exit 5) and nothing is written. So is the version: another principal's `--if-version` is refused (exit 5), naming no version. `ctxt show` prints the colour, and `ctxt capture highlights` lists it, for the owner.
 
 ---
 

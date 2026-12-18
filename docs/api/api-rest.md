@@ -86,7 +86,7 @@ Common error codes:
 - `UNAUTHORIZED` (401)
 - `INSUFFICIENT_SCOPE` (403)
 - `CREDENTIAL_FOR_OTHER_PRINCIPAL` (403: a key, sign-in link, invite or identity for another principal, asked for by anyone but the owner)
-- `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`, or asked for an entity's stance spread; `details.field` names it; nothing is stored or counted)
+- `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`, or on `PATCH /objects/{id}` a `note` or `highlight_color`, or sent `If-Match` there (a condition on the owner-private version: `details.field` is `version`, and no version is named), or asked for an entity's stance spread; `details.field` names it; nothing is stored or counted)
 - `PRINCIPAL_REQUIRED` (403: a restricted caller with no principal sent an item capture; it has no list of its own; nothing is stored)
 - `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
@@ -1005,9 +1005,11 @@ always sends `kind=selection`. `--cursor C` asks for the page after `C`,
 and `--all` reads every page and prints their rows as one body, with
 `next_cursor` `null`.
 
-The owner gets each row as below. A restricted or shared viewer gets
-`object_id`, `anchor` and `created_at` only: no `note`, `stance` or
-`stance_history` key.
+The owner gets each row as below, with `highlight_color` (`yellow`,
+`cyan`, `pink`, or `null` when none; see [Highlight note and
+colour](#highlight-note-and-colour)). A restricted or shared viewer gets
+`object_id`, `anchor` and `created_at` only: no `note`, `stance`,
+`stance_history` or `highlight_color` key.
 
 The answer always carries `X-Search-History: off`: a client that turns
 URL lookups off when a lookup response lacks the header (as after a
@@ -1024,7 +1026,8 @@ history probe on `GET /search`) can rely on it here.
       "stance": "lean-agree",
       "stance_history": [
         { "previous": null, "next": "lean-agree", "changed_at": "2026-11-03T10:00:00Z", "principal": "owner" }
-      ]
+      ],
+      "highlight_color": "cyan"
     }
   ],
   "total": 1,
@@ -1296,6 +1299,16 @@ Only the owner holds a stance (a restricted principal cannot set one, federation
 
 The commands: `ctxt edit <id> --stance <v>` (or `--clear-stance`) sends `stance` to `PATCH /objects/{id}`, and `--if-version N` sends `If-Match: "N"`; a stale version exits 4, a restricted principal's stance exits 5. `ctxt show <id>` prints `version` and, for the owner, `stance`. `ctxt list --sort stance` sends `sort=stance` (with `--dir desc`, `dir=desc`); `ctxt list --facets` prints the stance counts, which its JSON carries as `stance_facets` beside `facets` (the `stance` and `data` of `GET /objects/facets`). `ctxt entity stance <slug>` reads the spread.
 
+#### Highlight note and colour
+
+A highlight is an object carrying a text-quote `anchor` (a selection captured with one). Its note is the object's `inbox_note`, the note given at capture; its colour, `highlight_color`, is the colour a client paints it in: `yellow`, `cyan` or `pink`, absent when there is none. The colour is its own field, apart from the stance, and the same in every browser that repaints the page.
+
+Both change through `PATCH /objects/{id}`: `note` replaces the note (`""` clears it), `highlight_color` sets the colour (`null` clears it). A colour on an object without an anchor is `400 INVALID_REQUEST`; a note on an encrypted object is `400 INVALID_REQUEST` too, since the note is sealed with it. Each change bumps `version`. A patch emits one `object.updated`; one that sets only the stance or the colour names them in `fields` (`stance`, `highlight_color`), without the value. `GET /objects/{id}` and `PATCH /objects/{id}` answer both to the owner, and `GET /captures` carries the colour on each of the owner's rows.
+
+Both are the owner's, like the stance: a restricted principal never gets them, and one that sends `note` or `highlight_color` (`""` and `null` included) is refused with `403 OWNER_ONLY_FIELD`, `details.field` naming the field, before anything is written. A restricted principal's edit of a field it may change (a tag, say) leaves the owner's note and colour as they are. The colour never leaves the store: federation, events and external steps carry none.
+
+The commands: `ctxt edit <id> --note <text>` (or `--clear-note`) and `--color <name>` (or `--clear-color`); `ctxt show <id>` prints the colour, and `ctxt capture highlights <url>` lists it in a `Color` column, for the owner.
+
 ### `GET /objects`
 
 Lists the objects that match a filter, one page at a time. Scope: `read:objects`.
@@ -1456,10 +1469,14 @@ Send only the fields to change. Each field is optional, but the body needs at le
 | `tags` | string array | replaces the tags, each element read by the rule of the analyze `hints` (commas or spaces separate tags, leading `#` dropped, refused characters and limits are 400). A tag the object already carries in any case keeps its stored spelling, `source` and `weight`; a new tag gets `source: "manual"`. `[]` clears the tags; a list that is not empty but names no tag (`["#"]`, `["+"]`) is 400, never a clear |
 | `mentions` | string array | replaces the mentions; each is `@namespace.slug` or `ctxt://entity/<namespace>/<slug>`. `[]` clears them |
 | `stance` | string or `null` | sets the stance (`agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree`); `null` clears it. A change is appended to `stance_history` under the caller's principal (see [Stance and version](#stance-and-version)) |
+| `note` | string | replaces the note (`inbox_note`); `""` clears it. Refused on an encrypted object (see [Highlight note and colour](#highlight-note-and-colour)) |
+| `highlight_color` | string or `null` | sets a highlight's colour (`yellow`, `cyan`, `pink`); `null` clears it. Only an object carrying an `anchor` takes one |
 
 `updated_at` moves to the time of the update, and `version` grows.
 
-Conditional update: send `If-Match` with the version the object was read at, as the `ETag` carries it (`If-Match: "3"`) or bare (`If-Match: 3`). When the object is at another version the patch is refused with 412 `PRECONDITION_FAILED`, `details.version` and the `ETag` header naming the current version, and nothing is written; re-read and retry. Without `If-Match` (or with `If-Match: *`) the patch is unconditional.
+Conditional update: send `If-Match` with the version the object was read at, as the `ETag` carries it (`If-Match: "3"`) or bare (`If-Match: 3`). When the object is at another version the patch is refused with 412 `PRECONDITION_FAILED`, `details.version` and the `ETag` header naming the current version, and nothing is written; re-read and retry. Without `If-Match` (or with `If-Match: *`) the patch is unconditional. The version is owner-private: a restricted principal's reads carry no `version` or `ETag`, and its `If-Match`, whatever version it names, is refused with 403 `OWNER_ONLY_FIELD`, `details.field` `version`, no version in the body or headers, and nothing is written.
+
+A patch is written in one transaction: the fields, the note, the stance and the colour it sets land together or not at all. A hold on the object, or a stale `If-Match`, is checked in that transaction and refuses the whole patch.
 
 ```json
 {"title": "Onboarding notes", "tags": ["ux", "onboarding"], "mentions": ["@ux.onboarding"]}
@@ -1467,11 +1484,12 @@ Conditional update: send `If-Match` with the version the object was read at, as 
 
 Errors, with nothing written:
 
-- 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, a field of the wrong type, no field, `title` together with `summary` (both set the first summary), a `stance` outside the set (the message names it), or an `If-Match` that names no version.
+- 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, a field of the wrong type, no field, `title` together with `summary` (both set the first summary), a `stance` or `highlight_color` outside its set (the message names it), a `highlight_color` on an object without an anchor, a `note` on an encrypted object, or an `If-Match` that names no version.
 - 400 `INVALID_MENTION`: a mention that doesn't parse.
-- 403 `OWNER_ONLY_FIELD`: a `stance` (`null` included) from a restricted principal; `details.field` is `stance`.
+- 403 `OWNER_ONLY_FIELD`: a `stance` (`null` included), `note` (`""` included) or `highlight_color` (`null` included) from a restricted principal, `details.field` naming it; or its `If-Match`, `details.field` `version`.
 - 404 `NOT_FOUND`: no object with that ID.
-- 412 `PRECONDITION_FAILED`: `If-Match` names a version the object no longer has.
+- 409 `hold_in_force`: a hold on the object.
+- 412 `PRECONDITION_FAILED`: the owner's `If-Match` names a version the object no longer has.
 
 ### `DELETE /objects/{id}`
 

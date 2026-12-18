@@ -11,7 +11,8 @@
 > rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it,
 > replays uncapped and counted; rule 18 amended 2026-12-14 by ADR-093: routes backed by
 > commands, `no_hosted_model` on suggest; rule 9 amended 2026-12-18 by ADR-093: the opt-in
-> profile permission is `admin:profiles`)
+> profile permission is `admin:profiles`; rules 16 and 17 amended 2026-12-18 by owner
+> decision: a highlight's own colour is stored, its note and colour edited by the owner)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -578,6 +579,14 @@ cookie.**
     disagree`, nullable, on every capture kind, changeable by `PATCH` with history kept. Color
     is presentation only and never stored. Whether a stance is about the claim or its
     usefulness lives in the note, not in a field.
+
+    > *Amended 2026-12-18 (owner decision).* A highlight has its own colour, stored on the
+    > server so restored highlights look the same in every browser: `highlight_color`, one of
+    > `yellow`, `cyan`, `pink` (a closed set the server validates), nullable, apart from the
+    > stance and its colours. Only an object carrying a text-quote anchor takes one. It is a
+    > column of its own, written by `PATCH /objects/{id}` (CLI `ctxt edit --color`) and never
+    > by a capture or a re-capture, so a body replacement keeps it. The stance colours stay
+    > presentation only.
 17. **Stance belongs to the owner.** Stance and its history are the owner's opinion data. In v1
     they are owner-private under sharing (ADR-080), which in the API means:
     - a shared or restricted viewer gets no stance and no stance history on another owner's
@@ -610,6 +619,19 @@ cookie.**
     back. The capture form says so next to the note: "notes are private to you" when the
     credential is the owner's, and otherwise "the server owner can read your notes; people
     they share with cannot. you won't see it again".
+
+    > *Amended 2026-12-18 (owner decision).* The note can be edited after capture, and the
+    > highlight colour (rule 16) follows the note and the stance: `PATCH /objects/{id}` takes
+    > `note` and `highlight_color` (CLI `ctxt edit --note`, `--clear-note`, `--color`,
+    > `--clear-color`), under `write:objects`, no new scope. Both are the owner's: a restricted
+    > caller that sends either is refused (403 `OWNER_ONLY_FIELD`, `details.field` naming it)
+    > before anything is written, and its edit of any other field keeps the owner's note and
+    > colour. A restricted viewer never receives the colour, from any route; federation,
+    > events and external steps carry none. A note is not edited on an encrypted object,
+    > where it is sealed with the content. One patch is written in one transaction, so a
+    > hold or a stale `If-Match` refuses all of it. `If-Match` is the owner's too: the
+    > version is owner-private, so a restricted caller's is refused (403
+    > `OWNER_ONLY_FIELD`, `details.field` `version`) without naming any version.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them. Draft content
