@@ -3,6 +3,6 @@
 // --primary pair (badge-colors.test.ts keeps them equal).
 
 /** --primary: the badge fill. */
-export const BADGE_BACKGROUND = '#00d9ff';
+export const BADGE_BACKGROUND = '#00c8e8';
 /** --primary-foreground: the count on it. */
-export const BADGE_TEXT = '#1a2332';
+export const BADGE_TEXT = '#00323b';

@@ -7,13 +7,14 @@ import { StancePicker } from './composites/StancePicker';
 import { classesIn, installDomShims } from './testing/dom';
 import { ratingStyles } from '@exo/rating/styles';
 import { resting } from './testing/contrast';
-import { buildCss, declsFor, resolveVars, rootVars, scanSources, schemeRules } from './testing/tailwind';
+import { buildCss, declsFor, resolveVars, rootVars, rules, scanSources, schemeRules } from './testing/tailwind';
 
 installDomShims();
 
 declare const __dirname: string;
 declare const require: (id: string) => unknown;
 const { join } = require('node:path') as { join(...p: string[]): string };
+const { readFileSync } = require('node:fs') as { readFileSync(p: string, e: 'utf8'): string };
 
 function markup() {
   return render(
@@ -54,17 +55,34 @@ describe('theme', () => {
   });
 
   it.each([
-    ['bg-primary', 'background-color', '#00d9ff'],
-    ['bg-background', 'background-color', '#fdfcf9'],
-    ['text-muted-foreground', 'color', '#6b7280'],
-    ['border-border', 'border-color', '#dedad3'],
-    ['bg-stance-agree', 'background-color', '#2e9e5b'],
-    ['bg-stance-lean-agree', 'background-color', '#1e9aa0'],
-    ['bg-stance-neutral', 'background-color', '#3b6fd8'],
-    ['bg-stance-lean-disagree', 'background-color', '#7e52c8'],
-    ['bg-stance-disagree', 'background-color', '#d64545'],
+    ['bg-primary', 'background-color', '#00c8e8'],
+    ['bg-primary-hover', 'background-color', '#00b8d6'],
+    ['bg-primary-pressed', 'background-color', '#00a3be'],
+    ['text-primary-strong', 'color', '#006f83'],
+    ['bg-background', 'background-color', '#fbfaf6'],
+    ['bg-raised', 'background-color', '#ffffff'],
+    ['text-muted-foreground', 'color', '#5b6470'],
+    ['bg-accent-pressed', 'background-color', '#e6e4db'],
+    ['bg-disabled', 'background-color', '#e6e4db'],
+    ['text-disabled-foreground', 'color', '#8a8779'],
+    ['bg-success-bg', 'background-color', '#e3f3ea'],
+    ['bg-warning-bg', 'background-color', '#fbefd5'],
+    ['bg-info-bg', 'background-color', '#e0f6fb'],
+    ['bg-destructive-bg', 'background-color', '#fbe7e4'],
+    ['border-destructive-border', 'border-color', '#f0c4be'],
+    ['border-border', 'border-color', '#dedcd3'],
+    ['border-border-strong', 'border-color', '#c9c6b9'],
+    ['border-border-stronger', 'border-color', '#a8a69b'],
+    ['bg-stance-agree', 'background-color', '#2b9656'],
+    ['bg-stance-lean-agree', 'background-color', '#1d9298'],
+    ['bg-stance-neutral', 'background-color', '#3c6fd8'],
+    ['bg-stance-lean-disagree', 'background-color', '#7b4fc4'],
+    ['bg-stance-disagree', 'background-color', '#d6403a'],
     ['outline-ingest', 'outline-color', '#ffc247'],
-    ['rounded-md', 'border-radius', '0.375rem'],
+    ['rounded-sm', 'border-radius', 'calc(0.5rem - 2px)'],
+    ['rounded-md', 'border-radius', '0.5rem'],
+    ['rounded-lg', 'border-radius', 'calc(0.5rem + 2px)'],
+    ['rounded-xl', 'border-radius', 'calc(0.5rem + 4px)'],
   ])('%s paints %s from the tokens', async (cls, prop, value) => {
     const out = await buildCss([cls]);
     const decl = declsFor(out, cls).find(([p]) => p === prop);
@@ -83,7 +101,7 @@ describe('theme', () => {
       resolveVars(declsFor(css, c).find(([p]) => p === prop)![1], vars);
 
     expect(classes).toContain('bg-stance-disagree');
-    expect(paint('bg-stance-disagree', 'background-color', before)).toBe('#d64545');
+    expect(paint('bg-stance-disagree', 'background-color', before)).toBe('#d6403a');
     expect(paint('bg-stance-disagree', 'background-color', after)).toBe('#000001');
     expect(paint('rounded-md', 'border-radius', after)).toBe('1rem');
 
@@ -92,6 +110,58 @@ describe('theme', () => {
     expect(classesIn(container)).toEqual(classes);
     const strip = (s: string) => s.replace(/:root,:host\{--stance-disagree[^}]*\}/, '');
     expect(declsFor(swapped, 'bg-stance-disagree')).toEqual(declsFor(strip(css), 'bg-stance-disagree'));
+  });
+});
+
+describe('type', () => {
+  // Inter and JetBrains Mono are bundled (styles.css imports their faces);
+  // Georgia is a system face, for captured content only.
+  it.each([
+    ['font-sans', /^'Inter Variable', system-ui, sans-serif$/],
+    ['font-mono', /^'JetBrains Mono Variable', ui-monospace, monospace$/],
+    ['font-serif', /^Georgia, 'Times New Roman', serif$/],
+  ])('%s names the design face first', async (cls, family) => {
+    const out = await buildCss([cls]);
+    const decl = declsFor(out, cls).find(([p]) => p === 'font-family');
+    expect(resolveVars(decl![1], rootVars(out))).toMatch(family);
+  });
+
+  it.each([
+    ['text-caption', '11px', '14px'],
+    ['text-label', '12px', '16px'],
+    ['text-small', '13px', '19px'],
+    ['text-body', '14px', '21px'],
+    ['text-title', '16px', '20px'],
+    ['text-h1', '20px', '24px'],
+  ])('%s is the design size and leading', async (cls, size, leading) => {
+    const out = await buildCss([cls]);
+    const decls = Object.fromEntries(declsFor(out, cls));
+    const vars = rootVars(out);
+    expect(resolveVars(decls['font-size'], vars)).toBe(size);
+    expect(resolveVars(decls['line-height'], vars)).toBe(leading);
+  });
+
+  it('the extension pages bundle the two faces, no remote font', () => {
+    const sheet = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    expect(sheet).toMatch(/@import '@fontsource-variable\/inter';/);
+    expect(sheet).toMatch(/@import '@fontsource-variable\/jetbrains-mono';/);
+    expect(sheet).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe('focus ring', () => {
+  // States artboard: keyboard focus is a solid 2px --ring with a 2px gap.
+  it('focus-ring draws a 2px solid ring with a 2px gap in --ring', async () => {
+    const out = await buildCss(['focus-visible:focus-ring']);
+    const decls = rules(out)
+      .filter((r) => r.selector.includes('focus-ring'))
+      .flatMap((r) => r.decls);
+    expect(Object.fromEntries(decls)).toMatchObject({
+      'outline-style': 'solid',
+      'outline-width': '2px',
+      'outline-offset': '2px',
+      'outline-color': 'var(--ring)',
+    });
   });
 });
 

@@ -32,8 +32,10 @@ function compileStyles(extra = '', entry = join(UI_DIR, 'styles.css')) {
   return compile(readFileSync(entry, 'utf8') + extra, {
     base: dirname(entry),
     async loadStylesheet(id, base) {
+      // A bare id is a package's stylesheet (its exports' default entry).
+      const bare = !/^[./]/.test(id);
       const path =
-        id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : resolve(base, id);
+        id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : bare ? require.resolve(id) : resolve(base, id);
       return { path, base: dirname(path), content: readFileSync(path, 'utf8') };
     },
   });

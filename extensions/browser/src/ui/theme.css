@@ -11,30 +11,44 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-raised: var(--raised);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-primary-strong: var(--primary-strong);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-pressed: var(--accent-pressed);
   --color-destructive: var(--destructive);
-  --color-destructive-text: var(--destructive-text);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-bg: var(--destructive-bg);
+  --color-destructive-border: var(--destructive-border);
   --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
   --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-info-bg: var(--info-bg);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-stronger: var(--border-stronger);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
+  /* The sidebar primitive draws on the page's own surfaces: no tokens of its own. */
+  --color-sidebar: var(--card);
+  --color-sidebar-foreground: var(--card-foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
+  --color-sidebar-accent: var(--accent);
+  --color-sidebar-accent-foreground: var(--accent-foreground);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--ring);
   --color-stance-agree: var(--stance-agree);
   --color-stance-lean-agree: var(--stance-lean-agree);
   --color-stance-neutral: var(--stance-neutral);
@@ -43,24 +57,60 @@
   --color-stance-none: var(--stance-none);
   --color-stance-foreground: var(--stance-foreground);
   --color-ingest: var(--ingest);
+  /* Chip 6, field and button 8, card and tab bar 10, state card 12. */
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 6px);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 @theme {
-  /* Local faces only: extension pages load no remote fonts. */
-  --font-sans: 'DM Sans', system-ui, sans-serif;
-  --font-mono: 'DM Mono', ui-monospace, monospace;
+  /* Inter and JetBrains Mono are bundled (src/ui/styles.css imports their
+     faces; no remote font). Georgia is a system face: captured content
+     only (page titles, quotes, passages), never a control. */
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-serif: Georgia, 'Times New Roman', serif;
+
+  /* The design's type scale, size with its leading. Spacing needs no
+     tokens: the design's 4, 6, 8, 12, 16, 24 are Tailwind's 1, 1.5, 2, 3,
+     4, 6. */
+  --text-caption: 11px;
+  --text-caption--line-height: 14px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-small: 13px;
+  --text-small--line-height: 19px;
+  --text-body: 14px;
+  --text-body--line-height: 21px;
+  --text-title: 16px;
+  --text-title--line-height: 20px;
+  --text-h1: 20px;
+  --text-h1--line-height: 24px;
+}
+
+/* Keyboard focus, the same on every control: a solid 2px ring in --ring,
+   2px clear of the control (it follows the control's radius). */
+@utility focus-ring {
+  outline-style: solid;
+  outline-width: 2px;
+  outline-offset: 2px;
+  outline-color: var(--ring);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body,
   :host {
     @apply bg-background font-sans text-foreground;
   }
+}
+
+/* Chrome injects `body { font-family: system-ui, sans-serif }` into
+   extension pages, unlayered, so it outranks the base layer above: this
+   unlayered rule, one type selector more specific, keeps the design's face. */
+:root body {
+  font-family: var(--font-sans);
 }

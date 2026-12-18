@@ -3,19 +3,27 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/cn';
 import { Slot } from 'radix-ui';
 
+/*
+ * States from the design's states artboard: the primary in the accent with
+ * its own hover and pressed fills; the secondary (outline) on --secondary
+ * with a line that strengthens on hover; destroy as an outline in red (red
+ * is for destroy only); disabled in the disabled pair, never an opacity;
+ * keyboard focus as the focus ring.
+ */
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:focus-ring disabled:pointer-events-none disabled:border-transparent disabled:bg-disabled disabled:text-disabled-foreground aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        default: 'bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed',
         destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40',
+          'border border-destructive-border bg-secondary text-destructive hover:bg-destructive-bg active:bg-destructive-bg',
         outline:
-          'border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        ghost: 'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
-        link: 'text-primary underline-offset-4 hover:underline',
+          'border border-border bg-secondary text-secondary-foreground hover:border-border-strong hover:bg-accent active:border-border-strong active:bg-accent-pressed',
+        secondary:
+          'border border-border bg-secondary text-secondary-foreground hover:border-border-strong hover:bg-accent active:border-border-strong active:bg-accent-pressed',
+        ghost: 'hover:bg-accent hover:text-accent-foreground active:bg-accent-pressed disabled:bg-transparent',
+        link: 'text-primary-strong underline-offset-4 hover:underline disabled:bg-transparent',
       },
       size: {
         default: 'h-9 px-4 py-2 has-[>svg]:px-3',

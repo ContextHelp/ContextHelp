@@ -32,7 +32,7 @@ const { join } = require('node:path') as { join(...p: string[]): string };
 const TOKENS = readFileSync(join(__dirname, '../../../ui/tokens.css'), 'utf8');
 const SCHEMES = ['light', 'dark'] as const;
 const MIN = 4.5;
-const TEXT = '--destructive-text';
+const TEXT = '--destructive';
 const GROUND: Paint[] = [{ token: '--card', alpha: 1 }];
 
 describe('hints field mention warning', () => {

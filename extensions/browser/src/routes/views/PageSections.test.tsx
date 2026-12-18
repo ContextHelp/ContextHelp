@@ -48,6 +48,8 @@ describe('sidebar page sections', () => {
     });
     const page = await section('This page');
     expect(await within(page).findByText('Known article')).toBeTruthy();
+    // The page's own title is captured content: the serif face.
+    expect(within(page).getByText('Known article').closest('.font-serif')).not.toBeNull();
     expect(within(page).getByText('#rust')).toBeTruthy();
     expect(within(page).getByText('ready')).toBeTruthy();
     expect(within(page).getByText('Profile: work')).toBeTruthy();
@@ -60,7 +62,7 @@ describe('sidebar page sections', () => {
     const { source } = mount({ page: { title: 'Rust book', total: 0 } });
     const page = await section('This page');
     expect(await within(page).findByText('Not captured yet.')).toBeTruthy();
-    expect(within(page).getByText('Rust book')).toBeTruthy();
+    expect(within(page).getByText('Rust book').closest('.font-serif')).not.toBeNull();
     const related = await section('Related');
     expect(within(related).getByText(UNCAPTURED_RELATED)).toBeTruthy();
     expect(within(related).queryAllByRole('button')).toHaveLength(0);

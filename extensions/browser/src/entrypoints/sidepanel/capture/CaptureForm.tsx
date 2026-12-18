@@ -197,7 +197,7 @@ function NoteSource({ page, id }: { page: Page | null; id: string }) {
 
 const PageLines = ({ page }: { page: Page }) => (
   <>
-    <p className="font-medium break-words">{page.title || '(untitled)'}</p>
+    <p className="font-serif font-medium break-words">{page.title || '(untitled)'}</p>
     <p className="text-xs break-all text-muted-foreground">{page.url || '(no URL)'}</p>
   </>
 );

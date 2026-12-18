@@ -162,6 +162,34 @@ describe('StancePicker', () => {
     expect(screen.queryByText('optional · none set')).toBeNull();
   });
 
+  it('faces: the picked one alone is ringed in its stance colour, 2px clear of it; none fades', async () => {
+    const { container } = render(<StancePicker value="disagree" onChange={() => {}} />);
+    const css = rules(await buildCss(classesIn(container)));
+    // Rules for the shadow host or pseudo-elements (:host, ::backdrop) are
+    // not the item's own, and jsdom cannot match them.
+    const matches = (r: Element, selector: string) => {
+      try {
+        return r.matches(selector);
+      } catch {
+        return false;
+      }
+    };
+    const ringed = (r: Element) =>
+      css.some(
+        (rule) =>
+          matches(r, rule.selector) &&
+          rule.decls.some(
+            ([k, v]) => k === '--tw-shadow' && /^0 0 0 2px var\(.*--background\b.*, 0 0 0 4px var\(.*--exo-rating-stroke\b/.test(v),
+          ),
+      );
+    const radios = within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio');
+    expect(radios.filter(ringed).map((r) => r.getAttribute('aria-label'))).toEqual(['5 of 5, Disagree']);
+    const faded = radios.filter((r) =>
+      css.some((rule) => matches(r, rule.selector) && rule.decls.some(([k, v]) => k === 'opacity' && parseFloat(v) / (v.endsWith('%') ? 100 : 1) < 1)),
+    );
+    expect(faded).toEqual([]);
+  });
+
   it('full: no optional hint even while unset', () => {
     render(<Harness />);
     expect(screen.queryByText('optional · none set')).toBeNull();
@@ -220,10 +248,10 @@ describe('StancePicker', () => {
     ['toolbar', 'lg'],
   ] as const;
 
-  it.each(SCALE)('with no style given, %s draws swatches at control size %s', (size, controlSize) => {
+  it.each(SCALE)('with no style given, %s draws faces at control size %s', (size, controlSize) => {
     render(<StancePicker value={null} onChange={() => {}} size={size} />);
     const group = screen.getByRole('radiogroup', { name: 'Stance' });
-    expect(group.getAttribute('data-appearance')).toBe('swatch');
+    expect(group.getAttribute('data-appearance')).toBe('face');
     expect(group.getAttribute('data-size')).toBe(controlSize);
   });
 
@@ -242,13 +270,13 @@ describe('StancePicker', () => {
     },
   );
 
-  it('a style it does not know draws swatches', () => {
+  it('a style it does not know draws faces', () => {
     render(
       <StanceStyleProvider value={'sparkles' as never}>
         <StancePicker value={null} onChange={() => {}} />
       </StanceStyleProvider>,
     );
-    expect(screen.getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance')).toBe('swatch');
+    expect(screen.getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance')).toBe('face');
   });
 
   it('a new style redraws a picker already shown, keeping its pick', () => {
@@ -450,6 +478,13 @@ describe('ObjectRow and RelatedList', () => {
     expect(screen.getByText('Lean agree')).toBeTruthy();
   });
 
+  it('sets a captured title in serif and the type in mono; the title keeps the focus ring', () => {
+    render(<ObjectRow object={OBJ} onOpen={() => {}} />);
+    const title = (screen.getByRole('button', { name: 'Paper on retrieval' }).getAttribute('class') ?? '').split(/\s+/);
+    expect(title).toEqual(expect.arrayContaining(['font-serif', 'focus-visible:focus-ring']));
+    expect(title).not.toContain('focus-visible:outline-none');
+  });
+
   it('shows loading, then the empty state', () => {
     const { rerender } = render(<RelatedList label="Related" items={[]} loading />);
     const status = screen.getByRole('status', { name: 'Loading' });
@@ -497,6 +532,22 @@ describe('TagChips', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove #ml' }));
     expect(log).toEqual(['+#go', '-@acme.paper', 'x#ml']);
     expect(screen.getAllByText('new')).toHaveLength(1);
+  });
+
+  it('a suggested chip has the strong dashed edge and the info fill on hover; an accepted one a plain line', () => {
+    const { container } = render(
+      <TagChips
+        label="Suggested"
+        chips={[
+          { value: '#go', state: 'suggested' },
+          { value: '#ml', state: 'accepted' },
+        ]}
+      />,
+    );
+    const chip = (state: string) => (container.querySelector(`[data-state=${state}]`)!.getAttribute('class') ?? '').split(/\s+/);
+    expect(chip('suggested')).toEqual(expect.arrayContaining(['border-dashed', 'border-border-stronger', 'hover:bg-info-bg']));
+    expect(chip('accepted')).not.toContain('border-border-stronger');
+    expect(chip('accepted')).not.toContain('border-dashed');
   });
 });
 

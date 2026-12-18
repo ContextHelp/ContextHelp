@@ -80,8 +80,12 @@ export function isStance(v: unknown): v is Stance {
 export const STANCE_STYLES = ['swatch', 'emoji', 'icon-label', 'face'] as const;
 export type StanceStyle = (typeof STANCE_STYLES)[number];
 
-/** The style while none is chosen, and for a stored one no longer offered. */
-export const STANCE_STYLE_DEFAULT: StanceStyle = 'swatch';
+/**
+ * The style while none is chosen, and for a stored one no longer offered:
+ * themed faces. Nothing stores it, so a style chosen before (swatch
+ * included) stays as chosen.
+ */
+export const STANCE_STYLE_DEFAULT: StanceStyle = 'face';
 
 /** Each style's name in options. */
 export const STANCE_STYLE_LABEL: Record<StanceStyle, string> = {

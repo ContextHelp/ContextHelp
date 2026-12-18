@@ -1,0 +1,134 @@
+/**
+ * Every pairing of the theme's tokens that the design draws meets its
+ * floor in the light and the dark theme: 4.5:1 for text, 3:1 for a mark
+ * (focus ring, stance icon or swatch, status dot, a border that is the
+ * only edge of a control). Values are read from tokens.css, never restated
+ * here; a ground written `--a @N% over --b` is the blend the browser paints
+ * (a stance tint is the stance colour mixed in at --stance-tint, in Oklch,
+ * as the picker paints it).
+ * Each test title carries the measured ratio.
+ *
+ * Disabled text is not held to a floor (WCAG 1.4.3 exempts inactive
+ * controls); it stays apart from its fill so the label is still there.
+ * Lines that only shape something already named (a chip's dashed border,
+ * a field's outline beside its label) are not measured. The switch's off
+ * track is the design's --border-strong: below 3:1 on the page in both
+ * themes, a question for the design, so it is not listed here.
+ */
+import { contrast, cssColor, over, ratio, rgb, type RGB } from './testing/contrast';
+import { schemeVars } from './testing/tailwind';
+
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+const { readFileSync } = require('node:fs') as { readFileSync(p: string, e: 'utf8'): string };
+const { join } = require('node:path') as { join(...p: string[]): string };
+
+const TOKENS = readFileSync(join(__dirname, 'tokens.css'), 'utf8');
+const SCHEMES = ['light', 'dark'] as const;
+type Scheme = (typeof SCHEMES)[number];
+
+const TEXT = 4.5;
+const MARK = 3;
+/** Disabled label on its fill: told apart, not held to a floor. */
+const INACTIVE = 2;
+
+const STANCE_TOKENS = [
+  '--stance-agree',
+  '--stance-lean-agree',
+  '--stance-neutral',
+  '--stance-lean-disagree',
+  '--stance-disagree',
+] as const;
+
+/** A ground: a token, or a token at an alpha over another ground. */
+type Ground = string | { token: string; alpha: number | 'tint'; over: Ground };
+
+interface Pair {
+  what: string;
+  fg: string;
+  bg: Ground;
+  min: number;
+}
+
+const TEXT_GROUNDS = ['--background', '--card', '--popover'];
+
+const PAIRS: Pair[] = [
+  // Body and secondary text on every surface, and on the hover/pressed fills.
+  ...TEXT_GROUNDS.flatMap((bg) => [
+    { what: 'text', fg: '--foreground', bg, min: TEXT },
+    { what: 'secondary text', fg: '--muted-foreground', bg, min: TEXT },
+    { what: 'error text', fg: '--destructive', bg, min: TEXT },
+    { what: 'link', fg: '--primary-strong', bg, min: TEXT },
+    { what: 'focus ring', fg: '--ring', bg, min: MARK },
+  ]),
+  // A link or a focused control in a row being hovered or pressed, on a
+  // raised segment, or in a status banner.
+  ...['--raised', '--accent', '--accent-pressed', '--success-bg', '--warning-bg', '--info-bg', '--destructive-bg'].flatMap((bg) => [
+    { what: 'link', fg: '--primary-strong', bg, min: TEXT },
+    { what: 'focus ring', fg: '--ring', bg, min: MARK },
+  ]),
+  { what: 'text on a hovered row', fg: '--accent-foreground', bg: '--accent', min: TEXT },
+  { what: 'secondary text on a hovered row', fg: '--muted-foreground', bg: '--accent', min: TEXT },
+  { what: 'text on a pressed row', fg: '--accent-foreground', bg: '--accent-pressed', min: TEXT },
+  { what: 'selected segment', fg: '--foreground', bg: '--raised', min: TEXT },
+  { what: 'unselected segment', fg: '--muted-foreground', bg: '--muted', min: TEXT },
+  // Buttons, every state the states artboard draws.
+  { what: 'primary', fg: '--primary-foreground', bg: '--primary', min: TEXT },
+  { what: 'primary hovered', fg: '--primary-foreground', bg: '--primary-hover', min: TEXT },
+  { what: 'primary pressed', fg: '--primary-foreground', bg: '--primary-pressed', min: TEXT },
+  { what: 'secondary', fg: '--secondary-foreground', bg: '--secondary', min: TEXT },
+  { what: 'destroy', fg: '--destructive', bg: '--secondary', min: TEXT },
+  { what: 'destroy hovered', fg: '--destructive', bg: '--destructive-bg', min: TEXT },
+  { what: 'destructive fill', fg: '--destructive-foreground', bg: '--destructive', min: TEXT },
+  { what: 'disabled', fg: '--disabled-foreground', bg: '--disabled', min: INACTIVE },
+  // Status banners and the selected-text box.
+  { what: 'success banner', fg: '--success', bg: '--success-bg', min: TEXT },
+  { what: 'success text', fg: '--success', bg: '--background', min: TEXT },
+  { what: 'warning banner', fg: '--warning', bg: '--warning-bg', min: TEXT },
+  { what: 'error banner', fg: '--destructive', bg: '--destructive-bg', min: TEXT },
+  { what: 'text in a banner', fg: '--foreground', bg: '--success-bg', min: TEXT },
+  { what: 'text in a warning banner', fg: '--foreground', bg: '--warning-bg', min: TEXT },
+  { what: 'text in an error banner', fg: '--foreground', bg: '--destructive-bg', min: TEXT },
+  { what: 'info box', fg: '--foreground', bg: '--info-bg', min: TEXT },
+  { what: 'status dot', fg: '--success', bg: '--background', min: MARK },
+  { what: 'status dot', fg: '--warning', bg: '--background', min: MARK },
+  // Stances: the face icon on its tile and on its picked tint; a swatch's icon on its fill.
+  ...STANCE_TOKENS.flatMap((s) => [
+    { what: 'stance face', fg: s, bg: '--background', min: MARK },
+    { what: 'stance face', fg: s, bg: '--card', min: MARK },
+    { what: 'picked stance face', fg: s, bg: { token: s, alpha: 'tint' as const, over: '--background' }, min: MARK },
+    { what: 'swatch icon', fg: '--stance-foreground', bg: s, min: MARK },
+  ]),
+  { what: 'unset stance', fg: '--stance-none', bg: '--background', min: MARK },
+];
+
+function hex(vars: Map<string, string>, token: string): string {
+  const v = vars.get(token);
+  if (!v) throw new Error(`token not set: ${token}`);
+  return v;
+}
+
+function paint(g: Ground, vars: Map<string, string>): RGB {
+  if (typeof g === 'string') return rgb(hex(vars, g));
+  if (g.alpha === 'tint') {
+    // As the picker mixes it: the stance colour at --stance-tint into the ground, in Oklch.
+    if (typeof g.over !== 'string') throw new Error('a tint goes over a token');
+    return cssColor(`color-mix(in oklch, ${hex(vars, g.token)} ${hex(vars, '--stance-tint')}, ${hex(vars, g.over)})`);
+  }
+  return over(hex(vars, g.token), paint(g.over, vars), g.alpha);
+}
+
+const describeGround = (g: Ground): string =>
+  typeof g === 'string' ? g : `${g.token} @${g.alpha === 'tint' ? 'tint' : `${g.alpha * 100}%`} over ${describeGround(g.over)}`;
+
+describe.each(SCHEMES)('token pairs, %s theme', (scheme: Scheme) => {
+  const vars = schemeVars(TOKENS, scheme);
+  const cases = PAIRS.map((p) => {
+    const r = contrast(rgb(hex(vars, p.fg)), paint(p.bg, vars));
+    return [`${p.what}: ${p.fg} on ${describeGround(p.bg)} ${ratio(r)} (>= ${p.min})`, r, p.min] as const;
+  });
+
+  it.each(cases)('%s', (_title, r, min) => {
+    expect(r).toBeGreaterThanOrEqual(min);
+  });
+});

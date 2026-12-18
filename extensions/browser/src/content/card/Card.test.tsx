@@ -261,19 +261,19 @@ describe('stance style', () => {
     expect(style(w.root())).toBe('face');
   });
 
-  it('swatch while the answer carries none', async () => {
+  it('face while the answer carries none', async () => {
     w = world();
     select();
     await release();
-    expect(style(w.root())).toBe('swatch');
+    expect(style(w.root())).toBe('face');
   });
 
-  it('a style it does not know draws swatch', async () => {
+  it('a style it does not know draws face', async () => {
     w = world();
     w.state.stanceStyle = 'sparkles';
     select();
     await release();
-    expect(style(w.root())).toBe('swatch');
+    expect(style(w.root())).toBe('face');
   });
 
   it('a style changed in options applies to the next card', async () => {

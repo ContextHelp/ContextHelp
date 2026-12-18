@@ -32,8 +32,8 @@ function badgeVariant(state: CaptureState): 'secondary' | 'destructive' | 'outli
   return 'outline';
 }
 
-/** A row's title as object rows write it (ObjectRow): medium weight, the foreground colour. */
-const TITLE = 'min-w-0 truncate text-sm font-medium text-foreground';
+/** A row's title as object rows write it (ObjectRow): captured content, so serif; medium weight, the foreground colour. */
+const TITLE = 'min-w-0 truncate font-serif text-sm font-medium text-foreground';
 
 function Row({ row, recent }: { row: RecentRow; recent: RecentState }) {
   const navigate = useNavigate();

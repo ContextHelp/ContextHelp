@@ -56,7 +56,7 @@ describe('mountInShadow', () => {
       expect(classesIn(body.parentElement!)).toContain(c);
       expect(sheet).toContain(`${classSelector(c)} {`);
     }
-    expect(sheet).toMatch(/--popover:\s*#fdfcf9/);
+    expect(sheet).toMatch(/--popover:\s*#fbfaf6/);
   });
 
   it('renders a HoverCard inside the root', () => {

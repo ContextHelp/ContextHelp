@@ -13,7 +13,7 @@ export type StancePickerSize = 'full' | 'compact' | 'toolbar';
 /**
  * The stance style the pickers below draw in (options' Stance style): a
  * page provides the saved one, the in-page card and bar the one the worker
- * answered. None provided, or one not offered: swatch.
+ * answered. None provided, or one not offered: the default (face).
  */
 const StanceStyleContext = createContext<StanceStyle>(STANCE_STYLE_DEFAULT);
 
@@ -34,9 +34,18 @@ const ROOT_CLASS: Record<StancePickerSize, string> = { full: 'flex-wrap', compac
 /**
  * Utilities on the control's items per style. Icon and label: no tint
  * behind the icon, so each stance's icon keeps >= 3:1 against the surface
- * as a swatch does; the outline stays.
+ * as a swatch does; the outline stays. Face (the states artboard): the
+ * picked face's ring and bar are drawn in its own stance colour over a
+ * tint of it (--stance-tint), the others keep full contrast (no fade).
  */
-const ITEM_CLASS: Partial<Record<StanceStyle, string>> = { 'icon-label': 'bg-transparent' };
+const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
+  'icon-label': 'bg-transparent',
+  face: cn(
+    'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
+    'data-[state=on]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--exo-rating-stroke)]',
+    'data-[state=on]:after:bg-[var(--exo-rating-stroke)]',
+  ),
+};
 
 /** The five stances in key order (1–5); icons come from the style. */
 export const STANCE_ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[s] }));
