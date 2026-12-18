@@ -51,6 +51,36 @@ func TestAuthWhoami(t *testing.T) {
 	}
 }
 
+// A key the owner narrows to read:objects still learns who it acts for:
+// the owner, holding that one scope.
+func TestAuthWhoamiWithANarrowKey(t *testing.T) {
+	db := setupTestDB(t, dpkmstest.WithKeys())
+	out, err := db.exec("auth", "key", "create", "--name", "phone", "--scope", "read:objects")
+	if err != nil {
+		t.Fatalf("auth key create --scope: %v\n%s", err, out)
+	}
+	key := firstLine(out)
+	if !strings.HasPrefix(key, "ctxt_") {
+		t.Fatalf("key create printed %q, want the key first", out)
+	}
+
+	db.useToken(t, key)
+	out, err = db.exec("auth", "whoami", "--format", "json")
+	if err != nil {
+		t.Fatalf("auth whoami with a narrow key: %v\n%s", err, out)
+	}
+	var who whoamiReply
+	if err := json.Unmarshal([]byte(out), &who); err != nil {
+		t.Fatalf("decode: %v\n%s", err, out)
+	}
+	if who.Principal != storage.OwnerPrincipal || who.Via != "token" {
+		t.Errorf("whoami = %+v, want the owner by token", who)
+	}
+	if len(who.Scopes) != 1 || who.Scopes[0] != "read:objects" {
+		t.Errorf("scopes = %v, want [read:objects]", who.Scopes)
+	}
+}
+
 func TestShareInvitePrintsLinkOnPublicURL(t *testing.T) {
 	db := setupTestDB(t, dpkmstest.WithKeys())
 	out, err := db.exec("share", "invite", "--name", "Dana Partner", "--expires", "2d")
