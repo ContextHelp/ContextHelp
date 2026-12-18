@@ -222,3 +222,30 @@ func TestApprovalRejectAndWithdraw_AgainstInstance(t *testing.T) {
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "Withdrew approval request "+withdrawn+".")
 }
+
+// import slack --server-dir starts one importer run on the server: one
+// importer:slack job, admitted under the owner, whose ID is the run ID.
+func TestImportSlackServerDir_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	dir := writeSlackExport(t)
+
+	out, err := db.exec("import", "slack", "--server-dir", dir, "--dry-run")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Dry run: the server would start a slack run")
+
+	out, err = db.exec("import", "slack", "--server-dir", dir, "--channel", "general")
+	require.NoError(t, err, out)
+	runID := ""
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "Import run: "); ok {
+			runID = strings.Fields(v)[0]
+		}
+	}
+	require.NotEmpty(t, runID, "no run printed: %s", out)
+	job, err := db.Driver.Jobs().Get(context.Background(), runID)
+	require.NoError(t, err)
+	assert.Equal(t, "importer:slack", job.Type)
+	assert.Equal(t, "owner", job.AdmissionScope)
+	assert.Contains(t, job.Payload, `"slack_export_dir":"`+dir+`"`)
+	assert.Contains(t, job.Payload, `"slack_channel_filter":["general"]`)
+}

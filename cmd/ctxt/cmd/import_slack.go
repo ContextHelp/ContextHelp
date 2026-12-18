@@ -20,7 +20,9 @@ The Slack workspace export format is a directory containing:
     - YYYY-MM-DD.json (one file per day, containing message arrays)
 
 Required from user:
-  1) --dir path to unpacked Slack export directory
+  1) --dir path to unpacked Slack export directory, or
+     --server-dir path to it on the server: the server reads the export
+     and imports it as one run (no parsing here)
 
 Selective import scope:
   --since RFC3339 or YYYY-MM-DD     only import messages on or after this time
@@ -33,6 +35,9 @@ Examples:
 
   # Import only recent messages from #general
   ctxt import slack --dir ./slack-export --since 2026-01-01 --channel general
+
+  # Run the import on the server, over an export already there
+  ctxt import slack --server-dir /srv/exports/slack --channel general
 
   # Import into a specific server (overrides server.urls)
   ctxt import slack --dir ./slack-export --server https://dpkms.example.net`,
@@ -47,8 +52,11 @@ func init() {
 	importSlackCmd.Flags().StringSlice("channel", nil, "only include messages from these channels (repeatable)")
 	importSlackCmd.Flags().Int("max-items", 0, "maximum messages to import (0 = all)")
 	importSlackCmd.Flags().String("pipeline", "", "pipeline override for enqueued jobs")
+	importSlackCmd.Flags().String("server-dir", "", "path to the unpacked export on the server: run the import there")
 
-	markFlagsRequired(importSlackCmd, "dir")
+	importSlackCmd.MarkFlagsOneRequired("dir", "server-dir")
+	importSlackCmd.MarkFlagsMutuallyExclusive("dir", "server-dir")
+	importSlackCmd.MarkFlagsMutuallyExclusive("pipeline", "server-dir")
 
 	markImportCmd(importSlackCmd, "ctxt import slack --dir ./slack-export")
 }
@@ -58,6 +66,15 @@ func runImportSlack(cmd *cobra.Command, args []string) error {
 	sinceRaw, _ := cmd.Flags().GetString("since")
 	channels, _ := cmd.Flags().GetStringSlice("channel")
 	maxItems, _ := cmd.Flags().GetInt("max-items")
+	if serverDir, _ := cmd.Flags().GetString("server-dir"); serverDir != "" {
+		since, err := parseSinceValue(sinceRaw)
+		if err != nil {
+			return err
+		}
+		return runImporterOnServer(cmd, "slack", importerRunBody{
+			ExportDir: serverDir, Channel: channels, Since: since, MaxItems: maxItems,
+		})
+	}
 	dc, err := newDpkmsClient(cmd, 0)
 	if err != nil {
 		return err

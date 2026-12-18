@@ -205,7 +205,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 
 		// Importers
 		{Method: post, Pattern: "/importers/dropbox/run", Scope: authn.ScopeWriteObjects, Exempt: waiverImporters, Handler: RunDropboxImport(svc)},
-		{Method: post, Pattern: "/importers/slack/run", Scope: authn.ScopeWriteObjects, Exempt: waiverImporters, Handler: RunSlackImport(svc)},
+		{Method: post, Pattern: "/importers/slack/run", Scope: authn.ScopeWriteObjects, CLI: "import slack", Handler: RunSlackImport(svc)},
 		{Method: post, Pattern: "/importers/discord/run", Scope: authn.ScopeWriteObjects, Exempt: waiverImporters, Handler: RunDiscordImport(svc)},
 		{Method: get, Pattern: "/importers/runs/{id}", Scope: authn.ScopeReadJobs, Exempt: waiverImporters, Handler: GetImporterRun(svc)},
 
