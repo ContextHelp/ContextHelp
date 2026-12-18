@@ -738,10 +738,6 @@ func (p *WorkerPool) failPanicked(ctx context.Context, job *storage.Job, reason 
 	}
 }
 
-// heldHashHops bounds how many derived hashes (HeldContentHash)
-// reinforceByContentHash follows past objects the submitter cannot see.
-const heldHashHops = 8
-
 // reinforceByContentHash settles job against the object already stored
 // under draft's content hash (in draft's profile), and reports true when
 // it reinforced that object (or a failed lookup settled the job). It
@@ -753,10 +749,10 @@ const heldHashHops = 8
 // hash stays with it, and the draft takes the derived hash
 // (storageutil.HeldContentHash) instead, looked up the same way: a
 // repeat of the content then reinforces the submitter's own object,
-// exactly as a repeat of content no one holds does. After heldHashHops
+// exactly as a repeat of content no one holds does. After HeldHashHops
 // hidden holders the draft takes no hash, as a body replacement does.
 func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject, durationMs int64) bool {
-	for range heldHashHops {
+	for range storageutil.HeldHashHops {
 		existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
 		if err != nil || existing == nil {
 			return false

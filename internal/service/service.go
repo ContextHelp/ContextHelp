@@ -831,7 +831,18 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 	}
 	encryptScope := strings.TrimSpace(req.EncryptScope)
 	seal := req.Encrypt || encryptScope != ""
-	obj.ContentHash = storageutil.ContentHash(req.Content, jobSource)
+	if !seal {
+		// A hash an object hidden from the caller holds is not taken: the
+		// unique index would refuse the capture and tell the caller of
+		// it. The capture takes the next hash of the held chain, as the
+		// worker's does (heldHashChain); a repeat of content the caller's
+		// own object holds is refused as before.
+		hash, _, err := s.heldHashChain(ctx, storageutil.ContentHash(req.Content, jobSource), req.Profile)
+		if err != nil {
+			return "", fmt.Errorf("analyze raw: %w", err)
+		}
+		obj.ContentHash = hash
+	}
 	if seal {
 		// Everything the capture hashes is keyed, as on the worker path:
 		// the content hash, and the blob key of the content it

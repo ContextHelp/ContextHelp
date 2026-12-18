@@ -27,6 +27,19 @@ func (s *stubObjectsForDup) GetByContentHash(_ context.Context, hash, _ string) 
 	return s.byHash[hash], nil
 }
 
+// Get answers an object the stub holds by hash or source key, as the
+// exact check's visibility read of a holder needs.
+func (s *stubObjectsForDup) Get(_ context.Context, id string) (*storage.KnowledgeObject, error) {
+	for _, m := range []map[string]*storage.KnowledgeObject{s.byHash, s.bySourceKey} {
+		for _, o := range m {
+			if o != nil && o.ID == id {
+				return o, nil
+			}
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
 func (s *stubObjectsForDup) GetBySourceKey(_ context.Context, key, profileID string) (*storage.KnowledgeObject, error) {
 	if key == "" || s.bySourceKey == nil {
 		return nil, nil
