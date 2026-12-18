@@ -86,7 +86,7 @@ describe('redaction presets', () => {
       expect(PII_RULES.map(({ id, replacement }) => ({ id, replacement }))).toEqual(pii.rules.map(({ id, replacement }) => ({ id, replacement })));
     });
 
-    it.each(pii.cases)('finds the personal-data spans the server library finds, or the whole IPv6 address: $name', ({ input, ...lib }) => {
+    it.each(pii.cases)('finds the personal-data spans the server library finds, or its own where the case says so: $name', ({ input, ...lib }) => {
       const { output, spans: want } = lib.extension ?? lib;
       expect(spans(input, PII_RULES).map((s) => ({ rule: s.rule, text: input.slice(s.start, s.end) }))).toEqual(want);
       expect(redact(input, PII_RULES).text).toBe(output);

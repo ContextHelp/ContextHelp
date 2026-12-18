@@ -104,9 +104,10 @@ const HEX = '[0-9a-fA-F]{1,4}';
  * An IPv6 address, full or compressed, matched whole. One alternative per
  * number of groups before `::`, each taking every group after it, then
  * `::` at the end, then `::` at the start; a full address first. The
- * library's pattern allows one group after `::` and, taking its first
- * alternative that matches, stops at `::` (`2001:db8::8a2e:370:7334`
- * left `8a2e:370:7334` in clear).
+ * library's pattern matches the same addresses whole; it also takes a
+ * zone id (`%eth0`) and the full IPv4-mapped form into the match, where
+ * this one leaves the zone id and lets the IPv4 rule take the IPv4 part
+ * (testdata/pii.json pins both results).
  */
 function ipv6Pattern(): RegExp {
   const middle = [1, 2, 3, 4, 5, 6].map((n) => `\\b(?:${HEX}:){${n}}(?::${HEX}){1,${7 - n}}\\b`);
