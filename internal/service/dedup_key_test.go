@@ -209,6 +209,12 @@ func jsonFieldPaths(t reflect.Type, prefix string) []string {
 			out = append(out, jsonFieldPaths(ft, prefix+name+".")...)
 			continue
 		}
+		// A list of elements is keyed element by element: each field
+		// of an element is listed as name[].field.
+		if ft.Kind() == reflect.Slice && ft.Elem().Name() == "CaptureElement" {
+			out = append(out, jsonFieldPaths(ft.Elem(), prefix+name+"[].")...)
+			continue
+		}
 		out = append(out, prefix+name)
 	}
 	return out
@@ -341,10 +347,24 @@ func bodyFor(t *testing.T, wire string) map[string]any {
 	return b
 }
 
+// setPath sets path in b, copying what it changes; a "name[]" step is
+// the first element of a list of objects.
 func setPath(b map[string]any, path string, v any) {
 	head, rest, nested := strings.Cut(path, ".")
 	if !nested {
 		b[head] = v
+		return
+	}
+	if list, ok := strings.CutSuffix(head, "[]"); ok {
+		elems, _ := b[list].([]map[string]any)
+		cp := append([]map[string]any{}, elems...)
+		first := map[string]any{}
+		for k, x := range cp[0] {
+			first[k] = x
+		}
+		setPath(first, rest, v)
+		cp[0] = first
+		b[list] = cp
 		return
 	}
 	inner, _ := b[head].(map[string]any)
@@ -358,6 +378,13 @@ func setPath(b map[string]any, path string, v any) {
 
 func getPath(b map[string]any, path string) (any, bool) {
 	head, rest, nested := strings.Cut(path, ".")
+	if list, ok := strings.CutSuffix(head, "[]"); ok && nested {
+		elems, _ := b[list].([]map[string]any)
+		if len(elems) == 0 {
+			return nil, false
+		}
+		return getPath(elems[0], rest)
+	}
 	v, ok := b[head]
 	if !nested || !ok {
 		return v, ok
